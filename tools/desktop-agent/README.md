@@ -28,8 +28,8 @@ What the setup does, for the current Windows user only (no administrator rights)
   websites cannot connect. The page connects only while you are sharing a screen.
 - adds nothing to Windows startup
 
-The helper stops by itself about 2 minutes after the page disconnects (you stop sharing or
-close the page); a page reload or live update reconnects well within that time. If it is
+The helper stops as soon as you click **Stop Sharing**. If the page just goes away (closed,
+reloaded, live update) it waits about 2 minutes for it to reconnect and then stops. If it is
 started and no page connects, it stops after 10 minutes.
 
 To remove it, run `uninstall.cmd` in `%LOCALAPPDATA%\VRLobbyHelper` and delete the folder, or

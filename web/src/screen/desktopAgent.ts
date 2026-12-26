@@ -103,7 +103,11 @@ export class DesktopAgentClient {
     this.open();
   }
 
-  disconnect(): void {
+  /**
+   * Closes the connection. With `quit`, first tells an on-demand helper that the session is
+   * over so it exits now instead of waiting out its idle timeout.
+   */
+  disconnect(quit = false): void {
     this.wanted = false;
     if (this.retryTimer !== null) window.clearTimeout(this.retryTimer);
     this.retryTimer = null;
@@ -114,6 +118,7 @@ export class DesktopAgentClient {
       ws.onerror = null;
       ws.onmessage = null;
       try {
+        if (quit && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'quit' }));
         ws.close();
       } catch {
         // already closed

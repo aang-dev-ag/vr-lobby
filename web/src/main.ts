@@ -890,7 +890,8 @@ function syncAgentConnection(): void {
   if (screenHandle) {
     if (!agent.enabled) agent.connect(agentUrlInput.value, agentTokenInput.value);
   } else if (agent.enabled) {
-    agent.disconnect();
+    // Sharing was stopped on purpose: the helper is no longer needed, so let it exit now.
+    agent.disconnect(true);
   }
   syncAgentTarget();
 }

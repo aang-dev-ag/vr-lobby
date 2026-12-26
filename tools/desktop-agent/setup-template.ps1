@@ -72,7 +72,7 @@ Write-Host 'vr-lobby helper installed.'
 Write-Host "  Paired with: $origin"
 Write-Host '  You only need to do this once. The page starts the helper when you share a screen'
 Write-Host '  (your browser asks "Open VR Lobby Helper?" - tick "Always allow" to skip that), and'
-Write-Host '  the helper stops by itself about 2 minutes after you stop sharing.'
+Write-Host '  the helper stops by itself when you stop sharing.'
 Write-Host "  To remove it: run uninstall.cmd in $dir"
 Write-Host ''
 Write-Host 'Go back to the vr-lobby page and share a window - clicking now works.'

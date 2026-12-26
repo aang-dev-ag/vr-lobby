@@ -33,7 +33,7 @@
 .PARAMETER ExitAfterIdle
   Seconds to keep running with no page connected before the helper stops by itself. Counted
   from the moment the last page disconnects (a reload or live update reconnects well within
-  it). Before any page has connected the helper waits at least 10 minutes. 0 = run until closed.
+  it). With this set, the helper also stops at once when the page says sharing was stopped. Before any page has connected the helper waits at least 10 minutes. 0 = run until closed.
 
 .PARAMETER RemoveOnExit
   With -ExitAfterIdle: when the helper stops by itself it also deletes its own files (only
@@ -157,6 +157,7 @@ function Test-OriginAllowed([string]$Origin) {
 
 $script:Target = $null
 $script:Held = @{}
+$script:QuitRequested = $false
 
 function Get-MonitorRect([int]$Width, [int]$Height) {
   if (-not $IsWin) { return @{ X = 0; Y = 0; W = 1920; H = 1080 } }
@@ -275,6 +276,12 @@ function Invoke-Input($Msg) {
   switch ([string]$Msg.t) {
     'target' { Set-Target $Msg; return }
     'release' { Release-Buttons; return }
+    'quit' {
+      # The page says the session is over (Stop Sharing). Only an on-demand helper obeys; a
+      # script started by hand keeps running until it is closed.
+      if ($ExitAfterIdle -gt 0) { $script:QuitRequested = $true }
+      return
+    }
     'move' { [void](Move-Pointer ([double]$Msg.u) ([double]$Msg.v)); return }
     'button' {
       $name = [string]$Msg.button
@@ -327,7 +334,7 @@ function Receive-Loop($Socket) {
   $buffer = New-Object byte[] 8192
   $seg = New-Object 'System.ArraySegment[byte]' -ArgumentList @(, $buffer)
   $sb = New-Object System.Text.StringBuilder
-  while ($Socket.State -eq [System.Net.WebSockets.WebSocketState]::Open) {
+  while ($Socket.State -eq [System.Net.WebSockets.WebSocketState]::Open -and -not $script:QuitRequested) {
     $task = $Socket.ReceiveAsync($seg, [System.Threading.CancellationToken]::None)
     # Wait in short slices so Ctrl+C stays responsive.
     while (-not $task.Wait(200)) { }
@@ -434,6 +441,7 @@ try {
       $script:IdleSince = Get-Date
       Write-Log 'Page disconnected'
     }
+    if ($script:QuitRequested) { Write-Log 'Page stopped sharing: stopping'; break }
   }
 } finally {
   Release-Buttons
