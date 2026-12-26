@@ -20,7 +20,13 @@ import {
 } from './live/hotUpdate.ts';
 import { LocalSignaling } from './net/localSignaling.ts';
 import type { SignalingEvents, SignalingRole, SignalingTransport } from './net/signaling.ts';
-import { TailcatSignaling, readInviteFromHash } from './net/tailcatSignaling.ts';
+import {
+  TailcatSignaling,
+  parseInvite,
+  readInviteFromHash,
+  readStoredLobby,
+  roleForInvite,
+} from './net/tailcatSignaling.ts';
 import { DEFAULT_ICE_SERVERS, WebRTCPeer, type PeerHandoff } from './net/webrtcPeer.ts';
 import {
   AVATAR_FLAG_HAS_EYE_GAZE,
@@ -180,6 +186,9 @@ let avatarSeq = handoff?.state.avatarSeq ?? 0;
 let lastAvatarTxMs = 0;
 let lastAvatarRxMs = 0;
 let handedOver = false;
+/** True once the current `peer` has started a handshake; a returning friend then needs a fresh one. */
+let peerGreeted = handoff?.peer != null;
+let dropTimer = 0;
 
 const voiceEngine = new SpatialVoiceEngine();
 const spatialTemplate = new SpatialTemplate(layout);
@@ -489,6 +498,8 @@ async function ensureLocalMic(): Promise<void> {
 }
 
 function teardownSession(): void {
+  window.clearTimeout(dropTimer);
+  peerGreeted = false;
   peer?.close();
   peer = null;
   signaling?.close();
@@ -554,10 +565,16 @@ function createPeer(transport: SignalingTransport, adopt?: PeerHandoff): WebRTCP
     callbacks: {
       onStatus: (s) => setStatus(s),
       onConnectionState: (st) => {
+        window.clearTimeout(dropTimer);
         if (st === 'connected') setStatus('Connected (direct P2P WebRTC)', 'connected');
         else if (st === 'connecting') setStatus('Connecting WebRTC…', 'connecting');
-        else if (st === 'failed' || st === 'disconnected') {
-          setStatus(`WebRTC ${st}`, 'idle');
+        else if (st === 'failed') {
+          setStatus('WebRTC failed', 'idle');
+          recoverSession();
+        } else if (st === 'disconnected') {
+          setStatus('WebRTC disconnected', 'idle');
+          // A brief blip heals itself; a friend who reloaded or left does not.
+          dropTimer = window.setTimeout(recoverSession, DROP_GRACE_MS);
         }
       },
       onRemoteHello: (h) => {
@@ -579,10 +596,68 @@ function createPeer(transport: SignalingTransport, adopt?: PeerHandoff): WebRTCP
   });
 }
 
+const DROP_GRACE_MS = 6000;
+
+/** Replaces the WebRTC peer with a fresh one on the same signaling transport. */
+function resetPeer(): void {
+  if (!signaling) return;
+  window.clearTimeout(dropTimer);
+  peer?.close();
+  remoteJitter.reset();
+  voiceEngine.removePeer(`peer-${remotePeerId}`);
+  remoteSharing = false;
+  peer = createPeer(signaling);
+  peerGreeted = false;
+  if (localMicTrack) peer.attachLocalVoiceTrack(localMicTrack);
+  if (screenHandle) void peer.setScreenShareTrack(screenHandle.track);
+  refreshControl();
+}
+
+/**
+ * Gets back to "waiting in the lobby" after the friend drops, so both players can return with
+ * the same link: the host keeps the lobby open, the guest dials it again until it answers.
+ */
+function recoverSession(): void {
+  window.clearTimeout(dropTimer);
+  const transport = signaling;
+  if (!transport || transport.kind !== 'tailcat' || handedOver) return;
+  if (peer?.connectionState === 'connected') return;
+  if (role === 'host') {
+    resetPeer();
+    setStatus('Friend left — lobby still open, waiting for them to come back', 'connecting');
+    return;
+  }
+  const invite = parseInvite(transport.inviteUrl);
+  if (invite) void startSession(new TailcatSignaling({ role: 'guest', inviteAddr: invite }));
+}
+
+/** Opens the lobby if this browser owns the link, otherwise joins it. */
+function joinLobby(invite: string): void {
+  const lobbyRole = roleForInvite(invite, readStoredLobby());
+  void startSession(
+    new TailcatSignaling(lobbyRole === 'host' ? { role: 'host' } : { role: 'guest', inviteAddr: invite }),
+  );
+}
+
+/** Puts the lobby link in the address bar so this page itself can be bookmarked. */
+function showInviteInAddressBar(inviteUrl: string): void {
+  const hashAt = inviteUrl.indexOf('#');
+  if (hashAt < 0) return;
+  const url = new URL(window.location.href);
+  url.hash = inviteUrl.slice(hashAt);
+  window.history.replaceState(null, '', url.toString());
+}
+
 function bindSignalingSink(): void {
   signalingSink.current = {
-    onStatus: (s) => setStatus(s, 'connecting'),
+    onStatus: (s) => {
+      setStatus(s, 'connecting');
+      btnCopyInvite.disabled = !signaling?.inviteUrl;
+    },
     onPeerConnected: () => {
+      // The friend came back on a new signaling stream: the old WebRTC connection is dead.
+      if (peerGreeted && signaling?.kind === 'tailcat') resetPeer();
+      peerGreeted = true;
       void peer?.onSignalingConnected();
     },
     onMessage: (msg) => {
@@ -594,6 +669,7 @@ function bindSignalingSink(): void {
         return;
       }
       setStatus(reason ? `Disconnected: ${reason}` : 'Peer disconnected', 'idle');
+      recoverSession();
     },
     onError: (err) => {
       setStatus(`Signaling error: ${err.message}`, 'idle');
@@ -627,10 +703,13 @@ async function startSession(transport: SignalingTransport): Promise<void> {
       onPeerDisconnected: (reason) => signalingSink.current.onPeerDisconnected?.(reason),
       onError: (err) => signalingSink.current.onError?.(err),
     });
+    if (signaling !== transport) return;
     if (transport.inviteUrl) {
       btnCopyInvite.disabled = false;
+      if (transport.kind === 'tailcat') showInviteInAddressBar(transport.inviteUrl);
     }
   } catch (err) {
+    if (signaling !== transport) return;
     setStatus(`Failed to start signaling: ${err instanceof Error ? err.message : String(err)}`, 'idle');
   }
 }
@@ -655,22 +734,20 @@ btnCopyInvite.onclick = async () => {
 btnJoin.onclick = () => {
   const hashInvite = readInviteFromHash();
   if (hashInvite) {
-    void startSession(new TailcatSignaling({ role: 'guest', inviteAddr: hashInvite }));
+    joinLobby(hashInvite);
     return;
   }
   inviteRow.classList.toggle('hidden');
 };
 
 btnConnectInvite.onclick = () => {
-  const raw = inviteInput.value.trim();
-  const tcMatch = raw.match(/#invite=([^&\s]+)/);
-  const addr = tcMatch ? decodeURIComponent(tcMatch[1]) : raw;
-  if (!addr.startsWith('tc')) {
+  const addr = parseInvite(inviteInput.value);
+  if (!addr) {
     setStatus('Invite must be a tc... address or URL containing #invite=tc...');
     return;
   }
   inviteRow.classList.add('hidden');
-  void startSession(new TailcatSignaling({ role: 'guest', inviteAddr: addr }));
+  joinLobby(addr);
 };
 
 btnLocalTest.onclick = () => {
@@ -999,7 +1076,22 @@ if (handoff) {
     if (!readStored(DISPLAY_NAME_KEY).trim()) nameInput.value = queryRole === 'host' ? 'Host' : 'Guest';
     void startSession(new LocalSignaling(queryRole, room));
   } else if (readInviteFromHash()) {
-    setStatus('Invite detected in URL fragment — click "Join #invite" to connect');
+    // Opened from the bookmarked lobby link: go straight in. Browsers only start audio after a
+    // click or key press, so a fresh page load waits for the first one.
+    const autoJoin = (): void => {
+      const invite = readInviteFromHash();
+      if (autoJoined || signaling || !invite) return;
+      autoJoined = true;
+      joinLobby(invite);
+    };
+    let autoJoined = false;
+    if (navigator.userActivation?.hasBeenActive) {
+      autoJoin();
+    } else {
+      setStatus('Lobby link detected — click anywhere or press a key to join');
+      listen('click', autoJoin);
+      listen('keydown', autoJoin);
+    }
   }
   if (agentTokenInput.value) connectAgent();
 }

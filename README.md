@@ -40,6 +40,7 @@ pnpm preview
 
 ## Controls, Desktop Control & Live Updates (`web/`)
 
+- **One permanent lobby link:** whoever presses **Create Lobby** first gets a lobby address that never changes — its key is saved in that browser, and the link (`…/#invite=tc…`) appears in the address bar. Both players bookmark that same link. Opening it joins automatically after the first click or key press: the browser that created the lobby opens it, the other one joins it, in either order — whoever arrives first waits for the other. If someone reloads or drops, both sides reconnect on their own. The link only changes if the creator clears that browser's site data (then press **Create Lobby** again and re-share).
 - **Screens:** each screen has one fixed place in the room for both players — the host's on the left, the guest's on the right, each directly in front of its owner. A strip under a shared screen says whether your clicks reach your desktop (green), what is missing (amber), or that a friend's screen is view-only.
 - **Nickname:** the name you type is remembered in this browser and prefilled next time.
 - **Seat & height:** you always start on your own seat, wherever you physically stand. **Recalibrate Height / Seat** (button, `R` key, or clicking a thumbstick in VR) makes your current head height and position the seat again — use it after putting the headset on or sitting down.

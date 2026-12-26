@@ -124,12 +124,74 @@ export async function ensureTailcatLoaded(): Promise<void> {
   }
 }
 
+/** Extracts the lobby address from an invite URL (`…#invite=tc…`) or a bare `tc…` address. */
+export function parseInvite(raw: string): string | null {
+  const text = raw.trim();
+  const hashAt = text.indexOf('#');
+  const invite =
+    hashAt >= 0 ? new URLSearchParams(text.slice(hashAt + 1)).get('invite')?.trim() : text;
+  return invite && /^tc\S+$/.test(invite) ? invite : null;
+}
+
 export function readInviteFromHash(): string | null {
-  const hash = window.location.hash.replace(/^#/, '');
-  if (!hash) return null;
-  const params = new URLSearchParams(hash);
-  const invite = params.get('invite')?.trim();
-  return invite && invite.startsWith('tc') ? invite : null;
+  return parseInvite(window.location.hash || '#');
+}
+
+const LOBBY_STORAGE_KEY = 'vr-lobby.lobby';
+const DIAL_RETRY_MS = 2000;
+
+/** The lobby this browser hosts: its permanent address and the key that address is derived from. */
+export interface StoredLobby {
+  addr: string;
+  privateKeyJSON: string;
+}
+
+type LobbyStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+function defaultStorage(): LobbyStorage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function readStoredLobby(storage: LobbyStorage | null = defaultStorage()): StoredLobby | null {
+  try {
+    const parsed: unknown = JSON.parse(storage?.getItem(LOBBY_STORAGE_KEY) ?? 'null');
+    if (typeof parsed !== 'object' || parsed === null) return null;
+    const { addr, privateKeyJSON } = parsed as Partial<StoredLobby>;
+    if (typeof addr !== 'string' || typeof privateKeyJSON !== 'string') return null;
+    return addr.startsWith('tc') && privateKeyJSON ? { addr, privateKeyJSON } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredLobby(lobby: StoredLobby, storage: LobbyStorage | null = defaultStorage()): void {
+  try {
+    storage?.setItem(LOBBY_STORAGE_KEY, JSON.stringify(lobby));
+  } catch {
+    // storage unavailable (private mode) — the lobby link just won't survive a reload
+  }
+}
+
+/**
+ * One link serves both players: the browser holding the key behind the invite address opens
+ * the lobby (host), every other browser dials it (guest).
+ */
+export function roleForInvite(invite: string, stored: StoredLobby | null): SignalingRole {
+  return stored?.addr === invite ? 'host' : 'guest';
+}
+
+export function inviteUrlFor(addr: string): string {
+  const baseUrl = window.location.href.split('#')[0].split('?')[0];
+  return `${baseUrl}#invite=${encodeURIComponent(addr)}`;
+}
+
+/** Dial failures that will never succeed on retry (malformed or unsupported invite). */
+export function isPermanentDialError(err: unknown): boolean {
+  return /invalid|legacy|parsing|required|must be/i.test(err instanceof Error ? err.message : String(err));
 }
 
 export interface TailcatSignalingOptions {
@@ -177,46 +239,82 @@ export class TailcatSignaling implements SignalingTransport {
 
     if (this.role === 'host') {
       events.onStatus?.('Connecting to tailcat DERP relay…');
-      this.listener = await g.tailcatListen!({
-        derpMapURL: this.derpMapURL,
-        verbose: this.verbose,
-        onConnection: (conn) => this.handleIncomingConn(conn),
-      });
-      const baseUrl = window.location.href.split('#')[0].split('?')[0];
-      this._inviteUrl = `${baseUrl}#invite=${encodeURIComponent(this.listener.addr)}`;
-      events.onStatus?.('Lobby ready — share invite link');
+      const listen = (privateKey?: string) =>
+        g.tailcatListen!({
+          derpMapURL: this.derpMapURL,
+          verbose: this.verbose,
+          ...(privateKey ? { privateKey } : {}),
+          onConnection: (conn) => this.handleIncomingConn(conn),
+        });
+      // Reusing the saved key keeps the lobby address — and so the invite link — the same forever.
+      const stored = readStoredLobby();
+      let listener: TailcatListenerHandle;
+      try {
+        listener = await listen(stored?.privateKeyJSON);
+      } catch (err) {
+        // Only an unreadable saved key is replaced; a network failure must not cost the link.
+        if (!stored || !/privateKey/i.test(String(err))) throw err;
+        console.warn('[tailcat] Saved lobby key is unusable; creating a new lobby link:', err);
+        listener = await listen();
+      }
+      if (this.closed) {
+        listener.close();
+        return;
+      }
+      this.listener = listener;
+      writeStoredLobby({ addr: listener.addr, privateKeyJSON: listener.privateKeyJSON });
+      this._inviteUrl = inviteUrlFor(listener.addr);
+      events.onStatus?.('Lobby open — waiting for your friend (this link is permanent, bookmark it)');
       return;
     }
 
     if (!this.inviteAddr) {
       throw new Error('Tailcat guest requires an #invite=tc... address');
     }
-    events.onStatus?.('Dialing host via tailcat…');
-    const conn = await g.tailcatDial!({
-      addr: this.inviteAddr,
-      port: SIGNALING_PORT,
-      derpMapURL: this.derpMapURL,
-      verbose: this.verbose,
-    });
-    if (this.closed) {
-      conn.close();
-      return;
+    this._inviteUrl = inviteUrlFor(this.inviteAddr);
+    events.onStatus?.('Joining lobby…');
+    // The host may not have opened the lobby yet (or may be reloading), so keep dialing until it answers.
+    let conn: TailcatBrowserConn | null = null;
+    while (!conn) {
+      try {
+        conn = await g.tailcatDial!({
+          addr: this.inviteAddr,
+          port: SIGNALING_PORT,
+          derpMapURL: this.derpMapURL,
+          verbose: this.verbose,
+        });
+      } catch (err) {
+        if (this.closed) return;
+        if (isPermanentDialError(err)) throw err;
+        events.onStatus?.('Waiting for your friend to open the lobby…');
+        await new Promise((resolve) => setTimeout(resolve, DIAL_RETRY_MS));
+      }
+      if (this.closed) {
+        conn?.close();
+        return;
+      }
     }
     this.conn = conn;
-    this._inviteUrl = window.location.href;
     events.onStatus?.('Connected to host signaling');
     events.onPeerConnected?.();
     void this.readLoop(conn);
   }
 
   private handleIncomingConn(conn: TailcatBrowserConn): void {
-    // Reject unexpected ports or extra concurrent peers (v1 is strictly 2-person).
-    if (conn.port !== SIGNALING_PORT || this.conn !== null || this.closed) {
+    if (conn.port !== SIGNALING_PORT || this.closed) {
       conn.close();
       return;
     }
+    // v1 is strictly 2-person: a new arrival is the friend coming back (reload, rejoin), whose
+    // old stream may not have closed yet — so the newest connection replaces the previous one.
+    const previous = this.conn;
     this.conn = conn;
-    this.events.onStatus?.('Guest connected via tailcat');
+    try {
+      previous?.close();
+    } catch {
+      // ignore
+    }
+    this.events.onStatus?.('Friend connected via tailcat');
     this.events.onPeerConnected?.();
     void this.readLoop(conn);
   }
@@ -237,7 +335,7 @@ export class TailcatSignaling implements SignalingTransport {
         this.events.onPeerDisconnected?.('tailcat stream closed');
       }
     } catch (err) {
-      if (!this.closed) {
+      if (!this.closed && this.conn === conn) {
         this.events.onError?.(err instanceof Error ? err : new Error(String(err)));
       }
       if (this.conn === conn) {

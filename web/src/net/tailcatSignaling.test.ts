@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { decodeWasmBytes } from './tailcatSignaling.ts';
+import {
+  decodeWasmBytes,
+  isPermanentDialError,
+  parseInvite,
+  readStoredLobby,
+  roleForInvite,
+  writeStoredLobby,
+} from './tailcatSignaling.ts';
 
 const RAW_WASM = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
 
@@ -28,5 +35,53 @@ describe('decodeWasmBytes', () => {
     await expect(decodeWasmBytes(new Uint8Array([0x3c, 0x21, 0x64, 0x6f]))).rejects.toThrow(
       /magic bytes/i,
     );
+  });
+});
+
+function memoryStorage(): Pick<Storage, 'getItem' | 'setItem'> {
+  const items = new Map<string, string>();
+  return {
+    getItem: (key) => items.get(key) ?? null,
+    setItem: (key, value) => void items.set(key, value),
+  };
+}
+
+describe('persistent lobby link', () => {
+  const lobby = { addr: 'tcABC123', privateKeyJSON: '{"Private":"x","Public":{}}' };
+
+  it('remembers the hosted lobby across page loads', () => {
+    const storage = memoryStorage();
+    expect(readStoredLobby(storage)).toBeNull();
+    writeStoredLobby(lobby, storage);
+    expect(readStoredLobby(storage)).toEqual(lobby);
+  });
+
+  it('ignores corrupt or incomplete saved lobbies', () => {
+    const storage = memoryStorage();
+    storage.setItem('vr-lobby.lobby', '{not json');
+    expect(readStoredLobby(storage)).toBeNull();
+    storage.setItem('vr-lobby.lobby', JSON.stringify({ addr: 'tcABC123' }));
+    expect(readStoredLobby(storage)).toBeNull();
+    expect(readStoredLobby(null)).toBeNull();
+  });
+
+  it('makes the browser that owns the link the host and everyone else a guest', () => {
+    expect(roleForInvite('tcABC123', lobby)).toBe('host');
+    expect(roleForInvite('tcOTHER', lobby)).toBe('guest');
+    expect(roleForInvite('tcABC123', null)).toBe('guest');
+  });
+
+  it('reads the lobby address from a link or a bare address', () => {
+    expect(parseInvite('https://example.github.io/vr-lobby/?autoupdate=0#invite=tcABC%2B123')).toBe('tcABC+123');
+    expect(parseInvite('  tcABC123 ')).toBe('tcABC123');
+    expect(parseInvite('#invite=nope')).toBeNull();
+    expect(parseInvite('https://example.github.io/vr-lobby/')).toBeNull();
+    expect(parseInvite('')).toBeNull();
+  });
+
+  it('keeps retrying while the host is away but not on a bad invite', () => {
+    expect(isPermanentDialError(new Error('meow handshake timed out'))).toBe(false);
+    expect(isPermanentDialError('TCP connection refused')).toBe(false);
+    expect(isPermanentDialError(new Error('invalid tailcat address: bad checksum'))).toBe(true);
   });
 });
