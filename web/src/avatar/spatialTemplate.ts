@@ -6,8 +6,8 @@ import {
 } from '../protocol/packets.ts';
 
 export const SHARED_EYE_HEIGHT_M = 1.5;
-export const HORIZONTAL_SOFT_CLAMP_M = 1.0;
-export const VERTICAL_SOFT_CLAMP_M = 0.45;
+/** Joystick locomotion keeps the play-space rig within this horizontal radius of its seat. */
+export const ARENA_RADIUS_M = 8;
 
 export interface SeatAnchor {
   seatIndex: number;
@@ -16,10 +16,17 @@ export interface SeatAnchor {
   yawRad: number;
 }
 
-export interface NeutralOrigin {
+/**
+ * Rigid yaw + translation transform. Used seat-locally for the player's rig: it maps raw
+ * tracking-space coordinates (WebXR reference space, or the flatscreen camera's parent frame)
+ * into the seat's frame, so `seat ∘ rig ∘ trackedPose` is the world pose.
+ */
+export interface RigPose {
   position: Vec3Tuple;
   yawRad: number;
 }
+
+export const IDENTITY_RIG: Readonly<RigPose> = { position: [0, 0, 0], yawRad: 0 };
 
 /**
  * 2-person SpatialTemplate matching Apple visionOS GroupActivities geometry:
@@ -59,7 +66,7 @@ export function quatFromYaw(yawRad: number): QuatTuple {
   return [0, Math.sin(half), 0, Math.cos(half)];
 }
 
-function mulQuat(a: Readonly<QuatTuple>, b: Readonly<QuatTuple>): QuatTuple {
+export function mulQuat(a: Readonly<QuatTuple>, b: Readonly<QuatTuple>): QuatTuple {
   return normalizeQuat([
     a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
     a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
@@ -68,32 +75,65 @@ function mulQuat(a: Readonly<QuatTuple>, b: Readonly<QuatTuple>): QuatTuple {
   ]);
 }
 
-function rotateY(v: Readonly<Vec3Tuple>, yawRad: number): Vec3Tuple {
+export function rotateY(v: Readonly<Vec3Tuple>, yawRad: number): Vec3Tuple {
   const c = Math.cos(yawRad);
   const s = Math.sin(yawRad);
   return [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]];
 }
 
+/** Applies a rig transform to a point. */
+export function applyRigToPoint(rig: Readonly<RigPose>, p: Readonly<Vec3Tuple>): Vec3Tuple {
+  const r = rotateY(p, rig.yawRad);
+  return [r[0] + rig.position[0], r[1] + rig.position[1], r[2] + rig.position[2]];
+}
+
+/** Applies a rig transform to an orientation. */
+export function applyRigToQuat(rig: Readonly<RigPose>, q: Readonly<QuatTuple>): QuatTuple {
+  return mulQuat(quatFromYaw(rig.yawRad), q);
+}
+
 /**
- * Smooth tanh soft-clamp keeping real-world steps natural near the seat while
- * guaranteeing users stay within their personal bubble (~1.0 m horizontal, ±0.45 m vertical).
+ * Rig that puts a tracked head pose exactly on the seat anchor, facing the seat's forward:
+ * the inverse of the head's (position, yaw) transform. This is what keeps the player inside
+ * their own seat ring no matter where they physically stand in the play space.
  */
-export function softClampDelta(delta: Readonly<Vec3Tuple>): Vec3Tuple {
-  const rHoriz = Math.hypot(delta[0], delta[2]);
-  let sx = delta[0];
-  let sz = delta[2];
-  if (rHoriz > 1e-6) {
-    const clampedR = HORIZONTAL_SOFT_CLAMP_M * Math.tanh(rHoriz / HORIZONTAL_SOFT_CLAMP_M);
-    const scale = clampedR / rHoriz;
-    sx *= scale;
-    sz *= scale;
+export function recenterRig(headPos: Readonly<Vec3Tuple>, headYawRad: number): RigPose {
+  const inv = rotateY(headPos, -headYawRad);
+  return { position: [-inv[0], -inv[1], -inv[2]], yawRad: -headYawRad };
+}
+
+/** Translates the rig by a seat-local offset, keeping it inside the arena. */
+export function moveRig(rig: Readonly<RigPose>, delta: Readonly<Vec3Tuple>): RigPose {
+  let x = rig.position[0] + delta[0];
+  let z = rig.position[2] + delta[2];
+  const r = Math.hypot(x, z);
+  if (r > ARENA_RADIUS_M) {
+    x *= ARENA_RADIUS_M / r;
+    z *= ARENA_RADIUS_M / r;
   }
-  const sy = VERTICAL_SOFT_CLAMP_M * Math.tanh(delta[1] / VERTICAL_SOFT_CLAMP_M);
-  return [sx, sy, sz];
+  return { position: [x, rig.position[1] + delta[1], z], yawRad: rig.yawRad };
+}
+
+/** Rotates the rig by `angleRad` about a vertical axis through a seat-local pivot (the head). */
+export function turnRigAround(rig: Readonly<RigPose>, pivot: Readonly<Vec3Tuple>, angleRad: number): RigPose {
+  const rel: Vec3Tuple = [rig.position[0] - pivot[0], 0, rig.position[2] - pivot[2]];
+  const r = rotateY(rel, angleRad);
+  return {
+    position: [r[0] + pivot[0], rig.position[1], r[2] + pivot[2]],
+    yawRad: rig.yawRad + angleRad,
+  };
+}
+
+/** World-space rig transform for a seat: `seat ∘ rig`. */
+export function rigToWorld(seat: Readonly<SeatAnchor>, rig: Readonly<RigPose>): RigPose {
+  const r = rotateY(rig.position, seat.yawRad);
+  return {
+    position: [seat.position[0] + r[0], seat.position[1] + r[1], seat.position[2] + r[2]],
+    yawRad: seat.yawRad + rig.yawRad,
+  };
 }
 
 export class SpatialTemplate {
-  private origin: NeutralOrigin | null = null;
   layout: LobbyLayout;
 
   constructor(layout: LobbyLayout = 'co-watch') {
@@ -104,49 +144,13 @@ export class SpatialTemplate {
     this.layout = layout;
   }
 
-  recenter(headPos: Readonly<Vec3Tuple>, headQuat: Readonly<QuatTuple>): NeutralOrigin {
-    this.origin = {
-      position: [headPos[0], headPos[1], headPos[2]],
-      yawRad: yawFromQuat(headQuat),
-    };
-    return this.origin;
-  }
-
-  clearOrigin(): void {
-    this.origin = null;
-  }
-
-  /**
-   * Computes seat-relative local 6DoF delta (clamped) from a raw tracking head pose.
-   */
-  toLocalDelta(headPos: Readonly<Vec3Tuple>, headQuat: Readonly<QuatTuple>): {
-    deltaPos: Vec3Tuple;
-    deltaRot: QuatTuple;
-  } {
-    if (!this.origin) {
-      this.recenter(headPos, headQuat);
-    }
-    const o = this.origin!;
-    const rawPos: Vec3Tuple = [
-      headPos[0] - o.position[0],
-      headPos[1] - o.position[1],
-      headPos[2] - o.position[2],
-    ];
-    const localPos = softClampDelta(rotateY(rawPos, -o.yawRad));
-    const localRot = mulQuat(quatFromYaw(-o.yawRad), headQuat);
-    return { deltaPos: localPos, deltaRot: localRot };
-  }
-
-  /**
-   * Maps a clamped seat-relative local delta into shared lobby world coordinates.
-   */
+  /** Maps a seat-relative pose (as carried on the wire) into shared lobby world coordinates. */
   toWorldPose(seatIndex: number, deltaPos: Readonly<Vec3Tuple>, deltaRot: Readonly<QuatTuple>): {
     position: Vec3Tuple;
     quaternion: QuatTuple;
   } {
     const seat = getSeatAnchor(this.layout, seatIndex);
-    const clamped = softClampDelta(deltaPos);
-    const rotated = rotateY(clamped, seat.yawRad);
+    const rotated = rotateY(deltaPos, seat.yawRad);
     return {
       position: [
         seat.position[0] + rotated[0],

@@ -9,26 +9,83 @@ import {
   type FaceDriver,
 } from './avatar/index.ts';
 import { SpatialVoiceEngine } from './audio/spatialVoice.ts';
+import {
+  BUILD_ID,
+  fetchEntryAssets,
+  parkHandoff,
+  swapBody,
+  swapStylesheets,
+  takeHandoff,
+  watchForUpdates,
+} from './live/hotUpdate.ts';
 import { LocalSignaling } from './net/localSignaling.ts';
-import type { SignalingRole, SignalingTransport } from './net/signaling.ts';
+import type { SignalingEvents, SignalingRole, SignalingTransport } from './net/signaling.ts';
 import { TailcatSignaling, readInviteFromHash } from './net/tailcatSignaling.ts';
-import { DEFAULT_ICE_SERVERS, WebRTCPeer } from './net/webrtcPeer.ts';
+import { DEFAULT_ICE_SERVERS, WebRTCPeer, type PeerHandoff } from './net/webrtcPeer.ts';
 import {
   AVATAR_FLAG_HAS_EYE_GAZE,
   AVATAR_FLAG_HAS_FACE,
+  AVATAR_FLAG_HAS_HANDS,
   AVATAR_FLAG_SPEAKING,
   encodeEyeGazeDeg,
   packBlinkFlags,
   type ControlMessage,
   type LobbyLayout,
+  type WireHands,
 } from './protocol/packets.ts';
+import {
+  DEFAULT_AGENT_URL,
+  DesktopAgentClient,
+  describeCaptureTarget,
+  type AgentInput,
+} from './screen/desktopAgent.ts';
 import { startSteamWindowCapture, type ScreenShareHandle } from './screen/screenCapture.ts';
-import { LobbyScene } from './scene/lobbyScene.ts';
+import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScene.ts';
+import { HandVisual, handPoseToWire, type Handedness } from './xr/hands.ts';
+
+/**
+ * Everything a newer build needs to carry on where this one left off (see live/hotUpdate.ts).
+ * Platform objects and plain data only; every field of `state` is optional to the reader.
+ */
+interface AppHandoff {
+  state: {
+    role: SignalingRole;
+    localPeerId: number;
+    remotePeerId: number;
+    localDisplayName: string;
+    remoteDisplayName: string;
+    remoteMuted: boolean;
+    micMuted: boolean;
+    layout: LobbyLayout;
+    avatarSeq: number;
+    remoteScreenControllable: boolean;
+    agentWanted: boolean;
+    statusText: string;
+  };
+  peer: PeerHandoff | null;
+  signaling: SignalingTransport | null;
+  signalingSink: { current: SignalingEvents };
+  localMicStream: MediaStream | null;
+  screen: ScreenShareHandle | null;
+  screenSink: { onEnded: () => void };
+  scene: SceneHandoff;
+  /** Frees the previous build's WebGL context once the new one is rendering. */
+  releaseOld: () => void;
+}
+
+const handoff = takeHandoff<AppHandoff>();
 
 function $<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) throw new Error(`Missing element #${id}`);
   return el as T;
+}
+
+/** Listeners and timers to undo when this build hands over to a newer one. */
+const cleanups: Array<() => void> = [];
+function listen<K extends keyof WindowEventMap>(type: K, fn: (ev: WindowEventMap[K]) => void): void {
+  window.addEventListener(type, fn);
+  cleanups.push(() => window.removeEventListener(type, fn));
 }
 
 const statusText = $<HTMLSpanElement>('status-text');
@@ -54,10 +111,10 @@ function setStatus(text: string, state?: 'idle' | 'connecting' | 'connected'): v
   else if (state === 'idle') connDot.className = 'dot';
 }
 
-window.addEventListener('error', (ev) => {
+listen('error', (ev) => {
   setStatus(`Error: ${ev.message || 'unknown runtime error'}`, 'idle');
 });
-window.addEventListener('unhandledrejection', (ev) => {
+listen('unhandledrejection', (ev) => {
   const reason = ev.reason instanceof Error ? ev.reason.message : String(ev.reason);
   setStatus(`Error: ${reason}`, 'idle');
 });
@@ -79,84 +136,228 @@ const btnLayout = $<HTMLButtonElement>('btn-layout');
 const btnRecenter = $<HTMLButtonElement>('btn-recenter');
 const btnEnterVR = $<HTMLButtonElement>('btn-enter-vr');
 const btnTurnToggle = $<HTMLButtonElement>('btn-turn-toggle');
+const btnControlToggle = $<HTMLButtonElement>('btn-control-toggle');
+const btnUpdate = $<HTMLButtonElement>('btn-update');
 const turnDrawer = $<HTMLDivElement>('turn-drawer');
+const controlDrawer = $<HTMLDivElement>('control-drawer');
 const turnUrlsInput = $<HTMLInputElement>('turn-urls');
 const turnUserInput = $<HTMLInputElement>('turn-user');
 const turnPassInput = $<HTMLInputElement>('turn-pass');
+const agentUrlInput = $<HTMLInputElement>('agent-url');
+const agentTokenInput = $<HTMLInputElement>('agent-token');
+const btnAgentConnect = $<HTMLButtonElement>('btn-agent-connect');
+const allowRemoteControlInput = $<HTMLInputElement>('allow-remote-control');
+const agentStatus = $<HTMLSpanElement>('agent-status');
 const inviteRow = $<HTMLDivElement>('invite-row');
 const inviteInput = $<HTMLInputElement>('invite-input');
 const btnConnectInvite = $<HTMLButtonElement>('btn-connect-invite');
 const rmsMeter = $<HTMLDivElement>('rms-meter');
 const driverLabel = $<HTMLSpanElement>('driver-label');
+const buildLabel = $<HTMLSpanElement>('build-label');
 const canvas = $<HTMLCanvasElement>('scene-canvas');
+
+buildLabel.textContent = `build ${BUILD_ID}`;
 
 const params = new URLSearchParams(window.location.search);
 
-let role: SignalingRole = 'host';
-let localPeerId = 0;
-let remotePeerId = 1;
-let localDisplayName = 'Player';
-let remoteDisplayName = 'Friend';
-let remoteMuted = false;
-let micMuted = false;
-let layout: LobbyLayout = 'co-watch';
+let role: SignalingRole = handoff?.state.role ?? 'host';
+let localPeerId = handoff?.state.localPeerId ?? 0;
+let remotePeerId = handoff?.state.remotePeerId ?? 1;
+let localDisplayName = handoff?.state.localDisplayName ?? 'Player';
+let remoteDisplayName = handoff?.state.remoteDisplayName ?? 'Friend';
+let remoteMuted = handoff?.state.remoteMuted ?? false;
+let micMuted = handoff?.state.micMuted ?? false;
+let layout: LobbyLayout = handoff?.state.layout ?? 'co-watch';
+/** The friend's shared screen currently accepts our `screen_input`. */
+let remoteScreenControllable = handoff?.state.remoteScreenControllable ?? false;
 
-let signaling: SignalingTransport | null = null;
+let signaling: SignalingTransport | null = handoff?.signaling ?? null;
+/** Indirection so a long-lived signaling transport can be re-pointed at a newer build's handlers. */
+const signalingSink: { current: SignalingEvents } = handoff?.signalingSink ?? { current: {} };
+const screenSink: { onEnded: () => void } = handoff?.screenSink ?? { onEnded: () => {} };
 let peer: WebRTCPeer | null = null;
-let localMicStream: MediaStream | null = null;
-let localMicTrack: MediaStreamTrack | null = null;
-let screenHandle: ScreenShareHandle | null = null;
-let avatarSeq = 0;
+let localMicStream: MediaStream | null = handoff?.localMicStream ?? null;
+let localMicTrack: MediaStreamTrack | null = localMicStream?.getAudioTracks()[0] ?? null;
+let screenHandle: ScreenShareHandle | null = handoff?.screen ?? null;
+let avatarSeq = handoff?.state.avatarSeq ?? 0;
 let lastAvatarTxMs = 0;
+let lastAvatarRxMs = 0;
+let handedOver = false;
 
 const voiceEngine = new SpatialVoiceEngine();
 const spatialTemplate = new SpatialTemplate(layout);
 const remoteJitter = new PoseJitterBuffer({ playoutDelayMs: 60, maxExtrapolateMs: 120 });
 const faceDriver: FaceDriver = avatarRegistry.createFaceDriver();
-const localAvatar: AvatarRenderer = avatarRegistry.createRenderer(undefined, {
-  displayName: localDisplayName,
-  accentColor: 0x38bdf8,
-  isLocal: true,
-});
 const remoteAvatar: AvatarRenderer = avatarRegistry.createRenderer(undefined, {
   displayName: remoteDisplayName,
   accentColor: 0xa78bfa,
   isLocal: false,
 });
+const remoteHands: Record<Handedness, HandVisual> = {
+  left: new HandVisual(0xa78bfa),
+  right: new HandVisual(0xa78bfa),
+};
 const tmpMouthPos = new Vector3();
 let latestRemoteFace = createNeutralFaceFrame(0);
 
+// --- Desktop control (pointer on a shared screen -> OS input via the local agent) ---
+
+const AGENT_URL_KEY = 'vr-lobby.agentUrl';
+const AGENT_TOKEN_KEY = 'vr-lobby.agentToken';
+const ALLOW_REMOTE_KEY = 'vr-lobby.allowRemoteControl';
+
+function readStored(key: string): string {
+  try {
+    return window.localStorage.getItem(key) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeStored(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // storage unavailable (private mode) — settings just won't persist
+  }
+}
+
+if (!handoff) {
+  agentUrlInput.value = readStored(AGENT_URL_KEY) || DEFAULT_AGENT_URL;
+  agentTokenInput.value = readStored(AGENT_TOKEN_KEY);
+  allowRemoteControlInput.checked = readStored(ALLOW_REMOTE_KEY) === '1';
+}
+
+const agent = new DesktopAgentClient((state, detail) => {
+  const target = screenHandle ? ' · sharing' : ' · share a screen to control it';
+  agentStatus.textContent =
+    state === 'off'
+      ? 'Agent: off'
+      : state === 'ready'
+        ? `Agent: connected${target}${detail ? ` (${detail})` : ''}`
+        : state === 'connecting'
+          ? 'Agent: connecting…'
+          : `Agent: ${detail || 'error'}`;
+  btnAgentConnect.textContent = state === 'off' ? 'Connect Agent' : 'Disconnect Agent';
+  refreshControl();
+});
+
+/** Our own shared screen can be driven (we are sharing and the local agent is connected). */
+function localScreenControllable(): boolean {
+  return screenHandle !== null && agent.ready;
+}
+
+function sendScreenState(): void {
+  peer?.sendControl({
+    type: 'screen_state',
+    peer_id: localPeerId,
+    sharing: screenHandle !== null,
+    width: screenHandle?.width ?? 0,
+    height: screenHandle?.height ?? 0,
+    ...(screenHandle ? { label: screenHandle.label } : {}),
+    remote_control: allowRemoteControlInput.checked && localScreenControllable(),
+  });
+}
+
+let lastAdvertisedControl: boolean | null = null;
+function refreshControl(): void {
+  lobbyScene.controllableScreens.local = localScreenControllable();
+  lobbyScene.controllableScreens.remote = remoteScreenControllable;
+  const advertised = allowRemoteControlInput.checked && localScreenControllable();
+  if (advertised !== lastAdvertisedControl) {
+    lastAdvertisedControl = advertised;
+    // Never leave a friend's click held down once they lose control.
+    if (!advertised) agent.send({ action: 'up', u: 0.5, v: 0.5, button: 'left' });
+    sendScreenState();
+  }
+}
+
+function syncAgentTarget(): void {
+  agent.setTarget(
+    screenHandle ? describeCaptureTarget(screenHandle.track.label, screenHandle.track.getSettings()) : null,
+  );
+}
+
+/** Routes one input event to whoever owns the screen the pointer is on. */
+function routeScreenInput(hit: ScreenHit, input: Omit<AgentInput, 'u' | 'v'>): void {
+  const full: AgentInput = { ...input, u: hit.u, v: hit.v };
+  if (hit.screen === 'local') {
+    if (localScreenControllable()) agent.send(full);
+  } else if (remoteScreenControllable) {
+    peer?.sendControl({
+      type: 'screen_input',
+      peer_id: localPeerId,
+      screen_owner_peer_id: remotePeerId,
+      action: full.action,
+      u: full.u,
+      v: full.v,
+      ...(full.button ? { button: full.button } : {}),
+      ...(full.dy !== undefined ? { dy: Math.max(-10, Math.min(10, full.dy)) } : {}),
+    });
+  }
+}
+
+let pointerHit: ScreenHit | null = null;
+let pointerDirty = false;
+let lastPointerTxMs = 0;
+
+function flushPointer(nowMs: number, force = false): void {
+  if (!pointerDirty || (!force && nowMs - lastPointerTxMs < 33)) return;
+  pointerDirty = false;
+  lastPointerTxMs = nowMs;
+  const hit = pointerHit;
+  peer?.sendControl({
+    type: 'pointer',
+    peer_id: localPeerId,
+    visible: hit !== null,
+    u: hit?.u ?? 0,
+    v: hit?.v ?? 0,
+    screen_owner_peer_id: hit?.screen === 'local' ? localPeerId : remotePeerId,
+  });
+  if (hit) routeScreenInput(hit, { action: 'move' });
+}
+
+// A live update replaces the page markup, so this build always renders into the canvas it found.
 const lobbyScene = new LobbyScene(canvas, {
   onFrame: (dtSec, nowMs) => tick(dtSec, nowMs),
   onXRVisibilityChange: (vis) => {
     setStatus(`WebXR visibility: ${vis} (session & WebRTC kept alive)`);
   },
   onXRSessionChange: (active) => {
-    spatialTemplate.clearOrigin();
-    localAvatar.object.visible = !active;
     btnEnterVR.textContent = active ? 'Exit VR' : 'Enter VR';
     btnEnterVR.classList.toggle('active', active);
     if (active) setXrBanner(null);
   },
   onXRReset: () => {
-    spatialTemplate.clearOrigin();
     setStatus('VR recentered at seat');
   },
   onXRStatus: (msg, level) => {
     setStatus(msg);
     setXrBanner(msg, level);
   },
+  onScreenPointer: (hit) => {
+    const visibilityChanged = (hit === null) !== (pointerHit === null);
+    pointerHit = hit;
+    pointerDirty = true;
+    if (visibilityChanged) flushPointer(performance.now(), true);
+  },
+  onScreenButton: (hit, button, down) => {
+    routeScreenInput(hit, { action: down ? 'down' : 'up', button });
+  },
+  onScreenScroll: (hit, dy) => {
+    routeScreenInput(hit, { action: 'scroll', dy });
+  },
 });
 
-lobbyScene.scene.add(localAvatar.object);
-lobbyScene.scene.add(remoteAvatar.object);
-lobbyScene.setLocalSeat(role === 'host' ? 0 : 1);
+lobbyScene.scene.add(remoteAvatar.object, remoteHands.left.object, remoteHands.right.object);
+lobbyScene.setLocalSeat(localPeerId);
+spatialTemplate.setLayout(layout);
+lobbyScene.applyLayout(layout);
 
-// Seed default remote avatar at seat 1 so flatscreen preview immediately shows the 2-person lobby.
-const initRemoteSeat = spatialTemplate.toWorldPose(1, [0, 0, 0], [0, 0, 0, 1]);
+// Seed default remote avatar at its seat so the flatscreen view immediately shows the 2-person lobby.
 remoteAvatar.update(
   {
-    pose: initRemoteSeat,
+    pose: spatialTemplate.toWorldPose(remotePeerId === 0 ? 0 : 1, [0, 0, 0], [0, 0, 0, 1]),
     face: latestRemoteFace,
     displayName: remoteDisplayName,
     muted: false,
@@ -171,75 +372,70 @@ function tick(dtSec: number, nowMs: number): void {
   rmsMeter.style.width = `${Math.round(localFace.rms * 100)}%`;
   driverLabel.textContent = `driver: ${faceDriver.mode}`;
 
-  const headPose = lobbyScene.getHeadPose();
-  const { deltaPos, deltaRot } = spatialTemplate.toLocalDelta(headPose.position, headPose.quaternion);
-  const localSeatIdx = role === 'host' ? 0 : 1;
   const remoteSeatIdx = role === 'host' ? 1 : 0;
 
-  localAvatar.update(
-    {
-      pose: spatialTemplate.toWorldPose(localSeatIdx, deltaPos, deltaRot),
-      face: localFace,
-      displayName: localDisplayName,
-      muted: micMuted,
-      isLocal: true,
-      accentColor: 0x38bdf8,
-    },
-    dtSec,
-  );
+  flushPointer(nowMs);
 
-  // Send compact binary avatar packet @ 30 Hz (33.3 ms interval).
+  // Send compact binary avatar packet @ 30 Hz (33.3 ms interval). The head and hands are sent
+  // relative to our seat, in exactly the frame the local view is rendered from.
   if (peer && nowMs - lastAvatarTxMs >= 33) {
     lastAvatarTxMs = nowMs;
+    const head = lobbyScene.getSeatLocalHead();
+    const hands = lobbyScene.getSeatLocalHands();
+    const wireHands: WireHands = {};
+    if (hands.left) wireHands.left = handPoseToWire(hands.left);
+    if (hands.right) wireHands.right = handPoseToWire(hands.right);
+    const hasHands = wireHands.left !== undefined || wireHands.right !== undefined;
     const flags =
       (localFace.hasFace ? AVATAR_FLAG_HAS_FACE : 0) |
       (localFace.hasEyeGaze ? AVATAR_FLAG_HAS_EYE_GAZE : 0) |
-      (localFace.speaking && !micMuted ? AVATAR_FLAG_SPEAKING : 0);
+      (localFace.speaking && !micMuted ? AVATAR_FLAG_SPEAKING : 0) |
+      (hasHands ? AVATAR_FLAG_HAS_HANDS : 0);
     peer.sendAvatarPacket({
       peerId: localPeerId,
       flags,
       seq: avatarSeq++ & 0xffff,
       mediaTsMs: Math.floor(nowMs) >>> 0,
       deltaPosMm: [
-        Math.round(deltaPos[0] * 1000),
-        Math.round(deltaPos[1] * 1000),
-        Math.round(deltaPos[2] * 1000),
+        Math.round(head.position[0] * 1000),
+        Math.round(head.position[1] * 1000),
+        Math.round(head.position[2] * 1000),
       ],
-      deltaRotQuat: deltaRot,
+      deltaRotQuat: head.quaternion,
       eyeGaze: [encodeEyeGazeDeg(localFace.eyeGazeDeg[0]), encodeEyeGazeDeg(localFace.eyeGazeDeg[1])],
       blinkFlags: packBlinkFlags(localFace.leftBlink, localFace.rightBlink, localFace.openness),
       arkit52: localFace.hasFace ? localFace.arkit52 : undefined,
+      hands: hasHands ? wireHands : undefined,
     });
   }
 
-  // Sample remote avatar pose + face from jitter buffer.
+  // Sample remote avatar pose + face + hands from jitter buffer.
   const sampled = remoteJitter.sample(performance.now());
-  if (sampled) {
-    latestRemoteFace = sampled.face;
-    const worldPose = spatialTemplate.toWorldPose(remoteSeatIdx, sampled.posMeters, sampled.rotQuat);
-    remoteAvatar.update(
-      {
-        pose: worldPose,
-        face: sampled.face,
-        displayName: remoteDisplayName,
-        muted: remoteMuted,
-        isLocal: false,
-        accentColor: 0xa78bfa,
-      },
-      dtSec,
-    );
-  } else {
-    remoteAvatar.update(
-      {
-        pose: spatialTemplate.toWorldPose(remoteSeatIdx, [0, 0, 0], [0, 0, 0, 1]),
-        face: latestRemoteFace,
-        displayName: remoteDisplayName,
-        muted: remoteMuted,
-        isLocal: false,
-        accentColor: 0xa78bfa,
-      },
-      dtSec,
-    );
+  if (sampled) latestRemoteFace = sampled.face;
+  remoteAvatar.update(
+    {
+      pose: spatialTemplate.toWorldPose(
+        remoteSeatIdx,
+        sampled?.posMeters ?? [0, 0, 0],
+        sampled?.rotQuat ?? [0, 0, 0, 1],
+      ),
+      face: latestRemoteFace,
+      displayName: remoteDisplayName,
+      muted: remoteMuted,
+      isLocal: false,
+      accentColor: 0xa78bfa,
+    },
+    dtSec,
+  );
+  for (const side of ['left', 'right'] as const) {
+    // Hands freeze briefly on packet loss like the head does, and disappear once the peer is silent.
+    const hand = sampled && performance.now() - lastAvatarRxMs < 1000 ? sampled.hands[side] : null;
+    if (!hand) {
+      remoteHands[side].hide();
+      continue;
+    }
+    const world = spatialTemplate.toWorldPose(remoteSeatIdx, hand.wristPos, hand.wristQuat);
+    remoteHands[side].setPose({ wristPos: world.position, wristQuat: world.quaternion, joints: hand.joints });
   }
 
   // Sync HRTF voice listener + remote mouth source position every frame.
@@ -303,9 +499,16 @@ function teardownSession(): void {
   peer = null;
   signaling?.close();
   signaling = null;
+  signalingSink.current = {};
   remoteJitter.reset();
   voiceEngine.removePeer(`peer-${remotePeerId}`);
+  remoteScreenControllable = false;
+  refreshControl();
   btnCopyInvite.disabled = true;
+}
+
+function setLayoutLabel(): void {
+  btnLayout.textContent = layout === 'co-watch' ? 'Layout: Co-Watch' : 'Layout: Conversational';
 }
 
 function handleControlMessage(msg: ControlMessage): void {
@@ -313,20 +516,35 @@ function handleControlMessage(msg: ControlMessage): void {
     case 'peer_info':
       remotePeerId = msg.peer_id;
       remoteDisplayName = msg.display_name;
+      // The peer's control channel just opened: bring it up to date with our current state.
+      sendScreenState();
+      if (micMuted) peer?.sendControl({ type: 'voice_state', peer_id: localPeerId, muted: true });
       break;
     case 'layout_change':
       layout = msg.layout;
       spatialTemplate.setLayout(layout);
       lobbyScene.applyLayout(layout);
-      btnLayout.textContent = layout === 'co-watch' ? 'Layout: Co-Watch' : 'Layout: Conversational';
+      setLayoutLabel();
       break;
     case 'screen_state':
+      remoteScreenControllable = msg.sharing && msg.remote_control === true;
+      refreshControl();
       if (!msg.sharing) {
         lobbyScene.remoteScreen.setStatusText('Friend stopped sharing');
       } else {
         lobbyScene.remoteScreen.setStatusText(
           `${msg.label ?? 'Steam Window'} (${msg.width}×${msg.height})`,
         );
+      }
+      break;
+    case 'screen_input':
+      // A friend is driving the screen we share: only honoured while we explicitly allow it.
+      if (
+        msg.screen_owner_peer_id === localPeerId &&
+        allowRemoteControlInput.checked &&
+        localScreenControllable()
+      ) {
+        agent.send({ action: msg.action, u: msg.u, v: msg.v, button: msg.button, dy: msg.dy });
       }
       break;
     case 'voice_state':
@@ -341,29 +559,24 @@ function handleControlMessage(msg: ControlMessage): void {
   }
 }
 
-async function startSession(transport: SignalingTransport): Promise<void> {
-  teardownSession();
-  localDisplayName = nameInput.value.trim() || (transport.role === 'host' ? 'Host' : 'Guest');
-  role = transport.role;
-  localPeerId = role === 'host' ? 0 : 1;
-  remotePeerId = role === 'host' ? 1 : 0;
-  lobbyScene.setLocalSeat(localPeerId);
-  signaling = transport;
-
-  await ensureLocalMic();
-
-  peer = new WebRTCPeer({
+function createPeer(transport: SignalingTransport, adopt?: PeerHandoff): WebRTCPeer {
+  return new WebRTCPeer({
     role,
     peerId: localPeerId,
     displayName: localDisplayName,
     signaling: transport,
     iceServers: buildIceServers(),
+    adopt,
     callbacks: {
       onStatus: (s) => setStatus(s),
       onConnectionState: (st) => {
         if (st === 'connected') setStatus('Connected (direct P2P WebRTC)', 'connected');
         else if (st === 'connecting') setStatus('Connecting WebRTC…', 'connecting');
-        else if (st === 'failed' || st === 'disconnected') setStatus(`WebRTC ${st}`, 'idle');
+        else if (st === 'failed' || st === 'disconnected') {
+          setStatus(`WebRTC ${st}`, 'idle');
+          remoteScreenControllable = false;
+          refreshControl();
+        }
       },
       onRemoteHello: (h) => {
         remotePeerId = h.peer_id;
@@ -376,35 +589,61 @@ async function startSession(transport: SignalingTransport): Promise<void> {
         lobbyScene.remoteScreen.setStream(stream, `${remoteDisplayName}'s Steam Window`);
       },
       onControlMessage: handleControlMessage,
-      onAvatarPacket: (pkt, recvMs) => remoteJitter.pushPacket(pkt, recvMs),
+      onAvatarPacket: (pkt, recvMs) => {
+        lastAvatarRxMs = recvMs;
+        remoteJitter.pushPacket(pkt, recvMs);
+      },
     },
   });
+}
 
+function bindSignalingSink(): void {
+  signalingSink.current = {
+    onStatus: (s) => setStatus(s, 'connecting'),
+    onPeerConnected: () => {
+      void peer?.onSignalingConnected();
+    },
+    onMessage: (msg) => {
+      void peer?.handleSignalingMessage(msg);
+    },
+    onPeerDisconnected: (reason) => {
+      if (peer?.connectionState === 'connected') {
+        console.info('[vr-lobby] Signaling stream closed; direct WebRTC P2P + control DC remain active');
+        return;
+      }
+      setStatus(reason ? `Disconnected: ${reason}` : 'Peer disconnected', 'idle');
+    },
+    onError: (err) => {
+      setStatus(`Signaling error: ${err.message}`, 'idle');
+    },
+  };
+}
+
+async function startSession(transport: SignalingTransport): Promise<void> {
+  teardownSession();
+  localDisplayName = nameInput.value.trim() || (transport.role === 'host' ? 'Host' : 'Guest');
+  role = transport.role;
+  localPeerId = role === 'host' ? 0 : 1;
+  remotePeerId = role === 'host' ? 1 : 0;
+  lobbyScene.setLocalSeat(localPeerId);
+  signaling = transport;
+
+  await ensureLocalMic();
+
+  peer = createPeer(transport);
   if (localMicTrack) peer.attachLocalVoiceTrack(localMicTrack);
   if (screenHandle) void peer.setScreenShareTrack(screenHandle.track);
 
   setStatus('Starting signaling…', 'connecting');
+  bindSignalingSink();
   try {
+    // The transport outlives this build across live updates, so it only ever calls the sink.
     await transport.start({
-      onStatus: (s) => setStatus(s, 'connecting'),
-      onPeerConnected: () => {
-        void peer?.onSignalingConnected();
-      },
-      onMessage: (msg) => {
-        void peer?.handleSignalingMessage(msg);
-      },
-      onPeerDisconnected: (reason) => {
-        if (peer?.connectionState === 'connected') {
-          console.info(
-            '[vr-lobby] Signaling stream closed; direct WebRTC P2P + control DC remain active',
-          );
-          return;
-        }
-        setStatus(reason ? `Disconnected: ${reason}` : 'Peer disconnected', 'idle');
-      },
-      onError: (err) => {
-        setStatus(`Signaling error: ${err.message}`, 'idle');
-      },
+      onStatus: (s) => signalingSink.current.onStatus?.(s),
+      onPeerConnected: () => signalingSink.current.onPeerConnected?.(),
+      onMessage: (msg) => signalingSink.current.onMessage?.(msg),
+      onPeerDisconnected: (reason) => signalingSink.current.onPeerDisconnected?.(reason),
+      onError: (err) => signalingSink.current.onError?.(err),
     });
     if (transport.inviteUrl) {
       btnCopyInvite.disabled = false;
@@ -466,23 +705,41 @@ btnLocalTest.onclick = () => {
   window.open(localHost.inviteUrl, '_blank', 'noopener');
 };
 
+function setMuteLabel(): void {
+  btnMute.textContent = micMuted ? 'Unmute Mic' : 'Mute Mic';
+  btnMute.classList.toggle('danger', micMuted);
+}
+
 btnMute.onclick = () => {
   micMuted = !micMuted;
   if (localMicTrack) localMicTrack.enabled = !micMuted;
-  btnMute.textContent = micMuted ? 'Unmute Mic' : 'Mute Mic';
-  btnMute.classList.toggle('danger', micMuted);
+  setMuteLabel();
   peer?.sendControl({ type: 'voice_state', peer_id: localPeerId, muted: micMuted });
 };
+
+function setShareLabel(): void {
+  btnShare.textContent = screenHandle ? 'Stop Sharing' : 'Share Steam Window';
+  btnShare.classList.toggle('active', screenHandle !== null);
+}
+
+function onLocalShareStopped(): void {
+  screenHandle = null;
+  lobbyScene.localScreen.setStream(null);
+  void peer?.setScreenShareTrack(null);
+  syncAgentTarget();
+  refreshControl();
+  sendScreenState();
+  setShareLabel();
+}
+
+function bindScreenSink(): void {
+  screenSink.onEnded = onLocalShareStopped;
+}
 
 btnShare.onclick = async () => {
   if (screenHandle) {
     screenHandle.stop();
-    screenHandle = null;
-    lobbyScene.localScreen.setStream(null);
-    await peer?.setScreenShareTrack(null);
-    peer?.sendControl({ type: 'screen_state', peer_id: localPeerId, sharing: false, width: 0, height: 0 });
-    btnShare.textContent = 'Share Steam Window';
-    btnShare.classList.remove('active');
+    onLocalShareStopped();
     return;
   }
   try {
@@ -493,27 +750,16 @@ btnShare.onclick = async () => {
           : 'Screen sharing requires HTTPS or http://localhost:5173.',
       );
     }
-    const handle = await startSteamWindowCapture(() => {
-      screenHandle = null;
-      lobbyScene.localScreen.setStream(null);
-      void peer?.setScreenShareTrack(null);
-      peer?.sendControl({ type: 'screen_state', peer_id: localPeerId, sharing: false, width: 0, height: 0 });
-      btnShare.textContent = 'Share Steam Window';
-      btnShare.classList.remove('active');
-    });
+    bindScreenSink();
+    // The capture outlives this build across live updates, so it only ever calls the sink.
+    const handle = await startSteamWindowCapture(() => screenSink.onEnded());
     screenHandle = handle;
     lobbyScene.localScreen.setStream(handle.stream, handle.label);
     await peer?.setScreenShareTrack(handle.track);
-    peer?.sendControl({
-      type: 'screen_state',
-      peer_id: localPeerId,
-      sharing: true,
-      width: handle.width,
-      height: handle.height,
-      label: handle.label,
-    });
-    btnShare.textContent = 'Stop Sharing';
-    btnShare.classList.add('active');
+    syncAgentTarget();
+    refreshControl();
+    sendScreenState();
+    setShareLabel();
   } catch (err) {
     setStatus(`Screen share cancelled: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -523,14 +769,13 @@ btnLayout.onclick = () => {
   layout = layout === 'co-watch' ? 'conversational' : 'co-watch';
   spatialTemplate.setLayout(layout);
   lobbyScene.applyLayout(layout);
-  btnLayout.textContent = layout === 'co-watch' ? 'Layout: Co-Watch' : 'Layout: Conversational';
+  setLayoutLabel();
   peer?.sendControl({ type: 'layout_change', layout });
 };
 
 btnRecenter.onclick = () => {
-  const pose = lobbyScene.getHeadPose();
-  spatialTemplate.recenter(pose.position, pose.quaternion);
-  setStatus('Seat recentered');
+  lobbyScene.recenter();
+  setStatus('Recentered on your seat');
 };
 
 btnEnterVR.onclick = async () => {
@@ -571,6 +816,27 @@ btnTurnToggle.onclick = () => {
   turnDrawer.classList.toggle('hidden');
 };
 
+btnControlToggle.onclick = () => {
+  controlDrawer.classList.toggle('hidden');
+};
+
+function connectAgent(): void {
+  writeStored(AGENT_URL_KEY, agentUrlInput.value.trim());
+  writeStored(AGENT_TOKEN_KEY, agentTokenInput.value.trim());
+  agent.connect(agentUrlInput.value, agentTokenInput.value);
+  syncAgentTarget();
+}
+
+btnAgentConnect.onclick = () => {
+  if (agent.enabled) agent.disconnect();
+  else connectAgent();
+};
+
+allowRemoteControlInput.onchange = () => {
+  writeStored(ALLOW_REMOTE_KEY, allowRemoteControlInput.checked ? '1' : '0');
+  refreshControl();
+};
+
 // Detect WebXR availability without failing flatscreen mode (and refresh when background tabs focus).
 async function refreshVRSupport(): Promise<void> {
   const supported = await lobbyScene.isVRSupported();
@@ -584,36 +850,182 @@ async function refreshVRSupport(): Promise<void> {
   }
 }
 void refreshVRSupport();
-document.addEventListener('visibilitychange', () => {
+const onDocVisible = () => {
   if (!document.hidden) void refreshVRSupport();
-});
+};
+document.addEventListener('visibilitychange', onDocVisible);
+cleanups.push(() => document.removeEventListener('visibilitychange', onDocVisible));
+
+// --- Live update: swap in a newer build without dropping the connection or the VR session ---
+
+let updating = false;
+
+/** Stops this build and returns its live resources, leaving them all running. */
+function detachForHandoff(): AppHandoff {
+  handedOver = true;
+  cleanups.forEach((fn) => fn());
+  cleanups.length = 0;
+  const peerHandoff = peer?.detach() ?? null;
+  peer = null;
+  signalingSink.current = {};
+  screenSink.onEnded = () => {};
+  const agentWanted = agent.enabled;
+  agent.disconnect();
+  const scene = lobbyScene.detachForHandoff();
+  faceDriver.dispose();
+  remoteAvatar.dispose();
+  remoteHands.left.dispose();
+  remoteHands.right.dispose();
+  voiceEngine.dispose();
+  return {
+    state: {
+      role,
+      localPeerId,
+      remotePeerId,
+      localDisplayName,
+      remoteDisplayName,
+      remoteMuted,
+      micMuted,
+      layout,
+      avatarSeq,
+      remoteScreenControllable,
+      agentWanted,
+      statusText: statusText.textContent ?? '',
+    },
+    peer: peerHandoff,
+    signaling,
+    signalingSink,
+    localMicStream,
+    screen: screenHandle,
+    screenSink,
+    scene,
+    releaseOld: () => lobbyScene.renderer.forceContextLoss(),
+  };
+}
+
+async function applyUpdate(): Promise<boolean> {
+  if (updating || handedOver) return false;
+  updating = true;
+  try {
+    const assets = await fetchEntryAssets();
+    if (!assets) throw new Error('could not read the new build');
+    if (assets.moduleUrl === import.meta.url) return false;
+    setStatus('Applying update…');
+    await swapStylesheets(assets.stylesheetUrls);
+    parkHandoff(detachForHandoff());
+    swapBody(assets.body);
+    try {
+      await import(/* @vite-ignore */ assets.moduleUrl);
+    } catch (err) {
+      // The old build is already stopped, so a full reload is the only way back to a working page.
+      console.error('[vr-lobby] Live update failed; reloading:', err);
+      window.location.reload();
+    }
+    return true;
+  } catch (err) {
+    console.warn('[vr-lobby] Update check failed:', err);
+    return false;
+  } finally {
+    updating = false;
+  }
+}
+
+const autoUpdate = params.get('autoupdate') !== '0';
+btnUpdate.onclick = () => void applyUpdate();
+cleanups.push(
+  watchForUpdates((buildId) => {
+    if (autoUpdate) {
+      void applyUpdate();
+    } else {
+      btnUpdate.textContent = `Apply Update (${buildId})`;
+      btnUpdate.classList.remove('hidden');
+    }
+  }),
+);
+
+/** Resumes the session handed over by the previous build. */
+async function adoptHandoff(h: AppHandoff): Promise<void> {
+  setMuteLabel();
+  setShareLabel();
+  setLayoutLabel();
+  lobbyScene.restoreViewState(h.scene?.view);
+  bindScreenSink();
+  if (screenHandle) lobbyScene.localScreen.setStream(screenHandle.stream, screenHandle.label);
+
+  if (signaling) {
+    bindSignalingSink();
+    peer = createPeer(signaling, h.peer ?? undefined);
+    peer.announceAdopted();
+    btnCopyInvite.disabled = !signaling.inviteUrl;
+  }
+
+  if (h.scene?.xrSession) {
+    try {
+      await lobbyScene.adoptXRSession(h.scene.xrSession);
+    } catch (err) {
+      console.error('[vr-lobby][xr] Could not adopt the running VR session:', err);
+      setStatus('Update applied — press Enter VR to return to VR');
+    }
+  }
+  h.releaseOld?.();
+
+  // The page already has user activation from the previous build, so audio can restart freely.
+  try {
+    const ctx = await voiceEngine.ensureContext();
+    if (localMicStream && localMicTrack) await faceDriver.attachAudioStream(localMicStream, ctx);
+  } catch (err) {
+    console.warn('[vr-lobby] Audio restart after update deferred:', err);
+  }
+
+  if (h.state.agentWanted) connectAgent();
+  else syncAgentTarget();
+  refreshControl();
+  if (!peer || peer.connectionState !== 'connected') setStatus(h.state.statusText || `Updated to build ${BUILD_ID}`);
+  console.info(`[vr-lobby] Live update applied: now running build ${BUILD_ID}`);
+}
 
 (window as unknown as { __vrLobbyDiag?: () => unknown }).__vrLobbyDiag = () => ({
+  buildId: BUILD_ID,
   inVR: lobbyScene.inVR,
   xrFramesRendered: lobbyScene.xrFramesRendered,
   baseLayerName: lobbyScene.baseLayerName,
   xrRigPose: lobbyScene.xrRigPose,
-  localAvatarVisible: localAvatar.object.visible,
+  seatLocalHead: lobbyScene.getSeatLocalHead(),
+  remoteAvatarPosition: remoteAvatar.object.position.toArray(),
+  headWorld: lobbyScene.getListenerPose().pos.toArray(),
+  localHands: lobbyScene.localHandModes,
+  remoteHands: { left: remoteHands.left.mode, right: remoteHands.right.mode },
   remoteVoicePeak: voiceEngine.getRemoteAudioPeak(`peer-${remotePeerId}`),
   peerState: peer?.connectionState ?? 'none',
+  agentState: agent.state,
+  controllable: { ...lobbyScene.controllableScreens },
   layout,
   role,
   getTelemetry: () => peer?.getTelemetry() ?? null,
+  applyUpdate,
 });
 
-// Auto-join when opened via ?transport=local&room=<id>&role=guest or #invite=tc...
-const queryTransport = params.get('transport');
-if (queryTransport === 'local' && params.get('room')) {
-  const queryRole: SignalingRole = params.get('role') === 'guest' ? 'guest' : 'host';
-  const room = params.get('room')!;
-  nameInput.value = queryRole === 'host' ? 'Host' : 'Guest';
-  void startSession(new LocalSignaling(queryRole, room));
-} else if (readInviteFromHash()) {
-  setStatus('Invite detected in URL fragment — click "Join #invite" to connect');
+if (handoff) {
+  void adoptHandoff(handoff).catch((err) => {
+    console.error('[vr-lobby] Could not resume after live update; reloading:', err);
+    window.location.reload();
+  });
+} else {
+  // Auto-join when opened via ?transport=local&room=<id>&role=guest or #invite=tc...
+  const queryTransport = params.get('transport');
+  if (queryTransport === 'local' && params.get('room')) {
+    const queryRole: SignalingRole = params.get('role') === 'guest' ? 'guest' : 'host';
+    const room = params.get('room')!;
+    nameInput.value = queryRole === 'host' ? 'Host' : 'Guest';
+    void startSession(new LocalSignaling(queryRole, room));
+  } else if (readInviteFromHash()) {
+    setStatus('Invite detected in URL fragment — click "Join #invite" to connect');
+  }
+  if (agentTokenInput.value) connectAgent();
 }
 
 // Live telemetry HUD (1 Hz).
-setInterval(async () => {
+const telemetryTimer = window.setInterval(async () => {
   if (!peer) {
     telemetryHud.innerHTML =
       `<span>Avatar: 0/0 pps</span><span>Voice: ${micMuted ? 'muted' : 'ready'}</span><span>Video: —</span><span>RTT: —</span>`;
@@ -639,11 +1051,12 @@ setInterval(async () => {
     `<span>Video: ${vid}</span>` +
     `<span>RTT: ${rtt}</span>`;
 }, 1000);
+cleanups.push(() => window.clearInterval(telemetryTimer));
 
-window.addEventListener('beforeunload', () => {
+listen('beforeunload', () => {
   teardownSession();
+  agent.disconnect();
   faceDriver.dispose();
-  localAvatar.dispose();
   remoteAvatar.dispose();
   voiceEngine.dispose();
   lobbyScene.dispose();

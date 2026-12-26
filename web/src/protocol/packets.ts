@@ -14,6 +14,20 @@ export const AVATAR_POSE_FACE_PACKET_BYTES = AVATAR_POSE_PACKET_BYTES + AVATAR_F
 export const AVATAR_FLAG_HAS_FACE = 0x01;
 export const AVATAR_FLAG_HAS_EYE_GAZE = 0x02;
 export const AVATAR_FLAG_SPEAKING = 0x04;
+export const AVATAR_FLAG_HAS_HANDS = 0x08;
+
+/** WebXR hand skeleton: wrist + 24 finger joints, in XRHand iteration order. */
+export const HAND_JOINT_COUNT = 25;
+export const HAND_FINGER_JOINT_COUNT = HAND_JOINT_COUNT - 1;
+export const HAND_WRIST_BYTES = 10;
+export const HAND_JOINTS_BYTES = HAND_FINGER_JOINT_COUNT * 3; // 72
+/** Finger joint offsets are int8 in units of 2 mm, expressed in the wrist's local frame. */
+export const HAND_JOINT_UNIT_MM = 2;
+
+export const HANDS_FLAG_LEFT = 0x01;
+export const HANDS_FLAG_RIGHT = 0x02;
+export const HANDS_FLAG_LEFT_JOINTS = 0x04;
+export const HANDS_FLAG_RIGHT_JOINTS = 0x08;
 
 export const BLINK_FLAG_LEFT = 0x01;
 export const BLINK_FLAG_RIGHT = 0x02;
@@ -27,6 +41,23 @@ export type LobbyLayout = 'co-watch' | 'conversational';
 export type QuatTuple = [x: number, y: number, z: number, w: number];
 export type Vec3Tuple = [x: number, y: number, z: number];
 
+export interface WireHand {
+  /** Seat-relative wrist (or controller grip) position in millimetres. */
+  wristPosMm: Vec3Tuple;
+  /** Seat-relative wrist orientation. */
+  wristRotQuat: QuatTuple;
+  /** 24 finger joints × (x, y, z) int8 offsets from the wrist; absent for controller-only hands. */
+  joints?: Int8Array;
+}
+
+export interface WireHands {
+  left?: WireHand;
+  right?: WireHand;
+}
+
+export type ScreenInputAction = 'move' | 'down' | 'up' | 'scroll';
+export type ScreenInputButton = 'left' | 'right' | 'middle';
+
 export interface AvatarPacket {
   peerId: number;
   flags: number;
@@ -37,6 +68,7 @@ export interface AvatarPacket {
   eyeGaze: [yaw: number, pitch: number];
   blinkFlags: number;
   arkit52?: Uint8Array;
+  hands?: WireHands;
 }
 
 export type SignalingMessage =
@@ -86,6 +118,19 @@ export type ControlMessage =
       width: number;
       height: number;
       label?: string;
+      /** True while the sharer accepts `screen_input` from peers for this screen. */
+      remote_control?: boolean;
+    }
+  | {
+      type: 'screen_input';
+      peer_id: number;
+      screen_owner_peer_id: number;
+      action: ScreenInputAction;
+      u: number;
+      v: number;
+      button?: ScreenInputButton;
+      /** Scroll amount in wheel notches (positive scrolls content up), for `action: "scroll"`. */
+      dy?: number;
     }
   | {
       type: 'voice_state';
@@ -214,7 +259,12 @@ export function encodeAvatarPacket(packet: AvatarPacket): Uint8Array {
   if (hasFace && (!packet.arkit52 || packet.arkit52.length !== ARKIT52_COUNT)) {
     throw new Error(`arkit52 must contain exactly ${ARKIT52_COUNT} bytes when has_face flag is set`);
   }
-  const buf = new Uint8Array(hasFace ? AVATAR_POSE_FACE_PACKET_BYTES : AVATAR_POSE_PACKET_BYTES);
+  const hasHands = (packet.flags & AVATAR_FLAG_HAS_HANDS) !== 0;
+  if (hasHands && !packet.hands) {
+    throw new Error('hands must be provided when has_hands flag is set');
+  }
+  const faceEnd = hasFace ? AVATAR_POSE_FACE_PACKET_BYTES : AVATAR_POSE_PACKET_BYTES;
+  const buf = new Uint8Array(faceEnd + (hasHands && packet.hands ? handsBlockBytes(packet.hands) : 0));
   const dv = new DataView(buf.buffer);
   dv.setUint8(0, AVATAR_MAGIC_VER);
   dv.setUint8(1, packet.peerId & 0xff);
@@ -231,7 +281,68 @@ export function encodeAvatarPacket(packet: AvatarPacket): Uint8Array {
   if (hasFace && packet.arkit52) {
     buf.set(packet.arkit52, AVATAR_POSE_PACKET_BYTES);
   }
+  if (hasHands && packet.hands) {
+    writeHandsBlock(dv, buf, faceEnd, packet.hands);
+  }
   return buf;
+}
+
+function handsBlockBytes(hands: Readonly<WireHands>): number {
+  let n = 1;
+  for (const hand of [hands.left, hands.right]) {
+    if (hand) n += HAND_WRIST_BYTES + (hand.joints ? HAND_JOINTS_BYTES : 0);
+  }
+  return n;
+}
+
+function writeHandsBlock(dv: DataView, buf: Uint8Array, start: number, hands: Readonly<WireHands>): void {
+  let flags = 0;
+  if (hands.left) flags |= HANDS_FLAG_LEFT | (hands.left.joints ? HANDS_FLAG_LEFT_JOINTS : 0);
+  if (hands.right) flags |= HANDS_FLAG_RIGHT | (hands.right.joints ? HANDS_FLAG_RIGHT_JOINTS : 0);
+  dv.setUint8(start, flags);
+  let off = start + 1;
+  for (const hand of [hands.left, hands.right]) {
+    if (!hand) continue;
+    for (let i = 0; i < 3; i++) {
+      dv.setInt16(off + i * 2, clamp(Math.round(hand.wristPosMm[i]), -32768, 32767), true);
+    }
+    dv.setUint32(off + 6, encodeSmallestThree(hand.wristRotQuat), true);
+    off += HAND_WRIST_BYTES;
+    if (hand.joints) {
+      if (hand.joints.length !== HAND_JOINTS_BYTES) {
+        throw new Error(`hand joints must contain exactly ${HAND_JOINTS_BYTES} bytes`);
+      }
+      buf.set(new Uint8Array(hand.joints.buffer, hand.joints.byteOffset, HAND_JOINTS_BYTES), off);
+      off += HAND_JOINTS_BYTES;
+    }
+  }
+}
+
+function readHandsBlock(dv: DataView, bytes: Uint8Array, start: number): WireHands | null {
+  if (bytes.byteLength < start + 1) return null;
+  const flags = dv.getUint8(start);
+  let off = start + 1;
+  const hands: WireHands = {};
+  const sides = [
+    ['left', HANDS_FLAG_LEFT, HANDS_FLAG_LEFT_JOINTS],
+    ['right', HANDS_FLAG_RIGHT, HANDS_FLAG_RIGHT_JOINTS],
+  ] as const;
+  for (const [side, presentBit, jointsBit] of sides) {
+    if ((flags & presentBit) === 0) continue;
+    const hasJoints = (flags & jointsBit) !== 0;
+    if (bytes.byteLength < off + HAND_WRIST_BYTES + (hasJoints ? HAND_JOINTS_BYTES : 0)) return null;
+    const hand: WireHand = {
+      wristPosMm: [dv.getInt16(off, true), dv.getInt16(off + 2, true), dv.getInt16(off + 4, true)],
+      wristRotQuat: decodeSmallestThree(dv.getUint32(off + 6, true)),
+    };
+    off += HAND_WRIST_BYTES;
+    if (hasJoints) {
+      hand.joints = new Int8Array(bytes.slice(off, off + HAND_JOINTS_BYTES).buffer);
+      off += HAND_JOINTS_BYTES;
+    }
+    hands[side] = hand;
+  }
+  return hands;
 }
 
 export function decodeAvatarPacket(bytes: Uint8Array): AvatarPacket | null {
@@ -264,6 +375,11 @@ export function decodeAvatarPacket(bytes: Uint8Array): AvatarPacket | null {
   };
   if (hasFace) {
     packet.arkit52 = bytes.slice(AVATAR_POSE_PACKET_BYTES, AVATAR_POSE_FACE_PACKET_BYTES);
+  }
+  if ((flags & AVATAR_FLAG_HAS_HANDS) !== 0) {
+    const hands = readHandsBlock(dv, bytes, hasFace ? AVATAR_POSE_FACE_PACKET_BYTES : AVATAR_POSE_PACKET_BYTES);
+    if (!hands) return null;
+    packet.hands = hands;
   }
   return packet;
 }
@@ -313,7 +429,20 @@ export function isControlMessage(value: unknown): value is ControlMessage {
         typeof v.peer_id === 'number' &&
         typeof v.sharing === 'boolean' &&
         typeof v.width === 'number' &&
-        typeof v.height === 'number'
+        typeof v.height === 'number' &&
+        (v.remote_control === undefined || typeof v.remote_control === 'boolean')
+      );
+    case 'screen_input':
+      return (
+        typeof v.peer_id === 'number' &&
+        typeof v.screen_owner_peer_id === 'number' &&
+        (v.action === 'move' || v.action === 'down' || v.action === 'up' || v.action === 'scroll') &&
+        typeof v.u === 'number' &&
+        Number.isFinite(v.u) &&
+        typeof v.v === 'number' &&
+        Number.isFinite(v.v) &&
+        (v.button === undefined || v.button === 'left' || v.button === 'right' || v.button === 'middle') &&
+        (v.dy === undefined || (typeof v.dy === 'number' && Number.isFinite(v.dy)))
       );
     case 'voice_state':
       return typeof v.peer_id === 'number' && typeof v.muted === 'boolean';

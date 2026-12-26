@@ -41,7 +41,9 @@ Create a **multiplayer VR environment / pre-game lobby** inspired by the calm, l
 
 ### 3.3 Spatial Avatars ("Vision Pro–Like Floating 3D Windows")
 - Inspired by Apple Vision Pro's floating avatars, **simpler than Apple Personas**.
-- **Movement:** Move 1:1 in 3D space when the user moves in the real environment (6DoF head pose). **No joystick locomotion required in v1** (leave room to add later).
+- **Movement:** Move 1:1 in 3D space when the user moves in the real environment (6DoF head pose), anchored so the player always starts on their own seat marker wherever they stand in the play space. **Joystick locomotion (added):** left stick walks, right stick snap-turns; peers see the moved avatar. **Hand tracking (added):** tracked hand skeletons (or controller proxies) are shown locally and to peers.
+- **Desktop control (added):** Point at a shared screen to click/scroll that desktop via the local input agent ([tools/desktop-agent](tools/desktop-agent/README.md)); a friend may only do so while the sharer explicitly opts in.
+- **Live updates (added):** A newly deployed web build is swapped into running pages without dropping the WebRTC connection or the VR session.
 - **Presentation:** Treated as **floating 3D windows / busts** in the lobby (avoiding full-body legs/IK complexity).
 - **Abstracted subsystem for easy tuning (confirmed):** Isolate avatars behind a clean pluggable subsystem (`FaceDriver` → canonical ARKit-52 `FaceFrame` + `AvatarTransport` → `AvatarRenderer`) so visuals and animation can be swapped/tuned later without changing networking or XR code.
 - **Speech-driven mouth & facial muscle animation:**

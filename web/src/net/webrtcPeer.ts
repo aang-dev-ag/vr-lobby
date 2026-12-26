@@ -42,6 +42,23 @@ export interface WebRTCPeerCallbacks {
   onRemoteHello?: (hello: Extract<SignalingMessage, { type: 'hello' }>) => void;
 }
 
+/**
+ * Live connection state passed from one build's WebRTCPeer to the next during a live update.
+ * Only platform objects and plain data: nothing here depends on a particular build's classes.
+ */
+export interface PeerHandoff {
+  pc: RTCPeerConnection | null;
+  avatarDc: RTCDataChannel | null;
+  controlDc: RTCDataChannel | null;
+  voiceSender: RTCRtpSender | null;
+  screenSender: RTCRtpSender | null;
+  localVoiceTrack: MediaStreamTrack | null;
+  localScreenTrack: MediaStreamTrack | null;
+  remoteDescSet: boolean;
+  pendingIce: RTCIceCandidateInit[];
+  iceServers: RTCIceServer[];
+}
+
 export interface WebRTCPeerOptions {
   role: SignalingRole;
   peerId: number;
@@ -49,6 +66,8 @@ export interface WebRTCPeerOptions {
   signaling: SignalingTransport;
   iceServers?: RTCIceServer[];
   callbacks: WebRTCPeerCallbacks;
+  /** Adopt an already-established connection instead of negotiating a new one. */
+  adopt?: PeerHandoff;
 }
 
 function preferH264OnTransceiver(transceiver: RTCRtpTransceiver): void {
@@ -116,6 +135,79 @@ export class WebRTCPeer {
     this.signaling = options.signaling;
     this.iceServers = options.iceServers?.length ? options.iceServers : DEFAULT_ICE_SERVERS;
     this.callbacks = options.callbacks;
+    if (options.adopt) this.adopt(options.adopt);
+  }
+
+  /**
+   * Releases the live connection without closing it so the next build can adopt it.
+   * This instance is inert afterwards.
+   */
+  detach(): PeerHandoff {
+    const handoff: PeerHandoff = {
+      pc: this.pc,
+      avatarDc: this.avatarDc,
+      controlDc: this.controlDc,
+      voiceSender: this.voiceSender,
+      screenSender: this.screenSender,
+      localVoiceTrack: this.localVoiceTrack,
+      localScreenTrack: this.localScreenTrack,
+      remoteDescSet: this.remoteDescSet,
+      pendingIce: this.pendingIce,
+      iceServers: this.iceServers,
+    };
+    if (this.pc) {
+      this.pc.onicecandidate = null;
+      this.pc.onconnectionstatechange = null;
+      this.pc.ondatachannel = null;
+      this.pc.ontrack = null;
+    }
+    for (const dc of [this.avatarDc, this.controlDc]) {
+      if (dc) {
+        dc.onmessage = null;
+        dc.onopen = null;
+      }
+    }
+    if (this.remoteScreenTrack) this.remoteScreenTrack.onended = null;
+    this.pc = null;
+    this.avatarDc = null;
+    this.controlDc = null;
+    this.voiceSender = null;
+    this.screenSender = null;
+    this.remoteScreenTrack = null;
+    this.pendingIce = [];
+    return handoff;
+  }
+
+  private adopt(h: PeerHandoff): void {
+    this.iceServers = h.iceServers?.length ? h.iceServers : this.iceServers;
+    this.localVoiceTrack = h.localVoiceTrack;
+    this.localScreenTrack = h.localScreenTrack;
+    this.voiceSender = h.voiceSender;
+    this.screenSender = h.screenSender;
+    this.pendingIce = h.pendingIce ?? [];
+    this.remoteDescSet = h.remoteDescSet;
+    const pc = h.pc;
+    if (!pc || pc.connectionState === 'closed') return;
+    this.pc = pc;
+    this.bindPeerConnection(pc);
+    if (h.avatarDc) this.bindAvatarChannel(h.avatarDc);
+    if (h.controlDc) this.bindControlChannel(h.controlDc);
+  }
+
+  /**
+   * Replays the adopted connection's current state (connection state, remote tracks) through
+   * the callbacks. Call once the owner is ready to receive them.
+   */
+  announceAdopted(): void {
+    const pc = this.pc;
+    if (!pc) return;
+    this.callbacks.onConnectionState?.(pc.connectionState);
+    for (const tr of pc.getTransceivers()) {
+      const track = tr.receiver.track;
+      const receiving = tr.currentDirection === 'recvonly' || tr.currentDirection === 'sendrecv';
+      if (!track || track.readyState !== 'live' || !receiving) continue;
+      this.deliverRemoteTrack(track, new MediaStream([track]));
+    }
   }
 
   get connectionState(): RTCPeerConnectionState {
@@ -338,6 +430,11 @@ export class WebRTCPeer {
       void this.tuneScreenSender(tr.sender);
     }
 
+    this.bindPeerConnection(pc);
+    return pc;
+  }
+
+  private bindPeerConnection(pc: RTCPeerConnection): void {
     pc.onicecandidate = (ev) => {
       if (!ev.candidate) return;
       void this.sendSignaling({
@@ -362,22 +459,23 @@ export class WebRTCPeer {
     };
 
     pc.ontrack = (ev) => {
-      const stream = ev.streams[0] ?? new MediaStream([ev.track]);
-      if (ev.track.kind === 'audio') {
-        this.callbacks.onRemoteVoiceTrack?.(ev.track, stream);
-      } else if (ev.track.kind === 'video') {
-        this.remoteScreenTrack = ev.track;
-        this.callbacks.onRemoteScreenTrack?.(ev.track, stream);
-        ev.track.onended = () => {
-          if (this.remoteScreenTrack === ev.track) {
-            this.remoteScreenTrack = null;
-            this.callbacks.onRemoteScreenTrack?.(null, null);
-          }
-        };
-      }
+      this.deliverRemoteTrack(ev.track, ev.streams[0] ?? new MediaStream([ev.track]));
     };
+  }
 
-    return pc;
+  private deliverRemoteTrack(track: MediaStreamTrack, stream: MediaStream): void {
+    if (track.kind === 'audio') {
+      this.callbacks.onRemoteVoiceTrack?.(track, stream);
+    } else if (track.kind === 'video') {
+      this.remoteScreenTrack = track;
+      this.callbacks.onRemoteScreenTrack?.(track, stream);
+      track.onended = () => {
+        if (this.remoteScreenTrack === track) {
+          this.remoteScreenTrack = null;
+          this.callbacks.onRemoteScreenTrack?.(null, null);
+        }
+      };
+    }
   }
 
   private setupHostDataChannels(): void {

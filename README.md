@@ -26,7 +26,7 @@ Next: **Milestone 2** — native Steam Frame core (`frame/crates/proto`, `avatar
 # 1. Build tailcat-rs WASM bundle into web/public/tailcat/ (gitignored)
 ./scripts/build-tailcat-wasm.sh
 
-# 2. Install deps, run unit tests (23/23), typecheck, and build static dist/
+# 2. Install deps, run unit tests, typecheck, and build static dist/
 cd web
 pnpm install
 pnpm test
@@ -37,6 +37,14 @@ pnpm typecheck && pnpm build
 # (e.g. over SSH or your remote-forwarding tool of choice).
 pnpm preview
 ```
+
+## Controls, Desktop Control & Live Updates (`web/`)
+
+- **Seat:** you always start on your own seat ring, wherever you physically stand; **Recenter Seat** puts you back.
+- **VR:** left stick walks, right stick snap-turns. Tracked hands (or controllers) are visible to you and your friend.
+- **Flatscreen:** drag to look, WASD / arrows to move, Q/E for height.
+- **Desktop control:** run [`tools/desktop-agent`](tools/desktop-agent/README.md) on the PC whose screen is shared, connect it under **Desktop Control**, then aim at the shared screen: trigger/pinch clicks, grip right-clicks, right stick scrolls. Your friend can only control your screen while you tick **Let friend control my screen**.
+- **Live updates:** every build publishes `version.json`. Open pages poll it and swap the new build in place, keeping the WebRTC connection and VR session (`?autoupdate=0` shows an **Apply Update** button instead). If the swap fails the page falls back to a normal reload.
 
 ## Deploy (GitHub Pages)
 
@@ -55,6 +63,7 @@ One-time repository setup: **Settings → Pages → Build and deployment → Sou
 | `protocol/` | Frozen v1 wire contract (`README.md`, `schema.json`, deterministic `test-vectors.json`) shared by `web/` and `frame/crates/proto` |
 | `scripts/build-tailcat-wasm.sh` | Pinned `spullara/tailcat-rs` WASM build script (`tailcat.js` + `main.wasm` + `main.wasm.gz` → `web/public/tailcat/`) |
 | `web/` | Static TypeScript + Vite + Three.js + Vitest WebGL2/WebXR client (GitHub Pages compatible, `base: './'`) |
+| [`tools/desktop-agent/`](tools/desktop-agent/README.md) | Windows PowerShell helper that turns pointer events from the page into real mouse input (localhost-only, token-protected) |
 | `frame/` | Native Steam Frame Rust workspace (`Dockerfile.dev` `ubuntu:24.04` ARM64, `crates/capture` M0.5 smoke test) |
 | [docs/probes/2026-12-26-m05-steam-ui-capture.md](docs/probes/2026-12-26-m05-steam-ui-capture.md) | M0.5 live awake Steam UI capture & `iris` H.264 verification (`DRI3` UBWC winner vs. `AcquireOverlayView` err 23) |
 | [docs/probes/2026-12-26-steam-frame-probes.md](docs/probes/2026-12-26-steam-frame-probes.md) | Live read-only Steam Frame hardware probes (`SteamOS 0.5.12`, `IVROverlayView`, `DRI3` UBWC, `iris` V4L2, PipeWire AEC, Vulkan/OpenXR) |

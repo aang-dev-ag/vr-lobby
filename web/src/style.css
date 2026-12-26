@@ -293,3 +293,16 @@ button.danger {
 .hint code {
   color: #bae6fd;
 }
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.check input {
+  width: auto;
+  flex: none;
+}

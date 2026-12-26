@@ -1,0 +1,193 @@
+import type { ScreenInputAction, ScreenInputButton } from '../protocol/packets.ts';
+
+export const DEFAULT_AGENT_URL = 'ws://localhost:47800';
+
+export type CaptureSurface = 'window' | 'monitor' | 'browser' | 'unknown';
+
+export interface CaptureTarget {
+  surface: CaptureSurface;
+  /** Native id parsed from the capture track label (the HWND for a Windows window capture). */
+  nativeId: number | null;
+  width: number;
+  height: number;
+}
+
+export interface AgentInput {
+  action: ScreenInputAction;
+  u: number;
+  v: number;
+  button?: ScreenInputButton;
+  dy?: number;
+}
+
+export type AgentState = 'off' | 'connecting' | 'ready' | 'error';
+
+/**
+ * Describes what a getDisplayMedia() track captures so the desktop agent can map screen UVs to
+ * desktop pixels. Chromium labels desktop capture tracks `window:<id>:<n>` / `screen:<id>:<n>`.
+ */
+export function describeCaptureTarget(
+  label: string,
+  settings: { displaySurface?: string; width?: number; height?: number },
+): CaptureTarget {
+  const m = /^(window|screen):(-?\d+):/.exec(label);
+  let surface: CaptureSurface = 'unknown';
+  if (settings.displaySurface === 'window' || settings.displaySurface === 'monitor' || settings.displaySurface === 'browser') {
+    surface = settings.displaySurface;
+  } else if (m) {
+    surface = m[1] === 'window' ? 'window' : 'monitor';
+  }
+  return {
+    surface,
+    nativeId: m ? Number(m[2]) : null,
+    width: settings.width ?? 0,
+    height: settings.height ?? 0,
+  };
+}
+
+const clamp01 = (n: number): number => (n < 0 ? 0 : n > 1 ? 1 : n);
+
+/** Serialises one input event for the agent, clamping everything to safe ranges. */
+export function encodeAgentInput(input: AgentInput): string {
+  const base = { u: clamp01(input.u), v: clamp01(input.v) };
+  switch (input.action) {
+    case 'move':
+      return JSON.stringify({ t: 'move', ...base });
+    case 'down':
+    case 'up':
+      return JSON.stringify({ t: 'button', ...base, button: input.button ?? 'left', down: input.action === 'down' });
+    case 'scroll':
+      return JSON.stringify({ t: 'scroll', ...base, dy: Math.max(-10, Math.min(10, input.dy ?? 0)) });
+  }
+}
+
+/**
+ * WebSocket client for the local desktop input agent (tools/desktop-agent). A web page cannot
+ * synthesise OS input itself, so pointer events aimed at a shared screen are forwarded to this
+ * small helper running on the machine whose desktop is being shared.
+ */
+export class DesktopAgentClient {
+  private ws: WebSocket | null = null;
+  private wanted = false;
+  private url = DEFAULT_AGENT_URL;
+  private token = '';
+  private target: CaptureTarget | null = null;
+  private retryTimer: number | null = null;
+  private _state: AgentState = 'off';
+  private detail = '';
+
+  constructor(private readonly onState: (state: AgentState, detail: string) => void) {}
+
+  get state(): AgentState {
+    return this._state;
+  }
+
+  get ready(): boolean {
+    const t = this.target;
+    if (this._state !== 'ready' || !t) return false;
+    // A window can only be mapped to desktop pixels when its native handle is known; a browser
+    // tab capture cannot be mapped at all.
+    return t.surface === 'monitor' || t.surface === 'unknown' || (t.surface === 'window' && t.nativeId !== null);
+  }
+
+  get enabled(): boolean {
+    return this.wanted;
+  }
+
+  connect(url: string, token: string): void {
+    this.disconnect();
+    this.wanted = true;
+    this.url = url.trim() || DEFAULT_AGENT_URL;
+    this.token = token.trim();
+    this.open();
+  }
+
+  disconnect(): void {
+    this.wanted = false;
+    if (this.retryTimer !== null) window.clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    const ws = this.ws;
+    this.ws = null;
+    if (ws) {
+      ws.onclose = null;
+      ws.onerror = null;
+      ws.onmessage = null;
+      try {
+        ws.close();
+      } catch {
+        // already closed
+      }
+    }
+    this.setState('off', '');
+  }
+
+  /** Tells the agent which window/monitor the shared screen shows (null = not sharing). */
+  setTarget(target: CaptureTarget | null): void {
+    this.target = target;
+    this.sendTarget();
+    this.onState(this._state, this.detail);
+  }
+
+  send(input: AgentInput): void {
+    if (!this.ready || this.ws?.readyState !== WebSocket.OPEN) return;
+    this.ws.send(encodeAgentInput(input));
+  }
+
+  private sendTarget(): void {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    const t = this.target;
+    this.ws.send(
+      JSON.stringify(
+        t
+          ? { t: 'target', surface: t.surface, id: t.nativeId, width: t.width, height: t.height }
+          : { t: 'target', surface: 'none' },
+      ),
+    );
+  }
+
+  private open(): void {
+    let ws: WebSocket;
+    try {
+      const u = new URL(this.url);
+      u.searchParams.set('token', this.token);
+      ws = new WebSocket(u.toString());
+    } catch (err) {
+      this.setState('error', err instanceof Error ? err.message : String(err));
+      return;
+    }
+    this.ws = ws;
+    this.setState('connecting', '');
+    ws.onmessage = (ev) => {
+      if (typeof ev.data !== 'string') return;
+      try {
+        const msg = JSON.parse(ev.data) as { t?: string; message?: string };
+        if (msg.t === 'hello') {
+          this.setState('ready', '');
+          this.sendTarget();
+        } else if (msg.t === 'error') {
+          this.detail = String(msg.message ?? 'agent error');
+          this.onState(this._state, this.detail);
+        }
+      } catch {
+        // ignore malformed agent message
+      }
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      this.setState('error', 'agent not reachable (is it running, and is the token right?)');
+      if (this.wanted) {
+        this.retryTimer = window.setTimeout(() => {
+          this.retryTimer = null;
+          if (this.wanted) this.open();
+        }, 3000);
+      }
+    };
+  }
+
+  private setState(state: AgentState, detail: string): void {
+    this._state = state;
+    this.detail = detail;
+    this.onState(state, detail);
+  }
+}

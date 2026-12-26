@@ -11,7 +11,31 @@ import {
   type QuatTuple,
   type Vec3Tuple,
 } from '../protocol/packets.ts';
+import { wireToHandPose, type HandPose } from '../xr/hands.ts';
 import type { FaceFrame } from './types.ts';
+
+export interface SampledHands {
+  left: HandPose | null;
+  right: HandPose | null;
+}
+
+function lerpHand(a: HandPose | null, b: HandPose | null, t: number): HandPose | null {
+  if (!a || !b) return t >= 0.5 ? b : a;
+  let joints: Float32Array | null = b.joints ?? a.joints;
+  if (a.joints && b.joints) {
+    joints = new Float32Array(a.joints.length);
+    for (let i = 0; i < joints.length; i++) joints[i] = lerp(a.joints[i], b.joints[i], t);
+  }
+  return {
+    wristPos: [
+      lerp(a.wristPos[0], b.wristPos[0], t),
+      lerp(a.wristPos[1], b.wristPos[1], t),
+      lerp(a.wristPos[2], b.wristPos[2], t),
+    ],
+    wristQuat: slerpQuat(a.wristQuat, b.wristQuat, t),
+    joints,
+  };
+}
 
 export interface PoseSnapshot {
   seq: number;
@@ -27,12 +51,15 @@ export interface PoseSnapshot {
   speaking: boolean;
   hasFace: boolean;
   arkit52: Uint8Array | null;
+  hands: SampledHands;
 }
 
 export interface SampledAvatarState {
   posMeters: Vec3Tuple;
   rotQuat: QuatTuple;
   face: FaceFrame;
+  /** Seat-relative hands (same frame as posMeters/rotQuat). */
+  hands: SampledHands;
   extrapolating: boolean;
   stale: boolean;
 }
@@ -185,6 +212,10 @@ export class PoseJitterBuffer {
       speaking: (packet.flags & AVATAR_FLAG_SPEAKING) !== 0,
       hasFace: (packet.flags & AVATAR_FLAG_HAS_FACE) !== 0 && packet.arkit52 !== undefined,
       arkit52: packet.arkit52 ? packet.arkit52.slice() : null,
+      hands: {
+        left: packet.hands?.left ? wireToHandPose(packet.hands.left) : null,
+        right: packet.hands?.right ? wireToHandPose(packet.hands.right) : null,
+      },
     };
     this.snapshots.push(snap);
     if (this.snapshots.length > this.maxSnapshots) {
@@ -241,6 +272,7 @@ export class PoseJitterBuffer {
           posMeters: pos,
           rotQuat: rot,
           face: this.buildFace(latest, null, 0),
+          hands: latest.hands,
           extrapolating: overMs <= this.maxExtrapolateMs,
           stale: overMs > this.maxExtrapolateMs,
         };
@@ -255,6 +287,7 @@ export class PoseJitterBuffer {
       posMeters: [s.posMeters[0], s.posMeters[1], s.posMeters[2]],
       rotQuat: [s.rotQuat[0], s.rotQuat[1], s.rotQuat[2], s.rotQuat[3]],
       face: this.buildFace(s, null, 0),
+      hands: s.hands,
       extrapolating,
       stale,
     };
@@ -269,6 +302,10 @@ export class PoseJitterBuffer {
       ],
       rotQuat: slerpQuat(a.rotQuat, b.rotQuat, t),
       face: this.buildFace(a, b, t),
+      hands: {
+        left: lerpHand(a.hands.left, b.hands.left, t),
+        right: lerpHand(a.hands.right, b.hands.right, t),
+      },
       extrapolating: false,
       stale: false,
     };

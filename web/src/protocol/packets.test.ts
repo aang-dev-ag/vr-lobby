@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import vectors from '../../../protocol/test-vectors.json';
 import { ARKIT52, oculusVisemesToArkit52 } from './arkit52.ts';
 import {
+  AVATAR_FLAG_HAS_FACE,
+  AVATAR_FLAG_HAS_HANDS,
   AVATAR_MAGIC_VER,
+  AVATAR_POSE_PACKET_BYTES,
+  HAND_JOINTS_BYTES,
   decodeAvatarPacket,
   decodeSmallestThree,
   encodeAvatarPacket,
@@ -135,5 +139,110 @@ describe('protocol v1 test vectors', () => {
       }),
     ).toBe(false);
     expect(isControlMessage({ type: 'rtc_signal', signal: { type: 'bye' } })).toBe(false);
+  });
+
+  it('matches hand-tracking packet vectors byte-for-byte', () => {
+    for (const vec of vectors.avatar_hand_packets) {
+      const toHand = (h: { wrist_pos_mm: number[]; wrist_rot_quat: number[]; joints?: number[] } | undefined) =>
+        h && {
+          wristPosMm: h.wrist_pos_mm as [number, number, number],
+          wristRotQuat: h.wrist_rot_quat as QuatTuple,
+          joints: h.joints ? Int8Array.from(h.joints) : undefined,
+        };
+      const hands = vec.decoded.hands as {
+        left?: { wrist_pos_mm: number[]; wrist_rot_quat: number[]; joints?: number[] };
+        right?: { wrist_pos_mm: number[]; wrist_rot_quat: number[]; joints?: number[] };
+      };
+      const encoded = encodeAvatarPacket({
+        peerId: vec.decoded.peer_id,
+        flags: vec.decoded.flags,
+        seq: vec.decoded.seq,
+        mediaTsMs: vec.decoded.media_ts_ms,
+        deltaPosMm: vec.decoded.delta_pos_mm as [number, number, number],
+        deltaRotQuat: vec.decoded.delta_rot_quat as QuatTuple,
+        eyeGaze: vec.decoded.eye_gaze as [number, number],
+        blinkFlags: vec.decoded.blink_flags,
+        hands: { left: toHand(hands.left), right: toHand(hands.right) },
+      });
+      expect(encoded.byteLength, vec.name).toBe(vec.expected_length);
+      expect(bytesToHex(encoded), vec.name).toBe(vec.hex);
+
+      const decoded = decodeAvatarPacket(hexToBytes(vec.hex));
+      expect(decoded, vec.name).not.toBeNull();
+      for (const side of ['left', 'right'] as const) {
+        const want = hands[side];
+        const got = decoded!.hands?.[side];
+        if (!want) {
+          expect(got, `${vec.name} ${side}`).toBeUndefined();
+          continue;
+        }
+        expect(got!.wristPosMm).toEqual(want.wrist_pos_mm);
+        assertQuatClose(got!.wristRotQuat, want.wrist_rot_quat, 0.002);
+        expect(got!.joints ? Array.from(got!.joints) : undefined).toEqual(want.joints);
+      }
+    }
+  });
+
+  it('appends hands after the face block and rejects truncated hand blocks', () => {
+    const joints = new Int8Array(HAND_JOINTS_BYTES).map((_, i) => (i % 2 === 0 ? i - 36 : 36 - i));
+    const encoded = encodeAvatarPacket({
+      peerId: 1,
+      flags: AVATAR_FLAG_HAS_FACE | AVATAR_FLAG_HAS_HANDS,
+      seq: 7,
+      mediaTsMs: 1234,
+      deltaPosMm: [10, -20, 30],
+      deltaRotQuat: [0, 0, 0, 1],
+      eyeGaze: [0, 0],
+      blinkFlags: 0,
+      arkit52: new Uint8Array(52).fill(9),
+      hands: { right: { wristPosMm: [250, -300, -400], wristRotQuat: [0, 0, 0, 1], joints } },
+    });
+    expect(encoded.byteLength).toBe(74 + 1 + 10 + HAND_JOINTS_BYTES);
+    const decoded = decodeAvatarPacket(encoded)!;
+    expect(decoded.arkit52![0]).toBe(9);
+    expect(decoded.hands!.left).toBeUndefined();
+    expect(decoded.hands!.right!.wristPosMm).toEqual([250, -300, -400]);
+    expect(Array.from(decoded.hands!.right!.joints!)).toEqual(Array.from(joints));
+    expect(decodeAvatarPacket(encoded.slice(0, encoded.byteLength - 1))).toBeNull();
+
+    // A v1 packet without the flag still decodes, with no hands.
+    const plain = decodeAvatarPacket(hexToBytes(vectors.avatar_packets[0].hex))!;
+    expect(plain.hands).toBeUndefined();
+    expect(hexToBytes(vectors.avatar_packets[0].hex).byteLength).toBe(AVATAR_POSE_PACKET_BYTES);
+  });
+
+  it('validates screen_input and screen_state.remote_control control messages', () => {
+    expect(
+      isControlMessage({ type: 'screen_input', peer_id: 1, screen_owner_peer_id: 0, action: 'move', u: 0.5, v: 0.25 }),
+    ).toBe(true);
+    expect(
+      isControlMessage({
+        type: 'screen_input',
+        peer_id: 1,
+        screen_owner_peer_id: 0,
+        action: 'down',
+        u: 0.5,
+        v: 0.25,
+        button: 'right',
+      }),
+    ).toBe(true);
+    expect(
+      isControlMessage({ type: 'screen_input', peer_id: 1, screen_owner_peer_id: 0, action: 'scroll', u: 0, v: 1, dy: -2 }),
+    ).toBe(true);
+    expect(
+      isControlMessage({ type: 'screen_input', peer_id: 1, screen_owner_peer_id: 0, action: 'type', u: 0, v: 0 }),
+    ).toBe(false);
+    expect(
+      isControlMessage({ type: 'screen_input', peer_id: 1, screen_owner_peer_id: 0, action: 'down', u: 0, v: 0, button: 'x1' }),
+    ).toBe(false);
+    expect(
+      isControlMessage({ type: 'screen_input', peer_id: 1, screen_owner_peer_id: 0, action: 'move', u: 'NaN', v: 0 }),
+    ).toBe(false);
+    expect(
+      isControlMessage({ type: 'screen_state', peer_id: 0, sharing: true, width: 1920, height: 1080, remote_control: true }),
+    ).toBe(true);
+    expect(
+      isControlMessage({ type: 'screen_state', peer_id: 0, sharing: true, width: 1920, height: 1080, remote_control: 'yes' }),
+    ).toBe(false);
   });
 });

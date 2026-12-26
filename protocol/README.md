@@ -37,7 +37,8 @@ Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no len
 |---|---|---|---|
 | `peer_info` | `peer_id`, `display_name`, `platform` (`"web" \| "steam-frame"`) | `seat_index` | Roster/metadata sync & updates |
 | `layout_change` | `layout` (`"co-watch" \| "conversational"`) | — | Synchronized `SpatialTemplate` preset |
-| `screen_state` | `peer_id`, `sharing` (`boolean`), `width`, `height` | `label` | Active Steam/window video share state |
+| `screen_state` | `peer_id`, `sharing` (`boolean`), `width`, `height` | `label`, `remote_control` (`boolean`) | Active Steam/window video share state. `remote_control: true` means the sharer currently accepts `screen_input` for this screen (explicit opt-in, default absent/`false`) |
+| `screen_input` | `peer_id`, `screen_owner_peer_id`, `action` (`"move" \| "down" \| "up" \| "scroll"`), `u` (`0..1`), `v` (`0..1`) | `button` (`"left" \| "right" \| "middle"`, for `down`/`up`), `dy` (wheel notches, positive scrolls content up, for `scroll`) | Pointer input aimed at a shared screen, sent to its owner. The owner **must ignore it** unless it has opted in and advertised `remote_control: true`; it then injects the input into its own desktop |
 | `voice_state` | `peer_id`, `muted` (`boolean`) | `handoff_reason`, `game_name` | Mic mute or Steam Frame per-game voice handoff |
 | `pointer` | `peer_id`, `visible` (`boolean`), `u` (`0..1`), `v` (`0..1`), `screen_owner_peer_id` | — | Laser cursor UV on a shared virtual screen |
 | `rtc_signal` | `signal` (`SignalingSdp \| SignalingIce`) | — | In-band WebRTC renegotiation (`sdp`/`ice`) over `"control"` DC once open, surviving idle Tailcat DERP timeouts |
@@ -56,10 +57,11 @@ Offset  Size  Field           Type        Encoding
 2       1     flags           u8          bit 0 (0x01): has_face (52 B face block follows)
                                           bit 1 (0x02): has_eye_gaze (eye_gaze is live/tracked)
                                           bit 2 (0x04): speaking (active speech gate)
-                                          bits 3..7: reserved (must be 0 in v1)
+                                          bit 3 (0x08): has_hands (hands block follows the face block)
+                                          bits 4..7: reserved (must be 0 in v1)
 3       2     seq             u16 LE      Wrapping sequence number (0..65535)
 5       4     media_ts_ms     u32 LE      Sender monotonic media clock in ms (wrapping)
-9       6     delta_pos_mm    [i16; 3] LE Local [x, y, z] delta in mm relative to seat anchor (±32.767 m)
+9       6     delta_pos_mm    [i16; 3] LE Head [x, y, z] in mm relative to the sender's seat anchor (±32.767 m)
 15      4     delta_rot_s3    u32 LE      Smallest-three unit quaternion (see below)
 19      2     eye_gaze        [i8; 2]     [yaw, pitch], [-127..127] mapped linearly to [-60°, +60°]
 21      1     blink_flags     u8          bit 0 (0x01): left_blink
@@ -67,10 +69,29 @@ Offset  Size  Field           Type        Encoding
                                           bits 2..7: openness (0..63, mapped linearly to 0.0..1.0)
 --- Optional (present iff flags & 0x01 != 0) ---
 22      52    arkit52         [u8; 52]    Canonical Apple ARKit-52 weights (0..255 → 0.0..1.0)
+--- Optional (present iff flags & 0x08 != 0), immediately after the pose (or face) block ---
++0      1     hand_flags      u8          bit 0 (0x01): left hand present
+                                          bit 1 (0x02): right hand present
+                                          bit 2 (0x04): left hand has finger joints
+                                          bit 3 (0x08): right hand has finger joints
+--- then, for each present hand (left first, then right) ---
++0      6     wrist_pos_mm    [i16; 3] LE Wrist (or controller grip) position in mm, same seat-relative frame as delta_pos_mm
++6      4     wrist_rot_s3    u32 LE      Smallest-three unit quaternion, same frame as delta_rot_s3
+--- then, iff that hand's "has finger joints" bit is set ---
++10     72    joints          [i8; 72]    24 finger joints × [x, y, z] in units of 2 mm, relative to the wrist,
+                                          expressed in the wrist's own frame. Joint order is the WebXR XRHand
+                                          order without the wrist: thumb (4), index (5), middle (5), ring (5), pinky (5)
 ```
+
+`delta_pos_mm` / `delta_rot_s3` are the sender's **true head pose in its seat's frame** (`world = seat ∘ delta`): the
+sender renders its own view from exactly this pose, so it includes joystick locomotion and snap turns and is **not**
+clamped to a personal bubble. Senders keep within `±8 m` of their seat. A hand without the joints block is a controller
+(render a simple proxy); a hand with it is a tracked skeleton.
 
 - **Pose-only packet size:** `3 + 19 = 22 bytes` (~`0.66 KB/s` @ 30 Hz)
 - **Pose + face packet size:** `3 + 19 + 52 = 74 bytes` (~`2.22 KB/s` @ 30 Hz)
+- **Hands block size:** `1 + 10` per controller hand or `1 + 82` per tracked hand; both tracked hands add `165 bytes` (max packet `239 bytes`)
+- Receivers that predate `has_hands` ignore the trailing block (they only require a minimum length).
 - Receivers must drop packets with invalid `magic_ver !== 0xA1`, truncated length, or out-of-order `seq`.
 
 ### Smallest-Three Quaternion (`delta_rot_s3: u32`)

@@ -31,8 +31,14 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
   private readonly mouthAnchor = new THREE.Object3D();
   private readonly nameplateCanvas: HTMLCanvasElement;
   private readonly nameplateTex: THREE.CanvasTexture;
+  /** Neck, shoulders and halo ring: stays level and only turns with the head's facing direction. */
+  private readonly bodyGroup = new THREE.Group();
+  private readonly headForward = new THREE.Vector3();
+  private bodyYaw = 0;
   private lastLabel = '';
   private lastMuted = false;
+  private lastSpeaking = false;
+  private speakingHoldSec = 0;
 
   // Critically-damped-like smoothing states
   private smoothJaw = 0;
@@ -75,9 +81,11 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     skull.position.set(0, 0.025, 0.005);
     this.headGroup.add(skull);
 
-    // Subtle voxel cap / visor crest for silhouette readability.
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.205, 0.045, 0.22), shellMat);
-    cap.position.set(0, 0.115, 0.01);
+    // Subtle voxel cap / hair for silhouette readability. It overhangs the skull on every side
+    // (front included) and sits above the brow line, so no face is coplanar with the forehead —
+    // coplanar faces z-fight, which showed up as flickering between forehead and hair.
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.206, 0.05, 0.226), shellMat);
+    cap.position.set(0, 0.125, 0.005);
     this.headGroup.add(cap);
 
     // Nose wedge.
@@ -148,7 +156,8 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     });
     const neck = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.075, 0.082), neckMat);
     neck.position.set(0, -0.125, 0.01);
-    this.object.add(neck);
+    this.bodyGroup.add(neck);
+    this.object.add(this.bodyGroup);
 
     const shoulderTopMat = new THREE.MeshStandardMaterial({
       color: opts.accentColor,
@@ -159,7 +168,7 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     });
     const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.11, 0.16), shoulderTopMat);
     shoulders.position.set(0, -0.215, 0.015);
-    this.object.add(shoulders);
+    this.bodyGroup.add(shoulders);
 
     const shoulderFadeMat = new THREE.MeshStandardMaterial({
       color: opts.accentColor,
@@ -170,7 +179,7 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     });
     const shoulderFade = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.075, 0.145), shoulderFadeMat);
     shoulderFade.position.set(0, -0.305, 0.015);
-    this.object.add(shoulderFade);
+    this.bodyGroup.add(shoulderFade);
 
     // Speaking halo ring framing the floating bust.
     this.haloMat = new THREE.MeshBasicMaterial({
@@ -182,7 +191,7 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     });
     this.haloMesh = new THREE.Mesh(new THREE.RingGeometry(0.245, 0.268, 48), this.haloMat);
     this.haloMesh.position.set(0, -0.025, 0.03);
-    this.object.add(this.haloMesh);
+    this.bodyGroup.add(this.haloMesh);
 
     // Crisp canvas nameplate above head.
     this.nameplateCanvas = document.createElement('canvas');
@@ -190,17 +199,32 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     this.nameplateCanvas.height = 96;
     this.nameplateTex = new THREE.CanvasTexture(this.nameplateCanvas);
     this.nameplateTex.colorSpace = THREE.SRGBColorSpace;
-    const plateMat = new THREE.SpriteMaterial({
+    // A world-upright billboard rather than a Sprite: a Sprite copies the viewer camera's full
+    // orientation, so it rolled and pitched whenever the viewer tilted their own head. This
+    // plate only yaws about the vertical axis to face the viewer and otherwise stays level.
+    const plateMat = new THREE.MeshBasicMaterial({
       map: this.nameplateTex,
       transparent: true,
       depthWrite: false,
+      toneMapped: false,
     });
-    const plate = new THREE.Sprite(plateMat);
-    plate.scale.set(0.46, 0.086, 1);
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.086), plateMat);
     plate.position.set(0, 0.27, 0);
+    plate.renderOrder = 5;
+    const plateWorld = new THREE.Vector3();
+    const viewerWorld = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    const unitScale = new THREE.Vector3(1, 1, 1);
+    const plateQuat = new THREE.Quaternion();
+    plate.onBeforeRender = (_renderer, _scene, camera) => {
+      plateWorld.setFromMatrixPosition(plate.matrixWorld);
+      viewerWorld.setFromMatrixPosition(camera.matrixWorld);
+      plateQuat.setFromAxisAngle(up, Math.atan2(viewerWorld.x - plateWorld.x, viewerWorld.z - plateWorld.z));
+      plate.matrixWorld.compose(plateWorld, plateQuat, unitScale);
+    };
     this.object.add(plate);
 
-    this.drawNameplate(opts.displayName, false);
+    this.drawNameplate(opts.displayName, false, false);
     if (opts.isLocal) {
       // Hide local bust in first-person headset view by default; scene toggles it if desired.
       this.object.visible = false;
@@ -222,6 +246,16 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
       state.pose.quaternion[2],
       state.pose.quaternion[3],
     );
+
+    // The body follows where the head faces (yaw only), easing so quick glances don't whip the
+    // shoulders around; head pitch and roll never tilt the shoulders, ring or name badge.
+    this.headForward.set(0, 0, -1).applyQuaternion(this.headGroup.quaternion);
+    if (Math.hypot(this.headForward.x, this.headForward.z) > 0.2) {
+      const targetYaw = Math.atan2(-this.headForward.x, -this.headForward.z);
+      const diff = Math.atan2(Math.sin(targetYaw - this.bodyYaw), Math.cos(targetYaw - this.bodyYaw));
+      this.bodyYaw += diff * (1 - Math.exp(-dt / 0.18));
+    }
+    this.bodyGroup.rotation.set(0, this.bodyYaw, 0);
 
     const w = state.face.arkit52;
     const jawTarget = w[ARKIT52.jawOpen] / 255;
@@ -274,14 +308,20 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     const haloScale = 1 + (state.muted ? 0 : state.face.rms * 0.09);
     this.haloMesh.scale.set(haloScale, haloScale, 1);
 
-    if (state.displayName !== this.lastLabel || state.muted !== this.lastMuted) {
-      this.drawNameplate(state.displayName, state.muted);
+    // Hold the "speaking" badge highlight briefly so it doesn't flicker between words.
+    if (state.face.speaking && !state.muted) this.speakingHoldSec = 0.35;
+    else this.speakingHoldSec = Math.max(0, this.speakingHoldSec - dt);
+    const speaking = this.speakingHoldSec > 0 && !state.muted;
+
+    if (state.displayName !== this.lastLabel || state.muted !== this.lastMuted || speaking !== this.lastSpeaking) {
+      this.drawNameplate(state.displayName, state.muted, speaking);
     }
   }
 
-  private drawNameplate(label: string, muted: boolean): void {
+  private drawNameplate(label: string, muted: boolean, speaking: boolean): void {
     this.lastLabel = label;
     this.lastMuted = muted;
+    this.lastSpeaking = speaking;
     const ctx = this.nameplateCanvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, this.nameplateCanvas.width, this.nameplateCanvas.height);
@@ -291,9 +331,19 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     ctx.beginPath();
     ctx.roundRect(48, 12, 416, 72, 36);
     ctx.fill();
-    ctx.strokeStyle = muted ? 'rgba(248, 113, 113, 0.7)' : 'rgba(125, 211, 252, 0.5)';
-    ctx.lineWidth = 3;
-    ctx.stroke();
+    if (speaking) {
+      // Lit border while this person is talking.
+      ctx.shadowColor = 'rgba(74, 222, 128, 0.95)';
+      ctx.shadowBlur = 12;
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    } else {
+      ctx.strokeStyle = muted ? 'rgba(248, 113, 113, 0.7)' : 'rgba(125, 211, 252, 0.5)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
 
     ctx.font = '600 32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
@@ -314,8 +364,6 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
         } else {
           child.material.dispose();
         }
-      } else if (child instanceof THREE.Sprite) {
-        child.material.dispose();
       }
     });
   }

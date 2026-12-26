@@ -250,6 +250,179 @@
       }
     }
   ],
+  "avatar_hand_packets": [
+    {
+      "name": "pose_with_left_controller_hand_no_joints",
+      "hex": "a100082c01905f0100dc0588ff42f5000208e00000fc0106ffa2fed4fe000208e0",
+      "expected_length": 33,
+      "decoded": {
+        "peer_id": 0,
+        "flags": 8,
+        "seq": 300,
+        "media_ts_ms": 90000,
+        "delta_pos_mm": [
+          1500,
+          -120,
+          -2750
+        ],
+        "delta_rot_quat": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "eye_gaze": [
+          0,
+          0
+        ],
+        "blink_flags": 252,
+        "hands": {
+          "left": {
+            "wrist_pos_mm": [
+              -250,
+              -350,
+              -300
+            ],
+            "wrist_rot_quat": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "pose_with_both_hands_right_has_joints",
+      "hex": "a101082d01b15f0100000000000000000208e00000fc0b38ffd4fe06ff00020820c800d4fe06ff000208e081888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c73",
+      "expected_length": 115,
+      "decoded": {
+        "peer_id": 1,
+        "flags": 8,
+        "seq": 301,
+        "media_ts_ms": 90033,
+        "delta_pos_mm": [
+          0,
+          0,
+          0
+        ],
+        "delta_rot_quat": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "eye_gaze": [
+          0,
+          0
+        ],
+        "blink_flags": 252,
+        "hands": {
+          "left": {
+            "wrist_pos_mm": [
+              -200,
+              -300,
+              -250
+            ],
+            "wrist_rot_quat": [
+              1,
+              0,
+              0,
+              0
+            ]
+          },
+          "right": {
+            "wrist_pos_mm": [
+              200,
+              -300,
+              -250
+            ],
+            "wrist_rot_quat": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "joints": [
+              -127,
+              -120,
+              -113,
+              -106,
+              -99,
+              -92,
+              -85,
+              -78,
+              -71,
+              -64,
+              -57,
+              -50,
+              -43,
+              -36,
+              -29,
+              -22,
+              -15,
+              -8,
+              -1,
+              6,
+              13,
+              20,
+              27,
+              34,
+              41,
+              48,
+              55,
+              62,
+              69,
+              76,
+              83,
+              90,
+              97,
+              104,
+              111,
+              118,
+              125,
+              -123,
+              -116,
+              -109,
+              -102,
+              -95,
+              -88,
+              -81,
+              -74,
+              -67,
+              -60,
+              -53,
+              -46,
+              -39,
+              -32,
+              -25,
+              -18,
+              -11,
+              -4,
+              3,
+              10,
+              17,
+              24,
+              31,
+              38,
+              45,
+              52,
+              59,
+              66,
+              73,
+              80,
+              87,
+              94,
+              101,
+              108,
+              115
+            ]
+          }
+        }
+      }
+    }
+  ],
   "sequence_ordering": [
     {
       "candidate": 1,

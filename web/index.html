@@ -48,7 +48,20 @@
         <button id="btn-layout">Layout: Co-Watch</button>
         <button id="btn-recenter">Recenter Seat</button>
         <button id="btn-enter-vr">Enter VR</button>
+        <button id="btn-control-toggle">Desktop Control</button>
         <button id="btn-turn-toggle">TURN Config</button>
+        <button id="btn-update" class="primary hidden">Apply Update</button>
+      </div>
+
+      <div id="control-drawer" class="turn-drawer hidden">
+        <input id="agent-url" type="text" placeholder="ws://localhost:47800" title="Desktop agent address (tools/desktop-agent)" />
+        <input id="agent-token" type="password" placeholder="Agent token (printed by the agent)" autocomplete="off" />
+        <button id="btn-agent-connect">Connect Agent</button>
+        <label class="check" title="Let your friend click and scroll on the screen you are sharing">
+          <input id="allow-remote-control" type="checkbox" />
+          <span>Let friend control my screen</span>
+        </label>
+        <span id="agent-status" class="status">Agent: off</span>
       </div>
 
       <div id="turn-drawer" class="turn-drawer hidden">
@@ -63,7 +76,7 @@
       </div>
 
       <div class="hint">
-        Flatscreen preview: drag to look · WASD / Arrow keys to move · Q/E height · SteamVR Desktop View preserves VR session across <code>visible-blurred</code>
+        Flatscreen: drag to look · WASD / Arrow keys to move · Q/E height · VR: left stick moves, right stick snap-turns · aim at a screen and pull the trigger (or pinch) to click, grip to right-click, right stick up/down to scroll · <span id="build-label"></span>
       </div>
     </div>
 

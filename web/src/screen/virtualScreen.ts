@@ -70,6 +70,10 @@ export class VirtualScreen {
   private usingUnderlay = false;
   private sourceWidth = 1920;
   private sourceHeight = 1080;
+  private readonly tmpMat = new THREE.Matrix4();
+  private readonly tmpPos = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpScale = new THREE.Vector3();
 
   constructor(options: VirtualScreenOptions) {
     this.label = options.label;
@@ -242,6 +246,7 @@ export class VirtualScreen {
   tryCreateXRLayer(
     binding: XRWebGLBinding | null,
     refSpace: XRReferenceSpace | null,
+    refFromWorld?: THREE.Matrix4,
   ): XRLayer | null {
     const ext = binding as unknown as WebXRWebGLBindingExt | null;
     if (!ext?.createQuadLayer || !refSpace) {
@@ -249,12 +254,7 @@ export class VirtualScreen {
       return null;
     }
 
-    const pos = this.group.position;
-    const quat = this.group.quaternion;
-    const transform = new XRRigidTransform(
-      { x: pos.x, y: pos.y, z: pos.z, w: 1 },
-      { x: quat.x, y: quat.y, z: quat.z, w: quat.w },
-    );
+    const transform = this.layerTransform(refFromWorld);
 
     const halfExtents = quadLayerHalfExtents(this.widthM, this.heightM);
     try {
@@ -289,14 +289,42 @@ export class VirtualScreen {
     this.screenMesh.material = this.hasStream ? this.fallbackMat : this.placeholderMat;
   }
 
-  syncXRLayerTransform(): void {
-    if (!this.xrLayer || typeof XRRigidTransform === 'undefined') return;
-    const pos = this.group.position;
-    const quat = this.group.quaternion;
-    this.xrLayer.transform = new XRRigidTransform(
-      { x: pos.x, y: pos.y, z: pos.z, w: 1 },
-      { x: quat.x, y: quat.y, z: quat.z, w: quat.w },
+  /**
+   * Screen pose in the XR reference space. The play-space rig offsets the reference space from
+   * lobby world coordinates, so the layer must be placed with the inverse rig transform.
+   */
+  private layerTransform(refFromWorld?: THREE.Matrix4): XRRigidTransform {
+    this.group.updateMatrixWorld(true);
+    this.tmpMat.copy(this.group.matrixWorld);
+    if (refFromWorld) this.tmpMat.premultiply(refFromWorld);
+    this.tmpMat.decompose(this.tmpPos, this.tmpQuat, this.tmpScale);
+    return new XRRigidTransform(
+      { x: this.tmpPos.x, y: this.tmpPos.y, z: this.tmpPos.z, w: 1 },
+      { x: this.tmpQuat.x, y: this.tmpQuat.y, z: this.tmpQuat.z, w: this.tmpQuat.w },
     );
+  }
+
+  syncXRLayerTransform(refFromWorld?: THREE.Matrix4): void {
+    if (!this.xrLayer || typeof XRRigidTransform === 'undefined') return;
+    this.xrLayer.transform = this.layerTransform(refFromWorld);
+  }
+
+  /**
+   * Intersects a world-space ray with the screen surface. Returns the hit in screen UV
+   * (u right, v down, both 0..1) and the distance along the ray, or null on a miss.
+   */
+  intersectRay(origin: THREE.Vector3, direction: THREE.Vector3): { u: number; v: number; distance: number } | null {
+    this.group.updateMatrixWorld(true);
+    this.tmpMat.copy(this.group.matrixWorld).invert();
+    const o = this.tmpPos.copy(origin).applyMatrix4(this.tmpMat);
+    const d = this.tmpScale.copy(direction).transformDirection(this.tmpMat);
+    // Only the front face (+Z) is interactive.
+    if (d.z > -1e-5 || o.z <= 0) return null;
+    const t = -o.z / d.z;
+    const x = o.x + d.x * t;
+    const y = o.y + d.y * t;
+    if (Math.abs(x) > this.widthM / 2 || Math.abs(y) > this.heightM / 2) return null;
+    return { u: x / this.widthM + 0.5, v: 0.5 - y / this.heightM, distance: t };
   }
 
   /**
