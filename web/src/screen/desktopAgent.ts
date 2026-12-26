@@ -1,4 +1,5 @@
-import type { ScreenInputAction, ScreenInputButton } from '../protocol/packets.ts';
+export type ScreenInputAction = 'move' | 'down' | 'up' | 'scroll';
+export type ScreenInputButton = 'left' | 'right' | 'middle';
 
 export const DEFAULT_AGENT_URL = 'ws://localhost:47800';
 

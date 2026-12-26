@@ -55,8 +55,6 @@ export interface WireHands {
   right?: WireHand;
 }
 
-export type ScreenInputAction = 'move' | 'down' | 'up' | 'scroll';
-export type ScreenInputButton = 'left' | 'right' | 'middle';
 
 export interface AvatarPacket {
   peerId: number;
@@ -118,19 +116,6 @@ export type ControlMessage =
       width: number;
       height: number;
       label?: string;
-      /** True while the sharer accepts `screen_input` from peers for this screen. */
-      remote_control?: boolean;
-    }
-  | {
-      type: 'screen_input';
-      peer_id: number;
-      screen_owner_peer_id: number;
-      action: ScreenInputAction;
-      u: number;
-      v: number;
-      button?: ScreenInputButton;
-      /** Scroll amount in wheel notches (positive scrolls content up), for `action: "scroll"`. */
-      dy?: number;
     }
   | {
       type: 'voice_state';
@@ -429,20 +414,7 @@ export function isControlMessage(value: unknown): value is ControlMessage {
         typeof v.peer_id === 'number' &&
         typeof v.sharing === 'boolean' &&
         typeof v.width === 'number' &&
-        typeof v.height === 'number' &&
-        (v.remote_control === undefined || typeof v.remote_control === 'boolean')
-      );
-    case 'screen_input':
-      return (
-        typeof v.peer_id === 'number' &&
-        typeof v.screen_owner_peer_id === 'number' &&
-        (v.action === 'move' || v.action === 'down' || v.action === 'up' || v.action === 'scroll') &&
-        typeof v.u === 'number' &&
-        Number.isFinite(v.u) &&
-        typeof v.v === 'number' &&
-        Number.isFinite(v.v) &&
-        (v.button === undefined || v.button === 'left' || v.button === 'right' || v.button === 'middle') &&
-        (v.dy === undefined || (typeof v.dy === 'number' && Number.isFinite(v.dy)))
+        typeof v.height === 'number'
       );
     case 'voice_state':
       return typeof v.peer_id === 'number' && typeof v.muted === 'boolean';

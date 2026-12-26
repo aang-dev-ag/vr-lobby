@@ -5,8 +5,8 @@
 .DESCRIPTION
   A web page cannot move the mouse. This small local helper accepts pointer events from the
   vr-lobby page (over a WebSocket on localhost only) and injects them as real mouse input, so
-  you can click and scroll the window or monitor you are sharing from inside VR - and, only if
-  you tick "Let friend control my screen" in the page, so can your friend.
+  you can click and scroll the window or monitor you are sharing from inside VR. Only your
+  own page talks to it: a friend in the lobby cannot control your desktop.
 
   Works with the built-in Windows PowerShell 5.1 or PowerShell 7. Nothing to install.
 

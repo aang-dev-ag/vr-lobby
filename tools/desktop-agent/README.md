@@ -30,8 +30,8 @@ It prints a token. In the lobby page open **Desktop Control**, paste the token, 
   (hold to drag), grip = right click, right stick up/down = scroll.
 - **Flatscreen:** click, right-click and scroll directly on a controllable screen. Dragging
   anywhere else still looks around.
-- **Your friend** can only drive your screen while **Let friend control my screen** is ticked
-  on *your* page. It is off by default, and unticking it takes effect immediately.
+- **Only you** can control your screen. Your friend sees it and can point at it, but their
+  clicks are never sent to your PC.
 
 Pointer only: the keyboard is not forwarded.
 

@@ -37,8 +37,7 @@ Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no len
 |---|---|---|---|
 | `peer_info` | `peer_id`, `display_name`, `platform` (`"web" \| "steam-frame"`) | `seat_index` | Roster/metadata sync & updates |
 | `layout_change` | `layout` (`"co-watch" \| "conversational"`) | — | Synchronized `SpatialTemplate` preset |
-| `screen_state` | `peer_id`, `sharing` (`boolean`), `width`, `height` | `label`, `remote_control` (`boolean`) | Active Steam/window video share state. `remote_control: true` means the sharer currently accepts `screen_input` for this screen (explicit opt-in, default absent/`false`) |
-| `screen_input` | `peer_id`, `screen_owner_peer_id`, `action` (`"move" \| "down" \| "up" \| "scroll"`), `u` (`0..1`), `v` (`0..1`) | `button` (`"left" \| "right" \| "middle"`, for `down`/`up`), `dy` (wheel notches, positive scrolls content up, for `scroll`) | Pointer input aimed at a shared screen, sent to its owner. The owner **must ignore it** unless it has opted in and advertised `remote_control: true`; it then injects the input into its own desktop |
+| `screen_state` | `peer_id`, `sharing` (`boolean`), `width`, `height` | `label` | Active Steam/window video share state. |
 | `voice_state` | `peer_id`, `muted` (`boolean`) | `handoff_reason`, `game_name` | Mic mute or Steam Frame per-game voice handoff |
 | `pointer` | `peer_id`, `visible` (`boolean`), `u` (`0..1`), `v` (`0..1`), `screen_owner_peer_id` | — | Laser cursor UV on a shared virtual screen |
 | `rtc_signal` | `signal` (`SignalingSdp \| SignalingIce`) | — | In-band WebRTC renegotiation (`sdp`/`ice`) over `"control"` DC once open, surviving idle Tailcat DERP timeouts |

@@ -210,39 +210,4 @@ describe('protocol v1 test vectors', () => {
     expect(plain.hands).toBeUndefined();
     expect(hexToBytes(vectors.avatar_packets[0].hex).byteLength).toBe(AVATAR_POSE_PACKET_BYTES);
   });
-
-  it('validates screen_input and screen_state.remote_control control messages', () => {
-    expect(
-      isControlMessage({ type: 'screen_input', peer_id: 1, screen_owner_peer_id: 0, action: 'move', u: 0.5, v: 0.25 }),
-    ).toBe(true);
-    expect(
-      isControlMessage({
-        type: 'screen_input',
-        peer_id: 1,
-        screen_owner_peer_id: 0,
-        action: 'down',
-        u: 0.5,
-        v: 0.25,
-        button: 'right',
-      }),
-    ).toBe(true);
-    expect(
-      isControlMessage({ type: 'screen_input', peer_id: 1, screen_owner_peer_id: 0, action: 'scroll', u: 0, v: 1, dy: -2 }),
-    ).toBe(true);
-    expect(
-      isControlMessage({ type: 'screen_input', peer_id: 1, screen_owner_peer_id: 0, action: 'type', u: 0, v: 0 }),
-    ).toBe(false);
-    expect(
-      isControlMessage({ type: 'screen_input', peer_id: 1, screen_owner_peer_id: 0, action: 'down', u: 0, v: 0, button: 'x1' }),
-    ).toBe(false);
-    expect(
-      isControlMessage({ type: 'screen_input', peer_id: 1, screen_owner_peer_id: 0, action: 'move', u: 'NaN', v: 0 }),
-    ).toBe(false);
-    expect(
-      isControlMessage({ type: 'screen_state', peer_id: 0, sharing: true, width: 1920, height: 1080, remote_control: true }),
-    ).toBe(true);
-    expect(
-      isControlMessage({ type: 'screen_state', peer_id: 0, sharing: true, width: 1920, height: 1080, remote_control: 'yes' }),
-    ).toBe(false);
-  });
 });

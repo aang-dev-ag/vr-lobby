@@ -40,12 +40,12 @@ pnpm preview
 
 ## Controls, Desktop Control & Live Updates (`web/`)
 
-- **Screens:** each screen has one fixed place in the room for both players — the host's on the left, the guest's on the right, each directly in front of its owner. A strip under a shared screen says whether clicks reach that desktop (green) or it is pointer-only and what is missing (amber).
+- **Screens:** each screen has one fixed place in the room for both players — the host's on the left, the guest's on the right, each directly in front of its owner. A strip under a shared screen says whether your clicks reach your desktop (green), what is missing (amber), or that a friend's screen is view-only.
 - **Nickname:** the name you type is remembered in this browser and prefilled next time.
 - **Seat & height:** you always start on your own seat, wherever you physically stand. **Recalibrate Height / Seat** (button, `R` key, or clicking a thumbstick in VR) makes your current head height and position the seat again — use it after putting the headset on or sitting down.
 - **VR:** left stick walks, right stick snap-turns. Tracked hands (or controllers) are visible to you and your friend.
 - **Flatscreen:** drag to look, WASD / arrows to move, Q/E for height.
-- **Desktop control:** run [`tools/desktop-agent`](tools/desktop-agent/README.md) on the PC whose screen is shared, connect it under **Desktop Control**, then aim at the shared screen: trigger/pinch clicks, grip right-clicks, right stick scrolls. Your friend can only control your screen while you tick **Let friend control my screen**.
+- **Desktop control:** run [`tools/desktop-agent`](tools/desktop-agent/README.md) on the PC whose screen is shared, connect it under **Desktop Control**, then aim at the shared screen: trigger/pinch clicks, grip right-clicks, right stick scrolls. Each player controls only their own shared screen; a friend's screen is view-only (you can point at it, not click).
 - **Live updates:** every build publishes `version.json`. Open pages poll it and swap the new build in place, keeping the WebRTC connection and VR session (`?autoupdate=0` shows an **Apply Update** button instead). If the swap fails the page falls back to a normal reload.
 
 ## Deploy (GitHub Pages)

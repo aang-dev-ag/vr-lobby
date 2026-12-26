@@ -58,7 +58,6 @@ interface AppHandoff {
     micMuted: boolean;
     layout: LobbyLayout;
     avatarSeq: number;
-    remoteScreenControllable: boolean;
     agentWanted: boolean;
     statusText: string;
   };
@@ -146,7 +145,6 @@ const turnPassInput = $<HTMLInputElement>('turn-pass');
 const agentUrlInput = $<HTMLInputElement>('agent-url');
 const agentTokenInput = $<HTMLInputElement>('agent-token');
 const btnAgentConnect = $<HTMLButtonElement>('btn-agent-connect');
-const allowRemoteControlInput = $<HTMLInputElement>('allow-remote-control');
 const agentStatus = $<HTMLSpanElement>('agent-status');
 const inviteRow = $<HTMLDivElement>('invite-row');
 const inviteInput = $<HTMLInputElement>('invite-input');
@@ -168,8 +166,6 @@ let remoteDisplayName = handoff?.state.remoteDisplayName ?? 'Friend';
 let remoteMuted = handoff?.state.remoteMuted ?? false;
 let micMuted = handoff?.state.micMuted ?? false;
 let layout: LobbyLayout = handoff?.state.layout ?? 'co-watch';
-/** The friend's shared screen currently accepts our `screen_input`. */
-let remoteScreenControllable = handoff?.state.remoteScreenControllable ?? false;
 let remoteSharing = false;
 
 let signaling: SignalingTransport | null = handoff?.signaling ?? null;
@@ -205,7 +201,6 @@ let latestRemoteFace = createNeutralFaceFrame(0);
 
 const AGENT_URL_KEY = 'vr-lobby.agentUrl';
 const AGENT_TOKEN_KEY = 'vr-lobby.agentToken';
-const ALLOW_REMOTE_KEY = 'vr-lobby.allowRemoteControl';
 const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 
 function readStored(key: string): string {
@@ -227,7 +222,6 @@ function writeStored(key: string, value: string): void {
 if (!handoff) {
   agentUrlInput.value = readStored(AGENT_URL_KEY) || DEFAULT_AGENT_URL;
   agentTokenInput.value = readStored(AGENT_TOKEN_KEY);
-  allowRemoteControlInput.checked = readStored(ALLOW_REMOTE_KEY) === '1';
   // Rejoining (or reloading) keeps the nickname typed last time instead of the default.
   const storedName = readStored(DISPLAY_NAME_KEY).trim();
   if (storedName) nameInput.value = storedName.slice(0, 32);
@@ -261,23 +255,19 @@ function sendScreenState(): void {
     width: screenHandle?.width ?? 0,
     height: screenHandle?.height ?? 0,
     ...(screenHandle ? { label: screenHandle.label } : {}),
-    remote_control: allowRemoteControlInput.checked && localScreenControllable(),
   });
 }
 
-let lastAdvertisedControl: boolean | null = null;
+/** Each player can click only the screen they share themselves; a friend's screen is view-only. */
 function refreshControl(): void {
   lobbyScene.controllableScreens.local = localScreenControllable();
-  lobbyScene.controllableScreens.remote = remoteScreenControllable;
+  lobbyScene.controllableScreens.remote = false;
 
   // Say on the screens themselves whether clicking works, and what is missing if it doesn't.
   if (!screenHandle) {
     lobbyScene.localScreen.setControlHint(null);
   } else if (localScreenControllable()) {
-    lobbyScene.localScreen.setControlHint(
-      allowRemoteControlInput.checked ? 'Click enabled — you and your friend' : 'Click enabled — only you',
-      true,
-    );
+    lobbyScene.localScreen.setControlHint('Click enabled — only you can control your screen', true);
   } else {
     lobbyScene.localScreen.setControlHint(
       agent.state === 'ready'
@@ -285,21 +275,9 @@ function refreshControl(): void {
         : 'Pointer only — to click, run the desktop agent on this PC and connect it under Desktop Control',
     );
   }
-  if (!remoteSharing) lobbyScene.remoteScreen.setControlHint(null);
-  else if (remoteScreenControllable) lobbyScene.remoteScreen.setControlHint('Click enabled — you can control this screen', true);
-  else {
-    lobbyScene.remoteScreen.setControlHint(
-      `Pointer only — ${remoteDisplayName} must run the desktop agent and tick "Let friend control my screen"`,
-    );
-  }
-
-  const advertised = allowRemoteControlInput.checked && localScreenControllable();
-  if (advertised !== lastAdvertisedControl) {
-    lastAdvertisedControl = advertised;
-    // Never leave a friend's click held down once they lose control.
-    if (!advertised) agent.send({ action: 'up', u: 0.5, v: 0.5, button: 'left' });
-    sendScreenState();
-  }
+  lobbyScene.remoteScreen.setControlHint(
+    remoteSharing ? `View only — ${remoteDisplayName}'s screen (you can point, not click)` : null,
+  );
 }
 
 function syncAgentTarget(): void {
@@ -308,23 +286,9 @@ function syncAgentTarget(): void {
   );
 }
 
-/** Routes one input event to whoever owns the screen the pointer is on. */
+/** Sends one input event to the local desktop agent — only for the screen this player shares. */
 function routeScreenInput(hit: ScreenHit, input: Omit<AgentInput, 'u' | 'v'>): void {
-  const full: AgentInput = { ...input, u: hit.u, v: hit.v };
-  if (hit.screen === 'local') {
-    if (localScreenControllable()) agent.send(full);
-  } else if (remoteScreenControllable) {
-    peer?.sendControl({
-      type: 'screen_input',
-      peer_id: localPeerId,
-      screen_owner_peer_id: remotePeerId,
-      action: full.action,
-      u: full.u,
-      v: full.v,
-      ...(full.button ? { button: full.button } : {}),
-      ...(full.dy !== undefined ? { dy: Math.max(-10, Math.min(10, full.dy)) } : {}),
-    });
-  }
+  if (hit.screen === 'local' && localScreenControllable()) agent.send({ ...input, u: hit.u, v: hit.v });
 }
 
 let pointerHit: ScreenHit | null = null;
@@ -532,7 +496,6 @@ function teardownSession(): void {
   signalingSink.current = {};
   remoteJitter.reset();
   voiceEngine.removePeer(`peer-${remotePeerId}`);
-  remoteScreenControllable = false;
   remoteSharing = false;
   refreshControl();
   btnCopyInvite.disabled = true;
@@ -559,7 +522,6 @@ function handleControlMessage(msg: ControlMessage): void {
       break;
     case 'screen_state':
       remoteSharing = msg.sharing;
-      remoteScreenControllable = msg.sharing && msg.remote_control === true;
       refreshControl();
       if (!msg.sharing) {
         lobbyScene.remoteScreen.setStatusText('Friend stopped sharing');
@@ -567,16 +529,6 @@ function handleControlMessage(msg: ControlMessage): void {
         lobbyScene.remoteScreen.setStatusText(
           `${msg.label ?? 'Steam Window'} (${msg.width}×${msg.height})`,
         );
-      }
-      break;
-    case 'screen_input':
-      // A friend is driving the screen we share: only honoured while we explicitly allow it.
-      if (
-        msg.screen_owner_peer_id === localPeerId &&
-        allowRemoteControlInput.checked &&
-        localScreenControllable()
-      ) {
-        agent.send({ action: msg.action, u: msg.u, v: msg.v, button: msg.button, dy: msg.dy });
       }
       break;
     case 'voice_state':
@@ -606,8 +558,6 @@ function createPeer(transport: SignalingTransport, adopt?: PeerHandoff): WebRTCP
         else if (st === 'connecting') setStatus('Connecting WebRTC…', 'connecting');
         else if (st === 'failed' || st === 'disconnected') {
           setStatus(`WebRTC ${st}`, 'idle');
-          remoteScreenControllable = false;
-          refreshControl();
         }
       },
       onRemoteHello: (h) => {
@@ -864,11 +814,6 @@ btnAgentConnect.onclick = () => {
   else connectAgent();
 };
 
-allowRemoteControlInput.onchange = () => {
-  writeStored(ALLOW_REMOTE_KEY, allowRemoteControlInput.checked ? '1' : '0');
-  refreshControl();
-};
-
 // Detect WebXR availability without failing flatscreen mode (and refresh when background tabs focus).
 async function refreshVRSupport(): Promise<void> {
   const supported = await lobbyScene.isVRSupported();
@@ -920,7 +865,6 @@ function detachForHandoff(): AppHandoff {
       micMuted,
       layout,
       avatarSeq,
-      remoteScreenControllable,
       agentWanted,
       statusText: statusText.textContent ?? '',
     },
