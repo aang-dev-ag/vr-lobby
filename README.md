@@ -40,7 +40,7 @@ pnpm preview
 
 ## Controls, Desktop Control & Live Updates (`web/`)
 
-- **Seat:** you always start on your own seat ring, wherever you physically stand; **Recenter Seat** puts you back.
+- **Seat & height:** you always start on your own seat, wherever you physically stand. **Recalibrate Height / Seat** (button, `R` key, or clicking a thumbstick in VR) makes your current head height and position the seat again — use it after putting the headset on or sitting down.
 - **VR:** left stick walks, right stick snap-turns. Tracked hands (or controllers) are visible to you and your friend.
 - **Flatscreen:** drag to look, WASD / arrows to move, Q/E for height.
 - **Desktop control:** run [`tools/desktop-agent`](tools/desktop-agent/README.md) on the PC whose screen is shared, connect it under **Desktop Control**, then aim at the shared screen: trigger/pinch clicks, grip right-clicks, right stick scrolls. Your friend can only control your screen while you tick **Let friend control my screen**.

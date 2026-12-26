@@ -4,7 +4,6 @@ import {
   SHARED_EYE_HEIGHT_M,
   applyRigToPoint,
   applyRigToQuat,
-  getAllSeats,
   getSeatAnchor,
   moveRig,
   recenterRig,
@@ -149,7 +148,7 @@ interface PointerSource {
 
 /**
  * Minimalist Steam Frame–inspired calm Aurora gradient skybox, subtle horizon grid,
- * 2 seat markers, dual floating Steam screens, and first-person view management.
+ * dual floating Steam screens, and first-person view management.
  *
  * The player is always rendered from `seat ∘ rigPose ∘ trackedHead`, which is also exactly
  * what is sent to peers, so the local view and the remote avatar can never disagree:
@@ -169,7 +168,6 @@ export class LobbyScene {
   readonly controllableScreens: Record<ScreenId, boolean> = { local: false, remote: false };
 
   private readonly canvas: HTMLCanvasElement;
-  private readonly seatRings: THREE.Mesh[] = [];
   private readonly callbacks: LobbySceneCallbacks;
   private localSeatIndex = 0;
   private currentLayout: LobbyLayout = 'co-watch';
@@ -189,6 +187,7 @@ export class LobbyScene {
   private readonly headLocalPos = new THREE.Vector3();
   private readonly headLocalQuat = new THREE.Quaternion();
   private snapTurnArmed = true;
+  private recenterButtonHeld = false;
   private scrollAccum = 0;
 
   // Flatscreen preview state (WASD + drag look)
@@ -368,32 +367,11 @@ export class LobbyScene {
       grid.material.opacity = 0.36;
     }
     this.scene.add(grid);
-
-    // 2 subtle floor seat markers updated when layout changes.
-    for (let i = 0; i < 2; i++) {
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.28, 0.34, 40),
-        new THREE.MeshBasicMaterial({
-          color: i === 0 ? 0x67e8f9 : 0xa78bfa,
-          transparent: true,
-          opacity: 0.32,
-          side: THREE.DoubleSide,
-        }),
-      );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.008;
-      this.scene.add(ring);
-      this.seatRings.push(ring);
-    }
   }
 
   applyLayout(layout: LobbyLayout): void {
     this.currentLayout = layout;
     if (!this.localScreen || !this.remoteScreen) return;
-    const seats = getAllSeats(layout);
-    for (let i = 0; i < this.seatRings.length && i < seats.length; i++) {
-      this.seatRings[i].position.set(seats[i].position[0], 0.008, seats[i].position[2]);
-    }
     if (layout === 'co-watch') {
       this.localScreen.group.position.set(-1.05, SHARED_EYE_HEIGHT_M, -0.35);
       this.localScreen.group.rotation.y = 0.14;
@@ -413,7 +391,10 @@ export class LobbyScene {
     this.applyRig();
   }
 
-  /** Puts the player back on their seat anchor, facing the seat's forward direction. */
+  /**
+   * Recalibrates the player: back on their seat anchor, facing the seat's forward direction,
+   * with their current head height becoming the shared eye height.
+   */
   recenter(): void {
     if (this.xrSession) {
       this.needsRecenter = true;
@@ -815,6 +796,7 @@ export class LobbyScene {
     let moveY = 0;
     let turnX = 0;
     let scrollY = 0;
+    let recenterButton = false;
     const seen: Record<Handedness, boolean> = { left: false, right: false };
 
     for (const source of session.inputSources) {
@@ -832,6 +814,8 @@ export class LobbyScene {
       // Left stick walks. Right stick snap-turns (X) and, while the right hand is aimed at a
       // screen, acts as that screen's scroll wheel (Y). Keeping the two axes on separate jobs
       // means resting a controller that happens to point at a screen never blocks movement.
+      // Clicking either thumbstick in (xr-standard button 3) recalibrates height + seat in VR.
+      if (source.gamepad?.buttons[3]?.pressed) recenterButton = true;
       const stick = readThumbstick(source.gamepad?.axes);
       if (side === 'left') {
         moveX += stick.x;
@@ -849,6 +833,12 @@ export class LobbyScene {
       this.lasers[side].visible = false;
       this.pointerSources[side].hit = null;
     }
+
+    if (recenterButton && !this.recenterButtonHeld) {
+      this.needsRecenter = true;
+      this.callbacks.onXRReset?.();
+    }
+    this.recenterButtonHeld = recenterButton;
 
     this.applyLocomotion(moveX, moveY, turnX, dtSec);
     this.updatePointerOutput(scrollY, dtSec);
@@ -1099,6 +1089,10 @@ export class LobbyScene {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (e.code === 'KeyR' && !e.repeat) {
+        this.recenter();
+        this.callbacks.onXRReset?.();
+      }
       this.keys.add(e.code);
     };
     const onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);

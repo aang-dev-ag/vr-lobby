@@ -10,7 +10,7 @@ export interface MinimalBustOptions {
 
 /**
  * Ultra-minimal procedural voxel/geometric floating bust (Vision Pro Spatial Persona–inspired
- * silhouette: head + feathered subtle shoulders + halo ring + nameplate) kept strictly behind
+ * silhouette: head + feathered subtle shoulders + nameplate) kept strictly behind
  * the AvatarRenderer interface so future glTF/VRM ARKit-52 heads swap in with zero net/XR changes.
  */
 export class MinimalVoxelBustRenderer implements AvatarRenderer {
@@ -26,12 +26,10 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
   private readonly rightPupil: THREE.Mesh;
   private readonly leftEyelid: THREE.Mesh;
   private readonly rightEyelid: THREE.Mesh;
-  private readonly haloMat: THREE.MeshBasicMaterial;
-  private readonly haloMesh: THREE.Mesh;
   private readonly mouthAnchor = new THREE.Object3D();
   private readonly nameplateCanvas: HTMLCanvasElement;
   private readonly nameplateTex: THREE.CanvasTexture;
-  /** Neck, shoulders and halo ring: stays level and only turns with the head's facing direction. */
+  /** Neck and shoulders: stays level and only turns with the head's facing direction. */
   private readonly bodyGroup = new THREE.Group();
   private readonly headForward = new THREE.Vector3();
   private bodyYaw = 0;
@@ -181,18 +179,6 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     shoulderFade.position.set(0, -0.305, 0.015);
     this.bodyGroup.add(shoulderFade);
 
-    // Speaking halo ring framing the floating bust.
-    this.haloMat = new THREE.MeshBasicMaterial({
-      color: opts.accentColor,
-      transparent: true,
-      opacity: 0.28,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    this.haloMesh = new THREE.Mesh(new THREE.RingGeometry(0.245, 0.268, 48), this.haloMat);
-    this.haloMesh.position.set(0, -0.025, 0.03);
-    this.bodyGroup.add(this.haloMesh);
-
     // Crisp canvas nameplate above head.
     this.nameplateCanvas = document.createElement('canvas');
     this.nameplateCanvas.width = 512;
@@ -248,7 +234,7 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     );
 
     // The body follows where the head faces (yaw only), easing so quick glances don't whip the
-    // shoulders around; head pitch and roll never tilt the shoulders, ring or name badge.
+    // shoulders around; head pitch and roll never tilt the shoulders or name badge.
     this.headForward.set(0, 0, -1).applyQuaternion(this.headGroup.quaternion);
     if (Math.hypot(this.headForward.x, this.headForward.z) > 0.2) {
       const targetYaw = Math.atan2(-this.headForward.x, -this.headForward.z);
@@ -301,12 +287,6 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     const lidY = 0.049 - closedFrac * 0.017;
     this.leftEyelid.position.y = lidY;
     this.rightEyelid.position.y = lidY;
-
-    // Speaking halo pulses softly with RMS.
-    const pulse = state.muted ? 0.08 : state.face.speaking ? 0.36 + state.face.rms * 0.52 : 0.2;
-    this.haloMat.opacity = pulse;
-    const haloScale = 1 + (state.muted ? 0 : state.face.rms * 0.09);
-    this.haloMesh.scale.set(haloScale, haloScale, 1);
 
     // Hold the "speaking" badge highlight briefly so it doesn't flicker between words.
     if (state.face.speaking && !state.muted) this.speakingHoldSec = 0.35;

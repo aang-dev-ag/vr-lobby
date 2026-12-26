@@ -329,7 +329,7 @@ const lobbyScene = new LobbyScene(canvas, {
     if (active) setXrBanner(null);
   },
   onXRReset: () => {
-    setStatus('VR recentered at seat');
+    setStatus('Height and seat recalibrated');
   },
   onXRStatus: (msg, level) => {
     setStatus(msg);
@@ -775,7 +775,7 @@ btnLayout.onclick = () => {
 
 btnRecenter.onclick = () => {
   lobbyScene.recenter();
-  setStatus('Recentered on your seat');
+  setStatus('Height and seat recalibrated');
 };
 
 btnEnterVR.onclick = async () => {
