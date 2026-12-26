@@ -170,6 +170,7 @@ let micMuted = handoff?.state.micMuted ?? false;
 let layout: LobbyLayout = handoff?.state.layout ?? 'co-watch';
 /** The friend's shared screen currently accepts our `screen_input`. */
 let remoteScreenControllable = handoff?.state.remoteScreenControllable ?? false;
+let remoteSharing = false;
 
 let signaling: SignalingTransport | null = handoff?.signaling ?? null;
 /** Indirection so a long-lived signaling transport can be re-pointed at a newer build's handlers. */
@@ -205,6 +206,7 @@ let latestRemoteFace = createNeutralFaceFrame(0);
 const AGENT_URL_KEY = 'vr-lobby.agentUrl';
 const AGENT_TOKEN_KEY = 'vr-lobby.agentToken';
 const ALLOW_REMOTE_KEY = 'vr-lobby.allowRemoteControl';
+const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 
 function readStored(key: string): string {
   try {
@@ -226,7 +228,11 @@ if (!handoff) {
   agentUrlInput.value = readStored(AGENT_URL_KEY) || DEFAULT_AGENT_URL;
   agentTokenInput.value = readStored(AGENT_TOKEN_KEY);
   allowRemoteControlInput.checked = readStored(ALLOW_REMOTE_KEY) === '1';
+  // Rejoining (or reloading) keeps the nickname typed last time instead of the default.
+  const storedName = readStored(DISPLAY_NAME_KEY).trim();
+  if (storedName) nameInput.value = storedName.slice(0, 32);
 }
+nameInput.addEventListener('input', () => writeStored(DISPLAY_NAME_KEY, nameInput.value.trim()));
 
 const agent = new DesktopAgentClient((state, detail) => {
   const target = screenHandle ? ' · sharing' : ' · share a screen to control it';
@@ -263,6 +269,30 @@ let lastAdvertisedControl: boolean | null = null;
 function refreshControl(): void {
   lobbyScene.controllableScreens.local = localScreenControllable();
   lobbyScene.controllableScreens.remote = remoteScreenControllable;
+
+  // Say on the screens themselves whether clicking works, and what is missing if it doesn't.
+  if (!screenHandle) {
+    lobbyScene.localScreen.setControlHint(null);
+  } else if (localScreenControllable()) {
+    lobbyScene.localScreen.setControlHint(
+      allowRemoteControlInput.checked ? 'Click enabled — you and your friend' : 'Click enabled — only you',
+      true,
+    );
+  } else {
+    lobbyScene.localScreen.setControlHint(
+      agent.state === 'ready'
+        ? 'Pointer only — this kind of share (browser tab) cannot be clicked; share a window or screen'
+        : 'Pointer only — to click, run the desktop agent on this PC and connect it under Desktop Control',
+    );
+  }
+  if (!remoteSharing) lobbyScene.remoteScreen.setControlHint(null);
+  else if (remoteScreenControllable) lobbyScene.remoteScreen.setControlHint('Click enabled — you can control this screen', true);
+  else {
+    lobbyScene.remoteScreen.setControlHint(
+      `Pointer only — ${remoteDisplayName} must run the desktop agent and tick "Let friend control my screen"`,
+    );
+  }
+
   const advertised = allowRemoteControlInput.checked && localScreenControllable();
   if (advertised !== lastAdvertisedControl) {
     lastAdvertisedControl = advertised;
@@ -503,6 +533,7 @@ function teardownSession(): void {
   remoteJitter.reset();
   voiceEngine.removePeer(`peer-${remotePeerId}`);
   remoteScreenControllable = false;
+  remoteSharing = false;
   refreshControl();
   btnCopyInvite.disabled = true;
 }
@@ -527,6 +558,7 @@ function handleControlMessage(msg: ControlMessage): void {
       setLayoutLabel();
       break;
     case 'screen_state':
+      remoteSharing = msg.sharing;
       remoteScreenControllable = msg.sharing && msg.remote_control === true;
       refreshControl();
       if (!msg.sharing) {
@@ -999,6 +1031,10 @@ async function adoptHandoff(h: AppHandoff): Promise<void> {
   peerState: peer?.connectionState ?? 'none',
   agentState: agent.state,
   controllable: { ...lobbyScene.controllableScreens },
+  screenPositions: {
+    local: lobbyScene.localScreen.group.position.toArray(),
+    remote: lobbyScene.remoteScreen.group.position.toArray(),
+  },
   layout,
   role,
   getTelemetry: () => peer?.getTelemetry() ?? null,
@@ -1016,7 +1052,7 @@ if (handoff) {
   if (queryTransport === 'local' && params.get('room')) {
     const queryRole: SignalingRole = params.get('role') === 'guest' ? 'guest' : 'host';
     const room = params.get('room')!;
-    nameInput.value = queryRole === 'host' ? 'Host' : 'Guest';
+    if (!readStored(DISPLAY_NAME_KEY).trim()) nameInput.value = queryRole === 'host' ? 'Host' : 'Guest';
     void startSession(new LocalSignaling(queryRole, room));
   } else if (readInviteFromHash()) {
     setStatus('Invite detected in URL fragment — click "Join #invite" to connect');

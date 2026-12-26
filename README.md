@@ -40,6 +40,8 @@ pnpm preview
 
 ## Controls, Desktop Control & Live Updates (`web/`)
 
+- **Screens:** each screen has one fixed place in the room for both players — the host's on the left, the guest's on the right, each directly in front of its owner. A strip under a shared screen says whether clicks reach that desktop (green) or it is pointer-only and what is missing (amber).
+- **Nickname:** the name you type is remembered in this browser and prefilled next time.
 - **Seat & height:** you always start on your own seat, wherever you physically stand. **Recalibrate Height / Seat** (button, `R` key, or clicking a thumbstick in VR) makes your current head height and position the seat again — use it after putting the headset on or sitting down.
 - **VR:** left stick walks, right stick snap-turns. Tracked hands (or controllers) are visible to you and your friend.
 - **Flatscreen:** drag to look, WASD / arrows to move, Q/E for height.

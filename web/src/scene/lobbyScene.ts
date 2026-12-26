@@ -189,6 +189,7 @@ export class LobbyScene {
   private snapTurnArmed = true;
   private recenterButtonHeld = false;
   private scrollAccum = 0;
+  private pointerPulse = 0;
 
   // Flatscreen preview state (WASD + drag look)
   private readonly keys = new Set<string>();
@@ -372,23 +373,28 @@ export class LobbyScene {
   applyLayout(layout: LobbyLayout): void {
     this.currentLayout = layout;
     if (!this.localScreen || !this.remoteScreen) return;
+    // Screens live at fixed places in the shared room, keyed by seat: the host's screen is on
+    // the left (in front of seat 0) and the guest's on the right (in front of seat 1). Both
+    // players therefore see each screen in the same spot, with their own directly ahead.
+    const left = this.localSeatIndex === 0 ? this.localScreen : this.remoteScreen;
+    const right = this.localSeatIndex === 0 ? this.remoteScreen : this.localScreen;
     if (layout === 'co-watch') {
-      this.localScreen.group.position.set(-1.05, SHARED_EYE_HEIGHT_M, -0.35);
-      this.localScreen.group.rotation.y = 0.14;
-      this.remoteScreen.group.position.set(1.05, SHARED_EYE_HEIGHT_M, -0.35);
-      this.remoteScreen.group.rotation.y = -0.14;
+      left.group.position.set(-1.05, SHARED_EYE_HEIGHT_M, -0.35);
+      left.group.rotation.y = 0.14;
+      right.group.position.set(1.05, SHARED_EYE_HEIGHT_M, -0.35);
+      right.group.rotation.y = -0.14;
     } else {
-      this.localScreen.group.position.set(-1.25, SHARED_EYE_HEIGHT_M + 0.04, -0.55);
-      this.localScreen.group.rotation.y = 0.36;
-      this.remoteScreen.group.position.set(1.25, SHARED_EYE_HEIGHT_M + 0.04, -0.55);
-      this.remoteScreen.group.rotation.y = -0.36;
+      left.group.position.set(-1.25, SHARED_EYE_HEIGHT_M + 0.04, -0.55);
+      left.group.rotation.y = 0.36;
+      right.group.position.set(1.25, SHARED_EYE_HEIGHT_M + 0.04, -0.55);
+      right.group.rotation.y = -0.36;
     }
     this.applyRig();
   }
 
   setLocalSeat(seatIndex: number): void {
     this.localSeatIndex = seatIndex;
-    this.applyRig();
+    this.applyLayout(this.currentLayout);
   }
 
   /**
@@ -763,6 +769,9 @@ export class LobbyScene {
       this.updatePreviewCamera(dtSec);
     }
 
+    this.pointerPulse = Math.max(0, this.pointerPulse - dtSec * 5);
+    this.localPointerDot.scale.setScalar(1 + this.pointerPulse * 1.4);
+
     this.localScreen.update(this.renderer, xrFrame ?? null, this.xrBinding);
     this.remoteScreen.update(this.renderer, xrFrame ?? null, this.xrBinding);
 
@@ -1003,6 +1012,11 @@ export class LobbyScene {
     }
   }
 
+  /** Briefly enlarges the local pointer dot so a click is visibly registered. */
+  private pulsePointer(): void {
+    this.pointerPulse = 1;
+  }
+
   private emitPointer(hit: ScreenHit | null): void {
     const prev = this.lastEmittedHit;
     if (hit) {
@@ -1028,6 +1042,7 @@ export class LobbyScene {
       const hit = this.pointerSources[side].hit;
       if (!hit) return;
       this.pressed.set(key, { ...hit });
+      this.pulsePointer();
       this.callbacks.onScreenButton?.(hit, button, true);
     } else {
       const start = this.pressed.get(key);
@@ -1105,6 +1120,7 @@ export class LobbyScene {
       if (hit && button && this.controllableScreens[hit.screen]) {
         // Clicking a controllable screen drives that desktop instead of looking around.
         this.pressed.set(`flat:${button}`, hit);
+        this.pulsePointer();
         this.callbacks.onScreenButton?.(hit, button, true);
         e.preventDefault();
         return;

@@ -70,6 +70,9 @@ export class VirtualScreen {
   private usingUnderlay = false;
   private sourceWidth = 1920;
   private sourceHeight = 1080;
+  private readonly hintMesh: THREE.Mesh;
+  private readonly hintTex: THREE.CanvasTexture;
+  private hintKey = '';
   private readonly tmpMat = new THREE.Matrix4();
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
@@ -136,6 +139,49 @@ export class VirtualScreen {
     this.screenMesh = new THREE.Mesh(screenGeo, this.placeholderMat);
     this.screenMesh.name = `virtual-screen-${options.label}`;
     this.group.add(this.screenMesh);
+
+    const hintCanvas = document.createElement('canvas');
+    hintCanvas.width = 1536;
+    hintCanvas.height = 72;
+    this.hintTex = new THREE.CanvasTexture(hintCanvas);
+    this.hintTex.colorSpace = THREE.SRGBColorSpace;
+    const hintH = (this.widthM * hintCanvas.height) / hintCanvas.width;
+    this.hintMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(this.widthM, hintH),
+      new THREE.MeshBasicMaterial({ map: this.hintTex, transparent: true, toneMapped: false }),
+    );
+    this.hintMesh.position.set(0, -this.heightM / 2 - 0.05 - hintH / 2, 0);
+    this.hintMesh.visible = false;
+    this.group.add(this.hintMesh);
+  }
+
+  /**
+   * Shows a one-line strip under the screen saying whether clicks reach this desktop, and if
+   * not, why — it is readable in VR, where the page's own controls are not visible.
+   */
+  setControlHint(text: string | null, enabled = false): void {
+    const key = `${enabled ? 1 : 0}|${text ?? ''}`;
+    if (key === this.hintKey) return;
+    this.hintKey = key;
+    this.hintMesh.visible = text !== null;
+    if (text === null) return;
+    const canvas = this.hintTex.image as HTMLCanvasElement;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = enabled ? 'rgba(6, 46, 30, 0.9)' : 'rgba(40, 28, 8, 0.9)';
+    ctx.beginPath();
+    ctx.roundRect(4, 4, canvas.width - 8, canvas.height - 8, 20);
+    ctx.fill();
+    ctx.strokeStyle = enabled ? '#4ade80' : '#fbbf24';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = enabled ? '#bbf7d0' : '#fde68a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '500 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1, canvas.width - 48);
+    this.hintTex.needsUpdate = true;
   }
 
   get isSharing(): boolean {
@@ -393,6 +439,9 @@ export class VirtualScreen {
     this.cancelRvfc();
     this.video.srcObject = null;
     this.videoTex?.dispose();
+    this.hintTex.dispose();
+    this.hintMesh.geometry.dispose();
+    (this.hintMesh.material as THREE.Material).dispose();
     this.placeholderTex.dispose();
     this.fallbackMat.dispose();
     this.punchThroughMat.dispose();
