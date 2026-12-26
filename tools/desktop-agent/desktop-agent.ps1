@@ -22,13 +22,23 @@
 
 .PARAMETER TrustedOrigin
   Exact page origins (e.g. https://example.github.io) that may connect WITHOUT a token. The
-  one-time installer sets this to the site it was downloaded from, so the page pairs with the
+  installer sets this to the site it was downloaded from, so the page pairs with the
   helper automatically. A browser always sends the true origin, so other websites cannot
   pretend to be it.
 
 .PARAMETER Monitor
   1-based monitor number to control when a whole screen is shared and it cannot be matched by
   resolution. Default: the primary monitor.
+
+.PARAMETER ExitAfterIdle
+  Seconds to keep running with no page connected before the helper stops by itself. Counted
+  from the moment the last page disconnects (a reload or live update reconnects well within
+  it). Before any page has connected the helper waits at least 10 minutes. 0 = run until closed.
+
+.PARAMETER RemoveOnExit
+  With -ExitAfterIdle: when the helper stops by itself it also deletes its own files (only
+  when it runs from a folder named VRLobbyHelper, i.e. the installed copy) and any startup
+  entry. This is what the installer uses, so nothing is left behind after a session.
 
 .PARAMETER DryRun
   Log the input that would be injected instead of injecting it.
@@ -42,6 +52,8 @@ param(
   [string[]]$AllowedOrigin = @(),
   [string[]]$TrustedOrigin = @(),
   [int]$Monitor = 0,
+  [int]$ExitAfterIdle = 0,
+  [switch]$RemoveOnExit,
   [switch]$DryRun
 )
 
@@ -335,6 +347,33 @@ function Receive-Loop($Socket) {
   }
 }
 
+# --- Stopping (and removing) itself once the session is over ---
+
+$script:IdleSince = Get-Date
+$script:EverConnected = $false
+
+function Test-IdleExpired {
+  if ($ExitAfterIdle -le 0) { return $false }
+  $limit = $ExitAfterIdle
+  # Right after setup the user still has to go back to the page and start sharing.
+  if (-not $script:EverConnected) { $limit = [Math]::Max($limit, 600) }
+  return (((Get-Date) - $script:IdleSince).TotalSeconds -ge $limit)
+}
+
+function Remove-Self {
+  $dir = $PSScriptRoot
+  # Only ever delete the installed copy, never a checkout the script is being run from.
+  if ([string]::IsNullOrEmpty($dir) -or (Split-Path -Leaf $dir) -ne 'VRLobbyHelper') { return }
+  Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'VRLobbyHelper' -ErrorAction SilentlyContinue
+  foreach ($name in 'start-helper.vbs', 'uninstall.cmd', 'desktop-agent.ps1') {
+    Remove-Item -LiteralPath (Join-Path $dir $name) -Force -ErrorAction SilentlyContinue
+  }
+  # The folder itself goes only if nothing else is in it.
+  if (@(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+    Remove-Item -LiteralPath $dir -Force -ErrorAction SilentlyContinue
+  }
+}
+
 if ([string]::IsNullOrEmpty($Token)) { $Token = New-Token }
 
 $listener = New-Object System.Net.HttpListener
@@ -353,13 +392,18 @@ Write-Host "Token: $Token"
 if ($TrustedOrigin.Count -gt 0) { Write-Host "Paired (no token needed) with: $($TrustedOrigin -join ', ')" }
 Write-Host 'Paste the token into the page under "Desktop Control" (Advanced), then share a screen.'
 if ($DryRun) { Write-Host 'DRY RUN: input is logged, not injected.' }
+if ($ExitAfterIdle -gt 0) { Write-Host "Stops by itself $ExitAfterIdle s after the page disconnects." }
 Write-Host 'Press Ctrl+C to stop.'
 Write-Host ''
 
+$expired = $false
 try {
   while ($listener.IsListening) {
     $ctxTask = $listener.GetContextAsync()
-    while (-not $ctxTask.Wait(200)) { }
+    while (-not $ctxTask.Wait(200)) {
+      if (Test-IdleExpired) { $expired = $true; break }
+    }
+    if ($expired) { Write-Log 'No page connected: session over, stopping'; break }
     $ctx = $ctxTask.Result
     $origin = $ctx.Request.Headers['Origin']
     $reject = 0
@@ -386,7 +430,8 @@ try {
       # Never leave a button held down or a stale target behind when the page goes away.
       Release-Buttons
       $script:Target = $null
-      if ($null -ne $socket) { $socket.Dispose() }
+      if ($null -ne $socket) { $socket.Dispose(); $script:EverConnected = $true }
+      $script:IdleSince = Get-Date
       Write-Log 'Page disconnected'
     }
   }
@@ -394,4 +439,5 @@ try {
   Release-Buttons
   $listener.Stop()
   $listener.Close()
+  if ($expired -and $RemoveOnExit) { Remove-Self }
 }

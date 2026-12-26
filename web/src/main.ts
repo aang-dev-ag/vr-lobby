@@ -238,7 +238,7 @@ const agent = new DesktopAgentClient((state, detail) => {
         ? `Helper: connected${detail ? ` (${detail})` : ''} — you can click your shared screen`
         : state === 'connecting'
           ? 'Helper: looking for it on this PC…'
-          : `Helper: ${detail || 'not found'} — download and run the one-time setup`;
+          : `Helper: ${detail || 'not found'} — download and run the helper`;
   refreshControl();
 });
 
@@ -272,7 +272,7 @@ function refreshControl(): void {
     lobbyScene.localScreen.setControlHint(
       agent.state === 'ready'
         ? 'Pointer only — this kind of share (browser tab) cannot be clicked; share a window or screen'
-        : 'Pointer only — to click, run the one-time helper setup: Desktop Control → Download helper',
+        : 'Pointer only — to click, run the helper: Desktop Control → Download helper',
     );
   }
   lobbyScene.remoteScreen.setControlHint(
@@ -834,7 +834,7 @@ btnHelperDownload.onclick = async () => {
     a.download = HELPER_INSTALLER_FILE;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    agentStatus.textContent = 'Helper: downloaded — run the file once, then share a window';
+    agentStatus.textContent = 'Helper: downloaded — run the file, then share a window';
   } catch (err) {
     agentStatus.textContent = `Helper: download failed (${err instanceof Error ? err.message : String(err)})`;
   }
