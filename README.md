@@ -38,6 +38,12 @@ pnpm typecheck && pnpm build
 pnpm preview
 ```
 
+## Deploy (GitHub Pages)
+
+[`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) publishes `web/dist/` to GitHub Pages on every push to `main` (or manually via **Actions → Deploy static site to GitHub Pages → Run workflow**). It rebuilds the gitignored, pinned `tailcat-rs` WASM bundle (`web/public/tailcat/{tailcat.js,main.wasm,main.wasm.gz}`), then runs tests, typecheck, and the Vite build before uploading the static site.
+
+One-time repository setup: **Settings → Pages → Build and deployment → Source: GitHub Actions**. The published site is `https://<owner>.github.io/vr-lobby/`; `base: './'` in `web/vite.config.ts` keeps assets working under that subpath.
+
 ## Layout
 
 | Path | What |
