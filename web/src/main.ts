@@ -36,7 +36,9 @@ import {
 import {
   DEFAULT_AGENT_URL,
   HELPER_INSTALLER_FILE,
+  launchHelper,
   personaliseInstaller,
+  probeHelper,
   DesktopAgentClient,
   describeCaptureTarget,
   type AgentInput,
@@ -147,6 +149,7 @@ const turnPassInput = $<HTMLInputElement>('turn-pass');
 const agentUrlInput = $<HTMLInputElement>('agent-url');
 const agentTokenInput = $<HTMLInputElement>('agent-token');
 const btnHelperDownload = $<HTMLButtonElement>('btn-helper-download');
+const btnHelperStart = $<HTMLButtonElement>('btn-helper-start');
 const agentStatus = $<HTMLSpanElement>('agent-status');
 const inviteRow = $<HTMLDivElement>('invite-row');
 const inviteInput = $<HTMLInputElement>('invite-input');
@@ -238,7 +241,7 @@ const agent = new DesktopAgentClient((state, detail) => {
         ? `Helper: connected${detail ? ` (${detail})` : ''} — you can click your shared screen`
         : state === 'connecting'
           ? 'Helper: looking for it on this PC…'
-          : `Helper: ${detail || 'not found'} — download and run the helper`;
+          : `Helper: ${detail || 'not found'} — click Start helper (first time: Download helper and run it once)`;
   refreshControl();
 });
 
@@ -272,7 +275,7 @@ function refreshControl(): void {
     lobbyScene.localScreen.setControlHint(
       agent.state === 'ready'
         ? 'Pointer only — this kind of share (browser tab) cannot be clicked; share a window or screen'
-        : 'Pointer only — to click, run the helper: Desktop Control → Download helper',
+        : 'Pointer only — to click, open Desktop Control → Start helper (first time: Download helper)',
     );
   }
   lobbyScene.remoteScreen.setControlHint(
@@ -732,6 +735,9 @@ btnShare.onclick = async () => {
           : 'Screen sharing requires HTTPS or http://localhost:5173.',
       );
     }
+    // Start the installed helper if it is not already running. This has to happen here, while
+    // the click still counts as a user action, and before the share picker takes it.
+    if (!(await probeHelper(agentUrlInput.value, agentTokenInput.value))) launchHelper();
     bindScreenSink();
     // The capture outlives this build across live updates, so it only ever calls the sink.
     const handle = await startSteamWindowCapture(() => screenSink.onEnded());
@@ -834,10 +840,15 @@ btnHelperDownload.onclick = async () => {
     a.download = HELPER_INSTALLER_FILE;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    agentStatus.textContent = 'Helper: downloaded — run the file, then share a window';
+    agentStatus.textContent = 'Helper: downloaded — run the file once, then share a window';
   } catch (err) {
     agentStatus.textContent = `Helper: download failed (${err instanceof Error ? err.message : String(err)})`;
   }
+};
+
+btnHelperStart.onclick = () => {
+  launchHelper();
+  agentStatus.textContent = 'Helper: starting… (if nothing happens, run the downloaded setup once)';
 };
 
 // Detect WebXR availability without failing flatscreen mode (and refresh when background tabs focus).

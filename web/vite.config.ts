@@ -32,7 +32,7 @@ function versionManifest(buildId: string): Plugin {
 }
 
 /**
- * Assembles the Windows helper installer served next to the page. It is a .cmd whose
+ * Assembles the one-time Windows helper installer served next to the page. It is a .cmd whose
  * batch header runs the PowerShell that follows it; the helper script itself is embedded, so
  * the download is a single self-contained file. The page fills in its own origin on download.
  */

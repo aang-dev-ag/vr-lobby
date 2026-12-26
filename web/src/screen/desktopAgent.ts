@@ -195,6 +195,54 @@ export class DesktopAgentClient {
 
 export const HELPER_INSTALLER_FILE = 'vr-lobby-helper-setup.cmd';
 
+/** Link type the one-time setup registers; opening it starts the installed helper. */
+export const HELPER_LAUNCH_URL = 'vrlobby-helper://start';
+
+/** Resolves true when a helper answers on `url` within `timeoutMs` (i.e. it is already running). */
+export function probeHelper(url: string, token: string, timeoutMs = 700): Promise<boolean> {
+  return new Promise((resolve) => {
+    let ws: WebSocket;
+    let done = false;
+    const finish = (ok: boolean): void => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      try {
+        ws.close();
+      } catch {
+        // already closed
+      }
+      resolve(ok);
+    };
+    const timer = window.setTimeout(() => finish(false), timeoutMs);
+    try {
+      const u = new URL(url.trim() || DEFAULT_AGENT_URL);
+      u.searchParams.set('token', token.trim());
+      ws = new WebSocket(u.toString());
+    } catch {
+      window.clearTimeout(timer);
+      resolve(false);
+      return;
+    }
+    ws.onmessage = () => finish(true);
+    ws.onerror = () => finish(false);
+    ws.onclose = () => finish(false);
+  });
+}
+
+/**
+ * Asks Windows to start the installed helper. Uses a hidden frame so this page is not
+ * navigated; does nothing when the helper was never installed. Call from a click handler:
+ * browsers only open app links in response to a user action.
+ */
+export function launchHelper(): void {
+  const frame = document.createElement('iframe');
+  frame.style.display = 'none';
+  frame.src = HELPER_LAUNCH_URL;
+  document.body.appendChild(frame);
+  window.setTimeout(() => frame.remove(), 3000);
+}
+
 /**
  * Pairs the installer template with the page it is downloaded from: the helper then accepts
  * this exact origin without a token (a browser cannot forge its origin to the helper).

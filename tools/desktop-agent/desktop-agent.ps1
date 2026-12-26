@@ -38,7 +38,7 @@
 .PARAMETER RemoveOnExit
   With -ExitAfterIdle: when the helper stops by itself it also deletes its own files (only
   when it runs from a folder named VRLobbyHelper, i.e. the installed copy) and any startup
-  entry. This is what the installer uses, so nothing is left behind after a session.
+  entry. For a helper that should leave nothing behind after a session.
 
 .PARAMETER DryRun
   Log the input that would be injected instead of injecting it.
