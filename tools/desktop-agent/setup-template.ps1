@@ -12,7 +12,7 @@ $runName = 'VRLobbyHelper'
 
 function Stop-Helper {
   Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
-    Where-Object { $_.CommandLine -like '*VRLobbyHelper*desktop-agent.ps1*' } |
+    Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*VRLobbyHelper*desktop-agent.ps1*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
@@ -40,7 +40,7 @@ Set-Content -LiteralPath $launcher -Encoding ASCII -Value ('CreateObject("WScrip
 $uninstall = @(
   '@echo off',
   'reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v VRLobbyHelper /f >nul 2>&1',
-  'powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name=''powershell.exe''\" | Where-Object { $_.CommandLine -like ''*VRLobbyHelper*desktop-agent.ps1*'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"',
+  'powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name=''powershell.exe''\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like ''*VRLobbyHelper*desktop-agent.ps1*'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"',
   'echo vr-lobby helper stopped and removed from startup. You can delete this folder.',
   'pause'
 )

@@ -213,14 +213,22 @@ function Send-Mouse([int]$Dx, [int]$Dy, [uint32]$Data, [uint32]$Flags, [string]$
   [void][VrLobbyNative]::Mouse($Dx, $Dy, $Data, $Flags)
 }
 
-function Move-Pointer([double]$U, [double]$V) {
+# Moves the pointer to u,v on the target and applies $Flags (a button or the wheel) in the SAME
+# injected event. Doing the move and the click as two events lets another pointer device (the
+# physical mouse, a remote-desktop client) move the cursor in between, so the click lands
+# somewhere else.
+function Send-MouseAt([double]$U, [double]$V, [uint32]$Data, [uint32]$Flags, [string]$What) {
   $rect = Get-TargetRect
   if ($null -eq $rect) { return $false }
   $cu = [Math]::Min(1.0, [Math]::Max(0.0, $U))
   $cv = [Math]::Min(1.0, [Math]::Max(0.0, $V))
   $px = [int][Math]::Round($rect.X + $cu * ($rect.W - 1))
   $py = [int][Math]::Round($rect.Y + $cv * ($rect.H - 1))
-  if ($DryRun) { Write-Log "DRYRUN move $px,$py"; return $true }
+  if ($DryRun) {
+    Write-Log "DRYRUN move $px,$py"
+    if ($What) { Write-Log "DRYRUN $What" }
+    return $true
+  }
   # Absolute coordinates are normalised to 0..65535 across the whole virtual desktop.
   $vx = [VrLobbyNative]::GetSystemMetrics(76)
   $vy = [VrLobbyNative]::GetSystemMetrics(77)
@@ -228,9 +236,13 @@ function Move-Pointer([double]$U, [double]$V) {
   $vh = [Math]::Max(2, [VrLobbyNative]::GetSystemMetrics(79))
   $nx = [int][Math]::Round(($px - $vx) * 65535.0 / ($vw - 1))
   $ny = [int][Math]::Round(($py - $vy) * 65535.0 / ($vh - 1))
-  $flags = $MOUSEEVENTF_MOVE -bor $MOUSEEVENTF_ABSOLUTE -bor $MOUSEEVENTF_VIRTUALDESK
-  [void][VrLobbyNative]::Mouse($nx, $ny, 0, $flags)
+  $all = [uint32]($MOUSEEVENTF_MOVE -bor $MOUSEEVENTF_ABSOLUTE -bor $MOUSEEVENTF_VIRTUALDESK -bor $Flags)
+  [void][VrLobbyNative]::Mouse($nx, $ny, $Data, $all)
   return $true
+}
+
+function Move-Pointer([double]$U, [double]$V) {
+  return (Send-MouseAt $U $V 0 0 '')
 }
 
 function Focus-Target {
@@ -257,25 +269,26 @@ function Invoke-Input($Msg) {
       if (-not $ButtonFlags.ContainsKey($name)) { return }
       $down = [bool]$Msg.down
       if ($down) {
-        if (-not (Move-Pointer ([double]$Msg.u) ([double]$Msg.v))) { return }
+        if ($null -eq (Get-TargetRect)) { return }
         Focus-Target
+        if (-not (Send-MouseAt ([double]$Msg.u) ([double]$Msg.v) 0 $ButtonFlags[$name].down "button $name down")) { return }
         $script:Held[$name] = $true
-        Send-Mouse 0 0 0 $ButtonFlags[$name].down "button $name down"
       } elseif ($script:Held.ContainsKey($name)) {
-        [void](Move-Pointer ([double]$Msg.u) ([double]$Msg.v))
         $script:Held.Remove($name)
-        Send-Mouse 0 0 0 $ButtonFlags[$name].up "button $name up"
+        # If the target has gone away the button must still come up, wherever the pointer is.
+        if (-not (Send-MouseAt ([double]$Msg.u) ([double]$Msg.v) 0 $ButtonFlags[$name].up "button $name up")) {
+          Send-Mouse 0 0 0 $ButtonFlags[$name].up "button $name up"
+        }
       }
       return
     }
     'scroll' {
-      if (-not (Move-Pointer ([double]$Msg.u) ([double]$Msg.v))) { return }
       $notches = [Math]::Min(10.0, [Math]::Max(-10.0, [double]$Msg.dy))
       $delta = [int][Math]::Round($notches * 120)
       if ($delta -eq 0) { return }
       # mouseData is a DWORD carrying a signed wheel delta.
       $data = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$delta), 0)
-      Send-Mouse 0 0 $data $MOUSEEVENTF_WHEEL "wheel $delta"
+      [void](Send-MouseAt ([double]$Msg.u) ([double]$Msg.v) $data $MOUSEEVENTF_WHEEL "wheel $delta")
       return
     }
   }
@@ -286,7 +299,7 @@ function Invoke-Input($Msg) {
 function Send-Text($Socket, [string]$Text) {
   $bytes = [Text.Encoding]::UTF8.GetBytes($Text)
   $seg = New-Object 'System.ArraySegment[byte]' -ArgumentList @(, $bytes)
-  $Socket.SendAsync($seg, [System.Net.WebSockets.WebSocketMessageType]::Text, $true,
+  [void]$Socket.SendAsync($seg, [System.Net.WebSockets.WebSocketMessageType]::Text, $true,
     [System.Threading.CancellationToken]::None).GetAwaiter().GetResult()
 }
 
