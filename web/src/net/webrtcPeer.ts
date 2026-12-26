@@ -1,0 +1,592 @@
+import {
+  PROTOCOL_VERSION,
+  decodeAvatarPacket,
+  encodeAvatarPacket,
+  isControlMessage,
+  type AvatarPacket,
+  type ControlMessage,
+  type SignalingMessage,
+} from '../protocol/packets.ts';
+import type { SignalingRole, SignalingTransport } from './signaling.ts';
+
+export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
+];
+
+export interface PeerTelemetry {
+  connectionState: RTCPeerConnectionState;
+  iceState: RTCIceConnectionState;
+  rttMs: number | null;
+  candidatePair: string;
+  avatarTxPps: number;
+  avatarRxPps: number;
+  avatarTxBytes: number;
+  avatarRxBytes: number;
+  audioTxPackets: number;
+  audioRxPackets: number;
+  audioCodec: string;
+  audioRxLevel: number | null;
+  videoRxFps: number | null;
+  videoRxKbps: number | null;
+  videoTxKbps: number | null;
+  videoCodec: string;
+}
+
+export interface WebRTCPeerCallbacks {
+  onStatus?: (status: string) => void;
+  onConnectionState?: (state: RTCPeerConnectionState) => void;
+  onRemoteVoiceTrack?: (track: MediaStreamTrack, stream: MediaStream) => void;
+  onRemoteScreenTrack?: (track: MediaStreamTrack | null, stream: MediaStream | null) => void;
+  onControlMessage?: (msg: ControlMessage) => void;
+  onAvatarPacket?: (packet: AvatarPacket, recvTimeMs: number) => void;
+  onRemoteHello?: (hello: Extract<SignalingMessage, { type: 'hello' }>) => void;
+}
+
+export interface WebRTCPeerOptions {
+  role: SignalingRole;
+  peerId: number;
+  displayName: string;
+  signaling: SignalingTransport;
+  iceServers?: RTCIceServer[];
+  callbacks: WebRTCPeerCallbacks;
+}
+
+function preferH264OnTransceiver(transceiver: RTCRtpTransceiver): void {
+  if (typeof RTCRtpReceiver.getCapabilities !== 'function' || !transceiver.setCodecPreferences) {
+    return;
+  }
+  const caps = RTCRtpReceiver.getCapabilities('video');
+  if (!caps?.codecs) return;
+  const h264 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/h264');
+  if (h264.length === 0) return;
+  const others = caps.codecs.filter((c) => c.mimeType.toLowerCase() !== 'video/h264');
+  try {
+    transceiver.setCodecPreferences([...h264, ...others]);
+  } catch {
+    // ignore unsupported codec preference mutation
+  }
+}
+
+/**
+ * Direct 2-peer RTCPeerConnection manager:
+ * - Host (peer_id=0) is WebRTC offerer and opens both DataChannels ('avatar', 'control').
+ * - Guest (peer_id=1) is answerer.
+ * - Voice track: 48 kHz mono Opus.
+ * - Screen share: dynamic video-only track, H.264 preferred, 'detail', 'maintain-resolution', 6 Mbps @ 30 fps.
+ */
+export class WebRTCPeer {
+  readonly role: SignalingRole;
+  readonly peerId: number;
+  readonly displayName: string;
+
+  private readonly signaling: SignalingTransport;
+  private readonly callbacks: WebRTCPeerCallbacks;
+  private iceServers: RTCIceServer[];
+  private pc: RTCPeerConnection | null = null;
+  private avatarDc: RTCDataChannel | null = null;
+  private controlDc: RTCDataChannel | null = null;
+  private voiceSender: RTCRtpSender | null = null;
+  private screenSender: RTCRtpSender | null = null;
+  private pendingIce: RTCIceCandidateInit[] = [];
+  private remoteDescSet = false;
+  private localVoiceTrack: MediaStreamTrack | null = null;
+  private localScreenTrack: MediaStreamTrack | null = null;
+  private remoteScreenTrack: MediaStreamTrack | null = null;
+  private makingOffer = false;
+  private ignoreOffer = false;
+
+  // Counters for HUD telemetry
+  private txPackets = 0;
+  private rxPackets = 0;
+  private txBytes = 0;
+  private rxBytes = 0;
+  private lastRateSampleMs = performance.now();
+  private lastTxCount = 0;
+  private lastRxCount = 0;
+  private lastVideoRxBytes = 0;
+  private lastVideoTxBytes = 0;
+  private lastVideoSampleMs = performance.now();
+  private txPps = 0;
+  private rxPps = 0;
+
+  constructor(options: WebRTCPeerOptions) {
+    this.role = options.role;
+    this.peerId = options.peerId;
+    this.displayName = options.displayName;
+    this.signaling = options.signaling;
+    this.iceServers = options.iceServers?.length ? options.iceServers : DEFAULT_ICE_SERVERS;
+    this.callbacks = options.callbacks;
+  }
+
+  get connectionState(): RTCPeerConnectionState {
+    return this.pc?.connectionState ?? 'new';
+  }
+
+  setIceServers(servers: RTCIceServer[]): void {
+    this.iceServers = servers.length > 0 ? servers : DEFAULT_ICE_SERVERS;
+  }
+
+  private async sendSignaling(msg: SignalingMessage): Promise<void> {
+    if (this.controlDc?.readyState === 'open' && (msg.type === 'sdp' || msg.type === 'ice')) {
+      this.sendControl({ type: 'rtc_signal', signal: msg });
+      return;
+    }
+    await this.signaling.send(msg);
+  }
+
+  attachLocalVoiceTrack(track: MediaStreamTrack | null): void {
+    this.localVoiceTrack = track;
+    if (!this.pc) return;
+    const existingAudioTr = this.pc
+      .getTransceivers()
+      .find(
+        (t) =>
+          (this.voiceSender && t.sender === this.voiceSender) ||
+          t.receiver.track.kind === 'audio',
+      );
+    if (existingAudioTr) {
+      this.voiceSender = existingAudioTr.sender;
+      void existingAudioTr.sender.replaceTrack(track);
+      if (track && (existingAudioTr.direction === 'recvonly' || existingAudioTr.direction === 'inactive')) {
+        existingAudioTr.direction = 'sendrecv';
+        void this.renegotiate();
+      }
+    } else if (track) {
+      const transceiver = this.pc.addTransceiver(track, {
+        direction: 'sendrecv',
+        streams: [new MediaStream([track])],
+      });
+      this.voiceSender = transceiver.sender;
+      void this.renegotiate();
+    }
+  }
+
+  async setScreenShareTrack(track: MediaStreamTrack | null): Promise<void> {
+    this.localScreenTrack = track;
+    if (track) {
+      try {
+        track.contentHint = 'detail';
+      } catch {
+        // ignore read-only contentHint
+      }
+    }
+    if (!this.pc) return;
+
+    if (track) {
+      if (!this.screenSender) {
+        const transceiver = this.pc.addTransceiver(track, {
+          direction: 'sendonly',
+          streams: [new MediaStream([track])],
+        });
+        preferH264OnTransceiver(transceiver);
+        this.screenSender = transceiver.sender;
+        await this.tuneScreenSender(this.screenSender);
+      } else {
+        await this.screenSender.replaceTrack(track);
+        const tr = this.pc.getTransceivers().find((t) => t.sender === this.screenSender);
+        if (tr) {
+          tr.direction = 'sendonly';
+          preferH264OnTransceiver(tr);
+        }
+        await this.tuneScreenSender(this.screenSender);
+      }
+    } else if (this.screenSender) {
+      await this.screenSender.replaceTrack(null);
+      const tr = this.pc.getTransceivers().find((t) => t.sender === this.screenSender);
+      if (tr) tr.direction = 'inactive';
+    }
+    await this.renegotiate();
+  }
+
+  private async tuneScreenSender(sender: RTCRtpSender): Promise<void> {
+    try {
+      const params = sender.getParameters();
+      params.degradationPreference = 'maintain-resolution';
+      if (!params.encodings || params.encodings.length === 0) {
+        params.encodings = [{}];
+      }
+      params.encodings[0].maxBitrate = 6_000_000;
+      params.encodings[0].maxFramerate = 30;
+      await sender.setParameters(params);
+    } catch (err) {
+      console.warn('[WebRTCPeer] Unable to apply full screen-share sender tuning:', err);
+    }
+  }
+
+  async onSignalingConnected(): Promise<void> {
+    await this.signaling.send({
+      type: 'hello',
+      version: PROTOCOL_VERSION,
+      peer_id: this.peerId,
+      display_name: this.displayName,
+      platform: 'web',
+    });
+
+    if (this.role === 'host') {
+      await this.signaling.send({
+        type: 'ice_servers',
+        iceServers: this.iceServers,
+      });
+      this.ensurePeerConnection();
+      this.setupHostDataChannels();
+      await this.renegotiate();
+    }
+  }
+
+  async handleSignalingMessage(msg: SignalingMessage): Promise<void> {
+    switch (msg.type) {
+      case 'hello':
+        this.callbacks.onRemoteHello?.(msg);
+        break;
+
+      case 'ice_servers':
+        if (this.role === 'guest') {
+          this.iceServers = msg.iceServers.length > 0 ? msg.iceServers : DEFAULT_ICE_SERVERS;
+          if (!this.pc) this.ensurePeerConnection();
+        }
+        break;
+
+      case 'sdp': {
+        const pc = this.ensurePeerConnection();
+        if (msg.sdp_type === 'offer') {
+          const offerCollision = this.makingOffer || pc.signalingState !== 'stable';
+          const polite = this.role === 'guest';
+          this.ignoreOffer = !polite && offerCollision;
+          if (this.ignoreOffer) return;
+          if (polite && offerCollision) {
+            await pc.setLocalDescription({ type: 'rollback' });
+          }
+          await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
+          this.remoteDescSet = true;
+          await this.flushPendingIce();
+          if (this.localVoiceTrack) {
+            const tr = pc.getTransceivers().find((t) => t.receiver.track.kind === 'audio');
+            if (tr) {
+              await tr.sender.replaceTrack(this.localVoiceTrack);
+              tr.direction = 'sendrecv';
+              this.voiceSender = tr.sender;
+            }
+          }
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          await this.sendSignaling({
+            type: 'sdp',
+            sdp_type: 'answer',
+            sdp: pc.localDescription?.sdp ?? answer.sdp ?? '',
+          });
+        } else {
+          if (pc.signalingState !== 'have-local-offer') return;
+          await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+          this.remoteDescSet = true;
+          await this.flushPendingIce();
+        }
+        break;
+      }
+
+      case 'ice': {
+        if (this.ignoreOffer) return;
+        const init: RTCIceCandidateInit = {
+          candidate: msg.candidate,
+          sdpMid: msg.sdpMid,
+          sdpMLineIndex: msg.sdpMLineIndex,
+        };
+        if (this.pc && this.remoteDescSet) {
+          try {
+            await this.pc.addIceCandidate(init);
+          } catch (err) {
+            console.warn('[WebRTCPeer] addIceCandidate failed:', err);
+          }
+        } else {
+          this.pendingIce.push(init);
+        }
+        break;
+      }
+
+      case 'bye':
+        this.callbacks.onStatus?.(msg.reason ? `Peer left (${msg.reason})` : 'Peer left');
+        this.close();
+        break;
+    }
+  }
+
+  private ensurePeerConnection(): RTCPeerConnection {
+    if (this.pc) return this.pc;
+    const pc = new RTCPeerConnection({ iceServers: this.iceServers });
+    this.pc = pc;
+    this.remoteDescSet = false;
+
+    if (this.role === 'host') {
+      if (this.localVoiceTrack) {
+        const tr = pc.addTransceiver(this.localVoiceTrack, {
+          direction: 'sendrecv',
+          streams: [new MediaStream([this.localVoiceTrack])],
+        });
+        this.voiceSender = tr.sender;
+      } else {
+        const tr = pc.addTransceiver('audio', { direction: 'recvonly' });
+        this.voiceSender = tr.sender;
+      }
+    }
+
+    if (this.localScreenTrack) {
+      const tr = pc.addTransceiver(this.localScreenTrack, {
+        direction: 'sendonly',
+        streams: [new MediaStream([this.localScreenTrack])],
+      });
+      preferH264OnTransceiver(tr);
+      this.screenSender = tr.sender;
+      void this.tuneScreenSender(tr.sender);
+    }
+
+    pc.onicecandidate = (ev) => {
+      if (!ev.candidate) return;
+      void this.sendSignaling({
+        type: 'ice',
+        candidate: ev.candidate.candidate,
+        sdpMid: ev.candidate.sdpMid,
+        sdpMLineIndex: ev.candidate.sdpMLineIndex,
+      }).catch(() => {});
+    };
+
+    pc.onconnectionstatechange = () => {
+      this.callbacks.onConnectionState?.(pc.connectionState);
+      this.callbacks.onStatus?.(`WebRTC: ${pc.connectionState}`);
+    };
+
+    pc.ondatachannel = (ev) => {
+      if (ev.channel.label === 'avatar') {
+        this.bindAvatarChannel(ev.channel);
+      } else if (ev.channel.label === 'control') {
+        this.bindControlChannel(ev.channel);
+      }
+    };
+
+    pc.ontrack = (ev) => {
+      const stream = ev.streams[0] ?? new MediaStream([ev.track]);
+      if (ev.track.kind === 'audio') {
+        this.callbacks.onRemoteVoiceTrack?.(ev.track, stream);
+      } else if (ev.track.kind === 'video') {
+        this.remoteScreenTrack = ev.track;
+        this.callbacks.onRemoteScreenTrack?.(ev.track, stream);
+        ev.track.onended = () => {
+          if (this.remoteScreenTrack === ev.track) {
+            this.remoteScreenTrack = null;
+            this.callbacks.onRemoteScreenTrack?.(null, null);
+          }
+        };
+      }
+    };
+
+    return pc;
+  }
+
+  private setupHostDataChannels(): void {
+    const pc = this.ensurePeerConnection();
+    this.bindAvatarChannel(pc.createDataChannel('avatar', { ordered: false, maxRetransmits: 0 }));
+    this.bindControlChannel(pc.createDataChannel('control', { ordered: true }));
+  }
+
+  private bindAvatarChannel(dc: RTCDataChannel): void {
+    dc.binaryType = 'arraybuffer';
+    this.avatarDc = dc;
+    dc.onmessage = (ev) => {
+      if (!(ev.data instanceof ArrayBuffer)) return;
+      const packet = decodeAvatarPacket(new Uint8Array(ev.data));
+      if (!packet) return;
+      this.rxPackets++;
+      this.rxBytes += ev.data.byteLength;
+      this.callbacks.onAvatarPacket?.(packet, performance.now());
+    };
+  }
+
+  private bindControlChannel(dc: RTCDataChannel): void {
+    this.controlDc = dc;
+    dc.onopen = () => {
+      this.sendControl({
+        type: 'peer_info',
+        peer_id: this.peerId,
+        display_name: this.displayName,
+        platform: 'web',
+        seat_index: this.role === 'host' ? 0 : 1,
+      });
+    };
+    dc.onmessage = (ev) => {
+      if (typeof ev.data !== 'string') return;
+      try {
+        const parsed: unknown = JSON.parse(ev.data);
+        if (isControlMessage(parsed)) {
+          if (parsed.type === 'rtc_signal') {
+            void this.handleSignalingMessage(parsed.signal);
+            return;
+          }
+          this.callbacks.onControlMessage?.(parsed);
+        }
+      } catch {
+        // ignore malformed control JSON
+      }
+    };
+  }
+
+  private async renegotiate(): Promise<void> {
+    const pc = this.pc;
+    if (!pc || this.makingOffer) return;
+    try {
+      this.makingOffer = true;
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await this.sendSignaling({
+        type: 'sdp',
+        sdp_type: 'offer',
+        sdp: pc.localDescription?.sdp ?? offer.sdp ?? '',
+      });
+    } finally {
+      this.makingOffer = false;
+    }
+  }
+
+  private async flushPendingIce(): Promise<void> {
+    const pc = this.pc;
+    if (!pc) return;
+    const queued = this.pendingIce.splice(0, this.pendingIce.length);
+    for (const c of queued) {
+      try {
+        await pc.addIceCandidate(c);
+      } catch {
+        // ignore late/stale candidates
+      }
+    }
+  }
+
+  sendAvatarPacket(packet: AvatarPacket): void {
+    const dc = this.avatarDc;
+    if (!dc || dc.readyState !== 'open') return;
+    const encoded = encodeAvatarPacket(packet);
+    try {
+      dc.send(encoded as Uint8Array<ArrayBuffer>);
+      this.txPackets++;
+      this.txBytes += encoded.byteLength;
+    } catch {
+      // drop quietly on backpressure/close
+    }
+  }
+
+  sendControl(msg: ControlMessage): void {
+    const dc = this.controlDc;
+    if (!dc || dc.readyState !== 'open') return;
+    try {
+      dc.send(JSON.stringify(msg));
+    } catch {
+      // ignore send failure during teardown
+    }
+  }
+
+  async getTelemetry(): Promise<PeerTelemetry> {
+    const now = performance.now();
+    const elapsedSec = Math.max(0.25, (now - this.lastRateSampleMs) / 1000);
+    this.txPps = (this.txPackets - this.lastTxCount) / elapsedSec;
+    this.rxPps = (this.rxPackets - this.lastRxCount) / elapsedSec;
+    this.lastTxCount = this.txPackets;
+    this.lastRxCount = this.rxPackets;
+    this.lastRateSampleMs = now;
+
+    const base: PeerTelemetry = {
+      connectionState: this.pc?.connectionState ?? 'new',
+      iceState: this.pc?.iceConnectionState ?? 'new',
+      rttMs: null,
+      candidatePair: '—',
+      avatarTxPps: this.txPps,
+      avatarRxPps: this.rxPps,
+      avatarTxBytes: this.txBytes,
+      avatarRxBytes: this.rxBytes,
+      audioTxPackets: 0,
+      audioRxPackets: 0,
+      audioCodec: '—',
+      audioRxLevel: null,
+      videoRxFps: null,
+      videoRxKbps: null,
+      videoTxKbps: null,
+      videoCodec: '—',
+    };
+
+    if (!this.pc) return base;
+    try {
+      const stats = await this.pc.getStats();
+      const codecMap = new Map<string, string>();
+      const vElapsed = Math.max(0.25, (now - this.lastVideoSampleMs) / 1000);
+      stats.forEach((report: Record<string, unknown>) => {
+        if (report.type === 'codec' && typeof report.id === 'string' && typeof report.mimeType === 'string') {
+          codecMap.set(report.id, report.mimeType);
+        }
+      });
+      stats.forEach((report: Record<string, unknown>) => {
+        if (report.type === 'candidate-pair' && report.state === 'succeeded' && report.nominated) {
+          if (typeof report.currentRoundTripTime === 'number') {
+            base.rttMs = Math.round(report.currentRoundTripTime * 1000);
+          }
+          const local = stats.get(report.localCandidateId as string) as Record<string, unknown> | undefined;
+          const remote = stats.get(report.remoteCandidateId as string) as Record<string, unknown> | undefined;
+          if (local && remote) {
+            base.candidatePair = `${String(local.candidateType ?? '?')}→${String(remote.candidateType ?? '?')}`;
+          }
+        }
+        if (report.type === 'inbound-rtp' && report.kind === 'audio') {
+          if (typeof report.packetsReceived === 'number') base.audioRxPackets = report.packetsReceived;
+          if (typeof report.audioLevel === 'number') base.audioRxLevel = report.audioLevel;
+          if (typeof report.codecId === 'string') base.audioCodec = codecMap.get(report.codecId) ?? 'audio';
+        }
+        if (report.type === 'outbound-rtp' && report.kind === 'audio') {
+          if (typeof report.packetsSent === 'number') base.audioTxPackets = report.packetsSent;
+          if (base.audioCodec === '—' && typeof report.codecId === 'string') {
+            base.audioCodec = codecMap.get(report.codecId) ?? 'audio';
+          }
+        }
+        if (report.type === 'inbound-rtp' && report.kind === 'video') {
+          if (typeof report.framesPerSecond === 'number') base.videoRxFps = Math.round(report.framesPerSecond);
+          if (typeof report.bytesReceived === 'number') {
+            base.videoRxKbps = Math.round(((report.bytesReceived - this.lastVideoRxBytes) * 8) / 1000 / vElapsed);
+            this.lastVideoRxBytes = report.bytesReceived;
+          }
+          if (typeof report.codecId === 'string') base.videoCodec = codecMap.get(report.codecId) ?? 'video';
+        }
+        if (report.type === 'outbound-rtp' && report.kind === 'video') {
+          if (typeof report.bytesSent === 'number') {
+            base.videoTxKbps = Math.round(((report.bytesSent - this.lastVideoTxBytes) * 8) / 1000 / vElapsed);
+            this.lastVideoTxBytes = report.bytesSent;
+          }
+          if (base.videoCodec === '—' && typeof report.codecId === 'string') {
+            base.videoCodec = codecMap.get(report.codecId) ?? 'video';
+          }
+        }
+      });
+      this.lastVideoSampleMs = now;
+    } catch {
+      // ignore stats errors
+    }
+    return base;
+  }
+
+  close(): void {
+    try {
+      this.avatarDc?.close();
+    } catch {
+      // ignore
+    }
+    try {
+      this.controlDc?.close();
+    } catch {
+      // ignore
+    }
+    try {
+      this.pc?.close();
+    } catch {
+      // ignore
+    }
+    this.avatarDc = null;
+    this.controlDc = null;
+    this.pc = null;
+    this.voiceSender = null;
+    this.screenSender = null;
+    this.pendingIce = [];
+    this.remoteDescSet = false;
+  }
+}

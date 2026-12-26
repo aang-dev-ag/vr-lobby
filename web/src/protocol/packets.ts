@@ -1,0 +1,336 @@
+import { ARKIT52_COUNT } from './arkit52.ts';
+
+export const PROTOCOL_VERSION = 1;
+export const SIGNALING_PORT = 100;
+export const SIGNALING_MAX_FRAME_BYTES = 1_048_576;
+
+export const AVATAR_MAGIC_VER = 0xa1;
+export const AVATAR_HEADER_BYTES = 3;
+export const AVATAR_POSE_BYTES = 19;
+export const AVATAR_FACE_BYTES = ARKIT52_COUNT;
+export const AVATAR_POSE_PACKET_BYTES = AVATAR_HEADER_BYTES + AVATAR_POSE_BYTES; // 22
+export const AVATAR_POSE_FACE_PACKET_BYTES = AVATAR_POSE_PACKET_BYTES + AVATAR_FACE_BYTES; // 74
+
+export const AVATAR_FLAG_HAS_FACE = 0x01;
+export const AVATAR_FLAG_HAS_EYE_GAZE = 0x02;
+export const AVATAR_FLAG_SPEAKING = 0x04;
+
+export const BLINK_FLAG_LEFT = 0x01;
+export const BLINK_FLAG_RIGHT = 0x02;
+
+export const EYE_GAZE_MAX_DEG = 60;
+const INV_SQRT2 = Math.SQRT1_2;
+const SMALLEST_THREE_MAX_Q = 1023;
+
+export type Platform = 'web' | 'steam-frame';
+export type LobbyLayout = 'co-watch' | 'conversational';
+export type QuatTuple = [x: number, y: number, z: number, w: number];
+export type Vec3Tuple = [x: number, y: number, z: number];
+
+export interface AvatarPacket {
+  peerId: number;
+  flags: number;
+  seq: number;
+  mediaTsMs: number;
+  deltaPosMm: Vec3Tuple;
+  deltaRotQuat: QuatTuple;
+  eyeGaze: [yaw: number, pitch: number];
+  blinkFlags: number;
+  arkit52?: Uint8Array;
+}
+
+export type SignalingMessage =
+  | {
+      type: 'hello';
+      version: 1;
+      peer_id: number;
+      display_name: string;
+      platform: Platform;
+    }
+  | {
+      type: 'ice_servers';
+      iceServers: RTCIceServer[];
+    }
+  | {
+      type: 'sdp';
+      sdp_type: 'offer' | 'answer';
+      sdp: string;
+    }
+  | {
+      type: 'ice';
+      candidate: string;
+      sdpMid: string | null;
+      sdpMLineIndex: number | null;
+    }
+  | {
+      type: 'bye';
+      reason?: string;
+    };
+
+export type ControlMessage =
+  | {
+      type: 'peer_info';
+      peer_id: number;
+      display_name: string;
+      platform: Platform;
+      seat_index?: number;
+    }
+  | {
+      type: 'layout_change';
+      layout: LobbyLayout;
+    }
+  | {
+      type: 'screen_state';
+      peer_id: number;
+      sharing: boolean;
+      width: number;
+      height: number;
+      label?: string;
+    }
+  | {
+      type: 'voice_state';
+      peer_id: number;
+      muted: boolean;
+      handoff_reason?: string;
+      game_name?: string;
+    }
+  | {
+      type: 'pointer';
+      peer_id: number;
+      visible: boolean;
+      u: number;
+      v: number;
+      screen_owner_peer_id: number;
+    }
+  | {
+      type: 'rtc_signal';
+      signal: Extract<SignalingMessage, { type: 'sdp' | 'ice' }>;
+    };
+
+export function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+export function normalizeQuat(q: Readonly<QuatTuple>): QuatTuple {
+  const len = Math.hypot(q[0], q[1], q[2], q[3]);
+  if (!Number.isFinite(len) || len === 0) {
+    return [0, 0, 0, 1];
+  }
+  return [q[0] / len, q[1] / len, q[2] / len, q[3] / len];
+}
+
+/**
+ * Smallest-three quaternion packing into a 32-bit unsigned integer:
+ * - bits 31..30: index (0..3) of largest-magnitude component in [x, y, z, w]
+ * - bits 29..20, 19..10, 9..0: remaining 3 components quantized to [0..1023]
+ *   over [-1/sqrt(2), +1/sqrt(2)], with largest component forced non-negative.
+ */
+export function encodeSmallestThree(qInput: Readonly<QuatTuple>): number {
+  const q = normalizeQuat(qInput);
+  let largest = 0;
+  let maxAbs = Math.abs(q[0]);
+  for (let i = 1; i < 4; i++) {
+    const a = Math.abs(q[i]);
+    if (a > maxAbs) {
+      maxAbs = a;
+      largest = i;
+    }
+  }
+  if (q[largest] < 0) {
+    q[0] = -q[0];
+    q[1] = -q[1];
+    q[2] = -q[2];
+    q[3] = -q[3];
+  }
+  const rest: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    if (i !== largest) rest.push(q[i]);
+  }
+  const enc0 = quantizeComponent(rest[0]);
+  const enc1 = quantizeComponent(rest[1]);
+  const enc2 = quantizeComponent(rest[2]);
+  return (((largest & 0x3) << 30) | (enc0 << 20) | (enc1 << 10) | enc2) >>> 0;
+}
+
+function quantizeComponent(v: number): number {
+  const c = clamp(v, -INV_SQRT2, INV_SQRT2);
+  return clamp(Math.round(((c + INV_SQRT2) / (2 * INV_SQRT2)) * SMALLEST_THREE_MAX_Q), 0, SMALLEST_THREE_MAX_Q);
+}
+
+export function decodeSmallestThree(packed: number): QuatTuple {
+  const u = packed >>> 0;
+  const largest = (u >>> 30) & 0x3;
+  const qa = (u >>> 20) & 0x3ff;
+  const qb = (u >>> 10) & 0x3ff;
+  const qc = u & 0x3ff;
+  const a = (qa / SMALLEST_THREE_MAX_Q) * (2 * INV_SQRT2) - INV_SQRT2;
+  const b = (qb / SMALLEST_THREE_MAX_Q) * (2 * INV_SQRT2) - INV_SQRT2;
+  const c = (qc / SMALLEST_THREE_MAX_Q) * (2 * INV_SQRT2) - INV_SQRT2;
+  const wLargest = Math.sqrt(Math.max(0, 1 - (a * a + b * b + c * c)));
+  const vals = [a, b, c];
+  const out: QuatTuple = [0, 0, 0, 0];
+  let idx = 0;
+  for (let i = 0; i < 4; i++) {
+    out[i] = i === largest ? wLargest : vals[idx++];
+  }
+  return normalizeQuat(out);
+}
+
+/**
+ * Wrap-aware uint16 sequence ordering (half-range window: 32768).
+ */
+export function isNewerSeq(candidate: number, last: number): boolean {
+  const diff = (candidate - last) & 0xffff;
+  return diff !== 0 && diff < 0x8000;
+}
+
+export function encodeEyeGazeDeg(deg: number): number {
+  return clamp(Math.round((clamp(deg, -EYE_GAZE_MAX_DEG, EYE_GAZE_MAX_DEG) / EYE_GAZE_MAX_DEG) * 127), -127, 127);
+}
+
+export function decodeEyeGazeDeg(encoded: number): number {
+  return (clamp(encoded, -127, 127) / 127) * EYE_GAZE_MAX_DEG;
+}
+
+export function packBlinkFlags(leftBlink: boolean, rightBlink: boolean, openness01: number): number {
+  const open6 = clamp(Math.round(clamp(openness01, 0, 1) * 63), 0, 63);
+  return ((open6 << 2) | (leftBlink ? BLINK_FLAG_LEFT : 0) | (rightBlink ? BLINK_FLAG_RIGHT : 0)) & 0xff;
+}
+
+export function unpackBlinkFlags(flags: number): {
+  leftBlink: boolean;
+  rightBlink: boolean;
+  openness: number;
+} {
+  return {
+    leftBlink: (flags & BLINK_FLAG_LEFT) !== 0,
+    rightBlink: (flags & BLINK_FLAG_RIGHT) !== 0,
+    openness: ((flags >>> 2) & 0x3f) / 63,
+  };
+}
+
+export function encodeAvatarPacket(packet: AvatarPacket): Uint8Array {
+  const hasFace = (packet.flags & AVATAR_FLAG_HAS_FACE) !== 0;
+  if (hasFace && (!packet.arkit52 || packet.arkit52.length !== ARKIT52_COUNT)) {
+    throw new Error(`arkit52 must contain exactly ${ARKIT52_COUNT} bytes when has_face flag is set`);
+  }
+  const buf = new Uint8Array(hasFace ? AVATAR_POSE_FACE_PACKET_BYTES : AVATAR_POSE_PACKET_BYTES);
+  const dv = new DataView(buf.buffer);
+  dv.setUint8(0, AVATAR_MAGIC_VER);
+  dv.setUint8(1, packet.peerId & 0xff);
+  dv.setUint8(2, packet.flags & 0xff);
+  dv.setUint16(3, packet.seq & 0xffff, true);
+  dv.setUint32(5, packet.mediaTsMs >>> 0, true);
+  dv.setInt16(9, clamp(Math.round(packet.deltaPosMm[0]), -32768, 32767), true);
+  dv.setInt16(11, clamp(Math.round(packet.deltaPosMm[1]), -32768, 32767), true);
+  dv.setInt16(13, clamp(Math.round(packet.deltaPosMm[2]), -32768, 32767), true);
+  dv.setUint32(15, encodeSmallestThree(packet.deltaRotQuat), true);
+  dv.setInt8(19, clamp(Math.round(packet.eyeGaze[0]), -127, 127));
+  dv.setInt8(20, clamp(Math.round(packet.eyeGaze[1]), -127, 127));
+  dv.setUint8(21, packet.blinkFlags & 0xff);
+  if (hasFace && packet.arkit52) {
+    buf.set(packet.arkit52, AVATAR_POSE_PACKET_BYTES);
+  }
+  return buf;
+}
+
+export function decodeAvatarPacket(bytes: Uint8Array): AvatarPacket | null {
+  if (bytes.byteLength < AVATAR_POSE_PACKET_BYTES) return null;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (dv.getUint8(0) !== AVATAR_MAGIC_VER) return null;
+  const peerId = dv.getUint8(1);
+  const flags = dv.getUint8(2);
+  const hasFace = (flags & AVATAR_FLAG_HAS_FACE) !== 0;
+  if (hasFace && bytes.byteLength < AVATAR_POSE_FACE_PACKET_BYTES) return null;
+  const seq = dv.getUint16(3, true);
+  const mediaTsMs = dv.getUint32(5, true);
+  const deltaPosMm: Vec3Tuple = [
+    dv.getInt16(9, true),
+    dv.getInt16(11, true),
+    dv.getInt16(13, true),
+  ];
+  const deltaRotQuat = decodeSmallestThree(dv.getUint32(15, true));
+  const eyeGaze: [number, number] = [dv.getInt8(19), dv.getInt8(20)];
+  const blinkFlags = dv.getUint8(21);
+  const packet: AvatarPacket = {
+    peerId,
+    flags,
+    seq,
+    mediaTsMs,
+    deltaPosMm,
+    deltaRotQuat,
+    eyeGaze,
+    blinkFlags,
+  };
+  if (hasFace) {
+    packet.arkit52 = bytes.slice(AVATAR_POSE_PACKET_BYTES, AVATAR_POSE_FACE_PACKET_BYTES);
+  }
+  return packet;
+}
+
+export function isSignalingMessage(value: unknown): value is SignalingMessage {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  switch (v.type) {
+    case 'hello':
+      return (
+        v.version === PROTOCOL_VERSION &&
+        typeof v.peer_id === 'number' &&
+        typeof v.display_name === 'string' &&
+        (v.platform === 'web' || v.platform === 'steam-frame')
+      );
+    case 'ice_servers':
+      return Array.isArray(v.iceServers);
+    case 'sdp':
+      return (v.sdp_type === 'offer' || v.sdp_type === 'answer') && typeof v.sdp === 'string';
+    case 'ice':
+      return (
+        typeof v.candidate === 'string' &&
+        (typeof v.sdpMid === 'string' || v.sdpMid === null) &&
+        (typeof v.sdpMLineIndex === 'number' || v.sdpMLineIndex === null)
+      );
+    case 'bye':
+      return v.reason === undefined || typeof v.reason === 'string';
+    default:
+      return false;
+  }
+}
+
+export function isControlMessage(value: unknown): value is ControlMessage {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as Record<string, unknown>;
+  switch (v.type) {
+    case 'peer_info':
+      return (
+        typeof v.peer_id === 'number' &&
+        typeof v.display_name === 'string' &&
+        (v.platform === 'web' || v.platform === 'steam-frame')
+      );
+    case 'layout_change':
+      return v.layout === 'co-watch' || v.layout === 'conversational';
+    case 'screen_state':
+      return (
+        typeof v.peer_id === 'number' &&
+        typeof v.sharing === 'boolean' &&
+        typeof v.width === 'number' &&
+        typeof v.height === 'number'
+      );
+    case 'voice_state':
+      return typeof v.peer_id === 'number' && typeof v.muted === 'boolean';
+    case 'pointer':
+      return (
+        typeof v.peer_id === 'number' &&
+        typeof v.visible === 'boolean' &&
+        typeof v.u === 'number' &&
+        typeof v.v === 'number' &&
+        typeof v.screen_owner_peer_id === 'number'
+      );
+    case 'rtc_signal':
+      return (
+        isSignalingMessage(v.signal) &&
+        (v.signal.type === 'sdp' || v.signal.type === 'ice')
+      );
+    default:
+      return false;
+  }
+}

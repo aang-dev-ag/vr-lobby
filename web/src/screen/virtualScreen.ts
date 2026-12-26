@@ -1,0 +1,378 @@
+import * as THREE from 'three';
+
+interface WebXRQuadLayerLike extends XRLayer {
+  width: number;
+  height: number;
+  transform: XRRigidTransform;
+  space: XRSpace;
+  readonly textureWidth: number;
+  readonly textureHeight: number;
+  readonly needsRedraw?: boolean;
+}
+
+interface WebXRWebGLBindingExt {
+  createQuadLayer?: (init: {
+    space: XRSpace;
+    viewPixelWidth: number;
+    viewPixelHeight: number;
+    width: number;
+    height: number;
+    transform: XRRigidTransform;
+    layout: 'mono';
+    isStatic?: boolean;
+    clearOnAccess?: boolean;
+  }) => WebXRQuadLayerLike;
+  getSubImage?: (layer: WebXRQuadLayerLike, frame: XRFrame) => { colorTexture: WebGLTexture };
+}
+
+export interface VirtualScreenOptions {
+  label: string;
+  widthM: number;
+  heightM: number;
+  maxAnisotropy: number;
+}
+
+/** W3C WebXR Layers spec defines XRQuadLayer width/height as half-extents in meters. */
+export function quadLayerHalfExtents(
+  widthM: number,
+  heightM: number,
+): { width: number; height: number } {
+  return { width: widthM * 0.5, height: heightM * 0.5 };
+}
+
+/**
+ * Virtual floating Steam screen supporting:
+ * 1. Chrome 147+ WebXR XRQuadLayer underlay + alpha punch-through (single-resample crisp text),
+ *    uploading video frames strictly on requestVideoFrameCallback().
+ * 2. Three.js VideoTexture eye-buffer fallback (sRGB, mipmaps regenerated on rvfc, 16x anisotropy).
+ */
+export class VirtualScreen {
+  readonly group = new THREE.Group();
+  readonly video: HTMLVideoElement;
+  readonly widthM: number;
+  readonly heightM: number;
+
+  private readonly bezelMesh: THREE.Mesh;
+  private readonly screenMesh: THREE.Mesh;
+  private readonly fallbackMat: THREE.MeshBasicMaterial;
+  private readonly punchThroughMat: THREE.MeshBasicMaterial;
+  private readonly placeholderMat: THREE.MeshBasicMaterial;
+  private readonly placeholderTex: THREE.CanvasTexture;
+  private videoTex: THREE.VideoTexture | null = null;
+  private readonly maxAnisotropy: number;
+  private label: string;
+  private hasStream = false;
+  private frameDirty = false;
+  private rvfcHandle: number | null = null;
+  private xrLayer: WebXRQuadLayerLike | null = null;
+  private uploadCanvas: HTMLCanvasElement;
+  private uploadCtx: CanvasRenderingContext2D | null;
+  private usingUnderlay = false;
+  private sourceWidth = 1920;
+  private sourceHeight = 1080;
+
+  constructor(options: VirtualScreenOptions) {
+    this.label = options.label;
+    this.widthM = options.widthM;
+    this.heightM = options.heightM;
+    this.maxAnisotropy = Math.min(16, Math.max(1, options.maxAnisotropy));
+
+    this.video = document.createElement('video');
+    this.video.muted = true;
+    this.video.playsInline = true;
+    this.video.autoplay = true;
+    this.video.crossOrigin = 'anonymous';
+
+    this.uploadCanvas = document.createElement('canvas');
+    this.uploadCanvas.width = 640;
+    this.uploadCanvas.height = 360;
+    this.uploadCtx = this.uploadCanvas.getContext('2d');
+
+    // Placeholder canvas texture when idle.
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 576;
+    this.placeholderTex = new THREE.CanvasTexture(canvas);
+    this.placeholderTex.colorSpace = THREE.SRGBColorSpace;
+    this.drawPlaceholder(options.label, 'No shared Steam window yet');
+
+    // Subtle dark glass bezel framing the virtual screen.
+    const bezelGeo = new THREE.BoxGeometry(this.widthM + 0.07, this.heightM + 0.07, 0.018);
+    const bezelMat = new THREE.MeshStandardMaterial({
+      color: 0x0f1726,
+      roughness: 0.35,
+      metalness: 0.4,
+      transparent: true,
+      opacity: 0.86,
+    });
+    this.bezelMesh = new THREE.Mesh(bezelGeo, bezelMat);
+    this.bezelMesh.position.z = -0.012;
+    this.group.add(this.bezelMesh);
+
+    const screenGeo = new THREE.PlaneGeometry(this.widthM, this.heightM);
+    this.placeholderMat = new THREE.MeshBasicMaterial({
+      map: this.placeholderTex,
+      toneMapped: false,
+    });
+    this.fallbackMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      toneMapped: false,
+    });
+    // Alpha-0 depth-writing hole material for XRQuadLayer underlay punch-through.
+    this.punchThroughMat = new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      opacity: 0,
+      transparent: true,
+      blending: THREE.NoBlending,
+      depthWrite: true,
+      colorWrite: true,
+      toneMapped: false,
+    });
+
+    this.screenMesh = new THREE.Mesh(screenGeo, this.placeholderMat);
+    this.screenMesh.name = `virtual-screen-${options.label}`;
+    this.group.add(this.screenMesh);
+  }
+
+  get isSharing(): boolean {
+    return this.hasStream;
+  }
+
+  get isUsingXRLayer(): boolean {
+    return this.usingUnderlay && this.xrLayer !== null;
+  }
+
+  get resolution(): { width: number; height: number } {
+    return { width: this.sourceWidth, height: this.sourceHeight };
+  }
+
+  setStream(stream: MediaStream | null, label?: string): void {
+    if (label) this.label = label;
+    this.cancelRvfc();
+
+    if (!stream || stream.getVideoTracks().length === 0) {
+      this.hasStream = false;
+      this.video.srcObject = null;
+      this.videoTex?.dispose();
+      this.videoTex = null;
+      this.usingUnderlay = false;
+      this.screenMesh.material = this.placeholderMat;
+      this.drawPlaceholder(this.label, 'No shared Steam window yet');
+      return;
+    }
+
+    this.hasStream = true;
+    this.video.srcObject = new MediaStream([stream.getVideoTracks()[0]]);
+    void this.video.play().catch(() => {});
+
+    this.videoTex?.dispose();
+    const tex = new THREE.VideoTexture(this.video);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.anisotropy = this.maxAnisotropy;
+    tex.generateMipmaps = true; // THREE.VideoTexture updates via requestVideoFrameCallback
+    this.videoTex = tex;
+    this.fallbackMat.map = tex;
+    this.fallbackMat.needsUpdate = true;
+    this.screenMesh.material = this.usingUnderlay ? this.punchThroughMat : this.fallbackMat;
+    this.frameDirty = true;
+    this.scheduleRvfc();
+  }
+
+  setStatusText(subtitle: string): void {
+    if (!this.hasStream) {
+      this.drawPlaceholder(this.label, subtitle);
+    }
+  }
+
+  private drawPlaceholder(title: string, subtitle: string): void {
+    const canvas = this.placeholderTex.image as HTMLCanvasElement;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+    grad.addColorStop(0, '#0d192b');
+    grad.addColorStop(1, '#10273f');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.25)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
+
+    ctx.fillStyle = '#e6f1fc';
+    ctx.textAlign = 'center';
+    ctx.font = '600 42px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(title, canvas.width / 2, canvas.height / 2 - 22);
+
+    ctx.fillStyle = 'rgba(186, 214, 240, 0.78)';
+    ctx.font = '400 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillText(subtitle, canvas.width / 2, canvas.height / 2 + 34);
+    this.placeholderTex.needsUpdate = true;
+  }
+
+  private scheduleRvfc(): void {
+    if (!this.hasStream) return;
+    if (typeof this.video.requestVideoFrameCallback === 'function') {
+      this.rvfcHandle = this.video.requestVideoFrameCallback(() => {
+        this.frameDirty = true;
+        if (this.video.videoWidth > 0 && this.video.videoHeight > 0) {
+          this.sourceWidth = this.video.videoWidth;
+          this.sourceHeight = this.video.videoHeight;
+        }
+        this.scheduleRvfc();
+      });
+    }
+  }
+
+  private cancelRvfc(): void {
+    if (this.rvfcHandle !== null && typeof this.video.cancelVideoFrameCallback === 'function') {
+      this.video.cancelVideoFrameCallback(this.rvfcHandle);
+    }
+    this.rvfcHandle = null;
+  }
+
+  /**
+   * Attempts to attach a WebXR XRQuadLayer underlay inside an active immersive-vr session.
+   * Returns the created layer so lobbyScene can place it in [quadLayer, projectionLayer] order.
+   */
+  tryCreateXRLayer(
+    binding: XRWebGLBinding | null,
+    refSpace: XRReferenceSpace | null,
+  ): XRLayer | null {
+    const ext = binding as unknown as WebXRWebGLBindingExt | null;
+    if (!ext?.createQuadLayer || !refSpace) {
+      this.usingUnderlay = false;
+      return null;
+    }
+
+    const pos = this.group.position;
+    const quat = this.group.quaternion;
+    const transform = new XRRigidTransform(
+      { x: pos.x, y: pos.y, z: pos.z, w: 1 },
+      { x: quat.x, y: quat.y, z: quat.z, w: quat.w },
+    );
+
+    const halfExtents = quadLayerHalfExtents(this.widthM, this.heightM);
+    try {
+      const layer = ext.createQuadLayer({
+        space: refSpace,
+        viewPixelWidth: Math.min(2560, Math.max(1280, this.sourceWidth)),
+        viewPixelHeight: Math.min(1440, Math.max(720, this.sourceHeight)),
+        width: halfExtents.width,
+        height: halfExtents.height,
+        transform,
+        layout: 'mono',
+        isStatic: false,
+        clearOnAccess: false,
+      });
+      this.xrLayer = layer;
+      this.usingUnderlay = true;
+      if (this.hasStream) {
+        this.screenMesh.material = this.punchThroughMat;
+      }
+      return layer;
+    } catch (err) {
+      console.warn('[VirtualScreen] XRQuadLayer unavailable, using VideoTexture fallback:', err);
+      this.xrLayer = null;
+      this.usingUnderlay = false;
+      return null;
+    }
+  }
+
+  clearXRLayer(): void {
+    this.xrLayer = null;
+    this.usingUnderlay = false;
+    this.screenMesh.material = this.hasStream ? this.fallbackMat : this.placeholderMat;
+  }
+
+  syncXRLayerTransform(): void {
+    if (!this.xrLayer || typeof XRRigidTransform === 'undefined') return;
+    const pos = this.group.position;
+    const quat = this.group.quaternion;
+    this.xrLayer.transform = new XRRigidTransform(
+      { x: pos.x, y: pos.y, z: pos.z, w: 1 },
+      { x: quat.x, y: quat.y, z: quat.z, w: quat.w },
+    );
+  }
+
+  /**
+   * Call once per render frame. Uploads new video frames into XRQuadLayer (when active)
+   * or updates the Three.js VideoTexture mipmaps strictly when rvfc marks a frame dirty.
+   */
+  update(renderer: THREE.WebGLRenderer, xrFrame?: XRFrame | null, binding?: XRWebGLBinding | null): void {
+    if (!this.hasStream || this.video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      return;
+    }
+
+    const hasRvfc = typeof this.video.requestVideoFrameCallback === 'function';
+    const needsRedraw = Boolean(this.xrLayer?.needsRedraw);
+    const shouldUpload = this.frameDirty || !hasRvfc || needsRedraw;
+    if (!shouldUpload) return;
+
+    const ext = binding as unknown as WebXRWebGLBindingExt | null;
+    if (this.xrLayer && xrFrame && ext?.getSubImage) {
+      try {
+        const sub = ext.getSubImage(this.xrLayer, xrFrame);
+        const gl = renderer.getContext() as WebGL2RenderingContext;
+        if (sub?.colorTexture) {
+          this.uploadVideoToGLTexture(gl, sub.colorTexture, this.xrLayer.textureWidth, this.xrLayer.textureHeight);
+          this.frameDirty = false;
+          return;
+        }
+      } catch {
+        // Fall through to eye-buffer VideoTexture update
+      }
+    }
+
+    if (this.videoTex && !hasRvfc) {
+      this.videoTex.needsUpdate = true;
+    }
+    this.frameDirty = false;
+  }
+
+  private uploadVideoToGLTexture(
+    gl: WebGL2RenderingContext,
+    target: WebGLTexture,
+    targetW: number,
+    targetH: number,
+  ): void {
+    const prevTex = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
+    const prevFlipY = Boolean(gl.getParameter(gl.UNPACK_FLIP_Y_WEBGL));
+    try {
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.bindTexture(gl.TEXTURE_2D, target);
+      if (this.video.videoWidth === targetW && this.video.videoHeight === targetH) {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.video);
+      } else if (this.uploadCtx) {
+        if (this.uploadCanvas.width !== targetW || this.uploadCanvas.height !== targetH) {
+          this.uploadCanvas.width = targetW;
+          this.uploadCanvas.height = targetH;
+        }
+        this.uploadCtx.drawImage(this.video, 0, 0, targetW, targetH);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.uploadCanvas);
+      }
+    } finally {
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, prevFlipY);
+      gl.bindTexture(gl.TEXTURE_2D, prevTex);
+    }
+  }
+
+  dispose(): void {
+    this.cancelRvfc();
+    this.video.srcObject = null;
+    this.videoTex?.dispose();
+    this.placeholderTex.dispose();
+    this.fallbackMat.dispose();
+    this.punchThroughMat.dispose();
+    this.placeholderMat.dispose();
+    this.screenMesh.geometry.dispose();
+    this.bezelMesh.geometry.dispose();
+    if (this.bezelMesh.material instanceof THREE.Material) {
+      this.bezelMesh.material.dispose();
+    }
+  }
+}

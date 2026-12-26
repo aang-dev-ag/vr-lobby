@@ -1,0 +1,260 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vr-lobby.local/protocol/v1/schema.json",
+  "title": "vr-lobby Wire Protocol v1",
+  "description": "Shared contract for signaling (Tailcat port 100, 4-byte BE length-prefixed UTF-8 JSON), reliable control DataChannel ('control'), and unreliable avatar binary packet ('avatar').",
+  "x-constants": {
+    "protocolVersion": 1,
+    "signalingPort": 100,
+    "signalingMaxFrameBytes": 1048576,
+    "avatarMagicVer": 161,
+    "avatarMagicVerHex": "0xA1",
+    "avatarHeaderBytes": 3,
+    "avatarPoseBytes": 19,
+    "avatarPosePacketBytes": 22,
+    "avatarFaceBytes": 52,
+    "avatarPoseFacePacketBytes": 74,
+    "avatarTargetHz": 30,
+    "avatarFlags": {
+      "hasFace": 1,
+      "hasEyeGaze": 2,
+      "speaking": 4
+    },
+    "blinkFlags": {
+      "leftBlink": 1,
+      "rightBlink": 2,
+      "opennessShift": 2,
+      "opennessMask": 63
+    },
+    "eyeGazeMaxDeg": 60,
+    "eyeGazeMaxInt": 127,
+    "smallestThreeMaxQuantized": 1023
+  },
+  "$defs": {
+    "Platform": {
+      "type": "string",
+      "enum": ["web", "steam-frame"]
+    },
+    "Layout": {
+      "type": "string",
+      "enum": ["co-watch", "conversational"]
+    },
+    "PeerId": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "IceServer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["urls"],
+      "properties": {
+        "urls": {
+          "oneOf": [
+            { "type": "string" },
+            { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+          ]
+        },
+        "username": { "type": "string" },
+        "credential": { "type": "string" }
+      }
+    },
+    "SignalingMessage": {
+      "oneOf": [
+        { "$ref": "#/$defs/SignalingHello" },
+        { "$ref": "#/$defs/SignalingIceServers" },
+        { "$ref": "#/$defs/SignalingSdp" },
+        { "$ref": "#/$defs/SignalingIce" },
+        { "$ref": "#/$defs/SignalingBye" }
+      ]
+    },
+    "SignalingHello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "version", "peer_id", "display_name", "platform"],
+      "properties": {
+        "type": { "const": "hello" },
+        "version": { "const": 1 },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "platform": { "$ref": "#/$defs/Platform" }
+      }
+    },
+    "SignalingIceServers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "iceServers"],
+      "properties": {
+        "type": { "const": "ice_servers" },
+        "iceServers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/IceServer" }
+        }
+      }
+    },
+    "SignalingSdp": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "sdp_type", "sdp"],
+      "properties": {
+        "type": { "const": "sdp" },
+        "sdp_type": { "type": "string", "enum": ["offer", "answer"] },
+        "sdp": { "type": "string", "minLength": 1 }
+      }
+    },
+    "SignalingIce": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "candidate", "sdpMid", "sdpMLineIndex"],
+      "properties": {
+        "type": { "const": "ice" },
+        "candidate": { "type": "string" },
+        "sdpMid": { "type": ["string", "null"] },
+        "sdpMLineIndex": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "SignalingBye": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "bye" },
+        "reason": { "type": "string", "maxLength": 256 }
+      }
+    },
+    "ControlMessage": {
+      "oneOf": [
+        { "$ref": "#/$defs/ControlPeerInfo" },
+        { "$ref": "#/$defs/ControlLayoutChange" },
+        { "$ref": "#/$defs/ControlScreenState" },
+        { "$ref": "#/$defs/ControlVoiceState" },
+        { "$ref": "#/$defs/ControlPointer" },
+        { "$ref": "#/$defs/ControlRtcSignal" }
+      ]
+    },
+    "ControlPeerInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "display_name", "platform"],
+      "properties": {
+        "type": { "const": "peer_info" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "platform": { "$ref": "#/$defs/Platform" },
+        "seat_index": { "type": "integer", "minimum": 0, "maximum": 15 }
+      }
+    },
+    "ControlLayoutChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "layout"],
+      "properties": {
+        "type": { "const": "layout_change" },
+        "layout": { "$ref": "#/$defs/Layout" }
+      }
+    },
+    "ControlScreenState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "sharing", "width", "height"],
+      "properties": {
+        "type": { "const": "screen_state" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "sharing": { "type": "boolean" },
+        "width": { "type": "integer", "minimum": 0, "maximum": 16384 },
+        "height": { "type": "integer", "minimum": 0, "maximum": 16384 },
+        "label": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "ControlVoiceState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "muted"],
+      "properties": {
+        "type": { "const": "voice_state" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "muted": { "type": "boolean" },
+        "handoff_reason": { "type": "string", "maxLength": 128 },
+        "game_name": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "ControlPointer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "visible", "u", "v", "screen_owner_peer_id"],
+      "properties": {
+        "type": { "const": "pointer" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "visible": { "type": "boolean" },
+        "u": { "type": "number", "minimum": 0, "maximum": 1 },
+        "v": { "type": "number", "minimum": 0, "maximum": 1 },
+        "screen_owner_peer_id": { "$ref": "#/$defs/PeerId" }
+      }
+    },
+    "ControlRtcSignal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "signal"],
+      "properties": {
+        "type": { "const": "rtc_signal" },
+        "signal": {
+          "oneOf": [
+            { "$ref": "#/$defs/SignalingSdp" },
+            { "$ref": "#/$defs/SignalingIce" }
+          ]
+        }
+      }
+    },
+    "AvatarPacket": {
+      "type": "object",
+      "description": "Decoded representation of the compact binary little-endian packet carried on the unreliable 'avatar' RTCDataChannel.",
+      "required": ["magic_ver", "peer_id", "flags", "seq", "media_ts_ms", "delta_pos_mm", "delta_rot_quat", "eye_gaze", "blink_flags"],
+      "properties": {
+        "magic_ver": { "const": 161 },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "flags": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "seq": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "media_ts_ms": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "delta_pos_mm": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "integer", "minimum": -32768, "maximum": 32767 },
+            { "type": "integer", "minimum": -32768, "maximum": 32767 },
+            { "type": "integer", "minimum": -32768, "maximum": 32767 }
+          ],
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "delta_rot_quat": {
+          "type": "array",
+          "description": "Unit quaternion [x, y, z, w] encoded into u32 LE via smallest-three quantization",
+          "prefixItems": [
+            { "type": "number" },
+            { "type": "number" },
+            { "type": "number" },
+            { "type": "number" }
+          ],
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "eye_gaze": {
+          "type": "array",
+          "description": "Signed [yaw, pitch] in [-127..127] mapped linearly to [-60°, +60°]",
+          "prefixItems": [
+            { "type": "integer", "minimum": -127, "maximum": 127 },
+            { "type": "integer", "minimum": -127, "maximum": 127 }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "blink_flags": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "arkit52": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 255 },
+          "minItems": 52,
+          "maxItems": 52
+        }
+      }
+    }
+  }
+}

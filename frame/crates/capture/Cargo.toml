@@ -1,0 +1,22 @@
+[package]
+name = "vr-lobby-capture"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Steam Frame Steam UI capture and direct Qualcomm iris V4L2 H.264 encoder smoke test"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "steam_ui_smoke"
+path = "src/bin/steam_ui_smoke.rs"
+
+[dependencies]
+anyhow = "1"
+ash = { version = "0.38", default-features = false, features = ["loaded", "debug"] }
+clap = { version = "4", features = ["derive"] }
+env_logger = "0.11"
+libc = "0.2"
+log = "0.4"
+v4l2r = "0.0.8"

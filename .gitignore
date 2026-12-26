@@ -1,0 +1,34 @@
+# OS & editors
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# Build & dependency artifacts
+target/
+node_modules/
+dist/
+build/
+.build/
+obj/
+.venv/
+*.dmg
+.godot/
+export_presets.cfg
+
+# Local secrets & keys
+.env
+.env.local
+*.key
+*.pem
+
+# Local environment docs (private lab/network/hardware details — never publish)
+docs/local/
+
+# Local capture / probe outputs (never commit screen pixels)
+artifacts/
+
+# Generated tailcat-rs WASM bundle (rebuild with scripts/build-tailcat-wasm.sh)
+web/public/tailcat/*.wasm*
+web/public/tailcat/tailcat.js
+web/public/tailcat/*.d.ts

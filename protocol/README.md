@@ -1,0 +1,116 @@
+# vr-lobby Wire Protocol v1
+
+Frozen v1 wire contract shared by the static TypeScript client (`web/`) and the future native ARM64 Rust client (`frame/crates/proto`).
+
+See [schema.json](schema.json) for the JSON Schema (Draft 2020-12) covering all signaling and control payloads plus binary packet metadata, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and future `cargo test`).
+
+## 1. Signaling Channel (Tailcat `BrowserConn` Port `100`)
+
+Every message carried over the E2E-encrypted Tailcat stream (TCP port `100`) uses **4-byte big-endian unsigned length framing**:
+
+```text
++-----------------------+-----------------------------------+
+| length: uint32 BE (4) | payload: UTF-8 JSON (length bytes)|
++-----------------------+-----------------------------------+
+```
+
+- Receivers must reject frames with `length === 0` or `length > 1_048_576` (1 MiB) before allocating.
+- Host listens on port `100` (and closes connections on unexpected ports).
+- Guest dials port `100`, sends `hello`, and waits for host `hello`, optional `ice_servers`, and WebRTC `sdp` offer.
+- Roles in v1: **host** (`peer_id = 0`) is the WebRTC offerer; **guest** (`peer_id = 1`) is the answerer.
+
+### Signaling Message Types
+
+| `type` | Direction | Required Fields | Optional Fields | Notes |
+|---|---|---|---|---|
+| `hello` | Both | `version` (`1`), `peer_id` (`0..255`), `display_name`, `platform` (`"web" \| "steam-frame"`) | — | First message after stream open |
+| `ice_servers` | Host → Guest | `iceServers` (array of `RTCIceServer`) | — | STUN + optional host-minted ephemeral TURN |
+| `sdp` | Both | `sdp_type` (`"offer" \| "answer"`), `sdp` | — | Initial setup & renegotiation |
+| `ice` | Both | `candidate`, `sdpMid` (`string \| null`), `sdpMLineIndex` (`number \| null`) | — | Trickle ICE candidate |
+| `bye` | Both | — | `reason` | Graceful leave |
+
+## 2. Reliable `RTCDataChannel` (`"control"`)
+
+Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no length prefix; SCTP preserves message boundaries).
+
+| `type` | Required Fields | Optional Fields | Notes |
+|---|---|---|---|
+| `peer_info` | `peer_id`, `display_name`, `platform` (`"web" \| "steam-frame"`) | `seat_index` | Roster/metadata sync & updates |
+| `layout_change` | `layout` (`"co-watch" \| "conversational"`) | — | Synchronized `SpatialTemplate` preset |
+| `screen_state` | `peer_id`, `sharing` (`boolean`), `width`, `height` | `label` | Active Steam/window video share state |
+| `voice_state` | `peer_id`, `muted` (`boolean`) | `handoff_reason`, `game_name` | Mic mute or Steam Frame per-game voice handoff |
+| `pointer` | `peer_id`, `visible` (`boolean`), `u` (`0..1`), `v` (`0..1`), `screen_owner_peer_id` | — | Laser cursor UV on a shared virtual screen |
+| `rtc_signal` | `signal` (`SignalingSdp \| SignalingIce`) | — | In-band WebRTC renegotiation (`sdp`/`ice`) over `"control"` DC once open, surviving idle Tailcat DERP timeouts |
+
+## 3. Unreliable `RTCDataChannel` (`"avatar"`)
+
+Opened by the host with `{ ordered: false, maxRetransmits: 0 }`. Carries **little-endian compact binary packets** at **30 Hz** (33.3 ms nominal interval).
+
+### Packet Layout
+
+```text
+Offset  Size  Field           Type        Encoding
+------  ----  -----           ----        --------
+0       1     magic_ver       u8          0xA1 (high nibble 0xA = magic, low nibble 1 = version)
+1       1     peer_id         u8          0..255 (v1: host=0, guest=1)
+2       1     flags           u8          bit 0 (0x01): has_face (52 B face block follows)
+                                          bit 1 (0x02): has_eye_gaze (eye_gaze is live/tracked)
+                                          bit 2 (0x04): speaking (active speech gate)
+                                          bits 3..7: reserved (must be 0 in v1)
+3       2     seq             u16 LE      Wrapping sequence number (0..65535)
+5       4     media_ts_ms     u32 LE      Sender monotonic media clock in ms (wrapping)
+9       6     delta_pos_mm    [i16; 3] LE Local [x, y, z] delta in mm relative to seat anchor (±32.767 m)
+15      4     delta_rot_s3    u32 LE      Smallest-three unit quaternion (see below)
+19      2     eye_gaze        [i8; 2]     [yaw, pitch], [-127..127] mapped linearly to [-60°, +60°]
+21      1     blink_flags     u8          bit 0 (0x01): left_blink
+                                          bit 1 (0x02): right_blink
+                                          bits 2..7: openness (0..63, mapped linearly to 0.0..1.0)
+--- Optional (present iff flags & 0x01 != 0) ---
+22      52    arkit52         [u8; 52]    Canonical Apple ARKit-52 weights (0..255 → 0.0..1.0)
+```
+
+- **Pose-only packet size:** `3 + 19 = 22 bytes` (~`0.66 KB/s` @ 30 Hz)
+- **Pose + face packet size:** `3 + 19 + 52 = 74 bytes` (~`2.22 KB/s` @ 30 Hz)
+- Receivers must drop packets with invalid `magic_ver !== 0xA1`, truncated length, or out-of-order `seq`.
+
+### Smallest-Three Quaternion (`delta_rot_s3: u32`)
+
+Quaternion component order is **`[x, y, z, w]`** (indices `0, 1, 2, 3`), normalized before encoding.
+
+```text
+INV_SQRT2 = 1 / sqrt(2) ≈ 0.7071067811865476
+MAX_Q     = 1023 (10-bit unsigned: 0..1023)
+```
+
+**Encode:**
+1. Find `largest = argmax_{i ∈ 0..3} |q[i]|` (ties broken by lowest index `0 < 1 < 2 < 3`).
+2. If `q[largest] < 0`, negate all four components so `q[largest] >= 0`.
+3. Collect the three remaining components `(a, b, c)` in ascending index order.
+4. For each `v ∈ {a, b, c}`:
+   `q_u10(v) = clamp(round(((v + INV_SQRT2) / (2 * INV_SQRT2)) * 1023), 0, 1023)`
+5. Pack:
+   `packed = ((largest & 0x3) << 30) | (q_a << 20) | (q_b << 10) | q_c` (stored `u32` LE at bytes `15..18`).
+
+**Decode:**
+1. `largest = (packed >>> 30) & 0x3`
+2. `q_a = (packed >>> 20) & 0x3FF`, `q_b = (packed >>> 10) & 0x3FF`, `q_c = packed & 0x3FF`
+3. For each integer `u`: `v(u) = (u / 1023) * (2 * INV_SQRT2) - INV_SQRT2`
+4. `q[largest] = sqrt(max(0, 1 - a² - b² - c²))`
+5. Reinsert `[a, b, c]` in ascending index order skipping `largest`, and renormalize.
+
+Max component error is `≤ 0.0007` (angular error `< 0.15°`).
+
+### Wrap-Aware Sequence Ordering
+
+`seq` is a wrapping `u16` (`0..65535`):
+
+```text
+is_newer_seq(candidate, last):
+  diff = (candidate - last) mod 65536
+  return diff != 0 && diff < 32768
+```
+
+### Canonical ARKit-52 Blendshape Order
+
+Indices `0..51` follow Apple's canonical alphabetical ARKit `ARFaceAnchor.BlendShapeLocation` order:
+`0 eyeBlinkLeft`, `1 eyeLookDownLeft`, `2 eyeLookInLeft`, `3 eyeLookOutLeft`, `4 eyeLookUpLeft`, `5 eyeSquintLeft`, `6 eyeWideLeft`, `7 eyeBlinkRight`, `8 eyeLookDownRight`, `9 eyeLookInRight`, `10 eyeLookOutRight`, `11 eyeLookUpRight`, `12 eyeSquintRight`, `13 eyeWideRight`, `14 jawForward`, `15 jawLeft`, `16 jawRight`, `17 jawOpen`, `18 mouthClose`, `19 mouthFunnel`, `20 mouthPucker`, `21 mouthLeft`, `22 mouthRight`, `23 mouthSmileLeft`, `24 mouthSmileRight`, `25 mouthFrownLeft`, `26 mouthFrownRight`, `27 mouthDimpleLeft`, `28 mouthDimpleRight`, `29 mouthStretchLeft`, `30 mouthStretchRight`, `31 mouthRollLower`, `32 mouthRollUpper`, `33 mouthShrugLower`, `34 mouthShrugUpper`, `35 mouthPressLeft`, `36 mouthPressRight`, `37 mouthLowerDownLeft`, `38 mouthLowerDownRight`, `39 mouthUpperUpLeft`, `40 mouthUpperUpRight`, `41 browDownLeft`, `42 browDownRight`, `43 browInnerUp`, `44 browOuterUpLeft`, `45 browOuterUpRight`, `46 cheekPuff`, `47 cheekSquintLeft`, `48 cheekSquintRight`, `49 noseSneerLeft`, `50 noseSneerRight`, `51 tongueOut`.

@@ -1,0 +1,310 @@
+{
+  "version": 1,
+  "description": "Deterministic byte-for-byte test vectors for vr-lobby protocol v1 (little-endian avatar packets, smallest-three quaternions, wrap-aware u16 sequence numbers, and 4-byte BE signaling framing).",
+  "quaternion_round_trips": [
+    {
+      "name": "identity",
+      "input": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "packed_u32": 3758621184,
+      "packed_hex_le": "000208e0",
+      "packed_hex_be": "e0080200",
+      "decoded": [
+        0.0006912,
+        0.0006912,
+        0.0006912,
+        0.9999993
+      ],
+      "max_error_tolerance": 0.002
+    },
+    {
+      "name": "yaw_90_deg_neg_w_sign_flip",
+      "input": [
+        0,
+        -0.7071068,
+        0,
+        -0.7071068
+      ],
+      "packed_u32": 1611138047,
+      "packed_hex_le": "ff030860",
+      "packed_hex_be": "600803ff",
+      "decoded": [
+        0.0006912,
+        0.7071061,
+        0.0006912,
+        0.7071068
+      ],
+      "max_error_tolerance": 0.002
+    },
+    {
+      "name": "pitch_45_deg",
+      "input": [
+        0.3826834,
+        0,
+        0,
+        0.9238795
+      ],
+      "packed_u32": 4048028160,
+      "packed_hex_le": "000248f1",
+      "packed_hex_be": "f1480200",
+      "decoded": [
+        0.3822386,
+        0.0006912,
+        0.0006912,
+        0.9240632
+      ],
+      "max_error_tolerance": 0.002
+    },
+    {
+      "name": "largest_x_180_deg",
+      "input": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "packed_u32": 537395712,
+      "packed_hex_le": "00020820",
+      "packed_hex_be": "20080200",
+      "decoded": [
+        0.9999993,
+        0.0006912,
+        0.0006912,
+        0.0006912
+      ],
+      "max_error_tolerance": 0.002
+    },
+    {
+      "name": "largest_y",
+      "input": [
+        0.0999251,
+        0.8493632,
+        -0.1998502,
+        0.4781809
+      ],
+      "packed_u32": 1686486873,
+      "packed_hex_le": "59bf8564",
+      "packed_hex_be": "6485bf59",
+      "decoded": [
+        0.1002253,
+        0.8496617,
+        -0.1997594,
+        0.4776254
+      ],
+      "max_error_tolerance": 0.002
+    },
+    {
+      "name": "largest_z_negative",
+      "input": [
+        0.25,
+        -0.35,
+        -0.82,
+        0.3776242
+      ],
+      "packed_u32": 2495345902,
+      "packed_hex_le": "eef4bb94",
+      "packed_hex_be": "94bbf4ee",
+      "decoded": [
+        -0.2495264,
+        0.350443,
+        0.8197397,
+        -0.3780913
+      ],
+      "max_error_tolerance": 0.002
+    },
+    {
+      "name": "general_3d_pose",
+      "input": [
+        0.1499925,
+        -0.279986,
+        0.0899955,
+        0.9439337
+      ],
+      "packed_u32": 3871659585,
+      "packed_hex_le": "41d6c4e6",
+      "packed_hex_be": "e6c4d641",
+      "decoded": [
+        0.1499923,
+        -0.2799396,
+        0.0905484,
+        0.9438946
+      ],
+      "max_error_tolerance": 0.002
+    }
+  ],
+  "avatar_packets": [
+    {
+      "name": "pose_only_22b",
+      "expected_length": 22,
+      "hex": "a101022a0015cd5b0783ff5401e4f841d6c4e6e013fc",
+      "decoded": {
+        "magic_ver": 161,
+        "peer_id": 1,
+        "flags": 2,
+        "seq": 42,
+        "media_ts_ms": 123456789,
+        "delta_pos_mm": [
+          -125,
+          340,
+          -1820
+        ],
+        "delta_rot_u32": 3871659585,
+        "delta_rot_quat": [
+          0.1499925,
+          -0.279986,
+          0.0899955,
+          0.9439337
+        ],
+        "eye_gaze": [
+          -32,
+          19
+        ],
+        "blink_flags": 252
+      }
+    },
+    {
+      "name": "pose_plus_face_74b",
+      "expected_length": 74,
+      "hex": "a10007ffff785634124001d3ff6e0000520ce040ec31ff050a0f14191e23282d32373c41464b50c05a5f64696e80807d82878c91969ba0a5aaafb4b9bec3c8cdd260dce1e6ebf0f5faff",
+      "decoded": {
+        "magic_ver": 161,
+        "peer_id": 0,
+        "flags": 7,
+        "seq": 65535,
+        "media_ts_ms": 305419896,
+        "delta_pos_mm": [
+          320,
+          -45,
+          110
+        ],
+        "delta_rot_u32": 3758903808,
+        "delta_rot_quat": [
+          0,
+          0.3826834,
+          0,
+          0.9238795
+        ],
+        "eye_gaze": [
+          64,
+          -20
+        ],
+        "blink_flags": 49,
+        "arkit52": [
+          255,
+          5,
+          10,
+          15,
+          20,
+          25,
+          30,
+          35,
+          40,
+          45,
+          50,
+          55,
+          60,
+          65,
+          70,
+          75,
+          80,
+          192,
+          90,
+          95,
+          100,
+          105,
+          110,
+          128,
+          128,
+          125,
+          130,
+          135,
+          140,
+          145,
+          150,
+          155,
+          160,
+          165,
+          170,
+          175,
+          180,
+          185,
+          190,
+          195,
+          200,
+          205,
+          210,
+          96,
+          220,
+          225,
+          230,
+          235,
+          240,
+          245,
+          250,
+          255
+        ]
+      }
+    }
+  ],
+  "sequence_ordering": [
+    {
+      "candidate": 1,
+      "last": 0,
+      "is_newer": true
+    },
+    {
+      "candidate": 0,
+      "last": 0,
+      "is_newer": false
+    },
+    {
+      "candidate": 0,
+      "last": 1,
+      "is_newer": false
+    },
+    {
+      "candidate": 0,
+      "last": 65535,
+      "is_newer": true
+    },
+    {
+      "candidate": 10,
+      "last": 65530,
+      "is_newer": true
+    },
+    {
+      "candidate": 65530,
+      "last": 10,
+      "is_newer": false
+    },
+    {
+      "candidate": 32767,
+      "last": 0,
+      "is_newer": true
+    },
+    {
+      "candidate": 32768,
+      "last": 0,
+      "is_newer": false
+    },
+    {
+      "candidate": 100,
+      "last": 32900,
+      "is_newer": true
+    }
+  ],
+  "signaling_frames": [
+    {
+      "name": "bye_with_reason",
+      "message": {
+        "type": "bye",
+        "reason": "leaving"
+      },
+      "hex": "000000217b2274797065223a22627965222c22726561736f6e223a226c656176696e67227d"
+    }
+  ]
+}

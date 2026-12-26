@@ -1,0 +1,70 @@
+---
+status: active
+remote: none
+started: 2026-12-26
+next: "begin Milestone 2 (native Steam Frame core: vr-lobby-daemon + vr-lobby-xr), and fix M0.5 f0/f1 cache coherency in M3"
+---
+
+# vr-lobby
+
+Multiplayer VR pre-game hangout and lobby inspired by Valve Steam Frame's default VR environment. Connects friends across a **native Linux ARM64 OpenXR + Vulkan app on Valve Steam Frame** and a **static GitHub Pages WebGL2 + WebXR browser client on Windows (Valve Index)** with serverless P2P networking (Tailscale `tailcat` signaling + direct WebRTC), high-quality spatial voice chat, floating Vision-Pro-inspired 3D window avatars with speech-driven facial animation, and desktop/floating-window screen sharing for choosing a game together.
+
+**Status:** active (M0.5 & M1 Complete — Windows Chrome `159` + SteamVR `2.19.7` headset baseline verified) · **Started:** 2026-12-26 · **Last touched:** 2026-12-26
+
+## Current Phase
+
+**Milestones M0.5 and M1 are complete and verified on live hardware:**
+- **M0.5** ([docs/probes/2026-12-26-m05-steam-ui-capture.md](docs/probes/2026-12-26-m05-steam-ui-capture.md)): `frame/crates/capture` (`steam_ui_smoke`) proved zero-copy **`XComposite` + `DRI3 v1.2` UBWC DMA-BUF → Turnip Vulkan NV12 → direct `iris` `/dev/video-enc0` H.264** on the live awake Steam Frame (`60/60` @ `30.51 fps`, `0.296 ms` p95 GPU).
+- **M1:** All 4 pre-code choices confirmed (`vr-lobby-daemon` split, mirror Steam UI as-is, pure-Rust `tailcat-rs` + OrbStack `ubuntu:24.04`, M0.5 done). Frozen v1 contract in `protocol/` (including in-band `rtc_signal`), reproducible pure-Rust `tailcat-rs` WASM builder in `scripts/build-tailcat-wasm.sh` (`245 KB` `.wasm.gz`), and static TypeScript + Vite + Three.js + WebXR client in `web/` (`23/23` Vitest tests).
+- **Live headset verification (Windows PC Chrome `159.0.8154.113` + SteamVR `2.19.7` + Steam Link / Steam Frame):** Confirmed in-headset seat anchoring (`xrRig` `Co-Watch` & `Conversational`), `XRWebGLLayer` (`6072×3036` @ ~`80 Hz`, `glError: 0`), `tailcat-rs` signaling + direct WebRTC (`4,189 / 4,190` bidirectional `audio/opus` packets, `0–1 ms` RTT), audible voice (`crbug/933677` muted `<audio>` sink fix), and STUN `srflx` gathering. See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) for the full runbook and best practices.
+
+Next: **Milestone 2** — native Steam Frame core (`frame/crates/proto`, `avatar`, `net`, `voice`, `xr-app` split into `vr-lobby-daemon` + `vr-lobby-xr`).
+
+## Quickstart (`web/` Client & `tailcat-rs` WASM)
+
+```bash
+# 1. Build tailcat-rs WASM bundle into web/public/tailcat/ (gitignored)
+./scripts/build-tailcat-wasm.sh
+
+# 2. Install deps, run unit tests (23/23), typecheck, and build static dist/
+cd web
+pnpm install
+pnpm test
+pnpm typecheck && pnpm build
+
+# 3. Preview locally (supports ?transport=local&room=<id> for 2-tab tests)
+# For Windows VR testing over LAN, forward port 5173 to the Windows PC's localhost:5173
+# (e.g. over SSH or your remote-forwarding tool of choice).
+pnpm preview
+```
+
+## Layout
+
+| Path | What |
+|---|---|
+| [REQUIREMENTS.md](REQUIREMENTS.md) | Confirmed user requirements, guardrails, phased scope, and confirmed pre-code choices |
+| [NOTES.md](NOTES.md) | Project rationale, cross-cutting hardware/platform traps, and dated status history |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | v1 architecture & implementation plan (2 thin clients, pluggable avatar subsystem, probe-grounded video/voice pipelines, milestones) |
+| [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Verified M1 headset baseline, CDP + SteamVR troubleshooting workflow, and symptom → root cause → fix reference |
+| `protocol/` | Frozen v1 wire contract (`README.md`, `schema.json`, deterministic `test-vectors.json`) shared by `web/` and `frame/crates/proto` |
+| `scripts/build-tailcat-wasm.sh` | Pinned `spullara/tailcat-rs` WASM build script (`tailcat.js` + `main.wasm` + `main.wasm.gz` → `web/public/tailcat/`) |
+| `web/` | Static TypeScript + Vite + Three.js + Vitest WebGL2/WebXR client (GitHub Pages compatible, `base: './'`) |
+| `frame/` | Native Steam Frame Rust workspace (`Dockerfile.dev` `ubuntu:24.04` ARM64, `crates/capture` M0.5 smoke test) |
+| [docs/probes/2026-12-26-m05-steam-ui-capture.md](docs/probes/2026-12-26-m05-steam-ui-capture.md) | M0.5 live awake Steam UI capture & `iris` H.264 verification (`DRI3` UBWC winner vs. `AcquireOverlayView` err 23) |
+| [docs/probes/2026-12-26-steam-frame-probes.md](docs/probes/2026-12-26-steam-frame-probes.md) | Live read-only Steam Frame hardware probes (`SteamOS 0.5.12`, `IVROverlayView`, `DRI3` UBWC, `iris` V4L2, PipeWire AEC, Vulkan/OpenXR) |
+| [docs/research/README.md](docs/research/README.md) | Research index, cross-report reconciliations, and probe status summary |
+| [docs/research/01-steam-frame-native-and-stack.md](docs/research/01-steam-frame-native-and-stack.md) | Steam Frame native Linux ARM64 OpenXR + Vulkan best practices & cross-platform engine matrix |
+| [docs/research/02-prior-art-and-inspiration.md](docs/research/02-prior-art-and-inspiration.md) | Commercial & open-source VR lobby prior art, UX ergonomics, and Stardust XR/WayVR patterns |
+| [docs/research/03-p2p-networking-tailscale-tailcat.md](docs/research/03-p2p-networking-tailscale-tailcat.md) | Tailscale `tailcat`/`tailcatchat`, Chrome 147 LNA, WebRTC transport, and zero-server signaling |
+| [docs/research/04-windows-webxr-and-screen-share.md](docs/research/04-windows-webxr-and-screen-share.md) | Windows Chromium WebXR + Valve Index, WebXR Layers text crispness, and `getDisplayMedia()` UX |
+| [docs/research/05-steam-frame-window-share-and-codecs.md](docs/research/05-steam-frame-window-share-and-codecs.md) | Steam Frame floating-window capture matrix (no root), Qualcomm `iris` V4L2 codecs, and Opus/PipeWire AEC |
+| [docs/research/06-avatars-and-speech-facial-animation.md](docs/research/06-avatars-and-speech-facial-animation.md) | Vision-Pro-style floating 3D window avatars, pose sync, eye gaze, and v1→v2 speech-to-face animation |
+| `docs/research/raw/` | 6 verbose raw research dossiers (`01-*-raw.md`–`06-*-raw.md`) saved verbatim from each subagent session |
+
+## Notes
+
+- Decisions, hardware traps, and status history live in [NOTES.md](NOTES.md).
+
+## Related
+
+- Framecorder (upstream MIT reference for Qualcomm `iris` V4L2 capture/encode): <https://github.com/coah80/framecorder>

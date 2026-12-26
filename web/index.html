@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230ea5e9'/></svg>" />
+    <title>vr-lobby</title>
+  </head>
+  <body>
+    <canvas id="scene-canvas"></canvas>
+
+    <div class="hud-top">
+      <div class="brand">
+        <span class="dot" id="conn-dot"></span>
+        <strong>vr-lobby</strong>
+        <span id="status-text" class="status">Idle — create or join a lobby</span>
+      </div>
+      <div class="telemetry" id="telemetry-hud">
+        <span>Avatar: —</span>
+        <span>Voice: —</span>
+        <span>Video: —</span>
+        <span>RTT: —</span>
+      </div>
+    </div>
+
+    <div id="secure-banner" class="secure-banner hidden" role="alert"></div>
+
+    <div class="control-dock" id="control-dock">
+      <div id="xr-banner" class="xr-banner hidden" role="status"></div>
+      <div class="dock-row">
+        <label class="field">
+          <span>Name</span>
+          <input id="display-name" type="text" maxlength="32" value="Player" />
+        </label>
+        <button id="btn-create" class="primary">Create Lobby</button>
+        <button id="btn-copy-invite" disabled>Copy Invite URL</button>
+        <button id="btn-join">Join #invite</button>
+        <button id="btn-local-test">Local 2-Tab Test</button>
+      </div>
+
+      <div class="dock-row">
+        <button id="btn-mute">Mute Mic</button>
+        <div class="meter-wrap" title="Live speech energy & active viseme driver">
+          <div class="meter-bar" id="rms-meter"></div>
+          <span id="driver-label" class="meter-label">driver: idle</span>
+        </div>
+        <button id="btn-share">Share Steam Window</button>
+        <button id="btn-layout">Layout: Co-Watch</button>
+        <button id="btn-recenter">Recenter Seat</button>
+        <button id="btn-enter-vr">Enter VR</button>
+        <button id="btn-turn-toggle">TURN Config</button>
+      </div>
+
+      <div id="turn-drawer" class="turn-drawer hidden">
+        <input id="turn-urls" type="text" placeholder="turn:global.turn.cloudflare.com:3478?transport=udp" />
+        <input id="turn-user" type="text" placeholder="TURN username (optional)" />
+        <input id="turn-pass" type="password" placeholder="TURN credential (optional)" />
+      </div>
+
+      <div id="invite-row" class="invite-row hidden">
+        <input id="invite-input" type="text" placeholder="Paste #invite=tc... URL or tc... address" />
+        <button id="btn-connect-invite">Connect</button>
+      </div>
+
+      <div class="hint">
+        Flatscreen preview: drag to look · WASD / Arrow keys to move · Q/E height · SteamVR Desktop View preserves VR session across <code>visible-blurred</code>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
