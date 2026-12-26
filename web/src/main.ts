@@ -35,6 +35,8 @@ import {
 } from './protocol/packets.ts';
 import {
   DEFAULT_AGENT_URL,
+  HELPER_INSTALLER_FILE,
+  personaliseInstaller,
   DesktopAgentClient,
   describeCaptureTarget,
   type AgentInput,
@@ -144,7 +146,7 @@ const turnUserInput = $<HTMLInputElement>('turn-user');
 const turnPassInput = $<HTMLInputElement>('turn-pass');
 const agentUrlInput = $<HTMLInputElement>('agent-url');
 const agentTokenInput = $<HTMLInputElement>('agent-token');
-const btnAgentConnect = $<HTMLButtonElement>('btn-agent-connect');
+const btnHelperDownload = $<HTMLButtonElement>('btn-helper-download');
 const agentStatus = $<HTMLSpanElement>('agent-status');
 const inviteRow = $<HTMLDivElement>('invite-row');
 const inviteInput = $<HTMLInputElement>('invite-input');
@@ -229,16 +231,14 @@ if (!handoff) {
 nameInput.addEventListener('input', () => writeStored(DISPLAY_NAME_KEY, nameInput.value.trim()));
 
 const agent = new DesktopAgentClient((state, detail) => {
-  const target = screenHandle ? ' · sharing' : ' · share a screen to control it';
   agentStatus.textContent =
     state === 'off'
-      ? 'Agent: off'
+      ? 'Helper: checked when you share a screen'
       : state === 'ready'
-        ? `Agent: connected${target}${detail ? ` (${detail})` : ''}`
+        ? `Helper: connected${detail ? ` (${detail})` : ''} — you can click your shared screen`
         : state === 'connecting'
-          ? 'Agent: connecting…'
-          : `Agent: ${detail || 'error'}`;
-  btnAgentConnect.textContent = state === 'off' ? 'Connect Agent' : 'Disconnect Agent';
+          ? 'Helper: looking for it on this PC…'
+          : `Helper: ${detail || 'not found'} — download and run the one-time setup`;
   refreshControl();
 });
 
@@ -272,7 +272,7 @@ function refreshControl(): void {
     lobbyScene.localScreen.setControlHint(
       agent.state === 'ready'
         ? 'Pointer only — this kind of share (browser tab) cannot be clicked; share a window or screen'
-        : 'Pointer only — to click, run the desktop agent on this PC and connect it under Desktop Control',
+        : 'Pointer only — to click, run the one-time helper setup: Desktop Control → Download helper',
     );
   }
   lobbyScene.remoteScreen.setControlHint(
@@ -708,7 +708,7 @@ function onLocalShareStopped(): void {
   screenHandle = null;
   lobbyScene.localScreen.setStream(null);
   void peer?.setScreenShareTrack(null);
-  syncAgentTarget();
+  syncAgentConnection();
   refreshControl();
   sendScreenState();
   setShareLabel();
@@ -738,7 +738,7 @@ btnShare.onclick = async () => {
     screenHandle = handle;
     lobbyScene.localScreen.setStream(handle.stream, handle.label);
     await peer?.setScreenShareTrack(handle.track);
-    syncAgentTarget();
+    syncAgentConnection();
     refreshControl();
     sendScreenState();
     setShareLabel();
@@ -802,16 +802,42 @@ btnControlToggle.onclick = () => {
   controlDrawer.classList.toggle('hidden');
 };
 
-function connectAgent(): void {
-  writeStored(AGENT_URL_KEY, agentUrlInput.value.trim());
-  writeStored(AGENT_TOKEN_KEY, agentTokenInput.value.trim());
-  agent.connect(agentUrlInput.value, agentTokenInput.value);
+/** The helper is only needed, and only connected, while this player shares a screen. */
+function syncAgentConnection(): void {
+  if (screenHandle) {
+    if (!agent.enabled) agent.connect(agentUrlInput.value, agentTokenInput.value);
+  } else if (agent.enabled) {
+    agent.disconnect();
+  }
   syncAgentTarget();
 }
 
-btnAgentConnect.onclick = () => {
-  if (agent.enabled) agent.disconnect();
-  else connectAgent();
+for (const [input, key] of [
+  [agentUrlInput, AGENT_URL_KEY],
+  [agentTokenInput, AGENT_TOKEN_KEY],
+] as const) {
+  input.onchange = () => {
+    writeStored(key, input.value.trim());
+    agent.disconnect();
+    syncAgentConnection();
+  };
+}
+
+btnHelperDownload.onclick = async () => {
+  try {
+    const res = await fetch(`./${HELPER_INSTALLER_FILE}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const file = personaliseInstaller(await res.text(), window.location.origin);
+    const url = URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = HELPER_INSTALLER_FILE;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    agentStatus.textContent = 'Helper: downloaded — run the file once, then share a window';
+  } catch (err) {
+    agentStatus.textContent = `Helper: download failed (${err instanceof Error ? err.message : String(err)})`;
+  }
 };
 
 // Detect WebXR availability without failing flatscreen mode (and refresh when background tabs focus).
@@ -953,8 +979,7 @@ async function adoptHandoff(h: AppHandoff): Promise<void> {
     console.warn('[vr-lobby] Audio restart after update deferred:', err);
   }
 
-  if (h.state.agentWanted) connectAgent();
-  else syncAgentTarget();
+  syncAgentConnection();
   refreshControl();
   if (!peer || peer.connectionState !== 'connected') setStatus(h.state.statusText || `Updated to build ${BUILD_ID}`);
   console.info(`[vr-lobby] Live update applied: now running build ${BUILD_ID}`);
@@ -1001,7 +1026,6 @@ if (handoff) {
   } else if (readInviteFromHash()) {
     setStatus('Invite detected in URL fragment — click "Join #invite" to connect');
   }
-  if (agentTokenInput.value) connectAgent();
 }
 
 // Live telemetry HUD (1 Hz).

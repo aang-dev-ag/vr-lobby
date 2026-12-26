@@ -71,6 +71,7 @@ jobs:
         run: |
           test -f web/dist/index.html
           test -s web/dist/version.json
+          test -s web/dist/vr-lobby-helper-setup.cmd
           test -s web/dist/tailcat/tailcat.js
           test -s web/dist/tailcat/main.wasm
           test -s web/dist/tailcat/main.wasm.gz

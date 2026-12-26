@@ -54,10 +54,13 @@
       </div>
 
       <div id="control-drawer" class="turn-drawer hidden">
-        <input id="agent-url" type="text" placeholder="ws://localhost:47800" title="Desktop agent address (tools/desktop-agent)" />
-        <input id="agent-token" type="password" placeholder="Agent token (printed by the agent)" autocomplete="off" />
-        <button id="btn-agent-connect">Connect Agent</button>
-        <span id="agent-status" class="status">Agent: off</span>
+        <button id="btn-helper-download" class="primary" title="One-time setup on this PC: lets you click the window you share. Starts automatically with Windows.">Download helper (one-time setup)</button>
+        <span id="agent-status" class="status">Helper: checked when you share a screen</span>
+        <details class="advanced">
+          <summary>Advanced</summary>
+          <input id="agent-url" type="text" placeholder="ws://localhost:47800" title="Helper address" />
+          <input id="agent-token" type="password" placeholder="Token (only when running the script by hand)" autocomplete="off" />
+        </details>
       </div>
 
       <div id="turn-drawer" class="turn-drawer hidden">

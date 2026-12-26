@@ -20,6 +20,12 @@
   Extra page origins allowed to connect, e.g. https://example.com. GitHub Pages
   (https://*.github.io) and http://localhost / http://127.0.0.1 are always allowed.
 
+.PARAMETER TrustedOrigin
+  Exact page origins (e.g. https://example.github.io) that may connect WITHOUT a token. The
+  one-time installer sets this to the site it was downloaded from, so the page pairs with the
+  helper automatically. A browser always sends the true origin, so other websites cannot
+  pretend to be it.
+
 .PARAMETER Monitor
   1-based monitor number to control when a whole screen is shared and it cannot be matched by
   resolution. Default: the primary monitor.
@@ -34,6 +40,7 @@ param(
   [int]$Port = 47800,
   [string]$Token = '',
   [string[]]$AllowedOrigin = @(),
+  [string[]]$TrustedOrigin = @(),
   [int]$Monitor = 0,
   [switch]$DryRun
 )
@@ -319,12 +326,19 @@ if ([string]::IsNullOrEmpty($Token)) { $Token = New-Token }
 
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
-$listener.Start()
+try {
+  $listener.Start()
+} catch {
+  # Another copy already owns the port (e.g. the installed helper): nothing more to do.
+  Write-Host "Port $Port is already in use - is the helper already running? ($($_.Exception.Message))"
+  exit 1
+}
 
 Write-Host ''
 Write-Host "vr-lobby desktop agent listening on ws://localhost:$Port"
 Write-Host "Token: $Token"
-Write-Host 'Paste the token into the page under "Desktop Control", then click "Connect Agent".'
+if ($TrustedOrigin.Count -gt 0) { Write-Host "Paired (no token needed) with: $($TrustedOrigin -join ', ')" }
+Write-Host 'Paste the token into the page under "Desktop Control" (Advanced), then share a screen.'
 if ($DryRun) { Write-Host 'DRY RUN: input is logged, not injected.' }
 Write-Host 'Press Ctrl+C to stop.'
 Write-Host ''
@@ -337,6 +351,7 @@ try {
     $origin = $ctx.Request.Headers['Origin']
     $reject = 0
     if (-not $ctx.Request.IsWebSocketRequest) { $reject = 400 }
+    elseif (-not [string]::IsNullOrEmpty($origin) -and ($TrustedOrigin -ccontains $origin)) { }
     elseif (-not (Test-OriginAllowed $origin)) { $reject = 403; Write-Log "Rejected origin '$origin' (allow it with -AllowedOrigin)" }
     elseif (-not (Test-TokenEqual (Get-QueryToken $ctx.Request.Url) $Token)) { $reject = 401; Write-Log "Rejected connection from $origin (wrong token)" }
     if ($reject -ne 0) {

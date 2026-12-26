@@ -1,11 +1,32 @@
 # Desktop input agent
 
 A web page cannot move your mouse. To let you click and scroll the window or monitor you are
-sharing from inside the lobby (and, only if you opt in, let your friend do it), run this small
-helper on the **Windows PC whose desktop is being shared**. The page sends it pointer events
-over a WebSocket on `localhost`; it injects them as real mouse input with `SendInput`.
+sharing from inside the lobby, a small helper runs on the **Windows PC whose desktop is being
+shared**. The page sends it pointer events over a WebSocket on `localhost`; it injects them as
+real mouse input with `SendInput`. This is the same arrangement Chrome Remote Desktop uses: a
+native helper installed once, started automatically, and paired with the web page.
 
-## Run it
+## One-time setup (recommended)
+
+1. On the lobby page open **Desktop Control** and click **Download helper (one-time setup)**.
+2. Run the downloaded `vr-lobby-helper-setup.cmd` once. Windows may warn that the file is from
+   the internet and unsigned ("More info" → "Run anyway").
+3. Done. **Share Steam Window** and click on your screen.
+
+What the setup does, for the current Windows user only (no administrator rights):
+
+- copies the helper to `%LOCALAPPDATA%\VRLobbyHelper`
+- starts it hidden now and at every sign-in (a `Run` entry under `HKCU`)
+- pairs it with the site the installer was downloaded from: that exact origin may connect
+  without a token. A browser always reports a page's true origin to the helper, so other
+  websites cannot connect. The page connects only while you are sharing a screen.
+
+To remove it, run `uninstall.cmd` in `%LOCALAPPDATA%\VRLobbyHelper`, then delete the folder.
+If the site moves to a different address, download and run the setup again from the new one.
+
+The installer is assembled by the web build from `setup-template.ps1` and `desktop-agent.ps1`.
+
+## Running the script by hand
 
 Nothing to install: it runs on the Windows PowerShell that ships with Windows.
 
@@ -13,13 +34,14 @@ Nothing to install: it runs on the Windows PowerShell that ships with Windows.
 powershell -ExecutionPolicy Bypass -File tools\desktop-agent\desktop-agent.ps1
 ```
 
-It prints a token. In the lobby page open **Desktop Control**, paste the token, and click
-**Connect Agent** (the page remembers both). Then **Share Steam Window** as usual.
+It prints a token. In the lobby page open **Desktop Control → Advanced**, paste the token, then
+**Share Steam Window** as usual.
 
 | Option | Meaning |
 |---|---|
 | `-Port 47800` | Localhost port (the page's agent address must match) |
 | `-Token <secret>` | Use a fixed token instead of a fresh random one each run |
+| `-TrustedOrigin https://example.com` | Exact page origin that may connect without a token (what the setup uses) |
 | `-AllowedOrigin https://example.com` | Allow a page origin other than GitHub Pages / localhost |
 | `-Monitor 2` | Which monitor to control when a whole screen is shared and it can't be matched by resolution |
 | `-DryRun` | Log what would be injected without touching the mouse |

@@ -306,3 +306,14 @@ button.danger {
   width: auto;
   flex: none;
 }
+
+.advanced {
+  font-size: 12px;
+  opacity: 0.8;
+}
+.advanced summary {
+  cursor: pointer;
+}
+.advanced input {
+  margin-top: 6px;
+}
