@@ -20,9 +20,25 @@
   Extra page origins allowed to connect, e.g. https://example.com. GitHub Pages
   (https://*.github.io) and http://localhost / http://127.0.0.1 are always allowed.
 
+.PARAMETER TrustedOrigin
+  Exact page origins (e.g. https://example.github.io) that may connect WITHOUT a token. The
+  installer sets this to the site it was downloaded from, so the page pairs with the
+  helper automatically. A browser always sends the true origin, so other websites cannot
+  pretend to be it.
+
 .PARAMETER Monitor
   1-based monitor number to control when a whole screen is shared and it cannot be matched by
   resolution. Default: the primary monitor.
+
+.PARAMETER ExitAfterIdle
+  Seconds to keep running with no page connected before the helper stops by itself. Counted
+  from the moment the last page disconnects (a reload or live update reconnects well within
+  it). Before any page has connected the helper waits at least 10 minutes. 0 = run until closed.
+
+.PARAMETER RemoveOnExit
+  With -ExitAfterIdle: when the helper stops by itself it also deletes its own files (only
+  when it runs from a folder named VRLobbyHelper, i.e. the installed copy) and any startup
+  entry. For a helper that should leave nothing behind after a session.
 
 .PARAMETER DryRun
   Log the input that would be injected instead of injecting it.
@@ -34,7 +50,10 @@ param(
   [int]$Port = 47800,
   [string]$Token = '',
   [string[]]$AllowedOrigin = @(),
+  [string[]]$TrustedOrigin = @(),
   [int]$Monitor = 0,
+  [int]$ExitAfterIdle = 0,
+  [switch]$RemoveOnExit,
   [switch]$DryRun
 )
 
@@ -206,14 +225,22 @@ function Send-Mouse([int]$Dx, [int]$Dy, [uint32]$Data, [uint32]$Flags, [string]$
   [void][VrLobbyNative]::Mouse($Dx, $Dy, $Data, $Flags)
 }
 
-function Move-Pointer([double]$U, [double]$V) {
+# Moves the pointer to u,v on the target and applies $Flags (a button or the wheel) in the SAME
+# injected event. Doing the move and the click as two events lets another pointer device (the
+# physical mouse, a remote-desktop client) move the cursor in between, so the click lands
+# somewhere else.
+function Send-MouseAt([double]$U, [double]$V, [uint32]$Data, [uint32]$Flags, [string]$What) {
   $rect = Get-TargetRect
   if ($null -eq $rect) { return $false }
   $cu = [Math]::Min(1.0, [Math]::Max(0.0, $U))
   $cv = [Math]::Min(1.0, [Math]::Max(0.0, $V))
   $px = [int][Math]::Round($rect.X + $cu * ($rect.W - 1))
   $py = [int][Math]::Round($rect.Y + $cv * ($rect.H - 1))
-  if ($DryRun) { Write-Log "DRYRUN move $px,$py"; return $true }
+  if ($DryRun) {
+    Write-Log "DRYRUN move $px,$py"
+    if ($What) { Write-Log "DRYRUN $What" }
+    return $true
+  }
   # Absolute coordinates are normalised to 0..65535 across the whole virtual desktop.
   $vx = [VrLobbyNative]::GetSystemMetrics(76)
   $vy = [VrLobbyNative]::GetSystemMetrics(77)
@@ -221,9 +248,13 @@ function Move-Pointer([double]$U, [double]$V) {
   $vh = [Math]::Max(2, [VrLobbyNative]::GetSystemMetrics(79))
   $nx = [int][Math]::Round(($px - $vx) * 65535.0 / ($vw - 1))
   $ny = [int][Math]::Round(($py - $vy) * 65535.0 / ($vh - 1))
-  $flags = $MOUSEEVENTF_MOVE -bor $MOUSEEVENTF_ABSOLUTE -bor $MOUSEEVENTF_VIRTUALDESK
-  [void][VrLobbyNative]::Mouse($nx, $ny, 0, $flags)
+  $all = [uint32]($MOUSEEVENTF_MOVE -bor $MOUSEEVENTF_ABSOLUTE -bor $MOUSEEVENTF_VIRTUALDESK -bor $Flags)
+  [void][VrLobbyNative]::Mouse($nx, $ny, $Data, $all)
   return $true
+}
+
+function Move-Pointer([double]$U, [double]$V) {
+  return (Send-MouseAt $U $V 0 0 '')
 }
 
 function Focus-Target {
@@ -250,25 +281,26 @@ function Invoke-Input($Msg) {
       if (-not $ButtonFlags.ContainsKey($name)) { return }
       $down = [bool]$Msg.down
       if ($down) {
-        if (-not (Move-Pointer ([double]$Msg.u) ([double]$Msg.v))) { return }
+        if ($null -eq (Get-TargetRect)) { return }
         Focus-Target
+        if (-not (Send-MouseAt ([double]$Msg.u) ([double]$Msg.v) 0 $ButtonFlags[$name].down "button $name down")) { return }
         $script:Held[$name] = $true
-        Send-Mouse 0 0 0 $ButtonFlags[$name].down "button $name down"
       } elseif ($script:Held.ContainsKey($name)) {
-        [void](Move-Pointer ([double]$Msg.u) ([double]$Msg.v))
         $script:Held.Remove($name)
-        Send-Mouse 0 0 0 $ButtonFlags[$name].up "button $name up"
+        # If the target has gone away the button must still come up, wherever the pointer is.
+        if (-not (Send-MouseAt ([double]$Msg.u) ([double]$Msg.v) 0 $ButtonFlags[$name].up "button $name up")) {
+          Send-Mouse 0 0 0 $ButtonFlags[$name].up "button $name up"
+        }
       }
       return
     }
     'scroll' {
-      if (-not (Move-Pointer ([double]$Msg.u) ([double]$Msg.v))) { return }
       $notches = [Math]::Min(10.0, [Math]::Max(-10.0, [double]$Msg.dy))
       $delta = [int][Math]::Round($notches * 120)
       if ($delta -eq 0) { return }
       # mouseData is a DWORD carrying a signed wheel delta.
       $data = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$delta), 0)
-      Send-Mouse 0 0 $data $MOUSEEVENTF_WHEEL "wheel $delta"
+      [void](Send-MouseAt ([double]$Msg.u) ([double]$Msg.v) $data $MOUSEEVENTF_WHEEL "wheel $delta")
       return
     }
   }
@@ -279,7 +311,7 @@ function Invoke-Input($Msg) {
 function Send-Text($Socket, [string]$Text) {
   $bytes = [Text.Encoding]::UTF8.GetBytes($Text)
   $seg = New-Object 'System.ArraySegment[byte]' -ArgumentList @(, $bytes)
-  $Socket.SendAsync($seg, [System.Net.WebSockets.WebSocketMessageType]::Text, $true,
+  [void]$Socket.SendAsync($seg, [System.Net.WebSockets.WebSocketMessageType]::Text, $true,
     [System.Threading.CancellationToken]::None).GetAwaiter().GetResult()
 }
 
@@ -315,28 +347,68 @@ function Receive-Loop($Socket) {
   }
 }
 
+# --- Stopping (and removing) itself once the session is over ---
+
+$script:IdleSince = Get-Date
+$script:EverConnected = $false
+
+function Test-IdleExpired {
+  if ($ExitAfterIdle -le 0) { return $false }
+  $limit = $ExitAfterIdle
+  # Right after setup the user still has to go back to the page and start sharing.
+  if (-not $script:EverConnected) { $limit = [Math]::Max($limit, 600) }
+  return (((Get-Date) - $script:IdleSince).TotalSeconds -ge $limit)
+}
+
+function Remove-Self {
+  $dir = $PSScriptRoot
+  # Only ever delete the installed copy, never a checkout the script is being run from.
+  if ([string]::IsNullOrEmpty($dir) -or (Split-Path -Leaf $dir) -ne 'VRLobbyHelper') { return }
+  Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'VRLobbyHelper' -ErrorAction SilentlyContinue
+  foreach ($name in 'start-helper.vbs', 'uninstall.cmd', 'desktop-agent.ps1') {
+    Remove-Item -LiteralPath (Join-Path $dir $name) -Force -ErrorAction SilentlyContinue
+  }
+  # The folder itself goes only if nothing else is in it.
+  if (@(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+    Remove-Item -LiteralPath $dir -Force -ErrorAction SilentlyContinue
+  }
+}
+
 if ([string]::IsNullOrEmpty($Token)) { $Token = New-Token }
 
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
-$listener.Start()
+try {
+  $listener.Start()
+} catch {
+  # Another copy already owns the port (e.g. the installed helper): nothing more to do.
+  Write-Host "Port $Port is already in use - is the helper already running? ($($_.Exception.Message))"
+  exit 1
+}
 
 Write-Host ''
 Write-Host "vr-lobby desktop agent listening on ws://localhost:$Port"
 Write-Host "Token: $Token"
-Write-Host 'Paste the token into the page under "Desktop Control", then click "Connect Agent".'
+if ($TrustedOrigin.Count -gt 0) { Write-Host "Paired (no token needed) with: $($TrustedOrigin -join ', ')" }
+Write-Host 'Paste the token into the page under "Desktop Control" (Advanced), then share a screen.'
 if ($DryRun) { Write-Host 'DRY RUN: input is logged, not injected.' }
+if ($ExitAfterIdle -gt 0) { Write-Host "Stops by itself $ExitAfterIdle s after the page disconnects." }
 Write-Host 'Press Ctrl+C to stop.'
 Write-Host ''
 
+$expired = $false
 try {
   while ($listener.IsListening) {
     $ctxTask = $listener.GetContextAsync()
-    while (-not $ctxTask.Wait(200)) { }
+    while (-not $ctxTask.Wait(200)) {
+      if (Test-IdleExpired) { $expired = $true; break }
+    }
+    if ($expired) { Write-Log 'No page connected: session over, stopping'; break }
     $ctx = $ctxTask.Result
     $origin = $ctx.Request.Headers['Origin']
     $reject = 0
     if (-not $ctx.Request.IsWebSocketRequest) { $reject = 400 }
+    elseif (-not [string]::IsNullOrEmpty($origin) -and ($TrustedOrigin -ccontains $origin)) { }
     elseif (-not (Test-OriginAllowed $origin)) { $reject = 403; Write-Log "Rejected origin '$origin' (allow it with -AllowedOrigin)" }
     elseif (-not (Test-TokenEqual (Get-QueryToken $ctx.Request.Url) $Token)) { $reject = 401; Write-Log "Rejected connection from $origin (wrong token)" }
     if ($reject -ne 0) {
@@ -358,7 +430,8 @@ try {
       # Never leave a button held down or a stale target behind when the page goes away.
       Release-Buttons
       $script:Target = $null
-      if ($null -ne $socket) { $socket.Dispose() }
+      if ($null -ne $socket) { $socket.Dispose(); $script:EverConnected = $true }
+      $script:IdleSince = Get-Date
       Write-Log 'Page disconnected'
     }
   }
@@ -366,4 +439,5 @@ try {
   Release-Buttons
   $listener.Stop()
   $listener.Close()
+  if ($expired -and $RemoveOnExit) { Remove-Self }
 }

@@ -1,11 +1,44 @@
 # Desktop input agent
 
 A web page cannot move your mouse. To let you click and scroll the window or monitor you are
-sharing from inside the lobby (and, only if you opt in, let your friend do it), run this small
-helper on the **Windows PC whose desktop is being shared**. The page sends it pointer events
-over a WebSocket on `localhost`; it injects them as real mouse input with `SendInput`.
+sharing from inside the lobby, a small helper runs on the **Windows PC whose desktop is being
+shared**. The page sends it pointer events over a WebSocket on `localhost`; it injects them as
+real mouse input with `SendInput`. The helper is installed once and paired with the web page; the page starts it when you share a
+screen and it stops by itself afterwards, so nothing runs between sessions.
 
-## Run it
+## One-time setup (recommended)
+
+1. On the lobby page open **Desktop Control** and click **Download helper (one-time setup)**.
+2. Run the downloaded `vr-lobby-helper-setup.cmd` once. Windows may warn that the file is from
+   the internet and unsigned ("More info" → "Run anyway").
+3. **Share Steam Window** and click on your screen.
+
+From then on, **Share Steam Window** starts the helper by itself. The first time, the browser
+asks **"Open VR Lobby Helper?"** — tick **"Always allow … to open links of this type"** and it
+will not ask again. If you dismiss it, use **Desktop Control → Start helper**.
+
+What the setup does, for the current Windows user only (no administrator rights):
+
+- copies the helper to `%LOCALAPPDATA%\VRLobbyHelper`
+- registers the link type `vrlobby-helper://` (under `HKCU\Software\Classes`). Opening such a
+  link starts the helper hidden; the link's text is never passed to it, so a web page can ask
+  for the helper to start but cannot give it instructions.
+- pairs it with the site the installer was downloaded from: that exact origin may connect
+  without a token. A browser always reports a page's true origin to the helper, so other
+  websites cannot connect. The page connects only while you are sharing a screen.
+- adds nothing to Windows startup
+
+The helper stops by itself about 2 minutes after the page disconnects (you stop sharing or
+close the page); a page reload or live update reconnects well within that time. If it is
+started and no page connects, it stops after 10 minutes.
+
+To remove it, run `uninstall.cmd` in `%LOCALAPPDATA%\VRLobbyHelper` and delete the folder, or
+run the setup file with the argument `uninstall`, which also deletes the folder.
+If the site moves to a different address, download and run the setup again from the new one.
+
+The installer is assembled by the web build from `setup-template.ps1` and `desktop-agent.ps1`.
+
+## Running the script by hand
 
 Nothing to install: it runs on the Windows PowerShell that ships with Windows.
 
@@ -13,15 +46,18 @@ Nothing to install: it runs on the Windows PowerShell that ships with Windows.
 powershell -ExecutionPolicy Bypass -File tools\desktop-agent\desktop-agent.ps1
 ```
 
-It prints a token. In the lobby page open **Desktop Control**, paste the token, and click
-**Connect Agent** (the page remembers both). Then **Share Steam Window** as usual.
+It prints a token. In the lobby page open **Desktop Control → Advanced**, paste the token, then
+**Share Steam Window** as usual.
 
 | Option | Meaning |
 |---|---|
 | `-Port 47800` | Localhost port (the page's agent address must match) |
 | `-Token <secret>` | Use a fixed token instead of a fresh random one each run |
+| `-TrustedOrigin https://example.com` | Exact page origin that may connect without a token (what the setup uses) |
 | `-AllowedOrigin https://example.com` | Allow a page origin other than GitHub Pages / localhost |
 | `-Monitor 2` | Which monitor to control when a whole screen is shared and it can't be matched by resolution |
+| `-ExitAfterIdle 120` | Stop by itself this many seconds after the page disconnects (what the setup uses) |
+| `-RemoveOnExit` | With `-ExitAfterIdle`: also delete the installed copy when stopping (not used by the setup) |
 | `-DryRun` | Log what would be injected without touching the mouse |
 
 ## Using it

@@ -176,12 +176,12 @@ export class DesktopAgentClient {
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
-      this.setState('error', 'agent not reachable (is it running, and is the token right?)');
+      this.setState('error', 'helper not found on this PC');
       if (this.wanted) {
         this.retryTimer = window.setTimeout(() => {
           this.retryTimer = null;
           if (this.wanted) this.open();
-        }, 3000);
+        }, 4000);
       }
     };
   }
@@ -191,4 +191,64 @@ export class DesktopAgentClient {
     this.detail = detail;
     this.onState(state, detail);
   }
+}
+
+export const HELPER_INSTALLER_FILE = 'vr-lobby-helper-setup.cmd';
+
+/** Link type the one-time setup registers; opening it starts the installed helper. */
+export const HELPER_LAUNCH_URL = 'vrlobby-helper://start';
+
+/** Resolves true when a helper answers on `url` within `timeoutMs` (i.e. it is already running). */
+export function probeHelper(url: string, token: string, timeoutMs = 700): Promise<boolean> {
+  return new Promise((resolve) => {
+    let ws: WebSocket;
+    let done = false;
+    const finish = (ok: boolean): void => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(timer);
+      try {
+        ws.close();
+      } catch {
+        // already closed
+      }
+      resolve(ok);
+    };
+    const timer = window.setTimeout(() => finish(false), timeoutMs);
+    try {
+      const u = new URL(url.trim() || DEFAULT_AGENT_URL);
+      u.searchParams.set('token', token.trim());
+      ws = new WebSocket(u.toString());
+    } catch {
+      window.clearTimeout(timer);
+      resolve(false);
+      return;
+    }
+    ws.onmessage = () => finish(true);
+    ws.onerror = () => finish(false);
+    ws.onclose = () => finish(false);
+  });
+}
+
+/**
+ * Asks Windows to start the installed helper. Uses a hidden frame so this page is not
+ * navigated; does nothing when the helper was never installed. Call from a click handler:
+ * browsers only open app links in response to a user action.
+ */
+export function launchHelper(): void {
+  const frame = document.createElement('iframe');
+  frame.style.display = 'none';
+  frame.src = HELPER_LAUNCH_URL;
+  document.body.appendChild(frame);
+  window.setTimeout(() => frame.remove(), 3000);
+}
+
+/**
+ * Pairs the installer template with the page it is downloaded from: the helper then accepts
+ * this exact origin without a token (a browser cannot forge its origin to the helper).
+ */
+export function personaliseInstaller(template: string, origin: string): string {
+  if (!/^https?:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(origin)) throw new Error(`unsupported page origin: ${origin}`);
+  if (!template.includes('__VRL_ORIGIN__')) throw new Error('installer template is missing its origin slot');
+  return template.replace('__VRL_ORIGIN__', origin);
 }

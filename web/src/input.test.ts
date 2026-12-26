@@ -102,3 +102,14 @@ describe('desktop agent messages', () => {
     expect(JSON.parse(encodeAgentInput({ action: 'scroll', u: 0.5, v: 0.5, dy: 500 })).dy).toBe(10);
   });
 });
+
+describe('helper installer pairing', () => {
+  it('fills in the page origin and rejects anything that is not a plain origin', async () => {
+    const { personaliseInstaller } = await import('./screen/desktopAgent.ts');
+    expect(personaliseInstaller("$origin = '__VRL_ORIGIN__'", 'https://example.github.io')).toBe(
+      "$origin = 'https://example.github.io'",
+    );
+    expect(() => personaliseInstaller("'__VRL_ORIGIN__'", "https://x.io'; calc; '")).toThrow();
+    expect(() => personaliseInstaller('no slot', 'https://example.github.io')).toThrow();
+  });
+});
