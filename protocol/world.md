@@ -3,7 +3,8 @@
 The wire format of the **agent world**: a replicated set of entities that the players' AI agents build
 in the room, on three data channels next to `control` and `avatar`. What it is for:
 [docs/AGENT-WORLD.md](../docs/AGENT-WORLD.md). It adds to the frozen [v1 protocol](README.md) and changes
-nothing in it. JSON Schema: `WorldMessage` and `WorldStatePacket` in [schema.json](schema.json);
+nothing in it. JSON Schema: `WorldMessage`, `WorldStatePacket` and `WorldAssetChunk` in
+[schema.json](schema.json);
 byte-exact packets: `world_state_packets` and `world_asset_chunks` in [test-vectors.json](test-vectors.json).
 
 | Channel | Opened by | Options | Carries |
@@ -91,7 +92,8 @@ One of each, as sent:
 The first six are required in `world_spawn`. Lengths of text are counted in Unicode characters, not in bytes
 or UTF-16 units. A `patch` may hold the others and `pos` and `rot` (not
 `null`), and also `linvel` (m/s) and `angvel` (rad/s), each axis within ±300. Velocities launch or stop
-the body once; they are not part of the entity.
+the body once; they are not part of the entity. Transparent parts of a `texture` are cut out where its opacity is below
+one half.
 
 | `shape.kind` | `size`, metres, each `0.005..20` |
 |---|---|
@@ -311,8 +313,7 @@ even for the guest.
 ## 6. Events
 
 Sent for the other side's agent or rule set, which would otherwise see only half of what happens. The names
-below have a fixed meaning; a rule set can use any other name. A rule set runs only on the side that loaded it: the
-other side sees what it changes, the events it makes, and `rules`.
+below have a fixed meaning; a rule set can use any other name (§8).
 
 | `name` | When | `id` | `other` | Also |
 |---|---|---|---|---|
@@ -323,8 +324,10 @@ other side sees what it changes, the events it makes, and `rules`.
 | `play`, `stop` | Somebody starts the entity's `sound` from its beginning, or stops it | The entity | | |
 | `rules` | A rule set started or stopped on the sender's side | | | `data` `{ name, on }`: its name (same pattern as `id`) and whether it runs now |
 
-- `play` and `stop` are the exception among events: they are requests, and each side carries them out when it sends
-  or receives one. They change nothing in the entity, so a side that joins later does not hear a loop started this way.
+- `play` and `stop` are the exception among events: they are requests, made by an agent or a rule set, and each side
+  carries them out when it sends or receives one. They change nothing in the entity, so a side that joins later does not
+  hear a loop started this way. An event for an entity without a `sound` does nothing. The web client skips a sound
+  without `loop` whose file arrives more than 5 seconds after the `play`.
 - If both bodies of a `contact` are dynamic, or both of an overlap are sensors, either can be `id`.
 - Touching the floor is not reported.
 - **One side reports each pair:** if one owner has both, that owner. If one of the two is `dynamic` and the
@@ -342,7 +345,6 @@ other side sees what it changes, the events it makes, and `rules`.
 - `rules` is only for showing the player what runs, and a receiver ignores one whose `data` is not of that form. A side
   sends one for each running set when the two worlds have been joined (§4), and may repeat it. Whoever receives them
   forgets them when the channel closes. A side runs at most 8 sets.
-- `play` and `stop` with the `id` of an entity are sent when a rule set starts or stops that entity's sound.
 
 ## 7. Assets
 
@@ -407,23 +409,46 @@ beyond `size`.
 An asset is data. Nothing in it is run, and it must not make the receiver open any address. Check before decoding, as
 a small file can describe something enormous, and take no length in it for granted. **Refuse** a model that
 
-- is not one whole glTF 2.0 GLB with a single scene, or has a `uri` anywhere: it has to contain everything it needs;
+- is not one whole glTF 2.0 GLB with one buffer and a single scene with anything in it, or has a `uri` anywhere but in
+  `extras`, which nothing reads: it has to contain everything it needs;
+- holds pictures that are not PNG, JPEG or WebP;
 - uses `KHR_draco_mesh_compression`, `EXT_meshopt_compression`, `KHR_meshopt_compression`, `KHR_texture_basisu`,
   `EXT_texture_avif` or `EXT_mesh_gpu_instancing`, or requires any extension the receiver does not support. The web
   client supports the `KHR_materials_*` extensions that three.js does, and
   `KHR_lights_punctual` (whose lights it leaves out), `KHR_mesh_quantization`, `KHR_texture_transform` and
   `EXT_texture_webp`;
-- draws more than 200 000 triangles or 512 meshes, a mesh that is used several times counting each time, or has more
-  than 16 textures.
+- draws more than 200 000 triangles or 512 mesh primitives, a mesh that is used several times counting each time, or has
+  more than 16 textures. Points and lines count about as much as triangles.
+
+A receiver may refuse more, against files that are small and expand to a great deal. The web client also refuses lists of
+more than 4096 entries, more than 600 000 vertices in an accessor, more than 1 000 000 morphed vertices or animation keys,
+buffer views that overlap to more than twice the data, accessors without data beyond 1 200 000 elements, and nodes that
+contain themselves. The authoritative list is [`glb.ts`](../web/src/world/assets/glb.ts).
 
 Also refuse a picture, or a model whose pictures together have, more than 67 108 864 pixels (8192 × 8192), and a
-sound longer than 300 seconds. Pictures larger than 2048 pixels on a side are scaled down when shown. Animations
+sound longer than 300 seconds. Pictures larger than 2048 pixels on a side are scaled down when shown (1024 when a
+Steam Frame draws the room itself). Animations
 in a model are not played, and its cameras are ignored.
 
 A receiver that refuses an asset another client took shows the `shape` instead. That is a difference in what is
 seen, not in the world.
 
-## 8. Writing another client
+## 8. Rule sets, speech and screenshots: what crosses
+
+These are features of a page and its bridge, not of this protocol. A client can leave them out, or do them differently,
+and still share a world. This is all that the other side gets to see of them:
+
+| Feature | Crosses to the other side | Never crosses |
+|---|---|---|
+| Rule sets | The changes they make, as `world_spawn`, `world_update`, `world_remove` and `world_physics`; the poses of what they move, on `world-state` (§2, §3); the events they emit; the `rules` event with their names (§6) | Rules, scripts, variables, logs, and captions for the player |
+| Speech to the agent | Nothing on these channels. On `control`, `voice_state` with `muted` while the player speaks to the agent ([README.md](README.md)); the voice track is silent meanwhile | The recording and the text |
+| Screenshots | Nothing. The other side is not told | The picture |
+| Requests and captions | Nothing | Their text |
+
+A client that wants rule sets of its own needs only the messages above. It must run them on one side, because the two
+worlds are never equal at the same moment, and should send `rules` so that the other player knows.
+
+## 9. Writing another client
 
 This document, §3 of [README.md](README.md) (the quaternion encoding and `seq` comparison) and
 [schema.json](schema.json) are meant to be enough. No other client exists yet, so expect to find gaps, and
@@ -436,11 +461,12 @@ correct them here. The web client's modules are free of the DOM and three.js and
 | Replication (§3–§5) | [`worldStore.ts`](../web/src/world/worldStore.ts) | The scenarios in [`worldStore.test.ts`](../web/src/world/worldStore.test.ts); port the seeded random test at its end first, which exchanges random changes, reconnects and reloads and compares the two worlds |
 | Asset chunks and transfer | [`chunkCodec.ts`](../web/src/world/assets/chunkCodec.ts), [`assetTransfer.ts`](../web/src/world/assets/assetTransfer.ts) | `world_asset_chunks` in [test-vectors.json](test-vectors.json); [`assetTransfer.test.ts`](../web/src/world/assets/assetTransfer.test.ts) |
 | Checking assets | [`inspect.ts`](../web/src/world/assets/inspect.ts), [`glb.ts`](../web/src/world/assets/glb.ts), [`sniff.ts`](../web/src/world/assets/sniff.ts) | [`inspect.test.ts`](../web/src/world/assets/inspect.test.ts) |
+| Rule sets, optional | [`rulesHost.ts`](../web/src/world/rules/rulesHost.ts), [`tableRules.ts`](../web/src/world/rules/tableRules.ts) | [`rulesHost.test.ts`](../web/src/world/rules/rulesHost.test.ts); the language is in the [guide](../docs/AGENT-WORLD-GUIDE.md#rules-that-run-in-the-room) |
 | Simulation, streaming, events | [`worldRuntime.ts`](../web/src/world/worldRuntime.ts) | [`worldRuntime.test.ts`](../web/src/world/worldRuntime.test.ts) |
 
 The schema cannot express four rules: the length of a quaternion, a capsule's height of at least twice its
 radius, a torus's `tube` of at most its `radius`, and the 16 384 bytes.
 
-A smallest useful client keeps a map of entities, follows §4 and §5, shows the poses it receives, and lists
-no engine but `none` in its hello. The other side then simulates everything unless the room's engine is
+A smallest useful client keeps a map of entities, follows §4 and §5, shows the poses it receives, answers every
+`world_asset_need` with `world_asset_none`, shows the `shape` of what has a `model`, and lists no engine but `none` in its hello. The other side then simulates everything unless the room's engine is
 `none` too.

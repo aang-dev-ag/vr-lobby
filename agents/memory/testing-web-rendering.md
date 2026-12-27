@@ -11,5 +11,5 @@
 - Two tabs, voice: `--use-fake-device-for-media-stream` gives beeps. `totalAudioEnergy` in the receiver's
   WebRTC stats stayed 0 (seen in headless Chromium, 2026-12-27); measure the received track with an
   `AnalyserNode` instead.
-- `__vrLobbyDiag().applyUpdate()` resolves only once nothing is held or pressed, so do not await it while
+- `__vrLobbyDiag().applyUpdate()` resolves only once nothing is held or pressed, and the wrist menu is closed, so do not await it while
   the script itself holds something.

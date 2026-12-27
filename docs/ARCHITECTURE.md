@@ -14,7 +14,7 @@
 - **Signaling:** Permanent shared lobby link via persisted `tailcat` key (`localStorage` on web; `~/.config/vr-lobby/` on Steam Frame) with exponential-backoff guest dialing and auto-reconnect.
 - **Live updates (`web/`):** `version.json` polling with an automatic swap once the player is idle (`?autoupdate=0` opts out), fetching/validating the incoming module before detaching `RTCPeerConnection`/`XRSession`.
 - **Experimental Windows helper (`tools/desktop-agent/`, outside core v1 milestones):** Optional localhost-only PowerShell input agent for clicking/scrolling your own shared screen (friend screens are view-only).
-- **Agent world (`web/src/world/`, `tools/lobby-bridge/`, experimental, outside core v1 milestones):** Each player can let their own AI agent (over MCP or plain HTTP) build objects, physics and simple games in the room, as data on two extra data channels. Opt-in; the frozen v1 protocol is unchanged. Not yet run on a headset. Design: [AGENT-WORLD.md](AGENT-WORLD.md).
+- **Agent world (`web/src/world/`, `tools/lobby-bridge/`, experimental, outside core v1 milestones):** Each player can let their own AI agent (over MCP or plain HTTP) build objects, physics and games in the room, with models, pictures, sounds and rules, as data on three extra data channels. The player types or speaks to the agent, and it can take pictures of the room. Rules and scripts run only in the page of the player whose agent loaded them. Opt-in; the frozen v1 protocol is unchanged. Not yet run on a headset. Design: [AGENT-WORLD.md](AGENT-WORLD.md).
 - **Content Sharing (v1):** Video-only sharing of each user's **Steam window** (no window audio capture in v1).
 - **Voice Chat (v1):** Low-latency spatialized HRTF voice (`48 kHz` mono Opus) with **PipeWire per-game native voice-chat detection** on Steam Frame that disables lobby voice whenever a launched game activates the mic.
 - **Avatars (v1):** Abstracted, pluggable **Avatar subsystem** with an ultra-minimal, reusable PoC backend so appearance/animation can be tuned later without touching networking or XR code.
@@ -47,11 +47,11 @@ vr-lobby/
 │       ├── screen/            # getDisplayMedia() video-only + XRQuadLayer/fallback + desktopAgent.ts (experimental)
 │       ├── games/             # Optional Game Shelf cartridges/console/TV backed by the experimental helper (gameDesk.ts, library.ts)
 │       ├── live/              # version.json poll + automatic fetch-before-teardown live update (hotUpdate.ts)
-│       ├── audio/             # WebAudio PannerNode HRTF + Opus track management
-│       ├── world/             # Experimental agent world (outside core v1 milestones): replicated entities, swappable physics engines (physics/), bridge link (docs/AGENT-WORLD.md)
-│       └── scene/             # Procedural sky backdrops (backdrops.ts), 2 seats, locomotion, recalibration, flatscreen dev mode
+│       ├── audio/             # WebAudio PannerNode HRTF + Opus track management; recorder for speech to the AI agent (clip*.ts, outside v1)
+│       ├── world/             # Experimental agent world (outside core v1 milestones): replicated entities, swappable physics engines (physics/), models/pictures/sounds (assets/), rule sets and script sandbox (rules/), bridge link, push-to-talk (docs/AGENT-WORLD.md)
+│       └── scene/             # Procedural sky backdrops (backdrops.ts), 2 seats, locomotion, recalibration, flatscreen dev mode; pictures of the room for the AI agent (sceneCapture.ts, outside v1)
 ├── tools/
-│   ├── lobby-bridge/          # Experimental (outside core v1 milestones): local Node program, MCP + plain HTTP for the player's AI agent, WebSocket for their page
+│   ├── lobby-bridge/          # Experimental (outside core v1 milestones): local Node program, MCP + plain HTTP for the player's AI agent, WebSocket for their page, speech handed to a local transcriber
 │   └── desktop-agent/         # Experimental (Windows-only, outside core v1 milestones): desktop-agent.ps1 + setup-template.ps1 (assembled into vr-lobby-helper-setup.cmd by web/vite.config.ts and checked by CI)
 └── frame/                     # Rust workspace (aarch64-unknown-linux-gnu, glibc 2.39 baseline)
     └── crates/
@@ -135,7 +135,7 @@ To keep avatar style and animation completely tunable later without touching net
 | **M3 — Native Steam Frame Steam UI Sharing** | Complete bidirectional Steam window sharing | `IVROverlayView_003` (or `DRI3` UBWC fallback) → Vulkan NV12 compute → `/dev/video23` `iris` H.264 CBR encode → WebRTC stream to Windows friend. |
 | **M4 — Polish & Taste Iteration** | Dial in ergonomics, avatars & NAT resilience | Host-minted ephemeral Cloudflare Realtime TURN credentials, tune avatar look/feel via `AvatarRenderer` & `FaceDriver`, refine `voice-handoff.toml` rules, optional AV1/HEVC Windows→Frame upgrade. |
 
-The **agent world** is not part of these milestones and has phases of its own: [AGENT-WORLD.md](AGENT-WORLD.md#9-phases). The native client (M2) does not need it; it can ignore the two data channels.
+The **agent world** is not part of these milestones and has phases of its own: [AGENT-WORLD.md](AGENT-WORLD.md#13-phases). The native client (M2) does not need it; it can ignore the three data channels.
 
 ---
 

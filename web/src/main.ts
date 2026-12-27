@@ -1170,6 +1170,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const entities = [...old.store.entities()];
     const { physics } = old.store;
     const motion = old.runtime.snapshot();
+    const sounds = old.media.sounds.snapshot();
     const rules = rulesHost.snapshot();
     rulesHost.dispose();
     closeAiLink();
@@ -1188,6 +1189,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       }
     }
     world.runtime.restore(motion);
+    world.media.sounds.restore(sounds);
     setInteractable();
     rulesHost = createRules(rules);
     aiLink = createAiLink();
@@ -1232,13 +1234,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let rulesHost = createRules(handoff?.state.rules);
 
   function createRules(saved?: RulesSnapshot): RulesHost {
-    const { store, runtime } = world;
+    const { store, runtime, media } = world;
     const host = createRulesHost({
       store,
       drive: (id, pos, rot) => runtime.drive(id, pos, rot),
       players: describePlayers,
       say: showCaption,
       createSandbox: createFrameSandbox,
+      requireAssets: (change) => media.assets.requireKnown(change),
       peerReady: () => peerEngines(store) !== null,
       onChange: () => renderAiRules(host),
     });

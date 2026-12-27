@@ -145,11 +145,13 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   function perform(set: RuleSet, op: RuleOp, args: Record<string, unknown>): unknown {
     switch (op) {
       case 'spawn': {
+        options.requireAssets?.(args.spec);
         const entity = store.spawn(args.spec as EntitySpec);
         if (set.kind === 'table') set.poses.set(entity.id, [[...entity.pos], [...entity.rot]]);
         return entity;
       }
       case 'update':
+        options.requireAssets?.(args.patch);
         return store.update(String(args.id), args.patch as EntityPatch);
       case 'remove':
         if (!store.remove(mustExist(args.id))) throw new WorldError('not_found', `there is no entity ${JSON.stringify(args.id)}`);
@@ -559,6 +561,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         vars: Object.fromEntries(set.vars),
         poses: [...set.poses].map(([id, [pos, rot]]) => [id, pos, rot] as [string, Vec3Tuple, QuatTuple]),
         log: [...set.log],
+        age_ms: now() - set.loadedMs,
       })),
       friend: [...friend],
     }),
@@ -570,6 +573,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
           const set = make(checkSetName(saved.name), saved.kind, parseVars(saved.vars));
           set.firstVars = parseVars(saved.first_vars);
           set.log = saved.log.slice(-RULES_LOG_LINES);
+          set.loadedMs = now() - saved.age_ms;
           set.poses = new Map(saved.poses.map(([id, pos, rot]) => [id, [pos, rot]]));
           set.rules = saved.rules;
           set.source = saved.script;

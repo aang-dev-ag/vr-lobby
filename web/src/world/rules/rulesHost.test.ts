@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { EntitySpec, WorldEvent, WorldStore } from '../types.ts';
+import { WorldError, type EntitySpec, type WorldEvent, type WorldStore } from '../types.ts';
 import { createWorldStore } from '../worldStore.ts';
 import { createFakeSandboxes, createInlineSandbox } from './fakeSandbox.testhelper.ts';
 import { createRulesHost } from './rulesHost.ts';
@@ -127,6 +127,22 @@ describe('table rules in the world', () => {
     expect(said).toEqual(['done']);
     expect(events.map((e) => e.name)).toEqual(['rules', 'go', 'won', 'play', 'stop']);
     expect(info(host).log).toEqual([]);
+  });
+
+  it('may only use assets the room has, like the agent itself', () => {
+    store.spawn({ id: 'lamp' });
+    const host = makeHost({
+      requireAssets: (change) => {
+        if ((change as { model?: unknown }).model) throw new WorldError('not_found', 'there is no such asset');
+      },
+    });
+    const model = { asset: 'f'.repeat(64) };
+    table(host, [{ when: { event: 'go' }, do: [{ spawn: { id: 'house', model } }, { update: { id: 'lamp', patch: { model } } }] }]);
+    store.emit({ name: 'go' });
+    frames(host, 0.01);
+    expect(store.get('house')).toBeUndefined();
+    expect(store.get('lamp')?.model).toBeUndefined();
+    expect(info(host).log.join()).toMatch(/spawn: there is no such asset.*update: there is no such asset/s);
   });
 
   it('resets what the set spawned to where it spawned it, and refuses what it never knew', () => {
@@ -326,6 +342,12 @@ describe('the host', () => {
     expect(info(next).vars).toEqual({ n: 2 });
     expect(store.get('ball')!.pos).toEqual([0, 1, 0]);
     expect(info(next, 'dead')).toMatchObject({ state: 'stopped', reason: 'stopped by the player' });
+    // The times in the log go on from the first load, as the lines from before are still there.
+    frames(next, 2);
+    store.remove('ball');
+    store.emit({ name: 'go' });
+    frames(next, 0.01);
+    expect(info(next).log).toEqual([expect.stringMatching(/^\[2\.0s\] .*no entity "ball"/)]);
     next.restore({ sets: [{ ...saved.sets[0], name: 'Not ok' }], friend: [] });
     expect(next.list()).toHaveLength(2);
   });

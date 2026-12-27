@@ -1,7 +1,7 @@
 # World physics
 
 The engines of the [agent world](AGENT-WORLD.md): what each one does, how a room changes from one to another while it
-is running, and how to add one. The settings themselves (`engine`, `gravity`, `time_scale`, `floor`, `params`) and the
+is running, how a script moves things without an engine, and how to add an engine. The settings themselves (`engine`, `gravity`, `time_scale`, `floor`, `params`) and the
 fields of a `body` are specified in [protocol/world.md](../protocol/world.md#physics).
 
 *Status 2026-12-27: tested under vitest and Node. Nothing here has run on a headset.*
@@ -134,6 +134,35 @@ is refused with `invalid`. The friend's page may lack it, or fail to load it. Th
   tells the other side with `world_engines`, which then takes over in the same way. Agents on the page that failed are
   refused that engine from then on. When the physics are set to it again by the other side the load is tried again, and
   if it works the engine is back on the list.
+
+## Motion by a script
+
+An agent can make physics of its own without adding an engine: a [script](AGENT-WORLD-GUIDE.md#the-script) computes where
+things are and calls `world.setPose(id, pos, rot?)` on every tick, up to 30 times a second. It works under every engine.
+Under `none` the script is all the physics there is; under `simple` and `rapier` it shares the room with loose bodies.
+There is no engine name for it, and the friend's side needs nothing to take part: it sees poses, like those of any moving
+body. The code is `drive` in [`worldRuntime.ts`](../web/src/world/worldRuntime.ts).
+
+| Question | Answer |
+|---|---|
+| What can be moved | Bodies of type `kinematic`, and entities without a `body` |
+| What is refused | `dynamic` and `fixed` bodies (use `update` with `linvel` or `pos`), a thing in either player's hand, an unknown id, numbers that are not finite. Nothing happens and nothing is logged. The script is told the real pose, so that its next `world.get` is right |
+| How it moves | It glides to the new pose over 1/30 s, so that ticks do not show as steps. A jump of more than 1 m is made at once. A position beyond ±30 m is moved to the edge |
+| What the script reads back | The pose it set last, not the point on the way there |
+| Pushing | With `simple` or `rapier`, a driven body pushes dynamic ones, and sensors notice it. It is not pushed back. It passes through `fixed` and other `kinematic` bodies |
+| When the calls stop | After 0.15 s without one, it rests where it is, and its last poses are sent |
+| What ends it early | A player who takes the thing, or an `update` with `pos` or `rot` |
+
+**Who owns it.** Driving a thing makes this side its owner, as grabbing does, and it is then sent on `world-state` like a
+moving body. The friend sees it about 100 ms late. Two rules keep a script from fighting a player. It moves nothing that is
+held. And it waits 250 ms after the friend's side claimed or moved a thing, because their claim arrives before the event
+that says they hold it. If scripts on both sides drive the same thing, they take it from each other; let one of them do it.
+
+An example, a pendulum: [guide](AGENT-WORLD-GUIDE.md#motion-and-physics-of-your-own).
+
+**A script or an engine?** A script is loaded by an agent into a running room, is limited to 30 ticks a second and to the
+time its worker gets, and has to find collisions itself. An engine is part of the page, runs every frame, and moves
+`dynamic` bodies, but has to be built and deployed.
 
 ## Adding an engine
 

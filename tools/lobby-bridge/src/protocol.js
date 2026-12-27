@@ -66,7 +66,7 @@
  * @typedef {{ id: number, op: PageOp, args: Record<string, unknown> }} OpRequest
  * @typedef {{ event: 'agents', count: number }} AgentsEvent  Always the first frame after connecting.
  * @typedef {{ event: 'transcript', text: string } | { event: 'transcript', error: OpError }} TranscriptEvent
- *   One for every `speech`, in the same order. `code` of the error: see `SpeechError` in transcribe.js.
+ *   One for every `speech`. A refusal (`stt_busy`, `invalid`) comes at once, so it can overtake an earlier recording. `code` of the error: see `SpeechError` in transcribe.js.
  *
  * Page → bridge:
  * @typedef {{ code: string, message: string }} OpError

@@ -4,17 +4,19 @@ How to use the [agent world](AGENT-WORLD.md): the part for [a player](#for-a-pla
 room, the part for [an agent or its author](#for-an-agent-or-its-author) says how to build there, and the
 [worked examples](#worked-examples) go from a ball to a game with a score.
 
-> **Experimental.** Built on 2026-12-27. Tested with unit tests, a real MCP SDK client and a fake page. **Not
-> yet used on a headset, over a real connection between two machines, or with Claude Code itself.**
-> The page side was checked once in headless Chromium with two tabs and the real bridge, driven through its
-> plain HTTP API: pairing, spawning, both physics engines, throwing, typed requests and captions worked.
+> **Experimental.** Built on 2026-12-27. Checked with unit tests and in headless Chromium, with two tabs and the real
+> bridge driven over plain HTTP. **Not yet used on a headset, over a real connection between two machines, or by an AI
+> agent, Claude Code included.** What was checked and what was not: [phases](AGENT-WORLD.md#13-phases).
 
 ---
 
 ## For a player
 
 You need the lobby open in a browser **on the PC where your agent runs**, Node 20.3 or newer, and an agent that
-speaks MCP, such as Claude Code. Your friend needs nothing: they see and can grab what your agent builds.
+speaks MCP, such as Claude Code. Your friend needs nothing: they see, hear and can grab what your agent builds.
+
+The short names in this guide: the **page** is the lobby in your browser, the **bridge** a small program on your PC that
+connects the page to your agent, and the **drawer** what the **AI Agent** button opens.
 
 ### 1. Start the bridge
 
@@ -39,7 +41,7 @@ are explained.
 3. The first time, Chrome may ask whether the site may use your **local network**. Allow it. In VR the question
    may be hidden; look at the monitor.
 
-The page stays on for your next visits until you turn it off.
+The agent stays on for your next visits until you turn it off.
 
 ### 3. Connect your agent
 
@@ -66,25 +68,138 @@ nothing starts an agent by itself.
 
 Type into the request box and press **Send** or Enter, for example *"put a red ball on a stand between us"*. If
 the mouse rested on an object shortly before, or you hold or point at one in VR, the agent is told which, so
-*"make this one bigger"* works. Its answer appears as a caption for a few seconds, on the page and in VR.
-There is no speech input yet: requests are typed.
+*"make this one bigger"* works. Its answer appears as a caption for a few seconds, on the page and in VR. Only you see
+the caption.
 
 Grabbable objects can be picked up and thrown by either of you: point and squeeze, or reach out and take them;
-with a mouse, drag. The line at the bottom of the drawer shows how many objects there are and which physics
-engine runs. **Clear world** removes everything, for both of you.
+with a mouse, drag.
+
+### 5. Talk instead of typing
+
+First [set up transcription](#set-up-transcription), once. Then hold a control, speak, and let go:
+
+| Control | Where | How |
+|---|---|---|
+| **Hold to talk** in the drawer | On the page | Hold it with the mouse or a finger. With the keyboard, hold Space or Enter while it has the focus |
+| The **V** key | On the page, not in VR | Hold it. It does nothing while you type in a field, or while the agent is off |
+| **A** or **X**, the lower button on either controller | In VR | Hold it |
+| **Talk to agent** on the wrist menu | In VR, for tracked hands | Press once to start; it then reads **Stop and send**: press again |
+
+A short tone tells you, and only you, that it listens, and another that it stopped. In VR a strip shows it as well.
+What was understood appears as *You said: …* and goes to the agent like a typed request.
+
+**Your friend hears nothing of it.** While you hold the control your voice does not go to them, and they see you as
+muted. It comes back when you let go. It also works while you are muted, and you stay muted afterwards.
+
+You can speak for 30 seconds at once. Wait for *Listening…* before you begin.
+
+| It says | Meaning |
+|---|---|
+| Your friend does not hear what you say to your agent. | Ready |
+| Starting the microphone… | Not listening yet |
+| Listening… let go to send / Listening… stop on your wrist menu | Speak now |
+| Writing down what you said… | The bridge is having it transcribed |
+| You said: … | This is what your agent was told |
+| That is the longest at once (30 s), so it was sent. | It stopped by itself; say the rest in another go |
+| Hold it a moment longer, and speak once it is listening. / That was too short. Hold it while you speak. | Nothing was sent |
+| I heard nothing. Is your microphone on? | The recording was silent; nothing was sent |
+| Stopped listening because the page lost the keyboard. / … the page was hidden. Nothing was sent. | You changed to another window while holding |
+| Speech is not set up. Start the lobby bridge with --stt-cmd or --stt-url … | See [below](#set-up-transcription) |
+| No words were heard. Try again, a little louder. | The transcriber found no words |
+| Writing down what you said took too long. … | It took over 60 seconds. Use a smaller speech model |
+| What you said could not be written down. The lobby bridge's window says why. | The program or server failed: read the bridge's window |
+| Still writing down what you said before. Wait a moment, then say it again. | More than three recordings were waiting |
+| The lobby bridge did not say what it heard. … | No answer for 90 seconds. The bridge may be an old one: update and restart it |
+| Your AI agent is off. … | Turn it on in the drawer |
+| Your agent cannot hear you: the lobby bridge is not connected. / Not sent: the lobby bridge is not connected. | See [If it does not work](#if-it-does-not-work) |
+| The lobby bridge went away, so nothing was sent. / … before it said what it heard. Say it again. | The bridge stopped meanwhile |
+| No microphone. Allow it for this page in your browser, then try again. | The page may not use the microphone |
+| Your microphone was disconnected. … / Your microphone stopped, so nothing was sent. | Connect it and reload the page |
+| Your words could not be sent: … | The page failed to prepare the recording; the rest of the line says how |
+
+On the wrist menu, *Off: turn your agent on on the page*, *Listening… your friend does not hear you* and
+*Press, speak, then press again* mean what they say.
+
+#### Set up transcription
+
+The bridge does not contain a speech model. It hands each recording to a program or a server that you choose.
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) offers both and runs on your own PC. *The commands below follow
+its documentation. They have not been run for this guide: speech was only tested with a stand-in for the model.*
+
+```sh
+git clone https://github.com/ggml-org/whisper.cpp.git
+cd whisper.cpp
+sh ./models/download-ggml-model.sh base.en
+cmake -B build
+cmake --build build -j --config Release
+```
+
+`base.en` is for English and about 142 MiB. For other languages take a model without `.en`, such as `base`, and add
+`-l` with the language, for example `-l de`, or `-l auto`. A larger model makes fewer mistakes and takes longer.
+
+**As a program**, started for each recording. Give the bridge the command with `{file}` where the recording goes:
+
+```sh
+node bin/lobby-bridge.js --origin https://<owner>.github.io/vr-lobby/ \
+  --stt-cmd "/path/to/whisper.cpp/build/bin/whisper-cli -m /path/to/whisper.cpp/models/ggml-base.en.bin -nt -np -f {file}"
+```
+
+`-nt` leaves out the timestamps and `-np` everything but the text. The program must print the text to standard output.
+Put names with spaces in quotes of their own.
+
+**As a server**, which keeps the model loaded and therefore answers sooner. In the folder of whisper.cpp:
+
+```sh
+./build/bin/whisper-server -m models/ggml-base.en.bin --host 127.0.0.1 --port 8080
+```
+
+and in another window:
+
+```sh
+node bin/lobby-bridge.js --origin https://<owner>.github.io/vr-lobby/ --stt-url http://127.0.0.1:8080/inference
+```
+
+`--stt-url` also takes any server with the OpenAI form of `/v1/audio/transcriptions`; add `--stt-model` with the
+model's name, and put a key into the environment variable `LOBBY_STT_KEY`. **Your voice then goes to that server.**
+With `--stt-cmd`, or a server on your own PC, it does not leave the PC. When it starts, the bridge says which of the two
+holds. If Claude Code starts the bridge, the options go into its `claude mcp add` command.
+
+### 6. What your agent can see and run
+
+The drawer shows what the agents do in the room:
+
+| Line | Meaning |
+|---|---|
+| *3 objects in the room · physics: simple* | How many things there are and which physics engine runs. *(loading…)*: the engine is being downloaded. *(not available on this PC, so nothing is simulated here)*: your friend's page simulates everything |
+| *2 assets, 141 KB (1 not here yet)* | Models, pictures and sounds that agents brought in. Those not here yet are on their way from your friend; until then you see plain shapes |
+| *Your agent took 2 pictures of the room, last at 14:05:12* | It looked at the room. See below |
+| *hoop-game · rules · running* with **Stop** | A rule set of your agent: rules or a script that runs in your page. **Stop** ends it at once. What it built stays. *stopped by an error* means that it failed; ask your agent to look |
+| *Your friend's agent runs: …* | The rule sets on your friend's page, by name. Only they can stop them |
+
+**Pictures.** Your agent can take a picture of the room to check its work: what you see, a view from above and behind the
+seats, or one straight down. In it are the room, what was built, your friend's avatar and, in VR, your hands.
+**The shared screens are always blank**, yours and your friend's. Captions are left out. The picture goes to your
+agent, and so to the company or the computer that runs its model. The page does not ask each time. To rule it out, turn
+the agent off.
+
+**Rules** run only while your page is open. If you reload it, the game stops and your agent has to load it again. While
+the tab is hidden, they pause.
+
+**Clear world** removes every object, for both of you. It does not stop rule sets, which may then log errors or build
+things again; stop those as well.
 
 ### What the status line means
 
 | It says | Meaning |
 |---|---|
-| Not paired | The page has no token yet: step 2 |
-| Off | Paired; the page contacts nothing |
-| Connecting | Waiting for the bridge, or for you to allow local network access |
-| Connected, no agent | The bridge is fine; no MCP client has joined it. Requests wait there, up to 50. A script on [plain HTTP](#plain-http) is not counted |
-| Connected with *n* agents | Ready. An agent that crashed is still counted for up to about 5 minutes |
-| Wrong pairing token | The page has given up until you paste the current token |
-| Bridge not reachable | No answer. The page keeps trying, at most 30 seconds apart |
-| Off here: another lobby tab … | The bridge serves one page, and another took over. Turn the agent on to take it back |
+| Not paired. Start the lobby bridge on this PC and open the link it prints, or paste it here. | The page has no token yet: step 2 |
+| Off. Paired and ready: turn the agent on to let it into the room. | The page contacts nothing |
+| Connecting to the bridge on this PC… If your browser asks for local network access, allow it. | Waiting for one of the two |
+| Connected to the bridge, but no agent has joined it yet. … | The bridge is fine; no MCP client has joined it. Requests wait there, up to 50. A script on [plain HTTP](#plain-http) is not counted |
+| Connected with *n* agents. Ask for something below. | Ready. An agent that crashed is still counted for up to about 5 minutes |
+| Wrong pairing token. Paste the link or token the bridge prints now; the page then connects by itself. | The page has given up until you do |
+| Bridge not reachable, still trying. … | No answer. The page keeps trying, at most 30 seconds apart |
+| Off here: another lobby tab is using your agent. Turn it on to use it in this one. | The bridge serves one page, and another took over |
 
 ### If it does not work
 
@@ -99,6 +214,8 @@ rows, and only **the bridge's window** tells them apart.
 | `Refused a page with a wrong pairing token.` | Old token | Paste the token it printed at the start. `--new-token` makes the earlier one invalid |
 | `Lobby page connected.` | The page is fine | Look at the agent: is the server listed under `/mcp` in Claude Code? After a restart of the bridge it has to reconnect there |
 
+If speech fails, [the line below the button](#5-talk-instead-of-typing) says why.
+
 If the agent is connected and does not react, it is probably not listening: tell it to again. If objects appear
 and hang in the air, the world line shows why: the engine may still be loading, or be `none`.
 
@@ -107,9 +224,10 @@ and hang in the air, the world line shows why: the engine may still be loading, 
 Press **Turn agent off**, or stop the bridge with Ctrl-C. What was built stays in the room until somebody clears
 it. To take the bridge away from the agent: `claude mcp remove vr-lobby`.
 
-What an agent can reach, and what it cannot: [security model](AGENT-WORLD.md#8-security-model). In short, it can
-only change the room through the bridge, but **what you type in the lobby reaches it as an instruction**, with the
-permissions it has on your PC.
+What an agent can reach, and what it cannot: [security model](AGENT-WORLD.md#12-security-model). In short, through the bridge
+it can change the room, run rules in it, take pictures of it, and bring in model, picture and sound files that it finds
+on your PC. **What you type or say to it in the lobby reaches it as an instruction**, with the permissions it has on
+your PC.
 
 ---
 
@@ -166,12 +284,19 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `world_set_physics` | `set_physics` | `{"engine":"simple","gravity":[0,-9.81,0]}` |
 | `world_events` | `GET events` | `{}`, or `{"max":100}` |
 | `lobby_next_request` | `GET next_request` | `{}`, or `{"timeout_s":50}` |
-| `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters |
+| `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Only your player sees it |
+| `lobby_screenshot` | `screenshot` | `{}`, or `{"view":"overview","width":1024}`: [look at the room](#looking-at-the-room) |
+| `world_upload_asset` | `POST asset`, the file as the body | `{"path":"/home/me/chair.glb"}`: [bring in files](#models-pictures-and-sounds) |
+| `world_assets` | `GET assets`, or `asset_list` | `{}` |
+| `world_play_sound` | `play_sound` | `{"id":"bell"}`, or `{"id":"bell","stop":true}` |
+| `rules_load` | `rules_load` | `{"name":"game","rules":[…]}` or `{"name":"game","script":"…"}`: [rules](#rules-that-run-in-the-room) |
+| `rules_unload` | `rules_unload` | `{"name":"game"}` |
+| `rules_list` | `rules_list` | `{}` |
 
 Over HTTP the arguments of two ops are wrapped: `spawn` takes `{"spec": …}` and `set_physics` takes
 `{"physics": …}`. All fields and their ranges: [protocol/world.md](../protocol/world.md#entity).
 
-Four things that surprise:
+Five things that surprise:
 
 - **A component is replaced whole.** Updating `material` with only a `color` drops the `opacity` it had. Repeat
   what you want to keep. `null` removes a component; leaving it out changes nothing.
@@ -179,6 +304,8 @@ Four things that surprise:
   required every time.
 - **Without a `body` an entity is decoration**: nothing collides with it. With `grabbable` it can still be picked
   up, and stays where it is let go of.
+- **A `model` does not collide.** The `shape` does, and it is what players point at. Give a model a shape of about its
+  size.
 - `linvel` and `angvel` work in `world_update` only, not when spawning, and only on `dynamic` bodies.
 
 Give entities ids of your own (`goal`, `block-a1`). You can then refer to them without looking them up, and a
@@ -211,7 +338,8 @@ ask 'events?max=100'
 ask 'next_request?timeout_s=60'
 ```
 
-The answer is `{"ok":true,"result":…}` or `{"ok":false,"error":{"code":…,"message":…}}`.
+The answer is `{"ok":true,"result":…}` or `{"ok":false,"error":{"code":…,"message":…}}`. Every route:
+[bridge README](../tools/lobby-bridge/README.md#plain-http-without-mcp).
 
 ### Listening for requests
 
@@ -228,6 +356,9 @@ again.
 - **Your client may give up first.** Many MCP clients end a tool call after a fixed time, often 60 seconds. The
   bridge sends progress every 10 seconds to a client that asks for it, which keeps some of them waiting. If calls
   fail with a timeout, pass a smaller `timeout_s`, such as 50. A request is not lost to a call that ended early.
+- **`"spoken": true`** is there when the player said it and a speech model wrote it down. Words can be wrong: "read
+  ball" is likely a red one. If a request makes no sense or would remove much, ask with `lobby_say` first. Typed
+  requests do not have the field.
 - `pointing_at` and `head` can be missing. The entity can be gone by the time you act.
 - If several agents are connected, each request goes to only one of them.
 
@@ -246,6 +377,9 @@ again.
 }
 ```
 
+Events are for following along. For anything that has to happen in the room when something is touched, thrown or
+picked up, load [rules](#rules-that-run-in-the-room): they react within a frame.
+
 - `kind` is `event`, `spawn`, `remove`, `reset` or `physics`. **Updates are not reported**: they are mostly motion.
 - `source` is `agent` (a call from the bridge, perhaps your own), `local` (your player or their page's
   simulation) or `friend`.
@@ -255,7 +389,355 @@ again.
   tower makes hundreds of `contact`s; `dropped` above 0 means that you missed some.
 - Several agents share the events, and each event goes to only one of them. If two agents have to follow the same
   game, let one of them keep the rules.
+- Events with a name of your own come from rule sets (`emit`). `play` and `stop` are sounds, and `rules` says that a
+  rule set started or stopped on the friend's side.
 - **With the engine `none` there are no `contact`, `enter` or `leave` events.** `grab` and `release` still come.
+
+### Looking at the room
+
+`lobby_screenshot` returns a picture, which most agents can look at directly. Use it after building something: numbers
+do not show that a sign faces the wrong way, or that a house stands in the ground.
+
+| `view` | From | Good for |
+|---|---|---|
+| `player` (default) | Your player's eyes, where they are now | What they see, and whether a label can be read |
+| `overview` | Behind and above the seats, looking towards −Z | The whole play area |
+| `top` | 6.5 m up, straight down, with −Z at the top | Positions and gaps |
+
+`width` is 256 to 1024 pixels (default 768); the height is three quarters of it. At most three pictures a second, or the
+call gives `limit`.
+
+- **The shared screens are always blank.** You cannot see what the players watch.
+- Captions and your own player's figure are left out. The friend's avatar is there, and your player's hands in VR.
+- A model that is still loading shows as its shape. If something looks like a plain box, check `world_assets` and take
+  another picture.
+- The player sees how many pictures you took, and when.
+
+Over HTTP the picture comes as base64 in JSON, `{"mime":"image/jpeg","data_b64":…,"width":…,"height":…,"view":…}`.
+To save it as a file:
+
+```sh
+SHOT='{"view":"overview","width":1024}'
+api screenshot "$SHOT" | node -e 'process.stdin.toArray().then((c) => process.stdout.write(Buffer.from(JSON.parse(Buffer.concat(c)).result.data_b64, "base64")))' > room.jpg
+```
+
+### Models, pictures and sounds
+
+Upload a file, get its **hash**, and use the hash in entities. An uploaded file is called an **asset**.
+
+| Kind | Files | Limits |
+|---|---|---|
+| Model | `.glb`: glTF 2.0 in one self-contained file | 200 000 triangles, 512 mesh parts, 16 textures |
+| Picture | `.png`, `.jpg`, `.webp` | 8192 × 8192 pixels; above 2048 a side it is shown smaller |
+| Sound | `.mp3`, `.ogg` (Opus or Vorbis), `.wav` | 300 seconds |
+
+Each file has at most 4 MiB, and a room holds 64 files or 48 MiB together. A file that no entity uses gives way when
+there is no room for a new one.
+
+There are three ways to upload:
+
+- **By path** (MCP): `world_upload_asset` with `{"path":"/home/me/chair.glb"}`. The path is absolute, on the computer
+  where the bridge runs. This is the one to use for files.
+- **As data** (MCP): `{"data_b64":"…","mime":"image/png"}`, for something small that you made without saving it.
+- **Over HTTP**, with the file itself as the body:
+
+```sh
+curl -s "$BRIDGE/asset" -H "Authorization: Bearer $TOKEN" --data-binary @chair.glb
+ask assets
+```
+
+The result says what you uploaded:
+
+```json
+{
+  "hash": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d",
+  "size": 2984,
+  "mime": "model/gltf-binary",
+  "kind": "model",
+  "model": { "triangles": 14, "textures": 1, "bounds": { "min": [-0.6, 0, -0.6], "max": [0.6, 1.6, 0.6] } }
+}
+```
+
+A picture has `"image": { "width", "height" }` in place of `model`, a sound `"sound": { "seconds" }`. The friend's page
+gets the file by itself when an entity uses it.
+
+**A model** goes into `model`, next to a `shape`:
+
+```json
+{ "id": "house", "pos": [0.9, 0.98, 0.4], "shape": { "kind": "box", "size": [0.24, 0.32, 0.24] }, "model": { "asset": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d", "scale": 0.2, "offset": [0, -0.16, 0] } }
+```
+
+- `bounds` tells you the size and where the origin is. Choose `scale` from it. A model with its origin at its feet needs an
+  `offset` of minus half the shape's height.
+- `offset` is in metres after `model.scale` and before the entity's own `scale`.
+- The model keeps its own colours. `material` changes only the shape, which is hidden once the model is there.
+- **Refused:** `.gltf` with files beside it, and compression with Draco, meshopt or KTX2. Export again without it.
+- **Not used:** animations, lights and cameras. Fully metallic surfaces look duller than in a viewer, because the room has
+  no reflections.
+
+**A picture** goes into `material.texture` and wraps around the shape; a box shows all of it on each side. It is
+multiplied by `color`, so leave `color` out. Parts that are see-through in a PNG or WebP are cut out, with hard edges.
+
+```json
+{ "id": "poster", "pos": [0, 1.5, -2], "shape": { "kind": "box", "size": [1, 1, 0.02] }, "material": { "texture": "63a3e0bc8135c2eda5f3367a0f2e8b67fec11d76e9f4b3859897f423579df7c5" } }
+```
+
+**A sound** goes into `sound` and is heard from where the entity is, with or without a shape:
+
+```json
+{ "id": "bell", "pos": [0, 1, -1], "sound": { "asset": "3069359a5d9ad806a998c57a6fc1e08a0d1d8250a10f50f6767172262220a30a", "volume": 0.6, "ref_distance": 2 } }
+```
+
+- Start it with `world_play_sound`, from its beginning, on both sides; with `"stop":true` it stops. Or set
+  `"autoplay":true`, and `"loop":true` to repeat it.
+- It is at full volume within `ref_distance` metres (default 1) and fades beyond.
+- At most 16 play at once; the oldest gives way. A browser plays nothing until its player has clicked or pressed a key.
+- A loop started with `world_play_sound` is not heard by a friend who joins later. Use `autoplay` for music that should be.
+
+**If something does not show**, call `world_assets`. Each asset has `used_by` (entity ids) and a `state`:
+
+| `state` | Meaning | What to do |
+|---|---|---|
+| `ready` | It is here | |
+| `waiting`, `loading` | It is coming from the friend's page | Wait |
+| `missing` | Neither player has it | Upload it again |
+| `failed` | It could not be fetched or used; `problem` says why | Read `problem` |
+| `broken` | It passed the checks and could not be decoded | Convert the file |
+
+An entity can only refer to an asset the room has. Otherwise `world_spawn`, `world_update` and rule sets get `not_found`,
+or `invalid` for the wrong kind, such as a sound used as a texture.
+
+### Rules that run in the room
+
+A **rule set** runs inside your player's page. It hears every event and acts within a frame, without you. Load one with
+`rules_load`; spawn the entities first.
+
+| Argument | |
+|---|---|
+| `name` | Yours to choose, like an entity id. Loading a name again replaces that set, once the new one has passed all checks |
+| `rules` **or** `script` | A [table](#the-table), or [JavaScript](#the-script). Use a table when it can say what you need: it is checked completely when you load it |
+| `vars` | Variables and their first values. At most 64: numbers, `true`/`false`, or text of up to 200 characters. Names are letters, digits and `_`, starting with a letter, and not `id` or `other` |
+
+The answer, and each entry of `sets` in `rules_list`:
+
+```json
+{ "name": "hoop-game", "kind": "table", "state": "running", "vars": { "score": 2, "held": false }, "log": [] }
+```
+
+- `state` is `running`, `stopped` (the player pressed **Stop**: ask before you load it again) or `error`, with a `reason`.
+- `log` holds the last 30 lines: what failed, what was dropped, and what a script logged, each with the seconds since the
+  set was loaded. **Look at it once after the players have tried the game.** A rule that fails says so only there.
+- `rules_list` also gives `friend`, the names of the friend's running sets. If the friend's agent already keeps the score,
+  do not load a second set for the same game: both would count.
+- `rules_unload` ends a set and forgets it. What it built stays.
+
+**Lifetime.** A set runs on your player's page only; the friend sees what it does. It ends when that page is reloaded or
+closed, so load it again when an expected set is missing from `rules_list`. An update of the page itself carries sets and
+variables over. While the page is hidden, rules pause.
+
+**Limits per set:** 200 calls a second; more are dropped and logged. Rules that trigger each other through `emit` stop after
+8 rounds in a frame. There can be 8 sets; one that is no longer running makes room for a new one.
+
+#### Events a rule set hears
+
+| Event | `id` | `other` | `peer_id` | When |
+|---|---|---|---|---|
+| `contact` | One body | The other | | Two bodies begin to touch |
+| `enter`, `leave` | The sensor | What went in or out | | |
+| `grab`, `release` | The thing | | The player | |
+| `play`, `stop` | The entity | | | Its sound was started or stopped |
+| `start` | | | | Once, after loading |
+| `timer` | | | | Tables only: every `every_s` seconds |
+| `tick` | | | | Scripts only: up to 30 times a second |
+| A name of your own | As emitted | As emitted | As emitted | A rule set, here or at the friend's, emitted it |
+
+Those of the friend's side are included. With the engine `none` there is no `contact`, `enter` or `leave`. A thing in a
+player's hand enters sensors too: follow `grab` and `release` if that must not count.
+
+#### The table
+
+A list of 1 to 64 rules `{ "when": …, "if": …, "do": … }`. They are tried in order, and each sees the variables as the
+rules before it left them.
+
+**`when`** says which event. Every filter that is given has to match.
+
+| Field | Matches | Not for |
+|---|---|---|
+| `event` | The name (required) | `tick` and `rules` are refused |
+| `id`, `tag` | The event's `id`: that entity, or any with that tag | `start`, `timer` |
+| `other`, `other_tag` | The same for `other` | `start`, `timer`, `grab`, `release` |
+| `peer_id` | 0 for the host, 1 for the guest | All but `grab`, `release` and your own events |
+| `every_s` | 0.1 to 86 400 seconds; the first time after that long | All but `timer`, which needs it |
+
+A `contact` is tried both ways round, so either body can be the one you call `id`. Tags count as they were when the event
+happened, also for a thing that has just been removed.
+
+**`if`** (optional) is a list of up to 8 conditions `{ "var", "op", "value" }`, which must all hold. `op` is `==` or `!=` for
+any value (`1` and `"1"` differ), and `<`, `<=`, `>` or `>=` for numbers.
+
+**`do`** is a list of 1 to 16 actions, carried out in order. Each is an object with exactly one of these keys:
+
+| Action | Does |
+|---|---|
+| `{"set":{"turn":"red"}}` | Sets variables. They must be declared in `vars` |
+| `{"add":{"score":1}}` | Adds to number variables; a negative number subtracts |
+| `{"update":{"id":"board","patch":{…}}}` | As `world_update` |
+| `{"spawn":{…}}` | As `world_spawn`. Leave out `id` if it can happen more than once |
+| `{"remove":"ball"}` | Removes the entity |
+| `{"reset":"ball"}` | Puts it back, at rest, where it was when the set was loaded, or where this set spawned it |
+| `{"physics":{…}}` | As `world_set_physics` |
+| `{"say":"Well done"}` | A caption for your player, 1 to 500 characters. The friend does not see it: use a `label` for both |
+| `{"emit":{"name":"goal","id":"ball","data":{"n":1}}}` | An event of your own, for other rules, scripts, agents and the friend's side. `id`, `other` and `data` are optional. The names in the table above, and `rules`, are refused |
+| `{"play":"bell"}`, `{"stop":"bell"}` | Starts or stops the entity's sound, on both sides |
+
+An action that fails, for example because the ball is gone, is logged, and the next one follows.
+
+**Templates.** In any text of an action, `{name}` becomes the value of that variable, and `{id}` and `{other}` the event's
+entities. This works in ids too: `{"remove":"{other}"}`. Numbers are shown with up to three decimals. A number field, such as
+a position, cannot be a template, and there is no arithmetic but `add`: use a script for that.
+
+A set that uses most of it, for the ball of example 1:
+
+```json
+{ "op": "rules_load", "args": {
+  "name": "table-tour",
+  "vars": { "left": 0, "touches": 0, "last": "nobody" },
+  "rules": [
+    { "when": { "event": "start" },
+      "do": [ { "spawn": { "id": "tour-sign", "pos": [0, 1.6, 0.4], "label": { "text": "Pick up the ball" } } } ] },
+    { "when": { "event": "grab", "tag": "ball", "peer_id": 0 }, "do": [ { "set": { "last": "the host" } } ] },
+    { "when": { "event": "grab", "tag": "ball", "peer_id": 1 }, "do": [ { "set": { "last": "the guest" } } ] },
+    { "when": { "event": "grab", "tag": "ball" }, "do": [ { "set": { "left": 20, "touches": 0 } } ] },
+    { "when": { "event": "contact", "tag": "ball" },
+      "if": [ { "var": "left", "op": ">", "value": 0 } ],
+      "do": [ { "add": { "touches": 1 } } ] },
+    { "when": { "event": "timer", "every_s": 1 },
+      "if": [ { "var": "left", "op": ">", "value": 0 } ],
+      "do": [
+        { "add": { "left": -1 } },
+        { "update": { "id": "tour-sign", "patch": { "label": { "text": "{last}: {touches} touches, {left} s left" } } } },
+        { "emit": { "name": "second-passed" } }
+      ] },
+    { "when": { "event": "second-passed" },
+      "if": [ { "var": "left", "op": "==", "value": 0 } ],
+      "do": [ { "say": "Time is up: {touches} touches" }, { "reset": "ball" } ] }
+  ]
+} }
+```
+
+The last two rules show a pattern: the timer rule only runs while time is left, so the end is announced by an event of
+its own.
+
+#### The script
+
+Up to 64 KiB of plain JavaScript. `await` works at the top level. The script runs once from top to bottom, registers what it
+wants to hear, and stays alive. Everything goes through one object, `world`:
+
+| Reading | Gives, at once |
+|---|---|
+| `world.get(id)` | A copy of the entity as it is now, or `undefined` |
+| `world.entities(tag?)` | A list of copies: all, or those with the tag |
+| `world.players()` | `{ local, remote }` as in `world_get`, or `null` when it is not known yet; `remote` is `null` without a friend. Kept fresh every tick after the first call |
+| `world.physics` | A copy of the physics settings |
+| `world.peerId` | Your player: 0 or 1 |
+
+| Changing | Resolves to |
+|---|---|
+| `await world.spawn(spec)` | The new entity |
+| `await world.update(id, patch)` | The entity as it is then |
+| `await world.remove(id)` | `true` |
+| `await world.setPhysics(config)` | The physics |
+| `await world.say(text)` | `true` |
+| `await world.emit(name, { id, other, data })` | `true`. The second argument is optional |
+| `await world.play(id)`, `await world.stop(id)` | `true` |
+| `world.setPose(id, pos, rot?)` | Nothing: see [motion of your own](#motion-and-physics-of-your-own) |
+
+The arguments are those of the MCP tools. A refused call rejects with an error whose `code` and `message` are those of the
+[errors](#errors) below, so `try` and `catch` work. You need not `await` a call whose result does not matter; a
+rejection that nobody catches is logged and counts as an error. There is no `reset`; use `update` with `pos` and a
+`linvel` of zero.
+
+| Other | |
+|---|---|
+| `world.on(event, fn)` | Calls `fn({ name, id, other, peer_id, data })` for each such event. Returns a function that ends it. Throws a `TypeError` if `fn` is not a function |
+| `world.on('start', fn)` | `fn({ resumed })`: `resumed` is `true` when the page has updated itself and the script starts over |
+| `world.on('tick', fn)` | `fn({ dt, time })`: real seconds since the last tick, and since the script started. Not affected by `time_scale` |
+| `world.vars` | The variables of `vars`, to read, set and delete: `world.vars.score++`. **Only these survive an update of the page**, and `rules_list` shows them. Setting something other than a number, `true`/`false` or text of up to 200 characters throws |
+| `world.log(…)` | A line in the log, up to 500 characters. `console.log` does the same |
+| `setTimeout`, `setInterval`, `Math`, `Date`, … | As usual |
+
+```js
+// Every ball that lies on the floor for three seconds goes back to the stand.
+const lying = new Map();
+setInterval(async () => {
+  for (const { id, pos } of world.entities('ball')) {
+    if (pos[1] > 0.15) { lying.delete(id); continue; }
+    lying.set(id, (lying.get(id) ?? 0) + 1);
+    if (lying.get(id) < 6) continue;
+    lying.delete(id);
+    try {
+      await world.update(id, { pos: [0, 0.98, 1.1], linvel: [0, 0, 0], angvel: [0, 0, 0] });
+    } catch (err) {
+      world.log(`${id}: ${err.code}`); // somebody removed it meanwhile
+    }
+  }
+}, 500);
+```
+
+**What ends a script.** One that does not start makes `rules_load` fail with the reason and the line. After that, an error in
+a handler is logged with its line and the script goes on; 20 errors in a row stop it. So does not yielding for 2 seconds,
+as in an endless loop. A loop of its own with `await` in it needs a pause such as `setTimeout`.
+
+**What a script cannot do.** It runs in a [sandbox](AGENT-WORLD.md#the-sandbox): no network, no storage, no imports, no
+`eval`, nothing of the page and nothing of the PC. It cannot take pictures, upload assets or ask you anything; to tell you
+something it can `emit` an event, which you read with `world_events`.
+
+#### Motion and physics of your own
+
+`world.setPose` moves an entity where you say, smoothly on both sides. Call it on every tick. With the engine `none` and
+`kinematic` bodies the motion is entirely the script's, so any law you can write down is possible. With another engine, the
+bodies you move push the loose ones.
+
+- It works on `kinematic` bodies and on entities without a `body`. It does nothing to `dynamic` and `fixed` ones (use
+  `update` with `linvel`), nor while a player holds the thing.
+- `pos` has to be three finite numbers and `rot`, if given, a quaternion; otherwise it throws. Of several calls for one
+  entity in a tick the last one counts. It does not count towards the 200 calls a second.
+- A jump of more than a metre is shown as a jump, without gliding.
+
+The rules in full: [WORLD-PHYSICS.md](WORLD-PHYSICS.md#motion-by-a-script). Here is a pendulum, which the players can take
+and let go of. First the bob:
+
+```json
+{ "op": "spawn", "args": { "spec": { "id": "bob", "pos": [-0.35, 1.32, 0.5], "shape": { "kind": "sphere", "size": [0.06] }, "material": { "color": "#e0a458" }, "body": { "type": "kinematic" }, "grabbable": true } } }
+```
+
+then the script, as the `script` of a `rules_load`:
+
+```js
+const TOP = [0, 2, 0.5];
+const LENGTH = 0.76;
+let angle = -0.48; // from straight down
+let speed = 0;
+let held = false;
+
+world.on('grab', ({ id }) => { if (id === 'bob') held = true; });
+world.on('release', ({ id }) => {
+  if (id !== 'bob') return;
+  const { pos } = world.get('bob');
+  angle = Math.atan2(pos[0] - TOP[0], TOP[1] - pos[1]);
+  speed = 0;
+  held = false;
+});
+
+world.on('tick', ({ dt }) => {
+  if (held) return;
+  speed -= (9.81 / LENGTH) * Math.sin(angle) * dt;
+  angle += speed * dt;
+  world.setPose('bob', [TOP[0] + LENGTH * Math.sin(angle), TOP[1] - LENGTH * Math.cos(angle), TOP[2]]);
+});
+```
+
+[Example 8](#8-planets-that-move-by-a-script) does the same for planets.
 
 ### Errors
 
@@ -264,35 +746,36 @@ change.
 
 | Code | HTTP | Meaning | What to do |
 |---|---|---|---|
-| `invalid` | 400 | A field is missing, unknown or out of range, or the engine is not there | Correct what the message names |
-| `limit` | 400 | The room has 256 entities, or the message is over 16 KiB | Remove something first |
+| `invalid` | 400 | A field is missing, unknown or out of range, the engine is not there, a script does not start, or a file is not what it should be | Correct what the message names |
+| `limit` | 400 | A limit is reached: 256 entities, 16 KiB per message, 4 MiB per file, 64 files or 48 MiB, 8 rule sets, 3 pictures a second | The message says which |
 | `exists` | 409 | The id is taken | Update that entity, or choose another id |
-| `not_found` | 404 | No entity with that id; a player may have removed it | `world_get` |
+| `not_found` | 404 | No entity, asset, rule set or file of that name | `world_get`, `world_assets` or `rules_list`. A player may have removed the entity |
 | `no_page` | 503 | No lobby page is connected | Ask the player to turn the agent on, then try again |
 | `page_gone` | 503 | The page closed or reloaded before it answered | `world_get`, then decide whether to repeat |
-| `timeout` | 504 | No answer within 5 seconds: the page is busy or its tab is frozen | It may still be done: `world_get` before repeating |
-| `unknown_op` | 404 | HTTP only: no such op, or a GET where a POST is needed | Check the name. From an old page (500): reload it |
+| `timeout` | 504 | No answer within 5 seconds (30 for an upload): the page is busy or its tab is frozen | It may still be done: `world_get` before repeating |
+| `unknown_op` | 404 | No such op, a GET where a POST is needed, or a page older than the bridge | Check the name; reload the page |
 | `unauthorized` | 401 | HTTP only: wrong or missing token | Send the current token |
 | `internal` | 500 | The page failed | A fault in the lobby: report it |
 
 Over MCP, input that the tool's schema already rules out is refused by the bridge with the schema's own message
 instead of a code. Over HTTP, a request with an `Origin` header gets 403 with a body of another form.
 
-### Limits, and what is not possible yet
+### Limits, and what is not possible
 
 The room holds 256 entities, together with the friend's. Positions are within 30 m of the origin; a dynamic body that
 leaves that space or falls below −5 m is put back near the middle. The rest is in
 [protocol/world.md](../protocol/world.md#entity) and, for queues and timeouts, in the
 [bridge README](../tools/lobby-bridge/README.md#limits).
 
-You cannot yet:
+You cannot:
 
-- load models, textures or sounds: build from the six primitives, colours and labels;
-- run code in the room: rules run in your own loop, over `world_events`, which is fast enough for scores and turns
-  and not for reflexes;
-- hear speech, or speak: requests are typed, answers are captions;
-- see the room: there are no screenshots; use `world_get`;
-- join bodies with hinges or ropes, or move players.
+- **save a game as one bundle** and load it later. Keep the calls that built it, as the examples below do, and the files;
+- play **animations** that are inside a model. Move entities with a script instead;
+- use **compressed models** (Draco, meshopt, KTX2);
+- register a **physics engine** from a script. A script moves things itself, under any engine;
+- have **more than two players**, or move a player;
+- join bodies with hinges or ropes in an engine. A script can do it for kinematic bodies;
+- speak: your answers are captions. A sound file you made can be uploaded and played.
 
 ---
 
@@ -307,7 +790,8 @@ cd tools/lobby-bridge
 node examples/run-example.js examples/01-ball.json
 ```
 
-The examples use different ids and can be run one after another in the same room. Running one twice ends with
+Examples 1 to 5 use shapes, physics and a loop of your own; 6 adds files, 7 rules, and 8 a script. The examples use
+different ids and can be run one after another in the same room. Running one twice ends with
 `exists`; clear the world first.
 
 ### 1. A ball to throw
@@ -351,7 +835,7 @@ The goal is a **sensor**: it stops nothing and reports what enters and leaves. I
 in place, and see-through so that players can aim at it. The posts are ordinary bodies. `score` has a label and no
 shape: floating text.
 
-Now throw the ball from example 1. The goal reports `{"name":"enter","id":"goal","other":"ball"}`. Keeping score is a
+Now throw the ball from example 1. The goal reports `{"name":"enter","id":"goal","other":"ball"}`. Keeping score can be a
 loop over the events, here [`keep-score.js`](../tools/lobby-bridge/examples/keep-score.js):
 
 ```js
@@ -375,6 +859,8 @@ for (;;) {
 - Run it with `node examples/keep-score.js`. It takes the events out of the shared queue, so no other agent sees
   them while it runs.
 - If the players take turns, `peer_id` in the `release` before the `enter` says who threw.
+- It notices a goal up to half a second late, and stops when the program does. [Example 7](#7-a-goal-that-keeps-score-by-itself)
+  does the same with rules in the room, which is better for a game. A loop like this suits an agent that comments on it.
 
 ### 3. A tower of blocks
 
@@ -449,7 +935,8 @@ With `none` nothing falls, rolls or gets knocked over: a piece stays where it is
 need no `body`, only `grabbable`. The two of each kind here are a start; spawn more as the game goes on.
 
 There are no collisions to detect a move with, so follow the players' hands: wait for a `release`, read the piece's
-`pos` with `world_get`, and put it on the nearest square:
+`pos` with `world_get`, and put it on the nearest square. A script can do that at once, with
+`world.on('release', …)`. As a single step it is:
 
 ```json
 { "op": "update", "args": { "id": "nought-1", "patch": { "pos": [0, 0.93, 1.1], "rot": [0, 0, 0, 1] } } }
@@ -480,7 +967,8 @@ An `asset_put` step uploads a file and gets back its hash, which the next steps 
 is that of the file's contents, so it can be written down here.
 
 The house is 1.6 m high with its origin at its feet: `scale` makes it 0.32 m, and `offset` puts its feet at the bottom
-of the box that it collides with.
+of the box that it collides with. The crate is a plain box with a picture around it, and it is also where the chime comes
+from. The three files were made by [`generate.js`](../tools/lobby-bridge/examples/assets/generate.js).
 
 ### 7. A goal that keeps score by itself
 
@@ -522,8 +1010,9 @@ of the box that it collides with.
 
 The game of example 2 without a loop: the **rules** run in the player's page and react within a frame. The board changes
 and the ball is back on its stand before the players have seen it land. `held` keeps a ball that is carried through from
-counting. `{score}` stands for the variable, `{other}` for what went into the goal. `rules_list` shows the variables
-and what went wrong; `rules_unload` ends the game.
+counting. `{score}` stands for the variable, `{other}` for what went into the goal. The last rule hears
+the `goal` that the one before it emits. `rules_list` shows the variables and what went wrong; `rules_unload` ends the
+game. The language: [the table](#the-table).
 
 ### 8. Planets that move by a script
 
@@ -572,4 +1061,5 @@ world.on('grab', async ({ id }) => {
 world.on('release', ({ id }) => held.delete(id));
 ```
 
-Take a planet out of its orbit and put it down elsewhere: it goes on from there.
+Take a planet out of its orbit and put it down elsewhere: it goes on from there, because the script reads where it is
+on every tick. The API: [the script](#the-script).

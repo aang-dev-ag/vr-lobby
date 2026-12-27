@@ -1,13 +1,8 @@
 # Agent World — design
 
-*Status 2026-12-27: phases 1 and 2 (§9) are built. Unit tests pass under vitest and Node; the bridge was
-tested with a real MCP SDK client and a fake page. **None of it has run on a headset, in WebXR, or over a
-real peer connection between two machines, and it has not been tried with Claude Code itself.**
-The page has it wired in behind an **AI Agent** drawer that is off until the player turns it on. On 2026-12-27 a
-headless Chromium run with two tabs, the real bridge and its plain HTTP API passed: pairing, a ball falling and
-resting at the same place on both pages, the live swap to `rapier`, drag and throw, a typed request, captions, an
-emulated-VR grab, reloads of either side, and a live update of the page with objects in flight. That run used the
-page's two-tab test path with software rendering; it says nothing about a headset or frame rate.*
+*Status 2026-12-27: phases 1 to 5 (§13) are built; saving a whole game (phase 6) is not. **None of it has run on a
+headset, in real WebXR, or over a peer connection between two machines, and no AI agent has used it yet, Claude Code
+included.** What has been checked, and how, is in §13.*
 
 *This is outside the v1 milestones in [ARCHITECTURE.md](ARCHITECTURE.md) and changes none of them.*
 
@@ -28,13 +23,15 @@ players are in it. A game is assembled live, as data, and never needs a commit o
 
 | Part | Lives in | Job |
 |---|---|---|
-| **World** | `web/src/world/`, `protocol/world.md` | A replicated set of entities, with pluggable physics, on two data channels |
+| **World** | `web/src/world/`, `protocol/world.md` | A replicated set of entities, with pluggable physics, models, pictures and sounds, on three data channels |
 | **Lobby bridge** | `tools/lobby-bridge/` | A local program: MCP server and plain HTTP towards the agent, WebSocket towards the player's own page |
-| **Page controls** | `web/index.html`, `web/src/main.ts` | Turn the agent on, type requests, show its answers |
+| **Rule sets** | `web/src/world/rules/` | Rules and scripts of an agent that run in its player's page |
+| **Page controls** | `web/index.html`, `web/src/main.ts` | Turn the agent on, type or speak requests, show its answers, stop its rules |
 
 ```text
- agent (Claude Code, …) ──MCP or HTTP──► lobby-bridge ◄──ws://127.0.0.1── my page ══ world / world-state ══► friend's page
-                                          (my PC)                          WorldStore                         WorldStore
+ agent (Claude Code, …) ──MCP or HTTP──► lobby-bridge ◄──ws://127.0.0.1── my page ══ world, world-state, world-assets ══► friend's page
+                                          (my PC)                          WorldStore                                       WorldStore
+                                                                           rule sets
 ```
 
 The agent rides its owner's page. It is not a third peer, so the two-person limit of v1 is untouched, and
@@ -50,21 +47,27 @@ Inside `web/src/world/`:
 | `physics/` | The engines and their registry |
 | `worldRuntime.ts` | Ties store, engine, view and network together, once per frame; swaps engines; reports contacts |
 | `worldView.ts`, `worldInteract.ts` | Drawing (three.js); pointing, grabbing, throwing |
+| `assets/` | Checking, storing, sending, drawing and playing models, pictures and sounds (§7) |
+| `rules/` | Rule sets: tables, scripts and their sandbox, the list in the drawer (§8) |
 | `agentLink.ts` | The page's end of the bridge; pairing |
+| `agentTalk.ts` | Push-to-talk (§10); the recorder is `web/src/audio/clipRecorder.ts` and `clip.ts` |
+
+Screenshots (§11) are drawn by `web/src/scene/sceneCapture.ts`.
 
 ## 2. Principles
 
 1. **Data crosses the wire, code does not.** The friend's page only ever receives entities, physics
-   settings, poses and events, checked against hard limits. Rule scripts and custom physics (phase 5) will
-   run only on the machine of the player whose agent wrote them.
-2. **Additive.** The frozen v1 protocol is unchanged. A client without the world ignores the two extra
+   settings, poses, events and asset files, checked against hard limits. Rules and scripts run only in the
+   page of the player whose agent loaded them, and are never sent.
+2. **Additive.** The frozen v1 protocol is unchanged. A client without the world ignores the three extra
    channels, and a peer that never says `world_hello` simply has no world.
-3. **Opt-in.** The page never contacts the bridge until its player turns the agent on.
+3. **Opt-in, and visible.** The page never contacts the bridge until its player turns the agent on. It shows
+   how many pictures of the room the agent took, which rule sets run, and offers a button to stop each.
 4. **Open.** Every operation is available over MCP and over plain HTTP, and the wire format has a
    specification, a JSON Schema and test vectors that do not depend on this code.
 5. **Engine-neutral.** Entities describe bodies in terms no single engine owns. Which engine simulates them
    is a room setting that can change while the world is live (§5).
-6. **Portable.** The store, the codecs, the runtime and the engines are free of three.js and the DOM. They
+6. **Portable.** The store, the codecs, the asset checks and transfer, the runtime and the engines are free of three.js and the DOM. They
    are the reference for the native client, where the same wire format applies.
 
 ## 3. Entities
@@ -74,13 +77,15 @@ An entity has an `id`, a pose in the room frame (metres, +Y up, floor at `y = 0`
 | Component | Meaning |
 |---|---|
 | `shape`, `scale` | A primitive: box, sphere, cylinder, capsule, cone or torus |
-| `material` | Colour, glow, opacity, metalness, roughness |
+| `material` | Colour, glow, opacity, metalness, roughness, and a `texture` around the `shape` |
+| `model` | A 3D model drawn in place of the `shape`, which stays the collider |
+| `sound` | A sound heard from where the entity is, with or without a `shape` |
 | `body` | Puts it in the physics world: dynamic, fixed or kinematic, and how it behaves there. Needs a `shape` |
 | `grabbable` | A player can pick it up and throw it, with or without a `body` |
 | `label` | Floating text, with or without a `shape` |
 | `tags` | Handles for agents and rule sets |
 
-`model`, `sound` and `texture`, by asset hash, are phase 4 and do not exist yet.
+`model`, `sound` and `material.texture` name an asset by its hash (§7).
 
 All fields and ranges are in [protocol/world.md](../protocol/world.md#entity). The rules behind them:
 
@@ -97,9 +102,10 @@ All fields and ranges are in [protocol/world.md](../protocol/world.md#entity). T
 
 ## 4. Replication
 
-Two data channels, opened by the host next to `control` and `avatar`. **`world`** is reliable and ordered and
+Three data channels, opened by the host next to `control` and `avatar`. **`world`** is reliable and ordered and
 carries JSON: everything that somebody decided. **`world-state`** is unreliable and binary, at most 30 Hz: where
-moving bodies are. The exact rules, normative for every client, are in
+moving bodies are. **`world-assets`** is reliable and binary: the files of §7, kept apart so that a large one does
+not hold up decisions. The exact rules, normative for every client, are in
 [protocol/world.md](../protocol/world.md); this section says what they are for.
 
 **Changes that cross.** Each side applies its own changes at once, so two can pass each other on the wire.
@@ -125,17 +131,18 @@ together with the rest. Two worlds that grew apart are not merged, because nobod
 at first the side that spawned it. The owner streams its poses. The other side plays them back about 100 ms
 late and gives the body to its own engine as a kinematic one, so that its own bodies still collide with it.
 Ownership moves when a player grabs a thing, when a side's body hits a resting one of the other side, when a
-side's agent moves the other side's body, and when the friend's page cannot run the room's engine. Each
+side's agent moves the other side's body or its script drives it, and when the friend's page cannot run the room's engine. Each
 transfer has a `seq` per entity; the higher wins, then the host. **When the friend leaves**, the side that
 remains owns everything and simulates on from the last poses, so nothing freezes in mid-air.
 
 **Trust.** Either player, and either agent, may change or remove any entity. This is a room for two people
 who trust each other.
 
-**Live updates.** The page replaces its own code while it runs. The two channels travel in the peer handoff,
+**Live updates.** The page replaces its own code while it runs. The three channels travel in the peer handoff,
 and the store's contents, clock and stamps (`snapshotWorld`) and the bodies' velocities
 (`WorldRuntime.snapshot`) go to the incoming build, so the friend notices nothing. The page passes both on, and
-does not update while a player holds an object. If the incoming build cannot take the world over, it starts
+does not update while a player holds an object or talks to the agent. Assets stay in the browser's storage, and rule
+sets are carried over (§8). If the incoming build cannot take the world over, it starts
 empty and closes the connection, so that the reconnect brings the friend's world.
 
 ### Deliberately not reconciled
@@ -162,8 +169,11 @@ like about any other change. [WORLD-PHYSICS.md](WORLD-PHYSICS.md) describes the 
   their poses and velocities. A download never shows as a pause.
 - **A side that lacks the engine still takes part.** It simulates nothing and shows what it receives, and the
   other side takes over its bodies. The same happens when an engine a side listed fails to load: that side
-  says so with `world_engines`. This is also how agent-written engines (phase 5, `script:<name>`) are
-  to work: only their owner's machine runs them.
+  says so with `world_engines`.
+- **Physics of an agent's own are a script, not an engine.** A script (§8) moves kinematic bodies through the same
+  body-state stream as any moving thing, normally under the engine `none`. The friend's side needs to know nothing of
+  it. An earlier plan for engines named `script:<name>` was dropped: it would have needed a second interface for the
+  same result.
 - Much variety needs no engine at all: gravity in any direction, `time_scale`, and per body its
   `gravity_scale`, damping, bounce and friction.
 
@@ -175,15 +185,94 @@ agent hears of everything once. Which side, what `id` and `other` mean, the thro
 the 60 per second cap on forwarded contacts are specified in
 [protocol/world.md](../protocol/world.md#6-events).
 
-An event is a report of something physical. It changes nothing by itself: an agent that keeps score reads
-events and updates a label. Until there are rule sets (phase 5), rules run at the speed of the agent's loop,
-which suits scores and turns and not reflexes.
+An event is a report. It changes nothing by itself: a rule set (§8) or an agent that keeps score hears it and updates
+a label. Rule sets react within a frame; an agent's loop takes seconds. Three names differ. `play` and `stop` ask both
+sides to start or stop an entity's sound, and `rules` tells the friend's page which rule sets run here.
 
 Three limits protect the way to the agent, and all drop events rather than delay the room: the 60 per second
 on what the friend's side forwards, a page that stops passing world events on while 1 MiB is unsent, and the
 bridge's buffer of 500. Replies and player requests are never dropped by the page for these reasons.
 
-## 7. The bridge
+## 7. Assets
+
+Models (self-contained GLB), pictures (PNG, JPEG, WebP) and sounds (MP3, OGG, WAV) that an agent brings into a room
+while it runs. Types, limits, chunk layout and transfer rules are in
+[protocol/world.md](../protocol/world.md#7-assets). The decisions:
+
+- **An asset is named by the SHA-256 of its bytes.** A name can mean only one thing, what arrives can be checked, a file
+  that is uploaded twice is stored once, and an entity never points at an address on the internet.
+- **Entities refer, files follow.** An entity with an unknown hash is valid. It shows its `shape` until the asset is
+  there, or for good if it never comes. A page asks its peer for a file only when an entity in the room refers to it,
+  at most two at a time, and serves only files that the room uses or its own agent uploaded.
+- **Sending waits its turn.** All channels share one connection, so the sender keeps at most 128 KiB queued; otherwise
+  the poses of players would wait behind a model.
+- **Everything is checked before it is decoded**, on the uploading page and again on the friend's: size, hash, real
+  type, triangles, meshes, pixels, seconds. A small file can describe something enormous.
+- **An asset is data, not code.** A GLB that names any other file or address (`uri`) is refused, and so are extensions that
+  need a decoder (Draco, meshopt, KTX2). The loader may open nothing but `blob:` addresses. Animations, lights and
+  cameras in a model are ignored.
+- **The cache** is the browser's IndexedDB, by hash, with the files that no entity uses going first. It survives reloads
+  and live updates, so a file crosses the connection once. If the browser refuses storage, assets are kept in memory.
+- The code that reads models is a separate download, made when the first model appears.
+- Sounds go through the same audio context as the friend's voice, at the entity's position. A browser plays nothing
+  before the player has clicked or pressed a key in the page.
+
+An agent uploads with `asset_put` and gets the hash. A `spawn` or `update` from an agent or a rule set that names an
+asset the room does not have is refused, because the agent can still correct it; the same from the friend is accepted,
+because the file may be on its way.
+
+## 8. Rule sets
+
+A rule set is what makes a room a game: it reacts to events, keeps variables, and changes entities. It comes in two
+forms. A **table** is a list of `{ when, if, do }` as plain data and covers scores, goals, turns, timers and respawning.
+A **script** is JavaScript for what a table cannot say, above all motion. The language and the script API are described
+in the [guide](AGENT-WORLD-GUIDE.md#rules-that-run-in-the-room).
+
+**A set runs only in the page of the player whose agent loaded it.** The alternative, running it on both sides, would
+need the two worlds to be equal at every step, which they are not (§4), and would send code to the friend. As it is,
+the set acts through the same store calls as the agent, and its results are replicated like any other change. Three
+consequences:
+
+- When that player leaves or reloads, the rules stop. What they built stays.
+- A set hears the friend's events too, because they are forwarded. If both agents load the same game, both count.
+- While the page draws no frames (a hidden tab), its rules pause.
+
+**What the friend is told.** The names of the sets that run, in a `rules` event, which their page lists. The rules
+themselves, the variables and the log never leave the page. Events that a set emits are forwarded.
+
+**Lifetime.** A live update of the page carries sets, variables and logs over. A script starts again from the top with
+`resumed: true` and its variables; whatever else it held is gone. A reload ends all sets. A set that the player stops
+stays in the list as stopped, so that the agent can see it and ask before loading it again.
+
+**Limits.** 8 sets, 64 rules or 64 KiB of script each, 64 variables, 200 calls a second per set, and 8 rounds of rules
+triggering rules within a frame. What is over is dropped and logged. The set goes on.
+
+### The sandbox
+
+A script is code that an AI wrote, perhaps after reading text from a stranger. It must not reach the page, which holds
+the pairing token and the peer connection.
+
+1. The page makes a hidden `<iframe sandbox="allow-scripts">` from a string. Without `allow-same-origin` it has an
+   origin of its own: no storage, and no way into the page or back.
+2. The frame's content security policy starts from `default-src 'none'` and allows one inline script, by its hash, and
+   workers from `blob:`. That is what rules out the network and `eval`.
+3. The one inline script starts a worker with the agent's code in it. A worker has no DOM, and an endless loop there
+   does not hold up the page.
+4. The worker and the page exchange only text over a message port. The page checks every message as it checks an
+   agent's calls. The `world` object that a script sees is a convenience made inside the worker and guards nothing.
+
+| Guaranteed by this | Not guaranteed |
+|---|---|
+| No request leaves the sandbox | That the script does something sensible: it may do whatever an agent's calls may do in the room |
+| No access to page, storage, token or microphone | How much processor time or memory it uses before it is stopped |
+| A script that does not answer for 2 s is stopped; one that floods the port is cut off | That it stops by itself. The player's **Stop** button does it at once |
+
+The policy is what guards, and browsers implement it. It was tested in Chromium 159 only
+([`check-rules-sandbox.mjs`](../web/scripts/check-rules-sandbox.mjs)): every attempt to send a request, evaluate text,
+open storage or reach the page failed, while the same attempts under an open policy got out. Other browsers, a
+headset's included, have not been tested.
+
+## 9. The bridge
 
 A Node program on the player's PC. It exists because a web page cannot be called from outside and an MCP
 client cannot reach into one. It holds **no world state**: every call is passed to the page, which applies it
@@ -196,18 +285,62 @@ through the same `WorldStore` calls a scene interaction uses. One validator ther
 | Page | WebSocket (`/page`) | [Page protocol](../tools/lobby-bridge/README.md#page-protocol); definitions in `src/protocol.js` |
 
 - The three share one vocabulary: MCP tools and HTTP ops map one to one onto the page's ops, with the same
-  arguments and results.
+  arguments and results. The exceptions (an argument that is wrapped, uploads, the bridge's own queues) are listed in
+  its README.
+- **Uploading by path makes the bridge read a file.** Without it an agent would have to write a model out as base64,
+  token by token. It is bounded: an absolute path, a regular file of at most 4 MiB, one of the asset extensions, and
+  contents that match it. An error never quotes contents, though it does say whether a file exists.
+- **Speech is written down in the bridge**, not in the page (§10).
 - The tool schemas repeat the limits so that an agent sees them before it tries.
 - Requests and events are queued in the bridge, because an agent asks for them only when it is ready.
   Several agents share the queues, and each item goes to one of them.
 - One page at a time: a second one replaces the first, which must not reconnect by itself, or the two would
   fight for ever.
 
-**Requests.** What a player types goes to their own agent only, with their `peer_id`, the time, and, if known,
+**Requests.** What a player types or says goes to their own agent only, with their `peer_id`, the time, and, if known,
 what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. An adaptor that
 starts an agent turn by itself does not exist yet.
 
-## 8. Security model
+## 10. Speech
+
+Typing is hard in a headset, so a player can hold a control and speak. The page records, the bridge has the recording
+written down, and the text becomes a request like a typed one, marked `spoken: true` because words may be misheard.
+
+- **The friend does not hear it.** While the control is held, the voice track to the friend is silent, and their page
+  is told that the player is muted. The recording is made from a copy of the microphone track, so it also works for a
+  player who has muted themselves. The voice comes back on release, before anything is sent.
+- **Transcription is pluggable, and nothing is built in.** `--stt-cmd` runs a program on this computer; `--stt-url`
+  posts the recording to a server. A model in the page would have cost every visitor a large download, and a fixed
+  service would have sent voices to a third party by default. With neither option the page says that speech is not set
+  up.
+- **Audio stays on the PC with `--stt-cmd`**, as long as the program does not send it on, and with a `--stt-url` on this computer. With any other address the voice
+  goes there, which the bridge says when it starts.
+- The recording is 16 kHz mono WAV of at most 30 s. For `--stt-cmd` it is a temporary file that only the user can read
+  and that is deleted afterwards. Neither page nor bridge keeps it otherwise.
+- **Four controls** for four situations: a button on the page, the V key, a face button on a VR controller, and an item
+  in the wrist menu for tracked hands, which have no button to hold.
+
+The messages are in the [bridge README](../tools/lobby-bridge/README.md#page-protocol), the controls in the
+[guide](AGENT-WORLD-GUIDE.md#5-talk-instead-of-typing).
+
+## 11. Screenshots
+
+An agent that places things blindly gets them wrong. `lobby_screenshot` gives it a JPEG of the room, from the player's
+eyes, from above and behind the seats, or straight down.
+
+- **Shared screens are never in it.** What is on them is somebody's desktop, often the friend's, who did not turn this
+  agent on. Both screens are drawn as blank panels for the picture, whether or not something is being shared. If any
+  video would remain, no picture is taken.
+- Captions, the talk indicator and the player's own figure are left out as well, as they would be in the way. The
+  friend's avatar is in it.
+- **The player is told, not asked.** The drawer counts the pictures and gives the time of the last. Turning the agent on
+  is the consent; a question for every picture would make the tool useless in a headset.
+- The picture is drawn right after a normal frame into a target of its own, on the page's renderer, also during a VR
+  session. At most three a second.
+
+The friend is not told that a picture was taken. It shows what the player sees anyway, without the screens.
+
+## 12. Security model
 
 | Boundary | What protects it |
 |---|---|
@@ -215,117 +348,60 @@ starts an agent turn by itself does not exist yet.
 | Web pages → bridge | `/page` needs an allowed `Origin` and the pairing token. `/mcp` and `/api/` refuse every request that has an `Origin`. A `Host` that is not loopback is refused everywhere (DNS rebinding) |
 | Local programs → bridge | `/api/` needs the pairing token. **`/mcp` needs nothing**: any program on the PC can use it while the bridge runs |
 | A link somebody else made → my page | A pairing is accepted only for an address on this computer, as whoever runs the bridge controls the room. The token is in the fragment, which browsers do not send to the server |
-| Agent → player's PC | The bridge has no tool for files, the desktop or the page itself. What the agent can do *besides* is set by the agent's own permissions |
-| Player → agent | **A request typed in the lobby reaches the agent as an instruction**, with whatever permissions it has on the PC |
-| Friend → my agent | Labels, tags, ids and event names can come from the friend's side. The bridge tells the agent that they are content, not instructions. That is advice to a model, not a guarantee |
-| Friend → my page | Everything received is validated; no code is accepted; the agent's captions are shown as text, never as HTML |
+| Agent → player's PC | The bridge can read one kind of file: an asset by path, bounded as in §9. It writes only its token and temporary recordings, and starts only the transcriber the player named. It has no tool for the desktop or the page itself. What the agent can do *besides* is set by the agent's own permissions |
+| Agent's script → page | The sandbox of §8 and a check of every message. A script never crosses to the friend |
+| Room → agent | A screenshot goes to the agent, and with it to whoever runs the agent's model. Shared screens are blanked. The friend's avatar and name can be in it |
+| Voice → transcriber | Only while the player holds the control. The program is run without a shell, with the recording as one argument. A key for `--stt-url` is taken from the environment, is never logged and is not passed to `--stt-cmd` |
+| Player → agent | **A request typed or spoken in the lobby reaches the agent as an instruction**, with whatever permissions it has on the PC |
+| Friend → my agent | Labels, tags, ids, event names and pictures can come from the friend's side. The bridge tells the agent that they are content, not instructions. That is advice to a model, not a guarantee |
+| Friend → my page | Everything received is validated; no code is accepted; assets are checked before they are decoded, and nothing in them is run or fetched; the agent's captions are shown as text, never as HTML |
 
-Not protected against: a friend who removes or floods things within the limits.
+Not protected against: a friend who removes or floods things within the limits, a flaw in the browser's own decoders for
+pictures, sounds and WebAssembly, or an agent that shows something unwelcome.
 
-## 9. Phases
+## 13. Phases
 
 | # | Scope | State on 2026-12-27 |
 |---|---|---|
-| 1 | Channels, store, validation, binary codec, primitives, engines with hot swap, grab and throw | Built, unit-tested and wired into the page; passed the headless two-tab run. Not on a headset or between two machines |
-| 2 | Bridge, MCP tools, plain HTTP, page link, typed requests, captions | Bridge and link built; tested with a real MCP client and a fake page. The page's AI Agent drawer was driven through the bridge's plain HTTP API in the headless run. Not with Claude Code or any real agent |
-| 3 | Push-to-talk speech, screenshots for the agent, wrist-menu controls | Not started |
-| 4 | Assets: models, textures, sounds, by hash, sent peer-to-peer in chunks, cached | Not started |
-| 5 | Rule sets: trigger tables, then sandboxed scripts and script physics on the owner's machine | Not started |
-| 6 | Save and load a whole game as one bundle | Not started |
+| 1 | Channels, store, validation, binary codec, primitives, engines with hot swap, grab and throw | Built |
+| 2 | Bridge, MCP tools, plain HTTP, page link, typed requests, captions | Built |
+| 3 | Push-to-talk speech, screenshots for the agent, wrist-menu control | Built |
+| 4 | Assets: models, textures, sounds, by hash, sent peer-to-peer in chunks, cached | Built |
+| 5 | Rule sets: tables, and sandboxed scripts that can also move things | Built |
+| 6 | Save and load a whole game as one bundle | Not started. A game can be kept as a list of steps, as in the [examples](../tools/lobby-bridge/examples/README.md), which an agent or a script plays back |
 
-Plan for speech (phase 3): a held button, transcribed in the bridge with a local model, so that the page
-stays light and the audio never leaves the PC. While it is held, the audio does not go to the friend.
+**What was checked.** Unit tests cover all phases, under vitest and Node. The rest was done on 2026-12-27 in headless
+Chromium with software rendering, with two tabs joined by the page's two-tab test path and the real bridge driven over
+plain HTTP:
 
-## 10. Open questions
+| Part | Seen to work | Not checked |
+|---|---|---|
+| Phases 1 and 2 | Pairing, a ball falling and resting at the same place on both pages, the live swap to `rapier`, drag and throw, a typed request, captions, a grab in emulated VR, reloads of either side, a live update with objects in flight. The bridge also with a real MCP SDK client and a fake page | |
+| Assets | Upload of a generated GLB, PNG and WAV; transfer to the other page, with exactly the files' bytes crossing and nothing before an entity needed them; model and texture in screenshots; the cache reused after a reload; a live update in mid-transfer; GPU memory back to its start after a clear | Models from real authoring tools; JPEG, WebP, MP3 and OGG in a browser; transparent textures; what a sound is like to hear |
+| Rule sets | A label changed by a table on both pages 54 to 152 ms after the `enter`, at frames of about 100 ms; a script's motion on both pages; an endless loop stopped after about 2.5 s; the Stop button; a live update. The sandbox as in §8 | Browsers other than Chromium |
+| Speech | With a stand-in for the transcriber: every hold arrived as a spoken request; an analyser on the friend's page read exactly 0 during each hold and normal levels before and after, for the button, the V key and the emulated VR button; muted; the 30 s limit; no recording left over | A real speech model; real controllers; tracked hands; touch; a `--stt-url` other than a local stub |
+| Screenshots | With a magenta test picture on both screens, no magenta pixel in any of the three views, in flat mode and emulated VR | Screens drawn as XR composition layers, except in a unit test, as the emulator has none; what a picture costs on a real GPU |
+| All together | All eight examples in sequence; a rule and a script playing an uploaded sound and spawning a model on both pages; `setPose` moving a model; screenshots with a model, a texture, a label and a script's mover in them and the screens blank, also during a hold and a transfer; a spoken request that names the model pointed at, while a world sound plays on; live updates with a transfer in flight; reloads from the cache; a clear; emulated VR | The player with the agent reloading as host, which the two-tab transport cannot do; a later joiner and a loop started by `play` |
+
+None of it was checked on a headset, in real WebXR, between two machines, or with an AI agent. An emulator and software
+rendering say nothing about comfort or frame rate.
+
+## 14. Open questions
 
 - **Frame.** The bridge must be on the computer whose browser shows the page. With the headset's own
   Chromium drawing the lobby, it would have to run on the Frame or be reached over the tailnet. Not
   investigated.
-- **Cost on the headset.** Neither the engines nor a few hundred meshes have been measured on a Frame. The
+- **Cost on the headset.** Neither the engines, a few hundred meshes, large models nor a screenshot have been measured on
+  a Frame. The
   only times that exist are from a build machine ([WORLD-PHYSICS.md](WORLD-PHYSICS.md#cost)).
 - **Builds from before the world.** A session that was connected by an older build keeps running after a
-  live update, but has no world channels until it reconnects, and the page does not say so.
+  live update, but has no world channels until it reconnects, and the page does not say so. The same holds for
+  `world-assets` in a session that was connected before assets existed.
 - **Three or more peers.** Ownership, `nid` ranges and the tie-break assume two. All need a rethink.
 - **Open `/mcp`.** Any local program can use it. A token would have to go into each MCP client's
   configuration.
-- **Fast rules.** Whether games need rule sets in the page before assets is not known until somebody has
-  played one.
-
-## 11. Phases 3–5: decisions for the build
-
-*Written 2026-12-27 before building; this section is the contract for that work and will be folded into the
-sections above once it is built. World v1 has not been deployed, so it is extended in place.*
-
-### Screenshots (`lobby_screenshot`)
-
-- Page op `screenshot { view?: "player" | "overview" | "top", width?: 256..1024 }` → `{ mime: "image/jpeg",
-  data_b64, width, height }`. `player` is what the agent's player sees, `overview` looks at the play area from
-  behind and above the seats, `top` looks straight down. Default `player`, 768 wide.
-- **Shared screens are never in it.** A screenshot goes to an AI agent, and a shared screen is the other
-  player's window. The screens are drawn as blank panels for the capture, video or not.
-- Works in flat mode and during a VR session, without a visible hitch.
-- MCP returns it as image content; plain HTTP as the JSON above.
-
-### Speech (push-to-talk)
-
-- Held control: `#btn-ai-talk` and the `V` key in flat mode (not while typing), a face button held on either
-  controller in VR, and a wrist-menu item to start and stop for tracked hands.
-- While held, the player's voice does not go to the friend, and the page records the microphone as 16 kHz mono
-  PCM16 WAV, at most 30 s.
-- Page → bridge `{ event: "speech", audio_b64, peer_id, at_ms, pointing_at?, head? }`. The bridge transcribes
-  and queues the text as a player request with `spoken: true`, and answers the page with
-  `{ event: "transcript", text }` or `{ event: "transcript", error }`, which the page shows.
-- **Transcription is pluggable and local by default.** `--stt-cmd "<command with {file}>"` runs a program that
-  prints the transcript (whisper.cpp's CLI, for one); `--stt-url <address>` posts the WAV as multipart `file`
-  to a server that answers `{ "text": … }` (whisper.cpp's server, or any OpenAI-compatible
-  `/v1/audio/transcriptions`). With neither, the page says that speech is not set up and how to. Audio is
-  never written anywhere but a temporary file that is deleted after use.
-
-### Assets
-
-- Three kinds: models (`model/gltf-binary`, self-contained GLB only), images (`image/png`, `image/jpeg`,
-  `image/webp`) and sounds (`audio/mpeg`, `audio/ogg`, `audio/wav`). An asset is named by the lower-case hex
-  SHA-256 of its bytes. At most 4 MiB each, 64 per room, 48 MiB together.
-- New entity components: `model: { asset, scale?, offset? }` (drawn in place of `shape`, which stays the
-  collider), `material.texture: <asset>`, and `sound: { asset, volume?, loop?, autoplay?, ref_distance? }`
-  played at the entity's position. `model` and `sound` are stamped like the other components.
-- Events `play` and `stop` with `id`, forwarded, start and stop an entity's sound on both sides.
-- **Transfer.** A side that meets a hash it does not have asks with `world_asset_need { hash }` on `world`.
-  The other answers `world_asset_meta { hash, size, mime }` and sends the bytes on a third data channel,
-  `world-assets` (reliable, binary, chunks of at most 16 KiB with the hash and offset in front), or
-  `world_asset_none { hash }`. The receiver checks size, type and hash before using anything. Until an asset
-  is there the entity shows its `shape`.
-- **Cache.** IndexedDB, by hash, least recently used out first; it survives reloads and live updates.
-- **Data, not code.** A GLB may not refer to anything outside itself; extensions that need a decoder (Draco,
-  meshopt, KTX2) are refused; at most 200 000 triangles and 16 textures, textures above 2048 px are scaled
-  down. Nothing in an asset is executed.
-- Agent side: `world_upload_asset { path }` (a file the bridge can read) or `{ data_b64, mime }` returns the
-  hash; `world_assets` lists what the room holds. Plain HTTP: `POST /api/asset` with the bytes as the body.
-  Page ops `asset_put { mime, data_b64 }` and `asset_list`.
-
-### Rule sets
-
-A rule set reacts to events within a frame, where an agent would take seconds. **It runs only on the page of
-the player whose agent loaded it**, acts through the same store calls the agent uses, and the friend sees
-only the results. When that player leaves, the rules stop. The player can see and stop every rule set in the
-AI Agent drawer (`#ai-rules`).
-
-- Page ops and MCP tools `rules_load { name, rules?, script?, vars? }`, `rules_unload { name }`, `rules_list`
-  (name, kind, state, vars, recent log). Loading a name again replaces it. At most 8 sets.
-- **Table rules** (`rules`, at most 64): `{ when, if?, do }`.
-  - `when`: `{ event, id?, tag?, other?, other_tag?, peer_id? }` for `contact`, `enter`, `leave`, `grab`,
-    `release` or a custom name; `{ event: "start" }`; `{ event: "timer", every_s }`.
-  - `if`: comparisons on variables (`{ var, op, value }`, all must hold).
-  - `do`, in order: `set`/`add` a variable; `update`, `spawn`, `remove` an entity; `reset` an entity to the
-    pose it had when the set was loaded; `physics`; `say`; `emit` an event; `play`/`stop` a sound. Strings
-    may contain `{name}` for a variable and `{id}`, `{other}` for the event's entities.
-- **Scripts** (`script`, at most 64 KiB of JavaScript) get a `world` object: `on(event, fn)` including
-  `tick`, `spawn`, `update`, `remove`, `get`, `entities`, `setPose` (drives a kinematic body through the
-  body-state stream, for custom motion and physics), `setPhysics`, `players`, `say`, `emit`, `vars`, `log`.
-  Custom physics is a script moving kinematic bodies under engine `none`; there is no separate
-  `script:<name>` engine.
-- **Sandbox.** A script runs in a worker inside a sandboxed frame with its own content security policy: no
-  network, no storage, no DOM, no access to the page. It can only send the calls above, which are validated
-  and rate-limited (200 a second per set) like an agent's. A script that does not answer for 2 s is stopped.
-- Rule sets and their variables are carried through a live update. They are lost on a reload; the agent loads
-  them again.
+- **Two agents, two sets.** Nothing stops both agents from loading rules for the same game, which then count twice.
+  The friend's sets are listed by name, and it is left to the agents to notice.
+- **Whose turn it is to run the rules.** A game ends when the player whose page runs it leaves. Handing a set over to
+  the other side would mean sending code.
+- **Saving a game** (phase 6): what a bundle holds, and where it is kept.

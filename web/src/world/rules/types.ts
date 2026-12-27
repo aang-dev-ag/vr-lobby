@@ -1,6 +1,6 @@
 /**
  * Rule sets: what an agent loads into the page so that the room reacts within a frame instead of
- * within the agent's loop. Design: docs/AGENT-WORLD.md §11. A set runs only on the page that
+ * within the agent's loop. Design: docs/AGENT-WORLD.md §8. A set runs only on the page that
  * loaded it; the friend sees what it does to the world, and its name.
  *
  * Like the store, everything here but `frameSandbox.ts` and `rulesPanel.ts` is free of the DOM.
@@ -85,6 +85,8 @@ export interface RulesHostOptions {
   players: () => unknown;
   say: (text: string) => void;
   createSandbox: SandboxFactory;
+  /** As for the agent's own calls: throws a `WorldError` when a spec or patch refers to an asset the room does not have. */
+  requireAssets?: (change: unknown) => void;
   /** Whether a friend with a world is there to be told which sets run. */
   peerReady: () => boolean;
   /** Something the player can see changed: a set came, went or stopped, here or on the friend's side. */
@@ -106,6 +108,8 @@ export interface RulesSnapshot {
     vars: Record<string, Scalar>;
     poses: Array<[id: string, pos: Vec3Tuple, rot: QuatTuple]>;
     log: string[];
+    /** ms since it was loaded, which the times in the log count from. */
+    age_ms: number;
   }>;
   friend: string[];
 }

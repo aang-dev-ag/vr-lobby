@@ -822,6 +822,18 @@
         }
       }
     },
+    "WorldAssetChunk": {
+      "type": "object",
+      "description": "One binary little-endian message on the reliable 'world-assets' RTCDataChannel: 44 bytes of header, then the payload to the end of the message. Also: offset + payload_bytes is at most size. Layout: world.md, section 7; bytes: world_asset_chunks in test-vectors.json.",
+      "additionalProperties": false,
+      "required": ["hash", "offset", "size", "payload_bytes"],
+      "properties": {
+        "hash": { "$ref": "#/$defs/WorldAssetHash" },
+        "offset": { "type": "integer", "minimum": 0, "maximum": 4194303 },
+        "size": { "type": "integer", "minimum": 1, "maximum": 4194304, "description": "Of the whole asset, in bytes" },
+        "payload_bytes": { "type": "integer", "minimum": 1, "maximum": 16384 }
+      }
+    },
     "WorldStatePacket": {
       "type": "object",
       "description": "Quantised representation of the binary little-endian packet on the unreliable 'world-state' RTCDataChannel, as a sender produces it. Receivers accept up to 255 bodies.",
