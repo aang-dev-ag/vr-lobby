@@ -165,6 +165,14 @@ export type ControlMessage =
       hand?: 'left' | 'right';
       /** With state 'console': true when just pushed in (start the launch), false when only re-syncing. */
       launch?: boolean;
+    }
+  | {
+      /** A room tool was switched on or off from the tools menu; applies to both players. */
+      type: 'room_tool';
+      /** Who switched it. */
+      peer_id: number;
+      tool: 'game_table';
+      on: boolean;
     };
 
 export const GAME_LIBRARY_MAX_GAMES = 200;
@@ -503,6 +511,8 @@ export function isControlMessage(value: unknown): value is ControlMessage {
         (v.hand === undefined || v.hand === 'left' || v.hand === 'right') &&
         (v.launch === undefined || typeof v.launch === 'boolean')
       );
+    case 'room_tool':
+      return isPeerId(v.peer_id) && v.tool === 'game_table' && typeof v.on === 'boolean';
     default:
       return false;
   }

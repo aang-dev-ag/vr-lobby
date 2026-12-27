@@ -66,6 +66,7 @@ import { startSteamWindowCapture, type ScreenShareHandle } from './screen/screen
 import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScene.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { HandVisual, handPoseToWire, type Handedness } from './xr/hands.ts';
+import type { MenuTarget } from './xr/wristMenu.ts';
 
 /**
  * Everything a newer build needs to carry on where this one left off (see live/hotUpdate.ts).
@@ -175,6 +176,7 @@ const btnTurnToggle = $<HTMLButtonElement>('btn-turn-toggle');
 const btnControlToggle = $<HTMLButtonElement>('btn-control-toggle');
 const btnGames = $<HTMLButtonElement>('btn-games');
 const btnGamesReview = $<HTMLButtonElement>('btn-games-review');
+const btnGameTable = $<HTMLButtonElement>('btn-game-table');
 const btnGamesApply = $<HTMLButtonElement>('btn-games-apply');
 const gamesDrawer = $<HTMLDivElement>('games-drawer');
 const gamesList = $<HTMLDivElement>('games-list');
@@ -252,6 +254,7 @@ const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 const BACKDROP_KEY = 'vr-lobby.backdrop';
 const GAME_SHELF_KEY = 'vr-lobby.gameShelf';
 const GAME_SHELF_CHOICES_KEY = 'vr-lobby.gameShelfChoices';
+const GAME_TABLE_KEY = 'vr-lobby.tool.gameTable';
 
 function readStored(key: string): string {
   try {
@@ -288,6 +291,8 @@ let gamesWanted = handoff?.state.games?.wanted ?? readStored(GAME_SHELF_KEY) ===
  */
 let shelfCandidates: GameEntry[] | null = null;
 let shelfHiddenCount = 0;
+/** Why the helper's last answer could not be used, if it could not. */
+let shelfProblem: string | null = null;
 /** The player's yes/no per game, remembered in this browser. */
 const shelfChoices = parseChoices(readStored(GAME_SHELF_CHOICES_KEY));
 /** The approved games: the only ones the friend's side ever receives. null = not loaded. */
@@ -325,6 +330,7 @@ const agent = new DesktopAgentClient(
     if (msg.t === 'library') {
       if (!gamesWanted) return;
       if (!msg.steam || msg.hiddenUnknown) {
+        shelfProblem = msg.steam ? 'Could not check your hidden games' : 'Steam was not found on this PC';
         shelfCandidates = null;
         localGames = null;
         setStatus(
@@ -337,6 +343,7 @@ const agent = new DesktopAgentClient(
         refreshShelf();
         return;
       }
+      shelfProblem = null;
       shelfCandidates = sanitizeGames(msg.games);
       shelfHiddenCount = msg.hiddenCount;
       applyShelfChoices(true);
@@ -471,6 +478,26 @@ function setGamesLabel(): void {
           : 'Game Shelf: waiting for helper';
 }
 
+/** The wrist menu's "Load my games" button: its label and a line saying where things stand. */
+function gamesMenuText(): { gamesLabel: string; gamesStatus: string } {
+  if (!gamesWanted) return { gamesLabel: 'Load my games', gamesStatus: 'Puts your VR games on the table' };
+  const status = (): string => {
+    if (agent.shelfOutdated) return 'Helper is too old: update it on the page';
+    if (agent.state !== 'ready' && !localGames) {
+      return agent.state === 'connecting' ? 'Looking for the helper…' : 'Helper not running: start it on the page';
+    }
+    if (shelfProblem) return shelfProblem;
+    if (!localGames) return 'Reading your Steam games…';
+    // Nothing is offered without the player's tick, and the tick list is on the page.
+    const waiting = shelfCandidates ? splitByChoice(shelfCandidates, shelfChoices).undecided.length : 0;
+    if (waiting > 0) return `${waiting} waiting for your OK on the page`;
+    if (localGames.length === 0) return 'No VR games to offer';
+    if (!remoteGames) return `${localGames.length} ready, waiting for ${remoteDisplayName}'s games`;
+    return `${gameDesk.displayedLocalGames().length} on the table (games you both have)`;
+  };
+  return { gamesLabel: localGames ? 'Reload my games' : 'Load my games', gamesStatus: status() };
+}
+
 const sameCart = (a: ConsoleCart | null, b: ConsoleCart): boolean =>
   a !== null && a.owner === b.owner && a.appId === b.appId;
 
@@ -583,7 +610,11 @@ const lobbyScene = new LobbyScene(canvas, {
   onScreenScroll: (hit, dy) => {
     routeScreenInput(hit, { action: 'scroll', dy });
   },
-  onBackdropPicked: (id) => changeBackdrop(id),
+  onWristMenu: (target) => {
+    if (target === 'game_table') toggleGameTable();
+    else if (target === 'load_games') void loadGames();
+    else changeBackdrop(target.slice('background:'.length));
+  },
 });
 
 for (const def of BACKDROPS) backdropSelect.append(new Option(def.name, def.id));
@@ -625,7 +656,47 @@ const gameDesk = new GameDesk({
   },
 });
 lobbyScene.scene.add(gameDesk.group);
-lobbyScene.interactable = gameDesk;
+
+// --- Room tools: the game table, switched from the wrist menu in VR or the page ---
+
+/** The game table is in the room (for both players). Remembered in this browser. */
+let gameTableOn = readStored(GAME_TABLE_KEY) !== '0';
+
+/** The local player flipped the switch (wrist menu, or the button on the page). */
+function toggleGameTable(): void {
+  setGameTable(!gameTableOn);
+  peer?.sendControl({ type: 'room_tool', peer_id: localPeerId, tool: 'game_table', on: gameTableOn });
+  setStatus(
+    gameTableOn
+      ? 'Game table on'
+      : 'Game table off — switch it back on from your wrist menu, or the Game Table button on the page',
+  );
+}
+btnGameTable.onclick = toggleGameTable;
+
+/** Empties the console without launching: its cartridge goes back to its rack. */
+function clearConsole(): void {
+  const inConsole = gameDesk.consoleCart;
+  if (inConsole) gameDesk.applyRemote(inConsole.owner, inConsole.appId, 'shelf', undefined);
+  consoleFlow.eject();
+}
+
+function setGameTable(on: boolean): void {
+  gameTableOn = on;
+  writeStored(GAME_TABLE_KEY, on ? '1' : '0');
+  btnGameTable.textContent = on ? 'Game Table: On' : 'Game Table: Off';
+  btnGameTable.classList.toggle('active', on);
+  gameDesk.group.visible = on;
+  if (!on) {
+    // Nothing is carried, pointed at or counting down on a table that is not there.
+    gameDesk.releaseAll();
+    for (const source of ['left', 'right', 'flat'] as const) gameDesk.clearAim(source);
+    clearConsole();
+  }
+  // Without a table there is nothing to point at or grab.
+  lobbyScene.interactable = on ? gameDesk : null;
+}
+setGameTable(gameTableOn);
 const tmpHandPos = new Vector3();
 const tmpHandQuat = new Quaternion();
 lobbyScene.setLocalSeat(localPeerId);
@@ -724,6 +795,8 @@ function tick(dtSec: number, nowMs: number): void {
   remoteAvatar.getMouthWorldPosition(tmpMouthPos);
   voiceEngine.setPeerPosition(`peer-${remotePeerId}`, tmpMouthPos);
 
+  lobbyScene.setWristMenuState({ gameTable: gameTableOn, ...gamesMenuText() });
+
   // Game shelf: covers trickle out to the friend; the console counts down and launches.
   if (coverOutbox.length > 0 && peer?.connectionState === 'connected' && nowMs - lastCoverTxMs >= 60) {
     lastCoverTxMs = nowMs;
@@ -731,6 +804,8 @@ function tick(dtSec: number, nowMs: number): void {
     const b64 = coverB64.get(appId);
     if (b64) peer.sendControl({ type: 'game_art', app_id: appId, jpeg_b64: b64 });
   }
+  // A cartridge the friend pushed in just as the table was switched off must not launch.
+  if (!gameTableOn && (consoleFlow.cart || gameDesk.consoleCart)) clearConsole();
   const consoleCart = consoleFlow.cart;
   const launchId = consoleFlow.step(
     nowMs,
@@ -850,6 +925,10 @@ function handleControlMessage(msg: ControlMessage): void {
       if (micMuted) peer?.sendControl({ type: 'voice_state', peer_id: localPeerId, muted: true });
       // Game shelf: our games, their covers, and what is already in the console (not a launch).
       if (localGames) sendLibrary();
+      // The host's tools setting is the room's when a friend joins.
+      if (role === 'host') {
+        peer?.sendControl({ type: 'room_tool', peer_id: localPeerId, tool: 'game_table', on: gameTableOn });
+      }
       coverOutbox.length = 0;
       for (const game of gameDesk.displayedLocalGames()) if (coverB64.has(game.appId)) coverOutbox.push(game.appId);
       if (consoleFlow.cart) {
@@ -917,7 +996,18 @@ function handleControlMessage(msg: ControlMessage): void {
         gameDesk.setArt(msg.app_id, `data:image/jpeg;base64,${msg.jpeg_b64}`);
       }
       break;
+    case 'room_tool':
+      if (msg.on !== gameTableOn) {
+        setGameTable(msg.on);
+        setStatus(
+          msg.on
+            ? `${remoteDisplayName} switched the game table on`
+            : `${remoteDisplayName} switched the game table off — your wrist menu switches it back on`,
+        );
+      }
+      break;
     case 'cartridge': {
+      if (!gameTableOn) break;
       const cart = gameDesk.applyRemote(msg.owner_peer_id, msg.app_id, msg.state, msg.hand);
       if (cart) onCartridgeMoved(cart, msg.state, msg.launch === true);
       break;
@@ -1288,7 +1378,14 @@ btnGames.onclick = async () => {
     setStatus('Game shelf off — your cartridges were removed from the desk');
     return;
   }
+  await loadGames();
+};
+
+/** Reads this PC's games (again) and puts them on the table, which is switched on if needed. */
+async function loadGames(): Promise<void> {
+  if (!gameTableOn) toggleGameTable();
   gamesWanted = true;
+  shelfProblem = null;
   writeStored(GAME_SHELF_KEY, '1');
   setGamesLabel();
   renderGamesDrawer();
@@ -1297,7 +1394,7 @@ btnGames.onclick = async () => {
   syncAgentConnection();
   // Already connected (a screen is being shared): no new connection event will ask for us.
   if (agent.state === 'ready') onAgentConnected();
-};
+}
 
 for (const [input, key] of [
   [agentUrlInput, AGENT_URL_KEY],
@@ -1537,6 +1634,8 @@ async function adoptHandoff(h: AppHandoff): Promise<void> {
     tv: gameDesk.tvState,
     helperShelfReady: agent.shelfReady,
   },
+  tools: { gameTable: gameTableOn, deskVisible: gameDesk.group.visible, ...gamesMenuText() },
+  wristMenuTarget: (target: MenuTarget) => lobbyScene.wristMenuTarget(target),
   /** The desk itself, for driving grabs from automated tests. */
   gameDesk,
   /** Page coordinates of a cartridge (`owner:appId`) in the flatscreen view, for automated tests. */

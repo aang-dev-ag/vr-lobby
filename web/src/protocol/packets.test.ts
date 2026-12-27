@@ -139,6 +139,9 @@ describe('protocol v1 test vectors', () => {
       }),
     ).toBe(false);
     expect(isControlMessage({ type: 'rtc_signal', signal: { type: 'bye' } })).toBe(false);
+    expect(isControlMessage({ type: 'room_tool', peer_id: 1, tool: 'game_table', on: false })).toBe(true);
+    expect(isControlMessage({ type: 'room_tool', peer_id: 1, tool: 'other', on: false })).toBe(false);
+    expect(isControlMessage({ type: 'room_tool', peer_id: 1, tool: 'game_table', on: 'no' })).toBe(false);
   });
 
   it('matches hand-tracking packet vectors byte-for-byte', () => {

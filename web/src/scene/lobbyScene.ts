@@ -15,7 +15,7 @@ import {
 import { HAND_JOINT_COUNT, type LobbyLayout, type QuatTuple, type Vec3Tuple } from '../protocol/packets.ts';
 import { VirtualScreen } from '../screen/virtualScreen.ts';
 import { HandVisual, jointsRelativeToWrist, type HandPose, type Handedness } from '../xr/hands.ts';
-import { WristMenu } from '../xr/wristMenu.ts';
+import { WristMenu, type MenuState, type MenuTarget } from '../xr/wristMenu.ts';
 import { Backdrop } from './backdrops.ts';
 
 export type ScreenId = 'local' | 'remote';
@@ -53,8 +53,8 @@ export interface LobbySceneCallbacks {
   onScreenButton?: (hit: ScreenHit, button: ScreenButton, down: boolean) => void;
   /** `dy` is in wheel notches; positive scrolls the content up. */
   onScreenScroll?: (hit: ScreenHit, dy: number) => void;
-  /** The player picked a background on their wrist menu (the app then calls `setBackdrop`). */
-  onBackdropPicked?: (backdropId: string) => void;
+  /** The player pressed something on their wrist menu. */
+  onWristMenu?: (target: MenuTarget) => void;
 }
 
 /**
@@ -305,8 +305,8 @@ export class LobbyScene {
     this.handVisuals = { left: new HandVisual(0x7dd3fc), right: new HandVisual(0x7dd3fc) };
     this.xrRig.add(this.handVisuals.left.object, this.handVisuals.right.object);
     this.lasers = { left: this.makeLaser(), right: this.makeLaser() };
-    this.wristMenu = new WristMenu(this.backdrop.id, this.backdrop.thumbnails, (id) =>
-      this.callbacks.onBackdropPicked?.(id),
+    this.wristMenu = new WristMenu(this.backdrop.id, this.backdrop.thumbnails, (target) =>
+      this.callbacks.onWristMenu?.(target),
     );
     this.xrRig.add(this.wristMenu.object);
 
@@ -473,6 +473,15 @@ export class LobbyScene {
         joints: hand.joints,
       };
     return { left: convert(this.localHands.left), right: convert(this.localHands.right) };
+  }
+
+  setWristMenuState(state: MenuState): void {
+    this.wristMenu.setState(state);
+  }
+
+  /** Tracking-frame position of something on the open wrist menu, for automated tests. */
+  wristMenuTarget(target: MenuTarget): number[] | null {
+    return this.wristMenu.targetPosition(target);
   }
 
   /** The hand the wrist menu is open on, or null. */
