@@ -1,6 +1,14 @@
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets';
 import type { AssetInfo, AssetListing } from './assets/worldAssets';
 import {
+  CAPTURE_DEFAULT_WIDTH,
+  CAPTURE_MAX_WIDTH,
+  CAPTURE_MIN_WIDTH,
+  CAPTURE_VIEWS,
+  type CaptureView,
+} from '../scene/captureTypes';
+import type { Transcript } from './agentTalk';
+import {
   WorldError,
   type EntityPatch,
   type EntitySpec,
@@ -28,6 +36,10 @@ export const CLOSE_BAD_TOKEN = 4401;
 export const CLOSE_REPLACED = 4409;
 export const MAX_REQUEST_CHARS = 4000;
 export const MAX_SAY_CHARS = 500;
+/** Base64 of a 30 s clip (audio/clip.ts); the bridge refuses more. */
+export const MAX_SPEECH_B64_CHARS = 1_280_060;
+/** Least time between two pictures of the room. */
+export const SCREENSHOT_INTERVAL_MS = 330;
 
 export interface PageOps {
   spawn: { args: { spec: unknown }; result: { entity: WorldEntity } };
@@ -42,6 +54,16 @@ export interface PageOps {
   asset_put: { args: { mime?: string; data_b64: string }; result: AssetInfo };
   asset_list: { args: Record<string, never>; result: AssetListing };
   play_sound: { args: { id: string; stop?: boolean }; result: Record<string, never> };
+  /** `view` defaults to `player`, `width` (256 to 1024, 4:3) to 768. Shared screens are blank in it. */
+  screenshot: { args: { view?: CaptureView; width?: number }; result: Screenshot };
+}
+
+export interface Screenshot {
+  mime: 'image/jpeg';
+  data_b64: string;
+  width: number;
+  height: number;
+  view: CaptureView;
 }
 
 export interface RoomView {
@@ -55,7 +77,8 @@ export interface RoomView {
 /** Bridge → page. `agents` is always the first frame after connecting. */
 export type BridgeMessage =
   | { id: number; op: keyof PageOps; args: Record<string, unknown> }
-  | { event: 'agents'; count: number };
+  | { event: 'agents'; count: number }
+  | ({ event: 'transcript' } & Transcript);
 
 /** `code`: a `WorldError` code, `unknown_op` or `internal`. */
 export interface OpError {
@@ -71,6 +94,8 @@ export interface PlayerRequest {
   /** Id of the entity the player was pointing at. */
   pointing_at?: string;
   head?: { pos: Vec3Tuple; rot: QuatTuple };
+  /** Added by the bridge to what it wrote down from speech. */
+  spoken?: true;
 }
 
 /** `source`: an agent's tool call, this player (or their simulation), or the friend's side. */
@@ -87,6 +112,7 @@ export type PageMessage =
   | { id: number; ok: true; result: unknown }
   | { id: number; ok: false; error: OpError }
   | { event: 'request'; request: PlayerRequest }
+  | ({ event: 'speech'; audio_b64: string } & Omit<PlayerRequest, 'text' | 'spoken'>)
   | { event: 'world'; change: WorldNotice };
 
 // --- Client.
@@ -121,6 +147,10 @@ export interface AgentLinkOptions {
   asyncOps?: Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
   /** Throws a `WorldError` when a spec or patch refers to an asset the room does not have. */
   requireAssets?: (change: unknown) => void;
+  /** Takes a picture of the room for the agent. Without it the page does not know the op. */
+  takeScreenshot?: (view: CaptureView, width: number) => Promise<Screenshot>;
+  /** What the bridge made of the last `sendSpeech`. */
+  onTranscript?: (result: Transcript) => void;
   /** For tests. */
   WebSocket?: new (url: string) => AgentSocket;
 }
@@ -141,6 +171,11 @@ export interface AgentLink {
    * when there is nothing to send, or the link is off or refused.
    */
   sendRequest(text: string, context?: RequestContext): boolean;
+  /**
+   * Sends a recording (base64 of a WAV, see audio/clip.ts) to be written down and queued like a typed
+   * request. False unless connected: a recording is not kept waiting.
+   */
+  sendSpeech(audioB64: string, context?: RequestContext): boolean;
   dispose(): void;
 }
 
@@ -242,7 +277,48 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     if (ws === from) send(reply);
   };
 
+  // --- Screenshots: the one op that takes time, and changes nothing in the store.
+
+  let shooting = false;
+  let lastShotMs = -Infinity;
+
+  const screenshot = async (args: Record<string, unknown>): Promise<Screenshot> => {
+    const { view = 'player', width = CAPTURE_DEFAULT_WIDTH } = args;
+    if (!CAPTURE_VIEWS.includes(view as CaptureView)) {
+      throw new WorldError('invalid', `view must be one of ${CAPTURE_VIEWS.join(', ')}`);
+    }
+    if (!Number.isInteger(width) || (width as number) < CAPTURE_MIN_WIDTH || (width as number) > CAPTURE_MAX_WIDTH) {
+      throw new WorldError('invalid', `width must be a whole number from ${CAPTURE_MIN_WIDTH} to ${CAPTURE_MAX_WIDTH}`);
+    }
+    if (shooting || Date.now() - lastShotMs < SCREENSHOT_INTERVAL_MS) {
+      throw new WorldError('limit', 'at most 3 screenshots a second, one at a time: try again in a moment');
+    }
+    shooting = true;
+    lastShotMs = Date.now();
+    try {
+      return await opts.takeScreenshot!(view as CaptureView, width as number);
+    } finally {
+      shooting = false;
+    }
+  };
+
+  const answerScreenshot = (id: number, args: Record<string, unknown>): void => {
+    const asked = ws;
+    // A connection made meanwhile numbers its own calls.
+    const reply = (msg: PageMessage): void => {
+      if (ws === asked) send(msg);
+    };
+    screenshot(args).then(
+      (result) => reply({ id, ok: true, result }),
+      (err: unknown) => {
+        const code = err instanceof WorldError ? err.code : 'internal';
+        reply({ id, ok: false, error: { code, message: err instanceof Error ? err.message : String(err) } });
+      },
+    );
+  };
+
   const answer = (id: number, op: unknown, args: Record<string, unknown>): void => {
+    if (op === 'screenshot' && opts.takeScreenshot) return answerScreenshot(id, args);
     if (typeof op === 'string' && opts.asyncOps && Object.hasOwn(opts.asyncOps, op)) {
       inOp = true;
       const run = opts.asyncOps[op](args);
@@ -285,6 +361,13 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       const requests = waiting;
       waiting = [];
       for (const request of requests) send({ event: 'request', request });
+    } else if (msg.event === 'transcript') {
+      if (typeof msg.text === 'string') {
+        opts.onTranscript?.({ text: msg.text.slice(0, MAX_REQUEST_CHARS) });
+      } else if (isObject(msg.error)) {
+        const { code, message } = msg.error;
+        opts.onTranscript?.({ error: { code: String(code), message: String(message).slice(0, MAX_SAY_CHARS) } });
+      }
     } else if (typeof msg.id === 'number') {
       answer(msg.id, msg.op, isObject(msg.args) ? msg.args : {});
     }
@@ -406,6 +489,21 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
         if (waiting.length >= MAX_WAITING_REQUESTS) return false;
         waiting.push(request);
       }
+      return true;
+    },
+
+    sendSpeech(audioB64, context = {}) {
+      if (state !== 'connected' || ws?.readyState !== OPEN) return false;
+      if (!audioB64 || audioB64.length > MAX_SPEECH_B64_CHARS) return false;
+      const { pointing_at, head } = context;
+      send({
+        event: 'speech',
+        audio_b64: audioB64,
+        peer_id: store.localPeerId,
+        at_ms: Date.now(),
+        ...(pointing_at !== undefined ? { pointing_at } : {}),
+        ...(head ? { head } : {}),
+      });
       return true;
     },
 

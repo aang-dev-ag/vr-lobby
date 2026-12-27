@@ -9,6 +9,7 @@ import { NO_PAGE_MESSAGE, PageError, PageLink } from './pageLink.js';
 import { EventRing, RequestQueue } from './queues.js';
 import { isLoopbackHost, tokenMatches } from './security.js';
 import { createMcpServer } from './tools.js';
+import { SpeechError, createTranscriber } from './transcribe.js';
 
 /** An agent that was killed never says goodbye: it stops counting after this long without a sign of life. */
 const AGENT_QUIET_MS = 5 * 60_000;
@@ -61,8 +62,9 @@ async function readJsonBody(req) {
  * @param {string} opts.token
  * @param {(line: string) => void} [opts.log]
  * @param {number} [opts.requestTimeoutMs]
+ * @param {import('./transcribe.js').Transcriber} [opts.transcriber]  Without it, speech is refused with how to set it up.
  */
-export async function startBridge({ port, origins, token, log = () => {}, requestTimeoutMs }) {
+export async function startBridge({ port, origins, token, log = () => {}, requestTimeoutMs, transcriber = createTranscriber() }) {
   const allowed = new Set(origins);
   const requests = new RequestQueue();
   /** @type {EventRing<unknown>} */
@@ -73,8 +75,26 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       if (request && !requests.push(request)) log('No agent is taking requests: dropped the oldest one.');
     } else if (msg.event === 'world') {
       events.push(msg.change);
+    } else if (msg.event === 'speech') {
+      void hearSpeech(msg);
     }
   }, requestTimeoutMs);
+
+  /** Speech becomes a request like a typed one; the page is told what was understood. @param {Record<string, unknown>} msg */
+  const hearSpeech = async (msg) => {
+    try {
+      const text = await transcriber.transcribe(msg.audio_b64);
+      const request = readPlayerRequest({ ...msg, text });
+      if (!request) return;
+      if (!requests.push({ ...request, spoken: true })) log('No agent is taking requests: dropped the oldest one.');
+      page.notify({ event: 'transcript', text: request.text });
+    } catch (err) {
+      const known = err instanceof SpeechError;
+      if (!known) log(`Speech failed: ${err instanceof Error ? err.message : String(err)}`);
+      const error = { code: known ? err.code : 'stt_failed', message: known ? err.message : 'What you said could not be written down.' };
+      page.notify({ event: 'transcript', error });
+    }
+  };
 
   /** @type {Map<string, Session>} */
   const sessions = new Map();
@@ -269,6 +289,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
 
     async close() {
       clearInterval(recount);
+      await transcriber.close();
       for (const server of [...directAgents]) await server.close();
       for (const s of [...sessions.values()]) await s.transport.close();
       for (const ws of wss.clients) ws.terminate();

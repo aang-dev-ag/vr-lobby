@@ -1,0 +1,11 @@
+/**
+ * `player`: from the player's eyes. `overview`: from behind and above the seats, towards the play
+ * area. `top`: straight down on it, -Z at the top of the picture.
+ */
+export type CaptureView = 'player' | 'overview' | 'top';
+
+// Repeated in tools/lobby-bridge/src/tools.js, for the agent to see.
+export const CAPTURE_VIEWS: readonly CaptureView[] = ['player', 'overview', 'top'];
+export const CAPTURE_MIN_WIDTH = 256;
+export const CAPTURE_MAX_WIDTH = 1024;
+export const CAPTURE_DEFAULT_WIDTH = 768;

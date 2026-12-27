@@ -65,7 +65,7 @@ export class PageLink {
     });
   }
 
-  /** @param {import('./protocol.js').AgentsEvent} message */
+  /** @param {import('./protocol.js').AgentsEvent | import('./protocol.js').TranscriptEvent} message */
   notify(message) {
     if (this.connected) this.#ws?.send(JSON.stringify(message));
   }

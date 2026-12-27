@@ -3,6 +3,7 @@ import {
   CLOSE_BAD_TOKEN,
   CLOSE_REPLACED,
   DEFAULT_BRIDGE_URL,
+  MAX_SPEECH_B64_CHARS,
   createAgentLink,
   loadAgentPairing,
   parseAgentFragment,
@@ -352,6 +353,83 @@ describe('player requests', () => {
     last().accept();
     expect(last().sent).toHaveLength(10);
     expect(last().sent[0]).toMatchObject({ event: 'request', request: { text: 'r0' } });
+  });
+});
+
+describe('speech', () => {
+  it('sends a recording with its context, and only while connected', () => {
+    const { link, socket } = connected();
+    vi.setSystemTime(1000);
+    expect(link.sendSpeech('UklGRg==', { pointing_at: 'ball' })).toBe(true);
+    expect(socket.sent).toEqual([{ event: 'speech', audio_b64: 'UklGRg==', peer_id: 0, at_ms: 1000, pointing_at: 'ball' }]);
+    expect(link.sendSpeech('')).toBe(false);
+    expect(link.sendSpeech('A'.repeat(MAX_SPEECH_B64_CHARS + 1))).toBe(false);
+    socket.end();
+    expect(link.sendSpeech('UklGRg==')).toBe(false);
+    vi.advanceTimersByTime(1000);
+    last().accept();
+    expect(last().sent).toEqual([]);
+  });
+
+  it('passes on what the bridge heard, or why it heard nothing', () => {
+    const onTranscript = vi.fn();
+    const { socket } = connected({ onTranscript });
+    socket.receive({ event: 'transcript', text: 'a red ball' });
+    socket.receive({ event: 'transcript', error: { code: 'stt_not_configured', message: 'set it up' } });
+    socket.receive({ event: 'transcript' });
+    expect(onTranscript.mock.calls).toEqual([
+      [{ text: 'a red ball' }],
+      [{ error: { code: 'stt_not_configured', message: 'set it up' } }],
+    ]);
+  });
+});
+
+describe('screenshots', () => {
+  const shot = { mime: 'image/jpeg' as const, data_b64: '/9j/', width: 768, height: 576, view: 'player' as const };
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+
+  it('answers with the picture once it is there', async () => {
+    const takeScreenshot = vi.fn(async () => shot);
+    const { op, socket } = connected({ takeScreenshot });
+    expect(op('screenshot')).toBeUndefined();
+    await flush();
+    expect(socket.sent).toEqual([{ id: 7, ok: true, result: shot }]);
+    expect(takeScreenshot).toHaveBeenCalledWith('player', 768);
+  });
+
+  it.each([{ view: 'desktop' }, { width: 255 }, { width: 1025 }, { width: 300.5 }, { width: '512' }])('refuses %j', async (args) => {
+    const takeScreenshot = vi.fn(async () => shot);
+    const { op, socket } = connected({ takeScreenshot });
+    op('screenshot', args);
+    await flush();
+    expect(socket.sent).toMatchObject([{ id: 7, ok: false, error: { code: 'invalid' } }]);
+    expect(takeScreenshot).not.toHaveBeenCalled();
+  });
+
+  it('takes three a second at most, one at a time, and says when it failed', async () => {
+    let fail = (_err: Error): void => {};
+    const takeScreenshot = vi.fn(() => new Promise<typeof shot>((_resolve, reject) => (fail = reject)));
+    const { op, socket } = connected({ takeScreenshot });
+    op('screenshot');
+    vi.advanceTimersByTime(1000);
+    op('screenshot');
+    await flush();
+    expect(socket.sent).toMatchObject([{ ok: false, error: { code: 'limit' } }]);
+    fail(new Error('no context'));
+    await flush();
+    expect(socket.sent[1]).toEqual({ id: 7, ok: false, error: { code: 'internal', message: 'no context' } });
+    op('screenshot');
+    expect(takeScreenshot).toHaveBeenCalledTimes(2);
+    fail(new Error('again'));
+    await flush();
+    op('screenshot');
+    await flush();
+    expect(socket.sent.at(-1)).toMatchObject({ error: { code: 'limit' } });
+    expect(takeScreenshot).toHaveBeenCalledTimes(2);
+  });
+
+  it('is an unknown op on a page that cannot draw', () => {
+    expect(connected().op('screenshot')).toMatchObject({ ok: false, error: { code: 'unknown_op' } });
   });
 });
 

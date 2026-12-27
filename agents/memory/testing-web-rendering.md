@@ -8,3 +8,8 @@
 - `window.__vrLobbyDiag()` exposes state, including `graphics` and `render` (draw calls of the last frame).
 - Compare `?gfx=full` with `?gfx=frame` screenshots after any change to a sky or a material.
 - Software rendering times are only good for comparing two builds; they say nothing about headset fps.
+- Two tabs, voice: `--use-fake-device-for-media-stream` gives beeps. `totalAudioEnergy` in the receiver's
+  WebRTC stats stayed 0 (seen in headless Chromium, 2026-12-27); measure the received track with an
+  `AnalyserNode` instead.
+- `__vrLobbyDiag().applyUpdate()` resolves only once nothing is held or pressed, so do not await it while
+  the script itself holds something.

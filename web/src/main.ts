@@ -9,6 +9,8 @@ import {
   type FaceDriver,
 } from './avatar/index.ts';
 import { GAME_VOICE_GRACE_MS, GAME_VOICE_REASON, GameVoice } from './audio/gameVoice.ts';
+import { recordClip } from './audio/clipRecorder.ts';
+import { playEarcon } from './audio/earcon.ts';
 import { SpatialVoiceEngine } from './audio/spatialVoice.ts';
 import {
   BUILD_ID,
@@ -95,15 +97,21 @@ import {
   type AgentLink,
   type AgentLinkState,
   type AgentPairing,
+  type RequestContext,
+  type Screenshot,
 } from './world/agentLink.ts';
 import { createAssetCache, indexedDbStorage, type AssetMeta } from './world/assets/assetCache.ts';
 import { createAssetOps } from './world/assets/assetOps.ts';
 import { AssetVisuals } from './world/assets/assetVisuals.ts';
 import { createWorldAssets, touchesAssets, type WorldAssets } from './world/assets/worldAssets.ts';
 import { WorldSounds, type WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
+import type { CaptureView } from './scene/captureTypes.ts';
+import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
+import { blobToBase64 } from './world/base64.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
 import { encodeBodyStatePackets } from './world/stateCodec.ts';
+import { TalkIndicator } from './world/talkIndicator.ts';
 import type { EntitySpec, WorldChange, WorldStore } from './world/types.ts';
 import { WorldInteract, combineInteractables } from './world/worldInteract.ts';
 import {
@@ -319,6 +327,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const aiWorldLine = $<HTMLSpanElement>('ai-world');
   const btnAiClear = $<HTMLButtonElement>('btn-ai-clear');
   const aiCaption = $<HTMLDivElement>('ai-caption');
+  const btnAiTalk = $<HTMLButtonElement>('btn-ai-talk');
+  const aiTalkStatus = $<HTMLSpanElement>('ai-talk-status');
+  const aiShots = $<HTMLSpanElement>('ai-shots');
   const gamesDrawer = $<HTMLDivElement>('games-drawer');
   const gamesList = $<HTMLDivElement>('games-list');
   const gamesNote = $<HTMLSpanElement>('games-note');
@@ -933,11 +944,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     onFrame: (dtSec, nowMs) => tick(dtSec, nowMs),
     onXRVisibilityChange: (vis) => {
       setStatus(`WebXR visibility: ${vis} (session & WebRTC kept alive)`);
+      // Buttons are not reported while SteamVR's own menu is in front, so a release would be missed.
+      if (vis !== 'visible') cancelTalk('VR was interrupted');
     },
     onXRSessionChange: (active) => {
       btnEnterVR.textContent = active ? 'Exit VR' : 'Enter VR';
       btnEnterVR.classList.toggle('active', active);
       if (active) setXrBanner(null);
+      cancelTalk(active ? 'VR started' : 'VR ended');
     },
     onXRReset: () => {
       setStatus('Height and seat recalibrated');
@@ -962,7 +976,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (target === 'game_table') toggleGameTable();
       else if (target === 'load_games') void loadGames();
       else if (target === 'update_helper') void updateHelper();
+      else if (target === 'talk_to_agent') agentTalk.toggle('menu');
       else changeBackdrop(target.slice('background:'.length));
+    },
+    onTalkButton: (side, down) => {
+      if (!down) agentTalk.release(`vr-${side}`);
+      // Players who do not use an agent press this button too, and need not hear about it.
+      else if (aiOn) void agentTalk.press(`vr-${side}`);
     },
   });
 
@@ -1215,7 +1235,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       asyncOps: createAssetOps(world.store, world.media.assets),
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: showCaption,
+      takeScreenshot,
+      onTranscript: (result) => agentTalk.transcript(result),
       onStatus: (state) => {
+        if (state !== 'connected') agentTalk.linkLost();
         if (aiClosing) return;
         if (state === 'off' && aiOn) {
           // Stays on for the next visit: that is what the player chose, here or in the other tab.
@@ -1365,13 +1388,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   cleanups.push(() => window.clearTimeout(captionTimer));
 
   /** What the player means by "this": held or pointed at now, or rested on before they went to type. */
-  function pointedAt(): string | null {
+  function pointedAt(asideSinceMs = aiRequestFocusMs): string | null {
     const { interact } = world;
     return (
       interact.focus('right') ??
       interact.focus('left') ??
       interact.focus('flat') ??
-      interact.recentlyPointedAt(aiRequestFocusMs - AI_POINTED_WITHIN_MS)
+      interact.recentlyPointedAt(asideSinceMs - AI_POINTED_WITHIN_MS)
     );
   }
 
@@ -1401,6 +1424,135 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           ? `Your request${about} is waiting at the bridge for an agent to join`
           : `Sent to your agent${about}`,
     );
+  }
+
+  // --- Talking to the agent (world/agentTalk.ts), and the pictures it takes of the room ---
+
+  const agentTalk: AgentTalk<RequestContext> = new AgentTalk<RequestContext>({
+    unavailable: () => {
+      if (!aiOn) return 'Your AI agent is off. Turn it on under "AI Agent" on the page to talk to it.';
+      return aiLink.state === 'connected' ? null : 'Your agent cannot hear you: the lobby bridge is not connected.';
+    },
+    openMic: openTalkMic,
+    record: async (track) => recordClip(track, await voiceEngine.ensureContext()),
+    onHold: applyVoice,
+    context: () => {
+      const id = pointedAt(performance.now());
+      const head = localHeadInRoom();
+      return {
+        ...(id ? { pointing_at: id } : {}),
+        head: { pos: head.pos as [number, number, number], rot: head.rot as [number, number, number, number] },
+      };
+    },
+    send: async (wav, context) => aiLink.sendSpeech(await blobToBase64(new Blob([wav])), context),
+    onChange: renderTalk,
+  });
+  const talkIndicator = new TalkIndicator();
+  lobbyScene.scene.add(talkIndicator.group);
+  let talkShown: TalkState = 'idle';
+
+  /** The microphone the lobby uses; asks for it when there is no lobby yet. */
+  async function openTalkMic(): Promise<MediaStreamTrack> {
+    const mic = (): MediaStreamTrack | null => localMicTrack;
+    if (!mic()) await ensureLocalMic();
+    const track = mic();
+    if (!track) throw new Error('No microphone. Allow it for this page in your browser, then try again.');
+    if (track.readyState === 'ended') throw new Error('Your microphone was disconnected. Connect it and reload the page.');
+    return track;
+  }
+
+  function cancelTalk(why: string): void {
+    agentTalk.cancel({ kind: 'problem', text: `Stopped listening because ${why}. Nothing was sent.` });
+  }
+
+  function talkText(state: TalkState): string {
+    switch (state) {
+      case 'idle':
+        return 'Your friend does not hear what you say to your agent.';
+      case 'starting':
+        return 'Starting the microphone…';
+      case 'listening':
+        return agentTalk.heldBy === 'menu' ? 'Listening… stop on your wrist menu' : 'Listening… let go to send';
+      case 'waiting':
+        return 'Writing down what you said…';
+    }
+  }
+
+  function renderTalk(state: TalkState, note?: TalkNote): void {
+    if (handedOver) return;
+    if (state === 'listening' && talkShown !== 'listening') playEarcon(voiceEngine.audioContext, 'start');
+    else if (state !== 'listening' && talkShown === 'listening') playEarcon(voiceEngine.audioContext, 'stop');
+    talkShown = state;
+    btnAiTalk.classList.toggle('listening', agentTalk.holding);
+    btnAiTalk.textContent = agentTalk.holding ? 'Listening…' : 'Hold to talk';
+    const text = note?.kind === 'heard' ? `You said: ${note.text}` : note?.text;
+    aiTalkStatus.textContent = text ?? talkText(state);
+    if (text && note?.kind !== 'hint') showCaption(text);
+  }
+
+  /** The wrist menu's agent button. */
+  function talkMenuText(): { talkLabel: string; talkStatus: string } {
+    if (!aiOn) return { talkLabel: 'Talk to agent', talkStatus: 'Off: turn your agent on on the page' };
+    if (agentTalk.holding) return { talkLabel: 'Stop and send', talkStatus: 'Listening… your friend does not hear you' };
+    if (agentTalk.state === 'waiting') return { talkLabel: 'Talk to agent', talkStatus: talkText('waiting') };
+    return { talkLabel: 'Talk to agent', talkStatus: 'Press, speak, then press again' };
+  }
+
+  btnAiTalk.onpointerdown = (ev) => {
+    if (ev.button !== 0) return;
+    // The release counts wherever the finger or the mouse is by then.
+    btnAiTalk.setPointerCapture(ev.pointerId);
+    void agentTalk.press('button');
+  };
+  btnAiTalk.onpointerup = btnAiTalk.onpointercancel = btnAiTalk.onlostpointercapture = () => agentTalk.release('button');
+  btnAiTalk.oncontextmenu = (ev) => ev.preventDefault(); // a long touch
+  btnAiTalk.onkeydown = (ev) => {
+    if (ev.repeat || (ev.key !== ' ' && ev.key !== 'Enter')) return;
+    ev.preventDefault();
+    void agentTalk.press('button-key');
+  };
+  btnAiTalk.onkeyup = btnAiTalk.onblur = () => agentTalk.release('button-key');
+  listen('keydown', (ev) => {
+    if (ev.code !== 'KeyV' || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey || !aiOn || lobbyScene.inVR) return;
+    if ((ev.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) return;
+    void agentTalk.press('key');
+  });
+  listen('keyup', (ev) => {
+    if (ev.code === 'KeyV') agentTalk.release('key');
+  });
+  // The key-up goes elsewhere when the window loses focus.
+  listen('blur', () => {
+    if (agentTalk.heldBy === 'key') cancelTalk('the page lost the keyboard');
+  });
+  const onTalkHidden = (): void => {
+    // In VR the page behind it may well be hidden.
+    if (document.hidden && !lobbyScene.inVR) cancelTalk('the page was hidden');
+  };
+  document.addEventListener('visibilitychange', onTalkHidden);
+  cleanups.push(() => document.removeEventListener('visibilitychange', onTalkHidden));
+  aiTalkStatus.textContent = talkText('idle');
+
+  const screenshots = { count: 0, lastAt: null as string | null, view: null as CaptureView | null, drawMs: 0, encodeMs: 0 };
+
+  /** A picture of the room for the agent. What is on the shared screens is never in it. */
+  async function takeScreenshot(view: CaptureView, width: number): Promise<Screenshot> {
+    const shot = await lobbyScene.captureRoom({
+      view,
+      width,
+      // Put there for the player to read, and in front of everything else.
+      hide: [captionPanel.group, talkIndicator.group],
+      faceLabels: (eye) => world.view.update(0, eye),
+    });
+    const data_b64 = await blobToBase64(shot.jpeg);
+    const now = new Date();
+    screenshots.count++;
+    Object.assign(screenshots, { lastAt: now.toISOString(), view, drawMs: shot.drawMs, encodeMs: shot.encodeMs });
+    if (!handedOver) {
+      const { count } = screenshots;
+      aiShots.textContent = `Your agent took ${count} picture${count === 1 ? '' : 's'} of the room, last at ${now.toLocaleTimeString()}`;
+      aiShots.classList.remove('hidden');
+    }
+    return { mime: 'image/jpeg', data_b64, width: shot.width, height: shot.height, view };
   }
 
   btnAiAgent.onclick = () => {
@@ -1635,7 +1787,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     remoteAvatar.getMouthWorldPosition(tmpMouthPos);
     voiceEngine.setPeerPosition(`peer-${remotePeerId}`, tmpMouthPos);
 
-    lobbyScene.setWristMenuState({ gameTable: gameTableOn, ...gamesMenuText(), ...helperMenuText() });
+    lobbyScene.setWristMenuState({ gameTable: gameTableOn, ...gamesMenuText(), ...helperMenuText(), ...talkMenuText() });
 
     // Game shelf: covers trickle out to the friend; the console counts down and launches.
     if (coverOutbox.length > 0 && peer?.connectionState === 'connected' && nowMs - lastCoverTxMs >= 60) {
@@ -1684,6 +1836,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
     captionPanel.update(worldMs);
+    if (talkShown !== 'idle' || talkIndicator.group.visible) {
+      const { pos, forward } = lobbyScene.getListenerPose();
+      const text = lobbyScene.inVR && talkShown !== 'idle' ? talkText(talkShown) : null;
+      talkIndicator.update(text, talkShown === 'listening', dtSec, pos, forward);
+    }
   }
 
   /** The friend is gone: their rack empties and anything they were carrying goes back. */
@@ -1710,9 +1867,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return servers;
   }
 
-  /** Our voice is being sent: neither muted by the player nor paused for a game. */
+  /** Our voice is being sent: not muted by the player, paused for a game, or meant for the agent. */
   function voiceOn(): boolean {
-    return !micMuted && !gameVoice.paused;
+    return !micMuted && !gameVoice.paused && !agentTalk.holding;
   }
 
   function sendVoiceState(): void {
@@ -1755,7 +1912,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     syncAgentConnection();
   }
 
-  async function ensureLocalMic(): Promise<void> {
+  /** Two at once (joining while the talk button asks for it) share one permission prompt. */
+  let micRequest: Promise<void> | null = null;
+  function ensureLocalMic(): Promise<void> {
+    micRequest ??= requestLocalMic().finally(() => (micRequest = null));
+    return micRequest;
+  }
+
+  async function requestLocalMic(): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) {
       const hint = window.isSecureContext
         ? 'Mic API unavailable — continuing receive-only'
@@ -2194,7 +2358,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     btnMute.title = gameVoice.paused
       ? 'Lobby voice is paused because a game is using your microphone. It comes back when you close the game; press to bring it back now.'
       : '';
-    btnMute.classList.toggle('danger', !voiceOn());
+    btnMute.classList.toggle('danger', micMuted || gameVoice.paused);
   }
 
   btnMute.onclick = () => {
@@ -2474,6 +2638,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** Stops this build and returns its live resources, leaving them all running. */
   function detachForHandoff(): AppHandoff {
     handedOver = true;
+    // Gives the friend the player's voice back before the microphone and the connection move on.
+    agentTalk.dispose();
     const autoJoinPending = cancelAutoJoin !== null;
     cleanups.forEach((fn) => fn());
     cleanups.length = 0;
@@ -2499,6 +2665,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     disposeWorld(world);
     assetCache.close();
     captionPanel.dispose();
+    talkIndicator.dispose();
     const scene = lobbyScene.detachForHandoff();
     gameDesk.dispose();
     faceDriver.dispose();
@@ -2551,6 +2718,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       lobbyScene.isInteracting ||
       gameDesk.focus?.held === true ||
       isHoldingWorldObject() ||
+      agentTalk.state !== 'idle' ||
       consoleFlow.armed ||
       sessionStarting ||
       sharePicking ||
@@ -2794,6 +2962,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         /** On the GPU, the whole scene's. */
         memory: { ...lobbyScene.renderer.info.memory },
       },
+      talk: { state: agentTalk.state, heldBy: agentTalk.heldBy, indicator: talkIndicator.group.visible },
+      screenshots: { ...screenshots },
     },
     /** The world itself, for reading and driving it from automated tests. */
     worldStore: world.store,
@@ -2878,6 +3048,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   cleanups.push(() => window.clearInterval(telemetryTimer));
 
   listen('beforeunload', () => {
+    agentTalk.dispose();
     teardownSession();
     agent.disconnect();
     faceDriver.dispose();
@@ -2886,6 +3057,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     closeAiLink();
     disposeWorld(world);
     captionPanel.dispose();
+    talkIndicator.dispose();
     lobbyScene.dispose();
     gameDesk.dispose();
   });

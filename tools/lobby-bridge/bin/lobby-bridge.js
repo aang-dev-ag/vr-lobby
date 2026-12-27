@@ -4,6 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { startBridge } from '../src/bridge.js';
 import { DEFAULT_PORT, MCP_PATH, pairingFragment } from '../src/protocol.js';
 import { DEFAULT_PAGES, defaultConfigDir, loadToken, parsePage } from '../src/security.js';
+import { createTranscriber } from '../src/transcribe.js';
 
 const HELP = `Lets an AI agent on this computer build things in your VR lobby.
 
@@ -17,6 +18,19 @@ const HELP = `Lets an AI agent on this computer build things in your VR lobby.
   --new-token         Make a new pairing token; pages paired before have to be paired again
   --config-dir <dir>  Where the token is kept (default ${defaultConfigDir()})
   --help
+
+Speech, for talking to your agent. Without one of these two, the page says that it is not set up:
+
+  --stt-cmd "<command>"  Program on this computer that prints what is said in a recording. {file}
+                         stands for the recording, a 16 kHz mono WAV that is deleted afterwards. For
+                         whisper.cpp: "whisper-cli -m /path/to/ggml-base.en.bin -nt -np -f {file}"
+                         It is run directly, not by a shell; put quotes around names with spaces.
+  --stt-url <address>    Server that takes the recording as the multipart field "file" and answers
+                         {"text": "..."}: whisper.cpp's server (http://127.0.0.1:8080/inference), or
+                         any OpenAI-compatible /v1/audio/transcriptions. Your voice goes there.
+  --stt-model <name>     Sent along to --stt-url as the field "model", for servers that need it
+
+  A key for --stt-url goes in the environment variable LOBBY_STT_KEY (sent as a bearer token).
 `;
 
 // Standard output belongs to MCP in --stdio mode, so everything for people goes to stderr.
@@ -32,6 +46,9 @@ async function main() {
       pair: { type: 'boolean', default: false },
       'new-token': { type: 'boolean', default: false },
       'config-dir': { type: 'string' },
+      'stt-cmd': { type: 'string' },
+      'stt-url': { type: 'string' },
+      'stt-model': { type: 'string' },
       help: { type: 'boolean', default: false },
     },
   });
@@ -49,7 +66,14 @@ async function main() {
   };
   if (values.pair) return pairing();
 
-  const bridge = await startBridge({ port, origins: pages.map((p) => p.origin), token, log }).catch((err) => {
+  const transcriber = createTranscriber({
+    cmd: values['stt-cmd'],
+    url: values['stt-url'],
+    model: values['stt-model'],
+    key: process.env.LOBBY_STT_KEY || undefined,
+    log,
+  });
+  const bridge = await startBridge({ port, origins: pages.map((p) => p.origin), token, log, transcriber }).catch((err) => {
     if (err.code !== 'EADDRINUSE') throw err;
     throw new Error(
       `Port ${port} is taken, probably by a bridge that is already running. Agents can share that one at ` +
@@ -57,6 +81,7 @@ async function main() {
     );
   });
   log(`Lobby bridge for agents: http://127.0.0.1:${port}${MCP_PATH}`);
+  if (transcriber.about) log(transcriber.about);
   pairing();
 
   let stopping = false;
