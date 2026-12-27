@@ -20,15 +20,21 @@ after(() => {
   rmSync(recordings, { recursive: true, force: true });
 });
 
-const oldTmp = process.env.TMPDIR;
-beforeEach(() => void (process.env.TMPDIR = recordings));
+// os.tmpdir() reads TMPDIR on Linux and macOS, and TEMP, then TMP, on Windows.
+const TEMP_VARS = ['TMPDIR', 'TEMP', 'TMP'];
+const oldTemp = TEMP_VARS.map((name) => process.env[name]);
+beforeEach(() => {
+  for (const name of TEMP_VARS) process.env[name] = recordings;
+});
 /** @type {Array<() => unknown>} */
 let cleanups = [];
 afterEach(async () => {
   for (const fn of cleanups.reverse()) await fn();
   cleanups = [];
-  if (oldTmp === undefined) delete process.env.TMPDIR;
-  else process.env.TMPDIR = oldTmp;
+  TEMP_VARS.forEach((name, i) => {
+    if (oldTemp[i] === undefined) delete process.env[name];
+    else process.env[name] = oldTemp[i];
+  });
 });
 
 /** The command for a transcriber written here. @param {string} body */
