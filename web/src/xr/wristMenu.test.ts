@@ -1,9 +1,9 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { BACKDROPS, DEFAULT_BACKDROP_ID, findBackdrop } from '../scene/backdrops.ts';
-import { isControlMessage, type QuatTuple } from '../protocol/packets.ts';
+import { isControlMessage, type QuatTuple, type Vec3Tuple } from '../protocol/packets.ts';
 import type { HandPose } from './hands.ts';
-import { CLOSE_LOOK, OPEN_FACING, OPEN_LOOK, targetAt, targetCenter, wristGaze, type MenuTarget } from './wristMenu.ts';
+import { backTurnedToFace, targetAt, targetCenter, type MenuTarget } from './wristMenu.ts';
 
 describe('backdrops', () => {
   it('have unique ids that are valid on the wire, and all fit on the menu', () => {
@@ -26,39 +26,46 @@ describe('backdrops', () => {
 
 describe('wrist menu gesture', () => {
   const head = new Vector3(0, 1.6, 0);
-  // Looking down at the hands.
-  const headQuat = new Quaternion().setFromEuler(new Euler(-0.8, 0, 0));
-  const pose = (euler: Euler, joints: boolean): HandPose => ({
-    wristPos: [0, 1.25, -0.35],
+  const pose = (euler: Euler, joints: boolean, wristPos: Vec3Tuple = [0, 1.25, -0.35]): HandPose => ({
+    wristPos,
     wristQuat: new Quaternion().setFromEuler(euler).toArray() as QuatTuple,
     joints: joints ? new Float32Array(72) : null,
   });
 
   const tilt = Math.PI / 4;
 
-  it('sees the back of a tracked hand, but not the palm or a flat pointing hand', () => {
-    const back = wristGaze('left', pose(new Euler(tilt, 0, 0), true), head, headQuat);
-    expect(back.facing).toBeGreaterThan(OPEN_FACING);
-    expect(back.look).toBeGreaterThan(OPEN_LOOK);
-    expect(wristGaze('left', pose(new Euler(0, 0, Math.PI), true), head, headQuat).facing).toBeLessThan(0);
-    expect(wristGaze('left', pose(new Euler(0, 0, 0), true), head, headQuat).facing).toBeLessThan(OPEN_FACING);
+  it('opens for the back of a tracked hand, but not the palm', () => {
+    expect(backTurnedToFace('left', pose(new Euler(tilt, 0, 0), true), head)).toBe(true);
+    expect(backTurnedToFace('left', pose(new Euler(0, 0, Math.PI), true), head)).toBe(false);
   });
 
-  it('does not count as looking when the head faces forward', () => {
-    const ahead = new Quaternion();
-    const hand = pose(new Euler(tilt, 0, 0), true);
-    expect(wristGaze('left', hand, head, ahead).look).toBeLessThan(OPEN_LOOK);
-    // An open menu closes too.
-    expect(wristGaze('left', hand, head, ahead, true).look).toBeLessThan(CLOSE_LOOK);
+  it('works with the hand off to the side', () => {
+    // Back of the hand up and inwards, towards the face.
+    const hand = pose(new Euler(0, 0, -tilt), true, [-0.4, 1.2, 0]);
+    expect(backTurnedToFace('left', hand, head)).toBe(true);
+  });
+
+  it('stays closed for a flat hand pointing ahead or resting on the lap', () => {
+    const flat = new Euler(0, 0, 0);
+    const lap: Vec3Tuple = [-0.1, 0.95, -0.2];
+    expect(backTurnedToFace('left', pose(flat, true), head)).toBe(false);
+    expect(backTurnedToFace('left', pose(flat, true, lap), head)).toBe(false);
+    // Laying the hand down also closes an open menu.
+    expect(backTurnedToFace('left', pose(flat, true, lap), head, true)).toBe(false);
+  });
+
+  it('tolerates more drift once open, but closes when the hand turns away', () => {
+    const drifted = pose(new Euler(tilt + 0.75, 0, 0), true);
+    expect(backTurnedToFace('left', drifted, head)).toBe(false);
+    expect(backTurnedToFace('left', drifted, head, true)).toBe(true);
+    expect(backTurnedToFace('left', pose(new Euler(tilt + 1.2, 0, 0), true), head, true)).toBe(false);
   });
 
   it('mirrors the controller grip for left and right', () => {
-    const left = wristGaze('left', pose(new Euler(tilt, 0, -Math.PI / 2), false), head, headQuat);
-    const right = wristGaze('right', pose(new Euler(tilt, 0, Math.PI / 2), false), head, headQuat);
-    expect(left.facing).toBeGreaterThan(OPEN_FACING);
-    expect(right.facing).toBeCloseTo(left.facing, 5);
+    expect(backTurnedToFace('left', pose(new Euler(tilt, 0, -Math.PI / 2), false), head)).toBe(true);
+    expect(backTurnedToFace('right', pose(new Euler(tilt, 0, Math.PI / 2), false), head)).toBe(true);
     // Palm towards the face, or held normally: closed.
-    expect(wristGaze('left', pose(new Euler(tilt, 0, Math.PI / 2), false), head, headQuat).facing).toBeLessThan(0);
-    expect(wristGaze('left', pose(new Euler(0, 0, 0), false), head, headQuat).facing).toBeLessThan(0.4);
+    expect(backTurnedToFace('left', pose(new Euler(tilt, 0, Math.PI / 2), false), head)).toBe(false);
+    expect(backTurnedToFace('left', pose(new Euler(0, 0, 0), false), head)).toBe(false);
   });
 });

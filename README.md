@@ -45,7 +45,7 @@ pnpm preview
 - **Nickname:** the name you type is remembered in this browser, prefilled next time, and synced live if edited in-session.
 - **Seat & height:** you always start on your own seat, wherever you physically stand. **Recalibrate Height / Seat** (button, `R` key, or **holding a thumbstick ~0.5 s** in VR) makes your current head height and position the seat again — use it after putting the headset on or sitting down.
 - **VR:** left stick walks (`±8 m` arena), right stick snap-turns. Tracked hands (or controllers) are visible to you and your friend.
-- **Wrist menu:** in VR, look at the back of either hand, like checking a watch, and a menu opens above it. It closes when you look away or turn the hand over. Point at it with your **other** hand and pull the trigger (or pinch). Only you see your menu. It has:
+- **Wrist menu:** in VR, turn the back of either hand towards your face, like checking a watch, and a menu opens above it. It stays open wherever you look, until you turn the hand away. A hand held flat, palm down, does not open it. Point at it with your **other** hand and pull the trigger (or pinch). Only you see your menu. It has:
   - **Game table** — shows or hides the game table **for both of you**; switching it off puts any cartridge in the console back and cancels a countdown, so nothing launches. Your game lists are not affected. The **Game Table** button on the page does the same.
   - **Load my games** — reads your installed VR games and puts them on the table (switching it on if it was off); press it again to re-read them after installing something. A line under it says what is happening or missing. The rules of the game shelf below still apply: new games wait for your tick on the page. The **Game Shelf** button on the page also loads them, and takes them off again.
   - **Update helper** — checks the helper on your PC and, if this page comes with a newer one, updates it on the spot; the line next to it says how it went. Helpers installed before this button existed cannot do that: for those it downloads the setup, which you run once on the PC. The same happens when you click **Game Shelf: update helper** on the page.
@@ -61,7 +61,7 @@ pnpm preview
 
 ## Deploy (GitHub Pages)
 
-[`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) publishes `web/dist/` to GitHub Pages on every push to `main` (or manually via **Actions → Deploy static site to GitHub Pages → Run workflow**). It rebuilds the gitignored, pinned `tailcat-rs` WASM bundle (`web/public/tailcat/{tailcat.js,main.wasm,main.wasm.gz}`), then runs tests, typecheck, and the Vite build before uploading the static site.
+[`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) publishes `web/dist/` to GitHub Pages on every push to `main` (or manually via **Actions → Deploy static site to GitHub Pages → Run workflow**). It restores the gitignored, pinned `tailcat-rs` WASM bundle (`web/public/tailcat/{tailcat.js,main.wasm,main.wasm.gz}`) from the Actions cache, rebuilding it only when `scripts/build-tailcat-wasm.sh` changes or the cache has expired, then runs tests, typecheck, and the Vite build before uploading the static site.
 
 One-time repository setup: **Settings → Pages → Build and deployment → Source: GitHub Actions**. The published site is `https://<owner>.github.io/vr-lobby/`; `base: './'` in `web/vite.config.ts` keeps assets working under that subpath.
 
