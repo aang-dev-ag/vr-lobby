@@ -465,13 +465,18 @@ function refreshShelf(): void {
   setGamesLabel();
 }
 
+/** The shelf is on but this PC's helper is too old for it: the Game Shelf button offers the update. */
+function shelfNeedsHelperUpdate(): boolean {
+  return gamesWanted && !localGames && agent.shelfOutdated;
+}
+
 function setGamesLabel(): void {
   btnGames.classList.toggle('active', gamesWanted);
   btnGames.textContent = !gamesWanted
     ? 'Game Shelf'
     : localGames
       ? `Game Shelf: ${localGames.length} VR game${localGames.length === 1 ? '' : 's'}`
-      : agent.shelfOutdated
+      : shelfNeedsHelperUpdate()
         ? 'Game Shelf: update helper'
         : agent.state === 'ready'
           ? 'Game Shelf: loading…'
@@ -1365,6 +1370,12 @@ async function startHelperIfMissing(): Promise<void> {
 }
 
 btnGames.onclick = async () => {
+  if (shelfNeedsHelperUpdate()) {
+    // The button reads "update helper" now, so it must do that rather than switch the shelf off.
+    controlDrawer.classList.remove('hidden');
+    await downloadHelper();
+    return;
+  }
   if (gamesWanted) {
     gamesWanted = false;
     writeStored(GAME_SHELF_KEY, '0');
@@ -1407,7 +1418,8 @@ for (const [input, key] of [
   };
 }
 
-btnHelperDownload.onclick = async () => {
+/** Downloads the helper setup. Running it installs the helper, or replaces an older one. */
+async function downloadHelper(): Promise<void> {
   try {
     const res = await fetch(`./${HELPER_INSTALLER_FILE}`, { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1418,11 +1430,15 @@ btnHelperDownload.onclick = async () => {
     a.download = HELPER_INSTALLER_FILE;
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    agentStatus.textContent = 'Helper: downloaded — run the file once, then share a window';
+    agentStatus.textContent = agent.shelfOutdated
+      ? `Helper: update downloaded — run ${HELPER_INSTALLER_FILE} to replace the old helper; this page reconnects by itself`
+      : 'Helper: downloaded — run the file once, then share a window';
   } catch (err) {
     agentStatus.textContent = `Helper: download failed (${err instanceof Error ? err.message : String(err)})`;
   }
-};
+}
+
+btnHelperDownload.onclick = () => void downloadHelper();
 
 btnHelperStart.onclick = () => {
   launchHelper();
