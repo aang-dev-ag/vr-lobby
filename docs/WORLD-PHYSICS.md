@@ -108,8 +108,24 @@ code is in [`worldRuntime.ts`](../web/src/world/worldRuntime.ts) (`applyPhysics`
 3. **At the start of the next frame** the runtime reads the pose and velocities of every body it simulates, disposes the
    old engine, configures the new one and adds all bodies to it. The status is `ready`.
 
-Each side does this by itself when the settings reach it. The two need not finish together, because each body is
-simulated by one side only.
+Each side does this by itself when the settings reach it. The two need not finish together, because each body has one
+owner, whose packets say where it is. Bodies of the friend's that this side simulates as well (below) are read and
+added again like its own.
+
+## Who simulates a body
+
+Each body has an owner, and only the owner sends its states. If both pages run the room's engine, the other page
+simulates the owner's `dynamic` bodies too, as dynamic bodies in its own engine, so that they move and can be hit
+without waiting for the network. Each state received corrects that copy: a part of the way, or all the way if it is
+far off. A body that rests for its owner is put asleep at that pose and kept there. The code is `predictable`,
+`reconcile` and `readPredicted` in [`worldRuntime.ts`](../web/src/world/worldRuntime.ts), and the rules are in
+[protocol/world.md](../protocol/world.md#3-ownership).
+
+Played back about 100 ms late, as `kinematic` bodies, are: a thing in the friend's hand, a `kinematic` body the friend's
+side moves, and everything on a page that runs `none` or lacks the room's engine.
+
+When a body of this side hits one of those copies, the engine resolves the hit between two dynamic bodies, and this
+side takes the other body over as it is. Unverified on two real machines as of 2026-12-27.
 
 | Kept | Not kept |
 |---|---|
@@ -175,9 +191,9 @@ name. Nothing else in the page has to change: store, view and protocol do not kn
 |---|---|
 | `engine` | The registered name |
 | `configure(config)` | Take new settings at any time. Shortly before a swap it also gets the settings meant for the next engine: ignore `params` you do not know. Wake sleeping bodies |
-| `addBody(id, body, shape, scale, pose)` | Add a body with the pose **and velocities** in `pose`, which has to be copied. If the id exists, replace the body, without reporting again what it already touches |
+| `addBody(id, body, shape, scale, pose)` | Add a body with the pose **and velocities** in `pose`, which has to be copied. If the id exists, replace the body, without reporting again what it already touches. A dynamic body with `pose.sleeping` and no velocity starts asleep |
 | `removeBody(id)` | Remove it; an unknown id is no error |
-| `setPose(id, pos, rot)` | Dynamic or fixed: teleport. Kinematic: move there within the next step, pushing what is in the way; called every frame for bodies the friend simulates and things in a hand |
+| `setPose(id, pos, rot)` | Dynamic or fixed: teleport, and keep the velocities. Kinematic: move there within the next step, pushing what is in the way; called every frame for things in a hand and for bodies of the friend's that are played back |
 | `setVelocity(id, linvel, angvel)` | Set both and wake the body. Dynamic bodies only |
 | `applyImpulse(id, impulse)` | Push a dynamic body, in N·s. Not called by the runtime today |
 | `step(dtSec)` | Advance by this much *real* time (0 to 0.1 s). Apply `time_scale` and choose the step size yourself |
@@ -191,18 +207,21 @@ The factory passed to `registerPhysicsBackend(name, factory)` is asynchronous, s
 
 ### What replication depends on
 
-- **Only move what you were given as `dynamic`.** The friend's bodies are added as `kinematic` and must be exactly where
-  `setPose` puts them.
+- **Only move what you were given as `dynamic`.** Things in a hand and bodies that are played back are added as
+  `kinematic` and must be exactly where `setPose` puts them.
+- **Leave a sleeping body where it is.** A body that rests on the friend's side is added asleep at that pose. It has to
+  stay there until something wakes it, even where nothing holds it up on this side. If it moves, the runtime puts it back.
 - **Report `sleeping` truthfully.** A body that never sleeps is sent 30 times a second for ever. One that is reported
   asleep and still moves is neither shown nor sent: report it awake as soon as it moves.
-- **Report `contact` between a dynamic body and a kinematic one.** That is how the runtime learns that a ball hit
-  something of the friend's, and takes that over.
+- **Report `contact` between two dynamic bodies, and between a dynamic body and a kinematic one.** That is how the
+  runtime learns that a ball hit something of the friend's, and takes that over.
 - **Pair every `enter` with a `leave`**, and report a `contact` once per touch, not once per step.
 - **Keep poses finite.** The runtime puts a body whose position is not a number back in the middle, which looks like a
   fault, and is one.
 - **Register before the connection is made.** The names go out in `world_hello`, once. A later one works on this side,
   while the friend's page believes it is missing and takes all bodies over.
-- Two copies need not agree: a body is simulated on one side only, so an engine need not be deterministic.
+- Two copies need not agree exactly: the owner's states correct the other side's copy up to 30 times a second, so an
+  engine need not be deterministic. The closer the two run, the less of the correction shows.
 
 ### A complete example
 

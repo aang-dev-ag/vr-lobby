@@ -4,7 +4,7 @@ import { createFakeStore, decodeFake, encodeFake, type FakeStore } from './fakeS
 import { makeBodyPose } from './physics/noneBackend.ts';
 import { createPhysicsBackend } from './physics/registry.ts';
 import type { BodyStatePacket, EntitySpec, PhysicsBackend, PhysicsConfig, WorldBody } from './types.ts';
-import { PLAYBACK_DELAY_MS, PoseBuffer, createWorldRuntime, type WorldRuntime, type WorldRuntimeStatus } from './worldRuntime.ts';
+import { PoseBuffer, createWorldRuntime, type WorldRuntime, type WorldRuntimeStatus } from './worldRuntime.ts';
 
 const FRAME_MS = 1000 / 72;
 const EARTH: PhysicsConfig = { engine: 'simple', gravity: [0, -9.81, 0] };
@@ -324,26 +324,58 @@ describe('world runtime, one side', () => {
 });
 
 describe('world runtime, two sides', () => {
-  it("shows the friend's body from its packets and never simulates or sends it", async () => {
+  it("simulates the friend's dynamic body too, corrected by its packets, and never sends it", async () => {
     const [a, b] = makePair();
     a.store.spawn({ ...BALL, id: 'ball', pos: [0, 3, 0] });
     await settled(a, b);
     expect(a.bodies.get('ball')?.type).toBe('dynamic');
-    expect(b.bodies.get('ball')?.type).toBe('kinematic');
+    expect(b.bodies.get('ball')?.type).toBe('dynamic');
     let sentByB = 0;
     let worst = 0;
-    const history: number[] = [];
     run(0.6, [a, b], () => {
       sentByB += b.sent.length;
       exchange(a, b);
-      history.push(height(a, 'ball'));
-      const then = history[history.length - 1 - Math.round(PLAYBACK_DELAY_MS / FRAME_MS)];
-      if (history.length > 20) worst = Math.max(worst, Math.abs(height(b, 'ball') - then));
+      worst = Math.max(worst, Math.abs(height(b, 'ball') - height(a, 'ball')));
     });
     expect(sentByB).toBe(0);
+    // No playback delay: at up to 6 m/s that would be 0.6 m. This is the time between two packets.
     expect(worst).toBeLessThan(0.2);
-    run(4, [a, b], () => exchange(a, b));
-    expect(height(b, 'ball')).toBeCloseTo(height(a, 'ball'), 3);
+    run(4, [a, b], () => {
+      sentByB += b.sent.length;
+      exchange(a, b);
+    });
+    expect(sentByB).toBe(0);
+    expect(b.store.get('ball')!.pos).toEqual(a.sent.length ? [] : a.store.get('ball')!.pos);
+  });
+
+  it("plays back the friend's bodies on a side without the engine, and with the engine none", async () => {
+    const [a, b] = makePair([undefined, ['simple']]);
+    await settled(a, b);
+    a.store.setPhysics({ ...EARTH, engine: 'rapier' });
+    await settled(a, b);
+    expect(b.statuses.at(-1)?.state).toBe('unavailable');
+    a.store.spawn({ ...BALL, id: 'ball', pos: [0, 2, 0] });
+    run(0.4, [a, b]);
+    expect(height(a, 'ball')).toBeLessThan(1.5);
+    expect(height(b, 'ball')).toBe(2);
+    run(0.4, [a, b], () => exchange(a, b));
+    expect(height(b, 'ball')).toBeLessThan(1.5);
+    a.runtime.dispose();
+    b.runtime.dispose();
+
+    const [c, d] = makePair();
+    c.store.spawn({ ...BALL, id: 'ball', pos: [0, 2, 0] });
+    c.store.setPhysics({ engine: 'none', gravity: [0, -9.81, 0] });
+    await settled(c, d);
+    expect(d.runtime.engine).toBe('none');
+    expect(d.bodies.get('ball')?.type).toBe('kinematic');
+    c.runtime.grab('ball');
+    c.store.emit({ name: 'grab', id: 'ball', peer_id: 0 }, true);
+    run(0.4, [c, d], () => {
+      c.runtime.moveHeld('ball', [0.5, 1.5, 0], [0, 0, 0, 1]);
+      exchange(c, d);
+    });
+    expect(d.store.get('ball')!.pos[0]).toBeCloseTo(0.5);
   });
 
   it('ignores stale packets and packets about its own bodies', async () => {
@@ -401,6 +433,7 @@ describe('world runtime, two sides', () => {
     a.store.spawn({ ...BALL, id: 'ball', pos: [0, 0.1, 0] });
     await settled(a, b);
     expect(b.runtime.grab('ball')).toBe(true);
+    b.store.emit({ name: 'grab', id: 'ball', peer_id: 1 }, true);
     expect(a.store.get('ball')!.owner).toBe(1);
     expect(b.bodies.get('ball')?.type).toBe('kinematic');
     let x = 0;
@@ -412,8 +445,10 @@ describe('world runtime, two sides', () => {
     expect(a.store.get('ball')!.pos[1]).toBeCloseTo(1.5);
 
     expect(a.runtime.grab('ball')).toBe(true);
+    a.store.emit({ name: 'grab', id: 'ball', peer_id: 0 }, true);
     expect(b.runtime.isHeld('ball')).toBe(false);
     a.runtime.release('ball', [0, 0, 3], [0, 0, 0]);
+    a.store.emit({ name: 'release', id: 'ball', peer_id: 0, data: { vx: 0, vy: 0, vz: 3 } }, true);
     run(0.3, [a, b], () => exchange(a, b));
     expect(a.store.get('ball')!.pos[2]).toBeGreaterThan(0.6);
     expect(b.store.get('ball')!.pos[2]).toBeGreaterThan(0.3);
@@ -473,6 +508,233 @@ describe('world runtime, two sides', () => {
     expect(height(a, 'ball')).toBeGreaterThan(1.3);
     run(0.2, [a, b], () => exchange(a, b));
     expect(b.store.get('ball')!.pos[0]).toBeCloseTo(1, 2);
+  });
+});
+
+describe('prediction', () => {
+  const LEVEL: [number, number, number, number] = [0, 0, 0, 1];
+  let seq = 100;
+  /** One body state as the owner (peer 0) would send it. */
+  const packet = (nid: number, pos: Vec3Tuple, linvel: Vec3Tuple = [0, 0, 0], sleeping = false): BodyStatePacket => ({
+    peer_id: 0,
+    seq: seq++,
+    bodies: [{ nid, pos, rot: LEVEL, linvel, sleeping }],
+  });
+  const FLOATING: WorldBody = { type: 'dynamic', gravity_scale: 0, linear_damping: 0 };
+  const velocity = (s: Side, id: string) => {
+    const pose = makeBodyPose();
+    s.backend().readBody(id, pose);
+    return pose;
+  };
+
+  it('lets a body of the friend fall here without any packet', async () => {
+    const [a, b] = makePair();
+    a.store.spawn({ ...BALL, id: 'ball', pos: [0, 3, 0] });
+    await settled(a, b);
+    run(3, [a, b]);
+    expect(height(a, 'ball')).toBeCloseTo(0.1, 2);
+    expect(height(b, 'ball')).toBeCloseTo(0.1, 2);
+    expect(b.sent).toEqual([]);
+    expect(b.store.get('ball')!.owner).toBe(0);
+  });
+
+  it('moves part of the way to a packet nearby, jumps to one far off, and takes its speed', async () => {
+    const [a, b] = makePair();
+    const ball = a.store.spawn({ id: 'ball', pos: [0, 1, 0], shape: BALL.shape, body: FLOATING });
+    await settled(a, b);
+    const at = (): number => b.store.get('ball')!.pos[0];
+    b.runtime.applyRemoteStates(packet(ball.nid, [0.4, 1, 0], [1, 0, 0]), now);
+    run(FRAME_MS / 1000, [b]);
+    expect(at()).toBeGreaterThan(0.09);
+    expect(at()).toBeLessThan(0.13);
+    const from = at();
+    run(0.5, [b]);
+    expect(at() - from).toBeCloseTo(0.5, 1);
+    b.runtime.applyRemoteStates(packet(ball.nid, [3, 1, 0]), now);
+    run(FRAME_MS / 1000, [b]);
+    expect(at()).toBeCloseTo(3, 2);
+    // A packet older than the last one changes nothing.
+    b.runtime.applyRemoteStates({ ...packet(ball.nid, [-3, 1, 0]), seq: 50 }, now);
+    run(FRAME_MS / 1000, [b]);
+    expect(at()).toBeCloseTo(3, 2);
+  });
+
+  it('keeps the spin when a packet corrects a body', async () => {
+    const [a, b] = makePair();
+    const ball = a.store.spawn({ id: 'ball', pos: [0, 1, 0], shape: BALL.shape, body: { ...FLOATING, angular_damping: 0 } });
+    await settled(a, b);
+    b.backend().setVelocity('ball', [0, 0, 0], [0, 4, 0]);
+    b.runtime.applyRemoteStates(packet(ball.nid, [0.1, 1, 0], [1, 0, 0]), now);
+    run(0.1, [b]);
+    expect(velocity(b, 'ball').angvel[1]).toBeCloseTo(4, 1);
+    expect(velocity(b, 'ball').linvel[0]).toBeCloseTo(1, 1);
+  });
+
+  it('holds a body where its owner says it rests, and puts it back when something pushes it', async () => {
+    const [a, b] = makePair();
+    const ball = a.store.spawn({ ...BALL, id: 'ball', pos: [0, 1, 0] });
+    await settled(a, b);
+    // In the air: its support is on the owner's side only.
+    b.runtime.applyRemoteStates(packet(ball.nid, [0, 1, 0], [0, 0, 0], true), now);
+    run(0.5, [b]);
+    expect(b.store.get('ball')!.pos).toEqual([0, 1, 0]);
+    expect(velocity(b, 'ball').sleeping).toBe(true);
+
+    const other = a.store.spawn({ ...BALL, id: 'other', pos: [0.02, 1.6, 0] });
+    let worst = 0;
+    run(1.5, [b], () => {
+      const { pos } = velocity(b, 'ball');
+      worst = Math.max(worst, Math.hypot(pos[0], pos[1] - 1, pos[2]));
+    });
+    expect(height(b, 'other')).toBeLessThan(0.5); // It fell onto the ball and off it.
+    expect(b.store.get('ball')!.pos).toEqual([0, 1, 0]);
+    expect(worst).toBeLessThan(0.05);
+    expect(b.store.get('ball')!.owner).toBe(0);
+    expect(other.owner).toBe(0);
+    expect(b.store.emitted).toEqual([]);
+
+    // Its owner says it moves again.
+    b.runtime.applyRemoteStates(packet(ball.nid, [0, 1, 0]), now);
+    run(1, [b]);
+    expect(height(b, 'ball')).toBeLessThan(0.5);
+  });
+
+  it('does the same with rapier', async () => {
+    const [a, b] = makePair();
+    const ball = a.store.spawn({ ...BALL, id: 'ball', pos: [0, 3, 0] });
+    a.store.setPhysics({ ...EARTH, engine: 'rapier' });
+    await settled(a, b);
+    expect(b.runtime.engine).toBe('rapier');
+    expect(b.bodies.get('ball')?.type).toBe('dynamic');
+    run(0.3, [b]);
+    expect(height(b, 'ball')).toBeLessThan(2.8);
+    b.runtime.applyRemoteStates(packet(ball.nid, [0, 2, 0], [0, 0, 0], true), now);
+    run(0.5, [b]);
+    expect(b.store.get('ball')!.pos).toEqual([0, 2, 0]);
+    expect(velocity(b, 'ball').pos[1]).toBeCloseTo(2, 2);
+    b.runtime.applyRemoteStates(packet(ball.nid, [0.2, 2, 0], [1, -1, 0]), now);
+    run(FRAME_MS / 1000, [b]);
+    expect(b.store.get('ball')!.pos[0]).toBeCloseTo(0.064, 2);
+    expect(velocity(b, 'ball').linvel[0]).toBeCloseTo(1, 1);
+    a.runtime.dispose();
+    b.runtime.dispose();
+  });
+
+  it('keeps a fast body level with its owner when packets arrive at once', async () => {
+    const [a, b] = makePair();
+    a.store.spawn({ id: 'ball', pos: [0, 1, 0], shape: BALL.shape, body: FLOATING });
+    await settled(a, b);
+    a.store.update('ball', { linvel: [3, 0, 0] });
+    const d: number[] = [];
+    run(1, [a, b], () => {
+      exchange(a, b);
+      d.push(Math.abs(a.store.get('ball')!.pos[0] - b.store.get('ball')!.pos[0]));
+    });
+    expect(a.store.get('ball')!.pos[0]).toBeGreaterThan(2.5);
+    // A correction must not cost the body a part of a step: at 3 m/s that showed as 7 cm.
+    expect(Math.max(...d.slice(-36))).toBeLessThan(0.01);
+  });
+
+  it('a thrown ball takes over the moving one it hits, which goes on as the engine left it', async () => {
+    const [a, b] = makePair();
+    a.store.spawn({ ...BALL, id: 'theirs', pos: [0, 0.1, 0] });
+    b.store.spawn({ ...BALL, id: 'mine', pos: [-1, 0.1, 0] });
+    await settled(a, b);
+    run(2, [a, b], () => exchange(a, b));
+    a.store.emitted.length = b.store.emitted.length = 0;
+    a.store.update('theirs', { linvel: [0.5, 0, 0] });
+    b.store.update('mine', { linvel: [3, 0, 0] });
+    let added = 0;
+    const backend = b.backend();
+    const add = backend.addBody.bind(backend);
+    backend.addBody = (id, ...rest) => {
+      if (id === 'theirs') added++;
+      add(id, ...rest);
+    };
+    let after: ReturnType<typeof velocity> | null = null;
+    let next: ReturnType<typeof velocity> | null = null;
+    run(0.6, [a, b], () => {
+      if (after && !next) next = velocity(b, 'theirs');
+      if (!after && b.store.get('theirs')!.owner === 1) after = velocity(b, 'theirs');
+      exchange(a, b);
+    });
+    expect(a.store.get('theirs')!.owner).toBe(1);
+    expect(added).toBe(0);
+    // Faster than before the hit, and still so a frame later: nothing stopped it or its spin.
+    expect(after!.linvel[0]).toBeGreaterThan(1);
+    expect(next!.linvel[0]).toBeGreaterThan(1);
+    expect(Math.abs(next!.angvel[2])).toBeGreaterThan(0.5);
+    expect(b.sent.length + a.sent.length).toBe(0);
+    expect(a.store.get('theirs')!.pos[0]).toBeCloseTo(b.store.get('theirs')!.pos[0], 1);
+    const contacts = [...a.store.emitted, ...b.store.emitted].filter((e) => e.event.name === 'contact');
+    expect(contacts).toHaveLength(1);
+    expect(b.store.emitted.filter((e) => e.event.name === 'contact')).toHaveLength(1);
+  });
+
+  it('does not take a body back at once from the side that has just taken it', async () => {
+    const [a, b] = makePair();
+    a.store.spawn({ ...BALL, id: 'target', pos: [0, 0.1, 0] });
+    a.store.spawn({ ...BALL, id: 'shot', pos: [-0.3, 0.1, 0] });
+    await settled(a, b);
+    run(2, [a, b], () => exchange(a, b));
+    b.store.claim('target');
+    expect(a.store.get('target')!.owner).toBe(1);
+    a.store.update('shot', { linvel: [3, 0, 0] });
+    run(0.2, [a, b], () => exchange(a, b));
+    // Hit, on both sides, and still theirs. Its owner's packets decide how far it goes.
+    expect(a.store.get('target')!.pos[0]).toBeGreaterThan(0.01);
+    expect(b.store.get('target')!.pos[0]).toBeCloseTo(a.store.get('target')!.pos[0], 1);
+    expect(a.store.get('target')!.owner).toBe(1);
+
+    // Later it may be taken back.
+    run(3, [a, b], () => exchange(a, b));
+    const [tx] = a.store.get('target')!.pos;
+    a.store.update('shot', { pos: [tx - 0.3, 0.1, 0], linvel: [3, 0, 0] });
+    run(0.3, [a, b], () => exchange(a, b));
+    expect(a.store.get('target')!.owner).toBe(0);
+    expect(b.store.get('target')!.owner).toBe(0);
+  });
+
+  it("plays a body back while it is in the friend's hand, and simulates the throw", async () => {
+    const [a, b] = makePair();
+    a.store.spawn({ ...BALL, id: 'ball', pos: [0, 0.1, 0] });
+    await settled(a, b);
+    expect(b.bodies.get('ball')?.type).toBe('dynamic');
+    a.runtime.grab('ball');
+    a.store.emit({ name: 'grab', id: 'ball', peer_id: 0 }, true);
+    expect(b.bodies.get('ball')?.type).toBe('kinematic');
+    run(0.5, [a, b], () => {
+      a.runtime.moveHeld('ball', [0, 1.5, 0], [0, 0, 0, 1]);
+      exchange(a, b);
+    });
+    expect(b.store.get('ball')!.pos).toEqual([0, 1.5, 0]);
+
+    a.runtime.release('ball', [2, 0, 0], [0, 0, 0]);
+    a.store.emit({ name: 'release', id: 'ball', peer_id: 0, data: { vx: 2, vy: 0, vz: 0 } }, true);
+    expect(b.bodies.get('ball')?.type).toBe('dynamic');
+    // No packet arrives: the throw goes on here by itself.
+    run(0.3, [a, b]);
+    expect(b.store.get('ball')!.pos[0]).toBeCloseTo(0.6, 1);
+    expect(height(b, 'ball')).toBeLessThan(1.3);
+    expect(b.store.get('ball')!.owner).toBe(0);
+  });
+
+  it('leaves a sensor pair to the side that reports it, also without packets', async () => {
+    const [a, b] = makePair();
+    a.store.spawn({ id: 'goal', pos: [0, 1, 0], shape: { kind: 'box', size: [0.5, 0.5, 0.5] }, body: { type: 'fixed', sensor: true } });
+    b.store.spawn({ ...BALL, id: 'ball', pos: [0, 2, 0] });
+    await settled(a, b);
+    run(2, [a, b]);
+    expect(height(a, 'ball')).toBeCloseTo(0.1, 2);
+    expect(a.store.emitted).toEqual([]);
+    expect(b.store.emitted.map((e) => e.event.name)).toEqual(['enter', 'leave']);
+    // It can be removed while inside: the overlap is known here too, and still theirs to report.
+    b.store.update('ball', { pos: [0, 1, 0], body: { type: 'dynamic', gravity_scale: 0 } });
+    run(0.3, [a, b], () => exchange(a, b));
+    a.store.emitted.length = b.store.emitted.length = 0;
+    a.store.remove('ball');
+    expect(a.store.emitted).toEqual([]);
+    expect(b.store.emitted.map((e) => e.event.name)).toEqual(['leave']);
   });
 });
 

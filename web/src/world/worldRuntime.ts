@@ -1,7 +1,10 @@
 /**
  * Keeps the store, the physics engine, the view and the network in step: who simulates which body,
- * what is sent about it, how the other side's bodies are played back, and swapping the engine
- * while the world is live. Free of three.js and the DOM, like the store.
+ * what is sent about it, how the other side's bodies are predicted or played back, and swapping the
+ * engine while the world is live. Free of three.js and the DOM, like the store.
+ *
+ * A `dynamic` body of the other side is simulated here too ("predicted") when both sides run the
+ * room's engine, and its owner's packets correct it. Everything else of theirs is played back late.
  *
  * Per frame, in this order: move the hands' objects (`moveHeld`), then `step`.
  */
@@ -58,6 +61,16 @@ const DRIVE_GLIDE_SEC = 1 / 30;
 const DRIVE_YIELD_MS = 250;
 /** Not driven for this long: the body has come to rest. Longer than a script's late tick. */
 const DRIVE_REST_SEC = 0.15;
+/** A predicted body further than this from its owner's pose is put there at once. */
+const PREDICT_SNAP_M = 0.75;
+/** Otherwise it moves this part of the way with each packet. */
+const PREDICT_BLEND = 0.25;
+/** A predicted body that rests for its owner is put back when it has moved this far here. */
+const PIN_M = 0.01;
+/** The same for turning: the dot product of the two rotations, about 5 degrees. */
+const PIN_ROT_DOT = 0.999;
+/** What the other side took from this side is not taken back by a touch for this long. */
+const CLAIM_BACK_MS = 300;
 
 interface Sample {
   timeMs: number;
@@ -235,6 +248,13 @@ class Tracked {
   held = false;
   /** Has poses from the other side left to play. */
   playing = false;
+  /** The other side owns it, and this side's engine simulates it as well; its packets correct it. */
+  predicted = false;
+  /** Predicted, and its owner said it rests at `rest`: kept there until it is claimed or moves there. */
+  remoteAsleep = false;
+  readonly rest: { pos: Vec3Tuple; rot: QuatTuple } = { pos: [0, 0, 0], rot: [0, 0, 0, 1] };
+  /** When the other side last took it from this side. */
+  lostMs = -Infinity;
   /** The friend's `grab` event came, their `release` has not. */
   peerHeld = false;
   asleep = false;
@@ -323,9 +343,31 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     return t.owner === localPeerId && (!passive || t.held || t.driven);
   }
 
+  /** The other side owns it, and this side's engine should simulate it too. */
+  function predictable(t: Tracked): boolean {
+    return (
+      !passive &&
+      backend.engine !== 'none' &&
+      (!peerEngines || peerEngines.includes(store.physics.engine)) &&
+      t.dynamic &&
+      t.owner !== localPeerId &&
+      !t.held &&
+      !t.peerHeld
+    );
+  }
+
   /** (Re)adds a body in the role it now has, or takes it out of the engine. */
   function sync(t: Tracked): void {
     const { body, shape, scale } = t.entity;
+    const predicted = body !== undefined && shape !== undefined && predictable(t);
+    if (predicted !== t.predicted) {
+      t.predicted = predicted;
+      t.remoteAsleep = false;
+      t.playing = false;
+      t.buffer.clear();
+      // Played back from now on: go on from where it is when the first packet comes.
+      if (!predicted && t.owner !== localPeerId) t.buffer.push(clockMs, t.pose);
+    }
     if (!body || !shape) {
       if (t.inBackend) backend.removeBody(t.entity.id);
       t.inBackend = false;
@@ -333,11 +375,24 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     }
     // A fixed body of the other side stays fixed: it does not move there either.
     const type: WorldBody['type'] =
-      !t.held && (simulates(t) || body.type === 'fixed') ? body.type : 'kinematic';
-    t.pose.sleeping = false;
+      !t.held && (simulates(t) || predicted || body.type === 'fixed') ? body.type : 'kinematic';
+    const pinned = predicted && t.remoteAsleep;
+    if (pinned) {
+      copyInto(t.rest.pos, t.pose.pos);
+      copyInto(t.rest.rot, t.pose.rot);
+      setVec(t.pose.linvel, 0, 0, 0);
+      setVec(t.pose.angvel, 0, 0, 0);
+    }
+    t.pose.sleeping = pinned;
     backend.addBody(t.entity.id, type === body.type ? body : { ...body, type }, shape, scale ?? 1, t.pose);
     t.inBackend = true;
     if (t.dynamic) t.stir();
+    if (pinned) t.asleep = true;
+  }
+
+  /** Puts each body of the other side into the mode it should have now. */
+  function remode(): void {
+    for (const t of list) if (t.owner !== localPeerId && predictable(t) !== t.predicted) sync(t);
   }
 
   function track(entity: WorldEntity): void {
@@ -380,6 +435,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     peerEngines = engines;
     for (const t of list) t.peerHeld = false;
     coverForPeer();
+    remode();
   }
 
   /** The friend's side cannot run this engine, so this side has to simulate their bodies too. */
@@ -406,14 +462,31 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     t.buffer.clear();
     t.lastSeq = -1;
     t.lastHeardMs = -Infinity;
+    t.remoteAsleep = false;
     if (has) {
+      if (t.predicted && t.inBackend) {
+        // The engine has simulated it all along: it goes on from there, spin included.
+        t.predicted = false;
+        backend.readBody(t.entity.id, t.pose);
+        // It may sleep where the other side had it rest, with nothing under it here.
+        if (t.pose.sleeping) backend.setVelocity(t.entity.id, t.pose.linvel, t.pose.angvel);
+        t.stir();
+        return;
+      }
       setVec(t.pose.angvel, 0, 0, 0);
     } else {
+      const simulated = t.inBackend && t.dynamic && !t.held && !passive;
       t.held = false;
       t.driven = false;
+      t.lostMs = clockMs;
+      t.lastHeardMs = clockMs;
+      if (simulated && predictable(t)) {
+        // It stays in the engine as it is, and the new owner's packets correct it.
+        t.predicted = true;
+        return;
+      }
       // Play on from where it is when the first packet comes.
       t.buffer.push(clockMs, t.pose);
-      t.lastHeardMs = clockMs;
     }
     sync(t);
   }
@@ -471,13 +544,16 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       t.buffer.clear();
       t.playing = false;
       t.driven = false;
-      if (t.inBackend) backend.setPose(id, t.pose.pos, t.pose.rot);
     }
+    // Its owner moved or launched it: it rests no longer where it did.
+    t.remoteAsleep = false;
     if (patch.linvel) copyInto(patch.linvel, t.pose.linvel);
     if (patch.angvel) copyInto(patch.angvel, t.pose.angvel);
-    if (!simulates(t) || !t.dynamic) return;
-    if (t.inBackend && (patch.linvel || patch.angvel)) backend.setVelocity(id, t.pose.linvel, t.pose.angvel);
-    t.stir();
+    const live = (simulates(t) || t.predicted) && t.dynamic;
+    // The velocity first: an engine may place a moving body by the speed it has.
+    if (live && t.inBackend && (patch.linvel || patch.angvel)) backend.setVelocity(id, t.pose.linvel, t.pose.angvel);
+    if (moved && t.inBackend) backend.setPose(id, t.pose.pos, t.pose.rot);
+    if (live) t.stir();
   }
 
   function onRemoteEvent(event: WorldEvent): void {
@@ -485,14 +561,25 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     const t = event.id ? byId.get(event.id) : undefined;
     if (!t || t.owner === localPeerId) return;
     t.peerHeld = event.name === 'grab';
-    if (t.peerHeld || !t.dynamic) return;
-    // They let go of something their side cannot simulate: carry the throw on here.
-    if (passive || !peerEngines || peerEngines.includes(store.physics.engine)) return;
+    if (!t.dynamic) return;
+    if (t.peerHeld) {
+      // In their hand it is no longer physics that moves it: play their poses back.
+      if (t.predicted) sync(t);
+      return;
+    }
+    if (passive) return;
     const { vx, vy, vz } = event.data ?? {};
     if (typeof vx === 'number' && typeof vy === 'number' && typeof vz === 'number') {
       setVec(t.pose.linvel, vx, vy, vz);
     }
-    take(t);
+    if (peerEngines && !peerEngines.includes(store.physics.engine)) {
+      // They let go of something their side cannot simulate: carry the throw on here.
+      take(t);
+    } else if (!t.predicted && predictable(t)) {
+      // Thrown: simulate it here from where it is shown, until their packets say otherwise.
+      setVec(t.pose.angvel, 0, 0, 0);
+      sync(t);
+    }
   }
 
   // --- Swapping the engine ---
@@ -526,7 +613,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     const { backend: next, failed } = pending;
     pending = null;
     for (const t of list) {
-      if (!t.inBackend || !t.dynamic || !simulates(t) || t.held) continue;
+      if (!t.inBackend || !t.dynamic || !(simulates(t) || t.predicted) || t.held) continue;
       backend.readBody(t.entity.id, t.pose);
     }
     backend.dispose();
@@ -570,8 +657,9 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     if (!a || !b) return;
     if (contact.kind === 'contact') {
       if (settleSec > 0) return;
-      const claimed = claimHit(a, b) || claimHit(b, a);
-      if (claimed || reporter(a, b) === localPeerId) report('contact', a, b);
+      const claimed = claimTouch(a, b) || claimTouch(b, a) || claimHit(a, b) || claimHit(b, a);
+      // The side that takes a body over reports the touch, so the side that loses it must not.
+      if (claimed || (reporter(a, b) === localPeerId && !yields(a, b) && !yields(b, a))) report('contact', a, b);
       return;
     }
     const key = contact.a < contact.b ? `${contact.a}|${contact.b}` : `${contact.b}|${contact.a}`;
@@ -594,12 +682,44 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     }
   }
 
+  const speed = (t: Tracked): number => Math.hypot(t.pose.linvel[0], t.pose.linvel[1], t.pose.linvel[2]);
+
+  /** `mine` is a body whose touch can take another over: one this side moves. */
+  function hits(mine: Tracked, other: Tracked): boolean {
+    if (passive || !simulates(mine) || !other.predicted || mine.sensor || other.sensor) return false;
+    return mine.dynamic || mine.held || mine.driven;
+  }
+
   /**
-   * `mine` ran into a resting body of the friend's: take it over, so it reacts at once. The engine
-   * has just bounced `mine` off it as off a wall, so the momentum is shared out here instead.
+   * `mine` touched a body of the friend's that this side predicts: take it over if `mine` is the
+   * one that hit. Both are dynamic in the engine, which has resolved the collision already, so the
+   * other simply goes on from its state there.
+   */
+  function claimTouch(mine: Tracked, other: Tracked): boolean {
+    if (!hits(mine, other)) return false;
+    const fast = speed(mine); // Both from before this step.
+    if (fast < HIT_MIN_MPS) return false;
+    // They have just taken it from this side: taking it back would go on for ever.
+    if (clockMs - other.lostMs < CLAIM_BACK_MS && !mine.held) return false;
+    const resting = other.remoteAsleep || clockMs - other.lastHeardMs > RESTING_AFTER_MS;
+    if (!resting && !mine.held && !mine.driven && fast <= speed(other)) return false;
+    return take(other);
+  }
+
+  /** `other`, the friend's, hit `mine` harder than `mine` hit it: their side takes `mine` over and reports the touch. */
+  function yields(mine: Tracked, other: Tracked): boolean {
+    if (!hits(mine, other) || mine.held || mine.driven) return false;
+    const fast = speed(other);
+    return fast >= HIT_MIN_MPS && fast > speed(mine);
+  }
+
+  /**
+   * `mine` ran into a resting body of the friend's that is played back here: take it over, so it
+   * reacts at once. The engine has just bounced `mine` off it as off a wall, so the momentum is
+   * shared out here instead.
    */
   function claimHit(mine: Tracked, other: Tracked): boolean {
-    if (!simulates(mine) || other.owner === localPeerId || passive) return false;
+    if (!simulates(mine) || other.owner === localPeerId || passive || other.predicted) return false;
     if (!other.dynamic || other.sensor || mine.sensor || !(mine.dynamic || mine.held || mine.driven) || !resting(other)) return false;
     const [vx, vy, vz] = mine.pose.linvel; // From before this step.
     if (Math.hypot(vx, vy, vz) < HIT_MIN_MPS) return false;
@@ -661,8 +781,8 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     setVec(t.pose.pos, 0.5 * Math.cos(angle), Math.min(radius + 0.3, WORLD_BOUNDS_M), 0.5 * Math.sin(angle));
     setVec(t.pose.linvel, 0, 0, 0);
     setVec(t.pose.angvel, 0, 0, 0);
-    backend.setPose(t.entity.id, t.pose.pos, t.pose.rot);
     backend.setVelocity(t.entity.id, t.pose.linvel, t.pose.angvel);
+    backend.setPose(t.entity.id, t.pose.pos, t.pose.rot);
   }
 
   /** One step of the way to where `drive` wants it. */
@@ -718,6 +838,77 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     if (t.pose.sleeping) t.asleep = true;
     else t.stir();
     show(t);
+  }
+
+  /** A body of the friend's that this side's engine simulates as well. */
+  function readPredicted(t: Tracked): void {
+    if (!t.inBackend) return;
+    const { id } = t.entity;
+    if (t.remoteAsleep) {
+      // Shown where its owner says it rests. Its support may differ here, or something pushed it.
+      backend.readBody(id, scratch);
+      const { pos, rot } = t.rest;
+      const away = Math.hypot(scratch.pos[0] - pos[0], scratch.pos[1] - pos[1], scratch.pos[2] - pos[2]);
+      const same = scratch.rot[0] * rot[0] + scratch.rot[1] * rot[1] + scratch.rot[2] * rot[2] + scratch.rot[3] * rot[3];
+      if (!(away <= PIN_M && Math.abs(same) >= PIN_ROT_DOT)) sync(t);
+      return;
+    }
+    backend.readBody(id, t.pose);
+    if (t.pose.sleeping && t.asleep) return;
+    if (outOfBounds(t.pose.pos)) {
+      // Its owner brings it back. Until then it waits where it was last shown.
+      copyInto(t.entity.pos, t.pose.pos);
+      copyInto(t.entity.rot, t.pose.rot);
+      setVec(t.pose.linvel, 0, 0, 0);
+      setVec(t.pose.angvel, 0, 0, 0);
+      backend.setVelocity(id, t.pose.linvel, t.pose.angvel);
+      backend.setPose(id, t.pose.pos, t.pose.rot);
+      return;
+    }
+    t.asleep = t.pose.sleeping;
+    show(t);
+  }
+
+  /**
+   * The owner's word on a body this side predicts. Its state is one latency old, and so is the body
+   * here once it has been set to it: both engines then make the same motion, so no time is estimated.
+   */
+  function reconcile(t: Tracked, state: BodyState): void {
+    const { id } = t.entity;
+    if (state.sleeping) {
+      const { pos, rot } = t.rest;
+      const known =
+        t.remoteAsleep &&
+        pos[0] === state.pos[0] && pos[1] === state.pos[1] && pos[2] === state.pos[2] &&
+        rot[0] === state.rot[0] && rot[1] === state.rot[1] && rot[2] === state.rot[2] && rot[3] === state.rot[3];
+      if (known) return;
+      copyInto(state.pos, pos);
+      copyInto(state.rot, rot);
+      t.remoteAsleep = true;
+      sync(t);
+      show(t);
+      return;
+    }
+    t.remoteAsleep = false;
+    if (!backend.readBody(id, scratch)) return;
+    const { pos, rot } = scratch;
+    const dx = state.pos[0] - pos[0];
+    const dy = state.pos[1] - pos[1];
+    const dz = state.pos[2] - pos[2];
+    const k = Math.hypot(dx, dy, dz) > PREDICT_SNAP_M ? 1 : PREDICT_BLEND;
+    setVec(pos, pos[0] + dx * k, pos[1] + dy * k, pos[2] + dz * k);
+    const same = rot[0] * state.rot[0] + rot[1] * state.rot[1] + rot[2] * state.rot[2] + rot[3] * state.rot[3];
+    const u = same < 0 ? -k : k;
+    let len = 0;
+    for (let i = 0; i < 4; i++) {
+      rot[i] = rot[i] * (1 - k) + state.rot[i] * u;
+      len += rot[i] * rot[i];
+    }
+    len = Math.sqrt(len) || 1;
+    for (let i = 0; i < 4; i++) rot[i] /= len;
+    // Neither call may stop it: the pose keeps both velocities, and the spin is not on the wire.
+    backend.setVelocity(id, state.linvel, scratch.angvel);
+    backend.setPose(id, pos, rot);
   }
 
   function sendStates(nowMs: number): void {
@@ -778,7 +969,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
         if (t.inBackend) backend.setPose(t.entity.id, t.pose.pos, t.pose.rot);
       } else if (t.driven) {
         glide(t, dt);
-      } else if (t.playing && !simulates(t)) {
+      } else if (t.playing && !t.predicted && !simulates(t)) {
         playBack(t, nowMs);
       }
     }
@@ -790,7 +981,10 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       settleSec -= dt;
       if (settleSec <= 0) endSettling();
     }
-    for (const t of list) if (simulates(t)) readBack(t);
+    for (const t of list) {
+      if (simulates(t)) readBack(t);
+      else if (t.predicted) readPredicted(t);
+    }
     sendStates(nowMs);
   }
 
@@ -803,6 +997,10 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       if (nowMs - t.lastHeardMs < SEQ_RESET_MS && t.lastSeq >= 0 && !isNewerSeq(incoming.seq, t.lastSeq)) continue;
       t.lastSeq = incoming.seq;
       t.lastHeardMs = nowMs;
+      if (t.predicted) {
+        reconcile(t, state);
+        continue;
+      }
       // First packet for a body that was resting here: move there from where it is shown.
       if (t.buffer.size === 0) t.buffer.push(nowMs - STATE_INTERVAL_MS, t.pose);
       t.buffer.push(nowMs, state);

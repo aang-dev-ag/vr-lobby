@@ -416,7 +416,9 @@ export interface PhysicsContact {
  * while the old one keeps stepping, then reads every body's `BodyPose`, disposes the old
  * backend and adds the bodies to the new one with their poses and velocities.
  *
- * Bodies simulated by the other peer are added as `kinematic` and driven with `setPose`.
+ * A `dynamic` body the other peer owns is added as `dynamic` too when both sides run the engine,
+ * and corrected with `setPose` and `setVelocity` as its states arrive. Other bodies of the peer's,
+ * and things in a hand, are added as `kinematic` and driven with `setPose`.
  */
 export interface PhysicsBackend {
   readonly engine: string;
@@ -424,7 +426,7 @@ export interface PhysicsBackend {
   /** `shape` and `scale` give the collider. Replaces a body with the same id. */
   addBody(id: string, body: WorldBody, shape: WorldShape, scale: number, pose: BodyPose): void;
   removeBody(id: string): void;
-  /** Teleport, or drive a kinematic body. */
+  /** Teleport, keeping the velocities, or drive a kinematic body. With a new velocity, `setVelocity` comes first. */
   setPose(id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>): void;
   setVelocity(id: string, linvel: Readonly<Vec3Tuple>, angvel: Readonly<Vec3Tuple>): void;
   applyImpulse(id: string, impulse: Readonly<Vec3Tuple>): void;

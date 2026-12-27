@@ -34,6 +34,14 @@ it says otherwise, a point was read from the code.
 - A full `pnpm test` hung on 2026-12-27 during the build. Cause found the same day with the Node inspector: two stores
   answered each other's `world_hello` for ever in `worldStore.test.ts`. The store now takes one hello per channel, and
   the hang has not been seen since. A vitest worker at 100 % CPU for minutes means a loop of that kind, not slowness.
+- **The friend's dynamic bodies are simulated here too, since 2026-12-27** (`predictable`, `reconcile`, `readPredicted`
+  and `claimTouch` in `worldRuntime.ts`; rules in `protocol/world.md` §2, §3 and §6). Before, they were kinematic and played
+  back 100 ms late, which the guest felt as delay on everything the host's agent had spawned. Only the unit tests have
+  run it, with packets that arrive at once: unverified on two real machines, under real latency, and for stacks of
+  bodies with mixed owners. Known weak points: a hit on a body within 300 ms of losing it is mostly undone by its
+  owner's packets; with nearly equal speeds both sides or neither may report the `contact`. For this, `setPose` of
+  `simple` puts a moving dynamic body a part of a substep ahead of the pose given, so that `readBody` shows that pose;
+  the runtime therefore calls `setVelocity` before `setPose`.
 - **Assets (`web/src/world/assets/`), traps:**
   - Two tabs of one origin share IndexedDB, so a 2-tab test shows no transfer at all unless one tab gets a database of its
     own (wrap `IDBFactory.prototype.open` in an init script). They also share the "agent on" setting: a tab that is

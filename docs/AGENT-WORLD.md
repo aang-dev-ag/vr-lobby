@@ -127,10 +127,12 @@ whose world stays sends `world_join` and its entities; the other swaps its world
 then **neither side sends changes**: they are applied locally, and on the side that joins they are replaced
 together with the rest. Two worlds that grew apart are not merged, because nobody could predict the result.
 
-**Who simulates what.** Two engines would drift apart, so each body is simulated by one side, its `owner`:
-at first the side that spawned it. The owner streams its poses. The other side plays them back about 100 ms
-late and gives the body to its own engine as a kinematic one, so that its own bodies still collide with it.
-Ownership moves when a player grabs a thing, when a side's body hits a resting one of the other side, when a
+**Who simulates what.** Two engines would drift apart, so one side decides where each body is, its `owner`:
+at first the side that spawned it. The owner streams its poses. The other side simulates a `dynamic` body too
+when it runs the same engine, so that the body moves there without delay, and corrects its copy with every
+pose received. What is in the friend's hand, what a script moves, and everything on a side without the engine
+is played back about 100 ms late, as a kinematic body that this side's bodies still collide with.
+Ownership moves when a player grabs a thing, when a side's body hits a resting or slower one of the other side, when a
 side's agent moves the other side's body or its script drives it, and when the friend's page cannot run the room's engine. Each
 transfer has a `seq` per entity; the higher wins, then the host. **When the friend leaves**, the side that
 remains owns everything and simulates on from the last poses, so nothing freezes in mid-air.
@@ -149,8 +151,10 @@ empty and closes the connection, so that the reconnect brings the friend's world
 
 - What two changes mean *together*. If one side removes a `shape` while the other adds a `body`, both end up
   with a body without a shape. It is stored, and not simulated until it has a shape again.
-- Poses. They are close, not identical: they are rounded for the wire, and seen about 100 ms late.
-- The spin of a body whose owner changes. Packets carry no angular velocity, so it starts from zero.
+- Poses. They are close, not identical: they are rounded for the wire, and seen late by the time a packet
+  takes, or about 100 ms more where they are played back.
+- Spin. Packets carry no angular velocity. A body simulated on both sides keeps the spin it has on each, also
+  when its owner changes. One that was played back starts from zero.
 - Where a thing that is not `dynamic` was put down, if the last packets are lost.
 - Events. They are reports, in the order of their sender, and settle nothing.
 - What the losing side of a join changed before the join.
