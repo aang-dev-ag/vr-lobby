@@ -404,7 +404,7 @@
       }
     },
     "WorldMessage": {
-      "description": "JSON message on the reliable 'world' RTCDataChannel, at most 16384 bytes of UTF-8.",
+      "description": "JSON message on the reliable 'world' RTCDataChannel, at most 16384 bytes of UTF-8. Describes what a sender may produce; receivers ignore unknown fields next to 'type' (see world.md).",
       "oneOf": [
         { "$ref": "#/$defs/WorldMsgHello" },
         { "$ref": "#/$defs/WorldMsgJoin" },
@@ -727,7 +727,7 @@
     },
     "WorldStatePacket": {
       "type": "object",
-      "description": "Quantised representation of the binary little-endian packet on the unreliable 'world-state' RTCDataChannel.",
+      "description": "Quantised representation of the binary little-endian packet on the unreliable 'world-state' RTCDataChannel, as a sender produces it. Receivers accept up to 255 bodies.",
       "required": ["magic_ver", "peer_id", "seq", "bodies"],
       "properties": {
         "magic_ver": { "const": 177 },

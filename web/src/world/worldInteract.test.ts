@@ -163,6 +163,26 @@ describe('WorldInteract', () => {
     expect(ball.pos[1]).toBeLessThan(0.2);
   });
 
+  it('remembers what the mouse rested on when it leaves to type, but not what it passed over', async () => {
+    const { store, interact, frame } = await makeRoom();
+    const eye = v(0, 0.1, 0);
+    const [ahead, right, up] = [v(0, 0, -1), v(1, 0, 0), v(0, 1, 0)];
+    store.spawn({ id: 'wall', pos: [2, 0.1, 0], shape: { kind: 'box', size: [0.1, 1, 1] } });
+    const start = 1000;
+    interact.aim('flat', eye, right); // Not grabbable, and can still be talked about.
+    frame(20);
+    interact.aim('flat', eye, ahead);
+    frame(3);
+    interact.aim('flat', eye, up);
+    interact.clearAim('flat');
+    frame(5);
+    expect(interact.focus('flat')).toBeNull();
+    expect(interact.recentlyPointedAt(start)).toBe('wall');
+    expect(interact.recentlyPointedAt(start + 60_000)).toBeNull();
+    store.remove('wall');
+    expect(interact.recentlyPointedAt(start)).toBeNull();
+  });
+
   it('passes from one hand to the other, and gives up what the friend takes', async () => {
     const { store, interact, runtime, frame } = await makeRoom();
     interact.setLocalHand('left', v(0, 0.2, -2), NO_TURN);

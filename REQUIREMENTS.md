@@ -63,6 +63,17 @@ Create a **multiplayer VR environment / pre-game lobby** inspired by the calm, l
   - **No window audio capture needed in v1.**
 - **Explicit privacy separation:** Personal/private windows stay private until explicitly promoted/shared; never auto-share on join.
 
+### 3.5 Agent World (optional, experimental, outside core v1 milestones)
+- **Requested by the project owner on 2026-12-27:** players bring their own AI agents, or an agentic platform, into the lobby.
+  - **Talk or type:** a button that sends the agent typed text or speech-to-text, so that it can hear a request and work on it. *Typed requests are built; speech is not.*
+  - **Build without a deploy:** agents spawn objects ("a ball") and put together games from assets and rule sets that the players then interact with, with nothing hard-coded into the static page and nothing pushed to GitHub. *Objects, physics and events are built; assets and rule sets in the page are not.*
+  - **Physics hot-swappable per game:** different games may need different physics.
+  - **Open protocol:** communication stays open and easy to interact with (MCP, plain HTTP, and a wire format with a specification, schema and test vectors).
+  - **Sequence numbers on updates** before the feature is published, so that changes that cross are settled the same way on both sides.
+  - **Everything documented.**
+- **Guardrails:** opt-in per player, and the page contacts nothing on the PC before that; only data goes to the friend's client, never code; everything received is validated against hard limits; the v1 protocol stays frozen and a client without the feature is unaffected.
+- Design and state: [docs/AGENT-WORLD.md](docs/AGENT-WORLD.md); use: [docs/AGENT-WORLD-GUIDE.md](docs/AGENT-WORLD-GUIDE.md).
+
 ---
 
 ## 4. Non-Functional Requirements & Guardrails

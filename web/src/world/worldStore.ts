@@ -6,7 +6,7 @@
  * an id (spawned, removed or cleared), each component of an entity, and the physics. Changes thus
  * give the same result in whichever order the two sides see them.
  */
-import { clamp, normalizeQuat } from '../protocol/packets.ts';
+import { clamp } from '../protocol/packets.ts';
 import {
   applyPatch,
   assertMessageSize,
@@ -548,13 +548,17 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       commit({ kind: 'event', event, remote: false }, forward ? message : undefined);
     },
 
+    // Called for every moving body in every frame, so it must not allocate.
     setPose(id, pos, rot) {
       const entity = byId.get(id);
-      if (!entity || ![...pos, ...rot].every(Number.isFinite)) return;
+      if (!entity) return;
+      for (let i = 0; i < 3; i++) if (!Number.isFinite(pos[i])) return;
+      for (let i = 0; i < 4; i++) if (!Number.isFinite(rot[i])) return;
       // The simulation may carry a body out of bounds; the peer would refuse such an entity on joining.
       for (let i = 0; i < 3; i++) entity.pos[i] = clamp(pos[i], -WORLD_BOUNDS_M, WORLD_BOUNDS_M);
-      const unit = normalizeQuat(rot);
-      for (let i = 0; i < 4; i++) entity.rot[i] = unit[i];
+      const len = Math.hypot(rot[0], rot[1], rot[2], rot[3]);
+      const usable = len > 0 && Number.isFinite(len);
+      for (let i = 0; i < 4; i++) entity.rot[i] = usable ? rot[i] / len : i === 3 ? 1 : 0;
     },
 
     subscribe(listener) {

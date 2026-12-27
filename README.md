@@ -81,6 +81,11 @@ One-time repository setup: **Settings → Pages → Build and deployment → Sou
 | `scripts/build-tailcat-wasm.sh` | Pinned `spullara/tailcat-rs` WASM build script (`tailcat.js` + `main.wasm` + `main.wasm.gz` → `web/public/tailcat/`) |
 | `web/` | Static TypeScript + Vite + Three.js + Vitest WebGL2/WebXR client (GitHub Pages compatible, `base: './'`) |
 | [`tools/desktop-agent/`](tools/desktop-agent/README.md) | Experimental (Windows-only, outside core v1 milestones): PowerShell helper turning pointer events into mouse input and listing/starting installed Steam games for the game shelf (localhost-only, token/origin-paired) |
+| [`tools/lobby-bridge/`](tools/lobby-bridge/README.md) | Experimental (outside core v1 milestones): local bridge that lets an AI agent act in the lobby over MCP or plain HTTP (loopback-only, token/origin-paired), with runnable [examples](tools/lobby-bridge/examples/README.md) |
+| [docs/AGENT-WORLD.md](docs/AGENT-WORLD.md) | Agent world design: replicated entities, hot-swappable physics, the bridge, phases |
+| [docs/AGENT-WORLD-GUIDE.md](docs/AGENT-WORLD-GUIDE.md) | How to bring an agent into the lobby and build things with it, with worked examples |
+| [docs/WORLD-PHYSICS.md](docs/WORLD-PHYSICS.md) | The physics engines, live engine swap, and how to add an engine |
+| [protocol/world.md](protocol/world.md) | Wire spec of the `world` and `world-state` data channels |
 | `frame/` | Native Steam Frame Rust workspace (`Dockerfile.dev` `ubuntu:24.04` ARM64, `crates/capture` M0.5 smoke test) |
 | [docs/probes/2026-12-26-m05-steam-ui-capture.md](docs/probes/2026-12-26-m05-steam-ui-capture.md) | M0.5 live awake Steam UI capture & `iris` H.264 verification (`DRI3` UBWC winner vs. `AcquireOverlayView` err 23) |
 | [docs/probes/2026-12-26-steam-frame-probes.md](docs/probes/2026-12-26-steam-frame-probes.md) | Live read-only Steam Frame hardware probes (`SteamOS 0.5.12`, `IVROverlayView`, `DRI3` UBWC, `iris` V4L2, PipeWire AEC, Vulkan/OpenXR) |

@@ -85,6 +85,30 @@ import { ShareGovernor } from './screen/shareQuality.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
 import type { MenuTarget } from './xr/wristMenu.ts';
+import {
+  createAgentLink,
+  loadAgentPairing,
+  parseAgentFragment,
+  parseAgentPairing,
+  saveAgentPairing,
+  stripAgentFragment,
+  type AgentLink,
+  type AgentLinkState,
+  type AgentPairing,
+} from './world/agentLink.ts';
+import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
+import { listPhysicsEngines } from './world/physics/registry.ts';
+import { encodeBodyStatePackets } from './world/stateCodec.ts';
+import type { EntitySpec, WorldChange, WorldStore } from './world/types.ts';
+import { WorldInteract, combineInteractables } from './world/worldInteract.ts';
+import {
+  createWorldRuntime,
+  type WorldRuntime,
+  type WorldRuntimeSnapshot,
+  type WorldRuntimeStatus,
+} from './world/worldRuntime.ts';
+import { createWorldStore, peerEngines, restoreWorld, snapshotWorld, type WorldSnapshot } from './world/worldStore.ts';
+import { WorldView } from './world/worldView.ts';
 
 export { HANDOFF_CONTRACT } from './live/hotUpdate.ts';
 
@@ -124,6 +148,15 @@ export interface AppHandoff {
     };
     /** The page was opened from a lobby link and is waiting for the click that joins it. */
     autoJoinPending?: boolean;
+    /** Agent world (absent when handed over by a build that predates it). */
+    world?: {
+      store: WorldSnapshot;
+      runtime: WorldRuntimeSnapshot;
+      /** The player has been told that the friend added things. */
+      friendAdded: boolean;
+    };
+    /** The player's own AI agent, not the desktop helper (`agentWanted`). Same absence. */
+    aiAgent?: { on: boolean; pairing: AgentPairing | null };
   };
   peer: PeerHandoff | null;
   signaling: SignalingTransport | null;
@@ -147,6 +180,10 @@ const OLD_GAME_SHELF_CHOICES_KEY = 'vr-lobby.gameShelfChoices';
 const GAME_TABLE_KEY = 'vr-lobby.tool.gameTable';
 const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 const BACKDROP_KEY = 'vr-lobby.backdrop';
+/** The player turned their AI agent on. The pairing itself is kept by world/agentLink.ts. */
+const AI_AGENT_ON_KEY = 'vr-lobby.ai.on';
+/** A request is about what the mouse rested on at most this long before the player went to type it. */
+const AI_POINTED_WITHIN_MS = 10_000;
 
 function $<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -168,6 +205,20 @@ function writeStored(key: string, value: string): void {
   } catch {
     // storage unavailable (private mode) — settings just won't persist
   }
+}
+
+/** The agent world of one session: everything that depends on which peer this side is. */
+interface World {
+  store: WorldStore;
+  view: WorldView;
+  runtime: WorldRuntime;
+  interact: WorldInteract;
+}
+
+/** A player's pose as the agent sees it: room frame, metres, +Y up, `rot` as `[x, y, z, w]`. */
+interface AgentPose {
+  pos: number[];
+  rot: number[];
 }
 
 export function mountApp(handoff: AppHandoff | null = null): void {
@@ -235,6 +286,16 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const btnGameTable = $<HTMLButtonElement>('btn-game-table');
   const btnProgramAdd = $<HTMLButtonElement>('btn-program-add');
   const btnGamesApply = $<HTMLButtonElement>('btn-games-apply');
+  const btnAiAgent = $<HTMLButtonElement>('btn-ai-agent');
+  const aiDrawer = $<HTMLDivElement>('ai-drawer');
+  const btnAiToggle = $<HTMLButtonElement>('btn-ai-toggle');
+  const aiStatus = $<HTMLSpanElement>('ai-status');
+  const aiPairingInput = $<HTMLInputElement>('ai-pairing');
+  const aiRequestInput = $<HTMLInputElement>('ai-request');
+  const btnAiSend = $<HTMLButtonElement>('btn-ai-send');
+  const aiWorldLine = $<HTMLSpanElement>('ai-world');
+  const btnAiClear = $<HTMLButtonElement>('btn-ai-clear');
+  const aiCaption = $<HTMLDivElement>('ai-caption');
   const gamesDrawer = $<HTMLDivElement>('games-drawer');
   const gamesList = $<HTMLDivElement>('games-list');
   const gamesNote = $<HTMLSpanElement>('games-note');
@@ -922,6 +983,404 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   });
   lobbyScene.scene.add(gameDesk.group);
 
+  // --- Agent world: the objects the players' AI agents build in the room (docs/AGENT-WORLD.md) ---
+
+  let engineStatus: WorldRuntimeStatus = { state: 'loading', engine: '' };
+  /** Told once per session: status messages are for news, and an agent may add things all evening. */
+  let friendAdded = handoff?.state.world?.friendAdded ?? false;
+  /** Set when the previous build's world could not be taken over although the friend has one. */
+  let worldLost = false;
+  // Its callbacks already run while it is being made, so it cannot be declared by its first value.
+  let world!: World;
+  world = resumeWorld();
+
+  function createWorld(): World {
+    const peerId = localPeerId;
+    const store = createWorldStore({
+      localPeerId: peerId,
+      engines: listPhysicsEngines,
+      send: (msg) => peer?.sendWorld(msg),
+    });
+    const view = new WorldView({ store, profile: lobbyScene.graphics });
+    lobbyScene.scene.add(view.group);
+    const runtime = createWorldRuntime({
+      store,
+      localPeerId: peerId,
+      view,
+      encodeStates: (packet) => encodeBodyStatePackets(packet.peer_id, packet.seq, packet.bodies),
+      sendState: (bytes) => peer?.sendWorldState(bytes),
+      // A friend without a world is sent nothing.
+      canSend: () => peerEngines(store) !== null,
+      peerEngines: () => peerEngines(store),
+      status: (status) => {
+        engineStatus = status;
+        renderAiWorld();
+        if (status.state === 'unavailable') {
+          console.warn(`[world] Physics engine "${status.engine}" is not available here:`, status.message);
+        }
+      },
+    });
+    const interact = new WorldInteract({ store, runtime, view });
+    store.subscribe(onWorldChange);
+    return { store, view, runtime, interact };
+  }
+
+  function disposeWorld(old: World): void {
+    old.runtime.dispose();
+    old.view.dispose();
+  }
+
+  /** The world of the build before this one, or an empty one. */
+  function resumeWorld(): World {
+    const saved = handoff?.state.world;
+    const next = createWorld();
+    if (saved) {
+      try {
+        restoreWorld(next.store, saved.store);
+        next.runtime.restore(saved.runtime);
+        return next;
+      } catch (err) {
+        console.error('[vr-lobby] Could not take over the world; starting with an empty one:', err);
+        disposeWorld(next);
+      }
+    }
+    // The hello went out on the old channel, and nobody says it twice: only a new connection syncs.
+    worldLost = Boolean(handoff?.peer?.worldDc);
+    return saved ? createWorld() : next;
+  }
+
+  /**
+   * This player turned out to be the guest (or the host again), which decides the network ids and
+   * owners of what they make: carries what is in the room over to a world made for that side.
+   */
+  function rebuildWorld(): void {
+    const old = world;
+    old.interact.releaseAll();
+    const entities = [...old.store.entities()];
+    const { physics } = old.store;
+    const motion = old.runtime.snapshot();
+    closeAiLink();
+    disposeWorld(old);
+    world = createWorld();
+    try {
+      world.store.setPhysics(physics);
+    } catch (err) {
+      console.warn('[world] Kept the default physics:', err);
+    }
+    for (const { nid: _nid, creator: _creator, owner: _owner, ...spec } of entities) {
+      try {
+        world.store.spawn(structuredClone(spec) as EntitySpec);
+      } catch (err) {
+        console.warn(`[world] Could not carry over "${spec.id}":`, err);
+      }
+    }
+    world.runtime.restore(motion);
+    setInteractable();
+    aiLink = createAiLink();
+    syncAiLink();
+    renderAiWorld();
+  }
+
+  function onWorldChange(change: WorldChange): void {
+    if (change.kind === 'owner' || change.kind === 'update' || change.kind === 'event') return;
+    renderAiWorld();
+    // What the friend's side sends on joining may include things this player made earlier.
+    if (change.kind === 'spawn' && change.remote && change.entity.creator !== localPeerId && !friendAdded) {
+      friendAdded = true;
+      setStatus(`${remoteDisplayName} added objects to the room`);
+    }
+  }
+
+  /** The table while it is there, and whatever the agents made: both can be pointed at and grabbed. */
+  function setInteractable(): void {
+    lobbyScene.interactable = gameTableOn ? combineInteractables(gameDesk, world.interact) : world.interact;
+  }
+
+  function isHoldingWorldObject(): boolean {
+    return (['left', 'right', 'flat'] as const).some((source) => world.interact.isHolding(source));
+  }
+
+  // --- The player's own AI agent, through the lobby bridge. Not the desktop helper (`agent`). ---
+
+  let aiPairing: AgentPairing | null = handoff?.state.aiAgent?.pairing ?? loadAgentPairing(aiStorage());
+  let aiOn = handoff?.state.aiAgent?.on ?? readStored(AI_AGENT_ON_KEY) === '1';
+  /** Another tab took the bridge over; it says so only by closing the connection. */
+  let aiReplaced = false;
+  /** The link is being closed from here, for good or to make another. */
+  let aiClosing = false;
+  let aiRequestFocusMs = -Infinity;
+  let captionTimer = 0;
+  const captionPanel = new CaptionPanel(lobbyScene.graphics);
+  lobbyScene.scene.add(captionPanel.group);
+  let aiLink = createAiLink();
+
+  function aiStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> {
+    return {
+      getItem: (key) => window.localStorage.getItem(key),
+      setItem: (key, value) => window.localStorage.setItem(key, value),
+      removeItem: (key) => window.localStorage.removeItem(key),
+    };
+  }
+
+  function createAiLink(): AgentLink {
+    return createAgentLink({
+      store: world.store,
+      getPlayers: describePlayers,
+      listEngines: listPhysicsEngines,
+      onSay: showCaption,
+      onStatus: (state) => {
+        if (aiClosing) return;
+        if (state === 'off' && aiOn) {
+          // Stays on for the next visit: that is what the player chose, here or in the other tab.
+          aiOn = false;
+          aiReplaced = true;
+        }
+        renderAiAgent();
+      },
+    });
+  }
+
+  function closeAiLink(): void {
+    aiClosing = true;
+    aiLink.dispose();
+    aiClosing = false;
+  }
+
+  /** Connects or disconnects to match what the player wants. */
+  function syncAiLink(): void {
+    if (aiOn && aiPairing) aiLink.connect(aiPairing.url, aiPairing.token);
+    else aiLink.disconnect();
+    renderAiAgent();
+  }
+
+  function setAiOn(on: boolean): void {
+    aiOn = on;
+    aiReplaced = false;
+    writeStored(AI_AGENT_ON_KEY, on ? '1' : '0');
+    syncAiLink();
+  }
+
+  function setAiPairing(pairing: AgentPairing): void {
+    aiPairing = pairing;
+    saveAgentPairing(aiStorage(), pairing);
+    if (aiOn) syncAiLink();
+    else renderAiAgent();
+  }
+
+  function aiStatusText(state: AgentLinkState): string {
+    if (aiReplaced) return 'Off here: another lobby tab is using your agent. Turn it on to use it in this one.';
+    if (!aiPairing) {
+      return 'Not paired. Start the lobby bridge on this PC and open the link it prints, or paste it here.';
+    }
+    switch (state) {
+      case 'off':
+        return 'Off. Paired and ready: turn the agent on to let it into the room.';
+      case 'connecting':
+        return 'Connecting to the bridge on this PC… If your browser asks for local network access, allow it.';
+      case 'connected': {
+        const n = aiLink.agents;
+        if (n === 0) return 'Connected to the bridge, but no agent has joined it yet. Add the bridge to your agent as an MCP server.';
+        return `Connected with ${n} agent${n === 1 ? '' : 's'}. Ask for something below.`;
+      }
+      case 'unauthorized':
+        return 'Wrong pairing token. Paste the link or token the bridge prints now; the page then connects by itself.';
+      case 'unreachable':
+        return (
+          'Bridge not reachable, still trying. Check that it is running on this PC with --origin ' +
+          `${window.location.origin}, and that your browser may use the local network.`
+        );
+    }
+  }
+
+  function renderAiAgent(): void {
+    if (handedOver) return;
+    btnAiAgent.classList.toggle('active', aiOn);
+    btnAiToggle.textContent = aiOn ? 'Turn agent off' : 'Turn agent on';
+    btnAiToggle.classList.toggle('primary', !aiOn);
+    aiStatus.textContent = aiStatusText(aiLink.state);
+  }
+
+  function renderAiWorld(): void {
+    if (handedOver) return;
+    const count = (world as World | undefined)?.store.size ?? 0;
+    const { engine, state } = engineStatus;
+    const note =
+      state === 'ready' ? '' : state === 'loading' ? ' (loading…)' : ' (not available on this PC, so nothing is simulated here)';
+    aiWorldLine.textContent =
+      `${count} object${count === 1 ? '' : 's'} in the room · physics: ${engine || 'simple'}${note}`;
+    btnAiClear.disabled = count === 0;
+  }
+
+  /** To the millimetre: these numbers are read by a language model. */
+  function agentPose(pos: readonly number[], rot: readonly number[]): AgentPose {
+    const round = (v: number): number => Math.round(v * 1000) / 1000;
+    return { pos: pos.map(round), rot: rot.map(round) };
+  }
+
+  /** From relative to a seat, as tracked and sent, to the room frame that entities are in. */
+  function seatToRoom(seat: number, pos: [number, number, number], rot: [number, number, number, number]): AgentPose {
+    const pose = spatialTemplate.toWorldPose(seat, pos, rot);
+    return agentPose(pose.position, pose.quaternion);
+  }
+
+  function localHeadInRoom(): AgentPose {
+    const head = lobbyScene.getSeatLocalHead();
+    return seatToRoom(localPeerId, head.position, head.quaternion);
+  }
+
+  /**
+   * Both players for the agent's `world_get`:
+   * `{ local: Player, remote: Player | null }`, where `Player` is
+   * `{ peer_id, name, head: Pose, hands: { left: Pose | null, right: Pose | null } }` and `Pose` is
+   * `{ pos: [x, y, z], rot: [x, y, z, w] }` in the room frame. A hand (the wrist) is null while it is
+   * not tracked, as always outside VR; `remote` is null until the friend's pose has arrived.
+   */
+  function describePlayers(): unknown {
+    const hands = lobbyScene.getSeatLocalHands();
+    const localHand = (hand: HandPose | null): AgentPose | null =>
+      hand && seatToRoom(localPeerId, hand.wristPos, hand.wristQuat);
+    const remoteHand = (hand: HandPose | null): AgentPose | null => hand && agentPose(hand.wristPos, hand.wristQuat);
+    const remoteHere = remoteHeadPose !== null && peer?.connectionState === 'connected';
+    return {
+      local: {
+        peer_id: localPeerId,
+        name: localDisplayName,
+        head: localHeadInRoom(),
+        hands: { left: localHand(hands.left), right: localHand(hands.right) },
+      },
+      remote: remoteHere
+        ? {
+            peer_id: remotePeerId,
+            name: remoteDisplayName,
+            head: agentPose(remoteHeadPose!.position, remoteHeadPose!.quaternion),
+            hands: { left: remoteHand(remoteHandsArg.left), right: remoteHand(remoteHandsArg.right) },
+          }
+        : null,
+    };
+  }
+
+  function hideCaption(): void {
+    window.clearTimeout(captionTimer);
+    captionTimer = 0;
+    aiCaption.classList.add('hidden');
+  }
+
+  /** Shows what the agent says on the page and, in VR, where the page cannot be seen, in the room. */
+  function showCaption(text: string): void {
+    window.clearTimeout(captionTimer);
+    aiCaption.textContent = text;
+    aiCaption.classList.remove('hidden');
+    captionTimer = window.setTimeout(hideCaption, CAPTION_MS);
+    if (!lobbyScene.inVR) return;
+    const { pos, forward } = lobbyScene.getListenerPose();
+    captionPanel.show(text, pos, forward, performance.now());
+  }
+  cleanups.push(() => window.clearTimeout(captionTimer));
+
+  /** What the player means by "this": held or pointed at now, or rested on before they went to type. */
+  function pointedAt(): string | null {
+    const { interact } = world;
+    return (
+      interact.focus('right') ??
+      interact.focus('left') ??
+      interact.focus('flat') ??
+      interact.recentlyPointedAt(aiRequestFocusMs - AI_POINTED_WITHIN_MS)
+    );
+  }
+
+  function sendAiRequest(): void {
+    const text = aiRequestInput.value.trim();
+    if (!text) return;
+    const id = pointedAt();
+    const head = localHeadInRoom();
+    const sent = aiLink.sendRequest(text, {
+      ...(id ? { pointing_at: id } : {}),
+      head: { pos: head.pos as [number, number, number], rot: head.rot as [number, number, number, number] },
+    });
+    if (!sent) {
+      setStatus(
+        aiLink.state === 'off' || aiLink.state === 'unauthorized'
+          ? 'Not sent: your AI agent is off. Turn it on first'
+          : 'Not sent: too many requests are waiting for the bridge',
+      );
+      return;
+    }
+    aiRequestInput.value = '';
+    const about = id ? ` (about "${id}")` : '';
+    setStatus(
+      aiLink.state !== 'connected'
+        ? `Your request${about} goes out once the bridge answers`
+        : aiLink.agents === 0
+          ? `Your request${about} is waiting at the bridge for an agent to join`
+          : `Sent to your agent${about}`,
+    );
+  }
+
+  btnAiAgent.onclick = () => {
+    aiDrawer.classList.toggle('hidden');
+  };
+  btnAiToggle.onclick = () => {
+    if (aiOn) {
+      setAiOn(false);
+    } else if (aiPairing) {
+      setAiOn(true);
+    } else {
+      setStatus('Pair your agent first: paste the link the lobby bridge prints');
+      aiPairingInput.focus();
+    }
+  };
+  aiPairingInput.onchange = () => {
+    const text = aiPairingInput.value.trim();
+    if (!text) return;
+    const pairing = parseAgentPairing(text);
+    if (!pairing) {
+      setStatus('That is not a pairing link or token. Copy it from the lobby bridge’s window');
+      return;
+    }
+    // Not left in the field: it is a password, and a live update carries field contents over.
+    aiPairingInput.value = '';
+    setAiPairing(pairing);
+    setStatus(aiOn ? 'Paired with your lobby bridge' : 'Paired with your lobby bridge. Now turn the agent on');
+  };
+  aiRequestInput.onfocus = () => {
+    aiRequestFocusMs = performance.now();
+  };
+  aiRequestInput.onkeydown = (ev) => {
+    if (ev.key === 'Enter' && !ev.isComposing) sendAiRequest();
+  };
+  btnAiSend.onclick = sendAiRequest;
+  btnAiClear.onclick = () => {
+    const count = world.store.size;
+    const what = count === 1 ? 'the one object' : `all ${count} objects`;
+    if (count > 0 && window.confirm(`Remove ${what} from the room, for both players?`)) {
+      world.store.clear();
+      setStatus('Cleared the room');
+    }
+  };
+
+  /**
+   * Takes the pairing out of the address (`#agent=…`, from the link the bridge prints), so that it
+   * is not shared or bookmarked with it. An invite in the same fragment stays for the join below.
+   */
+  function takeAiPairingFromAddress(previousUrl?: string): void {
+    const { pathname, search, hash } = window.location;
+    let rest = stripAgentFragment(hash);
+    if (rest === hash) return;
+    const pairing = parseAgentFragment(hash);
+    // Opened over a page that had a lobby link in its address: put that back.
+    if (!rest && previousUrl) rest = stripAgentFragment(new URL(previousUrl).hash);
+    window.history.replaceState(null, '', pathname + search + rest);
+    if (!pairing) {
+      setStatus('The pairing link is not valid. Copy it again from the lobby bridge’s window');
+      return;
+    }
+    setAiPairing(pairing);
+    aiDrawer.classList.remove('hidden');
+    if (!aiOn) setStatus('Paired with your lobby bridge. Turn the agent on under "AI Agent"');
+  }
+  // The link opened in a tab that already shows the lobby changes only the fragment.
+  listen('hashchange', (ev) => takeAiPairingFromAddress(ev.oldURL));
+
   // --- Room tools: the game table, switched from the wrist menu in VR or the page ---
 
   /** The game table is in the room (for both players). Remembered in this browser. */
@@ -958,8 +1417,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       for (const source of ['left', 'right', 'flat'] as const) gameDesk.clearAim(source);
       clearConsole();
     }
-    // Without a table there is nothing to point at or grab.
-    lobbyScene.interactable = on ? gameDesk : null;
+    setInteractable();
   }
   setGameTable(gameTableOn);
   const tmpHandPos = new Vector3();
@@ -989,6 +1447,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const { maxPixels, maxFps } = shareGovernor.limits;
     peer?.sendControl({ type: 'screen_limits', peer_id: localPeerId, max_pixels: maxPixels, max_fps: maxFps });
   }
+
+  /** Where the friend's head was last drawn (room frame); null until their pose has arrived. */
+  let remoteHeadPose: ReturnType<SpatialTemplate['toWorldPose']> | null = null;
 
   function tick(dtSec: number, nowMs: number): void {
     if (shareGovernor.frame(nowMs, remoteSharing && lobbyScene.remoteScreen.isSharing, lobbyScene.inVR)) {
@@ -1062,13 +1523,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       remoteHandsArg[side] = dst;
       gameDesk.setRemoteHand(side, tmpHandPos.fromArray(world.position), tmpHandQuat.fromArray(world.quaternion));
     }
+    const remotePose = spatialTemplate.toWorldPose(
+      remoteSeatIdx,
+      sampled?.posMeters ?? [0, 0, 0],
+      sampled?.rotQuat ?? [0, 0, 0, 1],
+    );
+    remoteHeadPose = sampled ? remotePose : null;
     remoteAvatar.update(
       {
-        pose: spatialTemplate.toWorldPose(
-          remoteSeatIdx,
-          sampled?.posMeters ?? [0, 0, 0],
-          sampled?.rotQuat ?? [0, 0, 0, 1],
-        ),
+        pose: remotePose,
         face: latestRemoteFace,
         displayName: remoteDisplayName,
         muted: remoteMuted,
@@ -1126,6 +1589,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       }),
     );
     gameDesk.update(dtSec);
+
+    // The clock that arriving body states are stamped with, which a headset's frame time may not be.
+    const worldMs = performance.now();
+    world.interact.update(dtSec, worldMs);
+    world.runtime.step(dtSec, worldMs);
+    world.view.update(dtSec, listener.pos);
+    captionPanel.update(worldMs);
   }
 
   /** The friend is gone: their rack empties and anything they were carrying goes back. */
@@ -1242,6 +1712,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     remoteJitter.reset();
     voiceEngine.removePeer(`peer-${remotePeerId}`);
     remoteSharing = false;
+    friendAdded = false;
     forgetRemoteShelf();
     refreshControl();
     btnCopyInvite.disabled = true;
@@ -1399,6 +1870,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           lastAvatarRxMs = recvMs;
           remoteJitter.pushPacket(pkt, recvMs);
         },
+        onWorldOpen: () => world.store.peerOpened(),
+        onWorldClose: () => world.store.peerClosed(),
+        onWorldMessage: (msg) => world.store.handleMessage(msg),
+        onWorldState: (packet) => world.runtime.applyRemoteStates(packet, performance.now()),
       },
     });
   }
@@ -1510,6 +1985,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     role = transport.role;
     localPeerId = role === 'host' ? 0 : 1;
     remotePeerId = role === 'host' ? 1 : 0;
+    if (world.store.localPeerId !== localPeerId) rebuildWorld();
     lobbyScene.setLocalSeat(localPeerId);
     signaling = transport;
     refreshShelf();
@@ -1907,6 +2383,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const autoJoinPending = cancelAutoJoin !== null;
     cleanups.forEach((fn) => fn());
     cleanups.length = 0;
+    // Before the connection goes: letting go is something the friend's side has to hear.
+    world.interact.releaseAll();
+    const worldHandoff = { store: snapshotWorld(world.store), runtime: world.runtime.snapshot(), friendAdded };
+    // The bridge has room for one page, so this one leaves before the next build connects.
+    closeAiLink();
     const peerHandoff = peer?.detach() ?? null;
     peer = null;
     signalingSink.current = {};
@@ -1915,6 +2396,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     window.clearTimeout(helperTimer);
     agent.disconnect();
     gameDesk.releaseAll();
+    disposeWorld(world);
+    captionPanel.dispose();
     const scene = lobbyScene.detachForHandoff();
     gameDesk.dispose();
     faceDriver.dispose();
@@ -1946,6 +2429,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           launchedAlone: consoleFlow.launchedAlone,
         },
         autoJoinPending,
+        world: worldHandoff,
+        aiAgent: { on: aiOn, pairing: aiPairing },
       },
       peer: peerHandoff,
       signaling,
@@ -1963,6 +2448,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return (
       lobbyScene.isInteracting ||
       gameDesk.focus?.held === true ||
+      isHoldingWorldObject() ||
       consoleFlow.armed ||
       sessionStarting ||
       sharePicking ||
@@ -2092,9 +2578,17 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (signaling) {
       bindSignalingSink();
       peer = createPeer(signaling, h.peer ?? undefined);
-      peer.announceAdopted();
+      if (worldLost) {
+        peer.close();
+        recoverSession();
+      } else {
+        peer.announceAdopted();
+      }
       btnCopyInvite.disabled = !signaling.inviteUrl;
     }
+
+    takeAiPairingFromAddress();
+    syncAiLink();
 
     if (h.scene?.xrSession) {
       try {
@@ -2126,7 +2620,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
     syncAgentConnection();
     refreshControl();
-    if (!peer || peer.connectionState !== 'connected') setStatus(h.state.statusText || `Updated to build ${BUILD_ID}`);
+    if (!worldLost && (!peer || peer.connectionState !== 'connected')) setStatus(h.state.statusText || `Updated to build ${BUILD_ID}`);
     if (h.state.autoJoinPending && !signaling && readInviteFromHash()) armAutoJoin(false);
     console.info(`[vr-lobby] Live update applied: now running build ${BUILD_ID}`);
   }
@@ -2177,6 +2671,17 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     wristMenuTarget: (target: MenuTarget) => lobbyScene.wristMenuTarget(target),
     /** The desk itself, for driving grabs from automated tests. */
     gameDesk,
+    world: {
+      entities: world.store.size,
+      /** The engine running now; `none` while the room's is loading for the first time. */
+      engine: world.runtime.engine,
+      engineState: engineStatus.state,
+      link: { state: aiLink.state, agents: aiLink.agents },
+      ids: Array.from(world.store.entities(), (e) => e.id),
+      caption: captionPanel.visible,
+    },
+    /** The world itself, for reading and driving it from automated tests. */
+    worldStore: world.store,
     /** Page coordinates of a cartridge (`owner:appId`) in the flatscreen view, for automated tests. */
     cartClientXY: (key: string) => {
       const cart = gameDesk.snapshot.find((c) => c.key === key);
@@ -2201,6 +2706,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // The game shelf was on last time: reconnect to the helper if it is still running. If it is
     // not, joining the lobby (a click or key press) starts it.
     if (gamesWanted) syncAgentConnection();
+    takeAiPairingFromAddress();
 
     // Auto-join when opened via ?transport=local&room=<id>&role=guest or #invite=tc...
     const queryTransport = params.get('transport');
@@ -2215,6 +2721,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     } else if (readInviteFromHash()) {
       armAutoJoin(navigator.userActivation?.hasBeenActive === true);
     }
+    // Joining as the guest has made a new link and connected it already.
+    if (aiLink.state === 'off') syncAiLink();
   }
 
   // Live telemetry HUD (1 Hz).
@@ -2260,6 +2768,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     faceDriver.dispose();
     remoteAvatar.dispose();
     voiceEngine.dispose();
+    closeAiLink();
+    disposeWorld(world);
+    captionPanel.dispose();
     lobbyScene.dispose();
     gameDesk.dispose();
   });

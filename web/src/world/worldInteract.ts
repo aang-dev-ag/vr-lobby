@@ -22,6 +22,8 @@ const FOLLOW_RATE = 30;
 /** The mouse carries things at the distance they were picked up, within reason. */
 const FLAT_MIN_M = 0.6;
 const FLAT_MAX_M = 5;
+/** The mouse has to rest on a thing this long to count as pointing at it, not just passing over. */
+const POINTED_MS = 200;
 
 /**
  * How fast a hand was moving just before it let go: the slope of its last 100 ms, which evens out
@@ -133,7 +135,7 @@ export interface WorldInteractOptions {
  * Pointing at, picking up and throwing the world's `grabbable` entities, with the same feel as the
  * game cartridges: point and squeeze to pull something to the hand, or reach out and take it. While
  * held it follows the hand; letting go passes on the hand's speed. The mouse carries things on its
- * ray; without a `release('flat')` from the scene, a second click lets go.
+ * ray while its button is down; should its release get lost, a second click lets go.
  *
  * Call `update` once per frame before `WorldRuntime.step`.
  */
@@ -153,6 +155,9 @@ export class WorldInteract implements SceneInteractable {
   private readonly flatDir = new THREE.Vector3(0, 0, -1);
   private readonly highlighted = new Set<string>();
   private nowMs = 0;
+  /** What the mouse is on (grabbable or not), and what it last rested on. */
+  private readonly look = { id: null as string | null, sinceMs: 0, lastMs: 0 };
+  private readonly rested = { id: null as string | null, atMs: -Infinity };
 
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
@@ -179,6 +184,30 @@ export class WorldInteract implements SceneInteractable {
   }
 
   /**
+   * What the mouse last rested on, grabbable or not, if that was at `sinceMs` or later (the clock of
+   * `update`). To type a request the mouse has to leave the scene, and `focus` is empty by then.
+   */
+  recentlyPointedAt(sinceMs: number): string | null {
+    const { look, rested } = this;
+    const onLook = look.id !== null && look.lastMs - look.sinceMs >= POINTED_MS && look.lastMs >= sinceMs;
+    const id = onLook ? look.id : rested.atMs >= sinceMs ? rested.id : null;
+    return id !== null && this.store.get(id) ? id : null;
+  }
+
+  private noteLook(id: string | null): void {
+    const { look, rested, nowMs } = this;
+    if (id !== look.id) {
+      if (look.id !== null && nowMs - look.sinceMs >= POINTED_MS) {
+        rested.id = look.id;
+        rested.atMs = nowMs;
+      }
+      look.id = id;
+      look.sinceMs = nowMs;
+    }
+    look.lastMs = nowMs;
+  }
+
+  /**
    * 0 when the hand can simply take something. While the mouse is carrying, the distance to what it
    * carries (the scene takes null as "not on an object"); a hand that is carrying points at nothing.
    */
@@ -189,9 +218,14 @@ export class WorldInteract implements SceneInteractable {
       this.flatDir.copy(direction);
     }
     const hold = this.holds.get(source);
-    if (hold) return source === 'flat' ? hold.distance : null;
+    if (hold) {
+      if (source !== 'flat') return null;
+      this.noteLook(hold.id);
+      return hold.distance;
+    }
     if (this.inReach(source)) return 0;
     const hit = this.view.pick(origin, direction);
+    if (source === 'flat') this.noteLook(hit?.id ?? null);
     if (!hit || !this.store.get(hit.id)?.grabbable) return null;
     this.aims.set(source, hit.id);
     return hit.distance;
@@ -346,8 +380,8 @@ export interface CombinableInteractable extends SceneInteractable {
 /**
  * Lets several interactables share the scene's one slot. The nearest thing along a source's ray
  * wins its aim and its press; without an aim each is asked in turn (a hand may be touching
- * something). Whoever took a hand's press keeps that hand until it is released. The scene sends
- * the mouse no release, so there only `isHolding` counts.
+ * something). Whoever took a hand's press keeps that hand until it is released. For the mouse only
+ * `isHolding` counts: a click on a cartridge is done with at once.
  */
 export function combineInteractables(...list: CombinableInteractable[]): SceneInteractable {
   const aimed = new Map<Source, SceneInteractable>();

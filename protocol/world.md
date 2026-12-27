@@ -16,6 +16,9 @@ unaffected. A peer that never says `world_hello` has no world: send it nothing b
 
 Peers: `0` is the host, `1` the guest. World v1 has no others.
 
+The two sides are called "a side" below. A **local change** is one made on that side, by its player, its
+agent or its own rules; everything else arrives as a message.
+
 ## 1. Messages (`"world"`)
 
 | `type` | Fields | Meaning |
@@ -34,8 +37,27 @@ Peers: `0` is the host, `1` the guest. World v1 has no others.
 `nid` in `world_update` and `world_own` says which entity is meant when an `id` has been used again.
 
 Receivers validate every message against the limits below and **drop it whole** if anything is out of
-range; nothing is clamped. Unknown fields inside `entity`, `patch`, `physics` and `event` are out of
-range too. Applying a message never sends one.
+range; nothing is clamped. Unknown fields inside `entity`, `patch`, `physics` and `event`, and inside the
+objects they hold, are out of range too. An unknown field next to `type` is ignored and an unknown `type`
+is dropped, so that a later version can add either; a v1 sender sends neither (the schema, which describes
+what a sender may produce, forbids them). A `world_hello` whose `v` is not `1` is dropped, which leaves the
+two sides without a shared world. Applying a message never sends one.
+
+One of each, as sent:
+
+```json
+[
+  { "type": "world_hello", "v": 1, "peer_id": 0, "engines": ["none", "simple", "rapier"], "entities": 1 },
+  { "type": "world_join", "rev": 5, "physics": { "engine": "simple", "gravity": [0, -9.81, 0] }, "entities": 1 },
+  { "type": "world_spawn", "rev": 6, "entity": { "id": "ball", "nid": 1, "creator": 0, "owner": 0, "pos": [0, 1.2, 1], "rot": [0, 0, 0, 1], "shape": { "kind": "sphere", "size": [0.08] }, "body": { "type": "dynamic", "mass": 0.3 }, "grabbable": true } },
+  { "type": "world_update", "rev": 7, "id": "ball", "nid": 1, "patch": { "material": { "color": "#ff4444" }, "grabbable": null, "linvel": [0, 3, 0] } },
+  { "type": "world_remove", "rev": 8, "id": "ball" },
+  { "type": "world_reset", "rev": 9 },
+  { "type": "world_physics", "rev": 10, "physics": { "engine": "rapier", "gravity": [0, 0, 0], "time_scale": 0.5, "floor": false, "params": { "iterations": 8 } } },
+  { "type": "world_own", "id": "ball", "nid": 1, "peer_id": 1, "seq": 1 },
+  { "type": "world_event", "event": { "name": "release", "id": "ball", "peer_id": 1, "data": { "vx": 0.4, "vy": 2, "vz": -3.1 } } }
+]
+```
 
 ### Entity
 
@@ -46,7 +68,7 @@ range too. Applying a message never sends one.
 | `creator` | peer | The side that spawned it; never changes |
 | `owner` | peer | The side that simulates it |
 | `pos` | `[x, y, z]` | Room frame, metres, +Y up, floor at `y = 0`; each within ±30 |
-| `rot` | `[x, y, z, w]` | Unit quaternion; a length within 0.1 of 1 is accepted and normalised |
+| `rot` | `[x, y, z, w]` | Unit quaternion, each component within ±2; a length within 0.1 of 1 is accepted and normalised |
 | `scale` | number | `0.01..20`, default 1 |
 | `shape` | `{ kind, size }` | See below |
 | `material` | object | `color`, `emissive` (`^#[0-9a-f]{6}$`); `opacity`, `metalness`, `roughness` (`0..1`) |
@@ -55,7 +77,8 @@ range too. Applying a message never sends one.
 | `label` | object | `text` (1–200 characters), `size` (`0.01..2` m), `color` |
 | `tags` | list | ≤ 8, same pattern as `id` |
 
-The first six are required in `world_spawn`. A `patch` may hold the others and `pos` and `rot` (not
+The first six are required in `world_spawn`. Lengths of text are counted in Unicode characters, not in bytes
+or UTF-16 units. A `patch` may hold the others and `pos` and `rot` (not
 `null`), and also `linvel` (m/s) and `angvel` (rad/s), each axis within ±300. Velocities launch or stop
 the body once; they are not part of the entity.
 
@@ -90,13 +113,22 @@ limit at the same moment, a receiver accepts up to 512 and drops a `world_spawn`
 | `floor` | boolean | true |
 | `params` | ≤ 16 engine settings | none |
 
-An `engine` the receiver does not have is still accepted: it then simulates nothing and shows what it
-receives.
+Before the first `world_physics` or `world_join`, the physics are
+`{ "engine": "simple", "gravity": [0, -9.81, 0] }`. A `world_physics` replaces all fields; one that is left
+out goes back to its default. What the built-in engines do: [docs/WORLD-PHYSICS.md](../docs/WORLD-PHYSICS.md).
+
+An `engine` the receiver does not have is still accepted: that side then simulates nothing except what its
+player holds, and shows what it receives. The other side, which knows from the `engines` in the hello, takes
+over every `dynamic` body (§3).
 
 ### Event
 
-`name` (same pattern as `id`; `contact`, `enter`, `leave`, `grab`, `release`, or a rule set's own), and
-optionally `id`, `other`, `peer_id` and `data`.
+| Field | Type | |
+|---|---|---|
+| `name` | same pattern as `id` | required: `contact`, `enter`, `leave`, `grab`, `release` (§6), or a rule set's own |
+| `id`, `other` | entity ids | optional |
+| `peer_id` | peer | optional: the player involved |
+| `data` | object | optional, see below |
 
 `params` and `data` hold at most 16 entries. Names match `^[A-Za-z][A-Za-z0-9_]{0,47}$`; values are
 finite numbers, booleans or strings of at most 200 characters.
@@ -119,12 +151,16 @@ Offset  Size  Field           Type        Encoding
                                           bits 1..7: reserved (0 in v1; receivers ignore them)
 ```
 
-- **Size:** `5 + 19 × count` bytes exactly. Senders keep a packet within **1100 bytes** (57 bodies) and
+- **Size:** `5 + 19 × count` bytes exactly. Any `count` up to 255 is valid. Senders keep a packet within **1100 bytes** (57 bodies) and
   split longer lists; every packet gets its own `seq`.
 - Receivers drop a packet with another `magic_ver`, a length that does not match `count`, or a `nid` of
-  0 or 65535. They skip bodies whose `nid` they do not know or whose `owner` is not the sender.
+  0 or 65535. They skip bodies whose `nid` they do not know or whose `owner` is not the sender. (A side
+  without the room's engine skips only what its own player holds: the sender is about to own the rest.)
 - Compare `seq` with the wrap-aware rule in README.md, **per body**: the packets of one tick may arrive
-  in any order, and each holds different bodies.
+  in any order, and each holds different bodies. Start over, taking any `seq`, when the body changes
+  owner and after a second without a packet for it: the sender may have reloaded.
+- Send only what moves by itself: awake `dynamic` bodies this side owns, and whatever its player is holding,
+  with or without a `body`. Anything else changes place through `world_update`.
 - When a body comes to rest, send it a few more times with `sleeping` set (any one packet may be lost),
   then leave it out while it stays there.
 
@@ -137,6 +173,20 @@ entity, 0 when it is spawned.
 - On receiving `world_own`: accept it if its `seq` is higher than yours, or equal and its `peer_id` is
   lower than the current `owner`. Otherwise ignore it: the sender will receive the claim that beat it.
 - When the peer leaves, the side that remains owns everything.
+
+A side takes an entity over when
+
+- its player picks it up;
+- a local change moves or launches a `dynamic` body that the other side owns: otherwise the owner's next
+  packet would put it back;
+- a moving body of its own hits a `dynamic` body of the other side that is at rest and not being held, so
+  that the hit takes effect at once;
+- the other side's hello did not list the room's engine: then all of its `dynamic` bodies, except one its
+  player holds until that is released.
+
+These are what the web client does, and a client should do the same; the rules for `seq` above hold
+whatever the reason. To the engine of the side that does not own it, a body is one that is moved from
+outside: kinematic, at the pose received.
 
 ## 4. Joining
 
@@ -159,7 +209,11 @@ Neither side sends anything but the hello before this. The winner may from step 
 after step 4. What the other side changes until then is applied locally, not sent, and replaced along
 with the rest of its world.
 
-If a client loses its world while the channel stays open, it has to reconnect.
+A `world_join` before the hellos have been exchanged is ignored. A later, second one on the same channel is
+followed in the same way as the first; a v1 sender never sends it.
+
+If a client loses its world while the channel stays open, it has to reconnect. When the channel closes, both
+sides forget the hellos; stamps and clock stay until the next join replaces them.
 
 ## 5. Which change stands
 
@@ -180,9 +234,9 @@ the simulation (§2) have no stamp and change none.
 
 | Message | Applies if its stamp beats |
 |---|---|
-| `world_spawn` | The last reset, the removal of that `id` if there was one, and the spawn of the entity that has the `id` now, if any. That entity is then replaced, components and ownership included |
+| `world_spawn` | The last reset, the removal of that `id` if there was one, and the spawn of the entity that has the `id` now, if any. That entity is then replaced, components and ownership included. A spawn whose `nid` belongs to an entity with another `id` is ignored |
 | `world_update` | For each key in the patch on its own, that component's stamp. Keys that do not are left out, the others apply. `linvel` is held against the stamp of `pos` and `angvel` against that of `rot`, as they were before this patch, and neither has a stamp itself |
-| `world_remove` | The spawn of the entity. Remember the removal's stamp |
+| `world_remove` | The spawn of the entity; if there is no entity with that `id`, its last removal. Remember the removal's stamp in both cases, unless the last reset beats it |
 | `world_reset` | The last reset; then it removes each entity whose spawn it beats. Remember its stamp |
 | `world_physics` | That of the current physics |
 
@@ -201,7 +255,56 @@ the later one does, or the host's if they are level.
   `body` without a `shape`, on both sides: it is stored, and not simulated until there is a shape again.
 - Poses of moving bodies. They follow the owner's stream and are close, not identical.
 - `world_event`: events are reports, delivered in the order of their sender, and settle nothing.
+- Where an entity that is not `dynamic` ends up when a player puts it down: only the last few packets of §2
+  say so, and all of them can be lost. The next `world_update` of its `pos`, or a join, puts it right.
 
 Two agents that spawn the same `id` at the same moment lose one of the two entities. A client that
 generates ids should therefore make them differ by side; the web client numbers them odd for the host and
 even for the guest.
+
+## 6. Events
+
+Sent for the other side's agent or rule set, which would otherwise see only half of what happens. The names
+below have a fixed meaning; a rule set can use any other name.
+
+| `name` | When | `id` | `other` | Also |
+|---|---|---|---|---|
+| `contact` | Two bodies begin to touch; not again until they have been apart | The dynamic one | What it met | |
+| `enter`, `leave` | A body begins or ceases to overlap a `sensor` | The sensor | The body | |
+| `grab` | A player picked something up | The entity | | `peer_id` |
+| `release` | They let go of it | The entity | | `peer_id`; `data` `{ vx, vy, vz }`, the speed of the throw in m/s |
+
+- If both bodies of a `contact` are dynamic, or both of an overlap are sensors, either can be `id`.
+- Touching the floor is not reported.
+- **One side reports each pair:** if one owner has both, that owner. If one of the two is `dynamic` and the
+  other is not, the owner of the dynamic one. Otherwise peer 0. A side that takes a body over because its
+  own hit it (§3) reports that contact.
+- `leave` is also sent when one of the two is removed while they overlap (`other` or `id` then names an
+  entity that is gone), but not when a `world_reset` empties the room.
+- `contact` is sent to the peer at most 60 times a second; the rest are dropped. `enter` and `leave` are
+  always sent, so that a count of what is inside does not drift.
+- `grab` without a `release` happens: when the other player takes the thing out of the hand, or when it is
+  removed. Passing it from one hand to the other is a second `grab`.
+- `data` in `release` also matters to the simulation: when the thrower's side does not have the room's
+  engine, the other side takes the body over on `release` and launches it at that speed.
+- With the engine `none` there are no contacts and no overlaps.
+
+## 7. Writing another client
+
+This document, §3 of [README.md](README.md) (the quaternion encoding and `seq` comparison) and
+[schema.json](schema.json) are meant to be enough. No other client exists yet, so expect to find gaps, and
+correct them here. The web client's modules are free of the DOM and three.js and can be read as a reference:
+
+| Part | Reference | Check yours against |
+|---|---|---|
+| Validating messages | [`messages.ts`](../web/src/world/messages.ts) | `WorldMessage` in the schema, and the accepted and refused cases in [`messages.test.ts`](../web/src/world/messages.test.ts) |
+| Binary packets | [`stateCodec.ts`](../web/src/world/stateCodec.ts) | `world_state_packets` in [test-vectors.json](test-vectors.json): encoding `input` gives `hex`, decoding `hex` gives `decoded_bodies` |
+| Replication (§3–§5) | [`worldStore.ts`](../web/src/world/worldStore.ts) | The scenarios in [`worldStore.test.ts`](../web/src/world/worldStore.test.ts); port the seeded random test at its end first, which exchanges random changes, reconnects and reloads and compares the two worlds |
+| Simulation, streaming, events | [`worldRuntime.ts`](../web/src/world/worldRuntime.ts) | [`worldRuntime.test.ts`](../web/src/world/worldRuntime.test.ts) |
+
+The schema cannot express four rules: the length of a quaternion, a capsule's height of at least twice its
+radius, a torus's `tube` of at most its `radius`, and the 16 384 bytes.
+
+A smallest useful client keeps a map of entities, follows §4 and §5, shows the poses it receives, and lists
+no engine but `none` in its hello. The other side then simulates everything unless the room's engine is
+`none` too.

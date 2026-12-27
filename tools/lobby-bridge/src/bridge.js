@@ -19,6 +19,7 @@ const API_STATUS = /** @type {Record<string, number>} */ ({
   invalid: 400,
   limit: 400,
   not_found: 404,
+  unknown_op: 404,
   exists: 409,
   no_page: 503,
   page_gone: 503,

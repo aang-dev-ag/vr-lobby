@@ -399,6 +399,8 @@ export class LobbyScene {
   };
   /** Buttons currently held on a grabbable object rather than on a screen (`side:button`). */
   private readonly grabs = new Set<string>();
+  /** The mouse button went down on a grabbable object and is still held. */
+  private flatGrab = false;
   private lastEmittedHit: ScreenHit | null = null;
   private flatHit: ScreenHit | null = null;
   private readonly jointMatrices = new Float32Array(16 * HAND_JOINT_COUNT);
@@ -694,7 +696,7 @@ export class LobbyScene {
   /** The player is in the middle of something a live update would cut off. */
   get isInteracting(): boolean {
     if (this.pressed.size > 0 || this.grabs.size > 0 || this.keys.size > 0) return true;
-    if (this.dragging || this.enteringVR || this.wristMenuSide) return true;
+    if (this.dragging || this.flatGrab || this.enteringVR || this.wristMenuSide) return true;
     for (const source of this.xrSession?.inputSources ?? []) {
       const pad = source.gamepad;
       if (!pad) continue;
@@ -1481,7 +1483,14 @@ export class LobbyScene {
   /** Points the mouse at the grabbable objects; true when it is on one. */
   private flatAimObjects(e: { clientX: number; clientY: number }): boolean {
     if (!this.interactable) return false;
-    if (this.flatRay(e) && this.interactable.aim('flat', this.tmpVec, this.tmpDir) !== null) return true;
+    if (this.flatRay(e)) {
+      const distance = this.interactable.aim('flat', this.tmpVec, this.tmpDir);
+      // As in VR, a screen in front of it gets the pointer.
+      if (distance !== null) {
+        const onScreen = this.hitTestScreens(this.tmpVec, this.tmpDir, this.tmpHandPos);
+        if (!onScreen || distance < this.tmpHandPos.distanceTo(this.tmpVec)) return true;
+      }
+    }
     this.interactable.clearAim('flat');
     return false;
   }
@@ -1509,8 +1518,10 @@ export class LobbyScene {
       e.button === 0 ? 'left' : e.button === 2 ? 'right' : null;
     const onPointerDown = (e: PointerEvent) => {
       if (e.target !== canvas || this.xrSession) return;
-      // Clicking a cartridge moves it to the console (or back) instead of looking around.
+      // Clicking a cartridge moves it to the console (or back) instead of looking around; things of
+      // the agent world are dragged, and thrown on letting go.
       if (e.button === 0 && this.flatAimObjects(e) && this.interactable?.press('flat')) {
+        this.flatGrab = true;
         e.preventDefault();
         return;
       }
@@ -1549,6 +1560,10 @@ export class LobbyScene {
     };
     const onPointerUp = (e: PointerEvent) => {
       this.dragging = false;
+      if (this.flatGrab && (e.button === 0 || e.type === 'pointercancel')) {
+        this.flatGrab = false;
+        this.interactable?.release('flat');
+      }
       const button = flatButton(e);
       const start = button ? this.pressed.get(`flat:${button}`) : undefined;
       if (button && start) {
@@ -1584,6 +1599,7 @@ export class LobbyScene {
     window.addEventListener('blur', onBlur);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointerleave', onPointerLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -1596,6 +1612,7 @@ export class LobbyScene {
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerleave', onPointerLeave);

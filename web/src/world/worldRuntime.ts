@@ -695,6 +695,12 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     const dt = Math.min(MAX_STEP_SEC, Math.max(0, dtSec));
     finishSwap();
     notePeerEngines();
+    if (list.length === 0) {
+      // An empty room costs nothing. What the engine still had to say was about things that are gone.
+      backend.drainContacts();
+      settleSec = 0;
+      return;
+    }
     contactBudget = Math.min(MAX_FORWARDED_CONTACTS, contactBudget + dt * MAX_FORWARDED_CONTACTS);
 
     for (const t of list) {

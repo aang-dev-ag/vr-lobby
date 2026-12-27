@@ -352,3 +352,55 @@ button.danger {
   border-radius: 6px;
   padding: 0 4px;
 }
+
+/* AI agent: pairing with the lobby bridge, requests, and what the agent says back. */
+.ai-drawer {
+  align-items: center;
+}
+
+.ai-drawer #ai-status {
+  flex: 1 1 320px;
+}
+
+.ai-drawer #ai-pairing {
+  flex: 0 1 320px;
+}
+
+.ai-row {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ai-row .status {
+  flex: 1 1 auto;
+}
+
+.ai-caption {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  width: fit-content;
+  max-width: min(640px, calc(100vw - 24px));
+  max-height: 40vh;
+  overflow: hidden;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border-glass);
+  background: var(--bg-glass);
+  backdrop-filter: blur(12px);
+  font-size: 16px;
+  line-height: 1.4;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}

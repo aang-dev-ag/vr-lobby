@@ -1,167 +1,239 @@
 # Agent World — design
 
-*Status 2026-12-27: design agreed in conversation; phases 1–2 being built. Nothing here has run on a
-headset. This is outside the v1 milestones in [ARCHITECTURE.md](ARCHITECTURE.md) and changes none of them.*
+*Status 2026-12-27: phases 1 and 2 (§9) are built. Unit tests pass under vitest and Node; the bridge was
+tested with a real MCP SDK client and a fake page. **None of it has run on a headset, in WebXR, or over a
+real peer connection between two machines, and it has not been tried with Claude Code itself.**
+Page integration: TODO(integration): state what is wired up and what the headless-browser check showed.*
+
+*This is outside the v1 milestones in [ARCHITECTURE.md](ARCHITECTURE.md) and changes none of them.*
+
+This document holds the design: what the parts are, the rules, and why. Everything else has its own place:
+
+| For | Read |
+|---|---|
+| Using it, as a player or as an agent; worked examples | [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md) |
+| The engines, hot swap, adding an engine | [WORLD-PHYSICS.md](WORLD-PHYSICS.md) |
+| The wire format between the two players: messages, fields, limits, rules | [protocol/world.md](../protocol/world.md) |
+| The bridge: options, MCP tools, plain HTTP, bridge–page protocol | [tools/lobby-bridge/README.md](../tools/lobby-bridge/README.md) |
 
 ## 1. What this is
 
-A way for each player to bring their own AI agent (Claude Code, or any platform that speaks MCP)
-into the lobby, talk to it, and have it build things in the room while both players are in it:
-objects, assets, physics and rule sets. A game is assembled live, as data, and never needs a commit
-or a GitHub Pages deploy.
-
-Three parts:
+A way for each player to bring their own AI agent (Claude Code, or any platform that speaks MCP or can
+make an HTTP request) into the lobby, give it requests, and have it build things in the room while both
+players are in it. A game is assembled live, as data, and never needs a commit or a GitHub Pages deploy.
 
 | Part | Lives in | Job |
 |---|---|---|
-| **World protocol** | `web/src/world/`, `protocol/world.md` | A replicated set of entities, with pluggable physics, on two new data channels |
-| **Lobby bridge** | `tools/lobby-bridge/` | A local program: MCP server towards the agent, WebSocket towards the player's own page |
-| **Talk button** | page UI, wrist menu | Sends typed or spoken text to the player's agent, with what the player is pointing at |
-
-The agent rides its owner's client. It is not a third peer, so the two-person limit of v1 is untouched.
+| **World** | `web/src/world/`, `protocol/world.md` | A replicated set of entities, with pluggable physics, on two data channels |
+| **Lobby bridge** | `tools/lobby-bridge/` | A local program: MCP server and plain HTTP towards the agent, WebSocket towards the player's own page |
+| **Page controls** | `web/index.html`, `web/src/main.ts` | Turn the agent on, type requests, show its answers |
 
 ```text
- agent (Claude Code, …) ──MCP──► lobby-bridge ──ws://127.0.0.1──► my page ══ world / world-state ══► friend's page
-                                  (my PC)                           WorldStore                          WorldStore
+ agent (Claude Code, …) ──MCP or HTTP──► lobby-bridge ◄──ws://127.0.0.1── my page ══ world / world-state ══► friend's page
+                                          (my PC)                          WorldStore                         WorldStore
 ```
+
+The agent rides its owner's page. It is not a third peer, so the two-person limit of v1 is untouched, and
+the friend needs neither a bridge nor an agent.
+
+Inside `web/src/world/`:
+
+| Module | Job |
+|---|---|
+| `types.ts` | The contract: entities, messages, limits, the interfaces of the store and of a physics engine |
+| `messages.ts`, `stateCodec.ts` | Validation; the binary packets |
+| `worldStore.ts` | The entities, the replication rules, joining |
+| `physics/` | The engines and their registry |
+| `worldRuntime.ts` | Ties store, engine, view and network together, once per frame; swaps engines; reports contacts |
+| `worldView.ts`, `worldInteract.ts` | Drawing (three.js); pointing, grabbing, throwing |
+| `agentLink.ts` | The page's end of the bridge; pairing |
 
 ## 2. Principles
 
-1. **Data crosses the wire, code does not.** The friend's client only ever receives entities,
-   physics settings and transforms, validated against hard limits. Anything an agent *writes* (rule
-   scripts, custom physics) runs only on the machine of the player whose agent wrote it.
-2. **Additive.** The frozen v1 protocol is unchanged. A client without the world ignores the two
-   extra data channels (it binds channels by label), and a peer that never says `world_hello` simply
-   has no world.
-3. **Opt-in.** The page never contacts the bridge until its player turns the agent on, and it shows
-   when the other player's agent has added things.
-4. **Engine-neutral.** Entities describe bodies in engine-independent terms. Which engine simulates
-   them is a room setting that can be swapped while the world is live (§5).
-5. **Portable.** `web/src/world/types.ts` and the codecs are free of three.js and the DOM; they are
-   the reference for the native client, where the same wire format applies.
+1. **Data crosses the wire, code does not.** The friend's page only ever receives entities, physics
+   settings, poses and events, checked against hard limits. Rule scripts and custom physics (phase 5) will
+   run only on the machine of the player whose agent wrote them.
+2. **Additive.** The frozen v1 protocol is unchanged. A client without the world ignores the two extra
+   channels, and a peer that never says `world_hello` simply has no world.
+3. **Opt-in.** The page never contacts the bridge until its player turns the agent on.
+4. **Open.** Every operation is available over MCP and over plain HTTP, and the wire format has a
+   specification, a JSON Schema and test vectors that do not depend on this code.
+5. **Engine-neutral.** Entities describe bodies in terms no single engine owns. Which engine simulates them
+   is a room setting that can change while the world is live (§5).
+6. **Portable.** The store, the codecs, the runtime and the engines are free of three.js and the DOM. They
+   are the reference for the native client, where the same wire format applies.
 
 ## 3. Entities
 
-The contract is [`web/src/world/types.ts`](../web/src/world/types.ts). An entity has an `id`, a pose
-in the room frame (metres, +Y up, floor at y = 0), and optional components:
+An entity has an `id`, a pose in the room frame (metres, +Y up, floor at `y = 0`) and optional components:
 
 | Component | Meaning |
 |---|---|
-| `shape` | Primitive: box, sphere, cylinder, capsule, cone, torus |
-| `material` | Colour, emissive, opacity, metalness, roughness |
-| `body` | Puts it in the physics world: dynamic, fixed or kinematic; mass, bounce, friction, damping, gravity scale, sensor |
-| `grabbable` | A player can pick it up and throw it |
-| `label` | Floating text |
-| `tags` | Handles for rule sets and agents |
-| `model`, `sound`, `texture` | *Phase 4*, by asset hash |
+| `shape`, `scale` | A primitive: box, sphere, cylinder, capsule, cone or torus |
+| `material` | Colour, glow, opacity, metalness, roughness |
+| `body` | Puts it in the physics world: dynamic, fixed or kinematic, and how it behaves there. Needs a `shape` |
+| `grabbable` | A player can pick it up and throw it, with or without a `body` |
+| `label` | Floating text, with or without a `shape` |
+| `tags` | Handles for agents and rule sets |
 
-Limits (enforced on send and on receive): 256 entities, 16 KiB per message, positions within ±30 m,
-sizes 5 mm–20 m, bounded strings. Out-of-range input is rejected, never clamped silently on receive.
+`model`, `sound` and `texture`, by asset hash, are phase 4 and do not exist yet.
+
+All fields and ranges are in [protocol/world.md](../protocol/world.md#entity). The rules behind them:
+
+- Out-of-range input is refused with a message that says what to change, never clamped. An agent can act on
+  a refusal; it would not notice a silent correction.
+- The limits exist against bugs and runaway agents, not against the friend. The largest are 256 entities
+  per room and 16 KiB per message.
+- The friend's page checks what it receives as strictly as the agent's own page checks its agent, with two
+  exceptions, because each would leave the two worlds different: it holds up to 512 entities, as both
+  sides can reach 256 at the same moment, and it accepts a `body` without a `shape` (§4).
+- Entities have two names: the `id`, which people and agents use, and the `nid`, a 16-bit number for the
+  binary packets. Each side allocates `nid`s from its own half of the range, so they never clash.
+  Generated `id`s are odd for the host and even for the guest for the same reason.
 
 ## 4. Replication
 
-Two data channels, both opened by the host next to `control` and `avatar`:
+Two data channels, opened by the host next to `control` and `avatar`. **`world`** is reliable and ordered and
+carries JSON: everything that somebody decided. **`world-state`** is unreliable and binary, at most 30 Hz: where
+moving bodies are. The exact rules, normative for every client, are in
+[protocol/world.md](../protocol/world.md); this section says what they are for.
 
-- **`world`** (reliable, ordered, JSON): `world_hello`, `world_join`, `world_spawn`, `world_update`,
-  `world_remove`, `world_reset`, `world_physics`, `world_own`, `world_event`.
-- **`world-state`** (unreliable, binary, ≤ 30 Hz): poses and linear velocities of awake bodies, sent
-  by whichever peer simulates them.
+**Changes that cross.** Each side applies its own changes at once, so two can pass each other on the wire.
+A sequence number per sender would not settle that, so every change carries a `rev` from a clock the two
+sides share (a Lamport clock): one more than the highest either has seen. The later change stands; on a tie,
+the host's does. This is decided *per key*: each component of an entity, each `id` and the physics keep
+their own stamp. One agent can therefore recolour a ball while the other resizes it, and both changes stand.
+Removals leave a stamp behind (a tombstone; the last 512 are kept), so that an older spawn arriving late
+does not bring the entity back. A clear does the same for everything before it.
 
-**Who simulates what.** Every entity has an `owner`, initially the side that spawned it. The owner
-runs it in its physics engine and streams its state; the other side shows it interpolated and adds it
-to its own engine as a kinematic body, so its own bodies collide with it. Ownership moves with
-`world_own` when a player grabs an entity, or when a moving body a peer owns hits a resting one it
-does not. Conflicts resolve by higher `seq`, then lower `peer_id`. When the friend leaves, the side that
-remains owns everything, so nothing freezes in mid-air.
+**Joining and reconnecting.** Both sides say `world_hello` with their entity count, engines and version. The
+host's world stays, unless the host is empty and the guest is not, which means the host reloaded. The side
+whose world stays sends `world_join` and its entities; the other swaps its world for them in one step. Until
+then **neither side sends changes**: they are applied locally, and on the side that joins they are replaced
+together with the rest. Two worlds that grew apart are not merged, because nobody could predict the result.
 
-**Changes that cross.** Each side applies its own changes at once, so two can pass each other on the
-wire. Every change carries a `rev` from a clock the two sides share (a Lamport clock), and each
-component of an entity, each id and the physics keep the latest change only; on a tie the host's stands.
-Both sides therefore end up with the same world, and changes to different components of one entity both
-survive. The exact rules, which any other client must follow, are in
-[protocol/world.md](../protocol/world.md) §5.
+**Who simulates what.** Two engines would drift apart, so each body is simulated by one side, its `owner`:
+at first the side that spawned it. The owner streams its poses. The other side plays them back about 100 ms
+late and gives the body to its own engine as a kinematic one, so that its own bodies still collide with it.
+Ownership moves when a player grabs a thing, when a side's body hits a resting one of the other side, when a
+side's agent moves the other side's body, and when the friend's page cannot run the room's engine. Each
+transfer has a `seq` per entity; the higher wins, then the host. **When the friend leaves**, the side that
+remains owns everything and simulates on from the last poses, so nothing freezes in mid-air.
 
-**Joining and reconnecting.** Both sides send `world_hello` with their entity count. The host's world
-wins unless the host is empty and the guest is not (the host reloaded); the winner sends `world_join`
-followed by its entities, and the other side swaps its world for them in one step. Until the two are in
-sync neither side sends its own changes, and what the losing side changed in the meantime is replaced
-with the rest of its world. Either player may change or remove any entity: this is a room for two
-people who trust each other, and the limits are there against bugs and runaway agents, not against
-the friend.
+**Trust.** Either player, and either agent, may change or remove any entity. This is a room for two people
+who trust each other.
 
-**Live updates.** The world must survive the page's automatic module swap: the two channels travel in
-the peer handoff and the store's state, clock and stamps included, is handed to the incoming build.
+**Live updates.** The page replaces its own code while it runs. The two channels travel in the peer handoff,
+and the store's contents, clock and stamps (`snapshotWorld`) and the bodies' velocities
+(`WorldRuntime.snapshot`) go to the incoming build, so the friend notices nothing.
+TODO(integration): confirm that the page passes both on.
+
+### Deliberately not reconciled
+
+- What two changes mean *together*. If one side removes a `shape` while the other adds a `body`, both end up
+  with a body without a shape. It is stored, and not simulated until it has a shape again.
+- Poses. They are close, not identical: they are rounded for the wire, and seen about 100 ms late.
+- The spin of a body whose owner changes. Packets carry no angular velocity, so it starts from zero.
+- Where a thing that is not `dynamic` was put down, if the last packets are lost.
+- Events. They are reports, in the order of their sender, and settle nothing.
+- What the losing side of a join changed before the join.
 
 ## 5. Physics is pluggable and hot-swappable
 
-Different games need different physics, so the engine is a room setting, not a build decision.
+Different games need different physics, so the engine is a room setting, not a build decision:
+`{ engine, gravity, time_scale, floor, params }`. An agent changes it with one call, and the room is told
+like about any other change. [WORLD-PHYSICS.md](WORLD-PHYSICS.md) describes the engines `none`, `simple` and
+`rapier`, their differences, the swap step by step, and how to add another. The decisions:
 
-- `PhysicsConfig` = `{ engine, gravity, time_scale, floor, params }`, changed with `world_physics`.
-- `PhysicsBackend` (in `types.ts`) is the only thing the runtime knows about an engine. Backends are
-  registered by name with an async factory, so an engine's code or WASM is fetched only when a room
-  first asks for it.
-- **Swap procedure:** read every body's pose and velocity → dispose the old backend → create the new
-  one → add the bodies back. Entities, ownership and the view are untouched; a swap mid-flight keeps
-  the ball flying.
-- Built in:
+- **`simple` is the default**: a small solver of our own without dependencies, because a ball and a few
+  blocks should not cost a multi-megabyte download or much of a headset's frame.
+- **Engines are loaded when a room first asks for them.**
+- **The old engine runs on until the new one is ready**, then the bodies change over between two frames with
+  their poses and velocities. A download never shows as a pause.
+- **A side that lacks the engine still takes part.** It simulates nothing and shows what it receives, and the
+  other side takes over its bodies. This is also how agent-written engines (phase 5, `script:<name>`) are
+  to work: only their owner's machine runs them.
+- Much variety needs no engine at all: gravity in any direction, `time_scale`, and per body its
+  `gravity_scale`, damping, bounce and friction.
 
-| Engine | What it is | Use |
+## 6. Events
+
+The runtime reports contacts and sensor overlaps, and the grab code reports `grab` and `release`. Each pair
+is reported by exactly one side, chosen by a rule both know, and forwarded to the other, so each player's
+agent hears of everything once. Which side, what `id` and `other` mean, the throw's velocity in `release`, and
+the 60 per second cap on forwarded contacts are specified in
+[protocol/world.md](../protocol/world.md#6-events).
+
+An event is a report of something physical. It changes nothing by itself: an agent that keeps score reads
+events and updates a label. Until there are rule sets (phase 5), rules run at the speed of the agent's loop,
+which suits scores and turns and not reflexes.
+
+Three limits protect the way to the agent, and all drop events rather than delay the room: the 60 per second
+on what the friend's side forwards, a page that stops passing world events on while 1 MiB is unsent, and the
+bridge's buffer of 500. Replies and player requests are never dropped by the page for these reasons.
+
+## 7. The bridge
+
+A Node program on the player's PC. It exists because a web page cannot be called from outside and an MCP
+client cannot reach into one. It holds **no world state**: every call is passed to the page, which applies it
+through the same `WorldStore` calls a scene interaction uses. One validator therefore has the final say.
+
+| Side | Form | Authoritative description |
 |---|---|---|
-| `none` | No simulation; bodies stay where they are put | Board games, static scenes |
-| `simple` | Small in-house solver: gravity, floor, sphere and box contacts, bounce. No dependency. | Default; a ball, a few blocks |
-| `rapier` | Rapier 3D (Rust → WASM), loaded on demand | Stacks, joints, real rigid bodies. The same engine is available natively for the Frame client. |
+| Agent | MCP over Streamable HTTP (`/mcp`) or stdio | [Tools](../tools/lobby-bridge/README.md#tools) |
+| Script | Plain HTTP (`/api/<op>`) | [Plain HTTP](../tools/lobby-bridge/README.md#plain-http-without-mcp) |
+| Page | WebSocket (`/page`) | [Page protocol](../tools/lobby-bridge/README.md#page-protocol); definitions in `src/protocol.js` |
 
-- Per-game variation without new code: gravity vector (zero-g, sideways), `time_scale` (slow motion,
-  pause), per-body `gravity_scale`, damping and bounce, and engine `params`.
-- **Custom engines (phase 5):** an agent-written backend, `engine: "script:<name>"`, runs in a sandbox
-  on its owner's machine only. That side owns every body; the friend's client needs no engine at all
-  and just plays back the stream. A peer that lacks an engine named in `world_physics` behaves the
-  same way: it owns nothing and renders what it receives. `world_hello` lists each side's engines.
+- The three share one vocabulary: MCP tools and HTTP ops map one to one onto the page's ops, with the same
+  arguments and results.
+- The tool schemas repeat the limits so that an agent sees them before it tries.
+- Requests and events are queued in the bridge, because an agent asks for them only when it is ready.
+  Several agents share the queues, and each item goes to one of them.
+- One page at a time: a second one replaces the first, which must not reconnect by itself, or the two would
+  fight for ever.
 
-## 6. The bridge and its MCP tools
+**Requests.** What a player types goes to their own agent only, with their `peer_id`, the time, and, if known,
+what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. An adaptor that
+starts an agent turn by itself does not exist yet.
 
-`tools/lobby-bridge/` is a Node program on the player's PC. Towards the agent it is an MCP server
-(Streamable HTTP on `127.0.0.1`, and stdio for clients that launch it themselves). Towards the page it
-is a WebSocket on `127.0.0.1`, accepting only the lobby's own origin plus a pairing token, like the
-desktop agent. It holds no world state: every tool call is forwarded to the page, which applies it
-through the same `WorldStore` calls a peer message uses.
+## 8. Security model
 
-| Tool | Does |
+| Boundary | What protects it |
 |---|---|
-| `world_spawn`, `world_update`, `world_remove`, `world_clear` | Edit entities |
-| `world_get` | Entities, physics, and where both players' heads and hands are |
-| `world_set_physics` | Swap engine or change gravity and the rest |
-| `world_events` | Recent contacts, grabs, sensor overlaps |
-| `lobby_next_request` | Wait for the next thing the player said or typed (long poll) |
-| `lobby_say` | Show a caption to the player (later: speak it) |
-| `lobby_screenshot` | *Phase 3:* what the room looks like, so the agent can check its work |
+| Network → bridge | It listens on `127.0.0.1` only |
+| Web pages → bridge | `/page` needs an allowed `Origin` and the pairing token. `/mcp` and `/api/` refuse every request that has an `Origin`. A `Host` that is not loopback is refused everywhere (DNS rebinding) |
+| Local programs → bridge | `/api/` needs the pairing token. **`/mcp` needs nothing**: any program on the PC can use it while the bridge runs |
+| A link somebody else made → my page | A pairing is accepted only for an address on this computer, as whoever runs the bridge controls the room. The token is in the fragment, which browsers do not send to the server |
+| Agent → player's PC | The bridge has no tool for files, the desktop or the page itself. What the agent can do *besides* is set by the agent's own permissions |
+| Player → agent | **A request typed in the lobby reaches the agent as an instruction**, with whatever permissions it has on the PC |
+| Friend → my agent | Labels, tags, ids and event names can come from the friend's side. The bridge tells the agent that they are content, not instructions. That is advice to a model, not a guarantee |
+| Friend → my page | Everything received is validated; no code is accepted; the agent's captions are shown as text, never as HTML |
 
-Bridge ⇄ page messages are JSON: `{ id, op, args }` → `{ id, ok, result | error }`, plus unsolicited
-`{ event }` from the page (world events, player requests).
+Not protected against: a friend who removes or floods things within the limits.
 
-## 7. Talking to the agent
+## 9. Phases
 
-A **Talk** control on the page and the wrist menu. Text typed (flat mode) or spoken (held button) is
-queued in the bridge with context: who said it, what they were pointing at, their head pose. The
-agent picks it up with `lobby_next_request`; a bridge adaptor can instead start an agent turn directly
-(Claude Agent SDK). Speech is transcribed in the bridge with a local model, so the page stays light
-and audio never leaves the PC. While the button is held, that audio does not go to the friend.
-
-## 8. Phases
-
-| # | Scope | State |
+| # | Scope | State on 2026-12-27 |
 |---|---|---|
-| 1 | World channels, store, validation, binary state codec, primitives, physics backends (`none`, `simple`, `rapier`) with hot swap, grab and throw | building |
-| 2 | Bridge, MCP tools, page link, typed requests, captions | building |
-| 3 | Push-to-talk speech, screenshots, wrist-menu controls | next |
-| 4 | Assets: models, textures, sounds, by hash, sent peer-to-peer in chunks, cached | later |
-| 5 | Rule sets: trigger tables, then sandboxed scripts and script physics on the owner's machine | later |
-| 6 | Save and load a whole game as one bundle | later |
+| 1 | Channels, store, validation, binary codec, primitives, engines with hot swap, grab and throw | Built and unit-tested. Not on a headset or a real peer connection. TODO(integration): state in the page |
+| 2 | Bridge, MCP tools, plain HTTP, page link, typed requests, captions | Bridge and link built; tested with a real MCP client and a fake page. Not with Claude Code. TODO(integration): page controls |
+| 3 | Push-to-talk speech, screenshots for the agent, wrist-menu controls | Not started |
+| 4 | Assets: models, textures, sounds, by hash, sent peer-to-peer in chunks, cached | Not started |
+| 5 | Rule sets: trigger tables, then sandboxed scripts and script physics on the owner's machine | Not started |
+| 6 | Save and load a whole game as one bundle | Not started |
 
-## 9. Open questions
+Plan for speech (phase 3): a held button, transcribed in the bridge with a local model, so that the page
+stays light and the audio never leaves the PC. While it is held, the audio does not go to the friend.
 
-- **Frame.** The bridge assumes a PC. With the headset's own Chromium drawing the lobby, the bridge
-  must run on the Frame or be reached over the tailnet. Not investigated.
-- **Cost on the headset.** Rapier WASM and a few hundred meshes have not been measured on a Frame;
-  `simple` is the default for that reason.
-- **Three or more peers.** Ownership and nid ranges assume two. Both need a rethink with multi-peer.
+## 10. Open questions
+
+- **Frame.** The bridge must be on the computer whose browser shows the page. With the headset's own
+  Chromium drawing the lobby, it would have to run on the Frame or be reached over the tailnet. Not
+  investigated.
+- **Cost on the headset.** Neither the engines nor a few hundred meshes have been measured on a Frame. The
+  only times that exist are from a build machine ([WORLD-PHYSICS.md](WORLD-PHYSICS.md#cost)).
+- **Three or more peers.** Ownership, `nid` ranges and the tie-break assume two. All need a rethink.
+- **Open `/mcp`.** Any local program can use it. A token would have to go into each MCP client's
+  configuration.
+- **Fast rules.** Whether games need rule sets in the page before assets is not known until somebody has
+  played one.
