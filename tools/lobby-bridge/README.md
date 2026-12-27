@@ -2,8 +2,9 @@
 
 > **Experimental (outside core v1 milestones):** Part of the [agent world](../../docs/AGENT-WORLD.md).
 > Built on 2026-12-27. Tested with a real MCP SDK client and a fake page, and over plain HTTP with the real page in
-> headless Chromium; **not yet tried with a headset, with Claude Code or another AI agent, with a real speech model**,
-> nor with a page served from GitHub Pages.
+> headless Chromium. On one Windows 11 PC (2026-12-27, reported from there): installed, added to Claude Code and
+> shown as connected, and speech written down by whisper.cpp for a stand-in page. **Not yet tried with a headset,
+> with a real lobby page in a browser on that PC, with a microphone, or with an agent building something.**
 
 This file describes the bridge: options, tools, HTTP, protocol and limits. Step-by-step use, troubleshooting and
 worked examples are in the [guide](../../docs/AGENT-WORLD-GUIDE.md); runnable examples are in

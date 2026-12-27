@@ -124,7 +124,9 @@ On the wrist menu, *Off: turn your agent on on the page*, *Listening… your fri
 
 The bridge does not contain a speech model. It hands each recording to a program or a server that you choose.
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) offers both and runs on your own PC. *The commands below follow
-its documentation. They have not been run for this guide: speech was only tested with a stand-in for the model.*
+its documentation. The build from source below has not been run for this guide. The Windows steps after it were run on
+one Windows 11 PC on 2026-12-27, with a stand-in for the lobby page; a microphone, a browser and a headset were not
+part of that.*
 
 ```sh
 git clone https://github.com/ggml-org/whisper.cpp.git
@@ -146,6 +148,20 @@ node bin/lobby-bridge.js --origin https://<owner>.github.io/vr-lobby/ \
 
 `-nt` leaves out the timestamps and `-np` everything but the text. The program must print the text to standard output.
 Put names with spaces in quotes of their own.
+
+**On Windows without building.** whisper.cpp publishes ready programs, but not with every release: look under its
+releases for one that lists `whisper-bin-x64.zip` (on 2026-12-27 these were the releases named like `b5907`, not the
+ones named like `v1.9.6`). The zip unpacks to a folder `Release` with `whisper-cli.exe` in it. It contains no model
+and no sample recording: download `ggml-base.en.bin` from the address in whisper.cpp's
+`models/download-ggml-model.cmd`. Keep both in folders without spaces, and add to the bridge's command:
+
+```text
+--stt-cmd "D:\lobby\whisper\Release\whisper-cli.exe -m D:\lobby\whisper\ggml-base.en.bin -nt -np -f {file}"
+```
+
+A sentence of three seconds took about one second this way on a desktop processor, without a graphics card. The
+program also writes a few lines about reading the file, which the bridge shows as *Speech command says: …*; they do
+no harm.
 
 **As a server**, which keeps the model loaded and therefore answers sooner. In the folder of whisper.cpp:
 
