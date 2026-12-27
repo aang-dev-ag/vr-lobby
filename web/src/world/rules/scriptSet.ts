@@ -40,6 +40,10 @@ export interface ScriptSetOptions {
   vars: Vars;
   /** The script ran before, in the build of the page that this one replaced. */
   resumed: boolean;
+  /** Loaded as shared: the other page runs it too. */
+  shared: boolean;
+  /** This page's agent loaded it. False in the copy of a friend's shared script. */
+  home: boolean;
   createSandbox: SandboxFactory;
   players: () => unknown;
   drive: (id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>) => boolean;
@@ -261,6 +265,8 @@ export class ScriptSet {
     this.post({
       t: 'init',
       peer_id: store.localPeerId,
+      shared: this.opts.shared,
+      home: this.opts.home,
       vars: Object.fromEntries(vars),
       entities: [...store.entities()],
       physics: store.physics,

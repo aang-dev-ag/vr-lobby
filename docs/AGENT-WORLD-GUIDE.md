@@ -240,6 +240,7 @@ The drawer shows what the agents do in the room:
 | *Your agent took 2 pictures of the room, last at 14:05:12* | It looked at the room. See below |
 | *hoop-game · rules · running* with **Stop** | A rule set of your agent: rules or a script that runs in your page. **Stop** ends it at once. What it built stays. *stopped by an error* means that it failed; ask your agent to look |
 | *Your friend's agent runs: …* | The rule sets on your friend's page, by name. Only they can stop them |
+| *toss · shared by your friend's agent, runs in your page too · running* with **Stop** | Your friend's agent loaded this script as shared, so a copy of it runs in your page as well, which lets the game follow your hands without delay. **Stop** ends the copy in your page only; the game goes on from your friend's page, as it would without sharing. The copy is back when their agent loads the game again or you meet again |
 
 **Pictures.** Your agent can take a picture of the room to check its work: what you see, a view from above and behind the
 seats, or one straight down. In it are the room, what was built, your friend's avatar and, in VR, your hands.
@@ -249,6 +250,12 @@ the agent off.
 
 **Rules** run only while your page is open. If you reload it, the game stops and your agent has to load it again. While
 the tab is hidden, they pause.
+
+**Shared scripts.** A script that your friend's agent loaded as shared also runs in your page, and one that your agent
+shared runs in theirs. It runs in the same closed-off sandbox as your own agent's scripts: it cannot reach the network,
+your files, the page or your agent. It can do in the room what any rule set can (build, move and remove things, show you a
+caption, play a sound), and it uses your PC's processor within the same limits. It is not asked for each time: the
+drawer shows it, and **Stop** ends it.
 
 **Clear world** removes every object, for both of you. It does not stop rule sets, which may then log errors or build
 things again; stop those as well.
@@ -596,6 +603,8 @@ A **rule set** runs inside your player's page. It hears every event and acts wit
 | `name` | Yours to choose, like an entity id. Loading a name again replaces that set, once the new one has passed all checks |
 | `rules` **or** `script` | A [table](#the-table), or [JavaScript](#the-script). Use a table when it can say what you need: it is checked completely when you load it |
 | `vars` | Variables and their first values. At most 64: numbers, `true`/`false`, or text of up to 200 characters. Names are letters, digits and `_`, starting with a letter, and not `id` or `other` |
+| `shared` | `true`: the friend's page runs a copy of the script too. Scripts only; a table with it is refused as `invalid`. See [shared scripts](#shared-scripts) |
+| `save` | Keeps the set as a game on the player's wrist menu, see below |
 
 The answer, and each entry of `sets` in `rules_list`:
 
@@ -606,11 +615,12 @@ The answer, and each entry of `sets` in `rules_list`:
 - `state` is `running`, `stopped` (the player pressed **Stop**: ask before you load it again) or `error`, with a `reason`.
 - `log` holds the last 30 lines: what failed, what was dropped, and what a script logged, each with the seconds since the
   set was loaded. **Look at it once after the players have tried the game.** A rule that fails says so only there.
+- A shared script also has `"shared": true` and `friend_copy`: what became of the [copy on the friend's page](#shared-scripts).
 - `rules_list` also gives `friend`, the names of the friend's running sets. If the friend's agent already keeps the score,
   do not load a second set for the same game: both would count.
 - `rules_unload` ends a set and forgets it. What it built stays.
 
-**Lifetime.** A set runs on your player's page only; the friend sees what it does. It ends when that page is reloaded or
+**Lifetime.** A set runs on your player's page only (a [shared script](#shared-scripts) on both); the friend sees what it does. It ends when that page is reloaded or
 closed, so load it again when an expected set is missing from `rules_list`. An update of the page itself carries sets and
 variables over. While the page is hidden, rules pause.
 
@@ -638,6 +648,7 @@ title, running), and `rules_unload` with `"forget": true` deletes one, loaded or
 | `start` | | | | Once, after loading |
 | `timer` | | | | Tables only: every `every_s` seconds |
 | `tick` | | | | Scripts only: up to 30 times a second |
+| `rules-copy` | | | | The copy of a [shared script](#shared-scripts) on the friend's page runs, or stopped there: `data` `{ name, on }` |
 | A name of your own | As emitted | As emitted | As emitted | A rule set, here or at the friend's, emitted it |
 
 Those of the friend's side are included. With the engine `none` there is no `contact`, `enter` or `leave`. A thing in a
@@ -728,7 +739,9 @@ wants to hear, and stays alive. Everything goes through one object, `world`:
 | `world.entities(tag?)` | A list of copies: all, or those with the tag |
 | `world.players()` | `{ local, remote }` as in `world_get`, or `null` when it is not known yet; `remote` is `null` without a friend. Kept fresh every tick after the first call |
 | `world.physics` | A copy of the physics settings |
-| `world.peerId` | Your player: 0 or 1 |
+| `world.peerId` | Your player: 0 or 1. In the friend's copy of a shared script, the friend |
+| `world.shared` | `true` in both copies of a [shared script](#shared-scripts), otherwise `false` |
+| `world.home` | `true` on the page whose agent loaded the script, `false` in the friend's copy. `true` in a script that is not shared |
 
 | Changing | Resolves to |
 |---|---|
@@ -777,9 +790,78 @@ setInterval(async () => {
 a handler is logged with its line and the script goes on; 20 errors in a row stop it. So does not yielding for 2 seconds,
 as in an endless loop. A loop of its own with `await` in it needs a pause such as `setTimeout`.
 
-**What a script cannot do.** It runs in a [sandbox](AGENT-WORLD.md#the-sandbox): no network, no storage, no imports, no
+**What a script cannot do.** It runs in a [sandbox](AGENT-WORLD.md#the-sandbox), on the friend's page too if it is
+shared: no network, no storage, no imports, no
 `eval`, nothing of the page and nothing of the PC. It cannot take pictures, upload assets or ask you anything; to tell you
 something it can `emit` an event, which you read with `world_events`.
+
+#### Shared scripts
+
+Your player's page learns what the friend's hand does about a quarter of a second after it happened, and what your script
+then does takes as long to get back. For a score that does not matter. For a script that simulates what a player holds
+or throws (a rope, a ball on a string, a bat) it does: the friend feels their own hand lag. Load such a script with
+`"shared": true`, and the friend's page runs a copy of it, so that each page can simulate what its own player does.
+
+- Both copies run the same text, started with the same `vars`, in the same sandbox with the same limits. `world.shared` is
+  `true` in both. `world.home` is `true` in the copy on your player's page and `false` in the friend's. `world.peerId` is
+  the player of the page a copy runs on.
+- **Nothing is kept equal between the copies.** Each has its own `world.vars` and its own variables. Both see the same
+  entities and hear the same events, so two copies that both count, both spawn or both move a thing do it twice.
+- The copies talk with `world.emit`, which reaches both. An event's `data` holds up to 16 numbers, `true`/`false` or texts
+  of up to 200 characters.
+- `rules_list` shows only your copy, with `friend_copy`: `running`, `stopped` (the friend pressed **Stop** on it, or it
+  failed there; the reason is in your set's log) or `none` (no friend is there, or their page has not said that the copy
+  runs: it may be older than shared scripts). Both copies also hear the event `rules-copy` with `data` `{ name, on }` when
+  that changes.
+- The copy ends when you unload or replace the set, when your player stops it or their page closes, and when the friend
+  leaves. A friend who arrives later gets it then, from the beginning with the first `vars`; so does one whose page
+  reloaded.
+
+**The pattern: each copy simulates what its own player holds; the home copy keeps the score.**
+
+```js
+const mine = (peer) => peer === world.peerId;
+// The friend's copy says that it is there, at its start and every two seconds: its player may stop it.
+let heardMs = -Infinity;
+if (world.shared && !world.home) {
+  world.emit('toss-hello');
+  setInterval(() => world.emit('toss-hello'), 2000);
+}
+world.on('toss-hello', () => { heardMs = Date.now(); });
+// Without a copy over there (an older page, a stopped copy, no sharing) the home copy does both players' part.
+const simulates = (peer) => mine(peer) || (world.home && Date.now() - heardMs > 5000);
+
+if (world.home) await world.spawn({ id: 'toss-ball', pos: [0, 1, 1.1], shape: { kind: 'sphere', size: [0.05] }, body: { type: 'kinematic' }, grabbable: true });
+// The friend's copy builds nothing: the entities reach it like any others.
+
+let flying = null;
+world.on('release', ({ id, peer_id, data }) => {
+  if (id === 'toss-ball' && simulates(peer_id)) flying = { pos: world.get(id).pos, vel: [data.vx, data.vy, data.vz] };
+});
+world.on('tick', ({ dt }) => {
+  if (!flying) return;
+  flying.vel[1] -= 9.81 * dt;
+  flying.pos = flying.pos.map((p, i) => p + flying.vel[i] * dt);
+  world.setPose('toss-ball', flying.pos);
+  if (flying.pos[1] > 0.05) return;
+  // Whoever simulated it says where it came down; only the home copy counts.
+  world.emit('toss-landed', { data: { x: flying.pos[0], z: flying.pos[2] } });
+  flying = null;
+});
+world.on('toss-landed', ({ data }) => {
+  if (world.home) world.vars.score += Math.hypot(data.x, data.z + 2) < 0.5 ? 1 : 0;
+});
+```
+
+Rules for writing one:
+
+- Decide for every entity which copy moves it at each moment, and let the other leave it alone, also when tidying up. Two
+  copies that call `setPose` on one thing pull it back and forth.
+- Let the home copy alone build the game, keep the state and decide; send the state to the friend's copy after each change
+  and when it says hello, if it needs it (to refuse a grab, say).
+- Always keep the path on which the home copy does everything: `world.shared` is `false` on a page from before shared
+  scripts, and the friend's copy may be missing or stop at any time.
+- Do not use it for a game that a table or an unshared script runs well: a second copy is a second thing that can fail.
 
 #### Motion and physics of your own
 

@@ -38,6 +38,8 @@ agent or its own rules; everything else arrives as a message.
 | `world_asset_need` | `hash` | Send me this asset (§7) |
 | `world_asset_meta` | `hash`, `size`, `mime` | I have it, and this is what it is (§7) |
 | `world_asset_none` | `hash` | I do not have it (§7) |
+| `world_script` | `name`, `load` (`1..4294967295`), `part` (`0..parts-1`), `parts` (`1..64`), `text` | One part of a shared rule script for the receiver to run a copy of (§8). Optional |
+| `world_script_end` | `name` | The sender no longer runs that shared script: end the copy (§8) |
 
 `rev` (`1..4294967295`) says when a change was made; §5 says which change stands when two cross. The
 `nid` in `world_update` and `world_own` says which entity is meant when an `id` has been used again.
@@ -65,7 +67,9 @@ One of each, as sent:
   { "type": "world_engines", "engines": ["none", "simple"] },
   { "type": "world_asset_need", "hash": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d" },
   { "type": "world_asset_meta", "hash": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d", "size": 2984, "mime": "model/gltf-binary" },
-  { "type": "world_asset_none", "hash": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d" }
+  { "type": "world_asset_none", "hash": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d" },
+  { "type": "world_script", "name": "toss", "load": 71003, "part": 0, "parts": 1, "text": "{\"script\":\"world.log(world.home)\",\"vars\":{\"score\":0}}" },
+  { "type": "world_script_end", "name": "toss" }
 ]
 ```
 
@@ -343,6 +347,7 @@ below have a fixed meaning; a rule set can use any other name (§8).
 | `release` | They let go of it | The entity | | `peer_id`; `data` `{ vx, vy, vz }`, the speed of the throw in m/s |
 | `play`, `stop` | Somebody starts the entity's `sound` from its beginning, or stops it | The entity | | `play` after a join: `data` `{ at_s }`, see below |
 | `rules` | A rule set started or stopped on the sender's side | | | `data` `{ name, on }`: its name (same pattern as `id`) and whether it runs now |
+| `rules-copy` | The sender's copy of the receiver's shared script runs, or stopped there by itself or by its player (§8) | | | `data` `{ name, load, on }`, and with `on: false` a `reason` of up to 200 characters |
 
 - `play` and `stop` are the exception among events: they are requests, made by an agent or a rule set, and each side
   carries them out when it sends or receives one. They change nothing in the entity. So that a side which takes a world over
@@ -465,13 +470,41 @@ and still share a world. This is all that the other side gets to see of them:
 
 | Feature | Crosses to the other side | Never crosses |
 |---|---|---|
-| Rule sets | The changes they make, as `world_spawn`, `world_update`, `world_remove` and `world_physics`; the poses of what they move, on `world-state` (§2, §3); the events they emit; the `rules` event with their names (§6) | Rules, scripts, variables, logs, and captions for the player |
+| Rule sets | The changes they make, as `world_spawn`, `world_update`, `world_remove` and `world_physics`; the poses of what they move, on `world-state` (§2, §3); the events they emit; the `rules` event with their names (§6); of a script loaded as shared, its text and first variables (below) | Rules, scripts that are not shared, variables as they change, logs, and captions for the player |
 | Speech to the agent | Nothing on these channels. On `control`, `voice_state` with `muted` while the player speaks to the agent ([README.md](README.md)); the voice track is silent meanwhile | The recording and the text |
 | Screenshots | Nothing. The other side is not told | The picture |
 | Requests and captions | Nothing | Their text |
 
 A client that wants rule sets of its own needs only the messages above. It must run them on one side, because the two
 worlds are never equal at the same moment, and should send `rules` so that the other player knows.
+
+### Shared scripts
+
+The web client lets an agent load a script as *shared*. The side that loaded it (its home) then asks the other side to
+run a copy, so that each side's copy can simulate what its own player holds. The copies are not synchronised: the script
+is told which copy it is and divides the work itself. Both messages are optional for a client: one that does not know
+them drops them as unknown types, and the script then runs at its home alone.
+
+- The home side sends the script as `parts` messages `world_script` with `part` counting from 0, one after the other.
+  The `text`s, joined in that order, are the JSON text of `{ "script": <text of at most 65 536 bytes of UTF-8>, "vars":
+  { <name>: <number, boolean or text of up to 200 characters>, … at most 64 } }`. A sender cuts the JSON text wherever it
+  likes (the web client between UTF-16 code units), as long as every message keeps to the 16 384 bytes; a receiver joins
+  before it parses. `load` is the same in all parts of one sending and differs from the sender's earlier ones.
+- A receiver starts over at a `part` of 0 and forgets the parts it has when one arrives that is not the next of the same
+  `load` and `parts`. With the last part it ends a copy of that `name` that it runs, checks the script and the variables
+  like those of a local load, and starts the copy; if they are out of range it starts nothing. It holds at most 8 copies
+  and refuses more.
+- `world_script_end` ends the copy of that `name`, and drops parts received for it. The home side sends it when its set
+  stops for any reason or is replaced; a replacement is an end followed by new parts.
+- The home side sends the script when the set is loaded, if the worlds are joined (§4), and again from part 0 with a new
+  `load` whenever a peer's `world_hello` has arrived on a new channel. A receiver ends all copies when the channel closes.
+- A receiver whose copy runs sends the event `rules-copy` with `on: true`; when the copy stops without the home side
+  having ended it (its player stopped it, or it failed) it sends `on: false`. `load` is that of the parts. The home side
+  ignores one whose `load` is not that of its last sending. A copy that was stopped stays so until parts arrive again.
+- The names of copies are a space of their own: a receiver's own set may have the same `name` as a copy it runs, and
+  neither replaces the other.
+- What a copy may do is the receiver's to decide. The web client runs it in the same sandbox and under the same limits as
+  a script of its own agent, and lets its player stop it.
 
 ## 9. Writing another client
 
@@ -486,11 +519,11 @@ correct them here. The web client's modules are free of the DOM and three.js and
 | Replication (§3–§5) | [`worldStore.ts`](../web/src/world/worldStore.ts) | The scenarios in [`worldStore.test.ts`](../web/src/world/worldStore.test.ts); port the seeded random test at its end first, which exchanges random changes, reconnects and reloads and compares the two worlds |
 | Asset chunks and transfer | [`chunkCodec.ts`](../web/src/world/assets/chunkCodec.ts), [`assetTransfer.ts`](../web/src/world/assets/assetTransfer.ts) | `world_asset_chunks` in [test-vectors.json](test-vectors.json); [`assetTransfer.test.ts`](../web/src/world/assets/assetTransfer.test.ts) |
 | Checking assets | [`inspect.ts`](../web/src/world/assets/inspect.ts), [`glb.ts`](../web/src/world/assets/glb.ts), [`sniff.ts`](../web/src/world/assets/sniff.ts) | [`inspect.test.ts`](../web/src/world/assets/inspect.test.ts) |
-| Rule sets, optional | [`rulesHost.ts`](../web/src/world/rules/rulesHost.ts), [`tableRules.ts`](../web/src/world/rules/tableRules.ts) | [`rulesHost.test.ts`](../web/src/world/rules/rulesHost.test.ts); the language is in the [guide](../docs/AGENT-WORLD-GUIDE.md#rules-that-run-in-the-room) |
+| Rule sets, optional | [`rulesHost.ts`](../web/src/world/rules/rulesHost.ts), [`tableRules.ts`](../web/src/world/rules/tableRules.ts), [`sharedScript.ts`](../web/src/world/rules/sharedScript.ts) | [`rulesHost.test.ts`](../web/src/world/rules/rulesHost.test.ts), [`sharedScripts.test.ts`](../web/src/world/rules/sharedScripts.test.ts); the language is in the [guide](../docs/AGENT-WORLD-GUIDE.md#rules-that-run-in-the-room) |
 | Simulation, streaming, events | [`worldRuntime.ts`](../web/src/world/worldRuntime.ts) | [`worldRuntime.test.ts`](../web/src/world/worldRuntime.test.ts) |
 
-The schema cannot express four rules: the length of a quaternion, a capsule's height of at least twice its
-radius, a torus's `tube` of at most its `radius`, and the 16 384 bytes.
+The schema cannot express five rules: the length of a quaternion, a capsule's height of at least twice its
+radius, a torus's `tube` of at most its `radius`, a `world_script`'s `part` below its `parts`, and the 16 384 bytes.
 
 A smallest useful client keeps a map of entities, follows §4 and §5, shows the poses it receives, answers every
 `world_asset_need` with `world_asset_none`, shows the `shape` of what has a `model`, and lists no engine but `none` in its hello. The other side then simulates everything unless the room's engine is

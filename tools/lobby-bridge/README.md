@@ -276,9 +276,9 @@ If the page cannot connect, look at the bridge's output: it names the origin of 
 | `world_upload_asset` | Brings in a model, picture or sound, from a `path` on this computer or as `data_b64` with `mime`, and returns its hash |
 | `world_assets` | Lists the room's assets, what uses them, and whether they are here |
 | `world_play_sound` | Starts an entity's sound on both sides, or stops it (`id`, `stop`) |
-| `rules_load` | Loads a rule set into the page, as a table (`rules`) or a `script`, with `vars`. Its description holds the whole language. With `save` the set is also kept in the player's browser as a game on their wrist menu |
+| `rules_load` | Loads a rule set into the page, as a table (`rules`) or a `script`, with `vars`. Its description holds the whole language. With `shared` a script also runs, as a copy, in the friend's page. With `save` the set is also kept in the player's browser as a game on their wrist menu |
 | `rules_unload` | Ends one (`name`); with `forget` also deletes the saved game of that name |
-| `rules_list` | Lists them with state, variables and log, the names of the friend's, and the saved games |
+| `rules_list` | Lists them with state, variables and log (a shared script also with `friend_copy`), the names of the friend's, and the saved games |
 
 How to use them: [guide](../../docs/AGENT-WORLD-GUIDE.md#for-an-agent-or-its-author).
 
@@ -314,6 +314,10 @@ a call that was cancelled or whose agent was closed.
   take pictures of the room without the shared screens, and upload assets. There is no tool for your desktop or the page
   itself. What *the agent* may do on your PC is up to the agent's own settings, so remember that what you type or say in
   the lobby reaches it as a request from you.
+- **Shared scripts:** an agent can load a script with `"shared": true`, and then a copy of it also runs in your friend's
+  page; in the same way a script that your friend's agent shared runs in yours. Such a copy is in the same sandbox as your
+  own agent's scripts and can do in the room what any rule set can, no more. The AI Agent drawer lists it with a **Stop**
+  button. [What that means](../../docs/AGENT-WORLD.md#12-security-model).
 - **Reading files:** `world_upload_asset` with a `path` makes the bridge read a file, with your rights. It takes only an
   absolute path to a regular file of at most 4 MiB, ending in `.glb`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.mp3`, `.ogg`,
   `.oga`, `.opus` or `.wav`, whose first bytes fit the ending. An error never says what is in a file, but it does say
@@ -388,7 +392,7 @@ page holds at most 8 MiB.
 | `asset_list` | `{}` | `{ assets, total_bytes, limits }`. Each asset: `{ hash, state, used_by, size?, mime?, kind?, received?, problem? }` and its details. `state`: `ready`, `waiting`, `loading`, `missing`, `failed` or `broken` |
 | `play_sound` | `{ id, stop? }` | `{}` |
 | `screenshot` | `{ view?, width? }` | `{ mime, data_b64, width, height, view }` |
-| `rules_load` | `{ name, rules? \| script?, vars?, save?: { title, tag?, assets? } }` | `{ name, kind, state, reason?, vars, log }`, once a script runs or has failed to: up to about 3 s |
+| `rules_load` | `{ name, rules? \| script?, vars?, shared?, save?: { title, tag?, assets? } }` | `{ name, kind, state, reason?, vars, log, shared?, friend_copy? }`, once a script runs or has failed to: up to about 3 s |
 | `rules_unload` | `{ name, forget? }` | `{ unloaded: name }` |
 | `rules_list` | `{}` | `{ sets, friend, saved }` |
 

@@ -1304,6 +1304,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       createSandbox: createFrameSandbox,
       requireAssets: (change) => media.assets.requireKnown(change),
       peerReady: () => peerEngines(store) !== null,
+      send: (msg) => peer?.sendWorld(msg),
       onChange: () => renderAiRules(host),
     });
     if (saved) host.restore(saved);
@@ -2457,7 +2458,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         onWorldOpen: () => world.store.peerOpened(),
         onWorldClose: () => world.store.peerClosed(),
         onWorldMessage: (msg) => {
-          if (!world.media.assets.handleMessage(msg)) world.store.handleMessage(msg);
+          if (!world.media.assets.handleMessage(msg) && !rulesHost.handleMessage(msg)) world.store.handleMessage(msg);
         },
         onAssetsOpen: () => world.media.assets.channelOpened(),
         onAssetsClose: () => world.media.assets.channelClosed(),
@@ -3316,7 +3317,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       },
       talk: { state: agentTalk.state, heldBy: agentTalk.heldBy, indicator: talkIndicator.group.visible },
       screenshots: { ...screenshots },
-      rules: { sets: rulesHost.list(), friend: rulesHost.friendSets() },
+      rules: { sets: rulesHost.list(), friend: rulesHost.friendSets(), copies: rulesHost.copies() },
     },
     /** The world itself, for reading and driving it from automated tests. */
     worldStore: world.store,

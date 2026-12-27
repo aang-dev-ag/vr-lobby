@@ -108,4 +108,20 @@ describe('saved games', () => {
     await games.toggle('nothing');
     expect(setup('not json').games.list()).toEqual([]);
   });
+
+  it('keeps that a script is shared, so that the game is shared again when started from the menu', async () => {
+    const first = setup();
+    await first.games.load({ ...golf, shared: true });
+    expect(first.sets.get('golf')).toEqual({ name: 'golf', script: 'world.say("hi")', vars: { score: 0 }, shared: true });
+    const next = setup(first.storage.get(SAVED_GAMES_KEY));
+    await next.games.toggle('golf');
+    expect(next.sets.get('golf')).toEqual({ name: 'golf', script: 'world.say("hi")', vars: { score: 0 }, shared: true });
+
+    // Saved without it, or by a page from before: not shared.
+    const plain = setup();
+    await plain.games.load({ ...golf, shared: false });
+    const later = setup(plain.storage.get(SAVED_GAMES_KEY));
+    await later.games.toggle('golf');
+    expect(later.sets.get('golf')).toEqual({ name: 'golf', script: 'world.say("hi")', vars: { score: 0 } });
+  });
 });

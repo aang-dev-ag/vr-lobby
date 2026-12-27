@@ -36,7 +36,7 @@ const rule = z.strictObject({
     .describe('Actions, carried out in order. Each is an object with one key, such as {"add":{"score":1}}.'),
 });
 
-const LOAD_DESCRIPTION = `Loads a rule set: rules that run inside the player's page and react within a frame, so that you need not poll world_events. Use it for scores, goals, turns, timers, respawning and custom motion. Give either "rules" (a table, for most games) or "script" (JavaScript, for motion and logic a table cannot express). Both players see what a set does; it runs only on your player's page and is gone when that page reloads. Loading a name again replaces that set. At most 8 sets, each at most 200 calls a second (more are dropped and logged). Spawn the entities first, then load the rules.
+const LOAD_DESCRIPTION = `Loads a rule set: rules that run inside the player's page and react within a frame, so that you need not poll world_events. Use it for scores, goals, turns, timers, respawning and custom motion. Give either "rules" (a table, for most games) or "script" (JavaScript, for motion and logic a table cannot express). Both players see what a set does; it runs only on your player's page (a script with "shared" also on the friend's, see SHARED SCRIPTS) and is gone when that page reloads. Loading a name again replaces that set. At most 8 sets, each at most 200 calls a second (more are dropped and logged). Spawn the entities first, then load the rules.
 
 EVENTS (both kinds): "contact" (two bodies begin to touch; id, other), "enter" and "leave" (id is the sensor, other what went in or out), "grab" and "release" (id, peer_id), "start" (once, after loading), and any name of your own that a set emits. With the physics engine "none" there are no contact, enter or leave. A thing in a player's hand also enters sensors: keep track of grab and release if that must not count.
 
@@ -56,7 +56,7 @@ Example 2, a countdown that starts when the button is picked up:
 
 SCRIPT: plain JavaScript (at most 64 KiB, await works at the top level) in a sandbox without network, storage, DOM, eval or imports; it has Math, timers and the object world:
 world.on(event, fn) with fn({name, id, other, peer_id, data}); "start" gives {resumed}: true when the page has just updated itself and the script starts over with its vars; "tick" gives {dt, time} in seconds, at most 30 times a second. Returns a function that removes the handler.
-world.get(id), world.entities(tag?): copies of entities as they are now, at once. world.players(): {local, remote} as in world_get, remote may be null. world.physics, world.peerId.
+world.get(id), world.entities(tag?): copies of entities as they are now, at once. world.players(): {local, remote} as in world_get, remote may be null. world.physics, world.peerId. world.shared and world.home: see SHARED SCRIPTS; false and true in a script that is not shared.
 await world.spawn(spec) and world.update(id, patch) give the entity, world.setPhysics(config) the physics, world.remove(id) true. They reject with an error that has code and message.
 world.setPose(id, [x,y,z], [x,y,z,w]?): moves a body of type "kinematic", or an entity without a body, smoothly; call it on each tick for motion of your own. It does not count towards the 200 calls. Ignored while a player holds the thing, and for dynamic and fixed bodies (use update with linvel).
 world.say(text), world.emit(name, {id, other, data}?), world.play(id), world.stop(id).
@@ -67,9 +67,11 @@ Example 3, a platform that goes up and down (kinematic body "lift"):
 Example 4, a ball that speeds up with every hit:
 {"name":"faster","vars":{"hits":0},"script":"world.on('contact', async ({ id, other }) => {\\n  if (id !== 'ball' && other !== 'ball') return;\\n  world.vars.hits++;\\n  await world.update('counter', { label: { text: world.vars.hits + ' hits' } });\\n  await world.update('ball', { linvel: [0, 2 + 0.2 * world.vars.hits, 0] });\\n});"}
 
+SHARED SCRIPTS: with "shared": true (scripts only) the friend's page runs a copy of the script too, in the same sandbox with the same limits, started with the same "vars". Use it when the script simulates what a player holds or throws: your page hears of the friend's hand about a quarter of a second late, their own page does not. In both copies world.shared is true; world.home is true on your player's page and false in the friend's copy; world.peerId is the player of the page the copy runs on. Nothing is kept equal between the two: each has its own world.vars and both see the same entities, so write one script that asks world.home. The pattern: each copy simulates only what its own player (world.peerId) holds, and leaves the other player's things alone; the home copy alone builds the game (the friend's copy waits for the entities to arrive), keeps the score and decides; the copies talk with world.emit, which reaches both (an event's data holds up to 16 numbers, true/false or texts of up to 200 characters). The friend's page may be too old to run a copy, its player may stop the copy, and a friend may arrive later (the copy then starts from the beginning): have the friend's copy emit a hello on "start" and now and then, and let the home copy do everything itself until it hears one and again when they stop. rules_list shows "friend_copy" for a shared set: "running", "stopped" (their player stopped it, or it failed; the reason is in the log) or "none" (no friend, or their page has not said that it runs). Both copies also get the event "rules-copy" with data {name, on} when the friend's copy starts running or stops.
+
 SAVING A GAME: with "save" the set is also kept in the player's browser as a game of theirs, with a button on their wrist menu that starts and stops it without you, also after the page was reloaded. Give it only when the player asks to keep a game, and make the set build the whole game itself (spawn everything in the script, or in a "start" rule), since a saved game starts in an empty room. "tag": give every entity of the game this tag, and stopping the game removes them. "assets": the hashes its entities use, which are stored with it. At most 6 games; saving under the same name replaces.
 
-Returns {name, kind, state, vars, log}. Look at rules_list after a while: what went wrong later is in the log.`;
+Returns {name, kind, state, vars, log}, and for a shared script {shared, friend_copy}. Look at rules_list after a while: what went wrong later is in the log.`;
 
 /**
  * @param {import('@modelcontextprotocol/sdk/server/mcp.js').McpServer} server
@@ -91,6 +93,10 @@ export function registerRulesTools(server, { page, reply }) {
           .record(z.string(), scalar)
           .optional()
           .describe('Variables and their first values, such as {"score":0}. Names: letters, digits and _, starting with a letter; not "id" or "other".'),
+        shared: z
+          .boolean()
+          .optional()
+          .describe('Scripts only: the friend\'s page runs a copy of the script too. See SHARED SCRIPTS. Default false.'),
         save: z
           .strictObject({
             title: z.string().min(1).max(28).describe('What the player reads on the wrist menu.'),
@@ -129,7 +135,8 @@ export function registerRulesTools(server, { page, reply }) {
         'Returns {sets, friend, saved}. Each of sets has name, kind ("table" or "script"), state, vars as they are now, and log: the last ' +
         '30 lines of what it logged and what failed, with the seconds since it was loaded. state is "running", "stopped" (the ' +
         'player stopped it: ask before you load it again) or "error", with a reason. friend names the sets that the other ' +
-        'player\'s agent runs; you cannot see into those. saved lists the games kept on the player\'s wrist menu (see "save" in ' +
+        'player\'s agent runs; you cannot see into those, also when one is a shared script of which your player\'s page runs a copy. A shared ' +
+        'script of yours also has shared: true and friend_copy: "none", "running" or "stopped" (see rules_load). saved lists the games kept on the player\'s wrist menu (see "save" in ' +
         'rules_load): name, title and whether each is running.',
       inputSchema: z.strictObject({}),
       annotations: { readOnlyHint: true, openWorldHint: false },

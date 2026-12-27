@@ -140,6 +140,22 @@ export type WorldAssetMessage =
 
 // --- End of assets. ---
 
+/** A shared script is sent in at most this many `world_script` messages (protocol/world.md §8). */
+export const WORLD_SCRIPT_MAX_PARTS = 64;
+
+/**
+ * On the `world` channel, at any time after the hello. They change nothing in the world: they give
+ * the other side a copy of a rule script to run (rules/sharedScript.ts), and take it back.
+ */
+export type WorldScriptMessage =
+  /**
+   * Part `part` (from 0) of `parts` of what the set `name` is. The parts of one `load` follow each
+   * other; their `text`s, joined, are JSON: `{ script, vars }`. The last part starts the copy.
+   */
+  | { type: 'world_script'; name: string; load: number; part: number; parts: number; text: string }
+  /** The sender no longer runs `name`: end the copy. */
+  | { type: 'world_script_end'; name: string };
+
 export type ShapeKind = 'box' | 'sphere' | 'cylinder' | 'capsule' | 'cone' | 'torus';
 
 /**
@@ -317,7 +333,8 @@ export type WorldMessage =
    * all). Replaces the list from the hello; the receiver simulates what the sender no longer can.
    */
   | { type: 'world_engines'; engines: string[] }
-  | WorldAssetMessage;
+  | WorldAssetMessage
+  | WorldScriptMessage;
 
 /** One body in a `world-state` packet. */
 export interface BodyState {
