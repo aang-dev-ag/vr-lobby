@@ -326,6 +326,24 @@ export function launchHelper(): void {
   window.setTimeout(() => frame.remove(), 3000);
 }
 
+/** How long a launched helper gets: the browser's "Open?" prompt plus PowerShell's slow start. */
+export const HELPER_START_TIMEOUT_MS = 20_000;
+
+/** Probes until a helper answers (true), or `timeoutMs` passes or `cancelled` says stop (false). */
+export async function waitForHelper(
+  probe: () => Promise<boolean>,
+  timeoutMs = HELPER_START_TIMEOUT_MS,
+  cancelled: () => boolean = () => false,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (!cancelled()) {
+    if (await probe()) return true;
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return false;
+}
+
 /**
  * Pairs the installer template with the page it is downloaded from: the helper then accepts
  * this exact origin without a token (a browser cannot forge its origin to the helper).
