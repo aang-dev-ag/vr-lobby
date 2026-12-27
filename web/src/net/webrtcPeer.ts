@@ -1,3 +1,4 @@
+import { DEFAULT_SCREEN_LIMITS, encodingFor, type ScreenLimits } from '../screen/shareQuality.ts';
 import {
   PROTOCOL_VERSION,
   decodeAvatarPacket,
@@ -30,6 +31,10 @@ export interface PeerTelemetry {
   videoRxKbps: number | null;
   videoTxKbps: number | null;
   videoCodec: string;
+  /** Received shared-screen size, and average time to decode one frame of it. */
+  videoWidth: number | null;
+  videoHeight: number | null;
+  videoDecodeMs: number | null;
 }
 
 export interface WebRTCPeerCallbacks {
@@ -91,7 +96,8 @@ function preferH264OnTransceiver(transceiver: RTCRtpTransceiver): void {
  * - Host (peer_id=0) is WebRTC offerer and opens both DataChannels ('avatar', 'control').
  * - Guest (peer_id=1) is answerer.
  * - Voice track: 48 kHz mono Opus.
- * - Screen share: dynamic video-only track, H.264 preferred, 'detail', 'maintain-resolution', 6 Mbps @ 30 fps.
+ * - Screen share: dynamic video-only track, H.264 preferred, 'detail', 'maintain-resolution', sized to what the
+ *   viewer asked for (`screen_limits`; at most 1080p, 6 Mbps @ 30 fps).
  */
 export class WebRTCPeer {
   readonly role: SignalingRole;
@@ -111,6 +117,8 @@ export class WebRTCPeer {
   private localVoiceTrack: MediaStreamTrack | null = null;
   private localScreenTrack: MediaStreamTrack | null = null;
   private remoteScreenTrack: MediaStreamTrack | null = null;
+  private screenLimits: ScreenLimits = DEFAULT_SCREEN_LIMITS;
+  private appliedTuning = '';
   private makingOffer = false;
   private ignoreOffer = false;
 
@@ -124,6 +132,8 @@ export class WebRTCPeer {
   private lastRxCount = 0;
   private lastVideoRxBytes = 0;
   private lastVideoTxBytes = 0;
+  private lastFramesDecoded = 0;
+  private lastDecodeSec = 0;
   private lastVideoSampleMs = performance.now();
   private txPps = 0;
   private rxPps = 0;
@@ -290,15 +300,37 @@ export class WebRTCPeer {
     await this.renegotiate();
   }
 
+  /** What the friend can take of our screen. */
+  setScreenLimits(limits: ScreenLimits): void {
+    this.screenLimits = limits;
+    this.refreshScreenTuning();
+  }
+
+  /** Re-fits the encoder when the limits or the shared window's size changed; cheap to call often. */
+  refreshScreenTuning(): void {
+    if (this.screenSender && this.localScreenTrack && this.tuningKey() !== this.appliedTuning) {
+      void this.tuneScreenSender(this.screenSender);
+    }
+  }
+
+  private screenEncoding(): ReturnType<typeof encodingFor> {
+    const { width = 0, height = 0 } = this.localScreenTrack?.getSettings() ?? {};
+    return encodingFor(width, height, this.screenLimits);
+  }
+
+  private tuningKey(): string {
+    return JSON.stringify(this.screenEncoding());
+  }
+
   private async tuneScreenSender(sender: RTCRtpSender): Promise<void> {
+    this.appliedTuning = this.tuningKey();
     try {
       const params = sender.getParameters();
       params.degradationPreference = 'maintain-resolution';
       if (!params.encodings || params.encodings.length === 0) {
         params.encodings = [{}];
       }
-      params.encodings[0].maxBitrate = 6_000_000;
-      params.encodings[0].maxFramerate = 30;
+      Object.assign(params.encodings[0], this.screenEncoding());
       await sender.setParameters(params);
     } catch (err) {
       console.warn('[WebRTCPeer] Unable to apply full screen-share sender tuning:', err);
@@ -604,6 +636,9 @@ export class WebRTCPeer {
       videoRxKbps: null,
       videoTxKbps: null,
       videoCodec: '—',
+      videoWidth: null,
+      videoHeight: null,
+      videoDecodeMs: null,
     };
 
     if (!this.pc) return base;
@@ -645,6 +680,14 @@ export class WebRTCPeer {
             this.lastVideoRxBytes = report.bytesReceived;
           }
           if (typeof report.codecId === 'string') base.videoCodec = codecMap.get(report.codecId) ?? 'video';
+          if (typeof report.frameWidth === 'number') base.videoWidth = report.frameWidth;
+          if (typeof report.frameHeight === 'number') base.videoHeight = report.frameHeight;
+          if (typeof report.totalDecodeTime === 'number' && typeof report.framesDecoded === 'number') {
+            const frames = report.framesDecoded - this.lastFramesDecoded;
+            if (frames > 0) base.videoDecodeMs = ((report.totalDecodeTime - this.lastDecodeSec) * 1000) / frames;
+            this.lastFramesDecoded = report.framesDecoded;
+            this.lastDecodeSec = report.totalDecodeTime;
+          }
         }
         if (report.type === 'outbound-rtp' && report.kind === 'video') {
           if (typeof report.bytesSent === 'number') {

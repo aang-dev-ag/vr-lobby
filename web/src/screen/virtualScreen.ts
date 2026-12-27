@@ -65,8 +65,9 @@ export class VirtualScreen {
   private frameDirty = false;
   private rvfcHandle: number | null = null;
   private xrLayer: WebXRQuadLayerLike | null = null;
-  private uploadCanvas: HTMLCanvasElement;
-  private uploadCtx: CanvasRenderingContext2D | null;
+  /** Holds a video frame whose size differs from the layer's, for scaling it on the GPU. */
+  private blit: { gl: WebGL2RenderingContext; tex: WebGLTexture; read: WebGLFramebuffer; draw: WebGLFramebuffer } | null =
+    null;
   private usingUnderlay = false;
   private sourceWidth = 1920;
   private sourceHeight = 1080;
@@ -89,11 +90,6 @@ export class VirtualScreen {
     this.video.playsInline = true;
     this.video.autoplay = true;
     this.video.crossOrigin = 'anonymous';
-
-    this.uploadCanvas = document.createElement('canvas');
-    this.uploadCanvas.width = 640;
-    this.uploadCanvas.height = 360;
-    this.uploadCtx = this.uploadCanvas.getContext('2d');
 
     // Placeholder canvas texture when idle.
     const canvas = document.createElement('canvas');
@@ -421,13 +417,8 @@ export class VirtualScreen {
       gl.bindTexture(gl.TEXTURE_2D, target);
       if (this.video.videoWidth === targetW && this.video.videoHeight === targetH) {
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.video);
-      } else if (this.uploadCtx) {
-        if (this.uploadCanvas.width !== targetW || this.uploadCanvas.height !== targetH) {
-          this.uploadCanvas.width = targetW;
-          this.uploadCanvas.height = targetH;
-        }
-        this.uploadCtx.drawImage(this.video, 0, 0, targetW, targetH);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this.uploadCanvas);
+      } else {
+        this.blitVideo(gl, target, targetW, targetH);
       }
     } finally {
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, prevFlipY);
@@ -435,8 +426,41 @@ export class VirtualScreen {
     }
   }
 
+  /** Upload at the video's own size, then let the GPU scale it into the layer. */
+  private blitVideo(gl: WebGL2RenderingContext, target: WebGLTexture, targetW: number, targetH: number): void {
+    if (this.blit?.gl !== gl || !gl.isTexture(this.blit.tex)) {
+      this.blit = { gl, tex: gl.createTexture(), read: gl.createFramebuffer(), draw: gl.createFramebuffer() };
+    }
+    const { tex, read, draw } = this.blit;
+    const prevRead = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const prevDraw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const scissor = gl.isEnabled(gl.SCISSOR_TEST);
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, this.video);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
+      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
+      gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, target, 0);
+      gl.disable(gl.SCISSOR_TEST);
+      const { videoWidth: w, videoHeight: h } = this.video;
+      gl.blitFramebuffer(0, 0, w, h, 0, 0, targetW, targetH, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+    } finally {
+      if (scissor) gl.enable(gl.SCISSOR_TEST);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prevRead);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, prevDraw);
+    }
+  }
+
   dispose(): void {
     this.cancelRvfc();
+    if (this.blit) {
+      const { gl, tex, read, draw } = this.blit;
+      gl.deleteTexture(tex);
+      gl.deleteFramebuffer(read);
+      gl.deleteFramebuffer(draw);
+      this.blit = null;
+    }
     this.video.srcObject = null;
     this.videoTex?.dispose();
     this.hintTex.dispose();

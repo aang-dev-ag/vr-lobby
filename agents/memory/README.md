@@ -7,6 +7,7 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 |---|---|
 | [project-state.md](project-state.md) | Starting any task: what exists, what does not, what is unverified |
 | [steam-frame-visuals.md](steam-frame-visuals.md) | Touching rendering in `web/`, or writing the native renderer (M2) |
+| [screen-share-cost.md](screen-share-cost.md) | A shared screen slows the viewer down, or touching video quality |
 | [testing-web-rendering.md](testing-web-rendering.md) | Checking a visual or WebXR change without a headset |
 
 ## Rules

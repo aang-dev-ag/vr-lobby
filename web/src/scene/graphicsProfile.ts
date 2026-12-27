@@ -10,12 +10,14 @@ export interface GraphicsProfile {
   readonly eyeWidthPx: number | null;
   /** Draw costly skies once into a cube map (still picture) instead of per pixel every frame. */
   readonly bakeSkies: boolean;
+  /** Where the friend's shared screen starts in SHARE_TIERS; it steps down by itself if needed. */
+  readonly shareTier: number;
 }
 
 export const GRAPHICS_PROFILES: Record<GraphicsProfileId, GraphicsProfile> = {
-  full: { id: 'full', eyeWidthPx: null, bakeSkies: false },
+  full: { id: 'full', eyeWidthPx: null, bakeSkies: false, shareTier: 0 },
   // 1728 is Valve's per-eye baseline for the Frame; its browser was measured defaulting to 1440.
-  'steam-frame': { id: 'steam-frame', eyeWidthPx: 1728, bakeSkies: true },
+  'steam-frame': { id: 'steam-frame', eyeWidthPx: 1728, bakeSkies: true, shareTier: 1 },
 };
 
 /**

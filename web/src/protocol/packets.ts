@@ -123,6 +123,13 @@ export type ControlMessage =
       label?: string;
     }
   | {
+      /** The most shared-screen video the sender wants to receive; sent again while a share runs. */
+      type: 'screen_limits';
+      peer_id: number;
+      max_pixels: number;
+      max_fps: number;
+    }
+  | {
       type: 'voice_state';
       peer_id: number;
       muted: boolean;
@@ -467,6 +474,16 @@ export function isControlMessage(value: unknown): value is ControlMessage {
         typeof v.sharing === 'boolean' &&
         typeof v.width === 'number' &&
         typeof v.height === 'number'
+      );
+    case 'screen_limits':
+      return (
+        isPeerId(v.peer_id) &&
+        Number.isInteger(v.max_pixels) &&
+        (v.max_pixels as number) >= 64_000 &&
+        (v.max_pixels as number) <= 16_000_000 &&
+        Number.isInteger(v.max_fps) &&
+        (v.max_fps as number) >= 1 &&
+        (v.max_fps as number) <= 120
       );
     case 'voice_state':
       return typeof v.peer_id === 'number' && typeof v.muted === 'boolean';

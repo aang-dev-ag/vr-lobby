@@ -140,6 +140,7 @@
         { "$ref": "#/$defs/ControlPeerInfo" },
         { "$ref": "#/$defs/ControlLayoutChange" },
         { "$ref": "#/$defs/ControlBackdropChange" },
+        { "$ref": "#/$defs/ControlScreenLimits" },
         { "$ref": "#/$defs/ControlScreenState" },
         { "$ref": "#/$defs/ControlVoiceState" },
         { "$ref": "#/$defs/ControlPointer" },
@@ -191,6 +192,17 @@
         "width": { "type": "integer", "minimum": 0, "maximum": 16384 },
         "height": { "type": "integer", "minimum": 0, "maximum": 16384 },
         "label": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "ControlScreenLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "max_pixels", "max_fps"],
+      "properties": {
+        "type": { "const": "screen_limits" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "max_pixels": { "type": "integer", "minimum": 64000, "maximum": 16000000 },
+        "max_fps": { "type": "integer", "minimum": 1, "maximum": 120 }
       }
     },
     "ControlVoiceState": {
