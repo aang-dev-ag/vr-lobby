@@ -9,6 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { WebSocket } from 'ws';
 import { startBridge } from '../src/bridge.js';
+import { createTranscriber } from '../src/transcribe.js';
 import { readChangeAction, readPermissionAnswer, readUiInput } from '../src/protocol.js';
 
 const ORIGIN = 'http://localhost:5173';
@@ -58,14 +59,14 @@ async function until(ready, what) {
   }
 }
 
-/** @param {{ command?: string, flags?: string, workspaceDir?: string, acp?: object }} [opts] */
-async function hosting({ flags = '--http', command = `"${process.execPath}" "${MOCK}" ${flags}`, workspaceDir, acp = {} } = {}) {
+/** @param {{ command?: string, flags?: string, workspaceDir?: string, acp?: object, transcriber?: import('../src/transcribe.js').Transcriber }} [opts] */
+async function hosting({ flags = '--http', command = `"${process.execPath}" "${MOCK}" ${flags}`, workspaceDir, acp = {}, transcriber } = {}) {
   const dir = workspaceDir ?? join(mkdtempSync(join(tmpdir(), 'acp-bridge-')), 'agent');
   if (!workspaceDir) temps.push(join(dir, '..'));
   /** @type {string[]} */
   const logs = [];
   const bridge = await startBridge({
-    port: 0, origins: [ORIGIN], token: TOKEN, requestTimeoutMs: 1000, log: (line) => logs.push(line),
+    port: 0, origins: [ORIGIN], token: TOKEN, requestTimeoutMs: 1000, log: (line) => logs.push(line), transcriber,
     // The mock agent does nothing when the test runner starts it as if it were a test (see there).
     acp: { command, name: 'Mock', workspaceDir: dir, killGraceMs: 300, stripEnv: ['NODE_TEST_CONTEXT'], ...acp },
   });
@@ -167,6 +168,8 @@ test('a request becomes a turn: pieces, the whole answer, a line in the conversa
     { from: 'agent', text: 'hello from the agent', agent: ACP },
   ]);
   await until(() => page.frames.some((f) => f.op === 'say'), 'the caption');
+  // The page leaves out the caption of an answer it shows already, so it has to know the answer first.
+  assert.ok(page.frames.findIndex((f) => f.event === 'agent_reply' && f.done) < page.frames.findIndex((f) => f.op === 'say'));
   assert.deepEqual(page.frames.filter((f) => f.op).map((f) => [f.op, f.args]), [['say', { text: 'hello from the agent', agent: ACP }]]);
 
   // The first prompt is introduced, later ones are not; what the player pointed at goes along.
@@ -473,8 +476,7 @@ test('an agent that cannot be started is a status, not the end of the bridge', a
   assert.match(error.message, /was not found/);
   assert.ok(logs.some((line) => line.includes('was not found')));
   page.ask('hello');
-  await until(() => page.chat().length === 1, 'the request');
-  assert.equal(page.chat()[0].undelivered, true);
+  await until(() => page.chat()[0]?.undelivered, 'the request to be given up');
   // The tools go on working for others.
   const res = /** @type {any} */ (await (await otherAgent(bridge)).callTool({ name: 'world_get', arguments: {} }));
   assert.notEqual(res.isError, true);
@@ -491,8 +493,23 @@ test('a workspace that cannot be made is a status as well', async () => {
   page.send({ event: 'agent_cancel' });
   page.send({ event: 'ui_input', revision: 0, widget: 'a', node: 'b' });
   page.ask('hello');
-  await until(() => page.chat().length === 1, 'the request');
-  assert.equal(page.chat()[0].undelivered, true);
+  await until(() => page.chat()[0]?.undelivered, 'the request to be given up');
+  assert.equal(page.last('agent').agent.error.code, 'workspace');
+
+  // Every Restart is answered, also when all is as it was.
+  for (let i = 0; i < 2; i++) {
+    const told = page.of('agent').length;
+    page.send({ event: 'agent_restart' });
+    await until(() => page.of('agent').length > told, 'an answer to Restart');
+    assert.equal(page.last('agent').agent.error.code, 'workspace');
+  }
+
+  // Once what is in the way is gone, the agent and its panel come up without a restart of the bridge.
+  rmSync(join(base, 'file'));
+  page.send({ event: 'agent_restart' });
+  await page.idle();
+  await page.turn(`write:ui/widgets/timer.json:${TIMER}`);
+  assert.equal(page.last('ui').panel.widgets[0].id, 'timer');
 });
 
 test('close() ends the agent, also in the middle of a turn', async () => {
@@ -524,11 +541,241 @@ test('a panel and its timer outlive the bridge', async () => {
   assert.equal(again.last('agent_change').change.label, 'Added the timer widget');
 });
 
+/** @param {Awaited<ReturnType<typeof openPage>>} page */
+const statuses = (page) => page.of('agent').map((f) => f.agent.status);
+
+test('Restart: a new process with the panel, state and change of the old, and an address of its own', async () => {
+  const { bridge, dir } = await hosting({ flags: '--http --stubborn' });
+  const page = await openPage(bridge);
+  await page.idle();
+  const pid = Number((await page.turn('pid')).text);
+  const leftBehind = Number((await page.turn('offspring')).text);
+  const oldAddress = new URL(JSON.parse((await page.turn('session')).text).mcpServers[0].url).search;
+  await page.turn('mcp:ui_check');
+  assert.equal(page.last('agents').agents[0].client, 'acp-mock-agent');
+  await page.turn(`write:ui/widgets/timer.json:${TIMER}`);
+  page.press('timer', 'start');
+  await until(() => page.last('ui').state['timer.running'], 'the timer to run');
+  const change = page.last('agent_change').change;
+  assert.equal(change.label, 'Added the timer widget');
+
+  // While it is well, the frame changes nothing: the page is only told how things are.
+  const told = page.of('agent').length;
+  page.send({ event: 'agent_restart' });
+  await until(() => page.of('agent').length > told, 'the status again');
+  assert.equal(page.status(), 'idle');
+  assert.ok(isRunning(pid));
+
+  const uiFrames = page.of('ui').filter((f) => 'panel' in f).length;
+  process.kill(pid, 'SIGKILL');
+  await until(() => page.status() === 'error', 'the error');
+  const seen = statuses(page).length;
+  // Pressed twice: one new process, not two.
+  page.send({ event: 'agent_restart' });
+  page.send({ event: 'agent_restart' });
+  await until(() => statuses(page).slice(seen).filter((s) => s === 'starting').length >= 2, 'an answer to each');
+  await page.idle();
+  assert.deepEqual([...new Set(statuses(page).slice(seen))], ['starting', 'idle']);
+  assert.ok(!('error' in page.last('agent').agent));
+  if (process.platform !== 'win32') await until(() => !isRunning(leftBehind) || /\) [ZX] /.test(readFileSync(`/proc/${leftBehind}/stat`, 'utf8')), 'what the old process started to be gone');
+  assert.equal(page.last('ui').state['timer.running'], true);
+  assert.equal(page.of('ui').filter((f) => 'panel' in f).length, uiFrames, 'the panel was not touched');
+  assert.deepEqual(page.last('agent_change').change, change);
+
+  // The old address is a stranger's now, the new one the agent's.
+  assert.equal(page.last('agents').agents.length, 1);
+  const stranger = await otherAgent(bridge, oldAddress);
+  assert.ok(!(await stranger.listTools()).tools.some((tool) => tool.name.startsWith('ui_')));
+  const again = await page.turn('pid\nmcptools\nsession');
+  assert.ok(!again.text.startsWith(String(pid)));
+  assert.match(again.text, /ui_check/);
+  assert.ok(!again.text.includes(oldAddress));
+  assert.ok(existsSync(join(dir, 'ui', 'widgets', 'timer.json')));
+  // Numbers go on: the page tells turns apart by them.
+  assert.equal(again.turn, 6);
+});
+
+test('a request to an agent whose process is gone starts it again and is its first prompt', async () => {
+  const { bridge } = await hosting();
+  const page = await openPage(bridge);
+  await page.idle();
+  await page.turn('say:hello');
+  page.ask('crash');
+  await until(() => page.status() === 'error', 'the crash');
+  assert.equal(page.last('agent').agent.error.code, 'exited');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(page.status(), 'error', 'it does not come back by itself');
+
+  const lines = page.chat().length;
+  page.ask('echo');
+  await until(() => page.chat().length > lines, 'the line of the request');
+  assert.deepEqual(page.chat()[lines], { from: 'player', text: 'echo' }, 'neither taken nor given up yet');
+  page.ask('say:me too'); // While it starts it is not ready for anybody.
+  await until(() => page.of('agent_reply').some((f) => f.done && f.turn === 3), 'the answer');
+  await page.idle();
+  assert.match(page.last('agent_reply').text, /^You are hosted in a VR lobby[^]*The player's first request:\n\necho$/);
+  assert.deepEqual(page.chat()[lines], { from: 'player', text: 'echo', taken_by: ACP });
+  assert.deepEqual(page.chat()[lines + 1], { from: 'player', text: 'say:me too', agent: ACP, undelivered: true });
+});
+
+test('a restart that fails twice in a minute is not tried again by a request, only by Restart', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'acp-bridge-'));
+  temps.push(base);
+  const broken = join(base, 'broken');
+  const { bridge, logs } = await hosting({ flags: `--http --fail-while "${broken}"` });
+  const page = await openPage(bridge);
+  await page.idle();
+  writeFileSync(broken, '');
+  page.ask('crash');
+  await until(() => page.status() === 'error', 'the crash');
+  const attempts = () => logs.filter((l) => l === 'Starting Mock again.').length;
+  /** @param {number} n */
+  const refused = async (n) => {
+    page.ask(`say:${n}`);
+    await until(() => page.chat().some((m) => m.text === `say:${n}` && m.undelivered), `request ${n} to be given up`);
+    assert.equal(page.status(), 'error');
+    assert.match(page.last('agent').agent.error.message, /exit code 4.*not today/);
+  };
+  await refused(1);
+  assert.deepEqual(page.chat().at(-1), { from: 'player', text: 'say:1', agent: ACP, undelivered: true });
+  await refused(2);
+  assert.equal(attempts(), 2);
+  await refused(3);
+  assert.equal(attempts(), 2, 'the third request does not start it');
+
+  const seen = statuses(page).length;
+  page.send({ event: 'agent_restart' });
+  await until(() => statuses(page).slice(seen).includes('error'), 'the third failure');
+  assert.equal(attempts(), 3);
+  rmSync(broken);
+  await refused(4);
+  assert.equal(attempts(), 3);
+  page.send({ event: 'agent_restart' });
+  await page.idle();
+  assert.equal((await page.turn('say:back')).text, 'back');
+  // It worked, so the next time a request will do again.
+  page.ask('crash');
+  await until(() => page.status() === 'error', 'the crash');
+  page.ask('say:and again');
+  await until(() => page.last('agent_reply').text === 'and again', 'the answer');
+});
+
+test('a page may press Restart the moment it hears of a failure', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'acp-bridge-'));
+  temps.push(base);
+  const broken = join(base, 'broken');
+  writeFileSync(broken, '');
+  const { bridge } = await hosting({ flags: `--fail-while "${broken}"` });
+  const page = await openPage(bridge);
+  let left = 3;
+  const press = () => {
+    if (page.status() === 'error' && left-- > 0) page.send({ event: 'agent_restart' });
+  };
+  page.ws.on('message', press);
+  press();
+  await until(() => statuses(page).filter((s) => s === 'error').length === 4, 'three more attempts');
+  assert.deepEqual(statuses(page).slice(-4), ['error', 'starting', 'starting', 'error']);
+});
+
+test('the conversation of the agent goes on after a restart of the bridge, and its past is not told again', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'acp-bridge-'));
+  temps.push(base);
+  const flags = `--http --sessions "${join(base, 'sessions.json')}"`;
+  const first = await hosting({ flags });
+  const page = await openPage(first.bridge);
+  await page.idle();
+  await page.turn('say:an old answer');
+  assert.match(page.last('agent_reply').text, /old answer/);
+  assert.match((await page.turn('write:.session.json:{}\nwrite:.SESSION.json:{}')).text, /refused.*refused/is);
+  await first.bridge.close();
+
+  const second = await hosting({ flags, workspaceDir: first.dir });
+  const again = await openPage(second.bridge);
+  await again.idle();
+  assert.equal((await again.turn('echo')).text, 'echo', 'no introduction');
+  assert.ok(second.logs.some((l) => l.includes('goes on with its last session')));
+  await until(() => again.frames.some((f) => f.op === 'say'), 'the caption');
+  assert.ok(!JSON.stringify(again.frames).includes('old answer'));
+  assert.deepEqual(again.chat().map((m) => m.text), ['echo', 'echo']);
+
+  // An agent that dies of its last session gets one more start, with a fresh one, and the page sees no error.
+  await second.bridge.close();
+  const third = await hosting({ flags: `${flags} --load crash`, workspaceDir: first.dir });
+  const file = join(first.dir, '.session.json');
+  const last = await openPage(third.bridge);
+  await last.idle();
+  await last.turn('say:mine');
+  assert.ok(existsSync(file));
+  last.ask('crash');
+  await until(() => last.status() === 'error', 'the crash');
+  const seen = statuses(last).length;
+  last.ask('echo');
+  await until(() => last.last('agent_reply').text.endsWith('request:\n\necho'), 'the introduced request');
+  await last.idle();
+  assert.deepEqual([...new Set(statuses(last).slice(seen))], ['starting', 'idle', 'working']);
+});
+
+test('an agent without a given name is listed under the one it introduces itself with', async () => {
+  const { bridge } = await hosting({ flags: '--http --title "Mock Turtle"', acp: { name: undefined } });
+  const page = await openPage(bridge);
+  await page.idle();
+  await until(() => page.last('agents').agents[0].name === 'Mock Turtle', 'the name in the list');
+  assert.equal(page.last('agent').agent.name, 'Mock Turtle');
+  await page.turn('say:hi');
+  assert.deepEqual(page.chat().map((m) => (m.agent ?? m.taken_by).name), ['Mock Turtle', 'Mock Turtle']);
+});
+
+test('what the player says is a turn of the hosted agent; while it is busy it is refused', async () => {
+  /** @type {string[]} */
+  const said = ['echo', 'say:not now', 'say:awake again'];
+  const transcriber = createTranscriber({ module: { path: 'fake', transcribe: () => /** @type {string} */ (said.shift()) } });
+  const { bridge } = await hosting({ transcriber });
+  const page = await openPage(bridge);
+  await page.idle();
+  await page.turn('say:hi');
+  const wav = Buffer.alloc(44 + 3200);
+  wav.write('RIFF', 0, 'latin1');
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8, 'latin1');
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16_000, 24);
+  wav.writeUInt32LE(32_000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36, 'latin1');
+  wav.writeUInt32LE(3200, 40);
+  const speak = (more = {}) => page.send({ event: 'speech', audio_b64: wav.toString('base64'), peer_id: 1, at_ms: 7, ...more });
+
+  speak({ pointing_at: 'ball' });
+  await until(() => page.of('agent_reply').some((f) => f.done && f.turn === 2), 'the answer');
+  await page.idle();
+  assert.equal(page.last('agent_reply').text, 'echo\n\n(From the lobby: The player was pointing at the entity "ball". This was written down from speech, so words may be misheard.)');
+  assert.deepEqual(page.last('transcript'), { event: 'transcript', text: 'echo' });
+  assert.deepEqual(page.chat()[2], { from: 'player', text: 'echo', spoken: true, taken_by: ACP });
+
+  page.ask('slow');
+  await until(() => page.status() === 'working' && page.last('agent_reply').text === 'started', 'the turn');
+  speak({ to: 'acp' });
+  await until(() => page.of('transcript').length === 2, 'the second transcript');
+  assert.deepEqual(page.last('transcript'), { event: 'transcript', text: 'say:not now' }, 'it was understood');
+  assert.deepEqual(page.chat().at(-1), { from: 'player', text: 'say:not now', spoken: true, agent: ACP, undelivered: true });
+  page.send({ event: 'agent_cancel' });
+  await page.idle();
+
+  // Speech wakes an agent that is gone, like typing.
+  page.ask('crash');
+  await until(() => page.status() === 'error', 'the crash');
+  speak();
+  await until(() => page.last('agent_reply').text === 'awake again', 'the answer');
+});
+
 test('without an agent to host there is none of it', async () => {
   const bridge = await startBridge({ port: 0, origins: [ORIGIN], token: TOKEN });
   cleanups.push(() => bridge.close());
   const page = await openPage(bridge);
-  for (const event of ['agent_cancel', 'ui_input', 'change_action', 'permission_answer']) page.send({ event });
+  for (const event of ['agent_cancel', 'agent_restart', 'ui_input', 'change_action', 'permission_answer']) page.send({ event });
   page.ask('hello', { to: 'acp' });
   await until(() => page.chat().length === 1, 'the request');
   assert.equal(page.chat()[0].undelivered, true);

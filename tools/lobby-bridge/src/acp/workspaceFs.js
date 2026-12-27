@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { SESSION_FILE } from './sessionStore.js';
 
 /** One `fs/write_text_file`, as UTF-8. */
 export const MAX_WRITE_BYTES = 128 * 1024;
@@ -13,8 +14,8 @@ export const MAX_UI_ENTRIES = 1000;
 /** The one directory of the workspace that is written for the agent. A coding CLI takes settings, hooks and
  * MCP servers from others (`.claude/`, `.mcp.json`, `CLAUDE.md`), so writing those would let it grant itself more. */
 const WRITE_DIR = 'ui';
-/** Kept by the bridge at the top of the workspace: the state store and the snapshots of each turn. */
-const HOST_OWNED = ['state.json', '.snapshots'];
+/** Kept by the bridge at the top of the workspace: the state store, the snapshots of each turn and the agent's session. */
+const HOST_OWNED = ['state.json', '.snapshots', SESSION_FILE];
 
 /** A refusal or failure the agent is told about. `code`: `outside`, `read_only`, `too_large`, `not_found`, `invalid`, `no_turn`, `io`. */
 export class FsError extends Error {

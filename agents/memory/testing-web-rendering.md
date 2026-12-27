@@ -7,7 +7,13 @@
   `--disable-blink-features=WebXR`, or its own WebXR wins and rejects the session.
 - VR without `iwer`: `web/scripts/fake-webxr.js` (about 50 lines, header says how to use it) replaces `navigator.xr` with a session
   that runs on the page's own frames, with one view and two controllers whose poses and triggers a script sets on `window.__xr`.
-  Used on 2026-12-27 in headless Chromium for the wrist menu, rays and the agent's panel. No hands, no stereo, no layers.
+  Used on 2026-12-27 in headless Chromium for the wrist menu, rays and the agent's panel. `__xr.hands(true)` turns the controllers into
+  tracked hands with a skeleton, `__xr.pinch(side, on)` pinches. No stereo, no layers.
+- To see text as small as a Frame draws it: `?gfx=frame`, a 1728 x 1728 viewport and `__xr.fovY = 110 * Math.PI / 180` (the angle is an assumption,
+  not measured). The stub ignores the profile's eye width, so the viewport has to give it. It shows sharpness, not lenses or comfort.
+- The helper that starts the bridge can be played by a WebSocket server on `localhost:47800` that sends `{t:'hello',version:7,bridge:true}` and answers
+  `{t:'bridge',on:true}` with `{t:'bridge',on:true,ok:true,running:true,started:true,url,token}`; set `vr-lobby.helperOptIn` to `1` in localStorage first.
+- A live update can be tried without a second build: route `/` so that the entry script's address in the HTML gets `?v=2`, then call `applyUpdate()`.
 - Frames are slow in software rendering, and a Playwright click takes long (2.5 s seen on 2026-12-27). What has to happen within
   a few hundred milliseconds must be dispatched from a script in the page.
 - `window.__vrLobbyDiag()` exposes state, including `graphics` and `render` (draw calls of the last frame).

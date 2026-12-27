@@ -146,6 +146,23 @@ function pathsIn(rawInput) {
   return found;
 }
 
+/**
+ * The last line when not everything fits: what is not shown, by name.
+ * @param {string[]} fields  Their labels. @param {number} files  How many are left out. @param {boolean} more  Others are shown.
+ */
+function notShown(fields, files, more) {
+  // The names are the agent's own: an odd one is quoted, so that it cannot pass for the words around it.
+  const names = [...new Set(fields.map((f) => (/^[\w.-]+$/.test(f) ? f : asJson(f))))];
+  const rest = files > 0 ? `${files}${more ? ' more' : ''} file${files === 1 ? '' : 's'}` : '';
+  if (names.length === 0) return `not shown: ${rest}`;
+  const count = `(${fields.length} field${fields.length === 1 ? '' : 's'})${rest ? `, ${rest}` : ''}`;
+  for (let n = names.length; ; n--) {
+    const list = names.slice(0, n).join(', ');
+    const line = `not shown: ${n === names.length ? list : `${list}${n > 0 ? ', ' : ''}…`} ${count}`;
+    if (line.length <= MAX_DETAIL_CHARS || n === 0) return line;
+  }
+}
+
 /** @param {string} cwd @param {string} path */
 function shown(cwd, path) {
   if (!isAbsolute(path)) return path;
@@ -182,8 +199,8 @@ function fieldLines(label, value, max) {
 }
 
 /**
- * The lines under a permission's title: what would run, on which files, and whatever else the agent
- * said, so that nothing it asks for goes unmentioned.
+ * The lines under a permission's title: what would run, on which files, where, and whatever else the agent
+ * said, in this order. What does not fit is named in the last line, so that nothing it asks for goes unmentioned.
  * @param {Record<string, unknown>} toolCall @param {string[]} paths  All that are named anywhere in it. @param {string} cwd
  */
 function detailLines(toolCall, paths, cwd) {
@@ -191,50 +208,75 @@ function detailLines(toolCall, paths, cwd) {
   const fields = isObject(rawInput) ? Object.entries(rawInput).map(([name, value]) => ({ name, key: plainKey(name), value })) : [];
   const label = (/** @type {string} */ name) => cleanLine(name, 40) || '(no name)';
 
+  /** One thing that is shown whole or not at all. @typedef {{ name: string, lines: string[] }} Item */
+  /** What runs, or is reached. @type {Item[]} */
+  const main = [];
+  /** @type {Item[]} */
+  const place = [];
+  /** @type {Item[]} */
+  const others = [];
+  /** Text and settings of a known kind: last, as they matter least. @type {Item[]} */
+  const known = [];
+
   const commands = fields.filter((f) => COMMAND_KEYS.has(f.key) && f.value != null);
   const args = fields.filter((f) => ARGUMENT_KEYS.has(f.key) && f.value != null);
   /** Told in lines of their own already. */
   const told = new Set(commands.length > 0 ? [...commands, ...args] : commands);
   const long = commands.length > 1 ? undefined : LONG_VALUE;
-  const main = commands.flatMap((f, i) =>
-    fieldLines('command', [f.value, ...(i === 0 ? args.map((a) => a.value) : [])].map(asWords).join(' '), long));
-  if (rawInput != null && !isObject(rawInput)) main.push(...fieldLines('input', asWords(rawInput), LONG_VALUE));
+  commands.forEach((f, i) => {
+    const words = [f.value, ...(i === 0 ? args.map((a) => a.value) : [])].map(asWords).join(' ');
+    main.push({ name: label(f.name), lines: fieldLines('command', words, long) });
+  });
+  if (rawInput != null && !isObject(rawInput)) main.push({ name: 'input', lines: fieldLines('input', asWords(rawInput), LONG_VALUE) });
   for (const f of fields) {
     if (typeof f.value !== 'string' || !f.value) continue;
-    if (ADDRESS_KEYS.has(f.key)) main.push(...fieldLines('address', f.value));
-    else if (PLACE_KEYS.has(f.key)) main.push(...fieldLines('in', shown(cwd, f.value)));
+    if (ADDRESS_KEYS.has(f.key)) main.push({ name: label(f.name), lines: fieldLines('address', f.value) });
+    else if (PLACE_KEYS.has(f.key)) place.push({ name: label(f.name), lines: fieldLines('in', shown(cwd, f.value)) });
     else if (!PATH_KEYS.has(f.key)) continue;
     told.add(f);
   }
-
-  let files = [...new Set(paths)].flatMap((p) => fieldLines('file', shown(cwd, p)));
-  /** @type {string[]} */
-  let others = [];
-  /** Text and settings of a known kind: last, as they matter least. @type {string[]} */
-  const known = [];
+  /** @type {Item[]} */
+  const files = [...new Set(paths)].map((p) => ({ name: 'file', lines: fieldLines('file', shown(cwd, p)) }));
   for (const f of fields) {
     if (told.has(f)) continue;
     const list = TEXT_KEYS.has(f.key) || PATTERN_KEYS.has(f.key) || SETTING_KEYS.has(f.key) || f.key === 'edits' ? known : others;
-    list.push(...fieldLines(label(f.name), asJson(f.value)));
+    list.push({ name: label(f.name), lines: fieldLines(label(f.name), asJson(f.value)) });
   }
   if (toolCall.locations != null && !(Array.isArray(toolCall.locations) && toolCall.locations.every((l) => isObject(l) && typeof l.path === 'string'))) {
-    others.push(...fieldLines('locations', asJson(toolCall.locations)));
+    others.push({ name: 'locations', lines: fieldLines('locations', asJson(toolCall.locations)) });
   }
   for (const c of Array.isArray(toolCall.content) ? toolCall.content : toolCall.content == null ? [] : [toolCall.content]) {
     if (isObject(c) && c.type === 'diff' && typeof c.path === 'string' && c.path) continue; // Among the files.
-    if (isObject(c) && isObject(c.content) && typeof c.content.text === 'string') others.push(...fieldLines('text', c.content.text));
-    else others.push(...fieldLines('content', asJson(c)));
+    if (isObject(c) && isObject(c.content) && typeof c.content.text === 'string') others.push({ name: 'text', lines: fieldLines('text', c.content.text) });
+    else others.push({ name: 'content', lines: fieldLines('content', asJson(c)) });
   }
 
-  const count = main.length + files.length + others.length + known.length;
-  if (count === 0) return ['The agent gave no details of what it would do.'];
-  if (count <= MAX_DETAIL_LINES) return [...main, ...files, ...others, ...known];
-  // Not everything fits. A long list of files must not push out the rest, nor the other way round.
-  const room = Math.max(0, MAX_DETAIL_LINES - 1 - main.length);
-  others = others.slice(0, Math.max(room - files.length, Math.ceil(room / 2)));
-  files = files.slice(0, room - others.length);
-  const lines = [...main, ...files, ...others, ...known].slice(0, MAX_DETAIL_LINES - 1);
-  return [...lines, `… and ${count - lines.length} more lines`];
+  const rest = [...place, ...others, ...known];
+  /** @param {Item[]} items */
+  const linesOf = (items) => items.flatMap((i) => i.lines);
+  const all = linesOf([...main, ...files, ...rest]);
+  if (all.length === 0) return ['The agent gave no details of what it would do.'];
+  if (all.length <= MAX_DETAIL_LINES) return all;
+
+  // Not everything fits, and the last line says what is missing. The first command always does: it has at most four lines.
+  let room = MAX_DETAIL_LINES - 1;
+  /** @type {string[]} */
+  const missing = [];
+  /** @param {Item[]} items @param {number} most  Lines. @returns {Item[]}  Those that fit; the others are noted. */
+  const fit = (items, most) => items.filter((item) => {
+    const fits = item.lines.length > 0 && item.lines.length <= most;
+    if (fits) {
+      most -= item.lines.length;
+      room -= item.lines.length;
+    } else if (item.lines.length > 0) missing.push(item.name);
+    return fits;
+  });
+  const runs = fit(main, room);
+  // A long list of files must not push out the rest, nor the other way round.
+  const shownFiles = files.slice(0, Math.max(0, room - Math.min(linesOf(rest).length, Math.ceil(room / 2))));
+  room -= shownFiles.length;
+  const shownRest = fit(rest, room);
+  return [...linesOf([...runs, ...shownFiles, ...shownRest]), notShown(missing, files.length - shownFiles.length, shownFiles.length > 0)];
 }
 
 /**

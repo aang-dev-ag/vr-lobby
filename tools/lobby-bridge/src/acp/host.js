@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { basename } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { RequestError, client, methods, ndJsonStream } from '@agentclientprotocol/sdk';
 import { splitCommandLine } from './argv.js';
+import { LaunchError, endTreeOnWindows, planLaunch } from './launch.js';
+import { nameOfAgent, nameOfCommand } from './naming.js';
 import { decidePermission } from './permissions.js';
 import { cleanLine, cleanText, clip } from './text.js';
 import { FsError, createWorkspaceFs } from './workspaceFs.js';
@@ -49,7 +50,12 @@ import { FsError, createWorkspaceFs } from './workspaceFs.js';
  *
  * @typedef {object} AcpHostOptions
  * @property {string} command  The launch command line. Split here and started without a shell.
- * @property {string} [name]  What the player calls it (default: the program's name).
+ * @property {string} [name]  What the player calls it. Without it, how the agent introduces itself.
+ * @property {string} [knownAs]  Without `name`: what it is called until it has introduced itself (default: after the command).
+ * @property {{ turn: number, question: number }} [counters]  Counted up here. Give the same object to the host that takes
+ *   over from this one, as a page must not meet the number of a turn or a question twice.
+ * @property {import('./sessionStore.js').SessionStore} [session]  Where the session is remembered, for an agent that can load one.
+ * @property {number} [loadTimeoutMs]  For `session/load`, before a fresh session is opened instead (default 30 s).
  * @property {string} cwd  The workspace, absolute: the session's working directory and the only place `fs/*` reaches.
  * @property {McpServer[] | ((capabilities: AgentCapabilities) => McpServer[])} [mcpServers]  For `session/new`.
  * @property {string} [uiDir]  The tree whose edits are allowed without asking, absolute (`<workspace>/ui`).
@@ -68,7 +74,7 @@ import { FsError, createWorkspaceFs } from './workspaceFs.js';
  * @property {number} [idleTimeoutMs]  A turn without a sign of life for this long is cancelled (default 5 min).
  * @property {number} [permissionTimeoutMs]  A question nobody answers is answered `cancelled` (default 5 min).
  * @property {number} [noPageTimeoutMs]  The same, while no page is connected (default 30 s).
- * @property {number} [startTimeoutMs]  For starting, `initialize` and `session/new` together (default 2 min: `npx` may download).
+ * @property {number} [startTimeoutMs]  For starting, `initialize` and opening the session together (default 2 min: `npx` may download).
  * @property {number} [cancelGraceMs]  An agent that has not ended its turn this long after a cancel is shut down (default 10 s).
  * @property {number} [killGraceMs]  Between asking the process to end and killing it (default 2 s).
  * @property {string[]} [stripEnv]  Variables the agent must not inherit. `LOBBY_*` never are.
@@ -135,8 +141,9 @@ export function createAcpHost(opts) {
   const {
     command, cwd, uiDir, readOnlyPaths, autoAllowEdits = true, firstPrompt, installHint, log = () => {},
     idleTimeoutMs = 5 * 60_000, permissionTimeoutMs = 5 * 60_000, noPageTimeoutMs = 30_000, startTimeoutMs = 120_000,
-    cancelGraceMs = 10_000, killGraceMs = 2000,
+    cancelGraceMs = 10_000, killGraceMs = 2000, loadTimeoutMs = 30_000, counters = { turn: 0, question: 0 },
   } = opts;
+  const windows = process.platform === 'win32';
 
   /** @type {string[] | null} */
   let argv = null;
@@ -147,7 +154,8 @@ export function createAcpHost(opts) {
   } catch (err) {
     argvError = err instanceof Error ? err.message : String(err);
   }
-  const name = cleanLine(opts.name ?? '', 60) || cleanLine(argv ? basename(argv[0]) : '', 60) || 'agent';
+  const givenName = cleanLine(opts.name ?? '', 60);
+  let name = givenName || cleanLine(opts.knownAs ?? '', 60) || nameOfCommand(argv);
 
   /** @template {unknown[]} A @param {((...args: A) => unknown) | undefined} fn @param {A} args */
   const tell = (fn, ...args) => {
@@ -210,10 +218,13 @@ export function createAcpHost(opts) {
   let connection = null;
   /** @type {string | null} */
   let sessionId = null;
-  // Session persistence would go here: keep `sessionId` and `agentCapabilities.loadSession` on disk
-  // and, on the next start, try `session/load` once before `session/new`. For now every start of
-  // the bridge is a fresh session, and `firstPrompt` tells it again what it needs to know.
+  /** The agent has been told `firstPrompt` in this session. */
   let greeted = false;
+  /** The agent can load a session, and this one is not written down yet. */
+  let toRemember = false;
+  /** `session/load` is under way. What the agent sends meanwhile is the past: no turn runs, so `onUpdate` drops it. */
+  let loading = false;
+  let diedLoading = false;
 
   const stderrLine = () => {
     const lines = stderrTail.toString('utf8').split('\n').map((l) => cleanLine(l, 200)).filter(Boolean);
@@ -221,14 +232,14 @@ export function createAcpHost(opts) {
     return clip(lines.slice(-3).join(' | '), 240);
   };
 
-  /** Ends the process and everything it started. @param {NodeJS.Signals} signal */
-  const signalChild = (signal) => {
+  /** Ends the process and everything it started. @param {NodeJS.Signals} signal @param {boolean} [now]  The bridge is exiting. */
+  const signalChild = (signal, now = false) => {
     if (!child || child.pid === undefined || !groupLives()) return;
+    if (windows) return endTreeOnWindows(child.pid, () => void (hasExited || child?.kill()), now);
     try {
       // It leads its own process group (see spawn), so that an `npx` wrapper takes its agent along. The
       // group outlives its leader for as long as anything in it runs.
-      if (process.platform === 'win32') child.kill(signal);
-      else process.kill(-child.pid, signal);
+      process.kill(-child.pid, signal);
     } catch {
       try {
         if (!hasExited) child.kill(signal);
@@ -242,7 +253,7 @@ export function createAcpHost(opts) {
   /** Whether the program, or on POSIX anything it started and left behind, still runs. */
   const groupLives = () => {
     if (!hasExited) return true;
-    if (groupGone || process.platform === 'win32' || child?.pid === undefined) return false;
+    if (groupGone || windows || child?.pid === undefined) return false;
     try {
       process.kill(-child.pid, 0);
       return true;
@@ -251,7 +262,7 @@ export function createAcpHost(opts) {
       return !groupGone;
     }
   };
-  const lastResort = () => signalChild('SIGKILL');
+  const lastResort = () => signalChild('SIGKILL', true);
 
   /** @param {number} ms  At most. */
   const untilGroupGone = async (ms) => {
@@ -265,10 +276,13 @@ export function createAcpHost(opts) {
   let ending = null;
   /** Asks the process and all it started to end, insists after a while, and waits until they are gone. */
   const endChild = () => {
+    // On Windows what the program started is only found while the program itself runs, so nothing may make it leave before.
+    if (windows && !ending) signalChild('SIGTERM');
+    connection?.close();
     ending ??= (async () => {
       if (!child) return;
       child.stdin.destroy();
-      signalChild('SIGTERM');
+      if (!windows) signalChild('SIGTERM');
       await untilGroupGone(killGraceMs);
       signalChild('SIGKILL');
       await exited;
@@ -291,10 +305,10 @@ export function createAcpHost(opts) {
    * @property {boolean} timedOut
    * @property {boolean} done  Its `done` reply has been given.
    * @property {boolean} toolSince  A tool ran since the last piece of the answer.
+   * @property {Promise<void>} [finished]  From its `done` reply until the host's own work after it is over.
    */
   /** @type {Turn | null} */
   let active = null;
-  let turns = 0;
   /** @type {NodeJS.Timeout | undefined} */
   let idleTimer;
   /** @type {NodeJS.Timeout | undefined} */
@@ -340,8 +354,11 @@ export function createAcpHost(opts) {
    * Ends a turn: the whole answer, then the host's own work, then idle.
    * @param {Turn} turn @param {string} stop @param {HostError} [error]
    */
-  const finishTurn = async (turn, stop, error) => {
-    if (turn.done) return;
+  const finishTurn = (turn, stop, error) => (turn.finished ??= wrapUp(turn, stop, error));
+
+  /** @param {Turn} turn @param {string} stop @param {HostError} [error] */
+  const wrapUp = async (turn, stop, error) => {
+    if (turn.done) return; // Closed by a listener of the reply below.
     turn.done = true;
     clearTimeout(idleTimer);
     clearTimeout(graceTimer);
@@ -386,6 +403,9 @@ export function createAcpHost(opts) {
         stop = cleanLine(isObject(answer) ? answer.stopReason : '', 40) || 'end_turn';
         // Not before: a prompt that failed may never have reached the model.
         greeted = true;
+        // Not before, either: a session loaded later must be one that knows the rules, and many agents keep none that is empty.
+        if (toRemember && sessionId) opts.session?.save(sessionId);
+        toRemember = false;
       } catch (err) {
         if (turn.done) return;
         // The connection went away: say why once the process has had a moment to report its exit.
@@ -413,7 +433,6 @@ export function createAcpHost(opts) {
    */
   /** Asked in turn: the first is the one shown. @type {Question[]} */
   const questions = [];
-  let questionSerial = 0;
   let pageUp = false;
   /** @type {NodeJS.Timeout | undefined} */
   let noPageTimer;
@@ -470,7 +489,7 @@ export function createAcpHost(opts) {
     const chosen = await new Promise((resolve) => {
       /** @type {Question} */
       const q = {
-        permission: { id: `p${++questionSerial}`, ...decision.ask },
+        permission: { id: `p${++counters.question}`, ...decision.ask },
         optionIds: decision.optionIds,
         settle: resolve,
         timer: undefined,
@@ -544,6 +563,7 @@ export function createAcpHost(opts) {
   /** The agent is of no use any more. @param {HostError} error */
   function fail(error) {
     if (failure || closing) return;
+    diedLoading = loading;
     failure = { code: error.code, message: cleanText(error.message, MAX_ERROR_CHARS) };
     log(`ACP host: ${name} stopped (${failure.code}): ${failure.message}`);
     status = 'error';
@@ -553,7 +573,6 @@ export function createAcpHost(opts) {
     const turn = active;
     publish();
     if (turn) void finishTurn(turn, 'error', failure);
-    connection?.close();
     void endChild();
   }
 
@@ -578,14 +597,25 @@ export function createAcpHost(opts) {
     for (const key of opts.stripEnv ?? []) delete env[key];
     Object.assign(env, opts.env);
 
-    const proc = spawn(argv[0], argv.slice(1), {
+    const program = cleanLine(argv[0], 80);
+    const missing = () => new AcpHostError('spawn_failed', `"${program}" was not found on this computer.${installHint ? ` ${installHint}` : ''}`);
+    /** @type {import('./launch.js').Launch} */
+    let launch;
+    try {
+      launch = planLaunch(argv, { platform: process.platform, env, cwd });
+    } catch (err) {
+      if (!(err instanceof LaunchError)) throw err;
+      throw err.code === 'not_found' ? missing() : new AcpHostError('spawn_failed', err.message);
+    }
+    const proc = spawn(launch.file, launch.args, {
       cwd,
       env,
       shell: false,
+      windowsVerbatimArguments: launch.windowsVerbatimArguments ?? false,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       // Its own process group: ending the group ends what the program started, too.
-      detached: process.platform !== 'win32',
+      detached: !windows,
     });
     child = proc;
     hasExited = false;
@@ -612,11 +642,7 @@ export function createAcpHost(opts) {
     await new Promise((resolve, reject) => {
       proc.once('spawn', resolve);
       proc.once('error', (err) => {
-        const program = cleanLine(/** @type {string[]} */ (argv)[0], 80);
-        const why = errorCode(err) === 'ENOENT'
-          ? `"${program}" was not found on this computer.${installHint ? ` ${installHint}` : ''}`
-          : `"${program}" could not be started (${errorCode(err) || 'error'}).`;
-        reject(new AcpHostError('spawn_failed', why));
+        reject(errorCode(err) === 'ENOENT' ? missing() : new AcpHostError('spawn_failed', `"${program}" could not be started (${errorCode(err) || 'error'}).`));
       });
     });
     proc.on('error', (err) => log(`ACP host: ${name}: ${err.message}`));
@@ -684,13 +710,61 @@ export function createAcpHost(opts) {
       const theirs = isObject(hello) ? cleanLine(String(hello.protocolVersion), 20) : 'none';
       throw new AcpHostError('protocol', `${name} speaks version ${theirs} of the Agent Client Protocol; this bridge speaks version ${PROTOCOL_VERSION}.`);
     }
+    if (!givenName) {
+      name = nameOfAgent(hello.agentInfo) || name;
+      publish();
+    }
     const capabilities = /** @type {AgentCapabilities} */ (isObject(hello.agentCapabilities) ? hello.agentCapabilities : {});
     const mcpServers = typeof opts.mcpServers === 'function' ? opts.mcpServers(capabilities) : (opts.mcpServers ?? []);
-    const session = await conn.agent.request(methods.agent.session.new, { cwd, mcpServers });
+    const canLoad = capabilities.loadSession === true && opts.session !== undefined;
+    const previous = canLoad ? opts.session?.load() : null;
+    if (previous && (await loadSession(conn, previous, mcpServers))) return;
+
+    const session = await conn.agent.request(methods.agent.session.new, { cwd, mcpServers }).catch((err) => {
+      // Not signed in, say: then the old session may still open next time.
+      if (previous && err instanceof RequestError) opts.session?.save(previous);
+      throw err;
+    });
     if (!isObject(session) || typeof session.sessionId !== 'string' || !session.sessionId) {
       throw new AcpHostError('protocol', `${name} did not open a session.`);
     }
     sessionId = session.sessionId;
+    toRemember = canLoad;
+  };
+
+  /**
+   * Opens the session of the last time once more. One attempt: whatever goes wrong, a fresh one is opened.
+   * @param {import('@agentclientprotocol/sdk').ClientConnection} conn @param {string} previous @param {McpServer[]} mcpServers
+   * @returns {Promise<boolean>}  Whether it is open. Rejects when the agent did not survive it.
+   */
+  const loadSession = async (conn, previous, mcpServers) => {
+    // Forgotten until it has worked, so that a session the agent dies of is not tried at every start.
+    opts.session?.save(null);
+    loading = true;
+    sessionId = previous;
+    /** @type {NodeJS.Timeout | undefined} */
+    let clock;
+    try {
+      const late = new Promise((_, reject) => {
+        clock = setTimeout(() => reject(new Error('no answer in time')), loadTimeoutMs);
+      });
+      const answer = conn.agent.request(methods.agent.session.load, { sessionId: previous, cwd, mcpServers });
+      answer.catch(() => {}); // After the time is up nobody waits for it.
+      await Promise.race([answer, late]);
+    } catch (err) {
+      sessionId = null;
+      if (conn.signal.aborted || hasExited || failure || closing) throw err;
+      loading = false;
+      log(`ACP host: ${name} could not open its last session again (${cleanLine(err instanceof Error ? err.message : String(err), 200)}); it starts a fresh one.`);
+      return false;
+    } finally {
+      clearTimeout(clock);
+    }
+    loading = false;
+    greeted = true;
+    opts.session?.save(previous);
+    log(`ACP host: ${name} goes on with its last session.`);
+    return true;
   };
 
   return {
@@ -755,7 +829,7 @@ export function createAcpHost(opts) {
         return { ok: false, code: 'not_ready', message: why };
       }
       /** @type {Turn} */
-      const turn = { n: ++turns, text: '', sent: false, cancelled: false, timedOut: false, done: false, toolSince: false };
+      const turn = { n: ++counters.turn, text: '', sent: false, cancelled: false, timedOut: false, done: false, toolSince: false };
       active = turn;
       turnError = undefined;
       status = 'working';
@@ -804,7 +878,7 @@ export function createAcpHost(opts) {
     askAgain(id) {
       const head = questions[0];
       if (!head || head.permission.id !== id) return false;
-      head.permission.id = `p${++questionSerial}`;
+      head.permission.id = `p${++counters.question}`;
       publish();
       return true;
     },
@@ -830,6 +904,11 @@ export function createAcpHost(opts) {
     /** A turn is running, or being wrapped up. */
     get busy() {
       return active !== null;
+    },
+
+    /** It ended while it was opening its last session, which is forgotten now: another start may go better. */
+    get diedLoading() {
+      return diedLoading;
     },
 
     /** The agent's process id, while it runs. @returns {number | undefined} */
@@ -860,7 +939,6 @@ export function createAcpHost(opts) {
         status = 'stopped';
         publish();
         if (turn) await finishTurn(turn, 'cancelled');
-        connection?.close();
         await endChild();
         publish();
       })();

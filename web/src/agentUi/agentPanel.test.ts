@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { AgentPanel, panelMiddleY } from './agentPanel.ts';
-import { COUNTER_PANEL, COUNTER_STATE } from './samples.ts';
+import { AgentPanel, DISTANCE_M, METRES_PER_PX, panelMiddleY } from './agentPanel.ts';
+import { COUNTER_PANEL, COUNTER_STATE, PERMISSION_AGENT, TIMER_PANEL, TIMER_STATE } from './samples.ts';
+import { readAgent } from './types.ts';
 
 // Node has no canvas: the picture is checked in a browser (preview.html). Where the panel stands and
 // what a ray does on it needs none.
@@ -30,6 +31,21 @@ describe('AgentPanel', () => {
     return [(r.x + r.w / 2) / l.width, (r.y + r.h / 2) / l.height];
   }
 
+  it('draws no text under 1° and no target under 5 cm where it opens (docs/ACP-AGENT-UI.md §8.4)', () => {
+    const { panel } = opened();
+    const check = (): void => {
+      const { commands, hits } = panel.model.layout();
+      const texts = commands.filter((c) => c.op === 'text').map((c) => c.size * METRES_PER_PX);
+      expect((Math.atan(Math.min(...texts) / DISTANCE_M) * 180) / Math.PI).toBeGreaterThanOrEqual(1);
+      expect(Math.min(...hits.flatMap((h) => [h.rect.w, h.rect.h])) * METRES_PER_PX).toBeGreaterThanOrEqual(0.05);
+    };
+    check();
+    panel.model.applyUi({ revision: 3, panel: TIMER_PANEL, state: TIMER_STATE });
+    check();
+    panel.model.setAgent(readAgent(PERMISSION_AGENT));
+    check();
+  });
+
   it('grows downwards from where it hangs, but keeps its lower edge in reach', () => {
     expect(panelMiddleY(1.7, 1.6, 0.4)).toBeCloseTo(1.5);
     expect(panelMiddleY(1.7, 1.6, 0.8)).toBeCloseTo(1.3);
@@ -51,6 +67,18 @@ describe('AgentPanel', () => {
     panel.close();
     expect(panel.visible).toBe(false);
     expect(panel.aim(head, new THREE.Vector3(0, 0, -1))).toBeNull();
+  });
+
+  it('stands in the same place again when it is opened from where it was opened before', () => {
+    const { panel } = opened();
+    const { head: at, forward } = panel.place!;
+    const again = new AgentPanel();
+    again.model.applyUi({ panel: COUNTER_PANEL, state: COUNTER_STATE });
+    again.open(new THREE.Vector3(...at), new THREE.Vector3(...forward));
+    expect(again.mesh.position.toArray()).toEqual(panel.mesh.position.toArray());
+    expect(again.mesh.quaternion.toArray()).toEqual(panel.mesh.quaternion.toArray());
+    panel.close();
+    expect(panel.place).toBeNull();
   });
 
   it('turns a ray into a pointer, and a trigger into a press', () => {
@@ -88,6 +116,42 @@ describe('AgentPanel', () => {
     panel.press();
     panel.release();
     expect(onInput).toHaveBeenLastCalledWith({ revision: 7, widget: 'score', node: 'minus' });
+  });
+
+  it('lets a held slider go on beyond the edges, and nothing else', () => {
+    const { panel, onInput } = opened();
+    const origin = new THREE.Vector3(1, 1.5, 2);
+    const at = (u: number, v: number) => pointAt(panel, u, v).sub(origin).normalize();
+    const [u, v] = uvOf(panel, 'node:sound/volume');
+    panel.aim(origin, at(u, v));
+    panel.press();
+    expect(panel.intersect(origin, at(1.3, v))).toBeNull();
+    expect(panel.intersect(origin, at(1.3, v), true)).not.toBeNull();
+    expect(panel.aim(origin, at(1.3, v + 0.6))).not.toBeNull();
+    // Away from the panel there is nowhere to go: it stays where it was.
+    expect(panel.aim(origin, new THREE.Vector3(0, 0, 1))).toBeNull();
+    panel.release();
+    expect(onInput).toHaveBeenCalledExactlyOnceWith({ revision: 7, widget: 'sound', node: 'volume', value: 1 });
+    expect(panel.aim(origin, at(1.3, v))).toBeNull();
+
+    panel.aim(origin, at(...uvOf(panel, 'node:score/plus')));
+    panel.press();
+    expect(panel.intersect(origin, at(1.3, v), true)).toBeNull();
+  });
+
+  it('shows an answer only to a player who stands before it and looks its way', () => {
+    const { panel } = opened();
+    const ahead = new THREE.Vector3(0, 0, -1);
+    panel.model.agentReply({ turn: 1, text: 'Done.', done: true });
+    expect(panel.showsReply('Done.', head, ahead)).toBe(true);
+    expect(panel.showsReply('Another.', head, ahead)).toBe(false);
+    expect(panel.showsReply('Done.', head, new THREE.Vector3(1, 0, 0))).toBe(false);
+    expect(panel.showsReply('Done.', head.clone().setZ(3), ahead)).toBe(false);
+    expect(panel.showsReply('Done.', new THREE.Vector3(1, 1.6, 0), new THREE.Vector3(0, 0, 1))).toBe(false);
+    expect(panel.obstacle!.top).toBeCloseTo(panel.mesh.position.y + panel.mesh.scale.y / 2);
+    panel.close();
+    expect(panel.showsReply('Done.', head, ahead)).toBe(false);
+    expect(panel.obstacle).toBeNull();
   });
 
   it('can be measured with a second ray without losing the first one', () => {

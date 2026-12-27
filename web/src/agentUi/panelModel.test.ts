@@ -1,13 +1,28 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PanelModel, REPLY_LINE_MAX, type PanelCallbacks } from './panelModel.ts';
 import { CHANGE, COUNTER_PANEL, COUNTER_STATE, LONG_PANEL, LONG_STATE, PERMISSION_AGENT, TIMER_PANEL, TIMER_STATE } from './samples.ts';
-import { measure } from './testHelpers.testhelper.ts';
+import { measure, panelOf } from './testHelpers.testhelper.ts';
 import { readAgent, readChange } from './types.ts';
+
+/** The node with this id, wherever it is in the document. */
+function findNode(tree: unknown, id: string): object {
+  const found = (v: unknown): object | null => {
+    if (typeof v !== 'object' || v === null) return null;
+    if ((v as { id?: unknown }).id === id) return v;
+    for (const child of Object.values(v)) {
+      const hit = found(child);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  return found(tree)!;
+}
 
 function setup(panel: unknown = COUNTER_PANEL, state: unknown = COUNTER_STATE) {
   const calls = {
     onInput: vi.fn<PanelCallbacks['onInput']>(),
     onCancel: vi.fn<PanelCallbacks['onCancel']>(),
+    onRestart: vi.fn<PanelCallbacks['onRestart']>(),
     onPermission: vi.fn<PanelCallbacks['onPermission']>(),
     onChangeAction: vi.fn<PanelCallbacks['onChangeAction']>(),
     onClose: vi.fn<PanelCallbacks['onClose']>(),
@@ -135,19 +150,18 @@ describe('PanelModel', () => {
     expect(calls.onInput.mock.lastCall![0].value).toBe(12);
   });
 
-  it('drops what is held when the document changes under it', () => {
-    const { model, calls, uv, shown } = setup();
+  it('drops a held button or toggle when the document changes under it', () => {
+    const { model, calls, uv } = setup();
     model.pointerDown(...uv('node:score/plus'));
     model.applyUi({ revision: 8, panel: { ...COUNTER_PANEL, revision: 8 }, state: COUNTER_STATE, errors: [] });
     expect(model.busy).toBe(false);
     model.pointerUp();
     expect(calls.onInput).not.toHaveBeenCalled();
 
-    model.pointerDown(...uv('node:sound/volume', 0.1));
+    model.pointerDown(...uv('node:sound/mute'));
     model.applyUi({ revision: 9, panel: { ...COUNTER_PANEL, revision: 9 }, state: COUNTER_STATE, errors: [] });
     model.pointerUp();
     expect(calls.onInput).not.toHaveBeenCalled();
-    expect(shown('65%')).toBe(true);
 
     // What is sent next carries the new revision.
     model.pointerDown(...uv('node:score/plus'));
@@ -247,6 +261,93 @@ describe('PanelModel', () => {
     expect(calls.onInput).not.toHaveBeenCalled();
     model.setChange(null);
     expect(model.layout().hits.some((h) => h.key === 'host:keep')).toBe(false);
+  });
+
+  it('asks for a restart once, until the bridge has news of the agent', () => {
+    const { model, calls, uv, click } = setup();
+    model.setAgent(readAgent({ name: 'A', status: 'error' }));
+    const at = uv('host:restart');
+    for (let i = 0; i < 3; i++) {
+      model.pointerDown(...at);
+      model.pointerUp();
+    }
+    expect(calls.onRestart).toHaveBeenCalledTimes(1);
+    model.setAgent(readAgent({ name: 'A', status: 'starting' }));
+    expect(() => uv('host:restart')).toThrow();
+    model.setAgent(readAgent({ name: 'A', status: 'stopped' }));
+    click('host:restart');
+    expect(calls.onRestart).toHaveBeenCalledTimes(2);
+    // Pressed on the page instead.
+    model.setAgent(readAgent({ name: 'A', status: 'error' }));
+    model.restartSent();
+    expect(() => uv('host:restart')).toThrow();
+  });
+
+  it('does not take a press on Stop for one on the Restart that took its place', () => {
+    const { model, calls, uv } = setup();
+    model.setAgent(readAgent({ name: 'A', status: 'working' }));
+    model.pointerDown(...uv('host:stop'));
+    model.setAgent(readAgent({ name: 'A', status: 'error' }));
+    model.pointerUp();
+    expect(calls.onRestart).not.toHaveBeenCalled();
+    expect(calls.onCancel).not.toHaveBeenCalled();
+  });
+
+  it('does not let a widget pass for the host button of the same name', () => {
+    const { calls, click } = setup(panelOf({ type: 'button', id: 'restart', label: 'Restart', action: { kind: 'agent.cancel' } }), {});
+    click('node:w/restart');
+    expect(calls.onRestart).not.toHaveBeenCalled();
+    expect(calls.onInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('knows which answer can be read on it in full', () => {
+    const { model } = setup();
+    const reply = (text: string, done = true, turn = 1) => model.agentReply({ turn, text, done });
+    expect(model.showsReply('')).toBe(false);
+    reply('Done, the timer', false);
+    expect(model.showsReply('Done, the timer')).toBe(false);
+    reply('Done,\nthe timer runs. ');
+    expect(model.showsReply('Done,\nthe timer runs.')).toBe(true);
+    expect(model.showsReply('Something said before')).toBe(false);
+    const long = 'It has a button for each of the three rounds. '.repeat(4);
+    reply(long);
+    expect(model.showsReply(long)).toBe(false);
+  });
+
+  it('keeps a slider in the hand when the panel is written anew around it, and only then', () => {
+    const next = (change: (doc: typeof COUNTER_PANEL) => void) => {
+      const doc = structuredClone(COUNTER_PANEL);
+      doc.revision = 8;
+      change(doc);
+      return { revision: 8, panel: doc, state: COUNTER_STATE, errors: [] };
+    };
+    const held = () => {
+      const s = setup();
+      s.model.pointerDown(...s.uv('node:sound/volume', 0.5));
+      expect(s.shown('50%')).toBe(true);
+      return s;
+    };
+    const kept = held();
+    kept.model.applyUi(next((doc) => void (doc.widgets[0].title = 'Points')));
+    expect(kept.shown('Points')).toBe(true);
+    expect(kept.model.sliding).toBe(true);
+    expect(kept.shown('50%')).toBe(true);
+    kept.model.pointerUp();
+    expect(kept.calls.onInput).toHaveBeenCalledExactlyOnceWith({ revision: 8, widget: 'sound', node: 'volume', value: 0.5 });
+
+    // Another range, or another place: what the hand holds would mean something else.
+    for (const change of [
+      (doc: typeof COUNTER_PANEL) => void Object.assign(findNode(doc, 'volume'), { max: 11 }),
+      (doc: typeof COUNTER_PANEL) => void (doc.layout.rows = [['score'], ['sound']]),
+      (doc: typeof COUNTER_PANEL) => void doc.widgets.pop(),
+    ]) {
+      const lost = held();
+      lost.model.applyUi(next(change));
+      expect(lost.model.sliding).toBe(false);
+      expect(lost.shown('50%')).toBe(false);
+      lost.model.pointerUp();
+      expect(lost.calls.onInput).not.toHaveBeenCalled();
+    }
   });
 
   it('scrolls within what there is, and moves the hover with the content', () => {

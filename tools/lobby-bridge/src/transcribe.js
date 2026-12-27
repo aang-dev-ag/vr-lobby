@@ -339,11 +339,14 @@ export function createTranscriber({ cmd, url, module, model, key, log = () => {}
 
   /** @param {Buffer} wav */
   const attempt = async (wav) => {
-    const late = AbortSignal.timeout(timeoutMs);
+    // Not AbortSignal.timeout(): its timer does not keep the process up. With nothing else open, the program would
+    // end before the time is up, and nobody would get an answer.
+    const late = new AbortController();
+    const clock = setTimeout(() => late.abort(new Error('the time is up')), timeoutMs);
     try {
-      return await /** @type {Backend} */ (backend)(wav, AbortSignal.any([late, closing.signal]));
+      return await /** @type {Backend} */ (backend)(wav, AbortSignal.any([late.signal, closing.signal]));
     } catch (err) {
-      if (late.aborted) {
+      if (late.signal.aborted) {
         log(`Speech was not written down within ${timeoutMs / 1000} s.`);
         throw new SpeechError('stt_timeout', 'Writing down what you said took too long. Say less at once, or use a smaller speech model.');
       }
@@ -351,6 +354,8 @@ export function createTranscriber({ cmd, url, module, model, key, log = () => {}
       const { message, cause } = /** @type {Error} */ (err);
       log(`Speech could not be written down: ${printable(cause instanceof Error ? `${message}: ${cause.message}` : message)}`);
       throw new SpeechError('stt_failed', 'What you said could not be written down. The lobby bridge\'s window says why.');
+    } finally {
+      clearTimeout(clock);
     }
   };
 

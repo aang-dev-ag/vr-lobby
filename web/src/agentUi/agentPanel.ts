@@ -6,11 +6,15 @@ import { PANEL_WIDTH } from './types.ts';
 
 /** The lobby drawer's pose: this wide, this far ahead of the head, its middle this far below the eyes. */
 const WIDTH_M = 0.8;
-const DISTANCE_M = 1.15;
+export const DISTANCE_M = 1.15;
 const BELOW_EYES_M = 0.06;
 /** A panel that grows while it is open grows downwards, but its lower edge, with a question's buttons, stays in reach. */
 const LOWEST_BELOW_EYES_M = 0.75;
-const METRES_PER_PX = WIDTH_M / PANEL_WIDTH;
+export const METRES_PER_PX = WIDTH_M / PANEL_WIDTH;
+
+/** From further away, or this far off to a side (30°), the small print of the header is not counted on. */
+const READABLE_M = 1.6;
+const READABLE_COS = Math.cos(Math.PI / 6);
 
 /** Where the middle of an open panel is, in height: it hangs from `top` unless its lower edge would get out of reach. */
 export function panelMiddleY(top: number, eyes: number, height: number): number {
@@ -29,6 +33,12 @@ export interface PanelScreenshot {
   data_b64: string;
   width: number;
   height: number;
+}
+
+/** Where the player was and looked when the panel opened: opened from there again, it stands in the same place. */
+export interface PanelPlace {
+  head: [number, number, number];
+  forward: [number, number, number];
 }
 
 /** Without a canvas (a test in Node) text is taken to be this wide, so that the model still works. */
@@ -60,6 +70,7 @@ export class AgentPanel {
   /** Height of the panel's upper edge in the room: it grows downwards from there. */
   private topY = 0;
   private eyesY = 0;
+  private from: PanelPlace | null = null;
   private aimU = 0;
   private aimV = 0;
   private aimed = false;
@@ -107,6 +118,31 @@ export class AgentPanel {
     if (shown) this.update();
   }
 
+  /** Where it was opened from, or null while it is closed. */
+  get place(): PanelPlace | null {
+    return this.group.visible ? this.from : null;
+  }
+
+  /** What it takes up in the room while it is open, for what must not lie over it. */
+  get obstacle(): { position: THREE.Vector3; width: number; top: number } | null {
+    if (!this.group.visible) return null;
+    const { position, scale } = this.mesh;
+    return { position, width: scale.x, top: position.y + scale.y / 2 };
+  }
+
+  /**
+   * Whether all of `text`, an answer of the agent, is in front of the player on the panel: they stand
+   * where they can read it and look its way.
+   */
+  showsReply(text: string, head: THREE.Vector3, forward: THREE.Vector3): boolean {
+    if (!this.group.visible) return false;
+    const to = this.tmpPos.copy(this.mesh.position).sub(head).setY(0);
+    const dist = to.length();
+    const ahead = to.dot(forward) / (dist * Math.hypot(forward.x, forward.z) || 1);
+    const facing = -to.dot(this.tmpNormal.set(0, 0, 1).applyQuaternion(this.mesh.quaternion)) / (dist || 1);
+    return dist <= READABLE_M && ahead >= READABLE_COS && facing >= READABLE_COS && this.model.showsReply(text);
+  }
+
   /** Opens the panel in front of the player. `head` and `forward` in the frame of the group's parent, with +Y up. */
   open(head: THREE.Vector3, forward: THREE.Vector3): void {
     // Straight ahead at the player's height, also when they are looking at their wrist.
@@ -115,6 +151,7 @@ export class AgentPanel {
     const z = flat > 1e-3 ? forward.z / flat : -1;
     const height = this.model.layout().height * METRES_PER_PX;
     this.eyesY = head.y;
+    this.from = { head: head.toArray(), forward: forward.toArray() };
     this.topY = head.y - BELOW_EYES_M + height / 2;
     this.mesh.position.set(head.x + x * DISTANCE_M, this.topY - height / 2, head.z + z * DISTANCE_M);
     this.mesh.lookAt(head.x, this.mesh.position.y, head.z);
@@ -147,8 +184,9 @@ export class AgentPanel {
   /**
    * How far along a ray the panel is, in world coordinates with `direction` of length 1, or null when the
    * ray misses it (or comes from behind). Points at nothing: with two hands, one may only be in the way.
+   * `holding`: for the pointer that holds something on the panel. A slider it holds goes on beyond the edges.
    */
-  intersect(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
+  intersect(origin: THREE.Vector3, direction: THREE.Vector3, holding = false): number | null {
     if (!this.group.visible) return null;
     this.mesh.updateWorldMatrix(true, false);
     const m = this.mesh.matrixWorld;
@@ -163,12 +201,13 @@ export class AgentPanel {
     offset.multiplyScalar(-1).addScaledVector(direction, dist);
     this.hitU = offset.dot(right) / right.lengthSq() + 0.5;
     this.hitV = 0.5 - offset.dot(up) / up.lengthSq();
+    if (holding && this.model.sliding) return dist;
     return this.hitU >= 0 && this.hitU <= 1 && this.hitV >= 0 && this.hitV <= 1 ? dist : null;
   }
 
   /** Points at the panel along a ray, as `intersect`; a miss points at nothing. */
   aim(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
-    const dist = this.intersect(origin, direction);
+    const dist = this.intersect(origin, direction, true);
     if (dist === null) {
       this.clearAim();
       return null;

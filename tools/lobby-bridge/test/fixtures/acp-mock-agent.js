@@ -29,9 +29,12 @@
 //
 // Arguments: --protocol <n> (the version it claims), --http (says it can use MCP over HTTP),
 // --auth (session/new fails with "authentication required"), --silent (never answers initialize),
-// --stubborn (ignores SIGTERM), --noise (prints a line that is not JSON before anything else).
+// --stubborn (ignores SIGTERM), --noise (prints a line that is not JSON before anything else),
+// --title <text> and --package <name> (how it introduces itself), --fail-while <file> (exits with code 4 at once
+// while there is such a file), --sessions <file> (keeps its sessions there and can load them; the prompts and answers of
+// one are replayed as real agents do, before the answer to session/load), --load <error | hang | crash> (what it does instead).
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { Readable, Writable } from 'node:stream';
 import { isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -48,10 +51,19 @@ const { values: flags } = parseArgs({
     silent: { type: 'boolean', default: false },
     stubborn: { type: 'boolean', default: false },
     noise: { type: 'boolean', default: false },
+    title: { type: 'string' },
+    package: { type: 'string', default: 'acp-mock-agent' },
+    'fail-while': { type: 'string' },
+    sessions: { type: 'string' },
+    load: { type: 'string' },
   },
 });
 // Node 20's test runner takes every script below test/ for a test and runs it. This is none.
 if (process.env.NODE_TEST_CONTEXT) process.exit(0);
+if (flags['fail-while'] && existsSync(flags['fail-while'])) {
+  process.stderr.write('mock agent: not today\n');
+  process.exit(4);
+}
 if (flags.stubborn) process.on('SIGTERM', () => {});
 if (flags.noise) process.stdout.write('Welcome to the mock agent!\n');
 
@@ -64,6 +76,8 @@ const OPTIONS = [
 /** @type {Map<string, { cwd: string, mcpServers: unknown, cancelled: (() => void)[], isCancelled: boolean, mcp?: Promise<Client> }>} */
 const sessions = new Map();
 let serial = 0;
+/** What was said in each session that is kept. @type {Record<string, Array<{ prompt: string, answer: string }>>} */
+const kept = flags.sessions && existsSync(flags.sessions) ? JSON.parse(readFileSync(flags.sessions, 'utf8')) : {};
 /** What came of the last write outside a turn. */
 let lately = 'nothing yet';
 const never = new Promise(() => {});
@@ -82,16 +96,32 @@ agent({ name: 'acp-mock-agent' })
     if (flags.silent) return /** @type {Promise<never>} */ (never);
     return {
       protocolVersion: Number(flags.protocol),
-      agentInfo: { name: 'acp-mock-agent', version: '1.0.0' },
-      agentCapabilities: { loadSession: false, mcpCapabilities: { http: flags.http, sse: false } },
+      agentInfo: { name: flags.package, version: '1.0.0', ...(flags.title ? { title: flags.title } : {}) },
+      agentCapabilities: { loadSession: Boolean(flags.sessions), mcpCapabilities: { http: flags.http, sse: false } },
       authMethods: [],
     };
   })
   .onRequest(methods.agent.session.new, ({ params }) => {
     if (flags.auth) throw RequestError.authRequired();
-    const sessionId = `mock-${++serial}`;
+    const sessionId = `mock-${flags.sessions ? `${process.pid}-` : ''}${++serial}`;
     sessions.set(sessionId, { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false });
     return { sessionId };
+  })
+  .onRequest(methods.agent.session.load, async ({ params, client }) => {
+    const { sessionId } = params;
+    if (flags.auth) throw RequestError.authRequired();
+    if (flags.load === 'crash') process.exit(5);
+    if (flags.load === 'hang') await never;
+    if (flags.load === 'error' || !kept[sessionId]) throw RequestError.sessionNotFound(sessionId);
+    /** @param {any} update */
+    const replay = (update) => client.notify(methods.client.session.update, { sessionId, update });
+    for (const { prompt, answer } of kept[sessionId]) {
+      await replay({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: prompt } });
+      await replay({ sessionUpdate: 'tool_call', toolCallId: 'old', title: 'an old tool call', kind: 'edit', status: 'completed' });
+      await replay({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: answer } });
+    }
+    sessions.set(sessionId, { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false });
+    return {};
   })
   .onNotification(methods.agent.session.cancel, ({ params }) => {
     const session = sessions.get(params.sessionId);
@@ -105,8 +135,13 @@ agent({ name: 'acp-mock-agent' })
     session.isCancelled = false;
     const { sessionId } = params;
     const prompt = params.prompt.map((block) => (block.type === 'text' ? block.text : '')).join('');
+    const turn = flags.sessions ? { prompt, answer: '' } : undefined;
+    if (turn) (kept[sessionId] ??= []).push(turn);
     /** @param {string} text */
-    const say = (text) => client.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } });
+    const say = (text) => {
+      if (turn) turn.answer += text;
+      return client.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } });
+    };
     /** @param {string} p */
     const abs = (p) => (isAbsolute(p) ? p : join(session.cwd, p));
     /** @param {string} kind @param {string} [path] @param {string} [id] */
@@ -266,6 +301,7 @@ agent({ name: 'acp-mock-agent' })
           break;
       }
     }
+    if (flags.sessions) writeFileSync(flags.sessions, JSON.stringify(kept));
     return { stopReason: session.isCancelled ? 'cancelled' : 'end_turn' };
   })
   .connect(ndJsonStream(

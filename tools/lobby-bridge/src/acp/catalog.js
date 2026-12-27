@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { splitCommandLine } from './argv.js';
+import { nameOfCommand } from './naming.js';
 import { cleanLine } from './text.js';
 
 /**
@@ -11,7 +12,7 @@ import { cleanLine } from './text.js';
  * @property {string} label  For people.
  * @property {string} launchCommand  Split by the bridge and started without a shell.
  * @property {string} installHint  What to do when it is missing or not signed in.
- * @property {boolean} [verified]  False: the command is the commonly published one, not one the design names. No entry has been run from here yet (2026-12-27).
+ * @property {string} [verified]  The day the command was last started from here and answered `initialize`. No more than that: whether it works for an account was not tried.
  *
  * @typedef {object} ResolvedAgent
  * @property {string} name  The catalog name, or the program's name for a command.
@@ -46,7 +47,7 @@ export function loadCatalog(file = CATALOG_URL) {
       label: cleanLine(a.label, 60) || a.name,
       launchCommand: a.launchCommand,
       installHint: cleanLine(a.installHint, 240),
-      ...(a.verified === false ? { verified: false } : {}),
+      ...(typeof a.verified === 'string' && /^\d{4}-\d\d-\d\d$/.test(a.verified) ? { verified: a.verified } : {}),
     });
   }
   return agents;
@@ -72,7 +73,6 @@ export function resolveAgent(value, catalog = loadCatalog()) {
   } catch (err) {
     throw new Error(`${err instanceof Error ? err.message : String(err)} Give a launch command, or one of: ${names}.`);
   }
-  const program = argv[0].split(/[\\/]/).pop() ?? argv[0];
-  const label = cleanLine(program.replace(/\.(exe|cmd|bat|js|mjs)$/i, ''), 60) || 'agent';
+  const label = nameOfCommand(argv);
   return { name: label.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 32) || 'agent', label, command: wanted, catalog: false };
 }

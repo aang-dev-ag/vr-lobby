@@ -151,14 +151,21 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
     if (hosted && (to === undefined || to === HOSTED_AGENT_ID)) {
       // A turn of the hosted agent, or none: nothing is queued for it.
       const outcome = hosted.ask(request);
-      record({
+      // The agent has to be started again first: the line waits, and changes when that is over.
+      const later = outcome instanceof Promise;
+      const now = later ? {} : outcome;
+      const message = record({
         from: 'player',
         text: request.text,
         ...(request.spoken ? { spoken: /** @type {const} */ (true) } : {}),
         // Refused: the page has to know by whom, to say why.
-        ...(to === undefined && !outcome.undelivered ? {} : { agent: ref(hosted.agent) }),
-        ...outcome,
+        ...(to === undefined && !now.undelivered ? {} : { agent: ref(hosted.agent) }),
+        ...now,
       });
+      if (later) {
+        asked.set(request, message);
+        void outcome.then((done) => amend(request, { ...(done.undelivered ? { agent: ref(hosted.agent) } : {}), ...done }));
+      }
       return;
     }
     const target = to === undefined ? undefined : known.get(to);
@@ -196,7 +203,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   }, requestTimeoutMs);
 
   /** The agent the bridge hosts itself, if any. */
-  const hosted = acp ? createHosted({ options: acp, log, page, record, say, changed: () => announceAgents() }) : null;
+  const hosted = acp ? createHosted({ options: acp, log, page, record, say, changed: () => announceAgents(), disconnect: () => dropHostedSessions() }) : null;
 
   /** Speech becomes a request like a typed one; the page is told what was understood. @param {Record<string, unknown>} msg */
   const hearSpeech = async (msg) => {
@@ -216,6 +223,10 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
 
   /** @type {Map<string, Session>} */
   const sessions = new Map();
+  /** Ends the MCP sessions of the hosted agent: its process is gone, and the next one gets an address of its own. */
+  const dropHostedSessions = () => {
+    for (const s of [...sessions.values()]) if (s.agent === hosted?.agent) void s.transport.close().catch(() => {});
+  };
   /** @type {Map<import('@modelcontextprotocol/sdk/server/mcp.js').McpServer, Agent>} */
   const directAgents = new Map();
   /** Per HTTP request: aborted when the caller hangs up, so that no player request is handed to it. */

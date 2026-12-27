@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { after, afterEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AcpHostError, createAcpHost } from '../src/acp/host.js';
+import { SESSION_FILE, createSessionStore } from '../src/acp/sessionStore.js';
 
 const MOCK = fileURLToPath(new URL('./fixtures/acp-mock-agent.js', import.meta.url));
 
@@ -588,7 +589,7 @@ test('a program that is not there, or is no ACP agent, fails to start with a rea
 
   const unclosed = setup({ command: 'agent "oops', name: undefined });
   await assert.rejects(unclosed.host.start(), { code: 'spawn_failed', message: /never closed/ });
-  assert.equal(unclosed.host.status.name, 'agent');
+  assert.equal(unclosed.host.status.name, 'Agent');
 
   // Ends at once, saying why on stderr.
   const quits = setup({ command: `"${process.execPath}" -e "console.error('usage: wrong flags'); process.exit(2)"` });
@@ -687,4 +688,114 @@ test('close stops the turn and leaves no process behind', async () => {
   const never = setup();
   await never.host.close();
   await assert.rejects(never.host.start(), { code: 'stopped' });
+});
+
+/** Hosts one after the other in one workspace, as after a restart. @param {string} [flags] */
+function sessionSetup(flags = '') {
+  const base = mkdtempSync(join(tmpdir(), 'acp-session-'));
+  temps.push(base);
+  const cwd = join(base, 'agent');
+  mkdirSync(join(cwd, 'ui'), { recursive: true });
+  const kept = join(base, 'sessions.json');
+  const session = createSessionStore({ dir: cwd, command: 'mock' });
+  /** @param {string} [more] @param {object} [options] */
+  const start = (more = flags, options = {}) => setup({ cwd, uiDir: join(cwd, 'ui'), session, firstPrompt: 'Rules!', ...options }, `--sessions "${kept}" ${more}`);
+  return { cwd, session, start, file: join(cwd, SESSION_FILE) };
+}
+
+test('the session is loaded again after a restart, and what is replayed of it is not taken for news', async () => {
+  const s = sessionSetup();
+  const first = s.start();
+  await first.host.start();
+  assert.equal(s.session.load(), null, 'an empty session is not remembered: nobody has told it the rules');
+  assert.equal((await first.ask('echo')).text, 'Rules!\n\necho');
+  const id = s.session.load();
+  assert.match(String(id), /^mock-/);
+  await first.host.close();
+
+  /** @type {unknown[]} */
+  const updates = [];
+  const second = s.start('', { onUpdate: (/** @type {unknown} */ u) => updates.push(u), mcpServers: [{ name: 'vr-lobby', command: '/new', args: [], env: [] }] });
+  await second.host.start();
+  assert.deepEqual([second.replies, updates], [[], []]);
+  assert.deepEqual(second.statuses.map((x) => x.status), ['starting', 'idle']);
+  assert.ok(second.logs.some((l) => l.includes('goes on with its last session')));
+  assert.equal((await second.ask('echo')).text, 'echo', 'it was told the rules before');
+  assert.equal(JSON.parse((await second.ask('session')).text).mcpServers[0].command, '/new');
+  assert.equal(s.session.load(), id);
+});
+
+for (const [how, options] of /** @type {const} */ ([['error', {}], ['hang', { loadTimeoutMs: 150 }]])) {
+  test(`a session that cannot be loaded (${how}) is replaced by a fresh one, after one attempt`, async () => {
+    const s = sessionSetup();
+    s.session.save('mock-of-old');
+    const t = s.start(`--load ${how}`, options);
+    await t.host.start();
+    assert.equal(t.logs.filter((l) => l.includes('could not open its last session')).length, 1);
+    assert.equal(s.session.load(), null);
+    assert.equal((await t.ask('echo')).text, 'Rules!\n\necho');
+    assert.notEqual(s.session.load(), 'mock-of-old');
+    assert.ok(s.session.load());
+  });
+}
+
+test('a session the agent dies of is forgotten; one it was not signed in for is kept', async () => {
+  const s = sessionSetup();
+  s.session.save('mock-of-old');
+  const dies = s.start('--load crash');
+  await assert.rejects(dies.host.start(), { code: 'exited' });
+  assert.equal(dies.host.diedLoading, true);
+  assert.equal(s.session.load(), null);
+
+  s.session.save('mock-of-old');
+  const out = s.start('--auth');
+  await assert.rejects(out.host.start(), { code: 'auth_required' });
+  assert.equal(out.host.diedLoading, false);
+  assert.equal(s.session.load(), 'mock-of-old');
+});
+
+test('an agent that cannot load sessions is never asked to, and its own are not written down', async () => {
+  const s = sessionSetup();
+  s.session.save('mock-of-old');
+  const t = setup({ session: s.session });
+  await t.host.start();
+  await t.ask('say:hi');
+  assert.equal(s.session.load(), 'mock-of-old');
+});
+
+test('the session file is the host\'s, for one command only, and holds no more than it needs', () => {
+  const s = sessionSetup();
+  const store = createSessionStore({ dir: s.cwd, command: 'agent --key secret-key' });
+  store.save('one');
+  assert.equal(store.load(), 'one');
+  assert.equal(s.session.load(), null, 'the session of another command');
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(s.file, 'utf8'))), ['version', 'agent', 'session_id']);
+  assert.ok(!readFileSync(s.file, 'utf8').includes('secret-key'));
+  for (const broken of ['', '{', 'null', '[]', '{"version":1}', 'x'.repeat(5000)]) {
+    writeFileSync(s.file, broken);
+    assert.equal(store.load(), null);
+  }
+  store.save('two');
+  store.save(null);
+  assert.equal(existsSync(s.file), false);
+  /** @type {string[]} */
+  const logs = [];
+  createSessionStore({ dir: join(s.cwd, 'nowhere'), command: 'x', log: (l) => logs.push(l) }).save('three');
+  assert.equal(logs.length, 1);
+});
+
+test('an agent without a name of its own is called what it introduces itself as', async () => {
+  /** @param {string} flags @param {object} [options] */
+  const named = async (flags, options) => {
+    const t = setup({ name: undefined, ...options }, flags);
+    assert.equal(t.host.status.name, 'acp-mock-agent', 'after its script, not "node"');
+    await t.host.start();
+    return t.host.status.name;
+  };
+  assert.equal(await named('--title "Mock\u202E Agent"'), 'Mock Agent');
+  assert.equal(await named('--package @scope/claude-mock-acp'), 'claude-mock-acp');
+  assert.equal((await named(`--title ${'x'.repeat(300)}`)).length, 24);
+  const given = setup({ name: 'Bob' }, '--title Alice');
+  await given.host.start();
+  assert.equal(given.host.status.name, 'Bob');
 });

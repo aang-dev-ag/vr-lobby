@@ -1,9 +1,10 @@
 import { AskGuard } from './askGuard.ts';
-import { canStop, hostedStatusText, type LiveReply } from './hostedView.ts';
+import { canRestart, canStop, hostedStatusText, type LiveReply } from './hostedView.ts';
 import type { Change, HostedAgent, Permission } from './types.ts';
 
 export interface HostedSectionCallbacks {
   onStop(): void;
+  onRestart(): void;
   onPermission(id: string, optionId: string | undefined): void;
   onChangeAction(action: 'keep' | 'undo'): void;
 }
@@ -27,16 +28,20 @@ export class HostedSection {
       return el;
     };
     this.part('stop').onclick = () => callbacks.onStop();
+    this.part('restart').onclick = () => callbacks.onRestart();
     this.part('keep').onclick = () => callbacks.onChangeAction('keep');
     this.part('undo').onclick = () => callbacks.onChangeAction('undo');
   }
 
-  render(agent: HostedAgent | null, change: Change | null): void {
+  /** `restarting`: the player pressed Restart and the bridge has not answered yet. */
+  render(agent: HostedAgent | null, change: Change | null, restarting = false): void {
     this.root.classList.toggle('hidden', agent === null);
     this.part('name').textContent = agent?.name ?? '';
     this.part('status').textContent = agent ? hostedStatusText(agent) : '';
     this.root.dataset.status = agent?.status ?? '';
     this.part('stop').classList.toggle('hidden', !agent || !canStop(agent));
+    this.part('restart').classList.toggle('hidden', !agent || !canRestart(agent));
+    (this.part('restart') as HTMLButtonElement).disabled = restarting;
     this.show('error', agent?.error ? agent.error.message || agent.error.code : '');
     this.show('change-label', change?.label ?? '');
     this.part('change').classList.toggle('hidden', change === null);

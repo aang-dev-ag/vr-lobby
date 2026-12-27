@@ -106,6 +106,8 @@
  * @typedef {{ event: 'agent_cancel' }} AgentCancelEvent
  * @typedef {{ event: 'permission_answer', id: string, option_id?: string }} PermissionAnswerEvent
  * @typedef {{ event: 'change_action', action: 'keep' | 'undo' }} ChangeActionEvent
+ * @typedef {{ event: 'agent_restart' }} AgentRestartEvent
+ *   Start the hosted agent again. Honoured while its status is `error` or `stopped`; else answered with the current `agent`.
  *
  * @typedef {object} PlayerRequest  Something the player typed or said to the agent.
  * @property {string} text
@@ -138,7 +140,7 @@
  * @property {AgentRef} [agent]  From an agent: who said it. From the player: whom it was for; absent when for any agent.
  * @property {true} [spoken]  From the player, by voice.
  * @property {true} [panel]  From the player, by pressing a button on the hosted agent's panel: the text is the button's.
- * @property {AgentRef} [taken_by]  From the player: the agent that received it. Absent while it waits.
+ * @property {AgentRef} [taken_by]  From the player: the agent that received it. Absent while it waits, also for the hosted agent to be started again.
  * @property {true} [undelivered]  From the player: no agent will get it. The agent it was for has left, or too many were waiting; the hosted agent was busy or not running.
  *
  * @typedef {{ source: 'agent' | 'local' | 'friend' } & (

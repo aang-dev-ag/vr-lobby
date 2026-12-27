@@ -191,6 +191,8 @@ export type PageMessage =
   | { event: 'world'; change: WorldNotice }
   | ({ event: 'ui_input' } & UiInput)
   | { event: 'agent_cancel' }
+  /** Honoured while the hosted agent's status is `error` or `stopped`. */
+  | { event: 'agent_restart' }
   /** Without `option_id`: the question was dismissed. */
   | { event: 'permission_answer'; id: string; option_id?: string }
   | { event: 'change_action'; action: 'keep' | 'undo' };
@@ -293,6 +295,8 @@ export interface AgentLink {
   sendUiInput(input: UiInput): boolean;
   /** Stops the hosted agent's turn. */
   cancelAgent(): boolean;
+  /** Starts the hosted agent again after it has ended. */
+  restartAgent(): boolean;
   answerPermission(id: string, optionId?: string): boolean;
   resolveChange(action: 'keep' | 'undo'): boolean;
   dispose(): void;
@@ -745,6 +749,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     sendUiInput: ({ revision, widget, node, value }) =>
       sendNow({ event: 'ui_input', revision, widget, node, ...(value !== undefined ? { value } : {}) }),
     cancelAgent: () => sendNow({ event: 'agent_cancel' }),
+    restartAgent: () => sendNow({ event: 'agent_restart' }),
     answerPermission: (id, optionId) =>
       sendNow({ event: 'permission_answer', id, ...(optionId !== undefined ? { option_id: optionId } : {}) }),
     resolveChange: (action) => sendNow({ event: 'change_action', action }),

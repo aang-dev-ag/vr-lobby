@@ -11,7 +11,7 @@ This file and `recipes/` are written anew by the host at every start. Do not edi
 
 1. Stay in this workspace. Create and edit files only under `ui/`; the host refuses to write anywhere
    else for you, and writes only while you work on a request.
-2. `state.json`, `.snapshots/`, `AGENTS.md` and `recipes/` belong to the host. Read them if you like;
+2. `state.json`, `.session.json`, `.snapshots/`, `AGENTS.md` and `recipes/` belong to the host. Read them if you like;
    never write them. To change state, give a control an action.
 3. The panel is data. There is no HTML, CSS, JavaScript, URL, image or expression in it, and no way
    to add one. Use only the nodes, tones, formats and actions listed here.

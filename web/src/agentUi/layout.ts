@@ -1,3 +1,4 @@
+import { canRestart } from './hostedView.ts';
 import {
   PANEL_WIDTH,
   formatValue,
@@ -66,7 +67,7 @@ export type DrawCmd =
   | { op: 'slider'; x: number; y: number; w: number; h: number; frac: number; clip: boolean }
   | { op: 'dot'; x: number; y: number; r: number; color: Color; clip: boolean };
 
-export type HostTarget = 'stop' | 'keep' | 'undo' | 'close' | 'permission:cancel' | `permission:${string}`;
+export type HostTarget = 'stop' | 'restart' | 'keep' | 'undo' | 'close' | 'permission:cancel' | `permission:${string}`;
 
 export type NodeTarget =
   | { widget: string; node: string; control: 'button' }
@@ -97,6 +98,8 @@ export interface LayoutInput {
   errors: readonly string[];
   /** One line under the agent's name: what it is doing or saying. `tail` keeps the end when it is too long. */
   status?: { text: string; dim: boolean; tail: boolean };
+  /** The player pressed Restart and the bridge has not answered yet. */
+  restarting?: boolean;
   scrollY: number;
   /** Leaves the close button out, where the surroundings have one of their own. */
   noClose?: boolean;
@@ -114,6 +117,8 @@ export interface PanelLayout {
   maxScrollY: number;
   /** The permission question is up: only its buttons can be pressed. */
   modal: boolean;
+  /** The line under the agent's name is there in full, not cut to fit. */
+  statusWhole: boolean;
   commands: DrawCmd[];
   hits: HitRegion[];
 }
@@ -850,9 +855,12 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
     textCmd(p, '✕', BUTTON, 'ink', rect.x + rect.w / 2, rect.y + rect.h / 2, 'center', false);
     right -= 12;
   }
-  if (showStop) {
-    right -= 140;
-    hostButton(p, 'stop', 'Stop', 'dangerFill', { x: right, y: 18, w: 140, h: MIN_HIT });
+  const showRestart = !modal && agent !== null && canRestart(agent);
+  if (showStop || showRestart) {
+    right -= 150;
+    const rect = { x: right, y: 18, w: 150, h: MIN_HIT };
+    if (showStop) hostButton(p, 'stop', 'Stop', 'dangerFill', rect);
+    else hostButton(p, 'restart', 'Restart', input.restarting ? 'card' : 'primary', rect, !input.restarting);
     right -= 12;
   }
   p.commands.push({ op: 'dot', x: PAD + 10, y: 50, r: 10, color: word.color, clip: false });
@@ -866,9 +874,11 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
   textCmd(p, marker, SMALL, 'muted', W - PAD, 108, 'right', false);
   const lineW = W - 2 * PAD - markerW - 24;
   const status = input.status && input.status.text !== '' ? input.status : null;
+  let statusWhole = false;
   if (status) {
-    const fit = status.tail ? fitTail : fitText;
-    textCmd(p, fit(status.text, SMALL, lineW, measure), SMALL, 'ink', PAD, 108, 'left', false, status.dim);
+    const line = (status.tail ? fitTail : fitText)(status.text, SMALL, lineW, measure);
+    statusWhole = line === status.text;
+    textCmd(p, line, SMALL, 'ink', PAD, 108, 'left', false, status.dim);
   } else if (panel) {
     textCmd(p, fitText(panel.title, SMALL, lineW, measure), SMALL, 'muted', PAD, 108, 'left', false);
   }
@@ -929,7 +939,7 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
     }
   }
 
-  return { width: W, height, content, contentHeight, scrollY, maxScrollY, modal: modal !== null, commands: p.commands, hits: p.hits };
+  return { width: W, height, content, contentHeight, scrollY, maxScrollY, modal: modal !== null, statusWhole, commands: p.commands, hits: p.hits };
 }
 
 function inside(r: Rect, x: number, y: number): boolean {

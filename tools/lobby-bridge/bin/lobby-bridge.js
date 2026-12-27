@@ -4,10 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { splitCommandLine } from '../src/acp/argv.js';
 import { loadCatalog, resolveAgent } from '../src/acp/catalog.js';
+import { checkLaunch } from '../src/acp/launch.js';
+import { cleanLine } from '../src/acp/text.js';
 import { startBridge } from '../src/bridge.js';
-import { HELPER_VERSION, bridgeArgs, installedHelperVersion, removeLink, writeLink } from '../src/helperLink.js';
-import { DEFAULT_PORT, MCP_PATH, pairingFragment } from '../src/protocol.js';
+import { HELPER_VERSION, bridgeArgs, checkDirectory, installedHelperVersion, removeLink, writeLink } from '../src/helperLink.js';
+import { DEFAULT_PORT, MAX_AGENT_NAME_CHARS, MCP_PATH, pairingFragment } from '../src/protocol.js';
 import { DEFAULT_PAGES, defaultConfigDir, loadToken, parsePage, tokenFile } from '../src/security.js';
 import { createTranscriber, loadSpeechModule } from '../src/transcribe.js';
 
@@ -32,6 +35,7 @@ Hosting an agent (ACP), which can then build you a panel as well. What you ask i
                          or the command that starts an agent speaking the Agent Client Protocol on stdin and
                          stdout: "my-agent --acp". It is run directly, not by a shell. It has your rights on
                          this computer; the lobby asks you about what it asks permission for, no more.
+  --acp-name <name>      What you call it, at most ${MAX_AGENT_NAME_CHARS} characters. Otherwise the catalog's name for it, or its own
   --acp-workspace <dir>  Its working directory, with the panel's files (default: "agent" in the config directory)
   --acp-ask-edits        Ask you about its edits of the panel, too. They can be undone, so usually it does not
 
@@ -110,6 +114,7 @@ async function main() {
       'stt-module': { type: 'string' },
       'stt-model': { type: 'string' },
       'acp-agent': { type: 'string' },
+      'acp-name': { type: 'string' },
       'acp-workspace': { type: 'string' },
       'acp-ask-edits': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
@@ -135,11 +140,17 @@ async function main() {
   const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--port needs a number from 1 to 65535, got "${values.port}"`);
   const pages = (values.origin ?? DEFAULT_PAGES).map(parsePage);
-  if (values['acp-agent'] === undefined && (values['acp-workspace'] !== undefined || values['acp-ask-edits'])) {
-    throw new Error('--acp-workspace and --acp-ask-edits need --acp-agent.');
+  if (values['acp-agent'] === undefined && (values['acp-workspace'] !== undefined || values['acp-name'] !== undefined || values['acp-ask-edits'])) {
+    throw new Error('--acp-name, --acp-workspace and --acp-ask-edits need --acp-agent.');
+  }
+  if (values['acp-workspace'] === '') throw new Error('--acp-workspace needs the name of a directory.');
+  const givenName = values['acp-name'] === undefined ? undefined : cleanLine(values['acp-name'], 500);
+  if (givenName !== undefined && (!givenName || givenName.length > MAX_AGENT_NAME_CHARS)) {
+    throw new Error(`--acp-name needs a name of 1 to ${MAX_AGENT_NAME_CHARS} characters.`);
   }
   const hosted = values['acp-agent'] === undefined ? undefined : resolveAgent(values['acp-agent']);
   const configDir = values['config-dir'] ?? defaultConfigDir();
+  const workspaceDir = resolve(values['acp-workspace'] ?? join(configDir, 'agent'));
   if (values['link-helper']) return link();
   const token = loadToken(configDir, values['new-token']);
 
@@ -147,6 +158,14 @@ async function main() {
   async function link() {
     const module = values['stt-module'] === undefined ? undefined : await loadSpeechModule(values['stt-module']);
     await createTranscriber({ cmd: values['stt-cmd'], url: values['stt-url'], module, model: values['stt-model'] }).close();
+    if (hosted) {
+      checkDirectory(workspaceDir, '--acp-workspace');
+      try {
+        checkLaunch(splitCommandLine(hosted.command), { cwd: workspaceDir });
+      } catch (err) {
+        throw new Error(`--acp-agent: ${err instanceof Error ? err.message : String(err)}${hosted.installHint ? ` ${hosted.installHint}` : ''}`);
+      }
+    }
     const args = bridgeArgs(process.argv.slice(2), tokens);
     const script = fileURLToPath(import.meta.url);
     const file = writeLink({ helperDir: values['helper-dir'], script, args, port, tokenFile: tokenFile(configDir) });
@@ -181,10 +200,10 @@ async function main() {
     key: process.env.LOBBY_STT_KEY || undefined,
     log,
   });
-  const workspaceDir = resolve(values['acp-workspace'] ?? join(configDir, 'agent'));
   const acp = hosted && {
     command: hosted.command,
-    name: hosted.label,
+    // Of a command, the agent itself knows better what it is called.
+    name: givenName ?? (hosted.catalog ? hosted.label : undefined),
     installHint: hosted.installHint,
     workspaceDir,
     autoAllowEdits: !values['acp-ask-edits'],
@@ -198,7 +217,7 @@ async function main() {
   });
   log(`Lobby bridge for agents: http://127.0.0.1:${port}${MCP_PATH}`);
   if (hosted) {
-    log(`Hosting ${hosted.label}: ${hosted.command}`);
+    log(`Hosting ${givenName ?? hosted.label}: ${hosted.command}`);
     // A misspelt name is taken for a command.
     if (!hosted.catalog && !/\s/.test(hosted.command)) log(`(Not a name from the catalog: ${agentNames}.)`);
     log(`Its workspace: ${workspaceDir}`);

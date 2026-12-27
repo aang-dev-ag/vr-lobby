@@ -4,27 +4,29 @@
       "name": "opencode",
       "label": "OpenCode",
       "launchCommand": "npx -y opencode-ai acp",
-      "installHint": "Needs Node.js with npx. Sign in once in a terminal: npx -y opencode-ai auth login"
+      "installHint": "Needs Node.js with npx. Sign in once in a terminal: npx -y opencode-ai auth login. Without that it uses free models of its maker.",
+      "verified": "2026-12-27"
     },
     {
       "name": "claude",
       "label": "Claude Code",
-      "launchCommand": "npx -y @zed-industries/claude-code-acp",
-      "installHint": "Needs Node.js with npx, and Claude Code signed in: run \"claude\" once in a terminal and log in.",
-      "verified": false
+      "launchCommand": "npx -y @agentclientprotocol/claude-agent-acp",
+      "installHint": "Needs Node.js 22 or newer with npx, and Claude Code signed in: run \"claude\" once in a terminal and log in.",
+      "verified": "2026-12-27"
     },
     {
       "name": "codex",
       "label": "Codex",
-      "launchCommand": "npx -y @zed-industries/codex-acp",
+      "launchCommand": "npx -y @agentclientprotocol/codex-acp",
       "installHint": "Needs Node.js with npx, and Codex signed in: run \"codex login\" once in a terminal.",
-      "verified": false
+      "verified": "2026-12-27"
     },
     {
       "name": "pi",
       "label": "Pi",
-      "launchCommand": "npx pi-acp",
-      "installHint": "Needs Node.js with npx and the pi coding agent, signed in."
+      "launchCommand": "npx -y pi-acp",
+      "installHint": "Needs Node.js with npx and the pi coding agent (npm install -g @earendil-works/pi-coding-agent), signed in by running: pi",
+      "verified": "2026-12-27"
     },
     {
       "name": "cursor",

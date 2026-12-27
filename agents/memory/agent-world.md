@@ -107,7 +107,15 @@ it says otherwise, a point was read from the code.
   - The agent is started in a process group of its own, so Ctrl-C does not reach it: whoever starts a bridge with `acp` has
     to call `bridge.close()`. After `SIGKILL` of the bridge the mock agent was gone too, as its stdin closed (seen on Linux).
   - The bridge writes files by way of short-lived dot-files; whatever watches the workspace has to ignore those.
-  - Windows cannot start `npx` (a `.cmd`) without a shell, and the bridge uses none. From Node's documentation; not tried.
+  - Windows: Node starts no `.cmd` (such as `npx`) without a shell, so `src/acp/launch.js` finds the program itself and gives a shim to cmd.exe,
+    refusing characters it cannot make safe. Process trees end with `taskkill`, which has to come before the program leaves. From
+    documentation and unit tests on Linux; **not run on Windows** as of 2026-12-27.
+  - A restart makes a new `createAcpHost`; the panel (`ui/`) is made once. Turn and question numbers are shared (`counters`), since a page
+    takes a question id it knows for answered. The MCP address changes with every process.
+  - The page relies on two things (2026-12-27): every `agent_restart` gets an `agent` frame, and `agent_reply` with `done` comes before the `say` of
+    the same answer.
+  - The session id is written down only after the first prompt was answered: a loaded session gets no introduction, so an empty one
+    would never learn the rules. It is taken out while `session/load` runs, so that one the agent dies of is not tried for ever.
   - See-through panels draw with render orders 18–21 (the agent's panel 18), the wrist menu with 22, lasers with 23. Read from the code
     on 2026-12-27; the menu lay over the panel in a headless run.
   - A permission question ignores presses that begin within 400 ms of its appearing or of the panel or drawer opening on it
@@ -121,10 +129,18 @@ it says otherwise, a point was read from the code.
     streamed answer, countdown from the seeded recipe, Start, Undo, Keep, reload, Allow and Reject, a request refused while busy,
     Stop, prompt, toggle, slider and spawn buttons, a refused toggle that snaps back, a long command shown to its end, `ui_screenshot`, `lobby_screenshot` without the panel, restart of the bridge
     with a running timer, a crashed agent; in emulated VR: panel from the wrist menu, Pause and Start by ray, a question that opens by itself.
-    Not covered: a headset, a real agent, speech to the hosted agent, a friend in the room, live update with a panel open.
-  - The caption of an answer lies over the open panel in VR for as long as it shows (seen in that run, left as it is).
-  - **No real ACP agent has been run as of 2026-12-27**, only the mock. How real ones answer `initialize`, and whether they ask
-    permission for every MCP tool, is unknown. `node src/acp/spike.js <agent> "<prompt>"` tries one.
+    Later the same day, by the web session, in headless Chromium with an emulated headset: live update with the panel open, a rewrite while a
+    slider is held included. Not covered: a headset, a real agent, a friend in the room, speech to the hosted agent (the bridge's tests have it).
+  - Captions and the open panel in VR: an answer of `acp` that the panel shows in full gets no caption, every other caption is placed above
+    the panel (2026-12-27, seen in headless Chromium with an emulated headset).
+  - **Real ACP agents, run on 2026-12-27** in a container: Claude, Codex, OpenCode and Pi start and answer `initialize` (table in
+    `docs/ACP-AGENT-UI.md`, "Real agents"). None has used a tool, asked a permission or written a widget; whether they ask for every
+    MCP tool is unknown. `node src/acp/spike.js <agent> "<prompt>"` tries one.
+  - **Testing the Claude adapter can spend a real account's quota.** With an empty `HOME`, a clean environment and no proxy it still found the
+    account of the container it ran in and answered (seen 2026-12-27). Run it only where that is wanted.
+  - OpenCode without an account offers free hosted models and takes prompts (from its `session/new` answer, 2026-12-27).
+- **`AbortSignal.timeout()` does not keep Node alive** (its timer is unref'd). A test that waits only for it ends as "cancelled" with "Promise
+  resolution is still pending"; `transcribe.js` had that until 2026-12-27 (seen on Node 22.24).
 - **Unverified as of 2026-12-27:** any headset, WebXR, a real peer connection between two machines, any AI agent, a real
   speech model, browsers other than Chromium, models from real authoring tools, frame times of the engines outside one
   Node run and the cost of a screenshot on a real GPU. A headless Chromium run on 2026-12-27 (two tabs, software

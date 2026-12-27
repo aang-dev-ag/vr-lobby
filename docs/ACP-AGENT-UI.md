@@ -6,7 +6,7 @@
 
 | Milestone | State on 2026-12-27 |
 |---|---|
-| M0, a real agent | **Not done.** No agent CLI was available. The host is tested against a scripted ACP agent (`tools/lobby-bridge/test/fixtures/acp-mock-agent.js`); `tools/lobby-bridge/src/acp/spike.js` is the harness for a real one. The catalog's commands have not been run. |
+| M0, a real agent | **Partly.** Real adapters were started and answered `initialize`; see [Real agents](#real-agents-2026-12-27). No prompt with tools, a permission or a panel has gone through one. Everything else is tested against a scripted ACP agent (`tools/lobby-bridge/test/fixtures/acp-mock-agent.js`). |
 | M1–M3, bridge | Implemented, with tests over a fake page. |
 | M1–M3, web | Implemented in `web/src/agentUi/` and `web/src/world/agentLink.ts`. Not seen on a headset. |
 | M4, native Frame | Not started. `frame/crates/ui`, `frame/crates/rules` and `docs/FRAME-PARITY-PLAN.md`, which this document cites, are **not in this tree**. |
@@ -25,7 +25,38 @@ Decisions taken since:
 - **The permission classifier fails closed** (§6.4): edits in `ui/` and reads in the workspace are allowed without asking only if every field of the call is on a short list in `src/acp/permissions.js`.
 - **`fs/write_text_file` writes only below `ui/`** (§6.5), only during a turn that was not stopped, and up to 2 MiB in all. A coding CLI may load settings from other files of its working directory.
 - **An answer becomes a caption** unless the agent called `lobby_say` in that turn, was stopped or failed.
-- **No session persistence yet** (§6.2): each start of the bridge is a fresh session. An agent that has ended comes back with the next start of the bridge.
+- **The session is loaded again** (§6.2) if the agent advertises `loadSession`: its id is kept in `.session.json` in the workspace, from the first prompt that was answered. One attempt per start, 30 s at most, then a fresh session; what the agent replays is dropped. If the agent dies of it, it is started once more without. `session/resume` is not used.
+- **An agent that ended comes back only by the player** (§6.6): `agent_restart`, or a request, which becomes the first prompt. After two failed restarts within a minute, only `agent_restart`.
+- **Its name** is `--acp-name`, the catalog's, `agentInfo` or the program's, in this order.
+
+Known gaps:
+
+- No real agent has used the room's tools, asked a permission or written a widget. Whether a real one asks for every MCP tool is unknown.
+- Windows: the launch of `.cmd` files and `taskkill` are unit-tested on Linux only.
+- An agent's own permission mode is left as it is. The Claude adapter opened its session here in a mode called `auto`, in which it decides about permissions itself, so the player might not be asked; whether that is its default elsewhere is unknown. The bridge neither shows nor sets modes (`session/set_mode`).
+- A `prompt` button on the panel does not start an agent that is gone.
+- There is no control for a fresh session: the file has to be deleted.
+- ACP's `authenticate` is not offered: signing in is done in a terminal.
+- A headset, and everything of M4 and M5.
+
+### Real agents, 2026-12-27
+
+In a Linux container with Node 22, through `createAcpHost`, with an empty home directory, a clean environment and no proxy given to them. All speak version 1.
+
+| Agent, version | MCP over HTTP | `loadSession` | `agentInfo.title` or `name` | Without an account |
+|---|---|---|---|---|
+| `@agentclientprotocol/claude-agent-acp` 0.120.1 | yes | yes | Claude Agent | **Not seen: it found an account in the container all the same**, and answered the test prompt ("Hello!") in two pieces |
+| `@agentclientprotocol/codex-acp` 2.18.0 | yes | yes | Codex | `session/new` fails with -32000: `auth_required` |
+| `@zed-industries/codex-acp` 0.16.0 | yes | yes | Codex | The same |
+| `opencode-ai` 1.19.6 | yes | yes | OpenCode | `session/new` works, with its maker's free models. The prompt got no answer within 30 s, nor did `session/cancel` within its 10 s of grace, so it was shut down |
+| `pi-acp` 0.0.36 | no (stdio) | yes | pi ACP adapter | `session/new` fails: the program `pi` is not installed. Its message names the package to install |
+
+- `@zed-industries/claude-code-acp`, `@zed-industries/claude-agent-acp` and `@zed-industries/codex-acp` are deprecated on npm in favour of the two of `@agentclientprotocol`; the catalog was changed.
+- OpenCode, Codex and Pi were also started through the catalog's `npx` command; the Claude adapter only as an installed program.
+- `close()` left no process of theirs behind, `npx` in between included.
+- `session/load` was tried with OpenCode, in a second process: it replayed the earlier prompt before it answered, and none of it reached `onReply`.
+- An empty home directory and environment do not keep the Claude adapter from an account. Do not take them for isolation when testing.
+- Not verified: `cursor`, `copilot`, `qwen`; the stdio go-between with a real agent.
 
 ---
 

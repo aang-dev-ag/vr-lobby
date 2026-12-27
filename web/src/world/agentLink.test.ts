@@ -733,6 +733,7 @@ describe('a hosted agent', () => {
     expect(link.sendUiInput({ revision: 3, widget: 'timer', node: 'start' })).toBe(true);
     link.sendUiInput({ revision: 3, widget: 'p', node: 'loop', value: false });
     link.cancelAgent();
+    link.restartAgent();
     link.answerPermission('p1', 'allow');
     link.answerPermission('p1');
     link.resolveChange('undo');
@@ -740,12 +741,14 @@ describe('a hosted agent', () => {
       { event: 'ui_input', revision: 3, widget: 'timer', node: 'start' },
       { event: 'ui_input', revision: 3, widget: 'p', node: 'loop', value: false },
       { event: 'agent_cancel' },
+      { event: 'agent_restart' },
       { event: 'permission_answer', id: 'p1', option_id: 'allow' },
       { event: 'permission_answer', id: 'p1' },
       { event: 'change_action', action: 'undo' },
     ]);
     socket.end();
     expect(link.cancelAgent()).toBe(false);
+    expect(link.restartAgent()).toBe(false);
     expect(link.answerPermission('p1', 'allow')).toBe(false);
   });
 

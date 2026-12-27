@@ -2,8 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { splitCommandLine } from './acp/argv.js';
 import { createAcpHost } from './acp/host.js';
 import { mcpServersFor } from './acp/mcpStdio.js';
+import { nameOfCommand } from './acp/naming.js';
+import { createSessionStore } from './acp/sessionStore.js';
 import { cleanLine, clip } from './acp/text.js';
 import { PageError } from './pageLink.js';
 import {
@@ -26,12 +29,14 @@ import { createUiHost } from './ui/index.js';
  *
  * @typedef {HostedOptions & Omit<import('./acp/host.js').AcpHostOptions,
  *   'cwd' | 'uiDir' | 'readOnlyPaths' | 'mcpServers' | 'firstPrompt' | 'log' | 'onStatus' | 'onReply' | 'onUpdate' | 'onFileWritten' |
- *   'beforeTurn' | 'afterTurn'>} AcpOptions  `command` and what else `createAcpHost` takes that is not the bridge's own business.
+ *   'beforeTurn' | 'afterTurn' | 'knownAs' | 'counters' | 'session'>} AcpOptions  `command` and what else `createAcpHost` takes that is not the bridge's own business.
  */
 
 const SHIM = fileURLToPath(new URL('../bin/lobby-bridge-mcp-stdio.js', import.meta.url));
 const SCREENSHOT_INTERVAL_MS = 500;
 const MAX_STATE_CHARS = 2000;
+/** Two failed restarts within this long, and a request no longer starts the agent by itself. */
+const RESTART_WINDOW_MS = 60_000;
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 const FIRST_PROMPT = `You are hosted in a VR lobby: a small room two people share. You help one of them, your player. This directory is your workspace. Read its AGENTS.md before you do anything else; it says how to build your player a panel by writing files under ui/, and which rules hold. Edit nothing outside ui/. Before you write a widget, read the recipe in recipes/ that is nearest to it. After every edit call ui_check, then ui_screenshot, before you say that it is done.
@@ -46,14 +51,27 @@ The player's first request:`;
  * @param {(line: Omit<ChatMessage, 'id' | 'at_ms'>) => unknown} deps.record  Adds a line to the conversation.
  * @param {(agent: { id: string, name: string }, args: Record<string, unknown>) => Promise<unknown>} deps.say  Shows a caption from an agent and records it.
  * @param {() => void} deps.changed  The agent's entry in the list may have changed.
+ * @param {() => void} deps.disconnect  Ends the agent's own MCP sessions.
  */
-export function createHosted({ options, log, page, record, say, changed }) {
+export function createHosted({ options, log, page, record, say, changed, disconnect }) {
   const { workspaceDir, ...hostOptions } = options;
   const dir = resolve(workspaceDir);
-  /** Tells this agent's own MCP sessions from those of others. */
-  const nonce = randomBytes(24).toString('base64url');
+  /** Tells this agent's own MCP sessions from those of others. Another one for every process. */
+  let nonce = '';
+  const renewNonce = () => {
+    nonce = randomBytes(24).toString('base64url');
+  };
+  renewNonce();
+  const givenName = clip(cleanLine(options.name ?? '', 60), MAX_AGENT_NAME_CHARS);
+  const nameFromCommand = () => {
+    try {
+      return nameOfCommand(splitCommandLine(options.command));
+    } catch {
+      return 'Agent'; // What is wrong with the command is said when it is started.
+    }
+  };
   /** As the page's list of agents takes it. @type {{ id: string, name: string, client?: string }} */
-  const agent = { id: HOSTED_AGENT_ID, name: clip(cleanLine(options.name ?? '', 60), MAX_AGENT_NAME_CHARS) || 'Agent' };
+  const agent = { id: HOSTED_AGENT_ID, name: givenName || nameFromCommand() };
   const ref = () => ({ id: agent.id, name: agent.name });
 
   /** @type {ReturnType<typeof createAcpHost> | null} */
@@ -64,11 +82,26 @@ export function createHosted({ options, log, page, record, say, changed }) {
   let spoke = false;
   let shotAt = -Infinity;
   let closed = false;
+  let port = 0;
+  /** Between one process and the next: to the page the agent is starting. */
+  let between = false;
+  /** A start under way. Resolves with whether the agent is ready; never rejects. @type {Promise<boolean> | null} */
+  let launching = null;
+  let restartFailedAt = -Infinity;
+  /** Restarting failed twice in a short while: only the player's explicit wish starts it again. */
+  let onlyWhenTold = false;
+  /** Turns and questions go on counting across processes: the page takes a known question id for answered. */
+  const counters = { turn: 0, question: 0 };
+  const session = createSessionStore({ dir, command: options.command, log });
 
-  /** @returns {HostedAgent} */
-  const status = () => host?.status ?? { name: agent.name, status: failure ? 'error' : 'stopped', ...(failure ? { error: failure } : {}) };
+  /**
+   * To the page a start has failed only when it is over (see launch): from then on Restart and requests do something again.
+   * @returns {HostedAgent}
+   */
+  const status = () => between || (launching && !closed && host?.status.status === 'error') ? { name: agent.name, status: 'starting' } : host?.status ?? { name: agent.name, status: failure ? 'error' : 'stopped', ...(failure ? { error: failure } : {}) };
   /** @param {HostedAgent} now */
   const tellStatus = (now) => {
+    agent.name = clip(now.name, MAX_AGENT_NAME_CHARS); // It may have introduced itself.
     page.notify({ event: 'agent', agent: now });
     changed();
   };
@@ -105,49 +138,126 @@ export function createHosted({ options, log, page, record, say, changed }) {
     page.request('say', { text: clip(text, MAX_SAY_CHARS), agent: ref() }).catch((err) => log(`The answer could not be shown as a caption: ${err.message}`));
   };
 
+  /** Makes the workspace and the panel ready. @returns {boolean} */
+  const openWorkspace = () => {
+    try {
+      mkdirSync(dir, { recursive: true });
+      ui.start(); // Once is enough: the panel does not depend on the agent.
+      failure = undefined;
+      return true;
+    } catch (err) {
+      failure = { code: 'workspace', message: clip(`The workspace ${dir} cannot be used: ${err instanceof Error ? err.message : String(err)}`, 400) };
+      log(`Agent workspace: ${failure.message}`);
+      return false;
+    }
+  };
+
+  /** Puts a new host in the place of the last one. It is not started yet. */
+  const newHost = () => {
+    renewNonce();
+    const mine = createAcpHost({
+      ...hostOptions,
+      name: givenName || undefined,
+      knownAs: agent.name,
+      counters,
+      session,
+      cwd: dir,
+      uiDir: join(dir, 'ui'),
+      readOnlyPaths: ['AGENTS.md', 'recipes'],
+      mcpServers: mcpServersFor({ port, bridgeBin: SHIM, query: `acp=${nonce}` }),
+      firstPrompt: FIRST_PROMPT,
+      log,
+      onStatus: (now) => {
+        if (between || host !== mine || (launching && !closed && now.status === 'error')) return;
+        tellStatus(now);
+      },
+      onReply,
+      onFileWritten: () => ui.refresh(),
+      onUpdate({ kind, status: state }) {
+        if (kind === 'tool_call_update' && (state === 'completed' || state === 'failed')) ui.refresh();
+      },
+      beforeTurn() {
+        spoke = false;
+        ui.beginTurn();
+      },
+      afterTurn: () => void ui.endTurn(),
+    });
+    host = mine;
+    mine.pageConnected(page.connected);
+    return mine;
+  };
+
+  /** Ends what is left of the last process: the program and all it started, and its connection to the tools. */
+  const tearDown = async () => {
+    if (!host) return;
+    between = true;
+    tellStatus(status());
+    await host.close();
+    renewNonce(); // Nobody has this one: the old address is of no use from here on.
+    disconnect();
+    delete agent.client;
+  };
+
+  /** Starts the agent, for the first time or again. What goes wrong is its status. */
+  const launch = () => {
+    launching ??= (async () => {
+      await tearDown();
+      if (closed) return false;
+      const usable = openWorkspace();
+      if (!usable) host = null;
+      between = false;
+      if (!usable) return false;
+      let mine = newHost();
+      const ready = () => mine.start().then(() => true, () => false); // The host has logged why, and its status says so.
+      if (await ready()) return !closed;
+      if (closed || !mine.diedLoading) return false;
+      log(`${agent.name} did not survive opening its last session; starting it once more with a fresh one.`);
+      await tearDown();
+      if (closed) return false;
+      between = false;
+      mine = newHost();
+      return (await ready()) && !closed;
+    })().then((ok) => {
+      launching = null;
+      if (!ok && !closed) tellStatus(status());
+      return ok;
+    });
+    return launching;
+  };
+
+  /** Its process is gone, or never came up, and nothing is being done about it. */
+  const isDown = () => !closed && !launching && ['error', 'stopped'].includes(status().status);
+
+  /** Only ever for something the player did. @returns {Promise<boolean>}  Whether the agent is ready. */
+  const restart = async () => {
+    log(`Starting ${agent.name} again.`);
+    const ok = await launch();
+    if (ok) {
+      restartFailedAt = -Infinity;
+      onlyWhenTold = false;
+    } else if (!closed) {
+      const now = performance.now();
+      onlyWhenTold = now - restartFailedAt < RESTART_WINDOW_MS;
+      restartFailedAt = now;
+      if (onlyWhenTold) log(`${agent.name} could not be started again twice in a row. It stays off until you press Restart in the lobby.`);
+    }
+    return ok;
+  };
+
   return {
     agent,
 
-    /** Once the bridge listens. Does not wait for the agent, and never fails: what goes wrong is its status. @param {number} port */
-    start(port) {
-      try {
-        mkdirSync(dir, { recursive: true });
-        ui.start();
-      } catch (err) {
-        failure = { code: 'workspace', message: clip(`The workspace ${dir} cannot be used: ${err instanceof Error ? err.message : String(err)}`, 400) };
-        log(`Agent workspace: ${failure.message}`);
-        return tellStatus(status());
-      }
-      host = createAcpHost({
-        ...hostOptions,
-        name: agent.name,
-        cwd: dir,
-        uiDir: join(dir, 'ui'),
-        readOnlyPaths: ['AGENTS.md', 'recipes'],
-        mcpServers: mcpServersFor({ port, bridgeBin: SHIM, query: `acp=${nonce}` }),
-        firstPrompt: FIRST_PROMPT,
-        log,
-        onStatus: tellStatus,
-        onReply,
-        onFileWritten: () => ui.refresh(),
-        onUpdate({ kind, status: state }) {
-          if (kind === 'tool_call_update' && (state === 'completed' || state === 'failed')) ui.refresh();
-        },
-        beforeTurn() {
-          spoke = false;
-          ui.beginTurn();
-        },
-        afterTurn: () => void ui.endTurn(),
-      });
-      // The host has logged and published why; the bridge goes on without the agent.
-      host.start().catch(() => {});
+    /** Once the bridge listens. Does not wait for the agent, and never fails: what goes wrong is its status. @param {number} listeningOn */
+    start(listeningOn) {
+      port = listeningOn;
+      void launch();
     },
 
     /** Whether an MCP session with this query is the hosted agent's own. @param {string | undefined} query */
     owns: (query) => tokenMatches(new URLSearchParams(query).get('acp'), nonce),
 
     get listening() {
-      return host?.status.status === 'idle';
+      return status().status === 'idle';
     },
 
     /** The agent called `lobby_say`. */
@@ -156,9 +266,10 @@ export function createHosted({ options, log, page, record, say, changed }) {
     },
 
     /**
-     * What the player typed or said, as a prompt. Refused, not queued, while the agent is busy.
+     * What the player typed or said, as a prompt. Refused, not queued, while the agent is busy. An agent whose
+     * process is gone is started again for it; the answer then is a promise, which does not reject.
      * @param {PlayerRequest} request
-     * @returns {Partial<ChatMessage>}  What became of it, for its line in the conversation.
+     * @returns {Partial<ChatMessage> | Promise<Partial<ChatMessage>>}  What became of it, for its line in the conversation.
      */
     ask(request) {
       /** @type {string[]} */
@@ -168,8 +279,13 @@ export function createHosted({ options, log, page, record, say, changed }) {
         context.push(`The player was pointing at the entity "${request.pointing_at}".`);
       }
       if (request.spoken) context.push('This was written down from speech, so words may be misheard.');
-      const sent = prompt(request.text, context.length ? `(From the lobby: ${context.join(' ')})` : undefined);
-      return sent.ok ? { taken_by: ref() } : { undelivered: true };
+      /** @returns {Partial<ChatMessage>} */
+      const deliver = () => {
+        const sent = prompt(request.text, context.length ? `(From the lobby: ${context.join(' ')})` : undefined);
+        return sent.ok ? { taken_by: ref() } : { undelivered: true };
+      };
+      if (!isDown() || onlyWhenTold) return deliver();
+      return restart().then((ok) => (ok ? deliver() : { undelivered: true }));
     },
 
     /** A page has connected: tells it everything. */
@@ -199,6 +315,9 @@ export function createHosted({ options, log, page, record, say, changed }) {
         });
       } else if (msg.event === 'agent_cancel') {
         host?.cancel();
+      } else if (msg.event === 'agent_restart') {
+        if (isDown()) void restart();
+        else page.notify({ event: 'agent', agent: status() });
       } else if (msg.event === 'permission_answer') {
         const answer = readPermissionAnswer(msg);
         if (answer && host?.answerPermission(answer.id, answer.option_id)) return;
@@ -243,6 +362,7 @@ export function createHosted({ options, log, page, record, say, changed }) {
     async close() {
       closed = true;
       await host?.close();
+      await launching;
       ui.close();
     },
   };

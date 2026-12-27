@@ -18,6 +18,8 @@ export interface PanelCallbacks {
   onInput(input: { revision: number; widget: string; node: string; value?: boolean | number }): void;
   /** Stop the agent's turn. */
   onCancel(): void;
+  /** Start the agent again; asked once until the bridge says something about the agent. */
+  onRestart(): void;
   /** Without `optionId`: cancelled. */
   onPermission(id: string, optionId: string | undefined): void;
   onChangeAction(action: 'keep' | 'undo'): void;
@@ -43,6 +45,11 @@ function sameState(a: PanelState, b: PanelState): boolean {
   if (keys.length !== Object.keys(b).length) return false;
   for (const k of keys) if (a[k] !== b[k]) return false;
   return true;
+}
+
+/** The same control in the same place across the panel, so that the value under a pointer that did not move is the same. */
+function sameSlider(a: SliderTarget | null, b: SliderTarget): boolean {
+  return a !== null && (Object.keys(b) as Array<keyof SliderTarget>).every((k) => a[k] === b[k]);
 }
 
 function oneLine(text: string): string {
@@ -79,6 +86,7 @@ export class PanelModel {
   private pressedKey: string | null = null;
   private drag: { target: SliderTarget; value: number } | null = null;
   private answered: string | null = null;
+  private restarting = false;
 
   private replyTurn = -1;
   private reply = '';
@@ -121,6 +129,11 @@ export class PanelModel {
     return this.docRevision;
   }
 
+  /** A slider is held: it follows the pointer beyond the panel's edges too. */
+  get sliding(): boolean {
+    return this.drag !== null;
+  }
+
   /** Index into `layout().hits` of what the pointer is on, or -1. */
   get hover(): number {
     this.layout();
@@ -156,14 +169,17 @@ export class PanelModel {
 
   setPanel(panel: PanelDoc | null): void {
     const revision = panel?.revision ?? 0;
+    const { drag } = this;
     if (revision !== this.docRevision || (panel === null) !== (this.panelDoc === null)) {
-      // What was held belongs to a document that is gone.
-      this.dropPress();
+      // What was held belongs to a document that is gone, unless it is a slider that is in this one too.
+      if (!drag) this.dropPress();
       this.overrides.clear();
+      if (drag) this.overrides.set(drag.target.bind, drag.value);
     }
     this.panelDoc = panel;
     this.docRevision = revision;
     this.touch(true);
+    if (drag && !sameSlider(this.currentSlider(this.layout()), drag.target)) this.dropPress();
   }
 
   setState(state: PanelState): void {
@@ -194,6 +210,7 @@ export class PanelModel {
   setAgent(agent: HostedAgent | null): void {
     const before = this.hostedAgent;
     this.hostedAgent = agent;
+    this.restarting = false;
     if (!agent) {
       this.line = undefined;
       this.reply = this.thought = '';
@@ -210,6 +227,19 @@ export class PanelModel {
   /** The panel came into view: an open question is as new to the player as if it had just been asked. */
   shown(): void {
     this.askGuard.appeared();
+  }
+
+  /** Restart was pressed, here or on the page: not again until the bridge has answered with news of the agent. */
+  restartSent(): void {
+    if (this.restarting) return;
+    this.restarting = true;
+    this.touch(true);
+  }
+
+  /** Whether the player can read all of `text` on the panel, as what the agent answered. */
+  showsReply(text: string): boolean {
+    const line = this.line;
+    return line !== undefined && !line.dim && !line.tail && line.text.trim() === oneLine(text).trim() && this.layout().statusWhole;
   }
 
   setChange(change: Change | null): void {
@@ -329,6 +359,7 @@ export class PanelModel {
         change: this.pendingChange,
         errors: this.errors,
         status: this.line,
+        restarting: this.restarting,
         scrollY: this.scrollY,
         noClose: this.noClose,
       },
@@ -396,6 +427,9 @@ export class PanelModel {
     switch (hit.target) {
       case 'stop':
         return cb.onCancel?.();
+      case 'restart':
+        this.restartSent();
+        return cb.onRestart?.();
       case 'keep':
       case 'undo':
         return cb.onChangeAction?.(hit.target);

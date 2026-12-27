@@ -23,6 +23,11 @@ export function canStop(agent: HostedAgent): boolean {
   return agent.status === 'working' || agent.status === 'waiting-permission';
 }
 
+/** It has ended, and only the player can have it started again. Never together with `canStop`. */
+export function canRestart(agent: HostedAgent): boolean {
+  return agent.status === 'error' || agent.status === 'stopped';
+}
+
 /**
  * What the hosted agent is saying right now, put together from the pieces. Only while its turn runs: the
  * finished answer is a message of the conversation. Thinking aloud shows until the answer goes on.

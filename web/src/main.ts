@@ -110,11 +110,11 @@ import { createWorldAssets, touchesAssets, type WorldAssets } from './world/asse
 import { WorldSounds, type WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
 import { CaptureRefused, type CaptureView } from './scene/captureTypes.ts';
 import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
-import { agentActivity, agentLabel, chatLine, nextTarget, type AgentRef } from './world/agentChat.ts';
+import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, nextTarget, type AgentRef } from './world/agentChat.ts';
 import { ChatPanel } from './world/chatPanel.ts';
-import { AgentPanel } from './agentUi/agentPanel.ts';
+import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
-import { LiveReply, PanelNews } from './agentUi/hostedView.ts';
+import { LiveReply, PanelNews, canRestart } from './agentUi/hostedView.ts';
 import { blobToBase64 } from './world/base64.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
@@ -188,6 +188,8 @@ export interface AppHandoff {
       target?: AgentRef | null;
       /** The helper started the bridge (absent from builds that predate that). */
       fromHelper?: boolean;
+      /** The hosted agent's panel was open in the room. */
+      panel?: PanelPlace | null;
     };
     /** Assets of the agent world; the bytes themselves are in IndexedDB. Same absence. */
     worldAssets?: {
@@ -1307,12 +1309,17 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let aiHostedStatus: string | null = null;
   /** What the player answered already: the question is on the panel and on the page. */
   let aiAnswered: string | null = null;
+  /** The panel was open before a live update: it comes back where it was as soon as the bridge sends it. */
+  let aiPanelBefore: PanelPlace | null = handoff?.state.aiAgent?.panel ?? null;
+  /** The player asked for the hosted agent to be started again; until the bridge says how it is. */
+  let aiRestarting = false;
   /** A question to bring in front of the player as soon as they are in VR. */
   let aiAskToShow: string | null = null;
   const aiReply = new LiveReply();
   const aiPanelNews = new PanelNews();
   const aiHosted = {
     onStop: () => void aiLink.cancelAgent(),
+    onRestart: restartAiAgent,
     onPermission: answerAiPermission,
     onChangeAction: (action: 'keep' | 'undo') => void aiLink.resolveChange(action),
   };
@@ -1335,11 +1342,23 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiHostedSection.answered(id);
   }
 
+  /** Once until the bridge has news of the agent, from whichever of the two buttons. */
+  function restartAiAgent(): void {
+    const agent = aiLink.hostedAgent;
+    if (aiRestarting || !agent || !canRestart(agent) || !aiLink.restartAgent()) return;
+    aiRestarting = true;
+    aiPanel.model.restartSent();
+    renderAiHosted();
+  }
+
   /** In front of the player, also when it was open somewhere else. */
-  function openAiPanel(): void {
+  function openAiPanel(place?: PanelPlace): void {
+    aiPanelBefore = null;
     // Both are read straight ahead; together neither could be.
     chatPanel.hide();
-    const { pos, forward } = lobbyScene.getListenerPose();
+    const { pos, forward } = place
+      ? { pos: new Vector3(...place.head), forward: new Vector3(...place.forward) }
+      : lobbyScene.getListenerPose();
     aiPanel.model.setClosable(true);
     aiPanel.open(pos, forward);
     syncAiPanel();
@@ -1380,6 +1399,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   function onAiHostedAgent(): void {
     const agent = aiLink.hostedAgent;
+    aiRestarting = false;
     aiPanel.model.setAgent(agent);
     if (handedOver) return;
     const ask = agent?.permission?.id ?? null;
@@ -1405,7 +1425,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function renderAiHosted(): void {
-    if (!handedOver) aiHostedSection.render(aiLink.hostedAgent, aiLink.agentChange);
+    if (!handedOver) aiHostedSection.render(aiLink.hostedAgent, aiLink.agentChange, aiRestarting);
   }
 
   btnAiPanel.onclick = toggleAiPanel;
@@ -1518,6 +1538,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         aiPanel.model.applyUi(frame);
         // A bridge that went away takes its panel with it, which is not news.
         if ('panel' in frame && aiLink.state === 'connected') aiPanelNews.arrived(frame.panel, aiPanelSeen());
+        if ('panel' in frame && aiPanelBefore && aiLink.hostedAgent) openAiPanel(aiPanelBefore);
       },
       takeUiScreenshot,
       onChat: renderAiChat,
@@ -1643,7 +1664,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         const bridge = aiBridge.fromHelper ? 'the bridge that the helper started' : 'the bridge';
         if (n === 0) return `Connected to ${bridge}, but no agent has joined it yet. Add the bridge to your agent as an MCP server.`;
         const names = aiLink.agentList.map((a) => `${a.name} (${agentActivity(a, aiLink.hostedAgent?.status)})`).join(', ');
-        return `Connected with ${n} agent${n === 1 ? '' : 's'}${names ? `: ${names}` : ''}. Ask for something below.`;
+        // Nobody would take a request.
+        const next = n === 1 && aiLink.hostedAgent && canRestart(aiLink.hostedAgent) ? 'Restart it below.' : 'Ask for something below.';
+        return `Connected with ${n} agent${n === 1 ? '' : 's'}${names ? `: ${names}` : ''}. ${next}`;
       }
       case 'unauthorized':
         return 'Wrong pairing token. Paste the link or token the bridge prints now; the page then connects by itself.';
@@ -1832,7 +1855,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // With the conversation open in the room, what an agent says is already there to read.
     if (!lobbyScene.inVR || (agent && chatPanel.visible)) return;
     const { pos, forward } = lobbyScene.getListenerPose();
-    captionPanel.show(text, pos, forward, performance.now());
+    // Nor is an answer that the hosted agent's panel shows in full, right in front of the player.
+    if (agent?.id === HOSTED_AGENT_ID && aiPanel.showsReply(said, pos, forward)) return captionPanel.hide();
+    captionPanel.show(text, pos, forward, performance.now(), aiPanel.obstacle);
   }
   cleanups.push(() => window.clearTimeout(captionTimer));
 
@@ -2330,13 +2355,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     rulesHost.update(worldMs);
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
-    captionPanel.update(worldMs);
     // The first frames of a session move the player to their seat.
     if (aiAskToShow !== null && lobbyScene.inVR && lobbyScene.xrFramesRendered > 5) {
       aiAskToShow = null;
       openAiPanel();
     }
     aiPanel.update(worldMs);
+    captionPanel.update(worldMs, aiPanel.obstacle);
     if (talkShown !== 'idle' || talkIndicator.group.visible) {
       const { pos, forward } = lobbyScene.getListenerPose();
       const text = lobbyScene.inVR && talkShown !== 'idle' ? talkText(talkShown) : null;
@@ -3162,6 +3187,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const worldHandoff = { store: snapshotWorld(world.store), runtime: world.runtime.snapshot(), friendAdded };
     const rules = rulesHost.snapshot();
     rulesHost.dispose();
+    // Closing the link closes it.
+    const aiPanelPlace = aiPanel.place;
     // The bridge has room for one page, so this one leaves before the next build connects.
     closeAiLink();
     const worldAssets = {
@@ -3216,7 +3243,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         },
         autoJoinPending,
         world: worldHandoff,
-        aiAgent: { on: aiOn, pairing: aiPairing, target: aiTarget, fromHelper: aiBridge.fromHelper },
+        aiAgent: { on: aiOn, pairing: aiPairing, target: aiTarget, fromHelper: aiBridge.fromHelper, panel: aiPanelPlace },
         worldAssets,
         rules,
       },

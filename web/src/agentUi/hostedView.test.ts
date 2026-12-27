@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIVE_REPLY_MAX, LiveReply, PanelNews, canStop, hostedStatusText } from './hostedView.ts';
+import { LIVE_REPLY_MAX, LiveReply, PanelNews, canRestart, canStop, hostedStatusText } from './hostedView.ts';
 import { TIMER_PANEL } from './samples.ts';
 
 describe('the hosted agent in words', () => {
@@ -8,6 +8,15 @@ describe('the hosted agent in words', () => {
     expect(hostedStatusText({ name: 'A', status: 'idle', activity: 'Edit timer.json' })).toBe('ready');
     expect(canStop({ name: 'A', status: 'waiting-permission' })).toBe(true);
     expect(canStop({ name: 'A', status: 'idle' })).toBe(false);
+  });
+});
+
+describe('stopping and restarting', () => {
+  it('offers restart exactly when the agent has ended, and never with stop', () => {
+    const of = (test: typeof canStop) =>
+      (['starting', 'idle', 'working', 'waiting-permission', 'error', 'stopped'] as const).filter((status) => test({ name: 'A', status }));
+    expect(of(canRestart)).toEqual(['error', 'stopped']);
+    expect(of(canStop)).toEqual(['working', 'waiting-permission']);
   });
 });
 

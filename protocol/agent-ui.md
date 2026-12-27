@@ -15,6 +15,7 @@ to the friend. The document is data: no scripts, no HTML, no URLs, no expression
   ui/layout.json           optional
   ui/widgets/<id>.json     one widget each; <id> matches ^[a-z][a-z0-9_-]{0,31}$
   state.json               host-owned
+  .session.json            host-owned: the agent's last session, to go on with it
   .snapshots/              host-owned
 ```
 
@@ -162,8 +163,10 @@ Change      = { label: string,                // "Added the timer widget"
 Every string in these that comes from the agent is plain text, already stripped as in §3.
 
 `detail` names what would run, with its arguments, the files, and every other field the agent sent. A long value loses its
-middle, marked `…(n characters not shown)…`, never its end; lines that do not fit are counted in the last one. It has at
-least one line: when the agent gave no details, that says so.
+middle, marked `…(n characters not shown)…`, never its end. The order is what runs first, with its arguments, then the files,
+the directory it runs in, and the rest. What does not fit is named in the last line
+(`not shown: env, timeout_ms (2 fields), 3 more files`); the first command is always shown. It has at least one line: when
+the agent gave no details, that says so.
 
 The agent looks at the panel with the MCP tools `ui_check` and `ui_screenshot`. Only the hosted agent's own MCP session has
 them, no other program that connects to `/mcp`, and `/api/` has no such op.
@@ -176,11 +179,23 @@ Page → bridge:
 | `{ "event": "agent_cancel" }` | Stop the turn. |
 | `{ "event": "permission_answer", "id": "…", "option_id": "…" }` | Without `option_id`: cancelled. |
 | `{ "event": "change_action", "action": "keep" \| "undo" }` | |
+| `{ "event": "agent_restart" }` | Start the agent again. Honoured only while its status is `error` or `stopped`. Every one is answered with at least one `agent` frame, also when it is refused or fails at once with the status it had. |
 
 While an agent is hosted it is in the `agents` list with id `acp`; a `request` or `speech` without `to`, or to
 `acp`, becomes a turn of it rather than waiting for `lobby_next_request`. Its answers are chat messages from that
 agent. While it is busy a new request is refused: the chat line is marked `undelivered`. A `prompt` action that was
 accepted is a chat line of the player with `"panel": true`; a refused one is only in `ui_check`'s `refused_actions`.
+
+If an answer becomes a caption (the op `say`), its `agent_reply` with `done` is sent before that op.
+
+An agent whose process is gone (status `error` or `stopped`) comes back only by something the player does: `agent_restart`, or
+a `request` or `speech` for it, which starts it again and becomes the first prompt. The chat line of that request has
+neither `taken_by` nor `undelivered` until the agent is ready, and then comes again (same `id`) with one of them; if the
+start failed, `agent` says why. When two starts in a row have failed within a minute, a request no longer starts it and
+is `undelivered` at once, until an `agent_restart`. While it starts, other requests are `undelivered`. A `prompt` action does not
+start it. The panel, its state and a pending change stay as they are; turn numbers and permission ids go on counting.
+
+The agent's `name` can change once while it starts, when it introduces itself, in `agent` and in `agents`.
 
 On connecting, `agent`, `agent_change` and `ui` come in this order, after `agents` and `chat_history`.
 

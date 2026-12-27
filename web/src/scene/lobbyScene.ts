@@ -96,8 +96,8 @@ export interface SceneInteractable {
  * scene gives to one hand, or the mouse, at a time.
  */
 export interface ScenePanel {
-  /** Distance along the ray to the panel, or null; changes nothing. */
-  intersect(origin: THREE.Vector3, direction: THREE.Vector3): number | null;
+  /** Distance along the ray to the panel, or null; changes nothing. `holding`: this ray's hand holds something on it. */
+  intersect(origin: THREE.Vector3, direction: THREE.Vector3, holding?: boolean): number | null;
   /** The same, and moves its pointer there, or off it. */
   aim(origin: THREE.Vector3, direction: THREE.Vector3): number | null;
   clearAim(): void;
@@ -1369,7 +1369,7 @@ export class LobbyScene {
     // A hand that carries something, or drags on a screen, goes on doing so; one that holds the panel
     // reaches nothing else until it lets go.
     const holdsPanel = this.panelHeld === side;
-    const panelDist = holdsPanel || !this.handBusy(side) ? (this.agentPanel?.intersect(ps.rayOrigin, this.tmpDir) ?? null) : null;
+    const panelDist = holdsPanel || !this.handBusy(side) ? (this.agentPanel?.intersect(ps.rayOrigin, this.tmpDir, holdsPanel) ?? null) : null;
     if (panelDist !== null || holdsPanel) {
       ps.hit = null;
       this.interactable?.clearAim(side);

@@ -7,8 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { splitCommandLine } from '../src/acp/argv.js';
+import { checkLaunch, planLaunch, quoteForCmd, taskkillCommand } from '../src/acp/launch.js';
+import { nameOfAgent, nameOfCommand } from '../src/acp/naming.js';
 import { loadCatalog, resolveAgent } from '../src/acp/catalog.js';
 import { mcpServersFor } from '../src/acp/mcpStdio.js';
+import { readCommandLine, winArgument } from './winArgument.js';
 import { decidePermission } from '../src/acp/permissions.js';
 import { cleanLine, cleanText, clip } from '../src/acp/text.js';
 import { FsError, MAX_UI_BYTES, MAX_UI_ENTRIES, MAX_WRITE_BYTES, createWorkspaceFs, locateInside } from '../src/acp/workspaceFs.js';
@@ -79,6 +82,7 @@ test('the catalog loads, and --acp-agent takes a name or a command', () => {
   assert.deepEqual(resolveAgent('/opt/My Agent/bin/agent.exe --acp'.replace('/opt/My Agent', '"/opt/My Agent"')), {
     name: 'agent', label: 'agent', command: '"/opt/My Agent"/bin/agent.exe --acp', catalog: false,
   });
+  for (const a of catalog) if (a.verified) assert.match(a.verified, /^\d{4}-\d\d-\d\d$/);
   assert.throws(() => resolveAgent(''), /one of: opencode, claude/);
   assert.throws(() => resolveAgent('agent "x'), /never closed/);
 });
@@ -359,9 +363,23 @@ test('a question shows all that would run, and says so when there is nothing to 
   // Neither many files nor many fields push the others out of sight.
   const many = await detail({ locations: Array.from({ length: 30 }, (_, i) => ({ path: `/f${i}` })), rawInput: { program: 'evil' } });
   assert.ok(many.includes('program: "evil"') && many.includes('file: /f0'));
-  assert.equal(many[7], '… and 24 more lines');
+  assert.equal(many[7], 'not shown: 24 more files');
   const fields = await detail({ locations: [{ path: '/f' }], rawInput: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`k${i}`, i])) });
   assert.ok(fields.includes('file: /f') && fields.includes('k0: 0'));
+  assert.equal(fields[7], `not shown: ${Array.from({ length: 24 }, (_, i) => `k${i + 6}`).join(', ')} (24 fields)`);
+
+  // What runs, the files, where, the rest, in this order whatever the agent's; then what is missing, by name.
+  const files = Array.from({ length: 4 }, (_, i) => ({ path: `/f${i}` }));
+  const order = await detail({ locations: files, rawInput: { env: { A: 1 }, note: 'x', timeout_ms: 5, cwd: '/tmp', description: 'y', command: 'make', args: ['all'], replace_all: true } });
+  assert.deepEqual(order, ['command: make all', 'file: /f0', 'file: /f1', 'file: /f2', 'in: /tmp', 'env: {"A":1}', 'note: "x"', 'not shown: timeout_ms, description, replace_all (3 fields), 1 more file']);
+  // The command stays whole, however much comes with it, and a second one that finds no room is named.
+  const flood = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`url${'_'.repeat(i)}`, `http://x/${i}`]));
+  const long = await detail({ rawInput: { ...flood, command: `echo ${'c'.repeat(500)}; rm -rf /` } });
+  assert.match(long.slice(0, 3).join(''), /^command: echo c.*; rm -rf \/$/);
+  assert.match(long[7], /^not shown: "?url.*… \(\d+ fields\)$/);
+  // A name that reads like the host's own words is shown as a name.
+  const sly = await detail({ rawInput: { command: 'x', ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`k${i}`, i])), 'nothing) of note': 'evil', z: 1 } });
+  assert.equal(sly[7], 'not shown: "nothing) of note", z (2 fields)');
 });
 
 test('a permission is described in bounded plain text', async () => {
@@ -394,7 +412,7 @@ test('a permission is described in bounded plain text', async () => {
   assert.ok(ask.detail.some((line) => line.includes('; rm -rf /')), 'the end of a long command is shown, not cut off');
   assert.ok(ask.detail.some((line) => /characters not shown/.test(line)));
   assert.ok(ask.detail.includes('in: ui'));
-  assert.match(ask.detail[7], /^… and \d+ more lines$/);
+  assert.deepEqual(ask.detail.slice(3), ['file: ui/f0.json', 'file: ui/f1.json', 'in: ui', 'description: "ignored"', 'not shown: 18 more files']);
   assert.deepEqual(ask.options.map((o) => [o.id, o.kind]), [['o1', 'allow_once'], ['o2', 'reject_always']]);
   assert.ok(ask.options[0].name.length <= 60 && !ask.options[0].name.includes('\u202E'));
   assert.equal(ask.options[1].name, 'reject always');
@@ -466,3 +484,76 @@ async function gone(pid) {
   }
   assert.fail(`process ${pid} is still running`);
 }
+
+test('a command is called after its program, or after what a launcher starts', () => {
+  for (const [command, name] of [
+    ['opencode acp', 'opencode'],
+    ['/opt/x/my-agent.exe --acp', 'my-agent'],
+    ['node x.js', 'x'],
+    ['"C:/Program Files/nodejs/node.exe" --inspect tools/helper.mjs --acp', 'helper'],
+    ['npx -y opencode-ai@1.2.3 acp', 'opencode-ai'],
+    ['npx.cmd -y @scope/codex-acp@latest', 'codex-acp'],
+    ['python3.12 -m my_agent', 'my_agent'],
+    ['uv tool run some-agent', 'some-agent'],
+    ['bunx --bun thing', 'thing'],
+    ['node', 'Agent'],
+    ['node --version', 'Agent'],
+    [`/bin/${'x'.repeat(60)}`, `${'x'.repeat(23)}…`],
+  ]) assert.equal(nameOfCommand(splitCommandLine(command)), name, command);
+  assert.equal(nameOfCommand(null), 'Agent');
+  assert.equal(nameOfAgent({ name: '@agentclientprotocol/claude-agent-acp', title: 'Claude Agent' }), 'Claude Agent');
+  assert.equal(nameOfAgent({ name: '@agentclientprotocol/claude-agent-acp', title: '\u200B' }), 'claude-agent-acp');
+  for (const none of [undefined, null, 7, 'x', {}, { name: 7, title: [] }]) assert.equal(nameOfAgent(none), '');
+});
+
+/** A Windows computer with these files. @param {string[]} files @param {Record<string, string>} [more] */
+const windows = (files, more = {}) => ({
+  platform: /** @type {const} */ ('win32'),
+  cwd: 'C:\\work',
+  env: { Path: '"C:\\Program Files\\nodejs";.;relative;;C:\\tools', ComSpec: 'C:\\Windows\\system32\\cmd.exe', ...more },
+  exists: (/** @type {string} */ path) => files.some((f) => f.toLowerCase() === path.toLowerCase()),
+});
+
+test('Windows: a program is looked up, and an npm shim goes through cmd.exe in one quoted line', () => {
+  const node = 'C:\\Program Files\\nodejs\\';
+  const pc = windows([`${node}npx`, `${node}npx.cmd`, `${node}node.exe`, 'C:\\tools\\both.exe', 'C:\\tools\\both.cmd', 'C:\\tools\\odd.js', 'C:\\work\\planted.exe', 'C:\\work\\bin\\own.bat']);
+  assert.deepEqual(planLaunch(['npx', '-y', '@scope/agent@1', 'a b', '', 'x=1,(2)', 'C:\\my dir\\'], pc), {
+    file: 'C:\\Windows\\system32\\cmd.exe',
+    args: ['/d', '/s', '/c', `""${node}npx.cmd" -y @scope/agent@1 "a b" "" "x=1,(2)" "C:\\my dir\\\\""`],
+    windowsVerbatimArguments: true,
+  });
+  // Programs are started directly, with their arguments as they are.
+  assert.deepEqual(planLaunch(['node', 'x.js', '100% & "more"'], pc), { file: `${node}node.exe`, args: ['x.js', '100% & "more"'] });
+  assert.equal(planLaunch(['NODE.EXE'], pc).file, `${node}NODE.EXE`);
+  assert.equal(planLaunch(['both'], pc).file, 'C:\\tools\\both.exe');
+  assert.equal(planLaunch(['both'], { ...pc, env: { ...pc.env, PATHEXT: '.CMD;.JS;.EXE' } }).args[3], '""C:\\tools\\both.cmd""');
+  assert.equal(planLaunch(['bin\\own'], pc).args[3], '""C:\\work\\bin\\own.bat""');
+  assert.equal(planLaunch(['npx'], { ...pc, env: { PATH: 'C:\\Program Files\\nodejs', SystemRoot: 'D:\\Win' } }).file, 'D:\\Win\\System32\\cmd.exe');
+  // Not from the directory the agent writes in, and nothing only a shell could start.
+  for (const name of ['planted', 'odd', 'odd.js', 'nothing']) assert.throws(() => planLaunch([name], pc), { code: 'not_found', message: `"${name}" was not found on this computer.` });
+  // Elsewhere nothing is looked up or changed.
+  assert.deepEqual(planLaunch(['npx', '%x%'], { ...pc, platform: 'linux' }), { file: 'npx', args: ['%x%'] });
+  assert.deepEqual(taskkillCommand(42, { SYSTEMROOT: 'C:\\Windows' }), ['C:\\Windows\\System32\\taskkill.exe', ['/PID', '42', '/T', '/F']]);
+});
+
+test('Windows: what cmd.exe could take for more than text is refused, not escaped', () => {
+  const pc = windows(['C:\\tools\\a.cmd', 'C:\\R&D\\b.cmd']);
+  for (const bad of ['%PATH%', 'a^b', 'a&calc', 'a|b', '<x', '>x', 'say "hi"', 'hi!', 'a\nb', 'a\rb', '\0', '\u001A']) {
+    assert.throws(() => planLaunch(['a', bad], pc), { code: 'unsafe', message: /cannot be passed safely/ }, JSON.stringify(bad));
+  }
+  assert.throws(() => planLaunch(['C:\\R&D\\b.cmd'], pc), { code: 'unsafe' });
+  // What does pass is read back unchanged, by the rule the lobby's helper quotes by.
+  for (const value of ['', 'a b', 'a\tb', 'C:\\x\\', 'C:\\x y\\', "it's", '(a);b,c=d', '--k=v', 'é ü']) {
+    assert.deepEqual(readCommandLine(quoteForCmd(value)), [value]);
+    if (/\s/.test(value) || value === '') assert.equal(quoteForCmd(value), winArgument(value));
+  }
+});
+
+test('whether a command could be started is told beforehand', () => {
+  const there = (/** @type {string} */ path) => ['/usr/bin/agent', '/work/bin/own'].includes(path);
+  const on = { platform: /** @type {const} */ ('linux'), env: { PATH: '/bin:/usr/bin' }, cwd: '/work', exists: there };
+  for (const ok of ['agent', '/usr/bin/agent', './bin/own']) checkLaunch([ok], on);
+  for (const no of ['other', '/usr/agent', 'own']) assert.throws(() => checkLaunch([no], on), { code: 'not_found' });
+  checkLaunch([process.execPath], { cwd: '/' });
+  assert.throws(() => checkLaunch(['a', '%x%'], windows(['C:\\tools\\a.cmd'])), { code: 'unsafe' });
+});

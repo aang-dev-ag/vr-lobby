@@ -339,6 +339,31 @@ describe('the frame', () => {
     expect(at(lay(TIMER_PANEL, {}, { agent: working }), 'host:stop')).toBeGreaterThanOrEqual(0);
   });
 
+  it('offers Restart in the place of Stop, only once the agent has ended', () => {
+    const withStatus = (status: string, extra = {}) => lay(TIMER_PANEL, {}, { agent: readAgent({ name: 'A', status }), ...extra });
+    for (const status of ['starting', 'idle', 'working', 'waiting-permission']) {
+      expect(withStatus(status).hits.some((h) => h.key === 'host:restart')).toBe(false);
+    }
+    const stop = withStatus('working').hits.find((h) => h.key === 'host:stop')!;
+    for (const status of ['error', 'stopped']) {
+      const l = withStatus(status);
+      expect(l.hits.filter((h) => h.kind === 'host').map((h) => h.target)).toEqual(['close', 'restart']);
+      expect(l.hits.find((h) => h.key === 'host:restart')!.rect).toEqual(stop.rect);
+      expect(textOf(l, 'Restart')).toMatchObject({ clip: false });
+    }
+    // Pressed: still there to see, and not to press.
+    const sent = withStatus('error', { restarting: true });
+    expect(textOf(sent, 'Restart')).toBeDefined();
+    expect(sent.hits.some((h) => h.key === 'host:restart')).toBe(false);
+  });
+
+  it('knows whether the line under the name is there in full', () => {
+    const status = (text: string) => lay(TIMER_PANEL, {}, { status: { text, dim: false, tail: false } }).statusWhole;
+    expect(status('Done.')).toBe(true);
+    expect(status('word '.repeat(40))).toBe(false);
+    expect(lay(TIMER_PANEL).statusWhole).toBe(false);
+  });
+
   it('shows what the agent failed with', () => {
     const l = lay(null, {}, { agent: readAgent({ name: 'A', status: 'error', error: { code: 'exited', message: 'It ended.' } }) });
     expect(textOf(l, 'It ended.')).toMatchObject({ color: 'danger', clip: false });

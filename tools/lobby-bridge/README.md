@@ -5,7 +5,8 @@
 > headless Chromium. On one Windows 11 PC (2026-12-27, reported from there): installed, added to Claude Code and
 > shown as connected, and speech written down by whisper.cpp for a stand-in page. **Not yet tried with a headset,
 > with a real lobby page in a browser on that PC, with a microphone, or with an agent building something.** [Hosting an agent](#host-an-agent-acp) was tested with a
-> scripted ACP agent only: **no real agent has been run through it yet** (2026-12-27).
+> scripted ACP agent. Of real ones only the start, and for one of them a one-word answer, were tried (2026-12-27): **none has built
+> a panel or used the room's tools through it yet**.
 
 This file describes the bridge: options, tools, HTTP, protocol and limits. Step-by-step use, troubleshooting and
 worked examples are in the [guide](../../docs/AGENT-WORLD-GUIDE.md); runnable examples are in
@@ -53,6 +54,7 @@ Leave out `--origin` when you use the local dev server (`pnpm dev` or `pnpm prev
 | `--helper-dir <dir>` | With those two: the helper's folder, if it is not `%LOCALAPPDATA%\VRLobbyHelper` |
 | `--from-helper <log>` | Used by the helper, not by you: stop when standard input closes, and write messages to this file, without the token |
 | `--acp-agent <agent>` | [Host an agent](#host-an-agent-acp): a name from the catalog, or the command that starts one |
+| `--acp-name <name>` | What you call it, at most 24 characters. Otherwise the catalog's name, or the one it introduces itself with |
 | `--acp-workspace <dir>` | Its working directory, with the panel's files. Default: `agent` in the config directory |
 | `--acp-ask-edits` | Ask you about its edits of the panel as well |
 | `--help` | Print the options |
@@ -77,7 +79,7 @@ without a window, pairs the page with it, and it stops when you turn the agent o
 needed. What the helper does exactly, and what the page can and cannot do with it:
 [helper README](../desktop-agent/README.md#the-lobby-bridge-of-your-ai-agent).
 
-- The options are checked now, as the bridge would check them. Run the command again to change them, or after moving the
+- The options are checked now, as the bridge would check them; with `--acp-agent` also whether its program is there. Run the command again to change them, or after moving the
   bridge or Node. A running bridge takes them up at its next start.
 - Relative paths in the options keep the meaning they have in the folder where you run this.
 - It prints the options it wrote. Check that quotes in `--stt-cmd` arrived: **Windows PowerShell drops double quotes inside
@@ -125,11 +127,27 @@ node bin/lobby-bridge.js --acp-agent "/opt/my-agent --acp" --acp-workspace ~/lob
 Without `--acp-agent` nothing of this section is there, and the bridge works as described in the rest of this file.
 
 **The agent.** Names are in [`agents.json`](agents.json): `opencode`, `claude`, `codex`, `pi`, `cursor`, `copilot`, `qwen`.
-The commands are the published ones; none has been tried from here yet. Any other command is taken as it is: split
-into words (quotes work), started directly and not by a shell. On Windows, `npx` and other `.cmd` files cannot be started
-that way; give `node` and the path of the agent's script instead. Install the agent and sign in to it in a terminal first. If it
-cannot start, or ends, the page and the bridge's window say why, and the rest of the bridge goes on; restart the bridge to
-start the agent again. It does not get the environment variables whose names begin with `LOBBY_`.
+The commands are the published ones. One with a date under `verified` was started from here on that day and answered; whether it
+then works for your account was not tried. Any other command is taken as it is: split into words (quotes work), started directly
+and not by a shell. Install the agent and sign in to it in a terminal first. It does not get the environment variables whose
+names begin with `LOBBY_`. OpenCode works without signing in, too: it then sends what you ask to free models its maker offers.
+
+**Its name** in the lobby is `--acp-name`, else the catalog's; for a command of your own, the name the agent introduces itself
+with, or that of its program (of `node x.js`: `x`).
+
+**On Windows** (written and unit-tested on Linux, **not yet run on Windows**) the program is looked up in `PATH`, never in the
+workspace. If it is a `.cmd` or `.bat`, as `npx` is, it has to go through `cmd.exe`; its arguments then must not contain any
+of `% ^ & | < > " !` or a line break, and the bridge refuses them with a message. If you need one of those, give `node` and the
+path of the agent's script instead. The agent and what it started are ended with `taskkill /T /F`.
+
+**When it cannot start, or ends**, the page and the bridge's window say why, and the rest of the bridge goes on. It does not come
+back by itself. Press **Restart** in the lobby, or just ask it something: that starts it again and is the first thing it gets. If
+that fails twice within a minute, only Restart tries again. The panel, its timers and a change you have not answered stay.
+
+**Its memory.** If the agent can load a session (ACP's `loadSession`), the bridge notes the last one in `.session.json` in the
+workspace, and the conversation goes on after a restart of the agent or the bridge. The lobby's own chat log starts empty
+with the bridge all the same. If the session cannot be opened, a fresh one is, after one attempt. For a fresh one on purpose, stop
+the bridge and delete that file. Another `--acp-agent` does not get it.
 
 **Requests.** The agent is in the player's list with the id `acp`. A request without `to`, or to `acp`, is a prompt for
 it, also while another agent waits in `lobby_next_request`; one addressed to another agent goes to that one as before.
@@ -149,6 +167,7 @@ address, which the go-between gets in an environment variable (`LOBBY_MCP_QUERY`
 | `ui/layout.json`, `ui/widgets/<id>.json` | The panel: the only files the agent is meant to edit. Shown as soon as they are valid, while it still works |
 | `state.json` | What the widgets count and show, and the timers, which go on while the bridge is off. Plain text: no secrets |
 | `.snapshots/` | The panel as it was before the last change |
+| `.session.json` | Which session of the agent to go on with. No words of the conversation are in it |
 
 What the agent asks the bridge to write (ACP's `fs/write_text_file`) is written only below `ui/`, during a turn, and up to
 128 KiB a file, 2 MiB and 1000 entries in all. Other files of the workspace it can read. `ui/` and `ui/widgets/` have to be real
@@ -161,7 +180,7 @@ dotfiles it leaves alone, and it says so when it could not put something back. T
 **Permissions.** Reading in the workspace and edits in `ui/` are allowed without asking (`--acp-ask-edits` asks for edits
 as well), if the bridge understands all of what the agent sent with the question; one unknown field, and you are asked. About everything else the agent asks permission for, commands above all, the page asks you; that may include
 its first use of the room's tools. Without a page the question waits 30 s, with one 5 minutes; then the answer is no.
-It is never yes by itself. **This is not a sandbox.** An agent asks because it chooses to: it is a program with your
+It is never yes by itself. The question shows first what would run; what does not fit in 8 lines is named in the last one. **This is not a sandbox.** An agent asks because it chooses to: it is a program with your
 rights on this computer, and what it does with its own tools without asking, the bridge neither sees nor stops. Set the
 agent's own permission mode as you would in a terminal.
 
@@ -437,7 +456,7 @@ page holds at most 8 MiB.
 | `agent` | `{ id, name }`. From an agent: who said it. From the player: whom it was for; absent when for any agent |
 | `spoken` | `true` on what the player said rather than typed |
 | `taken_by` | `{ id, name }` of the agent that received the player's request. Absent while it waits |
-| `undelivered` | `true` when no agent will get it: the agent it was for has left, 50 newer ones were waiting, or the hosted agent was busy or not running |
+| `undelivered` | `true` when no agent will get it: the agent it was for has left, 50 newer ones were waiting, or the hosted agent was busy or could not be started |
 | `panel` | `true` when the player pressed a button of the hosted agent's panel that asks it something; `text` is the button's |
 
 - `{ "id": 7, "op": "spawn", "args": { … } }`: do something. The page answers each one with
@@ -507,6 +526,7 @@ For the hosted agent; a bridge without one ignores them, and so does one that ho
 |---|---|---|
 | `ui_input` | `revision`, `widget`, `node`, `value?` (boolean or number) | A control of the panel was used. The bridge runs what the file declares for it. With an old `revision`: nothing, and `ui` is sent again; refused otherwise: `ui` with the state alone |
 | `agent_cancel` | | Stops the agent's turn |
+| `agent_restart` | | Starts the agent again if its status is `error` or `stopped`. Always answered with `agent` |
 | `permission_answer` | `id`, `option_id?` | Answers the permission in `agent`; without `option_id`, as cancelled. Both ids have at most 64 characters. If the answer cannot be used, `agent` is sent again, with a new `permission.id` if the question is still open |
 | `change_action` | `action`: `keep` or `undo` | For the pending change. When it cannot be done, `agent_change` is sent again |
 

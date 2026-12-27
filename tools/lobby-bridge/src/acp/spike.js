@@ -46,7 +46,7 @@ async function main() {
   });
   const host = createAcpHost({
     command: agent.command,
-    name: agent.label,
+    name: agent.catalog ? agent.label : undefined,
     installHint: agent.installHint,
     cwd,
     uiDir: join(cwd, 'ui'),
