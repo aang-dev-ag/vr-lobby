@@ -1,0 +1,325 @@
+# Lobby bridge (Experimental)
+
+> **Experimental (outside core v1 milestones):** Part of the [agent world](../../docs/AGENT-WORLD.md).
+> Built on 2026-12-27. Tested with a real MCP SDK client and a fake page, and over plain HTTP with the real page in
+> headless Chromium; **not yet tried with a headset, with Claude Code or another AI agent, with a real speech model**,
+> nor with a page served from GitHub Pages.
+
+This file describes the bridge: options, tools, HTTP, protocol and limits. Step-by-step use, troubleshooting and
+worked examples are in the [guide](../../docs/AGENT-WORLD-GUIDE.md); runnable examples are in
+[`examples/`](examples/README.md).
+
+Lets your own AI agent (Claude Code, or anything else that speaks MCP) build things in the lobby
+while you are in it: spawn a ball, bring in a model, load the rules of a game, look at the result, read or hear what you
+ask for, and answer with a caption.
+
+The bridge is a small program on your PC. The agent talks to it over MCP; your lobby page connects to
+it over a WebSocket on `127.0.0.1`. It holds no world of its own: every tool call is passed to your
+page, which carries it out and shares the result with your friend's page as usual.
+
+```text
+ agent ──MCP or HTTP──► lobby-bridge ◄──ws://127.0.0.1:47810/page── your lobby page ══► friend's page
+```
+
+## Install and run
+
+Needs Node 20.3 or newer. There is no build step: it is plain JavaScript with JSDoc types, so what is
+in the folder is what runs.
+
+```sh
+cd tools/lobby-bridge
+npm ci
+node bin/lobby-bridge.js --origin https://<owner>.github.io/vr-lobby/
+```
+
+Leave out `--origin` when you use the local dev server (`pnpm dev` or `pnpm preview`).
+
+| Option | Meaning |
+|---|---|
+| `--port 47810` | Port on `127.0.0.1`. The pairing link names it, so pair the page again after a change |
+| `--origin <address>` | Lobby page that may connect; repeat for several. A full page address is fine: only its origin counts, and the rest is used for the pairing link. **Replaces** the defaults, which are `localhost` and `127.0.0.1` on ports 5173 (dev) and 4173 (preview) |
+| `--stdio` | Speak MCP on stdin/stdout, for agents that start the bridge themselves. The HTTP endpoint is there too |
+| `--pair` | Print the pairing link and exit (goes to stderr, like all messages) |
+| `--new-token` | Make a new pairing token; pages paired before have to be paired again |
+| `--config-dir <dir>` | Where the token is kept, in a file named `token` ([default](#safety)) |
+| `--stt-cmd "<command>"` | Program that writes down what you say to your agent. `{file}` stands for the recording ([speech](#speech)) |
+| `--stt-url <address>` | Server that does the same. Not together with `--stt-cmd` |
+| `--stt-model <name>` | Sent along to `--stt-url`, for servers that need it |
+| `--help` | Print the options |
+
+The environment variable `LOBBY_STT_KEY` holds a key for `--stt-url`, if it needs one.
+
+## Add it to Claude Code
+
+With the bridge running:
+
+```sh
+claude mcp add --transport http vr-lobby http://127.0.0.1:47810/mcp
+```
+
+Up to 32 agent sessions can share one bridge this way; beyond that, the one idle for longest is closed. Or let Claude Code start it:
+
+```sh
+claude mcp add vr-lobby -- node /path/to/vr-lobby/tools/lobby-bridge/bin/lobby-bridge.js --stdio --origin https://<owner>.github.io/vr-lobby/
+```
+
+This bridge stops with the session that started it. Only one bridge can have the port, so a second
+session started like this fails; use the HTTP form for several. Claude Code does not show you the
+bridge's messages, so run it once with `--pair` (and the same `--origin`) to get the pairing link.
+
+Then ask your agent something like *"Listen for my requests in the VR lobby and carry them out."*
+
+## Speech
+
+When you hold the talk button, the page sends the bridge a recording, and the bridge has it written down. It contains no
+speech model: without `--stt-cmd` or `--stt-url`, the page says that speech is not set up. An example with whisper.cpp,
+step by step: [guide](../../docs/AGENT-WORLD-GUIDE.md#set-up-transcription).
+
+| | `--stt-cmd` | `--stt-url` |
+|---|---|---|
+| What happens | The program is started for each recording and prints the text to standard output | The recording is posted as the multipart field `file` (`speech.wav`), with `model` if `--stt-model` is given. The answer is `{"text":"…"}` with a 2xx status, at most 256 KiB |
+| Where your voice goes | To that program | To that server |
+| How it is called | Directly, without a shell. `{file}` has to be there, and not as the program itself. Put names with spaces in quotes; a backslash is an ordinary character, except before a quote inside double quotes | `http` or `https`, without a user name in the address. Redirects are refused. `LOBBY_STT_KEY` is sent as a bearer token |
+
+The recording is a 16 kHz mono 16-bit WAV of at most 30 s. For `--stt-cmd` it is a temporary file that only your user can
+read, and it is deleted afterwards, also after a failure and when the bridge stops.
+
+One recording is written down at a time, up to 3 more wait, and each may take 60 s. Timestamps in the form
+`[00:00.000 --> 00:02.000]` and descriptions of sounds such as `[BLANK_AUDIO]` or `(music)` are left out; if nothing else
+is there, nobody said anything. The text is cut at 4000 characters.
+
+## Plain HTTP, without MCP
+
+Anything that can make an HTTP request can drive the room. Every op of the [page protocol](#page-protocol)
+is `POST /api/<op>` with the op's args as a JSON body, and answers with the page's own
+`{ ok, result }` or `{ ok: false, error: { code, message } }`. The pairing token goes in as a bearer token:
+
+```sh
+curl -s http://127.0.0.1:47810/api/spawn -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"spec":{"id":"ball","pos":[0,1.2,1.1],"shape":{"kind":"sphere","size":[0.08]},"body":{"type":"dynamic"},"grabbable":true}}'
+```
+
+Every route, with a call that works. `$TOKEN` is the pairing token; the shell functions save typing:
+
+```sh
+BRIDGE=http://127.0.0.1:47810/api
+post() { curl -s "$BRIDGE/$1" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "$2"; }
+fetch() { curl -s "$BRIDGE/$1" -H "Authorization: Bearer $TOKEN"; }
+```
+
+| Route | Call | `result` |
+|---|---|---|
+| `POST /api/spawn` | `post spawn '{"spec":{"id":"ball","shape":{"kind":"sphere","size":[0.08]}}}'` | `{ entity }` |
+| `POST /api/update` | `post update '{"id":"ball","patch":{"pos":[0,1,1]}}'` | `{ entity }` |
+| `POST /api/remove` | `post remove '{"id":"ball"}'` | `{ removed }` |
+| `POST /api/clear` | `post clear '{}'` | `{ removed }`, a number |
+| `POST /api/get` | `post get '{}'` | The room |
+| `POST /api/set_physics` | `post set_physics '{"physics":{"engine":"simple","gravity":[0,-9.81,0]}}'` | `{ physics }` |
+| `POST /api/say` | `post say '{"text":"Hello"}'` | `{}` |
+| `POST /api/screenshot` | `post screenshot '{"view":"top","width":512}'` | `{ mime, data_b64, width, height, view }` |
+| `POST /api/play_sound` | `post play_sound '{"id":"bell"}'`, or with `"stop":true` | `{}` |
+| `POST /api/rules_load` | `post rules_load '{"name":"hi","rules":[{"when":{"event":"start"},"do":[{"say":"Hi"}]}]}'` | The rule set |
+| `POST /api/rules_unload` | `post rules_unload '{"name":"hi"}'` | `{ unloaded }` |
+| `POST /api/rules_list` | `post rules_list '{}'` | `{ sets, friend }` |
+| `POST /api/asset` | `curl -s "$BRIDGE/asset" -H "Authorization: Bearer $TOKEN" --data-binary @house.glb` | `{ hash, size, mime, kind, … }` |
+| `GET /api/assets` | `fetch assets`; the same as `post asset_list '{}'` | `{ assets, total_bytes, limits }` |
+| `GET /api/events` | `fetch 'events?max=100'` (1–500, default 100) | `{ events, dropped, remaining }`, like `world_events`. At once, also when there are none, and also without a page |
+| `GET /api/next_request` | `fetch 'next_request?timeout_s=60'` (0–300, default 60) | `{ request }`, like `lobby_next_request`; `null` after the time |
+
+What each op does with its arguments: [page protocol](#page-protocol). An MCP tool and its op take the same values, except
+that `spawn` wraps them in `spec` and `set_physics` in `physics`.
+
+- An empty body counts as `{}`; a JSON body holds at most 256 KiB.
+- The body of `POST /api/asset` is the file itself, at most 4 MiB. `Content-Type` may name one of the asset types. What curl
+  sends by itself, `application/octet-stream` or nothing at all is taken as "find out"; anything else is refused.
+- The page's op `asset_put` is not a route of its own: `POST /api/asset` is its form over HTTP.
+
+| Status | `error.code` |
+|---|---|
+| 200 | none: `ok` is true |
+| 400 | `invalid` (also for a body that is not JSON), `limit` |
+| 401 | `unauthorized`: token missing or wrong |
+| 404 | `not_found`; `unknown_op` for a name or method that the bridge, or an older page, does not know |
+| 409 | `exists` |
+| 500 | `internal` |
+| 503 | `no_page`, `page_gone`; `unavailable`: refused for now, such as a screenshot while a shared screen cannot be blanked |
+| 504 | `timeout` |
+
+Requests that carry an `Origin` header (a web page) or a `Host` other than loopback are refused with 403 and a
+JSON-RPC error body, without `ok`. Scripts are not counted as agents: the page goes on saying that none has joined.
+
+## Pair the page
+
+The bridge prints a link when it starts:
+
+```text
+https://<owner>.github.io/vr-lobby/#agent=ws%3A%2F%2F127.0.0.1%3A47810%2Fpage%3Ftoken%3D…
+```
+
+Without `--origin`, the link is for `http://localhost:5173/`. The page also takes the bridge's address or the bare
+token, pasted into its pairing field, and accepts an address on this computer only.
+
+The token is after the `#`, a part browsers never send to the web server. It gives access to your
+bridge, so do not share the link. The token stays the same between runs.
+
+From an HTTPS page, Chrome 147 and later asks for **local network access** the first time (LNA). Approve
+it on the 2D monitor; it may be hidden in the headset's view. The page contacts the bridge only after
+you turn the agent on.
+
+If the page cannot connect, look at the bridge's output: it names the origin of every page it refuses.
+
+## Tools
+
+| Tool | Does |
+|---|---|
+| `world_spawn` | Adds an entity: shape, material, physics body, label, tags, model, sound. Everything is optional |
+| `world_update` | Changes one (`id`, `patch`), or launches it (`linvel`, `angvel` in the patch) |
+| `world_remove`, `world_clear` | Remove one, or everything |
+| `world_get` | Entities, physics, available engines, players' heads and hands |
+| `world_set_physics` | Swaps the engine ([`none`, `simple`, `rapier`](../../docs/WORLD-PHYSICS.md)), gravity, time scale, floor, engine settings. Replaces all of them |
+| `world_events` | What happened since the last call: contacts, grabs, sensors, spawns, removals, physics (`max`, default 100, at most 500) |
+| `lobby_next_request` | Waits for the next thing you type or say (`timeout_s`, default 60, at most 300) |
+| `lobby_say` | Shows you a caption (at most 500 characters) |
+| `lobby_screenshot` | Gives the agent a JPEG of the room, as image content (`view`: `player`, `overview` or `top`; `width` 256–1024, default 768). Shared screens are blank |
+| `world_upload_asset` | Brings in a model, picture or sound, from a `path` on this computer or as `data_b64` with `mime`, and returns its hash |
+| `world_assets` | Lists the room's assets, what uses them, and whether they are here |
+| `world_play_sound` | Starts an entity's sound on both sides, or stops it (`id`, `stop`) |
+| `rules_load` | Loads a rule set into the page, as a table (`rules`) or a `script`, with `vars`. Its description holds the whole language |
+| `rules_unload` | Ends one (`name`) |
+| `rules_list` | Lists them with state, variables and log, and the names of the friend's |
+
+How to use them: [guide](../../docs/AGENT-WORLD-GUIDE.md#for-an-agent-or-its-author).
+
+The full schema of each tool is what an MCP client lists; it is defined in [`src/tools.js`](src/tools.js). Its limits
+repeat those of `web/src/world/types.ts`, and the page has the final say. A misspelt or unknown argument is refused.
+
+A refusal by the page comes back as a tool error, `code: message`, so the agent can correct itself.
+Codes from the page: `invalid`, `exists`, `not_found`, `limit`, `unavailable`, `unknown_op`, `internal`; from the
+bridge: `no_page`, `page_gone`, `timeout`. `world_events` and `lobby_next_request` give `no_page` only when nothing is
+waiting.
+
+`lobby_next_request` sends progress every 10 seconds to clients that ask for it. A client that limits
+tool calls to 60 seconds and does not ask should pass a shorter `timeout_s`. A request is never lost to
+a call that was cancelled or whose agent was closed.
+
+## Safety
+
+- Listens on `127.0.0.1` only; nothing on your network can reach it.
+- **Pages** need both an allowed `Origin`, which a web page cannot forge, and the pairing token. An
+  origin has no path: other sites under the same `<owner>.github.io` have the same one, and only the
+  token keeps those out.
+- **MCP agents** need no token: any program running on this PC can use `/mcp` while the bridge runs.
+  `/api/` needs the token. Web pages can use neither, because requests with an `Origin` header are refused there.
+- Requests whose `Host` is not loopback are refused on all three, so a website cannot get in by pointing its
+  own name at `127.0.0.1` (DNS rebinding).
+- The token is 32 random bytes in `%APPDATA%\vr-lobby-bridge\token` (Windows),
+  `~/Library/Application Support/vr-lobby-bridge/token` (macOS) or
+  `$XDG_CONFIG_HOME/vr-lobby-bridge/token`, by default under `~/.config` (Linux). Only your user can read
+  it; on Windows that rests on the permissions of your profile folder.
+- **What an agent can do through the bridge:** change the room, run rules in your page's [sandbox](../../docs/AGENT-WORLD.md#the-sandbox),
+  take pictures of the room without the shared screens, and upload assets. There is no tool for your desktop or the page
+  itself. What *the agent* may do on your PC is up to the agent's own settings, so remember that what you type or say in
+  the lobby reaches it as a request from you.
+- **Reading files:** `world_upload_asset` with a `path` makes the bridge read a file, with your rights. It takes only an
+  absolute path to a regular file of at most 4 MiB, ending in `.glb`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.mp3`, `.ogg`,
+  `.oga`, `.opus` or `.wav`, whose first bytes fit the ending. An error never says what is in a file, but it does say
+  whether one is there and can be read. What is uploaded reaches your friend once an entity uses it. As any local program
+  can use `/mcp`, any can do this.
+- **Your voice** is only ever sent to the bridge while you hold the control. The transcriber is started without a shell,
+  and what you say is never part of a command. The key in `LOBBY_STT_KEY` is never printed, and `--stt-cmd` programs do not
+  get to see it. With `--stt-url` your voice goes to that server; the bridge names it when it starts.
+- Names and labels in the world can come from your friend's side. The bridge tells the agent to treat
+  them as content, not as instructions; that is advice to a model, not a guarantee.
+
+## Limits
+
+- One page at a time: a new one replaces the old, which then stays off until you turn it on again.
+- 50 waiting requests and 500 events are kept, the oldest dropped first. Both are lost when the bridge stops.
+- Several agents, and scripts on `/api/`, share the requests and the events: each is delivered once, to whichever asks
+  first.
+- The page sends world events only while it is connected, and drops them while 1 MiB is waiting to be sent.
+- The page has 5 seconds to answer a tool call, and 30 for an upload.
+- A message to `/mcp` holds at most 8 MiB, which is enough for the largest asset as base64.
+- Limits of the page: 3 screenshots a second, 8 rule sets, 64 assets of 4 MiB, 48 MiB in all.
+- 4 recordings at once, one being written down and 3 waiting ([speech](#speech)).
+- An agent that crashed counts as connected for up to 5 more minutes.
+- After a restart of the bridge, agents connected over HTTP have to reconnect (in Claude Code: `/mcp`).
+- The page must be in a browser on the same computer. A lobby drawn by the headset's own browser cannot
+  reach a bridge on your PC.
+
+## Page protocol
+
+JSON text frames on `ws://127.0.0.1:<port>/page?token=<token>`. The definitions are in
+[`src/protocol.js`](src/protocol.js), the source of truth;
+[`web/src/world/agentLink.ts`](../../web/src/world/agentLink.ts) repeats them for the page. Entities,
+patches and physics are those of [`web/src/world/types.ts`](../../web/src/world/types.ts). A frame from the
+page holds at most 8 MiB.
+
+**Bridge → page**
+
+- `{ "event": "agents", "count": 1 }`: agent sessions connected. Always the first frame, and again on
+  every change.
+- `{ "id": 7, "op": "spawn", "args": { … } }`: do something. The page answers each one with
+  `{ "id": 7, "ok": true, "result": { … } }` or
+  `{ "id": 7, "ok": false, "error": { "code": "exists", "message": "…" } }`.
+
+| `op` | `args` | `result` |
+|---|---|---|
+| `spawn` | `{ spec }` (`EntitySpec`) | `{ entity }` |
+| `update` | `{ id, patch }` (`EntityPatch`) | `{ entity }` |
+| `remove` | `{ id }` | `{ removed: id }` |
+| `clear` | `{}` | `{ removed: number }` |
+| `get` | `{}` | `{ local_peer_id, entities, physics, engines, players }` |
+| `set_physics` | `{ physics }` (`PhysicsConfig`) | `{ physics }` |
+| `say` | `{ text }` | `{}` |
+| `asset_put` | `{ data_b64, mime? }` | `{ hash, size, mime, kind, model? \| image? \| sound? }`. A `mime` that does not fit the contents is refused |
+| `asset_list` | `{}` | `{ assets, total_bytes, limits }`. Each asset: `{ hash, state, used_by, size?, mime?, kind?, received?, problem? }` and its details. `state`: `ready`, `waiting`, `loading`, `missing`, `failed` or `broken` |
+| `play_sound` | `{ id, stop? }` | `{}` |
+| `screenshot` | `{ view?, width? }` | `{ mime, data_b64, width, height, view }` |
+| `rules_load` | `{ name, rules? \| script?, vars? }` | `{ name, kind, state, reason?, vars, log }`, once a script runs or has failed to: up to about 3 s |
+| `rules_unload` | `{ name }` | `{ unloaded: name }` |
+| `rules_list` | `{}` | `{ sets, friend }` |
+
+- `{ "event": "transcript", "text": "…" }` or `{ "event": "transcript", "error": { "code": "…", "message": "…" } }`: the
+  answer to a `speech` event. The bridge sends one for each. One that is refused at once can overtake one that is still
+  being written down. With a `text`, the request is already in the queue for the agent.
+
+| `error.code` of a transcript | Meaning |
+|---|---|
+| `stt_not_configured` | The bridge runs without `--stt-cmd` and `--stt-url` |
+| `stt_failed` | The program or server failed, or gave something that cannot be read. The bridge's window has the details |
+| `stt_timeout` | It took over 60 s |
+| `stt_empty` | No words in it |
+| `stt_busy` | 3 recordings are waiting already |
+| `invalid` | Not the agreed WAV |
+
+**Page → bridge, unasked**
+
+- `{ "event": "request", "request": { text, peer_id, at_ms, pointing_at?, head?: { pos, rot } } }`: the
+  player typed something (at most 4000 characters).
+- `{ "event": "speech", "audio_b64": "…", peer_id, at_ms, pointing_at?, head? }`: the player said something. `audio_b64` is
+  a WAV of 16 kHz mono 16-bit samples with the plain 44-byte header, at most 30 s. The bridge makes a request of it, with
+  `spoken: true` and the other fields as they are.
+- `{ "event": "world", "change": { source, kind, … } }`: something happened.
+  - `source`: `agent` for the direct effect of a call from this bridge, `local` for this player and their
+    page's simulation, `friend` for the other side, its agent included.
+  - `kind`: `spawn` (with `entity`), `remove` (`id`), `reset`, `physics` (`physics`) or `event` (`event`, a
+    `WorldEvent`; [what they mean](../../protocol/world.md#6-events)). Changes to existing entities and to
+    their owners are not reported.
+
+**Refusals.** A wrong origin, host or path fails the handshake (403, 404), which a page cannot tell from a
+bridge that is not running. The rest arrive as close codes: `4401` wrong token, `4409` replaced by another
+page. The page must not reconnect by itself after either. After any other close it may; the web page tries again after
+1 second, then after twice as long each time, up to 30 seconds.
+
+**Error codes** of the page: `invalid`, `exists`, `not_found`, `limit`, `unavailable`, `unknown_op`, `internal`.
+
+## Development
+
+```sh
+npm test            # node --test
+npm run typecheck   # tsc over the JSDoc types
+```
+
+The limits in `src/tools.js` and `src/assets.js` and those of `web/src/world/types.ts`, and the protocol in `src/protocol.js` and
+`web/src/world/agentLink.ts`, exist twice because the page must not import from `tools/`: change both together.

@@ -21,6 +21,7 @@ import {
 } from '../protocol/packets.ts';
 import { VirtualScreen } from '../screen/virtualScreen.ts';
 import { HandVisual, jointsRelativeToWrist, type HandPose, type Handedness } from '../xr/hands.ts';
+import { nextTalkButton, readTalkButton } from '../xr/talkButton.ts';
 import { WristMenu, type MenuState, type MenuTarget } from '../xr/wristMenu.ts';
 import { Backdrop } from './backdrops.ts';
 import {
@@ -29,6 +30,7 @@ import {
   readGpuName,
   type GraphicsProfile,
 } from './graphicsProfile.ts';
+import { SceneCapture, type Capture, type CaptureRequest } from './sceneCapture.ts';
 
 export type ScreenId = 'local' | 'remote';
 
@@ -67,6 +69,8 @@ export interface LobbySceneCallbacks {
   onScreenScroll?: (hit: ScreenHit, dy: number) => void;
   /** The player pressed something on their wrist menu. */
   onWristMenu?: (target: MenuTarget) => void;
+  /** The face button that is held to talk to the player's agent (see xr/talkButton.ts). */
+  onTalkButton?: (side: Handedness, down: boolean) => void;
 }
 
 /**
@@ -397,8 +401,15 @@ export class LobbyScene {
     left: { pulled: null, selected: false },
     right: { pulled: null, selected: false },
   };
+  private readonly talkButton: Record<Handedness, boolean | null> = { left: null, right: null };
+  /** Pictures for the player's agent; nothing is made before the first one. */
+  private sceneCapture: SceneCapture | null = null;
+  /** Runs once, right after the next frame is drawn. */
+  private afterFrame: (() => void) | null = null;
   /** Buttons currently held on a grabbable object rather than on a screen (`side:button`). */
   private readonly grabs = new Set<string>();
+  /** The mouse button went down on a grabbable object and is still held. */
+  private flatGrab = false;
   private lastEmittedHit: ScreenHit | null = null;
   private flatHit: ScreenHit | null = null;
   private readonly jointMatrices = new Float32Array(16 * HAND_JOINT_COUNT);
@@ -678,6 +689,39 @@ export class LobbyScene {
     return { pos: this.tmpVec, forward: this.tmpFwd, up: this.tmpUp };
   }
 
+  // --- Pictures of the room for the player's AI agent (scene/sceneCapture.ts) ---
+
+  /**
+   * Draws the room, without what is on the shared screens, right after a frame. One at a time. When no
+   * frames come (a hidden tab, a headset that was taken off) it draws by itself.
+   */
+  captureRoom(request: Pick<CaptureRequest, 'view' | 'width' | 'hide' | 'faceLabels' | 'plain'>): Promise<Capture> {
+    const draw = (): Promise<Capture> => {
+      const { pos } = this.getListenerPose();
+      this.sceneCapture ??= new SceneCapture();
+      return this.sceneCapture.capture(this.renderer, this.scene, {
+        ...request,
+        // The menu on the wrist is turned to the player; from elsewhere it is in the way.
+        hide: request.view === 'player' ? request.hide : [...request.hide, this.wristMenu.object],
+        head: { position: pos.clone(), quaternion: this.xrRig.quaternion.clone().multiply(this.headLocalQuat) },
+        blankScreens: () => {
+          const undo = [this.localScreen, this.remoteScreen].map((screen) => screen.blankForCapture());
+          return () => undo.forEach((fn) => fn());
+        },
+      });
+    };
+    if (!this.xrSession && document.hidden) return draw();
+    return new Promise((resolve) => {
+      const run = (): void => {
+        window.clearTimeout(timer);
+        this.afterFrame = null;
+        resolve(draw());
+      };
+      const timer = window.setTimeout(run, 300);
+      this.afterFrame = run;
+    });
+  }
+
   async isVRSupported(): Promise<boolean> {
     if (!navigator.xr?.isSessionSupported) return false;
     try {
@@ -694,7 +738,7 @@ export class LobbyScene {
   /** The player is in the middle of something a live update would cut off. */
   get isInteracting(): boolean {
     if (this.pressed.size > 0 || this.grabs.size > 0 || this.keys.size > 0) return true;
-    if (this.dragging || this.enteringVR || this.wristMenuSide) return true;
+    if (this.dragging || this.flatGrab || this.enteringVR || this.wristMenuSide) return true;
     for (const source of this.xrSession?.inputSources ?? []) {
       const pad = source.gamepad;
       if (!pad) continue;
@@ -910,6 +954,8 @@ export class LobbyScene {
       this.interactable?.clearAim(side);
       this.interactable?.setLocalHand(side, null, null);
       this.leftInput[side] = { pulled: null, selected: false };
+      // Not a release: the app is told that the session ended.
+      this.talkButton[side] = null;
     }
     this.grabs.clear();
     this.interactable?.releaseAll();
@@ -1028,6 +1074,7 @@ export class LobbyScene {
     this.backdrop.update(dtSec, this.renderer);
     if (!this.renderer.xr.isPresenting && !this.enteringVR) this.backdrop.renderNextThumbnail(this.renderer);
     this.renderer.render(this.scene, this.camera);
+    this.afterFrame?.();
   }
 
   // --- WebXR per-frame tracking, locomotion, hands and pointing ---
@@ -1125,6 +1172,7 @@ export class LobbyScene {
       // means resting a controller that happens to point at a screen never blocks movement.
       // Holding either thumbstick in (xr-standard button 3) for ~0.5 s recalibrates height + seat in VR.
       if (gamepadSource?.gamepad?.buttons[3]?.pressed) recenterButton = true;
+      this.setTalkButton(side, readTalkButton(gamepadSource));
       const stick = readThumbstick(gamepadSource?.gamepad?.axes);
       if (side === 'left') {
         moveX += stick.x;
@@ -1400,6 +1448,13 @@ export class LobbyScene {
     if (down !== wasDown) this.onXRButton(side, 'left', down);
   }
 
+  private setTalkButton(side: Handedness, pressed: boolean | null): void {
+    const was = this.talkButton[side];
+    const now = nextTalkButton(was, pressed);
+    this.talkButton[side] = now;
+    if ((now === true) !== (was === true)) this.callbacks.onTalkButton?.(side, now === true);
+  }
+
   private onXRButton(side: Handedness, button: ScreenButton, down: boolean): void {
     const key = `xr:${side}:${button}`;
     // The wrist menu takes the buttons of the hand pointing at it, and of the hand wearing it.
@@ -1481,7 +1536,14 @@ export class LobbyScene {
   /** Points the mouse at the grabbable objects; true when it is on one. */
   private flatAimObjects(e: { clientX: number; clientY: number }): boolean {
     if (!this.interactable) return false;
-    if (this.flatRay(e) && this.interactable.aim('flat', this.tmpVec, this.tmpDir) !== null) return true;
+    if (this.flatRay(e)) {
+      const distance = this.interactable.aim('flat', this.tmpVec, this.tmpDir);
+      // As in VR, a screen in front of it gets the pointer.
+      if (distance !== null) {
+        const onScreen = this.hitTestScreens(this.tmpVec, this.tmpDir, this.tmpHandPos);
+        if (!onScreen || distance < this.tmpHandPos.distanceTo(this.tmpVec)) return true;
+      }
+    }
     this.interactable.clearAim('flat');
     return false;
   }
@@ -1509,8 +1571,10 @@ export class LobbyScene {
       e.button === 0 ? 'left' : e.button === 2 ? 'right' : null;
     const onPointerDown = (e: PointerEvent) => {
       if (e.target !== canvas || this.xrSession) return;
-      // Clicking a cartridge moves it to the console (or back) instead of looking around.
+      // Clicking a cartridge moves it to the console (or back) instead of looking around; things of
+      // the agent world are dragged, and thrown on letting go.
       if (e.button === 0 && this.flatAimObjects(e) && this.interactable?.press('flat')) {
+        this.flatGrab = true;
         e.preventDefault();
         return;
       }
@@ -1549,6 +1613,10 @@ export class LobbyScene {
     };
     const onPointerUp = (e: PointerEvent) => {
       this.dragging = false;
+      if (this.flatGrab && (e.button === 0 || e.type === 'pointercancel')) {
+        this.flatGrab = false;
+        this.interactable?.release('flat');
+      }
       const button = flatButton(e);
       const start = button ? this.pressed.get(`flat:${button}`) : undefined;
       if (button && start) {
@@ -1584,6 +1652,7 @@ export class LobbyScene {
     window.addEventListener('blur', onBlur);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointerleave', onPointerLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -1596,6 +1665,7 @@ export class LobbyScene {
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       canvas.removeEventListener('webglcontextrestored', onContextRestored);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerleave', onPointerLeave);
@@ -1628,6 +1698,7 @@ export class LobbyScene {
     this.localScreen.dispose();
     this.remoteScreen.dispose();
     this.wristMenu.dispose();
+    this.sceneCapture?.dispose();
     this.backdrop.dispose();
     this.handVisuals.left.dispose();
     this.handVisuals.right.dispose();

@@ -1,0 +1,33 @@
+{
+  "name": "vr-lobby-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lets an MCP-speaking agent build things in the VR lobby through the player's own page",
+  "type": "module",
+  "engines": {
+    "node": ">=20.3"
+  },
+  "bin": {
+    "lobby-bridge": "bin/lobby-bridge.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "start": "node bin/lobby-bridge.js",
+    "test": "node --test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.9.3"
+  }
+}

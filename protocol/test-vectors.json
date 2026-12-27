@@ -479,5 +479,189 @@
       },
       "hex": "000000217b2274797065223a22627965222c22726561736f6e223a226c656176696e67227d"
     }
+  ],
+  "world_state_packets": [
+    {
+      "name": "no_bodies",
+      "expected_length": 5,
+      "hex": "b100000000",
+      "input": {
+        "peer_id": 0,
+        "seq": 0,
+        "bodies": []
+      },
+      "decoded_bodies": []
+    },
+    {
+      "name": "one_awake_body",
+      "expected_length": 24,
+      "hex": "b1000201010100e204f40130f8000208e032002bfc2c0100",
+      "input": {
+        "peer_id": 0,
+        "seq": 258,
+        "bodies": [
+          {
+            "nid": 1,
+            "pos": [
+              1.25,
+              0.5,
+              -2.0
+            ],
+            "rot": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "linvel": [
+              0.5,
+              -9.81,
+              3
+            ],
+            "sleeping": false
+          }
+        ]
+      },
+      "decoded_bodies": [
+        {
+          "nid": 1,
+          "pos": [
+            1.25,
+            0.5,
+            -2.0
+          ],
+          "rot": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "linvel": [
+            0.5,
+            -9.81,
+            3.0
+          ],
+          "sleeping": false
+        }
+      ]
+    },
+    {
+      "name": "two_bodies_sleeping_and_clamped",
+      "expected_length": 43,
+      "hex": "b101ffff020080ffffb0042f7569a76d0900000000000001feffff7f0180000000020860ff7f0180190000",
+      "input": {
+        "peer_id": 1,
+        "seq": 65535,
+        "bodies": [
+          {
+            "nid": 32768,
+            "pos": [
+              -0.001,
+              1.2,
+              29.999
+            ],
+            "rot": [
+              0.5,
+              -0.5,
+              0.5,
+              0.5
+            ],
+            "linvel": [
+              0,
+              0,
+              0
+            ],
+            "sleeping": true
+          },
+          {
+            "nid": 65534,
+            "pos": [
+              40,
+              -40,
+              0
+            ],
+            "rot": [
+              0,
+              1,
+              0,
+              0
+            ],
+            "linvel": [
+              1000,
+              -1000,
+              0.25
+            ],
+            "sleeping": false
+          }
+        ]
+      },
+      "decoded_bodies": [
+        {
+          "nid": 32768,
+          "pos": [
+            -0.001,
+            1.2,
+            29.999
+          ],
+          "rot": [
+            0.5,
+            -0.5,
+            0.5,
+            0.5
+          ],
+          "linvel": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "sleeping": true
+        },
+        {
+          "nid": 65534,
+          "pos": [
+            32.767,
+            -32.767,
+            0.0
+          ],
+          "rot": [
+            0,
+            1,
+            0,
+            0
+          ],
+          "linvel": [
+            327.67,
+            -327.67,
+            0.25
+          ],
+          "sleeping": false
+        }
+      ]
+    }
+  ],
+  "world_asset_chunks": [
+    {
+      "name": "whole asset in one chunk",
+      "asset": {
+        "text": "abc"
+      },
+      "hash": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      "offset": 0,
+      "size": 3,
+      "payload_bytes": 3,
+      "hex": "c1000000ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad0000000003000000616263"
+    },
+    {
+      "name": "second and last chunk",
+      "asset": {
+        "length": 16389,
+        "byte_i": "(7 * i + floor(i / 256)) mod 256"
+      },
+      "hash": "c7679ee4ee43f213b3d0e9bc918d674792351282fd8f9a57e71d22ab5c274bfc",
+      "offset": 16384,
+      "size": 16389,
+      "payload_bytes": 5,
+      "hex": "c1000000c7679ee4ee43f213b3d0e9bc918d674792351282fd8f9a57e71d22ab5c274bfc004000000540000040474e555c"
+    }
   ]
 }

@@ -1,0 +1,11 @@
+{
+  "title": "Planets that move by a script",
+  "steps": [
+    { "op": "set_physics", "args": { "physics": { "engine": "none", "gravity": [0, 0, 0] } } },
+    { "op": "spawn", "args": { "spec": { "id": "orbit-sun", "pos": [0, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.08] }, "material": { "color": "#ffcc33", "emissive": "#aa7700" }, "label": { "text": "Take a planet", "size": 0.05 } } } },
+    { "op": "spawn", "args": { "spec": { "id": "orbit-one", "pos": [0.2, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.02] }, "material": { "color": "#c0a080" }, "body": { "type": "kinematic" }, "grabbable": true, "tags": ["planet"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "orbit-two", "pos": [0.32, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.03] }, "material": { "color": "#6fa8dc" }, "body": { "type": "kinematic" }, "grabbable": true, "tags": ["planet"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "orbit-three", "pos": [0.48, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.04] }, "material": { "color": "#e06666" }, "body": { "type": "kinematic" }, "grabbable": true, "tags": ["planet"] } } },
+    { "op": "rules_load", "args": { "name": "orbit", "vars": { "grabs": 0 }, "script": "const SUN = world.get('orbit-sun').pos;\nconst held = new Set();\n\nworld.on('tick', ({ dt }) => {\n  for (const { id, pos } of world.entities('planet')) {\n    if (held.has(id)) continue;\n    const x = pos[0] - SUN[0];\n    const z = pos[2] - SUN[2];\n    const radius = Math.max(0.15, Math.hypot(x, z));\n    // The further out, the slower, as with real planets.\n    const angle = Math.atan2(z, x) + dt * 0.25 / radius ** 1.5;\n    // One that was put down somewhere else drifts back to the height of the sun.\n    const y = pos[1] + (SUN[1] - pos[1]) * Math.min(1, dt);\n    world.setPose(id, [SUN[0] + radius * Math.cos(angle), y, SUN[2] + radius * Math.sin(angle)]);\n  }\n});\n\nworld.on('grab', async ({ id }) => {\n  if (!world.get(id)?.tags?.includes('planet')) return;\n  held.add(id);\n  world.vars.grabs++;\n  await world.update('orbit-sun', { label: { text: `${world.vars.grabs} grabbed`, size: 0.05 } });\n});\n\nworld.on('release', ({ id }) => held.delete(id));\n" } }
+  ]
+}

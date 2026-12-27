@@ -128,7 +128,7 @@ export default defineConfig(({ command }) => {
   const buildId = command === 'build' ? resolveBuildId() : 'dev';
   return {
     base: './',
-    assetsInclude: ['**/*.bin'],
+    assetsInclude: ['**/*.bin', '**/*.glb'],
     define: {
       __BUILD_ID__: JSON.stringify(buildId),
     },
@@ -142,8 +142,9 @@ export default defineConfig(({ command }) => {
         preserveEntrySignatures: 'strict',
         output: {
           // Three.js keeps its own file, whose name only changes when Three.js does. A live update
-          // then reuses the copy already running and downloads just the app code.
-          codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }] },
+          // then reuses the copy already running and downloads just the app code. Its add-ons are
+          // left out: the GLTFLoader is only downloaded by a room that shows a model.
+          codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/](?!examples[\\/])/ }] },
         },
       },
     },

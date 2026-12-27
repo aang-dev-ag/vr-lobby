@@ -1,0 +1,629 @@
+import type { QuatTuple, Vec3Tuple } from '../protocol/packets';
+import type { AssetInfo, AssetListing } from './assets/worldAssets';
+import {
+  CAPTURE_DEFAULT_WIDTH,
+  CAPTURE_MAX_WIDTH,
+  CAPTURE_MIN_WIDTH,
+  CAPTURE_VIEWS,
+  type CaptureView,
+} from '../scene/captureTypes';
+import type { Transcript } from './agentTalk';
+import {
+  WorldError,
+  type EntityPatch,
+  type EntitySpec,
+  type PhysicsConfig,
+  type WorldChange,
+  type WorldEntity,
+  type WorldEvent,
+  type WorldStore,
+} from './types';
+import type { RuleSetInfo, RulesHost, RulesLoadArgs } from './rules/types';
+
+/**
+ * The page's end of the lobby bridge (tools/lobby-bridge), the local program through which the
+ * player's own AI agent acts in the room. It carries out the agent's ops on the `WorldStore` and
+ * passes on what the player says and what happens in the world.
+ *
+ * Nothing contacts localhost until `connect` is called: from an HTTPS page that makes Chrome ask
+ * for local network access, which only a player who turned the agent on should see.
+ */
+
+// --- Protocol. The source of truth is tools/lobby-bridge/src/protocol.js; change both together.
+
+export const DEFAULT_BRIDGE_URL = 'ws://127.0.0.1:47810/page';
+/** Close codes: the bridge says why, where a refused handshake would tell the page nothing. */
+export const CLOSE_BAD_TOKEN = 4401;
+export const CLOSE_REPLACED = 4409;
+export const MAX_REQUEST_CHARS = 4000;
+export const MAX_SAY_CHARS = 500;
+/** Base64 of a 30 s clip (audio/clip.ts); the bridge refuses more. */
+export const MAX_SPEECH_B64_CHARS = 1_280_060;
+/** Least time between two pictures of the room. */
+export const SCREENSHOT_INTERVAL_MS = 330;
+
+export interface PageOps {
+  spawn: { args: { spec: unknown }; result: { entity: WorldEntity } };
+  update: { args: { id: string; patch: unknown }; result: { entity: WorldEntity } };
+  remove: { args: { id: string }; result: { removed: string } };
+  /** `removed`: how many entities there were. */
+  clear: { args: Record<string, never>; result: { removed: number } };
+  get: { args: Record<string, never>; result: RoomView };
+  set_physics: { args: { physics: unknown }; result: { physics: PhysicsConfig } };
+  say: { args: { text: string }; result: Record<string, never> };
+  // Assets: carried out by `asyncOps`, which main.ts fills from assets/assetOps.ts.
+  asset_put: { args: { mime?: string; data_b64: string }; result: AssetInfo };
+  asset_list: { args: Record<string, never>; result: AssetListing };
+  play_sound: { args: { id: string; stop?: boolean }; result: Record<string, never> };
+  /** `view` defaults to `player`, `width` (256 to 1024, 4:3) to 768. Shared screens are blank in it. */
+  screenshot: { args: { view?: CaptureView; width?: number }; result: Screenshot };
+  // Rule sets (world/rules/).
+  /** Answers once a script runs, or has failed to. */
+  rules_load: { args: { name: string; rules?: unknown; script?: string; vars?: unknown }; result: RuleSetInfo };
+  rules_unload: { args: { name: string }; result: { unloaded: string } };
+  rules_list: { args: Record<string, never>; result: { sets: RuleSetInfo[]; friend: string[] } };
+}
+
+export interface Screenshot {
+  mime: 'image/jpeg';
+  data_b64: string;
+  width: number;
+  height: number;
+  view: CaptureView;
+}
+
+export interface RoomView {
+  local_peer_id: number;
+  entities: WorldEntity[];
+  physics: PhysicsConfig;
+  engines: string[];
+  players: unknown;
+}
+
+/** Bridge → page. `agents` is always the first frame after connecting. */
+export type BridgeMessage =
+  | { id: number; op: keyof PageOps; args: Record<string, unknown> }
+  | { event: 'agents'; count: number }
+  | ({ event: 'transcript' } & Transcript);
+
+/** `code`: a `WorldError` code, `unknown_op` or `internal`. */
+export interface OpError {
+  code: string;
+  message: string;
+}
+
+export interface PlayerRequest {
+  text: string;
+  peer_id: number;
+  /** `Date.now()`. */
+  at_ms: number;
+  /** Id of the entity the player was pointing at. */
+  pointing_at?: string;
+  head?: { pos: Vec3Tuple; rot: QuatTuple };
+  /** Added by the bridge to what it wrote down from speech. */
+  spoken?: true;
+}
+
+/** `source`: an agent's tool call, this player (or their simulation), or the friend's side. */
+export type WorldNotice = { source: 'agent' | 'local' | 'friend' } & (
+  | { kind: 'spawn'; entity: WorldEntity }
+  | { kind: 'remove'; id: string }
+  | { kind: 'reset' }
+  | { kind: 'physics'; physics: PhysicsConfig }
+  | { kind: 'event'; event: WorldEvent }
+);
+
+/** Page → bridge. */
+export type PageMessage =
+  | { id: number; ok: true; result: unknown }
+  | { id: number; ok: false; error: OpError }
+  | { event: 'request'; request: PlayerRequest }
+  | ({ event: 'speech'; audio_b64: string } & Omit<PlayerRequest, 'text' | 'spoken'>)
+  | { event: 'world'; change: WorldNotice };
+
+// --- Client.
+
+/**
+ * `connecting`: first attempt, or the connection just dropped. `unreachable`: no answer, still
+ * retrying (the bridge is not running, does not allow this page's origin, or the browser blocked
+ * it; a page cannot tell these apart). `unauthorized`: wrong token, not retrying.
+ */
+export type AgentLinkState = 'off' | 'connecting' | 'connected' | 'unauthorized' | 'unreachable';
+
+/** The part of `WebSocket` the link uses. */
+export interface AgentSocket {
+  readonly readyState: number;
+  readonly bufferedAmount: number;
+  onmessage: ((ev: MessageEvent) => void) | null;
+  onclose: ((ev: CloseEvent) => void) | null;
+  send(data: string): void;
+  close(): void;
+}
+
+export interface AgentLinkOptions {
+  store: WorldStore;
+  /** Head and hand poses of both players, for the agent's `world_get`. */
+  getPlayers: () => unknown;
+  /** Names of the physics engines this page can run. */
+  listEngines: () => string[];
+  /** The agent has something to tell the player (≤ MAX_SAY_CHARS). Show it as text, never as HTML. */
+  onSay: (text: string) => void;
+  onStatus: (state: AgentLinkState, agents: number) => void;
+  /** Ops that live elsewhere or take a while, by name. A rejection becomes the op's error. */
+  asyncOps?: Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
+  /** Throws a `WorldError` when a spec or patch refers to an asset the room does not have. */
+  requireAssets?: (change: unknown) => void;
+  /** Takes a picture of the room for the agent. Without it the page does not know the op. */
+  takeScreenshot?: (view: CaptureView, width: number) => Promise<Screenshot>;
+  /** What the bridge made of the last `sendSpeech`. */
+  onTranscript?: (result: Transcript) => void;
+  /** Rule sets; without it the page does not know their ops. */
+  rules?: Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'>;
+  /** For tests. */
+  WebSocket?: new (url: string) => AgentSocket;
+}
+
+export interface RequestContext {
+  pointing_at?: string;
+  head?: { pos: Vec3Tuple; rot: QuatTuple };
+}
+
+export interface AgentLink {
+  readonly state: AgentLinkState;
+  /** Agent sessions connected to the bridge; 0 unless `connected`. */
+  readonly agents: number;
+  connect(url: string, token: string): void;
+  disconnect(): void;
+  /**
+   * Sends what the player typed or said. While the connection is being made it waits here. False
+   * when there is nothing to send, or the link is off or refused.
+   */
+  sendRequest(text: string, context?: RequestContext): boolean;
+  /**
+   * Sends a recording (base64 of a WAV, see audio/clip.ts) to be written down and queued like a typed
+   * request. False unless connected: a recording is not kept waiting.
+   */
+  sendSpeech(audioB64: string, context?: RequestContext): boolean;
+  dispose(): void;
+}
+
+const OPEN = 1;
+const RETRY_MIN_MS = 1000;
+const RETRY_MAX_MS = 30_000;
+const MAX_WAITING_REQUESTS = 10;
+/** World notices are dropped while this much is unsent; replies and requests never are. */
+const MAX_BUFFERED_BYTES = 1024 * 1024;
+
+type OpResult = PageOps[keyof PageOps]['result'];
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+export function createAgentLink(opts: AgentLinkOptions): AgentLink {
+  const { store } = opts;
+  const Socket = opts.WebSocket ?? (WebSocket as unknown as new (url: string) => AgentSocket);
+
+  let ws: AgentSocket | null = null;
+  let target = '';
+  let wanted = false;
+  let disposed = false;
+  let state: AgentLinkState = 'off';
+  let agents = 0;
+  let retryMs = RETRY_MIN_MS;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** An op is being carried out: store changes made now are the agent's. */
+  let inOp = false;
+  let waiting: PlayerRequest[] = [];
+
+  const setStatus = (next: AgentLinkState, count = 0): void => {
+    if (next === state && count === agents) return;
+    state = next;
+    agents = count;
+    opts.onStatus(state, agents);
+  };
+
+  const send = (msg: PageMessage): void => {
+    if (ws?.readyState === OPEN) ws.send(JSON.stringify(msg));
+  };
+
+  /** The rule set ops; undefined for any other. */
+  const runRulesOp = (op: unknown, args: Record<string, unknown>): OpResult | Promise<OpResult> | undefined => {
+    const { rules } = opts;
+    if (!rules) return undefined;
+    if (op === 'rules_load') return rules.load(args as RulesLoadArgs);
+    if (op === 'rules_list') return { sets: rules.list(), friend: rules.friendSets() };
+    if (op !== 'rules_unload') return undefined;
+    const name = String(args.name);
+    if (!rules.unload(name)) throw new WorldError('not_found', `there is no rule set "${name}"; rules_list names them`);
+    return { unloaded: name };
+  };
+
+  const runOp = (op: unknown, args: Record<string, unknown>): OpResult | Promise<OpResult> => {
+    const ruled = runRulesOp(op, args);
+    if (ruled) return ruled;
+    switch (op) {
+      case 'spawn':
+        if (!isObject(args.spec)) throw new WorldError('invalid', 'spec must be an object');
+        opts.requireAssets?.(args.spec);
+        return { entity: store.spawn(args.spec as EntitySpec) };
+      case 'update':
+        if (!isObject(args.patch)) throw new WorldError('invalid', 'patch must be an object');
+        opts.requireAssets?.(args.patch);
+        return { entity: store.update(String(args.id), args.patch as EntityPatch) };
+      case 'remove': {
+        const id = String(args.id);
+        if (!store.remove(id)) throw new WorldError('not_found', `there is no entity "${id}"`);
+        return { removed: id };
+      }
+      case 'clear': {
+        const removed = store.size;
+        store.clear();
+        return { removed };
+      }
+      case 'get':
+        return {
+          local_peer_id: store.localPeerId,
+          entities: [...store.entities()],
+          physics: store.physics,
+          engines: opts.listEngines(),
+          players: opts.getPlayers(),
+        };
+      case 'set_physics':
+        if (!isObject(args.physics)) throw new WorldError('invalid', 'physics must be an object');
+        store.setPhysics(args.physics as unknown as PhysicsConfig);
+        return { physics: store.physics };
+      case 'say': {
+        const text = typeof args.text === 'string' ? args.text.trim() : '';
+        if (!text || text.length > MAX_SAY_CHARS) {
+          throw new WorldError('invalid', `text must be 1 to ${MAX_SAY_CHARS} characters`);
+        }
+        opts.onSay(text);
+        return {};
+      }
+      default:
+        throw Object.assign(new Error(`this lobby page does not know "${String(op)}"; it may need a reload`), {
+          code: 'unknown_op',
+        });
+    }
+  };
+
+  /** For `asyncOps`. Only what one changes before it first waits counts as the agent's. */
+  const answerLater = async (id: number, run: Promise<unknown>): Promise<void> => {
+    const from = ws;
+    let reply: PageMessage;
+    try {
+      reply = { id, ok: true, result: await run };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      reply = { id, ok: false, error: { code: err instanceof WorldError ? err.code : 'internal', message } };
+    }
+    // Ids belong to a connection: another one may use the same number for something else.
+    if (ws === from) send(reply);
+  };
+
+  // --- Screenshots: the one op that takes time, and changes nothing in the store.
+
+  let shooting = false;
+  let lastShotMs = -Infinity;
+
+  const screenshot = async (args: Record<string, unknown>): Promise<Screenshot> => {
+    const { view = 'player', width = CAPTURE_DEFAULT_WIDTH } = args;
+    if (!CAPTURE_VIEWS.includes(view as CaptureView)) {
+      throw new WorldError('invalid', `view must be one of ${CAPTURE_VIEWS.join(', ')}`);
+    }
+    if (!Number.isInteger(width) || (width as number) < CAPTURE_MIN_WIDTH || (width as number) > CAPTURE_MAX_WIDTH) {
+      throw new WorldError('invalid', `width must be a whole number from ${CAPTURE_MIN_WIDTH} to ${CAPTURE_MAX_WIDTH}`);
+    }
+    if (shooting || Date.now() - lastShotMs < SCREENSHOT_INTERVAL_MS) {
+      throw new WorldError('limit', 'at most 3 screenshots a second, one at a time: try again in a moment');
+    }
+    shooting = true;
+    lastShotMs = Date.now();
+    try {
+      return await opts.takeScreenshot!(view as CaptureView, width as number);
+    } finally {
+      shooting = false;
+    }
+  };
+
+  const answerScreenshot = (id: number, args: Record<string, unknown>): void => {
+    const asked = ws;
+    // A connection made meanwhile numbers its own calls.
+    const reply = (msg: PageMessage): void => {
+      if (ws === asked) send(msg);
+    };
+    screenshot(args).then(
+      (result) => reply({ id, ok: true, result }),
+      (err: unknown) => {
+        const code = err instanceof WorldError ? err.code : 'internal';
+        reply({ id, ok: false, error: { code, message: err instanceof Error ? err.message : String(err) } });
+      },
+    );
+  };
+
+  const answer = (id: number, op: unknown, args: Record<string, unknown>): void => {
+    if (op === 'screenshot' && opts.takeScreenshot) return answerScreenshot(id, args);
+    if (typeof op === 'string' && opts.asyncOps && Object.hasOwn(opts.asyncOps, op)) {
+      inOp = true;
+      const run = opts.asyncOps[op](args);
+      inOp = false;
+      void answerLater(id, run);
+      return;
+    }
+    const refuse = (err: unknown): PageMessage => {
+      const known = err instanceof WorldError || (err as { code?: unknown } | null)?.code === 'unknown_op';
+      return {
+        id,
+        ok: false,
+        error: {
+          code: known ? (err as unknown as OpError).code : 'internal',
+          message: err instanceof Error ? err.message : String(err),
+        },
+      };
+    };
+    inOp = true;
+    let reply: PageMessage;
+    try {
+      const result = runOp(op, args);
+      if (result instanceof Promise) {
+        // Changes made after this are not counted as the agent's own.
+        // Ids belong to a connection: another one may use the same number for something else.
+        const from = ws;
+        const later = (msg: PageMessage): void => {
+          if (ws === from) send(msg);
+        };
+        result.then((late) => later({ id, ok: true, result: late }), (err) => later(refuse(err)));
+        return;
+      }
+      reply = { id, ok: true, result };
+    } catch (err) {
+      reply = refuse(err);
+    } finally {
+      inOp = false;
+    }
+    send(reply);
+  };
+
+  const receive = (data: unknown): void => {
+    if (typeof data !== 'string') return;
+    let msg: unknown;
+    try {
+      msg = JSON.parse(data);
+    } catch {
+      return;
+    }
+    if (!isObject(msg)) return;
+    if (msg.event === 'agents' && typeof msg.count === 'number') {
+      retryMs = RETRY_MIN_MS;
+      setStatus('connected', msg.count);
+      const requests = waiting;
+      waiting = [];
+      for (const request of requests) send({ event: 'request', request });
+    } else if (msg.event === 'transcript') {
+      if (typeof msg.text === 'string') {
+        opts.onTranscript?.({ text: msg.text.slice(0, MAX_REQUEST_CHARS) });
+      } else if (isObject(msg.error)) {
+        const { code, message } = msg.error;
+        opts.onTranscript?.({ error: { code: String(code), message: String(message).slice(0, MAX_SAY_CHARS) } });
+      }
+    } else if (typeof msg.id === 'number') {
+      answer(msg.id, msg.op, isObject(msg.args) ? msg.args : {});
+    }
+  };
+
+  /** Ends the current socket and any retry, without reporting. */
+  const drop = (): void => {
+    if (retryTimer !== null) clearTimeout(retryTimer);
+    retryTimer = null;
+    const old = ws;
+    ws = null;
+    if (!old) return;
+    old.onmessage = null;
+    old.onclose = null;
+    try {
+      old.close();
+    } catch {
+      // already closed
+    }
+  };
+
+  const stop = (final: AgentLinkState): void => {
+    wanted = false;
+    waiting = [];
+    drop();
+    setStatus(final);
+  };
+
+  const open = (): void => {
+    let socket: AgentSocket;
+    try {
+      socket = new Socket(target);
+    } catch {
+      stop('unreachable'); // not an address a socket can be opened to; retrying would not help
+      return;
+    }
+    ws = socket;
+    socket.onmessage = (ev) => {
+      if (ws === socket) receive(ev.data);
+    };
+    socket.onclose = (ev) => {
+      if (ws !== socket) return;
+      ws = null;
+      if (ev.code === CLOSE_BAD_TOKEN) return stop('unauthorized');
+      // Another tab, or a newer build of this page, has the bridge now.
+      if (ev.code === CLOSE_REPLACED) return stop('off');
+      if (!wanted) return;
+      setStatus(state === 'connected' ? 'connecting' : 'unreachable');
+      // onStatus may have turned the link off or connected it elsewhere.
+      if (!wanted || ws !== null || retryTimer !== null) return;
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        open();
+      }, retryMs);
+      retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
+    };
+  };
+
+  const notice = (change: WorldChange): WorldNotice | null => {
+    const source = inOp ? 'agent' : 'remote' in change && change.remote ? 'friend' : 'local';
+    switch (change.kind) {
+      case 'spawn':
+        return { kind: 'spawn', source, entity: change.entity };
+      case 'remove':
+        return { kind: 'remove', source, id: change.entity.id };
+      case 'reset':
+        return { kind: 'reset', source };
+      case 'physics':
+        return { kind: 'physics', source, physics: change.physics };
+      case 'event':
+        return { kind: 'event', source, event: change.event };
+      default:
+        return null; // updates and ownership are mostly motion: the agent asks with world_get
+    }
+  };
+
+  const unsubscribe = store.subscribe((change) => {
+    if (state !== 'connected' || !ws || ws.bufferedAmount > MAX_BUFFERED_BYTES) return;
+    const msg = notice(change);
+    if (msg) send({ event: 'world', change: msg });
+  });
+
+  return {
+    get state() {
+      return state;
+    },
+    get agents() {
+      return agents;
+    },
+
+    connect(url, token) {
+      if (disposed) return;
+      drop();
+      wanted = true;
+      retryMs = RETRY_MIN_MS;
+      try {
+        const u = new URL(url.trim() || DEFAULT_BRIDGE_URL);
+        u.searchParams.set('token', token.trim());
+        target = u.toString();
+      } catch {
+        stop('unreachable');
+        return;
+      }
+      setStatus('connecting');
+      if (wanted && ws === null) open();
+    },
+
+    disconnect: () => stop('off'),
+
+    sendRequest(text, context = {}) {
+      const trimmed = text.trim().slice(0, MAX_REQUEST_CHARS);
+      if (!trimmed || !wanted) return false;
+      const request: PlayerRequest = { text: trimmed, peer_id: store.localPeerId, at_ms: Date.now() };
+      if (context.pointing_at !== undefined) request.pointing_at = context.pointing_at;
+      if (context.head) request.head = context.head;
+      if (state === 'connected' && ws?.readyState === OPEN) {
+        send({ event: 'request', request });
+      } else {
+        if (waiting.length >= MAX_WAITING_REQUESTS) return false;
+        waiting.push(request);
+      }
+      return true;
+    },
+
+    sendSpeech(audioB64, context = {}) {
+      if (state !== 'connected' || ws?.readyState !== OPEN) return false;
+      if (!audioB64 || audioB64.length > MAX_SPEECH_B64_CHARS) return false;
+      const { pointing_at, head } = context;
+      send({
+        event: 'speech',
+        audio_b64: audioB64,
+        peer_id: store.localPeerId,
+        at_ms: Date.now(),
+        ...(pointing_at !== undefined ? { pointing_at } : {}),
+        ...(head ? { head } : {}),
+      });
+      return true;
+    },
+
+    dispose() {
+      disposed = true;
+      unsubscribe();
+      stop('off');
+    },
+  };
+}
+
+// --- Pairing: the bridge's address and token, from the link it prints.
+
+export interface AgentPairing {
+  url: string;
+  token: string;
+}
+
+export const AGENT_PAIRING_KEY = 'vr-lobby.agent';
+
+type PairingStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+/**
+ * Splits `ws://127.0.0.1:47810/page?token=…`. Only an address on this computer is accepted: the text
+ * can come from a link somebody else made, and whoever runs the bridge controls the room.
+ */
+function parseBridgeAddress(text: string): AgentPairing | null {
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  const token = url.searchParams.get('token')?.trim();
+  if (!token || url.protocol !== 'ws:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return null;
+  return { url: `ws://${url.host}${url.pathname}`, token };
+}
+
+/**
+ * Reads the pairing from `location.hash` (`#agent=…`), where the bridge's link puts it: a browser
+ * never sends the fragment to the server. Remove it from the address bar afterwards with
+ * `stripAgentFragment` and `history.replaceState`, so that it is not shared with a copied link.
+ */
+export function parseAgentFragment(hash: string): AgentPairing | null {
+  const value = new URLSearchParams(hash.replace(/^#/, '')).get('agent');
+  return value === null ? null : parseBridgeAddress(value.trim());
+}
+
+/** `hash` without its `agent` part, everything else (such as an invite) untouched; '' when nothing is left. */
+export function stripAgentFragment(hash: string): string {
+  const rest = hash
+    .replace(/^#/, '')
+    .split('&')
+    .filter((part) => part !== '' && !/^agent(=|$)/.test(part))
+    .join('&');
+  return rest ? `#${rest}` : '';
+}
+
+/** What a player may paste into a settings field: the whole link, the bridge address, or just the token. */
+export function parseAgentPairing(text: string): AgentPairing | null {
+  const trimmed = text.trim();
+  if (/^[A-Za-z0-9_-]{32,}$/.test(trimmed)) return { url: DEFAULT_BRIDGE_URL, token: trimmed };
+  const hashAt = trimmed.indexOf('#');
+  return hashAt >= 0 ? parseAgentFragment(trimmed.slice(hashAt)) : parseBridgeAddress(trimmed);
+}
+
+export function loadAgentPairing(storage: PairingStorage): AgentPairing | null {
+  try {
+    const saved: unknown = JSON.parse(storage.getItem(AGENT_PAIRING_KEY) ?? 'null');
+    if (!isObject(saved) || typeof saved.url !== 'string' || typeof saved.token !== 'string' || !saved.token) return null;
+    return { url: saved.url, token: saved.token };
+  } catch {
+    return null; // storage unavailable or not ours
+  }
+}
+
+/** Keeps the pairing in this browser; null forgets it. */
+export function saveAgentPairing(storage: PairingStorage, pairing: AgentPairing | null): void {
+  try {
+    if (pairing) storage.setItem(AGENT_PAIRING_KEY, JSON.stringify(pairing));
+    else storage.removeItem(AGENT_PAIRING_KEY);
+  } catch {
+    // storage unavailable (private mode): the pairing lasts until the page closes
+  }
+}

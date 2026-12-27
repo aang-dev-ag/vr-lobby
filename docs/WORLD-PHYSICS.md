@@ -1,0 +1,300 @@
+# World physics
+
+The engines of the [agent world](AGENT-WORLD.md): what each one does, how a room changes from one to another while it
+is running, how a script moves things without an engine, and how to add an engine. The settings themselves (`engine`, `gravity`, `time_scale`, `floor`, `params`) and the
+fields of a `body` are specified in [protocol/world.md](../protocol/world.md#physics).
+
+*Status 2026-12-27: tested under vitest and Node. Nothing here has run on a headset.*
+
+## The three engines
+
+| | `none` | `simple` (default) | `rapier` |
+|---|---|---|---|
+| What it is | No simulation | A small solver of our own | [Rapier 3D](https://rapier.rs), Rust compiled to WebAssembly |
+| Use it for | Board games, scenery | A ball, a few blocks | Stacks, many contacts, exact shapes |
+| Code | `noneBackend.ts` | `simpleBackend.ts` | `rapierBackend.ts` |
+| Loaded | With the page | With the page | When a room first asks for it: about 4.3 MB, about 1.7 MB gzipped |
+| Contacts and sensors | Never reported | Yes | Yes |
+| Steps | – | Fixed, 1/120 s, poses blended between the last two | The frame's time in equal parts of at most 1/90 s |
+| Simulated time per frame, at most | – | 133 ms | 89 ms |
+| Fast bodies | – | Contacts are looked for as far ahead as a body can move in a step | Rapier's continuous collision detection |
+| Speed limit | – | 100 m/s; spin 60 rad/s, for spheres 400 | None |
+
+Simulated time beyond the limit is dropped: the world slows down rather than jump. It takes a very low frame rate or
+a `time_scale` near 4 to get there. The runtime also never passes on more than 0.1 s of real time at once.
+
+`none` keeps each body's velocity without acting on it, so that a ball in flight carries on after a change to `none`
+and back. A thing that is let go of under `none` is put down, not thrown.
+
+### Shapes
+
+| Shape | `simple` | `rapier` |
+|---|---|---|
+| `sphere` | Exact, and rolls | Exact |
+| `box` | Exact | Exact |
+| `cylinder` | Its bounding box: stands and tumbles, does not roll | Exact |
+| `capsule` | Its bounding box: does not roll | Exact |
+| `cone` | Its bounding box: the tip is as wide as the base | Exact |
+| `torus` | Its bounding box: no hole | A ring of 12 capsules: small things pass through the hole |
+
+`scale` applies to the collider as well as to what is drawn. For pointing at things and reaching for them, every shape
+but the sphere counts as its bounding box, whatever the engine.
+
+### Materials
+
+| Property | Two bodies | A body on the floor |
+|---|---|---|
+| `restitution` (bounce) | The higher of the two | The body's own |
+| `friction` | The lower of the two | The body's own |
+
+Both engines combine them in the same way, so that a change of engine keeps the feel. In `simple`, impacts slower than
+0.2 m/s do not bounce. `mass`, damping and `gravity_scale` apply to dynamic bodies only.
+
+### `params`
+
+| Engine | Name | Range | Default | Effect |
+|---|---|---|---|---|
+| `simple` | `iterations` | 1–32 | 8 | Solver passes per step: more makes stacks steadier and costs time |
+| `simple` | `rolling_resistance` | 0–1 | 0.02 | Brings rolling balls to rest; 0 lets them roll on |
+| `rapier` | `iterations` | 1–32 | 4 | As above |
+
+A value out of range is moved into it, a value of the wrong type counts as the default, and names an engine does not
+know are ignored.
+
+### Rest
+
+A body that hardly moves falls asleep: it costs little and is no longer sent to the other side. In `simple` that is
+after half a second below 0.03 m/s and 0.15 rad/s; `rapier` uses its own rule. A touch by something that moves, an
+`update` of its `pos`, `rot` or velocities, and any change of the physics settings wake it.
+
+### Sensors
+
+A body with `sensor: true` stops nothing and reports `enter` and `leave`. A `fixed` or `kinematic` sensor is what goals
+and zones need; a `dynamic` one falls through everything, the floor included. Two `fixed` bodies never report each
+other. What the events mean: [protocol/world.md](../protocol/world.md#6-events).
+
+### The floor and lost bodies
+
+`floor` is an endless plane at `y = 0`, solid from there down in `simple` and a slab 10 m thick
+and 1 km wide in `rapier`, so a body that
+starts slightly inside is pushed up. It is on unless set to `false`, and touching it is not reported.
+
+A dynamic body that gets further than 30 m from the origin on an axis, or below `y = -5`, is brought back by its owner:
+half a metre from the middle, 0.3 m above the floor, at rest. With `floor: false`, everything loose therefore keeps
+falling and coming back, unless something else catches it.
+
+## Cost
+
+Time per frame of 1/72 s, for a number of bodies:
+
+| Bodies | `simple` | `rapier` |
+|---|---|---|
+| 30 | 0.20 ms | 0.29 ms |
+| 100 | 0.37 ms | 0.74 ms |
+| 250 | 1.3 ms | 2.6 ms |
+
+**These are for comparing the two engines only.** They come from a single run under Node on a build machine. They are
+not headset numbers, and none exist; at 72 Hz, a headset's whole frame is 13.9 ms.
+
+## How hot swap works
+
+A room changes its engine when an agent calls `world_set_physics`, or when the friend's side sends `world_physics`. The
+code is in [`worldRuntime.ts`](../web/src/world/worldRuntime.ts) (`applyPhysics`, `finishSwap`).
+
+1. **The new settings are given to the engine that is running.** If `engine` is the same, that is all: gravity or
+   `time_scale` change at once.
+2. **The new engine is requested, and the old one keeps stepping** until it is ready. The status is `loading`. If
+   another change arrives meanwhile, only the last one counts, and an engine that finishes loading too late is disposed.
+3. **At the start of the next frame** the runtime reads the pose and velocities of every body it simulates, disposes the
+   old engine, configures the new one and adds all bodies to it. The status is `ready`.
+
+Each side does this by itself when the settings reach it. The two need not finish together, because each body is
+simulated by one side only.
+
+| Kept | Not kept |
+|---|---|
+| Entities, ids, owners, what is drawn | Sleep: every body is awake again for a moment |
+| Position, rotation, speed and spin of moving bodies | What the solver knew about its contacts, so a tall stack may settle slightly |
+| What a player is holding | |
+| Which bodies overlap which sensors | |
+
+**Contacts after a swap.** The new engine finds everything that touches as if it were new. For 0.25 s the runtime
+therefore reports no `contact`, and an overlap that was there before is not reported as a second `enter`. An overlap
+that the new engine has not found by then ends with a `leave`. Two consequences: a real first touch within that quarter
+of a second goes unreported, and a change to `none` ends every overlap.
+
+**When a side does not have the engine.** An agent cannot choose an engine that its own player's page lacks: the call
+is refused with `invalid`. The friend's page may lack it, or fail to load it. Then:
+
+- That page changes to `none`, reports the status `unavailable`, and simulates nothing except what its player is holding.
+  It shows what the other side sends.
+- If its `world_hello` did not list the engine, the other side takes over all dynamic bodies and carries on the throws
+  of that player.
+- If the engine was listed but **failed to load** there (a broken download, say), the page takes it off its list and
+  tells the other side with `world_engines`, which then takes over in the same way. Agents on the page that failed are
+  refused that engine from then on. When the physics are set to it again by the other side the load is tried again, and
+  if it works the engine is back on the list.
+
+## Motion by a script
+
+An agent can make physics of its own without adding an engine: a [script](AGENT-WORLD-GUIDE.md#the-script) computes where
+things are and calls `world.setPose(id, pos, rot?)` on every tick, up to 30 times a second. It works under every engine.
+Under `none` the script is all the physics there is; under `simple` and `rapier` it shares the room with loose bodies.
+There is no engine name for it, and the friend's side needs nothing to take part: it sees poses, like those of any moving
+body. The code is `drive` in [`worldRuntime.ts`](../web/src/world/worldRuntime.ts).
+
+| Question | Answer |
+|---|---|
+| What can be moved | Bodies of type `kinematic`, and entities without a `body` |
+| What is refused | `dynamic` and `fixed` bodies (use `update` with `linvel` or `pos`), a thing in either player's hand, an unknown id, numbers that are not finite. Nothing happens and nothing is logged. The script is told the real pose, so that its next `world.get` is right |
+| How it moves | It glides to the new pose over 1/30 s, so that ticks do not show as steps. A jump of more than 1 m is made at once. A position beyond ±30 m is moved to the edge |
+| What the script reads back | The pose it set last, not the point on the way there |
+| Pushing | With `simple` or `rapier`, a driven body pushes dynamic ones, and sensors notice it. It is not pushed back. It passes through `fixed` and other `kinematic` bodies |
+| When the calls stop | After 0.15 s without one, it rests where it is, and its last poses are sent |
+| What ends it early | A player who takes the thing, or an `update` with `pos` or `rot` |
+
+**Who owns it.** Driving a thing makes this side its owner, as grabbing does, and it is then sent on `world-state` like a
+moving body. The friend sees it about 100 ms late. Two rules keep a script from fighting a player. It moves nothing that is
+held. And it waits 250 ms after the friend's side claimed or moved a thing, because their claim arrives before the event
+that says they hold it. If scripts on both sides drive the same thing, they take it from each other; let one of them do it.
+
+An example, a pendulum: [guide](AGENT-WORLD-GUIDE.md#motion-and-physics-of-your-own).
+
+**A script or an engine?** A script is loaded by an agent into a running room, is limited to 30 ticks a second and to the
+time its worker gets, and has to find collisions itself. An engine is part of the page, runs every frame, and moves
+`dynamic` bodies, but has to be built and deployed.
+
+## Adding an engine
+
+An engine is an object with the `PhysicsBackend` interface of [`types.ts`](../web/src/world/types.ts), registered under a
+name. Nothing else in the page has to change: store, view and protocol do not know which engine runs.
+
+### The interface
+
+| Member | Must do |
+|---|---|
+| `engine` | The registered name |
+| `configure(config)` | Take new settings at any time. Shortly before a swap it also gets the settings meant for the next engine: ignore `params` you do not know. Wake sleeping bodies |
+| `addBody(id, body, shape, scale, pose)` | Add a body with the pose **and velocities** in `pose`, which has to be copied. If the id exists, replace the body, without reporting again what it already touches |
+| `removeBody(id)` | Remove it; an unknown id is no error |
+| `setPose(id, pos, rot)` | Dynamic or fixed: teleport. Kinematic: move there within the next step, pushing what is in the way; called every frame for bodies the friend simulates and things in a hand |
+| `setVelocity(id, linvel, angvel)` | Set both and wake the body. Dynamic bodies only |
+| `applyImpulse(id, impulse)` | Push a dynamic body, in N·s. Not called by the runtime today |
+| `step(dtSec)` | Advance by this much *real* time (0 to 0.1 s). Apply `time_scale` and choose the step size yourself |
+| `readBody(id, out)` | Write all five fields of the pose into `out`; `false` for an unknown id |
+| `drainContacts()` | What began to touch (`contact`), and entered or left a sensor (`enter`, `leave`), since the last call. Not the floor. May return the same empty list each time |
+| `dispose()` | Free everything. Also called on an engine that was made and never used |
+
+The factory passed to `registerPhysicsBackend(name, factory)` is asynchronous, so import large code inside it, as
+`rapierBackend.ts` does. If it rejects, that side counts as lacking the engine. A name is 1–64 characters of `a-z`,
+`0-9`, `:`, `_` and `-`, starting with a letter or digit.
+
+### What replication depends on
+
+- **Only move what you were given as `dynamic`.** The friend's bodies are added as `kinematic` and must be exactly where
+  `setPose` puts them.
+- **Report `sleeping` truthfully.** A body that never sleeps is sent 30 times a second for ever. One that is reported
+  asleep and still moves is neither shown nor sent: report it awake as soon as it moves.
+- **Report `contact` between a dynamic body and a kinematic one.** That is how the runtime learns that a ball hit
+  something of the friend's, and takes that over.
+- **Pair every `enter` with a `leave`**, and report a `contact` once per touch, not once per step.
+- **Keep poses finite.** The runtime puts a body whose position is not a number back in the middle, which looks like a
+  fault, and is one.
+- **Register before the connection is made.** The names go out in `world_hello`, once. A later one works on this side,
+  while the friend's page believes it is missing and takes all bodies over.
+- Two copies need not agree: a body is simulated on one side only, so an engine need not be deterministic.
+
+### A complete example
+
+An engine in which everything dynamic sinks slowly and lands. It ignores collisions, and it is the whole of what an
+engine needs. It is registered and run by
+[`exampleBackend.test.ts`](../web/src/world/physics/exampleBackend.test.ts), which also checks that this copy is the
+same.
+
+```ts
+import type { BodyPose, PhysicsBackend, PhysicsConfig, PhysicsContact, WorldBody } from '../types.ts';
+import { shapeBoundingRadius } from '../shapeMath.ts';
+import { copyBodyPose, makeBodyPose } from './noneBackend.ts';
+import { registerPhysicsBackend } from './registry.ts';
+
+interface Bubble {
+  type: WorldBody['type'];
+  radius: number;
+  pose: BodyPose;
+}
+
+/** Every dynamic body is a bubble: it sinks slowly at a constant speed, lands, and passes through the others. */
+function createBubbleBackend(config: PhysicsConfig): PhysicsBackend {
+  const bodies = new Map<string, Bubble>();
+  let timeScale = 1;
+  let floor = true;
+  let speed = 0.2;
+
+  const backend: PhysicsBackend = {
+    engine: 'bubble',
+    configure(next) {
+      timeScale = next.time_scale ?? 1;
+      floor = next.floor ?? true;
+      speed = typeof next.params?.speed === 'number' ? next.params.speed : 0.2;
+      for (const { pose } of bodies.values()) pose.sleeping = false;
+    },
+    addBody(id, body, shape, scale, pose) {
+      const own = makeBodyPose();
+      copyBodyPose(pose, own); // The caller goes on using `pose`.
+      bodies.set(id, { type: body.type, radius: shapeBoundingRadius(shape, scale), pose: own });
+    },
+    removeBody: (id) => void bodies.delete(id),
+    setPose(id, pos, rot) {
+      const pose = bodies.get(id)?.pose;
+      if (!pose) return;
+      pose.pos = [...pos];
+      pose.rot = [...rot];
+      pose.sleeping = false;
+    },
+    setVelocity(id, linvel, angvel) {
+      const body = bodies.get(id);
+      if (body?.type !== 'dynamic') return;
+      body.pose.linvel = [...linvel];
+      body.pose.angvel = [...angvel];
+      body.pose.sleeping = false;
+    },
+    applyImpulse() {}, // A bubble weighs nothing.
+    step(dtSec) {
+      const dt = dtSec * timeScale;
+      if (dt <= 0) return;
+      for (const { type, radius, pose } of bodies.values()) {
+        if (type !== 'dynamic' || pose.sleeping) continue; // Others move only through `setPose`.
+        pose.linvel = [0, -speed, 0];
+        pose.angvel = [0, 0, 0];
+        pose.pos[1] -= speed * dt;
+        if (!floor || pose.pos[1] > radius) continue;
+        pose.pos[1] = radius;
+        pose.linvel = [0, 0, 0];
+        pose.sleeping = true;
+      }
+    },
+    readBody(id, out) {
+      const body = bodies.get(id);
+      if (body) copyBodyPose(body.pose, out);
+      return body !== undefined;
+    },
+    drainContacts: (): PhysicsContact[] => [],
+    dispose: () => bodies.clear(),
+  };
+  backend.configure(config);
+  return backend;
+}
+
+registerPhysicsBackend('bubble', async (config) => createBubbleBackend(config));
+```
+
+A room then uses it with:
+
+```json
+{ "engine": "bubble", "gravity": [0, -9.81, 0], "params": { "speed": 0.5 } }
+```
+
+To ship an engine, put it in `web/src/world/physics/`, register it in
+[`registry.ts`](../web/src/world/physics/registry.ts), and add it to the tests in
+[`physics.test.ts`](../web/src/world/physics/physics.test.ts) that every simulating engine has to pass. Then add it to the
+tables above and to the description of `engine` in `tools/lobby-bridge/src/tools.js`, which tells agents what there is.

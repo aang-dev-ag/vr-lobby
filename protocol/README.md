@@ -4,6 +4,8 @@ Frozen v1 wire contract shared by the static TypeScript client (`web/`) and the 
 
 See [schema.json](schema.json) for the JSON Schema (Draft 2020-12) covering all signaling and control payloads plus binary packet metadata, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and future `cargo test`).
 
+The agent world (shared objects and physics that the players' AI agents build) has three data channels of its own, `world`, `world-state` and `world-assets`: see [world.md](world.md). They are an addition; nothing below depends on them.
+
 ## 1. Signaling Channel (Tailcat `BrowserConn` Port `100`)
 
 Every message carried over the E2E-encrypted Tailcat stream (TCP port `100`) uses **4-byte big-endian unsigned length framing**:
@@ -40,7 +42,7 @@ Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no len
 | `backdrop_change` | `backdrop` (`^[a-z0-9-]{1,32}$`) | — | The lobby's background, shared by everyone; either player may change it. The host also sends it after `peer_info`. Ignore ids you do not know. Web ids: `void` (default), `swirls`, `synthwave`, `nebula`, `ink-mountains`, `stained-glass`, `aurora`, `marble` |
 | `screen_state` | `peer_id`, `sharing` (`boolean`), `width`, `height` | `label` | Active Steam/window video share state. |
 | `screen_limits` | `peer_id`, `max_pixels` (`64000..16000000`), `max_fps` (`1..120`) | — | The most shared-screen video its sender wants to **receive**. The sharer scales its encoder down to fit. Sent after `peer_info`, whenever it changes, and every few seconds while a share runs. Without it, send at most 1920×1080 at 30 fps. |
-| `voice_state` | `peer_id`, `muted` (`boolean`) | `handoff_reason`, `game_name` | Mic mute, or voice paused for a game with its own voice chat (`handoff_reason` present; `game_name` only for a game the player has approved for the shelf). Sent on every change and whenever `peer_info` arrives |
+| `voice_state` | `peer_id`, `muted` (`boolean`) | `handoff_reason`, `game_name` | Mic mute, voice held back while the player speaks to their AI agent (as `muted`, without a reason), or voice paused for a game with its own voice chat (`handoff_reason` present; `game_name` only for a game the player has approved for the shelf). Sent on every change and whenever `peer_info` arrives |
 | `pointer` | `peer_id`, `visible` (`boolean`), `u` (`0..1`), `v` (`0..1`), `screen_owner_peer_id` | — | Laser cursor UV on a shared virtual screen |
 | `rtc_signal` | `signal` (`SignalingSdp \| SignalingIce`) | — | In-band WebRTC renegotiation (`sdp`/`ice`) over `"control"` DC once open, surviving idle Tailcat DERP timeouts |
 | `game_library` | `peer_id`, `games` (≤ 200 × `{ app_id, name }`) | — | The sender's installed Steam **VR** games that are not hidden in Steam, and programs they added by hand (`app_id` ≥ 2147483648), that the sender approved for the shelf. Replaces any earlier list; an empty list clears the sender's rack. Sent when loaded and again after `peer_info` |

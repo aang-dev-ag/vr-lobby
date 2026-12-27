@@ -1,0 +1,123 @@
+import * as z from 'zod';
+
+/**
+ * The MCP tools for rule sets. Their descriptions are the whole reference an agent is sure to see,
+ * so they hold the language and the script API in full. What a set may do is decided by the page
+ * (web/src/world/rules/), which checks everything again and answers with what to change.
+ */
+
+const setName = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/);
+const entityId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/);
+const scalar = z.union([z.number(), z.string().max(200), z.boolean()]);
+
+const when = z
+  .strictObject({
+    event: z.string().describe('"contact", "enter", "leave", "grab", "release", "start", "timer", or a name that an "emit" uses.'),
+    id: entityId.optional().describe('Only for this entity. For enter and leave that is the sensor.'),
+    tag: entityId.optional().describe('Only if the event\'s id has this tag.'),
+    other: entityId.optional().describe('Only with this other entity. For enter and leave that is what went in or out.'),
+    other_tag: entityId.optional().describe('Only if the other entity has this tag.'),
+    peer_id: z.number().int().min(0).max(1).optional().describe('Only for this player. For grab, release and your own events.'),
+    every_s: z.number().min(0.1).max(86_400).optional().describe('For "timer": seconds between two runs. The first is after that long.'),
+  })
+  .describe('What triggers the rule. Everything given has to match.');
+
+const rule = z.strictObject({
+  when,
+  if: z
+    .array(z.strictObject({ var: z.string(), op: z.enum(['==', '!=', '<', '<=', '>', '>=']), value: scalar }))
+    .max(8)
+    .optional()
+    .describe('Conditions on variables. All must hold.'),
+  do: z
+    .array(z.record(z.string(), z.unknown()))
+    .min(1)
+    .max(16)
+    .describe('Actions, carried out in order. Each is an object with one key, such as {"add":{"score":1}}.'),
+});
+
+const LOAD_DESCRIPTION = `Loads a rule set: rules that run inside the player's page and react within a frame, so that you need not poll world_events. Use it for scores, goals, turns, timers, respawning and custom motion. Give either "rules" (a table, for most games) or "script" (JavaScript, for motion and logic a table cannot express). Both players see what a set does; it runs only on your player's page and is gone when that page reloads. Loading a name again replaces that set. At most 8 sets, each at most 200 calls a second (more are dropped and logged). Spawn the entities first, then load the rules.
+
+EVENTS (both kinds): "contact" (two bodies begin to touch; id, other), "enter" and "leave" (id is the sensor, other what went in or out), "grab" and "release" (id, peer_id), "start" (once, after loading), and any name of your own that a set emits. With the physics engine "none" there are no contact, enter or leave. A thing in a player's hand also enters sensors: keep track of grab and release if that must not count.
+
+TABLE: {"when": {...}, "if": [...], "do": [...]}. At most 64 rules, tried in order; each sees the variables as the rules before it left them, so put "if score >= 3" after the rule that adds, and note that two rules that switch a variable back and forth both run on the same event. In a contact either body can be the one you name. Declare every variable in "vars" with its first value (at most 64: numbers, texts up to 200 characters, true/false).
+Actions:
+{"set":{"turn":"red"}} · {"add":{"score":1}} (negative subtracts)
+{"update":{"id":"board","patch":{...}}} as in world_update · {"spawn":{...}} as in world_spawn · {"remove":"ball"}
+{"reset":"ball"}: back, at rest, to where it was when the set was loaded, or where the set spawned it
+{"physics":{...}} as in world_set_physics · {"say":"text"}: a caption for your player
+{"emit":{"name":"scored","id":"ball","data":{"n":1}}}: your own event, for other rules, agents and the friend's side; id, other, data optional
+{"play":"bell"} · {"stop":"bell"}: the entity's sound
+In any text, {name} is replaced by that variable and {id}, {other} by the event's entities, also in ids: {"remove":"{other}"}. Numbers cannot be templated, and there is no arithmetic but add: use a script for that.
+Example 1, a goal that counts, tells who wins, and puts the ball back:
+{"name":"goal-game","vars":{"score":0},"rules":[{"when":{"event":"enter","id":"goal","other_tag":"ball"},"do":[{"add":{"score":1}},{"update":{"id":"score","patch":{"label":{"text":"{score}","size":0.2}}}},{"reset":"{other}"}]},{"when":{"event":"enter","id":"goal"},"if":[{"var":"score","op":">=","value":3}],"do":[{"say":"You win!"},{"set":{"score":0}}]}]}
+Example 2, a countdown that starts when the button is picked up:
+{"name":"countdown","vars":{"left":0},"rules":[{"when":{"event":"grab","id":"button"},"do":[{"set":{"left":10}}]},{"when":{"event":"timer","every_s":1},"if":[{"var":"left","op":">","value":0}],"do":[{"add":{"left":-1}},{"update":{"id":"clock","patch":{"label":{"text":"{left}"}}}},{"emit":{"name":"second-passed"}}]},{"when":{"event":"second-passed"},"if":[{"var":"left","op":"==","value":0}],"do":[{"say":"Time is up"}]}]}
+
+SCRIPT: plain JavaScript (at most 64 KiB, await works at the top level) in a sandbox without network, storage, DOM, eval or imports; it has Math, timers and the object world:
+world.on(event, fn) with fn({name, id, other, peer_id, data}); "start" gives {resumed}: true when the page has just updated itself and the script starts over with its vars; "tick" gives {dt, time} in seconds, at most 30 times a second. Returns a function that removes the handler.
+world.get(id), world.entities(tag?): copies of entities as they are now, at once. world.players(): {local, remote} as in world_get, remote may be null. world.physics, world.peerId.
+await world.spawn(spec) and world.update(id, patch) give the entity, world.setPhysics(config) the physics, world.remove(id) true. They reject with an error that has code and message.
+world.setPose(id, [x,y,z], [x,y,z,w]?): moves a body of type "kinematic", or an entity without a body, smoothly; call it on each tick for motion of your own. It does not count towards the 200 calls. Ignored while a player holds the thing, and for dynamic and fixed bodies (use update with linvel).
+world.say(text), world.emit(name, {id, other, data}?), world.play(id), world.stop(id).
+world.vars: like the table's variables; kept through a page update and shown by rules_list. Other variables are not kept. world.log(...) goes to the log in rules_list.
+A script that does not yield for 2 seconds is stopped, and so is one with 20 errors in a row. If it cannot start, this call fails and says why, with the line.
+Example 3, a platform that goes up and down (kinematic body "lift"):
+{"name":"lift","script":"const from = world.get('lift').pos;\\nworld.on('tick', ({ time }) => world.setPose('lift', [from[0], from[1] + 0.3 * Math.sin(time), from[2]]));"}
+Example 4, a ball that speeds up with every hit:
+{"name":"faster","vars":{"hits":0},"script":"world.on('contact', async ({ id, other }) => {\\n  if (id !== 'ball' && other !== 'ball') return;\\n  world.vars.hits++;\\n  await world.update('counter', { label: { text: world.vars.hits + ' hits' } });\\n  await world.update('ball', { linvel: [0, 2 + 0.2 * world.vars.hits, 0] });\\n});"}
+
+Returns {name, kind, state, vars, log}. Look at rules_list after a while: what went wrong later is in the log.`;
+
+/**
+ * @param {import('@modelcontextprotocol/sdk/server/mcp.js').McpServer} server
+ * @param {object} deps
+ * @param {import('./pageLink.js').PageLink} deps.page
+ * @param {(run: () => Promise<unknown>) => Promise<any>} deps.reply  Turns the page's refusals into tool errors.
+ */
+export function registerRulesTools(server, { page, reply }) {
+  server.registerTool(
+    'rules_load',
+    {
+      title: 'Load rules or a script',
+      description: LOAD_DESCRIPTION,
+      inputSchema: z.strictObject({
+        name: setName.describe('Your name for the set: lower-case letters, digits, - and _.'),
+        rules: z.array(rule).min(1).max(64).optional().describe('A table of rules. Leave out if you give a script.'),
+        script: z.string().max(65_536).optional().describe('JavaScript. Leave out if you give rules.'),
+        vars: z
+          .record(z.string(), scalar)
+          .optional()
+          .describe('Variables and their first values, such as {"score":0}. Names: letters, digits and _, starting with a letter; not "id" or "other".'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    (args) => reply(() => page.request('rules_load', args)),
+  );
+
+  server.registerTool(
+    'rules_unload',
+    {
+      title: 'Stop and remove a rule set',
+      description: 'Stops a rule set and forgets its variables and log. What it made in the room stays: remove that with world_remove.',
+      inputSchema: z.strictObject({ name: setName.describe('Name of the set, from rules_load or rules_list.') }),
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    },
+    (args) => reply(() => page.request('rules_unload', args)),
+  );
+
+  server.registerTool(
+    'rules_list',
+    {
+      title: 'Look at the rule sets',
+      description:
+        'Returns {sets, friend}. Each of sets has name, kind ("table" or "script"), state, vars as they are now, and log: the last ' +
+        '30 lines of what it logged and what failed, with the seconds since it was loaded. state is "running", "stopped" (the ' +
+        'player stopped it: ask before you load it again) or "error", with a reason. friend names the sets that the other ' +
+        'player\'s agent runs; you cannot see into those.',
+      inputSchema: z.strictObject({}),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    () => reply(() => page.request('rules_list', {})),
+  );
+}

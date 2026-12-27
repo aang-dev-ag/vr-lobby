@@ -146,6 +146,9 @@ body {
   transform: translateX(-50%);
   z-index: 10;
   width: min(1040px, calc(100vw - 24px));
+  /* An open drawer on a small window would push the top rows out of reach. */
+  max-height: calc(100vh - 28px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -351,4 +354,81 @@ button.danger {
   border: 1px solid currentColor;
   border-radius: 6px;
   padding: 0 4px;
+}
+
+/* AI agent: pairing with the lobby bridge, requests, and what the agent says back. */
+.ai-drawer {
+  align-items: center;
+}
+
+.ai-drawer #ai-status {
+  flex: 1 1 320px;
+}
+
+.ai-drawer #ai-pairing {
+  flex: 0 1 320px;
+}
+
+.ai-row {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ai-row .status {
+  flex: 1 1 auto;
+}
+
+.ai-row .ai-talk {
+  flex: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ai-row .ai-talk.listening {
+  border-color: #f87171;
+  color: #fecaca;
+}
+
+.ai-rules {
+  flex-basis: 100%;
+  display: grid;
+  gap: 6px;
+  /* Up to 8 sets run at once; past about four the list scrolls. */
+  max-height: 135px;
+  overflow-y: auto;
+}
+
+.ai-rules.hidden {
+  display: none;
+}
+
+.ai-caption {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  width: fit-content;
+  max-width: min(640px, calc(100vw - 24px));
+  max-height: 40vh;
+  overflow: hidden;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border-glass);
+  background: var(--bg-glass);
+  backdrop-filter: blur(12px);
+  font-size: 16px;
+  line-height: 1.4;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
 }

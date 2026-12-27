@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@dimforge/rapier3d-compat':
+        specifier: ^0.21.0
+        version: 0.21.0
       '@met4citizen/headaudio':
         specifier: ^1.1.0
         version: 1.1.0

@@ -7,5 +7,13 @@ the code and git history do not show.
 - What to build and the guardrails: [REQUIREMENTS.md](REQUIREMENTS.md)
 - Platform traps and dated history: [NOTES.md](NOTES.md)
 - Design and milestones: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Agent world (players' AI agents building in the room; assets, rule sets, speech, screenshots): design [docs/AGENT-WORLD.md](docs/AGENT-WORLD.md),
+  use and examples [docs/AGENT-WORLD-GUIDE.md](docs/AGENT-WORLD-GUIDE.md), engines
+  [docs/WORLD-PHYSICS.md](docs/WORLD-PHYSICS.md), wire format [protocol/world.md](protocol/world.md), bridge
+  [tools/lobby-bridge/README.md](tools/lobby-bridge/README.md)
 
 Before pushing changes to `web/`: `pnpm test && pnpm typecheck && pnpm build` (run in `web/`).
+Before pushing changes to `tools/lobby-bridge/`: `npm test && npm run typecheck` (run there), and `pnpm test` in
+`web/` if you touched its examples, its limits or the guide, which are tested from there.
+After changing the script sandbox (`web/src/world/rules/`): `node scripts/check-rules-sandbox.mjs` in `web/` (needs Playwright), which is not part
+of `pnpm test`.

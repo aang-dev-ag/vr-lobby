@@ -1,0 +1,390 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, afterEach, beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { WebSocket } from 'ws';
+import { startBridge } from '../src/bridge.js';
+import { CLOSE_BAD_TOKEN, CLOSE_REPLACED } from '../src/protocol.js';
+
+const ORIGIN = 'http://localhost:5173';
+const TOKEN = 'test-token';
+
+/** @type {Awaited<ReturnType<typeof startBridge>>} */
+let bridge;
+/** @type {Array<() => unknown>} */
+let cleanups = [];
+
+beforeEach(async () => {
+  bridge = await startBridge({ port: 0, origins: [ORIGIN], token: TOKEN, requestTimeoutMs: 200 });
+});
+afterEach(async () => {
+  for (const fn of cleanups) await fn();
+  cleanups = [];
+  await bridge.close();
+});
+
+/** @param {{ origin?: string, token?: string, host?: string, path?: string, port?: number }} [opts] */
+function openPage({ origin = ORIGIN, token = TOKEN, host, path = '/page', port = bridge.port } = {}) {
+  return new WebSocket(`ws://127.0.0.1:${port}${path}?token=${token}`, {
+    ...(origin ? { origin } : {}),
+    ...(host ? { headers: { Host: host } } : {}),
+  });
+}
+
+/**
+ * A lobby page that answers ops with `answer`; ops it returns undefined for stay unanswered.
+ * @param {(op: string, args: any) => object | undefined} answer
+ * @param {number} [port]
+ */
+async function fakePage(answer, port) {
+  const ws = openPage({ port });
+  /** @type {any[]} */
+  const frames = [];
+  ws.on('message', (data) => {
+    const msg = JSON.parse(data.toString());
+    frames.push(msg);
+    if (msg.op === undefined) return;
+    const reply = answer(msg.op, msg.args);
+    if (reply) ws.send(JSON.stringify({ id: msg.id, ...reply }));
+  });
+  await once(ws, 'message');
+  /** @param {object} message */
+  const send = (message) => ws.send(JSON.stringify(message));
+  return { ws, frames, send };
+}
+
+async function agent() {
+  const client = new Client({ name: 'test-agent', version: '1' });
+  const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${bridge.port}/mcp`));
+  await client.connect(transport);
+  cleanups.push(() => client.close());
+  return { client, transport };
+}
+
+/** @param {Client} client @param {string} name @param {Record<string, unknown>} [args] */
+async function call(client, name, args = {}) {
+  const res = /** @type {any} */ (await client.callTool({ name, arguments: args }));
+  return { isError: res.isError === true, text: /** @type {string} */ (res.content[0].text) };
+}
+
+/** @param {() => boolean} ready */
+async function until(ready) {
+  const deadline = Date.now() + 2000;
+  while (!ready()) {
+    assert.ok(Date.now() < deadline, 'timed out waiting');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
+/** @param {WebSocket} ws */
+const refusedWith = (ws) =>
+  new Promise((resolve, reject) => {
+    ws.on('unexpected-response', (_req, res) => {
+      resolve(res.statusCode);
+      ws.terminate();
+    });
+    ws.on('error', () => {});
+    ws.on('open', () => reject(new Error('was accepted')));
+  });
+
+/** @param {Record<string, string>} headers @param {string} [path] */
+const post = (headers, path = '/mcp') =>
+  new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: '127.0.0.1', port: bridge.port, path, method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...headers },
+      },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      },
+    );
+    req.on('error', reject);
+    req.end(
+      JSON.stringify({
+        jsonrpc: '2.0', id: 1, method: 'initialize',
+        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'raw', version: '1' } },
+      }),
+    );
+  });
+
+test('pages from other origins, rebound hosts and other paths are refused', async () => {
+  assert.equal(await refusedWith(openPage({ origin: 'https://evil.example' })), 403);
+  assert.equal(await refusedWith(openPage({ origin: '' })), 403);
+  assert.equal(await refusedWith(openPage({ host: 'evil.example' })), 403);
+  assert.equal(await refusedWith(openPage({ path: '/other' })), 404);
+});
+
+test('a wrong token is closed with its own code and never becomes the page', async () => {
+  const ws = openPage({ token: 'nope' });
+  ws.on('open', () => ws.send(JSON.stringify({ event: 'request', request: { text: 'let me in' } })));
+  let frames = 0;
+  ws.on('message', () => frames++);
+  const [code] = await once(ws, 'close');
+  assert.equal(code, CLOSE_BAD_TOKEN);
+  assert.equal(frames, 0);
+  const { client } = await agent();
+  assert.match((await call(client, 'lobby_next_request', { timeout_s: 0 })).text, /no_page/);
+});
+
+test('the agent endpoint refuses rebound hosts and web pages', async () => {
+  assert.equal(await post({}), 200);
+  assert.equal(await post({ Host: 'evil.example' }), 403);
+  assert.equal(await post({ Origin: 'https://evil.example' }), 403);
+  assert.equal(await post({ Origin: ORIGIN }), 403);
+  assert.equal(await post({ 'Mcp-Session-Id': 'unknown' }), 404);
+  assert.equal(await post({}, '/other'), 404);
+});
+
+test('end to end: world_spawn reaches the page and its reply reaches the agent', async () => {
+  const spec = {
+    id: 'ball', pos: [0, 1.2, 0], shape: { kind: 'sphere', size: [0.08] },
+    body: { type: 'dynamic', restitution: 0.8 }, grabbable: true,
+  };
+  const page = await fakePage((op, args) => ({ ok: true, result: { entity: { ...args.spec, nid: 1, creator: 0, owner: 0, op } } }));
+  const { client } = await agent();
+  const res = await call(client, 'world_spawn', spec);
+  assert.equal(res.isError, false);
+  assert.deepEqual(JSON.parse(res.text), { entity: { ...spec, nid: 1, creator: 0, owner: 0, op: 'spawn' } });
+  assert.deepEqual(page.frames.at(-1), { id: 1, op: 'spawn', args: { spec } });
+});
+
+test('every tool is there, and each world tool sends its op', async () => {
+  const page = await fakePage(() => ({ ok: true, result: {} }));
+  const { client } = await agent();
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map((t) => t.name).sort(), [
+    'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'rules_list', 'rules_load', 'rules_unload', 'world_assets', 'world_clear',
+    'world_events', 'world_get', 'world_play_sound', 'world_remove', 'world_set_physics', 'world_spawn', 'world_update',
+    'world_upload_asset',
+  ]);
+  const physics = { engine: 'rapier', gravity: [0, -1.6, 0], time_scale: 0.5, params: { substeps: 2 } };
+  await call(client, 'world_update', { id: 'ball', patch: { label: null, linvel: [0, 3, 0] } });
+  await call(client, 'world_remove', { id: 'ball' });
+  await call(client, 'world_clear');
+  await call(client, 'world_get');
+  await call(client, 'world_set_physics', physics);
+  await call(client, 'lobby_say', { text: 'done' });
+  assert.deepEqual(page.frames.filter((f) => f.op).map((f) => [f.op, f.args]), [
+    ['update', { id: 'ball', patch: { label: null, linvel: [0, 3, 0] } }],
+    ['remove', { id: 'ball' }],
+    ['clear', {}],
+    ['get', {}],
+    ['set_physics', { physics }],
+    ['say', { text: 'done' }],
+  ]);
+});
+
+test('input the schema rules out never reaches the page, misspelt keys included', async () => {
+  const page = await fakePage(() => ({ ok: true, result: {} }));
+  const { client } = await agent();
+  assert.equal((await call(client, 'world_spawn', { colour: '#ff0000' })).isError, true);
+  assert.equal((await call(client, 'world_spawn', { pos: [0, 1] })).isError, true);
+  assert.equal((await call(client, 'lobby_say', { text: 'x'.repeat(501) })).isError, true);
+  assert.equal(page.frames.some((f) => f.op), false);
+});
+
+test('a page error comes back to the agent word for word', async () => {
+  await fakePage(() => ({ ok: false, error: { code: 'exists', message: 'an entity "ball" already exists' } }));
+  const { client } = await agent();
+  assert.deepEqual(await call(client, 'world_spawn', { id: 'ball' }), {
+    isError: true,
+    text: 'exists: an entity "ball" already exists',
+  });
+});
+
+test('replies are matched by id, whatever their order', async () => {
+  const page = await fakePage(() => undefined);
+  const { client } = await agent();
+  const a = call(client, 'world_remove', { id: 'a' });
+  const b = call(client, 'world_remove', { id: 'b' });
+  await until(() => page.frames.filter((f) => f.op).length === 2);
+  for (const f of page.frames.filter((x) => x.op).reverse()) page.send({ id: f.id, ok: true, result: { removed: f.args.id } });
+  assert.deepEqual(JSON.parse((await a).text), { removed: 'a' });
+  assert.deepEqual(JSON.parse((await b).text), { removed: 'b' });
+});
+
+test('silence, a vanished page and no page each give their own error', async () => {
+  const { client } = await agent();
+  assert.match((await call(client, 'world_get')).text, /^no_page: .*open the VR lobby/);
+  const page = await fakePage(() => undefined);
+  assert.match((await call(client, 'world_get')).text, /^timeout: /);
+  const pending = call(client, 'world_get');
+  await until(() => page.frames.filter((f) => f.op).length === 2);
+  page.ws.close();
+  assert.match((await pending).text, /^page_gone: /);
+});
+
+test('a new page replaces the old one', async () => {
+  const old = await fakePage(() => ({ ok: true, result: 'old' }));
+  const closed = once(old.ws, 'close');
+  await fakePage(() => ({ ok: true, result: 'new' }));
+  assert.equal((await closed)[0], CLOSE_REPLACED);
+  const { client } = await agent();
+  assert.equal((await call(client, 'world_get')).text, '"new"');
+});
+
+test('a player request goes to one of two waiting agents', async () => {
+  const page = await fakePage(() => undefined);
+  const [one, two] = [await agent(), await agent()];
+  const answers = [one, two].map((a) => call(a.client, 'lobby_next_request', { timeout_s: 0.4 }).then((r) => JSON.parse(r.text)));
+  await new Promise((r) => setTimeout(r, 100));
+  page.send({ event: 'request', request: { text: 'a ball please', peer_id: 0, at_ms: 7, pointing_at: 'table' } });
+  const got = (await Promise.all(answers)).map((a) => a.request).filter((r) => r !== null);
+  assert.deepEqual(got, [{ text: 'a ball please', peer_id: 0, at_ms: 7, pointing_at: 'table' }]);
+});
+
+test('an agent that was cancelled or killed while waiting does not take the next request with it', async () => {
+  const page = await fakePage(() => undefined);
+  const [cancelled, killed, alive] = [await agent(), await agent(), await agent()];
+  await assert.rejects(cancelled.client.callTool({ name: 'lobby_next_request', arguments: {} }, undefined, { timeout: 50 }));
+  const lost = killed.client.callTool({ name: 'lobby_next_request', arguments: {} }).catch(() => {});
+  await new Promise((r) => setTimeout(r, 100));
+  await killed.client.close();
+  await lost;
+  await new Promise((r) => setTimeout(r, 50));
+  page.send({ event: 'request', request: { text: 'still there?', peer_id: 0, at_ms: 7 } });
+  assert.equal(JSON.parse((await call(alive.client, 'lobby_next_request', { timeout_s: 1 })).text).request.text, 'still there?');
+});
+
+test('world changes are buffered for world_events', async () => {
+  const page = await fakePage(() => undefined);
+  const { client } = await agent();
+  page.send({ event: 'world', change: { kind: 'event', source: 'local', event: { name: 'grab', id: 'ball' } } });
+  page.send({ event: 'world', change: { kind: 'remove', source: 'friend', id: 'ball' } });
+  let got = JSON.parse((await call(client, 'world_events', { max: 1 })).text);
+  assert.deepEqual(got, { events: [{ kind: 'event', source: 'local', event: { name: 'grab', id: 'ball' } }], dropped: 0, remaining: 1 });
+  got = JSON.parse((await call(client, 'world_events')).text);
+  assert.deepEqual(got.events, [{ kind: 'remove', source: 'friend', id: 'ball' }]);
+});
+
+test('the page is told how many agents are connected', async () => {
+  const page = await fakePage(() => undefined);
+  assert.deepEqual(page.frames, [{ event: 'agents', count: 0 }]);
+  const a = await agent();
+  await agent();
+  await until(() => page.frames.at(-1).count === 2);
+  await a.transport.terminateSession();
+  await until(() => page.frames.at(-1).count === 1);
+});
+
+const configDir = mkdtempSync(join(tmpdir(), 'lobby-bridge-'));
+after(() => rmSync(configDir, { recursive: true, force: true }));
+
+test('--stdio: the program serves an agent on its pipes and a page on its port', async () => {
+  const probe = createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = /** @type {import('node:net').AddressInfo} */ (probe.address());
+  await new Promise((r) => probe.close(r));
+
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [fileURLToPath(new URL('../bin/lobby-bridge.js', import.meta.url)), '--stdio', '--port', String(port), '--config-dir', configDir],
+    stderr: 'pipe',
+  });
+  let stderr = '';
+  transport.stderr?.on('data', (d) => (stderr += d));
+  /** @type {Error[]} */
+  const errors = []; // the client reports anything on stdout that is not MCP
+  const client = new Client({ name: 'stdio-agent', version: '1' });
+  client.onerror = (e) => errors.push(e);
+  await client.connect(transport);
+  cleanups.push(() => client.close());
+
+  const link = /#agent=(\S+)/.exec(stderr);
+  assert.ok(link, stderr);
+  const url = new URL(decodeURIComponent(link[1]));
+  assert.equal(url.port, String(port));
+  const ws = new WebSocket(url, { origin: ORIGIN });
+  const [first] = await once(ws, 'message');
+  assert.deepEqual(JSON.parse(first.toString()), { event: 'agents', count: 1 });
+  ws.on('message', (d) => ws.send(JSON.stringify({ id: JSON.parse(d.toString()).id, ok: true, result: { entities: [] } })));
+  assert.equal((await call(client, 'world_get')).text, '{"entities":[]}');
+  assert.deepEqual(errors, []);
+  assert.equal(stderr.includes('undefined'), false);
+});
+
+/** @param {string} path @param {{ method?: string, token?: string | null, body?: unknown, origin?: string }} [opts] */
+async function api(path, { method = 'POST', token = TOKEN, body, origin } = {}) {
+  const res = await fetch(`http://127.0.0.1:${bridge.port}/api/${path}`, {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(origin ? { Origin: origin } : {}),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, json: /** @type {any} */ (await res.json()) };
+}
+
+test('plain HTTP: an op reaches the page and its reply comes back', async () => {
+  const page = await fakePage((op, args) =>
+    op === 'spawn' ? { ok: true, result: { entity: { ...args.spec, nid: 1 } } } : { ok: false, error: { code: 'not_found', message: 'no such entity' } },
+  );
+  const made = await api('spawn', { body: { spec: { id: 'ball' } } });
+  assert.equal(made.status, 200);
+  assert.deepEqual(made.json, { ok: true, result: { entity: { id: 'ball', nid: 1 } } });
+  const missing = await api('remove', { body: { id: 'nope' } });
+  assert.equal(missing.status, 404);
+  assert.deepEqual(missing.json, { ok: false, error: { code: 'not_found', message: 'no such entity' } });
+
+  page.send({ event: 'request', request: { text: 'a ball please', peer_id: 0, at_ms: 1 } });
+  page.send({ event: 'world', change: { kind: 'reset', source: 'local' } });
+  const asked = await api('next_request?timeout_s=2', { method: 'GET' });
+  assert.equal(asked.json.result.request.text, 'a ball please');
+  assert.deepEqual((await api('events', { method: 'GET' })).json.result, { events: [{ kind: 'reset', source: 'local' }], dropped: 0, remaining: 0 });
+});
+
+test('plain HTTP: needs the token, takes no web page, knows its ops', async () => {
+  await fakePage(() => ({ ok: true, result: {} }));
+  assert.equal((await api('get', { token: null })).status, 401);
+  assert.equal((await api('get', { token: 'wrong' })).status, 401);
+  assert.equal((await api('get', { origin: ORIGIN })).status, 403);
+  assert.equal((await api('launch_missiles')).status, 404);
+  assert.equal((await api('get')).status, 200);
+});
+
+test('plain HTTP: says so when no page is connected', async () => {
+  const res = await api('get');
+  assert.equal(res.status, 503);
+  assert.equal(res.json.error.code, 'no_page');
+});
+
+test('rule sets go through as they are, over MCP and plain HTTP, and what is wrong with them comes back', async () => {
+  const info = { name: 'game', kind: 'table', state: 'running', vars: { score: 0 }, log: [] };
+  const page = await fakePage((op, args) =>
+    op === 'rules_load' && args.script
+      ? { ok: false, error: { code: 'invalid', message: 'the script does not run: SyntaxError (line 2)' } }
+      : { ok: true, result: op === 'rules_list' ? { sets: [info], friend: [] } : info },
+  );
+  const { client } = await agent();
+  const args = {
+    name: 'game',
+    vars: { score: 0 },
+    rules: [{ when: { event: 'enter', id: 'goal' }, if: [{ var: 'score', op: '<', value: 3 }], do: [{ add: { score: 1 } }] }],
+  };
+  assert.deepEqual(JSON.parse((await call(client, 'rules_load', args)).text), info);
+  assert.deepEqual(page.frames.at(-1), { id: 1, op: 'rules_load', args });
+  assert.deepEqual(await call(client, 'rules_load', { name: 'game', script: 'let' }), {
+    isError: true,
+    text: 'invalid: the script does not run: SyntaxError (line 2)',
+  });
+  assert.deepEqual(JSON.parse((await call(client, 'rules_list')).text), { sets: [info], friend: [] });
+  assert.equal((await call(client, 'rules_unload', { name: 'game' })).isError, false);
+  assert.equal((await call(client, 'rules_load', { name: 'game', rules: [{ when: { evnt: 'x' }, do: [] }] })).isError, true);
+
+  // A script of the full 64 KiB fits, also when JSON makes two characters of each of its own.
+  const long = await api('rules_load', { body: { name: 'game', script: '\n'.repeat(65_536) } });
+  assert.equal(long.status, 400);
+  assert.equal(long.json.error.message, 'the script does not run: SyntaxError (line 2)');
+});
