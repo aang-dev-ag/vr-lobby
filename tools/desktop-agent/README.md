@@ -170,8 +170,8 @@ game is closed. It never opens the microphone itself.
 
 ## The lobby bridge of your AI agent
 
-> **Built on 2026-12-27. This part of the helper has not been run on Windows yet.** The page and the bridge were tested with
-> a stand-in for the helper; what is left to check is in [TESTING-bridge.md](TESTING-bridge.md).
+> **Built on 2026-12-27.** Its start, quoting, stop and refusals were run on one Windows 11 PC with Windows PowerShell 5.1 on 2026-12-27, by [the checklist](TESTING-bridge.md) on ports and in a folder of its own (reported from there). Not run with PowerShell 7, and not yet as an installed helper with a real lobby page in a browser.
+> The page and the bridge were tested with a stand-in for the helper.
 
 With helper version 7 or later you link the [lobby bridge](../lobby-bridge/README.md) once, and turning your AI agent on in the
 page starts it. On this PC, in the bridge's folder:

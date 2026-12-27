@@ -1,9 +1,9 @@
 # Checking on Windows that the helper starts the lobby bridge
 
 Helper version 7 starts, stops and pairs the player's lobby bridge ([README](README.md#the-lobby-bridge-of-your-ai-agent)).
-It was written on 2026-12-27 on a machine without Windows and without PowerShell. **Until this list has been carried out,
-no line of that part of `desktop-agent.ps1` has ever run.** What was tested there is the lobby page and the real bridge,
-with a stand-in for the helper written in Node.
+It was written on 2026-12-27 on a machine without Windows and without PowerShell. **First carried out on 2026-12-27** on
+a Windows 11 PC with Windows PowerShell 5.1.26100 and Node 24: steps 1 to 9 and 12 passed; step 10 (PowerShell 7) and
+step 11 (installed helper, real page) were not done. Run it again after any change to that part of `desktop-agent.ps1`.
 
 This is for a Claude session, or a person, at a Windows PC. It stands alone. Everything is done in a temporary folder and
 on ports of its own (47900 for the helper, 47910 for the bridge), so an installed helper and a running bridge are left
@@ -103,11 +103,12 @@ function Start-Helper([string]$Exe = 'powershell.exe', [string]$More = '') {
   Start-Sleep 6
 }
 function Show-State {
-  "helper running: $(-not $h.HasExited)"
+  "helper running: $($null -ne $h -and -not $h.HasExited)"
   Get-NetTCPConnection -State Listen -LocalPort 47910 -ErrorAction SilentlyContinue | ForEach-Object { "port 47910: process $($_.OwningProcess)" }
   Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -like '*lobby-bridge.js*47910*' } | ForEach-Object { "bridge process $($_.ProcessId): $($_.CommandLine)" }
 }
-function Show-Log { Get-Content "$t\helper.log" -Tail 25; Get-Content "$t\helper-errors.log" }
+# The helper's own token is on a line of the log: leave it out of anything that is passed on.
+function Show-Log { Get-Content "$t\helper.log" -Tail 25 | Where-Object { $_ -notmatch '^Token:' }; Get-Content "$t\helper-errors.log" }
 ```
 
 ## 2. The script is well-formed
@@ -255,5 +256,5 @@ Show-State; Stop-Process -Id $h.Id -Force -ErrorAction SilentlyContinue; Remove-
 Report, for every step: passed, failed or not done and why. For a failure, the exact output, and `helper.log`. Also: the
 versions of Windows, both PowerShells and Node; the seconds that `on` and `off` took in step 5; whether a window or a
 warning from Windows Security appeared. Leave out user names, machine names and local paths, as the repository may be
-public. Whoever changes the documents afterwards: they say "not run on Windows yet" in this file, `README.md` here, the
+public. Whoever changes the documents afterwards: what was and was not run on Windows is stated in this file, `README.md` here, the
 bridge's README, `docs/AGENT-WORLD.md`, the guide, `NOTES.md` and `agents/memory/agent-world.md`.

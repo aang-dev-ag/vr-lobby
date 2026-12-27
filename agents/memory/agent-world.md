@@ -44,8 +44,9 @@ it says otherwise, a point was read from the code.
     everybody. After touching it, look for `modelLoader-*.js` in the build output.
   - WebGL ignores `flipY` for an `ImageBitmap`; it has to be turned over when it is made.
 - **Bridge started by the helper (`world/helperBridge.ts`), traps:**
-  - **`bridge` in `desktop-agent.ps1` had never been run when it was written (2026-12-27).** Before building on it, see whether
-    `tools/desktop-agent/TESTING-bridge.md` has been carried out.
+  - `bridge` in `desktop-agent.ps1` was written without Windows. `tools/desktop-agent/TESTING-bridge.md` was carried out once
+    (2026-12-27, Windows 11, Windows PowerShell 5.1, steps 1 to 9; reported from that PC). PowerShell 7, an installed
+    helper and a real page are unchecked. Run the checklist again after changing that part.
   - `quit` ends the bridge along with the helper. A tab whose agent was taken over by another tab therefore disconnects
     without `quit`, or it would take the other tab's bridge away. The helper serves one page at a time; others wait.
   - The page keeps the helper by a stored flag (`vr-lobby.ai.fromHelper`), not by whether the bridge answers: after a reload

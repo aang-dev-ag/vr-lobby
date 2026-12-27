@@ -56,8 +56,9 @@ The environment variable `LOBBY_STT_KEY` holds a key for `--stt-url`, if it need
 
 ## Start it from the lobby page
 
-> Built on 2026-12-27. Linking and the page were tested on Linux, with a stand-in for the helper. **The helper's part has not
-> been run on Windows yet** ([checklist](../desktop-agent/TESTING-bridge.md)).
+> Built on 2026-12-27. Linking and the page were tested on Linux, with a stand-in for the helper. The helper's part was run on one Windows 11 PC
+> with Windows PowerShell 5.1 by the [checklist](../desktop-agent/TESTING-bridge.md), on ports of its own; not with PowerShell 7, and
+> not yet as an installed helper with a real lobby page.
 
 On Windows, with the lobby's [helper](../desktop-agent/README.md) installed (version 7 or later), run the bridge once with
 `--link-helper` and the options you want it to have:

@@ -24,8 +24,7 @@ On Windows there are two ways: let the lobby page start it, or start it yourself
 
 #### Link the bridge to the helper (Windows)
 
-> Recommended on Windows once it is confirmed there. **Built on 2026-12-27; the helper's part has not been run on
-> Windows yet.** If it does not work, the way below does not depend on it.
+> **Built on 2026-12-27.** Its start, quoting, stop and refusals were run on one Windows 11 PC with Windows PowerShell 5.1 on 2026-12-27, by [the checklist](../tools/desktop-agent/TESTING-bridge.md) on ports and in a folder of its own (reported from there). Not run with PowerShell 7, and not yet as an installed helper with a real lobby page in a browser. If it does not work, the way below does not depend on it.
 
 You need the lobby's helper, the same as for clicking on a shared screen: on the lobby page, **Desktop Control → Download
 helper**, and run the file once. It has to be version 7 or later; the page offers the update if it is not. Then, once:
