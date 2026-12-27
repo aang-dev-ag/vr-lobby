@@ -44,6 +44,12 @@
   when it runs from a folder named VRLobbyHelper, i.e. the installed copy) and any startup
   entry. For a helper that should leave nothing behind after a session.
 
+.PARAMETER UpdateUrl
+  Where this script is published, set by the installer to the site it was downloaded from. When
+  the page asks for an update, the helper fetches its own replacement from this address only and
+  restarts. The page can ask for that, but cannot supply the address or any code. Works only for
+  the installed copy (a folder named VRLobbyHelper). Empty = updating from the page is off.
+
 .PARAMETER SteamPath
   Steam's install folder, when it cannot be found from the registry (used for the game shelf).
 
@@ -62,13 +68,17 @@ param(
   [int]$ExitAfterIdle = 0,
   [switch]$RemoveOnExit,
   [string]$SteamPath = '',
+  [string]$UpdateUrl = '',
   [switch]$DryRun
 )
 
 $ErrorActionPreference = 'Stop'
 # 2: game shelf (library / art / launch).
 # 3: the game shelf lists VR games only and leaves out games hidden in Steam.
-$ProtocolVersion = 3
+# 4: can replace itself with the published version when the page asks (update).
+# Raise this with EVERY change to this script, together with AGENT_LATEST_VERSION in
+# web/src/screen/desktopAgent.ts: it is how the page and the helper tell that an update exists.
+$ProtocolVersion = 4
 
 $IsWin = $true
 if ($PSVersionTable.PSVersion.Major -ge 6) { $IsWin = $IsWindows }
@@ -168,6 +178,7 @@ function Test-OriginAllowed([string]$Origin) {
 $script:Target = $null
 $script:Held = @{}
 $script:QuitRequested = $false
+$script:RestartRequested = $false
 
 function Get-MonitorRect([int]$Width, [int]$Height) {
   if (-not $IsWin) { return @{ X = 0; Y = 0; W = 1920; H = 1080 } }
@@ -554,9 +565,69 @@ function Invoke-Shelf($Msg, $Socket) {
   return $false
 }
 
+# --- Updating itself ---
+
+function Test-CanUpdate {
+  if ([string]::IsNullOrEmpty($UpdateUrl) -or [string]::IsNullOrEmpty($PSScriptRoot)) { return $false }
+  if ((Split-Path -Leaf $PSScriptRoot) -ne 'VRLobbyHelper') { return $false }
+  if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'start-helper.vbs'))) { return $false }
+  # HTTPS only, except for a page served from this same PC.
+  return ($UpdateUrl -match '^(https://[A-Za-z0-9.\-]+(:\d+)?|http://(localhost|127\.0\.0\.1)(:\d+)?)(/[A-Za-z0-9._~\-]+)*/desktop-agent\.ps1$')
+}
+
+# Fetches the published script and puts it in place of this one. Throws, leaving the installed
+# copy as it was, unless the download is a complete and newer helper. Returns its version.
+function Install-Update {
+  if (-not (Test-CanUpdate)) { throw 'this helper cannot update itself; run the setup again' }
+  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  # The query keeps a web cache from answering with the previous version.
+  $req = [Net.HttpWebRequest][Net.WebRequest]::Create("${UpdateUrl}?v=$([DateTime]::UtcNow.Ticks)")
+  $req.AllowAutoRedirect = $false
+  $req.Timeout = 15000
+  $req.ReadWriteTimeout = 15000
+  $res = $req.GetResponse()
+  $mem = New-Object IO.MemoryStream
+  try {
+    if ([int]$res.StatusCode -ne 200) { throw "the site answered $([int]$res.StatusCode)" }
+    $stream = $res.GetResponseStream()
+    $buf = New-Object byte[] 16384
+    while (($n = $stream.Read($buf, 0, $buf.Length)) -gt 0) {
+      $mem.Write($buf, 0, $n)
+      if ($mem.Length -gt 1MB) { throw 'the download is too large' }
+    }
+  } finally { $res.Close() }
+  $bytes = $mem.ToArray()
+  $text = [Text.Encoding]::UTF8.GetString($bytes)
+  $tokens = $null
+  $errors = $null
+  [void][Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)
+  $m = [regex]::Match($text, '(?m)^\$ProtocolVersion = (\d{1,6})\r?$')
+  if (@($errors).Count -gt 0 -or -not $m.Success) { throw 'the download is not a complete helper' }
+  $version = [int]$m.Groups[1].Value
+  if ($version -le $ProtocolVersion) { throw 'no newer version is published yet' }
+  $target = Join-Path $PSScriptRoot 'desktop-agent.ps1'
+  $staged = "$target.new"
+  [IO.File]::WriteAllBytes($staged, $bytes)
+  Move-Item -LiteralPath $staged -Destination $target -Force
+  return $version
+}
+
 function Invoke-Input($Msg, $Socket) {
   if (Invoke-Shelf $Msg $Socket) { return }
   switch ([string]$Msg.t) {
+    'update' {
+      # Anything else in the message is ignored: what gets installed is never up to the page.
+      try {
+        $version = Install-Update
+        Write-Log "Updated to version $version; restarting"
+        $script:RestartRequested = $true
+        Send-Json $Socket @{ t = 'updated'; ok = $true; version = $version }
+      } catch {
+        Write-Log "Update failed: $($_.Exception.Message)"
+        Send-Json $Socket @{ t = 'updated'; ok = $false; message = $_.Exception.Message }
+      }
+      return
+    }
     'target' { Set-Target $Msg; return }
     'release' { Release-Buttons; return }
     'quit' {
@@ -618,7 +689,7 @@ function Receive-Loop($Socket) {
   $buffer = New-Object byte[] 8192
   $seg = New-Object 'System.ArraySegment[byte]' -ArgumentList @(, $buffer)
   $sb = New-Object System.Text.StringBuilder
-  while ($Socket.State -eq [System.Net.WebSockets.WebSocketState]::Open -and -not $script:QuitRequested) {
+  while ($Socket.State -eq [System.Net.WebSockets.WebSocketState]::Open -and -not $script:QuitRequested -and -not $script:RestartRequested) {
     $task = $Socket.ReceiveAsync($seg, [System.Threading.CancellationToken]::None)
     # Wait in short slices so Ctrl+C stays responsive.
     while (-not $task.Wait(200)) { }
@@ -713,7 +784,7 @@ try {
       $wsCtx = $ctx.AcceptWebSocketAsync([NullString]::Value).GetAwaiter().GetResult()
       $socket = $wsCtx.WebSocket
       Write-Log "Page connected from $origin"
-      Send-Text $socket (ConvertTo-Json -Compress @{ t = 'hello'; version = $ProtocolVersion; dryRun = [bool]$DryRun })
+      Send-Text $socket (ConvertTo-Json -Compress @{ t = 'hello'; version = $ProtocolVersion; canUpdate = [bool](Test-CanUpdate); dryRun = [bool]$DryRun })
       Receive-Loop $socket
     } catch {
       Write-Log "Connection error: $($_.Exception.Message)"
@@ -725,6 +796,7 @@ try {
       $script:IdleSince = Get-Date
       Write-Log 'Page disconnected'
     }
+    if ($script:RestartRequested) { break }
     if ($script:QuitRequested) { Write-Log 'Page stopped sharing: stopping'; break }
   }
 } finally {
@@ -732,4 +804,8 @@ try {
   $listener.Stop()
   $listener.Close()
   if ($expired -and $RemoveOnExit) { Remove-Self }
+  # Only now is the port free for the new version.
+  if ($script:RestartRequested -and $IsWin) {
+    Start-Process -FilePath 'wscript.exe' -ArgumentList ('"' + (Join-Path $PSScriptRoot 'start-helper.vbs') + '"')
+  }
 }

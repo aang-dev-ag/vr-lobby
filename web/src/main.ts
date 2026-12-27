@@ -353,12 +353,105 @@ const agent = new DesktopAgentClient(
       launchProblem = 'Steam could not start this game on this PC.';
     }
   },
+  (result) => {
+    // On success the helper is restarting: its next hello settles the update.
+    if (!result.ok && helperBusy) endHelperUpdate(`Update failed: ${result.message || 'unknown reason'}`);
+  },
 );
 
+/** The helper is being looked for or updated; keeps the connection open meanwhile. */
+let helperWanted = false;
+/** An update is under way, so another press does nothing. */
+let helperBusy = false;
+/** The running helper has been told to replace itself. */
+let helperUpdateSent = false;
+/** No helper answered the last press: the next one downloads the setup. */
+let helperMissing = false;
+let helperNote = '';
+let helperTimer = 0;
+
+function setHelperNote(note: string): void {
+  helperNote = note;
+  if (note) setStatus(`Helper: ${note}`);
+}
+
+function endHelperUpdate(note: string, keepConnection = false): void {
+  window.clearTimeout(helperTimer);
+  helperBusy = false;
+  helperUpdateSent = false;
+  helperWanted = keepConnection;
+  setHelperNote(note);
+  syncAgentConnection();
+}
+
+function armHelperTimeout(ms: number, onTimeout: () => void): void {
+  window.clearTimeout(helperTimer);
+  helperTimer = window.setTimeout(onTimeout, ms);
+}
+
+/**
+ * Brings this PC's helper up to date; works from the page and from the wrist menu. A helper that
+ * can replace itself does so. An older one needs its setup run once more, so that is downloaded.
+ */
+async function updateHelper(): Promise<void> {
+  if (helperBusy) return;
+  if (helperMissing) {
+    helperMissing = false;
+    await downloadHelperForUpdate();
+    return;
+  }
+  helperBusy = true;
+  helperWanted = true;
+  setHelperNote('looking for it on this PC…');
+  armHelperTimeout(15_000, () => {
+    helperMissing = true;
+    endHelperUpdate('not found. Press to download its setup');
+  });
+  await startHelperIfMissing();
+  if (!helperBusy) return;
+  syncAgentConnection();
+  // Already connected: no new connection event will carry on from here.
+  if (agent.state === 'ready') await continueHelperUpdate();
+}
+
+/** The helper has answered (again) while an update is wanted. */
+async function continueHelperUpdate(): Promise<void> {
+  if (!helperWanted) return;
+  helperMissing = false;
+  if (!agent.outdated) {
+    endHelperUpdate('up to date');
+  } else if (!helperBusy) {
+    // The setup was downloaded but the old helper is still the one answering.
+  } else if (helperUpdateSent) {
+    endHelperUpdate('the update did not take effect. Press to try again');
+  } else if (agent.requestUpdate()) {
+    helperUpdateSent = true;
+    setHelperNote('updating…');
+    armHelperTimeout(60_000, () => endHelperUpdate('it did not come back after the update'));
+  } else {
+    await downloadHelperForUpdate();
+  }
+}
+
+async function downloadHelperForUpdate(): Promise<void> {
+  const ok = await downloadHelper();
+  // Stay connected so the page notices by itself when the setup has been run.
+  endHelperUpdate(ok ? 'setup downloaded. Run it once on your PC' : 'download failed. Press to try again', ok);
+}
+
+/** The wrist menu's helper button. */
+function helperMenuText(): { helperLabel: string; helperStatus: string } {
+  const helperLabel = helperBusy ? 'Updating helper' : helperMissing ? 'Get helper' : 'Update helper';
+  if (helperNote) return { helperLabel, helperStatus: helperNote.charAt(0).toUpperCase() + helperNote.slice(1) };
+  if (agent.outdated) return { helperLabel, helperStatus: 'A newer version is available' };
+  return { helperLabel, helperStatus: agent.state === 'ready' ? 'Up to date' : 'Checks for a newer version' };
+}
+
 function onAgentConnected(): void {
+  void continueHelperUpdate();
   if (!gamesWanted) return;
   if (agent.shelfOutdated) {
-    setStatus('Game shelf needs the newer helper — Desktop Control → Download helper, then run it once');
+    setStatus('Game shelf needs the newer helper — press Game Shelf: update helper, or Update helper on your wrist');
     return;
   }
   coverRequested.clear();
@@ -487,7 +580,7 @@ function setGamesLabel(): void {
 function gamesMenuText(): { gamesLabel: string; gamesStatus: string } {
   if (!gamesWanted) return { gamesLabel: 'Load my games', gamesStatus: 'Puts your VR games on the table' };
   const status = (): string => {
-    if (agent.shelfOutdated) return 'Helper is too old: update it on the page';
+    if (agent.shelfOutdated) return 'Helper is too old: press Update helper';
     if (agent.state !== 'ready' && !localGames) {
       return agent.state === 'connecting' ? 'Looking for the helper…' : 'Helper not running: start it on the page';
     }
@@ -618,6 +711,7 @@ const lobbyScene = new LobbyScene(canvas, {
   onWristMenu: (target) => {
     if (target === 'game_table') toggleGameTable();
     else if (target === 'load_games') void loadGames();
+    else if (target === 'update_helper') void updateHelper();
     else changeBackdrop(target.slice('background:'.length));
   },
 });
@@ -800,7 +894,7 @@ function tick(dtSec: number, nowMs: number): void {
   remoteAvatar.getMouthWorldPosition(tmpMouthPos);
   voiceEngine.setPeerPosition(`peer-${remotePeerId}`, tmpMouthPos);
 
-  lobbyScene.setWristMenuState({ gameTable: gameTableOn, ...gamesMenuText() });
+  lobbyScene.setWristMenuState({ gameTable: gameTableOn, ...gamesMenuText(), ...helperMenuText() });
 
   // Game shelf: covers trickle out to the friend; the console counts down and launches.
   if (coverOutbox.length > 0 && peer?.connectionState === 'connected' && nowMs - lastCoverTxMs >= 60) {
@@ -1352,9 +1446,9 @@ btnControlToggle.onclick = () => {
   controlDrawer.classList.toggle('hidden');
 };
 
-/** The helper is only needed, and only connected, while this player shares a screen or uses the game shelf. */
+/** The helper is only needed, and only connected, while this player shares a screen, uses the game shelf or updates it. */
 function syncAgentConnection(): void {
-  if (screenHandle || gamesWanted) {
+  if (screenHandle || gamesWanted || helperWanted) {
     if (!agent.enabled) agent.connect(agentUrlInput.value, agentTokenInput.value);
   } else if (agent.enabled) {
     // Neither is in use any more: the helper is no longer needed, so let it exit now.
@@ -1373,7 +1467,7 @@ btnGames.onclick = async () => {
   if (shelfNeedsHelperUpdate()) {
     // The button reads "update helper" now, so it must do that rather than switch the shelf off.
     controlDrawer.classList.remove('hidden');
-    await downloadHelper();
+    await updateHelper();
     return;
   }
   if (gamesWanted) {
@@ -1419,11 +1513,11 @@ for (const [input, key] of [
 }
 
 /** Downloads the helper setup. Running it installs the helper, or replaces an older one. */
-async function downloadHelper(): Promise<void> {
+async function downloadHelper(): Promise<boolean> {
   try {
     const res = await fetch(`./${HELPER_INSTALLER_FILE}`, { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const file = personaliseInstaller(await res.text(), window.location.origin);
+    const file = personaliseInstaller(await res.text(), window.location.origin, window.location.href);
     const url = URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' }));
     const a = document.createElement('a');
     a.href = url;
@@ -1433,8 +1527,10 @@ async function downloadHelper(): Promise<void> {
     agentStatus.textContent = agent.shelfOutdated
       ? `Helper: update downloaded — run ${HELPER_INSTALLER_FILE} to replace the old helper; this page reconnects by itself`
       : 'Helper: downloaded — run the file once, then share a window';
+    return true;
   } catch (err) {
     agentStatus.textContent = `Helper: download failed (${err instanceof Error ? err.message : String(err)})`;
+    return false;
   }
 }
 
@@ -1478,6 +1574,7 @@ function detachForHandoff(): AppHandoff {
   signalingSink.current = {};
   screenSink.onEnded = () => {};
   const agentWanted = agent.enabled;
+  window.clearTimeout(helperTimer);
   agent.disconnect();
   gameDesk.releaseAll();
   const scene = lobbyScene.detachForHandoff();
@@ -1650,7 +1747,7 @@ async function adoptHandoff(h: AppHandoff): Promise<void> {
     tv: gameDesk.tvState,
     helperShelfReady: agent.shelfReady,
   },
-  tools: { gameTable: gameTableOn, deskVisible: gameDesk.group.visible, ...gamesMenuText() },
+  tools: { gameTable: gameTableOn, deskVisible: gameDesk.group.visible, ...gamesMenuText(), ...helperMenuText() },
   wristMenuTarget: (target: MenuTarget) => lobbyScene.wristMenuTarget(target),
   /** The desk itself, for driving grabs from automated tests. */
   gameDesk,

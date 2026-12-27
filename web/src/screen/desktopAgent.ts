@@ -29,6 +29,9 @@ export type AgentState = 'off' | 'connecting' | 'ready' | 'error';
  */
 export const AGENT_SHELF_VERSION = 3;
 
+/** The helper version published with this page: `$ProtocolVersion` in desktop-agent.ps1. */
+export const AGENT_LATEST_VERSION = 4;
+
 /** Game-shelf replies from the helper. */
 export type AgentShelfMessage =
   /**
@@ -40,6 +43,12 @@ export type AgentShelfMessage =
   /** A game's cover as a data: URL, or null when Steam has none cached. */
   | { t: 'art'; id: number; dataUrl: string | null }
   | { t: 'launched'; id: number; ok: boolean };
+
+/** Answer to `requestUpdate`. When `ok`, the helper is restarting as the new version. */
+export interface AgentUpdateResult {
+  ok: boolean;
+  message: string;
+}
 
 /**
  * Describes what a getDisplayMedia() track captures so the desktop agent can map screen UVs to
@@ -95,10 +104,12 @@ export class DesktopAgentClient {
   private _state: AgentState = 'off';
   private detail = '';
   private version = 0;
+  private selfUpdate = false;
 
   constructor(
     private readonly onState: (state: AgentState, detail: string) => void,
     private readonly onShelf: (msg: AgentShelfMessage) => void = () => {},
+    private readonly onUpdated: (result: AgentUpdateResult) => void = () => {},
   ) {}
 
   /** The helper is connected and new enough for the game shelf. */
@@ -109,6 +120,23 @@ export class DesktopAgentClient {
   /** The helper is connected but predates the game shelf: its setup has to be run again. */
   get shelfOutdated(): boolean {
     return this._state === 'ready' && this.version < AGENT_SHELF_VERSION;
+  }
+
+  /** The helper is connected but this page comes with a newer one. */
+  get outdated(): boolean {
+    return this._state === 'ready' && this.version < AGENT_LATEST_VERSION;
+  }
+
+  /** The connected helper can replace itself; older ones need the setup to be run once more. */
+  get canUpdate(): boolean {
+    return this._state === 'ready' && this.selfUpdate;
+  }
+
+  /** Asks the helper to fetch its published version and restart; answered through `onUpdated`. */
+  requestUpdate(): boolean {
+    if (!this.canUpdate || this.ws?.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify({ t: 'update' }));
+    return true;
   }
 
   /** Asks for the installed Steam games; the answer arrives through `onShelf`. */
@@ -223,6 +251,7 @@ export class DesktopAgentClient {
           t?: string;
           message?: string;
           version?: unknown;
+          canUpdate?: unknown;
           steam?: unknown;
           games?: unknown;
           problem?: unknown;
@@ -233,6 +262,7 @@ export class DesktopAgentClient {
         };
         if (msg.t === 'hello') {
           this.version = typeof msg.version === 'number' ? msg.version : 1;
+          this.selfUpdate = msg.canUpdate === true;
           this.setState('ready', '');
           this.sendTarget();
         } else if (msg.t === 'library') {
@@ -248,6 +278,8 @@ export class DesktopAgentClient {
           this.onShelf({ t: 'art', id: msg.id, dataUrl: b64 ? `data:image/jpeg;base64,${b64}` : null });
         } else if (msg.t === 'launched' && typeof msg.id === 'number') {
           this.onShelf({ t: 'launched', id: msg.id, ok: msg.ok === true });
+        } else if (msg.t === 'updated') {
+          this.onUpdated({ ok: msg.ok === true, message: String(msg.message ?? '') });
         } else if (msg.t === 'error') {
           this.detail = String(msg.message ?? 'agent error');
           this.onState(this._state, this.detail);
@@ -328,10 +360,16 @@ export function launchHelper(): void {
 
 /**
  * Pairs the installer template with the page it is downloaded from: the helper then accepts
- * this exact origin without a token (a browser cannot forge its origin to the helper).
+ * this exact origin without a token (a browser cannot forge its origin to the helper), and
+ * updates itself only from `pageUrl`'s folder.
  */
-export function personaliseInstaller(template: string, origin: string): string {
+export function personaliseInstaller(template: string, origin: string, pageUrl = `${origin}/`): string {
   if (!/^https?:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(origin)) throw new Error(`unsupported page origin: ${origin}`);
   if (!template.includes('__VRL_ORIGIN__')) throw new Error('installer template is missing its origin slot');
-  return template.replace('__VRL_ORIGIN__', origin);
+  const updateUrl = new URL('desktop-agent.ps1', pageUrl);
+  // Left empty (no updating from the page) for an address the helper would not accept.
+  const usable = updateUrl.origin === origin && /^(\/[A-Za-z0-9._~-]+)+$/.test(updateUrl.pathname);
+  return template
+    .replace('__VRL_ORIGIN__', origin)
+    .replace('__VRL_UPDATE_URL__', usable ? origin + updateUrl.pathname : '');
 }

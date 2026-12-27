@@ -112,4 +112,21 @@ describe('helper installer pairing', () => {
     expect(() => personaliseInstaller("'__VRL_ORIGIN__'", "https://x.io'; calc; '")).toThrow();
     expect(() => personaliseInstaller('no slot', 'https://example.github.io')).toThrow();
   });
+
+  it("pins the update address to the page's own folder", async () => {
+    const { personaliseInstaller } = await import('./screen/desktopAgent.ts');
+    const fill = (page: string): string =>
+      personaliseInstaller('__VRL_ORIGIN__ [__VRL_UPDATE_URL__]', 'https://example.github.io', page);
+    expect(fill('https://example.github.io/vr-lobby/?x=1#invite=tc1')).toBe(
+      'https://example.github.io [https://example.github.io/vr-lobby/desktop-agent.ps1]',
+    );
+    expect(fill('https://evil.example/vr-lobby/')).toBe('https://example.github.io []');
+    expect(fill("https://example.github.io/a';calc;'/")).toBe('https://example.github.io []');
+  });
+
+  it('expects the helper version that is published with the page', async () => {
+    const { AGENT_LATEST_VERSION } = await import('./screen/desktopAgent.ts');
+    const { default: script } = await import('../../tools/desktop-agent/desktop-agent.ps1?raw');
+    expect(/^\$ProtocolVersion = (\d+)/m.exec(script)?.[1]).toBe(String(AGENT_LATEST_VERSION));
+  });
 });

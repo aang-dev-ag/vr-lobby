@@ -2,6 +2,7 @@
 # vr-lobby-helper-setup.cmd, which the web build assembles (see web/vite.config.ts):
 #   __VRL_AGENT_B64__  -> desktop-agent.ps1, base64
 #   __VRL_ORIGIN__     -> the site the installer was downloaded from (filled in by the page)
+#   __VRL_UPDATE_URL__ -> where that site publishes desktop-agent.ps1 (filled in by the page)
 # It installs for the current user only (no administrator rights): copies the helper to
 # %LOCALAPPDATA%\VRLobbyHelper and registers the link type vrlobby-helper:// so the page can
 # start it on demand when a screen is shared. The helper stops by itself once the page has
@@ -9,6 +10,7 @@
 # is added to Windows startup.
 $ErrorActionPreference = 'Stop'
 $origin = '__VRL_ORIGIN__'
+$updateUrl = '__VRL_UPDATE_URL__'
 $dir = Join-Path $env:LOCALAPPDATA 'VRLobbyHelper'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runName = 'VRLobbyHelper'
@@ -33,6 +35,8 @@ if ($origin -notmatch '^https?://[A-Za-z0-9.\-]+(:\d+)?$') {
   throw 'This installer was not downloaded from the vr-lobby page. Use "Download helper" under Desktop Control.'
 }
 
+if ($updateUrl -notmatch '^https?://[A-Za-z0-9.\-]+(:\d+)?(/[A-Za-z0-9._~\-]+)*/desktop-agent\.ps1$') { $updateUrl = '' }
+
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $agent = Join-Path $dir 'desktop-agent.ps1'
 [IO.File]::WriteAllBytes($agent, [Convert]::FromBase64String('__VRL_AGENT_B64__'))
@@ -40,6 +44,8 @@ $agent = Join-Path $dir 'desktop-agent.ps1'
 # wscript starts PowerShell with no window at all (-WindowStyle Hidden alone still flashes one).
 $launcher = Join-Path $dir 'start-helper.vbs'
 $cmd = 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""' + $agent + '"" -TrustedOrigin ""' + $origin + '"" -ExitAfterIdle 120'
+# Lets the page's "Update helper" button (also on the wrist menu) replace the helper from this address.
+if ($updateUrl) { $cmd += ' -UpdateUrl ""' + $updateUrl + '""' }
 Set-Content -LiteralPath $launcher -Encoding ASCII -Value ('CreateObject("WScript.Shell").Run "' + $cmd + '", 0, False')
 
 $uninstall = @(

@@ -3,16 +3,17 @@ import { BACKDROPS } from '../scene/backdrops.ts';
 import type { HandPose, Handedness } from './hands.ts';
 
 const PANEL_W = 0.3;
-const PANEL_H = 0.26;
+const PANEL_H = 0.295;
 const CANVAS_W = 960;
-const CANVAS_H = 832;
+const CANVAS_H = 944;
 
 const COLUMNS = 4;
 const ROWS = 2;
-/** Top of the background pictures; the two controls and the section title sit above. */
-const TILES_TOP_PX = 272;
+/** Top of the background pictures; the controls and the section title sit above. */
+const TILES_TOP_PX = 384;
 const CONTROL_TOP_PX = 24;
 const CONTROL_H_PX = 168;
+const HELPER_H_PX = 96;
 const TABLE_W_PX = 330;
 const MARGIN_PX = 24;
 const GAP_PX = 16;
@@ -33,18 +34,20 @@ const CLOSE_FACING = 0.65;
 export const OPEN_LOOK = 0.87;
 export const CLOSE_LOOK = 0.85;
 /** The menu floats this far above the hand. */
-const PANEL_RISE = 0.2;
+const PANEL_RISE = 0.2175;
 const OPEN_DWELL_SEC = 0.18;
 const FOLLOW_RATE = 14;
 
 /** Something on the menu that can be pressed. */
-export type MenuTarget = 'game_table' | 'load_games' | `background:${string}`;
+export type MenuTarget = 'game_table' | 'load_games' | 'update_helper' | `background:${string}`;
 
 /** What the menu shows besides the backgrounds; the app keeps it up to date. */
 export interface MenuState {
   gameTable: boolean;
   gamesLabel: string;
   gamesStatus: string;
+  helperLabel: string;
+  helperStatus: string;
 }
 
 interface Rect {
@@ -74,9 +77,17 @@ const LOAD_RECT: Rect = {
   h: CONTROL_H_PX,
 };
 
+const HELPER_RECT: Rect = {
+  x: MARGIN_PX,
+  y: CONTROL_TOP_PX + CONTROL_H_PX + GAP_PX,
+  w: CANVAS_W - 2 * MARGIN_PX,
+  h: HELPER_H_PX,
+};
+
 const TARGETS: ReadonlyArray<{ target: MenuTarget; rect: Rect }> = [
   { target: 'game_table', rect: TABLE_RECT },
   { target: 'load_games', rect: LOAD_RECT },
+  { target: 'update_helper', rect: HELPER_RECT },
   ...BACKDROPS.map((b, i) => ({ target: `background:${b.id}` as const, rect: tileRect(i) })),
 ];
 
@@ -153,7 +164,13 @@ export class WristMenu {
   private readonly dwell: Record<Handedness, number> = { left: 0, right: 0 };
   private openSide: Handedness | null = null;
   private hovered: MenuTarget | null = null;
-  private state: MenuState = { gameTable: true, gamesLabel: 'Load my games', gamesStatus: '' };
+  private state: MenuState = {
+    gameTable: true,
+    gamesLabel: 'Load my games',
+    gamesStatus: '',
+    helperLabel: 'Update helper',
+    helperStatus: '',
+  };
   private selectedId: string;
   private drawnKey = '';
 
@@ -316,8 +333,7 @@ export class WristMenu {
   }
 
   private draw(): void {
-    const { gameTable, gamesLabel, gamesStatus } = this.state;
-    const key = [this.hovered, this.selectedId, this.thumbnails.size, gameTable, gamesLabel, gamesStatus].join('|');
+    const key = [this.hovered, this.selectedId, this.thumbnails.size, ...Object.values(this.state)].join('|');
     if (key === this.drawnKey) return;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
@@ -334,7 +350,7 @@ export class WristMenu {
 
     ctx.textBaseline = 'middle';
     this.drawControls(ctx);
-    const titleY = (CONTROL_TOP_PX + CONTROL_H_PX + TILES_TOP_PX) / 2 + 2;
+    const titleY = (HELPER_RECT.y + HELPER_RECT.h + TILES_TOP_PX) / 2 + 2;
     ctx.textAlign = 'left';
     ctx.fillStyle = '#eaf3fc';
     ctx.font = '600 34px "Segoe UI", system-ui, sans-serif';
@@ -384,9 +400,9 @@ export class WristMenu {
     this.texture.needsUpdate = true;
   }
 
-  /** The game table switch and the button that loads this player's games onto it. */
+  /** The game table switch, the button that loads this player's games onto it, and the helper's. */
   private drawControls(ctx: CanvasRenderingContext2D): void {
-    const { gameTable, gamesLabel, gamesStatus } = this.state;
+    const { gameTable, gamesLabel, gamesStatus, helperLabel, helperStatus } = this.state;
     const box = (r: Rect, target: MenuTarget, fill: string): void => {
       const hovered = this.hovered === target;
       ctx.beginPath();
@@ -423,5 +439,11 @@ export class WristMenu {
     box(LOAD_RECT, 'load_games', '#0c4a6e');
     text(gamesLabel, LOAD_RECT, 50, '600 34px', '#eaf3fc');
     text(gamesStatus, LOAD_RECT, 116, '27px', 'rgba(206, 226, 246, 0.95)');
+
+    box(HELPER_RECT, 'update_helper', '#152438');
+    const half = HELPER_RECT.w * 0.36;
+    text(helperLabel, { ...HELPER_RECT, w: half }, 50, '600 32px', '#eaf3fc');
+    const rest = { ...HELPER_RECT, x: HELPER_RECT.x + half, w: HELPER_RECT.w - half };
+    text(helperStatus, rest, 50, '27px', 'rgba(206, 226, 246, 0.95)');
   }
 }

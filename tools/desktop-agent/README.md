@@ -23,6 +23,7 @@ What the setup does, for the current Windows user only (no administrator rights)
 - registers the link type `vrlobby-helper://` (under `HKCU\Software\Classes`). Opening such a
   link starts the helper hidden; the link's text is never passed to it, so a web page can ask
   for the helper to start but cannot give it instructions.
+- records the address it may later update itself from (see [Updating](#updating))
 - pairs it with the site the installer was downloaded from: that exact origin may connect
   without a token. A browser always reports a page's true origin to the helper, so other
   websites cannot connect. The page connects only while you are sharing a screen or have the
@@ -32,6 +33,24 @@ What the setup does, for the current Windows user only (no administrator rights)
 The helper stops as soon as you click **Stop Sharing** (and the game shelf is off). If the page just goes away (closed,
 reloaded, live update) it waits about 2 minutes for it to reconnect and then stops. If it is
 started and no page connects, it stops after 10 minutes.
+
+## Updating
+
+Press **Update helper** on the wrist menu in VR (or **Game Shelf: update helper** on the page when
+the shelf needs it). The helper downloads the current `desktop-agent.ps1`, checks that it is
+complete and newer, replaces itself and restarts; the page reconnects within a few seconds. If
+anything goes wrong the installed version stays as it was.
+
+- It downloads only from the address the setup recorded: the folder of the page the setup came
+  from, over HTTPS. The page can ask for an update but cannot supply the address or any code.
+- This does mean that whoever can publish to that site can change the code the helper runs on
+  your PC. To turn it off, remove `-UpdateUrl ...` from `start-helper.vbs`.
+- Helpers older than version 4 cannot do this. For those the button downloads the setup; run it once.
+
+When you change `desktop-agent.ps1`, raise `$ProtocolVersion` there and `AGENT_LATEST_VERSION` in
+`web/src/screen/desktopAgent.ts`, or no installed helper will see the update.
+
+## Removing
 
 To remove it, run `uninstall.cmd` in `%LOCALAPPDATA%\VRLobbyHelper` and delete the folder, or
 run the setup file with the argument `uninstall`, which also deletes the folder.
@@ -59,6 +78,7 @@ It prints a token. In the lobby page open **Desktop Control → Advanced**, past
 | `-Monitor 2` | Which monitor to control when a whole screen is shared and it can't be matched by resolution |
 | `-ExitAfterIdle 120` | Stop by itself this many seconds after the page disconnects (what the setup uses) |
 | `-RemoveOnExit` | With `-ExitAfterIdle`: also delete the installed copy when stopping (not used by the setup) |
+| `-UpdateUrl <address>` | Where the installed copy updates itself from (filled in by the setup) |
 | `-SteamPath "D:\Steam"` | Steam's folder, when it is not where the registry says |
 | `-DryRun` | Log what would be injected (and which game would be started) without doing it |
 
@@ -108,7 +128,7 @@ cannot be started from the lobby either.
 
 If Steam is installed somewhere the registry does not point to, run the script by hand with
 `-SteamPath "D:\Steam"`. A helper installed before the game shelf listed VR games only is not used
-for the shelf: the page says so, and running the downloaded setup once more replaces it.
+for the shelf: the page says so, and **Update helper** replaces it (see [Updating](#updating)).
 
 ## How the pointer is mapped
 

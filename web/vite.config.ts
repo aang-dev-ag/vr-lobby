@@ -60,6 +60,8 @@ function helperInstaller(): Plugin {
         'exit /b',
         '#__VRL_PS__',
       ].join('\n');
+      // An installed helper updates itself from this copy.
+      this.emitFile({ type: 'asset', fileName: 'desktop-agent.ps1', source: agent });
       this.emitFile({
         type: 'asset',
         fileName: 'vr-lobby-helper-setup.cmd',
