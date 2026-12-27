@@ -1941,6 +1941,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     inVR: lobbyScene.inVR,
     xrFramesRendered: lobbyScene.xrFramesRendered,
     baseLayerName: lobbyScene.baseLayerName,
+    graphics: lobbyScene.graphics.id,
+    render: { ...lobbyScene.renderer.info.render },
     xrRigPose: lobbyScene.xrRigPose,
     seatLocalHead: lobbyScene.getSeatLocalHead(),
     remoteAvatarPosition: remoteAvatar.object.position.toArray(),

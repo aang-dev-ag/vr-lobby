@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { GraphicsProfile } from './graphicsProfile.ts';
+import { SkyBaker } from './skyBaker.ts';
 
 /**
  * The lobby's surroundings. Each backdrop is one cheap procedural sky shader (no textures to
@@ -14,6 +16,8 @@ export interface BackdropDef {
   gridCenter: number;
   grid: number;
   gridOpacity: number;
+  /** Cheap enough to draw per pixel even on a headset's own GPU, so it is never baked. */
+  cheapSky?: boolean;
   /** GLSL body of `vec3 sky(vec3 d)`: `d` is the unit view direction (+Y up, -Z ahead). */
   sky: string;
 }
@@ -39,6 +43,7 @@ export const BACKDROPS: readonly BackdropDef[] = [
     gridCenter: 0x284e6f,
     grid: 0x162b40,
     gridOpacity: 0.36,
+    cheapSky: true,
     sky: /* glsl */ `
       float y = d.y;
       vec3 col = y >= 0.0
@@ -329,10 +334,11 @@ export class Backdrop {
   private readonly materials = new Map<string, THREE.ShaderMaterial>();
   private readonly dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   private readonly floor: THREE.Mesh<THREE.CircleGeometry, THREE.MeshStandardMaterial>;
+  private readonly baker: SkyBaker | null;
   private grid: THREE.GridHelper | null = null;
   private current: BackdropDef;
 
-  constructor() {
+  constructor(profile: Pick<GraphicsProfile, 'bakeSkies'>) {
     this.current = findBackdrop(DEFAULT_BACKDROP_ID)!;
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(38, 48, 32), this.materialFor(this.current));
     // Drawn after the other solid objects, so its shader only runs where the sky really shows.
@@ -341,6 +347,7 @@ export class Backdrop {
       new THREE.CircleGeometry(14, 64),
       new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0.08 }),
     );
+    this.baker = profile.bakeSkies ? new SkyBaker(this.dome.geometry) : null;
     this.floor.rotation.x = -Math.PI / 2;
     this.group.add(this.dome, this.floor);
     this.applyGround();
@@ -356,13 +363,32 @@ export class Backdrop {
     if (!def) return false;
     if (def === this.current) return true;
     this.current = def;
-    this.dome.material = this.materialFor(def);
-    this.applyGround();
+    this.showCurrent();
     return true;
   }
 
-  update(dtSec: number): void {
+  /** Draws the current sky again after the GPU lost everything it held. */
+  restore(): void {
+    this.showCurrent();
+  }
+
+  private showCurrent(): void {
+    if (this.baker && !this.current.cheapSky) {
+      // The old surroundings stay up for the few frames this takes; `update` then switches over.
+      this.baker.start(this.materialFor(this.current));
+      return;
+    }
+    this.baker?.cancel();
+    this.dome.material = this.materialFor(this.current);
+    this.applyGround();
+  }
+
+  update(dtSec: number, renderer: THREE.WebGLRenderer): void {
     this.time.value += dtSec;
+    if (this.baker?.step(renderer)) {
+      this.dome.material = this.baker.material;
+      this.applyGround();
+    }
   }
 
   /**
@@ -400,6 +426,7 @@ export class Backdrop {
   }
 
   dispose(): void {
+    this.baker?.dispose();
     this.dome.geometry.dispose();
     for (const m of this.materials.values()) m.dispose();
     this.floor.geometry.dispose();
