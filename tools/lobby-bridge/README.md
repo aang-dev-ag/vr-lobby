@@ -142,7 +142,7 @@ that `spawn` wraps them in `spec` and `set_physics` in `physics`.
 | 404 | `not_found`; `unknown_op` for a name or method that the bridge, or an older page, does not know |
 | 409 | `exists` |
 | 500 | `internal` |
-| 503 | `no_page`, `page_gone` |
+| 503 | `no_page`, `page_gone`; `unavailable`: refused for now, such as a screenshot while a shared screen cannot be blanked |
 | 504 | `timeout` |
 
 Requests that carry an `Origin` header (a web page) or a `Host` other than loopback are refused with 403 and a
@@ -194,7 +194,7 @@ The full schema of each tool is what an MCP client lists; it is defined in [`src
 repeat those of `web/src/world/types.ts`, and the page has the final say. A misspelt or unknown argument is refused.
 
 A refusal by the page comes back as a tool error, `code: message`, so the agent can correct itself.
-Codes from the page: `invalid`, `exists`, `not_found`, `limit`, `unknown_op`, `internal`; from the
+Codes from the page: `invalid`, `exists`, `not_found`, `limit`, `unavailable`, `unknown_op`, `internal`; from the
 bridge: `no_page`, `page_gone`, `timeout`. `world_events` and `lobby_next_request` give `no_page` only when nothing is
 waiting.
 
@@ -312,7 +312,7 @@ bridge that is not running. The rest arrive as close codes: `4401` wrong token, 
 page. The page must not reconnect by itself after either. After any other close it may; the web page tries again after
 1 second, then after twice as long each time, up to 30 seconds.
 
-**Error codes** of the page: `invalid`, `exists`, `not_found`, `limit`, `unknown_op`, `internal`.
+**Error codes** of the page: `invalid`, `exists`, `not_found`, `limit`, `unavailable`, `unknown_op`, `internal`.
 
 ## Development
 

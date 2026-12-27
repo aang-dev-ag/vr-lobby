@@ -105,14 +105,14 @@ import { createAssetOps } from './world/assets/assetOps.ts';
 import { AssetVisuals } from './world/assets/assetVisuals.ts';
 import { createWorldAssets, touchesAssets, type WorldAssets } from './world/assets/worldAssets.ts';
 import { WorldSounds, type WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
-import type { CaptureView } from './scene/captureTypes.ts';
+import { CaptureRefused, type CaptureView } from './scene/captureTypes.ts';
 import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
 import { blobToBase64 } from './world/base64.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
 import { encodeBodyStatePackets } from './world/stateCodec.ts';
 import { TalkIndicator } from './world/talkIndicator.ts';
-import type { EntitySpec, WorldChange, WorldStore } from './world/types.ts';
+import { WorldError, type EntitySpec, type WorldChange, type WorldStore } from './world/types.ts';
 import { createFrameSandbox } from './world/rules/frameSandbox.ts';
 import { createRulesHost } from './world/rules/rulesHost.ts';
 import { renderRulesPanel } from './world/rules/rulesPanel.ts';
@@ -1102,8 +1102,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       localPeerId: peerId,
       engines: availableEngines,
       send: (msg) => peer?.sendWorld(msg),
+      joinEvents: () => media.sounds.joinEvents(),
     });
-    const media = createWorldMedia(store, (id) => view.objectFor(id)?.position ?? null);
+    const media: WorldMedia = createWorldMedia(store, (id) => view.objectFor(id)?.position ?? null);
     const view: WorldView = new WorldView({ store, profile: lobbyScene.graphics, assets: media.visuals });
     lobbyScene.scene.add(view.group);
     const runtime = createWorldRuntime({
@@ -1298,7 +1299,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** Connects or disconnects to match what the player wants. */
   function syncAiLink(): void {
-    if (aiOn && aiPairing) aiLink.connect(aiPairing.url, aiPairing.token);
+    if (aiOn && aiPairing) {
+      // An agent may name assets from an earlier visit; know them before it asks.
+      void assetCache.ready;
+      aiLink.connect(aiPairing.url, aiPairing.token);
+    }
     else aiLink.disconnect();
     renderAiAgent();
   }
@@ -1306,6 +1311,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function setAiOn(on: boolean): void {
     aiOn = on;
     aiReplaced = false;
+    // What it said before may have asked for just this.
+    if (statusText.textContent?.startsWith('Paired with your lobby bridge')) setStatus(on ? 'Paired with your lobby bridge' : 'Your agent is off');
     writeStored(AI_AGENT_ON_KEY, on ? '1' : '0');
     syncAiLink();
   }
@@ -1582,6 +1589,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       // Put there for the player to read, and in front of everything else.
       hide: [captionPanel.group, talkIndicator.group],
       faceLabels: (eye) => world.view.update(0, eye),
+      // What the player points at is lit up for the player, not for the agent.
+      plain: () => world.view.withoutHighlights(),
+    }).catch((err: unknown) => {
+      throw err instanceof CaptureRefused ? new WorldError('unavailable', err.message) : err;
     });
     const data_b64 = await blobToBase64(shot.jpeg);
     const now = new Date();

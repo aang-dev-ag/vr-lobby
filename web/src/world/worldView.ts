@@ -156,6 +156,20 @@ export class WorldView {
     this.highlighted = ids;
   }
 
+  /** Shows everything as it is without the player pointing at it, until the returned function is called. */
+  withoutHighlights(): () => void {
+    const lit = [...this.items.values()].filter((item) => item.hover > 0);
+    const show = (on: boolean): void => {
+      for (const item of lit) {
+        const amount = on ? 0.6 * item.hover : 0;
+        item.mesh?.material.emissive.copy(item.emissive).lerp(HIGHLIGHT, amount);
+        item.model?.highlight(HIGHLIGHT, amount);
+      }
+    };
+    show(false);
+    return () => show(true);
+  }
+
   /** Once per frame, after the poses: fades highlights and turns labels to the viewer (room frame). */
   update(dtSec: number, viewer: THREE.Vector3): void {
     const k = 1 - Math.exp(-18 * dtSec);

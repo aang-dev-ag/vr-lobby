@@ -234,7 +234,8 @@ outside: kinematic, at the pose received.
    hello per side and channel; ignore any further one.
 2. Once a side has sent its hello and received the other's, it knows whose world stays, from those two
    counts: **the host's, unless the host has 0 entities and the guest has some** (a host that reloaded).
-3. The winner sends `world_join`, then one `world_spawn` per entity with its current pose and `owner`.
+3. The winner sends `world_join`, then one `world_spawn` per entity with its current pose and `owner`, then the
+   `world_event`s that bring the other side's sounds to its own (§6, `play` and `stop`).
    The join has `rev = clock + 1`; its spawns all have the join's `rev + 1`, which is then the winner's
    clock. A winner whose clock is above 2147483647 sets it to 0 first, so its join has `rev` 1: every
    stamp is set afresh in step 5, and this is where a clock that has climbed far comes down again.
@@ -321,12 +322,15 @@ below have a fixed meaning; a rule set can use any other name (§8).
 | `enter`, `leave` | A body begins or ceases to overlap a `sensor` | The sensor | The body | |
 | `grab` | A player picked something up | The entity | | `peer_id` |
 | `release` | They let go of it | The entity | | `peer_id`; `data` `{ vx, vy, vz }`, the speed of the throw in m/s |
-| `play`, `stop` | Somebody starts the entity's `sound` from its beginning, or stops it | The entity | | |
+| `play`, `stop` | Somebody starts the entity's `sound` from its beginning, or stops it | The entity | | `play` after a join: `data` `{ at_s }`, see below |
 | `rules` | A rule set started or stopped on the sender's side | | | `data` `{ name, on }`: its name (same pattern as `id`) and whether it runs now |
 
 - `play` and `stop` are the exception among events: they are requests, made by an agent or a rule set, and each side
-  carries them out when it sends or receives one. They change nothing in the entity, so a side that joins later does not
-  hear a loop started this way. An event for an entity without a `sound` does nothing. The web client skips a sound
+  carries them out when it sends or receives one. They change nothing in the entity. So that a side which takes a world over
+  (§5) hears what the winner hears, the winner sends after its spawns a `play` for every sound with `loop` that plays
+  there, with `data` `{ at_s }`, the seconds it has played, and a `stop` for every sound with `loop` and `autoplay`
+  that does not play there. A receiver starts a `play` with `at_s` that far into the file (modulo its length); a client
+  that ignores `at_s` starts it at the beginning. An event for an entity without a `sound` does nothing. The web client skips a sound
   without `loop` whose file arrives more than 5 seconds after the `play`.
 - If both bodies of a `contact` are dynamic, or both of an overlap are sensors, either can be `id`.
 - Touching the floor is not reported.

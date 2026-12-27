@@ -43,6 +43,11 @@ export interface WorldStoreOptions {
   /** Names of the physics engines this client can run. */
   engines: () => string[];
   send: (msg: WorldMessage) => void;
+  /**
+   * Events to send right after this side's world when the peer takes it over: what is going on
+   * in it that the entities do not say, such as a sound that was started by hand.
+   */
+  joinEvents?: () => WorldEvent[];
 }
 
 type Hello = Extract<WorldMessage, { type: 'world_hello' }>;
@@ -308,6 +313,13 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
     for (const entity of byId.values()) {
       stamps.set(entity.id, { spawn: [spawnRev, entity.creator], keys: {} });
       outbox.push({ type: 'world_spawn', rev: spawnRev, entity: structuredClone(entity) });
+    }
+    for (const input of opts.joinEvents?.() ?? []) {
+      try {
+        outbox.push({ type: 'world_event', event: validateEvent(input) });
+      } catch {
+        // One bad event must not keep the world from the peer.
+      }
     }
   }
 

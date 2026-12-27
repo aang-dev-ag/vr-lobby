@@ -30,6 +30,22 @@ describe('the asset cache', () => {
     expect(await later.read(hashOf(2))).toBeNull();
   });
 
+  it('does not open the storage before something needs it', async () => {
+    const storage = vi.fn(async () => memoryStorage());
+    const cache = createAssetCache({ storage, now: () => time });
+    cache.adopt([]);
+    expect(cache.get(hashOf(1))).toBeUndefined();
+    expect([...cache.metas()]).toEqual([]);
+    cache.close();
+    await Promise.resolve();
+    expect(storage).not.toHaveBeenCalled();
+    expect(cache.loaded).toBe(false);
+    await cache.ready;
+    await cache.read(hashOf(1));
+    expect(storage).toHaveBeenCalledTimes(1);
+    expect(cache.loaded).toBe(true);
+  });
+
   it('lets the least recently used go first, and never one in use', async () => {
     const cache = make();
     for (let n = 0; n < WORLD_MAX_ASSETS; n++) {

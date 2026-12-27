@@ -492,7 +492,8 @@ multiplied by `color`, so leave `color` out. Parts that are see-through in a PNG
   `"autoplay":true`, and `"loop":true` to repeat it.
 - It is at full volume within `ref_distance` metres (default 1) and fades beyond.
 - At most 16 play at once; the oldest gives way. A browser plays nothing until its player has clicked or pressed a key.
-- A loop started with `world_play_sound` is not heard by a friend who joins later. Use `autoplay` for music that should be.
+- A friend who joins or reloads hears the loops that are playing for you, from the same place in them, whether
+  `autoplay` or `world_play_sound` started them. A sound without `loop` belongs to its moment and is not repeated.
 
 **If something does not show**, call `world_assets`. Each asset has `used_by` (entity ids) and a `state`:
 
@@ -755,6 +756,7 @@ change.
 | `timeout` | 504 | No answer within 5 seconds (30 for an upload): the page is busy or its tab is frozen | It may still be done: `world_get` before repeating |
 | `unknown_op` | 404 | No such op, a GET where a POST is needed, or a page older than the bridge | Check the name; reload the page |
 | `unauthorized` | 401 | HTTP only: wrong or missing token | Send the current token |
+| `unavailable` | 503 | The page will not do it just now. A screenshot is refused this way when a shared screen cannot be blanked | Try again later; nothing is wrong |
 | `internal` | 500 | The page failed | A fault in the lobby: report it |
 
 Over MCP, input that the tool's schema already rules out is refused by the bridge with the schema's own message

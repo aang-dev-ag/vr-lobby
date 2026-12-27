@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CaptureView } from './captureTypes.ts';
+import { CaptureRefused, type CaptureView } from './captureTypes.ts';
 
 const ASPECT = 4 / 3;
 const JPEG_QUALITY = 0.85;
@@ -26,6 +26,8 @@ export interface CaptureRequest {
   hide: readonly THREE.Object3D[];
   /** Turns labels towards an eye point. */
   faceLabels?: (eye: THREE.Vector3) => void;
+  /** Takes away what is drawn for the player alone, such as the glow of what they point at, and gives back what undoes it. */
+  plain?: () => () => void;
 }
 
 /** The parts of the renderer that are used, so that tests can do without WebGL. */
@@ -97,9 +99,10 @@ export class SceneCapture {
     const level = renderer.getActiveMipmapLevel();
     const xrEnabled = renderer.xr.enabled;
     const unblank = request.blankScreens();
+    const restyle = request.plain?.();
     try {
       for (const object of hidden) object.visible = false;
-      if (showsVideo(scene)) throw new Error('a shared screen could not be blanked, so no picture was taken');
+      if (showsVideo(scene)) throw new CaptureRefused('a shared screen could not be blanked, so no picture was taken; try again when nothing is shared');
       // From above, labels are tilted a little towards the player: that way their text is upright.
       request.faceLabels?.(request.view === 'top' ? this.labelEye.copy(this.camera.position).setZ(5) : this.camera.position);
       renderer.xr.enabled = false;
@@ -110,6 +113,7 @@ export class SceneCapture {
       renderer.xr.enabled = xrEnabled;
       for (const object of hidden) object.visible = true;
       unblank();
+      restyle?.();
       request.faceLabels?.(request.head.position);
     }
   }

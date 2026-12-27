@@ -119,6 +119,28 @@ describe('SceneCapture', () => {
     expect(current()).toBe('headset');
   });
 
+  it('shows the room without what is lit up for the player alone, and puts that back', async () => {
+    const { scene, request } = room('texture');
+    const { renderer, calls } = fakeRenderer();
+    let plain = false;
+    const seen: boolean[] = [];
+    const render = renderer.render;
+    renderer.render = (...args: Parameters<typeof render>) => {
+      seen.push(plain);
+      return render(...args);
+    };
+    await new SceneCapture().capture(renderer, scene, {
+      ...request,
+      plain: () => {
+        plain = true;
+        return () => (plain = false);
+      },
+    });
+    expect(calls).toHaveLength(1);
+    expect(seen).toEqual([true]);
+    expect(plain).toBe(false);
+  });
+
   it('leaves out what it is told to, and puts the room back when drawing fails', async () => {
     const { scene, request, materials } = room('texture');
     const before = materials();

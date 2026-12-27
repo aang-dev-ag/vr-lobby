@@ -3,7 +3,7 @@
  * the listener is already in place. That context exists only once the player has clicked or pressed a
  * key, and nothing is heard before: loops wait for it, other sounds that are late are left out.
  */
-import type { WorldChange, WorldSound, WorldStore } from '../types.ts';
+import type { WorldChange, WorldEvent, WorldSound, WorldStore } from '../types.ts';
 import type { WorldAssets } from './worldAssets.ts';
 
 /** More at once are hard to tell apart, and each costs time on the audio thread. The oldest gives way. */
@@ -110,7 +110,9 @@ export class WorldSounds {
       case 'event': {
         const item = this.items.get(change.event.id ?? '');
         if (!item) break;
-        if (change.event.name === 'play') this.play(item);
+        // A peer that hands its world over says how far its loops are.
+        const at = change.event.data?.at_s;
+        if (change.event.name === 'play') this.play(item, change.remote && typeof at === 'number' && at > 0 ? at : 0);
         else if (change.event.name === 'stop') this.stop(item);
         break;
       }
@@ -296,6 +298,22 @@ export class WorldSounds {
       ...running.map(({ id, voice }) => ({ id, at_s: Math.max(0, voice!.source.context.currentTime - voice!.startedAt) })),
       ...Array.from(this.waiting).filter(({ sound }) => sound.loop).map(({ id, wanted }) => ({ id, at_s: wanted!.from })),
     ];
+  }
+
+  /**
+   * For a peer that takes this world over: it starts the loops that have `autoplay` and no others,
+   * from their beginning. These events bring it to what is heard here.
+   */
+  joinEvents(): WorldEvent[] {
+    const running = new Map(this.snapshot().map(({ id, at_s }) => [id, at_s]));
+    const events: WorldEvent[] = [];
+    for (const { id, sound } of this.items.values()) {
+      if (!sound.loop) continue;
+      const at = running.get(id);
+      if (at !== undefined) events.push({ name: 'play', id, data: { at_s: Math.round(at * 1000) / 1000 } });
+      else if (sound.autoplay) events.push({ name: 'stop', id });
+    }
+    return events;
   }
 
   /** Exactly these loops go on: one with `autoplay` may have been stopped, one without started. */

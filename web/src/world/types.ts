@@ -337,7 +337,7 @@ export interface BodyStatePacket {
 
 export class WorldError extends Error {
   constructor(
-    readonly code: 'invalid' | 'exists' | 'not_found' | 'limit',
+    readonly code: 'invalid' | 'exists' | 'not_found' | 'limit' | 'unavailable',
     message: string,
   ) {
     super(message);

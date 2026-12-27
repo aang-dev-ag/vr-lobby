@@ -309,6 +309,7 @@ export function createWorldAssets(opts: WorldAssetsOptions): WorldAssets {
         const meta = cache.get(hash);
         if (!meta) {
           // The friend's, on its way; or nobody can say yet.
+          if (!cache.loaded) void cache.ready;
           if (uses.has(hash) || !cache.loaded) continue;
           throw new WorldError('not_found', `there is no asset ${hash} here; upload it first (world_upload_asset) and use the hash that returns`);
         }

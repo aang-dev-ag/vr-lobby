@@ -171,6 +171,48 @@ describe('world sounds', () => {
     expect(sounds.playingIds).toEqual(['new']);
   });
 
+  it('bring a friend who takes the world over to the loops that are heard here', async () => {
+    // Two stores wired to each other; the one with the world hands it over.
+    const queues: Record<number, unknown[]> = { 0: [], 1: [] };
+    const theirs = createWorldStore({ localPeerId: 1, engines: () => ['none'], send: (m) => queues[0].push(m) });
+    const mine = createWorldStore({
+      localPeerId: 0,
+      engines: () => ['none'],
+      send: (m) => queues[1].push(m),
+      joinEvents: () => sounds.joinEvents(),
+    });
+    sounds.dispose();
+    sounds = make(mine);
+    mine.spawn({ id: 'stopped', sound: { asset: HASH, autoplay: true, loop: true } });
+    mine.spawn({ id: 'started', sound: { asset: HASH, loop: true } });
+    mine.spawn({ id: 'usual', sound: { asset: HASH, autoplay: true, loop: true } });
+    mine.spawn({ id: 'once', sound: { asset: HASH } });
+    mine.emit({ name: 'stop', id: 'stopped' });
+    mine.emit({ name: 'play', id: 'started' });
+    mine.emit({ name: 'play', id: 'once' });
+    await settle();
+    ctx.currentTime = 5;
+    expect(sounds.joinEvents()).toEqual([
+      { name: 'stop', id: 'stopped' },
+      { name: 'play', id: 'started', data: { at_s: 5 } },
+      { name: 'play', id: 'usual', data: { at_s: 5 } },
+    ]);
+
+    const theirSounds = make(theirs);
+    const before = ctx.sources.length;
+    mine.peerOpened();
+    theirs.peerOpened();
+    for (let i = 0; i < 10; i++) {
+      for (const m of queues[0].splice(0)) mine.handleMessage(m);
+      for (const m of queues[1].splice(0)) theirs.handleMessage(m);
+    }
+    await settle();
+    expect(theirSounds.playingIds.sort()).toEqual(['started', 'usual']);
+    // 2 s long, so 1 s into the third time, as here.
+    expect(ctx.sources.slice(before).filter((s) => !s.stopped).map((s) => s.offset)).toEqual([1, 1]);
+    theirSounds.dispose();
+  });
+
   it('keep exactly the running loops through a live update', async () => {
     store.spawn({ id: 'stopped', sound: { asset: HASH, autoplay: true, loop: true } });
     store.spawn({ id: 'started', sound: { asset: HASH, loop: true } });

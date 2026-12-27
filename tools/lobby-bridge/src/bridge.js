@@ -27,6 +27,7 @@ const API_STATUS = /** @type {Record<string, number>} */ ({
   unknown_op: 404,
   exists: 409,
   no_page: 503,
+  unavailable: 503,
   page_gone: 503,
   timeout: 504,
 });

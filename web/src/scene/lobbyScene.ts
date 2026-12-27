@@ -695,7 +695,7 @@ export class LobbyScene {
    * Draws the room, without what is on the shared screens, right after a frame. One at a time. When no
    * frames come (a hidden tab, a headset that was taken off) it draws by itself.
    */
-  captureRoom(request: Pick<CaptureRequest, 'view' | 'width' | 'hide' | 'faceLabels'>): Promise<Capture> {
+  captureRoom(request: Pick<CaptureRequest, 'view' | 'width' | 'hide' | 'faceLabels' | 'plain'>): Promise<Capture> {
     const draw = (): Promise<Capture> => {
       const { pos } = this.getListenerPose();
       this.sceneCapture ??= new SceneCapture();

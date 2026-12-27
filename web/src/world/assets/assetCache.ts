@@ -116,7 +116,7 @@ export interface AssetCacheOptions {
 }
 
 export interface AssetCache {
-  /** Settles once what an earlier visit left behind is known. Never rejects. */
+  /** Opens the storage on first use. Settles once what an earlier visit left behind is known. Never rejects. */
   readonly ready: Promise<void>;
   readonly persistent: boolean;
   /** `ready` has settled. */
@@ -154,7 +154,9 @@ export function createAssetCache({ storage, now = Date.now }: AssetCacheOptions)
   /** One change at a time, so that two uploads cannot both take the last free place. */
   let queue: Promise<unknown> = Promise.resolve();
 
-  const ready = (async () => {
+  /** Not at once: most visits never see an asset, and opening a database is not free. */
+  let opening: Promise<void> | null = null;
+  const open = (): Promise<void> => (opening ??= (async () => {
     try {
       disk = await storage();
       if (closed) return disk.close();
@@ -165,7 +167,7 @@ export function createAssetCache({ storage, now = Date.now }: AssetCacheOptions)
     } finally {
       loaded = true;
     }
-  })();
+  })());
 
   const drop = async (hash: string): Promise<void> => {
     index.delete(hash);
@@ -198,7 +200,7 @@ export function createAssetCache({ storage, now = Date.now }: AssetCacheOptions)
   };
 
   const add: AssetCache['add'] = async (given, bytes, inUse, allowance = 1) => {
-    await ready;
+    await open();
     const known = index.get(given.hash);
     if (known) {
       cache.touch(given.hash);
@@ -221,7 +223,9 @@ export function createAssetCache({ storage, now = Date.now }: AssetCacheOptions)
   };
 
   const cache: AssetCache = {
-    ready,
+    get ready() {
+      return open();
+    },
     uploaded,
     get persistent() {
       return disk !== null;
@@ -233,7 +237,7 @@ export function createAssetCache({ storage, now = Date.now }: AssetCacheOptions)
     get: (hash) => index.get(hash),
 
     async read(hash) {
-      await ready;
+      await open();
       const meta = index.get(hash);
       if (!meta) return null;
       const bytes = memory.get(hash) ?? (await disk?.read(hash).catch(() => null)) ?? null;

@@ -187,7 +187,8 @@ the 60 per second cap on forwarded contacts are specified in
 
 An event is a report. It changes nothing by itself: a rule set (§8) or an agent that keeps score hears it and updates
 a label. Rule sets react within a frame; an agent's loop takes seconds. Three names differ. `play` and `stop` ask both
-sides to start or stop an entity's sound, and `rules` tells the friend's page which rule sets run here.
+sides to start or stop an entity's sound (a side that hands its world over sends them for its loops, so that a
+friend who joins or reloads hears the same), and `rules` tells the friend's page which rule sets run here.
 
 Three limits protect the way to the agent, and all drop events rather than delay the room: the 60 per second
 on what the friend's side forwards, a page that stops passing world events on while 1 MiB is unsent, and the
@@ -211,7 +212,8 @@ while it runs. Types, limits, chunk layout and transfer rules are in
 - **An asset is data, not code.** A GLB that names any other file or address (`uri`) is refused, and so are extensions that
   need a decoder (Draco, meshopt, KTX2). The loader may open nothing but `blob:` addresses. Animations, lights and
   cameras in a model are ignored.
-- **The cache** is the browser's IndexedDB, by hash, with the files that no entity uses going first. It survives reloads
+- **The cache** is the browser's IndexedDB, by hash, with the files that no entity uses going first. It is opened
+  when the first asset or an agent appears, not on every visit. It survives reloads
   and live updates, so a file crosses the connection once. If the browser refuses storage, assets are kept in memory.
 - The code that reads models is a separate download, made when the first model appears.
 - Sounds go through the same audio context as the friend's voice, at the entity's position. A browser plays nothing
@@ -330,9 +332,9 @@ eyes, from above and behind the seats, or straight down.
 
 - **Shared screens are never in it.** What is on them is somebody's desktop, often the friend's, who did not turn this
   agent on. Both screens are drawn as blank panels for the picture, whether or not something is being shared. If any
-  video would remain, no picture is taken.
-- Captions, the talk indicator and the player's own figure are left out as well, as they would be in the way. The
-  friend's avatar is in it.
+  video would remain, no picture is taken, and the agent is told `unavailable`: a refusal, not a fault.
+- Captions, the talk indicator and the player's own figure are left out as well, as they would be in the way, and so
+  is the glow on what the player points at. The friend's avatar is in it.
 - **The player is told, not asked.** The drawer counts the pictures and gives the time of the last. Turning the agent on
   is the consent; a question for every picture would make the tool useless in a headset.
 - The picture is drawn right after a normal frame into a target of its own, on the page's renderer, also during a VR
@@ -381,7 +383,7 @@ plain HTTP:
 | Rule sets | A label changed by a table on both pages 54 to 152 ms after the `enter`, at frames of about 100 ms; a script's motion on both pages; an endless loop stopped after about 2.5 s; the Stop button; a live update. The sandbox as in §8 | Browsers other than Chromium |
 | Speech | With a stand-in for the transcriber: every hold arrived as a spoken request; an analyser on the friend's page read exactly 0 during each hold and normal levels before and after, for the button, the V key and the emulated VR button; muted; the 30 s limit; no recording left over | A real speech model; real controllers; tracked hands; touch; a `--stt-url` other than a local stub |
 | Screenshots | With a magenta test picture on both screens, no magenta pixel in any of the three views, in flat mode and emulated VR | Screens drawn as XR composition layers, except in a unit test, as the emulator has none; what a picture costs on a real GPU |
-| All together | All eight examples in sequence; a rule and a script playing an uploaded sound and spawning a model on both pages; `setPose` moving a model; screenshots with a model, a texture, a label and a script's mover in them and the screens blank, also during a hold and a transfer; a spoken request that names the model pointed at, while a world sound plays on; live updates with a transfer in flight; reloads from the cache; a clear; emulated VR | The player with the agent reloading as host, which the two-tab transport cannot do; a later joiner and a loop started by `play` |
+| All together | All eight examples in sequence; a rule and a script playing an uploaded sound and spawning a model on both pages; `setPose` moving a model; screenshots with a model, a texture, a label and a script's mover in them and the screens blank, also during a hold and a transfer; a spoken request that names the model pointed at, while a world sound plays on; live updates with a transfer in flight; reloads from the cache; a clear; emulated VR; a friend who reloads hearing a loop that was started by hand | The player with the agent reloading as host, which the two-tab transport cannot do |
 
 None of it was checked on a headset, in real WebXR, between two machines, or with an AI agent. An emulator and software
 rendering say nothing about comfort or frame rate.
