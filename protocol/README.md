@@ -44,6 +44,14 @@ Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no len
 | `game_library` | `peer_id`, `games` (≤ 200 × `{ app_id, name }`) | — | The sender's installed Steam **VR** games that are not hidden in Steam and that the sender approved for the shelf. Replaces any earlier list; an empty list clears the sender's rack. Sent when loaded and again after `peer_info` |
 | `game_art` | `app_id`, `jpeg_b64` (≤ 40 000 base64 chars) | — | Small JPEG cover (128×192) for a cartridge label |
 | `cartridge` | `peer_id` (who acted), `owner_peer_id`, `app_id`, `state` (`"shelf" \| "held" \| "console"`) | `hand` (`"left" \| "right"`), `launch` | A game cartridge was picked up, put back, or pushed into the console |
+| `room_tool` | `peer_id` (who switched it), `tool` (`"game_table"`), `on` (`boolean`) | — | A room tool was switched on or off from the tools menu (worn on the wrist in VR). Applies to both players; the host also sends its current value after `peer_info` |
+
+### Room tools
+
+`game_table` shows or hides the game desk (console, TV, racks and cartridges) for both players.
+While it is off no cartridge can be moved and nothing launches: switching it off sends any
+cartridge in the console back to its rack and cancels a countdown. The players' game lists are
+unaffected.
 
 ### Game cartridges
 

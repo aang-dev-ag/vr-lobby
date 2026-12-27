@@ -132,7 +132,8 @@
         { "$ref": "#/$defs/ControlRtcSignal" },
         { "$ref": "#/$defs/ControlGameLibrary" },
         { "$ref": "#/$defs/ControlGameArt" },
-        { "$ref": "#/$defs/ControlCartridge" }
+        { "$ref": "#/$defs/ControlCartridge" },
+        { "$ref": "#/$defs/ControlRoomTool" }
       ]
     },
     "ControlPeerInfo": {
@@ -253,6 +254,17 @@
         "state": { "enum": ["shelf", "held", "console"] },
         "hand": { "enum": ["left", "right"] },
         "launch": { "type": "boolean" }
+      }
+    },
+    "ControlRoomTool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "tool", "on"],
+      "properties": {
+        "type": { "const": "room_tool" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "tool": { "enum": ["game_table"] },
+        "on": { "type": "boolean" }
       }
     },
     "AvatarPacket": {

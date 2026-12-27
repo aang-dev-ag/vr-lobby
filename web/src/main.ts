@@ -51,6 +51,7 @@ import {
   type AgentInput,
 } from './screen/desktopAgent.ts';
 import { GameDesk, makeCoverThumbnail } from './games/gameDesk.ts';
+import { ToolsMenu } from './tools/toolsMenu.ts';
 import {
   ConsoleFlow,
   describeTv,
@@ -171,6 +172,7 @@ const btnTurnToggle = $<HTMLButtonElement>('btn-turn-toggle');
 const btnControlToggle = $<HTMLButtonElement>('btn-control-toggle');
 const btnGames = $<HTMLButtonElement>('btn-games');
 const btnGamesReview = $<HTMLButtonElement>('btn-games-review');
+const btnGameTable = $<HTMLButtonElement>('btn-game-table');
 const btnGamesApply = $<HTMLButtonElement>('btn-games-apply');
 const gamesDrawer = $<HTMLDivElement>('games-drawer');
 const gamesList = $<HTMLDivElement>('games-list');
@@ -247,6 +249,7 @@ const AGENT_TOKEN_KEY = 'vr-lobby.agentToken';
 const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 const GAME_SHELF_KEY = 'vr-lobby.gameShelf';
 const GAME_SHELF_CHOICES_KEY = 'vr-lobby.gameShelfChoices';
+const GAME_TABLE_KEY = 'vr-lobby.tool.gameTable';
 
 function readStored(key: string): string {
   try {
@@ -597,7 +600,58 @@ const gameDesk = new GameDesk({
   },
 });
 lobbyScene.scene.add(gameDesk.group);
-lobbyScene.interactable = gameDesk;
+
+// --- Room tools: the menu worn on the wrist in VR, and the game table it switches ---
+
+/** The game table is in the room (for both players). Remembered in this browser. */
+let gameTableOn = readStored(GAME_TABLE_KEY) !== '0';
+
+const toolsMenu = new ToolsMenu(
+  gameDesk,
+  (id) => {
+    if (id !== 'game_table') return;
+    toggleGameTable();
+  },
+  [{ id: 'game_table', label: 'Game table', on: gameTableOn }],
+);
+lobbyScene.scene.add(toolsMenu.group);
+lobbyScene.interactable = toolsMenu;
+
+/** The local player flipped the switch (wrist menu, or the button on the page). */
+function toggleGameTable(): void {
+  setGameTable(!gameTableOn);
+  peer?.sendControl({ type: 'room_tool', peer_id: localPeerId, tool: 'game_table', on: gameTableOn });
+  setStatus(
+    gameTableOn
+      ? 'Game table on'
+      : 'Game table off — switch it back on from the Tools menu on your wrist, or the Game Table button on the page',
+  );
+}
+btnGameTable.onclick = toggleGameTable;
+
+/** Empties the console without launching: its cartridge goes back to its rack. */
+function clearConsole(): void {
+  const inConsole = gameDesk.consoleCart;
+  if (inConsole) gameDesk.applyRemote(inConsole.owner, inConsole.appId, 'shelf', undefined);
+  consoleFlow.eject();
+}
+
+function setGameTable(on: boolean): void {
+  gameTableOn = on;
+  writeStored(GAME_TABLE_KEY, on ? '1' : '0');
+  toolsMenu.setItem('game_table', on);
+  btnGameTable.textContent = on ? 'Game Table: On' : 'Game Table: Off';
+  btnGameTable.classList.toggle('active', on);
+  toolsMenu.innerEnabled = on;
+  gameDesk.group.visible = on;
+  if (!on) {
+    // Nothing is carried, pointed at or counting down on a table that is not there.
+    gameDesk.releaseAll();
+    for (const source of ['left', 'right', 'flat'] as const) gameDesk.clearAim(source);
+    clearConsole();
+  }
+}
+setGameTable(gameTableOn);
 const tmpHandPos = new Vector3();
 const tmpHandQuat = new Quaternion();
 lobbyScene.setLocalSeat(localPeerId);
@@ -693,6 +747,7 @@ function tick(dtSec: number, nowMs: number): void {
   // Sync HRTF voice listener + remote mouth source position every frame.
   const listener = lobbyScene.getListenerPose();
   voiceEngine.updateListener(listener.pos, listener.forward, listener.up);
+  toolsMenu.update(listener.pos, listener.forward);
   remoteAvatar.getMouthWorldPosition(tmpMouthPos);
   voiceEngine.setPeerPosition(`peer-${remotePeerId}`, tmpMouthPos);
 
@@ -703,6 +758,8 @@ function tick(dtSec: number, nowMs: number): void {
     const b64 = coverB64.get(appId);
     if (b64) peer.sendControl({ type: 'game_art', app_id: appId, jpeg_b64: b64 });
   }
+  // A cartridge the friend pushed in just as the table was switched off must not launch.
+  if (!gameTableOn && (consoleFlow.cart || gameDesk.consoleCart)) clearConsole();
   const consoleCart = consoleFlow.cart;
   const launchId = consoleFlow.step(
     nowMs,
@@ -820,6 +877,10 @@ function handleControlMessage(msg: ControlMessage): void {
       if (micMuted) peer?.sendControl({ type: 'voice_state', peer_id: localPeerId, muted: true });
       // Game shelf: our games, their covers, and what is already in the console (not a launch).
       if (localGames) sendLibrary();
+      // The host's tools setting is the room's when a friend joins.
+      if (role === 'host') {
+        peer?.sendControl({ type: 'room_tool', peer_id: localPeerId, tool: 'game_table', on: gameTableOn });
+      }
       coverOutbox.length = 0;
       for (const game of gameDesk.displayedLocalGames()) if (coverB64.has(game.appId)) coverOutbox.push(game.appId);
       if (consoleFlow.cart) {
@@ -884,7 +945,18 @@ function handleControlMessage(msg: ControlMessage): void {
         gameDesk.setArt(msg.app_id, `data:image/jpeg;base64,${msg.jpeg_b64}`);
       }
       break;
+    case 'room_tool':
+      if (msg.on !== gameTableOn) {
+        setGameTable(msg.on);
+        setStatus(
+          msg.on
+            ? `${remoteDisplayName} switched the game table on`
+            : `${remoteDisplayName} switched the game table off — the Tools menu on your wrist switches it back on`,
+        );
+      }
+      break;
     case 'cartridge': {
+      if (!gameTableOn) break;
       const cart = gameDesk.applyRemote(msg.owner_peer_id, msg.app_id, msg.state, msg.hand);
       if (cart) onCartridgeMoved(cart, msg.state, msg.launch === true);
       break;
@@ -1336,6 +1408,7 @@ function detachForHandoff(): AppHandoff {
   gameDesk.releaseAll();
   const scene = lobbyScene.detachForHandoff();
   gameDesk.dispose();
+  toolsMenu.dispose();
   faceDriver.dispose();
   remoteAvatar.dispose();
   remoteHands.left.dispose();
@@ -1501,6 +1574,10 @@ async function adoptHandoff(h: AppHandoff): Promise<void> {
     tv: gameDesk.tvState,
     helperShelfReady: agent.shelfReady,
   },
+  tools: { gameTable: gameTableOn, deskVisible: gameDesk.group.visible, wristMenuShowing: toolsMenu.showing },
+  /** The wrist menu itself, for driving it from automated tests. */
+  toolsMenu,
+  vec3: (x: number, y: number, z: number) => new Vector3(x, y, z),
   /** The desk itself, for driving grabs from automated tests. */
   gameDesk,
   /** Page coordinates of a cartridge (`owner:appId`) in the flatscreen view, for automated tests. */
@@ -1590,4 +1667,5 @@ listen('beforeunload', () => {
   voiceEngine.dispose();
   lobbyScene.dispose();
   gameDesk.dispose();
+  toolsMenu.dispose();
 });
