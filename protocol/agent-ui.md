@@ -1,0 +1,175 @@
+# Agent UI: the panel an agent writes for its player (v1)
+
+Normative. Design and reasons: [docs/ACP-AGENT-UI.md](../docs/ACP-AGENT-UI.md). Test vectors:
+[agent-ui-vectors.json](agent-ui-vectors.json), loaded by the bridge's tests and by `web/`'s.
+
+The agent edits JSON files in its workspace. The bridge (`tools/lobby-bridge/src/ui/`) checks them, composes one
+**panel document** and sends it to the player's own client, which draws it (`web/src/agentUi/`). Nothing here is sent
+to the friend. The document is data: no scripts, no HTML, no URLs, no expressions.
+
+## 1. Workspace files
+
+```text
+<workspace>/
+  AGENTS.md, recipes/      host-managed, rewritten at every start; the agent must not edit them
+  ui/layout.json           optional
+  ui/widgets/<id>.json     one widget each; <id> matches ^[a-z][a-z0-9_-]{0,31}$
+  state.json               host-owned
+  .snapshots/              host-owned
+```
+
+### Widget file
+
+```json
+{ "title": "kitchen timer", "defaults": { "timer.total": 300 }, "root": { "type": "column", "children": [] } }
+```
+
+- `root` (required): a node, see §3. `title` (optional, ≤ 60 characters).
+- `defaults` (optional): state keys with scalar values, set only where the key has no value yet.
+- Unknown properties anywhere are refused, naming the path (`widgets/timer.json: root.children[2].colour: unknown property`).
+
+### Layout file
+
+```json
+{ "title": "my panel", "gap": 16, "padding": 24, "rows": [["timer", "score"], ["sounds"]] }
+```
+
+- `rows`: 1–8 rows of 1–4 widget ids, drawn side by side with equal widths. An id that names no valid widget is
+  left out (a warning). A valid widget that no row names is added at the end, one per row, in id order.
+- `gap`, `padding`: 0–64, defaults 16 and 24. `title` ≤ 60 characters, default `"agent panel"`.
+- Missing or invalid layout: the default, every valid widget in id order, one per row. An invalid widget file is
+  left out and reported; the others stay. While a file is invalid and was valid before, its last valid version
+  keeps being shown.
+
+## 2. Panel document (bridge → client)
+
+```json
+{
+  "version": 1,
+  "revision": 12,
+  "title": "my panel",
+  "layout": { "gap": 16, "padding": 24, "rows": [["timer"]] },
+  "widgets": [{ "id": "timer", "title": "kitchen timer", "root": { "type": "column", "children": [] } }]
+}
+```
+
+`revision` grows by one whenever the document changes. State travels beside it (§5), not inside. With no valid
+widget, the panel is `null` and the client shows its own placeholder.
+
+## 3. Nodes
+
+Every node has `type`. Any node may have `grow` (0–8: share of the spare room along its parent's direction),
+`width` and `height` (8–1000 logical pixels). A control must have `id` (`^[a-z][a-z0-9_-]{0,31}$`, unique in its
+widget). The panel is 1024 logical pixels wide.
+
+| `type` | Properties | Notes |
+|---|---|---|
+| `column`, `row` | `children` (≤ 16 nodes), `gap` 0–64 (12), `padding` 0–64 (0), `justify` `start`\|`center`\|`between`\|`end` (`start`), `align` `start`\|`center`\|`end`\|`stretch` (column: `stretch`, row: `center`) | |
+| `spacer` | `size` 0–256 | Without `size` it takes the spare room. |
+| `divider` | | A thin line across. |
+| `label` | `text` | Small capitals, muted. |
+| `text` | `text` or `bind`, `format`, `style` `body`\|`title`\|`label`\|`display` (`body`), `tone`, `align` `start`\|`center`\|`end`, `lines` 1–8 (3) | Wraps; cut with `…` after `lines`. |
+| `value` | `text` or `bind`, `format`, `style` `display`\|`title` (`display`), `tone`, `align` | One line, the large number of a widget. |
+| `status` | `bind`, `on` tone (`live`), `off` tone (`muted`), `on_text` (`"on"`), `off_text` (`"off"`) | A dot and a word, by whether the bound value is truthy. |
+| `badge` | `text` or `bind`, `format`, `tone` | |
+| `progress` | `bind`, `max` number or `{ "bind": key }` (1), `tone` | Value ÷ max, clamped to 0–1. |
+| `button` | `id`, `label` (≤ 40), `tone` `default`\|`primary`\|`danger`, `action` | |
+| `toggle` | `id`, `bind`, `label` (≤ 60), `action` (optional) | On a press the host sets the bound key to the new boolean, then runs `action`. |
+| `slider` | `id`, `bind`, `min`, `max` (`min` < `max`), `step` (> 0), `label` (≤ 60), `format`, `action` (optional) | On release the host sets the bound key to the value, clamped and stepped, then runs `action`. |
+
+- **Tones:** `ink`, `muted`, `live`, `warn`, `danger`. Default `ink`.
+- **Text** properties (`text`, `label`, `title`, `on_text`, `off_text`): strings of at most 500 characters unless
+  said otherwise. The bridge removes control characters, zero-width characters and bidirectional controls
+  (U+0000–U+001F except `\n` in `text` nodes, U+007F–U+009F, U+200B–U+200F, U+202A–U+202E, U+2060–U+2069, U+FEFF)
+  before sending. Clients draw them as plain text.
+- **`bind`:** a state key, `^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,3}$`, at most 64 characters. State is a flat
+  map from such keys to a number, a string or a boolean. A node may not have both `text` and `bind`.
+- **`format`:** `text` (default; a number is shown with at most 3 decimals), `integer` (rounded), `decimal1`,
+  `percent` (0.42 → `42%`), `duration` (seconds, rounded up: `5:00`, `1:02:03`). A missing value, or a
+  non-number under a numeric format, is shown as `—`.
+- `table`, `list`, `image`, `icon` and text input are reserved for later and refused in v1.
+
+## 4. Actions
+
+An action is an object with `kind`. The client never sends one: it sends a node id, and the bridge runs the action
+that node declares in the current document.
+
+| `kind` | Properties | Effect |
+|---|---|---|
+| `timer.start` | `key`, `seconds` 1–86400 (optional) | Starts or resumes timer `key`. With `seconds`, and when the timer is unset or at zero, it first sets `total` and `remaining` to it. Refused when there is nothing to run. |
+| `timer.pause` | `key` | |
+| `timer.reset` | `key`, `seconds` (optional) | Stops it; `remaining` = `total` (which becomes `seconds` if given). |
+| `state.set` | `key`, `value` scalar | |
+| `state.add` | `key`, `value` number, `min`, `max` (optional) | A missing or non-number value counts as 0. |
+| `state.toggle` | `key` | |
+| `prompt` | `text` (≤ 1000) | Starts a turn of the agent with this text. Refused while it is busy, and within 2 s of the last one. |
+| `world.invoke` | `op`: `play_sound`, `spawn`, `update`, `remove`, `say`, `rules_load` or `rules_unload`; `args` object (≤ 8 KiB as JSON) | Sent to the player's page as that page op; the page validates it. |
+| `agent.cancel` | | Stops the agent's turn. |
+
+A timer `key` (same pattern as a state key, ≤ 3 segments) owns the state keys `<key>.running` (boolean),
+`<key>.remaining` and `<key>.total` (whole seconds) and `<key>.done` (true from reaching zero until the next start
+or reset). `state.*` actions, toggles and sliders may not write a key a timer owns. Timers run in the bridge and
+go on while no client is connected and across a restart of the bridge.
+
+## 5. State
+
+The bridge keeps state in `state.json` and sends the whole of it with every change (at most 4 times a second for
+timers). Scalars only; a string value is at most 500 characters.
+
+## 6. Limits
+
+| What | Limit |
+|---|---|
+| Widgets | 8 |
+| Nodes in a widget | 64, at most 12 deep |
+| Text in a widget, all nodes together | 2 000 characters |
+| Actions in the panel | 16 |
+| A widget or layout file | 64 KiB |
+| The composed document as JSON | 64 KiB |
+| State as JSON | 16 KiB, 256 keys |
+| Timers | 8 |
+
+A refusal says which file and path, what is wrong and what is allowed.
+
+## 7. Bridge ⇄ page frames
+
+Added to the page protocol (`tools/lobby-bridge/src/protocol.js`, repeated in `web/src/world/agentLink.ts`). The
+bridge sends these only when it hosts an agent over ACP (`--acp-agent`); a page must work without ever seeing one.
+
+Bridge → page:
+
+| Frame | Meaning |
+|---|---|
+| `{ "event": "agent", "agent": HostedAgent }` | After connecting and at every change. |
+| `{ "event": "agent_reply", "turn": n, "text": "…", "done": false }` | A piece of the agent's answer in turn `n`, to append. With `"thought": true` it is thinking aloud: show dimly, do not keep. |
+| `{ "event": "agent_reply", "turn": n, "text": "…", "done": true, "stop": "end_turn" }` | The turn is over. `text` is the whole answer (≤ 8 000 characters), replacing the pieces. `stop`: ACP's stop reason, or `error`. |
+| `{ "event": "agent_change", "change": Change \| null }` | The pending change of the workspace, or none. After connecting and at every change. |
+| `{ "event": "ui", "revision": n, "panel": PanelDoc \| null, "state": {…}, "errors": ["…"] }` | After connecting and when the document changes. |
+| `{ "event": "ui", "revision": n, "state": {…} }` | State alone changed: no `panel` property. |
+| `{ "id": n, "op": "ui_screenshot", "args": { "width": 256–1024 } }` | Answered like any op with `{ mime, data_b64, width, height }`: the panel as the player sees it, chrome included. `unavailable` if the client cannot. |
+
+```text
+HostedAgent = { name: string, status: 'starting' | 'idle' | 'working' | 'waiting-permission' | 'error' | 'stopped',
+                activity?: string,            // one line: what it is doing (a tool's title), ≤ 120 characters
+                error?: { code: string, message: string },
+                permission?: Permission }     // present while status is 'waiting-permission'
+Permission  = { id: string, title: string, kind: string, detail: string[],   // ≤ 8 lines of ≤ 200 characters
+                options: Array<{ id: string, name: string, kind: 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always' }> }
+Change      = { label: string,                // "Added the timer widget"
+                changes: Array<{ kind: 'added' | 'updated' | 'removed', what: 'widget' | 'layout' | 'other', id?: string }> }
+```
+
+Every string in these that comes from the agent is plain text, already stripped as in §3.
+
+Page → bridge:
+
+| Frame | Meaning |
+|---|---|
+| `{ "event": "ui_input", "revision": n, "widget": id, "node": id, "value": … }` | A press (no `value`), a toggle (boolean) or a slider release (number). With a stale `revision` nothing is done and the bridge sends `ui` again. |
+| `{ "event": "agent_cancel" }` | Stop the turn. |
+| `{ "event": "permission_answer", "id": "…", "option_id": "…" }` | Without `option_id`: cancelled. |
+| `{ "event": "change_action", "action": "keep" \| "undo" }` | |
+
+While an agent is hosted it is in the `agents` list with id `acp`; a `request` or `speech` without `to`, or to
+`acp`, becomes a turn of it rather than waiting for `lobby_next_request`. Its answers are chat messages from that
+agent. While it is busy a new request is refused: the chat line is marked `undelivered`.
