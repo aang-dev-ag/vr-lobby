@@ -48,6 +48,12 @@ export const WORLD_MAX_ENGINES = 32;
 export const WORLD_QUAT_TOLERANCE = 0.1;
 /** Highest `rev` and ownership `seq`. */
 export const WORLD_MAX_REV = 0xffffffff;
+/**
+ * A `rev` (other than a `world_join`'s) or ownership `seq` further than this above the
+ * receiver's own is dropped: sides in step are never that far apart, and accepting it would
+ * carry the receiver's counter to the limit.
+ */
+export const WORLD_MAX_REV_JUMP = 1_048_576;
 /** Removed ids each side remembers, to ignore an older spawn that arrives late. */
 export const WORLD_MAX_TOMBSTONES = 512;
 /** Body states are streamed at most this often by the peer that simulates them. */
@@ -225,7 +231,12 @@ export type WorldMessage =
   | { type: 'world_physics'; rev: number; physics: PhysicsConfig }
   /** `peer_id` now simulates `id`. Higher `seq` wins; on a tie the lower `peer_id` does. */
   | { type: 'world_own'; id: string; nid: number; peer_id: number; seq: number }
-  | { type: 'world_event'; event: WorldEvent };
+  | { type: 'world_event'; event: WorldEvent }
+  /**
+   * The sender's engines changed since its `world_hello` (one failed to load, or loaded after
+   * all). Replaces the list from the hello; the receiver simulates what the sender no longer can.
+   */
+  | { type: 'world_engines'; engines: string[] };
 
 /** One body in a `world-state` packet. */
 export interface BodyState {
@@ -320,8 +331,9 @@ export interface PhysicsContact {
 
 /**
  * One physics engine. The runtime owns exactly one at a time and swaps it when
- * `PhysicsConfig.engine` changes: it reads every body's `BodyPose`, disposes the old backend,
- * creates the new one and adds the bodies back with their poses and velocities.
+ * `PhysicsConfig.engine` changes: it creates the new backend (which may take a download)
+ * while the old one keeps stepping, then reads every body's `BodyPose`, disposes the old
+ * backend and adds the bodies to the new one with their poses and velocities.
  *
  * Bodies simulated by the other peer are added as `kinematic` and driven with `setPose`.
  */

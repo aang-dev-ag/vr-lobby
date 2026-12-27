@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
-import { listPhysicsEngines } from './physics/registry.ts';
+import { createPhysicsBackend, listPhysicsEngines } from './physics/registry.ts';
 import { decodeBodyStates, encodeBodyStatePackets } from './stateCodec.ts';
 import type { EntitySpec, WorldStore } from './types.ts';
 import { createWorldRuntime, type WorldRuntime, type WorldRuntimeStatus } from './worldRuntime.ts';
-import { createWorldStore, peerEngines, restoreWorld, snapshotWorld } from './worldStore.ts';
+import { announceEngines, createWorldStore, peerEngines, restoreWorld, snapshotWorld } from './worldStore.ts';
 
 /**
  * The real store, runtime, physics and codec of both players, wired as main.ts wires them, with
@@ -35,15 +35,18 @@ class Room {
   readonly a: Side;
   readonly b: Side;
 
-  constructor() {
-    this.a = this.makeSide(0, () => this.b);
+  /** `brokenOnA`: an engine that side A lists but cannot load, like a download that fails. */
+  constructor(brokenOnA?: string) {
+    this.a = this.makeSide(0, () => this.b, brokenOnA);
     this.b = this.makeSide(1, () => this.a);
   }
 
-  makeSide(localPeerId: number, other: () => Side): Side {
+  makeSide(localPeerId: number, other: () => Side, broken?: string): Side {
+    // As in main.ts: an engine that would not load is taken off the list and the friend is told.
+    const failed = new Set<string>();
     const store = createWorldStore({
       localPeerId,
-      engines: listPhysicsEngines,
+      engines: () => listPhysicsEngines().filter((engine) => !failed.has(engine)),
       send: (msg) => other().messages.push(JSON.stringify(msg)),
     });
     let state: WorldRuntimeStatus['state'] = 'loading';
@@ -54,7 +57,17 @@ class Room {
       sendState: (bytes) => other().states.push(bytes),
       canSend: () => peerEngines(store) !== null,
       peerEngines: () => peerEngines(store),
-      status: (s) => (state = s.state),
+      createBackend: (config) =>
+        config.engine === broken ? Promise.reject(new Error('download failed')) : createPhysicsBackend(config),
+      status: (s) => {
+        state = s.state;
+        const bad = s.state === 'unavailable';
+        if (s.state !== 'loading' && failed.has(s.engine) !== bad) {
+          if (bad) failed.add(s.engine);
+          else failed.delete(s.engine);
+          announceEngines(store);
+        }
+      },
     });
     return { store, runtime, status: () => state, messages: [], states: [] };
   }
@@ -207,5 +220,34 @@ describe('two sides of one world', () => {
     room.run(0.1);
     expect(room.a.store.get('from-b')).toBeDefined();
     expect(room.b.store.get('from-a')).toBeDefined();
+  });
+
+  it('has the friend simulate what a side cannot, when an engine it listed fails to load', async () => {
+    const room = new Room('rapier');
+    await room.connect();
+    expect(peerEngines(room.b.store)).toContain('rapier');
+    room.a.store.spawn({ ...BALL, pos: [0.3, 3, -0.4] });
+    room.run(0.1);
+    expect(room.b.store.get('ball')!.owner).toBe(0);
+
+    room.b.store.setPhysics({ engine: 'rapier', gravity: [0, -9.81, 0] });
+    await vi.waitFor(() => {
+      room.frame();
+      expect([room.a.status(), room.b.status()]).toEqual(['unavailable', 'ready']);
+    });
+    room.run(0.2);
+    expect(peerEngines(room.b.store)).not.toContain('rapier');
+    expect(room.a.store.get('ball')!.owner).toBe(1);
+    expect(room.b.store.get('ball')!.owner).toBe(1);
+
+    // The ball does not hang in the air on the side that failed: it is played back from the friend.
+    room.run(6);
+    expect(ball(room.b)[1]).toBeCloseTo(0.1, 1);
+    expectSamePlace(room, 0.02);
+
+    // Back on an engine both have, the side that failed takes part again.
+    room.a.store.setPhysics({ engine: 'simple', gravity: [0, -9.81, 0] });
+    await room.enginesReady();
+    expect(() => room.a.store.setPhysics({ engine: 'rapier', gravity: [0, 0, 0] })).toThrow(/no engine "rapier"/);
   });
 });

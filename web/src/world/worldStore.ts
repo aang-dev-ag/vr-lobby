@@ -24,6 +24,8 @@ import {
   WORLD_BOUNDS_M,
   WORLD_MAX_ENTITIES,
   WORLD_MAX_ENTITIES_HELD,
+  WORLD_MAX_REV,
+  WORLD_MAX_REV_JUMP,
   WORLD_MAX_TOMBSTONES,
   WORLD_VERSION,
   WorldError,
@@ -100,6 +102,7 @@ interface Internals {
   snapshot(): WorldSnapshot;
   restore(snapshot: WorldSnapshot): void;
   peerEngines(): string[] | null;
+  announceEngines(): void;
 }
 
 const internals = new WeakMap<WorldStore, Internals>();
@@ -126,6 +129,14 @@ export function restoreWorld(store: WorldStore, snapshot: WorldSnapshot): void {
 /** The physics engines the peer said it can run, or null while no peer with a world is there. */
 export function peerEngines(store: WorldStore): string[] | null {
   return internalsOf(store).peerEngines();
+}
+
+/**
+ * Tells the peer that `engines()` no longer returns what the hello said: an engine failed to
+ * load here, or loaded after all. The peer then simulates the bodies this side cannot.
+ */
+export function announceEngines(store: WorldStore): void {
+  internalsOf(store).announceEngines();
 }
 
 export function createWorldStore(opts: WorldStoreOptions): WorldStore {
@@ -183,6 +194,9 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
 
   /** The stamp of a change made here now: later than everything this side has seen. */
   function tick(): Stamp {
+    if (clock >= WORLD_MAX_REV) {
+      throw new WorldError('limit', 'The room has run out of revision numbers; reconnecting to the friend starts them again.');
+    }
     clock += 1;
     return [clock, localPeerId];
   }
@@ -283,6 +297,9 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
     if (!link.synced) return;
     // Forget how the world came to be, down to what the peer will know from these messages. The
     // spawns are one later than the join, which stands as a clear on both sides.
+    // Every stamp is about to be set afresh on both sides, so a clock that has climbed far (or
+    // was pushed up by a faulty peer) can start again from the bottom.
+    if (clock > WORLD_MAX_REV / 2) clock = 0;
     const [rev] = tick();
     const [spawnRev] = tick();
     startOver([rev, localPeerId]);
@@ -311,7 +328,8 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
     link.synced = true;
     dropAll();
     startOver([join.rev, remotePeerId]);
-    clock = Math.max(clock, join.rev + 1);
+    // Not `max`: nothing older than the join is left here, and the winner may have started over.
+    clock = join.rev + 1;
     physics = join.physics;
     changes.push({ kind: 'reset', remote: true }, { kind: 'physics', physics, remote: true });
     for (const { rev, entity } of spawns) {
@@ -379,6 +397,11 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       onHello(message);
       return;
     }
+    if (message.type === 'world_engines') {
+      // A new object: the runtime notices the change by identity.
+      if (link.peer) link.peer = { ...link.peer, engines: message.engines };
+      return;
+    }
     if (link.joining) {
       if (message.type === 'world_spawn') {
         link.joining.spawns.push(message);
@@ -388,7 +411,15 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       // Anything else comes after the last spawn, so one of them was invalid and got dropped.
       finishJoin();
     }
-    if ('rev' in message) clock = Math.max(clock, message.rev);
+    if (message.type === 'world_join') {
+      // Its spawns carry `rev + 1`, which has to exist.
+      if (message.rev >= WORLD_MAX_REV) return;
+    } else if ('rev' in message) {
+      // Two sides in step are never far apart. A `rev` from nowhere would drag this clock up to
+      // where its own changes are refused, so it is the message that goes.
+      if (message.rev > clock + WORLD_MAX_REV_JUMP) return;
+      clock = Math.max(clock, message.rev);
+    }
     switch (message.type) {
       case 'world_join':
         if (link.sent === null || !link.peer) return;
@@ -435,6 +466,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
         if (entity?.nid !== message.nid) return;
         const seq = ownSeqs.get(message.id) ?? 0;
         if (message.seq < seq || (message.seq === seq && message.peer_id >= entity.owner)) return;
+        if (message.seq > seq + WORLD_MAX_REV_JUMP) return;
         ownSeqs.set(message.id, message.seq);
         setOwner(entity, message.peer_id);
         flush();
@@ -635,6 +667,12 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       flush();
     },
     peerEngines: () => link.peer?.engines ?? null,
+    announceEngines() {
+      // Before the hello there is nothing to correct: the hello reads `engines()` when it goes.
+      if (link.sent === null) return;
+      outbox.push({ type: 'world_engines', engines: opts.engines() });
+      flush();
+    },
   });
 
   return store;

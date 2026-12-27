@@ -55,7 +55,8 @@
       "stateHeaderBytes": 5,
       "stateBodyBytes": 19,
       "stateMaxPacketBytes": 1100,
-      "stateMaxHz": 30
+      "stateMaxHz": 30,
+      "maxRevJump": 1048576
     }
   },
   "$defs": {
@@ -414,7 +415,8 @@
         { "$ref": "#/$defs/WorldMsgRemove" },
         { "$ref": "#/$defs/WorldMsgPhysics" },
         { "$ref": "#/$defs/WorldMsgOwn" },
-        { "$ref": "#/$defs/WorldMsgEvent" }
+        { "$ref": "#/$defs/WorldMsgEvent" },
+        { "$ref": "#/$defs/WorldMsgEngines" }
       ]
     },
     "WorldMsgHello": {
@@ -505,6 +507,15 @@
       "additionalProperties": false,
       "required": ["type", "event"],
       "properties": { "type": { "const": "world_event" }, "event": { "$ref": "#/$defs/WorldEvent" } }
+    },
+    "WorldMsgEngines": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "engines"],
+      "properties": {
+        "type": { "const": "world_engines" },
+        "engines": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/WorldEngine" } }
+      }
     },
     "WorldPeerId": { "type": "integer", "minimum": 0, "maximum": 1, "description": "0 = host, 1 = guest" },
     "WorldRev": {

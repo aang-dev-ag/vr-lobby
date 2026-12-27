@@ -130,9 +130,10 @@ is refused with `invalid`. The friend's page may lack it, or fail to load it. Th
   It shows what the other side sends.
 - If its `world_hello` did not list the engine, the other side takes over all dynamic bodies and carries on the throws
   of that player.
-- An engine that was listed but **failed to load** there (a broken download, say) is not covered by this: the hello has
-  already been said, so the bodies that side owns stand still until the physics are set again, which also tries the
-  load again.
+- If the engine was listed but **failed to load** there (a broken download, say), the page takes it off its list and
+  tells the other side with `world_engines`, which then takes over in the same way. Agents on the page that failed are
+  refused that engine from then on. When the physics are set to it again by the other side the load is tried again, and
+  if it works the engine is back on the list.
 
 ## Adding an engine
 

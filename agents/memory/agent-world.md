@@ -16,7 +16,9 @@ it says otherwise, a point was read from the code.
   `exampleBackend.test.ts` compares its code with `docs/WORLD-PHYSICS.md`. An edit to one side alone fails `pnpm test`.
 - **Seats are not around the origin.** Both players sit near `z = 1.7` to `1.95` and face -Z (`spatialTemplate.ts`). Things
   between them belong near `z = 1.1`, not at the origin.
-- A full `pnpm test` hung once while files were being edited at the same time. Reported by a build agent on 2026-12-27,
-  never reproduced or explained. If it happens to you, run test files on their own, and write here what you find.
+- A full `pnpm test` hung on 2026-12-27 during the build. Cause found the same day with the Node inspector: two stores
+  answered each other's `world_hello` for ever in `worldStore.test.ts`. The store now takes one hello per channel, and
+  the hang has not been seen since. A vitest worker at 100 % CPU for minutes means a loop of that kind, not slowness.
 - **Unverified as of 2026-12-27:** any headset, WebXR, a real peer connection between two machines, Claude Code as the
-  agent, frame times of the engines outside one Node run. TODO(integration): what the headless-browser check covered.
+  agent, frame times of the engines outside one Node run. A headless Chromium run on 2026-12-27 (two tabs, software
+  rendering, real bridge, emulated VR for one grab) passed; `docs/AGENT-WORLD.md` lists what it covered.

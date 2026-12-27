@@ -3,7 +3,11 @@
 *Status 2026-12-27: phases 1 and 2 (§9) are built. Unit tests pass under vitest and Node; the bridge was
 tested with a real MCP SDK client and a fake page. **None of it has run on a headset, in WebXR, or over a
 real peer connection between two machines, and it has not been tried with Claude Code itself.**
-Page integration: TODO(integration): state what is wired up and what the headless-browser check showed.*
+The page has it wired in behind an **AI Agent** drawer that is off until the player turns it on. On 2026-12-27 a
+headless Chromium run with two tabs, the real bridge and its plain HTTP API passed: pairing, a ball falling and
+resting at the same place on both pages, the live swap to `rapier`, drag and throw, a typed request, captions, an
+emulated-VR grab, reloads of either side, and a live update of the page with objects in flight. That run used the
+page's two-tab test path with software rendering; it says nothing about a headset or frame rate.*
 
 *This is outside the v1 milestones in [ARCHITECTURE.md](ARCHITECTURE.md) and changes none of them.*
 
@@ -106,6 +110,11 @@ their own stamp. One agent can therefore recolour a ball while the other resizes
 Removals leave a stamp behind (a tombstone; the last 512 are kept), so that an older spawn arriving late
 does not bring the entity back. A clear does the same for everything before it.
 
+The revision counter is guarded against one bad message. A revision far above the receiver's own is
+ignored instead of followed, since following it would leave the receiver unable to number its own changes,
+and each join numbers everything afresh, starting again from 1 when the counter has climbed past half its
+range.
+
 **Joining and reconnecting.** Both sides say `world_hello` with their entity count, engines and version. The
 host's world stays, unless the host is empty and the guest is not, which means the host reloaded. The side
 whose world stays sends `world_join` and its entities; the other swaps its world for them in one step. Until
@@ -125,8 +134,9 @@ who trust each other.
 
 **Live updates.** The page replaces its own code while it runs. The two channels travel in the peer handoff,
 and the store's contents, clock and stamps (`snapshotWorld`) and the bodies' velocities
-(`WorldRuntime.snapshot`) go to the incoming build, so the friend notices nothing.
-TODO(integration): confirm that the page passes both on.
+(`WorldRuntime.snapshot`) go to the incoming build, so the friend notices nothing. The page passes both on, and
+does not update while a player holds an object. If the incoming build cannot take the world over, it starts
+empty and closes the connection, so that the reconnect brings the friend's world.
 
 ### Deliberately not reconciled
 
@@ -151,7 +161,8 @@ like about any other change. [WORLD-PHYSICS.md](WORLD-PHYSICS.md) describes the 
 - **The old engine runs on until the new one is ready**, then the bodies change over between two frames with
   their poses and velocities. A download never shows as a pause.
 - **A side that lacks the engine still takes part.** It simulates nothing and shows what it receives, and the
-  other side takes over its bodies. This is also how agent-written engines (phase 5, `script:<name>`) are
+  other side takes over its bodies. The same happens when an engine a side listed fails to load: that side
+  says so with `world_engines`. This is also how agent-written engines (phase 5, `script:<name>`) are
   to work: only their owner's machine runs them.
 - Much variety needs no engine at all: gravity in any direction, `time_scale`, and per body its
   `gravity_scale`, damping, bounce and friction.
@@ -215,8 +226,8 @@ Not protected against: a friend who removes or floods things within the limits.
 
 | # | Scope | State on 2026-12-27 |
 |---|---|---|
-| 1 | Channels, store, validation, binary codec, primitives, engines with hot swap, grab and throw | Built and unit-tested. Not on a headset or a real peer connection. TODO(integration): state in the page |
-| 2 | Bridge, MCP tools, plain HTTP, page link, typed requests, captions | Bridge and link built; tested with a real MCP client and a fake page. Not with Claude Code. TODO(integration): page controls |
+| 1 | Channels, store, validation, binary codec, primitives, engines with hot swap, grab and throw | Built, unit-tested and wired into the page; passed the headless two-tab run. Not on a headset or between two machines |
+| 2 | Bridge, MCP tools, plain HTTP, page link, typed requests, captions | Bridge and link built; tested with a real MCP client and a fake page. The page's AI Agent drawer was driven through the bridge's plain HTTP API in the headless run. Not with Claude Code or any real agent |
 | 3 | Push-to-talk speech, screenshots for the agent, wrist-menu controls | Not started |
 | 4 | Assets: models, textures, sounds, by hash, sent peer-to-peer in chunks, cached | Not started |
 | 5 | Rule sets: trigger tables, then sandboxed scripts and script physics on the owner's machine | Not started |
@@ -232,6 +243,8 @@ stays light and the audio never leaves the PC. While it is held, the audio does 
   investigated.
 - **Cost on the headset.** Neither the engines nor a few hundred meshes have been measured on a Frame. The
   only times that exist are from a build machine ([WORLD-PHYSICS.md](WORLD-PHYSICS.md#cost)).
+- **Builds from before the world.** A session that was connected by an older build keeps running after a
+  live update, but has no world channels until it reconnects, and the page does not say so.
 - **Three or more peers.** Ownership, `nid` ranges and the tie-break assume two. All need a rethink.
 - **Open `/mcp`.** Any local program can use it. A token would have to go into each MCP client's
   configuration.

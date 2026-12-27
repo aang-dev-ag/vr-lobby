@@ -6,7 +6,8 @@ room, the part for [an agent or its author](#for-an-agent-or-its-author) says ho
 
 > **Experimental.** Built on 2026-12-27. Tested with unit tests, a real MCP SDK client and a fake page. **Not
 > yet used on a headset, over a real connection between two machines, or with Claude Code itself.**
-> TODO(integration): what was checked in a browser.
+> The page side was checked once in headless Chromium with two tabs and the real bridge, driven through its
+> plain HTTP API: pairing, spawning, both physics engines, throwing, typed requests and captions worked.
 
 ---
 
@@ -31,8 +32,6 @@ The bridge prints its address, a pairing token and a pairing link. Keep its wind
 are explained.
 
 ### 2. Pair the page and turn the agent on
-
-TODO(integration): check this section and the next two against the finished page.
 
 1. Open the pairing link, or press **AI Agent** at the bottom of the page and paste the link or just the token
    into the pairing field. The browser remembers it. **Do not share the link**: it gives access to your bridge.
@@ -139,7 +138,7 @@ So:
   to the physics; things fall through it.
 
 `world_get` returns `local_peer_id` (your player: 0 is the host, 1 the guest), `entities`, `physics`, `engines` and
-`players`: TODO(integration): check this shape.
+`players`, with poses in the same room coordinates as entities:
 
 ```json
 {

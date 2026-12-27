@@ -404,18 +404,24 @@ export function parseWorldMessage(value: unknown): WorldMessage {
   return message;
 }
 
+function parseEngines(v: unknown): string[] {
+  if (!Array.isArray(v) || v.length > WORLD_MAX_ENGINES) {
+    fail('engines', `must be a list of at most ${WORLD_MAX_ENGINES} engine names`);
+  }
+  return Array.from(v, (engine, i) => parseEngine(engine, `engines[${i}]`));
+}
+
 function parseMessageBody(m: Obj): WorldMessage {
   switch (m.type) {
+    case 'world_engines':
+      return { type: 'world_engines', engines: parseEngines(m.engines) };
     case 'world_hello': {
       if (m.v !== WORLD_VERSION) fail('v', `must be ${WORLD_VERSION}, got ${show(m.v)}`);
-      if (!Array.isArray(m.engines) || m.engines.length > WORLD_MAX_ENGINES) {
-        fail('engines', `must be a list of at most ${WORLD_MAX_ENGINES} engine names`);
-      }
       return {
         type: 'world_hello',
         v: WORLD_VERSION,
         peer_id: parsePeerId(m.peer_id, 'peer_id'),
-        engines: Array.from(m.engines, (engine, i) => parseEngine(engine, `engines[${i}]`)),
+        engines: parseEngines(m.engines),
         entities: parseInteger(m.entities, 'entities', 0, WORLD_MAX_ENTITIES_HELD),
       };
     }

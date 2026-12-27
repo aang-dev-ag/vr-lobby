@@ -231,6 +231,7 @@ describe('protocol/schema.json', () => {
       stateBodyBytes: WORLD_STATE_BODY_BYTES,
       stateMaxPacketBytes: WORLD_STATE_MAX_PACKET_BYTES,
       stateMaxHz: types.WORLD_STATE_HZ,
+      maxRevJump: types.WORLD_MAX_REV_JUMP,
     });
   });
 

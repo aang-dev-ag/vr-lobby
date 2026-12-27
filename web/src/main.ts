@@ -107,7 +107,7 @@ import {
   type WorldRuntimeSnapshot,
   type WorldRuntimeStatus,
 } from './world/worldRuntime.ts';
-import { createWorldStore, peerEngines, restoreWorld, snapshotWorld, type WorldSnapshot } from './world/worldStore.ts';
+import { announceEngines, createWorldStore, peerEngines, restoreWorld, snapshotWorld, type WorldSnapshot } from './world/worldStore.ts';
 import { WorldView } from './world/worldView.ts';
 
 export { HANDOFF_CONTRACT } from './live/hotUpdate.ts';
@@ -990,6 +990,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let friendAdded = handoff?.state.world?.friendAdded ?? false;
   /** Set when the previous build's world could not be taken over although the friend has one. */
   let worldLost = false;
+  /** Engines that are registered but would not load here (a failed download, say). */
+  const failedEngines = new Set<string>();
+  const availableEngines = (): string[] => listPhysicsEngines().filter((engine) => !failedEngines.has(engine));
   // Its callbacks already run while it is being made, so it cannot be declared by its first value.
   let world!: World;
   world = resumeWorld();
@@ -998,7 +1001,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const peerId = localPeerId;
     const store = createWorldStore({
       localPeerId: peerId,
-      engines: listPhysicsEngines,
+      engines: availableEngines,
       send: (msg) => peer?.sendWorld(msg),
     });
     const view = new WorldView({ store, profile: lobbyScene.graphics });
@@ -1015,6 +1018,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       status: (status) => {
         engineStatus = status;
         renderAiWorld();
+        // The friend's side simulates what this one cannot, and hands it back if the engine loads later.
+        const failed = status.state === 'unavailable';
+        if (status.state !== 'loading' && failedEngines.has(status.engine) !== failed) {
+          if (failed) failedEngines.add(status.engine);
+          else failedEngines.delete(status.engine);
+          announceEngines(store);
+        }
         if (status.state === 'unavailable') {
           console.warn(`[world] Physics engine "${status.engine}" is not available here:`, status.message);
         }

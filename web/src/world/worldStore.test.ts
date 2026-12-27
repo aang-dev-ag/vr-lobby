@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   WORLD_MAX_ENTITIES,
   WORLD_MAX_ENTITIES_HELD,
+  WORLD_MAX_REV,
+  WORLD_MAX_REV_JUMP,
   WORLD_MAX_TOMBSTONES,
   WORLD_NID_GUEST_MIN,
   WORLD_NID_HOST_MAX,
@@ -12,7 +14,7 @@ import {
   type WorldMessage,
   type WorldStore,
 } from './types.ts';
-import { createWorldStore, peerEngines, restoreWorld, snapshotWorld } from './worldStore.ts';
+import { announceEngines, createWorldStore, peerEngines, restoreWorld, snapshotWorld } from './worldStore.ts';
 
 const sphere = { kind: 'sphere' as const, size: [0.2] };
 
@@ -826,5 +828,92 @@ describe('snapshotWorld / restoreWorld', () => {
     const snapshot = snapshotWorld(store);
     store.setPose(ball.id, [5, 5, 5], [0, 0, 0, 1]);
     expect(snapshot.entities[0].pos).toEqual([0, 1, 0]);
+  });
+});
+
+describe('a revision from nowhere', () => {
+  it('is dropped, so the side that got it can still be heard', () => {
+    const { host, guest } = connected();
+    for (const rev of [WORLD_MAX_REV, WORLD_MAX_REV_JUMP + 100]) {
+      guest.store.handleMessage({ type: 'world_physics', rev, physics: { engine: 'none', gravity: [0, 0, 0] } });
+      guest.store.handleMessage({ type: 'world_spawn', rev, entity: { id: 'stray', nid: 7, creator: 0, owner: 0, pos: [0, 1, 0], rot: [0, 0, 0, 1] } });
+    }
+    expect(guest.store.physics.engine).toBe('simple');
+    expect(guest.store.size).toBe(0);
+    expect(snapshotWorld(guest.store).clock).toBeLessThan(10);
+
+    guest.store.spawn({ id: 'after', shape: sphere });
+    host.store.setPhysics({ engine: 'none', gravity: [0, 0, 0] });
+    deliver(host, guest);
+    expect(host.store.get('after')).toBeDefined();
+    expectSame(host, guest);
+  });
+
+  it('does not let an ownership seq run away either', () => {
+    const { host, guest } = connected();
+    const ball = host.store.spawn({ id: 'ball', shape: sphere });
+    deliver(host, guest);
+    guest.store.handleMessage({ type: 'world_own', id: 'ball', nid: ball.nid, peer_id: 0, seq: WORLD_MAX_REV });
+    expect(guest.store.claim('ball')).toBe(true);
+    deliver(host, guest);
+    expect(host.store.get('ball')!.owner).toBe(1);
+  });
+
+  it('a clock that climbed to the top starts again at the next join', () => {
+    const guest = makeSide(1);
+    guest.store.peerOpened();
+    guest.out.length = 0;
+    // A (faulty) host whose join is almost at the limit.
+    const rev = WORLD_MAX_REV - 5;
+    guest.store.handleMessage({ type: 'world_hello', v: 1, peer_id: 0, engines: ['simple'], entities: 1 });
+    guest.store.handleMessage({ type: 'world_join', rev, physics: { engine: 'simple', gravity: [0, -9.81, 0] }, entities: 1 });
+    guest.store.handleMessage({ type: 'world_spawn', rev: rev + 1, entity: { id: 'old', nid: 3, creator: 0, owner: 0, pos: [0, 1, 0], rot: [0, 0, 0, 1] } });
+    expect(guest.store.size).toBe(1);
+    expect(snapshotWorld(guest.store).clock).toBe(rev + 1);
+    // A join at the very top has no room for its spawns and is not taken at all.
+    const late = makeSide(1);
+    late.store.peerOpened();
+    late.store.handleMessage({ type: 'world_hello', v: 1, peer_id: 0, engines: ['simple'], entities: 0 });
+    late.store.handleMessage({ type: 'world_join', rev: WORLD_MAX_REV, physics: { engine: 'none', gravity: [0, 0, 0] }, entities: 0 });
+    expect(late.store.physics.engine).toBe('simple');
+
+    // That host is gone; a fresh, empty one takes the guest's world, renumbered from the bottom.
+    guest.store.peerClosed();
+    guest.out.length = 0;
+    const host = makeSide(0);
+    connect(host, guest);
+    expect(host.store.get('old')).toBeDefined();
+    expect(snapshotWorld(guest.store).clock).toBeLessThan(10);
+    expect(snapshotWorld(host.store).clock).toBeLessThan(10);
+    host.store.update('old', { scale: 2 });
+    guest.store.spawn({ id: 'new', shape: sphere });
+    deliver(host, guest);
+    expectSame(host, guest);
+    expect(guest.store.get('old')!.scale).toBe(2);
+  });
+});
+
+describe('engines that change after the hello', () => {
+  it('are told to the peer, which sees a new list', () => {
+    const engines = ['none', 'simple', 'rapier'];
+    const out: WorldMessage[] = [];
+    const store = createWorldStore({ localPeerId: 1, engines: () => engines, send: (msg) => out.push(structuredClone(msg)) });
+    const guest: Side = { store, out, changes: [] };
+    const host = makeSide(0);
+    announceEngines(store);
+    expect(out).toHaveLength(0);
+    connect(host, guest);
+    const before = peerEngines(host.store);
+    expect(before).toEqual(['none', 'simple', 'rapier']);
+
+    engines.pop();
+    announceEngines(store);
+    deliver(host, guest);
+    expect(peerEngines(host.store)).toEqual(['none', 'simple']);
+    expect(peerEngines(host.store)).not.toBe(before);
+    // Kept across a live update of the page.
+    const next = makeSide(0);
+    restoreWorld(next.store, snapshotWorld(host.store));
+    expect(peerEngines(next.store)).toEqual(['none', 'simple']);
   });
 });

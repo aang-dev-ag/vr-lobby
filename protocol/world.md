@@ -32,6 +32,7 @@ agent or its own rules; everything else arrives as a message.
 | `world_physics` | `rev`, `physics` | Change the room's physics |
 | `world_own` | `id`, `nid`, `peer_id`, `seq` (`1..4294967295`) | `peer_id` now simulates the entity (§3) |
 | `world_event` | `event` | Something happened that the other side should know of |
+| `world_engines` | `engines` (≤ 32 names) | The sender's engines are no longer those of its hello: one failed to load, or loaded after all. Replaces the list (§2) |
 
 `rev` (`1..4294967295`) says when a change was made; §5 says which change stands when two cross. The
 `nid` in `world_update` and `world_own` says which entity is meant when an `id` has been used again.
@@ -55,7 +56,8 @@ One of each, as sent:
   { "type": "world_reset", "rev": 9 },
   { "type": "world_physics", "rev": 10, "physics": { "engine": "rapier", "gravity": [0, 0, 0], "time_scale": 0.5, "floor": false, "params": { "iterations": 8 } } },
   { "type": "world_own", "id": "ball", "nid": 1, "peer_id": 1, "seq": 1 },
-  { "type": "world_event", "event": { "name": "release", "id": "ball", "peer_id": 1, "data": { "vx": 0.4, "vy": 2, "vz": -3.1 } } }
+  { "type": "world_event", "event": { "name": "release", "id": "ball", "peer_id": 1, "data": { "vx": 0.4, "vy": 2, "vz": -3.1 } } },
+  { "type": "world_engines", "engines": ["none", "simple"] }
 ]
 ```
 
@@ -120,6 +122,12 @@ out goes back to its default. What the built-in engines do: [docs/WORLD-PHYSICS.
 An `engine` the receiver does not have is still accepted: that side then simulates nothing except what its
 player holds, and shows what it receives. The other side, which knows from the `engines` in the hello, takes
 over every `dynamic` body (§3).
+
+A side whose engines change after its hello sends `world_engines` with the whole new list: an engine it
+listed would not load (a failed download, say), or one that failed has loaded after all. The receiver
+uses that list from then on in place of the hello's, and takes over the bodies as above. `world_engines`
+has no `rev`, changes nothing in the world, and may arrive at any time after the hello, also between a
+`world_join` and its spawns, where it does not count as "another kind of message" (§4).
 
 ### Event
 
@@ -196,14 +204,16 @@ outside: kinematic, at the pose received.
    counts: **the host's, unless the host has 0 entities and the guest has some** (a host that reloaded).
 3. The winner sends `world_join`, then one `world_spawn` per entity with its current pose and `owner`.
    The join has `rev = clock + 1`; its spawns all have the join's `rev + 1`, which is then the winner's
-   clock.
+   clock. A winner whose clock is above 2147483647 sets it to 0 first, so its join has `rev` 1: every
+   stamp is set afresh in step 5, and this is where a clock that has climbed far comes down again.
 4. The other side collects the spawns and, once it has as many as the join announced, replaces its whole
    world with them in one step, whatever the stamps say. If another kind of message arrives first, an
    invalid spawn was dropped: go ahead with the rest.
 5. Both sides now forget their earlier stamps, removals and ownership `seq`s, and hold the same:
    physics and clear are stamped `(join rev, winner)`, each entity and all its components
-   `(join rev + 1, creator)`, and every ownership `seq` is 0. The side that joined sets its clock to at
-   least the join's `rev + 1`.
+   `(join rev + 1, creator)`, and every ownership `seq` is 0. The side that joined sets its clock to the
+   join's `rev + 1`, also if its own was higher: nothing older than the join is left there. A
+   `world_join` with `rev` 4294967295 leaves no room for its spawns and is ignored.
 
 Neither side sends anything but the hello before this. The winner may from step 3 on, the other side
 after step 4. What the other side changes until then is applied locally, not sent, and replaced along
@@ -221,7 +231,13 @@ Each side applies its own changes at once, so changes cross on the wire. These r
 them both sides end up with the same entities and physics, whatever crossed.
 
 **Clock.** Each side keeps a counter, 0 at first. A change made here has `rev = clock + 1` and sets the
-clock to it. On receiving any `rev`, set `clock = max(clock, rev)`.
+clock to it. On receiving a `rev`, set `clock = max(clock, rev)`; a `world_join` sets it as §4 says.
+
+**A `rev` from nowhere.** Two sides that are in step are never far apart. A message other than
+`world_join` whose `rev` is more than 1048576 above the receiver's clock is ignored whole, and so is a
+`world_own` whose `seq` is that far above the receiver's for the entity. Otherwise one faulty message
+would carry the receiver's counter to the limit, where its own changes could no longer be numbered. A
+side whose clock does reach 4294967295 can change nothing until the next join.
 
 **Stamp.** A change is stamped `(rev, peer)`, where `peer` is the side that sent the message, or for a
 `world_spawn` the entity's `creator`. Stamp A beats stamp B if its `rev` is higher, or if the `rev`s are
