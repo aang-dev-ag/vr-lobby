@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PoseJitterBuffer } from './avatar/jitterBuffer.ts';
-import { shouldAutoUpdate, shouldTriggerAutoJoin } from './live/hotUpdate.ts';
+import { shouldAutoUpdate, shouldTriggerAutoJoin, waitForQuiet } from './live/hotUpdate.ts';
 import { AVATAR_FLAG_HAS_HANDS, HAND_JOINTS_BYTES, HAND_JOINT_COUNT, decodeAvatarPacket, encodeAvatarPacket } from './protocol/packets.ts';
 import {
   RECENTER_HOLD_SEC,
@@ -161,11 +161,30 @@ describe('XR input selection and hold recalibration', () => {
 });
 
 describe('live update and autoJoin guards', () => {
-  it('defaults live updates to opt-in unless ?autoupdate=1 is passed', () => {
-    expect(shouldAutoUpdate('')).toBe(false);
-    expect(shouldAutoUpdate('?autoupdate=0')).toBe(false);
-    expect(shouldAutoUpdate('?autoupdate=true')).toBe(false);
+  it('applies live updates by itself unless ?autoupdate=0 is passed', () => {
+    expect(shouldAutoUpdate('')).toBe(true);
     expect(shouldAutoUpdate('?autoupdate=1')).toBe(true);
+    expect(shouldAutoUpdate('?autoupdate=0')).toBe(false);
+  });
+
+  it('waits until the player has been idle for the whole quiet period', async () => {
+    const start = performance.now();
+    let lastInput = start;
+    const wait = waitForQuiet({
+      busy: () => performance.now() - start < 60,
+      quietMs: () => 50,
+      cancelled: () => false,
+      lastInputMs: () => lastInput,
+      pollMs: 5,
+    });
+    setTimeout(() => (lastInput = performance.now()), 90);
+    expect(await wait).toBe(true);
+    expect(performance.now() - start).toBeGreaterThanOrEqual(135);
+  });
+
+  it('gives up waiting when cancelled', async () => {
+    const opts = { busy: () => true, quietMs: () => 0, cancelled: () => true, lastInputMs: () => 0 };
+    expect(await waitForQuiet(opts)).toBe(false);
   });
 
   it('ignores autoJoin interactions inside HUD or form controls', () => {
