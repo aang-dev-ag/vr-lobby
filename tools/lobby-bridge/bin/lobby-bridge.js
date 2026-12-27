@@ -1,12 +1,15 @@
 #!/usr/bin/env node
+import { appendFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { loadCatalog, resolveAgent } from '../src/acp/catalog.js';
 import { startBridge } from '../src/bridge.js';
+import { HELPER_VERSION, bridgeArgs, installedHelperVersion, removeLink, writeLink } from '../src/helperLink.js';
 import { DEFAULT_PORT, MCP_PATH, pairingFragment } from '../src/protocol.js';
-import { DEFAULT_PAGES, defaultConfigDir, loadToken, parsePage } from '../src/security.js';
-import { createTranscriber } from '../src/transcribe.js';
+import { DEFAULT_PAGES, defaultConfigDir, loadToken, parsePage, tokenFile } from '../src/security.js';
+import { createTranscriber, loadSpeechModule } from '../src/transcribe.js';
 
 const agentNames = loadCatalog().map((a) => a.name).join(', ');
 
@@ -32,7 +35,16 @@ Hosting an agent (ACP), which can then build you a panel as well. What you ask i
   --acp-workspace <dir>  Its working directory, with the panel's files (default: "agent" in the config directory)
   --acp-ask-edits        Ask you about its edits of the panel, too. They can be undone, so usually it does not
 
-Speech, for talking to your agent. Without one of these two, the page says that it is not set up:
+Windows, with the lobby's helper installed: let the lobby page start the bridge by itself.
+
+  --link-helper       Remember this command, with all the other options given, in the helper's folder, and
+                      exit. From then on, turning the agent on in the page starts the bridge, and it
+                      stops with the helper. Run it again to change the options
+  --unlink-helper     Forget it again
+  --helper-dir <dir>  The helper's folder, if it is not where its setup puts it
+  --from-helper <log> Used by the helper: stop when standard input closes; messages go to this file
+
+Speech, for talking to your agent. Without one of these three, the page says that it is not set up:
 
   --stt-cmd "<command>"  Program on this computer that prints what is said in a recording. {file}
                          stands for the recording, a 16 kHz mono WAV that is deleted afterwards. For
@@ -41,17 +53,47 @@ Speech, for talking to your agent. Without one of these two, the page says that 
   --stt-url <address>    Server that takes the recording as the multipart field "file" and answers
                          {"text": "..."}: whisper.cpp's server (http://127.0.0.1:8080/inference), or
                          any OpenAI-compatible /v1/audio/transcriptions. Your voice goes there.
-  --stt-model <name>     Sent along to --stt-url as the field "model", for servers that need it
+  --stt-module <file>    For anything else, such as a recogniser on another machine that speaks its own
+                         protocol: a JavaScript file of yours whose default export gets the recording and
+                         answers with the text: export default async (wav, { signal, key, model }) => "..."
+                         It runs inside the bridge, so use only a file you trust. See the README.
+  --stt-model <name>     Sent along to --stt-url as the field "model", for servers that need it, and
+                         given to --stt-module
 
-  A key for --stt-url goes in the environment variable LOBBY_STT_KEY (sent as a bearer token).
+  A recogniser on another machine: REMOTE-SPEECH.md, next to the README.
+
+  A key for --stt-url goes in the environment variable LOBBY_STT_KEY (sent as a bearer token); a
+  --stt-module is given it too.
 `;
 
 // Standard output belongs to MCP in --stdio mode, so everything for people goes to stderr.
 /** @param {string} line */
-const log = (line) => void process.stderr.write(`${line}\n`);
+let log = (line) => void process.stderr.write(`${line}\n`);
+
+/** A page that keeps being refused must not fill the disk. */
+const MAX_LOG_BYTES = 256 * 1024;
+
+/** The helper runs the bridge without a window, so what the window would show goes to a file. @param {string} file */
+function logTo(file) {
+  writeFileSync(file, '', { mode: 0o600 });
+  let left = MAX_LOG_BYTES;
+  /** @param {string} line */
+  log = (line) => {
+    const text = `${new Date().toISOString()} ${line}\n`;
+    left -= Buffer.byteLength(text);
+    if (left < 0) return;
+    try {
+      appendFileSync(file, text);
+    } catch {
+      // The folder went away with the helper, or the disk is full: no reason to stop.
+    }
+  };
+  process.on('uncaughtExceptionMonitor', (err) => log(`The bridge failed: ${err.stack ?? err}`));
+}
 
 async function main() {
-  const { values } = parseArgs({
+  const { values, tokens } = parseArgs({
+    tokens: true,
     options: {
       port: { type: 'string' },
       origin: { type: 'string', multiple: true },
@@ -59,8 +101,13 @@ async function main() {
       pair: { type: 'boolean', default: false },
       'new-token': { type: 'boolean', default: false },
       'config-dir': { type: 'string' },
+      'link-helper': { type: 'boolean', default: false },
+      'unlink-helper': { type: 'boolean', default: false },
+      'helper-dir': { type: 'string' },
+      'from-helper': { type: 'string' },
       'stt-cmd': { type: 'string' },
       'stt-url': { type: 'string' },
+      'stt-module': { type: 'string' },
       'stt-model': { type: 'string' },
       'acp-agent': { type: 'string' },
       'acp-workspace': { type: 'string' },
@@ -70,6 +117,21 @@ async function main() {
   });
   if (values.help) return log(HELP);
 
+  const linking = values['link-helper'] || values['unlink-helper'];
+  if (linking || values['from-helper'] !== undefined) {
+    const own = values['link-helper'] ? '--link-helper' : values['unlink-helper'] ? '--unlink-helper' : '--from-helper';
+    for (const other of /** @type {const} */ (['stdio', 'pair', 'new-token', 'unlink-helper'])) {
+      if (values[other] && `--${other}` !== own) throw new Error(`${own} cannot be used together with --${other}`);
+    }
+    if (linking && values['from-helper'] !== undefined) throw new Error(`${own} cannot be used together with --from-helper`);
+  }
+  if (values['helper-dir'] !== undefined && !linking) throw new Error('--helper-dir goes with --link-helper or --unlink-helper');
+  if (values['unlink-helper']) {
+    const file = removeLink(values['helper-dir']);
+    return log(file ? `Unlinked: removed ${file}. The lobby page no longer starts the bridge.` : 'No bridge was linked to the helper.');
+  }
+  if (values['from-helper'] !== undefined) logTo(values['from-helper']);
+
   const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--port needs a number from 1 to 65535, got "${values.port}"`);
   const pages = (values.origin ?? DEFAULT_PAGES).map(parsePage);
@@ -78,7 +140,31 @@ async function main() {
   }
   const hosted = values['acp-agent'] === undefined ? undefined : resolveAgent(values['acp-agent']);
   const configDir = values['config-dir'] ?? defaultConfigDir();
+  if (values['link-helper']) return link();
   const token = loadToken(configDir, values['new-token']);
+
+  /** Everything is checked as if the bridge were started now: later nobody sees what it says. */
+  async function link() {
+    const module = values['stt-module'] === undefined ? undefined : await loadSpeechModule(values['stt-module']);
+    await createTranscriber({ cmd: values['stt-cmd'], url: values['stt-url'], module, model: values['stt-model'] }).close();
+    const args = bridgeArgs(process.argv.slice(2), tokens);
+    const script = fileURLToPath(import.meta.url);
+    const file = writeLink({ helperDir: values['helper-dir'], script, args, port, tokenFile: tokenFile(configDir) });
+    loadToken(configDir);
+    log(`Linked to the lobby helper: wrote ${file}`);
+    log('The helper will start the bridge with these options:');
+    for (const arg of args) log(`  ${arg}`);
+    log(`Pages that may connect: ${pages.map((p) => p.origin).join(', ')}`);
+    if (!values.origin) log('If your lobby is somewhere else, run this again with --origin and its address.');
+    if ((values['stt-url'] || values['stt-module']) && process.env.LOBBY_STT_KEY) {
+      log('LOBBY_STT_KEY is not written down. The helper passes it on only if it is set for your Windows user, for example with setx.');
+    }
+    const helper = installedHelperVersion(file);
+    if (helper !== null && helper < HELPER_VERSION) {
+      log(`The installed helper is version ${helper} and cannot do this yet: it needs version ${HELPER_VERSION}. Update it from the lobby page.`);
+    }
+    log('Turning the agent on in the lobby page now starts the bridge and pairs the page. No pairing link is needed.');
+  }
 
   const pairing = () => {
     log(`Pairing token: ${token}`);
@@ -90,6 +176,7 @@ async function main() {
   const transcriber = createTranscriber({
     cmd: values['stt-cmd'],
     url: values['stt-url'],
+    module: values['stt-module'] === undefined ? undefined : await loadSpeechModule(values['stt-module']),
     model: values['stt-model'],
     key: process.env.LOBBY_STT_KEY || undefined,
     log,
@@ -117,7 +204,8 @@ async function main() {
     log(`Its workspace: ${workspaceDir}`);
   }
   if (transcriber.about) log(transcriber.about);
-  pairing();
+  // Not into a file: the token is in it, and the helper gives it to the page itself.
+  if (values['from-helper'] === undefined) pairing();
 
   let stopping = false;
   const stop = () => {
@@ -127,6 +215,14 @@ async function main() {
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
+  if (values['from-helper'] !== undefined) {
+    // However the helper ends, killed included, Windows closes its end of the pipe. A signal would not do:
+    // on Windows it ends the bridge at once, with a recording or a running transcriber left behind.
+    process.stdin.on('end', stop);
+    process.stdin.on('close', stop);
+    process.stdin.on('error', stop);
+    process.stdin.resume();
+  }
   if (values.stdio) {
     // The agent that started us is gone when its end of the pipe closes.
     process.stdin.on('end', stop);
@@ -136,6 +232,10 @@ async function main() {
 }
 
 main().catch((err) => {
+  // An option that could not be read fails before the log is set up; the helper's player has no window to see it in.
+  const at = process.argv.indexOf('--from-helper');
+  const linking = process.argv.includes('--link-helper') || process.argv.includes('--unlink-helper');
+  if (at !== -1 && process.argv[at + 1] && !linking) logTo(process.argv[at + 1]);
   log(err instanceof Error ? err.message : String(err));
   process.exitCode = 1;
 });

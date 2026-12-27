@@ -36,6 +36,14 @@ it says otherwise, a point was read from the code.
 - A full `pnpm test` hung on 2026-12-27 during the build. Cause found the same day with the Node inspector: two stores
   answered each other's `world_hello` for ever in `worldStore.test.ts`. The store now takes one hello per channel, and
   the hang has not been seen since. A vitest worker at 100 % CPU for minutes means a loop of that kind, not slowness.
+- **The friend's dynamic bodies are simulated here too, since 2026-12-27** (`predictable`, `reconcile`, `readPredicted`
+  and `claimTouch` in `worldRuntime.ts`; rules in `protocol/world.md` §2, §3 and §6). Before, they were kinematic and played
+  back 100 ms late, which the guest felt as delay on everything the host's agent had spawned. Only the unit tests have
+  run it, with packets that arrive at once: unverified on two real machines, under real latency, and for stacks of
+  bodies with mixed owners. Known weak points: a hit on a body within 300 ms of losing it is mostly undone by its
+  owner's packets; with nearly equal speeds both sides or neither may report the `contact`. For this, `setPose` of
+  `simple` puts a moving dynamic body a part of a substep ahead of the pose given, so that `readBody` shows that pose;
+  the runtime therefore calls `setVelocity` before `setPose`.
 - **Assets (`web/src/world/assets/`), traps:**
   - Two tabs of one origin share IndexedDB, so a 2-tab test shows no transfer at all unless one tab gets a database of its
     own (wrap `IDBFactory.prototype.open` in an init script). They also share the "agent on" setting: a tab that is
@@ -45,6 +53,18 @@ it says otherwise, a point was read from the code.
   - three.js add-ons are excluded from the `three` chunk in `vite.config.ts`, or the GLTFLoader would be downloaded by
     everybody. After touching it, look for `modelLoader-*.js` in the build output.
   - WebGL ignores `flipY` for an `ImageBitmap`; it has to be turned over when it is made.
+- **Bridge started by the helper (`world/helperBridge.ts`), traps:**
+  - `bridge` in `desktop-agent.ps1` was written without Windows. `tools/desktop-agent/TESTING-bridge.md` was carried out once
+    (2026-12-27, Windows 11, Windows PowerShell 5.1, steps 1 to 9; reported from that PC). PowerShell 7, an installed
+    helper and a real page are unchecked. Run the checklist again after changing that part.
+  - `quit` ends the bridge along with the helper. A tab whose agent was taken over by another tab therefore disconnects
+    without `quit`, or it would take the other tab's bridge away. The helper serves one page at a time; others wait.
+  - The page keeps the helper by a stored flag (`vr-lobby.ai.fromHelper`), not by whether the bridge answers: after a reload
+    the bridge does, and would vanish 2 minutes later with the helper.
+  - A bridge that runs but refuses the page must count as a failure, not as a reason to ask again: the helper answers at
+    once, so that would loop without a pause.
+  - The quoting of arguments exists twice: `ConvertTo-WinArgument` in the script and `tools/lobby-bridge/test/winArgument.js`.
+  - In Playwright, `vrlobby-helper://` can be caught by wrapping the `src` setter of `HTMLIFrameElement`.
 - **Agent sessions and the conversation (added 2026-12-27)**, design in `docs/AGENT-WORLD.md` §9:
   - The bridge owns both: ids (`a1`, …), names, who took a request, and the chat log (200 lines, in memory). A restart
     of the bridge starts again at `a1` with an empty log, so an id the page remembers can then mean another session.

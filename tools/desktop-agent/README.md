@@ -6,7 +6,8 @@ A web page cannot move your mouse. To let you click and scroll the window or mon
 sharing from inside the lobby, a small helper runs on the **Windows PC whose desktop is being
 shared**. The page sends it pointer events over a WebSocket on `localhost`; it injects them as
 real mouse input with `SendInput`. The helper is installed once and paired with the web page; the page starts it when you share a
-screen and it stops by itself afterwards, so nothing runs between sessions. Only your own screen can be controlled; a friend's screen is view-only.
+screen and it stops by itself afterwards, so nothing runs between sessions. It also serves the [game shelf](#game-shelf)
+and can start [the lobby bridge of your AI agent](#the-lobby-bridge-of-your-ai-agent). Only your own screen can be controlled; a friend's screen is view-only.
 
 ## One-time setup (recommended)
 
@@ -33,11 +34,11 @@ What the setup does, for the current Windows user only (no administrator rights)
 - records the address it may later update itself from (see [Updating](#updating))
 - pairs it with the site the installer was downloaded from: that exact origin may connect
   without a token. A browser always reports a page's true origin to the helper, so other
-  websites cannot connect. The page connects only while you are sharing a screen or have the
-  game shelf on.
+  websites cannot connect. The page connects only while you are sharing a screen, have the
+  game shelf on, or have your AI agent on without a bridge you started yourself.
 - adds nothing to Windows startup
 
-The helper stops as soon as you click **Stop Sharing** (and the game shelf is off). If the page just goes away (closed,
+The helper stops as soon as you click **Stop Sharing** (and the game shelf is off, and your AI agent does not use its bridge). If the page just goes away (closed,
 reloaded, live update) it waits about 2 minutes for it to reconnect and then stops. If it is
 started and no page connects, it stops after 10 minutes.
 
@@ -89,8 +90,9 @@ idle page load) and stops when you stop sharing.
 | `-RemoveOnExit` | With `-ExitAfterIdle`: also delete the installed copy when stopping (not used by the setup) |
 | `-UpdateUrl <address>` | Where the installed copy updates itself from (filled in by the setup) |
 | `-ProgramsFile <path>` | Where added programs are remembered, instead of `%LOCALAPPDATA%\VRLobbyHelper\programs.json` |
+| `-BridgeFile <path>` | Where the link to the lobby bridge is, instead of `%LOCALAPPDATA%\VRLobbyHelper\bridge.json`. `bridge.log` is beside it |
 | `-SteamPath "D:\Steam"` | Steam's folder, when it is not where the registry says |
-| `-DryRun` | Log what would be injected (and which game would be started) without doing it |
+| `-DryRun` | Log what would be injected (and which game or bridge would be started) without doing it |
 
 ## Using it
 
@@ -166,6 +168,64 @@ game is closed. It never opens the microphone itself.
 - If the helper stops while a game is running, the lobby's voice comes back after about 20 seconds,
   since nothing would notice the game closing.
 
+## The lobby bridge of your AI agent
+
+> **Built on 2026-12-27.** Its start, quoting, stop and refusals were run on one Windows 11 PC with Windows PowerShell 5.1 on 2026-12-27, by [the checklist](TESTING-bridge.md) on ports and in a folder of its own (reported from there). Not run with PowerShell 7, and not yet as an installed helper with a real lobby page in a browser.
+> The page and the bridge were tested with a stand-in for the helper.
+
+With helper version 7 or later you link the [lobby bridge](../lobby-bridge/README.md) once, and turning your AI agent on in the
+page starts it. On this PC, in the bridge's folder:
+
+```powershell
+node bin/lobby-bridge.js --link-helper --origin https://<owner>.github.io/vr-lobby/
+```
+
+with whatever other options the bridge should run with. An older helper needs [the usual update](#updating) first; the page
+says so and offers it.
+
+- **The link** is the file `bridge.json` in `%LOCALAPPDATA%\VRLobbyHelper`: the full paths of Node and of `lobby-bridge.js`,
+  the options, the folder they were given in, the port, and where the bridge keeps its pairing token (not the token itself).
+  `--unlink-helper` removes it.
+- **Before it starts anything**, the helper checks the file: full paths on a drive of this PC that exist, a program named
+  `node.exe` or `node`, a script named `lobby-bridge.js`, a port from 1024 to 65535, options that are text and of sane size.
+  A file that fails is reported to the page, never run.
+- **It starts** Node directly, without a shell and without a window. What the bridge's window would show goes to
+  `bridge.log` beside the link, at most 256 KB and new at every start, without the token.
+- If something answers on the bridge's port already, for example a bridge you started by hand, no other is started, and
+  the helper never stops it.
+- **It stops** the bridge it started when you turn the agent off, and whenever it stops itself: at the end of the
+  session, before restarting for an update, and with Ctrl+C. If the helper is killed, the bridge notices that its input
+  was closed and ends too. A helper run by hand without `-ExitAfterIdle` keeps the bridge until you turn the agent
+  off or close the helper.
+
+**What the page can do with it.** It can say "start the linked bridge" and "stop it", nothing else. It never learns the command.
+On success it gets the bridge's address and its pairing token, over the connection the helper has already accepted: from the
+paired origin, or from another allowed one that presented the helper's token. Such a page can already move and click your
+mouse, so little is added by what the token opens: changing the
+room, and speaking to an agent that listens there. The bridge still checks origin and token itself.
+
+**What that rests on.**
+
+- A program running as you can change the link file, as it can change the helper itself.
+- **The helper updates itself from the site**, so whoever can publish to that site could already change what it does on your
+  PC, and that now includes this. See [Updating](#updating) for turning it off.
+- Sites under the same `<owner>.github.io` share the paired origin. They could ask for the bridge, just as they could use
+  the mouse. Someone in that position could also send requests to an agent that is listening.
+- The link and the token have the permissions of your profile folders, which other ordinary users cannot read.
+
+**Messages**, as JSON text over the page's WebSocket:
+
+| Direction | Message |
+|---|---|
+| Helper → page | `hello` has `bridge: true` when a link file is there |
+| Page → helper | `{ "t": "bridge", "on": true }` or `{ "t": "bridge", "on": false }`. Any other field is ignored |
+| Helper → page | `{ "t": "bridge", "on", "ok", "running", "started", "url", "token", "message" }`. One answer to each request, up to about 15 s later; a second `on` while the bridge is starting is answered together with the first, and `off` cancels an `on` that waits |
+
+`on` repeats what was asked. `running`: something answers on the port. `started`: it is the helper's own bridge, so it ends with the
+helper. `url` is `ws://127.0.0.1:<port>/page`; it and `token` are empty unless `ok`. `message` says what is wrong, without any
+path. In the answer to `off`, `running` and `started` are always false and say nothing about a bridge started by hand. With
+`-DryRun`, `ok` is true and `running` false: nothing was started.
+
 ## How the pointer is mapped
 
 - **Shared window:** Chrome labels a window capture with its native window handle; the agent
@@ -179,6 +239,7 @@ game is closed. It never opens the microphone itself.
 - Listens on `localhost` only; nothing on your network can reach it.
 - The paired `-TrustedOrigin` may connect without a token (note: HTTP `Origin` has no path, so sibling sites on the same `<owner>.github.io` origin share that origin); any other allowed origin must present the token.
 - Releases any held mouse button when the page disconnects or stops sharing.
+- The lobby bridge: [what the page can do with it, and what that rests on](#the-lobby-bridge-of-your-ai-agent).
 - Only your own page talks to the agent; your friend's clicks are never sent to your PC.
 - **Chrome 147+ Local Network Access (LNA):** Connecting `ws://localhost:47800` from HTTPS GitHub Pages triggers a client-side LNA permission prompt in Chrome — approve it on the 2D monitor (it may be hidden in single-window VR view).
 - **Window focus (`SetForegroundWindow`):** Windows restricts background processes from forcing a window to the foreground; if the shared window is occluded behind Chrome, clicks may fail to focus it — keep the shared window visible/unoccluded (or share the monitor).

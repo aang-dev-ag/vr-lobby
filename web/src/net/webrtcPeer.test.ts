@@ -79,10 +79,81 @@ async function makeHost() {
   return { ...made, pc, world: channel('world'), state: channel('world-state') };
 }
 
+interface FakeTransceiver {
+  mid: string | null;
+  direction: string;
+  sender: { getParameters: () => object; setParameters: () => Promise<void> };
+  receiver: { track: { kind: string } };
+}
+
+/** Tracks which transceivers an offer of ours has carried, and the signaling state. */
+class MediaPeerConnection extends FakePeerConnection {
+  transceivers: FakeTransceiver[] = [];
+  localDescription: { type: string; sdp: string } | null = null;
+  override addTransceiver(_track?: unknown, init?: { direction?: string }) {
+    const tr: FakeTransceiver = {
+      mid: null,
+      direction: init?.direction ?? 'sendrecv',
+      sender: { getParameters: () => ({}), setParameters: async () => {} },
+      receiver: { track: { kind: 'video' } },
+    };
+    this.transceivers.push(tr);
+    return tr;
+  }
+  override getTransceivers() {
+    return this.transceivers as never[];
+  }
+  async createAnswer() {
+    return { type: 'answer', sdp: 'a' };
+  }
+  override async setLocalDescription(desc?: { type: string; sdp: string }) {
+    if (!desc) return;
+    this.localDescription = desc;
+    if (desc.type === 'offer') {
+      this.transceivers.forEach((t, i) => (t.mid ??= String(i)));
+      this.signalingState = 'have-local-offer';
+    } else this.signalingState = 'stable';
+  }
+  async setRemoteDescription(desc: { type: string }) {
+    this.signalingState = desc.type === 'offer' ? 'have-remote-offer' : 'stable';
+  }
+}
+
 const STATE = { peer_id: 1, seq: 4, bodies: [] };
 
 beforeEach(() => vi.stubGlobal('RTCPeerConnection', FakePeerConnection));
 afterEach(() => vi.unstubAllGlobals());
+
+describe('a screen shared before the friend (re)connects', () => {
+  beforeEach(() => {
+    vi.stubGlobal('RTCPeerConnection', MediaPeerConnection);
+    vi.stubGlobal('MediaStream', class {});
+    vi.stubGlobal('RTCRtpReceiver', {});
+  });
+
+  function makeSharingGuest() {
+    const sent: { type: string; sdp_type?: string }[] = [];
+    const signaling = { send: async (m: { type: string }) => void sent.push(m) } as unknown as SignalingTransport;
+    const peer = new WebRTCPeer({ role: 'guest', peerId: 1, displayName: 'G', signaling, callbacks: {} });
+    return { peer, sent };
+  }
+
+  it('is offered by the guest once the host’s offer is answered', async () => {
+    const { peer, sent } = makeSharingGuest();
+    await peer.setScreenShareTrack({ kind: 'video', getSettings: () => ({}) } as unknown as MediaStreamTrack);
+    await peer.handleSignalingMessage({ type: 'sdp', sdp_type: 'offer', sdp: 'o' });
+    expect(sent.map((m) => m.sdp_type)).toEqual(['answer', 'offer']);
+    // Carried now: the host's answer starts nothing more.
+    await peer.handleSignalingMessage({ type: 'sdp', sdp_type: 'answer', sdp: 'a' });
+    expect(sent).toHaveLength(2);
+  });
+
+  it('adds no offer when nothing is shared', async () => {
+    const { peer, sent } = makeSharingGuest();
+    await peer.handleSignalingMessage({ type: 'sdp', sdp_type: 'offer', sdp: 'o' });
+    expect(sent.map((m) => m.sdp_type)).toEqual(['answer']);
+  });
+});
 
 describe('world channels', () => {
   it('are opened by the host next to the others', async () => {

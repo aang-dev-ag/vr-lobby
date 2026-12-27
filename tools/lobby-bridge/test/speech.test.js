@@ -9,7 +9,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { WebSocket } from 'ws';
 import { startBridge } from '../src/bridge.js';
-import { cleanTranscript, createTranscriber, parseCommand, readSpeechWav } from '../src/transcribe.js';
+import { startRelay } from '../src/relay.js';
+import { cleanTranscript, createTranscriber, loadSpeechModule, parseCommand, readSpeechWav } from '../src/transcribe.js';
 
 const NODE = JSON.stringify(process.execPath).replaceAll('\\\\', '\\');
 const scripts = mkdtempSync(join(tmpdir(), 'stt-scripts-'));
@@ -83,8 +84,10 @@ test('a command or address that cannot work is refused at start-up', () => {
     [{ cmd: 'x' }, /needs \{file\}/],
     [{ cmd: '{file} x' }, /start with the program/],
     [{ cmd: 'x "{file}' }, /never closed/],
-    [{ cmd: 'x {file}', url: 'http://127.0.0.1/' }, /not both/],
+    [{ cmd: 'x {file}', url: 'http://127.0.0.1/' }, /only one of/],
     [{ cmd: 'x {file}', model: 'm' }, /goes with --stt-url/],
+    [{ cmd: 'x {file}', module: { path: 'm.js', transcribe: () => '' } }, /only one of/],
+    [{ url: 'http://127.0.0.1/', module: { path: 'm.js', transcribe: () => '' } }, /only one of/],
     [{ url: 'localhost' }, /needs an address/],
     [{ url: 'file:///etc/passwd' }, /http/],
     [{ url: 'http://me:pw@127.0.0.1/' }, /LOBBY_STT_KEY/],
@@ -246,6 +249,96 @@ test('--stt-url: refusals, redirects, nonsense and silence are failures, not tra
   await fails(createTranscriber({ url: 'http://127.0.0.1:1/' }).transcribe(wav(10)), 'stt_failed');
 });
 
+/** A module written here, as `--stt-module` would name it. @param {string} body */
+const plugin = (body, ext = 'mjs') => {
+  const path = join(scripts, `plugin ${++made}.${ext}`);
+  writeFileSync(path, body);
+  return path;
+};
+
+test('--stt-module: gets the recording, the key and the model, and answers with a string or { text }', async () => {
+  /** @type {string[]} */
+  const logged = [];
+  const module = await loadSpeechModule(
+    plugin(`export default async (wav, { signal, key, model, log }) => {
+      log('connecting');
+      return { text: ['heard', wav.length, wav.toString('latin1', 0, 4), key, model, signal.aborted].join(' ') };
+    };`),
+  );
+  const t = createTranscriber({ module, model: 'base', key: 'secret-key', log: (l) => logged.push(l) });
+  assert.equal(await t.transcribe(wav(100)), 'heard 244 RIFF secret-key base false');
+  assert.deepEqual(logged, ['Speech module says: connecting']);
+  assert.match(String(t.about), /plugin \d+\.mjs/);
+  assert.equal([...logged, t.about].join().includes('secret-key'), false);
+  assert.deepEqual(leftOver(), []);
+  const old = createTranscriber({ module: await loadSpeechModule(plugin("module.exports = () => ' a red ball\\n';", 'cjs')) });
+  assert.equal(await old.transcribe(wav()), 'a red ball');
+});
+
+test('--stt-module: a file that is missing, broken or exports no function is refused at start-up', async () => {
+  await assert.rejects(loadSpeechModule(join(scripts, 'no such.mjs')), /could not load/);
+  await assert.rejects(loadSpeechModule(plugin('export default (')), /could not load/);
+  await assert.rejects(loadSpeechModule(plugin('export const transcribe = () => "x";')), /export a function as its default/);
+  await assert.rejects(loadSpeechModule(''), /needs the name/);
+});
+
+test('--stt-module: a failure, nonsense and silence are told apart, and one that hangs does not hold up the next', async () => {
+  /** @type {string[]} */
+  const logged = [];
+  const log = (/** @type {string} */ l) => void logged.push(l);
+  /** @param {import('../src/transcribe.js').SpeechModuleFn} transcribe @param {number} [timeoutMs] */
+  const using = (transcribe, timeoutMs) => createTranscriber({ module: { path: 'x', transcribe }, log, timeoutMs });
+  await fails(using(() => { throw new Error('no route to the other machine'); }).transcribe(wav()), 'stt_failed');
+  await fails(using(/** @type {any} */ (() => 7)).transcribe(wav()), 'stt_failed');
+  await fails(using(/** @type {any} */ (() => null)).transcribe(wav()), 'stt_failed');
+  await fails(using(() => '[BLANK_AUDIO]').transcribe(wav()), 'stt_empty');
+  assert.match(logged.join('\n'), /no route to the other machine\n.*without a text/);
+
+  let calls = 0;
+  /** @type {AbortSignal | undefined} */
+  let seen;
+  const t = using((_wav, { signal }) => ((seen = signal), ++calls === 1 ? new Promise(() => {}) : 'second'), 100);
+  const first = fails(t.transcribe(wav()), 'stt_timeout');
+  assert.equal(await t.transcribe(wav()), 'second');
+  await first;
+  assert.equal(calls, 2);
+
+  const stopped = using((_wav, { signal }) => ((seen = signal), new Promise(() => {})));
+  const result = fails(stopped.transcribe(wav()), 'stt_failed');
+  await new Promise((r) => setTimeout(r, 20));
+  await stopped.close();
+  await result;
+  assert.equal(seen?.aborted, true);
+});
+
+test('the relay: a bridge elsewhere has its recording written down by a program here, with the key', async () => {
+  const relayed = createTranscriber({ cmd: fake("const n = fs.statSync(args[0]).size; console.log(n === 46 ? '[BLANK_AUDIO]' : 'heard ' + n)") });
+  const relay = await startRelay({ host: '127.0.0.1', port: 0, transcriber: relayed, key: 'secret-key' });
+  cleanups.push(() => relay.close());
+  const url = `http://127.0.0.1:${relay.port}/inference`;
+  /** @type {string[]} */
+  const logged = [];
+  const log = (/** @type {string} */ l) => void logged.push(l);
+  assert.equal(await createTranscriber({ url, key: 'secret-key', log }).transcribe(wav(100)), 'heard 244');
+  await fails(createTranscriber({ url, key: 'secret-key', log }).transcribe(wav(1)), 'stt_empty');
+  await fails(createTranscriber({ url, key: 'wrong', log }).transcribe(wav(100)), 'stt_failed');
+  await fails(createTranscriber({ url, log }).transcribe(wav(100)), 'stt_failed');
+  assert.match(logged.join('\n'), /401\n.*401/);
+  assert.equal(logged.join().includes('secret-key'), false);
+  const post = (/** @type {RequestInit} */ init) => fetch(url, { method: 'POST', headers: { Authorization: 'Bearer secret-key' }, ...init });
+  const form = new FormData();
+  form.set('file', new Blob(['MZ evil']), 'speech.wav');
+  assert.deepEqual([(await fetch(url)).status, (await post({ body: 'hello' })).status, (await post({ body: form })).status], [405, 400, 400]);
+  assert.equal((await post({ body: Buffer.alloc(3 * 1024 * 1024) })).status, 413);
+  assert.deepEqual(leftOver(), []);
+});
+
+test('the relay: listens beyond this machine only with a key, and only with a program', async () => {
+  const cmd = fake("console.log('x')");
+  await assert.rejects(startRelay({ host: '0.0.0.0', port: 0, transcriber: createTranscriber({ cmd }) }), /LOBBY_STT_KEY/);
+  await assert.rejects(startRelay({ host: '127.0.0.1', port: 0, transcriber: createTranscriber() }), /needs --stt-cmd/);
+});
+
 const ORIGIN = 'http://localhost:5173';
 
 /** @param {import('../src/transcribe.js').Transcriber} [transcriber] */
@@ -286,7 +379,7 @@ test('without a transcriber the player is told what to set up, and the agent hea
   send({ event: 'speech', audio_b64: wav(), peer_id: 0, at_ms: 7 });
   const { error } = await transcript();
   assert.equal(error.code, 'stt_not_configured');
-  assert.match(error.message, /--stt-cmd or --stt-url/);
+  assert.match(error.message, /--stt-cmd, --stt-url or --stt-module/);
   assert.equal(JSON.parse((await call('lobby_next_request', { timeout_s: 0 })).content[0].text).request, null);
 });
 

@@ -61,6 +61,9 @@ export function defaultConfigDir() {
   return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'vr-lobby-bridge');
 }
 
+/** The file in `dir` that holds the pairing token. @param {string} dir */
+export const tokenFile = (dir) => join(dir, 'token');
+
 /**
  * The pairing token: read from `dir`, or made on the first run (and again with `renew`).
  * @param {string} dir
@@ -68,7 +71,7 @@ export function defaultConfigDir() {
  * @returns {string}
  */
 export function loadToken(dir, renew = false) {
-  const file = join(dir, 'token');
+  const file = tokenFile(dir);
   if (!renew) {
     try {
       const token = readFileSync(file, 'utf8').trim();

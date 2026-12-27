@@ -127,10 +127,12 @@ whose world stays sends `world_join` and its entities; the other swaps its world
 then **neither side sends changes**: they are applied locally, and on the side that joins they are replaced
 together with the rest. Two worlds that grew apart are not merged, because nobody could predict the result.
 
-**Who simulates what.** Two engines would drift apart, so each body is simulated by one side, its `owner`:
-at first the side that spawned it. The owner streams its poses. The other side plays them back about 100 ms
-late and gives the body to its own engine as a kinematic one, so that its own bodies still collide with it.
-Ownership moves when a player grabs a thing, when a side's body hits a resting one of the other side, when a
+**Who simulates what.** Two engines would drift apart, so one side decides where each body is, its `owner`:
+at first the side that spawned it. The owner streams its poses. The other side simulates a `dynamic` body too
+when it runs the same engine, so that the body moves there without delay, and corrects its copy with every
+pose received. What is in the friend's hand, what a script moves, and everything on a side without the engine
+is played back about 100 ms late, as a kinematic body that this side's bodies still collide with.
+Ownership moves when a player grabs a thing, when a side's body hits a resting or slower one of the other side, when a
 side's agent moves the other side's body or its script drives it, and when the friend's page cannot run the room's engine. Each
 transfer has a `seq` per entity; the higher wins, then the host. **When the friend leaves**, the side that
 remains owns everything and simulates on from the last poses, so nothing freezes in mid-air.
@@ -149,8 +151,10 @@ empty and closes the connection, so that the reconnect brings the friend's world
 
 - What two changes mean *together*. If one side removes a `shape` while the other adds a `body`, both end up
   with a body without a shape. It is stored, and not simulated until it has a shape again.
-- Poses. They are close, not identical: they are rounded for the wire, and seen about 100 ms late.
-- The spin of a body whose owner changes. Packets carry no angular velocity, so it starts from zero.
+- Poses. They are close, not identical: they are rounded for the wire, and seen late by the time a packet
+  takes, or about 100 ms more where they are played back.
+- Spin. Packets carry no angular velocity. A body simulated on both sides keeps the spin it has on each, also
+  when its owner changes. One that was played back starts from zero.
 - Where a thing that is not `dynamic` was put down, if the last packets are lost.
 - Events. They are reports, in the order of their sender, and settle nothing.
 - What the losing side of a join changed before the join.
@@ -307,6 +311,13 @@ through the same `WorldStore` calls a scene interaction uses. One validator ther
 - One page at a time: a second one replaces the first, which must not reconnect by itself, or the two would
   fight for ever.
 
+**Started by the helper.** On Windows the player can link the bridge to the [desktop helper](../tools/desktop-agent/README.md#the-lobby-bridge-of-your-ai-agent)
+once, on the PC (`lobby-bridge --link-helper`). Turning the agent on then has the helper start the bridge, without a window,
+and hand the page its address and token, so nothing has to be copied. The helper is kept while such a bridge is in use, and the
+bridge ends with it: the helper holds the other end of the bridge's standard input, which closes however the helper ends.
+A pairing entered by hand comes first, and a bridge started by hand is never stopped. The decisions of the page are in
+`web/src/world/helperBridge.ts`. *Built on 2026-12-27. Its start, quoting, stop and refusals were run on one Windows 11 PC with Windows PowerShell 5.1 on 2026-12-27, by [the checklist](../tools/desktop-agent/TESTING-bridge.md) on ports and in a folder of its own (reported from there). Not run with PowerShell 7, and not yet as an installed helper with a real lobby page in a browser.*
+
 **Requests.** What a player types or says goes to their own agent only, with their `peer_id`, the time, and, if known,
 what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. The bridge cannot start a
 turn of an agent that connects like this. It can of one it hosts itself over ACP (`--acp-agent`), which gets requests as
@@ -336,8 +347,9 @@ written down, and the text becomes a request like a typed one, marked `spoken: t
   is told that the player is muted. The recording is made from a copy of the microphone track, so it also works for a
   player who has muted themselves. The voice comes back on release, before anything is sent.
 - **Transcription is pluggable, and nothing is built in.** `--stt-cmd` runs a program on this computer; `--stt-url`
-  posts the recording to a server. A model in the page would have cost every visitor a large download, and a fixed
-  service would have sent voices to a third party by default. With neither option the page says that speech is not set
+  posts the recording to a server; `--stt-module` hands it to a JavaScript file of the player's own, for any other
+  protocol. `stt-relay` puts a program on another machine behind the address `--stt-url` takes. A model in the page would have cost every visitor a large download, and a fixed
+  service would have sent voices to a third party by default. With none of these options the page says that speech is not set
   up.
 - **Audio stays on the PC with `--stt-cmd`**, as long as the program does not send it on, and with a `--stt-url` on this computer. With any other address the voice
   goes there, which the bridge says when it starts.
@@ -374,6 +386,7 @@ The friend is not told that a picture was taken. It shows what the player sees a
 | Web pages → bridge | `/page` needs an allowed `Origin` and the pairing token. `/mcp` and `/api/` refuse every request that has an `Origin`. A `Host` that is not loopback is refused everywhere (DNS rebinding) |
 | Local programs → bridge | `/api/` needs the pairing token. **`/mcp` needs nothing**: any program on the PC can use it while the bridge runs |
 | A link somebody else made → my page | A pairing is accepted only for an address on this computer, as whoever runs the bridge controls the room. The token is in the fragment, which browsers do not send to the server |
+| My page → helper → bridge | The page can say "start the linked bridge" or "stop it". What is started is in a file that only local programs write, and is checked before use; the page never learns it. The token goes only to a page the helper has accepted, which can already use the mouse. Not covered: other sites on the paired origin (the same `<owner>.github.io`), and whoever can publish the lobby's site, from which the helper updates itself. Both could already control the PC through the helper; they can now also start the bridge and speak to a listening agent |
 | Agent → player's PC | The bridge can read one kind of file: an asset by path, bounded as in §9. It writes only its token and temporary recordings, and starts only the transcriber the player named. It has no tool for the desktop or the page itself. What the agent can do *besides* is set by the agent's own permissions |
 | Agent's script → page | The sandbox of §8 and a check of every message. A script never crosses to the friend |
 | Room → agent | A screenshot goes to the agent, and with it to whoever runs the agent's model. Shared screens are blanked. The friend's avatar and name can be in it |
@@ -405,6 +418,7 @@ plain HTTP:
 |---|---|---|
 | Phases 1 and 2 | Pairing, a ball falling and resting at the same place on both pages, the live swap to `rapier`, drag and throw, a typed request, captions, a grab in emulated VR, reloads of either side, a live update with objects in flight. The bridge also with a real MCP SDK client and a fake page | |
 | Assets | Upload of a generated GLB, PNG and WAV; transfer to the other page, with exactly the files' bytes crossing and nothing before an entity needed them; model and texture in screenshots; the cache reused after a reload; a live update in mid-transfer; GPU memory back to its start after a clear | Models from real authoring tools; JPEG, WebP, MP3 and OGG in a browser; transparent textures; what a sound is like to hear |
+| Started by the helper | With a stand-in for the helper, written in Node, that starts the real bridge from a real link: paired without a link, an op, reload, live update, the helper restarting for an update, a crashed bridge, a second tab, off; nothing linked, an old helper, a wrong `--origin`, Node missing; no contact for a player who never used the helper | The helper itself was run separately, on one Windows 11 PC with Windows PowerShell 5.1, by the [checklist](../tools/desktop-agent/TESTING-bridge.md): start in 0.8 s, quoting, every way of stopping, a hand-started bridge left alone, damaged links refused. Not checked: PowerShell 7; an installed helper with a real page; the browser's prompt for the helper's link |
 | Rule sets | A label changed by a table on both pages 54 to 152 ms after the `enter`, at frames of about 100 ms; a script's motion on both pages; an endless loop stopped after about 2.5 s; the Stop button; a live update. The sandbox as in §8 | Browsers other than Chromium |
 | Speech | With a stand-in for the transcriber: every hold arrived as a spoken request; an analyser on the friend's page read exactly 0 during each hold and normal levels before and after, for the button, the V key and the emulated VR button; muted; the 30 s limit; no recording left over | A real speech model; real controllers; tracked hands; touch; a `--stt-url` other than a local stub |
 | Screenshots | With a magenta test picture on both screens, no magenta pixel in any of the three views, in flat mode and emulated VR | Screens drawn as XR composition layers, except in a unit test, as the emulator has none; what a picture costs on a real GPU |

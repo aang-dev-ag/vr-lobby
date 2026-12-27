@@ -201,6 +201,14 @@ Offset  Size  Field           Type        Encoding
   through `world_update`.
 - When a body comes to rest, send it a few more times with `sleeping` set (any one packet may be lost),
   then leave it out while it stays there.
+- A receiver that simulates the body as well (§3) corrects its copy with each state. There is no time in a
+  packet and none is estimated: set to a state, the copy is as far behind as the packet took, and both engines
+  make the same motion from there. The web client moves the copy a quarter of the way to the pose received, or
+  all the way if it is more than 0.75 m off, and gives it the `linvel` received. It keeps the copy's own spin.
+  A state with `sleeping` is where the body rests: the copy is put there, at rest, and put back if it moves
+  away, until a state without `sleeping` comes or this side takes the body over.
+- A receiver that does not simulate the body shows it at the poses received, a little late (the web client:
+  100 ms), so that there is usually a next pose to move to.
 
 ## 3. Ownership
 
@@ -219,14 +227,25 @@ A side takes an entity over when
   after the claim: do not take back in this way what the other side claimed or moved in the last 250 ms;
 - a local change moves or launches a `dynamic` body that the other side owns: otherwise the owner's next
   packet would put it back;
-- a moving body of its own hits a `dynamic` body of the other side that is at rest and not being held, so
-  that the hit takes effect at once;
+- a moving body of its own, or one its player holds or one of its rule sets moves, touches a `dynamic` body
+  of the other side that is not being held, so that the hit takes effect at once. If this side simulates
+  that body as well (below), one of three must hold: that body is at rest; or this side's body is held or
+  moved by a rule set; or it was the faster of the two. And the other side must not have taken that body
+  from this side in the last 300 ms, unless this side's player holds the body that hit. If this side does
+  not simulate it, that body must be at rest;
 - the other side's hello did not list the room's engine: then all of its `dynamic` bodies, except one its
   player holds until that is released.
 
 These are what the web client does, and a client should do the same; the rules for `seq` above hold
-whatever the reason. To the engine of the side that does not own it, a body is one that is moved from
-outside: kinematic, at the pose received.
+whatever the reason.
+
+**The side that does not own a body.** If both sides run the room's engine, it simulates a `dynamic` body
+of the other side as well, unless that body is in the other player's hand. The body is dynamic in its engine
+too, and the states received correct it (§2). It never sends states for it. When this side takes such a body
+over, the body goes on from its state in this engine, and when the other side takes one of this side's, it
+stays in the engine as it is. Any other body of the other side is, to this engine, one that is moved from
+outside: kinematic, at the pose received. That holds for a body in the other player's hand, a `kinematic`
+body, the engine `none`, and a side without the room's engine.
 
 ## 4. Joining
 
@@ -336,7 +355,9 @@ below have a fixed meaning; a rule set can use any other name (§8).
 - Touching the floor is not reported.
 - **One side reports each pair:** if one owner has both, that owner. If one of the two is `dynamic` and the
   other is not, the owner of the dynamic one. Otherwise peer 0. A side that takes a body over because its
-  own hit it (§3) reports that contact.
+  own hit it (§3) reports that contact. The other side's engine may notice the same hit (§3). It does not
+  report it if the body that hit, the other side's, was the faster of the two, and its own body is neither
+  held nor moved by a rule set.
 - `leave` is also sent when one of the two is removed while they overlap (`other` or `id` then names an
   entity that is gone), but not when a `world_reset` empties the room.
 - `contact` is sent to the peer at most 60 times a second; the rest are dropped. `enter` and `leave` are

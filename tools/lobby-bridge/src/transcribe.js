@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { MAX_REQUEST_CHARS } from './protocol.js';
 
 /**
- * Turns what the player says into text, with a program on this PC (`--stt-cmd`) or a server
- * (`--stt-url`). A recording is held in memory; only the program needs a file, which is readable by
+ * Turns what the player says into text, with a program on this PC (`--stt-cmd`), a server
+ * (`--stt-url`) or a module of the player's own that speaks any other protocol (`--stt-module`). A
+ * recording is held in memory; only the program needs a file, which is readable by
  * this user alone and deleted as soon as the program is done with it.
  */
 
@@ -24,7 +26,7 @@ const MAX_OUTPUT_BYTES = 256 * 1024;
 const MAX_LOG_CHARS = 2000;
 
 const NOT_CONFIGURED =
-  'Speech is not set up. Start the lobby bridge with --stt-cmd or --stt-url (see --help); until then, type to your agent.';
+  'Speech is not set up. Start the lobby bridge with --stt-cmd, --stt-url or --stt-module (see --help); until then, type to your agent.';
 
 /**
  * `message` is shown to the player. `code`: `stt_not_configured`, `stt_failed`, `stt_timeout`,
@@ -228,6 +230,62 @@ function serverBackend(url, model, key) {
   };
 }
 
+/**
+ * What `--stt-module` names: a function that gets the recording (16 kHz mono 16-bit WAV, with its header)
+ * and answers with what was said, as a string or as `{ text }`. How it gets there is its own business.
+ * `signal` aborts when the time is up or the bridge stops; `key` is `LOBBY_STT_KEY` and `model` is
+ * `--stt-model`, if given; `log` writes a line to the bridge's window.
+ * @typedef {{ signal: AbortSignal, key?: string, model?: string, log: (line: string) => void }} SpeechModuleContext
+ * @typedef {(wav: Buffer, context: SpeechModuleContext) => string | { text: string } | Promise<string | { text: string }>} SpeechModuleFn
+ * @typedef {{ path: string, transcribe: SpeechModuleFn }} SpeechModule
+ */
+
+/**
+ * Loads the module behind `--stt-module`, at start-up. It runs inside the bridge, with all the bridge may do.
+ * @param {string} file
+ * @returns {Promise<SpeechModule>}
+ */
+export async function loadSpeechModule(file) {
+  if (!file) throw new Error('--stt-module needs the name of a JavaScript file');
+  const path = resolve(file);
+  let loaded;
+  try {
+    loaded = await import(pathToFileURL(path).href);
+  } catch (err) {
+    throw new Error(`--stt-module could not load ${JSON.stringify(path)}: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const transcribe = loaded.default;
+  if (typeof transcribe !== 'function') {
+    throw new Error(`--stt-module: ${JSON.stringify(path)} has to export a function as its default: export default async (wav, { signal }) => 'the text'`);
+  }
+  return { path, transcribe };
+}
+
+/**
+ * @param {SpeechModuleFn} transcribe @param {string | undefined} model @param {string | undefined} key
+ * @param {(line: string) => void} log
+ * @returns {Backend}
+ */
+function moduleBackend(transcribe, model, key, log) {
+  const say = (/** @type {unknown} */ line) => log(`Speech module says: ${printable(String(line))}`);
+  return (wav, signal) =>
+    new Promise((resolve, reject) => {
+      signal.throwIfAborted();
+      // A module that does not watch the signal must not keep the next recording waiting.
+      const stop = () => reject(signal.reason);
+      signal.addEventListener('abort', stop, { once: true });
+      Promise.resolve()
+        .then(() => transcribe(wav, { signal, key, model, log: say }))
+        .then((answer) => {
+          const text = typeof answer === 'string' ? answer : /** @type {{ text?: unknown } | null} */ (answer)?.text;
+          if (typeof text !== 'string') throw new Error('the module answered without a text');
+          resolve(text);
+        })
+        .catch(reject)
+        .finally(() => signal.removeEventListener('abort', stop));
+    });
+}
+
 /** @param {string} text */
 function parseServer(text) {
   let url;
@@ -246,14 +304,17 @@ function parseServer(text) {
  * @param {object} [opts]
  * @param {string} [opts.cmd]  `--stt-cmd`
  * @param {string} [opts.url]  `--stt-url`
+ * @param {SpeechModule} [opts.module]  `--stt-module`, from `loadSpeechModule`
  * @param {string} [opts.model]  `--stt-model`
  * @param {string} [opts.key]  `LOBBY_STT_KEY`; never logged.
  * @param {(line: string) => void} [opts.log]
  * @param {number} [opts.timeoutMs]
  */
-export function createTranscriber({ cmd, url, model, key, log = () => {}, timeoutMs = STT_TIMEOUT_MS } = {}) {
-  if (cmd !== undefined && url !== undefined) throw new Error('Use either --stt-cmd or --stt-url, not both');
-  if (model !== undefined && url === undefined) throw new Error('--stt-model goes with --stt-url');
+export function createTranscriber({ cmd, url, module, model, key, log = () => {}, timeoutMs = STT_TIMEOUT_MS } = {}) {
+  if ([cmd, url, module].filter((way) => way !== undefined).length > 1) {
+    throw new Error('Use only one of --stt-cmd, --stt-url and --stt-module, not several');
+  }
+  if (model !== undefined && url === undefined && module === undefined) throw new Error('--stt-model goes with --stt-url or --stt-module');
   /** @type {Backend | null} */
   let backend = null;
   /** @type {string | null} */
@@ -266,6 +327,9 @@ export function createTranscriber({ cmd, url, model, key, log = () => {}, timeou
     const server = parseServer(url);
     backend = serverBackend(server, model, key);
     about = `Speech is sent to ${server.origin} to be written down.`;
+  } else if (module !== undefined) {
+    backend = moduleBackend(module.transcribe, model, key, log);
+    about = `Speech is handed to the module ${JSON.stringify(module.path)}; where your voice goes from there is up to it.`;
   }
 
   const closing = new AbortController();

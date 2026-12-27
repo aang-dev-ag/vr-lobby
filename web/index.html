@@ -59,7 +59,7 @@
         <button id="btn-game-table" title="Shows or hides the game table in the room for both of you. In VR: turn the back of your hand towards your face for the wrist menu.">Game Table: On</button>
         <button id="btn-games-review" class="hidden" title="Choose which of your games are on the shelf, or add a program that is not in Steam">Choose Games</button>
         <button id="btn-control-toggle">Desktop Control</button>
-        <button id="btn-ai-agent" title="Lets your own AI agent (Claude Code, or another that speaks MCP) build things in the room while you are in it. Needs the lobby bridge running on this PC. Off until you turn it on.">AI Agent</button>
+        <button id="btn-ai-agent" title="Lets your own AI agent (Claude Code, or another that speaks MCP) build things in the room while you are in it. Needs the lobby bridge on this PC; the helper starts it if you have linked the two. Off until you turn it on.">AI Agent</button>
         <button id="btn-turn-toggle">TURN Config</button>
       </div>
 
@@ -77,6 +77,7 @@
       <div id="ai-drawer" class="turn-drawer ai-drawer hidden">
         <button id="btn-ai-toggle" class="primary">Turn agent on</button>
         <span id="ai-status" class="status" role="status"></span>
+        <button id="btn-ai-helper" class="hidden" title="Replaces the helper on this PC with the current version, which can start your lobby bridge">Update helper</button>
         <input id="ai-pairing" type="password" placeholder="Paste the pairing link or token from the bridge" title="The lobby bridge prints it when it starts. It is kept in this browser; do not share it." autocomplete="off" />
         <div id="ai-hosted" class="ai-hosted hidden">
           <div class="ai-hosted-side">
