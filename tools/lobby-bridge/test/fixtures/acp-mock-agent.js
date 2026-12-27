@@ -23,10 +23,14 @@
 //   session                       answers with what session/new was given, as JSON
 //   env:<NAME>                    answers with that environment variable, or "unset"
 //   pid                           answers with its process id
+//   offspring                     starts a program that ignores SIGTERM and outlives it; answers with that one's process id
+//   late:<path>:<content>         fs/write_text_file a moment after the turn has ended; `lately` answers what came of it
+//   stopwrite:<path>:<content>    answers "started", works until it is cancelled, and writes then; `lately` as above
 //
 // Arguments: --protocol <n> (the version it claims), --http (says it can use MCP over HTTP),
 // --auth (session/new fails with "authentication required"), --silent (never answers initialize),
 // --stubborn (ignores SIGTERM), --noise (prints a line that is not JSON before anything else).
+import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { Readable, Writable } from 'node:stream';
 import { isAbsolute, join } from 'node:path';
@@ -60,6 +64,8 @@ const OPTIONS = [
 /** @type {Map<string, { cwd: string, mcpServers: unknown, cancelled: (() => void)[], isCancelled: boolean, mcp?: Promise<Client> }>} */
 const sessions = new Map();
 let serial = 0;
+/** What came of the last write outside a turn. */
+let lately = 'nothing yet';
 const never = new Promise(() => {});
 
 /** Connects to the first MCP server of `session/new`, over whichever transport it was given. @param {any} server */
@@ -67,7 +73,7 @@ async function connectMcp(server) {
   const mcp = new Client({ name: 'acp-mock-agent', version: '1' });
   await mcp.connect(server.type === 'http'
     ? new StreamableHTTPClientTransport(new URL(server.url))
-    : new StdioClientTransport({ command: server.command, args: server.args }));
+    : new StdioClientTransport({ command: server.command, args: server.args, env: Object.fromEntries(server.env.map((/** @type {any} */ e) => [e.name, e.value])) }));
   return mcp;
 }
 
@@ -226,6 +232,32 @@ agent({ name: 'acp-mock-agent' })
           break;
         case 'env':
           await say(process.env[arg] ?? 'unset');
+          break;
+        case 'offspring': {
+          // It ends by itself in the end, should the host fail to end it.
+          const script = "process.on('SIGTERM', () => {}); setTimeout(() => {}, 20000); process.send('up')";
+          const left = spawn(process.execPath, ['-e', script], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
+          await new Promise((resolve) => left.once('message', resolve));
+          left.disconnect();
+          left.unref();
+          await say(String(left.pid));
+          break;
+        }
+        case 'late':
+        case 'stopwrite': {
+          const write = () => client.request(methods.client.fs.writeTextFile, { sessionId, path: abs(rest[0]), content: rest.slice(1).join(':') })
+            .then(() => 'written', (/** @type {any} */ err) => `write failed: ${err.message}`).then((/** @type {string} */ what) => void (lately = what));
+          if (command === 'late') {
+            setTimeout(write, 50);
+            break;
+          }
+          await say('started');
+          await new Promise((resolve) => session.cancelled.push(() => resolve(undefined)));
+          await write();
+          return { stopReason: 'cancelled' };
+        }
+        case 'lately':
+          await say(lately);
           break;
         case 'pid':
           await say(String(process.pid));

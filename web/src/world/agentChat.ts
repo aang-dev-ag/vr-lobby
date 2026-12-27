@@ -8,6 +8,8 @@
 export const MAX_AGENT_NAME_CHARS = 24;
 /** How much of the conversation the bridge keeps, and the page with it. */
 export const MAX_CHAT_MESSAGES = 200;
+/** The id of the agent the bridge hosts itself: it refuses a request while it is busy, others queue theirs. */
+const HOSTED_AGENT_ID = 'acp';
 const MAX_ID_CHARS = 64;
 const MAX_CLIENT_CHARS = 40;
 const MAX_TEXT_CHARS = 4000;
@@ -37,6 +39,8 @@ export interface ChatMessage {
   /** From an agent: who said it. From the player: whom it was for; absent when for any agent. */
   agent?: AgentRef;
   spoken?: true;
+  /** From the player: started by a button of the hosted agent's panel, whose text this is. */
+  panel?: true;
   /** From the player: the agent that received it. Absent while it waits. */
   taken_by?: AgentRef;
   /** From the player: no agent will get it. */
@@ -90,6 +94,7 @@ export function readChatMessage(raw: unknown): ChatMessage | null {
   if (agent) message.agent = agent;
   if (raw.from === 'player') {
     if (raw.spoken === true) message.spoken = true;
+    if (raw.panel === true) message.panel = true;
     const taker = readAgentRef(raw.taken_by);
     if (taker) message.taken_by = taker;
     if (raw.undelivered === true) message.undelivered = true;
@@ -120,8 +125,12 @@ export function agentLabel(agent: AgentInfo): string {
   return agent.client && !agent.name.includes(agent.client) ? `${agent.name} (${agent.client})` : agent.name;
 }
 
-/** Whether the agent is waiting for the player now, in a word. */
-export function agentActivity(agent: AgentInfo): string {
+/**
+ * Whether the agent is waiting for the player now, in a word. `hosted`: how the bridge's own agent is
+ * (`HostedAgent.status`), whose entry in the list stays when it has ended.
+ */
+export function agentActivity(agent: AgentInfo, hosted?: string): string {
+  if (agent.id === HOSTED_AGENT_ID && (hosted === 'error' || hosted === 'stopped')) return 'not running';
   return agent.listening ? 'listening' : agent.silent ? 'silent for a while' : 'busy';
 }
 
@@ -152,9 +161,9 @@ export function chatLine(message: ChatMessage): ChatLine {
   }
   const { agent, taken_by: taker } = message;
   const who = agent ? `You → ${agent.name}` : 'You';
-  const said = message.spoken ? 'spoken · ' : '';
+  const said = message.panel ? 'from your panel · ' : message.spoken ? 'spoken · ' : '';
   if (message.undelivered) {
-    const why = agent ? `${agent.name} is gone` : 'too many were waiting';
+    const why = agent?.id === HOSTED_AGENT_ID ? `${agent.name} was busy or not running` : agent ? `${agent.name} is gone` : 'too many were waiting';
     return { who, text: message.text, status: `${said}not delivered: ${why}`, failed: true };
   }
   if (!taker) return { who, text: message.text, status: `${said}waiting to be picked up`, failed: false };

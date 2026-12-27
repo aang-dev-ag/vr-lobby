@@ -122,10 +122,10 @@ async function openPage(bridge, answer = () => ({ ok: true, result: {} })) {
   return page;
 }
 
-/** @param {{ port: number }} bridge */
-async function otherAgent(bridge) {
+/** @param {{ port: number }} bridge @param {string} [query]  With the `?`. */
+async function otherAgent(bridge, query = '') {
   const client = new Client({ name: 'other', version: '1' });
-  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${bridge.port}/mcp`)));
+  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${bridge.port}/mcp${query}`)));
   cleanups.push(() => client.close());
   return client;
 }
@@ -207,7 +207,7 @@ test('while the agent is busy a request is refused, not queued, and Stop ends th
   assert.equal(page.last('agents').agents[0].listening, false);
   page.ask('say:me too');
   await until(() => page.chat().length === 2, 'the refused request');
-  assert.deepEqual(page.chat()[1], { from: 'player', text: 'say:me too', undelivered: true });
+  assert.deepEqual(page.chat()[1], { from: 'player', text: 'say:me too', agent: ACP, undelivered: true });
   page.send({ event: 'agent_cancel' });
   await page.idle();
   const done = page.of('agent_reply').filter((f) => f.done);
@@ -379,6 +379,8 @@ for (const flags of ['--http', '']) {
     assert.deepEqual(page.chat().filter((m) => m.from === 'agent').map((m) => m.agent), [ACP, ACP]);
     for (const f of page.of('agents')) assert.deepEqual(f.agents.map((/** @type {any} */ a) => a.id), ['acp']);
     assert.equal(page.last('agents').agents[0].client, 'acp-mock-agent');
+    // The go-between gets what makes it the agent's own through its environment: a command line is for all to see.
+    if (!flags) assert.ok(!/args":\[[^\]]*acp=/.test((await page.turn('session')).text));
     await page.turn('say:done');
     await until(() => page.frames.some((f) => f.op === 'say' && f.args.text === 'done'), 'the caption of the next turn');
   });
@@ -400,9 +402,15 @@ test('other agents keep their queue beside the hosted one', async () => {
   assert.deepEqual(page.chat().at(-1), { from: 'player', text: 'for you', agent: { id: 'a1', name: 'Agent 1' }, taken_by: { id: 'a1', name: 'Agent 1' } });
 });
 
-test('ui_check and ui_screenshot', async () => {
+test('ui_check and ui_screenshot, for the hosted agent alone', async () => {
   const { bridge, dir } = await hosting();
-  const client = await otherAgent(bridge);
+  const first = await openPage(bridge);
+  await first.idle();
+  const { mcpServers } = JSON.parse((await first.turn('session')).text);
+  first.ws.close();
+  await once(first.ws, 'close');
+  // Its own connection, opened from here so that it can be used without a page.
+  const client = await otherAgent(bridge, new URL(mcpServers[0].url).search);
   /** @param {string} name @param {object} [args] */
   const call = async (name, args = {}) => /** @type {any} */ (await client.callTool({ name, arguments: /** @type {any} */ (args) }));
 
@@ -427,9 +435,33 @@ test('ui_check and ui_screenshot', async () => {
   mime = 'text/html';
   assert.match((await call('ui_screenshot')).content[0].text, /^internal: /);
 
-  // For the agent only: the panel is the player's, and scripts have no use for it.
+  // The panel is the player's: any other program that connects does not get to see it, nor do scripts.
+  const shots = page.frames.filter((f) => f.op === 'ui_screenshot').length;
+  for (const query of ['', '?acp=', '?acp=guess']) {
+    const stranger = await otherAgent(bridge, query);
+    const { tools } = await stranger.listTools();
+    assert.ok(tools.some((tool) => tool.name === 'world_get') && !tools.some((tool) => tool.name.startsWith('ui_')), query);
+    for (const name of ['ui_check', 'ui_screenshot']) assert.equal((await stranger.callTool({ name, arguments: {} })).isError, true);
+  }
+  assert.equal(page.frames.filter((f) => f.op === 'ui_screenshot').length, shots);
   const res = await fetch(`http://127.0.0.1:${bridge.port}/api/ui_screenshot`, { method: 'POST', headers: { Authorization: `Bearer ${TOKEN}` }, body: '{}' });
   assert.equal(res.status, 404);
+});
+
+test('a refused input is answered with the state, so that the page does not go on showing what it hoped for', async () => {
+  const { bridge } = await hosting();
+  const page = await openPage(bridge);
+  await page.idle();
+  const widget = { defaults: { 'light.on': true }, root: { type: 'toggle', id: 'light', label: 'light', bind: 'light.on' } };
+  await page.turn(`write:ui/widgets/light.json:${JSON.stringify(widget)}`);
+  await until(() => page.last('ui').panel, 'the panel');
+  const { revision, panel, state } = page.last('ui');
+  assert.equal(panel.widgets[0].id, 'light', JSON.stringify(page.last('ui')));
+  const before = page.of('ui').length;
+  page.press('light', 'light', { value: 5 });
+  await until(() => page.of('ui').length > before, 'the state again');
+  assert.deepEqual(page.last('ui'), { event: 'ui', revision, state });
+  assert.equal(page.of('ui').length, before + 1);
 });
 
 test('an agent that cannot be started is a status, not the end of the bridge', async () => {

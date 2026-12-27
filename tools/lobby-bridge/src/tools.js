@@ -205,7 +205,7 @@ const VIEW_TEXT = /** @type {Record<string, string>} */ ({
  * @param {() => void} [deps.renamed]
  * @param {boolean} [deps.hosted]  The session belongs to the agent the bridge hosts: it is prompted, and does not name itself.
  * @param {{ check: () => unknown, screenshot: (width: number) => Promise<{ shot: import('./protocol.js').UiScreenshot, summary: string }> }} [deps.panel]
- *   The hosted agent's panel. Without it there are no `ui_*` tools.
+ *   The panel, for the hosted agent's own session only. Without it there are no `ui_*` tools.
  * @param {() => AbortSignal | undefined} [deps.callerGone]  Aborts when the HTTP request of the current call is dropped.
  */
 export function createMcpServer({

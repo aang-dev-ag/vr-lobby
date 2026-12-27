@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { canvasMeasure, dirtyKey, drawPanel, fontString } from './draw.ts';
 import { COUNTER_PANEL, COUNTER_STATE, LONG_STATE, PERMISSION_AGENT } from './samples.ts';
 import { lay } from './testHelpers.testhelper.ts';
@@ -86,6 +86,32 @@ describe('dirtyKey', () => {
 });
 
 describe('drawPanel', () => {
+  it('never asks for a negative size, however thin a thing is', () => {
+    const { ctx, calls } = recorder();
+    const base = lay(COUNTER_PANEL, COUNTER_STATE);
+    const thin = { op: 'rect', x: 0, y: 0, w: 4, h: 4, r: 18, fill: 'button', stroke: 'none', clip: true, hit: 0 } as const;
+    drawPanel(ctx, { ...base, commands: [thin] }, 0, -1);
+    const shapes = calls.filter(([name]) => name === 'roundRect' || name === 'rect');
+    expect(shapes.length).toBeGreaterThanOrEqual(3);
+    for (const [, , , ...sizes] of shapes) for (const n of sizes) expect(n).toBeGreaterThanOrEqual(0);
+  });
+
+  it('paints the rest when one thing cannot be drawn', () => {
+    const { ctx, calls } = recorder();
+    const l = lay(COUNTER_PANEL, COUNTER_STATE);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const bad = new Proxy(ctx, {
+      get: (t, k) => (k === 'arc' ? () => { throw new RangeError('no'); } : Reflect.get(t, k)),
+      set: (t, k, v) => Reflect.set(t, k, v),
+    });
+    drawPanel(bad, l);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const painted = calls.filter(([name]) => name === 'fillText').length;
+    expect(painted).toBe(l.commands.filter((c) => c.op === 'text').length);
+    expect(calls.filter(([n]) => n === 'save').length).toBe(calls.filter(([n]) => n === 'restore').length);
+    warn.mockRestore();
+  });
+
   it('writes every string as plain text and clips the content to its viewport', () => {
     const evil = '<img src=x onerror=alert(1)>';
     const l = lay(

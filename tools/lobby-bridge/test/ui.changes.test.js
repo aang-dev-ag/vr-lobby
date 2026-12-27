@@ -323,3 +323,77 @@ test('a snapshot is bounded in files and bytes', (t) => {
   assert.equal(readFileSync(join(dir, 'ui/notes/n073.txt'), 'utf8')[0], 'z');
   assert.equal(readFileSync(join(dir, 'ui/notes/n000.txt'), 'utf8').length, 20_000);
 });
+
+test('undo never deletes what it did not save, also when the turn pushes ui/ past the limits', (t) => {
+  const { dir, write } = workspace(t);
+  write('ui/widgets/a.json', '{}');
+  write('ui/widgets/big.txt', 'x'.repeat(SNAPSHOT_LIMITS.file_bytes + 1));
+  write('ui/widgets/.keep', 'k');
+  write('ui/plain/b.txt', 'b');
+  mkdirSync(join(dir, 'ui', 'z-empty'));
+  const before = tree(join(dir, 'ui'));
+  for (const restart of [false, true]) {
+    let sessions = createChangeSessions({ dir });
+    sessions.snapshot();
+    // These sort before `plain/` and `widgets/`, which are no longer looked into.
+    for (let i = 0; i < SNAPSHOT_LIMITS.entries; i++) write(`ui/a${i}.txt`, '');
+    const change = sessions.diff();
+    assert.deepEqual(change?.changes, [{ kind: 'added', what: 'other' }], 'nothing that was there is reported');
+    if (restart) {
+      sessions = createChangeSessions({ dir });
+      assert.deepEqual(sessions.load(), change);
+    }
+    assert.deepEqual(sessions.undo(), { ok: true });
+    assert.deepEqual(tree(join(dir, 'ui')), before);
+  }
+});
+
+test('undo restores a file that was beyond the limits after the turn', (t) => {
+  const { dir, write } = workspace(t);
+  write('ui/widgets/a.json', 'before');
+  const sessions = createChangeSessions({ dir });
+  sessions.snapshot();
+  for (let i = 0; i < SNAPSHOT_LIMITS.entries; i++) write(`ui/a${i}.txt`, '');
+  write('ui/widgets/a.json', 'after');
+  write('ui/widgets/new.json', 'new');
+  assert.ok(sessions.diff()?.changes.some((c) => c.kind === 'updated' && c.id === 'a'));
+  assert.deepEqual(sessions.undo(), { ok: true });
+  assert.equal(readFileSync(join(dir, 'ui/widgets/a.json'), 'utf8'), 'before');
+  assert.deepEqual(readdirSync(join(dir, 'ui/widgets')), ['a.json'], 'the new one came into view once there was room');
+});
+
+test('what was skipped before the turn is remembered over a restart, however much it is', (t) => {
+  const { dir, write } = workspace(t);
+  const count = SNAPSHOT_LIMITS.entries * 3;
+  for (let i = 0; i < count; i++) write(`ui/old${i}.txt`, 'mine');
+  write('ui/odd\\name.txt', 'mine');
+  const first = createChangeSessions({ dir });
+  first.snapshot();
+  write('ui/widgets/a.json', '{}');
+  write('ui/a.txt', 'new');
+  first.diff();
+  const second = createChangeSessions({ dir });
+  second.load();
+  second.undo();
+  assert.equal(readdirSync(join(dir, 'ui')).filter((n) => n.startsWith('o')).length, count + 1);
+  assert.equal(existsSync(join(dir, 'ui/a.txt')), false);
+});
+
+test('undo leaves a new directory that is too large to look through, and says that it did', (t) => {
+  const { dir, write } = workspace(t);
+  const sessions = createChangeSessions({ dir });
+  sessions.snapshot();
+  // Below the depth of a snapshot, so that it is one entry.
+  for (let i = 0; i < 5001; i++) write(`ui/a/b/c/d/e/${i}`, '');
+  write('ui/widgets/a.json', '{}');
+  sessions.diff();
+  const done = sessions.undo();
+  assert.equal(done.ok, false);
+  assert.match(done.ok ? '' : done.message, /^Could not restore a\/b\/c\/d/);
+  assert.equal(readdirSync(join(dir, 'ui/a/b/c/d/e')).length, 5001);
+  assert.equal(existsSync(join(dir, 'ui/widgets/a.json')), false, 'the rest is undone');
+  assert.ok(sessions.pending(), 'and can be tried again');
+  for (let i = 0; i < 100; i++) rmSync(join(dir, `ui/a/b/c/d/e/${i}`));
+  assert.deepEqual(sessions.undo(), { ok: true });
+  assert.deepEqual(readdirSync(join(dir, 'ui')), ['widgets']);
+});

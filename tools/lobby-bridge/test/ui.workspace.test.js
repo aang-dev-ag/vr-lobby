@@ -70,6 +70,41 @@ test('start seeds the workspace, anew every time, and deletes nothing', (t) => {
   assert.equal(readdirSync(dir).some((n) => n.endsWith('.tmp')), false);
 });
 
+test('seeding writes through no link', (t) => {
+  const outside = mkdtempSync(join(tmpdir(), 'ui-outside-'));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(join(outside, 'README.md'), 'precious');
+  const untouched = () => {
+    assert.deepEqual(readdirSync(outside), ['README.md']);
+    assert.equal(readFileSync(join(outside, 'README.md'), 'utf8'), 'precious');
+  };
+  /** @type {string[]} */
+  const logs = [];
+  const log = (/** @type {string} */ line) => void logs.push(line);
+
+  // `recipes` is the host's: a real directory takes the link's place.
+  const first = setup(t, { log });
+  symlinkSync(outside, join(first.dir, 'recipes'));
+  first.workspace.start();
+  untouched();
+  assert.deepEqual(logs, []);
+  assert.ok(lstatSync(join(first.dir, 'recipes')).isDirectory() && existsSync(join(first.dir, 'recipes', 'counter.md')));
+
+  // `ui` is not: the link stays, and is said to be wrong.
+  const second = setup(t, { log });
+  symlinkSync(outside, join(second.dir, 'ui'));
+  assert.match(second.workspace.start().errors[0], /^ui: must be a real directory/);
+  untouched();
+  const third = setup(t, { log });
+  mkdirSync(join(third.dir, 'ui'));
+  symlinkSync(outside, join(third.dir, 'ui', 'widgets'));
+  assert.match(third.workspace.start().errors[0], /^widgets\/: must be a real directory/);
+  untouched();
+  assert.equal(logs.length, 2);
+  assert.match(logs[0], /could not seed ui: must be a real directory, not a link/);
+  assert.match(logs[1], /could not seed ui\/widgets: must be a real directory, not a link/);
+});
+
 test('the revision grows by one when the document changes, and only then', (t) => {
   const { workspace, write, seen } = setup(t);
   workspace.start();

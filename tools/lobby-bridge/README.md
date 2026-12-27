@@ -101,7 +101,9 @@ It does one thing at a time: while it is busy a request is refused and marked `u
 line of the conversation, and a caption (the first 500 characters) unless it called `lobby_say` in that turn.
 
 **Its tools.** The bridge hands it its own `/mcp`, directly if the agent can use MCP over HTTP, otherwise through
-`bin/lobby-bridge-mcp-stdio.js`, a small go-between the agent starts. This connection is not a second agent in the list.
+`bin/lobby-bridge-mcp-stdio.js`, a small go-between the agent starts. This connection is not a second agent in the list, and
+the only one with the tools for the panel, `ui_check` and `ui_screenshot`: it is told from others by a random value in its
+address, which the go-between gets in an environment variable (`LOBBY_MCP_QUERY`), not on its command line.
 
 **The workspace** (`--acp-workspace`) is the agent's working directory. Use one bridge per workspace.
 
@@ -112,11 +114,16 @@ line of the conversation, and a caption (the first 500 characters) unless it cal
 | `state.json` | What the widgets count and show, and the timers, which go on while the bridge is off. Plain text: no secrets |
 | `.snapshots/` | The panel as it was before the last change |
 
+What the agent asks the bridge to write (ACP's `fs/write_text_file`) is written only below `ui/`, during a turn, and up to
+128 KiB a file, 2 MiB and 1000 entries in all. Other files of the workspace it can read. `ui/` and `ui/widgets/` have to be real
+directories, not links.
+
 After a turn that changed `ui/` you can **keep** or **undo** it. Undo puts the files back, not the state: a timer that
-was started runs on. The next prompt keeps a change you did not answer.
+was started runs on. Files it could not save before the turn (over 64 KiB, or beyond 64 files, 1 MiB or 256 entries) and
+dotfiles it leaves alone, and it says so when it could not put something back. The next prompt keeps a change you did not answer.
 
 **Permissions.** Reading in the workspace and edits in `ui/` are allowed without asking (`--acp-ask-edits` asks for edits
-as well). About everything else the agent asks permission for, commands above all, the page asks you; that may include
+as well), if the bridge understands all of what the agent sent with the question; one unknown field, and you are asked. About everything else the agent asks permission for, commands above all, the page asks you; that may include
 its first use of the room's tools. Without a page the question waits 30 s, with one 5 minutes; then the answer is no.
 It is never yes by itself. **This is not a sandbox.** An agent asks because it chooses to: it is a program with your
 rights on this computer, and what it does with its own tools without asking, the bridge neither sees nor stops. Set the
@@ -244,7 +251,7 @@ If the page cannot connect, look at the bridge's output: it names the origin of 
 | `rules_load` | Loads a rule set into the page, as a table (`rules`) or a `script`, with `vars`. Its description holds the whole language. With `save` the set is also kept in the player's browser as a game on their wrist menu |
 | `rules_unload` | Ends one (`name`); with `forget` also deletes the saved game of that name |
 | `rules_list` | Lists them with state, variables and log, the names of the friend's, and the saved games |
-| `ui_check` | Only while the bridge [hosts an agent](#host-an-agent-acp): checks the panel's files now and returns `{ ok, errors, warnings, widgets, node_count, limits, refused_actions }`. Needs no page |
+| `ui_check` | Only for the agent the bridge [hosts](#host-an-agent-acp), not for others that connect: checks the panel's files now and returns `{ ok, errors, warnings, widgets, node_count, limits, refused_actions }`. Needs no page |
 | `ui_screenshot` | Likewise: a picture of the panel as the player sees it (`width` 256–1024, default 768), with its state in words. At most 2 a second; `unavailable` without a page |
 
 The hosted agent itself has no `lobby_set_name`: it goes by the name it was started with. `lobby_next_request` answers it at
@@ -271,7 +278,7 @@ a call that was cancelled or whose agent was closed.
   origin has no path: other sites under the same `<owner>.github.io` have the same one, and only the
   token keeps those out.
 - **MCP agents** need no token: any program running on this PC can use `/mcp` while the bridge runs.
-  `/api/` needs the token. Web pages can use neither, because requests with an `Origin` header are refused there.
+  The tools for the player's panel are only there for the hosted agent's own connection. `/api/` needs the token. Web pages can use neither, because requests with an `Origin` header are refused there.
 - Requests whose `Host` is not loopback are refused on all three, so a website cannot get in by pointing its
   own name at `127.0.0.1` (DNS rebinding).
 - The token is 32 random bytes in `%APPDATA%\vr-lobby-bridge\token` (Windows),
@@ -362,7 +369,7 @@ page holds at most 8 MiB.
 | `rules_load` | `{ name, rules? \| script?, vars?, save?: { title, tag?, assets? } }` | `{ name, kind, state, reason?, vars, log }`, once a script runs or has failed to: up to about 3 s |
 | `rules_unload` | `{ name, forget? }` | `{ unloaded: name }` |
 | `rules_list` | `{}` | `{ sets, friend, saved }` |
-| `ui_screenshot` | `{ width? }` | `{ mime, data_b64, width, height }`. Only from a bridge that hosts an agent, and not available as `/api/ui_screenshot`: the panel is the player's own |
+| `ui_screenshot` | `{ width? }` | `{ mime, data_b64, width, height }`. Only for the agent the bridge hosts, and not available as `/api/ui_screenshot`: the panel is the player's own |
 
 - `{ "event": "transcript", "text": "…" }` or `{ "event": "transcript", "error": { "code": "…", "message": "…" } }`: the
   answer to a `speech` event. The bridge sends one for each. One that is refused at once can overtake one that is still
@@ -407,7 +414,7 @@ For the hosted agent; a bridge without one ignores them, and so does one that ho
 
 | `event` | Fields | Effect |
 |---|---|---|
-| `ui_input` | `revision`, `widget`, `node`, `value?` (boolean or number) | A control of the panel was used. The bridge runs what the file declares for it. With an old `revision`: nothing, and `ui` is sent again |
+| `ui_input` | `revision`, `widget`, `node`, `value?` (boolean or number) | A control of the panel was used. The bridge runs what the file declares for it. With an old `revision`: nothing, and `ui` is sent again; refused otherwise: `ui` with the state alone |
 | `agent_cancel` | | Stops the agent's turn |
 | `permission_answer` | `id`, `option_id?` | Answers the permission in `agent`; without `option_id`, as cancelled. Both ids have at most 64 characters. If the answer cannot be used, `agent` is sent again, with a new `permission.id` if the question is still open |
 | `change_action` | `action`: `keep` or `undo` | For the pending change. When it cannot be done, `agent_change` is sent again |

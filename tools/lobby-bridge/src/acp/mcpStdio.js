@@ -13,6 +13,9 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
  */
 
 export const MCP_SERVER_NAME = 'vr-lobby';
+/** The variable with the query of the bridge's address. It holds what tells the hosted agent from any other, and a
+ * command line can be read by every user of the computer. */
+export const QUERY_ENV = 'LOBBY_MCP_QUERY';
 
 /**
  * Runs until either side closes. Nothing is written to stdout but MCP.
@@ -25,7 +28,10 @@ export const MCP_SERVER_NAME = 'vr-lobby';
  * @returns {Promise<void>}
  */
 export async function runMcpStdioProxy({ url, headers, stdin = process.stdin, stdout = process.stdout, log = (line) => void process.stderr.write(`${line}\n`) }) {
-  const upstream = new StreamableHTTPClientTransport(new URL(url), headers ? { requestInit: { headers } } : undefined);
+  const address = new URL(url);
+  /** For messages: without the query, which is nobody's business. */
+  const place = `${address.origin}${address.pathname}`;
+  const upstream = new StreamableHTTPClientTransport(address, headers ? { requestInit: { headers } } : undefined);
   const local = new StdioServerTransport(stdin, stdout);
   /** The id of the `initialize` request on its way, to learn the protocol version from its answer. @type {unknown} */
   let initializeId;
@@ -53,7 +59,7 @@ export async function runMcpStdioProxy({ url, headers, stdin = process.stdin, st
     if ('method' in message && message.method === 'initialize' && 'id' in message) initializeId = message.id;
     upstream.send(message).catch((err) => {
       const why = err instanceof Error ? err.message : String(err);
-      log(`lobby-bridge: the bridge at ${url} could not be reached: ${why}`);
+      log(`lobby-bridge: the bridge at ${place} could not be reached: ${why}`);
       // A request must not be left hanging: its caller is told.
       if ('method' in message && 'id' in message && !finished) {
         void local.send({ jsonrpc: '2.0', id: message.id, error: { code: -32000, message: `The lobby bridge could not be reached: ${why.slice(0, 200)}` } });
@@ -89,13 +95,13 @@ export async function runMcpStdioProxy({ url, headers, stdin = process.stdin, st
  * @param {object} opts
  * @param {number} opts.port  The running bridge's.
  * @param {string} opts.bridgeBin  Absolute path of the script that understands `--mcp-stdio --url <address>`.
- * @param {string} [opts.query]  Appended to the address after `?`, without the `?`.
+ * @param {string} [opts.query]  Appended to the address after `?`, without the `?`. The go-between gets it in its environment.
  * @returns {(capabilities: import('@agentclientprotocol/sdk').AgentCapabilities) => import('@agentclientprotocol/sdk').McpServer[]}
  */
 export function mcpServersFor({ port, bridgeBin, query }) {
-  const url = `http://127.0.0.1:${port}/mcp${query ? `?${query}` : ''}`;
+  const url = `http://127.0.0.1:${port}/mcp`;
   return (capabilities) =>
     capabilities?.mcpCapabilities?.http
-      ? [{ type: 'http', name: MCP_SERVER_NAME, url, headers: [] }]
-      : [{ name: MCP_SERVER_NAME, command: process.execPath, args: [bridgeBin, '--mcp-stdio', '--url', url], env: [] }];
+      ? [{ type: 'http', name: MCP_SERVER_NAME, url: query ? `${url}?${query}` : url, headers: [] }]
+      : [{ name: MCP_SERVER_NAME, command: process.execPath, args: [bridgeBin, '--mcp-stdio', '--url', url], env: query ? [{ name: QUERY_ENV, value: query }] : [] }];
 }

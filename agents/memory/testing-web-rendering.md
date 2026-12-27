@@ -5,6 +5,11 @@
 - VR: inject the `iwer` npm package's `build/iwer.min.js` before load and call
   `new IWER.XRDevice(IWER.metaQuest3).installRuntime()`. Start Chromium with
   `--disable-blink-features=WebXR`, or its own WebXR wins and rejects the session.
+- VR without `iwer`: `web/scripts/fake-webxr.js` (about 50 lines, header says how to use it) replaces `navigator.xr` with a session
+  that runs on the page's own frames, with one view and two controllers whose poses and triggers a script sets on `window.__xr`.
+  Used on 2026-12-27 in headless Chromium for the wrist menu, rays and the agent's panel. No hands, no stereo, no layers.
+- Frames are slow in software rendering, and a Playwright click takes long (2.5 s seen on 2026-12-27). What has to happen within
+  a few hundred milliseconds must be dispatched from a script in the page.
 - `window.__vrLobbyDiag()` exposes state, including `graphics` and `render` (draw calls of the last frame).
 - Compare `?gfx=full` with `?gfx=frame` screenshots after any change to a sky or a material.
 - Software rendering times are only good for comparing two builds; they say nothing about headset fps.

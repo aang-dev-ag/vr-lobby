@@ -85,9 +85,13 @@ function faced(layout: PanelLayout, hit: number): number {
 }
 
 function roundRect(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: number): void {
+  // A negative radius throws, and an outline inside a very thin face would have one.
+  const cw = Math.max(0, w);
+  const ch = Math.max(0, h);
+  const cr = Math.min(r, cw / 2, ch / 2);
   ctx.beginPath();
-  if (r > 0) ctx.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
-  else ctx.rect(x, y, w, h);
+  if (cr > 0) ctx.roundRect(x, y, cw, ch, cr);
+  else ctx.rect(x, y, cw, ch);
 }
 
 function drawCmd(ctx: Ctx2D, cmd: DrawCmd, hover: number, pressed: number): void {
@@ -168,6 +172,8 @@ function drawCmd(ctx: Ctx2D, cmd: DrawCmd, hover: number, pressed: number): void
   }
 }
 
+let warned = false;
+
 /**
  * Paints `layout`. The canvas has to be `layout.width * scale` by `layout.height * scale` pixels.
  * `hover` and `pressed` are indices into `layout.hits`, or -1.
@@ -192,7 +198,14 @@ export function drawPanel(ctx: Ctx2D, layout: PanelLayout, hover = -1, pressed =
       }
       clipped = cmd.clip;
     }
-    drawCmd(ctx, cmd, hover, pressed);
+    try {
+      drawCmd(ctx, cmd, hover, pressed);
+    } catch (err) {
+      // One thing that cannot be drawn must not take the rest of the panel, or the frame, with it.
+      ctx.globalAlpha = 1;
+      if (!warned) console.warn('Agent panel: something on it could not be drawn', cmd.op, err);
+      warned = true;
+    }
   }
   if (clipped) ctx.restore();
 }

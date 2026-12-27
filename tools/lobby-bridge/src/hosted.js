@@ -190,7 +190,13 @@ export function createHosted({ options, log, page, record, say, changed }) {
     receive(msg) {
       if (msg.event === 'ui_input') {
         const input = readUiInput(msg);
-        if (input) void ui.input(input);
+        if (!input) return;
+        void ui.input(input).then((done) => {
+          // The page shows a toggle or slider where the player left it: put it right. A stale input was answered with the panel.
+          if (done.ok || done.stale || closed) return;
+          const { revision, state } = ui.snapshotForPage().ui;
+          page.notify({ event: 'ui', revision, state });
+        });
       } else if (msg.event === 'agent_cancel') {
         host?.cancel();
       } else if (msg.event === 'permission_answer') {

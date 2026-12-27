@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { AgentPanel } from './agentPanel.ts';
+import { AgentPanel, panelMiddleY } from './agentPanel.ts';
 import { COUNTER_PANEL, COUNTER_STATE } from './samples.ts';
 
 // Node has no canvas: the picture is checked in a browser (preview.html). Where the panel stands and
@@ -29,6 +29,12 @@ describe('AgentPanel', () => {
     const r = l.hits.find((h) => h.key === key)!.rect;
     return [(r.x + r.w / 2) / l.width, (r.y + r.h / 2) / l.height];
   }
+
+  it('grows downwards from where it hangs, but keeps its lower edge in reach', () => {
+    expect(panelMiddleY(1.7, 1.6, 0.4)).toBeCloseTo(1.5);
+    expect(panelMiddleY(1.7, 1.6, 0.8)).toBeCloseTo(1.3);
+    expect(panelMiddleY(1.7, 1.6, 1.6) - 0.8).toBeCloseTo(0.85);
+  });
 
   it('stands in front of the player, facing them, 0.8 m wide', () => {
     const { panel } = opened();

@@ -8,7 +8,14 @@ import { PANEL_WIDTH } from './types.ts';
 const WIDTH_M = 0.8;
 const DISTANCE_M = 1.15;
 const BELOW_EYES_M = 0.06;
+/** A panel that grows while it is open grows downwards, but its lower edge, with a question's buttons, stays in reach. */
+const LOWEST_BELOW_EYES_M = 0.75;
 const METRES_PER_PX = WIDTH_M / PANEL_WIDTH;
+
+/** Where the middle of an open panel is, in height: it hangs from `top` unless its lower edge would get out of reach. */
+export function panelMiddleY(top: number, eyes: number, height: number): number {
+  return Math.max(top - height / 2, eyes - LOWEST_BELOW_EYES_M + height / 2);
+}
 
 export interface AgentPanelOptions {
   /** Canvas pixels per logical pixel; 1 unless the panel should be sharper than 1024 across. */
@@ -52,6 +59,7 @@ export class AgentPanel {
   private drawnLayout: PanelLayout | null = null;
   /** Height of the panel's upper edge in the room: it grows downwards from there. */
   private topY = 0;
+  private eyesY = 0;
   private aimU = 0;
   private aimV = 0;
   private aimed = false;
@@ -94,6 +102,7 @@ export class AgentPanel {
   }
 
   set flatShown(shown: boolean) {
+    if (shown && !this.flat) this.model.shown();
     this.flat = shown;
     if (shown) this.update();
   }
@@ -105,11 +114,13 @@ export class AgentPanel {
     const x = flat > 1e-3 ? forward.x / flat : 0;
     const z = flat > 1e-3 ? forward.z / flat : -1;
     const height = this.model.layout().height * METRES_PER_PX;
+    this.eyesY = head.y;
     this.topY = head.y - BELOW_EYES_M + height / 2;
     this.mesh.position.set(head.x + x * DISTANCE_M, this.topY - height / 2, head.z + z * DISTANCE_M);
     this.mesh.lookAt(head.x, this.mesh.position.y, head.z);
     this.mesh.scale.set(WIDTH_M, height, 1);
     this.group.visible = true;
+    this.model.shown();
     this.drawnVersion = -1;
     this.update();
   }
@@ -321,7 +332,7 @@ export class AgentPanel {
       this.mesh.material.needsUpdate = true;
       const height = layout.height * METRES_PER_PX;
       this.mesh.scale.set(WIDTH_M, height, 1);
-      if (this.group.visible) this.mesh.position.y = this.topY - height / 2;
+      if (this.group.visible) this.mesh.position.y = panelMiddleY(this.topY, this.eyesY, height);
     }
     drawPanel(ctx, layout, model.hover, model.pressed, this.pixelScale);
     this.texture.needsUpdate = true;

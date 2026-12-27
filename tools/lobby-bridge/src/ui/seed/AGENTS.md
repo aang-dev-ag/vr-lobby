@@ -9,7 +9,8 @@ This file and `recipes/` are written anew by the host at every start. Do not edi
 
 ## Rules
 
-1. Stay in this workspace. Create and edit files only under `ui/`.
+1. Stay in this workspace. Create and edit files only under `ui/`; the host refuses to write anywhere
+   else for you, and writes only while you work on a request.
 2. `state.json`, `.snapshots/`, `AGENTS.md` and `recipes/` belong to the host. Read them if you like;
    never write them. To change state, give a control an action.
 3. The panel is data. There is no HTML, CSS, JavaScript, URL, image or expression in it, and no way
@@ -196,6 +197,7 @@ timer ends; show `<key>.done` with a `status` or a `badge`.
 | Controls with an action, whole panel | 16 |
 | A widget or layout file | 64 KiB |
 | The whole panel as JSON | 64 KiB |
+| Everything under `ui/`, written through the host | 2 MiB, 1000 files and directories |
 | State | 256 keys, 16 KiB as JSON |
 | Timers | 8 |
 

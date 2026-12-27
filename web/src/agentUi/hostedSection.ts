@@ -1,3 +1,4 @@
+import { AskGuard } from './askGuard.ts';
 import { canStop, hostedStatusText, type LiveReply } from './hostedView.ts';
 import type { Change, HostedAgent, Permission } from './types.ts';
 
@@ -18,6 +19,7 @@ export class HostedSection {
   constructor(
     private readonly root: HTMLElement,
     private readonly callbacks: HostedSectionCallbacks,
+    private readonly guard = new AskGuard(),
   ) {
     this.part = (name) => {
       const el = root.querySelector<HTMLElement>(`[data-part="${name}"]`);
@@ -49,6 +51,11 @@ export class HostedSection {
     el.scrollTop = el.scrollHeight;
   }
 
+  /** The drawer was opened: see `PanelModel.shown`. */
+  shown(): void {
+    this.guard.appeared();
+  }
+
   /** The question was answered, here or on the panel: its buttons are done. */
   answered(id: string): void {
     if (id !== this.askedId) return;
@@ -65,6 +72,7 @@ export class HostedSection {
   private renderAsk(ask: Permission | null): void {
     if ((ask?.id ?? null) === this.askedId) return;
     this.askedId = ask?.id ?? null;
+    this.guard.ask(this.askedId);
     this.part('ask').classList.toggle('hidden', ask === null);
     this.part('ask-title').textContent = ask ? ask.title || 'The agent asks for permission' : '';
     const lines = (ask?.detail ?? []).map((text) => {
@@ -73,14 +81,18 @@ export class HostedSection {
       return line;
     });
     this.part('ask-detail').replaceChildren(...lines);
-    const button = (label: string, optionId: string | undefined): HTMLButtonElement => {
+    const button = (label: string, optionId: string | undefined, primary: boolean): HTMLButtonElement => {
       const el = document.createElement('button');
       el.textContent = label;
-      el.onclick = () => this.callbacks.onPermission(ask!.id, optionId);
+      el.classList.toggle('primary', primary);
+      el.onpointerdown = () => this.guard.down();
+      el.onclick = () => {
+        if (this.guard.click()) this.callbacks.onPermission(ask!.id, optionId);
+      };
       return el;
     };
     this.part('ask-options').replaceChildren(
-      ...(ask ? [...ask.options.map((o) => button(o.name, o.id)), button('Cancel', undefined)] : []),
+      ...(ask ? [...ask.options.map((o) => button(o.name, o.id, o.kind === 'allow_once')), button('Cancel', undefined, false)] : []),
     );
   }
 }

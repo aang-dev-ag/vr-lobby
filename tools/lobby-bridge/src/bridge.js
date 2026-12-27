@@ -155,7 +155,8 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
         from: 'player',
         text: request.text,
         ...(request.spoken ? { spoken: /** @type {const} */ (true) } : {}),
-        ...(to === undefined ? {} : { agent: ref(hosted.agent) }),
+        // Refused: the page has to know by whom, to say why.
+        ...(to === undefined && !outcome.undelivered ? {} : { agent: ref(hosted.agent) }),
         ...outcome,
       });
       return;
@@ -224,7 +225,9 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   const newServer = (agent) => {
     const isHosted = agent === hosted?.agent;
     const server = createMcpServer({
-      page, requests, events, agent, renamed: () => announceAgents(), hosted: isHosted, panel: hosted?.panel,
+      page, requests, events, agent, renamed: () => announceAgents(), hosted: isHosted,
+      // The panel is the player's own, and `/mcp` is open to every program on this computer.
+      panel: isHosted ? hosted?.panel : undefined,
       async say(args) {
         const result = await say(agent, args);
         if (isHosted) hosted?.spoke();

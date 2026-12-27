@@ -11,6 +11,8 @@ the code and git history do not show.
   use and examples [docs/AGENT-WORLD-GUIDE.md](docs/AGENT-WORLD-GUIDE.md), engines
   [docs/WORLD-PHYSICS.md](docs/WORLD-PHYSICS.md), wire format [protocol/world.md](protocol/world.md), bridge
   [tools/lobby-bridge/README.md](tools/lobby-bridge/README.md)
+- Hosted agent and its panel (the bridge runs an agent over ACP; the agent writes its own VR panel as JSON): design and
+  status [docs/ACP-AGENT-UI.md](docs/ACP-AGENT-UI.md), contract [protocol/agent-ui.md](protocol/agent-ui.md)
 
 Before pushing changes to `web/`: `pnpm test && pnpm typecheck && pnpm build` (run in `web/`).
 Before pushing changes to `tools/lobby-bridge/`: `npm test && npm run typecheck` (run there), and `pnpm test` in

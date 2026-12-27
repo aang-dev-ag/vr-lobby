@@ -1,3 +1,4 @@
+import { AskGuard } from './askGuard.ts';
 import { CANCEL_KEY, hitTest, layoutPanel, sliderValue, type HitRegion, type Measure, type NodeTarget, type PanelLayout } from './layout.ts';
 import {
   cleanText,
@@ -59,6 +60,7 @@ export class PanelModel {
   private readonly measure: Measure;
   private readonly callbacks: Partial<PanelCallbacks>;
   private noClose: boolean;
+  private readonly askGuard: AskGuard;
 
   private panelDoc: PanelDoc | null = null;
   private docRevision = 0;
@@ -90,10 +92,11 @@ export class PanelModel {
   private hoverIndex = -1;
   private pressedIndex = -1;
 
-  constructor(measure: Measure, callbacks: Partial<PanelCallbacks> = {}, options: { noClose?: boolean } = {}) {
+  constructor(measure: Measure, callbacks: Partial<PanelCallbacks> = {}, options: { noClose?: boolean; now?: () => number } = {}) {
     this.measure = measure;
     this.callbacks = callbacks;
     this.noClose = options.noClose === true;
+    this.askGuard = new AskGuard(options.now);
   }
 
   /** Goes up whenever what the panel shows may have changed. */
@@ -197,10 +200,16 @@ export class PanelModel {
     } else if (agent.status === 'working' && agent.activity && agent.activity !== before?.activity) {
       this.line = { text: agent.activity, dim: false, tail: false };
     }
+    this.askGuard.ask(agent?.permission?.id ?? null);
     if (agent?.permission?.id !== this.answered) this.answered = null;
     // A question that came or went moves every button.
     if ((agent?.permission?.id ?? null) !== (before?.permission?.id ?? null)) this.dropPress();
     this.touch(true);
+  }
+
+  /** The panel came into view: an open question is as new to the player as if it had just been asked. */
+  shown(): void {
+    this.askGuard.appeared();
   }
 
   setChange(change: Change | null): void {
@@ -259,7 +268,9 @@ export class PanelModel {
   pointerDown(u: number, v: number): void {
     this.pointerMove(u, v);
     const layout = this.layout();
-    const hit = this.hoverIndex >= 0 ? layout.hits[this.hoverIndex] : null;
+    let hit = this.hoverIndex >= 0 ? layout.hits[this.hoverIndex] : null;
+    // While a question is up only its buttons can be hit; none of them right after it appeared.
+    if (layout.modal && this.askGuard.closed) hit = null;
     this.drag = null;
     this.pressedKey = hit ? hit.key : null;
     if (hit && hit.kind === 'node' && hit.target.control === 'slider') {

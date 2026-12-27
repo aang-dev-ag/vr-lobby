@@ -12,7 +12,8 @@ function setup(panel: unknown = COUNTER_PANEL, state: unknown = COUNTER_STATE) {
     onChangeAction: vi.fn<PanelCallbacks['onChangeAction']>(),
     onClose: vi.fn<PanelCallbacks['onClose']>(),
   };
-  const model = new PanelModel(measure, calls);
+  const clock = { ms: 0 };
+  const model = new PanelModel(measure, calls, { now: () => clock.ms });
   model.applyUi({ panel, state, errors: [] });
   /** `u`,`v` of a region, `fx` of the way across it. */
   const uv = (key: string, fx = 0.5): [number, number] => {
@@ -27,7 +28,7 @@ function setup(panel: unknown = COUNTER_PANEL, state: unknown = COUNTER_STATE) {
   };
   const keyOf = (index: number): string | null => (index < 0 ? null : model.layout().hits[index].key);
   const shown = (text: string): boolean => model.layout().commands.some((c) => c.op === 'text' && c.text === text);
-  return { model, calls, uv, click, keyOf, shown };
+  return { model, calls, uv, click, keyOf, shown, clock };
 }
 
 describe('PanelModel', () => {
@@ -167,9 +168,10 @@ describe('PanelModel', () => {
   });
 
   it('answers a permission question once', () => {
-    const { model, calls, click, uv } = setup(TIMER_PANEL, TIMER_STATE);
+    const { model, calls, click, uv, clock } = setup(TIMER_PANEL, TIMER_STATE);
     const below = uv('node:timer/start');
     model.setAgent(readAgent(PERMISSION_AGENT));
+    clock.ms += 400;
     click('host:permission:always');
     click('host:permission:allow');
     click('host:cancel-permission');
@@ -180,6 +182,7 @@ describe('PanelModel', () => {
     expect(calls.onInput).not.toHaveBeenCalled();
     // The next question is a new one.
     model.setAgent(readAgent({ ...PERMISSION_AGENT, permission: { ...PERMISSION_AGENT.permission, id: 'perm-2' } }));
+    clock.ms += 400;
     click('host:cancel-permission');
     expect(calls.onPermission.mock.calls[1]).toEqual(['perm-2', undefined]);
     model.setAgent(readAgent({ name: 'Claude Code', status: 'working' }));
@@ -193,6 +196,41 @@ describe('PanelModel', () => {
     model.pointerUp();
     expect(calls.onInput).not.toHaveBeenCalled();
     expect(calls.onPermission).not.toHaveBeenCalled();
+  });
+
+  it('ignores a press on a question that has only just appeared, also when it ends later', () => {
+    const { model, calls, click, uv, clock } = setup(TIMER_PANEL, TIMER_STATE);
+    model.setAgent(readAgent(PERMISSION_AGENT));
+    clock.ms = 399;
+    model.pointerDown(...uv('host:permission:allow'));
+    expect(model.busy).toBe(false);
+    clock.ms = 5000;
+    model.pointerUp();
+    expect(calls.onPermission).not.toHaveBeenCalled();
+    // More news about the same question does not start the wait again; another question does.
+    model.setAgent(readAgent(PERMISSION_AGENT));
+    model.pointerDown(...uv('host:permission:allow'));
+    expect(model.busy).toBe(true);
+    model.setAgent(readAgent({ ...PERMISSION_AGENT, permission: { ...PERMISSION_AGENT.permission, id: 'perm-2' } }));
+    model.pointerUp();
+    click('host:permission:allow');
+    expect(calls.onPermission).not.toHaveBeenCalled();
+    // Nor does one count that the player first sees when the panel opens.
+    clock.ms += 1000;
+    model.shown();
+    click('host:permission:allow');
+    expect(calls.onPermission).not.toHaveBeenCalled();
+    clock.ms += 400;
+    click('host:permission:allow');
+    expect(calls.onPermission.mock.calls).toEqual([['perm-2', 'allow']]);
+  });
+
+  it('holds nothing else back after a question', () => {
+    const { model, calls, click } = setup();
+    model.setAgent(readAgent(PERMISSION_AGENT));
+    model.setAgent(readAgent({ name: 'A', status: 'working' }));
+    click('node:score/plus');
+    expect(calls.onInput).toHaveBeenCalledTimes(1);
   });
 
   it('keeps, undoes, stops and closes', () => {

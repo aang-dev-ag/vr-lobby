@@ -118,6 +118,16 @@ function setup(options = {}, flags = '') {
   };
 }
 
+/** Not running, or dead with nobody to collect it, as in a container without an init. @param {number} pid */
+function hasEnded(pid) {
+  if (!isRunning(pid)) return true;
+  try {
+    return /\) [ZX] /.test(readFileSync(`/proc/${pid}/stat`, 'utf8'));
+  } catch {
+    return !isRunning(pid);
+  }
+}
+
 /** @param {number | undefined} pid */
 function isRunning(pid) {
   if (pid === undefined) return false;
@@ -192,6 +202,48 @@ test('the first prompt of a session is introduced, later ones are not', async ()
   await t.host.start();
   assert.equal((await t.ask('echo')).text, 'You are in a VR lobby.\n\necho');
   assert.equal((await t.ask('echo')).text, 'echo');
+});
+
+test('an introduction that did not arrive is given again', async () => {
+  const t = setup({ firstPrompt: 'Read AGENTS.md first.' });
+  await t.host.start();
+  assert.equal((await t.ask('auth')).stop, 'error');
+  assert.equal((await t.ask('echo')).text, 'Read AGENTS.md first.\n\necho');
+  assert.equal((await t.ask('echo')).text, 'echo');
+});
+
+test('a write outside a turn, or after Stop, is refused', async () => {
+  const t = setup();
+  await t.host.start();
+  await t.ask('late:ui/widgets/late.json:{}');
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.match((await t.ask('lately')).text, /^write failed: Refused: files are only written while you work/);
+  const sent = t.host.prompt('stopwrite:ui/widgets/late.json:{}');
+  assert.ok(sent.ok);
+  await t.until(() => t.replies.some((r) => r.text === 'started'), 'the turn');
+  t.host.cancel();
+  await t.done(sent.turn);
+  await t.until(() => !t.host.busy, 'the agent to be idle');
+  assert.match((await t.ask('lately')).text, /^write failed: Refused: /);
+  assert.deepEqual(t.written, []);
+  assert.equal(existsSync(join(t.cwd, 'ui', 'widgets', 'late.json')), false);
+});
+
+test('what the agent started does not outlive it, even if it ignores being asked', { skip: process.platform === 'win32' }, async () => {
+  for (const how of ['close', 'crash']) {
+    const t = setup({ killGraceMs: 200 });
+    await t.host.start();
+    const pid = Number((await t.ask('offspring')).text);
+    assert.equal(isRunning(pid), true);
+    if (how === 'close') {
+      await t.host.close();
+      assert.equal(hasEnded(pid), true, 'gone once close() is done');
+    } else {
+      t.host.prompt('crash');
+      await t.status('error');
+      await t.until(() => hasEnded(pid), 'the offspring to be killed');
+    }
+  }
 });
 
 test('thoughts, tool calls and unknown updates are reported as what they are', async () => {
@@ -442,6 +494,7 @@ test('the agent can write its panel through the client, and nothing else', async
     'write:recipes/evil.md:x',
     'write:state.json:{}',
     'write:.snapshots/1/a:x',
+    'write:.claude/settings.json:{}',
     'bigwrite:ui/big.json:131073',
     'read:ui/widgets/timer.json',
     `read:${join(t.base, 'elsewhere', 'secret.txt')}`,
@@ -456,10 +509,11 @@ test('the agent can write its panel through the client, and nothing else', async
   assert.match(said[4], /^write failed: Refused: recipes\/evil\.md is managed by the host/);
   assert.match(said[5], /^write failed: Refused: state\.json is kept by the host/);
   assert.match(said[6], /^write failed: Refused: \.snapshots is kept by the host/);
-  assert.match(said[7], /^write failed: Refused: 131073 bytes is more than one file may have \(128 KiB\)/);
-  assert.equal(said[8], '{"type":"column"}');
-  assert.match(said[9], /^read failed: Refused: secret\.txt is outside the workspace/);
-  assert.equal(said[10], 'rules');
+  assert.match(said[7], /^write failed: Refused: \.claude\/settings\.json is not below ui\/\. Only files below ui\/ are written/);
+  assert.match(said[8], /^write failed: Refused: 131073 bytes is more than one file may have \(128 KiB\)/);
+  assert.equal(said[9], '{"type":"column"}');
+  assert.match(said[10], /^read failed: Refused: secret\.txt is outside the workspace/);
+  assert.equal(said[11], 'rules');
   assert.deepEqual(t.written, [join(t.cwd, 'ui', 'widgets', 'timer.json')]);
   assert.equal(readFileSync(join(t.cwd, 'ui', 'widgets', 'timer.json'), 'utf8'), '{"type":"column"}');
   assert.equal(readFileSync(join(t.cwd, 'AGENTS.md'), 'utf8'), 'rules\n');

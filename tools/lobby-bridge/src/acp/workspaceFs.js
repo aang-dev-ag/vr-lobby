@@ -1,15 +1,22 @@
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 /** One `fs/write_text_file`, as UTF-8. */
 export const MAX_WRITE_BYTES = 128 * 1024;
 /** One `fs/read_text_file`, before `line` and `limit` are applied. */
 export const MAX_READ_BYTES = 1024 * 1024;
+/** Everything below `ui/` together, after a write. Far more than a panel can show. */
+export const MAX_UI_BYTES = 2 * 1024 * 1024;
+/** Files and directories below `ui/`, so that counting them stays cheap. */
+export const MAX_UI_ENTRIES = 1000;
+/** The one directory of the workspace that is written for the agent. A coding CLI takes settings, hooks and
+ * MCP servers from others (`.claude/`, `.mcp.json`, `CLAUDE.md`), so writing those would let it grant itself more. */
+const WRITE_DIR = 'ui';
 /** Kept by the bridge at the top of the workspace: the state store and the snapshots of each turn. */
 const HOST_OWNED = ['state.json', '.snapshots'];
 
-/** A refusal or failure the agent is told about. `code`: `outside`, `read_only`, `too_large`, `not_found`, `invalid`, `io`. */
+/** A refusal or failure the agent is told about. `code`: `outside`, `read_only`, `too_large`, `not_found`, `invalid`, `no_turn`, `io`. */
 export class FsError extends Error {
   /** @param {string} code @param {string} message */
   constructor(code, message) {
@@ -84,8 +91,31 @@ export async function locateInside(root, requested, base = root) {
 }
 
 /**
- * The files an ACP agent may reach through the client: `fs/read_text_file` and `fs/write_text_file`,
- * confined to one workspace directory.
+ * What is below a directory, links not followed. Stops counting past `MAX_UI_ENTRIES`.
+ * @param {string} dir  @returns {Promise<{ bytes: number, entries: number }>}
+ */
+async function measure(dir) {
+  let bytes = 0;
+  let entries = 0;
+  const dirs = [dir];
+  for (let at = dirs.pop(); at !== undefined; at = dirs.pop()) {
+    const list = await readdir(at, { withFileTypes: true }).catch((err) => {
+      if (errno(err) === 'ENOENT') return [];
+      throw err;
+    });
+    entries += list.length;
+    if (entries > MAX_UI_ENTRIES) break;
+    for (const entry of list) {
+      if (entry.isDirectory()) dirs.push(join(at, entry.name));
+      else bytes += (await lstat(join(at, entry.name)).catch(() => null))?.size ?? 0;
+    }
+  }
+  return { bytes, entries };
+}
+
+/**
+ * The files an ACP agent may reach through the client: `fs/read_text_file` in one workspace
+ * directory, `fs/write_text_file` only below its `ui/`.
  *
  * This limits what the bridge does for the agent. It is not a sandbox: an agent's own tools run with
  * the agent's own rights.
@@ -94,8 +124,9 @@ export async function locateInside(root, requested, base = root) {
  * @param {string} opts.root  The workspace, absolute.
  * @param {string[]} [opts.readOnlyPaths]  Files and directories in it that only the host writes; absolute or relative to `root`.
  * @param {(path: string) => void} [opts.onFileWritten]  A file that was just written, as a path below `root`.
+ * @param {() => boolean} [opts.mayWrite]  False: writes are refused now. Asked at the start of a write and right before it takes effect.
  */
-export function createWorkspaceFs({ root, readOnlyPaths = [], onFileWritten }) {
+export function createWorkspaceFs({ root, readOnlyPaths = [], onFileWritten, mayWrite = () => true }) {
   // File systems that ignore case would let `agents.md` through as another name for `AGENTS.md`.
   const key = (/** @type {string[]} */ parts) => parts.join('/').toLowerCase();
   const topLevel = HOST_OWNED.map((name) => name.toLowerCase());
@@ -121,6 +152,72 @@ export function createWorkspaceFs({ root, readOnlyPaths = [], onFileWritten }) {
     if (!at) throw new FsError('outside', `Refused: ${basename(requested) || 'that path'} is outside the workspace. Only files inside the session's working directory can be reached.`);
     return at;
   };
+
+  const checkTime = () => {
+    if (!mayWrite()) throw new FsError('no_turn', 'Refused: files are only written while you work on a request. Wait for the next one.');
+  };
+
+  /** @param {unknown} requested @param {unknown} content @returns {Promise<string>} */
+  const write = async (requested, content) => {
+    checkTime();
+    if (typeof content !== 'string') throw new FsError('invalid', '"content" has to be text.');
+    const size = Buffer.byteLength(content, 'utf8');
+    if (size > MAX_WRITE_BYTES) {
+      throw new FsError('too_large', `Refused: ${size} bytes is more than one file may have (${MAX_WRITE_BYTES / 1024} KiB). Make it smaller, or split it.`);
+    }
+    const at = await locate(requested);
+    const name = at.parts.join('/');
+    if (at.parts.length === 0) throw new FsError('invalid', 'That is the workspace directory, not a file.');
+    if (topLevel.includes(at.parts[0].toLowerCase())) {
+      throw new FsError('read_only', `Refused: ${at.parts[0]} is kept by the host and cannot be written.`);
+    }
+    const mine = key(at.parts);
+    for (const locked of await readOnlyKeys()) {
+      if (mine === locked || mine.startsWith(`${locked}/`)) {
+        throw new FsError('read_only', `Refused: ${name} is managed by the host and read-only. Your own files belong under ui/.`);
+      }
+    }
+    if (at.parts[0] !== WRITE_DIR) {
+      throw new FsError('read_only', `Refused: ${name} is not below ${WRITE_DIR}/. Only files below ${WRITE_DIR}/ are written; the rest of the workspace can be read.`);
+    }
+    if (at.parts.length === 1) throw new FsError('invalid', `${name} is a directory, not a file.`);
+    const existing = await lstat(at.path).catch(() => null);
+    if (existing && !existing.isFile()) throw new FsError('invalid', `${name} is not a file.`);
+    // `at.path` is a real path, and so is what is left of it without its own components.
+    const tree = await measure(join(at.path, ...at.parts.slice(1).map(() => '..'))).catch((err) => {
+      throw new FsError('io', `Could not look through ${WRITE_DIR}/ (${errno(err) || 'error'}).`);
+    });
+    if (tree.bytes - (existing?.size ?? 0) + size > MAX_UI_BYTES) {
+      throw new FsError('too_large', `Refused: with this file ${WRITE_DIR}/ would hold more than ${MAX_UI_BYTES / 1024 / 1024} MiB. Remove files you no longer need, or make it smaller.`);
+    }
+    if (tree.entries + (existing ? 0 : 1) > MAX_UI_ENTRIES) {
+      throw new FsError('too_large', `Refused: ${WRITE_DIR}/ would hold more than ${MAX_UI_ENTRIES} files. Remove those you no longer need.`);
+    }
+
+    const dir = dirname(at.path);
+    const temp = join(dir, `.${basename(at.path)}.${randomBytes(6).toString('hex')}.tmp`);
+    try {
+      await mkdir(dir, { recursive: true });
+      // The directory was made between the check and now: look again at where it really is.
+      const again = await locateInside(root, dir);
+      if (!again || again.path !== dir) throw new FsError('outside', `Refused: ${name} is outside the workspace.`);
+      await writeFile(temp, content, { encoding: 'utf8', flag: 'wx' });
+      checkTime();
+      await rename(temp, at.path);
+    } catch (err) {
+      await unlink(temp).catch(() => {});
+      if (err instanceof FsError) throw err;
+      throw new FsError('io', `Could not write ${name} (${errno(err) || 'error'}).`);
+    }
+    // Named below the root as the host knows it, which may itself be reached through a link.
+    const written = join(root, ...at.parts);
+    onFileWritten?.(written);
+    return written;
+  };
+
+  /** Writes go one after the other, so that two at once cannot both fit under the cap. @type {Promise<unknown>} */
+  let writing = Promise.resolve();
+  let underWay = 0;
 
   return {
     /**
@@ -151,45 +248,21 @@ export function createWorkspaceFs({ root, readOnlyPaths = [], onFileWritten }) {
      * @param {unknown} requested  @param {unknown} content
      * @returns {Promise<string>}  The file, as a path below `root`.
      */
-    async writeTextFile(requested, content) {
-      if (typeof content !== 'string') throw new FsError('invalid', '"content" has to be text.');
-      const size = Buffer.byteLength(content, 'utf8');
-      if (size > MAX_WRITE_BYTES) {
-        throw new FsError('too_large', `Refused: ${size} bytes is more than one file may have (${MAX_WRITE_BYTES / 1024} KiB). Make it smaller, or split it.`);
-      }
-      const at = await locate(requested);
-      const name = at.parts.join('/');
-      if (at.parts.length === 0) throw new FsError('invalid', 'That is the workspace directory, not a file.');
-      if (topLevel.includes(at.parts[0].toLowerCase())) {
-        throw new FsError('read_only', `Refused: ${at.parts[0]} is kept by the host and cannot be written.`);
-      }
-      const mine = key(at.parts);
-      for (const locked of await readOnlyKeys()) {
-        if (mine === locked || mine.startsWith(`${locked}/`)) {
-          throw new FsError('read_only', `Refused: ${name} is managed by the host and read-only. Your own files belong under ui/.`);
-        }
-      }
-      const existing = await lstat(at.path).catch(() => null);
-      if (existing && !existing.isFile()) throw new FsError('invalid', `${name} is not a file.`);
+    writeTextFile(requested, content) {
+      underWay++;
+      const done = writing.then(() => write(requested, content)).finally(() => underWay--);
+      writing = done.catch(() => {});
+      return done;
+    },
 
-      const dir = dirname(at.path);
-      const temp = join(dir, `.${basename(at.path)}.${randomBytes(6).toString('hex')}.tmp`);
-      try {
-        await mkdir(dir, { recursive: true });
-        // The directory was made between the check and now: look again at where it really is.
-        const again = await locateInside(root, dir);
-        if (!again || again.path !== dir) throw new FsError('outside', `Refused: ${name} is outside the workspace.`);
-        await writeFile(temp, content, { encoding: 'utf8', flag: 'wx' });
-        await rename(temp, at.path);
-      } catch (err) {
-        await unlink(temp).catch(() => {});
-        if (err instanceof FsError) throw err;
-        throw new FsError('io', `Could not write ${name} (${errno(err) || 'error'}).`);
-      }
-      // Named below the root as the host knows it, which may itself be reached through a link.
-      const written = join(root, ...at.parts);
-      onFileWritten?.(written);
-      return written;
+    /** A write is under way. */
+    get busy() {
+      return underWay > 0;
+    },
+
+    /** Resolves once none is. */
+    async settled() {
+      await writing;
     },
   };
 }

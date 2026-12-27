@@ -1,6 +1,6 @@
 import {
   chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync,
-  watch, writeFileSync,
+  unlinkSync, watch, writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,7 +75,21 @@ export function writeFileAtomic(path, data, mode) {
 }
 
 /**
- * Writes `AGENTS.md` and `recipes/*.md` anew and makes sure `ui/widgets/` exists. Deletes nothing.
+ * Makes sure of a real directory. `mkdir` alone is content with a link to one, and what is written "in" it then lands
+ * elsewhere.
+ * @param {string} path @param {boolean} [replaceLink]  Removes a link in its place (never what it points to); else refuses.
+ */
+function realDirectory(path, replaceLink = false) {
+  const s = lstatOrNull(path);
+  if (s?.isDirectory()) return;
+  if (s?.isSymbolicLink() && replaceLink) unlinkSync(path);
+  else if (s) throw new Error(`must be a real directory, not a ${s.isSymbolicLink() ? 'link' : 'file'}; move it away and start again`);
+  mkdirSync(path);
+}
+
+/**
+ * Writes `AGENTS.md` and `recipes/*.md` anew and makes sure `ui/widgets/` exists. Deletes nothing,
+ * except a link in the place of `recipes`, which is the host's.
  * @param {string} dir  The workspace.
  * @returns {string[]}  What went wrong, if anything.
  */
@@ -90,10 +104,15 @@ export function seedWorkspace(dir) {
       problems.push(`${what}: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
-  attempt(() => mkdirSync(join(dir, 'ui', 'widgets'), { recursive: true }), 'ui/widgets');
-  attempt(() => mkdirSync(join(dir, 'recipes'), { recursive: true }), 'recipes');
+  attempt(() => mkdirSync(dir, { recursive: true }), 'the workspace');
+  // A link here is the player's or the agent's doing, and stays: the panel says what is wrong with it.
+  attempt(() => {
+    realDirectory(join(dir, 'ui'));
+    attempt(() => realDirectory(join(dir, 'ui', 'widgets')), 'ui/widgets');
+  }, 'ui');
   attempt(() => writeFileAtomic(join(dir, 'AGENTS.md'), readFileSync(join(SEED_DIR, 'AGENTS.md')), 0o444), 'AGENTS.md');
   attempt(() => {
+    realDirectory(join(dir, 'recipes'), true);
     for (const name of readdirSync(join(SEED_DIR, 'recipes'))) {
       if (!name.endsWith('.md')) continue;
       writeFileAtomic(join(dir, 'recipes', name), readFileSync(join(SEED_DIR, 'recipes', name)), 0o444);

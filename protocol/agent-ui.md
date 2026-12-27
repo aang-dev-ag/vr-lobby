@@ -70,7 +70,7 @@ widget). The panel is 1024 logical pixels wide.
 | `label` | `text` | Small capitals, muted. |
 | `text` | `text` or `bind`, `format`, `style` `body`\|`title`\|`label`\|`display` (`body`), `tone`, `align` `start`\|`center`\|`end`, `lines` 1–8 (3) | Wraps; cut with `…` after `lines`. |
 | `value` | `text` or `bind`, `format`, `style` `display`\|`title` (`display`), `tone`, `align` | One line, the large number of a widget. |
-| `status` | `bind`, `on` tone (`live`), `off` tone (`muted`), `on_text` (`"on"`), `off_text` (`"off"`) | A dot and a word, by whether the bound value is truthy. |
+| `status` | `bind`, `on` tone (`live`), `off` tone (`muted`), `on_text` (`"on"`), `off_text` (`"off"`) | A dot and a word, by whether the bound value is truthy. If only one of the two words is empty, nothing is drawn on that side. |
 | `badge` | `text` or `bind`, `format`, `tone` | |
 | `progress` | `bind`, `max` number or `{ "bind": key }` (1), `tone` | Value ÷ max, clamped to 0–1. |
 | `button` | `id`, `label` (≤ 40), `tone` `default`\|`primary`\|`danger`, `action` | |
@@ -161,11 +161,18 @@ Change      = { label: string,                // "Added the timer widget"
 
 Every string in these that comes from the agent is plain text, already stripped as in §3.
 
+`detail` names what would run, with its arguments, the files, and every other field the agent sent. A long value loses its
+middle, marked `…(n characters not shown)…`, never its end; lines that do not fit are counted in the last one. It has at
+least one line: when the agent gave no details, that says so.
+
+The agent looks at the panel with the MCP tools `ui_check` and `ui_screenshot`. Only the hosted agent's own MCP session has
+them, no other program that connects to `/mcp`, and `/api/` has no such op.
+
 Page → bridge:
 
 | Frame | Meaning |
 |---|---|
-| `{ "event": "ui_input", "revision": n, "widget": id, "node": id, "value": … }` | A press (no `value`), a toggle (boolean) or a slider release (number). With a stale `revision` nothing is done and the bridge sends `ui` again. |
+| `{ "event": "ui_input", "revision": n, "widget": id, "node": id, "value": … }` | A press (no `value`), a toggle (boolean) or a slider release (number). With a stale `revision` nothing is done and the bridge sends `ui` again. An input that is refused for another reason (a value the control does not take, too many a second) is answered with `ui` without `panel`: show the state in it, not the value the player tried. |
 | `{ "event": "agent_cancel" }` | Stop the turn. |
 | `{ "event": "permission_answer", "id": "…", "option_id": "…" }` | Without `option_id`: cancelled. |
 | `{ "event": "change_action", "action": "keep" \| "undo" }` | |

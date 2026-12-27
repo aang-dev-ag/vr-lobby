@@ -9,6 +9,7 @@ import {
   type PanelDoc,
   type PanelNode,
   type PanelState,
+  type Scalar,
   type Permission,
   type Tone,
 } from './types.ts';
@@ -231,6 +232,27 @@ export function wrapText(text: string, style: TextStyle, maxW: number, maxLines:
   return lines;
 }
 
+/**
+ * `text` broken into all its lines, or, where those are more than `maxLines`, its first and its last ones
+ * with a line between them that says how much is missing. For what the player decides on: the end of a
+ * command matters as much as its start.
+ */
+export function wrapEnds(text: string, style: TextStyle, maxW: number, maxLines: number, measure: Measure): string[] {
+  const all = wrapText(text, style, maxW, Number.MAX_SAFE_INTEGER, measure);
+  if (all.length <= maxLines) return all;
+  const tail = Math.max(1, Math.ceil((maxLines - 1) / 2));
+  const start = Math.max(0, maxLines - 1 - tail);
+  const missing = all.slice(start, all.length - tail).reduce((n, line) => n + line.length, 0);
+  return [...all.slice(0, start), `[… ${missing} characters not shown …]`, ...all.slice(all.length - tail)];
+}
+
+/** `text` if it fits in `maxW`, else its two ends with `…` between them. */
+export function fitEnds(text: string, style: TextStyle, maxW: number, measure: Measure): string {
+  if (measure(text, style) <= maxW) return text;
+  const start = fitText(text, style, maxW / 2, measure);
+  return start + fitTail(text, style, maxW - measure(start, style), measure).slice(ELLIPSIS.length);
+}
+
 interface Size {
   w: number;
   h: number;
@@ -248,6 +270,8 @@ interface Pass {
   bottom: number;
   widget: string;
   wraps: Map<string, string[]>;
+  /** What `measureNode` found, by node, width and direction: a row asks twice about each child. */
+  sizes: Map<PanelNode, Map<number, Readonly<Size>>>;
 }
 
 function wrapped(p: Pass, text: string, font: Font, maxW: number, maxLines: number): string[] {
@@ -260,16 +284,26 @@ function wrapped(p: Pass, text: string, font: Font, maxW: number, maxLines: numb
   return lines;
 }
 
+/** A key such as `constructor` that is not set must not be found on `Object.prototype`. */
+function valueOf(p: Pass, key: string): Scalar | undefined {
+  return Object.hasOwn(p.state, key) ? p.state[key] : undefined;
+}
+
 function truthy(v: unknown): boolean {
   return v !== undefined && v !== false && v !== 0 && v !== '';
 }
 
 function shownText(p: Pass, n: { text?: string; bind?: string; format: Format }): string {
-  return n.text !== undefined ? n.text : formatValue(n.bind === undefined ? undefined : p.state[n.bind], n.format);
+  return n.text !== undefined ? n.text : formatValue(n.bind === undefined ? undefined : valueOf(p, n.bind), n.format);
 }
 
 function isControl(n: PanelNode): boolean {
   return n.type === 'button' || n.type === 'toggle' || n.type === 'slider';
+}
+
+/** The least height of a node, whatever room it is given: a control has to be hit. */
+function leastHeight(n: PanelNode): number {
+  return n.type === 'slider' ? 44 + MIN_HIT : isControl(n) ? MIN_HIT : 0;
 }
 
 function growOf(n: PanelNode): number {
@@ -310,7 +344,16 @@ function rowWidths(p: Pass, n: ContainerNode, inner: number): { ws: number[]; sp
 }
 
 /** The size a node wants when it may be `maxW` wide at most, as a child of a `dir`. */
-function measureNode(p: Pass, n: PanelNode, maxW: number, dir: Dir): Size {
+function measureNode(p: Pass, n: PanelNode, maxW: number, dir: Dir): Readonly<Size> {
+  let known = p.sizes.get(n);
+  if (!known) p.sizes.set(n, (known = new Map()));
+  const key = dir === 'row' ? maxW : -1 - maxW;
+  let size = known.get(key);
+  if (!size) known.set(key, (size = sizeOf(p, n, maxW, dir)));
+  return size;
+}
+
+function sizeOf(p: Pass, n: PanelNode, maxW: number, dir: Dir): Size {
   const mw = Math.max(0, n.width !== undefined ? Math.min(n.width, maxW) : maxW);
   let w = 0;
   let h = 0;
@@ -365,7 +408,7 @@ function measureNode(p: Pass, n: PanelNode, maxW: number, dir: Dir): Size {
       break;
     }
     case 'status':
-      w = Math.min(mw, 32 + p.measure(truthy(p.state[n.bind]) ? n.on_text : n.off_text, BODY));
+      w = Math.min(mw, 32 + p.measure(truthy(valueOf(p, n.bind)) ? n.on_text : n.off_text, BODY));
       h = BODY.line;
       break;
     case 'badge':
@@ -393,7 +436,7 @@ function measureNode(p: Pass, n: PanelNode, maxW: number, dir: Dir): Size {
   if (n.height !== undefined) h = n.height;
   if (isControl(n)) {
     w = Math.max(MIN_HIT, w);
-    h = Math.max(n.type === 'slider' ? 44 + MIN_HIT : MIN_HIT, h);
+    h = Math.max(leastHeight(n), h);
   }
   return { w, h };
 }
@@ -448,7 +491,7 @@ function placeNode(p: Pass, n: PanelNode, x: number, y: number, w: number, h: nu
       let grow = 0;
       for (const kid of n.children) {
         const s = measureNode(p, kid, innerW, 'column');
-        sizes.push(s);
+        sizes.push({ ...s });
         sum += s.h;
         grow += growOf(kid);
       }
@@ -462,7 +505,7 @@ function placeNode(p: Pass, n: PanelNode, x: number, y: number, w: number, h: nu
       for (let i = 0; i < sizes.length; i++) {
         const kid = n.children[i];
         const stretch = kid.type === 'divider' || (n.align === 'stretch' && kid.width === undefined);
-        const kw = stretch ? innerW : sizes[i].w;
+        const kw = stretch ? Math.max(isControl(kid) ? MIN_HIT : 0, innerW) : sizes[i].w;
         placeNode(p, kid, x + n.padding + (stretch ? 0 : cross(n.align, innerW, kw)), cy, kw, sizes[i].h);
         cy += sizes[i].h + n.gap + between;
       }
@@ -477,7 +520,7 @@ function placeNode(p: Pass, n: PanelNode, x: number, y: number, w: number, h: nu
       for (let i = 0; i < ws.length; i++) {
         const kid = n.children[i];
         const stretch = kid.type === 'divider' || (n.align === 'stretch' && kid.height === undefined);
-        const kh = stretch ? innerH : measureNode(p, kid, ws[i], 'row').h;
+        const kh = stretch ? Math.max(leastHeight(kid), innerH) : measureNode(p, kid, ws[i], 'row').h;
         placeNode(p, kid, cx, y + n.padding + (stretch ? 0 : cross(n.align, innerH, kh)), ws[i], kh);
         cx += ws[i] + n.gap + between;
       }
@@ -509,10 +552,13 @@ function placeNode(p: Pass, n: PanelNode, x: number, y: number, w: number, h: nu
       return;
     }
     case 'status': {
-      const on = truthy(p.state[n.bind]);
+      const on = truthy(valueOf(p, n.bind));
       const tone = on ? n.on : n.off;
+      const word = on ? n.on_text : n.off_text;
+      // Without a word for one of its two sides it says nothing on that side; without any it is a lamp.
+      if (word === '' && (n.on_text !== '' || n.off_text !== '')) return;
       if (visible(p, y, h)) p.commands.push({ op: 'dot', x: x + 10, y: y + h / 2, r: 9, color: tone, clip: true });
-      textCmd(p, fitText(on ? n.on_text : n.off_text, BODY, w - 32, p.measure), BODY, tone, x + 32, y + h / 2, 'left');
+      textCmd(p, fitText(word, BODY, w - 32, p.measure), BODY, tone, x + 32, y + h / 2, 'left');
       return;
     }
     case 'badge': {
@@ -524,8 +570,8 @@ function placeNode(p: Pass, n: PanelNode, x: number, y: number, w: number, h: nu
       return;
     }
     case 'progress': {
-      const value = p.state[n.bind];
-      const max = typeof n.max === 'number' ? n.max : p.state[n.max.bind];
+      const value = valueOf(p, n.bind);
+      const max = typeof n.max === 'number' ? n.max : valueOf(p, n.max.bind);
       const frac = typeof value === 'number' && typeof max === 'number' && max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
       const bh = Math.min(20, h);
       if (visible(p, y, h)) p.commands.push({ op: 'progress', x, y: y + (h - bh) / 2, w, h: bh, frac, color: n.tone, clip: true });
@@ -547,7 +593,7 @@ function placeNode(p: Pass, n: PanelNode, x: number, y: number, w: number, h: nu
     }
     case 'toggle': {
       if (!visible(p, y, h)) return;
-      const on = truthy(p.state[n.bind]);
+      const on = truthy(valueOf(p, n.bind));
       const hit = p.hits.length;
       p.hits.push({
         key: `node:${p.widget}/${n.id}`,
@@ -564,7 +610,7 @@ function placeNode(p: Pass, n: PanelNode, x: number, y: number, w: number, h: nu
     }
     case 'slider': {
       if (!visible(p, y, h)) return;
-      const raw = p.state[n.bind];
+      const raw = valueOf(p, n.bind);
       const value = typeof raw === 'number' ? Math.min(n.max, Math.max(n.min, raw)) : n.min;
       const shown = formatValue(value, n.format);
       const shownW = p.measure(shown, SMALL_BOLD);
@@ -633,23 +679,22 @@ export const CANCEL_KEY = 'host:cancel-permission';
 const MODAL_PAD = 28;
 const MODAL_MARGIN = 8;
 const MODAL_GAP = 12;
-const MODAL_DETAIL_LINES = 6;
-const MODAL_OPTIONS = 6;
+/** Room for all of an ordinary question (8 lines of 200 characters); only wide letters can need more. */
+const MODAL_DETAIL_LINES = 32;
+const MODAL_TITLE_LINES = 5;
 
 function planModal(permission: Permission, measure: Measure): ModalPlan {
   const innerW = PANEL_WIDTH - 2 * 16 - 2 * MODAL_MARGIN - 2 * MODAL_PAD;
-  const title = wrapText(permission.title || 'The agent asks for permission', MODAL_TITLE, innerW, 2, measure);
+  const title = wrapEnds(permission.title || 'The agent asks for permission', MODAL_TITLE, innerW, MODAL_TITLE_LINES, measure);
   const detail: string[] = [];
-  for (const line of permission.detail) {
-    if (detail.length >= MODAL_DETAIL_LINES) break;
-    const room = Math.min(2, MODAL_DETAIL_LINES - detail.length);
-    for (const piece of wrapText(line, SMALL, innerW, room, measure)) detail.push(piece);
-  }
-  const cells: ModalPlan['cells'] = permission.options.slice(0, MODAL_OPTIONS).map((o) => ({
+  const each = Math.floor(MODAL_DETAIL_LINES / Math.max(1, permission.detail.length));
+  for (const line of permission.detail) detail.push(...wrapEnds(line, SMALL, innerW, each, measure));
+  const cells: ModalPlan['cells'] = permission.options.map((o) => ({
     target: `permission:${o.id}` as const,
     key: `host:permission:${o.id}`,
-    label: o.name,
-    primary: o.kind === 'allow_once' || o.kind === 'allow_always',
+    label: fitEnds(o.name, BUTTON, (innerW - MODAL_GAP) / 2 - 24, measure),
+    // Only the smaller of the two promises stands out.
+    primary: o.kind === 'allow_once',
   }));
   cells.push({ target: 'permission:cancel', key: CANCEL_KEY, label: 'Cancel', primary: false });
   const rows = Math.ceil(cells.length / 2);
@@ -697,12 +742,14 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
     bottom: 0,
     widget: '',
     wraps: new Map(),
+    sizes: new Map(),
   };
 
   // The footer: what went wrong with the agent first, then with its files.
   const footer: Array<{ text: string; color: Color }> = [];
   const footerW = W - 2 * PAD;
-  if (agent?.error && agent.status === 'error') {
+  // Also of an agent that is ready again: a turn that failed leaves it idle, with the reason.
+  if (agent?.error) {
     for (const line of wrapText(agent.error.message || agent.error.code || 'The agent failed', SMALL, footerW, 2, measure)) {
       footer.push({ text: line, color: 'danger' });
     }

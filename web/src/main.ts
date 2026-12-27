@@ -1255,6 +1255,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** The question that is open now, to tell a new one from more news about the same. */
   let aiAsked: string | null = null;
+  /** Its status as last shown among the agents. */
+  let aiHostedStatus: string | null = null;
   /** What the player answered already: the question is on the panel and on the page. */
   let aiAnswered: string | null = null;
   /** A question to bring in front of the player as soon as they are in VR. */
@@ -1307,7 +1309,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function setAiDrawer(open: boolean): void {
+    const opening = open && aiDrawer.classList.contains('hidden');
+    if (opening) aiHostedSection.shown();
     aiDrawer.classList.toggle('hidden', !open);
+    // Lines that came while it was hidden could not scroll it, and it follows only from the end.
+    if (opening) aiChat.scrollTop = aiChat.scrollHeight;
     syncAiPanel();
   }
 
@@ -1339,6 +1345,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiAsked = ask;
     if (ask === null) aiAskToShow = null;
     renderAiHosted();
+    // Whether it runs is also said where the agents are listed, and that list need not change with it.
+    if (agent && agent.status !== aiHostedStatus) renderAiAgent();
+    aiHostedStatus = agent?.status ?? null;
     // The one thing that opens by itself: the agent waits for the answer.
     if (isNew) {
       aiAskToShow = ask;
@@ -1523,7 +1532,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       case 'connected': {
         const n = aiLink.agents;
         if (n === 0) return 'Connected to the bridge, but no agent has joined it yet. Add the bridge to your agent as an MCP server.';
-        const names = aiLink.agentList.map((a) => `${a.name} (${agentActivity(a)})`).join(', ');
+        const names = aiLink.agentList.map((a) => `${a.name} (${agentActivity(a, aiLink.hostedAgent?.status)})`).join(', ');
         return `Connected with ${n} agent${n === 1 ? '' : 's'}${names ? `: ${names}` : ''}. Ask for something below.`;
       }
       case 'unauthorized':
@@ -1574,7 +1583,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       }
     }
     const options = [new Option(agents.length > 1 ? 'Any agent (whichever asks first)' : 'Any agent', '')];
-    for (const a of agents) options.push(new Option(`${agentLabel(a)} · ${agentActivity(a)}`, a.id));
+    for (const a of agents) options.push(new Option(`${agentLabel(a)} · ${agentActivity(a, aiLink.hostedAgent?.status)}`, a.id));
     // Chosen before the bridge went away: kept, so that it holds when the bridge is back.
     if (aiTarget && !agents.some((a) => a.id === aiTarget!.id)) options.push(new Option(aiTarget.name, aiTarget.id));
     aiTargetSelect.replaceChildren(...options);

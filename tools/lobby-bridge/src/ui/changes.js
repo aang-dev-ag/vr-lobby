@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { ID_PATTERN, LIMITS } from './schema.js';
 import { writeFileAtomic } from './workspace.js';
@@ -43,6 +43,10 @@ export const SNAPSHOT_LIMITS = Object.freeze({
   changes: 32,
   label_chars: 80,
 });
+/** Entries of a new directory that Undo looks through; a larger one it leaves. */
+const MAX_REMOVED = 5000;
+/** Undo looks again after it made room, as what was beyond the limits may come into view. */
+const MAX_PASSES = 8;
 const MAX_SNAPSHOT_FILE_BYTES = 4 * 1024 * 1024;
 const SEGMENT = /^[^./\\\u0000][^/\\\u0000]{0,99}$/;
 
@@ -57,16 +61,83 @@ function lstatOrNull(path) {
 
 /** @param {unknown} rel @returns {rel is string}  A path under `ui/` that Undo may write. */
 function safeRel(rel) {
-  if (typeof rel !== 'string' || rel.length === 0 || rel.length > 400) return false;
+  if (typeof rel !== 'string' || rel.length === 0 || rel.length > 512) return false;
   const parts = rel.split('/');
   return parts.length <= SNAPSHOT_LIMITS.depth + 1 && parts.every((p) => SEGMENT.test(p) && p !== '..');
 }
 
 /** @param {Set<string>} skipped @param {string} rel */
 function covered(skipped, rel) {
-  if (skipped.has(rel)) return true;
-  for (const s of skipped) if (rel.startsWith(`${s}/`)) return true;
-  return false;
+  for (let at = rel; ; at = at.slice(0, at.lastIndexOf('/'))) {
+    if (skipped.has(at)) return true;
+    if (!at.includes('/')) return false;
+  }
+}
+
+/** Every directory above one of the paths. @param {Iterable<string>} paths */
+function above(paths) {
+  /** @type {Set<string>} */
+  const out = new Set();
+  for (const path of paths) {
+    for (let at = path; at.includes('/'); ) {
+      at = at.slice(0, at.lastIndexOf('/'));
+      out.add(at);
+    }
+  }
+  return out;
+}
+
+/** Whether the file at `rel` is there with these bytes, reached through real directories only. @param {string} root @param {string} rel @param {Buffer} data */
+function holds(root, rel, data) {
+  let path = root;
+  const parts = rel.split('/');
+  for (const [i, part] of parts.entries()) {
+    path = join(path, part);
+    const s = lstatOrNull(path);
+    if (!s || (i < parts.length - 1 ? !s.isDirectory() : !s.isFile() || s.size !== data.length)) return false;
+  }
+  try {
+    return readFileSync(path).equals(data);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Removes a file, a link, or a directory made since the snapshot. A directory is looked through first, and only what was
+ * found in it is removed; dotfiles, and so the directories they are in, stay. @param {string} path
+ * @returns {boolean}  False when it is too large to look through, or something resists; nothing is removed that was not seen.
+ */
+function removeNew(path) {
+  const s = lstatOrNull(path);
+  if (!s) return true;
+  /** @type {string[]} */
+  const files = [];
+  /** Parents first. @type {string[]} */
+  const dirs = [];
+  let kept = false;
+  if (s.isDirectory()) dirs.push(path);
+  else files.push(path);
+  try {
+    for (let i = 0; i < dirs.length; i++) {
+      for (const entry of readdirSync(dirs[i], { withFileTypes: true })) {
+        if (files.length + dirs.length >= MAX_REMOVED) return false;
+        if (entry.name.startsWith('.')) kept = true;
+        else (entry.isDirectory() ? dirs : files).push(join(dirs[i], entry.name));
+      }
+    }
+    for (const file of files) unlinkSync(file);
+  } catch {
+    return false;
+  }
+  for (const dir of dirs.reverse()) {
+    try {
+      rmdirSync(dir);
+    } catch {
+      if (!kept) return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -87,8 +158,10 @@ export function takeSnapshot(dir) {
     let names;
     try {
       names = readdirSync(join(root, rel), { withFileTypes: true });
-    } catch {
-      if (rel) snap.skipped.add(rel);
+    } catch (e) {
+      // Not an empty tree: against one, everything would count as new.
+      if (!rel) throw e;
+      snap.skipped.add(rel);
       return;
     }
     names.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
@@ -146,13 +219,17 @@ export function diffSnapshot(before, dir) {
     if (current) {
       if (!current.data.equals(file.data)) out.push({ path, kind: 'updated' });
     } else if (covered(now.skipped, path) || now.dirs.has(path)) {
-      out.push({ path, kind: 'updated' });
+      // Beyond the limits now, which says nothing about the file itself.
+      if (!holds(join(dir, 'ui'), path, file.data)) out.push({ path, kind: 'updated' });
     } else {
       out.push({ path, kind: 'removed' });
     }
   }
+  const holdsSkipped = above(before.skipped);
   for (const path of [...now.files.keys(), ...now.skipped]) {
     if (before.files.has(path) || covered(before.skipped, path)) continue;
+    // A directory that was there before and only lies beyond the limits now. What is new in it cannot be told.
+    if (now.skipped.has(path) && (before.dirs.has(path) || holdsSkipped.has(path)) && lstatOrNull(join(dir, 'ui', path))?.isDirectory()) continue;
     // A file where a directory was: its files are reported as removed already.
     out.push({ path, kind: 'added' });
   }
@@ -243,30 +320,30 @@ export function restoreSnapshot(before, dir) {
   } catch {
     return ['ui'];
   }
-  // What the turn created goes first, so that a file can take the place of a directory and back.
-  const changes = diffSnapshot(before, dir);
-  for (const { path, kind } of changes) {
-    if (kind !== 'added' || !safeRel(path)) continue;
-    try {
-      rmSync(join(root, path), { recursive: true, force: true });
-    } catch {
-      failed.push(path);
+  let changes = diffSnapshot(before, dir);
+  for (let pass = 0; pass < MAX_PASSES && changes.length > 0; pass++) {
+    // What the turn created goes first, so that a file can take the place of a directory and back. These names come from
+    // the disk, not from the saved snapshot.
+    for (const { path, kind } of changes) if (kind === 'added') removeNew(join(root, path));
+    for (const { path, kind } of changes) {
+      const file = before.files.get(path);
+      if (kind === 'added' || !file || !safeRel(path)) continue;
+      try {
+        ensureDir(parent(path));
+        const target = join(root, path);
+        const s = lstatOrNull(target);
+        if (s && !s.isFile() && !removeNew(target)) continue;
+        writeFileAtomic(target, file.data, file.mode);
+      } catch {
+        // Still different, so it is reported below.
+      }
     }
+    const left = diffSnapshot(before, dir);
+    const stuck = JSON.stringify(left) === JSON.stringify(changes);
+    changes = left;
+    if (stuck) break;
   }
-  for (const { path, kind } of changes) {
-    if (kind === 'added') continue;
-    const file = before.files.get(path);
-    if (!file || !safeRel(path)) continue;
-    try {
-      ensureDir(parent(path));
-      const target = join(root, path);
-      const s = lstatOrNull(target);
-      if (s && !s.isFile()) rmSync(target, { recursive: true, force: true });
-      writeFileAtomic(target, file.data, file.mode);
-    } catch {
-      failed.push(path);
-    }
-  }
+  for (const { path } of changes) failed.push(path);
   // Directories: those of the snapshot exist again, those the turn made go if they are empty.
   for (const rel of [...before.dirs].sort()) {
     if (!safeRel(rel)) continue;
@@ -285,6 +362,8 @@ export function restoreSnapshot(before, dir) {
       // Not empty: it holds something Undo does not own, such as a dotfile.
     }
   }
+  // Directories that were copied and cannot be looked through now: there may be something new in them.
+  for (const rel of now.skipped) if (before.dirs.has(rel) && !failed.includes(rel)) failed.push(rel);
   return failed;
 }
 
@@ -325,7 +404,8 @@ function decodeSnapshot(text) {
     snap.dirs.add(rel);
   }
   for (const rel of raw.skipped) {
-    if (!safeRel(rel) || snap.skipped.size >= SNAPSHOT_LIMITS.entries * 2) continue;
+    // Only compared with, never written. None may be lost: Undo would take that path for a new one, and delete it.
+    if (typeof rel !== 'string') return null;
     snap.skipped.add(rel);
   }
   return snap;

@@ -507,7 +507,7 @@ button.danger {
 }
 
 .ai-ask-detail {
-  max-height: 120px;
+  max-height: 50vh;
   overflow-y: auto;
   color: var(--muted);
 }

@@ -223,29 +223,61 @@ export function createAcpHost(opts) {
 
   /** Ends the process and everything it started. @param {NodeJS.Signals} signal */
   const signalChild = (signal) => {
-    if (!child || hasExited || child.pid === undefined) return;
+    if (!child || child.pid === undefined || !groupLives()) return;
     try {
-      // It leads its own process group (see spawn), so that an `npx` wrapper takes its agent along.
+      // It leads its own process group (see spawn), so that an `npx` wrapper takes its agent along. The
+      // group outlives its leader for as long as anything in it runs.
       if (process.platform === 'win32') child.kill(signal);
       else process.kill(-child.pid, signal);
     } catch {
       try {
-        child.kill(signal);
+        if (!hasExited) child.kill(signal);
       } catch {
         // Gone already.
       }
     }
   };
+  /** The group was seen to be empty. Its number may be another's from then on, so it is not used again. */
+  let groupGone = false;
+  /** Whether the program, or on POSIX anything it started and left behind, still runs. */
+  const groupLives = () => {
+    if (!hasExited) return true;
+    if (groupGone || process.platform === 'win32' || child?.pid === undefined) return false;
+    try {
+      process.kill(-child.pid, 0);
+      return true;
+    } catch (err) {
+      groupGone = errorCode(err) !== 'EPERM';
+      return !groupGone;
+    }
+  };
   const lastResort = () => signalChild('SIGKILL');
 
-  /** Asks the process to end, insists after a while, and waits until it is gone. */
-  const endChild = async () => {
-    if (!child || hasExited) return;
-    child.stdin.destroy();
-    signalChild('SIGTERM');
-    const insist = setTimeout(() => signalChild('SIGKILL'), killGraceMs);
-    await exited;
-    clearTimeout(insist);
+  /** @param {number} ms  At most. */
+  const untilGroupGone = async (ms) => {
+    const deadline = Date.now() + ms;
+    while (groupLives() && Date.now() < deadline) {
+      await Promise.race([hasExited ? undefined : exited, new Promise((resolve) => setTimeout(resolve, 20))].filter(Boolean));
+    }
+  };
+
+  /** @type {Promise<void> | null} */
+  let ending = null;
+  /** Asks the process and all it started to end, insists after a while, and waits until they are gone. */
+  const endChild = () => {
+    ending ??= (async () => {
+      if (!child) return;
+      child.stdin.destroy();
+      signalChild('SIGTERM');
+      await untilGroupGone(killGraceMs);
+      signalChild('SIGKILL');
+      await exited;
+      // Killed is not yet gone; and where nobody collects orphans, their entries stay for good.
+      await untilGroupGone(500);
+      groupGone = true;
+      process.off('exit', lastResort);
+    })();
+    return ending;
   };
 
   // --- Turns: one at a time.
@@ -267,6 +299,14 @@ export function createAcpHost(opts) {
   let idleTimer;
   /** @type {NodeJS.Timeout | undefined} */
   let graceTimer;
+
+  const files = createWorkspaceFs({
+    root: cwd,
+    readOnlyPaths,
+    onFileWritten: (path) => tell(opts.onFileWritten, path),
+    // Outside a turn nothing would record the change, so there would be no Undo; after Stop the player wants no more of it.
+    mayWrite: () => active !== null && active.sent && !active.done && !active.cancelled && !closing && !failure,
+  });
 
   /** A sign of life: the turn has that long again. Not counted while the player is being asked. */
   const alive = () => {
@@ -309,6 +349,8 @@ export function createAcpHost(opts) {
     activity = undefined;
     if (error) turnError = error;
     tell(opts.onReply, { turn: turn.n, text: turn.text, done: true, stop });
+    // A write that was let through just before belongs to this turn, and to its Undo.
+    if (files.busy) await files.settled();
     try {
       await opts.afterTurn?.({ turn: turn.n, stop, ...(error ? { error } : {}) });
     } catch (err) {
@@ -334,7 +376,6 @@ export function createAcpHost(opts) {
     else if (!error) {
       const conn = /** @type {NonNullable<typeof connection>} */ (connection);
       const first = !greeted && firstPrompt ? `${firstPrompt}\n\n${text}` : text;
-      greeted = true;
       turn.sent = true;
       alive();
       try {
@@ -343,6 +384,8 @@ export function createAcpHost(opts) {
           prompt: [{ type: 'text', text: first }],
         });
         stop = cleanLine(isObject(answer) ? answer.stopReason : '', 40) || 'end_turn';
+        // Not before: a prompt that failed may never have reached the model.
+        greeted = true;
       } catch (err) {
         if (turn.done) return;
         // The connection went away: say why once the process has had a moment to report its exit.
@@ -550,7 +593,6 @@ export function createAcpHost(opts) {
       const gone = () => {
         if (hasExited) return;
         hasExited = true;
-        process.off('exit', lastResort);
         resolve();
       };
       proc.once('exit', (code, signal) => {
@@ -599,7 +641,6 @@ export function createAcpHost(opts) {
         } else controller.enqueue(message);
       },
     });
-    const files = createWorkspaceFs({ root: cwd, readOnlyPaths, onFileWritten: (path) => tell(opts.onFileWritten, path) });
     /** Requests are checked by hand, so that a field this SDK does not know cannot make one fail. @param {unknown} p */
     const loose = (p) => (isObject(p) ? p : {});
     /** @param {Record<string, unknown>} params */
