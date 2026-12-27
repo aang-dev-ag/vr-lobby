@@ -32,6 +32,17 @@ import {
   readStoredLobby,
   roleForInvite,
 } from './net/tailcatSignaling.ts';
+import {
+  LOBBY_FILE_EDIT_URL,
+  MIN_LOBBY_PASSWORD_LENGTH,
+  fetchPublishedLobby,
+  lobbyFileText,
+  openSealedLobby,
+  readUnlockedLobby,
+  sealLobby,
+  writeUnlockedLobby,
+  type SealedLobby,
+} from './net/passwordLobby.ts';
 import { DEFAULT_ICE_SERVERS, WebRTCPeer, type PeerHandoff } from './net/webrtcPeer.ts';
 import {
   AVATAR_FLAG_HAS_EYE_GAZE,
@@ -202,6 +213,21 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const btnCopyInvite = $<HTMLButtonElement>('btn-copy-invite');
   const btnResetLobby = $<HTMLButtonElement>('btn-reset-lobby');
   const btnJoin = $<HTMLButtonElement>('btn-join');
+  const btnLobbyPassword = $<HTMLButtonElement>('btn-lobby-password');
+  const lobbyCard = $<HTMLFormElement>('lobby-card');
+  const lobbyOpen = $<HTMLButtonElement>('lobby-open');
+  const lobbyHint = $<HTMLSpanElement>('lobby-hint');
+  const lobbyUnlock = $<HTMLDivElement>('lobby-unlock');
+  const lobbyPassword = $<HTMLInputElement>('lobby-password');
+  const lobbySubmit = $<HTMLButtonElement>('lobby-submit');
+  const lobbyError = $<HTMLSpanElement>('lobby-error');
+  const publishDrawer = $<HTMLFormElement>('publish-drawer');
+  const publishName = $<HTMLInputElement>('publish-name');
+  const publishPassword = $<HTMLInputElement>('publish-password');
+  const publishText = $<HTMLTextAreaElement>('publish-text');
+  const publishNote = $<HTMLSpanElement>('publish-note');
+  const publishLink = $<HTMLAnchorElement>('publish-link');
+  const btnPublishCopy = $<HTMLButtonElement>('btn-publish-copy');
   const btnLocalTest = $<HTMLButtonElement>('btn-local-test');
   const btnMute = $<HTMLButtonElement>('btn-mute');
   const btnShare = $<HTMLButtonElement>('btn-share');
@@ -256,6 +282,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const signalingSink: { current: SignalingEvents } = handoff?.signalingSink ?? { current: {} };
   const screenSink: { onEnded: () => void } = handoff?.screenSink ?? { onEnded: () => {} };
   let peer: WebRTCPeer | null = null;
+  /** The password lobby published with the site, if there is one. */
+  let publishedLobby: SealedLobby | null = null;
   let localMicStream: MediaStream | null = handoff?.localMicStream ?? null;
   let localMicTrack: MediaStreamTrack | null = localMicStream?.getAudioTracks()[0] ?? null;
   let screenHandle: ScreenShareHandle | null = handoff?.screen ?? null;
@@ -296,7 +324,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let latestRemoteFace = createNeutralFaceFrame(0);
 
   function refreshResetLobbyButton(): void {
-    btnResetLobby.classList.toggle('hidden', readStoredLobby() === null);
+    const hasLobby = readStoredLobby() !== null;
+    btnResetLobby.classList.toggle('hidden', !hasLobby);
+    btnLobbyPassword.classList.toggle('hidden', !hasLobby);
+    if (!hasLobby) publishDrawer.classList.add('hidden');
   }
 
   // --- Experimental desktop control (pointer on a shared screen -> OS input via the local agent) ---
@@ -1290,10 +1321,26 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     );
   }
 
+  /** The published lobby is offered only on the plain URL, while not in a lobby already. */
+  function refreshLobbyCard(): void {
+    const show = publishedLobby !== null && !signaling && !readInviteFromHash();
+    lobbyCard.classList.toggle('hidden', !show);
+    if (!show || !publishedLobby) return;
+    $('lobby-name').textContent = publishedLobby.name;
+    lobbyHint.textContent = readUnlockedLobby(publishedLobby) ? 'Click to join' : 'Click to enter the password';
+  }
+
+  function showLobbyError(text: string): void {
+    lobbyError.textContent = text;
+    lobbyError.classList.toggle('hidden', !text);
+  }
+
   /** Puts the lobby link in the address bar so this page itself can be bookmarked. */
   function showInviteInAddressBar(inviteUrl: string): void {
     const hashAt = inviteUrl.indexOf('#');
     if (hashAt < 0) return;
+    // The password lobby is reached from the plain page URL, so that one stays short.
+    if (publishedLobby && parseInvite(inviteUrl) === readUnlockedLobby(publishedLobby)) return;
     const url = new URL(window.location.href);
     url.hash = inviteUrl.slice(hashAt);
     window.history.replaceState(null, '', url.toString());
@@ -1345,6 +1392,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     remotePeerId = role === 'host' ? 1 : 0;
     lobbyScene.setLocalSeat(localPeerId);
     signaling = transport;
+    refreshLobbyCard();
     refreshShelf();
     // Joining is a click or key press, which is what the browser needs to start the helper.
     if (gamesWanted) void startHelperIfMissing();
@@ -1384,6 +1432,83 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     void startSession(new TailcatSignaling({ role: 'host' }));
   };
 
+  lobbyOpen.onclick = () => {
+    if (!publishedLobby) return;
+    showLobbyError('');
+    const addr = readUnlockedLobby(publishedLobby);
+    if (addr) {
+      joinLobby(addr);
+      return;
+    }
+    lobbyUnlock.classList.remove('hidden');
+    lobbyPassword.focus();
+  };
+
+  lobbyCard.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const lobby = publishedLobby;
+    if (!lobby || lobbySubmit.disabled || !lobbyPassword.value) return;
+    showLobbyError('');
+    lobbySubmit.disabled = true;
+    try {
+      const addr = await openSealedLobby(lobby, lobbyPassword.value);
+      if (signaling || handedOver) return;
+      if (!addr) {
+        showLobbyError('Wrong password');
+        lobbyPassword.select();
+        return;
+      }
+      lobbyPassword.value = '';
+      lobbyUnlock.classList.add('hidden');
+      writeUnlockedLobby(lobby, addr);
+      joinLobby(addr);
+    } catch (err) {
+      console.error('[vr-lobby] Could not unlock the lobby:', err);
+      showLobbyError(
+        window.isSecureContext ? 'Could not open this lobby' : 'The password only works over HTTPS or localhost',
+      );
+    } finally {
+      lobbySubmit.disabled = false;
+    }
+  };
+
+  btnLobbyPassword.onclick = () => {
+    publishDrawer.classList.toggle('hidden');
+  };
+
+  publishLink.href = LOBBY_FILE_EDIT_URL;
+  publishDrawer.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const stored = readStoredLobby();
+    if (!stored || btnPublishCopy.disabled) return;
+    if (publishPassword.value.length < MIN_LOBBY_PASSWORD_LENGTH) {
+      publishNote.textContent = `Use at least ${MIN_LOBBY_PASSWORD_LENGTH} characters: the encrypted file is public, so a short password can be guessed.`;
+      return;
+    }
+    btnPublishCopy.disabled = true;
+    try {
+      const sealed = await sealLobby({
+        name: publishName.value.trim() || 'Our Lobby',
+        addr: stored.addr,
+        password: publishPassword.value,
+      });
+      publishPassword.value = '';
+      publishText.value = lobbyFileText(sealed);
+      publishText.classList.remove('hidden');
+      publishLink.classList.remove('hidden');
+      const copied = await navigator.clipboard.writeText(publishText.value).then(
+        () => true,
+        () => false,
+      );
+      publishNote.textContent = `${copied ? 'Copied.' : 'Copy the text below.'} Replace everything in lobby.json on GitHub with it and commit; the page updates once the site has redeployed.`;
+    } catch (err) {
+      console.error('[vr-lobby] Could not encrypt the lobby:', err);
+      publishNote.textContent = 'Could not encrypt the lobby (this needs HTTPS or localhost)';
+    } finally {
+      btnPublishCopy.disabled = false;
+    }
+  };
+
   btnCopyInvite.onclick = async () => {
     if (!signaling?.inviteUrl) return;
     try {
@@ -1398,7 +1523,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   btnResetLobby.onclick = () => {
     if (
       !window.confirm(
-        'Forget this browser’s saved lobby key? Your current permanent lobby link will stop working for this browser.',
+        'Forget this browser’s saved lobby key? Your current permanent lobby link will stop working for this browser, and a password lobby made from it has to be set up again.',
       )
     ) {
       return;
@@ -1414,6 +1539,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       teardownSession();
     }
     refreshResetLobbyButton();
+    refreshLobbyCard();
     setStatus('Saved lobby link cleared — press Create Lobby to make a new one', 'idle');
   };
 
@@ -1989,6 +2115,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       }
     }
   }
+
+  void fetchPublishedLobby().then(
+    (lobby) => {
+      publishedLobby = lobby;
+      refreshLobbyCard();
+    },
+    (err) => console.warn('[vr-lobby] Could not load the published lobby:', err),
+  );
 
   // Live telemetry HUD (1 Hz).
   const telemetryTimer = window.setInterval(async () => {

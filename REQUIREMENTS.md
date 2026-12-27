@@ -29,7 +29,7 @@ Create a **multiplayer VR environment / pre-game lobby** inspired by the calm, l
   - Unreliable/unordered `RTCDataChannel` for 30 Hz 6DoF avatar & facial state
   - Reliable `RTCDataChannel` for lobby events, shared UI state, and invite/ready checks
   - `MediaStream` tracks for voice chat and video-only shared Steam window
-- **Invite flow & permanent lobby link:** Shareable link / fragment (`#invite=tc...` so secrets are never sent to GitHub Pages). The host's `tailcat` key is persisted locally (browser `localStorage` on web; `~/.config/vr-lobby/` on Steam Frame) so one permanent link serves both players — the creator hosts, the friend joins, and both sides auto-reconnect on reload/drop (with a **Reset Link** button to rotate).
+- **Invite flow & permanent lobby link:** Shareable link / fragment (`#invite=tc...` so secrets are never sent to GitHub Pages). The host's `tailcat` key is persisted locally (browser `localStorage` on web; `~/.config/vr-lobby/` on Steam Frame) so one permanent link serves both players — the creator hosts, the friend joins, and both sides auto-reconnect on reload/drop (with a **Reset Link** button to rotate). The plain site URL can also show one lobby that opens with a password: `lobby.json` is a static file holding the lobby address encrypted with it, so no server is needed.
 
 ### 3.2 High-Quality Real-Time Voice Chat
 - Low-latency, high-quality, **spatialized (HRTF)** real-time voice chat anchored to each avatar's mouth.

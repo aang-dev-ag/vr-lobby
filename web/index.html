@@ -25,6 +25,18 @@
 
     <div id="secure-banner" class="secure-banner hidden" role="alert"></div>
 
+    <form id="lobby-card" class="lobby-card hidden">
+      <button id="lobby-open" type="button" class="lobby-open">
+        <strong id="lobby-name">Lobby</strong>
+        <span id="lobby-hint" class="status">Click to join</span>
+      </button>
+      <div id="lobby-unlock" class="lobby-unlock hidden">
+        <input id="lobby-password" type="password" placeholder="Lobby password" aria-label="Lobby password" autocomplete="current-password" />
+        <button id="lobby-submit" type="submit" class="primary">Join</button>
+      </div>
+      <span id="lobby-error" class="lobby-error hidden" role="alert"></span>
+    </form>
+
     <div class="control-dock" id="control-dock">
       <div id="xr-banner" class="xr-banner hidden" role="status"></div>
       <div class="dock-row">
@@ -35,6 +47,7 @@
         <button id="btn-create" class="primary">Create Lobby</button>
         <button id="btn-copy-invite" disabled>Copy Lobby Link</button>
         <button id="btn-reset-lobby" class="hidden" title="Forget the saved lobby key and create a fresh lobby link">Reset Link</button>
+        <button id="btn-lobby-password" class="hidden" title="Put this browser's lobby on the main page, behind a password, so nobody needs the long link">Set Password</button>
         <button id="btn-join">Join Lobby</button>
         <button id="btn-local-test">Local 2-Tab Test</button>
       </div>
@@ -83,6 +96,15 @@
         <input id="turn-user" type="text" placeholder="TURN username (optional)" />
         <input id="turn-pass" type="password" placeholder="TURN credential (optional)" />
       </div>
+
+      <form id="publish-drawer" class="turn-drawer hidden">
+        <input id="publish-name" type="text" maxlength="40" value="Our Lobby" aria-label="Lobby name (public)" title="Shown on the page to everyone" />
+        <input id="publish-password" type="password" placeholder="New password (12+ characters)" aria-label="New lobby password" autocomplete="new-password" />
+        <button id="btn-publish-copy" type="submit" class="primary">Copy lobby file</button>
+        <a id="publish-link" class="hidden" target="_blank" rel="noopener">Open lobby.json on GitHub</a>
+        <span id="publish-note" class="status">Use several random words: the encrypted file is public, so a short password can be guessed.</span>
+        <textarea id="publish-text" class="hidden" rows="4" readonly aria-label="Lobby file contents"></textarea>
+      </form>
 
       <div id="invite-row" class="invite-row hidden">
         <input id="invite-input" type="text" placeholder="Paste #invite=tc... URL or tc... address" />

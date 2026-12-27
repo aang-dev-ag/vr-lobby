@@ -338,3 +338,72 @@ button.danger {
   border-radius: 6px;
   padding: 0 4px;
 }
+
+/* The published lobby on the plain page URL: click it, type the password, join. */
+.lobby-card {
+  position: fixed;
+  top: 38%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9;
+  width: min(340px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--bg-glass);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--border-glass);
+  border-radius: 14px;
+}
+
+.lobby-open {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 20px 14px;
+}
+
+.lobby-open strong {
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+
+.lobby-unlock {
+  display: flex;
+  gap: 8px;
+}
+
+.lobby-unlock input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.lobby-error {
+  font-size: 13px;
+  color: var(--danger);
+}
+
+#publish-drawer {
+  align-items: center;
+}
+
+#publish-link {
+  color: var(--accent);
+  font-size: 13px;
+}
+
+#publish-text {
+  flex: 1 1 100%;
+  background: rgba(6, 13, 24, 0.85);
+  color: var(--text);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.lobby-card .hidden,
+.lobby-card.hidden {
+  display: none;
+}
