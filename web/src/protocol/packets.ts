@@ -110,6 +110,11 @@ export type ControlMessage =
       layout: LobbyLayout;
     }
   | {
+      /** The lobby's background changed; receivers ignore ids they do not know. */
+      type: 'backdrop_change';
+      backdrop: string;
+    }
+  | {
       type: 'screen_state';
       peer_id: number;
       sharing: boolean;
@@ -446,6 +451,8 @@ export function isControlMessage(value: unknown): value is ControlMessage {
       );
     case 'layout_change':
       return v.layout === 'co-watch' || v.layout === 'conversational';
+    case 'backdrop_change':
+      return typeof v.backdrop === 'string' && /^[a-z0-9-]{1,32}$/.test(v.backdrop);
     case 'screen_state':
       return (
         typeof v.peer_id === 'number' &&

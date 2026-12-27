@@ -64,6 +64,7 @@ import {
 } from './games/library.ts';
 import { startSteamWindowCapture, type ScreenShareHandle } from './screen/screenCapture.ts';
 import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScene.ts';
+import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { HandVisual, handPoseToWire, type Handedness } from './xr/hands.ts';
 
 /**
@@ -80,6 +81,8 @@ interface AppHandoff {
     remoteMuted: boolean;
     micMuted: boolean;
     layout: LobbyLayout;
+    /** Absent when handed over by a build that predates backdrops. */
+    backdrop?: string;
     avatarSeq: number;
     agentWanted: boolean;
     statusText: string;
@@ -165,6 +168,7 @@ const btnLocalTest = $<HTMLButtonElement>('btn-local-test');
 const btnMute = $<HTMLButtonElement>('btn-mute');
 const btnShare = $<HTMLButtonElement>('btn-share');
 const btnLayout = $<HTMLButtonElement>('btn-layout');
+const backdropSelect = $<HTMLSelectElement>('backdrop-select');
 const btnRecenter = $<HTMLButtonElement>('btn-recenter');
 const btnEnterVR = $<HTMLButtonElement>('btn-enter-vr');
 const btnTurnToggle = $<HTMLButtonElement>('btn-turn-toggle');
@@ -245,6 +249,7 @@ let latestRemoteFace = createNeutralFaceFrame(0);
 const AGENT_URL_KEY = 'vr-lobby.agentUrl';
 const AGENT_TOKEN_KEY = 'vr-lobby.agentToken';
 const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
+const BACKDROP_KEY = 'vr-lobby.backdrop';
 const GAME_SHELF_KEY = 'vr-lobby.gameShelf';
 const GAME_SHELF_CHOICES_KEY = 'vr-lobby.gameShelfChoices';
 
@@ -578,7 +583,30 @@ const lobbyScene = new LobbyScene(canvas, {
   onScreenScroll: (hit, dy) => {
     routeScreenInput(hit, { action: 'scroll', dy });
   },
+  onBackdropPicked: (id) => changeBackdrop(id),
 });
+
+for (const def of BACKDROPS) backdropSelect.append(new Option(def.name, def.id));
+
+/** Shows a background and remembers it here; false when this build does not know it. */
+function showBackdrop(id: string): boolean {
+  if (!lobbyScene.setBackdrop(id)) return false;
+  backdropSelect.value = id;
+  writeStored(BACKDROP_KEY, id);
+  return true;
+}
+
+/** This player picked a background: it changes for the friend too. */
+function changeBackdrop(id: string): void {
+  if (showBackdrop(id)) peer?.sendControl({ type: 'backdrop_change', backdrop: id });
+}
+
+backdropSelect.onchange = () => {
+  changeBackdrop(backdropSelect.value);
+  // Give the keyboard back to walking; WASD would otherwise jump through the list.
+  backdropSelect.blur();
+};
+if (!showBackdrop(handoff?.state.backdrop ?? readStored(BACKDROP_KEY))) showBackdrop(DEFAULT_BACKDROP_ID);
 
 lobbyScene.scene.add(remoteAvatar.object, remoteHands.left.object, remoteHands.right.object);
 
@@ -817,6 +845,8 @@ function handleControlMessage(msg: ControlMessage): void {
       remoteDisplayName = msg.display_name;
       // The peer's control channel just opened: bring it up to date with our current state.
       sendScreenState();
+      // Each side remembers its own last background; the host's wins when they meet.
+      if (role === 'host') peer?.sendControl({ type: 'backdrop_change', backdrop: lobbyScene.backdropId });
       if (micMuted) peer?.sendControl({ type: 'voice_state', peer_id: localPeerId, muted: true });
       // Game shelf: our games, their covers, and what is already in the console (not a launch).
       if (localGames) sendLibrary();
@@ -840,6 +870,9 @@ function handleControlMessage(msg: ControlMessage): void {
       spatialTemplate.setLayout(layout);
       lobbyScene.applyLayout(layout);
       setLayoutLabel();
+      break;
+    case 'backdrop_change':
+      showBackdrop(msg.backdrop);
       break;
     case 'screen_state':
       remoteSharing = msg.sharing;
@@ -1351,6 +1384,7 @@ function detachForHandoff(): AppHandoff {
       remoteMuted,
       micMuted,
       layout,
+      backdrop: lobbyScene.backdropId,
       avatarSeq,
       agentWanted,
       statusText: statusText.textContent ?? '',
@@ -1484,6 +1518,8 @@ async function adoptHandoff(h: AppHandoff): Promise<void> {
     remote: lobbyScene.remoteScreen.group.position.toArray(),
   },
   layout,
+  backdrop: lobbyScene.backdropId,
+  wristMenu: lobbyScene.wristMenuSide,
   role,
   gameShelf: {
     wanted: gamesWanted,

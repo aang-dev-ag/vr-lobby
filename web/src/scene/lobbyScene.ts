@@ -15,6 +15,8 @@ import {
 import { HAND_JOINT_COUNT, type LobbyLayout, type QuatTuple, type Vec3Tuple } from '../protocol/packets.ts';
 import { VirtualScreen } from '../screen/virtualScreen.ts';
 import { HandVisual, jointsRelativeToWrist, type HandPose, type Handedness } from '../xr/hands.ts';
+import { WristMenu } from '../xr/wristMenu.ts';
+import { Backdrop } from './backdrops.ts';
 
 export type ScreenId = 'local' | 'remote';
 
@@ -51,6 +53,8 @@ export interface LobbySceneCallbacks {
   onScreenButton?: (hit: ScreenHit, button: ScreenButton, down: boolean) => void;
   /** `dy` is in wheel notches; positive scrolls the content up. */
   onScreenScroll?: (hit: ScreenHit, dy: number) => void;
+  /** The player picked a background on their wrist menu (the app then calls `setBackdrop`). */
+  onBackdropPicked?: (backdropId: string) => void;
 }
 
 /**
@@ -161,11 +165,13 @@ interface PointerSource {
   hit: ScreenHit | null;
   hitPoint: THREE.Vector3;
   rayOrigin: THREE.Vector3;
+  /** Pointing at the wrist menu, which then takes this hand's buttons. */
+  onMenu: boolean;
 }
 
 /**
- * Minimalist Steam Frame–inspired calm Aurora gradient skybox, subtle horizon grid,
- * dual floating Steam screens, and first-person view management.
+ * Steam Frame–inspired lobby: a selectable backdrop (sky, floor, grid), dual floating Steam
+ * screens, the wrist menu, and first-person view management.
  *
  * The player is always rendered from `seat ∘ rigPose ∘ trackedHead`, which is also exactly
  * what is sent to peers, so the local view and the remote avatar can never disagree:
@@ -186,6 +192,8 @@ export class LobbyScene {
   /** Grabbable objects in the room (set by the app). */
   interactable: SceneInteractable | null = null;
 
+  private readonly backdrop = new Backdrop();
+  private readonly wristMenu: WristMenu;
   private readonly canvas: HTMLCanvasElement;
   private readonly callbacks: LobbySceneCallbacks;
   private localSeatIndex = 0;
@@ -223,8 +231,8 @@ export class LobbyScene {
   private readonly handVisuals: Record<Handedness, HandVisual>;
   private readonly lasers: Record<Handedness, THREE.Line>;
   private readonly pointerSources: Record<Handedness, PointerSource> = {
-    left: { hit: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3() },
-    right: { hit: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3() },
+    left: { hit: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), onMenu: false },
+    right: { hit: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), onMenu: false },
   };
   private readonly localPointerDot: THREE.Mesh;
   private readonly pressed = new Map<string, ScreenHit>();
@@ -297,6 +305,10 @@ export class LobbyScene {
     this.handVisuals = { left: new HandVisual(0x7dd3fc), right: new HandVisual(0x7dd3fc) };
     this.xrRig.add(this.handVisuals.left.object, this.handVisuals.right.object);
     this.lasers = { left: this.makeLaser(), right: this.makeLaser() };
+    this.wristMenu = new WristMenu(this.backdrop.id, this.backdrop.thumbnails, (id) =>
+      this.callbacks.onBackdropPicked?.(id),
+    );
+    this.xrRig.add(this.wristMenu.object);
 
     this.applyLayout('co-watch');
 
@@ -329,68 +341,24 @@ export class LobbyScene {
   }
 
   private buildEnvironment(): void {
-    // Minimalist Aurora gradient sky dome.
-    const skyGeo = new THREE.SphereGeometry(38, 32, 24);
-    const skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      uniforms: {
-        uTop: { value: new THREE.Color(0x060d18) },
-        uHorizon: { value: new THREE.Color(0x132b44) },
-        uAurora: { value: new THREE.Color(0x1d5f6e) },
-        uBottom: { value: new THREE.Color(0x050a12) },
-      },
-      vertexShader: /* glsl */ `
-        varying vec3 vDir;
-        void main() {
-          vDir = normalize(position);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uTop;
-        uniform vec3 uHorizon;
-        uniform vec3 uAurora;
-        uniform vec3 uBottom;
-        varying vec3 vDir;
-        void main() {
-          float y = vDir.y;
-          vec3 col = y >= 0.0
-            ? mix(uHorizon, uTop, pow(clamp(y, 0.0, 1.0), 0.65))
-            : mix(uHorizon, uBottom, pow(clamp(-y, 0.0, 1.0), 0.55));
-          float band = exp(-pow((y - 0.22) * 5.2, 2.0)) * (0.55 + 0.45 * sin(vDir.x * 2.4 + vDir.z * 1.6));
-          col += uAurora * band * 0.34;
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `,
-    });
-    this.scene.add(new THREE.Mesh(skyGeo, skyMat));
+    this.scene.add(this.backdrop.group);
 
     // Soft calm lighting.
     this.scene.add(new THREE.HemisphereLight(0xaad5f5, 0x0b1524, 1.05));
     const keyLight = new THREE.DirectionalLight(0xeef6ff, 0.95);
     keyLight.position.set(1.5, 4.0, 2.8);
     this.scene.add(keyLight);
+  }
 
-    // Subtle horizon floor disk + radial rings (very low draw cost).
-    const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(14, 64),
-      new THREE.MeshStandardMaterial({
-        color: 0x091320,
-        roughness: 0.92,
-        metalness: 0.08,
-      }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    this.scene.add(floor);
+  get backdropId(): string {
+    return this.backdrop.id;
+  }
 
-    const grid = new THREE.GridHelper(18, 18, 0x284e6f, 0x162b40);
-    grid.position.y = 0.004;
-    if (grid.material instanceof THREE.Material) {
-      grid.material.transparent = true;
-      grid.material.opacity = 0.36;
-    }
-    this.scene.add(grid);
+  /** Changes the room's surroundings; false when this build does not know `id`. */
+  setBackdrop(id: string): boolean {
+    if (!this.backdrop.set(id)) return false;
+    this.wristMenu.setSelected(id);
+    return true;
   }
 
   applyLayout(layout: LobbyLayout): void {
@@ -505,6 +473,11 @@ export class LobbyScene {
         joints: hand.joints,
       };
     return { left: convert(this.localHands.left), right: convert(this.localHands.right) };
+  }
+
+  /** The hand the wrist menu is open on, or null. */
+  get wristMenuSide(): Handedness | null {
+    return this.wristMenu.side;
   }
 
   get localHandModes(): Record<Handedness, 'skeleton' | 'controller' | 'hidden'> {
@@ -681,11 +654,13 @@ export class LobbyScene {
   }
 
   private clearXRInputState(): void {
+    this.wristMenu.hide();
     for (const side of ['left', 'right'] as const) {
       this.localHands[side] = null;
       this.handVisuals[side].hide();
       this.lasers[side].visible = false;
       this.pointerSources[side].hit = null;
+      this.pointerSources[side].onMenu = false;
       this.interactable?.clearAim(side);
       this.interactable?.setLocalHand(side, null, null);
     }
@@ -803,6 +778,8 @@ export class LobbyScene {
     this.remoteScreen.update(this.renderer, xrFrame ?? null, this.xrBinding);
 
     this.callbacks.onFrame(dtSec, timeMs, xrFrame ?? null, this.xrBinding);
+    this.backdrop.update(dtSec);
+    if (!this.renderer.xr.isPresenting && !this.enteringVR) this.backdrop.renderNextThumbnail(this.renderer);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -827,6 +804,11 @@ export class LobbyScene {
         this.applyRig();
       }
     }
+
+    this.wristMenu.update(dtSec, this.localHands, this.headLocalPos, this.headLocalQuat, {
+      left: this.handBusy('left'),
+      right: this.handBusy('right'),
+    });
 
     let moveX = 0;
     let moveY = 0;
@@ -879,6 +861,8 @@ export class LobbyScene {
       this.handVisuals[side].hide();
       this.lasers[side].visible = false;
       this.pointerSources[side].hit = null;
+      this.pointerSources[side].onMenu = false;
+      this.wristMenu.clearAim(side);
       this.interactable?.clearAim(side);
       this.interactable?.setLocalHand(side, null, null);
       // A controller that vanished can no longer be holding anything.
@@ -953,6 +937,12 @@ export class LobbyScene {
     return true;
   }
 
+  /** Holding a cartridge or a button down on a screen. */
+  private handBusy(side: Handedness): boolean {
+    if (this.pressed.has(`xr:${side}:left`) || this.pressed.has(`xr:${side}:right`)) return true;
+    return this.grabs.has(`${side}:left`) || this.grabs.has(`${side}:right`);
+  }
+
   private updatePointerSource(
     frame: XRFrame,
     source: XRInputSource,
@@ -962,7 +952,10 @@ export class LobbyScene {
     const ps = this.pointerSources[side];
     const laser = this.lasers[side];
     const rayPose = frame.getPose(source.targetRaySpace, refSpace);
-    if (!rayPose) {
+    ps.onMenu = false;
+    // The hand wearing the open menu is turned palm-up, so its own ray points nowhere useful.
+    if (!rayPose || this.wristMenu.side === side) {
+      this.wristMenu.clearAim(side);
       ps.hit = null;
       laser.visible = false;
       this.interactable?.clearAim(side);
@@ -970,11 +963,22 @@ export class LobbyScene {
     }
     const p = rayPose.transform.position;
     const o = rayPose.transform.orientation;
-    ps.rayOrigin.set(p.x, p.y, p.z).applyMatrix4(this.xrRig.matrixWorld);
-    this.tmpDir
-      .set(0, 0, -1)
-      .applyQuaternion(this.tmpQuat.set(o.x, o.y, o.z, o.w))
-      .applyQuaternion(this.xrRig.quaternion);
+    ps.rayOrigin.set(p.x, p.y, p.z);
+    this.tmpDir.set(0, 0, -1).applyQuaternion(this.tmpQuat.set(o.x, o.y, o.z, o.w));
+    // The wrist menu lives in the tracking frame; the rest of the room is in world space.
+    let menuDist: number | null = null;
+    if (this.handBusy(side)) this.wristMenu.clearAim(side);
+    else menuDist = this.wristMenu.aim(side, ps.rayOrigin, this.tmpDir);
+    ps.rayOrigin.applyMatrix4(this.xrRig.matrixWorld);
+    this.tmpDir.applyQuaternion(this.xrRig.quaternion);
+    if (menuDist !== null) {
+      ps.onMenu = true;
+      ps.hit = null;
+      ps.hitPoint.copy(this.tmpDir).multiplyScalar(menuDist).add(ps.rayOrigin);
+      this.interactable?.clearAim(side);
+      this.drawLaser(side);
+      return;
+    }
     ps.hit = this.hitTestScreens(ps.rayOrigin, this.tmpDir, ps.hitPoint);
 
     // A cartridge (or, while carrying one, the console) nearer than the screen takes the pointer.
@@ -989,13 +993,17 @@ export class LobbyScene {
       this.interactable?.clearAim(side);
     }
 
-    laser.visible = ps.hit !== null || onObject;
-    if (laser.visible) {
-      const attr = laser.geometry.getAttribute('position') as THREE.BufferAttribute;
-      attr.setXYZ(0, ps.rayOrigin.x, ps.rayOrigin.y, ps.rayOrigin.z);
-      attr.setXYZ(1, ps.hitPoint.x, ps.hitPoint.y, ps.hitPoint.z);
-      attr.needsUpdate = true;
-    }
+    if (ps.hit !== null || onObject) this.drawLaser(side);
+    else laser.visible = false;
+  }
+
+  private drawLaser(side: Handedness): void {
+    const { rayOrigin, hitPoint } = this.pointerSources[side];
+    const attr = this.lasers[side].geometry.getAttribute('position') as THREE.BufferAttribute;
+    attr.setXYZ(0, rayOrigin.x, rayOrigin.y, rayOrigin.z);
+    attr.setXYZ(1, hitPoint.x, hitPoint.y, hitPoint.z);
+    attr.needsUpdate = true;
+    this.lasers[side].visible = true;
   }
 
   private hitTestScreens(origin: THREE.Vector3, direction: THREE.Vector3, outPoint?: THREE.Vector3): ScreenHit | null {
@@ -1097,6 +1105,11 @@ export class LobbyScene {
   private onXRButton(ev: XRInputSourceEvent, button: ScreenButton, down: boolean): void {
     const side: Handedness = ev.inputSource.handedness === 'left' ? 'left' : 'right';
     const key = `xr:${side}:${button}`;
+    // The wrist menu takes the buttons of the hand pointing at it, and of the hand wearing it.
+    if (down && (this.pointerSources[side].onMenu || this.wristMenu.side === side)) {
+      if (this.pointerSources[side].onMenu && button === 'left') this.wristMenu.press();
+      return;
+    }
     // Trigger, pinch or grip on a cartridge picks it up; letting go drops it.
     const grabKey = `${side}:${button}`;
     if (down && this.interactable?.press(side)) {
@@ -1306,6 +1319,8 @@ export class LobbyScene {
     this.disposeHandlers.length = 0;
     this.localScreen.dispose();
     this.remoteScreen.dispose();
+    this.wristMenu.dispose();
+    this.backdrop.dispose();
     this.handVisuals.left.dispose();
     this.handVisuals.right.dispose();
     this.renderer.dispose();

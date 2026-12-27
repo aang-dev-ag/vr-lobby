@@ -211,3 +211,12 @@ describe('protocol v1 test vectors', () => {
     expect(hexToBytes(vectors.avatar_packets[0].hex).byteLength).toBe(AVATAR_POSE_PACKET_BYTES);
   });
 });
+
+describe('backdrop_change', () => {
+  it('accepts a backdrop id and rejects anything else', () => {
+    expect(isControlMessage({ type: 'backdrop_change', backdrop: 'ink-mountains' })).toBe(true);
+    for (const backdrop of [undefined, 3, '', 'Not An Id', 'x'.repeat(33)]) {
+      expect(isControlMessage({ type: 'backdrop_change', backdrop })).toBe(false);
+    }
+  });
+});

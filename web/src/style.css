@@ -172,7 +172,8 @@ body {
 }
 
 input[type='text'],
-input[type='password'] {
+input[type='password'],
+select {
   background: rgba(6, 13, 24, 0.85);
   color: var(--text);
   border: 1px solid rgba(148, 163, 184, 0.35);

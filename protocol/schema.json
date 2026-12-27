@@ -126,6 +126,7 @@
       "oneOf": [
         { "$ref": "#/$defs/ControlPeerInfo" },
         { "$ref": "#/$defs/ControlLayoutChange" },
+        { "$ref": "#/$defs/ControlBackdropChange" },
         { "$ref": "#/$defs/ControlScreenState" },
         { "$ref": "#/$defs/ControlVoiceState" },
         { "$ref": "#/$defs/ControlPointer" },
@@ -154,6 +155,15 @@
       "properties": {
         "type": { "const": "layout_change" },
         "layout": { "$ref": "#/$defs/Layout" }
+      }
+    },
+    "ControlBackdropChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "backdrop"],
+      "properties": {
+        "type": { "const": "backdrop_change" },
+        "backdrop": { "type": "string", "pattern": "^[a-z0-9-]{1,32}$" }
       }
     },
     "ControlScreenState": {
