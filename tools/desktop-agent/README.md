@@ -150,8 +150,9 @@ While a page is connected, the helper (version 6 and later) checks every 2 secon
 this PC is using the microphone, and tells the page, which pauses the lobby's voice chat until that
 game is closed. It never opens the microphone itself.
 
-- Windows records which programs use the microphone (the same record as **Settings → Privacy →
-  Microphone**), under `HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged`.
+- It asks Windows' audio system (Core Audio) which programs are recording from a microphone right
+  now. The privacy record behind **Settings → Privacy → Microphone** (`ConsentStore` in the registry)
+  is not used: Windows 11 build 26300 was seen to leave it untouched.
 - **What counts as a game:** anything under a Steam library's `steamapps\common`, and programs you
   added to the shelf (a shortcut counts as the program it points to). Browsers, SteamVR and a few
   tools (`$NotGameFolders` in the script) never count.

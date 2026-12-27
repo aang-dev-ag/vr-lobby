@@ -782,19 +782,132 @@ function Invoke-Shelf($Msg, $Socket) {
 }
 
 # --- Games with their own voice chat ---
-# Windows notes which programs are using the microphone (it is what its own microphone icon and
-# privacy page show). A game that opens the microphone counts as having voice chat from then on
-# until it is closed, so push-to-talk or a pause between matches does not switch the lobby's
-# voice back on in the middle of a game.
+# Windows' audio system knows which programs are recording right now. (Its privacy record in the
+# registry, ConsentStore, does not do: Windows 11 build 26300 was seen to leave it untouched.)
+# A game that opens the microphone counts as having voice chat from then on until it is closed,
+# so push-to-talk or a pause between matches does not switch the lobby's voice back on in the
+# middle of a game.
 
-$MicrophoneKey = 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged'
+if ($IsWin) {
+  Add-Type @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class VrLobbyMic {
+  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+  class DeviceEnumerator { }
+
+  // Only the methods used here are spelled out; the others just hold their place in the vtable.
+  [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("A95664D2-9614-4F35-A746-DE8DB63617E6")]
+  interface IMMDeviceEnumerator {
+    [PreserveSig] int EnumAudioEndpoints(int flow, int stateMask, out IMMDeviceCollection devices);
+  }
+  [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E")]
+  interface IMMDeviceCollection {
+    [PreserveSig] int GetCount(out int count);
+    [PreserveSig] int Item(int index, out IMMDevice device);
+  }
+  [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("D666063F-1587-4E43-81F1-B948E807363F")]
+  interface IMMDevice {
+    [PreserveSig] int Activate(ref Guid iid, int context, IntPtr args, [MarshalAs(UnmanagedType.IUnknown)] out object result);
+  }
+  [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")]
+  interface IAudioSessionManager2 {
+    void GetAudioSessionControl();
+    void GetSimpleAudioVolume();
+    [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator sessions);
+  }
+  [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8")]
+  interface IAudioSessionEnumerator {
+    [PreserveSig] int GetCount(out int count);
+    [PreserveSig] int GetSession(int index, [MarshalAs(UnmanagedType.IUnknown)] out object session);
+  }
+  [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D")]
+  interface IAudioSessionControl2 {
+    [PreserveSig] int GetState(out int state);
+    void GetDisplayName();
+    void SetDisplayName();
+    void GetIconPath();
+    void SetIconPath();
+    void GetGroupingParam();
+    void SetGroupingParam();
+    void RegisterAudioSessionNotification();
+    void UnregisterAudioSessionNotification();
+    void GetSessionIdentifier();
+    void GetSessionInstanceIdentifier();
+    [PreserveSig] int GetProcessId(out uint pid);
+  }
+
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+  static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder path, ref uint size);
+
+  static void Release(object com) { if (com != null) Marshal.ReleaseComObject(com); }
+
+  // The processes that are recording from any microphone at this moment. Opens none itself.
+  public static uint[] RecordingProcesses() {
+    List<uint> pids = new List<uint>();
+    object enumerator = new DeviceEnumerator();
+    IMMDeviceCollection devices = null;
+    try {
+      // 1 = eCapture, 1 = DEVICE_STATE_ACTIVE
+      if (((IMMDeviceEnumerator)enumerator).EnumAudioEndpoints(1, 1, out devices) != 0) return pids.ToArray();
+      int count;
+      devices.GetCount(out count);
+      for (int i = 0; i < count; i++) AddRecording(devices, i, pids);
+    } finally { Release(devices); Release(enumerator); }
+    return pids.ToArray();
+  }
+
+  static void AddRecording(IMMDeviceCollection devices, int index, List<uint> pids) {
+    IMMDevice device = null;
+    object manager = null;
+    IAudioSessionEnumerator sessions = null;
+    try {
+      Guid iid = typeof(IAudioSessionManager2).GUID;
+      // 23 = CLSCTX_ALL. A device can be unplugged at any point: skip it then.
+      if (devices.Item(index, out device) != 0 || device.Activate(ref iid, 23, IntPtr.Zero, out manager) != 0) return;
+      if (((IAudioSessionManager2)manager).GetSessionEnumerator(out sessions) != 0) return;
+      int count;
+      sessions.GetCount(out count);
+      for (int i = 0; i < count; i++) {
+        object session;
+        if (sessions.GetSession(i, out session) != 0) continue;
+        try {
+          IAudioSessionControl2 control = (IAudioSessionControl2)session;
+          int state;
+          uint pid;
+          // 1 = AudioSessionStateActive
+          if (control.GetState(out state) != 0 || state != 1) continue;
+          if (control.GetProcessId(out pid) >= 0 && pid != 0 && !pids.Contains(pid)) pids.Add(pid);
+        } finally { Release(session); }
+      }
+    } finally { Release(sessions); Release(manager); Release(device); }
+  }
+
+  // Unlike Process.MainModule this needs only the limited right that Windows also grants for
+  // programs run as administrator and most games with anti-cheat. '' when it is refused.
+  public static string ProcessPath(uint pid) {
+    IntPtr process = OpenProcess(0x1000, false, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+    if (process == IntPtr.Zero) return "";
+    try {
+      StringBuilder path = new StringBuilder(32768);
+      uint size = (uint)path.Capacity;
+      return QueryFullProcessImageName(process, 0, path, ref size) ? path.ToString() : "";
+    } finally { CloseHandle(process); }
+  }
+}
+'@
+}
 # Installed through Steam or added to the shelf, but not games with voice chat. The lobby itself
 # runs in a browser and holds the microphone the whole time.
 $NotGameFolders = @('SteamVR', 'Steamworks Shared', 'OBS Studio', 'Soundpad', 'VoiceMod', 'fpsVR', 'XSOverlay', 'OVR Toolkit', 'OVR_AdvancedSettings')
 $BrowserExes = @('chrome.exe', 'msedge.exe', 'firefox.exe', 'brave.exe', 'vivaldi.exe', 'opera.exe', 'chromium.exe')
 $VoiceScanSeconds = 2
-# Running games that have used the microphone, by the name Windows files them under: the path of
-# the program with every \ written as #.
+# Running games that have used the microphone, by the path of the program with every \ written as #.
 $script:VoiceGames = @{}
 $script:VoiceSent = $null
 $script:NextVoiceScan = [DateTime]::MinValue
@@ -845,19 +958,12 @@ function Get-VoiceGameId([string]$Key) {
 # Games that have the microphone open right now.
 function Get-MicrophoneGames {
   if (-not $IsWin) { return }
-  $root = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($MicrophoneKey)
-  if ($null -eq $root) { return }
-  try {
-    foreach ($name in $root.GetSubKeyNames()) {
-      if ((Get-VoiceGameId $name) -lt 0) { continue }
-      $sub = $root.OpenSubKey($name)
-      if ($null -eq $sub) { continue }
-      try {
-        # The stop time is 0 for as long as the microphone is in use.
-        if ([long]$sub.GetValue('LastUsedTimeStart', 0) -gt 0 -and [long]$sub.GetValue('LastUsedTimeStop', 1) -eq 0) { $name }
-      } finally { $sub.Close() }
-    }
-  } finally { $root.Close() }
+  foreach ($id in [VrLobbyMic]::RecordingProcesses()) {
+    $path = [VrLobbyMic]::ProcessPath($id)
+    if ([string]::IsNullOrEmpty($path)) { continue }
+    $key = $path.Replace('\', '#')
+    if ((Get-VoiceGameId $key) -ge 0) { $key }
+  }
 }
 
 function Test-ProgramRunning([string]$Key) {
@@ -865,8 +971,8 @@ function Test-ProgramRunning([string]$Key) {
   $running = $false
   foreach ($proc in [Diagnostics.Process]::GetProcessesByName([IO.Path]::GetFileNameWithoutExtension($file))) {
     $path = ''
-    # Games with anti-cheat, or run as administrator, do not reveal their path: the name has to do.
-    try { $path = [string]$proc.MainModule.FileName } catch { }
+    # If a program does not reveal its path, the name has to do.
+    try { if ($IsWin) { $path = [VrLobbyMic]::ProcessPath([uint32]$proc.Id) } else { $path = [string]$proc.MainModule.FileName } } catch { }
     if ([string]::IsNullOrEmpty($path) -or $path.Replace('\', '#') -eq $Key) { $running = $true }
     $proc.Dispose()
   }
@@ -880,7 +986,7 @@ function Update-GameVoice($Socket) {
   $script:NextVoiceScan = $now.AddSeconds($VoiceScanSeconds)
   try {
     foreach ($key in @(Get-MicrophoneGames)) {
-      # Windows can leave the mark behind when a game crashes, hence the check that it is running.
+      # It may have closed since it was seen recording.
       if (-not $script:VoiceGames.ContainsKey($key) -and (Test-ProgramRunning $key)) {
         $script:VoiceGames[$key] = $true
         Write-Log "Voice: $($key.Replace('#', '\')) is using the microphone"
