@@ -41,16 +41,18 @@ Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no len
 | `voice_state` | `peer_id`, `muted` (`boolean`) | `handoff_reason`, `game_name` | Mic mute or Steam Frame per-game voice handoff |
 | `pointer` | `peer_id`, `visible` (`boolean`), `u` (`0..1`), `v` (`0..1`), `screen_owner_peer_id` | — | Laser cursor UV on a shared virtual screen |
 | `rtc_signal` | `signal` (`SignalingSdp \| SignalingIce`) | — | In-band WebRTC renegotiation (`sdp`/`ice`) over `"control"` DC once open, surviving idle Tailcat DERP timeouts |
-| `game_library` | `peer_id`, `games` (≤ 200 × `{ app_id, name }`) | — | The sender's installed Steam games. Replaces any earlier list; an empty list clears the sender's rack. Sent when loaded and again after `peer_info` |
+| `game_library` | `peer_id`, `games` (≤ 200 × `{ app_id, name }`) | — | The sender's installed Steam **VR** games that are not hidden in Steam and that the sender approved for the shelf. Replaces any earlier list; an empty list clears the sender's rack. Sent when loaded and again after `peer_info` |
 | `game_art` | `app_id`, `jpeg_b64` (≤ 40 000 base64 chars) | — | Small JPEG cover (128×192) for a cartridge label |
 | `cartridge` | `peer_id` (who acted), `owner_peer_id`, `app_id`, `state` (`"shelf" \| "held" \| "console"`) | `hand` (`"left" \| "right"`), `launch` | A game cartridge was picked up, put back, or pushed into the console |
 
 ### Game cartridges
 
-Each player's installed games appear as cartridges on a shared desk; a cartridge is identified by
-`(owner_peer_id, app_id)`. Both clients derive the rack order from the two libraries the same way:
-games both players have first, then by name (case-insensitive), then by `app_id`; the first 36 per
-player get a cartridge.
+Games in **both** players' lists appear as cartridges on a shared desk, one per player; a
+cartridge is identified by `(owner_peer_id, app_id)`. Both clients derive the rack order from the
+two libraries the same way: only games both players have, by name (case-insensitive), then by
+`app_id`; the first 36 per player get a cartridge. A client must never put a game in
+`game_library` that is hidden in the player's Steam library, is not a VR game, or that the player
+has not approved; if it cannot tell which games are hidden it sends none.
 
 - `held`: the cartridge follows the acting player's `hand` (from the avatar packets). If both
   players grab the same cartridge, the lower `peer_id` keeps it.

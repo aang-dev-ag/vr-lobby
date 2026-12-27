@@ -78,23 +78,37 @@ Pointer only: the keyboard is not forwarded.
 The same helper powers the lobby's **Game Shelf** (cartridges on the desk). While the shelf is
 on, the page stays connected to the helper and asks it for three things:
 
-- **Which Steam games are installed** on this PC: names and AppIDs, read from Steam's own
+- **Which VR games are installed** on this PC: names and AppIDs, read from Steam's own
   `steamapps\appmanifest_*.acf` files in every Steam library folder. Steam's runtimes and tools
-  (SteamVR, Proton, redistributables) and half-installed games are left out.
+  (SteamVR, Proton, redistributables) and half-installed games are left out. Then:
+  - **VR only.** A game counts as VR when SteamVR lists it (`config\steamapps.vrmanifest`). If
+    that file is missing, a game counts when its folder contains a VR runtime library
+    (`openvr_api.dll`, `openxr_loader.dll`, `OVRPlugin.dll`).
+  - **Hidden games are never listed.** Games you have hidden in your Steam library are read
+    from every Steam account on this PC
+    (`userdata\<account>\config\cloudstorage\cloud-storage-namespace-1.json`, and the older
+    `userdata\<account>\7\remote\sharedconfig.vdf`) and removed. The page is told only how
+    many were removed. **If the hidden list cannot be read, the helper lists no games at all.**
+  - Games **marked private** in Steam are stored on Steam's servers, not in these files, so the
+    helper cannot tell them apart. Untick those in the page's list (next point).
 - **Their cover pictures**, from the covers Steam has already downloaded
   (`appcache\librarycache`). Nothing is fetched from the internet.
 - **To start a game** (`steam://rungameid/<AppID>`), exactly as if you had clicked Play in Steam.
   The helper only starts AppIDs from its own installed list; a page cannot make it open
   anything else.
 
-Your game list and small cover thumbnails are sent to your friend in the lobby, and only after
-you press **Game Shelf**. Turning the shelf off removes your cartridges from their desk too.
-A game is started on your PC only when its cartridge is pushed into the console **and** it is
-installed on both PCs.
+The helper's list stays in the page on your PC. The page shows it as a tick list; the games
+you leave ticked are sent to your friend's page **only after you press Use these games**, and a
+game installed later waits for your tick in the same way. Your friend's page receives the names
+and AppIDs of the games you approved and shows a cartridge only for those they have too.
+Turning the shelf off removes your cartridges from their desk. A game is started on your PC
+only when its cartridge is pushed into the console **and** it is in both players' lists. The
+helper refuses to start anything that is not in its own list, so hidden and non-VR games
+cannot be started from the lobby either.
 
 If Steam is installed somewhere the registry does not point to, run the script by hand with
-`-SteamPath "D:\Steam"`. A helper installed before the game shelf existed does not know these
-requests: the page says so, and running the downloaded setup once more replaces it.
+`-SteamPath "D:\Steam"`. A helper installed before the game shelf listed VR games only is not used
+for the shelf: the page says so, and running the downloaded setup once more replaces it.
 
 ## How the pointer is mapped
 

@@ -317,3 +317,36 @@ button.danger {
 .advanced input {
   margin-top: 6px;
 }
+
+/* Game shelf: the list of VR games the player may offer, reviewed before anything is sent. */
+.games-drawer {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.games-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 4px 14px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.games-list label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.games-list label.new::after {
+  content: 'new';
+  font-size: 10px;
+  opacity: 0.7;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 0 4px;
+}

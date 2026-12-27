@@ -67,7 +67,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 # 2: game shelf (library / art / launch).
-$ProtocolVersion = 2
+# 3: the game shelf lists VR games only and leaves out games hidden in Steam.
+$ProtocolVersion = 3
 
 $IsWin = $true
 if ($PSVersionTable.PSVersion.Major -ge 6) { $IsWin = $IsWindows }
@@ -322,11 +323,115 @@ function Get-SteamLibraryDirs([string]$Root) {
   return $dirs
 }
 
-# Installed games as @{ id; name }, sorted by name. $null when Steam is not on this PC.
+# AppIDs the player has hidden in their Steam library, over every Steam account on this PC.
+# Returns @{ Ok; Ids }. Ok is false when the hidden list could not be read with certainty; the
+# game shelf then shares nothing, rather than risk showing a game the player chose to hide.
+function Get-SteamHiddenIds([string]$Root) {
+  $ids = @{}
+  $readable = 0
+  $failed = $false
+  $userdata = Join-Path $Root 'userdata'
+  $accounts = @()
+  if (Test-Path -LiteralPath $userdata) {
+    $accounts = @(Get-ChildItem -LiteralPath $userdata -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^\d+$' -and $_.Name -ne '0' })
+  }
+  foreach ($acct in $accounts) {
+    # Current Steam clients: collections (including "hidden") as JSON, synced with Steam Cloud.
+    $cloud = Join-Path (Join-Path (Join-Path $acct.FullName 'config') 'cloudstorage') 'cloud-storage-namespace-1.json'
+    if (Test-Path -LiteralPath $cloud) {
+      try {
+        $entries = ConvertFrom-Json ([IO.File]::ReadAllText($cloud, [Text.Encoding]::UTF8))
+        foreach ($entry in @($entries)) {
+          $rec = $null
+          foreach ($part in @($entry)) {
+            if ($null -ne $part -and $part -isnot [string] -and $null -ne $part.PSObject.Properties['key']) { $rec = $part }
+          }
+          if ($null -eq $rec -or [string]$rec.key -ne 'user-collections.hidden') { continue }
+          if ($null -ne $rec.PSObject.Properties['is_deleted'] -and $rec.is_deleted -eq $true) { continue }
+          if ($null -eq $rec.PSObject.Properties['value'] -or [string]::IsNullOrEmpty([string]$rec.value)) { continue }
+          $coll = ConvertFrom-Json ([string]$rec.value)
+          if ($null -ne $coll.PSObject.Properties['added']) {
+            foreach ($a in @($coll.added)) { if ($null -ne $a) { $ids[[long]$a] = $true } }
+          }
+        }
+        $readable++
+      } catch { $failed = $true }
+    }
+    # Older Steam clients: "hidden" "1" under each app in sharedconfig.vdf.
+    $shared = Join-Path (Join-Path (Join-Path $acct.FullName '7') 'remote') 'sharedconfig.vdf'
+    if (Test-Path -LiteralPath $shared) {
+      try {
+        $stack = New-Object 'System.Collections.Generic.List[string]'
+        $pending = ''
+        foreach ($line in [IO.File]::ReadAllLines($shared, [Text.Encoding]::UTF8)) {
+          $t = $line.Trim()
+          if ($t -eq '{') { $stack.Add($pending); $pending = ''; continue }
+          if ($t -eq '}') { if ($stack.Count -gt 0) { $stack.RemoveAt($stack.Count - 1) }; continue }
+          $m = [regex]::Match($t, '^"([^"]*)"(?:\s+"([^"]*)")?$')
+          if (-not $m.Success) { continue }
+          if (-not $m.Groups[2].Success) { $pending = $m.Groups[1].Value; continue }
+          if ($m.Groups[1].Value -ieq 'hidden' -and $m.Groups[2].Value -eq '1' -and $stack.Count -gt 0) {
+            $app = $stack[$stack.Count - 1]
+            if ($app -match '^\d{1,10}$') { $ids[[long]$app] = $true }
+          }
+        }
+        $readable++
+      } catch { $failed = $true }
+    }
+  }
+  return @{ Ok = (-not $failed -and $readable -gt 0); Ids = $ids }
+}
+
+# AppIDs of installed games that can run in VR. SteamVR keeps a list of them
+# (config\steamapps.vrmanifest, keys "steam.app.<AppID>"). Without that list, a game counts as
+# VR when its install folder ships a VR runtime library.
+function Get-SteamVrIds([string]$Root, $InstallDirs) {
+  $ids = @{}
+  $manifest = Join-Path (Join-Path $Root 'config') 'steamapps.vrmanifest'
+  if (Test-Path -LiteralPath $manifest) {
+    try {
+      $doc = ConvertFrom-Json ([IO.File]::ReadAllText($manifest, [Text.Encoding]::UTF8))
+      foreach ($app in @($doc.applications)) {
+        $m = [regex]::Match([string]$app.app_key, '^steam\.app\.(\d{1,10})$')
+        if ($m.Success) { $ids[[long]$m.Groups[1].Value] = $true }
+      }
+    } catch { }
+  }
+  if ($ids.Count -gt 0) { return $ids }
+  foreach ($id in @($InstallDirs.Keys)) {
+    $dir = $InstallDirs[$id]
+    if (-not (Test-Path -LiteralPath $dir)) { continue }
+    $hit = Get-ChildItem -LiteralPath $dir -Recurse -Depth 5 -File -ErrorAction SilentlyContinue |
+      Where-Object { @('openvr_api.dll', 'openxr_loader.dll', 'OVRPlugin.dll', 'LibOVRRT64_1.dll') -contains $_.Name } |
+      Select-Object -First 1
+    if ($null -ne $hit) { $ids[[long]$id] = $true }
+  }
+  return $ids
+}
+
+# Why the last list is empty, for the page: '' (nothing wrong), or 'hidden' (the hidden-games
+# list could not be checked, so nothing is shared).
+$script:GameProblem = ''
+# How many installed VR games were left out because they are hidden in Steam (a count only).
+$script:GameHiddenCount = 0
+
+# Installed VR games that are not hidden in Steam, as @{ id; name }, sorted by name.
+# $null when Steam is not on this PC.
 function Get-SteamGames {
   $root = Get-SteamRoot
   if ($null -eq $root) { return $null }
+  $script:GameProblem = ''
+  $script:GameHiddenCount = 0
+  $hidden = Get-SteamHiddenIds $root
+  if (-not $hidden.Ok) {
+    # Fail closed: no list, and nothing can be started from the shelf either.
+    $script:GameProblem = 'hidden'
+    $script:GameIds = @{}
+    return , @()
+  }
   $byId = @{}
+  $installDirs = @{}
   foreach ($dir in (Get-SteamLibraryDirs $root)) {
     $apps = Join-Path $dir 'steamapps'
     if (-not (Test-Path -LiteralPath $apps)) { continue }
@@ -346,8 +451,17 @@ function Get-SteamGames {
         if ($name -match '^(Steamworks Common|Steam Linux Runtime|Proton\b|SteamVR\b)') { continue }
         if ($name.Length -gt 128) { $name = $name.Substring(0, 128) }
         $byId[$id] = $name
+        $dirMatch = [regex]::Match($text, '"installdir"\s+"((?:[^"\\]|\\.)*)"')
+        if ($dirMatch.Success) {
+          $installDirs[$id] = Join-Path (Join-Path $apps 'common') $dirMatch.Groups[1].Value.Replace('\\', '\')
+        }
       } catch { }
     }
+  }
+  $vr = Get-SteamVrIds $root $installDirs
+  foreach ($id in @($byId.Keys)) {
+    if (-not $vr.ContainsKey([long]$id)) { $byId.Remove($id); continue }
+    if ($hidden.Ids.ContainsKey([long]$id)) { $byId.Remove($id); $script:GameHiddenCount++ }
   }
   $list = @($byId.GetEnumerator() | Sort-Object -Property Value, Name | Select-Object -First 200 |
       ForEach-Object { @{ id = $_.Name; name = $_.Value } })
@@ -392,8 +506,12 @@ function Invoke-Shelf($Msg, $Socket) {
         Write-Log 'Game shelf: Steam was not found on this PC'
         Send-Json $Socket @{ t = 'library'; steam = $false; games = @() }
       } else {
-        Write-Log "Game shelf: $($games.Count) installed games"
-        Send-Json $Socket @{ t = 'library'; steam = $true; games = @($games) }
+        if ($script:GameProblem -eq 'hidden') {
+          Write-Log 'Game shelf: could not check which games are hidden in Steam; sharing none'
+        } else {
+          Write-Log "Game shelf: $($games.Count) installed VR games ($($script:GameHiddenCount) hidden in Steam left out)"
+        }
+        Send-Json $Socket @{ t = 'library'; steam = $true; games = @($games); problem = $script:GameProblem; hidden = $script:GameHiddenCount }
       }
       return $true
     }

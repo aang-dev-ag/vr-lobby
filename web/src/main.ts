@@ -51,7 +51,17 @@ import {
   type AgentInput,
 } from './screen/desktopAgent.ts';
 import { GameDesk, makeCoverThumbnail } from './games/gameDesk.ts';
-import { ConsoleFlow, describeTv, ownership, sanitizeGames, type ConsoleCart, type GameEntry } from './games/library.ts';
+import {
+  ConsoleFlow,
+  describeTv,
+  ownership,
+  parseChoices,
+  sanitizeGames,
+  serializeChoices,
+  splitByChoice,
+  type ConsoleCart,
+  type GameEntry,
+} from './games/library.ts';
 import { startSteamWindowCapture, type ScreenShareHandle } from './screen/screenCapture.ts';
 import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScene.ts';
 import { HandVisual, handPoseToWire, type Handedness } from './xr/hands.ts';
@@ -160,6 +170,11 @@ const btnEnterVR = $<HTMLButtonElement>('btn-enter-vr');
 const btnTurnToggle = $<HTMLButtonElement>('btn-turn-toggle');
 const btnControlToggle = $<HTMLButtonElement>('btn-control-toggle');
 const btnGames = $<HTMLButtonElement>('btn-games');
+const btnGamesReview = $<HTMLButtonElement>('btn-games-review');
+const btnGamesApply = $<HTMLButtonElement>('btn-games-apply');
+const gamesDrawer = $<HTMLDivElement>('games-drawer');
+const gamesList = $<HTMLDivElement>('games-list');
+const gamesNote = $<HTMLSpanElement>('games-note');
 const btnUpdate = $<HTMLButtonElement>('btn-update');
 const turnDrawer = $<HTMLDivElement>('turn-drawer');
 const controlDrawer = $<HTMLDivElement>('control-drawer');
@@ -231,6 +246,7 @@ const AGENT_URL_KEY = 'vr-lobby.agentUrl';
 const AGENT_TOKEN_KEY = 'vr-lobby.agentToken';
 const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 const GAME_SHELF_KEY = 'vr-lobby.gameShelf';
+const GAME_SHELF_CHOICES_KEY = 'vr-lobby.gameShelfChoices';
 
 function readStored(key: string): string {
   try {
@@ -261,7 +277,15 @@ nameInput.addEventListener('input', () => writeStored(DISPLAY_NAME_KEY, nameInpu
 
 /** The player asked for their Steam games on the desk; remembered between visits. */
 let gamesWanted = handoff?.state.games?.wanted ?? readStored(GAME_SHELF_KEY) === '1';
-/** null = not loaded. */
+/**
+ * What the helper found on this PC: installed VR games that are not hidden in Steam.
+ * Stays on this PC; only the games the player has approved (`localGames`) are sent on.
+ */
+let shelfCandidates: GameEntry[] | null = null;
+let shelfHiddenCount = 0;
+/** The player's yes/no per game, remembered in this browser. */
+const shelfChoices = parseChoices(readStored(GAME_SHELF_CHOICES_KEY));
+/** The approved games: the only ones the friend's side ever receives. null = not loaded. */
 let localGames: GameEntry[] | null = handoff?.state.games?.local ?? null;
 let remoteGames: GameEntry[] | null = handoff?.state.games?.remote ?? null;
 /** Cover thumbnails (base64 JPEG) by AppID: ours from the helper, the friend's from the friend. */
@@ -295,14 +319,22 @@ const agent = new DesktopAgentClient(
   (msg) => {
     if (msg.t === 'library') {
       if (!gamesWanted) return;
-      localGames = msg.steam ? sanitizeGames(msg.games) : null;
-      setStatus(
-        msg.steam
-          ? `Game shelf: ${localGames?.length ?? 0} installed Steam games on the desk`
-          : 'Game shelf: Steam was not found on this PC',
-      );
-      sendLibrary();
-      refreshShelf();
+      if (!msg.steam || msg.hiddenUnknown) {
+        shelfCandidates = null;
+        localGames = null;
+        setStatus(
+          msg.steam
+            ? 'Game shelf: could not check which games are hidden in Steam, so none of your games are shared'
+            : 'Game shelf: Steam was not found on this PC',
+        );
+        renderGamesDrawer();
+        sendLibrary();
+        refreshShelf();
+        return;
+      }
+      shelfCandidates = sanitizeGames(msg.games);
+      shelfHiddenCount = msg.hiddenCount;
+      applyShelfChoices(true);
     } else if (msg.t === 'art') {
       if (msg.dataUrl) void addLocalCover(msg.id, msg.dataUrl);
     } else if (msg.t === 'launched' && !msg.ok) {
@@ -328,6 +360,77 @@ async function addLocalCover(appId: number, dataUrl: string): Promise<void> {
   gameDesk.setArt(appId, `data:image/jpeg;base64,${b64}`);
   coverOutbox.push(appId);
 }
+
+/**
+ * Works out which games are offered from the helper's list and the player's saved choices,
+ * then updates the friend and the desk. Games the player has not answered for are held back.
+ */
+function applyShelfChoices(openReviewIfNeeded: boolean): void {
+  if (!shelfCandidates) return;
+  const { approved, undecided } = splitByChoice(shelfCandidates, shelfChoices);
+  localGames = approved;
+  const plural = (n: number): string => `${n} VR game${n === 1 ? '' : 's'}`;
+  if (undecided.length > 0) {
+    if (openReviewIfNeeded) gamesDrawer.classList.remove('hidden');
+    setStatus(
+      `Game shelf: ${plural(undecided.length)} waiting for your OK — untick any you want kept off, then press "Use these games". They are not shared until you do.`,
+    );
+  } else {
+    setStatus(
+      `Game shelf: offering ${plural(approved.length)}` +
+        (shelfHiddenCount > 0 ? ` (${shelfHiddenCount} hidden in Steam left out)` : '') +
+        '. Cartridges appear for the ones your friend has too.',
+    );
+  }
+  renderGamesDrawer();
+  sendLibrary();
+  refreshShelf();
+}
+
+/** The tick list of this PC's VR games. Built with text nodes only: names come from files. */
+function renderGamesDrawer(): void {
+  btnGamesReview.classList.toggle('hidden', !gamesWanted);
+  if (!gamesWanted) gamesDrawer.classList.add('hidden');
+  gamesList.replaceChildren();
+  const games = shelfCandidates ?? [];
+  btnGamesApply.disabled = games.length === 0;
+  gamesNote.textContent = !shelfCandidates
+    ? 'No game list yet.'
+    : games.length === 0
+      ? 'No installed VR games were found on this PC' +
+        (shelfHiddenCount > 0 ? ` (${shelfHiddenCount} hidden in Steam left out).` : '.')
+      : 'Ticked games are offered on the shelf. Your friend only sees a cartridge for a game they have too. ' +
+        'Games hidden in Steam are never listed' +
+        (shelfHiddenCount > 0 ? ` (${shelfHiddenCount} left out).` : '.') +
+        ' Games marked private in Steam cannot be told apart here, so untick those yourself.';
+  for (const game of games) {
+    const choice = shelfChoices.get(game.appId);
+    const label = document.createElement('label');
+    if (choice === undefined) label.className = 'new';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = choice ?? true;
+    box.dataset.appId = String(game.appId);
+    label.append(box, document.createTextNode(game.name));
+    label.title = game.name;
+    gamesList.append(label);
+  }
+}
+
+btnGamesReview.onclick = () => {
+  renderGamesDrawer();
+  gamesDrawer.classList.toggle('hidden');
+};
+
+btnGamesApply.onclick = () => {
+  for (const box of gamesList.querySelectorAll<HTMLInputElement>('input[type=checkbox]')) {
+    const appId = Number(box.dataset.appId);
+    if (Number.isInteger(appId) && appId > 0) shelfChoices.set(appId, box.checked);
+  }
+  writeStored(GAME_SHELF_CHOICES_KEY, serializeChoices(shelfChoices));
+  gamesDrawer.classList.add('hidden');
+  applyShelfChoices(false);
+};
 
 function sendLibrary(): void {
   peer?.sendControl({
@@ -355,7 +458,7 @@ function setGamesLabel(): void {
   btnGames.textContent = !gamesWanted
     ? 'Game Shelf'
     : localGames
-      ? `Game Shelf: ${localGames.length} game${localGames.length === 1 ? '' : 's'}`
+      ? `Game Shelf: ${localGames.length} VR game${localGames.length === 1 ? '' : 's'}`
       : agent.shelfOutdated
         ? 'Game Shelf: update helper'
         : agent.state === 'ready'
@@ -1143,6 +1246,8 @@ btnGames.onclick = async () => {
     gamesWanted = false;
     writeStored(GAME_SHELF_KEY, '0');
     localGames = null;
+    shelfCandidates = null;
+    renderGamesDrawer();
     coverRequested.clear();
     sendLibrary();
     refreshShelf();
@@ -1153,7 +1258,8 @@ btnGames.onclick = async () => {
   gamesWanted = true;
   writeStored(GAME_SHELF_KEY, '1');
   setGamesLabel();
-  setStatus('Game shelf: reading your installed Steam games…');
+  renderGamesDrawer();
+  setStatus('Game shelf: reading your installed VR games…');
   await startHelperIfMissing();
   syncAgentConnection();
   // Already connected (a screen is being shared): no new connection event will ask for us.
@@ -1383,6 +1489,9 @@ async function adoptHandoff(h: AppHandoff): Promise<void> {
     wanted: gamesWanted,
     local: localGames?.length ?? null,
     remote: remoteGames?.length ?? null,
+    candidates: shelfCandidates?.length ?? null,
+    undecided: shelfCandidates ? splitByChoice(shelfCandidates, shelfChoices).undecided.length : null,
+    hiddenLeftOut: shelfHiddenCount,
     covers: coverB64.size,
     carts: gameDesk.snapshot,
     console: consoleFlow.cart,

@@ -1,6 +1,8 @@
 /**
- * Game cartridges: each player's installed Steam games, shown as cartridges on a shared desk.
- * Dropping one into the console launches that game for both players when both have it.
+ * Game cartridges: the installed Steam VR games both players have, shown as cartridges on a
+ * shared desk. Dropping one into the console launches that game for both players.
+ * A player's list holds only VR games that are not hidden in Steam (the helper sees to that)
+ * and that the player has approved for the shelf (see `splitByChoice`).
  * This file is the rule book (no rendering, no networking) so both clients reach the same
  * conclusions from the same two libraries.
  */
@@ -61,10 +63,53 @@ export function cartKey(owner: number, appId: number): string {
   return `${owner}:${appId}`;
 }
 
+/** The player's saved answer per AppID: true = on the shelf, false = kept off it. */
+export type ShelfChoices = Map<number, boolean>;
+
+export function parseChoices(json: string): ShelfChoices {
+  const choices: ShelfChoices = new Map();
+  try {
+    const raw: unknown = JSON.parse(json);
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return choices;
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      const appId = Number(key);
+      if (isValidAppId(appId) && (value === 1 || value === 0)) choices.set(appId, value === 1);
+    }
+  } catch {
+    // nothing saved yet, or unreadable: every game counts as undecided
+  }
+  return choices;
+}
+
+export function serializeChoices(choices: ShelfChoices): string {
+  const out: Record<string, 0 | 1> = {};
+  for (const [appId, on] of choices) out[String(appId)] = on ? 1 : 0;
+  return JSON.stringify(out);
+}
+
 /**
- * Which of a player's games get a cartridge, and in which rack slot. Games both players have
- * come first (they are the ones the console can launch), then alphabetical. Both clients run
- * this on the same two libraries, so a cartridge sits in the same slot for both.
+ * Splits the helper's list by the player's saved choices. Only `approved` games ever leave
+ * this PC. A game with no saved choice (first use, or newly installed) is `undecided` and is
+ * held back until the player has answered for it.
+ */
+export function splitByChoice(
+  candidates: ReadonlyArray<GameEntry>,
+  choices: ShelfChoices,
+): { approved: GameEntry[]; undecided: GameEntry[]; declined: GameEntry[] } {
+  const approved: GameEntry[] = [];
+  const undecided: GameEntry[] = [];
+  const declined: GameEntry[] = [];
+  for (const game of candidates) {
+    const choice = choices.get(game.appId);
+    (choice === undefined ? undecided : choice ? approved : declined).push(game);
+  }
+  return { approved, undecided, declined };
+}
+
+/**
+ * Which of a player's games get a cartridge, and in which rack slot: only games both players
+ * have, alphabetical. Until the other player's games are known the rack is empty. Both clients
+ * run this on the same two libraries, so a cartridge sits in the same slot for both.
  */
 export function layoutShelf(
   own: ReadonlyArray<GameEntry>,
@@ -73,10 +118,10 @@ export function layoutShelf(
 ): ShelfEntry[] {
   const otherIds = new Set((other ?? []).map((g) => g.appId));
   return own
-    .map((g) => ({ ...g, shared: otherIds.has(g.appId) }))
+    .filter((g) => otherIds.has(g.appId))
+    .map((g) => ({ ...g, shared: true }))
     .sort(
       (a, b) =>
-        Number(b.shared) - Number(a.shared) ||
         a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) ||
         a.appId - b.appId,
     )
@@ -269,7 +314,7 @@ export function describeTv(input: TvInput): TvState {
     return {
       appId: null,
       headline: 'Game shelf',
-      detail: 'Press "Game Shelf" on the page (before entering VR) to put your Steam games on the desk as cartridges.',
+      detail: 'Press "Game Shelf" on the page (before entering VR) to put the VR games you both have on the desk as cartridges.',
       tone: 'idle',
     };
   }
@@ -277,7 +322,7 @@ export function describeTv(input: TvInput): TvState {
     return {
       appId: null,
       headline: 'Game shelf',
-      detail: `${friendName}'s games are here. Press "Game Shelf" on the page to add yours.`,
+      detail: `${friendName} is ready. Press "Game Shelf" on the page to see which VR games you both have.`,
       tone: 'idle',
     };
   }
@@ -286,19 +331,19 @@ export function describeTv(input: TvInput): TvState {
       appId: null,
       headline: 'Game shelf',
       detail: input.friendConnected
-        ? `Your games are here. ${friendName} has not loaded theirs yet.`
-        : 'Your games are here. Waiting for your friend to join.',
+        ? `Your VR games are ready. Cartridges appear once ${friendName} turns on their game shelf.`
+        : 'Your VR games are ready. Cartridges appear when your friend joins.',
       tone: 'idle',
     };
   }
   const sharedCount = local.filter((g) => remote.some((r) => r.appId === g.appId)).length;
   return {
     appId: null,
-    headline: sharedCount > 0 ? 'Insert a cartridge' : 'No games in common',
+    headline: sharedCount > 0 ? 'Insert a cartridge' : 'No VR games in common',
     detail:
       sharedCount > 0
-        ? `You have ${sharedCount} game${sharedCount === 1 ? '' : 's'} in common (green edge). Drop one on the console to launch it for both of you.`
-        : `None of your installed games match ${friendName}'s.`,
+        ? `You have ${sharedCount} VR game${sharedCount === 1 ? '' : 's'} in common. Drop one on the console to launch it for both of you.`
+        : `None of your installed VR games match ${friendName}'s.`,
     tone: 'idle',
   };
 }

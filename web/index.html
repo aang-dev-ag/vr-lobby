@@ -48,7 +48,8 @@
         <button id="btn-layout">Layout: Co-Watch</button>
         <button id="btn-recenter" title="Sets your current head height and position as your seat (also: R key, or click a thumbstick in VR)">Recalibrate Height / Seat</button>
         <button id="btn-enter-vr">Enter VR</button>
-        <button id="btn-games" title="Puts your installed Steam games on the desk as cartridges. Drop one on the console to launch it for both of you (only when you both have it). Needs the helper: Desktop Control → Download helper.">Game Shelf</button>
+        <button id="btn-games" title="Puts the installed VR games you and your friend both have on the desk as cartridges. Drop one on the console to launch it for both of you. Games hidden in Steam are never included, and you choose which games to offer before anything is sent. Needs the helper: Desktop Control → Download helper.">Game Shelf</button>
+        <button id="btn-games-review" class="hidden" title="Choose which of your VR games are offered on the shelf">Choose Games</button>
         <button id="btn-control-toggle">Desktop Control</button>
         <button id="btn-turn-toggle">TURN Config</button>
         <button id="btn-update" class="primary hidden">Apply Update</button>
@@ -63,6 +64,12 @@
           <input id="agent-url" type="text" placeholder="ws://localhost:47800" title="Helper address" />
           <input id="agent-token" type="password" placeholder="Token (only when running the script by hand)" autocomplete="off" />
         </details>
+      </div>
+
+      <div id="games-drawer" class="turn-drawer games-drawer hidden">
+        <span id="games-note" class="status"></span>
+        <div id="games-list" class="games-list"></div>
+        <button id="btn-games-apply" class="primary">Use these games</button>
       </div>
 
       <div id="turn-drawer" class="turn-drawer hidden">

@@ -23,13 +23,20 @@ export interface AgentInput {
 
 export type AgentState = 'off' | 'connecting' | 'ready' | 'error';
 
-/** First helper version that can list, illustrate and start Steam games (the game shelf). */
-export const AGENT_SHELF_VERSION = 2;
+/**
+ * First helper version the game shelf accepts: it lists only VR games and leaves out games
+ * hidden in Steam. Version 2 listed every installed game, so the page does not use it.
+ */
+export const AGENT_SHELF_VERSION = 3;
 
 /** Game-shelf replies from the helper. */
 export type AgentShelfMessage =
-  /** `steam` is false when Steam is not installed on this PC. `games` is unvalidated. */
-  | { t: 'library'; steam: boolean; games: unknown }
+  /**
+   * `steam` is false when Steam is not installed on this PC. `games` is unvalidated.
+   * `hiddenUnknown`: the helper could not check which games are hidden in Steam and so sent
+   * none. `hiddenCount`: how many installed VR games it left out for being hidden.
+   */
+  | { t: 'library'; steam: boolean; games: unknown; hiddenUnknown: boolean; hiddenCount: number }
   /** A game's cover as a data: URL, or null when Steam has none cached. */
   | { t: 'art'; id: number; dataUrl: string | null }
   | { t: 'launched'; id: number; ok: boolean };
@@ -218,6 +225,8 @@ export class DesktopAgentClient {
           version?: unknown;
           steam?: unknown;
           games?: unknown;
+          problem?: unknown;
+          hidden?: unknown;
           id?: unknown;
           data?: unknown;
           ok?: unknown;
@@ -227,7 +236,13 @@ export class DesktopAgentClient {
           this.setState('ready', '');
           this.sendTarget();
         } else if (msg.t === 'library') {
-          this.onShelf({ t: 'library', steam: msg.steam !== false, games: msg.games });
+          this.onShelf({
+            t: 'library',
+            steam: msg.steam !== false,
+            games: msg.problem === 'hidden' ? [] : msg.games,
+            hiddenUnknown: msg.problem === 'hidden',
+            hiddenCount: typeof msg.hidden === 'number' && msg.hidden > 0 ? Math.floor(msg.hidden) : 0,
+          });
         } else if (msg.t === 'art' && typeof msg.id === 'number') {
           const b64 = typeof msg.data === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(msg.data) ? msg.data : '';
           this.onShelf({ t: 'art', id: msg.id, dataUrl: b64 ? `data:image/jpeg;base64,${b64}` : null });

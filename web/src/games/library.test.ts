@@ -6,7 +6,10 @@ import {
   describeTv,
   layoutShelf,
   ownership,
+  parseChoices,
   sanitizeGames,
+  serializeChoices,
+  splitByChoice,
   type GameEntry,
   type TvInput,
 } from './library.ts';
@@ -41,17 +44,44 @@ describe('sanitizeGames', () => {
 });
 
 describe('layoutShelf', () => {
-  it('puts games both players have first, then sorts by name, identically on both sides', () => {
+  it('shows only games both players have, sorted by name, identically on both sides', () => {
     const mine = [portal, beat, alyx];
-    const theirs = [alyx, { appId: 1, name: 'Zed' }];
+    const theirs = [alyx, { appId: 1, name: 'Zed' }, beat];
     expect(layoutShelf(mine, theirs).map((g) => [g.name, g.shared])).toEqual([
+      ['Beat Saber', true],
       ['Half-Life: Alyx', true],
-      ['Beat Saber', false],
-      ['Portal 2', false],
     ]);
-    expect(layoutShelf(mine, null).map((g) => g.name)).toEqual(['Beat Saber', 'Half-Life: Alyx', 'Portal 2']);
+    expect(layoutShelf(theirs, mine).map((g) => g.name)).toEqual(['Beat Saber', 'Half-Life: Alyx']);
     expect(layoutShelf([...mine].reverse(), theirs)).toEqual(layoutShelf(mine, theirs));
     expect(layoutShelf(mine, theirs, 1)).toHaveLength(1);
+  });
+
+  it('shows nothing until the other player has loaded their games', () => {
+    expect(layoutShelf([portal, beat], null)).toEqual([]);
+    expect(layoutShelf([portal, beat], [])).toEqual([]);
+  });
+});
+
+describe('shelf choices', () => {
+  it('holds back every game the player has not answered for', () => {
+    const choices = parseChoices('{"620":1,"546560":0}');
+    expect(splitByChoice([portal, alyx, beat], choices)).toEqual({
+      approved: [portal],
+      declined: [alyx],
+      undecided: [beat],
+    });
+    expect(splitByChoice([portal], parseChoices('')).approved).toEqual([]);
+  });
+
+  it('round-trips and ignores junk', () => {
+    const choices = parseChoices('{"620":1,"546560":0,"x":1,"-4":1,"7":"yes"}');
+    expect([...choices]).toEqual([
+      [620, true],
+      [546560, false],
+    ]);
+    expect([...parseChoices(serializeChoices(choices))]).toEqual([...choices]);
+    expect(parseChoices('[1,2]').size).toBe(0);
+    expect(parseChoices('not json').size).toBe(0);
   });
 });
 
@@ -159,8 +189,8 @@ describe('describeTv', () => {
 
   it('guides the player when idle', () => {
     expect(describeTv(base({ local: null, remote: null })).detail).toContain('Game Shelf');
-    expect(describeTv(base({})).detail).toContain('1 game in common');
-    expect(describeTv(base({ remote: [beat] })).headline).toBe('No games in common');
+    expect(describeTv(base({})).detail).toContain('1 VR game in common');
+    expect(describeTv(base({ remote: [beat] })).headline).toBe('No VR games in common');
     expect(describeTv(base({ focus: { owner: 0, held: true, ...portal } })).detail).toContain('Drop it on the console');
   });
 });
