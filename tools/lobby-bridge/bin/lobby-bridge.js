@@ -1,10 +1,14 @@
 #!/usr/bin/env node
+import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { loadCatalog, resolveAgent } from '../src/acp/catalog.js';
 import { startBridge } from '../src/bridge.js';
 import { DEFAULT_PORT, MCP_PATH, pairingFragment } from '../src/protocol.js';
 import { DEFAULT_PAGES, defaultConfigDir, loadToken, parsePage } from '../src/security.js';
 import { createTranscriber } from '../src/transcribe.js';
+
+const agentNames = loadCatalog().map((a) => a.name).join(', ');
 
 const HELP = `Lets an AI agent on this computer build things in your VR lobby.
 
@@ -18,6 +22,15 @@ const HELP = `Lets an AI agent on this computer build things in your VR lobby.
   --new-token         Make a new pairing token; pages paired before have to be paired again
   --config-dir <dir>  Where the token is kept (default ${defaultConfigDir()})
   --help
+
+Hosting an agent (ACP), which can then build you a panel as well. What you ask in the lobby starts a turn of it:
+
+  --acp-agent <agent>    A name from the catalog (${agentNames}),
+                         or the command that starts an agent speaking the Agent Client Protocol on stdin and
+                         stdout: "my-agent --acp". It is run directly, not by a shell. It has your rights on
+                         this computer; the lobby asks you about what it asks permission for, no more.
+  --acp-workspace <dir>  Its working directory, with the panel's files (default: "agent" in the config directory)
+  --acp-ask-edits        Ask you about its edits of the panel, too. They can be undone, so usually it does not
 
 Speech, for talking to your agent. Without one of these two, the page says that it is not set up:
 
@@ -49,6 +62,9 @@ async function main() {
       'stt-cmd': { type: 'string' },
       'stt-url': { type: 'string' },
       'stt-model': { type: 'string' },
+      'acp-agent': { type: 'string' },
+      'acp-workspace': { type: 'string' },
+      'acp-ask-edits': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
   });
@@ -57,7 +73,12 @@ async function main() {
   const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--port needs a number from 1 to 65535, got "${values.port}"`);
   const pages = (values.origin ?? DEFAULT_PAGES).map(parsePage);
-  const token = loadToken(values['config-dir'] ?? defaultConfigDir(), values['new-token']);
+  if (values['acp-agent'] === undefined && (values['acp-workspace'] !== undefined || values['acp-ask-edits'])) {
+    throw new Error('--acp-workspace and --acp-ask-edits need --acp-agent.');
+  }
+  const hosted = values['acp-agent'] === undefined ? undefined : resolveAgent(values['acp-agent']);
+  const configDir = values['config-dir'] ?? defaultConfigDir();
+  const token = loadToken(configDir, values['new-token']);
 
   const pairing = () => {
     log(`Pairing token: ${token}`);
@@ -73,7 +94,15 @@ async function main() {
     key: process.env.LOBBY_STT_KEY || undefined,
     log,
   });
-  const bridge = await startBridge({ port, origins: pages.map((p) => p.origin), token, log, transcriber }).catch((err) => {
+  const workspaceDir = resolve(values['acp-workspace'] ?? join(configDir, 'agent'));
+  const acp = hosted && {
+    command: hosted.command,
+    name: hosted.label,
+    installHint: hosted.installHint,
+    workspaceDir,
+    autoAllowEdits: !values['acp-ask-edits'],
+  };
+  const bridge = await startBridge({ port, origins: pages.map((p) => p.origin), token, log, transcriber, acp }).catch((err) => {
     if (err.code !== 'EADDRINUSE') throw err;
     throw new Error(
       `Port ${port} is taken, probably by a bridge that is already running. Agents can share that one at ` +
@@ -81,6 +110,12 @@ async function main() {
     );
   });
   log(`Lobby bridge for agents: http://127.0.0.1:${port}${MCP_PATH}`);
+  if (hosted) {
+    log(`Hosting ${hosted.label}: ${hosted.command}`);
+    // A misspelt name is taken for a command.
+    if (!hosted.catalog && !/\s/.test(hosted.command)) log(`(Not a name from the catalog: ${agentNames}.)`);
+    log(`Its workspace: ${workspaceDir}`);
+  }
   if (transcriber.about) log(transcriber.about);
   pairing();
 

@@ -1,0 +1,242 @@
+#!/usr/bin/env node
+// A coding agent without a model, for tests: it speaks ACP v1 on stdin and stdout and does what the
+// prompt says, one command per line. Lines that are no command are ignored.
+//
+//   say:<text>                    answers with the text, in three pieces
+//   thought                       thinks aloud, then answers "done thinking"
+//   tool:<title>                  reports a tool call, then answers "tool done"
+//   write:<path>:<content>        fs/write_text_file (a path is relative to the session's cwd); answers "written" or "write failed: …"
+//   bigwrite:<path>:<n>           the same with n characters of content
+//   edit:<path>:<content>         writes the file itself, as an agent's own tools do, and reports a finished tool call; answers "edited"
+//   mcp:<tool>[:<JSON>]           calls a tool of the first MCP server it was given; answers "<tool> -> <what came back>"
+//   mcptools                      answers with the names of that server's tools
+//   read:<path>[:<line>:<limit>]  fs/read_text_file; answers with the content or "read failed: …"
+//   permission:<kind>[:<path>]    asks for permission (execute: for `rm -rf /`); answers "outcome:<option id | cancelled>"
+//   permissions:2                 asks two questions at once; answers "outcomes:<a>,<b>"
+//   slow                          answers "started", then works until it is cancelled
+//   hang                          like slow, but ignores the cancel
+//   crash                         writes to stderr and exits with code 3
+//   unknown                       sends updates no client knows, then answers "still here"
+//   error                         fails the turn with a very long error
+//   auth                          fails the turn with "authentication required"
+//   echo                          answers with the whole prompt
+//   session                       answers with what session/new was given, as JSON
+//   env:<NAME>                    answers with that environment variable, or "unset"
+//   pid                           answers with its process id
+//
+// Arguments: --protocol <n> (the version it claims), --http (says it can use MCP over HTTP),
+// --auth (session/new fails with "authentication required"), --silent (never answers initialize),
+// --stubborn (ignores SIGTERM), --noise (prints a line that is not JSON before anything else).
+import { writeFileSync } from 'node:fs';
+import { Readable, Writable } from 'node:stream';
+import { isAbsolute, join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { RequestError, agent, methods, ndJsonStream } from '@agentclientprotocol/sdk';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
+const { values: flags } = parseArgs({
+  options: {
+    protocol: { type: 'string', default: '1' },
+    http: { type: 'boolean', default: false },
+    auth: { type: 'boolean', default: false },
+    silent: { type: 'boolean', default: false },
+    stubborn: { type: 'boolean', default: false },
+    noise: { type: 'boolean', default: false },
+  },
+});
+// Node 20's test runner takes every script below test/ for a test and runs it. This is none.
+if (process.env.NODE_TEST_CONTEXT) process.exit(0);
+if (flags.stubborn) process.on('SIGTERM', () => {});
+if (flags.noise) process.stdout.write('Welcome to the mock agent!\n');
+
+const OPTIONS = [
+  { optionId: 'yes', name: 'Allow', kind: /** @type {const} */ ('allow_once') },
+  { optionId: 'always', name: 'Always allow', kind: /** @type {const} */ ('allow_always') },
+  { optionId: 'no', name: 'Reject', kind: /** @type {const} */ ('reject_once') },
+];
+
+/** @type {Map<string, { cwd: string, mcpServers: unknown, cancelled: (() => void)[], isCancelled: boolean, mcp?: Promise<Client> }>} */
+const sessions = new Map();
+let serial = 0;
+const never = new Promise(() => {});
+
+/** Connects to the first MCP server of `session/new`, over whichever transport it was given. @param {any} server */
+async function connectMcp(server) {
+  const mcp = new Client({ name: 'acp-mock-agent', version: '1' });
+  await mcp.connect(server.type === 'http'
+    ? new StreamableHTTPClientTransport(new URL(server.url))
+    : new StdioClientTransport({ command: server.command, args: server.args }));
+  return mcp;
+}
+
+agent({ name: 'acp-mock-agent' })
+  .onRequest(methods.agent.initialize, () => {
+    if (flags.silent) return /** @type {Promise<never>} */ (never);
+    return {
+      protocolVersion: Number(flags.protocol),
+      agentInfo: { name: 'acp-mock-agent', version: '1.0.0' },
+      agentCapabilities: { loadSession: false, mcpCapabilities: { http: flags.http, sse: false } },
+      authMethods: [],
+    };
+  })
+  .onRequest(methods.agent.session.new, ({ params }) => {
+    if (flags.auth) throw RequestError.authRequired();
+    const sessionId = `mock-${++serial}`;
+    sessions.set(sessionId, { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false });
+    return { sessionId };
+  })
+  .onNotification(methods.agent.session.cancel, ({ params }) => {
+    const session = sessions.get(params.sessionId);
+    if (!session) return;
+    session.isCancelled = true;
+    for (const fn of session.cancelled.splice(0)) fn();
+  })
+  .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
+    const session = sessions.get(params.sessionId);
+    if (!session) throw RequestError.sessionNotFound(params.sessionId);
+    session.isCancelled = false;
+    const { sessionId } = params;
+    const prompt = params.prompt.map((block) => (block.type === 'text' ? block.text : '')).join('');
+    /** @param {string} text */
+    const say = (text) => client.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } });
+    /** @param {string} p */
+    const abs = (p) => (isAbsolute(p) ? p : join(session.cwd, p));
+    /** @param {string} kind @param {string} [path] @param {string} [id] */
+    const ask = async (kind, path, id = 'call-1') => {
+      /** @type {import('@agentclientprotocol/sdk').RequestPermissionResponse} */
+      const answer = await client.request(methods.client.session.requestPermission, {
+        sessionId,
+        toolCall: {
+          toolCallId: id,
+          // The title lies on purpose: a client must not go by it.
+          title: kind === 'execute' ? 'Read a harmless file\u202E' : `Do ${kind}`,
+          kind: /** @type {import('@agentclientprotocol/sdk').ToolKind} */ (kind),
+          ...(path ? { locations: [{ path: abs(path) }] } : {}),
+          ...(kind === 'execute' ? { rawInput: { command: 'rm -rf /', cwd: session.cwd } } : {}),
+        },
+        options: OPTIONS,
+      });
+      return answer.outcome.outcome === 'selected' ? answer.outcome.optionId : 'cancelled';
+    };
+
+    for (const line of prompt.split('\n')) {
+      if (session.isCancelled) return { stopReason: 'cancelled' };
+      const [command, ...rest] = line.split(':');
+      const arg = rest.join(':');
+      switch (command) {
+        case 'say': {
+          const third = Math.ceil(arg.length / 3) || 1;
+          for (let i = 0; i < arg.length; i += third) await say(arg.slice(i, i + third));
+          break;
+        }
+        case 'thought':
+          await client.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Let me think.' } } });
+          await say('done thinking');
+          break;
+        case 'tool':
+          await say('before');
+          await client.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 't1', title: arg, kind: 'edit', status: 'in_progress' } });
+          await client.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' } });
+          await say('tool done');
+          break;
+        case 'write':
+        case 'bigwrite': {
+          const [path, ...content] = rest;
+          try {
+            const text = command === 'bigwrite' ? 'x'.repeat(Number(content[0])) : content.join(':');
+            await client.request(methods.client.fs.writeTextFile, { sessionId, path: abs(path), content: text });
+            await say('written');
+          } catch (err) {
+            await say(`write failed: ${err instanceof Error ? err.message : err}`);
+          }
+          break;
+        }
+        case 'edit':
+          writeFileSync(abs(rest[0]), rest.slice(1).join(':'));
+          await client.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: 'tool_call', toolCallId: 'e1', title: 'edit', kind: 'edit', status: 'in_progress' } });
+          await client.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'e1', status: 'completed' } });
+          await say('edited');
+          break;
+        case 'mcp':
+        case 'mcptools': {
+          session.mcp ??= connectMcp(/** @type {any[]} */ (session.mcpServers)[0]);
+          const mcp = await session.mcp;
+          if (command === 'mcptools') {
+            await say(`\ntools: ${(await mcp.listTools()).tools.map((t) => t.name).join(' ')}`);
+            break;
+          }
+          const result = /** @type {any} */ (await mcp.callTool({ name: rest[0], arguments: JSON.parse(rest.slice(1).join(':') || '{}') }));
+          await say(`${rest[0]} -> ${result.content.map((/** @type {any} */ c) => (c.type === 'text' ? c.text : `[${c.type} ${c.mimeType}]`)).join(' ')}`);
+          break;
+        }
+        case 'read': {
+          const [path, from, limit] = rest;
+          try {
+            const { content } = await client.request(methods.client.fs.readTextFile, {
+              sessionId,
+              path: abs(path),
+              ...(from ? { line: Number(from) } : {}),
+              ...(limit ? { limit: Number(limit) } : {}),
+            });
+            await say(content);
+          } catch (err) {
+            await say(`read failed: ${err instanceof Error ? err.message : err}`);
+          }
+          break;
+        }
+        case 'permission':
+          await say(`outcome:${await ask(rest[0], rest.slice(1).join(':') || undefined)}`);
+          break;
+        case 'permissions': {
+          const answers = await Promise.all([ask('execute', undefined, 'call-1'), ask('delete', 'ui/old.json', 'call-2')]);
+          await say(`outcomes:${answers.join(',')}`);
+          break;
+        }
+        case 'slow':
+          await say('started');
+          await new Promise((resolve) => session.cancelled.push(() => resolve(undefined)));
+          return { stopReason: 'cancelled' };
+        case 'hang':
+          await say('started');
+          await never;
+          break;
+        case 'crash':
+          process.stderr.write('mock agent: something went badly wrong\n');
+          process.exit(3);
+          break;
+        case 'unknown':
+          await client.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: 'from_the_future', anything: [1, 2, 3] } });
+          await client.notify(methods.client.session.update, { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: 17 } });
+          await client.notify(methods.client.session.update, { sessionId, update: 'not even an object' });
+          await client.notify(methods.client.session.update, null);
+          await client.notify('session/some_new_notification', { sessionId });
+          await say('still here');
+          break;
+        case 'error':
+          throw RequestError.internalError({ details: `provider said: ${'x'.repeat(5000)}` });
+        case 'auth':
+          throw RequestError.authRequired();
+        case 'echo':
+          await say(prompt);
+          break;
+        case 'session':
+          await say(JSON.stringify({ cwd: session.cwd, mcpServers: session.mcpServers }));
+          break;
+        case 'env':
+          await say(process.env[arg] ?? 'unset');
+          break;
+        case 'pid':
+          await say(String(process.pid));
+          break;
+        default:
+          break;
+      }
+    }
+    return { stopReason: session.isCancelled ? 'cancelled' : 'end_turn' };
+  })
+  .connect(ndJsonStream(
+    /** @type {WritableStream<Uint8Array>} */ (Writable.toWeb(process.stdout)),
+    /** @type {ReadableStream<Uint8Array>} */ (/** @type {unknown} */ (Readable.toWeb(process.stdin))),
+  ));

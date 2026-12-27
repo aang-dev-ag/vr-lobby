@@ -14,6 +14,8 @@ it says otherwise, a point was read from the code.
   | All of `types.ts` that is on the wire | `protocol/schema.json` | `messages.test.ts` |
   | Limits of rule sets, `web/src/world/rules/types.ts` | `tools/lobby-bridge/src/rulesTools.js`, in the schema and in prose | Only that its four examples load, by `examples.test.ts` |
   | Page protocol, `tools/lobby-bridge/src/protocol.js` | `web/src/world/agentLink.ts`; agents and chat messages in `web/src/world/agentChat.ts` | Nothing |
+  | Frames of the hosted agent, `protocol/agent-ui.md` §7 | `protocol.js` and the types it names in the bridge; `agentLink.ts` in `web/` | Nothing |
+  | Panel format, its limits and `formatValue`, `tools/lobby-bridge/src/ui/schema.js` | `web/src/agentUi/types.ts` | `protocol/agent-ui-vectors.json`, loaded by the tests of both |
 - **Before changing `worldStore.ts`**, know that `random changes on both sides` in `worldStore.test.ts` (seeded) is what
   guards that both sides end up equal. Run `pnpm exec vitest run src/world` in `web/`. A changed rule has to change
   `protocol/world.md` §4–§5 as well: it is normative.
@@ -68,6 +70,20 @@ it says otherwise, a point was read from the code.
   with an older bridge over HTTP; the MCP tool only has it once the bridge runs the new `rulesTools.js`. The game's source
   and assets live in `localStorage` (`vr-lobby.saved-games.v1`), about 5 MB per origin in Chromium, hence the 3 million
   character limit. A saved game starts in an empty room: the set must spawn everything itself and tag it.
+- **The hosted agent (ACP) and its panel (2026-12-27)**, design and what is decided: `docs/ACP-AGENT-UI.md`.
+  - `@agentclientprotocol/sdk` 2.16.1 has no `ClientSideConnection`, whatever examples say. A client is
+    `client({ name }).onRequest(…).connect(stream)`. It checks messages strictly against its schema, so `src/acp/host.js` takes
+    `session/update` off the stream first. Read from the installed package.
+  - Node 20's `node --test` runs every `.js` below `test/`, fixtures too. `test/fixtures/acp-mock-agent.js` therefore exits
+    when `NODE_TEST_CONTEXT` is set, and a test that starts it has to take that variable away (`stripEnv`).
+  - `/mcp` needs no token: a loopback `Host` and no `Origin` are all it asks for. The hosted agent's own session is told
+    from others by `?acp=<random>` in the address it is given.
+  - The agent is started in a process group of its own, so Ctrl-C does not reach it: whoever starts a bridge with `acp` has
+    to call `bridge.close()`. After `SIGKILL` of the bridge the mock agent was gone too, as its stdin closed (seen on Linux).
+  - The bridge writes files by way of short-lived dot-files; whatever watches the workspace has to ignore those.
+  - Windows cannot start `npx` (a `.cmd`) without a shell, and the bridge uses none. From Node's documentation; not tried.
+  - **No real ACP agent has been run as of 2026-12-27**, only the mock. How real ones answer `initialize`, and whether they ask
+    permission for every MCP tool, is unknown. `node src/acp/spike.js <agent> "<prompt>"` tries one.
 - **Unverified as of 2026-12-27:** any headset, WebXR, a real peer connection between two machines, any AI agent, a real
   speech model, browsers other than Chromium, models from real authoring tools, frame times of the engines outside one
   Node run and the cost of a screenshot on a real GPU. A headless Chromium run on 2026-12-27 (two tabs, software

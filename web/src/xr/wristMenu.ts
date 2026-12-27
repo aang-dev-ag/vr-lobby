@@ -74,6 +74,7 @@ export type MenuTarget =
   | 'talk_to_agent'
   | 'agent_target'
   | 'agent_chat'
+  | 'agent_panel'
   | `drawer:${MenuDrawer}`
   | `saved_game:${number}`
   | `background:${string}`;
@@ -91,6 +92,10 @@ export interface MenuState {
   agentTarget: string;
   /** Opens and closes the conversation in the room. */
   chatLabel: string;
+  /** Opens and closes the panel the hosted agent wrote; null, and then without a button, while there is no such agent. */
+  panelLabel: string | null;
+  /** The panel changed while it was closed: a dot on its button. */
+  panelUnread: boolean;
   /** Games the player's agent saved in this browser, in the order of their buttons; at most `GAME_SLOTS` are shown. */
   savedGames: ReadonlyArray<{ title: string; running: boolean }>;
 }
@@ -131,6 +136,11 @@ const DRAWER_BUTTON_W = (MAIN_INNER_W - GAP_PX) / 2;
 const AGENT_W_PX = (MAIN_INNER_W - GAP_PX) * 0.6;
 const AGENT_RECT: Rect = { x: MARGIN_PX, y: TALK_RECT.y + TALK_H_PX + GAP_PX, w: AGENT_W_PX, h: AGENT_H_PX };
 const CHAT_RECT: Rect = { ...AGENT_RECT, x: MARGIN_PX + AGENT_W_PX + GAP_PX, w: MAIN_INNER_W - AGENT_W_PX - GAP_PX };
+/** With a hosted agent its row makes room for a third button. */
+const NARROW_W_PX = (MAIN_INNER_W - 2 * GAP_PX) * 0.3;
+const NARROW_AGENT_RECT: Rect = { ...AGENT_RECT, w: MAIN_INNER_W - 2 * (NARROW_W_PX + GAP_PX) };
+const NARROW_CHAT_RECT: Rect = { ...AGENT_RECT, x: NARROW_AGENT_RECT.x + NARROW_AGENT_RECT.w + GAP_PX, w: NARROW_W_PX };
+const PANEL_RECT: Rect = { ...NARROW_CHAT_RECT, x: NARROW_CHAT_RECT.x + NARROW_W_PX + GAP_PX };
 const DRAWER_BUTTON_Y = AGENT_RECT.y + AGENT_H_PX + GAP_PX;
 const GAMES_BUTTON_RECT: Rect = { x: MARGIN_PX, y: DRAWER_BUTTON_Y, w: DRAWER_BUTTON_W, h: DRAWER_BUTTON_H_PX };
 const BACKGROUNDS_BUTTON_RECT: Rect = { ...GAMES_BUTTON_RECT, x: MARGIN_PX + DRAWER_BUTTON_W + GAP_PX };
@@ -146,30 +156,37 @@ const MAIN_TARGETS: readonly Target[] = [
   { target: 'drawer:games', rect: GAMES_BUTTON_RECT },
   { target: 'drawer:backgrounds', rect: BACKGROUNDS_BUTTON_RECT },
 ];
+const PANEL_MAIN_TARGETS: readonly Target[] = [
+  ...MAIN_TARGETS.map((t) =>
+    t.target === 'agent_target' ? { ...t, rect: NARROW_AGENT_RECT } : t.target === 'agent_chat' ? { ...t, rect: NARROW_CHAT_RECT } : t,
+  ),
+  { target: 'agent_panel', rect: PANEL_RECT },
+];
 const DRAWER_TARGETS: Readonly<Record<MenuDrawer, readonly Target[]>> = {
   games: Array.from({ length: GAME_SLOTS }, (_, i) => ({ target: `saved_game:${i}` as const, rect: gameRect(i) })),
   backgrounds: BACKDROPS.map((b, i) => ({ target: `background:${b.id}` as const, rect: tileRect(i) })),
 };
 
-/** What can be pressed while `drawer` is out (or none is). */
-function targets(drawer: MenuDrawer | null): readonly Target[] {
-  return drawer ? [...MAIN_TARGETS, ...DRAWER_TARGETS[drawer]] : MAIN_TARGETS;
+/** What can be pressed while `drawer` is out (or none is), and while there is an agent's panel to open (or not). */
+function targets(drawer: MenuDrawer | null, withPanel: boolean): readonly Target[] {
+  const main = withPanel ? PANEL_MAIN_TARGETS : MAIN_TARGETS;
+  return drawer ? [...main, ...DRAWER_TARGETS[drawer]] : main;
 }
 
 /** Where the menu itself ends, as `u`: right of it is the drawer. */
 export const MENU_EDGE_U = MAIN_W_PX / CANVAS_W;
 
 /** What is at `u`,`v` (0..1 from the top left of the menu with its drawer's space), or null. */
-export function targetAt(u: number, v: number, drawer: MenuDrawer | null = null): MenuTarget | null {
+export function targetAt(u: number, v: number, drawer: MenuDrawer | null = null, withPanel = false): MenuTarget | null {
   const px = u * CANVAS_W;
   const py = v * CANVAS_H;
-  const hit = targets(drawer).find(({ rect: r }) => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h);
+  const hit = targets(drawer, withPanel).find(({ rect: r }) => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h);
   return hit?.target ?? null;
 }
 
-/** Centre of a target as `u`,`v`; null for one that is in a drawer other than `drawer`. */
-export function targetCenter(target: MenuTarget, drawer: MenuDrawer | null = null): { u: number; v: number } | null {
-  const r = targets(drawer).find((t) => t.target === target)?.rect;
+/** Centre of a target as `u`,`v`; null for one that is in a drawer other than `drawer`, or not there. */
+export function targetCenter(target: MenuTarget, drawer: MenuDrawer | null = null, withPanel = false): { u: number; v: number } | null {
+  const r = targets(drawer, withPanel).find((t) => t.target === target)?.rect;
   return r ? { u: (r.x + r.w / 2) / CANVAS_W, v: (r.y + r.h / 2) / CANVAS_H } : null;
 }
 
@@ -248,6 +265,8 @@ export class WristMenu {
     talkStatus: '',
     agentTarget: 'To: any agent',
     chatLabel: 'Conversation',
+    panelLabel: null,
+    panelUnread: false,
     savedGames: [],
   };
   private selectedId: string;
@@ -278,7 +297,9 @@ export class WristMenu {
       geometry,
       new THREE.MeshBasicMaterial({ map: this.texture, transparent: true, toneMapped: false }),
     );
-    this.panel.renderOrder = 6;
+    // After the agent's panels and captions (18 to 21), which are drawn through everything: the menu is
+    // nearer to the eye and has to stay readable in front of them.
+    this.panel.renderOrder = 22;
     this.panel.visible = false;
 
     const bandGeo = new THREE.TorusGeometry(0.031, 0.0035, 8, 32);
@@ -308,7 +329,7 @@ export class WristMenu {
 
   /** Where a target is right now in the rig's frame, for automated tests; null while it cannot be pressed. */
   targetPosition(target: MenuTarget): number[] | null {
-    const c = targetCenter(target, this.openDrawer);
+    const c = targetCenter(target, this.openDrawer, this.state.panelLabel !== null);
     if (!c || !this.openSide) return null;
     this.panel.updateMatrix();
     return new THREE.Vector3(c.u * TOTAL_W - PANEL_W / 2, (0.5 - c.v) * PANEL_H, 0).applyMatrix4(this.panel.matrix).toArray();
@@ -380,7 +401,7 @@ export class WristMenu {
     const v = 0.5 - (o.y + d.y * dist) / PANEL_H;
     // Right of the menu there is nothing to point at unless a drawer is out.
     if (u < 0 || u > (this.openDrawer ? 1 : MENU_EDGE_U) || v < 0 || v > 1) return null;
-    this.hovered = targetAt(u, v, this.openDrawer);
+    this.hovered = targetAt(u, v, this.openDrawer, this.state.panelLabel !== null);
     return dist;
   }
 
@@ -566,7 +587,7 @@ export class WristMenu {
 
   /** The game table switch, the button that loads this player's games onto it, the helper's, the agent's, and the two that open the drawers. */
   private drawControls(ctx: CanvasRenderingContext2D): void {
-    const { gameTable, gamesLabel, gamesStatus, helperLabel, helperStatus, talkLabel, talkStatus, agentTarget, chatLabel, savedGames } = this.state;
+    const { gameTable, gamesLabel, gamesStatus, helperLabel, helperStatus, talkLabel, talkStatus, agentTarget, chatLabel, panelLabel, panelUnread, savedGames } = this.state;
     const box = (r: Rect, target: MenuTarget, fill: string): void => {
       const hovered = this.hovered === target;
       ctx.beginPath();
@@ -614,10 +635,22 @@ export class WristMenu {
     text(talkLabel, { ...TALK_RECT, w: half }, 50, '600 32px', '#eaf3fc');
     text(talkStatus, { ...rest, y: TALK_RECT.y }, 50, '27px', 'rgba(206, 226, 246, 0.95)');
 
-    box(AGENT_RECT, 'agent_target', '#152438');
-    text(agentTarget, AGENT_RECT, 50, '600 32px', '#eaf3fc');
-    box(CHAT_RECT, 'agent_chat', '#0c4a6e');
-    text(chatLabel, CHAT_RECT, 50, '600 32px', '#eaf3fc');
+    const agentRect = panelLabel === null ? AGENT_RECT : NARROW_AGENT_RECT;
+    const chatRect = panelLabel === null ? CHAT_RECT : NARROW_CHAT_RECT;
+    box(agentRect, 'agent_target', '#152438');
+    text(agentTarget, agentRect, 50, '600 32px', '#eaf3fc');
+    box(chatRect, 'agent_chat', '#0c4a6e');
+    text(chatLabel, chatRect, 50, '600 32px', '#eaf3fc');
+    if (panelLabel !== null) {
+      box(PANEL_RECT, 'agent_panel', '#0c4a6e');
+      text(panelLabel, PANEL_RECT, 50, '600 32px', '#eaf3fc');
+      if (panelUnread) {
+        ctx.beginPath();
+        ctx.arc(PANEL_RECT.x + PANEL_RECT.w - 24, PANEL_RECT.y + 24, 11, 0, Math.PI * 2);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fill();
+      }
+    }
 
     const running = savedGames.filter((g) => g.running).length;
     const drawerButton = (r: Rect, drawer: MenuDrawer, label: string, status: string): void => {

@@ -13,6 +13,7 @@
   "files": [
     "bin",
     "src",
+    "agents.json",
     "README.md"
   ],
   "scripts": {

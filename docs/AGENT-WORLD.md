@@ -308,8 +308,9 @@ through the same `WorldStore` calls a scene interaction uses. One validator ther
   fight for ever.
 
 **Requests.** What a player types or says goes to their own agent only, with their `peer_id`, the time, and, if known,
-what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. An adaptor that
-starts an agent turn by itself does not exist yet.
+what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. The bridge cannot start a
+turn of an agent that connects like this. It can of one it hosts itself over ACP (`--acp-agent`), which gets requests as
+prompts and can build its player a private panel: [ACP-AGENT-UI.md](ACP-AGENT-UI.md).
 
 **Several agents, and the conversation.** A player may have more than one agent session in the room, such as one that
 builds and one that referees. Without more, a request went to whichever asked first, and an answer was a caption that

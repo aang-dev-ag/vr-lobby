@@ -172,4 +172,12 @@ Page → bridge:
 
 While an agent is hosted it is in the `agents` list with id `acp`; a `request` or `speech` without `to`, or to
 `acp`, becomes a turn of it rather than waiting for `lobby_next_request`. Its answers are chat messages from that
-agent. While it is busy a new request is refused: the chat line is marked `undelivered`.
+agent. While it is busy a new request is refused: the chat line is marked `undelivered`. A `prompt` action that was
+accepted is a chat line of the player with `"panel": true`; a refused one is only in `ui_check`'s `refused_actions`.
+
+On connecting, `agent`, `agent_change` and `ui` come in this order, after `agents` and `chat_history`.
+
+A permission's `id` and the ids of its options have at most 64 characters. A client may take a question as answered
+after one press, until the `id` changes: when an answer to the open question cannot be used (an unknown or malformed
+`option_id`), the bridge asks the same question again under a new `id`. An answer to any other question, and a
+`change_action` that cannot be carried out, is answered with the current `agent` or `agent_change`.

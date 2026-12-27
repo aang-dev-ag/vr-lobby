@@ -99,6 +99,7 @@ import {
   type AgentPairing,
   type RequestContext,
   type Screenshot,
+  type UiScreenshot,
 } from './world/agentLink.ts';
 import { createAssetCache, indexedDbStorage, type AssetMeta } from './world/assets/assetCache.ts';
 import { createAssetOps } from './world/assets/assetOps.ts';
@@ -109,6 +110,9 @@ import { CaptureRefused, type CaptureView } from './scene/captureTypes.ts';
 import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
 import { agentActivity, agentLabel, chatLine, nextTarget, type AgentRef } from './world/agentChat.ts';
 import { ChatPanel } from './world/chatPanel.ts';
+import { AgentPanel } from './agentUi/agentPanel.ts';
+import { HostedSection } from './agentUi/hostedSection.ts';
+import { LiveReply, PanelNews } from './agentUi/hostedView.ts';
 import { blobToBase64 } from './world/base64.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
@@ -334,6 +338,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const aiRequestInput = $<HTMLInputElement>('ai-request');
   const aiTargetSelect = $<HTMLSelectElement>('ai-target');
   const aiChat = $<HTMLDivElement>('ai-chat');
+  const btnAiPanel = $<HTMLButtonElement>('btn-ai-panel');
   const btnAiSend = $<HTMLButtonElement>('btn-ai-send');
   const aiWorldLine = $<HTMLSpanElement>('ai-world');
   const btnAiClear = $<HTMLButtonElement>('btn-ai-clear');
@@ -963,6 +968,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       btnEnterVR.classList.toggle('active', active);
       if (active) setXrBanner(null);
       cancelTalk(active ? 'VR started' : 'VR ended');
+      // Behind the headset nobody looks at the page; what the panel does there has to be seen in the room.
+      if (active) aiAskToShow = aiLink.hostedAgent?.permission?.id ?? null;
+      syncAiPanel();
     },
     onXRReset: () => {
       setStatus('Height and seat recalibrated');
@@ -990,6 +998,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       else if (target === 'talk_to_agent') agentTalk.toggle('menu');
       else if (target === 'agent_target') cycleAiTarget();
       else if (target === 'agent_chat') toggleChatPanel();
+      else if (target === 'agent_panel') toggleAiPanel();
       else if (target.startsWith('saved_game:')) toggleSavedGame(Number(target.slice('saved_game:'.length)));
       else changeBackdrop(target.slice('background:'.length));
     },
@@ -1242,6 +1251,108 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const chatPanel = new ChatPanel(lobbyScene.graphics);
   lobbyScene.scene.add(chatPanel.group);
 
+  // --- The agent the bridge itself hosts, and the panel it wrote for this player (protocol/agent-ui.md) ---
+
+  /** The question that is open now, to tell a new one from more news about the same. */
+  let aiAsked: string | null = null;
+  /** What the player answered already: the question is on the panel and on the page. */
+  let aiAnswered: string | null = null;
+  /** A question to bring in front of the player as soon as they are in VR. */
+  let aiAskToShow: string | null = null;
+  const aiReply = new LiveReply();
+  const aiPanelNews = new PanelNews();
+  const aiHosted = {
+    onStop: () => void aiLink.cancelAgent(),
+    onPermission: answerAiPermission,
+    onChangeAction: (action: 'keep' | 'undo') => void aiLink.resolveChange(action),
+  };
+  const aiHostedSection = new HostedSection($('ai-hosted'), aiHosted);
+  const aiPanel = new AgentPanel({
+    ...aiHosted,
+    onCancel: aiHosted.onStop,
+    onInput: (input) => void aiLink.sendUiInput(input),
+    onClose: closeAiPanel,
+  });
+  aiPanel.model.setClosable(false);
+  lobbyScene.scene.add(aiPanel.group);
+  lobbyScene.agentPanel = aiPanel;
+  if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
+  cleanups.push(aiPanel.bindFlatPointer());
+
+  function answerAiPermission(id: string, optionId: string | undefined): void {
+    if (id === aiAnswered || !aiLink.answerPermission(id, optionId)) return;
+    aiAnswered = id;
+    aiHostedSection.answered(id);
+  }
+
+  /** In front of the player, also when it was open somewhere else. */
+  function openAiPanel(): void {
+    // Both are read straight ahead; together neither could be.
+    chatPanel.hide();
+    const { pos, forward } = lobbyScene.getListenerPose();
+    aiPanel.model.setClosable(true);
+    aiPanel.open(pos, forward);
+    syncAiPanel();
+  }
+
+  function closeAiPanel(): void {
+    aiPanel.close();
+    aiPanel.model.setClosable(false);
+    syncAiPanel();
+  }
+
+  function toggleAiPanel(): void {
+    if (aiPanel.visible) closeAiPanel();
+    else if (aiLink.hostedAgent) openAiPanel();
+  }
+
+  function setAiDrawer(open: boolean): void {
+    aiDrawer.classList.toggle('hidden', !open);
+    syncAiPanel();
+  }
+
+  function aiPanelSeen(): boolean {
+    return aiPanel.visible || aiPanel.flatShown;
+  }
+
+  /** The panel is painted for the page only while the page shows it. */
+  function syncAiPanel(): void {
+    if (handedOver) return;
+    const shown = aiLink.hostedAgent !== null && !lobbyScene.inVR && !aiDrawer.classList.contains('hidden');
+    if (shown !== aiPanel.flatShown) aiPanel.flatShown = shown;
+    if (aiPanelSeen()) aiPanelNews.opened();
+    btnAiPanel.textContent = aiPanel.visible ? 'Hide panel in the room' : 'Show panel in the room';
+  }
+
+  function onAiHostedAgent(): void {
+    const agent = aiLink.hostedAgent;
+    aiPanel.model.setAgent(agent);
+    if (handedOver) return;
+    const ask = agent?.permission?.id ?? null;
+    if (ask !== aiAnswered) aiAnswered = null;
+    if (!agent) {
+      aiReply.clear();
+      aiHostedSection.renderReply(aiReply);
+      if (aiPanel.visible) closeAiPanel();
+    }
+    const isNew = ask !== null && ask !== aiAsked;
+    aiAsked = ask;
+    if (ask === null) aiAskToShow = null;
+    renderAiHosted();
+    // The one thing that opens by itself: the agent waits for the answer.
+    if (isNew) {
+      aiAskToShow = ask;
+      if (!lobbyScene.inVR) setAiDrawer(true);
+    }
+    syncAiPanel();
+  }
+
+  function renderAiHosted(): void {
+    if (!handedOver) aiHostedSection.render(aiLink.hostedAgent, aiLink.agentChange);
+  }
+
+  btnAiPanel.onclick = toggleAiPanel;
+
   // --- Rule sets: what the player's agent loaded to run in this page (world/rules/) ---
 
   let rulesHost = createRules(handoff?.state.rules);
@@ -1337,6 +1448,21 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         saved: () => savedGames.list(),
       },
       onAgents: renderAiAgent,
+      onHostedAgent: onAiHostedAgent,
+      onAgentReply: (reply) => {
+        aiPanel.model.agentReply(reply);
+        if (aiReply.add(reply) && !handedOver) aiHostedSection.renderReply(aiReply);
+      },
+      onAgentChange: (change) => {
+        aiPanel.model.setChange(change);
+        renderAiHosted();
+      },
+      onUi: (frame) => {
+        aiPanel.model.applyUi(frame);
+        // A bridge that went away takes its panel with it, which is not news.
+        if ('panel' in frame && aiLink.state === 'connected') aiPanelNews.arrived(frame.panel, aiPanelSeen());
+      },
+      takeUiScreenshot,
       onChat: renderAiChat,
       onStatus: (state) => {
         if (state !== 'connected') agentTalk.linkLost();
@@ -1467,6 +1593,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   function toggleChatPanel(): void {
     if (chatPanel.visible) return chatPanel.hide();
+    if (aiPanel.visible) closeAiPanel();
     const { pos, forward } = lobbyScene.getListenerPose();
     chatPanel.show(pos, forward);
   }
@@ -1695,8 +1822,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   /** The wrist menu's agent button. */
-  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'agentTarget' | 'chatLabel'> {
-    const rest = { agentTarget: `To: ${aiTargetText()}`, chatLabel: chatPanel.visible ? 'Hide conversation' : 'Conversation' };
+  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'agentTarget' | 'chatLabel' | 'panelLabel' | 'panelUnread'> {
+    const hosted = aiLink.hostedAgent !== null;
+    const rest = {
+      agentTarget: `To: ${aiTargetText()}`,
+      // With a third button in its row there is only room for the short form.
+      chatLabel: chatPanel.visible ? (hosted ? 'Hide chat' : 'Hide conversation') : 'Conversation',
+      panelLabel: hosted ? (aiPanel.visible ? 'Hide panel' : 'Panel') : null,
+      panelUnread: aiPanelNews.unread,
+    };
     if (!aiOn) return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Off: turn your agent on on the page' };
     if (agentTalk.holding) return { ...rest, talkLabel: 'Stop and send', talkStatus: 'Listening… your friend does not hear you' };
     if (agentTalk.state === 'waiting') return { ...rest, talkLabel: 'Talk to agent', talkStatus: talkText('waiting') };
@@ -1737,7 +1871,31 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   cleanups.push(() => document.removeEventListener('visibilitychange', onTalkHidden));
   aiTalkStatus.textContent = talkText('idle');
 
-  const screenshots = { count: 0, lastAt: null as string | null, view: null as CaptureView | null, drawMs: 0, encodeMs: 0 };
+  const screenshots = { count: 0, panelCount: 0, lastAt: null as string | null, view: null as CaptureView | null, drawMs: 0, encodeMs: 0 };
+
+  /** What the agent has looked at, for the player to know. */
+  function renderAiShots(): void {
+    if (handedOver) return;
+    const { count, panelCount, lastAt } = screenshots;
+    const times = (n: number): string => (n === 1 ? 'once' : `${n} times`);
+    const parts: string[] = [];
+    if (count) {
+      parts.push(`Your agent took ${count} picture${count === 1 ? '' : 's'} of the room, last at ${new Date(lastAt!).toLocaleTimeString()}`);
+    }
+    if (panelCount) parts.push(`${count ? 'it' : 'Your agent'} looked at its panel ${times(panelCount)}`);
+    aiShots.textContent = parts.join(' · ');
+    aiShots.classList.toggle('hidden', parts.length === 0);
+  }
+
+  /** A picture of the panel for the agent that wrote it: only what the player sees on it. */
+  function takeUiScreenshot(width: number): UiScreenshot | null {
+    const shot = aiPanel.screenshot(width);
+    if (shot) {
+      screenshots.panelCount++;
+      renderAiShots();
+    }
+    return shot;
+  }
 
   /** A picture of the room for the agent. What is on the shared screens is never in it. */
   async function takeScreenshot(view: CaptureView, width: number): Promise<Screenshot> {
@@ -1745,7 +1903,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       view,
       width,
       // Put there for the player to read, and in front of everything else.
-      hide: [captionPanel.group, chatPanel.group, talkIndicator.group],
+      hide: [captionPanel.group, chatPanel.group, aiPanel.group, talkIndicator.group],
       faceLabels: (eye) => world.view.update(0, eye),
       // What the player points at is lit up for the player, not for the agent.
       plain: () => world.view.withoutHighlights(),
@@ -1756,16 +1914,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const now = new Date();
     screenshots.count++;
     Object.assign(screenshots, { lastAt: now.toISOString(), view, drawMs: shot.drawMs, encodeMs: shot.encodeMs });
-    if (!handedOver) {
-      const { count } = screenshots;
-      aiShots.textContent = `Your agent took ${count} picture${count === 1 ? '' : 's'} of the room, last at ${now.toLocaleTimeString()}`;
-      aiShots.classList.remove('hidden');
-    }
+    renderAiShots();
     return { mime: 'image/jpeg', data_b64, width: shot.width, height: shot.height, view };
   }
 
   btnAiAgent.onclick = () => {
-    aiDrawer.classList.toggle('hidden');
+    setAiDrawer(aiDrawer.classList.contains('hidden'));
   };
   btnAiToggle.onclick = () => {
     if (aiOn) {
@@ -1823,7 +1977,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       return;
     }
     setAiPairing(pairing);
-    aiDrawer.classList.remove('hidden');
+    setAiDrawer(true);
     if (!aiOn) setStatus('Paired with your lobby bridge. Turn the agent on under "AI Agent"');
   }
   // The link opened in a tab that already shows the lobby changes only the fragment.
@@ -2052,6 +2206,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
     captionPanel.update(worldMs);
+    // The first frames of a session move the player to their seat.
+    if (aiAskToShow !== null && lobbyScene.inVR && lobbyScene.xrFramesRendered > 5) {
+      aiAskToShow = null;
+      openAiPanel();
+    }
+    aiPanel.update(worldMs);
     if (talkShown !== 'idle' || talkIndicator.group.visible) {
       const { pos, forward } = lobbyScene.getListenerPose();
       const text = lobbyScene.inVR && talkShown !== 'idle' ? talkText(talkShown) : null;
@@ -2884,6 +3044,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     assetCache.close();
     captionPanel.dispose();
     chatPanel.dispose();
+    aiPanel.dispose();
     talkIndicator.dispose();
     const scene = lobbyScene.detachForHandoff();
     gameDesk.dispose();
@@ -3162,6 +3323,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     tools: { gameTable: gameTableOn, deskVisible: gameDesk.group.visible, ...gamesMenuText(), ...helperMenuText() },
     wristMenuTarget: (target: MenuTarget) => lobbyScene.wristMenuTarget(target),
+    /** The hosted agent's panel, for finding its buttons from automated tests. */
+    aiPanel,
     /** The desk itself, for driving grabs from automated tests. */
     gameDesk,
     world: {
@@ -3171,6 +3334,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       engineState: engineStatus.state,
       link: { state: aiLink.state, agents: aiLink.agents, list: aiLink.agentList, target: aiTarget },
       chat: { messages: aiLink.chat, panel: chatPanel.visible },
+      hosted: { agent: aiLink.hostedAgent, change: aiLink.agentChange, panel: aiPanel.visible, unread: aiPanelNews.unread },
       ids: Array.from(world.store.entities(), (e) => e.id),
       caption: captionPanel.visible,
       assets: {
@@ -3281,6 +3445,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     disposeWorld(world);
     captionPanel.dispose();
     chatPanel.dispose();
+    aiPanel.dispose();
     talkIndicator.dispose();
     lobbyScene.dispose();
     gameDesk.dispose();

@@ -3,7 +3,8 @@
 > **Experimental (outside core v1 milestones):** Part of the [agent world](../../docs/AGENT-WORLD.md).
 > Built on 2026-12-27. Tested with a real MCP SDK client and a fake page, and over plain HTTP with the real page in
 > headless Chromium; **not yet tried with a headset, with Claude Code or another AI agent, with a real speech model**,
-> nor with a page served from GitHub Pages.
+> nor with a page served from GitHub Pages. [Hosting an agent](#host-an-agent-acp) was tested with a scripted ACP agent
+> only: **no real agent has been run through it yet** (2026-12-27).
 
 This file describes the bridge: options, tools, HTTP, protocol and limits. Step-by-step use, troubleshooting and
 worked examples are in the [guide](../../docs/AGENT-WORLD-GUIDE.md); runnable examples are in
@@ -45,6 +46,9 @@ Leave out `--origin` when you use the local dev server (`pnpm dev` or `pnpm prev
 | `--stt-cmd "<command>"` | Program that writes down what you say to your agent. `{file}` stands for the recording ([speech](#speech)) |
 | `--stt-url <address>` | Server that does the same. Not together with `--stt-cmd` |
 | `--stt-model <name>` | Sent along to `--stt-url`, for servers that need it |
+| `--acp-agent <agent>` | [Host an agent](#host-an-agent-acp): a name from the catalog, or the command that starts one |
+| `--acp-workspace <dir>` | Its working directory, with the panel's files. Default: `agent` in the config directory |
+| `--acp-ask-edits` | Ask you about its edits of the panel as well |
 | `--help` | Print the options |
 
 The environment variable `LOBBY_STT_KEY` holds a key for `--stt-url`, if it needs one.
@@ -68,6 +72,55 @@ session started like this fails; use the HTTP form for several. Claude Code does
 bridge's messages, so run it once with `--pair` (and the same `--origin`) to get the pairing link.
 
 Then ask your agent something like *"Listen for my requests in the VR lobby and carry them out."*
+
+## Host an agent (ACP)
+
+An agent that connects over MCP has to ask for your requests. With `--acp-agent` the bridge starts one itself, over the
+[Agent Client Protocol](https://agentclientprotocol.com/): what you type or say then starts a turn of it, you see what it
+is doing, can stop it, and are asked when it wants permission. It can also build you a **panel**: a board of widgets
+(timers, scores, buttons) in the lobby that only you see. Design: [ACP-AGENT-UI.md](../../docs/ACP-AGENT-UI.md); the
+panel's format and every limit: [protocol/agent-ui.md](../../protocol/agent-ui.md).
+
+```sh
+node bin/lobby-bridge.js --acp-agent opencode
+node bin/lobby-bridge.js --acp-agent "/opt/my-agent --acp" --acp-workspace ~/lobby-panel
+```
+
+Without `--acp-agent` nothing of this section is there, and the bridge works as described in the rest of this file.
+
+**The agent.** Names are in [`agents.json`](agents.json): `opencode`, `claude`, `codex`, `pi`, `cursor`, `copilot`, `qwen`.
+The commands are the published ones; none has been tried from here yet. Any other command is taken as it is: split
+into words (quotes work), started directly and not by a shell. On Windows, `npx` and other `.cmd` files cannot be started
+that way; give `node` and the path of the agent's script instead. Install the agent and sign in to it in a terminal first. If it
+cannot start, or ends, the page and the bridge's window say why, and the rest of the bridge goes on; restart the bridge to
+start the agent again. It does not get the environment variables whose names begin with `LOBBY_`.
+
+**Requests.** The agent is in the player's list with the id `acp`. A request without `to`, or to `acp`, is a prompt for
+it, also while another agent waits in `lobby_next_request`; one addressed to another agent goes to that one as before.
+It does one thing at a time: while it is busy a request is refused and marked `undelivered`, never queued. Its answer is a
+line of the conversation, and a caption (the first 500 characters) unless it called `lobby_say` in that turn.
+
+**Its tools.** The bridge hands it its own `/mcp`, directly if the agent can use MCP over HTTP, otherwise through
+`bin/lobby-bridge-mcp-stdio.js`, a small go-between the agent starts. This connection is not a second agent in the list.
+
+**The workspace** (`--acp-workspace`) is the agent's working directory. Use one bridge per workspace.
+
+| Path | What |
+|---|---|
+| `AGENTS.md`, `recipes/` | How to build a panel, with examples. Written anew at every start |
+| `ui/layout.json`, `ui/widgets/<id>.json` | The panel: the only files the agent is meant to edit. Shown as soon as they are valid, while it still works |
+| `state.json` | What the widgets count and show, and the timers, which go on while the bridge is off. Plain text: no secrets |
+| `.snapshots/` | The panel as it was before the last change |
+
+After a turn that changed `ui/` you can **keep** or **undo** it. Undo puts the files back, not the state: a timer that
+was started runs on. The next prompt keeps a change you did not answer.
+
+**Permissions.** Reading in the workspace and edits in `ui/` are allowed without asking (`--acp-ask-edits` asks for edits
+as well). About everything else the agent asks permission for, commands above all, the page asks you; that may include
+its first use of the room's tools. Without a page the question waits 30 s, with one 5 minutes; then the answer is no.
+It is never yes by itself. **This is not a sandbox.** An agent asks because it chooses to: it is a program with your
+rights on this computer, and what it does with its own tools without asking, the bridge neither sees nor stops. Set the
+agent's own permission mode as you would in a terminal.
 
 ## Speech
 
@@ -191,6 +244,11 @@ If the page cannot connect, look at the bridge's output: it names the origin of 
 | `rules_load` | Loads a rule set into the page, as a table (`rules`) or a `script`, with `vars`. Its description holds the whole language. With `save` the set is also kept in the player's browser as a game on their wrist menu |
 | `rules_unload` | Ends one (`name`); with `forget` also deletes the saved game of that name |
 | `rules_list` | Lists them with state, variables and log, the names of the friend's, and the saved games |
+| `ui_check` | Only while the bridge [hosts an agent](#host-an-agent-acp): checks the panel's files now and returns `{ ok, errors, warnings, widgets, node_count, limits, refused_actions }`. Needs no page |
+| `ui_screenshot` | Likewise: a picture of the panel as the player sees it (`width` 256–1024, default 768), with its state in words. At most 2 a second; `unavailable` without a page |
+
+The hosted agent itself has no `lobby_set_name`: it goes by the name it was started with. `lobby_next_request` answers it at
+once that its requests come as prompts.
 
 How to use them: [guide](../../docs/AGENT-WORLD-GUIDE.md#for-an-agent-or-its-author).
 
@@ -247,6 +305,8 @@ a call that was cancelled or whose agent was closed.
 - Limits of the page: 3 screenshots a second, 8 rule sets, 64 assets of 4 MiB, 48 MiB in all.
 - 4 recordings at once, one being written down and 3 waiting ([speech](#speech)).
 - An agent that crashed counts as connected for up to 5 more minutes.
+- The hosted agent: one per bridge, one turn at a time, stopped after 5 minutes without a sign of life; an answer of at most
+  8000 characters, of which the conversation keeps 4000. Its panel: [protocol/agent-ui.md §6](../../protocol/agent-ui.md#6-limits).
 - After a restart of the bridge, agents connected over HTTP have to reconnect (in Claude Code: `/mcp`).
 - The page must be in a browser on the same computer. A lobby drawn by the headset's own browser cannot
   reach a bridge on your PC.
@@ -264,7 +324,7 @@ page holds at most 8 MiB.
 - `{ "event": "agents", "count": 1, "agents": [{ "id": "a1", "name": "Agent 1", "client": "claude-code", "listening": true }] }`:
   the agent sessions the player can talk to, in the order they joined. Always the first frame, and again on every
   change. `id` is what a request is addressed to (`a1`, `a2`, …, never reused while the bridge runs; `api` for the HTTP
-  API). `client` is the program's own name, if it gave one. `listening`: it is waiting in `lobby_next_request` now.
+  API, `acp` for the [hosted agent](#host-an-agent-acp), which is always first and `listening` when it is idle). `client` is the program's own name, if it gave one. `listening`: it is waiting in `lobby_next_request` now.
   `silent: true`: no call open and nothing heard for a minute, so it is thinking for long or was killed; after five
   minutes it is off the list, though a request can still be addressed to it until its session ends.
 - `{ "event": "chat_history", "messages": [ … ] }`: the conversation so far, oldest first, at most 200 messages. Always
@@ -279,7 +339,9 @@ page holds at most 8 MiB.
 | `agent` | `{ id, name }`. From an agent: who said it. From the player: whom it was for; absent when for any agent |
 | `spoken` | `true` on what the player said rather than typed |
 | `taken_by` | `{ id, name }` of the agent that received the player's request. Absent while it waits |
-| `undelivered` | `true` when no agent will get it: the agent it was for has left, or 50 newer ones were waiting |
+| `undelivered` | `true` when no agent will get it: the agent it was for has left, 50 newer ones were waiting, or the hosted agent was busy or not running |
+| `panel` | `true` when the player pressed a button of the hosted agent's panel that asks it something; `text` is the button's |
+
 - `{ "id": 7, "op": "spawn", "args": { … } }`: do something. The page answers each one with
   `{ "id": 7, "ok": true, "result": { … } }` or
   `{ "id": 7, "ok": false, "error": { "code": "exists", "message": "…" } }`.
@@ -300,6 +362,7 @@ page holds at most 8 MiB.
 | `rules_load` | `{ name, rules? \| script?, vars?, save?: { title, tag?, assets? } }` | `{ name, kind, state, reason?, vars, log }`, once a script runs or has failed to: up to about 3 s |
 | `rules_unload` | `{ name, forget? }` | `{ unloaded: name }` |
 | `rules_list` | `{}` | `{ sets, friend, saved }` |
+| `ui_screenshot` | `{ width? }` | `{ mime, data_b64, width, height }`. Only from a bridge that hosts an agent, and not available as `/api/ui_screenshot`: the panel is the player's own |
 
 - `{ "event": "transcript", "text": "…" }` or `{ "event": "transcript", "error": { "code": "…", "message": "…" } }`: the
   answer to a `speech` event. The bridge sends one for each. One that is refused at once can overtake one that is still
@@ -313,6 +376,16 @@ page holds at most 8 MiB.
 | `stt_empty` | No words in it |
 | `stt_busy` | 3 recordings are waiting already |
 | `invalid` | Not the agreed WAV |
+
+Only from a bridge that [hosts an agent](#host-an-agent-acp); `agent`, `agent_change` and `ui` follow `chat_history` on every
+connection. The exact shapes are normative in [protocol/agent-ui.md §7](../../protocol/agent-ui.md#7-bridge--page-frames).
+
+| `event` | Fields | When |
+|---|---|---|
+| `agent` | `agent`: `{ name, status, activity?, error?, permission? }` | At every change of what the agent is doing |
+| `agent_reply` | `turn`, `text`, `done`, `thought?`, `stop?` | A piece of its answer; with `done`, the whole of it. The answer is a `chat` message as well |
+| `agent_change` | `change`: `{ label, changes }` or `null` | There is something to keep or undo, or no longer |
+| `ui` | `revision`, `state`, and `panel` and `errors` | The panel or its errors changed. Without `panel`: the state alone did |
 
 **Page → bridge, unasked**
 
@@ -330,6 +403,15 @@ page holds at most 8 MiB.
     `WorldEvent`; [what they mean](../../protocol/world.md#6-events)). Changes to existing entities and to
     their owners are not reported.
 
+For the hosted agent; a bridge without one ignores them, and so does one that hosts an agent if they are not exactly so:
+
+| `event` | Fields | Effect |
+|---|---|---|
+| `ui_input` | `revision`, `widget`, `node`, `value?` (boolean or number) | A control of the panel was used. The bridge runs what the file declares for it. With an old `revision`: nothing, and `ui` is sent again |
+| `agent_cancel` | | Stops the agent's turn |
+| `permission_answer` | `id`, `option_id?` | Answers the permission in `agent`; without `option_id`, as cancelled. Both ids have at most 64 characters. If the answer cannot be used, `agent` is sent again, with a new `permission.id` if the question is still open |
+| `change_action` | `action`: `keep` or `undo` | For the pending change. When it cannot be done, `agent_change` is sent again |
+
 **Refusals.** A wrong origin, host or path fails the handshake (403, 404), which a page cannot tell from a
 bridge that is not running. The rest arrive as close codes: `4401` wrong token, `4409` replaced by another
 page. The page must not reconnect by itself after either. After any other close it may; the web page tries again after
@@ -345,4 +427,9 @@ npm run typecheck   # tsc over the JSDoc types
 ```
 
 The limits in `src/tools.js` and `src/assets.js` and those of `web/src/world/types.ts`, and the protocol in `src/protocol.js` and
-`web/src/world/agentLink.ts`, exist twice because the page must not import from `tools/`: change both together.
+`web/src/world/agentLink.ts`, exist twice because the page must not import from `tools/`: change both together. The panel's
+format exists twice as well, in `src/ui/schema.js` and `web/src/agentUi/`; `protocol/agent-ui-vectors.json` is run by the
+tests of both.
+
+The hosted agent is `src/hosted.js`, which ties `src/acp/` (the ACP client) and `src/ui/` (the workspace, the state, Keep and
+Undo) to the page. To try a real agent without a bridge or a page: `node src/acp/spike.js <agent> "<prompt>"`.

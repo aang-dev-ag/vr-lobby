@@ -4,9 +4,10 @@ import { createServer } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { WebSocketServer } from 'ws';
 import {
-  API_OPS, API_PATH, CLOSE_BAD_TOKEN, MAX_CHAT_MESSAGES, MAX_SAY_CHARS, MCP_PATH, PAGE_PATH, isObject, readAddressee,
+  API_OPS, API_PATH, CLOSE_BAD_TOKEN, HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_SAY_CHARS, MCP_PATH, PAGE_PATH, isObject, readAddressee,
   readPlayerRequest,
 } from './protocol.js';
+import { createHosted } from './hosted.js';
 import { MAX_ASSET_BYTES, putAsset, readAssetBody } from './assets.js';
 import { NO_PAGE_MESSAGE, PageError, PageLink } from './pageLink.js';
 import { EventRing, RequestQueue } from './queues.js';
@@ -79,8 +80,10 @@ async function readJsonBody(req) {
  * @param {(line: string) => void} [opts.log]
  * @param {number} [opts.requestTimeoutMs]
  * @param {import('./transcribe.js').Transcriber} [opts.transcriber]  Without it, speech is refused with how to set it up.
+ * @param {import('./hosted.js').AcpOptions} [opts.acp]  An agent to host over ACP, with a panel of its own. A failure to
+ *   start it is its status, not the bridge's.
  */
-export async function startBridge({ port, origins, token, log = () => {}, requestTimeoutMs, transcriber = createTranscriber() }) {
+export async function startBridge({ port, origins, token, log = () => {}, requestTimeoutMs, transcriber = createTranscriber(), acp }) {
   const allowed = new Set(origins);
 
   // --- The conversation: what the player asked, whom, who took it, and what the agents said.
@@ -145,6 +148,18 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
 
   /** What the player typed or said: into the conversation, and on to the agent it is for. @param {PlayerRequest} request @param {string} [to] */
   const ask = (request, to) => {
+    if (hosted && (to === undefined || to === HOSTED_AGENT_ID)) {
+      // A turn of the hosted agent, or none: nothing is queued for it.
+      const outcome = hosted.ask(request);
+      record({
+        from: 'player',
+        text: request.text,
+        ...(request.spoken ? { spoken: /** @type {const} */ (true) } : {}),
+        ...(to === undefined ? {} : { agent: ref(hosted.agent) }),
+        ...outcome,
+      });
+      return;
+    }
     const target = to === undefined ? undefined : known.get(to);
     const message = record({
       from: 'player',
@@ -174,8 +189,13 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       events.push(msg.change);
     } else if (msg.event === 'speech') {
       void hearSpeech(msg);
+    } else {
+      hosted?.receive(msg);
     }
   }, requestTimeoutMs);
+
+  /** The agent the bridge hosts itself, if any. */
+  const hosted = acp ? createHosted({ options: acp, log, page, record, say, changed: () => announceAgents() }) : null;
 
   /** Speech becomes a request like a typed one; the page is told what was understood. @param {Record<string, unknown>} msg */
   const hearSpeech = async (msg) => {
@@ -202,8 +222,14 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   const caller = new AsyncLocalStorage();
   /** @param {Agent} agent */
   const newServer = (agent) => {
+    const isHosted = agent === hosted?.agent;
     const server = createMcpServer({
-      page, requests, events, agent, say: (args) => say(agent, args), renamed: () => announceAgents(),
+      page, requests, events, agent, renamed: () => announceAgents(), hosted: isHosted, panel: hosted?.panel,
+      async say(args) {
+        const result = await say(agent, args);
+        if (isHosted) hosted?.spoke();
+        return result;
+      },
       callerGone: () => caller.getStore(),
     });
     server.server.oninitialized = () => {
@@ -220,17 +246,20 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
     /** @type {Array<[Agent, boolean]>} */
     const list = [];
     for (const s of sessions.values()) {
+      if (s.agent === hosted?.agent) continue;
       if (s.open > 0 || now - s.seenAt < AGENT_QUIET_MS) list.push([s.agent, s.open === 0 && now - s.seenAt >= AGENT_SILENT_MS]);
     }
     for (const a of directAgents.values()) list.push([a, false]);
     if (now - apiSeenAt < AGENT_QUIET_MS) list.push([apiAgent, now - apiSeenAt >= AGENT_SILENT_MS]);
-    return list.map(([a, silent]) => ({
+    const others = list.map(([a, silent]) => ({
       id: a.id,
       name: a.name,
       ...(a.client ? { client: a.client } : {}),
       listening: requests.isWaiting(a.id),
       ...(silent && !requests.isWaiting(a.id) ? { silent: /** @type {const} */ (true) } : {}),
     }));
+    // Always there, also when it has stopped: its status says so.
+    return hosted ? [{ ...hosted.agent, listening: hosted.listening }, ...others] : others;
   };
   let announced = '[]';
   /** Tells the page who is there, if that changed or `always`. */
@@ -245,11 +274,13 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   const recount = setInterval(countAgents, 30_000);
   recount.unref();
 
-  /** @returns {Promise<Session>} */
-  const newSession = async () => {
+  /** @param {string} [query]  Of the address the agent connects to. @returns {Promise<Session>} */
+  const newSession = async (query) => {
+    // The hosted agent's own connection to the tools is not a second agent.
+    const own = hosted?.owns(query) ? hosted.agent : undefined;
     /** @type {Session} */
     const session = {
-      agent: { id: '', name: '' },
+      agent: own ?? { id: '', name: '' },
       open: 0,
       seenAt: Date.now(),
       transport: new StreamableHTTPServerTransport({
@@ -260,7 +291,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
             const idle = [...sessions.values()].filter((s) => s.open === 0).sort((a, b) => a.seenAt - b.seenAt)[0];
             void idle?.transport.close();
           }
-          admit(session.agent);
+          if (!own) admit(session.agent);
           sessions.set(sid, session);
           countAgents();
         },
@@ -354,7 +385,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       // has business here, the lobby's included.
       if (req.headers.origin !== undefined) return refuse(res, 403, 'Not for web pages');
       const sid = req.headers['mcp-session-id'];
-      const session = sid === undefined ? await newSession() : sessions.get(String(sid));
+      const session = sid === undefined ? await newSession(query) : sessions.get(String(sid));
       if (!session) return refuse(res, 404, 'Session not found');
       const gone = new AbortController();
       session.open++;
@@ -397,10 +428,14 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
         return;
       }
       page.attach(ws);
-      ws.on('close', () => log('Lobby page disconnected.'));
+      ws.on('close', () => {
+        log('Lobby page disconnected.');
+        hosted?.pageGone();
+      });
       log('Lobby page connected.');
       announceAgents(true);
       page.notify({ event: 'chat_history', messages: chat });
+      hosted?.greet();
     });
   });
 
@@ -412,8 +447,12 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
     });
   });
 
+  const listeningOn = /** @type {import('node:net').AddressInfo} */ (http.address()).port;
+  // Only now: the agent is given this address, and a second bridge that finds the port taken must not touch the workspace.
+  hosted?.start(listeningOn);
+
   return {
-    port: /** @type {import('node:net').AddressInfo} */ (http.address()).port,
+    port: listeningOn,
 
     /** Serves an agent on another transport (stdio). @param {import('@modelcontextprotocol/sdk/shared/transport.js').Transport} transport */
     async connectAgent(transport) {
@@ -432,6 +471,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
 
     async close() {
       clearInterval(recount);
+      await hosted?.close();
       await transcriber.close();
       for (const server of [...directAgents.keys()]) await server.close();
       for (const s of [...sessions.values()]) await s.transport.close();

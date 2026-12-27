@@ -7,6 +7,13 @@ import {
   CAPTURE_VIEWS,
   type CaptureView,
 } from '../scene/captureTypes';
+import {
+  cleanText,
+  readAgent,
+  readChange,
+  type Change,
+  type HostedAgent,
+} from '../agentUi/types';
 import type { Transcript } from './agentTalk';
 import {
   mergeChat,
@@ -52,6 +59,8 @@ export const MAX_SAY_CHARS = 500;
 export const MAX_SPEECH_B64_CHARS = 1_280_060;
 /** Least time between two pictures of the room. */
 export const SCREENSHOT_INTERVAL_MS = 330;
+/** The whole answer of a hosted agent's turn. */
+export const MAX_REPLY_CHARS = 8000;
 
 export interface PageOps {
   spawn: { args: { spec: unknown }; result: { entity: WorldEntity } };
@@ -76,6 +85,15 @@ export interface PageOps {
   /** With `forget` the saved game of that name goes too; it need not be loaded then. */
   rules_unload: { args: { name: string; forget?: boolean }; result: { unloaded: string } };
   rules_list: { args: Record<string, never>; result: { sets: RuleSetInfo[]; friend: string[]; saved?: SavedGameInfo[] } };
+  /** The panel the player's hosted agent wrote for them, as the player sees it. `width` is 256 to 1024. */
+  ui_screenshot: { args: { width?: number }; result: UiScreenshot };
+}
+
+export interface UiScreenshot {
+  mime: string;
+  data_b64: string;
+  width: number;
+  height: number;
 }
 
 export interface Screenshot {
@@ -103,7 +121,39 @@ export type BridgeMessage =
   | { event: 'agents'; count: number; agents?: AgentInfo[] }
   | { event: 'chat_history'; messages: ChatMessage[] }
   | { event: 'chat'; message: ChatMessage }
-  | ({ event: 'transcript' } & Transcript);
+  | ({ event: 'transcript' } & Transcript)
+  // Only from a bridge that hosts an agent itself (protocol/agent-ui.md §7).
+  | { event: 'agent'; agent: HostedAgent }
+  | ({ event: 'agent_reply' } & AgentReply)
+  | { event: 'agent_change'; change: Change | null }
+  | ({ event: 'ui' } & UiFrame);
+
+/** A piece of what the hosted agent says in `turn`; with `done`, the whole answer, in place of the pieces. */
+export interface AgentReply {
+  turn: number;
+  text: string;
+  done: boolean;
+  /** It is thinking aloud. */
+  thought?: true;
+  /** With `done`: why the turn ended (`end_turn`, `cancelled`, `error`, …). */
+  stop?: string;
+}
+
+/** The agent's panel and its state, unchecked: `PanelModel.applyUi` reads it. Without `panel` the state alone changed. */
+export interface UiFrame {
+  revision: number;
+  panel?: unknown;
+  state?: unknown;
+  errors?: unknown;
+}
+
+/** What the player did on the agent's panel: a press (no `value`), a toggle or a slider let go. */
+export interface UiInput {
+  revision: number;
+  widget: string;
+  node: string;
+  value?: boolean | number;
+}
 
 /** `code`: a `WorldError` code, `unknown_op` or `internal`. */
 export interface OpError {
@@ -138,7 +188,12 @@ export type PageMessage =
   | { id: number; ok: false; error: OpError }
   | { event: 'request'; request: PlayerRequest & { to?: string } }
   | ({ event: 'speech'; audio_b64: string; to?: string } & Omit<PlayerRequest, 'text' | 'spoken'>)
-  | { event: 'world'; change: WorldNotice };
+  | { event: 'world'; change: WorldNotice }
+  | ({ event: 'ui_input' } & UiInput)
+  | { event: 'agent_cancel' }
+  /** Without `option_id`: the question was dismissed. */
+  | { event: 'permission_answer'; id: string; option_id?: string }
+  | { event: 'change_action'; action: 'keep' | 'undo' };
 
 // --- Client.
 
@@ -186,6 +241,19 @@ export interface AgentLinkOptions {
     forget?: (name: string) => boolean;
     saved?: () => SavedGameInfo[];
   };
+  /**
+   * The agent the bridge itself runs: how it is, or null when there is none or the bridge is gone. The
+   * player's panel and all that follows is only ever about this one.
+   */
+  onHostedAgent?: (agent: HostedAgent | null) => void;
+  /** What it is saying right now. The finished answer also comes as a chat message. Show it as text, never as HTML. */
+  onAgentReply?: (reply: AgentReply) => void;
+  /** What it changed in its workspace and the player has yet to keep or undo, or null. */
+  onAgentChange?: (change: Change | null) => void;
+  /** Its panel. When the bridge goes away, one with `panel: null` and no state. */
+  onUi?: (frame: UiFrame) => void;
+  /** Takes a picture of the panel; null when that cannot be done here. Without it the page does not know the op. */
+  takeUiScreenshot?: (width: number) => UiScreenshot | null;
   /** For tests. */
   WebSocket?: new (url: string) => AgentSocket;
 }
@@ -217,6 +285,16 @@ export interface AgentLink {
    * request. False unless connected: a recording is not kept waiting.
    */
   sendSpeech(audioB64: string, context?: RequestContext): boolean;
+  /** The agent the bridge hosts; null unless `connected`, and with a bridge that hosts none. */
+  readonly hostedAgent: HostedAgent | null;
+  /** Its change that waits for keep or undo. */
+  readonly agentChange: Change | null;
+  // What the player does with it. Each is false unless connected: none is kept for later.
+  sendUiInput(input: UiInput): boolean;
+  /** Stops the hosted agent's turn. */
+  cancelAgent(): boolean;
+  answerPermission(id: string, optionId?: string): boolean;
+  resolveChange(action: 'keep' | 'undo'): boolean;
   dispose(): void;
 }
 
@@ -249,20 +327,44 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
   let waiting: Array<PlayerRequest & { to?: string }> = [];
   let agentList: AgentInfo[] = [];
   let chat: ChatMessage[] = [];
+  let hostedAgent: HostedAgent | null = null;
+  let agentChange: Change | null = null;
+  /** A panel or its state arrived on this connection, so there is something to clear. */
+  let uiShown = false;
 
   const setStatus = (next: AgentLinkState, count = 0, list: AgentInfo[] = []): void => {
     const changed = next !== state || count !== agents;
     const listChanged = JSON.stringify(list) !== JSON.stringify(agentList);
-    // All three before either callback: what one of them reads has to fit together.
+    // A hosted agent is only known through its bridge.
+    const gone = next !== 'connected';
+    const agentGone = gone && hostedAgent !== null;
+    const changeGone = gone && agentChange !== null;
+    const uiGone = gone && uiShown;
+    // All of it before any callback: what one of them reads has to fit together.
     state = next;
     agents = count;
     if (listChanged) agentList = list;
+    if (gone) {
+      hostedAgent = null;
+      agentChange = null;
+      uiShown = false;
+    }
     if (changed) opts.onStatus(state, agents);
     if (listChanged) opts.onAgents?.(agentList);
+    if (agentGone) opts.onHostedAgent?.(null);
+    if (changeGone) opts.onAgentChange?.(null);
+    if (uiGone) opts.onUi?.({ revision: 0, panel: null, state: {}, errors: [] });
   };
 
   const send = (msg: PageMessage): void => {
     if (ws?.readyState === OPEN) ws.send(JSON.stringify(msg));
+  };
+
+  /** For what makes no sense any more once the bridge is back. */
+  const sendNow = (msg: PageMessage): boolean => {
+    if (state !== 'connected' || ws?.readyState !== OPEN) return false;
+    send(msg);
+    return true;
   };
 
   /** The rule set ops; undefined for any other. */
@@ -278,9 +380,23 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     return { unloaded: name };
   };
 
+  const checkWidth = (width: unknown): number => {
+    if (!Number.isInteger(width) || (width as number) < CAPTURE_MIN_WIDTH || (width as number) > CAPTURE_MAX_WIDTH) {
+      throw new WorldError('invalid', `width must be a whole number from ${CAPTURE_MIN_WIDTH} to ${CAPTURE_MAX_WIDTH}`);
+    }
+    return width as number;
+  };
+
+  const uiScreenshot = (width: unknown): UiScreenshot => {
+    const shot = opts.takeUiScreenshot!(checkWidth(width));
+    if (!shot) throw new WorldError('unavailable', 'this page cannot take a picture of the panel');
+    return shot;
+  };
+
   const runOp = (op: unknown, args: Record<string, unknown>): OpResult | Promise<OpResult> => {
     const ruled = runRulesOp(op, args);
     if (ruled) return ruled;
+    if (op === 'ui_screenshot' && opts.takeUiScreenshot) return uiScreenshot(args.width ?? CAPTURE_DEFAULT_WIDTH);
     switch (op) {
       case 'spawn':
         if (!isObject(args.spec)) throw new WorldError('invalid', 'spec must be an object');
@@ -347,20 +463,18 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
   let lastShotMs = -Infinity;
 
   const screenshot = async (args: Record<string, unknown>): Promise<Screenshot> => {
-    const { view = 'player', width = CAPTURE_DEFAULT_WIDTH } = args;
+    const { view = 'player' } = args;
     if (!CAPTURE_VIEWS.includes(view as CaptureView)) {
       throw new WorldError('invalid', `view must be one of ${CAPTURE_VIEWS.join(', ')}`);
     }
-    if (!Number.isInteger(width) || (width as number) < CAPTURE_MIN_WIDTH || (width as number) > CAPTURE_MAX_WIDTH) {
-      throw new WorldError('invalid', `width must be a whole number from ${CAPTURE_MIN_WIDTH} to ${CAPTURE_MAX_WIDTH}`);
-    }
+    const width = checkWidth(args.width ?? CAPTURE_DEFAULT_WIDTH);
     if (shooting || Date.now() - lastShotMs < SCREENSHOT_INTERVAL_MS) {
       throw new WorldError('limit', 'at most 3 screenshots a second, one at a time: try again in a moment');
     }
     shooting = true;
     lastShotMs = Date.now();
     try {
-      return await opts.takeScreenshot!(view as CaptureView, width as number);
+      return await opts.takeScreenshot!(view as CaptureView, width);
     } finally {
       shooting = false;
     }
@@ -454,6 +568,27 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
         const { code, message } = msg.error;
         opts.onTranscript?.({ error: { code: String(code), message: String(message).slice(0, MAX_SAY_CHARS) } });
       }
+    } else if (msg.event === 'agent') {
+      hostedAgent = readAgent(msg.agent);
+      opts.onHostedAgent?.(hostedAgent);
+    } else if (msg.event === 'agent_change') {
+      agentChange = readChange(msg.change);
+      opts.onAgentChange?.(agentChange);
+    } else if (msg.event === 'agent_reply') {
+      if (typeof msg.turn !== 'number' || !Number.isFinite(msg.turn)) return;
+      opts.onAgentReply?.({
+        turn: msg.turn,
+        text: cleanText(msg.text, MAX_REPLY_CHARS, true),
+        done: msg.done === true,
+        ...(msg.thought === true ? { thought: true as const } : {}),
+        ...(typeof msg.stop === 'string' ? { stop: cleanText(msg.stop, 40) } : {}),
+      });
+    } else if (msg.event === 'ui') {
+      if (typeof msg.revision !== 'number' || !Number.isFinite(msg.revision)) return;
+      uiShown = true;
+      const { revision, panel, state: values, errors } = msg;
+      // Whether there is a `panel` at all says what kind of frame it is.
+      opts.onUi?.({ revision, ...('panel' in msg ? { panel, errors } : {}), state: values });
     } else if (typeof msg.id === 'number') {
       answer(msg.id, msg.op, isObject(msg.args) ? msg.args : {});
     }
@@ -549,6 +684,12 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     get chat() {
       return chat;
     },
+    get hostedAgent() {
+      return hostedAgent;
+    },
+    get agentChange() {
+      return agentChange;
+    },
 
     connect(url, token) {
       if (disposed) return;
@@ -600,6 +741,13 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       });
       return true;
     },
+
+    sendUiInput: ({ revision, widget, node, value }) =>
+      sendNow({ event: 'ui_input', revision, widget, node, ...(value !== undefined ? { value } : {}) }),
+    cancelAgent: () => sendNow({ event: 'agent_cancel' }),
+    answerPermission: (id, optionId) =>
+      sendNow({ event: 'permission_answer', id, ...(optionId !== undefined ? { option_id: optionId } : {}) }),
+    resolveChange: (action) => sendNow({ event: 'change_action', action }),
 
     dispose() {
       disposed = true;

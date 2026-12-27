@@ -28,6 +28,8 @@
  *   Answers once a script runs, or has failed to: up to about 3 s.
  * @property {{ args: { name: string, forget?: boolean }, result: { unloaded: string } }} rules_unload
  * @property {{ args: {}, result: { sets: RuleSetInfo[], friend: string[], saved?: Array<{ name: string, title: string, running: boolean }> } }} rules_list
+ * @property {{ args: { width?: number }, result: UiScreenshot }} ui_screenshot
+ *   The panel of the hosted agent as the player sees it, 256 to 1024 pixels wide. Only sent while the bridge hosts an agent.
  *
  * @typedef {object} AssetInfo
  * @property {string} hash  What entities refer to it by.
@@ -44,6 +46,12 @@
  * @property {number} width
  * @property {number} height
  * @property {string} view
+ *
+ * @typedef {object} UiScreenshot  Contract: protocol/agent-ui.md §7.
+ * @property {string} mime
+ * @property {string} data_b64
+ * @property {number} width
+ * @property {number} height
  *
  * @typedef {object} RuleSetInfo  Defined in `web/src/world/rules/types.ts`.
  * @property {string} name
@@ -73,6 +81,16 @@
  * @typedef {{ event: 'transcript', text: string } | { event: 'transcript', error: OpError }} TranscriptEvent
  *   One for every `speech`. A refusal (`stt_busy`, `invalid`) comes at once, so it can overtake an earlier recording. `code` of the error: see `SpeechError` in transcribe.js.
  *
+ * Bridge → page, only from a bridge that hosts an agent over ACP (normative: protocol/agent-ui.md §7). After connecting,
+ * `agent`, `agent_change` and `ui` follow the two frames above, in this order:
+ * @typedef {{ event: 'agent', agent: import('./acp/host.js').HostedAgent }} AgentEvent  At every change of its status.
+ * @typedef {{ event: 'agent_reply' } & import('./acp/host.js').Reply} AgentReplyEvent
+ *   A piece of the answer in turn `turn`, to append; with `done`, the whole of it. The answer is a `chat` message as well.
+ * @typedef {{ event: 'agent_change', change: import('./ui/changes.js').Change | null }} AgentChangeEvent
+ * @typedef {{ event: 'ui' } & (import('./ui/index.js').UiFullFrame | import('./ui/index.js').UiStateFrame)} UiEvent
+ *   Without `panel` the state alone changed.
+ * @typedef {AgentEvent | AgentReplyEvent | AgentChangeEvent | UiEvent} HostedEvent
+ *
  * Page → bridge:
  * @typedef {{ code: string, message: string }} OpError
  *   `code`: a `WorldError` code (`invalid`, `exists`, `not_found`, `limit`), `unknown_op` or `internal`.
@@ -83,6 +101,12 @@
  *   head?: { pos: Vec3, rot: Quat } }} SpeechEvent
  *   `audio_b64`: a WAV of 16 kHz mono PCM16 with the plain 44-byte header, at most 30 s.
  *
+ * To a bridge that hosts an agent; others ignore these:
+ * @typedef {{ event: 'ui_input', revision: number, widget: string, node: string, value?: number | boolean }} UiInputEvent
+ * @typedef {{ event: 'agent_cancel' }} AgentCancelEvent
+ * @typedef {{ event: 'permission_answer', id: string, option_id?: string }} PermissionAnswerEvent
+ * @typedef {{ event: 'change_action', action: 'keep' | 'undo' }} ChangeActionEvent
+ *
  * @typedef {object} PlayerRequest  Something the player typed or said to the agent.
  * @property {string} text
  * @property {number} peer_id
@@ -92,17 +116,18 @@
  * @property {true} [spoken]  Written down from speech by the bridge, so words may be misheard.
  *
  * From the page, a `request` and a `speech` may also carry `to`: the `id` of the one agent it is for.
- * Without it, the request goes to whichever agent asks first. The agent is not given `to`.
+ * Without it, the request goes to whichever agent asks first; if the bridge hosts an agent, always to that one
+ * (`HOSTED_AGENT_ID`), as a prompt. The agent is not given `to`.
  *
  * @typedef {object} AgentRef  An agent session, as the bridge names it.
- * @property {string} id  Given by the bridge and never reused while it runs: `a1`, `a2`, …; `api` for callers of the HTTP API.
+ * @property {string} id  Given by the bridge and never reused while it runs: `a1`, `a2`, …; `api` for callers of the HTTP API; `acp` for the agent the bridge hosts.
  * @property {string} name  `Agent 1` until the agent names itself with `lobby_set_name`.
  *
  * @typedef {object} AgentInfo
  * @property {string} id
  * @property {string} name
  * @property {string} [client]  The program, as it introduced itself over MCP (`claude-code`).
- * @property {boolean} listening  It is waiting in `lobby_next_request` now.
+ * @property {boolean} listening  It is waiting in `lobby_next_request` now. The hosted agent: it is idle.
  * @property {true} [silent]  Not heard from for a minute: thinking for long, or gone without saying so. After five it is off the list.
  *
  * @typedef {object} ChatMessage  One line of the conversation between the player and their agents. Kept by the bridge, in memory.
@@ -112,8 +137,9 @@
  * @property {string} text
  * @property {AgentRef} [agent]  From an agent: who said it. From the player: whom it was for; absent when for any agent.
  * @property {true} [spoken]  From the player, by voice.
+ * @property {true} [panel]  From the player, by pressing a button on the hosted agent's panel: the text is the button's.
  * @property {AgentRef} [taken_by]  From the player: the agent that received it. Absent while it waits.
- * @property {true} [undelivered]  From the player: no agent will get it. The agent it was for has left, or too many were waiting.
+ * @property {true} [undelivered]  From the player: no agent will get it. The agent it was for has left, or too many were waiting; the hosted agent was busy or not running.
  *
  * @typedef {{ source: 'agent' | 'local' | 'friend' } & (
  *   | { kind: 'spawn', entity: unknown }
@@ -130,7 +156,10 @@ export const PAGE_PATH = '/page';
 export const MCP_PATH = '/mcp';
 /** Plain HTTP: `POST /api/<op>`, `POST /api/asset`, and `GET /api/events`, `next_request` and `assets`. */
 export const API_PATH = '/api/';
-/** The ops of the page protocol, by the names used on the wire. */
+/**
+ * The ops of the page protocol that `/api/<op>` takes, by the names used on the wire. `ui_screenshot` is left out: it is
+ * for the hosted agent to check its own panel, which is private to the player, and has an MCP tool.
+ */
 export const API_OPS = [
   'spawn', 'update', 'remove', 'clear', 'get', 'set_physics', 'say', 'asset_list', 'play_sound', 'screenshot',
   'rules_load', 'rules_unload', 'rules_list',
@@ -144,6 +173,12 @@ export const CLOSE_REPLACED = 4409;
 export const MAX_REQUEST_CHARS = 4000;
 export const MAX_SAY_CHARS = 500;
 export const MAX_AGENT_NAME_CHARS = 24;
+/** The id of the agent the bridge itself hosts (`--acp-agent`), among the `agents`. */
+export const HOSTED_AGENT_ID = 'acp';
+/** Widths `ui_screenshot` may ask for, in pixels. */
+export const UI_SCREENSHOT_WIDTH = Object.freeze({ min: 256, max: 1024, default: 768 });
+/** Of a permission's `id` and of the ids of its options. */
+export const MAX_PERMISSION_ID_CHARS = 64;
 /** How much of the conversation the bridge keeps. */
 export const MAX_CHAT_MESSAGES = 200;
 
@@ -197,4 +232,41 @@ export function readPlayerRequest(raw) {
  */
 export function readAddressee(raw) {
   return isObject(raw) && typeof raw.to === 'string' && raw.to ? raw.to.slice(0, 64) : undefined;
+}
+
+/** Widgets and the controls in them, as in protocol/agent-ui.md §1 and §3. */
+const UI_ID = /^[a-z][a-z0-9_-]{0,31}$/;
+
+/**
+ * The readers below take the frames about the hosted agent and its panel. A frame that is not as
+ * agreed is null, and nothing is done: guessing what was pressed is worse than another press.
+ *
+ * @param {unknown} raw  A `ui_input` event.
+ * @returns {{ revision: number, widget: string, node: string, value?: number | boolean } | null}
+ */
+export function readUiInput(raw) {
+  if (!isObject(raw)) return null;
+  const { revision, widget, node, value } = raw;
+  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) return null;
+  if (typeof widget !== 'string' || !UI_ID.test(widget) || typeof node !== 'string' || !UI_ID.test(node)) return null;
+  if (value === undefined) return { revision, widget, node };
+  if (typeof value !== 'boolean' && !(typeof value === 'number' && Number.isFinite(value))) return null;
+  return { revision, widget, node, value };
+}
+
+/**
+ * @param {unknown} raw  A `permission_answer` event.
+ * @returns {{ id: string, option_id?: string } | null}  Without `option_id`: cancelled.
+ */
+export function readPermissionAnswer(raw) {
+  /** @param {unknown} v @returns {v is string} */
+  const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= MAX_PERMISSION_ID_CHARS;
+  if (!isObject(raw) || !isId(raw.id)) return null;
+  if (raw.option_id === undefined) return { id: raw.id };
+  return isId(raw.option_id) ? { id: raw.id, option_id: raw.option_id } : null;
+}
+
+/** @param {unknown} raw  A `change_action` event. @returns {'keep' | 'undo' | null} */
+export function readChangeAction(raw) {
+  return isObject(raw) && (raw.action === 'keep' || raw.action === 'undo') ? raw.action : null;
 }
