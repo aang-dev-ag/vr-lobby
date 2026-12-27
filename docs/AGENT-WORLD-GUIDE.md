@@ -481,3 +481,95 @@ is that of the file's contents, so it can be written down here.
 
 The house is 1.6 m high with its origin at its feet: `scale` makes it 0.32 m, and `offset` puts its feet at the bottom
 of the box that it collides with.
+
+### 7. A goal that keeps score by itself
+
+```json
+{
+  "title": "A goal that keeps score by itself",
+  "steps": [
+    { "op": "set_physics", "args": { "physics": { "engine": "simple", "gravity": [0, -9.81, 0] } } },
+    { "op": "spawn", "args": { "spec": { "id": "hoop-stand", "pos": [0.45, 0.45, 1], "shape": { "kind": "box", "size": [0.3, 0.9, 0.3] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" } } } },
+    { "op": "spawn", "args": { "spec": { "id": "hoop-ball", "pos": [0.45, 0.98, 1], "shape": { "kind": "sphere", "size": [0.08] }, "material": { "color": "#ffb020" }, "body": { "type": "dynamic", "mass": 0.3, "restitution": 0.8 }, "grabbable": true, "tags": ["hoop-ball"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "hoop", "pos": [1.6, 0.6, -1.4], "shape": { "kind": "box", "size": [1.2, 1.2, 0.3] }, "material": { "color": "#44cc88", "opacity": 0.25 }, "body": { "type": "fixed", "sensor": true } } } },
+    { "op": "spawn", "args": { "spec": { "id": "hoop-score", "pos": [1.6, 1.4, -1.4], "label": { "text": "0", "size": 0.2 } } } },
+    { "op": "rules_load", "args": {
+      "name": "hoop-game",
+      "vars": { "score": 0, "held": false },
+      "rules": [
+        { "when": { "event": "grab", "id": "hoop-ball" }, "do": [ { "set": { "held": true } } ] },
+        { "when": { "event": "release", "id": "hoop-ball" }, "do": [ { "set": { "held": false } } ] },
+        { "when": { "event": "enter", "id": "hoop", "other_tag": "hoop-ball" },
+          "if": [ { "var": "held", "op": "==", "value": false } ],
+          "do": [
+            { "add": { "score": 1 } },
+            { "update": { "id": "hoop-score", "patch": { "label": { "text": "{score}", "size": 0.2 } } } },
+            { "reset": "{other}" },
+            { "emit": { "name": "goal", "id": "{other}" } }
+          ] },
+        { "when": { "event": "goal" },
+          "if": [ { "var": "score", "op": ">=", "value": 5 } ],
+          "do": [
+            { "say": "Five goals! Starting again from zero." },
+            { "set": { "score": 0 } },
+            { "update": { "id": "hoop-score", "patch": { "label": { "text": "0", "size": 0.2 } } } }
+          ] }
+      ]
+    } }
+  ]
+}
+```
+
+The game of example 2 without a loop: the **rules** run in the player's page and react within a frame. The board changes
+and the ball is back on its stand before the players have seen it land. `held` keeps a ball that is carried through from
+counting. `{score}` stands for the variable, `{other}` for what went into the goal. `rules_list` shows the variables
+and what went wrong; `rules_unload` ends the game.
+
+### 8. Planets that move by a script
+
+```json
+{
+  "title": "Planets that move by a script",
+  "steps": [
+    { "op": "set_physics", "args": { "physics": { "engine": "none", "gravity": [0, 0, 0] } } },
+    { "op": "spawn", "args": { "spec": { "id": "orbit-sun", "pos": [0, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.08] }, "material": { "color": "#ffcc33", "emissive": "#aa7700" }, "label": { "text": "Take a planet", "size": 0.05 } } } },
+    { "op": "spawn", "args": { "spec": { "id": "orbit-one", "pos": [0.2, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.02] }, "material": { "color": "#c0a080" }, "body": { "type": "kinematic" }, "grabbable": true, "tags": ["planet"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "orbit-two", "pos": [0.32, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.03] }, "material": { "color": "#6fa8dc" }, "body": { "type": "kinematic" }, "grabbable": true, "tags": ["planet"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "orbit-three", "pos": [0.48, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.04] }, "material": { "color": "#e06666" }, "body": { "type": "kinematic" }, "grabbable": true, "tags": ["planet"] } } },
+    { "op": "rules_load", "args": { "name": "orbit", "vars": { "grabs": 0 }, "script": "const SUN = world.get('orbit-sun').pos;\nconst held = new Set();\n\nworld.on('tick', ({ dt }) => {\n  for (const { id, pos } of world.entities('planet')) {\n    if (held.has(id)) continue;\n    const x = pos[0] - SUN[0];\n    const z = pos[2] - SUN[2];\n    const radius = Math.max(0.15, Math.hypot(x, z));\n    // The further out, the slower, as with real planets.\n    const angle = Math.atan2(z, x) + dt * 0.25 / radius ** 1.5;\n    // One that was put down somewhere else drifts back to the height of the sun.\n    const y = pos[1] + (SUN[1] - pos[1]) * Math.min(1, dt);\n    world.setPose(id, [SUN[0] + radius * Math.cos(angle), y, SUN[2] + radius * Math.sin(angle)]);\n  }\n});\n\nworld.on('grab', async ({ id }) => {\n  if (!world.get(id)?.tags?.includes('planet')) return;\n  held.add(id);\n  world.vars.grabs++;\n  await world.update('orbit-sun', { label: { text: `${world.vars.grabs} grabbed`, size: 0.05 } });\n});\n\nworld.on('release', ({ id }) => held.delete(id));\n" } }
+  ]
+}
+```
+
+With the engine `none` nothing moves by itself, so all motion here is the script's: it moves the `kinematic` planets on
+every `tick` with `world.setPose`. This is how to make physics of your own. The script reads as follows:
+
+```js
+const SUN = world.get('orbit-sun').pos;
+const held = new Set();
+
+world.on('tick', ({ dt }) => {
+  for (const { id, pos } of world.entities('planet')) {
+    if (held.has(id)) continue;
+    const x = pos[0] - SUN[0];
+    const z = pos[2] - SUN[2];
+    const radius = Math.max(0.15, Math.hypot(x, z));
+    // The further out, the slower, as with real planets.
+    const angle = Math.atan2(z, x) + dt * 0.25 / radius ** 1.5;
+    // One that was put down somewhere else drifts back to the height of the sun.
+    const y = pos[1] + (SUN[1] - pos[1]) * Math.min(1, dt);
+    world.setPose(id, [SUN[0] + radius * Math.cos(angle), y, SUN[2] + radius * Math.sin(angle)]);
+  }
+});
+
+world.on('grab', async ({ id }) => {
+  if (!world.get(id)?.tags?.includes('planet')) return;
+  held.add(id);
+  world.vars.grabs++;
+  await world.update('orbit-sun', { label: { text: `${world.vars.grabs} grabbed`, size: 0.05 } });
+});
+
+world.on('release', ({ id }) => held.delete(id));
+```
+
+Take a planet out of its orbit and put it down elsewhere: it goes on from there.

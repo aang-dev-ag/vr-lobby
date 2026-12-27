@@ -11,6 +11,8 @@ Small scenes and games for the [agent world](../../../docs/AGENT-WORLD.md), as d
 | [`04-live-physics.json`](04-live-physics.json) | Zero gravity, slow motion and back, while a ring is moving |
 | [`05-board.json`](05-board.json) | A noughts-and-crosses board without physics |
 | [`06-assets.json`](06-assets.json) | A model, a texture and a sound from the files in [`assets/`](assets/generate.js) |
+| [`07-goal-rules.json`](07-goal-rules.json) | A goal whose rules, loaded into the page, keep the score and put the ball back |
+| [`08-orbit-script.json`](08-orbit-script.json) | A script that moves planets without a physics engine and reacts to a grab |
 | [`keep-score.js`](keep-score.js) | Reads events and counts goals for `02-goal.json` |
 
 ## Running one

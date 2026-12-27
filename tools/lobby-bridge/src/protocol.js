@@ -24,6 +24,10 @@
  * @property {{ args: {}, result: { assets: unknown[], total_bytes: number, limits: unknown } }} asset_list
  * @property {{ args: { id: string, stop?: boolean }, result: {} }} play_sound  Starts or stops an entity's sound, on both sides.
  * @property {{ args: { view?: 'player' | 'overview' | 'top', width?: number }, result: Screenshot }} screenshot
+ * @property {{ args: { name: string, rules?: unknown, script?: string, vars?: unknown }, result: RuleSetInfo }} rules_load
+ *   Answers once a script runs, or has failed to: up to about 3 s.
+ * @property {{ args: { name: string }, result: { unloaded: string } }} rules_unload
+ * @property {{ args: {}, result: { sets: RuleSetInfo[], friend: string[] } }} rules_list
  *
  * @typedef {object} AssetInfo
  * @property {string} hash  What entities refer to it by.
@@ -40,6 +44,14 @@
  * @property {number} width
  * @property {number} height
  * @property {string} view
+ *
+ * @typedef {object} RuleSetInfo  Defined in `web/src/world/rules/types.ts`.
+ * @property {string} name
+ * @property {'table' | 'script'} kind
+ * @property {'running' | 'stopped' | 'error'} state
+ * @property {string} [reason]
+ * @property {Record<string, number | string | boolean>} vars
+ * @property {string[]} log
  *
  * @typedef {object} RoomView
  * @property {number} local_peer_id  The player this bridge belongs to.
@@ -90,7 +102,10 @@ export const MCP_PATH = '/mcp';
 /** Plain HTTP: `POST /api/<op>`, `POST /api/asset`, and `GET /api/events`, `next_request` and `assets`. */
 export const API_PATH = '/api/';
 /** The ops of the page protocol, by the names used on the wire. */
-export const API_OPS = ['spawn', 'update', 'remove', 'clear', 'get', 'set_physics', 'say', 'asset_list', 'play_sound', 'screenshot'];
+export const API_OPS = [
+  'spawn', 'update', 'remove', 'clear', 'get', 'set_physics', 'say', 'asset_list', 'play_sound', 'screenshot',
+  'rules_load', 'rules_unload', 'rules_list',
+];
 
 /** Close codes. A browser cannot see why a handshake was refused, but it can read these. */
 export const CLOSE_BAD_TOKEN = 4401;

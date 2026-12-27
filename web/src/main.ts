@@ -113,6 +113,10 @@ import { listPhysicsEngines } from './world/physics/registry.ts';
 import { encodeBodyStatePackets } from './world/stateCodec.ts';
 import { TalkIndicator } from './world/talkIndicator.ts';
 import type { EntitySpec, WorldChange, WorldStore } from './world/types.ts';
+import { createFrameSandbox } from './world/rules/frameSandbox.ts';
+import { createRulesHost } from './world/rules/rulesHost.ts';
+import { renderRulesPanel } from './world/rules/rulesPanel.ts';
+import type { RulesHost, RulesSnapshot } from './world/rules/types.ts';
 import { WorldInteract, combineInteractables } from './world/worldInteract.ts';
 import {
   createWorldRuntime,
@@ -179,6 +183,8 @@ export interface AppHandoff {
       serving: string[];
       sounds: WorldSoundsSnapshot;
     };
+    /** Rule sets that this player's agent loaded. Same absence. */
+    rules?: RulesSnapshot;
   };
   peer: PeerHandoff | null;
   signaling: SignalingTransport | null;
@@ -1164,6 +1170,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const entities = [...old.store.entities()];
     const { physics } = old.store;
     const motion = old.runtime.snapshot();
+    const rules = rulesHost.snapshot();
+    rulesHost.dispose();
     closeAiLink();
     disposeWorld(old);
     world = createWorld();
@@ -1181,6 +1189,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
     world.runtime.restore(motion);
     setInteractable();
+    rulesHost = createRules(rules);
     aiLink = createAiLink();
     syncAiLink();
     renderAiWorld();
@@ -1217,6 +1226,33 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let captionTimer = 0;
   const captionPanel = new CaptionPanel(lobbyScene.graphics);
   lobbyScene.scene.add(captionPanel.group);
+
+  // --- Rule sets: what the player's agent loaded to run in this page (world/rules/) ---
+
+  let rulesHost = createRules(handoff?.state.rules);
+
+  function createRules(saved?: RulesSnapshot): RulesHost {
+    const { store, runtime } = world;
+    const host = createRulesHost({
+      store,
+      drive: (id, pos, rot) => runtime.drive(id, pos, rot),
+      players: describePlayers,
+      say: showCaption,
+      createSandbox: createFrameSandbox,
+      peerReady: () => peerEngines(store) !== null,
+      onChange: () => renderAiRules(host),
+    });
+    if (saved) host.restore(saved);
+    renderAiRules(host);
+    return host;
+  }
+
+  function renderAiRules(host: RulesHost): void {
+    if (!handedOver) renderRulesPanel($<HTMLDivElement>('ai-rules'), host);
+  }
+
+  // --- End of rule sets ---
+
   let aiLink = createAiLink();
 
   function aiStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> {
@@ -1237,6 +1273,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       onSay: showCaption,
       takeScreenshot,
       onTranscript: (result) => agentTalk.transcript(result),
+      rules: rulesHost,
       onStatus: (state) => {
         if (state !== 'connected') agentTalk.linkLost();
         if (aiClosing) return;
@@ -1833,6 +1870,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const worldMs = performance.now();
     world.interact.update(dtSec, worldMs);
     world.runtime.step(dtSec, worldMs);
+    rulesHost.update(worldMs);
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
     captionPanel.update(worldMs);
@@ -2646,6 +2684,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // Before the connection goes: letting go is something the friend's side has to hear.
     world.interact.releaseAll();
     const worldHandoff = { store: snapshotWorld(world.store), runtime: world.runtime.snapshot(), friendAdded };
+    const rules = rulesHost.snapshot();
+    rulesHost.dispose();
     // The bridge has room for one page, so this one leaves before the next build connects.
     closeAiLink();
     const worldAssets = {
@@ -2700,6 +2740,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         world: worldHandoff,
         aiAgent: { on: aiOn, pairing: aiPairing },
         worldAssets,
+        rules,
       },
       peer: peerHandoff,
       signaling,
@@ -2964,6 +3005,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       },
       talk: { state: agentTalk.state, heldBy: agentTalk.heldBy, indicator: talkIndicator.group.visible },
       screenshots: { ...screenshots },
+      rules: { sets: rulesHost.list(), friend: rulesHost.friendSets() },
     },
     /** The world itself, for reading and driving it from automated tests. */
     worldStore: world.store,
@@ -3054,6 +3096,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     faceDriver.dispose();
     remoteAvatar.dispose();
     voiceEngine.dispose();
+    rulesHost.dispose();
     closeAiLink();
     disposeWorld(world);
     captionPanel.dispose();

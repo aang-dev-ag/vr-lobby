@@ -18,6 +18,7 @@ import {
   type WorldEvent,
   type WorldStore,
 } from './types';
+import type { RuleSetInfo, RulesHost, RulesLoadArgs } from './rules/types';
 
 /**
  * The page's end of the lobby bridge (tools/lobby-bridge), the local program through which the
@@ -56,6 +57,11 @@ export interface PageOps {
   play_sound: { args: { id: string; stop?: boolean }; result: Record<string, never> };
   /** `view` defaults to `player`, `width` (256 to 1024, 4:3) to 768. Shared screens are blank in it. */
   screenshot: { args: { view?: CaptureView; width?: number }; result: Screenshot };
+  // Rule sets (world/rules/).
+  /** Answers once a script runs, or has failed to. */
+  rules_load: { args: { name: string; rules?: unknown; script?: string; vars?: unknown }; result: RuleSetInfo };
+  rules_unload: { args: { name: string }; result: { unloaded: string } };
+  rules_list: { args: Record<string, never>; result: { sets: RuleSetInfo[]; friend: string[] } };
 }
 
 export interface Screenshot {
@@ -151,6 +157,8 @@ export interface AgentLinkOptions {
   takeScreenshot?: (view: CaptureView, width: number) => Promise<Screenshot>;
   /** What the bridge made of the last `sendSpeech`. */
   onTranscript?: (result: Transcript) => void;
+  /** Rule sets; without it the page does not know their ops. */
+  rules?: Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'>;
   /** For tests. */
   WebSocket?: new (url: string) => AgentSocket;
 }
@@ -186,6 +194,8 @@ const MAX_WAITING_REQUESTS = 10;
 /** World notices are dropped while this much is unsent; replies and requests never are. */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
 
+type OpResult = PageOps[keyof PageOps]['result'];
+
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -216,7 +226,21 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     if (ws?.readyState === OPEN) ws.send(JSON.stringify(msg));
   };
 
-  const runOp = (op: unknown, args: Record<string, unknown>): PageOps[keyof PageOps]['result'] => {
+  /** The rule set ops; undefined for any other. */
+  const runRulesOp = (op: unknown, args: Record<string, unknown>): OpResult | Promise<OpResult> | undefined => {
+    const { rules } = opts;
+    if (!rules) return undefined;
+    if (op === 'rules_load') return rules.load(args as RulesLoadArgs);
+    if (op === 'rules_list') return { sets: rules.list(), friend: rules.friendSets() };
+    if (op !== 'rules_unload') return undefined;
+    const name = String(args.name);
+    if (!rules.unload(name)) throw new WorldError('not_found', `there is no rule set "${name}"; rules_list names them`);
+    return { unloaded: name };
+  };
+
+  const runOp = (op: unknown, args: Record<string, unknown>): OpResult | Promise<OpResult> => {
+    const ruled = runRulesOp(op, args);
+    if (ruled) return ruled;
     switch (op) {
       case 'spawn':
         if (!isObject(args.spec)) throw new WorldError('invalid', 'spec must be an object');
@@ -326,13 +350,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       void answerLater(id, run);
       return;
     }
-    inOp = true;
-    let reply: PageMessage;
-    try {
-      reply = { id, ok: true, result: runOp(op, args) };
-    } catch (err) {
+    const refuse = (err: unknown): PageMessage => {
       const known = err instanceof WorldError || (err as { code?: unknown } | null)?.code === 'unknown_op';
-      reply = {
+      return {
         id,
         ok: false,
         error: {
@@ -340,6 +360,24 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
           message: err instanceof Error ? err.message : String(err),
         },
       };
+    };
+    inOp = true;
+    let reply: PageMessage;
+    try {
+      const result = runOp(op, args);
+      if (result instanceof Promise) {
+        // Changes made after this are not counted as the agent's own.
+        // Ids belong to a connection: another one may use the same number for something else.
+        const from = ws;
+        const later = (msg: PageMessage): void => {
+          if (ws === from) send(msg);
+        };
+        result.then((late) => later({ id, ok: true, result: late }), (err) => later(refuse(err)));
+        return;
+      }
+      reply = { id, ok: true, result };
+    } catch (err) {
+      reply = refuse(err);
     } finally {
       inOp = false;
     }

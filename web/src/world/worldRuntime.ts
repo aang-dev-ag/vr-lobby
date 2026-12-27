@@ -46,6 +46,18 @@ const LOWEST_Y = -5;
 /** Contact events sent to the friend per second at most; a collapsing pile makes hundreds. */
 const MAX_FORWARDED_CONTACTS = 60;
 const HIT_MIN_MPS = 0.05;
+/**
+ * A rule script drives a body at up to 30 Hz, and frames come faster: each pose is glided to over
+ * this long, which costs that much delay and avoids visible steps.
+ */
+const DRIVE_GLIDE_SEC = 1 / 30;
+/**
+ * What the friend's side claimed or moved this recently is not taken over by `drive`: they may be
+ * picking it up, and the `grab` event that says so comes just after the claim.
+ */
+const DRIVE_YIELD_MS = 250;
+/** Not driven for this long: the body has come to rest. Longer than a script's late tick. */
+const DRIVE_REST_SEC = 0.15;
 
 interface Sample {
   timeMs: number;
@@ -199,6 +211,15 @@ export interface WorldRuntime {
   /** False once the friend has taken it out of the hand, or it was removed. */
   isHeld(id: string): boolean;
 
+  /**
+   * Moves something that physics does not: a `kinematic` body, or an entity without a body. For
+   * motion that a rule set makes, at up to the rate of body states, in which the friend sees it.
+   * The body glides to the pose, pushes what it meets, and rests when no further call comes. Takes
+   * it over from the friend's side if need be. False, and nothing happens, for an unknown id, a
+   * `dynamic` or `fixed` body, while either player holds it, and just after the friend's side moved it.
+   */
+  drive(id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>): boolean;
+
   /** For a live update: hand the result to `restore` on the next build's runtime. */
   snapshot(): WorldRuntimeSnapshot;
   restore(snapshot: WorldRuntimeSnapshot): void;
@@ -222,6 +243,10 @@ class Tracked {
   lastSeq = -1;
   lastHeardMs = -Infinity;
   readonly heldFrom: Vec3Tuple = [0, 0, 0];
+  /** Moved by `drive`, until it has come to rest. */
+  driven = false;
+  /** Where `drive` wants it; made on the first call, as few bodies are ever driven. */
+  goal: { pos: Vec3Tuple; rot: QuatTuple; leftSec: number; idleSec: number } | null = null;
 
   constructor(public entity: WorldEntity) {
     this.owner = entity.owner;
@@ -295,7 +320,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
 
   /** This side decides where the body is. */
   function simulates(t: Tracked): boolean {
-    return t.owner === localPeerId && (!passive || t.held);
+    return t.owner === localPeerId && (!passive || t.held || t.driven);
   }
 
   /** (Re)adds a body in the role it now has, or takes it out of the engine. */
@@ -385,6 +410,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       setVec(t.pose.angvel, 0, 0, 0);
     } else {
       t.held = false;
+      t.driven = false;
       // Play on from where it is when the first packet comes.
       t.buffer.push(clockMs, t.pose);
       t.lastHeardMs = clockMs;
@@ -444,6 +470,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       if (patch.rot) copyInto(t.entity.rot, t.pose.rot);
       t.buffer.clear();
       t.playing = false;
+      t.driven = false;
       if (t.inBackend) backend.setPose(id, t.pose.pos, t.pose.rot);
     }
     if (patch.linvel) copyInto(patch.linvel, t.pose.linvel);
@@ -573,10 +600,10 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
    */
   function claimHit(mine: Tracked, other: Tracked): boolean {
     if (!simulates(mine) || other.owner === localPeerId || passive) return false;
-    if (!other.dynamic || other.sensor || mine.sensor || !(mine.dynamic || mine.held) || !resting(other)) return false;
+    if (!other.dynamic || other.sensor || mine.sensor || !(mine.dynamic || mine.held || mine.driven) || !resting(other)) return false;
     const [vx, vy, vz] = mine.pose.linvel; // From before this step.
     if (Math.hypot(vx, vy, vz) < HIT_MIN_MPS) return false;
-    if (mine.held) {
+    if (mine.held || mine.driven) {
       const dx = other.pose.pos[0] - mine.pose.pos[0];
       const dy = other.pose.pos[1] - mine.pose.pos[1];
       const dz = other.pose.pos[2] - mine.pose.pos[2];
@@ -638,8 +665,46 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
     backend.setVelocity(t.entity.id, t.pose.linvel, t.pose.angvel);
   }
 
+  /** One step of the way to where `drive` wants it. */
+  function glide(t: Tracked, dt: number): void {
+    const { goal, pose } = t;
+    if (!goal || dt <= 0) return;
+    goal.idleSec += dt;
+    const k = goal.leftSec > dt ? dt / goal.leftSec : 1;
+    goal.leftSec -= dt;
+    const moving = pose.pos[0] !== goal.pos[0] || pose.pos[1] !== goal.pos[1] || pose.pos[2] !== goal.pos[2];
+    // Waiting for the next pose, it keeps its speed for the friend's side to carry on with.
+    if (moving) {
+      for (let i = 0; i < 3; i++) {
+        const d = goal.pos[i] - pose.pos[i];
+        pose.linvel[i] = (d * k) / dt;
+        pose.pos[i] = k === 1 ? goal.pos[i] : pose.pos[i] + d * k;
+      }
+    } else if (goal.idleSec > DRIVE_GLIDE_SEC * 2) {
+      setVec(pose.linvel, 0, 0, 0);
+    }
+    const { rot } = pose;
+    const same = rot[0] * goal.rot[0] + rot[1] * goal.rot[1] + rot[2] * goal.rot[2] + rot[3] * goal.rot[3];
+    const u = same < 0 ? -k : k;
+    let len = 0;
+    for (let i = 0; i < 4; i++) {
+      rot[i] = rot[i] * (1 - k) + goal.rot[i] * u;
+      len += rot[i] * rot[i];
+    }
+    len = Math.sqrt(len) || 1;
+    for (let i = 0; i < 4; i++) rot[i] /= len;
+    if (t.inBackend) backend.setPose(t.entity.id, pose.pos, rot);
+    if (goal.idleSec <= DRIVE_REST_SEC) return;
+    t.driven = false;
+    setVec(pose.linvel, 0, 0, 0);
+    // The last poses go out marked as resting.
+    t.asleep = true;
+    t.finalSends = FINAL_SENDS;
+    show(t);
+  }
+
   function readBack(t: Tracked): void {
-    if (t.held) {
+    if (t.held || t.driven) {
       show(t);
       return;
     }
@@ -711,6 +776,8 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
           copyInto(t.pose.pos, t.heldFrom);
         }
         if (t.inBackend) backend.setPose(t.entity.id, t.pose.pos, t.pose.rot);
+      } else if (t.driven) {
+        glide(t, dt);
       } else if (t.playing && !simulates(t)) {
         playBack(t, nowMs);
       }
@@ -759,6 +826,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       if (t.held) return true;
       if (!take(t)) return false;
       t.held = true;
+      t.driven = false;
       setVec(t.pose.linvel, 0, 0, 0);
       setVec(t.pose.angvel, 0, 0, 0);
       copyInto(t.pose.pos, t.heldFrom);
@@ -786,6 +854,32 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       t.stir();
     },
     isHeld: (id) => byId.get(id)?.held === true,
+    drive(id, pos, rot) {
+      const t = byId.get(id);
+      if (!t || t.held || t.peerHeld) return false;
+      const type = t.entity.body?.type;
+      if (type === 'dynamic' || type === 'fixed') return false;
+      for (let i = 0; i < 3; i++) if (!Number.isFinite(pos[i])) return false;
+      const len = Math.hypot(rot[0], rot[1], rot[2], rot[3]);
+      if (!(len > 0) || !Number.isFinite(len)) return false;
+      if (t.owner !== localPeerId) {
+        if (clockMs - t.lastHeardMs < DRIVE_YIELD_MS || !take(t)) return false;
+      }
+      const goal = (t.goal ??= { pos: [0, 0, 0], rot: [0, 0, 0, 1], leftSec: 0, idleSec: 0 });
+      for (let i = 0; i < 3; i++) goal.pos[i] = Math.max(-WORLD_BOUNDS_M, Math.min(WORLD_BOUNDS_M, pos[i]));
+      for (let i = 0; i < 4; i++) goal.rot[i] = rot[i] / len;
+      const far = Math.hypot(goal.pos[0] - t.pose.pos[0], goal.pos[1] - t.pose.pos[1], goal.pos[2] - t.pose.pos[2]) > SNAP_M;
+      if (far) {
+        copyInto(goal.pos, t.pose.pos);
+        copyInto(goal.rot, t.pose.rot);
+        setVec(t.pose.linvel, 0, 0, 0);
+      }
+      goal.leftSec = far ? 0 : DRIVE_GLIDE_SEC;
+      goal.idleSec = 0;
+      t.driven = true;
+      t.asleep = false;
+      return true;
+    },
     snapshot() {
       const velocities: WorldRuntimeSnapshot['velocities'] = [];
       for (const t of list) {

@@ -475,3 +475,141 @@ describe('world runtime, two sides', () => {
     expect(b.store.get('ball')!.pos[0]).toBeCloseTo(1, 2);
   });
 });
+
+describe('drive', () => {
+  const PADDLE: EntitySpec = { id: 'paddle', pos: [0, 1, 0], shape: { kind: 'box', size: [0.2, 0.2, 0.2] }, body: { type: 'kinematic' } };
+  const LEVEL: [number, number, number, number] = [0, 0, 0, 1];
+
+  /** Calls `drive` at 30 Hz, as a script's tick does, while frames run at 72. */
+  function driveFor(seconds: number, by: Side, sides: Side[], at: (t: number) => Vec3Tuple, id = 'paddle'): void {
+    let t = 0;
+    let due = 0;
+    run(seconds, sides, () => {
+      t += FRAME_MS / 1000;
+      if (t >= due) {
+        due += 1 / 30;
+        by.runtime.drive(id, at(t), LEVEL);
+      }
+      if (sides.length === 2) exchange(sides[0], sides[1]);
+    });
+  }
+
+  it('moves a kinematic body smoothly between two calls, then lets it rest', async () => {
+    const s = makeSide(0, { engine: 'none', gravity: [0, 0, 0] });
+    s.store.spawn(PADDLE);
+    await settled(s);
+    const xs: number[] = [];
+    let t = 0;
+    let due = 0;
+    run(1, [s], () => {
+      xs.push(s.store.get('paddle')!.pos[0]);
+      t += FRAME_MS / 1000;
+      if (t < due) return;
+      due += 1 / 30;
+      expect(s.runtime.drive('paddle', [t, 1, 0], LEVEL)).toBe(true);
+    });
+    const steps = xs.slice(10).map((x, i) => x - xs[i + 9]);
+    // 1 m/s at 72 frames a second is 14 mm a frame; without gliding it would be 0, 0, 33 mm.
+    expect(Math.max(...steps)).toBeLessThan(0.022);
+    run(0.5, [s]);
+    expect(s.store.get('paddle')!.pos[0]).toBeCloseTo(t, 1);
+    expect(s.sent.at(-1)!.bodies[0]).toMatchObject({ sleeping: true, linvel: [0, 0, 0] });
+    const packets = s.sent.length;
+    run(0.5, [s]);
+    expect(s.sent.length).toBe(packets);
+  });
+
+  it('shows on the other side, also when that side made the body', async () => {
+    const [a, b] = makePair();
+    a.store.spawn(PADDLE);
+    b.store.spawn({ ...PADDLE, id: 'theirs', pos: [0, 2, 0] });
+    await settled(a, b);
+    driveFor(1, a, [a, b], (t) => [t, 1, 0]);
+    const seen = b.store.get('paddle')!.pos[0];
+    expect(seen).toBeGreaterThan(0.75);
+    expect(seen).toBeLessThan(a.store.get('paddle')!.pos[0]);
+    run(0.5, [a, b], () => exchange(a, b));
+    expect(b.store.get('paddle')!.pos).toEqual(a.store.get('paddle')!.pos);
+
+    driveFor(0.5, a, [a, b], (t) => [t, 2, 0], 'theirs');
+    run(0.5, [a, b], () => exchange(a, b));
+    expect(a.store.get('theirs')!.owner).toBe(0);
+    expect(b.store.get('theirs')!.pos[0]).toBeCloseTo(0.5, 1);
+  });
+
+  it('works for a thing without a body, and on a side without the engine', async () => {
+    const [a, b] = makePair([['simple'], undefined]);
+    a.store.spawn({ id: 'cloud', pos: [0, 1, 0], label: { text: 'hi' } });
+    await settled(a, b);
+    b.store.setPhysics({ ...EARTH, engine: 'rapier' });
+    await settled(a, b);
+    expect(a.statuses.at(-1)?.state).toBe('unavailable');
+    driveFor(0.5, a, [a, b], (t) => [0, 1 + t, 0], 'cloud');
+    expect(height(b, 'cloud')).toBeGreaterThan(1.3);
+    a.runtime.dispose();
+    b.runtime.dispose();
+  });
+
+  it('pushes a ball that it meets', async () => {
+    const [a, b] = makePair();
+    a.store.spawn({ ...PADDLE, pos: [-1, 0.1, 0] });
+    b.store.spawn({ ...BALL, id: 'ball', pos: [0, 0.1, 0] });
+    await settled(a, b);
+    run(1, [a, b], () => exchange(a, b));
+    driveFor(1.2, a, [a, b], (t) => [-1 + t, 0.1, 0]);
+    expect(b.store.get('ball')!.pos[0]).toBeGreaterThan(0.15);
+  });
+
+  it('refuses what physics or a hand moves, and bad poses', async () => {
+    const [a, b] = makePair();
+    a.store.spawn({ ...BALL, id: 'ball' });
+    a.store.spawn({ ...PADDLE, id: 'wall', body: { type: 'fixed' } });
+    a.store.spawn({ ...PADDLE, grabbable: true });
+    await settled(a, b);
+    for (const id of ['ball', 'wall', 'nobody']) expect(a.runtime.drive(id, [1, 1, 1], LEVEL), id).toBe(false);
+    expect(a.runtime.drive('paddle', [NaN, 0, 0], LEVEL)).toBe(false);
+    expect(a.runtime.drive('paddle', [0, 0, 0], [0, 0, 0, 0])).toBe(false);
+
+    expect(a.runtime.drive('paddle', [0.5, 1, 0], LEVEL)).toBe(true);
+    a.runtime.grab('paddle');
+    expect(a.runtime.drive('paddle', [1, 1, 1], LEVEL)).toBe(false);
+    a.runtime.release('paddle', [0, 0, 0], [0, 0, 0]);
+    b.runtime.grab('paddle');
+    b.store.emit({ name: 'grab', id: 'paddle', peer_id: 1 }, true);
+    expect(a.runtime.drive('paddle', [1, 1, 1], LEVEL)).toBe(false);
+  });
+
+  it('does not snatch a thing out of a hand between the claim and the grab event', async () => {
+    const [a, b] = makePair();
+    a.store.spawn({ ...PADDLE, grabbable: true });
+    await settled(a, b);
+    driveFor(0.3, a, [a, b], (t) => [t, 1, 0]);
+    // The claim has arrived; the event that follows it has not.
+    b.runtime.grab('paddle');
+    expect(a.store.get('paddle')!.owner).toBe(1);
+    expect(a.runtime.drive('paddle', [1, 1, 0], LEVEL)).toBe(false);
+    expect(b.runtime.isHeld('paddle')).toBe(true);
+    b.store.emit({ name: 'grab', id: 'paddle', peer_id: 1 }, true);
+    run(1, [a, b], () => exchange(a, b));
+    expect(a.runtime.drive('paddle', [1, 1, 0], LEVEL)).toBe(false);
+    // Put down: free again once it has come to rest.
+    b.runtime.release('paddle', [0, 0, 0], [0, 0, 0]);
+    b.store.emit({ name: 'release', id: 'paddle', peer_id: 1 }, true);
+    run(0.6, [a, b], () => exchange(a, b));
+    expect(a.runtime.drive('paddle', [1, 1, 0], LEVEL)).toBe(true);
+    expect(b.store.get('paddle')!.owner).toBe(0);
+  });
+
+  it('gives way to an update, and jumps when told to go far', async () => {
+    const s = makeSide(0, { engine: 'none', gravity: [0, 0, 0] });
+    const paddle = s.store.spawn(PADDLE);
+    await settled(s);
+    s.runtime.drive('paddle', [0.5, 1, 0], LEVEL);
+    s.store.update('paddle', { pos: [0, 2, 0] });
+    run(0.2, [s]);
+    expect(paddle.pos).toEqual([0, 2, 0]);
+    s.runtime.drive('paddle', [5, 1, 0], LEVEL);
+    run(FRAME_MS / 1000, [s]);
+    expect(paddle.pos).toEqual([5, 1, 0]);
+  });
+});

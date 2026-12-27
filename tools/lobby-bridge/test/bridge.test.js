@@ -163,8 +163,9 @@ test('every tool is there, and each world tool sends its op', async () => {
   const { client } = await agent();
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [
-    'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'world_assets', 'world_clear', 'world_events', 'world_get',
-    'world_play_sound', 'world_remove', 'world_set_physics', 'world_spawn', 'world_update', 'world_upload_asset',
+    'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'rules_list', 'rules_load', 'rules_unload', 'world_assets', 'world_clear',
+    'world_events', 'world_get', 'world_play_sound', 'world_remove', 'world_set_physics', 'world_spawn', 'world_update',
+    'world_upload_asset',
   ]);
   const physics = { engine: 'rapier', gravity: [0, -1.6, 0], time_scale: 0.5, params: { substeps: 2 } };
   await call(client, 'world_update', { id: 'ball', patch: { label: null, linvel: [0, 3, 0] } });
@@ -357,4 +358,33 @@ test('plain HTTP: says so when no page is connected', async () => {
   const res = await api('get');
   assert.equal(res.status, 503);
   assert.equal(res.json.error.code, 'no_page');
+});
+
+test('rule sets go through as they are, over MCP and plain HTTP, and what is wrong with them comes back', async () => {
+  const info = { name: 'game', kind: 'table', state: 'running', vars: { score: 0 }, log: [] };
+  const page = await fakePage((op, args) =>
+    op === 'rules_load' && args.script
+      ? { ok: false, error: { code: 'invalid', message: 'the script does not run: SyntaxError (line 2)' } }
+      : { ok: true, result: op === 'rules_list' ? { sets: [info], friend: [] } : info },
+  );
+  const { client } = await agent();
+  const args = {
+    name: 'game',
+    vars: { score: 0 },
+    rules: [{ when: { event: 'enter', id: 'goal' }, if: [{ var: 'score', op: '<', value: 3 }], do: [{ add: { score: 1 } }] }],
+  };
+  assert.deepEqual(JSON.parse((await call(client, 'rules_load', args)).text), info);
+  assert.deepEqual(page.frames.at(-1), { id: 1, op: 'rules_load', args });
+  assert.deepEqual(await call(client, 'rules_load', { name: 'game', script: 'let' }), {
+    isError: true,
+    text: 'invalid: the script does not run: SyntaxError (line 2)',
+  });
+  assert.deepEqual(JSON.parse((await call(client, 'rules_list')).text), { sets: [info], friend: [] });
+  assert.equal((await call(client, 'rules_unload', { name: 'game' })).isError, false);
+  assert.equal((await call(client, 'rules_load', { name: 'game', rules: [{ when: { evnt: 'x' }, do: [] }] })).isError, true);
+
+  // A script of the full 64 KiB fits, also when JSON makes two characters of each of its own.
+  const long = await api('rules_load', { body: { name: 'game', script: '\n'.repeat(65_536) } });
+  assert.equal(long.status, 400);
+  assert.equal(long.json.error.message, 'the script does not run: SyntaxError (line 2)');
 });

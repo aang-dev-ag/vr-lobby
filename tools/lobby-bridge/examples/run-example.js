@@ -18,7 +18,7 @@ try {
       // `file` is relative to the example.
       if (op === 'asset_put') await upload(join(dirname(file), args.file));
       else await api(op, args);
-      console.log(`  ${op} ${args.file ?? args.spec?.id ?? args.id ?? args.physics?.engine ?? ''}`);
+      console.log(`  ${op} ${args.file ?? args.spec?.id ?? args.id ?? args.physics?.engine ?? args.name ?? ''}`);
     }
   }
 } catch (err) {

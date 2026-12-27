@@ -534,3 +534,62 @@ describe('ops that take a while', () => {
     expect(store.size).toBe(0);
   });
 });
+
+describe('rule set ops', () => {
+  const INFO = { name: 'game', kind: 'table' as const, state: 'running' as const, vars: {}, log: [] };
+
+  /** Past what waits for a promise; the timers here are fake. */
+  const soon = async (): Promise<void> => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+
+  function linked(rules?: AgentLinkOptions['rules']) {
+    FakeSocket.all = [];
+    const { store } = fakeStore();
+    const link = createAgentLink({
+      store, rules, getPlayers: () => null, listEngines: () => [], onSay: () => undefined, onStatus: () => undefined, WebSocket: FakeSocket,
+    });
+    link.connect(URL_, 't');
+    const socket = FakeSocket.all[0];
+    socket.accept();
+    return { link, socket };
+  }
+
+  it('go to the host, and a script is answered when it runs or has failed', async () => {
+    let settle!: { yes: (v: typeof INFO) => void; no: (e: Error) => void };
+    const load = vi.fn((args: { script?: unknown }) =>
+      args.script ? new Promise<typeof INFO>((yes, no) => (settle = { yes, no })) : INFO,
+    );
+    const { link, socket } = linked({ load, unload: (name) => name === 'game', list: () => [INFO], friendSets: () => ['theirs'] });
+    socket.receive({ id: 1, op: 'rules_load', args: { name: 'game', rules: [] } });
+    socket.receive({ id: 2, op: 'rules_list', args: {} });
+    socket.receive({ id: 3, op: 'rules_unload', args: { name: 'game' } });
+    socket.receive({ id: 4, op: 'rules_unload', args: { name: 'nope' } });
+    expect(socket.sent).toEqual([
+      { id: 1, ok: true, result: INFO },
+      { id: 2, ok: true, result: { sets: [INFO], friend: ['theirs'] } },
+      { id: 3, ok: true, result: { unloaded: 'game' } },
+      { id: 4, ok: false, error: { code: 'not_found', message: expect.stringContaining('"nope"') } },
+    ]);
+    socket.sent = [];
+    socket.receive({ id: 5, op: 'rules_load', args: { name: 'game', script: 'x' } });
+    expect(socket.sent).toEqual([]);
+    settle.yes(INFO);
+    await soon();
+    socket.receive({ id: 6, op: 'rules_load', args: { name: 'game', script: 'x' } });
+    settle.no(new WorldError('invalid', 'the script does not run: SyntaxError'));
+    await soon();
+    expect(socket.sent).toEqual([
+      { id: 5, ok: true, result: INFO },
+      { id: 6, ok: false, error: { code: 'invalid', message: 'the script does not run: SyntaxError' } },
+    ]);
+    link.dispose();
+  });
+
+  it('are unknown to a page without a host', () => {
+    const { link, socket } = linked();
+    socket.receive({ id: 1, op: 'rules_list', args: {} });
+    expect(socket.sent).toMatchObject([{ id: 1, ok: false, error: { code: 'unknown_op' } }]);
+    link.dispose();
+  });
+});
