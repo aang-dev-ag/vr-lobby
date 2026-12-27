@@ -25,19 +25,46 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The bundle depends only on the commit pinned in the build script, so cache
+      # the finished files and skip the whole Rust/LLVM toolchain on a hit.
+      # Bump "v1" to force a rebuild (e.g. to pick up a newer stable Rust).
+      - name: Restore cached tailcat-rs WASM bundle
+        id: tailcat-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            web/public/tailcat/tailcat.js
+            web/public/tailcat/main.wasm
+            web/public/tailcat/main.wasm.gz
+          key: tailcat-wasm-v1-${{ hashFiles('scripts/build-tailcat-wasm.sh') }}
+
       - name: Install Rust with wasm32 target
+        if: steps.tailcat-cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
 
       - name: Install LLVM clang for ring's wasm32 build
+        if: steps.tailcat-cache.outputs.cache-hit != 'true'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang llvm
 
       - name: Build pinned tailcat-rs WASM bundle
+        if: steps.tailcat-cache.outputs.cache-hit != 'true'
         env:
           CC_wasm32_unknown_unknown: clang
           AR_wasm32_unknown_unknown: llvm-ar
         run: ./scripts/build-tailcat-wasm.sh
+
+      # Saved right away so a later failure or a cancelled run keeps the bundle.
+      - name: Save tailcat-rs WASM bundle to cache
+        if: steps.tailcat-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            web/public/tailcat/tailcat.js
+            web/public/tailcat/main.wasm
+            web/public/tailcat/main.wasm.gz
+          key: ${{ steps.tailcat-cache.outputs.cache-primary-key }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
