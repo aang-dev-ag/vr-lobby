@@ -43,6 +43,17 @@ it says otherwise, a point was read from the code.
   - three.js add-ons are excluded from the `three` chunk in `vite.config.ts`, or the GLTFLoader would be downloaded by
     everybody. After touching it, look for `modelLoader-*.js` in the build output.
   - WebGL ignores `flipY` for an `ImageBitmap`; it has to be turned over when it is made.
+- **Bridge started by the helper (`world/helperBridge.ts`), traps:**
+  - **`bridge` in `desktop-agent.ps1` had never been run when it was written (2026-12-27).** Before building on it, see whether
+    `tools/desktop-agent/TESTING-bridge.md` has been carried out.
+  - `quit` ends the bridge along with the helper. A tab whose agent was taken over by another tab therefore disconnects
+    without `quit`, or it would take the other tab's bridge away. The helper serves one page at a time; others wait.
+  - The page keeps the helper by a stored flag (`vr-lobby.ai.fromHelper`), not by whether the bridge answers: after a reload
+    the bridge does, and would vanish 2 minutes later with the helper.
+  - A bridge that runs but refuses the page must count as a failure, not as a reason to ask again: the helper answers at
+    once, so that would loop without a pause.
+  - The quoting of arguments exists twice: `ConvertTo-WinArgument` in the script and `tools/lobby-bridge/test/winArgument.js`.
+  - In Playwright, `vrlobby-helper://` can be caught by wrapping the `src` setter of `HTMLIFrameElement`.
 - **Worktrees for subagents started from an old `main` on 2026-12-27**, not from the branch being worked on. They had to be
   fast-forwarded by hand. In a new worktree, compare `git log -1` with the branch before the first edit (reported by the
   integrating session).

@@ -46,9 +46,42 @@ Leave out `--origin` when you use the local dev server (`pnpm dev` or `pnpm prev
 | `--stt-cmd "<command>"` | Program that writes down what you say to your agent. `{file}` stands for the recording ([speech](#speech)) |
 | `--stt-url <address>` | Server that does the same. Not together with `--stt-cmd` |
 | `--stt-model <name>` | Sent along to `--stt-url`, for servers that need it |
+| `--link-helper` | Windows: remember this command in the lobby helper, and exit. [Start it from the lobby page](#start-it-from-the-lobby-page) |
+| `--unlink-helper` | Forget it again |
+| `--helper-dir <dir>` | With those two: the helper's folder, if it is not `%LOCALAPPDATA%\VRLobbyHelper` |
+| `--from-helper <log>` | Used by the helper, not by you: stop when standard input closes, and write messages to this file, without the token |
 | `--help` | Print the options |
 
 The environment variable `LOBBY_STT_KEY` holds a key for `--stt-url`, if it needs one.
+
+## Start it from the lobby page
+
+> Built on 2026-12-27. Linking and the page were tested on Linux, with a stand-in for the helper. **The helper's part has not
+> been run on Windows yet** ([checklist](../desktop-agent/TESTING-bridge.md)).
+
+On Windows, with the lobby's [helper](../desktop-agent/README.md) installed (version 7 or later), run the bridge once with
+`--link-helper` and the options you want it to have:
+
+```powershell
+node bin/lobby-bridge.js --link-helper --origin https://<owner>.github.io/vr-lobby/
+```
+
+This writes the command into the helper's folder and exits. From then on, **Turn agent on** in the page starts the bridge
+without a window, pairs the page with it, and it stops when you turn the agent off or the helper stops. No pairing link is
+needed. What the helper does exactly, and what the page can and cannot do with it:
+[helper README](../desktop-agent/README.md#the-lobby-bridge-of-your-ai-agent).
+
+- The options are checked now, as the bridge would check them. Run the command again to change them, or after moving the
+  bridge or Node. A running bridge takes them up at its next start.
+- Relative paths in the options keep the meaning they have in the folder where you run this.
+- It prints the options it wrote. Check that quotes in `--stt-cmd` arrived: **Windows PowerShell drops double quotes inside
+  an argument**. Use single quotes there: `--stt-cmd "'C:\my programs\whisper-cli.exe' -m … -f {file}"`.
+- It cannot be combined with `--stdio`, `--pair` or `--new-token`, and needs a `--port` of 1024 or more.
+- `LOBBY_STT_KEY` is not written down. The bridge gets it from the helper only if it is set for your Windows user
+  (`setx`), not just in one window.
+- Its messages go to `%LOCALAPPDATA%\VRLobbyHelper\bridge.log`.
+- One bridge runs at a time. If one is running already, the page uses that and the helper leaves it alone. Agents join it over
+  HTTP, as below; an agent that starts a bridge of its own with `--stdio` would find the port taken.
 
 ## Add it to Claude Code
 
@@ -207,8 +240,10 @@ a call that was cancelled or whose agent was closed.
 
 - Listens on `127.0.0.1` only; nothing on your network can reach it.
 - **Pages** need both an allowed `Origin`, which a web page cannot forge, and the pairing token. An
-  origin has no path: other sites under the same `<owner>.github.io` have the same one, and only the
-  token keeps those out.
+  origin has no path: other sites under the same `<owner>.github.io` have the same one. **The token does not keep those out**
+  of a browser that is paired: they share the page's storage, where it is kept, and can ask the helper for it, if there is
+  one.
+- **Started by the helper**, the bridge has the same checks. The page can have it started and stopped, and is given the token.
 - **MCP agents** need no token: any program running on this PC can use `/mcp` while the bridge runs.
   `/api/` needs the token. Web pages can use neither, because requests with an `Origin` header are refused there.
 - Requests whose `Host` is not loopback are refused on all three, so a website cannot get in by pointing its

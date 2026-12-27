@@ -299,6 +299,13 @@ through the same `WorldStore` calls a scene interaction uses. One validator ther
 - One page at a time: a second one replaces the first, which must not reconnect by itself, or the two would
   fight for ever.
 
+**Started by the helper.** On Windows the player can link the bridge to the [desktop helper](../tools/desktop-agent/README.md#the-lobby-bridge-of-your-ai-agent)
+once, on the PC (`lobby-bridge --link-helper`). Turning the agent on then has the helper start the bridge, without a window,
+and hand the page its address and token, so nothing has to be copied. The helper is kept while such a bridge is in use, and the
+bridge ends with it: the helper holds the other end of the bridge's standard input, which closes however the helper ends.
+A pairing entered by hand comes first, and a bridge started by hand is never stopped. The decisions of the page are in
+`web/src/world/helperBridge.ts`. *Built on 2026-12-27; the helper's part has not been run on Windows yet.*
+
 **Requests.** What a player types or says goes to their own agent only, with their `peer_id`, the time, and, if known,
 what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. An adaptor that
 starts an agent turn by itself does not exist yet.
@@ -350,6 +357,7 @@ The friend is not told that a picture was taken. It shows what the player sees a
 | Web pages → bridge | `/page` needs an allowed `Origin` and the pairing token. `/mcp` and `/api/` refuse every request that has an `Origin`. A `Host` that is not loopback is refused everywhere (DNS rebinding) |
 | Local programs → bridge | `/api/` needs the pairing token. **`/mcp` needs nothing**: any program on the PC can use it while the bridge runs |
 | A link somebody else made → my page | A pairing is accepted only for an address on this computer, as whoever runs the bridge controls the room. The token is in the fragment, which browsers do not send to the server |
+| My page → helper → bridge | The page can say "start the linked bridge" or "stop it". What is started is in a file that only local programs write, and is checked before use; the page never learns it. The token goes only to a page the helper has accepted, which can already use the mouse. Not covered: other sites on the paired origin (the same `<owner>.github.io`), and whoever can publish the lobby's site, from which the helper updates itself. Both could already control the PC through the helper; they can now also start the bridge and speak to a listening agent |
 | Agent → player's PC | The bridge can read one kind of file: an asset by path, bounded as in §9. It writes only its token and temporary recordings, and starts only the transcriber the player named. It has no tool for the desktop or the page itself. What the agent can do *besides* is set by the agent's own permissions |
 | Agent's script → page | The sandbox of §8 and a check of every message. A script never crosses to the friend |
 | Room → agent | A screenshot goes to the agent, and with it to whoever runs the agent's model. Shared screens are blanked. The friend's avatar and name can be in it |
@@ -380,6 +388,7 @@ plain HTTP:
 |---|---|---|
 | Phases 1 and 2 | Pairing, a ball falling and resting at the same place on both pages, the live swap to `rapier`, drag and throw, a typed request, captions, a grab in emulated VR, reloads of either side, a live update with objects in flight. The bridge also with a real MCP SDK client and a fake page | |
 | Assets | Upload of a generated GLB, PNG and WAV; transfer to the other page, with exactly the files' bytes crossing and nothing before an entity needed them; model and texture in screenshots; the cache reused after a reload; a live update in mid-transfer; GPU memory back to its start after a clear | Models from real authoring tools; JPEG, WebP, MP3 and OGG in a browser; transparent textures; what a sound is like to hear |
+| Started by the helper | With a stand-in for the helper, written in Node, that starts the real bridge from a real link: paired without a link, an op, reload, live update, the helper restarting for an update, a crashed bridge, a second tab, off; nothing linked, an old helper, a wrong `--origin`, Node missing; no contact for a player who never used the helper | **The PowerShell helper itself, which has not been run at all**: [checklist](../tools/desktop-agent/TESTING-bridge.md). The browser's prompt for the helper's link |
 | Rule sets | A label changed by a table on both pages 54 to 152 ms after the `enter`, at frames of about 100 ms; a script's motion on both pages; an endless loop stopped after about 2.5 s; the Stop button; a live update. The sandbox as in §8 | Browsers other than Chromium |
 | Speech | With a stand-in for the transcriber: every hold arrived as a spoken request; an analyser on the friend's page read exactly 0 during each hold and normal levels before and after, for the button, the V key and the emulated VR button; muted; the 30 s limit; no recording left over | A real speech model; real controllers; tracked hands; touch; a `--stt-url` other than a local stub |
 | Screenshots | With a magenta test picture on both screens, no magenta pixel in any of the three views, in flat mode and emulated VR | Screens drawn as XR composition layers, except in a unit test, as the emulator has none; what a picture costs on a real GPU |

@@ -20,6 +20,35 @@ connects the page to your agent, and the **drawer** what the **AI Agent** button
 
 ### 1. Start the bridge
 
+On Windows there are two ways: let the lobby page start it, or start it yourself. Elsewhere, start it yourself.
+
+#### Link the bridge to the helper (Windows)
+
+> Recommended on Windows once it is confirmed there. **Built on 2026-12-27; the helper's part has not been run on
+> Windows yet.** If it does not work, the way below does not depend on it.
+
+You need the lobby's helper, the same as for clicking on a shared screen: on the lobby page, **Desktop Control → Download
+helper**, and run the file once. It has to be version 7 or later; the page offers the update if it is not. Then, once:
+
+```powershell
+cd tools/lobby-bridge
+npm ci
+node bin/lobby-bridge.js --link-helper --origin https://<owner>.github.io/vr-lobby/
+```
+
+Add the options for [speech](#set-up-transcription) here too, if you want it. To change anything, run it again.
+
+From then on, press **AI Agent → Turn agent on**. The browser may ask *Open VR Lobby Helper?*: allow it. The helper
+starts the bridge without a window and pairs the page, so **skip step 2** and connect your agent (step 3). The bridge stops when
+you turn the agent off, and about 2 minutes after you close the page.
+
+On later visits the agent is still on. A browser starts the helper only after a click, so that happens when you create or
+join a lobby.
+
+`node bin/lobby-bridge.js --unlink-helper` undoes it. More: [bridge README](../tools/lobby-bridge/README.md#start-it-from-the-lobby-page).
+
+#### Start it yourself
+
 ```sh
 cd tools/lobby-bridge
 npm ci
@@ -58,7 +87,13 @@ and the same `--origin` to see the pairing link, because Claude Code hides what 
 claude mcp add vr-lobby -- node /path/to/vr-lobby/tools/lobby-bridge/bin/lobby-bridge.js --stdio --origin https://<owner>.github.io/vr-lobby/
 ```
 
-Use the first form if more than one session or agent is to join. Any other MCP client: give it the Streamable
+Use the first form if more than one session or agent is to join, and always when the page starts the bridge.
+
+**Sessions that were open before the bridge.** With a bridge that comes and goes with your agent, a Claude Code session may be
+older than it. Such a session can use the bridge only once it runs. Reconnect it there with `/mcp`, or start a new session
+after turning the agent on. Whether Claude Code also reconnects by itself, and how soon, has not been tried here.
+
+ Any other MCP client: give it the Streamable
 HTTP address `http://127.0.0.1:47810/mcp` (no token), or the command above for stdio.
 
 Then tell the agent: *"Listen for my requests in the VR lobby and carry them out."* It has to be told, since
@@ -209,9 +244,17 @@ things again; stop those as well.
 | It says | Meaning |
 |---|---|
 | Not paired. Start the lobby bridge on this PC and open the link it prints, or paste it here. | The page has no token yet: step 2 |
+| Not paired. Turn the agent on, and the helper starts your lobby bridge if you have linked the two … | You use the helper. Turn the agent on, or pair by hand |
+| Starting the helper on this PC… If your browser asks, choose Open. | The browser asks before it opens the helper |
+| Waiting for the helper on this PC. … | It does not answer, and only a click can start it: create or join a lobby, or press **Start helper** under **Desktop Control** |
+| Starting the lobby bridge on this PC… | The helper is doing it. The first time can take some seconds |
+| The lobby bridge is running and paired. Connecting to it… | Almost there |
+| The helper has no lobby bridge to start. … | [Link it](#link-the-bridge-to-the-helper-windows), or start it yourself |
+| Your helper is too old to start the lobby bridge. … | Press **Update helper** beside it. The agent comes on by itself afterwards |
+| The helper could not provide the lobby bridge: … | The line says why. Often it helps to link again |
 | Off. Paired and ready: turn the agent on to let it into the room. | The page contacts nothing |
 | Connecting to the bridge on this PC… If your browser asks for local network access, allow it. | Waiting for one of the two |
-| Connected to the bridge, but no agent has joined it yet. … | The bridge is fine; no MCP client has joined it. Requests wait there, up to 50. A script on [plain HTTP](#plain-http) is not counted |
+| Connected to the bridge (that the helper started), but no agent has joined it yet. … | The bridge is fine; no MCP client has joined it. Requests wait there, up to 50. A script on [plain HTTP](#plain-http) is not counted |
 | Connected with *n* agents. Ask for something below. | Ready. An agent that crashed is still counted for up to about 5 minutes |
 | Wrong pairing token. Paste the link or token the bridge prints now; the page then connects by itself. | The page has given up until you do |
 | Bridge not reachable, still trying. … | No answer. The page keeps trying, at most 30 seconds apart |
@@ -220,7 +263,8 @@ things again; stop those as well.
 ### If it does not work
 
 A browser does not tell a page *why* a local connection failed. "Not reachable" can be any of the first three
-rows, and only **the bridge's window** tells them apart.
+rows, and only **the bridge's window** tells them apart. A bridge that the helper started has no window: read
+`%LOCALAPPDATA%\VRLobbyHelper\bridge.log` instead.
 
 | The bridge's window | Cause | What to do |
 |---|---|---|
@@ -237,7 +281,7 @@ and hang in the air, the world line shows why: the engine may still be loading, 
 
 ### Turning it off
 
-Press **Turn agent off**, or stop the bridge with Ctrl-C. What was built stays in the room until somebody clears
+Press **Turn agent off**, which also stops a bridge that the helper started, or stop your own with Ctrl-C. What was built stays in the room until somebody clears
 it. To take the bridge away from the agent: `claude mcp remove vr-lobby`.
 
 What an agent can reach, and what it cannot: [security model](AGENT-WORLD.md#12-security-model). In short, through the bridge
