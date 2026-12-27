@@ -24,5 +24,7 @@ fn main() {
     compile("shaders/mesh.vert", "vert", "mesh.vert.spv");
     compile("shaders/mesh.frag", "frag", "mesh.frag.spv");
     compile("shaders/punch.frag", "frag", "punch.frag.spv");
+    compile("shaders/sign.vert", "vert", "sign.vert.spv");
+    compile("shaders/sign.frag", "frag", "sign.frag.spv");
     compile("shaders/nv12_to_rgba.comp", "comp", "nv12_to_rgba.comp.spv");
 }

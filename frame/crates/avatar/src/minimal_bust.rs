@@ -51,6 +51,7 @@ pub fn push_hand_primitives(
             rotation: wrist_rot.to_array(),
             scale: [0.076, 0.044, 0.11], // diameter matching Three.js r=1 scale (0.038,0.022,0.055)
             color,
+            emissive: [0.0; 4],
             alpha_blend: false,
         });
         return;
@@ -76,6 +77,7 @@ pub fn push_hand_primitives(
             rotation: [0.0, 0.0, 0.0, 1.0],
             scale: [d, d, d],
             color,
+            emissive: [0.0; 4],
             alpha_blend: false,
         });
     }
@@ -98,6 +100,7 @@ pub fn push_hand_primitives(
             rotation: rot.to_array(),
             scale: [BONE_RADIUS_M * 2.0, len.max(1e-5), BONE_RADIUS_M * 2.0],
             color,
+            emissive: [0.0; 4],
             alpha_blend: false,
         });
     }
@@ -151,6 +154,7 @@ impl MinimalVoxelBustRenderer {
             rotation: (head_rot * local_rot).to_array(),
             scale: size.to_array(),
             color,
+            emissive: [0.0; 4],
             alpha_blend: false,
         });
     }
@@ -278,6 +282,7 @@ impl AvatarRenderer for MinimalVoxelBustRenderer {
             rotation: body_rot.to_array(),
             scale: [0.22, 0.016, 0.016],
             color: badge_col,
+            emissive: [0.0; 4],
             alpha_blend: true,
         });
 
@@ -293,6 +298,7 @@ impl AvatarRenderer for MinimalVoxelBustRenderer {
                 rotation: body_rot.to_array(),
                 scale: size.to_array(),
                 color,
+                emissive: [0.0; 4],
                 alpha_blend: true,
             });
         }

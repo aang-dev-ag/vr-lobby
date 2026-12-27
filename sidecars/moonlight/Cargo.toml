@@ -1,0 +1,26 @@
+[workspace]
+
+[package]
+name = "vr-lobby-moonlight"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Standalone GPLv3 Moonlight/Sunshine receiver sidecar for vr-lobby"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+libc = "0.2"
+moonlight-common = { git = "https://github.com/MrCreativ3001/moonlight-common-rust", rev = "985997ced6c057b5a6ebfd9b1e25c98a25316a25", default-features = false, features = ["tokio", "crypto-rustcrypto", "crypto-rustcrypto-ring"] }
+pem = "4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

@@ -406,8 +406,26 @@ impl Encoder {
         self.set_ctrl("force_key_frame", CID_FORCE_KEY_FRAME, 1)
     }
 
+    pub fn set_bitrate(&self, bitrate: u32) -> Result<()> {
+        let clamped = bitrate.clamp(500_000, 10_000_000);
+        let ok_avg = self.set_ctrl("video_bitrate", CID_BITRATE, clamped as i32);
+        let _ = self.set_ctrl("video_peak_bitrate", CID_BITRATE_PEAK, peak_bitrate(clamped) as i32);
+        if !ok_avg {
+            bail!("encoder refused video_bitrate={clamped}");
+        }
+        Ok(())
+    }
+
     pub fn layout(&self) -> Nv12Layout {
         self.layout
+    }
+
+    pub fn width(&self) -> u32 {
+        self.layout.width
+    }
+
+    pub fn height(&self) -> u32 {
+        self.layout.height
     }
 
     pub fn free_slot(&mut self) -> Result<Option<usize>> {

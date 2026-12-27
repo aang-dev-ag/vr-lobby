@@ -48,10 +48,13 @@ pub struct VideoLayer {
 
     swapchain: Option<xr::Swapchain<xr::Vulkan>>,
     images: Vec<vk::Image>,
-    image_views: Vec<vk::ImageView>,
+    scratch_img: vk::Image,
+    scratch_mem: vk::DeviceMemory,
+    scratch_view: vk::ImageView,
     width: u32,
     height: u32,
     active: bool,
+    uploaded_frames: u64,
 
     set_layout: vk::DescriptorSetLayout,
     pipe_layout: vk::PipelineLayout,
@@ -172,10 +175,13 @@ impl VideoLayer {
             decode_thread: Some(decode_thread),
             swapchain: None,
             images: Vec::new(),
-            image_views: Vec::new(),
+            scratch_img: vk::Image::null(),
+            scratch_mem: vk::DeviceMemory::null(),
+            scratch_view: vk::ImageView::null(),
             width: 0,
             height: 0,
             active: false,
+            uploaded_frames: 0,
             set_layout,
             pipe_layout,
             pipeline,
@@ -212,6 +218,10 @@ impl VideoLayer {
         (self.width, self.height)
     }
 
+    pub fn uploaded_frames(&self) -> u64 {
+        self.uploaded_frames
+    }
+
     /// Uploads the newest decoded DMA-BUF frame into the OpenXR quad swapchain if available.
     pub fn poll_and_upload(&mut self, xr_ctx: &XrContext) -> Result<()> {
         let mut latest: Option<DecodedUpload> = None;
@@ -228,38 +238,88 @@ impl VideoLayer {
         res
     }
 
+    fn destroy_scratch(&mut self, device: &ash::Device) {
+        unsafe {
+            if self.scratch_view != vk::ImageView::null() {
+                device.destroy_image_view(self.scratch_view, None);
+                self.scratch_view = vk::ImageView::null();
+            }
+            if self.scratch_img != vk::Image::null() {
+                device.destroy_image(self.scratch_img, None);
+                self.scratch_img = vk::Image::null();
+            }
+            if self.scratch_mem != vk::DeviceMemory::null() {
+                device.free_memory(self.scratch_mem, None);
+                self.scratch_mem = vk::DeviceMemory::null();
+            }
+        }
+    }
+
     fn ensure_swapchain(&mut self, xr_ctx: &XrContext, w: u32, h: u32) -> Result<()> {
         if self.swapchain.is_some() && self.width == w && self.height == h {
             return Ok(());
         }
-        for v in self.image_views.drain(..) {
-            unsafe { xr_ctx.vk_device.destroy_image_view(v, None) };
-        }
+        let d = &xr_ctx.vk_device;
+        self.destroy_scratch(d);
         self.swapchain = None;
         self.images.clear();
+
         let (sc, imgs) = xr_ctx.create_quad_swapchain(w, h)?;
-        let views = imgs
-            .iter()
-            .map(|&img| unsafe {
-                xr_ctx.vk_device.create_image_view(
-                    &vk::ImageViewCreateInfo::default()
-                        .image(img)
-                        .view_type(vk::ImageViewType::TYPE_2D)
-                        .format(vk::Format::R8G8B8A8_UNORM)
-                        .subresource_range(vk::ImageSubresourceRange {
-                            aspect_mask: vk::ImageAspectFlags::COLOR,
-                            base_mip_level: 0,
-                            level_count: 1,
-                            base_array_layer: 0,
-                            layer_count: 1,
-                        }),
-                    None,
-                )
-            })
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let scratch_img = unsafe {
+            d.create_image(
+                &vk::ImageCreateInfo::default()
+                    .image_type(vk::ImageType::TYPE_2D)
+                    .format(vk::Format::R8G8B8A8_UNORM)
+                    .extent(vk::Extent3D {
+                        width: w,
+                        height: h,
+                        depth: 1,
+                    })
+                    .mip_levels(1)
+                    .array_layers(1)
+                    .samples(vk::SampleCountFlags::TYPE_1)
+                    .tiling(vk::ImageTiling::OPTIMAL)
+                    .usage(vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::TRANSFER_SRC)
+                    .sharing_mode(vk::SharingMode::EXCLUSIVE)
+                    .initial_layout(vk::ImageLayout::UNDEFINED),
+                None,
+            )?
+        };
+        let req = unsafe { d.get_image_memory_requirements(scratch_img) };
+        let mem_type = xr_ctx
+            .find_memory_type(req.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL)
+            .or_else(|| xr_ctx.find_memory_type(req.memory_type_bits, vk::MemoryPropertyFlags::empty()))
+            .context("no memory type for video scratch image")?;
+        let scratch_mem = unsafe {
+            d.allocate_memory(
+                &vk::MemoryAllocateInfo::default()
+                    .allocation_size(req.size)
+                    .memory_type_index(mem_type),
+                None,
+            )?
+        };
+        unsafe { d.bind_image_memory(scratch_img, scratch_mem, 0)? };
+        let scratch_view = unsafe {
+            d.create_image_view(
+                &vk::ImageViewCreateInfo::default()
+                    .image(scratch_img)
+                    .view_type(vk::ImageViewType::TYPE_2D)
+                    .format(vk::Format::R8G8B8A8_UNORM)
+                    .subresource_range(vk::ImageSubresourceRange {
+                        aspect_mask: vk::ImageAspectFlags::COLOR,
+                        base_mip_level: 0,
+                        level_count: 1,
+                        base_array_layer: 0,
+                        layer_count: 1,
+                    }),
+                None,
+            )?
+        };
         self.swapchain = Some(sc);
         self.images = imgs;
-        self.image_views = views;
+        self.scratch_img = scratch_img;
+        self.scratch_mem = scratch_mem;
+        self.scratch_view = scratch_view;
         self.width = w;
         self.height = h;
         Ok(())
@@ -273,7 +333,8 @@ impl VideoLayer {
         let sc = self.swapchain.as_mut().unwrap();
         let idx = XrContext::acquire_swapchain_index(sc)? as usize;
         let dst_img = self.images[idx];
-        let dst_view = self.image_views[idx];
+        let scratch_img = self.scratch_img;
+        let scratch_view = self.scratch_view;
 
         let d = &xr_ctx.vk_device;
         let dup_fd = unsafe { libc::fcntl(up.dmabuf_fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
@@ -335,7 +396,7 @@ impl VideoLayer {
             .offset(0)
             .range(up.geom.size as u64)];
         let i_info = [vk::DescriptorImageInfo::default()
-            .image_view(dst_view)
+            .image_view(scratch_view)
             .image_layout(vk::ImageLayout::GENERAL)];
         unsafe {
             d.update_descriptor_sets(
@@ -371,7 +432,7 @@ impl VideoLayer {
                 .new_layout(vk::ImageLayout::GENERAL)
                 .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
-                .image(dst_img)
+                .image(scratch_img)
                 .subresource_range(subrange)
                 .src_access_mask(vk::AccessFlags::empty())
                 .dst_access_mask(vk::AccessFlags::SHADER_WRITE)];
@@ -402,7 +463,7 @@ impl VideoLayer {
                 crop_h: up.geom.crop_h,
                 y_stride: up.geom.y_stride,
                 uv_offset: up.geom.uv_offset,
-                srgb_out: 1, // UNORM OpenXR swapchain expects sRGB-encoded bytes.
+                srgb_out: 1, // Bitwise copy into R8G8B8A8_SRGB swapchain expects sRGB-encoded bytes.
             };
             d.cmd_push_constants(
                 self.cmd_buf,
@@ -420,18 +481,71 @@ impl VideoLayer {
                 up.geom.crop_h.div_ceil(16),
                 1,
             );
+            let to_copy = [
+                vk::ImageMemoryBarrier::default()
+                    .old_layout(vk::ImageLayout::GENERAL)
+                    .new_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+                    .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                    .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                    .image(scratch_img)
+                    .subresource_range(subrange)
+                    .src_access_mask(vk::AccessFlags::SHADER_WRITE)
+                    .dst_access_mask(vk::AccessFlags::TRANSFER_READ),
+                vk::ImageMemoryBarrier::default()
+                    .old_layout(vk::ImageLayout::UNDEFINED)
+                    .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+                    .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                    .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                    .image(dst_img)
+                    .subresource_range(subrange)
+                    .src_access_mask(vk::AccessFlags::empty())
+                    .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE),
+            ];
+            d.cmd_pipeline_barrier(
+                self.cmd_buf,
+                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &to_copy,
+            );
+            let sublayers = vk::ImageSubresourceLayers {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                mip_level: 0,
+                base_array_layer: 0,
+                layer_count: 1,
+            };
+            d.cmd_copy_image(
+                self.cmd_buf,
+                scratch_img,
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                dst_img,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                &[vk::ImageCopy {
+                    src_subresource: sublayers,
+                    src_offset: vk::Offset3D::default(),
+                    dst_subresource: sublayers,
+                    dst_offset: vk::Offset3D::default(),
+                    extent: vk::Extent3D {
+                        width: up.geom.crop_w,
+                        height: up.geom.crop_h,
+                        depth: 1,
+                    },
+                }],
+            );
             let to_read = [vk::ImageMemoryBarrier::default()
-                .old_layout(vk::ImageLayout::GENERAL)
+                .old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
                 .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
                 .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
                 .image(dst_img)
                 .subresource_range(subrange)
-                .src_access_mask(vk::AccessFlags::SHADER_WRITE)
+                .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
                 .dst_access_mask(vk::AccessFlags::SHADER_READ)];
             d.cmd_pipeline_barrier(
                 self.cmd_buf,
-                vk::PipelineStageFlags::COMPUTE_SHADER,
+                vk::PipelineStageFlags::TRANSFER,
                 vk::PipelineStageFlags::FRAGMENT_SHADER,
                 vk::DependencyFlags::empty(),
                 &[],
@@ -452,6 +566,7 @@ impl VideoLayer {
         }
         sc.release_image()?;
         self.active = true;
+        self.uploaded_frames += 1;
         Ok(())
     }
 
@@ -462,10 +577,8 @@ impl VideoLayer {
         if let Some(t) = self.decode_thread.take() {
             let _ = t.join();
         }
+        self.destroy_scratch(device);
         unsafe {
-            for v in self.image_views.drain(..) {
-                device.destroy_image_view(v, None);
-            }
             self.swapchain = None;
             self.images.clear();
             device.destroy_fence(self.fence, None);

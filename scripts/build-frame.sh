@@ -9,11 +9,16 @@ IMAGE="${VR_LOBBY_FRAME_IMAGE:-vr-lobby-frame-dev:latest}"
 CMD="${1:-build}"
 
 run_in_container() {
+  local workdir="/src/frame"
+  if [[ "${1:-}" == "--workdir" ]]; then
+    workdir="$2"
+    shift 2
+  fi
   docker run --rm \
     -v "${REPO_ROOT}:/src" \
     -v vr-lobby-cargo-registry:/root/.cargo/registry \
     -v vr-lobby-cargo-git:/root/.cargo/git \
-    -w /src/frame \
+    -w "${workdir}" \
     "${IMAGE}" \
     "$@"
 }
@@ -39,12 +44,27 @@ case "${CMD}" in
     done
     ls -lh "${REPO_ROOT}/frame/dist/"
     ;;
+  sidecar-test)
+    shift || true
+    run_in_container --workdir /src/sidecars/moonlight cargo test "$@"
+    ;;
+  sidecar-clippy)
+    shift || true
+    run_in_container --workdir /src/sidecars/moonlight cargo clippy --all-targets -- -D warnings "$@"
+    ;;
+  sidecar-build)
+    shift || true
+    run_in_container --workdir /src/sidecars/moonlight cargo build --release "$@"
+    mkdir -p "${REPO_ROOT}/frame/dist"
+    cp "${REPO_ROOT}/sidecars/moonlight/target/release/vr-lobby-moonlight" "${REPO_ROOT}/frame/dist/vr-lobby-moonlight"
+    ls -lh "${REPO_ROOT}/frame/dist/vr-lobby-moonlight"
+    ;;
   exec)
     shift
     run_in_container "$@"
     ;;
   *)
-    echo "Usage: $0 {test|clippy|build|exec <cmd...>}" >&2
+    echo "Usage: $0 {test|clippy|build|sidecar-test|sidecar-clippy|sidecar-build|exec <cmd...>}" >&2
     exit 1
     ;;
 esac

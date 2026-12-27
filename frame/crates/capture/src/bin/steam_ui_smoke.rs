@@ -60,6 +60,8 @@ struct Args {
     profile: ProfileArg,
     #[arg(long, default_value = "/tmp/vr-lobby-m05")]
     out_dir: PathBuf,
+    #[arg(long)]
+    sample_luma: bool,
 }
 
 #[derive(Default)]
@@ -237,7 +239,7 @@ fn run_overlay_path(vr: &OpenVr, args: &Args) -> Result<()> {
         )?;
         ov.release();
         stats.gpu_ms.push(dt.as_secs_f64() * 1000.0);
-        if idx == 0 {
+        if idx == 0 && args.sample_luma {
             stats.frame0_luma = Some(gpu.sample_nv12_target_stats(slot)?);
         }
         if idx == force_at {
@@ -319,7 +321,7 @@ fn run_dri3_path(overlay_handle: Option<u64>, args: &Args) -> Result<()> {
         };
         let dt = gpu.convert_dri3_dmabuf(dmabuf, slot)?;
         stats.gpu_ms.push(dt.as_secs_f64() * 1000.0);
-        if idx == 0 {
+        if idx == 0 && args.sample_luma {
             stats.frame0_luma = Some(gpu.sample_nv12_target_stats(slot)?);
         }
         if idx == force_at {

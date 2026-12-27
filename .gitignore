@@ -12,6 +12,8 @@ build/
 .build/
 obj/
 .venv/
+__pycache__/
+*.pyc
 *.dmg
 .godot/
 export_presets.cfg

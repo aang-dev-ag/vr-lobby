@@ -52,7 +52,7 @@ pub const GAME_ART_MAX_B64_LENGTH: usize = 40_000;
 
 /// Matches JavaScript `Math.round(x)` (`floor(x + 0.5)`) for exact wire parity.
 #[inline]
-fn js_round(x: f64) -> f64 {
+pub(crate) fn js_round(x: f64) -> f64 {
     (x + 0.5).floor()
 }
 
@@ -292,6 +292,71 @@ pub enum ControlMessage {
         tool: RoomToolKind,
         on: bool,
     },
+}
+
+/// Forward-compatible parse result for messages on the `"control"` DataChannel.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ParsedControl {
+    Message(ControlMessage),
+    UnknownRoomTool {
+        peer_id: u8,
+        tool: String,
+        on: bool,
+    },
+    UnknownType {
+        msg_type: String,
+    },
+}
+
+const KNOWN_CONTROL_TYPES: &[&str] = &[
+    "peer_info",
+    "layout_change",
+    "backdrop_change",
+    "screen_state",
+    "screen_limits",
+    "voice_state",
+    "pointer",
+    "rtc_signal",
+    "game_library",
+    "game_art",
+    "cartridge",
+    "room_tool",
+];
+
+pub fn parse_control_message(text: &str) -> Result<ParsedControl> {
+    let val: serde_json::Value = serde_json::from_str(text).context("parsing control JSON")?;
+    let Some(obj) = val.as_object() else {
+        bail!("control message must be a JSON object");
+    };
+    let Some(msg_type) = obj.get("type").and_then(|v| v.as_str()) else {
+        bail!("control message missing string 'type'");
+    };
+    if !KNOWN_CONTROL_TYPES.contains(&msg_type) {
+        return Ok(ParsedControl::UnknownType {
+            msg_type: msg_type.to_string(),
+        });
+    }
+    if msg_type == "room_tool" {
+        if let Ok(msg) = serde_json::from_value::<ControlMessage>(val.clone()) {
+            return Ok(ParsedControl::Message(msg));
+        }
+        if let (Some(peer_id), Some(tool), Some(on)) = (
+            obj.get("peer_id").and_then(|v| v.as_u64()).filter(|&n| n <= 255),
+            obj.get("tool").and_then(|v| v.as_str()).filter(|s| !s.is_empty()),
+            obj.get("on").and_then(|v| v.as_bool()),
+        ) {
+            if tool != "game_table" {
+                return Ok(ParsedControl::UnknownRoomTool {
+                    peer_id: peer_id as u8,
+                    tool: tool.to_string(),
+                    on,
+                });
+            }
+        }
+    }
+    let msg: ControlMessage =
+        serde_json::from_value(val).context("deserializing known control message")?;
+    Ok(ParsedControl::Message(msg))
 }
 
 #[derive(Clone, Debug, PartialEq)]

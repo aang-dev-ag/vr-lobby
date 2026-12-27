@@ -12,6 +12,7 @@ use glam::{Mat4, Quat, Vec3};
 use vr_lobby_avatar::{PrimitiveKind, RenderPrimitive};
 
 use crate::backdrops::{BackdropDef, DEFAULT_BACKDROP_ID, find_backdrop};
+use crate::ui_text::{ATLAS_BYTES, ATLAS_HEIGHT, ATLAS_WIDTH, SignQuad};
 
 const SKY_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sky.vert.spv"));
 const SKY_VOID_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sky_void.frag.spv"));
@@ -23,9 +24,12 @@ const FLOOR_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/floor.fr
 const MESH_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mesh.vert.spv"));
 const MESH_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mesh.frag.spv"));
 const PUNCH_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/punch.frag.spv"));
+const SIGN_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sign.vert.spv"));
+const SIGN_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sign.frag.spv"));
 
 const CUBE_SIZE: u32 = 1024;
 const MSAA_SAMPLES: vk::SampleCountFlags = vk::SampleCountFlags::TYPE_4;
+const FRAMES_IN_FLIGHT: usize = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -66,6 +70,15 @@ struct MeshPc {
     mvp: [[[f32; 4]; 4]; 2],
     model: [[f32; 4]; 4],
     color: [f32; 4],
+    emissive: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct SignPc {
+    mvp: [[[f32; 4]; 4]; 2],
+    uv_rect: [f32; 4],
+    tint: [f32; 4],
 }
 
 struct MeshRange {
@@ -93,8 +106,11 @@ pub struct VkRenderer {
     framebuffers: Vec<vk::Framebuffer>,
 
     cmd_pool: vk::CommandPool,
-    cmd_buf: vk::CommandBuffer,
-    fence: vk::Fence,
+    frame_cmd_bufs: [vk::CommandBuffer; FRAMES_IN_FLIGHT],
+    frame_fences: [vk::Fence; FRAMES_IN_FLIGHT],
+    frame_slot: usize,
+    aux_cmd_buf: vk::CommandBuffer,
+    aux_fence: vk::Fence,
 
     // Baked cubemap
     bake_rp: vk::RenderPass,
@@ -122,12 +138,24 @@ pub struct VkRenderer {
     mesh_alpha_pipe: vk::Pipeline,
     punch_pipe: vk::Pipeline,
 
+    // Sign atlas (VR fallback notice board & floating cards)
+    sign_layout: vk::PipelineLayout,
+    sign_pipe: vk::Pipeline,
+    sign_img: vk::Image,
+    sign_mem: vk::DeviceMemory,
+    sign_view: vk::ImageView,
+    sign_sampler: vk::Sampler,
+    sign_set: vk::DescriptorSet,
+    sign_stage_buf: vk::Buffer,
+    sign_stage_mem: vk::DeviceMemory,
+
     // Shared unit geometry VBO
     vbo: vk::Buffer,
     vbo_mem: vk::DeviceMemory,
     box_range: MeshRange,
     sphere_range: MeshRange,
     cyl_range: MeshRange,
+    cone_range: MeshRange,
     quad_range: MeshRange,
 
     current_backdrop: &'static BackdropDef,
@@ -146,7 +174,7 @@ fn push_tri(verts: &mut Vec<Vertex>, a: Vec3, b: Vec3, c: Vec3, n: Vec3) {
     verts.push(Vertex { pos: c.to_array(), normal: n.to_array() });
 }
 
-fn build_unit_geometry() -> (Vec<Vertex>, MeshRange, MeshRange, MeshRange, MeshRange) {
+fn build_unit_geometry() -> (Vec<Vertex>, MeshRange, MeshRange, MeshRange, MeshRange, MeshRange) {
     let mut verts = Vec::with_capacity(2048);
 
     // 1. Unit box [-0.5, +0.5]
@@ -231,7 +259,26 @@ fn build_unit_geometry() -> (Vec<Vertex>, MeshRange, MeshRange, MeshRange, MeshR
         vertex_count: verts.len() as u32 - cyl_start,
     };
 
-    // 4. Unit quad facing +Z ([-0.5,+0.5])
+    // 4. Unit cone (diameter 1.0, height 1.0 along +Y, apex at +0.5)
+    let cone_start = verts.len() as u32;
+    let cone_segs = 12;
+    let apex = Vec3::new(0.0, 0.5, 0.0);
+    let base_center = Vec3::new(0.0, -0.5, 0.0);
+    for j in 0..cone_segs {
+        let a0 = 2.0 * std::f32::consts::PI * (j as f32 / cone_segs as f32);
+        let a1 = 2.0 * std::f32::consts::PI * ((j + 1) as f32 / cone_segs as f32);
+        let p0 = Vec3::new(a0.cos() * 0.5, -0.5, a0.sin() * 0.5);
+        let p1 = Vec3::new(a1.cos() * 0.5, -0.5, a1.sin() * 0.5);
+        let n_mid = ((p1 - apex).cross(p0 - apex)).normalize();
+        push_tri(&mut verts, p0, p1, apex, n_mid);
+        push_tri(&mut verts, base_center, p1, p0, Vec3::NEG_Y);
+    }
+    let cone_range = MeshRange {
+        first_vertex: cone_start,
+        vertex_count: verts.len() as u32 - cone_start,
+    };
+
+    // 5. Unit quad facing +Z ([-0.5,+0.5])
     let quad_start = verts.len() as u32;
     let qn = Vec3::Z;
     push_tri(&mut verts, Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0), qn);
@@ -241,7 +288,7 @@ fn build_unit_geometry() -> (Vec<Vertex>, MeshRange, MeshRange, MeshRange, MeshR
         vertex_count: verts.len() as u32 - quad_start,
     };
 
-    (verts, box_range, sphere_range, cyl_range, quad_range)
+    (verts, box_range, sphere_range, cyl_range, cone_range, quad_range)
 }
 
 impl VkRenderer {
@@ -336,9 +383,31 @@ impl VkRenderer {
             subpass = subpass.push_next(&mut ds_resolve);
         }
         let subpasses = [subpass];
+        let dependencies = [vk::SubpassDependency2::default()
+            .src_subpass(vk::SUBPASS_EXTERNAL)
+            .dst_subpass(0)
+            .src_stage_mask(
+                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT
+                    | vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS
+                    | vk::PipelineStageFlags::LATE_FRAGMENT_TESTS,
+            )
+            .dst_stage_mask(
+                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT
+                    | vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS
+                    | vk::PipelineStageFlags::LATE_FRAGMENT_TESTS,
+            )
+            .src_access_mask(
+                vk::AccessFlags::COLOR_ATTACHMENT_WRITE
+                    | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE,
+            )
+            .dst_access_mask(
+                vk::AccessFlags::COLOR_ATTACHMENT_WRITE
+                    | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE,
+            )];
         let rp_ci = vk::RenderPassCreateInfo2::default()
             .attachments(&attachments)
             .subpasses(&subpasses)
+            .dependencies(&dependencies)
             .correlated_view_masks(&view_mask);
         let render_pass = unsafe { device.create_render_pass2(&rp_ci, None) }
             .context("creating multiview 4x MSAA render pass")?;
@@ -476,15 +545,33 @@ impl VkRenderer {
                 None,
             )?
         };
-        let cmd_buf = unsafe {
+        let cmd_bufs = unsafe {
             device.allocate_command_buffers(
                 &vk::CommandBufferAllocateInfo::default()
                     .command_pool(cmd_pool)
                     .level(vk::CommandBufferLevel::PRIMARY)
-                    .command_buffer_count(1),
-            )?[0]
+                    .command_buffer_count((FRAMES_IN_FLIGHT + 1) as u32),
+            )?
         };
-        let fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None)? };
+        let frame_cmd_bufs: [vk::CommandBuffer; FRAMES_IN_FLIGHT] = cmd_bufs[..FRAMES_IN_FLIGHT]
+            .try_into()
+            .expect("frame command buffer count");
+        let aux_cmd_buf = cmd_bufs[FRAMES_IN_FLIGHT];
+        let frame_fences = [
+            unsafe {
+                device.create_fence(
+                    &vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED),
+                    None,
+                )?
+            },
+            unsafe {
+                device.create_fence(
+                    &vk::FenceCreateInfo::default().flags(vk::FenceCreateFlags::SIGNALED),
+                    None,
+                )?
+            },
+        ];
+        let aux_fence = unsafe { device.create_fence(&vk::FenceCreateInfo::default(), None)? };
 
         // Cubemap baker setup (1024x1024 RGBA8_SRGB, 6 faces).
         let cube_img = unsafe {
@@ -614,11 +701,11 @@ impl VkRenderer {
         };
         let pool_sizes = [vk::DescriptorPoolSize::default()
             .ty(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-            .descriptor_count(1)];
+            .descriptor_count(2)];
         let cube_desc_pool = unsafe {
             device.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::default()
-                    .max_sets(1)
+                    .max_sets(2)
                     .pool_sizes(&pool_sizes),
                 None,
             )?
@@ -829,8 +916,145 @@ impl VkRenderer {
             device.destroy_shader_module(punch_frag, None);
         }
 
+        // Sign atlas image, staging buffer, descriptor set, and pipeline.
+        let sign_img = unsafe {
+            device.create_image(
+                &vk::ImageCreateInfo::default()
+                    .image_type(vk::ImageType::TYPE_2D)
+                    .format(vk::Format::R8G8B8A8_SRGB)
+                    .extent(vk::Extent3D {
+                        width: ATLAS_WIDTH as u32,
+                        height: ATLAS_HEIGHT as u32,
+                        depth: 1,
+                    })
+                    .mip_levels(1)
+                    .array_layers(1)
+                    .samples(vk::SampleCountFlags::TYPE_1)
+                    .tiling(vk::ImageTiling::OPTIMAL)
+                    .usage(vk::ImageUsageFlags::TRANSFER_DST | vk::ImageUsageFlags::SAMPLED),
+                None,
+            )?
+        };
+        let sign_req = unsafe { device.get_image_memory_requirements(sign_img) };
+        let sign_mt = find_mem(sign_req.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL)
+            .context("no device-local memory for sign atlas")?;
+        let sign_mem = unsafe {
+            device.allocate_memory(
+                &vk::MemoryAllocateInfo::default()
+                    .allocation_size(sign_req.size)
+                    .memory_type_index(sign_mt),
+                None,
+            )?
+        };
+        unsafe { device.bind_image_memory(sign_img, sign_mem, 0)? };
+        let sign_view = unsafe {
+            device.create_image_view(
+                &vk::ImageViewCreateInfo::default()
+                    .image(sign_img)
+                    .view_type(vk::ImageViewType::TYPE_2D)
+                    .format(vk::Format::R8G8B8A8_SRGB)
+                    .subresource_range(vk::ImageSubresourceRange {
+                        aspect_mask: vk::ImageAspectFlags::COLOR,
+                        base_mip_level: 0,
+                        level_count: 1,
+                        base_array_layer: 0,
+                        layer_count: 1,
+                    }),
+                None,
+            )?
+        };
+        let sign_sampler = unsafe {
+            device.create_sampler(
+                &vk::SamplerCreateInfo::default()
+                    .mag_filter(vk::Filter::LINEAR)
+                    .min_filter(vk::Filter::LINEAR)
+                    .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                    .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                    .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE),
+                None,
+            )?
+        };
+        let sign_stage_buf = unsafe {
+            device.create_buffer(
+                &vk::BufferCreateInfo::default()
+                    .size(ATLAS_BYTES as vk::DeviceSize)
+                    .usage(vk::BufferUsageFlags::TRANSFER_SRC),
+                None,
+            )?
+        };
+        let st_req = unsafe { device.get_buffer_memory_requirements(sign_stage_buf) };
+        let st_mt = find_mem(
+            st_req.memory_type_bits,
+            vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
+        )
+        .context("no host-visible memory for sign staging buffer")?;
+        let sign_stage_mem = unsafe {
+            device.allocate_memory(
+                &vk::MemoryAllocateInfo::default()
+                    .allocation_size(st_req.size)
+                    .memory_type_index(st_mt),
+                None,
+            )?
+        };
+        unsafe { device.bind_buffer_memory(sign_stage_buf, sign_stage_mem, 0)? };
+
+        let sign_set = unsafe {
+            device.allocate_descriptor_sets(
+                &vk::DescriptorSetAllocateInfo::default()
+                    .descriptor_pool(cube_desc_pool)
+                    .set_layouts(&[cube_set_layout]),
+            )?[0]
+        };
+        let sign_img_info = [vk::DescriptorImageInfo::default()
+            .sampler(sign_sampler)
+            .image_view(sign_view)
+            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+        unsafe {
+            device.update_descriptor_sets(
+                &[vk::WriteDescriptorSet::default()
+                    .dst_set(sign_set)
+                    .dst_binding(0)
+                    .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+                    .image_info(&sign_img_info)],
+                &[],
+            );
+        }
+        let sign_pc_range = [vk::PushConstantRange::default()
+            .stage_flags(vk::ShaderStageFlags::VERTEX)
+            .size(std::mem::size_of::<SignPc>() as u32)];
+        let sign_layout = unsafe {
+            device.create_pipeline_layout(
+                &vk::PipelineLayoutCreateInfo::default()
+                    .set_layouts(&[cube_set_layout])
+                    .push_constant_ranges(&sign_pc_range),
+                None,
+            )?
+        };
+        let sign_vert = load_shader(&device, SIGN_VERT_SPV)?;
+        let sign_frag = load_shader(&device, SIGN_FRAG_SPV)?;
+        let sign_pipe = Self::create_simple_pipeline(
+            &device,
+            sign_layout,
+            render_pass,
+            sign_vert,
+            sign_frag,
+            width,
+            height,
+            MSAA_SAMPLES,
+            false,
+            true,
+            false,
+            vk::CompareOp::LESS_OR_EQUAL,
+            true,
+            false,
+        )?;
+        unsafe {
+            device.destroy_shader_module(sign_vert, None);
+            device.destroy_shader_module(sign_frag, None);
+        }
+
         // Upload shared unit geometry VBO.
-        let (verts, box_range, sphere_range, cyl_range, quad_range) = build_unit_geometry();
+        let (verts, box_range, sphere_range, cyl_range, cone_range, quad_range) = build_unit_geometry();
         let vbo_bytes = (verts.len() * std::mem::size_of::<Vertex>()) as vk::DeviceSize;
         let vbo = unsafe {
             device.create_buffer(
@@ -881,8 +1105,11 @@ impl VkRenderer {
             depth_views,
             framebuffers,
             cmd_pool,
-            cmd_buf,
-            fence,
+            frame_cmd_bufs,
+            frame_fences,
+            frame_slot: 0,
+            aux_cmd_buf,
+            aux_fence,
             bake_rp,
             bake_pipe_layout,
             bake_pipe,
@@ -905,14 +1132,25 @@ impl VkRenderer {
             mesh_opaque_pipe,
             mesh_alpha_pipe,
             punch_pipe,
+            sign_layout,
+            sign_pipe,
+            sign_img,
+            sign_mem,
+            sign_view,
+            sign_sampler,
+            sign_set,
+            sign_stage_buf,
+            sign_stage_mem,
             vbo,
             vbo_mem,
             box_range,
             sphere_range,
             cyl_range,
+            cone_range,
             quad_range,
             current_backdrop,
         };
+        renderer.upload_sign_atlas(&vec![0u8; ATLAS_BYTES])?;
         if !current_backdrop.cheap_sky {
             renderer.bake_sky(current_backdrop.shader_id, 0.0)?;
         }
@@ -1042,19 +1280,29 @@ impl VkRenderer {
         Ok(true)
     }
 
-    fn bake_sky(&mut self, backdrop_id: i32, time: f32) -> Result<()> {
-        let d = &self.device;
+    fn wait_all_in_flight(&self) -> Result<()> {
         unsafe {
-            d.reset_command_buffer(self.cmd_buf, vk::CommandBufferResetFlags::empty())?;
+            self.device
+                .wait_for_fences(&self.frame_fences, true, u64::MAX)?;
+        }
+        Ok(())
+    }
+
+    fn bake_sky(&mut self, backdrop_id: i32, time: f32) -> Result<()> {
+        self.wait_all_in_flight()?;
+        let d = &self.device;
+        let cmd_buf = self.aux_cmd_buf;
+        unsafe {
+            d.reset_command_buffer(cmd_buf, vk::CommandBufferResetFlags::empty())?;
             d.begin_command_buffer(
-                self.cmd_buf,
+                cmd_buf,
                 &vk::CommandBufferBeginInfo::default()
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )?;
-            d.cmd_bind_pipeline(self.cmd_buf, vk::PipelineBindPoint::GRAPHICS, self.bake_pipe);
+            d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, self.bake_pipe);
             for (face, &fb) in self.cube_fbs.iter().enumerate() {
                 d.cmd_begin_render_pass(
-                    self.cmd_buf,
+                    cmd_buf,
                     &vk::RenderPassBeginInfo::default()
                         .render_pass(self.bake_rp)
                         .framebuffer(fb)
@@ -1078,27 +1326,125 @@ impl VkRenderer {
                     std::mem::size_of::<BakePc>(),
                 );
                 d.cmd_push_constants(
-                    self.cmd_buf,
+                    cmd_buf,
                     self.bake_pipe_layout,
                     vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                     0,
                     bytes,
                 );
-                d.cmd_draw(self.cmd_buf, 3, 1, 0, 0);
-                d.cmd_end_render_pass(self.cmd_buf);
+                d.cmd_draw(cmd_buf, 3, 1, 0, 0);
+                d.cmd_end_render_pass(cmd_buf);
             }
-            d.end_command_buffer(self.cmd_buf)?;
-            d.reset_fences(&[self.fence])?;
-            let cmds = [self.cmd_buf];
+            d.end_command_buffer(cmd_buf)?;
+            d.reset_fences(&[self.aux_fence])?;
+            let cmds = [cmd_buf];
             d.queue_submit(
                 self.queue,
                 &[vk::SubmitInfo::default().command_buffers(&cmds)],
-                self.fence,
+                self.aux_fence,
             )?;
-            d.wait_for_fences(&[self.fence], true, u64::MAX)?;
+            d.wait_for_fences(&[self.aux_fence], true, u64::MAX)?;
         }
         self.baked_id = backdrop_id;
         log::info!("Baked cubemap sky for backdrop_id={backdrop_id}");
+        Ok(())
+    }
+
+    pub fn upload_sign_atlas(&self, rgba: &[u8]) -> Result<()> {
+        if rgba.len() != ATLAS_BYTES {
+            anyhow::bail!("sign atlas size mismatch: {}", rgba.len());
+        }
+        self.wait_all_in_flight()?;
+        let d = &self.device;
+        let cmd_buf = self.aux_cmd_buf;
+        unsafe {
+            let ptr = d.map_memory(
+                self.sign_stage_mem,
+                0,
+                ATLAS_BYTES as vk::DeviceSize,
+                vk::MemoryMapFlags::empty(),
+            )?;
+            std::ptr::copy_nonoverlapping(rgba.as_ptr(), ptr.cast::<u8>(), ATLAS_BYTES);
+            d.unmap_memory(self.sign_stage_mem);
+
+            d.reset_command_buffer(cmd_buf, vk::CommandBufferResetFlags::empty())?;
+            d.begin_command_buffer(
+                cmd_buf,
+                &vk::CommandBufferBeginInfo::default()
+                    .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
+            )?;
+            let subrange = vk::ImageSubresourceRange {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                base_mip_level: 0,
+                level_count: 1,
+                base_array_layer: 0,
+                layer_count: 1,
+            };
+            let to_dst = [vk::ImageMemoryBarrier::default()
+                .old_layout(vk::ImageLayout::UNDEFINED)
+                .new_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .image(self.sign_img)
+                .subresource_range(subrange)
+                .src_access_mask(vk::AccessFlags::empty())
+                .dst_access_mask(vk::AccessFlags::TRANSFER_WRITE)];
+            d.cmd_pipeline_barrier(
+                cmd_buf,
+                vk::PipelineStageFlags::TOP_OF_PIPE,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &to_dst,
+            );
+            let region = [vk::BufferImageCopy::default()
+                .image_subresource(vk::ImageSubresourceLayers {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    mip_level: 0,
+                    base_array_layer: 0,
+                    layer_count: 1,
+                })
+                .image_extent(vk::Extent3D {
+                    width: ATLAS_WIDTH as u32,
+                    height: ATLAS_HEIGHT as u32,
+                    depth: 1,
+                })];
+            d.cmd_copy_buffer_to_image(
+                cmd_buf,
+                self.sign_stage_buf,
+                self.sign_img,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                &region,
+            );
+            let to_read = [vk::ImageMemoryBarrier::default()
+                .old_layout(vk::ImageLayout::TRANSFER_DST_OPTIMAL)
+                .new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .image(self.sign_img)
+                .subresource_range(subrange)
+                .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                .dst_access_mask(vk::AccessFlags::SHADER_READ)];
+            d.cmd_pipeline_barrier(
+                cmd_buf,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::PipelineStageFlags::FRAGMENT_SHADER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &to_read,
+            );
+            d.end_command_buffer(cmd_buf)?;
+            d.reset_fences(&[self.aux_fence])?;
+            let cmds = [cmd_buf];
+            d.queue_submit(
+                self.queue,
+                &[vk::SubmitInfo::default().command_buffers(&cmds)],
+                self.aux_fence,
+            )?;
+            d.wait_for_fences(&[self.aux_fence], true, u64::MAX)?;
+        }
         Ok(())
     }
 
@@ -1108,14 +1454,20 @@ impl VkRenderer {
 
     #[allow(clippy::too_many_arguments)]
     pub fn render_frame(
-        &self,
+        &mut self,
         swapchain_index: usize,
         view_mats: [Mat4; 2],
         proj_mats: [Mat4; 2],
         primitives: &[RenderPrimitive],
-        punch_through_model: Option<Mat4>,
+        signs: &[SignQuad],
+        punch_through_models: &[Mat4],
         elapsed_sec: f32,
     ) -> Result<()> {
+        let slot = self.frame_slot;
+        self.frame_slot = (slot + 1) % FRAMES_IN_FLIGHT;
+        let cmd_buf = self.frame_cmd_bufs[slot];
+        let fence = self.frame_fences[slot];
+
         let d = &self.device;
         let vp = [proj_mats[0] * view_mats[0], proj_mats[1] * view_mats[1]];
         let inv_rot_vp = [
@@ -1124,14 +1476,15 @@ impl VkRenderer {
         ];
 
         unsafe {
-            d.reset_command_buffer(self.cmd_buf, vk::CommandBufferResetFlags::empty())?;
+            d.wait_for_fences(&[fence], true, u64::MAX)?;
+            d.reset_command_buffer(cmd_buf, vk::CommandBufferResetFlags::empty())?;
             d.begin_command_buffer(
-                self.cmd_buf,
+                cmd_buf,
                 &vk::CommandBufferBeginInfo::default()
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )?;
 
-            let mut clears = vec![
+            let clears = [
                 vk::ClearValue {
                     color: vk::ClearColorValue {
                         float32: [0.002, 0.006, 0.015, 1.0],
@@ -1141,13 +1494,12 @@ impl VkRenderer {
                 vk::ClearValue {
                     depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
                 },
+                vk::ClearValue::default(),
             ];
-            if self.has_depth_resolve {
-                clears.push(vk::ClearValue::default());
-            }
+            let clear_len = if self.has_depth_resolve { 4 } else { 3 };
 
             d.cmd_begin_render_pass(
-                self.cmd_buf,
+                cmd_buf,
                 &vk::RenderPassBeginInfo::default()
                     .render_pass(self.render_pass)
                     .framebuffer(self.framebuffers[swapchain_index])
@@ -1158,12 +1510,12 @@ impl VkRenderer {
                             height: self.height,
                         },
                     })
-                    .clear_values(&clears),
+                    .clear_values(&clears[..clear_len]),
                 vk::SubpassContents::INLINE,
             );
 
             // 1. Floor + anti-aliased grid.
-            d.cmd_bind_pipeline(self.cmd_buf, vk::PipelineBindPoint::GRAPHICS, self.floor_pipe);
+            d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, self.floor_pipe);
             let fpc = FloorPc {
                 vp: [vp[0].to_cols_array_2d(), vp[1].to_cols_array_2d()],
                 floor_color: self.current_backdrop.floor_color(),
@@ -1171,7 +1523,7 @@ impl VkRenderer {
                 grid_color: self.current_backdrop.grid_color(),
             };
             d.cmd_push_constants(
-                self.cmd_buf,
+                cmd_buf,
                 self.floor_layout,
                 vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
                 0,
@@ -1180,10 +1532,10 @@ impl VkRenderer {
                     std::mem::size_of::<FloorPc>(),
                 ),
             );
-            d.cmd_draw(self.cmd_buf, 6, 1, 0, 0);
+            d.cmd_draw(cmd_buf, 6, 1, 0, 0);
 
             // 2. Unit geometry VBO bound once for opaque meshes, punch-through, and alpha meshes.
-            d.cmd_bind_vertex_buffers(self.cmd_buf, 0, &[self.vbo], &[0]);
+            d.cmd_bind_vertex_buffers(cmd_buf, 0, &[self.vbo], &[0]);
 
             let draw_prim = |prim: &RenderPrimitive| {
                 let model = Mat4::from_scale_rotation_translation(
@@ -1201,9 +1553,10 @@ impl VkRenderer {
                     mvp: [(vp[0] * model).to_cols_array_2d(), (vp[1] * model).to_cols_array_2d()],
                     model: model.to_cols_array_2d(),
                     color: prim.color,
+                    emissive: prim.emissive,
                 };
                 d.cmd_push_constants(
-                    self.cmd_buf,
+                    cmd_buf,
                     self.mesh_layout,
                     vk::ShaderStageFlags::VERTEX,
                     0,
@@ -1216,12 +1569,13 @@ impl VkRenderer {
                     PrimitiveKind::Box => &self.box_range,
                     PrimitiveKind::Sphere => &self.sphere_range,
                     PrimitiveKind::Cylinder => &self.cyl_range,
+                    PrimitiveKind::Cone => &self.cone_range,
                 };
-                d.cmd_draw(self.cmd_buf, r.vertex_count, 1, r.first_vertex, 0);
+                d.cmd_draw(cmd_buf, r.vertex_count, 1, r.first_vertex, 0);
             };
 
             d.cmd_bind_pipeline(
-                self.cmd_buf,
+                cmd_buf,
                 vk::PipelineBindPoint::GRAPHICS,
                 self.mesh_opaque_pipe,
             );
@@ -1229,31 +1583,34 @@ impl VkRenderer {
                 draw_prim(prim);
             }
 
-            // 3. Underlay alpha=0 punch-through quad (writes depth + transparent hole).
-            if let Some(model) = punch_through_model {
-                d.cmd_bind_pipeline(self.cmd_buf, vk::PipelineBindPoint::GRAPHICS, self.punch_pipe);
-                let pc = MeshPc {
-                    mvp: [(vp[0] * model).to_cols_array_2d(), (vp[1] * model).to_cols_array_2d()],
-                    model: model.to_cols_array_2d(),
-                    color: [0.0; 4],
-                };
-                d.cmd_push_constants(
-                    self.cmd_buf,
-                    self.mesh_layout,
-                    vk::ShaderStageFlags::VERTEX,
-                    0,
-                    std::slice::from_raw_parts(
-                        (&pc as *const MeshPc).cast::<u8>(),
-                        std::mem::size_of::<MeshPc>(),
-                    ),
-                );
-                d.cmd_draw(
-                    self.cmd_buf,
-                    self.quad_range.vertex_count,
-                    1,
-                    self.quad_range.first_vertex,
-                    0,
-                );
+            // 3. Underlay alpha=0 punch-through quads (write depth + transparent holes).
+            if !punch_through_models.is_empty() {
+                d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, self.punch_pipe);
+                for &model in punch_through_models {
+                    let pc = MeshPc {
+                        mvp: [(vp[0] * model).to_cols_array_2d(), (vp[1] * model).to_cols_array_2d()],
+                        model: model.to_cols_array_2d(),
+                        color: [0.0; 4],
+                        emissive: [0.0; 4],
+                    };
+                    d.cmd_push_constants(
+                        cmd_buf,
+                        self.mesh_layout,
+                        vk::ShaderStageFlags::VERTEX,
+                        0,
+                        std::slice::from_raw_parts(
+                            (&pc as *const MeshPc).cast::<u8>(),
+                            std::mem::size_of::<MeshPc>(),
+                        ),
+                    );
+                    d.cmd_draw(
+                        cmd_buf,
+                        self.quad_range.vertex_count,
+                        1,
+                        self.quad_range.first_vertex,
+                        0,
+                    );
+                }
             }
 
             // 4. Sky drawn after solids (depth LESS_OR_EQUAL at z=1.0 skips occluded pixels!).
@@ -1262,10 +1619,10 @@ impl VkRenderer {
             } else {
                 self.sky_cube_pipe
             };
-            d.cmd_bind_pipeline(self.cmd_buf, vk::PipelineBindPoint::GRAPHICS, sky_pipe);
+            d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, sky_pipe);
             if !self.current_backdrop.cheap_sky {
                 d.cmd_bind_descriptor_sets(
-                    self.cmd_buf,
+                    cmd_buf,
                     vk::PipelineBindPoint::GRAPHICS,
                     self.sky_layout,
                     0,
@@ -1279,7 +1636,7 @@ impl VkRenderer {
                 pad: [0; 3],
             };
             d.cmd_push_constants(
-                self.cmd_buf,
+                cmd_buf,
                 self.sky_layout,
                 vk::ShaderStageFlags::VERTEX,
                 0,
@@ -1288,11 +1645,11 @@ impl VkRenderer {
                     std::mem::size_of::<SkyPc>(),
                 ),
             );
-            d.cmd_draw(self.cmd_buf, 3, 1, 0, 0);
+            d.cmd_draw(cmd_buf, 3, 1, 0, 0);
 
-            // 5. Alpha-blended primitives (translucent bust shoulders, badges, lasers).
+            // 5. Alpha-blended primitives (translucent bust shoulders, badges, lasers, placeholder desk).
             d.cmd_bind_pipeline(
-                self.cmd_buf,
+                cmd_buf,
                 vk::PipelineBindPoint::GRAPHICS,
                 self.mesh_alpha_pipe,
             );
@@ -1300,16 +1657,64 @@ impl VkRenderer {
                 draw_prim(prim);
             }
 
-            d.cmd_end_render_pass(self.cmd_buf);
-            d.end_command_buffer(self.cmd_buf)?;
-            d.reset_fences(&[self.fence])?;
-            let cmds = [self.cmd_buf];
+            // 6. VR Fallback Notice Board & floating world sign quads.
+            if !signs.is_empty() {
+                d.cmd_bind_pipeline(
+                    cmd_buf,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    self.sign_pipe,
+                );
+                d.cmd_bind_descriptor_sets(
+                    cmd_buf,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    self.sign_layout,
+                    0,
+                    &[self.sign_set],
+                    &[],
+                );
+                for sign in signs {
+                    let model = Mat4::from_scale_rotation_translation(
+                        Vec3::new(sign.width_m, sign.height_m, 1.0),
+                        Quat::from_xyzw(
+                            sign.rotation[0],
+                            sign.rotation[1],
+                            sign.rotation[2],
+                            sign.rotation[3],
+                        )
+                        .normalize(),
+                        Vec3::from_array(sign.position),
+                    );
+                    let pc = SignPc {
+                        mvp: [
+                            (vp[0] * model).to_cols_array_2d(),
+                            (vp[1] * model).to_cols_array_2d(),
+                        ],
+                        uv_rect: sign.uv_rect,
+                        tint: sign.tint,
+                    };
+                    d.cmd_push_constants(
+                        cmd_buf,
+                        self.sign_layout,
+                        vk::ShaderStageFlags::VERTEX,
+                        0,
+                        std::slice::from_raw_parts(
+                            (&pc as *const SignPc).cast::<u8>(),
+                            std::mem::size_of::<SignPc>(),
+                        ),
+                    );
+                    d.cmd_draw(cmd_buf, 6, 1, 0, 0);
+                }
+            }
+
+            d.cmd_end_render_pass(cmd_buf);
+            d.end_command_buffer(cmd_buf)?;
+            d.reset_fences(&[fence])?;
+            let cmds = [cmd_buf];
             d.queue_submit(
                 self.queue,
                 &[vk::SubmitInfo::default().command_buffers(&cmds)],
-                self.fence,
+                fence,
             )?;
-            d.wait_for_fences(&[self.fence], true, u64::MAX)?;
         }
         Ok(())
     }
@@ -1329,6 +1734,7 @@ impl Drop for VkRenderer {
                 self.mesh_opaque_pipe,
                 self.mesh_alpha_pipe,
                 self.punch_pipe,
+                self.sign_pipe,
                 self.bake_pipe,
             ] {
                 d.destroy_pipeline(p, None);
@@ -1337,10 +1743,17 @@ impl Drop for VkRenderer {
                 self.sky_layout,
                 self.floor_layout,
                 self.mesh_layout,
+                self.sign_layout,
                 self.bake_pipe_layout,
             ] {
                 d.destroy_pipeline_layout(l, None);
             }
+            d.destroy_buffer(self.sign_stage_buf, None);
+            d.free_memory(self.sign_stage_mem, None);
+            d.destroy_sampler(self.sign_sampler, None);
+            d.destroy_image_view(self.sign_view, None);
+            d.destroy_image(self.sign_img, None);
+            d.free_memory(self.sign_mem, None);
             d.destroy_descriptor_pool(self.cube_desc_pool, None);
             d.destroy_descriptor_set_layout(self.cube_set_layout, None);
             d.destroy_sampler(self.cube_sampler, None);
@@ -1355,7 +1768,10 @@ impl Drop for VkRenderer {
             d.free_memory(self.cube_mem, None);
             d.destroy_render_pass(self.bake_rp, None);
 
-            d.destroy_fence(self.fence, None);
+            d.destroy_fence(self.aux_fence, None);
+            for fence in self.frame_fences {
+                d.destroy_fence(fence, None);
+            }
             d.destroy_command_pool(self.cmd_pool, None);
             for fb in &self.framebuffers {
                 d.destroy_framebuffer(*fb, None);

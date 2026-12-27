@@ -1,0 +1,9 @@
+vr-lobby-moonlight is licensed under the GNU General Public License v3.0 or later
+(GPL-3.0-or-later) because it links against moonlight-common-rust, which is
+licensed under GPL-3.0-or-later.
+
+See https://www.gnu.org/licenses/gpl-3.0.txt for the full license text.
+
+This standalone sidecar binary runs out-of-process from the MIT-licensed
+vr-lobby daemon and XR client, communicating exclusively over a local Unix
+domain socket.

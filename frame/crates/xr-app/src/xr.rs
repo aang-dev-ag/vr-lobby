@@ -40,6 +40,7 @@ pub struct InputFrame {
     pub cycle_backdrop_edge: bool,
     pub toggle_layout_edge: bool,
     pub toggle_mute_edge: bool,
+    pub toggle_share_edge: bool,
 }
 
 #[allow(dead_code)]
@@ -82,6 +83,7 @@ pub struct XrContext {
     act_backdrop_next: xr::Action<bool>,
     act_layout_toggle: xr::Action<bool>,
     act_mute_toggle: xr::Action<bool>,
+    act_share_toggle: xr::Action<bool>,
     act_eye_gaze: Option<xr::Action<xr::Posef>>,
 
     space_left_grip: xr::Space,
@@ -96,6 +98,7 @@ pub struct XrContext {
     prev_backdrop_btn: bool,
     prev_layout_btn: bool,
     prev_mute_btn: bool,
+    prev_share_btn: bool,
     pub session_running: bool,
 }
 
@@ -225,8 +228,9 @@ impl XrContext {
             .context("getting OpenXR HMD system")?;
         let sys_props = instance.system_properties(system)?;
         log::info!(
-            "OpenXR system: {} (caps: {:?})",
+            "OpenXR system: {} (max_layer_count={}, caps: {:?})",
             sys_props.system_name,
+            sys_props.graphics_properties.max_layer_count,
             caps
         );
 
@@ -466,6 +470,8 @@ impl XrContext {
             action_set.create_action::<bool>("layout_toggle", "Toggle Layout", &[])?;
         let act_mute_toggle =
             action_set.create_action::<bool>("mute_toggle", "Toggle Mute", &[])?;
+        let act_share_toggle =
+            action_set.create_action::<bool>("share_toggle", "Toggle Steam UI Share", &[])?;
         let act_eye_gaze = if caps.eye_gaze {
             action_set
                 .create_action::<xr::Posef>("eye_gaze", "Eye Gaze", &[])
@@ -502,6 +508,7 @@ impl XrContext {
                 xr::Binding::new(&act_backdrop_next, p(prefix_a)?),
                 xr::Binding::new(&act_layout_toggle, p(prefix_b)?),
                 xr::Binding::new(&act_mute_toggle, p("/user/hand/left/input/x/click")?),
+                xr::Binding::new(&act_share_toggle, p("/user/hand/left/input/y/click")?),
             ])
         };
 
@@ -591,6 +598,7 @@ impl XrContext {
             act_backdrop_next,
             act_layout_toggle,
             act_mute_toggle,
+            act_share_toggle,
             act_eye_gaze,
             space_left_grip,
             space_right_grip,
@@ -602,6 +610,7 @@ impl XrContext {
             prev_backdrop_btn: false,
             prev_layout_btn: false,
             prev_mute_btn: false,
+            prev_share_btn: false,
             session_running: false,
         })
     }
@@ -692,6 +701,13 @@ impl XrContext {
             .is_ok_and(|s| s.current_state);
         out.toggle_mute_edge = m_btn && !self.prev_mute_btn;
         self.prev_mute_btn = m_btn;
+
+        let s_btn = self
+            .act_share_toggle
+            .state(&self.session, xr::Path::NULL)
+            .is_ok_and(|s| s.current_state);
+        out.toggle_share_edge = s_btn && !self.prev_share_btn;
+        self.prev_share_btn = s_btn;
 
         for (space, slot) in [
             (&self.space_left_aim, &mut out.left_aim),
@@ -787,9 +803,8 @@ impl XrContext {
             .create_swapchain(&xr::SwapchainCreateInfo {
                 create_flags: xr::SwapchainCreateFlags::EMPTY,
                 usage_flags: xr::SwapchainUsageFlags::SAMPLED
-                    | xr::SwapchainUsageFlags::UNORDERED_ACCESS
                     | xr::SwapchainUsageFlags::TRANSFER_DST,
-                format: vk::Format::R8G8B8A8_UNORM.as_raw() as u32,
+                format: vk::Format::R8G8B8A8_SRGB.as_raw() as u32,
                 sample_count: 1,
                 width,
                 height,

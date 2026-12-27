@@ -92,3 +92,22 @@ Decoded frames were copied to gitignored `artifacts/m05/` (never committed, sinc
   1. Test removing `sample_nv12_target_stats` (which inserted an extra `TRANSFER_READ` foreign-queue acquire/release between `SHADER_WRITE` and `VIDIOC_QBUF`) and using an explicit `COMPUTE_SHADER` → `ALL_COMMANDS` release barrier (plus checking `DMA_BUF_IOCTL_SYNC` or `HOST_COHERENT` memory flags if needed).
   2. Test priming/encoding 1–2 silent warmup passes or calling `gl`/`vk` memory barrier flush before emitting the first WebRTC IDR frame.
   3. Verify `0` green/black 64-byte segments across `f0..f10` in the decoded PNGs.
+
+---
+
+## 5. Resolution Note (2026-12-27 — M3 Fix Verified)
+
+- **Actual root cause (verified from Steam Frame device tree):**
+  - `/sys/devices/platform/soc@0/3d00000.gpu` (Adreno 750 / Turnip): **`dma-coherent=NO`** (writes directly to DRAM).
+  - `/sys/devices/platform/soc@0/aa00000.video-codec` (Qualcomm `iris`): **`dma-coherent=YES`** (snoops CPU cache).
+  - Because `iris` snoops CPU caches, freshly zeroed `0x00` CPU cache lines overrode Turnip's DRAM writes. On write-combining `memoryTypes[0]` (`DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT`), `DMA_BUF_IOCTL_SYNC` did not invalidate CPU cache lines (`f00=1,568,256`, `f01=2,050,304`, `f02=32,640`, `f03=128` green zero-NV12 pixels; `IDR #1 = 48,971 B` vs `IDR #31 = 8,214 B`).
+- **Fix applied (`frame/crates/capture/src/gpu.rs`):**
+  - Prefer `memoryTypes[1]` (`DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT | HOST_CACHED`) for exported NV12 DMA-BUF targets, keep target mapped, emit `MemoryBarrier(SHADER_WRITE → MEMORY_READ)` + queue-family release, and call `vkInvalidateMappedMemoryRanges` + `DMA_BUF_IOCTL_SYNC` (`START|READ` + `END|READ`) after `submit_and_time()`.
+  - Also removed `--sample-luma` from the default `steam_ui_smoke` path (kept as opt-in diagnostic flag).
+- **Verified live (2026-12-27, `steam_ui_smoke --mode dri3 --frames 60`, `0x2400005`):**
+  - `NV12 DMA-BUF target memory type=1 flags=DEVICE_LOCAL | HOST_VISIBLE | HOST_COHERENT | HOST_CACHED`
+  - `IDR #1`: `8,213 B`, `nals=[7, 8, 5]`; forced `IDR #31`: `8,212 B`, `nals=[7, 8, 5]`
+  - `gpu_ms_avg`: `0.144–0.258 ms`, `achieved_fps`: `30.51`
+  - `frame0_luma` (`--sample-luma`): `{"samples":129600,"nonzero_pct":0.00,"min":16,"max":16,"mean":16.00}` (valid BT.709 limited-range black)
+  - `ffmpeg` raw RGB24 decode check: **`green_nv12_zero=0` AND `dark_in_bright_vs_f10=0` on every frame `f00..f10` and `f30`**.
+  - **Caveat:** `valve.steam.gamepadui.main` (`0x2400005`) remained `visible=false` (solid `Y=16` black) during the unattended run; re-verify with lit dashboard UI content during a human-worn Frame↔Windows Chrome session.

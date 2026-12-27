@@ -69,6 +69,7 @@ pub enum PrimitiveKind {
     Box,
     Sphere,
     Cylinder,
+    Cone,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -79,6 +80,8 @@ pub struct RenderPrimitive {
     pub scale: [f32; 3],
     /// Linear RGBA color for Vulkan rendering.
     pub color: [f32; 4],
+    /// Linear RGB emissive added after lighting (alpha unused).
+    pub emissive: [f32; 4],
     pub alpha_blend: bool,
 }
 

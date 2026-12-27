@@ -2,8 +2,29 @@
 //! DRI3 UBWC DMA-BUFs directly into encoder-owned NV12 DMA-BUF buffers.
 
 use std::ffi::{c_char, CStr, CString};
-use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::time::Duration;
+
+#[repr(C)]
+struct DmaBufSync {
+    flags: u64,
+}
+
+const DMA_BUF_IOCTL_SYNC: libc::c_ulong = 0x4008_6200; // _IOW('b', 0, u64) on Linux aarch64
+const DMA_BUF_SYNC_READ: u64 = 1 << 0;
+const DMA_BUF_SYNC_START: u64 = 0 << 2;
+const DMA_BUF_SYNC_END: u64 = 1 << 2;
+
+fn dma_buf_sync(fd: RawFd, flags: u64) {
+    let sync = DmaBufSync { flags };
+    let rc = unsafe { libc::ioctl(fd, DMA_BUF_IOCTL_SYNC as _, &sync) };
+    if rc != 0 {
+        log::warn!(
+            "DMA_BUF_IOCTL_SYNC(fd={fd}, flags={flags:#x}) failed: {}",
+            std::io::Error::last_os_error()
+        );
+    }
+}
 
 use anyhow::{bail, Context, Result};
 use ash::vk;
@@ -327,6 +348,24 @@ impl Gpu {
         })
     }
 
+    fn find_target_memory_type(&self, bits: u32) -> Option<u32> {
+        // Adreno 750 (dma-coherent=NO) writes to DRAM while iris (dma-coherent=YES)
+        // snoops CPU caches. Prefer HOST_CACHED (type 1) so DMA_BUF_SYNC_START|READ
+        // / vkInvalidateMappedMemoryRanges invalidates stale CPU zero-page lines.
+        let cached = (0..self.mem_props.memory_type_count).find(|&i| {
+            if bits & (1 << i) == 0 {
+                return false;
+            }
+            let flags = self.mem_props.memory_types[i as usize].property_flags;
+            flags.contains(
+                vk::MemoryPropertyFlags::DEVICE_LOCAL
+                    | vk::MemoryPropertyFlags::HOST_VISIBLE
+                    | vk::MemoryPropertyFlags::HOST_CACHED,
+            )
+        });
+        cached.or_else(|| self.find_memory_type(bits, vk::MemoryPropertyFlags::DEVICE_LOCAL))
+    }
+
     fn create_target(&self) -> Result<Target> {
         let d = &self.device;
         let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
@@ -341,8 +380,12 @@ impl Gpu {
             )?;
             let req = d.get_buffer_memory_requirements(buffer);
             let ty = self
-                .find_memory_type(req.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL)
+                .find_target_memory_type(req.memory_type_bits)
                 .context("no DEVICE_LOCAL memory for NV12 target buffer")?;
+            let ty_flags = self.mem_props.memory_types[ty as usize].property_flags;
+            if self.targets.is_empty() {
+                log::info!("NV12 DMA-BUF target memory type={ty} flags={ty_flags:?}");
+            }
             let mut export = vk::ExportMemoryAllocateInfo::default().handle_types(handle);
             let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().buffer(buffer);
             let memory = d.allocate_memory(
@@ -354,6 +397,8 @@ impl Gpu {
                 None,
             )?;
             d.bind_buffer_memory(buffer, memory, 0)?;
+            // Map target so vkInvalidateMappedMemoryRanges is spec-valid after GPU writes.
+            let _ = d.map_memory(memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())?;
             let fd = self
                 .ext_fd
                 .get_memory_fd(&vk::MemoryGetFdInfoKHR::default().memory(memory).handle_type(handle))?;
@@ -571,6 +616,9 @@ impl Gpu {
 
             self.record_dispatch(cmd, t.set, params);
 
+            let flush_mem = vk::MemoryBarrier::default()
+                .src_access_mask(vk::AccessFlags::SHADER_WRITE)
+                .dst_access_mask(vk::AccessFlags::MEMORY_READ);
             let rel_buf = vk::BufferMemoryBarrier::default()
                 .src_queue_family_index(ours)
                 .dst_queue_family_index(foreign)
@@ -582,13 +630,26 @@ impl Gpu {
                 vk::PipelineStageFlags::COMPUTE_SHADER,
                 vk::PipelineStageFlags::BOTTOM_OF_PIPE,
                 vk::DependencyFlags::empty(),
-                &[],
+                &[flush_mem],
                 &[rel_buf],
                 &[],
             );
             d.end_command_buffer(cmd)?;
         }
-        self.submit_and_time(cmd)
+        let dt = self.submit_and_time(cmd)?;
+        // Adreno 750 (3d00000.gpu) is dma-coherent=NO while iris (aa00000.video-codec)
+        // is dma-coherent=YES and snoops CPU caches. Invalidate CPU cache lines after
+        // GPU writes so iris reads fresh DRAM bytes instead of stale zeroed lines.
+        let t = &self.targets[target_index];
+        let range = [vk::MappedMemoryRange::default()
+            .memory(t.memory)
+            .offset(0)
+            .size(vk::WHOLE_SIZE)];
+        let _ = unsafe { self.device.invalidate_mapped_memory_ranges(&range) };
+        let fd = t.fd.as_raw_fd();
+        dma_buf_sync(fd, DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+        dma_buf_sync(fd, DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+        Ok(dt)
     }
 
     /// Path B: Import XComposite + DRI3 v1.2 DMA-BUF (incl. Adreno UBWC modifier)
@@ -748,6 +809,9 @@ impl Gpu {
 
             self.record_dispatch(cmd, t.set, params);
 
+            let flush_mem = vk::MemoryBarrier::default()
+                .src_access_mask(vk::AccessFlags::SHADER_WRITE)
+                .dst_access_mask(vk::AccessFlags::MEMORY_READ);
             let rel_img = vk::ImageMemoryBarrier::default()
                 .src_queue_family_index(ours)
                 .dst_queue_family_index(foreign)
@@ -767,12 +831,22 @@ impl Gpu {
                 vk::PipelineStageFlags::COMPUTE_SHADER,
                 vk::PipelineStageFlags::BOTTOM_OF_PIPE,
                 vk::DependencyFlags::empty(),
-                &[],
+                &[flush_mem],
                 &[rel_buf],
                 &[rel_img],
             );
             d.end_command_buffer(cmd)?;
-            self.submit_and_time(cmd)
+            let dt = self.submit_and_time(cmd)?;
+            let t = &self.targets[target_index];
+            let range = [vk::MappedMemoryRange::default()
+                .memory(t.memory)
+                .offset(0)
+                .size(vk::WHOLE_SIZE)];
+            let _ = self.device.invalidate_mapped_memory_ranges(&range);
+            let fd = t.fd.as_raw_fd();
+            dma_buf_sync(fd, DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ);
+            dma_buf_sync(fd, DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ);
+            Ok(dt)
         })();
 
         unsafe {
