@@ -246,6 +246,13 @@ themselves, the variables and the log never leave the page. Events that a set em
 `resumed: true` and its variables; whatever else it held is gone. A reload ends all sets. A set that the player stops
 stays in the list as stopped, so that the agent can see it and ask before loading it again.
 
+**Saved games** (`web/src/world/rules/savedGames.ts`). `rules_load` with `save` keeps the set's source, its first
+variables and the files of the assets it names in the browser's `localStorage`, under a title. The wrist menu shows a
+button for each (6 at most): pressing it puts the assets back and loads the set, or unloads it and removes the entities
+that carry the game's tag. This is the one way a set outlives a reload, and it takes a press by the player: nothing
+starts by itself. The save is checked before the set is loaded and written only after it loaded, so a set that does
+not run is not kept. Saved games are local to the player whose agent saved them.
+
 **Limits.** 8 sets, 64 rules or 64 KiB of script each, 64 variables, 200 calls a second per set, and 8 rounds of rules
 triggering rules within a frame. What is over is dropped and logged. The set goes on.
 

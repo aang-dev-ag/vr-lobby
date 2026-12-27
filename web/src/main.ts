@@ -116,6 +116,7 @@ import { WorldError, type EntitySpec, type WorldChange, type WorldStore } from '
 import { createFrameSandbox } from './world/rules/frameSandbox.ts';
 import { createRulesHost } from './world/rules/rulesHost.ts';
 import { renderRulesPanel } from './world/rules/rulesPanel.ts';
+import { createSavedGames, type SavedGameInfo } from './world/rules/savedGames.ts';
 import type { RulesHost, RulesSnapshot } from './world/rules/types.ts';
 import { WorldInteract, combineInteractables } from './world/worldInteract.ts';
 import {
@@ -983,6 +984,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       else if (target === 'load_games') void loadGames();
       else if (target === 'update_helper') void updateHelper();
       else if (target === 'talk_to_agent') agentTalk.toggle('menu');
+      else if (target.startsWith('saved_game:')) toggleSavedGame(Number(target.slice('saved_game:'.length)));
       else changeBackdrop(target.slice('background:'.length));
     },
     onTalkButton: (side, down) => {
@@ -1255,6 +1257,45 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (!handedOver) renderRulesPanel($<HTMLDivElement>('ai-rules'), host);
   }
 
+  // Saved games: rule sets the agent asked this browser to keep (world/rules/savedGames.ts). The
+  // wrist menu has a button for each, which starts or stops it without the agent.
+  const savedGames = createSavedGames({
+    storage: {
+      getItem: (key) => window.localStorage.getItem(key),
+      setItem: (key, value) => window.localStorage.setItem(key, value),
+    },
+    rules: () => rulesHost,
+    // The world is replaced by a live update, so it is looked up at each call.
+    store: { entities: () => world.store.entities(), remove: (id) => world.store.remove(id) },
+    assets: {
+      put: (bytes, mime) => world.media.assets.put(bytes, mime),
+      read: (hash) => world.media.assets.read(hash),
+      meta: (hash) => world.media.assets.meta(hash),
+    },
+    say: showCaption,
+    onChange: () => {
+      savedGamesShown = null;
+    },
+  });
+  /** What the wrist menu shows of them; null when it has to be worked out again. */
+  let savedGamesShown: SavedGameInfo[] | null = null;
+  let savedGamesShownAtMs = 0;
+
+  /** Asked every frame, so the list is read at most a few times a second. */
+  function savedGamesMenu(): SavedGameInfo[] {
+    const now = performance.now();
+    if (!savedGamesShown || now - savedGamesShownAtMs > 300) {
+      savedGamesShown = savedGames.list();
+      savedGamesShownAtMs = now;
+    }
+    return savedGamesShown;
+  }
+
+  function toggleSavedGame(slot: number): void {
+    const game = savedGamesMenu()[slot];
+    if (game) void savedGames.toggle(game.name);
+  }
+
   // --- End of rule sets ---
 
   let aiLink = createAiLink();
@@ -1277,7 +1318,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       onSay: showCaption,
       takeScreenshot,
       onTranscript: (result) => agentTalk.transcript(result),
-      rules: rulesHost,
+      rules: {
+        load: (args) => savedGames.load(args),
+        unload: (name) => rulesHost.unload(name),
+        list: () => rulesHost.list(),
+        friendSets: () => rulesHost.friendSets(),
+        forget: (name) => savedGames.forget(name),
+        saved: () => savedGames.list(),
+      },
       onStatus: (state) => {
         if (state !== 'connected') agentTalk.linkLost();
         if (aiClosing) return;
@@ -1838,7 +1886,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     remoteAvatar.getMouthWorldPosition(tmpMouthPos);
     voiceEngine.setPeerPosition(`peer-${remotePeerId}`, tmpMouthPos);
 
-    lobbyScene.setWristMenuState({ gameTable: gameTableOn, ...gamesMenuText(), ...helperMenuText(), ...talkMenuText() });
+    lobbyScene.setWristMenuState({
+      gameTable: gameTableOn,
+      ...gamesMenuText(),
+      ...helperMenuText(),
+      ...talkMenuText(),
+      savedGames: savedGamesMenu(),
+    });
 
     // Game shelf: covers trickle out to the friend; the console counts down and launches.
     if (coverOutbox.length > 0 && peer?.connectionState === 'connected' && nowMs - lastCoverTxMs >= 60) {

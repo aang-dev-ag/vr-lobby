@@ -51,6 +51,11 @@ it says otherwise, a point was read from the code.
   `protocol.js`, `tools.js` and `test/bridge.test.js` in the bridge; `examples.test.ts`, `run-example.js`, `protocol/world.md`,
   `schema.json` and the guide. One op was lost from a list in the process and put back in `83bbcd1`. If something is missing
   that a feature's own tests do not notice, look there first.
+- **Saved games (2026-12-27).** `rules_load` with `save` goes through `savedGames.ts`, not straight to the host: `main.ts`
+  hands the agent link a wrapper. The bridge passes `/api/<op>` arguments on unchecked, so a page that knows `save` works
+  with an older bridge over HTTP; the MCP tool only has it once the bridge runs the new `rulesTools.js`. The game's source
+  and assets live in `localStorage` (`vr-lobby.saved-games.v1`), about 5 MB per origin in Chromium, hence the 3 million
+  character limit. A saved game starts in an empty room: the set must spawn everything itself and tag it.
 - **Unverified as of 2026-12-27:** any headset, WebXR, a real peer connection between two machines, any AI agent, a real
   speech model, browsers other than Chromium, models from real authoring tools, frame times of the engines outside one
   Node run and the cost of a screenshot on a real GPU. A headless Chromium run on 2026-12-27 (two tabs, software
