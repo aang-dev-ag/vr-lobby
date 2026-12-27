@@ -247,6 +247,15 @@ describe('helper installer pairing', () => {
     expect(fill("https://example.github.io/a';calc;'/")).toBe('https://example.github.io []');
   });
 
+  it('names a downloaded setup after the helper version inside it', async () => {
+    const { installerDownloadName, installerVersion } = await import('./screen/desktopAgent.ts');
+    const setup = '@echo off\r\nrem vr-lobby helper version 12\r\nsetlocal\r\n';
+    expect(installerVersion(setup)).toBe(12);
+    expect(installerDownloadName(12)).toBe('vr-lobby-helper-setup-v12.cmd');
+    // Setups from before the line existed count as older than any version the page expects.
+    expect(installerVersion('@echo off\r\nsetlocal\r\n')).toBe(0);
+  });
+
   it('expects the helper version that is published with the page', async () => {
     const { AGENT_LATEST_VERSION } = await import('./screen/desktopAgent.ts');
     const { default: script } = await import('../../tools/desktop-agent/desktop-agent.ps1?raw');

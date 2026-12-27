@@ -30,7 +30,7 @@ export type AgentState = 'off' | 'connecting' | 'ready' | 'error';
 export const AGENT_SHELF_VERSION = 3;
 
 /** The helper version published with this page: `$ProtocolVersion` in desktop-agent.ps1. */
-export const AGENT_LATEST_VERSION = 5;
+export const AGENT_LATEST_VERSION = 6;
 
 /** First helper version that can keep programs other than Steam games. */
 export const AGENT_PROGRAMS_VERSION = 5;
@@ -51,7 +51,12 @@ export type AgentShelfMessage =
   | { t: 'programs'; programs: unknown; added: number; message: string }
   /** A game's cover as a data: URL, or null when Steam has none cached. */
   | { t: 'art'; id: number; dataUrl: string | null }
-  | { t: 'launched'; id: number; ok: boolean };
+  | { t: 'launched'; id: number; ok: boolean }
+  /**
+   * Running games that have used the microphone, i.e. have their own voice chat (unvalidated).
+   * Sent on connecting and on every change, by helper version 6 and later.
+   */
+  | { t: 'voice'; games: unknown };
 
 /** Answer to `requestUpdate`. When `ok`, the helper is restarting as the new version. */
 export interface AgentUpdateResult {
@@ -314,6 +319,8 @@ export class DesktopAgentClient {
           this.onShelf({ t: 'art', id: msg.id, dataUrl: b64 ? `data:image/jpeg;base64,${b64}` : null });
         } else if (msg.t === 'launched' && typeof msg.id === 'number') {
           this.onShelf({ t: 'launched', id: msg.id, ok: msg.ok === true });
+        } else if (msg.t === 'voice') {
+          this.onShelf({ t: 'voice', games: msg.games });
         } else if (msg.t === 'updated') {
           this.onUpdated({ ok: msg.ok === true, message: String(msg.message ?? '') });
         } else if (msg.t === 'error') {
@@ -345,6 +352,19 @@ export class DesktopAgentClient {
 }
 
 export const HELPER_INSTALLER_FILE = 'vr-lobby-helper-setup.cmd';
+
+/** The helper version inside a setup file, from the line vite.config.ts writes; 0 when it has none. */
+export function installerVersion(installer: string): number {
+  return Number(/^rem vr-lobby helper version (\d{1,6})\r?$/m.exec(installer)?.[1] ?? 0);
+}
+
+/**
+ * The name a setup is saved under. It carries the version because browsers add "(1)" to a repeated
+ * name, which leaves the plain name on the oldest file in the downloads folder.
+ */
+export function installerDownloadName(version: number): string {
+  return `vr-lobby-helper-setup-v${version}.cmd`;
+}
 
 /** Link type the one-time setup registers; opening it starts the installed helper. */
 export const HELPER_LAUNCH_URL = 'vrlobby-helper://start';

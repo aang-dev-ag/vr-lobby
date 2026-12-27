@@ -19,6 +19,7 @@ export class SpatialVoiceEngine {
   private ctx: AudioContext | null = null;
   private readonly peers = new Map<string, RemoteVoiceEntry>();
   private readonly meterBuf = new Float32Array(256);
+  private silenced = false;
 
   get audioContext(): AudioContext | null {
     return this.ctx;
@@ -59,7 +60,7 @@ export class SpatialVoiceEngine {
     panner.coneOuterAngle = 360;
 
     const gain = ctx.createGain();
-    gain.gain.value = 1.0;
+    gain.gain.value = this.silenced ? 0 : 1;
 
     source.connect(analyser);
     analyser.connect(panner);
@@ -67,6 +68,16 @@ export class SpatialVoiceEngine {
     gain.connect(ctx.destination);
 
     this.peers.set(peerKey, { track, sinkEl, source, analyser, panner, gain });
+  }
+
+  /** Silences every peer, including ones attached later, without dropping their tracks. */
+  setSilenced(silenced: boolean): void {
+    if (silenced === this.silenced) return;
+    this.silenced = silenced;
+    if (!this.ctx) return;
+    for (const { gain } of this.peers.values()) {
+      gain.gain.setTargetAtTime(silenced ? 0 : 1, this.ctx.currentTime, 0.05);
+    }
   }
 
   getRemoteAudioPeak(peerKey: string): number {

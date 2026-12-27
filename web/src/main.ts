@@ -8,6 +8,7 @@ import {
   type AvatarRenderer,
   type FaceDriver,
 } from './avatar/index.ts';
+import { GAME_VOICE_GRACE_MS, GAME_VOICE_REASON, GameVoice } from './audio/gameVoice.ts';
 import { SpatialVoiceEngine } from './audio/spatialVoice.ts';
 import {
   BUILD_ID,
@@ -65,7 +66,10 @@ import {
 } from './games/library.ts';
 import {
   DEFAULT_AGENT_URL,
+  AGENT_LATEST_VERSION,
   HELPER_INSTALLER_FILE,
+  installerDownloadName,
+  installerVersion,
   DesktopAgentClient,
   describeCaptureTarget,
   helperSharePlan,
@@ -98,6 +102,8 @@ export interface AppHandoff {
     remoteMuted: boolean;
     remoteSharing?: boolean;
     micMuted: boolean;
+    /** Games the lobby's voice chat steps aside for (absent from builds that predate it). */
+    gameVoice?: GameVoice['state'];
     layout: LobbyLayout;
     /** Absent when handed over by a build that predates backdrops. */
     backdrop?: string;
@@ -262,6 +268,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let remoteMuted = handoff?.state.remoteMuted ?? false;
   let remoteSharing = handoff?.state.remoteSharing ?? false;
   let micMuted = handoff?.state.micMuted ?? false;
+  /** The friend's voice is paused for a game of theirs, as last reported. */
+  let remotePausedForGame = false;
+  /** Whether a game on this PC has taken over from the lobby's voice chat. */
+  const gameVoice = new GameVoice();
+  gameVoice.restore(handoff?.state.gameVoice);
+  let gameVoiceTimer = 0;
   let layout: LobbyLayout = handoff?.state.layout ?? 'co-watch';
 
   let signaling: SignalingTransport | null = handoff?.signaling ?? null;
@@ -290,12 +302,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   cleanups.push(() => {
     window.clearTimeout(dropTimer);
     window.clearTimeout(helperTimer);
+    window.clearTimeout(gameVoiceTimer);
     if (nameSyncTimer !== null) window.clearTimeout(nameSyncTimer);
     cancelAutoJoin?.();
     cancelAutoJoin = null;
   });
 
   const voiceEngine = new SpatialVoiceEngine();
+  voiceEngine.setSilenced(gameVoice.paused);
   const spatialTemplate = new SpatialTemplate(layout);
   const remoteJitter = new PoseJitterBuffer({ playoutDelayMs: 60, maxExtrapolateMs: 120 });
   const faceDriver: FaceDriver = avatarRegistry.createFaceDriver();
@@ -415,6 +429,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       const ready = state === 'ready';
       if (ready && !agentWasReady) onAgentConnected();
       agentWasReady = ready;
+      // Without the helper nobody would notice the game closing: do not stay silent for good.
+      if (!ready && gameVoice.active && gameVoiceTimer === 0) {
+        gameVoiceTimer = window.setTimeout(() => updateGameVoice([]), GAME_VOICE_GRACE_MS);
+      }
       refreshControl();
       setGamesLabel();
     },
@@ -458,6 +476,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         if (msg.dataUrl) void addLocalCover(msg.id, msg.dataUrl);
       } else if (msg.t === 'launched' && !msg.ok) {
         launchProblem = 'This could not be started on this PC.';
+      } else if (msg.t === 'voice') {
+        updateGameVoice(msg.games);
       }
     },
     (result) => {
@@ -997,7 +1017,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       const flags =
         (localFace.hasFace ? AVATAR_FLAG_HAS_FACE : 0) |
         (localFace.hasEyeGaze ? AVATAR_FLAG_HAS_EYE_GAZE : 0) |
-        (localFace.speaking && !micMuted ? AVATAR_FLAG_SPEAKING : 0) |
+        (localFace.speaking && voiceOn() ? AVATAR_FLAG_SPEAKING : 0) |
         (hasHands ? AVATAR_FLAG_HAS_HANDS : 0);
       peer.sendAvatarPacket({
         peerId: localPeerId,
@@ -1132,6 +1152,51 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return servers;
   }
 
+  /** Our voice is being sent: neither muted by the player nor paused for a game. */
+  function voiceOn(): boolean {
+    return !micMuted && !gameVoice.paused;
+  }
+
+  function sendVoiceState(): void {
+    // Only games the player has approved for the shelf are ever named to the friend.
+    const game = localGames?.find((g) => g.appId === gameVoice.pausedFor);
+    peer?.sendControl({
+      type: 'voice_state',
+      peer_id: localPeerId,
+      muted: !voiceOn(),
+      ...(gameVoice.paused ? { handoff_reason: GAME_VOICE_REASON } : {}),
+      ...(game ? { game_name: game.name } : {}),
+    });
+  }
+
+  /** Brings the microphone, the friend's voice, the button and the friend's page up to date. */
+  function applyVoice(): void {
+    if (localMicTrack) localMicTrack.enabled = voiceOn();
+    voiceEngine.setSilenced(gameVoice.paused);
+    setMuteLabel();
+    sendVoiceState();
+  }
+
+  /** The helper's list of running games with voice chat; the lobby's own pauses meanwhile. */
+  function updateGameVoice(games: unknown): void {
+    window.clearTimeout(gameVoiceTimer);
+    gameVoiceTimer = 0;
+    const before = gameVoice.pausedFor;
+    gameVoice.setRunning(games);
+    const now = gameVoice.pausedFor;
+    if (now !== before) {
+      applyVoice();
+      const name = shelfCandidates?.find((g) => g.appId === now)?.name ?? 'your game';
+      setStatus(
+        now !== null
+          ? `Lobby voice paused while you use the voice chat in ${name}`
+          : `Lobby voice chat is back on${micMuted ? ' (your mic is muted)' : ''}`,
+      );
+    }
+    // The helper may have been kept only to notice the game closing.
+    syncAgentConnection();
+  }
+
   async function ensureLocalMic(): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) {
       const hint = window.isSecureContext
@@ -1155,7 +1220,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       });
       localMicTrack = localMicStream.getAudioTracks()[0] ?? null;
       if (localMicTrack) {
-        localMicTrack.enabled = !micMuted;
+        localMicTrack.enabled = voiceOn();
         peer?.attachLocalVoiceTrack(localMicTrack);
         await faceDriver.attachAudioStream(localMicStream, ctx);
       }
@@ -1196,7 +1261,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         sendScreenLimits();
         // Each side remembers its own last background; the host's wins when they meet.
         if (role === 'host') peer?.sendControl({ type: 'backdrop_change', backdrop: lobbyScene.backdropId });
-        if (micMuted) peer?.sendControl({ type: 'voice_state', peer_id: localPeerId, muted: true });
+        sendVoiceState();
         // Game shelf: our games, their covers, and what is already in the console (not a launch).
         if (localGames) sendLibrary();
         // The host's tools setting is the room's when a friend joins.
@@ -1246,7 +1311,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         remoteMuted = msg.muted;
         if (msg.handoff_reason) {
           setStatus(`Friend voice paused (${msg.handoff_reason}${msg.game_name ? `: ${msg.game_name}` : ''})`);
+        } else if (remotePausedForGame) {
+          setStatus(`${remoteDisplayName} is back on lobby voice chat`);
         }
+        remotePausedForGame = msg.handoff_reason !== undefined;
         break;
       case 'pointer':
         lobbyScene.updateRemotePointer(msg.visible, msg.u, msg.v, msg.screen_owner_peer_id, localPeerId);
@@ -1552,15 +1620,17 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   };
 
   function setMuteLabel(): void {
-    btnMute.textContent = micMuted ? 'Unmute Mic' : 'Mute Mic';
-    btnMute.classList.toggle('danger', micMuted);
+    btnMute.textContent = gameVoice.paused ? 'Resume Voice' : micMuted ? 'Unmute Mic' : 'Mute Mic';
+    btnMute.title = gameVoice.paused
+      ? 'Lobby voice is paused because a game is using your microphone. It comes back when you close the game; press to bring it back now.'
+      : '';
+    btnMute.classList.toggle('danger', !voiceOn());
   }
 
   btnMute.onclick = () => {
-    micMuted = !micMuted;
-    if (localMicTrack) localMicTrack.enabled = !micMuted;
-    setMuteLabel();
-    peer?.sendControl({ type: 'voice_state', peer_id: localPeerId, muted: micMuted });
+    if (gameVoice.paused) gameVoice.keepLobbyVoice();
+    else micMuted = !micMuted;
+    applyVoice();
   };
 
   function setShareLabel(): void {
@@ -1674,9 +1744,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     controlDrawer.classList.toggle('hidden');
   };
 
-  /** The helper is only needed, and only connected, while sharing (opted in / manual token), using the game shelf, or updating it. */
+  /**
+   * The helper is only needed, and only connected, while sharing (opted in / manual token), using
+   * the game shelf, updating it, or waiting for a game with voice chat to be closed.
+   */
   function syncAgentConnection(): void {
-    if ((screenHandle && getHelperPlan().connect) || gamesWanted || helperWanted) {
+    if ((screenHandle && getHelperPlan().connect) || gamesWanted || helperWanted || gameVoice.active) {
       if (!agent.enabled) agent.connect(agentUrlInput.value, agentTokenInput.value);
     } else if (agent.enabled) {
       // Neither is in use any more: the helper is no longer needed, so let it exit now.
@@ -1742,23 +1815,32 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     };
   }
 
-  /** Downloads the helper setup. Running it installs the helper, or replaces an older one. */
+  /**
+   * Downloads the newest helper setup. Running it installs the helper, or replaces an older one.
+   * A copy older than this page expects (a cache just after a release) is refused, not offered.
+   */
   async function downloadHelper(): Promise<boolean> {
     try {
-      const res = await fetch(`./${HELPER_INSTALLER_FILE}`, { cache: 'no-store' });
+      const res = await fetch(`./${HELPER_INSTALLER_FILE}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const file = personaliseInstaller(await res.text(), window.location.origin, window.location.href);
+      const template = await res.text();
+      const version = installerVersion(template);
+      if (version < AGENT_LATEST_VERSION) {
+        throw new Error(`version ${AGENT_LATEST_VERSION} is still being published, try again in a few minutes`);
+      }
+      const fileName = installerDownloadName(version);
+      const file = personaliseInstaller(template, window.location.origin, window.location.href);
       const url = URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' }));
       const a = document.createElement('a');
       a.href = url;
-      a.download = HELPER_INSTALLER_FILE;
+      a.download = fileName;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
       writeStored(HELPER_OPT_IN_KEY, '1');
       refreshControl();
       agentStatus.textContent = agent.shelfOutdated
-        ? `Helper: update downloaded — run ${HELPER_INSTALLER_FILE} to replace the old helper; this page reconnects by itself`
-        : 'Helper: downloaded — run the file once, then share a window';
+        ? `Helper: update downloaded — run ${fileName} to replace the old helper; this page reconnects by itself`
+        : `Helper: downloaded — run ${fileName} once, then share a window`;
       return true;
     } catch (err) {
       agentStatus.textContent = `Helper: download failed (${err instanceof Error ? err.message : String(err)})`;
@@ -1848,6 +1930,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         remoteMuted,
         remoteSharing,
         micMuted,
+        gameVoice: gameVoice.state,
         layout,
         backdrop: lobbyScene.backdropId,
         avatarSeq,
@@ -2062,6 +2145,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     localHands: lobbyScene.localHandModes,
     remoteHands: remoteAvatar.getHandModes?.() ?? { left: 'hidden', right: 'hidden' },
     remoteVoicePeak: voiceEngine.getRemoteAudioPeak(`peer-${remotePeerId}`),
+    voice: { ...gameVoice.state, paused: gameVoice.paused, sending: localMicTrack?.enabled ?? null, remoteMuted },
     peerState: peer?.connectionState ?? 'none',
     agentState: agent.state,
     controllable: { ...lobbyScene.controllableScreens },
@@ -2138,7 +2222,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const telemetryTimer = window.setInterval(async () => {
     if (!peer) {
       telemetryHud.innerHTML =
-        `<span>Avatar: 0/0 pps</span><span>Voice: ${micMuted ? 'muted' : 'ready'}</span><span>Video: —</span><span>RTT: —</span>`;
+        `<span>Avatar: 0/0 pps</span><span>Voice: ${gameVoice.paused ? 'paused for game' : micMuted ? 'muted' : 'ready'}</span><span>Video: —</span><span>RTT: —</span>`;
       return;
     }
     // The shared window may have been resized. Limits are repeated because a friend whose page has
@@ -2147,11 +2231,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (remoteSharing && ++limitsAge % 5 === 0) sendScreenLimits();
     const t = await peer.getTelemetry();
     const rtt = t.rttMs !== null ? `${t.rttMs} ms` : '—';
-    const voiceStr = micMuted
-      ? 'muted'
-      : t.audioTxPackets > 0 || t.audioRxPackets > 0
-        ? `${t.audioCodec.replace('audio/', '')} ${t.audioTxPackets}/${t.audioRxPackets}`
-        : 'ready';
+    const voiceStr = gameVoice.paused
+      ? 'paused for game'
+      : micMuted
+        ? 'muted'
+        : t.audioTxPackets > 0 || t.audioRxPackets > 0
+          ? `${t.audioCodec.replace('audio/', '')} ${t.audioTxPackets}/${t.audioRxPackets}`
+          : 'ready';
     const vid =
       t.videoRxFps !== null
         ? `${t.videoCodec.replace('video/', '')} ${t.videoWidth ?? 0}x${t.videoHeight ?? 0} ${t.videoRxFps}fps ${t.videoRxKbps ?? 0}k` +

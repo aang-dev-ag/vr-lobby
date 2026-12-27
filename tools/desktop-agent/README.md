@@ -11,7 +11,8 @@ screen and it stops by itself afterwards, so nothing runs between sessions. Only
 ## One-time setup (recommended)
 
 1. On the lobby page open **Desktop Control** and click **Download helper (one-time setup)**.
-2. Run the downloaded `vr-lobby-helper-setup.cmd` once. Windows may warn that the file is from
+2. Run the downloaded `vr-lobby-helper-setup-v<version>.cmd` once (the highest number, if you have
+   several; the page always offers the newest and refuses an outdated copy). Windows may warn that the file is from
    the internet and unsigned ("More info" → "Run anyway").
 3. **Share Steam Window** and click on your screen.
 
@@ -143,6 +144,27 @@ hidden games, and non-VR games you have not added yourself, cannot be started fr
 If Steam is installed somewhere the registry does not point to, run the script by hand with
 `-SteamPath "D:\Steam"`. A helper installed before the game shelf listed VR games only is not used
 for the shelf: the page says so, and **Update helper** replaces it (see [Updating](#updating)).
+
+## Games with their own voice chat
+
+While a page is connected, the helper (version 6 and later) checks every 2 seconds whether a game on
+this PC is using the microphone, and tells the page, which pauses the lobby's voice chat until that
+game is closed. It never opens the microphone itself.
+
+- It asks Windows' audio system (Core Audio) which programs are recording from a microphone right
+  now. The privacy record behind **Settings → Privacy → Microphone** (`ConsentStore` in the registry)
+  is not used: Windows 11 build 26300 was seen to leave it untouched.
+- **What counts as a game:** anything under a Steam library's `steamapps\common`, and programs you
+  added to the shelf (a shortcut counts as the program it points to). Browsers, SteamVR and a few
+  tools (`$NotGameFolders` in the script) never count.
+- A game counts from the first time it opens the microphone until its process ends.
+- The page is told only the game's AppID, or 0 for a game hidden in Steam.
+- **Not noticed:** games from the Microsoft Store or Xbox app, shortcuts of the `.url` kind that
+  start a non-Steam game, and games whose voice goes through the Steam client instead of the game.
+- **A game that opens the microphone for something else** (voice commands, say) also pauses the
+  lobby. Press **Resume Voice** on the page.
+- If the helper stops while a game is running, the lobby's voice comes back after about 20 seconds,
+  since nothing would notice the game closing.
 
 ## How the pointer is mapped
 
