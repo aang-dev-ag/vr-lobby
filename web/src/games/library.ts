@@ -314,7 +314,7 @@ export function describeTv(input: TvInput): TvState {
     return {
       appId: null,
       headline: 'Game shelf',
-      detail: 'Look at the back of your hand and press "Load my games" (or "Game Shelf" on the page) to put the VR games you both have on the desk as cartridges.',
+      detail: 'Turn the back of your hand towards your face and press "Load my games" (or "Game Shelf" on the page) to put the VR games you both have on the desk as cartridges.',
       tone: 'idle',
     };
   }
