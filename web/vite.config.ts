@@ -124,6 +124,22 @@ function helperInstaller(): Plugin {
   };
 }
 
+/**
+ * Tests compare files as text (`?raw`): docs against the code they quote, the bridge against the page.
+ * A Windows checkout may have CRLF line ends (git's `core.autocrlf`), which they are not about.
+ */
+function lfRawImportsInTests(): Plugin {
+  return {
+    name: 'vr-lobby-lf-raw-imports',
+    enforce: 'pre',
+    load(id) {
+      if (!process.env.VITEST || !id.endsWith('?raw')) return null;
+      const text = readFileSync(id.slice(0, -'?raw'.length), 'utf8').replace(/\r\n/g, '\n');
+      return `export default ${JSON.stringify(text)};`;
+    },
+  };
+}
+
 export default defineConfig(({ command }) => {
   const buildId = command === 'build' ? resolveBuildId() : 'dev';
   return {
@@ -132,7 +148,7 @@ export default defineConfig(({ command }) => {
     define: {
       __BUILD_ID__: JSON.stringify(buildId),
     },
-    plugins: [versionManifest(buildId), liveUpdateExports(), helperInstaller()],
+    plugins: [versionManifest(buildId), liveUpdateExports(), helperInstaller(), lfRawImportsInTests()],
     build: {
       target: 'es2022',
       assetsInlineLimit: 0,
