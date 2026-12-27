@@ -189,7 +189,8 @@ async function main() {
 main().catch((err) => {
   // An option that could not be read fails before the log is set up; the helper's player has no window to see it in.
   const at = process.argv.indexOf('--from-helper');
-  if (at !== -1 && process.argv[at + 1]) logTo(process.argv[at + 1]);
+  const linking = process.argv.includes('--link-helper') || process.argv.includes('--unlink-helper');
+  if (at !== -1 && process.argv[at + 1] && !linking) logTo(process.argv[at + 1]);
   log(err instanceof Error ? err.message : String(err));
   process.exitCode = 1;
 });
