@@ -46,6 +46,7 @@ import {
   launchHelper,
   personaliseInstaller,
   probeHelper,
+  waitForHelper,
   DesktopAgentClient,
   describeCaptureTarget,
   type AgentInput,
@@ -1536,9 +1537,29 @@ async function downloadHelper(): Promise<boolean> {
 
 btnHelperDownload.onclick = () => void downloadHelper();
 
-btnHelperStart.onclick = () => {
-  launchHelper();
-  agentStatus.textContent = 'Helper: starting… (if nothing happens, run the downloaded setup once)';
+btnHelperStart.onclick = async () => {
+  if (agent.state === 'ready') return; // the status already says it is connected
+  const probe = () => probeHelper(agentUrlInput.value, agentTokenInput.value);
+  // While a screen or the game shelf is in use, the agent client reports the status itself.
+  const report = (text: string): void => {
+    if (!agent.enabled && !handedOver) agentStatus.textContent = `Helper: ${text}`;
+  };
+  btnHelperStart.disabled = true;
+  try {
+    report('starting… (if your browser asks, choose Open)');
+    let running = await probe();
+    if (!running) {
+      launchHelper();
+      running = await waitForHelper(probe, undefined, () => handedOver || agent.state === 'ready');
+    }
+    report(
+      running
+        ? 'running — share a window to use it (it stops by itself after about 2 minutes unused)'
+        : 'did not start — click Download helper and run the file once, then try again',
+    );
+  } finally {
+    btnHelperStart.disabled = false;
+  }
 };
 
 // Detect WebXR availability without failing flatscreen mode (and refresh when background tabs focus).

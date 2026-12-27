@@ -80,6 +80,14 @@ const SNAP_TURN_RAD = Math.PI / 6;
 const SNAP_TURN_ARM = 0.6;
 const SNAP_TURN_REARM = 0.3;
 const SCROLL_NOTCHES_PER_SEC = 12;
+/** Trigger pull (0..1) that counts as a press, short of the physical click at the very end. */
+const TRIGGER_PRESS = 0.7;
+/** Pull below which it counts as let go; the gap keeps a wavering finger from dropping a drag. */
+const TRIGGER_RELEASE = 0.55;
+
+function sideOf(source: XRInputSource): Handedness {
+  return source.handedness === 'left' ? 'left' : 'right';
+}
 
 /** Thumbstick axes of an xr-standard gamepad (axes 2/3), falling back to the first axis pair. */
 export function readThumbstick(axes: ReadonlyArray<number> | undefined): { x: number; y: number } {
@@ -92,6 +100,29 @@ export function readThumbstick(axes: ReadonlyArray<number> | undefined): { x: nu
   // Rescale so motion ramps smoothly from the edge of the deadzone.
   const scale = Math.min(1, (mag - STICK_DEADZONE) / (1 - STICK_DEADZONE)) / mag;
   return { x: x * scale, y: y * scale };
+}
+
+/**
+ * Analog trigger pull (0..1) of a controller, or null for tracked hands and sources without a
+ * trigger, whose pinch / select events are used as they are.
+ */
+export function readTrigger(source: {
+  profiles?: ReadonlyArray<string>;
+  gamepad?: { buttons: ReadonlyArray<{ value: number }> } | null;
+}): number | null {
+  // `source.hand` cannot tell them apart: SteamVR also gives held controllers a hand skeleton.
+  if (source.profiles?.some((p) => p.includes('hand'))) return null;
+  return source.gamepad?.buttons[0]?.value ?? null;
+}
+
+/**
+ * Next pressed state for a trigger pull. `null` means the trigger has not been seen let go yet,
+ * so one still held from before (e.g. clicking Enter VR) does not count as a new press.
+ */
+export function nextTriggerState(prev: boolean | null, pull: number): boolean | null {
+  if (pull < TRIGGER_RELEASE) return false;
+  if (prev === false && pull >= TRIGGER_PRESS) return true;
+  return prev;
 }
 
 export function hasXRLayerFeature(session: { enabledFeatures?: Iterable<string> }): boolean {
@@ -236,6 +267,11 @@ export class LobbyScene {
   };
   private readonly localPointerDot: THREE.Mesh;
   private readonly pressed = new Map<string, ScreenHit>();
+  /** Per hand: analog trigger state (see nextTriggerState) and whether WebXR reports a select. */
+  private readonly leftInput: Record<Handedness, { pulled: boolean | null; selected: boolean }> = {
+    left: { pulled: null, selected: false },
+    right: { pulled: null, selected: false },
+  };
   /** Buttons currently held on a grabbable object rather than on a screen (`side:button`). */
   private readonly grabs = new Set<string>();
   private lastEmittedHit: ScreenHit | null = null;
@@ -597,10 +633,10 @@ export class LobbyScene {
       opts,
     );
     session.addEventListener('end', () => this.onSessionEnded(), opts);
-    session.addEventListener('selectstart', (ev) => this.onXRButton(ev, 'left', true), opts);
-    session.addEventListener('selectend', (ev) => this.onXRButton(ev, 'left', false), opts);
-    session.addEventListener('squeezestart', (ev) => this.onXRButton(ev, 'right', true), opts);
-    session.addEventListener('squeezeend', (ev) => this.onXRButton(ev, 'right', false), opts);
+    session.addEventListener('selectstart', (ev) => this.onXRSelect(ev, true), opts);
+    session.addEventListener('selectend', (ev) => this.onXRSelect(ev, false), opts);
+    session.addEventListener('squeezestart', (ev) => this.onXRButton(sideOf(ev.inputSource), 'right', true), opts);
+    session.addEventListener('squeezeend', (ev) => this.onXRButton(sideOf(ev.inputSource), 'right', false), opts);
 
     try {
       await this.ensureXRCompatibleContext();
@@ -672,6 +708,7 @@ export class LobbyScene {
       this.pointerSources[side].onMenu = false;
       this.interactable?.clearAim(side);
       this.interactable?.setLocalHand(side, null, null);
+      this.leftInput[side] = { pulled: null, selected: false };
     }
     this.grabs.clear();
     this.interactable?.releaseAll();
@@ -827,7 +864,7 @@ export class LobbyScene {
     const seen: Record<Handedness, boolean> = { left: false, right: false };
 
     for (const source of session.inputSources) {
-      const side: Handedness = source.handedness === 'left' ? 'left' : 'right';
+      const side = sideOf(source);
       if (seen[side]) continue;
       seen[side] = true;
 
@@ -848,6 +885,9 @@ export class LobbyScene {
       }
 
       this.updatePointerSource(frame, source, refSpace, side);
+
+      const pull = readTrigger(source);
+      this.setLeftInput(side, { pulled: pull === null ? null : nextTriggerState(this.leftInput[side].pulled, pull) });
 
       // Left stick walks. Right stick snap-turns (X) and, while the right hand is aimed at a
       // screen, acts as that screen's scroll wheel (Y). Keeping the two axes on separate jobs
@@ -875,6 +915,7 @@ export class LobbyScene {
       this.interactable?.clearAim(side);
       this.interactable?.setLocalHand(side, null, null);
       // A controller that vanished can no longer be holding anything.
+      this.setLeftInput(side, { pulled: null, selected: false });
       for (const key of [...this.grabs]) {
         if (!key.startsWith(`${side}:`)) continue;
         this.grabs.delete(key);
@@ -1111,8 +1152,23 @@ export class LobbyScene {
     this.callbacks.onScreenPointer?.(this.lastEmittedHit);
   }
 
-  private onXRButton(ev: XRInputSourceEvent, button: ScreenButton, down: boolean): void {
-    const side: Handedness = ev.inputSource.handedness === 'left' ? 'left' : 'right';
+  private onXRSelect(ev: XRInputSourceEvent, down: boolean): void {
+    this.setLeftInput(sideOf(ev.inputSource), { selected: down });
+  }
+
+  /**
+   * The left button is down while the trigger is pulled far enough or WebXR reports a select.
+   * On some controllers (Valve Index) select only fires at the trigger's physical click.
+   */
+  private setLeftInput(side: Handedness, change: { pulled?: boolean | null; selected?: boolean }): void {
+    const state = this.leftInput[side];
+    const wasDown = state.pulled === true || state.selected;
+    Object.assign(state, change);
+    const down = state.pulled === true || state.selected;
+    if (down !== wasDown) this.onXRButton(side, 'left', down);
+  }
+
+  private onXRButton(side: Handedness, button: ScreenButton, down: boolean): void {
     const key = `xr:${side}:${button}`;
     // The wrist menu takes the buttons of the hand pointing at it, and of the hand wearing it.
     if (down && (this.pointerSources[side].onMenu || this.wristMenu.side === side)) {
