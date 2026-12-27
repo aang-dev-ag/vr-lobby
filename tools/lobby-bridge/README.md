@@ -126,6 +126,9 @@ fetch() { curl -s "$BRIDGE/$1" -H "Authorization: Bearer $TOKEN"; }
 | `GET /api/events` | `fetch 'events?max=100'` (1–500, default 100) | `{ events, dropped, remaining }`, like `world_events`. At once, also when there are none, and also without a page |
 | `GET /api/next_request` | `fetch 'next_request?timeout_s=60'` (0–300, default 60) | `{ request }`, like `lobby_next_request`; `null` after the time |
 
+Callers of the HTTP API cannot be told apart, so the player sees them as one agent, **Script** (id `api`), for five
+minutes after a `next_request` or a `say`. A request addressed to Script waits for `next_request`.
+
 What each op does with its arguments: [page protocol](#page-protocol). An MCP tool and its op take the same values, except
 that `spawn` wraps them in `spec` and `set_physics` in `physics`.
 
@@ -178,8 +181,9 @@ If the page cannot connect, look at the bridge's output: it names the origin of 
 | `world_get` | Entities, physics, available engines, players' heads and hands |
 | `world_set_physics` | Swaps the engine ([`none`, `simple`, `rapier`](../../docs/WORLD-PHYSICS.md)), gravity, time scale, floor, engine settings. Replaces all of them |
 | `world_events` | What happened since the last call: contacts, grabs, sensors, spawns, removals, physics (`max`, default 100, at most 500) |
-| `lobby_next_request` | Waits for the next thing you type or say (`timeout_s`, default 60, at most 300) |
-| `lobby_say` | Shows you a caption (at most 500 characters) |
+| `lobby_next_request` | Waits for the next thing you type or say to this agent, or to any agent (`timeout_s`, default 60, at most 300) |
+| `lobby_say` | Shows you a caption under the agent's name (at most 500 characters), and adds it to the conversation |
+| `lobby_set_name` | Names the session (`name`, at most 24 characters), for the list you choose from and in front of what it says. Until then it is `Agent 1`, `Agent 2`, … in the order they joined |
 | `lobby_screenshot` | Gives the agent a JPEG of the room, as image content (`view`: `player`, `overview` or `top`; `width` 256–1024, default 768). Shared screens are blank |
 | `world_upload_asset` | Brings in a model, picture or sound, from a `path` on this computer or as `data_b64` with `mime`, and returns its hash |
 | `world_assets` | Lists the room's assets, what uses them, and whether they are here |
@@ -257,8 +261,25 @@ page holds at most 8 MiB.
 
 **Bridge → page**
 
-- `{ "event": "agents", "count": 1 }`: agent sessions connected. Always the first frame, and again on
-  every change.
+- `{ "event": "agents", "count": 1, "agents": [{ "id": "a1", "name": "Agent 1", "client": "claude-code", "listening": true }] }`:
+  the agent sessions the player can talk to, in the order they joined. Always the first frame, and again on every
+  change. `id` is what a request is addressed to (`a1`, `a2`, …, never reused while the bridge runs; `api` for the HTTP
+  API). `client` is the program's own name, if it gave one. `listening`: it is waiting in `lobby_next_request` now.
+  `silent: true`: no call open and nothing heard for a minute, so it is thinking for long or was killed; after five
+  minutes it is off the list, though a request can still be addressed to it until its session ends.
+- `{ "event": "chat_history", "messages": [ … ] }`: the conversation so far, oldest first, at most 200 messages. Always
+  the second frame. The bridge keeps it in memory, so it outlives a reload of the page but not the bridge.
+- `{ "event": "chat", "message": { … } }`: a new message, or one that changed, which has the same `id`.
+
+| Field of a message | Meaning |
+|---|---|
+| `id`, `at_ms` | A number that counts up, and the bridge's clock |
+| `from` | `player` or `agent` |
+| `text` | What was typed, said or shown |
+| `agent` | `{ id, name }`. From an agent: who said it. From the player: whom it was for; absent when for any agent |
+| `spoken` | `true` on what the player said rather than typed |
+| `taken_by` | `{ id, name }` of the agent that received the player's request. Absent while it waits |
+| `undelivered` | `true` when no agent will get it: the agent it was for has left, or 50 newer ones were waiting |
 - `{ "id": 7, "op": "spawn", "args": { … } }`: do something. The page answers each one with
   `{ "id": 7, "ok": true, "result": { … } }` or
   `{ "id": 7, "ok": false, "error": { "code": "exists", "message": "…" } }`.
@@ -271,7 +292,7 @@ page holds at most 8 MiB.
 | `clear` | `{}` | `{ removed: number }` |
 | `get` | `{}` | `{ local_peer_id, entities, physics, engines, players }` |
 | `set_physics` | `{ physics }` (`PhysicsConfig`) | `{ physics }` |
-| `say` | `{ text }` | `{}` |
+| `say` | `{ text, agent? }`; `agent` is `{ id, name }` of who says it, added by the bridge | `{}` |
 | `asset_put` | `{ data_b64, mime? }` | `{ hash, size, mime, kind, model? \| image? \| sound? }`. A `mime` that does not fit the contents is refused |
 | `asset_list` | `{}` | `{ assets, total_bytes, limits }`. Each asset: `{ hash, state, used_by, size?, mime?, kind?, received?, problem? }` and its details. `state`: `ready`, `waiting`, `loading`, `missing`, `failed` or `broken` |
 | `play_sound` | `{ id, stop? }` | `{}` |
@@ -295,9 +316,11 @@ page holds at most 8 MiB.
 
 **Page → bridge, unasked**
 
-- `{ "event": "request", "request": { text, peer_id, at_ms, pointing_at?, head?: { pos, rot } } }`: the
-  player typed something (at most 4000 characters).
-- `{ "event": "speech", "audio_b64": "…", peer_id, at_ms, pointing_at?, head? }`: the player said something. `audio_b64` is
+- `{ "event": "request", "request": { text, peer_id, at_ms, to?, pointing_at?, head?: { pos, rot } } }`: the
+  player typed something (at most 4000 characters). `to` is the `id` of the one agent it is for; that agent alone gets
+  it, also if another has been waiting longer. Without `to`, the agent that has waited longest gets it. An agent is not
+  given `to`. A request for an agent that has left is not passed to another: it is marked `undelivered` in the conversation.
+- `{ "event": "speech", "audio_b64": "…", peer_id, at_ms, to?, pointing_at?, head? }`: the player said something. `audio_b64` is
   a WAV of 16 kHz mono 16-bit samples with the plain 44-byte header, at most 30 s. The bridge makes a request of it, with
   `spoken: true` and the other fields as they are.
 - `{ "event": "world", "change": { source, kind, … } }`: something happened.

@@ -13,7 +13,7 @@ it says otherwise, a point was read from the code.
   | Limits of entities and physics, `types.ts` | `tools/lobby-bridge/src/tools.js` | Nothing |
   | All of `types.ts` that is on the wire | `protocol/schema.json` | `messages.test.ts` |
   | Limits of rule sets, `web/src/world/rules/types.ts` | `tools/lobby-bridge/src/rulesTools.js`, in the schema and in prose | Only that its four examples load, by `examples.test.ts` |
-  | Page protocol, `tools/lobby-bridge/src/protocol.js` | `web/src/world/agentLink.ts` | Nothing |
+  | Page protocol, `tools/lobby-bridge/src/protocol.js` | `web/src/world/agentLink.ts`; agents and chat messages in `web/src/world/agentChat.ts` | Nothing |
 - **Before changing `worldStore.ts`**, know that `random changes on both sides` in `worldStore.test.ts` (seeded) is what
   guards that both sides end up equal. Run `pnpm exec vitest run src/world` in `web/`. A changed rule has to change
   `protocol/world.md` §4–§5 as well: it is normative.
@@ -43,6 +43,18 @@ it says otherwise, a point was read from the code.
   - three.js add-ons are excluded from the `three` chunk in `vite.config.ts`, or the GLTFLoader would be downloaded by
     everybody. After touching it, look for `modelLoader-*.js` in the build output.
   - WebGL ignores `flipY` for an `ImageBitmap`; it has to be turned over when it is made.
+- **Agent sessions and the conversation (added 2026-12-27)**, design in `docs/AGENT-WORLD.md` §9:
+  - The bridge owns both: ids (`a1`, …), names, who took a request, and the chat log (200 lines, in memory). A restart
+    of the bridge starts again at `a1` with an empty log, so an id the page remembers can then mean another session.
+  - An agent that ends without closing its MCP session stays in the list for 5 minutes (`silent` after 1). Seen in a
+    headless run: two agents called "Builder", one of them dead from the run before. When scripting a test, take the
+    last one of a name, or end sessions with `terminateSession()`.
+  - In `agentLink.ts`, state, count and list are all set before `onStatus` or `onAgents` is called. `main.ts` drops the
+    chosen agent when the link is `connected` and the list lacks it, so a callback that saw the new state with the old
+    list would drop it on every reconnect.
+  - Checked on 2026-12-27 in headless Chromium against the real bridge and two MCP clients: addressing, "received by",
+    names on captions, an agent leaving, the log after a reload; and with `iwer` (emulated Quest 3 controllers): the two
+    wrist-menu buttons and the panel in the room. Not on a headset: whether the panel is readable and well placed.
 - **Worktrees for subagents started from an old `main` on 2026-12-27**, not from the branch being worked on. They had to be
   fast-forwarded by hand. In a new worktree, compare `git log -1` with the branch before the first edit (reported by the
   integrating session).

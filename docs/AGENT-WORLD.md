@@ -295,13 +295,29 @@ through the same `WorldStore` calls a scene interaction uses. One validator ther
 - **Speech is written down in the bridge**, not in the page (§10).
 - The tool schemas repeat the limits so that an agent sees them before it tries.
 - Requests and events are queued in the bridge, because an agent asks for them only when it is ready.
-  Several agents share the queues, and each item goes to one of them.
+  Several agents share the queues, and each item goes to one of them: a request to the agent the player chose, or, if
+  they chose none, to the one that has waited longest.
 - One page at a time: a second one replaces the first, which must not reconnect by itself, or the two would
   fight for ever.
 
 **Requests.** What a player types or says goes to their own agent only, with their `peer_id`, the time, and, if known,
 what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. An adaptor that
 starts an agent turn by itself does not exist yet.
+
+**Several agents, and the conversation.** A player may have more than one agent session in the room, such as one that
+builds and one that referees. Without more, a request went to whichever asked first, and an answer was a caption that
+was gone after eight seconds: the player could neither choose nor read back.
+
+- **The bridge names the sessions.** Each gets an id (`a1`, `a2`, …) and the name `Agent 1`, `Agent 2`, … until it names
+  itself with `lobby_set_name`. The page is sent the list, with whether each is waiting for a request now.
+- **The player chooses whom to talk to**, in a list on the page or with a button on the wrist menu, for what they type
+  and what they say alike. "Any agent" stays the default. A request for one agent is kept for it; if that agent leaves
+  first, the request is marked as not delivered rather than handed to an agent the player did not choose.
+- **The bridge keeps the conversation**: what was asked, of whom, which agent received it, and what each agent said, the
+  latest 200 lines, in memory. It is there, and not in the page, because only the bridge knows who took a request, and
+  because it then outlives a reload. The page shows it in the drawer; in VR the wrist menu opens it as a panel in the room.
+- What a rule set says is a caption only, not part of the conversation: it is not an answer from an agent.
+- The friend sees and hears none of this, as before.
 
 ## 10. Speech
 
@@ -368,6 +384,7 @@ pictures, sounds and WebAssembly, or an agent that shows something unwelcome.
 | 1 | Channels, store, validation, binary codec, primitives, engines with hot swap, grab and throw | Built |
 | 2 | Bridge, MCP tools, plain HTTP, page link, typed requests, captions | Built |
 | 3 | Push-to-talk speech, screenshots for the agent, wrist-menu control | Built |
+| 3b | Named agent sessions, requests to one of them, the conversation kept and shown | Built |
 | 4 | Assets: models, textures, sounds, by hash, sent peer-to-peer in chunks, cached | Built |
 | 5 | Rule sets: tables, and sandboxed scripts that can also move things | Built |
 | 6 | Save and load a whole game as one bundle | Not started. A game can be kept as a list of steps, as in the [examples](../tools/lobby-bridge/examples/README.md), which an agent or a script plays back |

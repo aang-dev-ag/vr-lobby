@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import {
+  MAX_CHAT_MESSAGES,
+  agentActivity,
+  agentLabel,
+  chatLine,
+  layoutChat,
+  mergeChat,
+  nextTarget,
+  readAgents,
+  readChatHistory,
+  readChatMessage,
+  type AgentInfo,
+  type ChatMessage,
+} from './agentChat.ts';
+
+const builder = { id: 'a2', name: 'Builder' };
+const agents: AgentInfo[] = [
+  { id: 'a1', name: 'Agent 1', client: 'claude-code', listening: true },
+  { ...builder, listening: false },
+];
+const player = (id: number, extra: Partial<ChatMessage> = {}): ChatMessage => ({ id, at_ms: id, from: 'player', text: `ask ${id}`, ...extra });
+
+describe('agent chat', () => {
+  it('reads agents, dropping what is malformed and keeping names to one short line', () => {
+    expect(readAgents(undefined)).toEqual([]);
+    expect(
+      readAgents([
+        { id: 'a1', name: 'Agent 1', client: 'claude-code', listening: true },
+        { id: 'a1', name: 'again' },
+        { id: 'a3', name: `line\nbreak ${'x'.repeat(40)}`, listening: 'yes' },
+        { id: 'a4', name: '' },
+        { id: '', name: 'nobody' },
+      ]),
+    ).toEqual([
+      { id: 'a1', name: 'Agent 1', client: 'claude-code', listening: true },
+      { id: 'a3', name: 'line break xxxxxxxxxxxxx', listening: false },
+      { id: 'a4', name: 'a4', listening: false },
+    ]);
+  });
+
+  it('reads messages, and keeps the player-only parts off what an agent said', () => {
+    expect(readChatMessage({ id: 1, from: 'friend', text: 'x' })).toBeNull();
+    expect(readChatMessage({ id: 1, from: 'agent' })).toBeNull();
+    expect(readChatMessage({ id: 3, at_ms: 9, from: 'agent', text: 'hi', agent: builder, spoken: true, undelivered: true })).toEqual({
+      id: 3, at_ms: 9, from: 'agent', text: 'hi', agent: builder,
+    });
+    expect(readChatMessage({ id: 4, from: 'player', text: 'x', spoken: true, taken_by: builder })).toEqual({
+      id: 4, at_ms: 0, from: 'player', text: 'x', spoken: true, taken_by: builder,
+    });
+    const many = Array.from({ length: MAX_CHAT_MESSAGES + 5 }, (_, i) => player(i));
+    expect(readChatHistory(many)).toHaveLength(MAX_CHAT_MESSAGES);
+    expect(readChatHistory(many)[0].id).toBe(5);
+  });
+
+  it('adds a new message at the end and replaces a changed one in place', () => {
+    const chat = [player(1), player(2)];
+    expect(mergeChat(chat, player(3)).map((m) => m.id)).toEqual([1, 2, 3]);
+    const merged = mergeChat(chat, player(1, { taken_by: builder }));
+    expect(merged.map((m) => [m.id, m.taken_by?.id])).toEqual([[1, 'a2'], [2, undefined]]);
+    const full = Array.from({ length: MAX_CHAT_MESSAGES }, (_, i) => player(i));
+    expect(mergeChat(full, player(999))).toHaveLength(MAX_CHAT_MESSAGES);
+  });
+
+  it('steps through any agent and then each one, and back to any when the choice has left', () => {
+    expect(nextTarget(agents, null)).toBe('a1');
+    expect(nextTarget(agents, 'a1')).toBe('a2');
+    expect(nextTarget(agents, 'a2')).toBeNull();
+    expect(nextTarget(agents, 'gone')).toBeNull();
+    expect(nextTarget([], null)).toBeNull();
+  });
+
+  it('says what an agent is doing, and reads a silent one as such', () => {
+    const [silent] = readAgents([{ id: 'a5', name: 'Gone?', listening: false, silent: true }]);
+    expect([agents[0], agents[1], silent].map(agentActivity)).toEqual(['listening', 'busy', 'silent for a while']);
+  });
+
+  it('names an agent with its program unless the name already says it', () => {
+    expect(agentLabel(agents[0])).toBe('Agent 1 (claude-code)');
+    expect(agentLabel(agents[1])).toBe('Builder');
+    expect(agentLabel({ id: 'a3', name: 'claude-code 2', client: 'claude-code', listening: false })).toBe('claude-code 2');
+  });
+
+  it('puts into words whom a request was for and where it is', () => {
+    expect(chatLine(player(1))).toEqual({ who: 'You', text: 'ask 1', status: 'waiting to be picked up', failed: false });
+    expect(chatLine(player(1, { taken_by: builder })).status).toBe('received by Builder');
+    expect(chatLine(player(1, { agent: builder, taken_by: builder, spoken: true }))).toMatchObject({
+      who: 'You → Builder', status: 'spoken · received',
+    });
+    expect(chatLine(player(1, { agent: builder, undelivered: true }))).toMatchObject({
+      status: 'not delivered: Builder is gone', failed: true,
+    });
+    expect(chatLine(player(1, { undelivered: true })).status).toBe('not delivered: too many were waiting');
+    expect(chatLine({ id: 2, at_ms: 0, from: 'agent', text: 'Done.', agent: builder })).toEqual({
+      who: 'Builder', text: 'Done.', status: '', failed: false,
+    });
+  });
+
+  it('lays out the latest whole messages that fit, and cuts a very long one', () => {
+    const wrap = (text: string): string[] => text.split('|');
+    const chat: ChatMessage[] = [
+      player(1),
+      { id: 2, at_ms: 2, from: 'agent', text: 'one|two', agent: builder },
+      player(3, { text: Array.from({ length: 12 }, (_, i) => `l${i}`).join('|') }),
+    ];
+    const rows = layoutChat(chat, wrap, 10);
+    // The long one takes 7 rows, the agent's 3; the first request no longer fits.
+    expect(rows.map((r) => r.text)).toEqual([
+      'Builder', 'one', 'two', 'You · waiting to be picked up', 'l0', 'l1', 'l2', 'l3', 'l4', 'l5 …',
+    ]);
+    expect(rows[0]).toMatchObject({ kind: 'who', agent: true });
+    expect(layoutChat(chat, wrap, 6)).toEqual([]);
+  });
+});

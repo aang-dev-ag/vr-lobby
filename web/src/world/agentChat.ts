@@ -1,0 +1,207 @@
+/**
+ * The conversation between the player and their agents, and the list of agents to choose from. Both
+ * are kept by the lobby bridge and sent to the page (see `AgentsEvent`, `ChatEvent` and
+ * `ChatHistoryEvent` in tools/lobby-bridge/src/protocol.js, the source of truth: change both together).
+ * Here: reading them, and putting them into words for the page and for the panel in VR.
+ */
+
+export const MAX_AGENT_NAME_CHARS = 24;
+/** How much of the conversation the bridge keeps, and the page with it. */
+export const MAX_CHAT_MESSAGES = 200;
+const MAX_ID_CHARS = 64;
+const MAX_CLIENT_CHARS = 40;
+const MAX_TEXT_CHARS = 4000;
+
+/** An agent session, as the bridge names it. */
+export interface AgentRef {
+  /** `a1`, `a2`, …; `api` for callers of the bridge's HTTP API. */
+  id: string;
+  /** `Agent 1` until the agent names itself. */
+  name: string;
+}
+
+export interface AgentInfo extends AgentRef {
+  /** The program, as it introduced itself (`claude-code`). */
+  client?: string;
+  /** It is waiting for a request now. */
+  listening: boolean;
+  /** Not heard from for a minute: thinking for long, or gone without saying so. */
+  silent?: true;
+}
+
+export interface ChatMessage {
+  id: number;
+  at_ms: number;
+  from: 'player' | 'agent';
+  text: string;
+  /** From an agent: who said it. From the player: whom it was for; absent when for any agent. */
+  agent?: AgentRef;
+  spoken?: true;
+  /** From the player: the agent that received it. Absent while it waits. */
+  taken_by?: AgentRef;
+  /** From the player: no agent will get it. */
+  undelivered?: true;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** One line, without control characters: these are shown in a list and drawn on a canvas. */
+const oneLine = (text: string, max: number): string => text.replace(/\p{C}+/gu, ' ').trim().slice(0, max);
+
+export function readAgentRef(raw: unknown): AgentRef | null {
+  if (!isObject(raw) || typeof raw.id !== 'string' || !raw.id || raw.id.length > MAX_ID_CHARS) return null;
+  const name = typeof raw.name === 'string' ? oneLine(raw.name, MAX_AGENT_NAME_CHARS) : '';
+  return { id: raw.id, name: name || raw.id };
+}
+
+/** The `agents` of an `agents` event. Anything else, as from a bridge that does not name them, is an empty list. */
+export function readAgents(raw: unknown): AgentInfo[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const list: AgentInfo[] = [];
+  for (const item of raw.slice(0, 64)) {
+    const ref = readAgentRef(item);
+    if (!ref || seen.has(ref.id)) continue;
+    seen.add(ref.id);
+    const { client, listening } = item as Record<string, unknown>;
+    const program = typeof client === 'string' ? oneLine(client, MAX_CLIENT_CHARS) : '';
+    list.push({
+      ...ref,
+      ...(program ? { client: program } : {}),
+      listening: listening === true,
+      ...((item as Record<string, unknown>).silent === true ? { silent: true as const } : {}),
+    });
+  }
+  return list;
+}
+
+export function readChatMessage(raw: unknown): ChatMessage | null {
+  if (!isObject(raw) || typeof raw.id !== 'number' || !Number.isFinite(raw.id)) return null;
+  if (raw.from !== 'player' && raw.from !== 'agent') return null;
+  if (typeof raw.text !== 'string') return null;
+  const message: ChatMessage = {
+    id: raw.id,
+    at_ms: typeof raw.at_ms === 'number' && Number.isFinite(raw.at_ms) ? raw.at_ms : 0,
+    from: raw.from,
+    text: raw.text.slice(0, MAX_TEXT_CHARS),
+  };
+  const agent = readAgentRef(raw.agent);
+  if (agent) message.agent = agent;
+  if (raw.from === 'player') {
+    if (raw.spoken === true) message.spoken = true;
+    const taker = readAgentRef(raw.taken_by);
+    if (taker) message.taken_by = taker;
+    if (raw.undelivered === true) message.undelivered = true;
+  }
+  return message;
+}
+
+/** The `messages` of a `chat_history` event: the latest `MAX_CHAT_MESSAGES`, oldest first. */
+export function readChatHistory(raw: unknown): ChatMessage[] {
+  if (!Array.isArray(raw)) return [];
+  const list: ChatMessage[] = [];
+  for (const item of raw.slice(-MAX_CHAT_MESSAGES)) {
+    const message = readChatMessage(item);
+    if (message) list.push(message);
+  }
+  return list;
+}
+
+/** `chat` with `message` added, or put in the place of the one it replaces (same `id`). */
+export function mergeChat(chat: readonly ChatMessage[], message: ChatMessage): ChatMessage[] {
+  const at = chat.findIndex((m) => m.id === message.id);
+  if (at >= 0) return chat.map((m, i) => (i === at ? message : m));
+  return [...chat, message].slice(-MAX_CHAT_MESSAGES);
+}
+
+/** For a list to choose from: the name, and the program when the name does not say it. */
+export function agentLabel(agent: AgentInfo): string {
+  return agent.client && !agent.name.includes(agent.client) ? `${agent.name} (${agent.client})` : agent.name;
+}
+
+/** Whether the agent is waiting for the player now, in a word. */
+export function agentActivity(agent: AgentInfo): string {
+  return agent.listening ? 'listening' : agent.silent ? 'silent for a while' : 'busy';
+}
+
+/**
+ * The choice after `current` when stepping through "any agent" (null) and then each agent, as a
+ * single button in VR does. A choice that is no longer in the list steps to "any agent".
+ */
+export function nextTarget(agents: readonly AgentInfo[], current: string | null): string | null {
+  if (current === null) return agents[0]?.id ?? null;
+  const at = agents.findIndex((a) => a.id === current);
+  return at < 0 ? null : (agents[at + 1]?.id ?? null);
+}
+
+export interface ChatLine {
+  /** `You`, `You → Builder`, or the agent's name. */
+  who: string;
+  text: string;
+  /** For the player's own lines: where the request is. '' for an agent's line. */
+  status: string;
+  /** The request did not and will not arrive. */
+  failed: boolean;
+}
+
+/** A message in words. */
+export function chatLine(message: ChatMessage): ChatLine {
+  if (message.from === 'agent') {
+    return { who: message.agent?.name ?? 'Agent', text: message.text, status: '', failed: false };
+  }
+  const { agent, taken_by: taker } = message;
+  const who = agent ? `You → ${agent.name}` : 'You';
+  const said = message.spoken ? 'spoken · ' : '';
+  if (message.undelivered) {
+    const why = agent ? `${agent.name} is gone` : 'too many were waiting';
+    return { who, text: message.text, status: `${said}not delivered: ${why}`, failed: true };
+  }
+  if (!taker) return { who, text: message.text, status: `${said}waiting to be picked up`, failed: false };
+  const by = agent && agent.id === taker.id ? 'received' : `received by ${taker.name}`;
+  return { who, text: message.text, status: said + by, failed: false };
+}
+
+// --- The conversation as rows of text, for the panel in VR (chatPanel.ts).
+
+export interface ChatRow {
+  kind: 'who' | 'text';
+  text: string;
+  /** An agent's line, as opposed to the player's own. */
+  agent: boolean;
+  failed: boolean;
+}
+
+/** A long message is cut here in VR; the page shows all of it. */
+const MAX_ROWS_PER_MESSAGE = 7;
+
+/**
+ * The latest messages that fit into `maxRows`, oldest first: for each, who and where it is, then its
+ * text wrapped by `wrap`. A message is shown whole or not at all.
+ */
+export function layoutChat(
+  chat: readonly ChatMessage[],
+  wrap: (text: string) => string[],
+  maxRows: number,
+): ChatRow[] {
+  const blocks: ChatRow[][] = [];
+  let used = 0;
+  for (let i = chat.length - 1; i >= 0; i--) {
+    const message = chat[i];
+    const line = chatLine(message);
+    const agent = message.from === 'agent';
+    const text = wrap(line.text);
+    if (text.length > MAX_ROWS_PER_MESSAGE - 1) {
+      text.length = MAX_ROWS_PER_MESSAGE - 1;
+      text[text.length - 1] += ' …';
+    }
+    const block: ChatRow[] = [
+      { kind: 'who', text: line.status ? `${line.who} · ${line.status}` : line.who, agent, failed: line.failed },
+      ...text.map((t): ChatRow => ({ kind: 'text', text: t, agent, failed: line.failed })),
+    ];
+    if (used + block.length > maxRows) break;
+    used += block.length;
+    blocks.unshift(block);
+  }
+  return blocks.flat();
+}

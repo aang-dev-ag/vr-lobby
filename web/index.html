@@ -78,7 +78,10 @@
         <button id="btn-ai-toggle" class="primary">Turn agent on</button>
         <span id="ai-status" class="status" role="status"></span>
         <input id="ai-pairing" type="password" placeholder="Paste the pairing link or token from the bridge" title="The lobby bridge prints it when it starts. It is kept in this browser; do not share it." autocomplete="off" />
+        <div id="ai-chat" class="ai-chat" role="log" aria-label="Conversation with your agents" tabindex="0"></div>
         <div class="ai-row">
+          <label for="ai-target" class="ai-target-label">To</label>
+          <select id="ai-target" title="Which of your agents gets what you type or say. Any agent: whichever asks first. An agent names itself; until then it is Agent 1, Agent 2, … in the order they joined." disabled><option value="">Any agent</option></select>
           <input id="ai-request" type="text" maxlength="4000" placeholder="Ask your agent, e.g. put a red ball on the floor" title="Enter sends it. Point the mouse at an object first and your agent is told which one you mean." autocomplete="off" />
           <button id="btn-ai-send">Send</button>
         </div>
@@ -114,7 +117,7 @@
       </div>
 
       <div class="hint">
-        Flatscreen: drag to look · WASD / Arrow keys to move · Q/E height · VR: left stick moves, right stick snap-turns, hold a stick (~0.5 s, or press R) to recalibrate height and seat · aim at a screen and pull the trigger (or pinch) to click, grip to right-click, right stick up/down to scroll · turn the back of your hand towards your face for the wrist menu (game table, load your games, update helper, background), point at it with the other hand and pull the trigger or pinch · Game Shelf: point at a cartridge and hold trigger or grip to pick it up, let go over the console to play (mouse: click a cartridge) · objects your AI agent made: grab and throw them the same way (mouse: drag) · talk to your AI agent: hold V, in VR hold A or X, or use the wrist menu · <span id="build-label"></span>
+        Flatscreen: drag to look · WASD / Arrow keys to move · Q/E height · VR: left stick moves, right stick snap-turns, hold a stick (~0.5 s, or press R) to recalibrate height and seat · aim at a screen and pull the trigger (or pinch) to click, grip to right-click, right stick up/down to scroll · turn the back of your hand towards your face for the wrist menu (game table, load your games, update helper, background), point at it with the other hand and pull the trigger or pinch · Game Shelf: point at a cartridge and hold trigger or grip to pick it up, let go over the console to play (mouse: click a cartridge) · objects your AI agent made: grab and throw them the same way (mouse: drag) · talk to your AI agent: hold V, in VR hold A or X, or use the wrist menu, which also chooses the agent and shows the conversation · <span id="build-label"></span>
       </div>
     </div>
 

@@ -253,10 +253,65 @@ describe('ops', () => {
   it('shows what the agent says', () => {
     const { op, onSay, socket } = connected();
     expect(op('say', { text: 'done' })).toMatchObject({ ok: true });
-    expect(onSay).toHaveBeenCalledWith('done');
+    expect(onSay).toHaveBeenCalledWith('done', undefined);
     socket.sent = [];
     expect(op('say', { text: 'x'.repeat(501) })).toMatchObject({ ok: false, error: { code: 'invalid' } });
     expect(onSay).toHaveBeenCalledTimes(1);
+  });
+
+  it('says who said it, and reads the list of agents and the conversation from the bridge', () => {
+    const onAgents = vi.fn();
+    const onChat = vi.fn();
+    const seen: unknown[] = [];
+    const made: { link?: { agentList: readonly unknown[] } } = {};
+    const { link, op, onSay, socket } = connected({
+      onAgents,
+      onChat,
+      // What a status callback reads has to be of one piece with the status.
+      onStatus: () => seen.push(made.link?.agentList.length),
+    });
+    made.link = link;
+    expect(link.agentList).toEqual([]);
+    const agents = [
+      { id: 'a1', name: 'Agent 1', client: 'claude-code', listening: true },
+      { id: 'a2', name: 'Builder', listening: false },
+    ];
+    socket.receive({ event: 'agents', count: 2, agents: [...agents, { id: 'a2', name: 'twice' }, { name: 'no id' }, 7] });
+    expect(link.agentList).toEqual(agents);
+    expect(onAgents).toHaveBeenLastCalledWith(agents);
+    expect(seen.at(-1)).toBe(2);
+    socket.receive({ event: 'agents', count: 2, agents });
+    expect(onAgents).toHaveBeenCalledTimes(1);
+
+    op('say', { text: 'done', agent: { id: 'a2', name: 'Builder' } });
+    expect(onSay).toHaveBeenLastCalledWith('done', { id: 'a2', name: 'Builder' });
+
+    const asked = { id: 1, at_ms: 5, from: 'player', text: 'a ball', agent: { id: 'a2', name: 'Builder' } };
+    socket.receive({ event: 'chat_history', messages: [asked, { id: 'x' }, null] });
+    expect(link.chat).toEqual([asked]);
+    socket.receive({ event: 'chat', message: { ...asked, taken_by: { id: 'a2', name: 'Builder' } } });
+    socket.receive({ event: 'chat', message: { id: 2, at_ms: 6, from: 'agent', text: 'Here.', agent: { id: 'a2', name: 'Builder' } } });
+    expect(link.chat.map((m) => [m.id, m.taken_by?.id])).toEqual([[1, 'a2'], [2, undefined]]);
+    expect(onChat).toHaveBeenCalledTimes(3);
+
+    // The bridge went away: nobody to choose from, but what was said can still be read.
+    socket.end();
+    expect(link.agentList).toEqual([]);
+    expect(link.chat).toHaveLength(2);
+  });
+
+  it('addresses a typed and a spoken request to the chosen agent', () => {
+    const { link, socket } = connected();
+    socket.sent = [];
+    link.sendRequest('a ball', { to: 'a2' });
+    link.sendRequest('anyone');
+    link.sendSpeech('UklGRg==', { to: 'a2' });
+    expect(socket.sent).toMatchObject([
+      { event: 'request', request: { text: 'a ball', to: 'a2' } },
+      { event: 'request', request: { text: 'anyone' } },
+      { event: 'speech', audio_b64: 'UklGRg==', to: 'a2' },
+    ]);
+    expect((socket.sent[1] as { request: object }).request).not.toHaveProperty('to');
   });
 
   it('passes a WorldError on word for word', () => {

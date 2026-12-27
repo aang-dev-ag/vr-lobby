@@ -19,7 +19,7 @@
  * @property {{ args: {}, result: { removed: number } }} clear  How many entities there were.
  * @property {{ args: {}, result: RoomView }} get
  * @property {{ args: { physics: unknown }, result: { physics: unknown } }} set_physics
- * @property {{ args: { text: string }, result: {} }} say
+ * @property {{ args: { text: string, agent?: AgentRef }, result: {} }} say  `agent`: who says it, for the caption.
  * @property {{ args: { mime?: string, data_b64: string }, result: AssetInfo }} asset_put  Checks an asset and keeps it.
  * @property {{ args: {}, result: { assets: unknown[], total_bytes: number, limits: unknown } }} asset_list
  * @property {{ args: { id: string, stop?: boolean }, result: {} }} play_sound  Starts or stops an entity's sound, on both sides.
@@ -64,7 +64,12 @@
  *
  * Bridge → page:
  * @typedef {{ id: number, op: PageOp, args: Record<string, unknown> }} OpRequest
- * @typedef {{ event: 'agents', count: number }} AgentsEvent  Always the first frame after connecting.
+ * @typedef {{ event: 'agents', count: number, agents: AgentInfo[] }} AgentsEvent
+ *   Always the first frame after connecting, and again whenever the list or somebody's `listening` changes.
+ * @typedef {{ event: 'chat_history', messages: ChatMessage[] }} ChatHistoryEvent
+ *   The second frame after connecting: the conversation so far, oldest first, at most `MAX_CHAT_MESSAGES`.
+ * @typedef {{ event: 'chat', message: ChatMessage }} ChatEvent
+ *   A new message, or one that changed (same `id`): an agent took it, or it was lost.
  * @typedef {{ event: 'transcript', text: string } | { event: 'transcript', error: OpError }} TranscriptEvent
  *   One for every `speech`. A refusal (`stt_busy`, `invalid`) comes at once, so it can overtake an earlier recording. `code` of the error: see `SpeechError` in transcribe.js.
  *
@@ -85,6 +90,30 @@
  * @property {string} [pointing_at]  Id of the entity the player was pointing at.
  * @property {{ pos: Vec3, rot: Quat }} [head]
  * @property {true} [spoken]  Written down from speech by the bridge, so words may be misheard.
+ *
+ * From the page, a `request` and a `speech` may also carry `to`: the `id` of the one agent it is for.
+ * Without it, the request goes to whichever agent asks first. The agent is not given `to`.
+ *
+ * @typedef {object} AgentRef  An agent session, as the bridge names it.
+ * @property {string} id  Given by the bridge and never reused while it runs: `a1`, `a2`, …; `api` for callers of the HTTP API.
+ * @property {string} name  `Agent 1` until the agent names itself with `lobby_set_name`.
+ *
+ * @typedef {object} AgentInfo
+ * @property {string} id
+ * @property {string} name
+ * @property {string} [client]  The program, as it introduced itself over MCP (`claude-code`).
+ * @property {boolean} listening  It is waiting in `lobby_next_request` now.
+ * @property {true} [silent]  Not heard from for a minute: thinking for long, or gone without saying so. After five it is off the list.
+ *
+ * @typedef {object} ChatMessage  One line of the conversation between the player and their agents. Kept by the bridge, in memory.
+ * @property {number} id
+ * @property {number} at_ms
+ * @property {'player' | 'agent'} from
+ * @property {string} text
+ * @property {AgentRef} [agent]  From an agent: who said it. From the player: whom it was for; absent when for any agent.
+ * @property {true} [spoken]  From the player, by voice.
+ * @property {AgentRef} [taken_by]  From the player: the agent that received it. Absent while it waits.
+ * @property {true} [undelivered]  From the player: no agent will get it. The agent it was for has left, or too many were waiting.
  *
  * @typedef {{ source: 'agent' | 'local' | 'friend' } & (
  *   | { kind: 'spawn', entity: unknown }
@@ -114,6 +143,9 @@ export const CLOSE_REPLACED = 4409;
 
 export const MAX_REQUEST_CHARS = 4000;
 export const MAX_SAY_CHARS = 500;
+export const MAX_AGENT_NAME_CHARS = 24;
+/** How much of the conversation the bridge keeps. */
+export const MAX_CHAT_MESSAGES = 200;
 
 /**
  * The part of a page link that pairs it with a bridge. In the fragment, so it is never sent to
@@ -156,4 +188,13 @@ export function readPlayerRequest(raw) {
     request.head = { pos: /** @type {Vec3} */ (raw.head.pos), rot: /** @type {Quat} */ (raw.head.rot) };
   }
   return request;
+}
+
+/**
+ * The agent a request from the page is addressed to, if any.
+ * @param {unknown} raw  The `request` of a `request` event, or a `speech` event.
+ * @returns {string | undefined}
+ */
+export function readAddressee(raw) {
+  return isObject(raw) && typeof raw.to === 'string' && raw.to ? raw.to.slice(0, 64) : undefined;
 }
