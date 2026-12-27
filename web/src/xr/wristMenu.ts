@@ -16,12 +16,17 @@ const TILE_W = (CANVAS_W - 2 * MARGIN_PX - (COLUMNS - 1) * GAP_PX) / COLUMNS;
 const TILE_H = (CANVAS_H - HEADER_PX - MARGIN_PX - (ROWS - 1) * GAP_PX) / ROWS;
 const LABEL_PX = 74;
 
-/** Cosine between "palm normal" and "towards the face" at which the menu opens / closes. */
-const OPEN_FACING = 0.55;
-const CLOSE_FACING = 0.35;
-/** Cosine between the view direction and the direction to the hand: the hand must be in view. */
-const OPEN_LOOK = 0.72;
-const CLOSE_LOOK = 0.5;
+/**
+ * Cosine between "out of the back of the hand" and "towards the face" at which the menu opens /
+ * closes. A hand held flat, palm down, to point at something scores about 0.65 and must not open it.
+ */
+const OPEN_FACING = 0.8;
+const CLOSE_FACING = 0.65;
+/** Cosine between the view direction and the direction to the hand and its menu. */
+const OPEN_LOOK = 0.9;
+const CLOSE_LOOK = 0.8;
+/** The menu floats this far above the hand; looking at either counts as looking at the hand. */
+const PANEL_RISE = 0.17;
 const OPEN_DWELL_SEC = 0.18;
 const FOLLOW_RATE = 14;
 
@@ -49,11 +54,11 @@ export function tileAt(u: number, v: number, count: number): number {
 }
 
 /**
- * Direction the palm faces, in the hand's own frame. A tracked wrist joint has +Y out of the
+ * Direction the back of the hand faces, in the hand's own frame. A tracked wrist joint has +Y out of the
  * back of the hand; a controller grip has +X out of the left palm and into the right one.
  */
-export function palmNormal(side: Handedness, hasJoints: boolean, out: THREE.Vector3): THREE.Vector3 {
-  return hasJoints ? out.set(0, -1, 0) : out.set(side === 'left' ? 1 : -1, 0, 0);
+export function backOfHand(side: Handedness, hasJoints: boolean, out: THREE.Vector3): THREE.Vector3 {
+  return hasJoints ? out.set(0, 1, 0) : out.set(side === 'left' ? -1 : 1, 0, 0);
 }
 
 /** Forearm direction (hand towards elbow) in the hand's own frame. */
@@ -61,7 +66,7 @@ function forearm(hasJoints: boolean, out: THREE.Vector3): THREE.Vector3 {
   return hasJoints ? out.set(0, 0, 1) : out.set(0, 0.82, 0.57);
 }
 
-/** How squarely the palm faces the head, and how directly the head looks at the hand (cosines). */
+/** How squarely the back of the hand faces the head, and how directly the head looks at it (cosines). */
 export function wristGaze(
   side: Handedness,
   hand: Readonly<HandPose>,
@@ -73,16 +78,23 @@ export function wristGaze(
     headPos.y - hand.wristPos[1],
     headPos.z - hand.wristPos[2],
   ).normalize();
-  const palm = palmNormal(side, hand.joints !== null, new THREE.Vector3()).applyQuaternion(
+  const back = backOfHand(side, hand.joints !== null, new THREE.Vector3()).applyQuaternion(
     new THREE.Quaternion(hand.wristQuat[0], hand.wristQuat[1], hand.wristQuat[2], hand.wristQuat[3]),
   );
   const view = new THREE.Vector3(0, 0, -1).applyQuaternion(headQuat);
-  return { facing: palm.dot(toHead), look: -view.dot(toHead) };
+  // Aim point for "looking at it": halfway between the hand and the menu above it.
+  const toHand = new THREE.Vector3(
+    hand.wristPos[0] - headPos.x,
+    hand.wristPos[1] + PANEL_RISE / 2 - headPos.y,
+    hand.wristPos[2] - headPos.z,
+  ).normalize();
+  return { facing: back.dot(toHead), look: view.dot(toHand) };
 }
 
 /**
- * The lobby menu worn on the player's wrists. Turning either palm towards your face opens it
- * above that hand; the other hand points at a picture and pulls the trigger (or pinches).
+ * The lobby menu worn on the player's wrists. Looking at the back of either hand (like
+ * checking a watch) opens it above that hand, and it closes as soon as you look away or turn the
+ * hand over; the other hand points at a picture and pulls the trigger (or pinches).
  *
  * Everything here is in the play-space rig's frame (the raw WebXR tracking frame), so walking
  * and snap-turning carry the menu along.
@@ -243,7 +255,7 @@ export class WristMenu {
 
   /** Floats the panel above the hand, turned to the head; `t` = 1 snaps, less eases. */
   private follow(hand: HandPose, headPos: THREE.Vector3, t: number): void {
-    this.tmpPos.set(hand.wristPos[0], hand.wristPos[1] + 0.17, hand.wristPos[2]);
+    this.tmpPos.set(hand.wristPos[0], hand.wristPos[1] + PANEL_RISE, hand.wristPos[2]);
     this.panel.position.lerp(this.tmpPos, t);
     // Object3D.lookAt works in world space; this frame is the rig's, so build the turn by hand.
     this.tmpMat.lookAt(headPos, this.panel.position, this.panel.up);

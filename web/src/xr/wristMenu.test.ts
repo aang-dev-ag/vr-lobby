@@ -32,19 +32,28 @@ describe('wrist menu gesture', () => {
     joints: joints ? new Float32Array(72) : null,
   });
 
-  it('sees a tracked palm turned up, but not one facing down', () => {
-    expect(wristGaze('left', pose(new Euler(0, 0, Math.PI), true), head, headQuat).facing).toBeGreaterThan(0.68);
-    expect(wristGaze('left', pose(new Euler(0, 0, 0), true), head, headQuat).facing).toBeLessThan(0);
+  const tilt = Math.PI / 4;
+
+  it('sees the back of a tracked hand, but not the palm or a flat pointing hand', () => {
+    const back = wristGaze('left', pose(new Euler(tilt, 0, 0), true), head, headQuat);
+    expect(back.facing).toBeGreaterThan(0.8);
+    expect(back.look).toBeGreaterThan(0.9);
+    expect(wristGaze('left', pose(new Euler(0, 0, Math.PI), true), head, headQuat).facing).toBeLessThan(0);
+    expect(wristGaze('left', pose(new Euler(0, 0, 0), true), head, headQuat).facing).toBeLessThan(0.8);
+  });
+
+  it('does not count as looking when the head faces forward', () => {
+    const ahead = new Quaternion();
+    expect(wristGaze('left', pose(new Euler(tilt, 0, 0), true), head, ahead).look).toBeLessThan(0.8);
   });
 
   it('mirrors the controller grip for left and right', () => {
-    // Rolled so that +X (out of the left palm) points up; -X (out of the right palm) for the other.
-    const left = wristGaze('left', pose(new Euler(0, 0, Math.PI / 2), false), head, headQuat);
-    const right = wristGaze('right', pose(new Euler(0, 0, -Math.PI / 2), false), head, headQuat);
-    expect(left.facing).toBeGreaterThan(0.68);
+    const left = wristGaze('left', pose(new Euler(tilt, 0, -Math.PI / 2), false), head, headQuat);
+    const right = wristGaze('right', pose(new Euler(tilt, 0, Math.PI / 2), false), head, headQuat);
+    expect(left.facing).toBeGreaterThan(0.8);
     expect(right.facing).toBeCloseTo(left.facing, 5);
-    expect(left.look).toBeGreaterThan(0.9);
-    // Held normally (palms facing each other), neither opens it.
+    // Palm towards the face, or held normally: closed.
+    expect(wristGaze('left', pose(new Euler(tilt, 0, Math.PI / 2), false), head, headQuat).facing).toBeLessThan(0);
     expect(wristGaze('left', pose(new Euler(0, 0, 0), false), head, headQuat).facing).toBeLessThan(0.4);
   });
 });

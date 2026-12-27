@@ -953,7 +953,7 @@ export class LobbyScene {
     const laser = this.lasers[side];
     const rayPose = frame.getPose(source.targetRaySpace, refSpace);
     ps.onMenu = false;
-    // The hand wearing the open menu is turned palm-up, so its own ray points nowhere useful.
+    // The hand wearing the open menu is turned to the face, so its own ray points nowhere useful.
     if (!rayPose || this.wristMenu.side === side) {
       this.wristMenu.clearAim(side);
       ps.hit = null;
