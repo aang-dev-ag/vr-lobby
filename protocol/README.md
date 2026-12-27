@@ -46,7 +46,11 @@ Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no len
 | `game_library` | `peer_id`, `games` (≤ 200 × `{ app_id, name }`) | — | The sender's installed Steam **VR** games that are not hidden in Steam, and programs they added by hand (`app_id` ≥ 2147483648), that the sender approved for the shelf. Replaces any earlier list; an empty list clears the sender's rack. Sent when loaded and again after `peer_info` |
 | `game_art` | `app_id`, `jpeg_b64` (≤ 40 000 base64 chars) | — | Small JPEG cover (128×192) for a cartridge label |
 | `cartridge` | `peer_id` (who acted), `owner_peer_id`, `app_id`, `state` (`"shelf" \| "held" \| "console"`) | `hand` (`"left" \| "right"`), `launch` | A game cartridge was picked up, put back, or pushed into the console |
-| `room_tool` | `peer_id` (who switched it), `tool` (`"game_table"`), `on` (`boolean`) | — | A room tool was switched on or off from the tools menu (worn on the wrist in VR). Applies to both players; the host also sends its current value after `peer_info` |
+| `room_tool` | `peer_id` (who switched it), `tool` (`"game_table" \| "redneck_golf"`), `on` (`boolean`) | — | A room tool was switched on or off from the tools menu (worn on the wrist in VR). Applies to both players; the host also sends its current values after `peer_info`. Ignore tools you do not know |
+| `golf_bola` | `peer_id`, `game`, `bola` (`0..2`), `state` (`"rack" \| "held"`) | `hand` (`"left" \| "right"`) | Redneck Golf: the sender picked one of their bolas up, or put it back unthrown |
+| `golf_throw` | `peer_id`, `game`, `bola`, `p` (30 integers, mm), `v` (30 integers, mm/s) | — | Redneck Golf: the sender threw a bola; the numbers every client starts the flight from |
+| `golf_result` | `peer_id`, `game`, `bola`, `rung` (`0..3`) | — | Redneck Golf: the sender's thrown bola came to rest. `0` = missed, `1..3` = hanging from that rung (1 is the bottom one) |
+| `golf_state` | `peer_id`, `game`, `round`, `turn` (`0 \| 1`), `scores`, `round_points`, `thrown` (pairs by seat), `overtime`, `winner` (`0 \| 1 \| null`), `rungs` (6 × `-1..3`) | — | Redneck Golf: the whole score. Sent to start a new game, and by the host once after `peer_info` |
 
 ### Room tools
 
@@ -54,6 +58,35 @@ Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no len
 While it is off no cartridge can be moved and nothing launches: switching it off sends any
 cartridge in the console back to its rack and cancels a countdown. The players' game lists are
 unaffected.
+
+`redneck_golf` sets up or puts away Redneck Golf (below) for both players. The score is kept while
+it is put away.
+
+### Redneck Golf (ladder toss)
+
+A ladder with three rungs stands behind the seats; each player has three bolas (two golf balls on a
+36 cm rope) on a rack. Seats are the peer ids (host `0`, guest `1`). A round is three throws each;
+a bola left hanging scores 3 on the top rung, 2 on the middle, 1 on the bottom, and the round's
+points are added when both have thrown. The first to end a round on exactly 21 wins; a round that
+would go past 21 does not count for that player. If both reach 21 in the same round they play on
+with no limit, and the first round that leaves one of them ahead decides. Players take turns
+starting a round (seat `(game + round) % 2`); a seat with nobody in it is skipped, so one player
+can play alone, and a turn whose player leaves passes on.
+
+- Only the player whose turn it is may pick up or throw, and only bolas they have not thrown this
+  round. Everything else is ignored, as is any message whose `game` is not the current one.
+- **The thrower decides where a bola ends up.** `golf_throw` carries the bola's ten particles
+  (ball, eight rope nodes, ball) as `[x, y, z]` positions in mm and velocities in mm/s, in the
+  course's frame: +Y up, ground at `y = 0`, the rungs along X at `z = 0` (lobby world `z = 6.8`),
+  players at negative `z`. The thrower starts its own simulation from exactly these integers, so
+  a receiver running the same fixed-step simulation (`web/src/golf/bolaSim.ts`: 600 steps/s, only
+  `+ - * /` and `sqrt`) sees the same flight. `golf_result` then states the outcome; a receiver
+  whose own flight ended differently (or that has no simulation) shows the bola at that result.
+- The score changes only on `golf_result` (own or received), applied in order.
+- `golf_state` replaces the receiver's score when it comes from the host, or when its `game` is
+  higher than the receiver's (a guest pressed New game, which sends `game + 1` with everything
+  else zero). `rungs` lists seat 0's three bolas then seat 1's: `-1` = not thrown this round.
+  The host sends it once per connection, after `peer_info`.
 
 ### Game cartridges
 

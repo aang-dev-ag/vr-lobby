@@ -76,7 +76,19 @@ import {
   type AgentInput,
 } from './screen/desktopAgent.ts';
 import { startSteamWindowCapture, type ScreenShareHandle } from './screen/screenCapture.ts';
-import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScene.ts';
+import { GolfCourse } from './golf/golfCourse.ts';
+import {
+  RUNG_POINTS,
+  applyPresence,
+  applyThrow,
+  canThrow,
+  describeGolf,
+  newGame,
+  type GolfState,
+  type Present,
+  type Seat,
+} from './golf/rules.ts';
+import { LobbyScene, type SceneHandoff, type SceneInteractable, type ScreenHit } from './scene/lobbyScene.ts';
 import { ShareGovernor } from './screen/shareQuality.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
@@ -116,6 +128,8 @@ export interface AppHandoff {
       /** It was started on this PC only. */
       launchedAlone?: boolean;
     };
+    /** Redneck Golf (absent when handed over by a build that predates it). */
+    golf?: { on: boolean; state: GolfState };
     /** The page was opened from a lobby link and is waiting for the click that joins it. */
     autoJoinPending?: boolean;
   };
@@ -139,6 +153,7 @@ const GAME_SHELF_CHOICES_KEY = 'vr-lobby.gameShelfChoices2';
 /** Answers from when a friend only saw games both players had (see `carryOverChoices`). */
 const OLD_GAME_SHELF_CHOICES_KEY = 'vr-lobby.gameShelfChoices';
 const GAME_TABLE_KEY = 'vr-lobby.tool.gameTable';
+const GOLF_KEY = 'vr-lobby.tool.redneckGolf';
 const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 const BACKDROP_KEY = 'vr-lobby.backdrop';
 
@@ -227,6 +242,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const btnGames = $<HTMLButtonElement>('btn-games');
   const btnGamesReview = $<HTMLButtonElement>('btn-games-review');
   const btnGameTable = $<HTMLButtonElement>('btn-game-table');
+  const btnGolf = $<HTMLButtonElement>('btn-golf');
   const btnProgramAdd = $<HTMLButtonElement>('btn-program-add');
   const btnGamesApply = $<HTMLButtonElement>('btn-games-apply');
   const gamesDrawer = $<HTMLDivElement>('games-drawer');
@@ -856,6 +872,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     onWristMenu: (target) => {
       if (target === 'game_table') toggleGameTable();
+      else if (target === 'redneck_golf') toggleGolf();
       else if (target === 'load_games') void loadGames();
       else if (target === 'update_helper') void updateHelper();
       else changeBackdrop(target.slice('background:'.length));
@@ -938,10 +955,141 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       for (const source of ['left', 'right', 'flat'] as const) gameDesk.clearAim(source);
       clearConsole();
     }
-    // Without a table there is nothing to point at or grab.
-    lobbyScene.interactable = on ? gameDesk : null;
   }
   setGameTable(gameTableOn);
+
+  // --- Redneck Golf (ladder toss): a second room tool, set up behind the seats ---
+
+  const golfCourse = new GolfCourse({
+    onHold: (bola, hand) => {
+      peer?.sendControl({
+        type: 'golf_bola',
+        peer_id: localPeerId,
+        game: golfState.game,
+        bola,
+        state: hand ? 'held' : 'rack',
+        ...(hand ? { hand } : {}),
+      });
+    },
+    onThrow: (bola, p, v) => {
+      peer?.sendControl({ type: 'golf_throw', peer_id: localPeerId, game: golfState.game, bola, p, v });
+    },
+    onResult: (bola, rung) => {
+      const next = applyThrow(golfState, golfSeat(), bola, rung, golfPresent());
+      if (next === golfState) return;
+      peer?.sendControl({ type: 'golf_result', peer_id: localPeerId, game: golfState.game, bola, rung });
+      const scored = rung > 0 ? `${['', 'bottom', 'middle', 'top'][rung]} rung, +${RUNG_POINTS[rung]}` : 'missed';
+      setGolfState(next);
+      setStatus(`Redneck Golf: ${scored} — ${describeGolf(next, golfNames(), golfSeat())}`);
+    },
+    onNewGame: () => newGolfGame(),
+  });
+  lobbyScene.scene.add(golfCourse.group);
+
+  /** Seats are the peer ids: the host is seat 0. */
+  function golfSeat(): Seat {
+    return localPeerId === 0 ? 0 : 1;
+  }
+
+  function golfPresent(): Present {
+    const friend = peer?.connectionState === 'connected';
+    return golfSeat() === 0 ? [true, friend] : [friend, true];
+  }
+
+  function golfNames(): [string, string] {
+    return golfSeat() === 0 ? [localDisplayName, remoteDisplayName] : [remoteDisplayName, localDisplayName];
+  }
+
+  let golfOn = handoff?.state.golf?.on ?? readStored(GOLF_KEY) === '1';
+  let golfState: GolfState = handoff?.state.golf?.state ?? newGame(1, [true, false]);
+  /** The host has told this friend the score since they connected. */
+  let golfSynced = false;
+
+  function setGolfState(next: GolfState): void {
+    golfState = next;
+    golfCourse.setState(next);
+  }
+
+  function sendGolfState(): void {
+    peer?.sendControl({
+      type: 'golf_state',
+      peer_id: localPeerId,
+      game: golfState.game,
+      round: golfState.round,
+      turn: golfState.turn,
+      scores: [golfState.scores[0], golfState.scores[1]],
+      round_points: [golfState.roundPoints[0], golfState.roundPoints[1]],
+      thrown: [golfState.thrown[0], golfState.thrown[1]],
+      overtime: golfState.overtime,
+      winner: golfState.winner,
+      rungs: [...golfState.rungs],
+    });
+  }
+
+  /** The local player pressed New game on the scoreboard: it starts over for the friend too. */
+  function newGolfGame(): void {
+    setGolfState(newGame(golfState.game + 1, golfPresent()));
+    sendGolfState();
+    setStatus(`Redneck Golf: new game — ${describeGolf(golfState, golfNames(), golfSeat())}`);
+  }
+
+  function setGolf(on: boolean): void {
+    golfOn = on;
+    writeStored(GOLF_KEY, on ? '1' : '0');
+    btnGolf.textContent = on ? 'Redneck Golf: On' : 'Redneck Golf: Off';
+    btnGolf.classList.toggle('active', on);
+    golfCourse.group.visible = on;
+    if (!on) {
+      golfCourse.releaseAll();
+      for (const source of ['left', 'right', 'flat'] as const) golfCourse.clearAim(source);
+    }
+  }
+
+  /** The local player flipped the switch (wrist menu, or the button on the page). */
+  function toggleGolf(): void {
+    setGolf(!golfOn);
+    peer?.sendControl({ type: 'room_tool', peer_id: localPeerId, tool: 'redneck_golf', on: golfOn });
+    setStatus(
+      golfOn
+        ? 'Redneck Golf is set up behind the seats: turn round, take a bola from your rack and throw it at the ladder'
+        : 'Redneck Golf put away — the score is kept until you set it up again',
+    );
+  }
+  btnGolf.onclick = toggleGolf;
+  setGolfState(golfState);
+  setGolf(golfOn);
+
+  // The scene points at and grabs whichever of the two is nearer along the ray.
+  const roomObjects: SceneInteractable = {
+    aim(source, origin, direction) {
+      const desk = gameTableOn ? gameDesk.aim(source, origin, direction) : null;
+      const golf = golfOn ? golfCourse.aim(source, origin, direction) : null;
+      if (desk !== null && golf !== null) {
+        if (desk <= golf) golfCourse.clearAim(source);
+        else gameDesk.clearAim(source);
+        return Math.min(desk, golf);
+      }
+      return desk ?? golf;
+    },
+    clearAim(source) {
+      gameDesk.clearAim(source);
+      golfCourse.clearAim(source);
+    },
+    setLocalHand(hand, position, quaternion) {
+      gameDesk.setLocalHand(hand, position, quaternion);
+      golfCourse.setLocalHand(hand, position, quaternion);
+    },
+    press: (source) => (gameTableOn && gameDesk.press(source)) || (golfOn && golfCourse.press(source)),
+    release(source) {
+      gameDesk.release(source);
+      golfCourse.release(source);
+    },
+    releaseAll() {
+      gameDesk.releaseAll();
+      golfCourse.releaseAll();
+    },
+  };
+  lobbyScene.interactable = roomObjects;
   const tmpHandPos = new Vector3();
   const tmpHandQuat = new Quaternion();
 
@@ -1027,6 +1175,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (!hand) {
         remoteHandsArg[side] = null;
         gameDesk.setRemoteHand(side, null, null);
+        golfCourse.setRemoteHand(side, null, null);
         continue;
       }
       const world = spatialTemplate.toWorldPose(remoteSeatIdx, hand.wristPos, hand.wristQuat);
@@ -1041,6 +1190,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       dst.joints = hand.joints;
       remoteHandsArg[side] = dst;
       gameDesk.setRemoteHand(side, tmpHandPos.fromArray(world.position), tmpHandQuat.fromArray(world.quaternion));
+      golfCourse.setRemoteHand(side, tmpHandPos, tmpHandQuat);
     }
     remoteAvatar.update(
       {
@@ -1065,7 +1215,19 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     remoteAvatar.getMouthWorldPosition(tmpMouthPos);
     voiceEngine.setPeerPosition(`peer-${remotePeerId}`, tmpMouthPos);
 
-    lobbyScene.setWristMenuState({ gameTable: gameTableOn, ...gamesMenuText(), ...helperMenuText() });
+    lobbyScene.setWristMenuState({
+      gameTable: gameTableOn,
+      golf: golfOn,
+      golfStatus: golfOn ? describeGolf(golfState, golfNames(), golfSeat()) : 'ladder toss, behind the seats',
+      ...gamesMenuText(),
+      ...helperMenuText(),
+    });
+
+    // Redneck Golf: a turn whose player has left passes on; the bolas fly.
+    golfCourse.setPlayers(golfSeat(), golfNames());
+    const golfNow = applyPresence(golfState, golfPresent());
+    if (golfNow !== golfState) setGolfState(golfNow);
+    if (golfOn) golfCourse.update(dtSec);
 
     // Game shelf: covers trickle out to the friend; the console counts down and launches.
     if (coverOutbox.length > 0 && peer?.connectionState === 'connected' && nowMs - lastCoverTxMs >= 60) {
@@ -1113,6 +1275,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     remoteGames = null;
     coverOutbox.length = 0;
     gameDesk.dropRemoteHolds();
+    golfCourse.dropRemote();
+    golfSynced = false;
     refreshShelf();
   }
 
@@ -1202,6 +1366,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         // The host's tools setting is the room's when a friend joins.
         if (role === 'host') {
           peer?.sendControl({ type: 'room_tool', peer_id: localPeerId, tool: 'game_table', on: gameTableOn });
+          peer?.sendControl({ type: 'room_tool', peer_id: localPeerId, tool: 'redneck_golf', on: golfOn });
+          // Once per connection: sent again later it could undo a throw that is on its way here.
+          if (!golfSynced) {
+            golfSynced = true;
+            const joined = applyPresence(golfState, golfPresent());
+            if (joined !== golfState) setGolfState(joined);
+            sendGolfState();
+          }
         }
         coverOutbox.length = 0;
         for (const game of gameDesk.displayedLocalGames()) if (coverB64.has(game.appId)) coverOutbox.push(game.appId);
@@ -1274,7 +1446,16 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         }
         break;
       case 'room_tool':
-        if (msg.on !== gameTableOn) {
+        if (msg.tool === 'redneck_golf') {
+          if (msg.on !== golfOn) {
+            setGolf(msg.on);
+            setStatus(
+              msg.on
+                ? `${remoteDisplayName} set up Redneck Golf behind the seats`
+                : `${remoteDisplayName} put Redneck Golf away — your wrist menu sets it up again`,
+            );
+          }
+        } else if (msg.on !== gameTableOn) {
           setGameTable(msg.on);
           setStatus(
             msg.on
@@ -1283,6 +1464,39 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           );
         }
         break;
+      case 'golf_bola':
+        if (msg.game !== golfState.game) break;
+        if (msg.state === 'rack') golfCourse.applyRemoteHold(msg.bola, null);
+        else if (canThrow(golfState, remoteGolfSeat(), msg.bola)) golfCourse.applyRemoteHold(msg.bola, msg.hand ?? 'right');
+        break;
+      case 'golf_throw':
+        if (msg.game === golfState.game && canThrow(golfState, remoteGolfSeat(), msg.bola)) {
+          golfCourse.applyRemoteThrow(msg.bola, msg.p, msg.v);
+        }
+        break;
+      case 'golf_result': {
+        if (msg.game !== golfState.game) break;
+        const next = applyThrow(golfState, remoteGolfSeat(), msg.bola, msg.rung, golfPresent());
+        if (next === golfState) break;
+        golfCourse.applyRemoteResult(msg.bola, msg.rung);
+        setGolfState(next);
+        break;
+      }
+      case 'golf_state':
+        // The host's score is the room's; a guest can only start a newer game.
+        if (role === 'host' && msg.game <= golfState.game) break;
+        setGolfState({
+          game: msg.game,
+          round: msg.round,
+          turn: msg.turn,
+          scores: [msg.scores[0], msg.scores[1]],
+          roundPoints: [msg.round_points[0], msg.round_points[1]],
+          thrown: [msg.thrown[0], msg.thrown[1]],
+          overtime: msg.overtime,
+          winner: msg.winner,
+          rungs: [...msg.rungs],
+        });
+        break;
       case 'cartridge': {
         if (!gameTableOn) break;
         const cart = gameDesk.applyRemote(msg.owner_peer_id, msg.app_id, msg.state, msg.hand);
@@ -1290,6 +1504,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         break;
       }
     }
+  }
+
+  function remoteGolfSeat(): Seat {
+    return golfSeat() === 0 ? 1 : 0;
   }
 
   function createPeer(transport: SignalingTransport, adopt?: PeerHandoff): WebRTCPeer {
@@ -1833,8 +2051,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     window.clearTimeout(helperTimer);
     agent.disconnect();
     gameDesk.releaseAll();
+    golfCourse.releaseAll();
     const scene = lobbyScene.detachForHandoff();
     gameDesk.dispose();
+    golfCourse.dispose();
     faceDriver.dispose();
     remoteAvatar.dispose();
     voiceEngine.dispose();
@@ -1862,6 +2082,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           launched: consoleFlow.launched,
           launchedAlone: consoleFlow.launchedAlone,
         },
+        golf: { on: golfOn, state: golfState },
         autoJoinPending,
       },
       peer: peerHandoff,
@@ -1880,6 +2101,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return (
       lobbyScene.isInteracting ||
       gameDesk.focus?.held === true ||
+      (golfOn && golfCourse.busy) ||
       consoleFlow.armed ||
       sessionStarting ||
       sharePicking ||
@@ -2089,7 +2311,22 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       tv: gameDesk.tvState,
       helperShelfReady: agent.shelfReady,
     },
-    tools: { gameTable: gameTableOn, deskVisible: gameDesk.group.visible, ...gamesMenuText(), ...helperMenuText() },
+    tools: {
+      gameTable: gameTableOn,
+      deskVisible: gameDesk.group.visible,
+      golf: golfOn,
+      ...gamesMenuText(),
+      ...helperMenuText(),
+    },
+    golf: { on: golfOn, state: golfState, ...golfCourse.snapshot },
+    /** The course itself, for driving throws from automated tests. */
+    golfCourse,
+    /** Page coordinates of a point in the room in the flatscreen view, for automated tests. */
+    roomToClientXY: (position: number[]) => {
+      const p = new Vector3().fromArray(position).project(lobbyScene.camera);
+      const rect = canvas.getBoundingClientRect();
+      return { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
+    },
     wristMenuTarget: (target: MenuTarget) => lobbyScene.wristMenuTarget(target),
     /** The desk itself, for driving grabs from automated tests. */
     gameDesk,
@@ -2176,6 +2413,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     voiceEngine.dispose();
     lobbyScene.dispose();
     gameDesk.dispose();
+    golfCourse.dispose();
   });
 }
 

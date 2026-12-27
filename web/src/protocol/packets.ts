@@ -178,9 +178,62 @@ export type ControlMessage =
       type: 'room_tool';
       /** Who switched it. */
       peer_id: number;
-      tool: 'game_table';
+      tool: RoomTool;
       on: boolean;
+    }
+  | {
+      /** Redneck Golf: the sender picked one of their bolas up, or put it back unthrown. */
+      type: 'golf_bola';
+      peer_id: number;
+      game: number;
+      bola: number;
+      state: 'rack' | 'held';
+      hand?: 'left' | 'right';
+    }
+  | {
+      /** Redneck Golf: the sender threw a bola. `p` and `v` start the same flight on both sides. */
+      type: 'golf_throw';
+      peer_id: number;
+      game: number;
+      bola: number;
+      /** 10 particles × [x, y, z] in mm, in the course's frame. */
+      p: number[];
+      /** The same particles' velocities in mm/s. */
+      v: number[];
+    }
+  | {
+      /** Redneck Golf: the sender's thrown bola came to rest. 0 = missed, 1..3 = hanging from that rung. */
+      type: 'golf_result';
+      peer_id: number;
+      game: number;
+      bola: number;
+      rung: number;
+    }
+  | {
+      /** Redneck Golf: the whole score. Sent for a new game, and by the host when a friend joins. */
+      type: 'golf_state';
+      peer_id: number;
+      game: number;
+      round: number;
+      turn: 0 | 1;
+      scores: [number, number];
+      round_points: [number, number];
+      thrown: [number, number];
+      overtime: boolean;
+      winner: 0 | 1 | null;
+      /** Seat 0's three bolas, then seat 1's: -1 = not thrown this round, 0 = missed, 1..3 = on that rung. */
+      rungs: number[];
     };
+
+/** Things in the room that the tools menu switches on and off for both players. */
+export type RoomTool = 'game_table' | 'redneck_golf';
+
+export const GOLF_BOLAS_PER_PLAYER = 3;
+/** Numbers in `golf_throw.p` and `.v`: 10 particles × 3. */
+export const GOLF_THROW_FLOATS = 30;
+export const GOLF_POS_LIMIT_MM = 32_000;
+export const GOLF_VEL_LIMIT_MM_S = 60_000;
+export const GOLF_MAX_SCORE = 10_000;
 
 export const GAME_LIBRARY_MAX_GAMES = 200;
 export const GAME_NAME_MAX_LENGTH = 128;
@@ -188,6 +241,19 @@ export const GAME_ART_MAX_B64_LENGTH = 40_000;
 
 function isAppId(v: unknown): v is number {
   return typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 0xffffffff;
+}
+
+function isIntIn(v: unknown, lo: number, hi: number): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+}
+
+function isIntList(v: unknown, length: number, lo: number, hi: number): boolean {
+  return Array.isArray(v) && v.length === length && v.every((n) => isIntIn(n, lo, hi));
+}
+
+/** The fields every Redneck Golf message about one bola starts with. */
+function isGolfBola(v: Record<string, unknown>): boolean {
+  return isPeerId(v.peer_id) && isIntIn(v.game, 0, 0xffffffff) && isIntIn(v.bola, 0, GOLF_BOLAS_PER_PLAYER - 1);
 }
 
 function isPeerId(v: unknown): v is number {
@@ -529,7 +595,34 @@ export function isControlMessage(value: unknown): value is ControlMessage {
         (v.launch === undefined || typeof v.launch === 'boolean')
       );
     case 'room_tool':
-      return isPeerId(v.peer_id) && v.tool === 'game_table' && typeof v.on === 'boolean';
+      return isPeerId(v.peer_id) && (v.tool === 'game_table' || v.tool === 'redneck_golf') && typeof v.on === 'boolean';
+    case 'golf_bola':
+      return (
+        isGolfBola(v) &&
+        (v.state === 'rack' || v.state === 'held') &&
+        (v.hand === undefined || v.hand === 'left' || v.hand === 'right')
+      );
+    case 'golf_throw':
+      return (
+        isGolfBola(v) &&
+        isIntList(v.p, GOLF_THROW_FLOATS, -GOLF_POS_LIMIT_MM, GOLF_POS_LIMIT_MM) &&
+        isIntList(v.v, GOLF_THROW_FLOATS, -GOLF_VEL_LIMIT_MM_S, GOLF_VEL_LIMIT_MM_S)
+      );
+    case 'golf_result':
+      return isGolfBola(v) && isIntIn(v.rung, 0, 3);
+    case 'golf_state':
+      return (
+        isPeerId(v.peer_id) &&
+        isIntIn(v.game, 0, 0xffffffff) &&
+        isIntIn(v.round, 0, 0xffffffff) &&
+        isIntIn(v.turn, 0, 1) &&
+        isIntList(v.scores, 2, 0, GOLF_MAX_SCORE) &&
+        isIntList(v.round_points, 2, 0, 3 * GOLF_BOLAS_PER_PLAYER) &&
+        isIntList(v.thrown, 2, 0, GOLF_BOLAS_PER_PLAYER) &&
+        typeof v.overtime === 'boolean' &&
+        (v.winner === null || isIntIn(v.winner, 0, 1)) &&
+        isIntList(v.rungs, 2 * GOLF_BOLAS_PER_PLAYER, -1, 3)
+      );
     default:
       return false;
   }

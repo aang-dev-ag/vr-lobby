@@ -27,7 +27,13 @@ import {
   packBlinkFlags,
   unpackBlinkFlags,
   type QuatTuple,
+  GOLF_BOLAS_PER_PLAYER,
+  GOLF_POS_LIMIT_MM,
+  GOLF_THROW_FLOATS,
+  GOLF_VEL_LIMIT_MM_S,
 } from './packets.ts';
+import { BOLA_FLOATS, WIRE_POS_LIMIT, WIRE_VEL_LIMIT } from '../golf/bolaSim.ts';
+import { BOLAS_PER_PLAYER } from '../golf/rules.ts';
 
 function hexToBytes(hex: string): Uint8Array {
   const out = new Uint8Array(hex.length / 2);
@@ -152,7 +158,55 @@ describe('protocol v1 test vectors', () => {
     expect(isControlMessage({ type: 'rtc_signal', signal: { type: 'bye' } })).toBe(false);
     expect(isControlMessage({ type: 'room_tool', peer_id: 1, tool: 'game_table', on: false })).toBe(true);
     expect(isControlMessage({ type: 'room_tool', peer_id: 1, tool: 'other', on: false })).toBe(false);
+    expect(isControlMessage({ type: 'room_tool', peer_id: 0, tool: 'redneck_golf', on: true })).toBe(true);
     expect(isControlMessage({ type: 'room_tool', peer_id: 1, tool: 'game_table', on: 'no' })).toBe(false);
+  });
+
+  it('validates Redneck Golf messages', () => {
+    const p = new Array(GOLF_THROW_FLOATS).fill(0).map((_, i) => i * 10 - 100);
+    const v = new Array(GOLF_THROW_FLOATS).fill(-4200);
+    const bola = { peer_id: 1, game: 3, bola: 2 };
+    expect(isControlMessage({ type: 'golf_bola', ...bola, state: 'held', hand: 'left' })).toBe(true);
+    expect(isControlMessage({ type: 'golf_bola', ...bola, state: 'rack' })).toBe(true);
+    expect(isControlMessage({ type: 'golf_bola', ...bola, bola: 3, state: 'rack' })).toBe(false);
+    expect(isControlMessage({ type: 'golf_bola', ...bola, state: 'flying' })).toBe(false);
+    expect(isControlMessage({ type: 'golf_throw', ...bola, p, v })).toBe(true);
+    expect(isControlMessage({ type: 'golf_throw', ...bola, p: p.slice(1), v })).toBe(false);
+    expect(isControlMessage({ type: 'golf_throw', ...bola, p, v: v.map(() => 0.5) })).toBe(false);
+    expect(isControlMessage({ type: 'golf_throw', ...bola, p: p.map(() => GOLF_POS_LIMIT_MM + 1), v })).toBe(false);
+    expect(isControlMessage({ type: 'golf_throw', ...bola, p, v: v.map(() => Number.NaN) })).toBe(false);
+    expect(isControlMessage({ type: 'golf_throw', ...bola, p, v: v.map(() => -GOLF_VEL_LIMIT_MM_S) })).toBe(true);
+    expect(isControlMessage({ type: 'golf_result', ...bola, rung: 3 })).toBe(true);
+    expect(isControlMessage({ type: 'golf_result', ...bola, rung: 4 })).toBe(false);
+    expect(isControlMessage({ type: 'golf_result', ...bola, game: -1, rung: 0 })).toBe(false);
+    const state = {
+      type: 'golf_state',
+      peer_id: 0,
+      game: 2,
+      round: 4,
+      turn: 1,
+      scores: [18, 21],
+      round_points: [3, 0],
+      thrown: [3, 1],
+      overtime: false,
+      winner: null,
+      rungs: [3, 0, 0, 1, -1, -1],
+    };
+    expect(isControlMessage(state)).toBe(true);
+    expect(isControlMessage({ ...state, winner: 1 })).toBe(true);
+    expect(isControlMessage({ ...state, winner: 2 })).toBe(false);
+    expect(isControlMessage({ ...state, turn: 2 })).toBe(false);
+    expect(isControlMessage({ ...state, rungs: [3, 0, 0, 1, -1] })).toBe(false);
+    expect(isControlMessage({ ...state, rungs: [3, 0, 0, 1, -1, 4] })).toBe(false);
+    expect(isControlMessage({ ...state, scores: [18] })).toBe(false);
+    expect(isControlMessage({ ...state, thrown: [4, 0] })).toBe(false);
+  });
+
+  it('keeps the bola simulation and the wire format in step', () => {
+    expect(BOLA_FLOATS).toBe(GOLF_THROW_FLOATS);
+    expect(WIRE_POS_LIMIT).toBe(GOLF_POS_LIMIT_MM);
+    expect(WIRE_VEL_LIMIT).toBe(GOLF_VEL_LIMIT_MM_S);
+    expect(BOLAS_PER_PLAYER).toBe(GOLF_BOLAS_PER_PLAYER);
   });
 
   it('matches hand-tracking packet vectors byte-for-byte', () => {

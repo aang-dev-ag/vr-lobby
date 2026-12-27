@@ -9,6 +9,7 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 | [steam-frame-visuals.md](steam-frame-visuals.md) | Touching rendering in `web/`, or writing the native renderer (M2) |
 | [screen-share-cost.md](screen-share-cost.md) | A shared screen slows the viewer down, or touching video quality |
 | [testing-web-rendering.md](testing-web-rendering.md) | Checking a visual or WebXR change without a headset |
+| [redneck-golf.md](redneck-golf.md) | Touching `web/src/golf/`, throwing or grabbing in VR, or tuning the ladder toss game |
 
 ## Rules
 

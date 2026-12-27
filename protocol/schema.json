@@ -148,7 +148,11 @@
         { "$ref": "#/$defs/ControlGameLibrary" },
         { "$ref": "#/$defs/ControlGameArt" },
         { "$ref": "#/$defs/ControlCartridge" },
-        { "$ref": "#/$defs/ControlRoomTool" }
+        { "$ref": "#/$defs/ControlRoomTool" },
+        { "$ref": "#/$defs/ControlGolfBola" },
+        { "$ref": "#/$defs/ControlGolfThrow" },
+        { "$ref": "#/$defs/ControlGolfResult" },
+        { "$ref": "#/$defs/ControlGolfState" }
       ]
     },
     "ControlPeerInfo": {
@@ -298,8 +302,74 @@
       "properties": {
         "type": { "const": "room_tool" },
         "peer_id": { "$ref": "#/$defs/PeerId" },
-        "tool": { "enum": ["game_table"] },
+        "tool": { "enum": ["game_table", "redneck_golf"] },
         "on": { "type": "boolean" }
+      }
+    },
+    "GolfGame": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "GolfBola": { "type": "integer", "minimum": 0, "maximum": 2 },
+    "ControlGolfBola": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "game", "bola", "state"],
+      "properties": {
+        "type": { "const": "golf_bola" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "game": { "$ref": "#/$defs/GolfGame" },
+        "bola": { "$ref": "#/$defs/GolfBola" },
+        "state": { "enum": ["rack", "held"] },
+        "hand": { "enum": ["left", "right"] }
+      }
+    },
+    "ControlGolfThrow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "game", "bola", "p", "v"],
+      "properties": {
+        "type": { "const": "golf_throw" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "game": { "$ref": "#/$defs/GolfGame" },
+        "bola": { "$ref": "#/$defs/GolfBola" },
+        "p": {
+          "description": "10 particles x [x, y, z] in mm, in the course's frame.",
+          "type": "array", "minItems": 30, "maxItems": 30,
+          "items": { "type": "integer", "minimum": -32000, "maximum": 32000 }
+        },
+        "v": {
+          "description": "The same particles' velocities in mm/s.",
+          "type": "array", "minItems": 30, "maxItems": 30,
+          "items": { "type": "integer", "minimum": -60000, "maximum": 60000 }
+        }
+      }
+    },
+    "ControlGolfResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "game", "bola", "rung"],
+      "properties": {
+        "type": { "const": "golf_result" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "game": { "$ref": "#/$defs/GolfGame" },
+        "bola": { "$ref": "#/$defs/GolfBola" },
+        "rung": { "type": "integer", "minimum": 0, "maximum": 3 }
+      }
+    },
+    "ControlGolfState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "game", "round", "turn", "scores", "round_points", "thrown", "overtime", "winner", "rungs"],
+      "properties": {
+        "type": { "const": "golf_state" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "game": { "$ref": "#/$defs/GolfGame" },
+        "round": { "$ref": "#/$defs/GolfGame" },
+        "turn": { "enum": [0, 1] },
+        "scores": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 10000 } },
+        "round_points": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 9 } },
+        "thrown": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 0, "maximum": 3 } },
+        "overtime": { "type": "boolean" },
+        "winner": { "enum": [0, 1, null] },
+        "rungs": { "type": "array", "minItems": 6, "maxItems": 6, "items": { "type": "integer", "minimum": -1, "maximum": 3 } }
       }
     },
     "AvatarPacket": {

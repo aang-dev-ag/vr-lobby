@@ -7,3 +7,4 @@
 - Web changes made after commit `8e27342` have not been re-checked on a real headset. NOTES.md says so
   per entry; keep that up.
 - Pushing to `main` deploys `web/` to GitHub Pages at once.
+- Room tools so far: the game table (on by default) and Redneck Golf (off by default), both switched from the wrist menu.
