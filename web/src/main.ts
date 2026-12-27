@@ -1966,8 +1966,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   function renderTalk(state: TalkState, note?: TalkNote): void {
     if (handedOver) return;
-    if (state === 'listening' && talkShown !== 'listening') playEarcon(voiceEngine.audioContext, 'start');
-    else if (state !== 'listening' && talkShown === 'listening') playEarcon(voiceEngine.audioContext, 'stop');
+    const chime = state === 'listening' ? talkShown !== 'listening' : talkShown === 'listening';
+    if (chime) {
+      playEarcon(voiceEngine.audioContext, state === 'listening' ? 'start' : 'stop');
+      // The friend hears it too, a little softer. A friend without a world, or with an older page, does not.
+      peer?.sendWorld({ type: 'world_talk', on: state === 'listening' });
+    }
     talkShown = state;
     btnAiTalk.classList.toggle('listening', agentTalk.holding);
     btnAiTalk.textContent = agentTalk.holding ? 'Listening…' : 'Hold to talk';
@@ -2661,7 +2665,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         onWorldOpen: () => world.store.peerOpened(),
         onWorldClose: () => world.store.peerClosed(),
         onWorldMessage: (msg) => {
-          if (!world.media.assets.handleMessage(msg) && !rulesHost.handleMessage(msg)) world.store.handleMessage(msg);
+          const talk = msg as { type?: unknown; on?: unknown } | null;
+          if (talk?.type === 'world_talk') {
+            // The friend began or stopped speaking to their agent: their chime, a little softer.
+            if (typeof talk.on === 'boolean') playEarcon(voiceEngine.audioContext, talk.on ? 'start' : 'stop', 0.6);
+          } else if (!world.media.assets.handleMessage(msg) && !rulesHost.handleMessage(msg)) world.store.handleMessage(msg);
         },
         onAssetsOpen: () => world.media.assets.channelOpened(),
         onAssetsClose: () => world.media.assets.channelClosed(),

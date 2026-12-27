@@ -156,6 +156,12 @@ export type WorldScriptMessage =
   /** The sender no longer runs `name`: end the copy. */
   | { type: 'world_script_end'; name: string };
 
+/**
+ * On the `world` channel, at any time after the hello. Changes nothing in the world: the sender began
+ * (`on`) or stopped speaking to their agent, and the receiver plays the chime the sender hears.
+ */
+export type WorldTalkMessage = { type: 'world_talk'; on: boolean };
+
 export type ShapeKind = 'box' | 'sphere' | 'cylinder' | 'capsule' | 'cone' | 'torus';
 
 /**
@@ -334,7 +340,8 @@ export type WorldMessage =
    */
   | { type: 'world_engines'; engines: string[] }
   | WorldAssetMessage
-  | WorldScriptMessage;
+  | WorldScriptMessage
+  | WorldTalkMessage;
 
 /** One body in a `world-state` packet. */
 export interface BodyState {

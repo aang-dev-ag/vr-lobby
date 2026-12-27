@@ -435,7 +435,8 @@
         { "$ref": "#/$defs/WorldMsgAssetMeta" },
         { "$ref": "#/$defs/WorldMsgAssetNone" },
         { "$ref": "#/$defs/WorldMsgScript" },
-        { "$ref": "#/$defs/WorldMsgScriptEnd" }
+        { "$ref": "#/$defs/WorldMsgScriptEnd" },
+        { "$ref": "#/$defs/WorldMsgTalk" }
       ]
     },
     "WorldMsgHello": {
@@ -580,6 +581,13 @@
       "additionalProperties": false,
       "required": ["type", "name"],
       "properties": { "type": { "const": "world_script_end" }, "name": { "$ref": "#/$defs/WorldId" } }
+    },
+    "WorldMsgTalk": {
+      "description": "The sender began (on) or stopped speaking to their agent; the receiver plays a chime.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "on"],
+      "properties": { "type": { "const": "world_talk" }, "on": { "type": "boolean" } }
     },
     "WorldAssetHash": {
       "type": "string",
