@@ -10,7 +10,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { WebSocket } from 'ws';
 import { startBridge } from '../src/bridge.js';
 import { createTranscriber } from '../src/transcribe.js';
-import { readChangeAction, readPermissionAnswer, readUiInput } from '../src/protocol.js';
+import { readAutoApprove, readChangeAction, readPermissionAnswer, readUiInput } from '../src/protocol.js';
 
 const ORIGIN = 'http://localhost:5173';
 const TOKEN = 'test-token';
@@ -776,6 +776,7 @@ test('without an agent to host there is none of it', async () => {
   cleanups.push(() => bridge.close());
   const page = await openPage(bridge);
   for (const event of ['agent_cancel', 'agent_restart', 'ui_input', 'change_action', 'permission_answer']) page.send({ event });
+  page.send({ event: 'agent_auto_approve', on: true });
   page.ask('hello', { to: 'acp' });
   await until(() => page.chat().length === 1, 'the request');
   assert.equal(page.chat()[0].undelivered, true);
@@ -797,6 +798,9 @@ test('frames from the page are read strictly', () => {
   assert.deepEqual(readPermissionAnswer({ id: 'p1' }), { id: 'p1' });
   assert.deepEqual(readPermissionAnswer({ id: 'p1', option_id: 'o1' }), { id: 'p1', option_id: 'o1' });
   for (const wrong of [{}, { id: '' }, { id: 'x'.repeat(65) }, { id: 'p1', option_id: null }, { id: 'p1', option_id: '' }]) assert.equal(readPermissionAnswer(wrong), null);
+  assert.deepEqual(readAutoApprove({ event: 'agent_auto_approve', on: true, more: 1 }), { on: true });
+  assert.deepEqual(readAutoApprove({ on: true, id: 'c1', permission_id: 'p1' }), { on: true, id: 'c1', permission_id: 'p1' });
+  for (const wrong of [null, {}, { on: 1 }, { on: 'true' }, { on: true, id: '' }, { on: true, id: 5 }, { on: true, id: 'x'.repeat(65) }, { on: true, id: 'c1', permission_id: null }]) assert.equal(readAutoApprove(wrong), null);
   assert.equal(readChangeAction({ action: 'keep' }), 'keep');
   assert.equal(readChangeAction({ action: 'undo' }), 'undo');
   assert.equal(readChangeAction({ action: 'delete' }), null);

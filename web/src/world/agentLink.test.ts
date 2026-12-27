@@ -737,6 +737,9 @@ describe('a hosted agent', () => {
     link.answerPermission('p1', 'allow');
     link.answerPermission('p1');
     link.resolveChange('undo');
+    link.setAutoApprove({ on: true });
+    link.setAutoApprove({ on: true, id: 'c1', permissionId: 'p1' });
+    link.setAutoApprove({ on: false });
     expect(socket.sent).toEqual([
       { event: 'ui_input', revision: 3, widget: 'timer', node: 'start' },
       { event: 'ui_input', revision: 3, widget: 'p', node: 'loop', value: false },
@@ -745,6 +748,9 @@ describe('a hosted agent', () => {
       { event: 'permission_answer', id: 'p1', option_id: 'allow' },
       { event: 'permission_answer', id: 'p1' },
       { event: 'change_action', action: 'undo' },
+      { event: 'agent_auto_approve', on: true },
+      { event: 'agent_auto_approve', on: true, id: 'c1', permission_id: 'p1' },
+      { event: 'agent_auto_approve', on: false },
     ]);
     socket.end();
     expect(link.cancelAgent()).toBe(false);

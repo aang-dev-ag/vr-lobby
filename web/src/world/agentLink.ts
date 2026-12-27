@@ -14,6 +14,7 @@ import {
   type Change,
   type HostedAgent,
 } from '../agentUi/types';
+import type { AutoApproveWish } from '../agentUi/hostedView';
 import type { Transcript } from './agentTalk';
 import {
   mergeChat,
@@ -195,7 +196,9 @@ export type PageMessage =
   | { event: 'agent_restart' }
   /** Without `option_id`: the question was dismissed. */
   | { event: 'permission_answer'; id: string; option_id?: string }
-  | { event: 'change_action'; action: 'keep' | 'undo' };
+  | { event: 'change_action'; action: 'keep' | 'undo' }
+  /** `on: true` alone brings up a `confirm`; with its `id` it switches auto-approve on. */
+  | { event: 'agent_auto_approve'; on: boolean; id?: string; permission_id?: string };
 
 // --- Client.
 
@@ -299,6 +302,7 @@ export interface AgentLink {
   restartAgent(): boolean;
   answerPermission(id: string, optionId?: string): boolean;
   resolveChange(action: 'keep' | 'undo'): boolean;
+  setAutoApprove(wish: AutoApproveWish): boolean;
   dispose(): void;
 }
 
@@ -753,6 +757,8 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     answerPermission: (id, optionId) =>
       sendNow({ event: 'permission_answer', id, ...(optionId !== undefined ? { option_id: optionId } : {}) }),
     resolveChange: (action) => sendNow({ event: 'change_action', action }),
+    setAutoApprove: ({ on, id, permissionId }) =>
+      sendNow({ event: 'agent_auto_approve', on, ...(id !== undefined ? { id } : {}), ...(permissionId !== undefined ? { permission_id: permissionId } : {}) }),
 
     dispose() {
       disposed = true;

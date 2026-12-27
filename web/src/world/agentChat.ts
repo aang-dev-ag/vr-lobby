@@ -45,6 +45,8 @@ export interface ChatMessage {
   taken_by?: AgentRef;
   /** From the player: no agent will get it. */
   undelivered?: true;
+  /** From the player, by voice: a command for the lobby itself, and what came of it. No agent gets it. */
+  host?: string;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -98,6 +100,8 @@ export function readChatMessage(raw: unknown): ChatMessage | null {
     const taker = readAgentRef(raw.taken_by);
     if (taker) message.taken_by = taker;
     if (raw.undelivered === true) message.undelivered = true;
+    const host = typeof raw.host === 'string' ? oneLine(raw.host, 120) : '';
+    if (host) message.host = host;
   }
   return message;
 }
@@ -162,6 +166,7 @@ export function chatLine(message: ChatMessage): ChatLine {
   const { agent, taken_by: taker } = message;
   const who = agent ? `You → ${agent.name}` : 'You';
   const said = message.panel ? 'from your panel · ' : message.spoken ? 'spoken · ' : '';
+  if (message.host) return { who: 'You → lobby', text: message.text, status: `${said}${message.host}`, failed: false };
   if (message.undelivered) {
     const why = agent?.id === HOSTED_AGENT_ID ? `${agent.name} was busy or not running` : agent ? `${agent.name} is gone` : 'too many were waiting';
     return { who, text: message.text, status: `${said}not delivered: ${why}`, failed: true };

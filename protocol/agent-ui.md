@@ -153,7 +153,10 @@ Bridge → page:
 HostedAgent = { name: string, status: 'starting' | 'idle' | 'working' | 'waiting-permission' | 'error' | 'stopped',
                 activity?: string,            // one line: what it is doing (a tool's title), ≤ 120 characters
                 error?: { code: string, message: string },
-                permission?: Permission }     // present while status is 'waiting-permission'
+                permission?: Permission,      // present while status is 'waiting-permission'
+                mode?: string,                // the agent's own permission mode, as it calls it, ≤ 40 characters
+                auto_approve?: true,          // only while the player's switch is on
+                confirm?: { id: string, kind: 'auto_approve' } }   // the player is to confirm that it goes on
 Permission  = { id: string, title: string, kind: string, detail: string[],   // ≤ 8 lines of ≤ 200 characters
                 options: Array<{ id: string, name: string, kind: 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always' }> }
 Change      = { label: string,                // "Added the timer widget"
@@ -179,6 +182,7 @@ Page → bridge:
 | `{ "event": "agent_cancel" }` | Stop the turn. |
 | `{ "event": "permission_answer", "id": "…", "option_id": "…" }` | Without `option_id`: cancelled. |
 | `{ "event": "change_action", "action": "keep" \| "undo" }` | |
+| `{ "event": "agent_auto_approve", "on": true \| false, "id": "…", "permission_id": "…" }` | The player's auto-approve switch, see below. `id` and `permission_id` only to confirm. Always answered with `agent`. |
 | `{ "event": "agent_restart" }` | Start the agent again. Honoured only while its status is `error` or `stopped`. Every one is answered with at least one `agent` frame, also when it is refused or fails at once with the status it had. |
 
 While an agent is hosted it is in the `agents` list with id `acp`; a `request` or `speech` without `to`, or to
@@ -194,6 +198,25 @@ neither `taken_by` nor `undelivered` until the agent is ready, and then comes ag
 start failed, `agent` says why. When two starts in a row have failed within a minute, a request no longer starts it and
 is `undelivered` at once, until an `agent_restart`. While it starts, other requests are `undelivered`. A `prompt` action does not
 start it. The panel, its state and a pending change stay as they are; turn numbers and permission ids go on counting.
+
+**Auto-approve.** While it is on, the bridge answers every permission request it would ask the player about with the agent's
+`allow_once` option, never `allow_always`; without such an option it asks as usual. `activity` is then `approved: <title>`.
+
+- Only the host's own controls send `agent_auto_approve`: no action of a panel, no op and no tool reaches it. A client draws
+  the switch, the confirmation and a lasting sign that it is on in its host chrome, where a panel can neither cover nor imitate them.
+- `on: true` without `id` switches nothing on: `agent` gets a `confirm`. The client asks "The agent will run commands and change
+  files without asking you. Turn on?", with the same guard against early presses as for a permission. Yes is `on: true` with the `id` of
+  the `confirm`; any other `id` does nothing. `on: false` is Cancel, and switches off at once.
+- A `permission` that waits meanwhile stays to be answered by hand, unless the yes has its id as `permission_id`: then it is
+  allowed once. The client offers that as a button of its own and shows that question with it.
+- A `confirm` goes away after a minute, when the page disconnects, and with the agent. Its `id` is never used twice in a run of the bridge.
+- `speech` whose whole text is one of the commands (`tools/lobby-bridge/src/hostCommands.js`) is not a request, whatever its `to`. Off
+  is at once; on raises the `confirm`, which a client brings before the player like a permission. The chat line is the player's, `spoken`,
+  with `"host": "<what came of it>"` and neither `taken_by` nor `undelivered`. A typed `request` is never a command.
+- It is off when the bridge starts, when the agent ends or is restarted, and after 30 s without a page.
+
+**Modes.** The bridge keeps the agent in a permission mode in which it asks. When it cannot, `status` is `error` with the code `mode`, and requests are
+`undelivered`.
 
 The agent's `name` can change once while it starts, when it introduces itself, in `agent` and in `agents`.
 

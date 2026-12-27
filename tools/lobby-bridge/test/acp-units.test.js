@@ -76,7 +76,7 @@ test('the catalog loads, and --acp-agent takes a name or a command', () => {
     assert.ok(splitCommandLine(a.launchCommand).length >= 1);
   }
   assert.deepEqual(resolveAgent('opencode'), {
-    name: 'opencode', label: 'OpenCode', command: 'npx -y opencode-ai acp', installHint: catalog[0].installHint, catalog: true,
+    name: 'opencode', label: 'OpenCode', command: 'npx -y opencode-ai acp', installHint: catalog[0].installHint, askMode: 'build', askEnv: catalog[0].askEnv, catalog: true,
   });
   assert.equal(resolveAgent(' Qwen ').command, 'qwen --acp');
   assert.deepEqual(resolveAgent('/opt/My Agent/bin/agent.exe --acp'.replace('/opt/My Agent', '"/opt/My Agent"')), {

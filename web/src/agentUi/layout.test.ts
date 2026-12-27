@@ -302,7 +302,7 @@ describe('the panel', () => {
     }
     // Everything the agent wrote is among the clipped.
     expect(l.commands.filter((c) => c.op === 'text' && !c.clip).map((c) => (c as TextCmd).text).sort()).toEqual(
-      ['A', 'working…', 'only you see this', 'everything', 'Stop', '✕', 'Added the timer widget', 'Undo', 'Keep', 'bad file'].sort(),
+      ['A', 'working…', 'only you see this', 'everything', 'Stop', 'auto-approve off', '✕', 'Added the timer widget', 'Undo', 'Keep', 'bad file'].sort(),
     );
   });
 });
@@ -329,7 +329,7 @@ describe('the frame', () => {
         expect(r.y + r.h <= full.content.y || r.y >= bottom).toBe(true);
       }
     }
-    expect(full.hits.filter((h) => h.kind === 'host').map((h) => h.target)).toEqual(['close', 'stop', 'undo', 'keep']);
+    expect(full.hits.filter((h) => h.kind === 'host').map((h) => h.target)).toEqual(['close', 'stop', 'auto-approve', 'undo', 'keep']);
   });
 
   it('offers Stop only while the agent works', () => {
@@ -337,6 +337,34 @@ describe('the frame', () => {
       expect(lay(TIMER_PANEL, {}, { agent: readAgent({ name: 'A', status }) }).hits.some((h) => h.key === 'host:stop')).toBe(false);
     }
     expect(at(lay(TIMER_PANEL, {}, { agent: working }), 'host:stop')).toBeGreaterThanOrEqual(0);
+  });
+
+  it('has the auto-approve switch in the frame, with a sign while it is on', () => {
+    const of = (extra: object) => lay(TIMER_PANEL, {}, { agent: readAgent({ name: 'Claude Code', status: 'working', ...extra }) });
+    expect(textOf(of({}), 'auto-approve off')).toMatchObject({ color: 'muted', clip: false });
+    const on = of({ auto_approve: true });
+    expect(textOf(on, 'auto-approve ON')).toMatchObject({ color: 'warn', clip: false });
+    expect(faceOf(on, 'host:auto-approve')).toMatchObject({ stroke: 'warn', clip: false });
+    const { rect } = hitOf(on, 'host:auto-approve');
+    expect(rect.y + rect.h).toBeLessThan(on.content.y);
+    expect(rect.x + rect.w).toBeLessThanOrEqual(hitOf(on, 'host:stop').rect.x);
+    const name = textOf(on, 'working…');
+    expect(name.x + measure(name.text, name)).toBeLessThan(rect.x);
+    // It never moves to where another button was.
+    for (const status of ['idle', 'waiting-permission']) expect(hitOf(of({ status, permission: PERMISSION_AGENT.permission }), 'host:auto-approve').rect).toEqual(rect);
+    for (const status of ['starting', 'error', 'stopped']) expect(of({ status }).hits.some((h) => h.key === 'host:auto-approve')).toBe(false);
+    expect(lay(TIMER_PANEL).hits.some((h) => h.key === 'host:auto-approve')).toBe(false);
+  });
+
+  it('asks before auto-approve goes on, over the question of the agent and with nothing else to press', () => {
+    const l = lay(TIMER_PANEL, TIMER_STATE, { agent: readAgent({ ...PERMISSION_AGENT, confirm: { id: 'c1', kind: 'auto_approve' } }) });
+    expect(l.modal).toBe(true);
+    expect(l.hits.filter((h) => h.kind === 'host').map((h) => h.target)).toEqual(['confirm:on', 'confirm:on-waiting', 'confirm:cancel']);
+    expect(textOf(l, 'Turn on and allow this')).toBeDefined();
+    const all = l.commands.map((c) => (c.op === 'text' ? c.text : '')).join(' ');
+    expect(all).toContain('without asking you');
+    expect(all).toContain('npm install left-pad');
+    for (const node of l.hits.filter((h) => h.kind === 'node')) expect(hitTest(l, node.rect.x + 5, node.rect.y + 5)).not.toBe(l.hits.indexOf(node));
   });
 
   it('offers Restart in the place of Stop, only once the agent has ended', () => {
@@ -390,20 +418,20 @@ describe('the frame', () => {
     expect(fills).toEqual(['primary', 'button', 'button']);
   });
 
-  it('lets nothing but the permission question be pressed while it is up', () => {
+  it('lets nothing but the permission question and the switch above it be pressed while it is up', () => {
     const agent = readAgent(PERMISSION_AGENT);
     const below = lay(TIMER_PANEL, TIMER_STATE, { change: readChange(CHANGE) });
     const l = lay(TIMER_PANEL, TIMER_STATE, { agent, change: readChange(CHANGE) });
     expect(l.modal).toBe(true);
-    expect(l.hits.filter((h) => h.kind === 'host').map((h) => h.target)).toEqual(['permission:allow', 'permission:always', 'permission:reject', 'permission:cancel']);
+    expect(l.hits.filter((h) => h.kind === 'host').map((h) => h.target)).toEqual(['auto-approve', 'permission:allow', 'permission:always', 'permission:reject', 'permission:cancel']);
     for (const key of ['host:permission:allow', 'host:permission:always', 'host:permission:reject', 'host:cancel-permission']) {
       expect(l.hits[at(l, key)].key).toBe(key);
     }
-    // Every point of the panel: a button of the question or nothing.
+    // Every point of the panel: a button of the question, the switch or nothing.
     for (let y = 0; y < l.height; y += 7) {
       for (let x = 0; x < l.width; x += 13) {
         const hit = hitTest(l, x, y);
-        if (hit >= 0) expect(l.hits[hit].key.includes('permission')).toBe(true);
+        if (hit >= 0) expect(l.hits[hit].key).toMatch(/permission|^host:auto-approve$/);
       }
     }
     // Where the agent's buttons and Keep were, in particular.
@@ -427,7 +455,7 @@ describe('the frame', () => {
     // All of the options, and the odd one out across the whole row.
     const many = readAgent({ ...PERMISSION_AGENT, permission: { ...PERMISSION_AGENT.permission, options: Array.from({ length: 8 }, (_, i) => ({ id: `o${i}`, name: `Option ${i}`, kind: 'allow_once' })) } });
     const big = lay(null, {}, { agent: many });
-    expect(big.hits).toHaveLength(9);
+    expect(big.hits).toHaveLength(10);
     expect(hitOf(big, 'host:cancel-permission').rect.w).toBeGreaterThan(900);
     expect(hitOf(big, 'host:cancel-permission').rect.y + 76).toBeLessThan(big.height - 14);
   });
@@ -518,7 +546,7 @@ describe('the frame', () => {
 
   it('tells an option called cancel from the cancel button', () => {
     const agent = readAgent({ name: 'A', status: 'waiting-permission', permission: { id: 'p', title: 't', kind: '', detail: [], options: [{ id: 'cancel', name: 'Cancel it', kind: 'reject_once' }] } });
-    expect(lay(null, {}, { agent }).hits.map((h) => h.key)).toEqual(['host:permission:cancel', 'host:cancel-permission']);
+    expect(lay(null, {}, { agent }).hits.map((h) => h.key)).toEqual(['host:auto-approve', 'host:permission:cancel', 'host:cancel-permission']);
   });
 
   it('does not let content be pressed outside its viewport', () => {

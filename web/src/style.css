@@ -481,6 +481,16 @@ button.danger {
   background: #f87171;
 }
 
+.ai-auto-on {
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #fbbf24;
+  background: rgba(69, 43, 8, 0.6);
+  color: #fbbf24;
+  font-weight: 600;
+}
+
 .ai-hosted-error {
   color: #fecaca;
 }

@@ -138,6 +138,16 @@ it says otherwise, a point was read from the code.
     MCP tool is unknown. `node src/acp/spike.js <agent> "<prompt>"` tries one.
   - **Testing the Claude adapter can spend a real account's quota.** With an empty `HOME`, a clean environment and no proxy it still found the
     account of the container it ran in and answered (seen 2026-12-27). Run it only where that is wanted.
+  - **Permission modes (2026-12-27).** The bridge keeps a hosted agent in a mode that asks (`src/acp/modes.js`, `host.js`), and gives it up if it
+    cannot. What agents call their modes says little: OpenCode's `build` allows everything unless configured (seen with
+    `opencode debug agent build`, which needs no account and no model), Codex's default `agent` has a reviewer decide (its source), Pi's
+    "modes" are levels of thinking and it never asks (its source). Claude's adapter tells the mode twice, as `modes` and as a config option,
+    and reports a change only through the option (its source); the mock's `--mode-both` does the same. No real agent was asked to change its mode yet.
+  - `session/set_mode` has an empty answer. An update that follows an answer closely is handled before the SDK resolves the answer, so
+    `host.js` reads modes off the stream, in order, and not from the awaited result.
+  - Auto-approve is a switch of the bridge, not a mode: `agent_auto_approve` from the page and `src/hostCommands.js` for speech are the only ways
+    to it, and nothing of the agent's may become a third. Its place in the panel's header is fixed, so that a press meant for Stop or ✕ never
+    lands on it. Seen in headless Chromium and an emulated headset, with the scripted agent.
   - OpenCode without an account offers free hosted models and takes prompts (from its `session/new` answer, 2026-12-27).
 - **`AbortSignal.timeout()` does not keep Node alive** (its timer is unref'd). A test that waits only for it ends as "cancelled" with "Promise
   resolution is still pending"; `transcribe.js` had that until 2026-12-27 (seen on Node 22.24).

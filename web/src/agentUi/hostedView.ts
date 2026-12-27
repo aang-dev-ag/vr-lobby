@@ -1,4 +1,4 @@
-import type { AgentStatus, HostedAgent } from './types.ts';
+import type { AgentStatus, HostedAgent, Permission } from './types.ts';
 
 /** How much of a running answer the page shows: its newest part. */
 export const LIVE_REPLY_MAX = 2000;
@@ -26,6 +26,52 @@ export function canStop(agent: HostedAgent): boolean {
 /** It has ended, and only the player can have it started again. Never together with `canStop`. */
 export function canRestart(agent: HostedAgent): boolean {
   return agent.status === 'error' || agent.status === 'stopped';
+}
+
+/** Whether auto-approve can be switched: there is an agent that could ask something. */
+export function canAutoApprove(agent: HostedAgent): boolean {
+  return agent.status === 'idle' || canStop(agent);
+}
+
+/** The player's switch, or their answer to the confirmation `id`. `permissionId`: the waiting question they want allowed with it. */
+export interface AutoApproveWish {
+  on: boolean;
+  id?: string;
+  permissionId?: string;
+}
+
+/** What the host asks before it answers in the player's place. The words are the host's own, never the agent's. */
+export interface AutoApproveAsk {
+  heading: string;
+  title: string;
+  /** What waits now, in the agent's words. */
+  detail: string[];
+  buttons: Array<{ key: 'on' | 'on-waiting' | 'cancel'; label: string; wish: AutoApproveWish }>;
+}
+
+export function autoApproveAsk(agent: HostedAgent): AutoApproveAsk | null {
+  if (!agent.confirm) return null;
+  const { id } = agent.confirm;
+  const waiting: Permission | undefined = agent.permission;
+  const buttons: AutoApproveAsk['buttons'] = [{ key: 'on', label: 'Turn on', wish: { on: true, id } }];
+  // As auto-approve itself does: once, or not at all.
+  if (waiting?.options.some((o) => o.kind === 'allow_once')) {
+    buttons.push({ key: 'on-waiting', label: 'Turn on and allow this', wish: { on: true, id, permissionId: waiting.id } });
+  }
+  buttons.push({ key: 'cancel', label: 'Cancel', wish: { on: false } });
+  return {
+    heading: 'Auto-approve',
+    title: 'The agent will run commands and change files without asking you. Turn on?',
+    detail: waiting ? [`A question is waiting: ${waiting.title}`, ...waiting.detail] : [],
+    buttons,
+  };
+}
+
+/** Which question is before the player, the host's own or the agent's: another one means other buttons in the same place. */
+export function askKey(agent: HostedAgent | null): string | null {
+  const waiting = agent?.permission?.id;
+  if (agent?.confirm) return `confirm ${agent.confirm.id} ${waiting ?? ''}`;
+  return waiting ?? null;
 }
 
 /**

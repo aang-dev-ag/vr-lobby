@@ -108,6 +108,10 @@
  * @typedef {{ event: 'change_action', action: 'keep' | 'undo' }} ChangeActionEvent
  * @typedef {{ event: 'agent_restart' }} AgentRestartEvent
  *   Start the hosted agent again. Honoured while its status is `error` or `stopped`; else answered with the current `agent`.
+ * @typedef {{ event: 'agent_auto_approve', on: boolean, id?: string, permission_id?: string }} AgentAutoApproveEvent
+ *   The player's switch: the bridge answers what the agent asks in their place. Off at once with `on: false`. With `on: true` alone
+ *   the bridge answers with a `confirm` in `agent`, and only `on: true` with its `id` switches it on. `permission_id`: the
+ *   question the player saw waiting and wants allowed with it.
  *
  * @typedef {object} PlayerRequest  Something the player typed or said to the agent.
  * @property {string} text
@@ -140,6 +144,7 @@
  * @property {AgentRef} [agent]  From an agent: who said it. From the player: whom it was for; absent when for any agent.
  * @property {true} [spoken]  From the player, by voice.
  * @property {true} [panel]  From the player, by pressing a button on the hosted agent's panel: the text is the button's.
+ * @property {string} [host]  From the player, by voice: a command for the lobby itself, which no agent gets. What came of it, in a few words.
  * @property {AgentRef} [taken_by]  From the player: the agent that received it. Absent while it waits, also for the hosted agent to be started again.
  * @property {true} [undelivered]  From the player: no agent will get it. The agent it was for has left, or too many were waiting; the hosted agent was busy or not running.
  *
@@ -266,6 +271,23 @@ export function readPermissionAnswer(raw) {
   if (!isObject(raw) || !isId(raw.id)) return null;
   if (raw.option_id === undefined) return { id: raw.id };
   return isId(raw.option_id) ? { id: raw.id, option_id: raw.option_id } : null;
+}
+
+/**
+ * @param {unknown} raw  An `agent_auto_approve` event.
+ * @returns {{ on: boolean, id?: string, permission_id?: string } | null}
+ */
+export function readAutoApprove(raw) {
+  if (!isObject(raw) || typeof raw.on !== 'boolean') return null;
+  /** @type {{ on: boolean, id?: string, permission_id?: string }} */
+  const read = { on: raw.on };
+  for (const key of /** @type {const} */ (['id', 'permission_id'])) {
+    const v = raw[key];
+    if (v === undefined) continue;
+    if (typeof v !== 'string' || !v || v.length > MAX_PERMISSION_ID_CHARS) return null;
+    read[key] = v;
+  }
+  return read;
 }
 
 /** @param {unknown} raw  A `change_action` event. @returns {'keep' | 'undo' | null} */

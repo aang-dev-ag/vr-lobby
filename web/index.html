@@ -85,11 +85,14 @@
               <span class="ai-hosted-dot"></span>
               <strong data-part="name"></strong>
               <span data-part="status" class="status" role="status"></span>
+              <button data-part="auto" class="hidden" title="Whether the bridge allows what your agent asks for, without asking you. It is off again when the agent or the bridge starts anew."></button>
               <button data-part="stop" class="hidden" title="Stops what the agent is doing now">Stop</button>
               <button data-part="restart" class="hidden" title="Starts the agent again. Your panel stays as it is.">Restart</button>
             </div>
+            <div data-part="auto-on" class="ai-auto-on hidden" role="status">auto-approve ON: your agent runs commands and changes files without asking you</div>
+            <div data-part="mode" class="status hidden"></div>
             <div data-part="error" class="ai-hosted-error hidden" role="alert"></div>
-            <div data-part="ask" class="ai-ask hidden" role="alertdialog" aria-label="Your agent asks for permission">
+            <div data-part="ask" class="ai-ask hidden" role="alertdialog" aria-label="A question about what your agent may do">
               <strong data-part="ask-title"></strong>
               <div data-part="ask-detail" class="ai-ask-detail"></div>
               <div data-part="ask-options" class="ai-ask-options"></div>

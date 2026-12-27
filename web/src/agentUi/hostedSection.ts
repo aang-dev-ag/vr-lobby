@@ -1,12 +1,13 @@
 import { AskGuard } from './askGuard.ts';
-import { canRestart, canStop, hostedStatusText, type LiveReply } from './hostedView.ts';
-import type { Change, HostedAgent, Permission } from './types.ts';
+import { askKey, autoApproveAsk, canAutoApprove, canRestart, canStop, hostedStatusText, type AutoApproveWish, type LiveReply } from './hostedView.ts';
+import type { Change, HostedAgent } from './types.ts';
 
 export interface HostedSectionCallbacks {
   onStop(): void;
   onRestart(): void;
   onPermission(id: string, optionId: string | undefined): void;
   onChangeAction(action: 'keep' | 'undo'): void;
+  onAutoApprove(wish: AutoApproveWish): void;
 }
 
 /**
@@ -15,7 +16,8 @@ export interface HostedSectionCallbacks {
  */
 export class HostedSection {
   private readonly part: (name: string) => HTMLElement;
-  private askedId: string | null = null;
+  private asked: string | null = null;
+  private autoApprove = false;
 
   constructor(
     private readonly root: HTMLElement,
@@ -29,6 +31,7 @@ export class HostedSection {
     };
     this.part('stop').onclick = () => callbacks.onStop();
     this.part('restart').onclick = () => callbacks.onRestart();
+    this.part('auto').onclick = () => callbacks.onAutoApprove({ on: !this.autoApprove });
     this.part('keep').onclick = () => callbacks.onChangeAction('keep');
     this.part('undo').onclick = () => callbacks.onChangeAction('undo');
   }
@@ -42,10 +45,15 @@ export class HostedSection {
     this.part('stop').classList.toggle('hidden', !agent || !canStop(agent));
     this.part('restart').classList.toggle('hidden', !agent || !canRestart(agent));
     (this.part('restart') as HTMLButtonElement).disabled = restarting;
+    this.autoApprove = agent?.auto_approve === true;
+    this.part('auto').classList.toggle('hidden', !agent || !canAutoApprove(agent));
+    this.part('auto').textContent = this.autoApprove ? 'Turn auto-approve off' : 'Auto-approve…';
+    this.part('auto-on').classList.toggle('hidden', !this.autoApprove);
+    this.show('mode', agent?.mode ? `Its permission mode: ${agent.mode}` : '');
     this.show('error', agent?.error ? agent.error.message || agent.error.code : '');
     this.show('change-label', change?.label ?? '');
     this.part('change').classList.toggle('hidden', change === null);
-    this.renderAsk(agent?.permission ?? null);
+    this.renderAsk(agent);
   }
 
   renderReply(live: Pick<LiveReply, 'text' | 'thought'>): void {
@@ -63,7 +71,11 @@ export class HostedSection {
 
   /** The question was answered, here or on the panel: its buttons are done. */
   answered(id: string): void {
-    if (id !== this.askedId) return;
+    if (id !== this.asked) return;
+    this.askDone();
+  }
+
+  private askDone(): void {
     for (const button of this.part('ask-options').querySelectorAll('button')) button.disabled = true;
   }
 
@@ -74,30 +86,46 @@ export class HostedSection {
   }
 
   /** Made anew only for another question: a button that is replaced between press and release gets no click. */
-  private renderAsk(ask: Permission | null): void {
-    if ((ask?.id ?? null) === this.askedId) return;
-    this.askedId = ask?.id ?? null;
-    this.guard.ask(this.askedId);
-    this.part('ask').classList.toggle('hidden', ask === null);
-    this.part('ask-title').textContent = ask ? ask.title || 'The agent asks for permission' : '';
-    const lines = (ask?.detail ?? []).map((text) => {
+  private renderAsk(agent: HostedAgent | null): void {
+    const key = askKey(agent);
+    if (key === this.asked) return;
+    this.asked = key;
+    this.guard.ask(key);
+    // The host's own question lies over the agent's.
+    const confirm = agent ? autoApproveAsk(agent) : null;
+    const ask = agent?.permission ?? null;
+    this.part('ask').classList.toggle('hidden', key === null);
+    this.part('ask-title').textContent = confirm ? confirm.title : ask ? ask.title || 'The agent asks for permission' : '';
+    const lines = (confirm ?? ask)?.detail.map((text) => {
       const line = document.createElement('div');
       line.textContent = text;
       return line;
     });
-    this.part('ask-detail').replaceChildren(...lines);
-    const button = (label: string, optionId: string | undefined, primary: boolean): HTMLButtonElement => {
+    this.part('ask-detail').replaceChildren(...(lines ?? []));
+    const button = (label: string, primary: boolean, press: () => void): HTMLButtonElement => {
       const el = document.createElement('button');
       el.textContent = label;
       el.classList.toggle('primary', primary);
       el.onpointerdown = () => this.guard.down();
       el.onclick = () => {
-        if (this.guard.click()) this.callbacks.onPermission(ask!.id, optionId);
+        if (this.guard.click()) press();
       };
       return el;
     };
-    this.part('ask-options').replaceChildren(
-      ...(ask ? [...ask.options.map((o) => button(o.name, o.id, o.kind === 'allow_once')), button('Cancel', undefined, false)] : []),
-    );
+    const buttons: HTMLButtonElement[] = [];
+    if (confirm) {
+      for (const { key: which, label, wish } of confirm.buttons) {
+        buttons.push(
+          button(label, which === 'on', () => {
+            this.askDone();
+            this.callbacks.onAutoApprove(wish);
+          }),
+        );
+      }
+    } else if (ask) {
+      for (const o of ask.options) buttons.push(button(o.name, o.kind === 'allow_once', () => this.callbacks.onPermission(ask.id, o.id)));
+      buttons.push(button('Cancel', false, () => this.callbacks.onPermission(ask.id, undefined)));
+    }
+    this.part('ask-options').replaceChildren(...buttons);
   }
 }

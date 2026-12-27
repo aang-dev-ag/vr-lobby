@@ -7,6 +7,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { splitCommandLine } from '../src/acp/argv.js';
 import { loadCatalog, resolveAgent } from '../src/acp/catalog.js';
 import { checkLaunch } from '../src/acp/launch.js';
+import { isAutoMode } from '../src/acp/modes.js';
 import { cleanLine } from '../src/acp/text.js';
 import { startBridge } from '../src/bridge.js';
 import { HELPER_VERSION, bridgeArgs, checkDirectory, installedHelperVersion, removeLink, writeLink } from '../src/helperLink.js';
@@ -38,6 +39,10 @@ Hosting an agent (ACP), which can then build you a panel as well. What you ask i
   --acp-name <name>      What you call it, at most ${MAX_AGENT_NAME_CHARS} characters. Otherwise the catalog's name for it, or its own
   --acp-workspace <dir>  Its working directory, with the panel's files (default: "agent" in the config directory)
   --acp-ask-edits        Ask you about its edits of the panel, too. They can be undone, so usually it does not
+  --acp-mode <id>        The agent's own permission mode to keep it in, for an agent the bridge does not know. The bridge
+                         always keeps an agent in a mode in which it asks; if it finds none, the agent is not used
+  --acp-allow-auto-mode  Leave the agent in whatever mode it starts in. In some it decides for itself what it may do,
+                         and you are not asked. This is not the lobby's auto-approve switch: see the README
 
 Windows, with the lobby's helper installed: let the lobby page start the bridge by itself.
 
@@ -117,6 +122,8 @@ async function main() {
       'acp-name': { type: 'string' },
       'acp-workspace': { type: 'string' },
       'acp-ask-edits': { type: 'boolean', default: false },
+      'acp-mode': { type: 'string' },
+      'acp-allow-auto-mode': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
   });
@@ -140,8 +147,10 @@ async function main() {
   const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--port needs a number from 1 to 65535, got "${values.port}"`);
   const pages = (values.origin ?? DEFAULT_PAGES).map(parsePage);
-  if (values['acp-agent'] === undefined && (values['acp-workspace'] !== undefined || values['acp-name'] !== undefined || values['acp-ask-edits'])) {
-    throw new Error('--acp-name, --acp-workspace and --acp-ask-edits need --acp-agent.');
+  if (values['acp-agent'] === undefined) {
+    const needy = /** @type {const} */ (['acp-name', 'acp-workspace', 'acp-ask-edits', 'acp-mode', 'acp-allow-auto-mode']);
+    const given = needy.find((o) => values[o] !== undefined && values[o] !== false);
+    if (given) throw new Error(`--${given} needs --acp-agent. So do ${needy.filter((o) => o !== given).map((o) => `--${o}`).join(', ')}.`);
   }
   if (values['acp-workspace'] === '') throw new Error('--acp-workspace needs the name of a directory.');
   const givenName = values['acp-name'] === undefined ? undefined : cleanLine(values['acp-name'], 500);
@@ -149,6 +158,12 @@ async function main() {
     throw new Error(`--acp-name needs a name of 1 to ${MAX_AGENT_NAME_CHARS} characters.`);
   }
   const hosted = values['acp-agent'] === undefined ? undefined : resolveAgent(values['acp-agent']);
+  const mode = values['acp-mode']?.trim();
+  if (mode !== undefined) {
+    if (!mode || mode.length > 200) throw new Error('--acp-mode needs the id of one of the agent\'s modes.');
+    if (values['acp-allow-auto-mode']) throw new Error('--acp-mode and --acp-allow-auto-mode cannot be used together: one keeps the agent in a mode that asks you, the other leaves it in any.');
+    if (isAutoMode(mode, hosted?.autoModes)) throw new Error(`--acp-mode is for a mode in which the agent asks you; in "${cleanLine(mode, 40)}" it decides for itself. If you want that, use --acp-allow-auto-mode.`);
+  }
   const configDir = values['config-dir'] ?? defaultConfigDir();
   const workspaceDir = resolve(values['acp-workspace'] ?? join(configDir, 'agent'));
   if (values['link-helper']) return link();
@@ -207,6 +222,12 @@ async function main() {
     installHint: hosted.installHint,
     workspaceDir,
     autoAllowEdits: !values['acp-ask-edits'],
+    mode,
+    askMode: hosted.askMode,
+    autoModes: hosted.autoModes,
+    allowAutoMode: values['acp-allow-auto-mode'],
+    // Some agents have to be told to ask in that mode.
+    env: values['acp-allow-auto-mode'] ? undefined : hosted.askEnv,
   };
   const bridge = await startBridge({ port, origins: pages.map((p) => p.origin), token, log, transcriber, acp }).catch((err) => {
     if (err.code !== 'EADDRINUSE') throw err;
@@ -221,6 +242,7 @@ async function main() {
     // A misspelt name is taken for a command.
     if (!hosted.catalog && !/\s/.test(hosted.command)) log(`(Not a name from the catalog: ${agentNames}.)`);
     log(`Its workspace: ${workspaceDir}`);
+    if (values['acp-allow-auto-mode']) log('--acp-allow-auto-mode: the agent stays in whatever permission mode it starts in. It may decide for itself what it does on this computer, without asking you.');
   }
   if (transcriber.about) log(transcriber.about);
   // Not into a file: the token is in it, and the helper gives it to the page itself.

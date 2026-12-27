@@ -7,6 +7,7 @@ import {
   API_OPS, API_PATH, CLOSE_BAD_TOKEN, HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_SAY_CHARS, MCP_PATH, PAGE_PATH, isObject, readAddressee,
   readPlayerRequest,
 } from './protocol.js';
+import { readHostCommand } from './hostCommands.js';
 import { createHosted } from './hosted.js';
 import { MAX_ASSET_BYTES, putAsset, readAssetBody } from './assets.js';
 import { NO_PAGE_MESSAGE, PageError, PageLink } from './pageLink.js';
@@ -211,7 +212,10 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       const text = await transcriber.transcribe(msg.audio_b64);
       const request = readPlayerRequest({ ...msg, text });
       if (!request) return;
-      ask({ ...request, spoken: true }, readAddressee(msg));
+      const command = hosted ? readHostCommand(request.text) : null;
+      // For the lobby, not for an agent, whichever one was chosen.
+      if (hosted && command) record({ from: 'player', text: request.text, spoken: true, host: hosted.command(command) });
+      else ask({ ...request, spoken: true }, readAddressee(msg));
       page.notify({ event: 'transcript', text: request.text });
     } catch (err) {
       const known = err instanceof SpeechError;

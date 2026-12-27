@@ -59,6 +59,15 @@ test('--link-helper carries the options of a hosted agent, and makes nothing yet
   assert.equal(existsSync(join(root, 'panel files')), false);
 });
 
+test('--link-helper carries the choice of a permission mode', () => {
+  const agent = ['--acp-agent', `"${process.execPath}" "my agent.js" --acp`];
+  for (const more of [['--acp-mode', 'careful'], ['--acp-allow-auto-mode']]) {
+    const { status, stderr } = run('--link-helper', '--helper-dir', helperDir(), ...config(), ...agent, ...more);
+    assert.equal(status, 0, stderr);
+    assert.deepEqual(readLink().args, [...config(), ...agent, ...more]);
+  }
+});
+
 test('linking again replaces the link, and --unlink-helper removes it', () => {
   assert.equal(run('--link-helper', `--helper-dir=${helperDir()}`, ...config()).status, 0);
   assert.deepEqual(readLink().args, config());
@@ -80,8 +89,14 @@ test('what cannot work later is refused now, and nothing is written', () => {
     [['--port', 'x'], /--port/],
     [['--origin', '*'], /--origin/],
     [['--stt-cmd', 'whisper'], /\{file\}/],
-    [['--acp-ask-edits'], /need --acp-agent/],
-    [['--acp-name', 'Bob'], /need --acp-agent/],
+    [['--acp-ask-edits'], /needs --acp-agent/],
+    [['--acp-mode', 'ask'], /--acp-mode needs --acp-agent/],
+    [['--acp-allow-auto-mode'], /--acp-allow-auto-mode needs --acp-agent/],
+    [['--acp-agent', 'node x.js', '--acp-mode', ' '], /--acp-mode needs the id/],
+    [['--acp-agent', 'node x.js', '--acp-mode', 'bypass-permissions'], /decides for itself.*--acp-allow-auto-mode/],
+    [['--acp-agent', 'codex', '--acp-mode', 'agent'], /decides for itself/],
+    [['--acp-agent', 'node x.js', '--acp-mode', 'ask', '--acp-allow-auto-mode'], /cannot be used together/],
+    [['--acp-name', 'Bob'], /needs --acp-agent/],
     [['--acp-agent', ''], /one of: opencode/],
     [['--acp-agent', 'node "x'], /never closed/],
     [['--acp-agent', 'no-such-agent-xyz --acp'], /--acp-agent: "no-such-agent-xyz" was not found/],

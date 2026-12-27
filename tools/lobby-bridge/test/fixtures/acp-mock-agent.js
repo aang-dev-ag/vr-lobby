@@ -12,6 +12,10 @@
 //   mcptools                      answers with the names of that server's tools
 //   read:<path>[:<line>:<limit>]  fs/read_text_file; answers with the content or "read failed: …"
 //   permission:<kind>[:<path>]    asks for permission (execute: for `rm -rf /`); answers "outcome:<option id | cancelled>"
+//   alwaysonly                    asks for permission to run something without an option to allow it once; answers "outcome:…"
+//   mode                          answers with the mode the session is in
+//   mode:<id>                     goes into that mode by itself and says so; answers "mode changed"
+//   refusemodes                   from now on it refuses to change its mode when asked
 //   permissions:2                 asks two questions at once; answers "outcomes:<a>,<b>"
 //   slow                          answers "started", then works until it is cancelled
 //   hang                          like slow, but ignores the cancel
@@ -33,6 +37,8 @@
 // --title <text> and --package <name> (how it introduces itself), --fail-while <file> (exits with code 4 at once
 // while there is such a file), --sessions <file> (keeps its sessions there and can load them; the prompts and answers of
 // one are replayed as real agents do, before the answer to session/load), --load <error | hang | crash> (what it does instead).
+// --modes <a,b,c> (its modes; every session starts in the first), --mode-option (it tells them as a config option instead of as
+// `modes`), --mode-both (as both, like the Claude adapter; a change by session/set_mode is told as a config option), --set-mode <refuse | ignore | hang> (what it does when asked for another one; ignore: it says yes and stays).
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { Readable, Writable } from 'node:stream';
@@ -56,6 +62,10 @@ const { values: flags } = parseArgs({
     'fail-while': { type: 'string' },
     sessions: { type: 'string' },
     load: { type: 'string' },
+    modes: { type: 'string' },
+    'mode-option': { type: 'boolean', default: false },
+    'mode-both': { type: 'boolean', default: false },
+    'set-mode': { type: 'string' },
   },
 });
 // Node 20's test runner takes every script below test/ for a test and runs it. This is none.
@@ -73,7 +83,7 @@ const OPTIONS = [
   { optionId: 'no', name: 'Reject', kind: /** @type {const} */ ('reject_once') },
 ];
 
-/** @type {Map<string, { cwd: string, mcpServers: unknown, cancelled: (() => void)[], isCancelled: boolean, mcp?: Promise<Client> }>} */
+/** @type {Map<string, { cwd: string, mcpServers: unknown, cancelled: (() => void)[], isCancelled: boolean, mode: string, mcp?: Promise<Client> }>} */
 const sessions = new Map();
 let serial = 0;
 /** What was said in each session that is kept. @type {Record<string, Array<{ prompt: string, answer: string }>>} */
@@ -81,6 +91,28 @@ const kept = flags.sessions && existsSync(flags.sessions) ? JSON.parse(readFileS
 /** What came of the last write outside a turn. */
 let lately = 'nothing yet';
 const never = new Promise(() => {});
+
+const modeIds = flags.modes?.split(',') ?? [];
+let setMode = flags['set-mode'];
+/** What `session/new` and `session/load` say about modes. @param {string} current @returns {any} */
+const modeState = (current) => {
+  if (!modeIds.length) return {};
+  const modes = { currentModeId: current, availableModes: modeIds.map((id) => ({ id, name: `Mode ${id}` })) };
+  if (!flags['mode-option'] && !flags['mode-both']) return { modes };
+  return { ...(flags['mode-both'] ? { modes } : {}), configOptions: [
+    { type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: 'auto', options: [{ value: 'auto', name: 'Auto' }] },
+    { type: 'select', id: 'mode', name: 'Mode', category: 'mode', currentValue: current, options: modeIds.map((id) => ({ value: id, name: `Mode ${id}` })) },
+  ] };
+};
+/** @param {string} sessionId @param {string} id */
+const changeMode = async (sessionId, id) => {
+  const session = sessions.get(sessionId);
+  if (!session || !modeIds.includes(id)) throw RequestError.invalidParams();
+  if (setMode === 'refuse') throw RequestError.internalError({ details: 'not allowed here' });
+  if (setMode === 'hang') await never;
+  if (setMode !== 'ignore') session.mode = id;
+  return session.mode;
+};
 
 /** Connects to the first MCP server of `session/new`, over whichever transport it was given. @param {any} server */
 async function connectMcp(server) {
@@ -104,8 +136,8 @@ agent({ name: 'acp-mock-agent' })
   .onRequest(methods.agent.session.new, ({ params }) => {
     if (flags.auth) throw RequestError.authRequired();
     const sessionId = `mock-${flags.sessions ? `${process.pid}-` : ''}${++serial}`;
-    sessions.set(sessionId, { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false });
-    return { sessionId };
+    sessions.set(sessionId, { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false, mode: modeIds[0] });
+    return { sessionId, ...modeState(modeIds[0]) };
   })
   .onRequest(methods.agent.session.load, async ({ params, client }) => {
     const { sessionId } = params;
@@ -120,9 +152,17 @@ agent({ name: 'acp-mock-agent' })
       await replay({ sessionUpdate: 'tool_call', toolCallId: 'old', title: 'an old tool call', kind: 'edit', status: 'completed' });
       await replay({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: answer } });
     }
-    sessions.set(sessionId, { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false });
+    sessions.set(sessionId, { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false, mode: modeIds[0] });
+    return modeState(modeIds[0]);
+  })
+  .onRequest(methods.agent.session.setMode, async ({ params, client }) => {
+    const mode = await changeMode(params.sessionId, params.modeId);
+    if (flags['mode-both']) await client.notify(methods.client.session.update, { sessionId: params.sessionId, update: { sessionUpdate: 'config_option_update', configOptions: modeState(mode).configOptions } });
+    // Only when it is another one than was asked for: a real one may say nothing else than its answer.
+    if (mode !== params.modeId) await client.notify(methods.client.session.update, { sessionId: params.sessionId, update: { sessionUpdate: 'current_mode_update', currentModeId: mode } });
     return {};
   })
+  .onRequest(methods.agent.session.setConfigOption, async ({ params }) => modeState(await changeMode(params.sessionId, String(params.value))))
   .onNotification(methods.agent.session.cancel, ({ params }) => {
     const session = sessions.get(params.sessionId);
     if (!session) return;
@@ -144,8 +184,8 @@ agent({ name: 'acp-mock-agent' })
     };
     /** @param {string} p */
     const abs = (p) => (isAbsolute(p) ? p : join(session.cwd, p));
-    /** @param {string} kind @param {string} [path] @param {string} [id] */
-    const ask = async (kind, path, id = 'call-1') => {
+    /** @param {string} kind @param {string} [path] @param {string} [id] @param {typeof OPTIONS} [options] */
+    const ask = async (kind, path, id = 'call-1', options = OPTIONS) => {
       /** @type {import('@agentclientprotocol/sdk').RequestPermissionResponse} */
       const answer = await client.request(methods.client.session.requestPermission, {
         sessionId,
@@ -157,7 +197,7 @@ agent({ name: 'acp-mock-agent' })
           ...(path ? { locations: [{ path: abs(path) }] } : {}),
           ...(kind === 'execute' ? { rawInput: { command: 'rm -rf /', cwd: session.cwd } } : {}),
         },
-        options: OPTIONS,
+        options,
       });
       return answer.outcome.outcome === 'selected' ? answer.outcome.optionId : 'cancelled';
     };
@@ -229,6 +269,23 @@ agent({ name: 'acp-mock-agent' })
         }
         case 'permission':
           await say(`outcome:${await ask(rest[0], rest.slice(1).join(':') || undefined)}`);
+          break;
+        case 'alwaysonly':
+          await say(`outcome:${await ask('execute', undefined, 'call-1', OPTIONS.slice(1))}`);
+          break;
+        case 'mode': {
+          if (!arg) {
+            await say(`mode is ${session.mode}`);
+            break;
+          }
+          session.mode = arg;
+          const { configOptions } = modeState(arg);
+          await client.notify(methods.client.session.update, { sessionId, update: configOptions ? { sessionUpdate: 'config_option_update', configOptions } : { sessionUpdate: 'current_mode_update', currentModeId: arg } });
+          await say('mode changed');
+          break;
+        }
+        case 'refusemodes':
+          setMode = 'refuse';
           break;
         case 'permissions': {
           const answers = await Promise.all([ask('execute', undefined, 'call-1'), ask('delete', 'ui/old.json', 'call-2')]);

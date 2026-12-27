@@ -68,6 +68,20 @@ const SAMPLES: Sample[] = [
     },
   },
   {
+    name: 'auto-approve',
+    setup: ({ model }) => {
+      model.applyUi({ revision: 3, panel: TIMER_PANEL, state: TIMER_STATE, errors: [] });
+      model.setAgent(readAgent({ name: 'Claude Code', status: 'working', activity: 'approved: Run `npm test`', auto_approve: true }));
+    },
+  },
+  {
+    name: 'auto-approve-ask',
+    setup: ({ model }) => {
+      model.applyUi({ revision: 3, panel: TIMER_PANEL, state: TIMER_STATE, errors: [] });
+      model.setAgent(readAgent({ ...PERMISSION_AGENT, confirm: { id: 'c1', kind: 'auto_approve' } }));
+    },
+  },
+  {
     name: 'change',
     setup: ({ model }) => {
       model.applyUi({ revision: 3, panel: TIMER_PANEL, state: TIMER_STATE, errors: [] });
@@ -112,6 +126,7 @@ for (const sample of SAMPLES) {
     onPermission: (id, option) => log.push(`permission ${id} ${option}`),
     onChangeAction: (action) => log.push(`change ${action}`),
     onClose: () => log.push('close'),
+    onAutoApprove: (wish) => log.push(`auto-approve ${JSON.stringify(wish)}`),
   });
   sample.setup(panel);
   panel.flatShown = true;

@@ -303,6 +303,10 @@ it can change the room, run rules in it, take pictures of it, and bring in model
 on your PC. **What you type or say to it in the lobby reaches it as an instruction**, with the permissions it has on
 your PC.
 
+An agent that the bridge [hosts](../tools/lobby-bridge/README.md#host-an-agent-acp) is kept in a mode in which it asks you before it runs a command. With
+**Auto-approve** in the drawer or on its panel, or "auto approve on" by voice, the bridge says yes for you: it then runs commands and changes files without
+asking you. A yellow sign shows while that is on; "auto approve off" ends it at once.
+
 ---
 
 ## For an agent, or its author

@@ -57,6 +57,8 @@ Leave out `--origin` when you use the local dev server (`pnpm dev` or `pnpm prev
 | `--acp-name <name>` | What you call it, at most 24 characters. Otherwise the catalog's name, or the one it introduces itself with |
 | `--acp-workspace <dir>` | Its working directory, with the panel's files. Default: `agent` in the config directory |
 | `--acp-ask-edits` | Ask you about its edits of the panel as well |
+| `--acp-mode <id>` | The mode of the agent's own in which it asks you, if the bridge does not know it ([permission modes](#host-an-agent-acp)) |
+| `--acp-allow-auto-mode` | Leave the agent in whatever mode it starts in. **It may then decide for itself, and you are not asked** |
 | `--help` | Print the options |
 
 The environment variable `LOBBY_STT_KEY` holds a key for `--stt-url` or `--stt-module`, if it needs one.
@@ -181,8 +183,43 @@ dotfiles it leaves alone, and it says so when it could not put something back. T
 as well), if the bridge understands all of what the agent sent with the question; one unknown field, and you are asked. About everything else the agent asks permission for, commands above all, the page asks you; that may include
 its first use of the room's tools. Without a page the question waits 30 s, with one 5 minutes; then the answer is no.
 It is never yes by itself. The question shows first what would run; what does not fit in 8 lines is named in the last one. **This is not a sandbox.** An agent asks because it chooses to: it is a program with your
-rights on this computer, and what it does with its own tools without asking, the bridge neither sees nor stops. Set the
-agent's own permission mode as you would in a terminal.
+rights on this computer, and what it does with its own tools without asking, the bridge neither sees nor stops.
+
+**Permission modes.** Many agents have a mode in which they decide for themselves and do not ask. The bridge puts the agent
+into one that asks whenever a session is opened, loaded again or restarted, and puts it back at once if it changes its mode later, by
+itself too (some do after "always allow"). If it cannot, the agent gets no request: its status is an error that names the
+mode, the modes there are, and the two ways out. `--acp-mode <id>` names the mode that asks; it does not take one that is known to
+decide by itself. `--acp-allow-auto-mode` leaves the agent alone: **it may then run commands and change files without asking
+you, and neither the bridge nor the lobby can tell you what it did.** `plan` is not used, as an agent in it builds nothing. Whether an agent really asks in the
+mode named so is up to the agent. What the bridge knows of each, on 2026-12-27:
+
+| Agent | Kept in | Decides itself in | How that is known |
+|---|---|---|---|
+| Claude Code (`claude-agent-acp` 0.120.1) | `default` | `auto` (it started in this one), `acceptEdits`, `bypassPermissions`, `dontAsk` | Its answer to `session/new`, and its source. Setting the mode was not tried on it |
+| Codex (`codex-acp` 2.18.0) | `read-only` | `agent` (its default), `agent-full-access`. In `workspace-write` it changes the workspace without asking; `--acp-mode workspace-write` takes it | Source only |
+| OpenCode 1.19.6 | `build`, with settings that make it ask | `build` as it comes: commands and edits run without asking | `session/new`; the settings with its `debug agent` command |
+| Qwen Code 0.32.0 | `default` | `auto-edit`, `auto`, `yolo` | Source only |
+| Pi (`pi-acp` 0.0.36) | **Nothing to set** | **It has no permissions: it runs its tools without asking** | Source only |
+| Copilot, Cursor | Not known. If their modes are not recognised, the bridge says so and does not use them | | |
+
+For OpenCode from the catalog the bridge sets `OPENCODE_PERMISSION` and `OPENCODE_CONFIG_CONTENT`, so that everything but its to-do list is
+asked about. That goes before your own OpenCode settings, also where those forbid something: you are asked instead. An agent
+that names no modes is left as it is; the bridge's own rules above still apply to what it asks.
+
+**Auto-approve.** A switch for you, in the agent's part of the AI Agent drawer and at the top of its panel, also in VR. **While it is on,
+the agent runs commands and changes files on this computer without you seeing them first.** The agent goes on asking, and the bridge answers "allow once" in your
+place, never "always"; what cannot be allowed once is still asked. Each is logged and shown as what the agent is doing. Switching it on takes a confirmation, which can take along the
+question that is waiting; off is at once. By voice, when it is all you say: "auto approve on", "turn on auto approve", "enable auto approve", and "off", "turn off", "disable".
+"On" only brings up the confirmation. These words are not sent to the agent; typed ones are, like any others. Nothing the agent has can switch it: no tool,
+file or button of its panel. It is off when the bridge or the agent starts, and 30 s after the page has gone.
+
+| | Auto-approve in the lobby | `--acp-allow-auto-mode` |
+|---|---|---|
+| Who decides | You, for all that is asked while it is on | The agent, whether it asks at all |
+| The bridge sees, logs and shows what is allowed | Yes, if the agent asks | No |
+| Ends | With a press or a word, and by itself (above) | When you start the bridge without it |
+
+`--acp-ask-edits` concerns the question alone: with it, the agent's edits in `ui/` are asked about like the rest, and so auto-approve allows them too.
 
 ## Speech
 
@@ -455,6 +492,7 @@ page holds at most 8 MiB.
 | `text` | What was typed, said or shown |
 | `agent` | `{ id, name }`. From an agent: who said it. From the player: whom it was for; absent when for any agent |
 | `spoken` | `true` on what the player said rather than typed |
+| `host` | The player said a command for the lobby itself ([auto-approve](#host-an-agent-acp)): what came of it. No agent gets it |
 | `taken_by` | `{ id, name }` of the agent that received the player's request. Absent while it waits |
 | `undelivered` | `true` when no agent will get it: the agent it was for has left, 50 newer ones were waiting, or the hosted agent was busy or could not be started |
 | `panel` | `true` when the player pressed a button of the hosted agent's panel that asks it something; `text` is the button's |
@@ -499,7 +537,7 @@ connection. The exact shapes are normative in [protocol/agent-ui.md §7](../../p
 
 | `event` | Fields | When |
 |---|---|---|
-| `agent` | `agent`: `{ name, status, activity?, error?, permission? }` | At every change of what the agent is doing |
+| `agent` | `agent`: `{ name, status, activity?, error?, permission?, mode?, auto_approve?, confirm? }` | At every change of what the agent is doing |
 | `agent_reply` | `turn`, `text`, `done`, `thought?`, `stop?` | A piece of its answer; with `done`, the whole of it. The answer is a `chat` message as well |
 | `agent_change` | `change`: `{ label, changes }` or `null` | There is something to keep or undo, or no longer |
 | `ui` | `revision`, `state`, and `panel` and `errors` | The panel or its errors changed. Without `panel`: the state alone did |
@@ -527,6 +565,7 @@ For the hosted agent; a bridge without one ignores them, and so does one that ho
 | `ui_input` | `revision`, `widget`, `node`, `value?` (boolean or number) | A control of the panel was used. The bridge runs what the file declares for it. With an old `revision`: nothing, and `ui` is sent again; refused otherwise: `ui` with the state alone |
 | `agent_cancel` | | Stops the agent's turn |
 | `agent_restart` | | Starts the agent again if its status is `error` or `stopped`. Always answered with `agent` |
+| `agent_auto_approve` | `on`, `id?`, `permission_id?` | The auto-approve switch. `on: true` alone brings up `confirm` in `agent`; with the `id` of that it goes on. Always answered with `agent` |
 | `permission_answer` | `id`, `option_id?` | Answers the permission in `agent`; without `option_id`, as cancelled. Both ids have at most 64 characters. If the answer cannot be used, `agent` is sent again, with a new `permission.id` if the question is still open |
 | `change_action` | `action`: `keep` or `undo` | For the pending change. When it cannot be done, `agent_change` is sent again |
 

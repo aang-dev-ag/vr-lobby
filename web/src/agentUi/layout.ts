@@ -1,4 +1,4 @@
-import { canRestart } from './hostedView.ts';
+import { autoApproveAsk, canAutoApprove, canRestart } from './hostedView.ts';
 import {
   PANEL_WIDTH,
   formatValue,
@@ -11,7 +11,6 @@ import {
   type PanelNode,
   type PanelState,
   type Scalar,
-  type Permission,
   type Tone,
 } from './types.ts';
 
@@ -67,7 +66,7 @@ export type DrawCmd =
   | { op: 'slider'; x: number; y: number; w: number; h: number; frac: number; clip: boolean }
   | { op: 'dot'; x: number; y: number; r: number; color: Color; clip: boolean };
 
-export type HostTarget = 'stop' | 'restart' | 'keep' | 'undo' | 'close' | 'permission:cancel' | `permission:${string}`;
+export type HostTarget = 'stop' | 'restart' | 'keep' | 'undo' | 'close' | 'auto-approve' | `confirm:${'on' | 'on-waiting' | 'cancel'}` | 'permission:cancel' | `permission:${string}`;
 
 export type NodeTarget =
   | { widget: string; node: string; control: 'button' }
@@ -115,7 +114,7 @@ export interface PanelLayout {
   /** `scrollY` as used: clamped to 0..`maxScrollY`. */
   scrollY: number;
   maxScrollY: number;
-  /** The permission question is up: only its buttons can be pressed. */
+  /** A question is up, the agent's or the host's own: only its buttons can be pressed, and the auto-approve switch above the agent's. */
   modal: boolean;
   /** The line under the agent's name is there in full, not cut to fit. */
   statusWhole: boolean;
@@ -139,6 +138,7 @@ const CARD_PAD = 20;
 const CARD_TITLE_H = 44;
 const BUTTON_H = 76;
 const HOST_BUTTON_H = 68;
+const AUTO_W = 262;
 
 interface Font extends TextStyle {
   line: number;
@@ -664,9 +664,8 @@ const STATUS_WORDS: Record<AgentStatus, { text: string; color: Color }> = {
   stopped: { text: 'stopped', color: 'muted' },
 };
 
-/** The permission question, measured before anything is placed: it decides how tall the panel must be. */
+/** The question that is up, measured before anything is placed: it decides how tall the panel must be. */
 interface ModalPlan {
-  permission: Permission;
   heading: string;
   title: string[];
   detail: string[];
@@ -688,20 +687,32 @@ const MODAL_GAP = 12;
 const MODAL_DETAIL_LINES = 32;
 const MODAL_TITLE_LINES = 5;
 
-function planModal(permission: Permission, measure: Measure): ModalPlan {
+/** The host's own question before the agent's: it was the player who called it up, and it names the one below. */
+function planModal(agent: HostedAgent | null, measure: Measure): ModalPlan | null {
+  const permission = agent?.status === 'waiting-permission' ? agent.permission : undefined;
+  const confirm = agent ? autoApproveAsk(agent) : null;
+  const ask = confirm ?? permission;
+  if (!ask) return null;
   const innerW = PANEL_WIDTH - 2 * 16 - 2 * MODAL_MARGIN - 2 * MODAL_PAD;
-  const title = wrapEnds(permission.title || 'The agent asks for permission', MODAL_TITLE, innerW, MODAL_TITLE_LINES, measure);
+  const title = wrapEnds(ask.title || 'The agent asks for permission', MODAL_TITLE, innerW, MODAL_TITLE_LINES, measure);
   const detail: string[] = [];
-  const each = Math.floor(MODAL_DETAIL_LINES / Math.max(1, permission.detail.length));
-  for (const line of permission.detail) detail.push(...wrapEnds(line, SMALL, innerW, each, measure));
-  const cells: ModalPlan['cells'] = permission.options.map((o) => ({
-    target: `permission:${o.id}` as const,
-    key: `host:permission:${o.id}`,
-    label: fitEnds(o.name, BUTTON, (innerW - MODAL_GAP) / 2 - 24, measure),
-    // Only the smaller of the two promises stands out.
-    primary: o.kind === 'allow_once',
-  }));
-  cells.push({ target: 'permission:cancel', key: CANCEL_KEY, label: 'Cancel', primary: false });
+  const each = Math.floor(MODAL_DETAIL_LINES / Math.max(1, ask.detail.length));
+  for (const line of ask.detail) detail.push(...wrapEnds(line, SMALL, innerW, each, measure));
+  const cells: ModalPlan['cells'] = [];
+  if (confirm) {
+    for (const { key, label } of confirm.buttons) cells.push({ target: `confirm:${key}`, key: `host:confirm:${key}`, label, primary: key === 'on' });
+  } else if (permission) {
+    for (const o of permission.options) {
+      cells.push({
+        target: `permission:${o.id}`,
+        key: `host:permission:${o.id}`,
+        label: fitEnds(o.name, BUTTON, (innerW - MODAL_GAP) / 2 - 24, measure),
+        // Only the smaller of the two promises stands out.
+        primary: o.kind === 'allow_once',
+      });
+    }
+    cells.push({ target: 'permission:cancel', key: CANCEL_KEY, label: 'Cancel', primary: false });
+  }
   const rows = Math.ceil(cells.length / 2);
   const height =
     2 * MODAL_MARGIN +
@@ -713,8 +724,8 @@ function planModal(permission: Permission, measure: Measure): ModalPlan {
     20 +
     rows * BUTTON_H +
     (rows - 1) * MODAL_GAP;
-  const heading = permission.kind ? `Permission needed · ${permission.kind}` : 'Permission needed';
-  return { permission, heading: heading.toUpperCase(), title, detail, cells, rows, height };
+  const heading = confirm ? confirm.heading : permission?.kind ? `Permission needed · ${permission.kind}` : 'Permission needed';
+  return { heading: heading.toUpperCase(), title, detail, cells, rows, height };
 }
 
 function hostButton(
@@ -736,8 +747,7 @@ function hostButton(
 export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
   const { panel, agent, change } = input;
   const W = PANEL_WIDTH;
-  const permission = agent?.status === 'waiting-permission' ? agent.permission : undefined;
-  const modal = permission ? planModal(permission, measure) : null;
+  const modal = planModal(agent, measure);
   const p: Pass = {
     measure,
     state: input.state,
@@ -863,6 +873,18 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
     else hostButton(p, 'restart', 'Restart', input.restarting ? 'card' : 'primary', rect, !input.restarting);
     right -= 12;
   }
+  // The player's switch, and while it is on the sign that it is. Not under the host's own question, which is about it.
+  if (agent && canAutoApprove(agent) && !agent.confirm) {
+    const on = agent.auto_approve === true;
+    // Always in the same place, whether Stop and close are there or not: a press meant for one of them must not land on it.
+    right = W - PAD - (input.noClose ? 0 : MIN_HIT + 12) - 150 - 12 - AUTO_W;
+    const rect = { x: right, y: 18, w: AUTO_W, h: MIN_HIT };
+    const hit = p.hits.length;
+    p.hits.push({ key: 'host:auto-approve', rect, kind: 'host', target: 'auto-approve' });
+    p.commands.push({ op: 'rect', ...rect, r: 18, fill: on ? 'modal' : 'card', stroke: on ? 'warn' : 'none', clip: false, hit });
+    textCmd(p, on ? 'auto-approve ON' : 'auto-approve off', SMALL_BOLD, on ? 'warn' : 'muted', rect.x + rect.w / 2, rect.y + rect.h / 2, 'center', false);
+    right -= 12;
+  }
   p.commands.push({ op: 'dot', x: PAD + 10, y: 50, r: 10, color: word.color, clip: false });
   const nameX = PAD + 34;
   const wordW = measure(word.text, SMALL);
@@ -904,7 +926,7 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
     }
   }
 
-  // The permission question lies over everything below the header.
+  // The question lies over everything below the header.
   if (modal) {
     const area: Rect = { x: 16, y: HEADER_H, w: W - 32, h: height - HEADER_H - BOTTOM_H };
     p.commands.push({ op: 'rect', ...area, r: 0, fill: 'scrim', stroke: 'none', clip: false, hit: -1 });
@@ -947,8 +969,8 @@ function inside(r: Rect, x: number, y: number): boolean {
 }
 
 /**
- * Index into `layout.hits` of what is at `x`,`y`, or -1. The permission question comes first and
- * shuts everything else out; then the host's own buttons; then the agent's controls, and those only
+ * Index into `layout.hits` of what is at `x`,`y`, or -1. A question comes first and shuts everything
+ * else out but the auto-approve switch; then the host's own buttons; then the agent's controls, and those only
  * inside the content viewport.
  */
 export function hitTest(layout: PanelLayout, x: number, y: number): number {
@@ -956,7 +978,7 @@ export function hitTest(layout: PanelLayout, x: number, y: number): number {
   for (let i = 0; i < hits.length; i++) {
     const hit = hits[i];
     if (hit.kind !== 'host' || !inside(hit.rect, x, y)) continue;
-    if (!layout.modal || hit.target.startsWith('permission:')) return i;
+    if (!layout.modal || /^(permission:|confirm:|auto-approve$)/.test(hit.target)) return i;
   }
   if (layout.modal || !inside(layout.content, x, y)) return -1;
   for (let i = 0; i < hits.length; i++) {

@@ -10,7 +10,7 @@ import { createSessionStore } from './acp/sessionStore.js';
 import { cleanLine, clip } from './acp/text.js';
 import { PageError } from './pageLink.js';
 import {
-  HOSTED_AGENT_ID, MAX_AGENT_NAME_CHARS, MAX_REQUEST_CHARS, MAX_SAY_CHARS, isObject, readChangeAction, readPermissionAnswer, readUiInput,
+  HOSTED_AGENT_ID, MAX_AGENT_NAME_CHARS, MAX_REQUEST_CHARS, MAX_SAY_CHARS, isObject, readAutoApprove, readChangeAction, readPermissionAnswer, readUiInput,
 } from './protocol.js';
 import { tokenMatches } from './security.js';
 import { createUiHost } from './ui/index.js';
@@ -91,7 +91,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
   /** Restarting failed twice in a short while: only the player's explicit wish starts it again. */
   let onlyWhenTold = false;
   /** Turns and questions go on counting across processes: the page takes a known question id for answered. */
-  const counters = { turn: 0, question: 0 };
+  const counters = { turn: 0, question: 0, confirm: 0 };
   const session = createSessionStore({ dir, command: options.command, log });
 
   /**
@@ -288,6 +288,22 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       return restart().then((ok) => (ok ? deliver() : { undelivered: true }));
     },
 
+    /**
+     * The player said a command for the lobby itself (`hostCommands.js`). Off is off; on only brings up the confirmation, as
+     * speech can be misheard.
+     * @param {import('./hostCommands.js').HostCommand} command
+     * @returns {string}  What came of it, for the conversation.
+     */
+    command({ on }) {
+      if (!on) {
+        host?.autoApproveOff();
+        return 'auto-approve is off';
+      }
+      const asked = host?.askAutoApprove() ?? 'not_running';
+      if (asked === 'on') return 'auto-approve is on already';
+      return asked === 'asked' ? 'auto-approve: confirm it on the panel' : 'auto-approve needs a running agent';
+    },
+
     /** A page has connected: tells it everything. */
     greet() {
       host?.pageConnected(true);
@@ -318,6 +334,14 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       } else if (msg.event === 'agent_restart') {
         if (isDown()) void restart();
         else page.notify({ event: 'agent', agent: status() });
+      } else if (msg.event === 'agent_auto_approve') {
+        // The only way to it besides the player's voice: nothing the agent has, tools, files or panel, ends up here.
+        const wish = readAutoApprove(msg);
+        if (wish?.on === false) host?.autoApproveOff();
+        else if (wish && wish.id !== undefined) host?.confirmAutoApprove(wish.id, wish.permission_id);
+        else if (wish) host?.askAutoApprove();
+        // Whatever became of it, the page is not left with a switch that shows something else.
+        page.notify({ event: 'agent', agent: status() });
       } else if (msg.event === 'permission_answer') {
         const answer = readPermissionAnswer(msg);
         if (answer && host?.answerPermission(answer.id, answer.option_id)) return;

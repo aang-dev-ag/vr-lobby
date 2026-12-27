@@ -190,6 +190,12 @@ export interface HostedAgent {
   activity?: string;
   error?: { code: string; message: string };
   permission?: Permission;
+  /** The agent's own permission mode, as it calls it. */
+  mode?: string;
+  /** The player has switched auto-approve on: what the agent asks is allowed without asking them. */
+  auto_approve?: true;
+  /** The player is to confirm that auto-approve goes on. */
+  confirm?: { id: string; kind: 'auto_approve' };
 }
 
 export interface Change {
@@ -542,6 +548,12 @@ export function readAgent(raw: unknown): HostedAgent | null {
     if (isObj(raw.error)) agent.error = { code: cleanText(raw.error.code, 60), message: cleanText(raw.error.message, MAX_TEXT) };
     const permission = readPermission(raw.permission);
     if (permission && agent.status === 'waiting-permission') agent.permission = permission;
+    const mode = cleanText(raw.mode, 40);
+    if (mode) agent.mode = mode;
+    if (raw.auto_approve === true) agent.auto_approve = true;
+    else if (isObj(raw.confirm) && raw.confirm.kind === 'auto_approve' && typeof raw.confirm.id === 'string' && raw.confirm.id !== '' && raw.confirm.id.length <= 200) {
+      agent.confirm = { id: raw.confirm.id, kind: 'auto_approve' };
+    }
     return agent;
   } catch {
     return null;

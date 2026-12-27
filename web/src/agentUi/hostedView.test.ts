@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { LIVE_REPLY_MAX, LiveReply, PanelNews, canRestart, canStop, hostedStatusText } from './hostedView.ts';
-import { TIMER_PANEL } from './samples.ts';
+import { LIVE_REPLY_MAX, LiveReply, PanelNews, askKey, autoApproveAsk, canRestart, canStop, hostedStatusText } from './hostedView.ts';
+import { PERMISSION_AGENT, TIMER_PANEL } from './samples.ts';
+import { readAgent } from './types.ts';
 
 describe('the hosted agent in words', () => {
   it('says what it is doing only while it works', () => {
@@ -8,6 +9,29 @@ describe('the hosted agent in words', () => {
     expect(hostedStatusText({ name: 'A', status: 'idle', activity: 'Edit timer.json' })).toBe('ready');
     expect(canStop({ name: 'A', status: 'waiting-permission' })).toBe(true);
     expect(canStop({ name: 'A', status: 'idle' })).toBe(false);
+  });
+});
+
+describe('the question before auto-approve goes on', () => {
+  const confirm = { id: 'c1', kind: 'auto_approve' };
+
+  it('says what it means, and takes a waiting question along only by a button of its own', () => {
+    const alone = autoApproveAsk(readAgent({ name: 'A', status: 'idle', confirm })!)!;
+    expect(alone.title).toBe('The agent will run commands and change files without asking you. Turn on?');
+    expect(alone.buttons.map((b) => b.wish)).toEqual([{ on: true, id: 'c1' }, { on: false }]);
+    const waiting = autoApproveAsk(readAgent({ ...PERMISSION_AGENT, confirm })!)!;
+    expect(waiting.detail.join(' ')).toContain('npm install left-pad');
+    expect(waiting.buttons.map((b) => b.wish)).toEqual([{ on: true, id: 'c1' }, { on: true, id: 'c1', permissionId: 'perm-1' }, { on: false }]);
+    const { permission } = PERMISSION_AGENT;
+    const forGood = { ...PERMISSION_AGENT, confirm, permission: { ...permission, options: permission.options.slice(1) } };
+    expect(autoApproveAsk(readAgent(forGood)!)!.buttons).toHaveLength(2);
+    expect(autoApproveAsk(readAgent(PERMISSION_AGENT)!)).toBeNull();
+  });
+
+  it('counts as another question than the one below it', () => {
+    const keys = [null, PERMISSION_AGENT, { ...PERMISSION_AGENT, confirm }, { name: 'A', status: 'idle', confirm }].map((a) => askKey(readAgent(a)));
+    expect(keys[0]).toBeNull();
+    expect(new Set(keys).size).toBe(4);
   });
 });
 

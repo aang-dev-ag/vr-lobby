@@ -4,6 +4,7 @@ import { Readable, Writable } from 'node:stream';
 import { RequestError, client, methods, ndJsonStream } from '@agentclientprotocol/sdk';
 import { splitCommandLine } from './argv.js';
 import { LaunchError, endTreeOnWindows, planLaunch } from './launch.js';
+import { MAX_MODE_CHARS, SessionModes, askingMode, classifyMode, currentMode, modeIds, modeLabel, modeProblem } from './modes.js';
 import { nameOfAgent, nameOfCommand } from './naming.js';
 import { decidePermission } from './permissions.js';
 import { cleanLine, cleanText, clip } from './text.js';
@@ -19,7 +20,7 @@ import { FsError, createWorkspaceFs } from './workspaceFs.js';
  * @typedef {'starting' | 'idle' | 'working' | 'waiting-permission' | 'error' | 'stopped'} AgentStatus
  *
  * @typedef {object} HostError  Bounded: `message` has at most 400 characters and no raw payloads.
- * @property {string} code  `spawn_failed`, `exited`, `auth_required`, `protocol`, `timeout`, `agent_error`, `internal`.
+ * @property {string} code  `spawn_failed`, `exited`, `auth_required`, `protocol`, `timeout`, `agent_error`, `mode`, `internal`.
  * @property {string} message
  *
  * @typedef {object} Permission  A question to the player. Every string is plain text, already stripped.
@@ -35,6 +36,9 @@ import { FsError, createWorkspaceFs } from './workspaceFs.js';
  * @property {string} [activity]  What it is doing: a tool's title, at most 120 characters.
  * @property {HostError} [error]  With status `error`: why it stopped. With `idle`: why the last turn failed.
  * @property {Permission} [permission]  While status is `waiting-permission`.
+ * @property {string} [mode]  The agent's own permission mode, as it calls it, at most 40 characters. Absent when it has none.
+ * @property {true} [auto_approve]  The player has switched auto-approve on: what the agent asks is allowed without asking them.
+ * @property {{ id: string, kind: 'auto_approve' }} [confirm]  The player is to confirm that auto-approve goes on.
  *
  * @typedef {object} Reply
  * @property {number} turn
@@ -52,7 +56,7 @@ import { FsError, createWorkspaceFs } from './workspaceFs.js';
  * @property {string} command  The launch command line. Split here and started without a shell.
  * @property {string} [name]  What the player calls it. Without it, how the agent introduces itself.
  * @property {string} [knownAs]  Without `name`: what it is called until it has introduced itself (default: after the command).
- * @property {{ turn: number, question: number }} [counters]  Counted up here. Give the same object to the host that takes
+ * @property {{ turn: number, question: number, confirm?: number }} [counters]  Counted up here. Give the same object to the host that takes
  *   over from this one, as a page must not meet the number of a turn or a question twice.
  * @property {import('./sessionStore.js').SessionStore} [session]  Where the session is remembered, for an agent that can load one.
  * @property {number} [loadTimeoutMs]  For `session/load`, before a fresh session is opened instead (default 30 s).
@@ -61,6 +65,13 @@ import { FsError, createWorkspaceFs } from './workspaceFs.js';
  * @property {string} [uiDir]  The tree whose edits are allowed without asking, absolute (`<workspace>/ui`).
  * @property {string[]} [readOnlyPaths]  Host-managed paths in `cwd` that `fs/write_text_file` refuses.
  * @property {boolean} [autoAllowEdits]  False: ask the player about every edit (default true).
+ * @property {string} [mode]  The agent's mode the player wants, as one that asks. Without it `askMode`, or the best one known (`modes.js`).
+ * @property {string} [askMode]  From the catalog: the mode of this agent that asks.
+ * @property {string[]} [autoModes]  From the catalog: modes of this agent in which it decides by itself.
+ * @property {boolean} [allowAutoMode]  Leave the agent in whatever mode it is, also one in which the player is not asked (default false).
+ * @property {number} [modeTimeoutMs]  For the agent to change its mode (default 10 s).
+ * @property {number} [autoApproveNoPageMs]  Auto-approve goes off when no page was connected for this long (default 30 s).
+ * @property {number} [confirmTimeoutMs]  An unanswered confirmation goes away (default 1 min).
  * @property {string} [firstPrompt]  Put before the first prompt of a fresh session.
  * @property {string} [installHint]  Shown when the program is not found, or says it is not signed in.
  * @property {(line: string) => void} [log]
@@ -90,6 +101,9 @@ const STDERR_BYTES = 8 * 1024;
 /** JSON-RPC: ACP's "authentication required". */
 const AUTH_REQUIRED = -32000;
 const REQUEST_CANCELLED = -32800;
+/** An agent that leaves its mode more often than this within a minute is not kept. */
+const MAX_MODE_REVERTS = 5;
+const MODE_ATTEMPTS = 3;
 
 const VERSION = /** @type {{ version: string }} */ (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))).version;
 
@@ -142,7 +156,10 @@ export function createAcpHost(opts) {
     command, cwd, uiDir, readOnlyPaths, autoAllowEdits = true, firstPrompt, installHint, log = () => {},
     idleTimeoutMs = 5 * 60_000, permissionTimeoutMs = 5 * 60_000, noPageTimeoutMs = 30_000, startTimeoutMs = 120_000,
     cancelGraceMs = 10_000, killGraceMs = 2000, loadTimeoutMs = 30_000, counters = { turn: 0, question: 0 },
+    allowAutoMode = false, modeTimeoutMs = 10_000, autoApproveNoPageMs = 30_000, confirmTimeoutMs = 60_000,
   } = opts;
+  /** @type {import('./modes.js').ModeRules} */
+  const modeRules = { mode: opts.mode, askMode: opts.askMode, autoModes: opts.autoModes };
   const windows = process.platform === 'win32';
 
   /** @type {string[] | null} */
@@ -190,6 +207,9 @@ export function createAcpHost(opts) {
       ...(activity && (status === 'working' || status === 'waiting-permission') ? { activity } : {}),
       ...(error ? { error: { ...error } } : {}),
       ...(status === 'waiting-permission' && head ? { permission: structuredClone(head.permission) } : {}),
+      ...(sessionId && !failure && !closing && modes.selectors[0] ? { mode: clip(modeLabel(modes.selectors[0]), MAX_MODE_CHARS) } : {}),
+      ...(autoApprove ? { auto_approve: /** @type {const} */ (true) } : {}),
+      ...(confirm ? { confirm: { id: confirm.id, kind: /** @type {const} */ ('auto_approve') } } : {}),
     };
   };
   const publish = () => {
@@ -388,6 +408,8 @@ export function createAcpHost(opts) {
     } catch (err) {
       error = { code: 'internal', message: clip(`The turn could not be prepared: ${cleanLine(err instanceof Error ? err.message : String(err), 240)}`, MAX_ERROR_CHARS) };
     }
+    // It may have changed its mode since the last turn, and be on its way back.
+    while (guarding) await guarding;
     if (turn.done) return; // The agent died meanwhile, or the host was closed.
     if (!error && turn.cancelled) stop = 'cancelled';
     else if (!error) {
@@ -484,6 +506,13 @@ export function createAcpHost(opts) {
     const cancelled = { outcome: { outcome: /** @type {const} */ ('cancelled') } };
     if (!active || active.done || active.cancelled || closing || failure || signal.aborted) return cancelled;
     if ('auto' in decision) return { outcome: { outcome: /** @type {const} */ ('selected'), optionId: decision.auto } };
+    if (autoApprove) {
+      const once = allowOnce(decision.ask, decision.optionIds);
+      if (once !== undefined) {
+        noteApproved(decision.ask);
+        return { outcome: { outcome: /** @type {const} */ ('selected'), optionId: once } };
+      }
+    }
 
     /** @type {string | undefined} */
     const chosen = await new Promise((resolve) => {
@@ -508,12 +537,138 @@ export function createAcpHost(opts) {
     return chosen === undefined ? cancelled : { outcome: { outcome: /** @type {const} */ ('selected'), optionId: chosen } };
   };
 
+  // --- Auto-approve: the player's switch. The bridge then answers in their place, `allow_once` and never more. Only the
+  // page's frames get here (`hosted.js`): no tool, no file and no button of the panel does. It lives as long as this process.
+
+  let autoApprove = false;
+  let approved = 0;
+  /** @type {NodeJS.Timeout | undefined} */
+  let approveTimer;
+  /** @type {{ id: string, timer: NodeJS.Timeout } | null} */
+  let confirm = null;
+
+  /** The agent's id of the option that allows this one call. @param {Omit<Permission, 'id'>} ask @param {Map<string, string>} optionIds */
+  const allowOnce = (ask, optionIds) => {
+    const option = ask.options.find((o) => o.kind === 'allow_once');
+    return option && optionIds.get(option.id);
+  };
+
+  /** @param {Omit<Permission, 'id'>} ask */
+  const noteApproved = (ask) => {
+    approved++;
+    // The title is the agent's word; what would run is in the first line of the details.
+    log(`ACP host: approved without asking (${approved}): ${clip(`${ask.title} | ${ask.detail[0] ?? ''}`, 300)}`);
+    activity = clip(`approved: ${ask.title}`, MAX_ACTIVITY_CHARS);
+    activityTool = '';
+    publish();
+  };
+
+  const dropConfirm = () => {
+    clearTimeout(confirm?.timer);
+    confirm = null;
+  };
+
+  /** @param {string} [why] */
+  const approveOff = (why) => {
+    clearTimeout(approveTimer);
+    approveTimer = undefined;
+    dropConfirm();
+    if (!autoApprove) return;
+    autoApprove = false;
+    log(`ACP host: auto-approve is off${why ? `: ${why}` : ''}. Approved without asking: ${approved}.`);
+  };
+
+  // --- The agent's permission mode: one that asks, whatever the agent makes of it (see modes.js).
+
+  const modes = new SessionModes();
+  /** `session/new` or `session/load` is under way; its answer is looked at as a whole, in `boot`. */
+  let opening = false;
+  /** The agent is being put into an asking mode. @type {Promise<void> | null} */
+  let guarding = null;
+  /** @type {number[]} */
+  let reverts = [];
+
+  /** The first place where the agent keeps a mode that does not ask. */
+  const wrongMode = () => (allowAutoMode ? undefined : modes.selectors.find((s) => classifyMode(currentMode(s), modeRules) !== 'asking'));
+
+  /** Puts the agent into a mode that asks, and makes sure that it is in it. */
+  const askForModes = async () => {
+    let why = 'it did not stay in one that asks';
+    for (let i = 0; i < MODE_ATTEMPTS * 2; i++) {
+      const s = wrongMode();
+      if (!s) return;
+      const target = askingMode(s, modeRules);
+      if (!target) {
+        log(`ACP host: the modes ${name} offers: ${modeIds(s) || 'none'}`);
+        throw new AcpHostError('mode', modeProblem(s, modeRules, modeRules.mode === undefined ? 'it offers none that is known to ask' : `it has no mode "${cleanLine(modeRules.mode, 40)}"`));
+      }
+      const conn = /** @type {NonNullable<typeof connection>} */ (connection);
+      const id = /** @type {string} */ (sessionId);
+      /** @type {NodeJS.Timeout | undefined} */
+      let clock;
+      try {
+        modes.awaiting(s);
+        const answer = s.configId === null
+          ? conn.agent.request(methods.agent.session.setMode, { sessionId: id, modeId: target.id })
+          : conn.agent.request(methods.agent.session.setConfigOption, { sessionId: id, configId: s.configId, value: target.id });
+        answer.catch(() => {}); // After the time is up nobody waits for it.
+        await Promise.race([answer, new Promise((_, reject) => {
+          clock = setTimeout(() => reject(new Error('no answer in time')), modeTimeoutMs);
+        })]);
+        if (!modes.answered(s, target.id)) why = 'it did not confirm the change';
+      } catch (err) {
+        if (conn.signal.aborted || hasExited) throw err;
+        throw new AcpHostError('mode', modeProblem(s, modeRules, `changing it to "${cleanLine(target.id, 40)}" failed: ${cleanLine(err instanceof Error ? err.message : String(err), 60)}`));
+      } finally {
+        clearTimeout(clock);
+      }
+    }
+    const s = wrongMode();
+    if (s) throw new AcpHostError('mode', modeProblem(s, modeRules, why));
+  };
+  /** The agent has said which mode it is in. If it is a wrong one, it is put back at once, or stopped. */
+  const modesChanged = () => {
+    if (opening || !sessionId || failure || closing) return;
+    publish();
+    const wrong = wrongMode();
+    if (!wrong || guarding) return;
+    const label = cleanLine(wrong.current, 40);
+    const now = Date.now();
+    reverts = [...reverts.filter((at) => now - at < 60_000), now];
+    log(`ACP host: ${name} changed its mode to "${label}"; putting it back into one that asks.`);
+    guarding = (reverts.length > MAX_MODE_REVERTS
+      ? Promise.reject(new AcpHostError('mode', modeProblem(wrong, modeRules, 'it keeps leaving the one that asks')))
+      : askForModes()
+    ).then(() => {
+      guarding = null;
+      if (failure || closing) return;
+      const back = modes.selectors[0];
+      log(`ACP host: ${name} is in mode "${back ? cleanLine(back.current, 40) : ''}" again.`);
+      if (active && !active.done) {
+        activity = clip(`put back into the mode that asks you: it had changed to "${label}"`, MAX_ACTIVITY_CHARS);
+        activityTool = '';
+      }
+      publish();
+      // One that came while the last was being dealt with.
+      if (wrongMode()) modesChanged();
+    }, async (err) => {
+      guarding = null;
+      if (failure || closing) return;
+      if (active?.sent && !active.done && connection && sessionId) {
+        await connection.agent.notify(methods.agent.session.cancel, { sessionId }).catch(() => {});
+      }
+      fail(describeFailure(err));
+    });
+  };
+
   // --- What the agent sends without being asked.
 
   /** @param {unknown} params  Of a `session/update`. Anything may be in here. */
   const onUpdate = (params) => {
     const turn = active;
     if (!isObject(params) || params.sessionId !== sessionId || !isObject(params.update)) return;
+    // Turn or no turn.
+    if (modes.absorb(params.update)) modesChanged();
     if (!turn || turn.done || !turn.sent) return;
     alive();
     const update = params.update;
@@ -553,7 +708,7 @@ export function createAcpHost(opts) {
         return;
       }
       default:
-        // Plans, modes, usage, and whatever a later version of the protocol adds.
+        // Plans, usage, and whatever a later version of the protocol adds.
         return;
     }
   };
@@ -569,6 +724,7 @@ export function createAcpHost(opts) {
     status = 'error';
     clearTimeout(idleTimer);
     clearTimeout(graceTimer);
+    approveOff('the agent ended');
     dropQuestions();
     const turn = active;
     publish();
@@ -664,7 +820,14 @@ export function createAcpHost(opts) {
           } catch (err) {
             log(`ACP host: an update was dropped: ${err instanceof Error ? err.message : String(err)}`);
           }
-        } else controller.enqueue(message);
+          return;
+        }
+        // In the order in which they were sent: an update that follows an answer closely must not be overtaken by it.
+        if ('result' in message && isObject(message.result)) {
+          if (opening && typeof message.result.sessionId === 'string' && message.result.sessionId) sessionId = message.result.sessionId;
+          if (modes.absorb(message.result)) modesChanged();
+        }
+        controller.enqueue(message);
       },
     });
     /** Requests are checked by hand, so that a field this SDK does not know cannot make one fail. @param {unknown} p */
@@ -718,8 +881,10 @@ export function createAcpHost(opts) {
     const mcpServers = typeof opts.mcpServers === 'function' ? opts.mcpServers(capabilities) : (opts.mcpServers ?? []);
     const canLoad = capabilities.loadSession === true && opts.session !== undefined;
     const previous = canLoad ? opts.session?.load() : null;
-    if (previous && (await loadSession(conn, previous, mcpServers))) return;
+    if (previous && (await loadSession(conn, previous, mcpServers))) return keepAsking();
 
+    modes.clear();
+    opening = true;
     const session = await conn.agent.request(methods.agent.session.new, { cwd, mcpServers }).catch((err) => {
       // Not signed in, say: then the old session may still open next time.
       if (previous && err instanceof RequestError) opts.session?.save(previous);
@@ -729,7 +894,33 @@ export function createAcpHost(opts) {
       throw new AcpHostError('protocol', `${name} did not open a session.`);
     }
     sessionId = session.sessionId;
+    // An answer to a `session/load` that was given up may have come in between.
+    if (previous) modes.absorb(session);
     toRemember = canLoad;
+    await keepAsking();
+  };
+
+  /** A session is open: before anything is asked of the agent, it has to be in a mode in which it asks. */
+  const keepAsking = async () => {
+    opening = false;
+    if (allowAutoMode) {
+      const s = modes.selectors[0];
+      if (s) log(`ACP host: ${name} is in mode "${cleanLine(s.current, 40)}" and is left in it (--acp-allow-auto-mode).`);
+      return;
+    }
+    if (modes.selectors.length === 0) {
+      log(`ACP host: ${name} has no permission modes${modes.onlyThinking ? ' (those it names are levels of thinking)' : ''}, so there is nothing to set. It asks you only if it does so by itself.`);
+      return;
+    }
+    const before = wrongMode();
+    if (!before) return;
+    const was = cleanLine(before.current, 40);
+    guarding = askForModes().finally(() => {
+      guarding = null;
+    });
+    await guarding;
+    if (wrongMode()) modesChanged();
+    log(`ACP host: ${name} started in mode "${was}"; it is in "${cleanLine(modes.selectors[0]?.current, 40)}" now, in which it asks you.`);
   };
 
   /**
@@ -741,6 +932,8 @@ export function createAcpHost(opts) {
     // Forgotten until it has worked, so that a session the agent dies of is not tried at every start.
     opts.session?.save(null);
     loading = true;
+    modes.clear();
+    opening = true;
     sessionId = previous;
     /** @type {NodeJS.Timeout | undefined} */
     let clock;
@@ -890,10 +1083,68 @@ export function createAcpHost(opts) {
      */
     pageConnected(connected) {
       pageUp = Boolean(connected);
+      clearTimeout(approveTimer);
+      approveTimer = undefined;
+      if (!pageUp) {
+        dropConfirm();
+        if (autoApprove) {
+          approveTimer = setTimeout(() => {
+            approveOff(`no page was connected for ${Math.round(autoApproveNoPageMs / 1000)} s`);
+            publish();
+          }, autoApproveNoPageMs);
+        }
+      }
       if (pageUp) {
         clearTimeout(noPageTimer);
         noPageTimer = undefined;
       } else questionsChanged();
+    },
+
+    /**
+     * The player wants auto-approve on: puts the confirmation before them. It is not on until `answerAutoApprove`.
+     * @returns {'asked' | 'on' | 'not_running'}  `on`: it is on already.
+     */
+    askAutoApprove() {
+      if (!['idle', 'working', 'waiting-permission'].includes(status)) return 'not_running';
+      if (autoApprove) return 'on';
+      if (!confirm) {
+        counters.confirm = (counters.confirm ?? 0) + 1;
+        const timer = setTimeout(() => {
+          dropConfirm();
+          publish();
+        }, confirmTimeoutMs);
+        confirm = { id: `c${counters.confirm}`, timer };
+        publish();
+      }
+      return 'asked';
+    },
+
+    /**
+     * The player's yes to the confirmation that is shown.
+     * @param {string} id  The confirmation's.
+     * @param {string} [permissionId]  The question they saw waiting and want allowed with it. Any other stays to be answered by hand.
+     * @returns {boolean}  False when there is no such confirmation (any more); nothing changes then.
+     */
+    confirmAutoApprove(id, permissionId) {
+      if (!confirm || confirm.id !== id || closing || failure) return false;
+      dropConfirm();
+      autoApprove = true;
+      approved = 0;
+      log('ACP host: auto-approve is on. What the agent asks is allowed without asking you, until you switch it off.');
+      const head = questions[0];
+      const once = head && head.permission.id === permissionId ? allowOnce(head.permission, head.optionIds) : undefined;
+      publish();
+      if (once !== undefined) {
+        noteApproved(head.permission);
+        settleQuestion(head, once);
+      }
+      return true;
+    },
+
+    /** Off at once, the confirmation as well. */
+    autoApproveOff() {
+      approveOff();
+      publish();
     },
 
     /** @returns {HostedAgent}  A copy. */
@@ -930,6 +1181,7 @@ export function createAcpHost(opts) {
         closing = true;
         clearTimeout(idleTimer);
         clearTimeout(graceTimer);
+        approveOff('the agent was stopped');
         dropQuestions();
         clearTimeout(noPageTimer);
         const turn = active;

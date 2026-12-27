@@ -114,7 +114,7 @@ import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, nextTarget, type 
 import { ChatPanel } from './world/chatPanel.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
-import { LiveReply, PanelNews, canRestart } from './agentUi/hostedView.ts';
+import { LiveReply, PanelNews, askKey, canRestart, type AutoApproveWish } from './agentUi/hostedView.ts';
 import { blobToBase64 } from './world/base64.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
@@ -990,7 +990,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (active) setXrBanner(null);
       cancelTalk(active ? 'VR started' : 'VR ended');
       // Behind the headset nobody looks at the page; what the panel does there has to be seen in the room.
-      if (active) aiAskToShow = aiLink.hostedAgent?.permission?.id ?? null;
+      if (active) aiAskToShow = askKey(aiLink.hostedAgent);
       syncAiPanel();
     },
     onXRReset: () => {
@@ -1305,6 +1305,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** The question that is open now, to tell a new one from more news about the same. */
   let aiAsked: string | null = null;
+  /** The same for the host's own question before auto-approve goes on. */
+  let aiConfirm: string | null = null;
+  /** The player pressed the switch: that question comes up where they are looking already. */
+  let aiSwitchPressed = false;
   /** Its status as last shown among the agents. */
   let aiHostedStatus: string | null = null;
   /** What the player answered already: the question is on the panel and on the page. */
@@ -1322,6 +1326,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     onRestart: restartAiAgent,
     onPermission: answerAiPermission,
     onChangeAction: (action: 'keep' | 'undo') => void aiLink.resolveChange(action),
+    onAutoApprove: (wish: AutoApproveWish) => {
+      aiSwitchPressed = aiLink.setAutoApprove(wish) && wish.on && wish.id === undefined;
+    },
   };
   const aiHostedSection = new HostedSection($('ai-hosted'), aiHosted);
   const aiPanel = new AgentPanel({
@@ -1409,16 +1416,19 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       aiHostedSection.renderReply(aiReply);
       if (aiPanel.visible) closeAiPanel();
     }
-    const isNew = ask !== null && ask !== aiAsked;
+    const confirm = agent?.confirm?.id ?? null;
+    const isNew = (ask !== null && ask !== aiAsked) || (confirm !== null && confirm !== aiConfirm && !aiSwitchPressed);
+    if (confirm !== null) aiSwitchPressed = false;
     aiAsked = ask;
-    if (ask === null) aiAskToShow = null;
+    aiConfirm = confirm;
+    if (ask === null && confirm === null) aiAskToShow = null;
     renderAiHosted();
     // Whether it runs is also said where the agents are listed, and that list need not change with it.
     if (agent && agent.status !== aiHostedStatus) renderAiAgent();
     aiHostedStatus = agent?.status ?? null;
-    // The one thing that opens by itself: the agent waits for the answer.
+    // The one thing that opens by itself: a question that waits for the answer.
     if (isNew) {
-      aiAskToShow = ask;
+      aiAskToShow = askKey(agent);
       if (!lobbyScene.inVR) setAiDrawer(true);
     }
     syncAiPanel();

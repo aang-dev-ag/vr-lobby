@@ -1,4 +1,5 @@
 import { AskGuard } from './askGuard.ts';
+import { askKey, autoApproveAsk, type AutoApproveWish } from './hostedView.ts';
 import { CANCEL_KEY, hitTest, layoutPanel, sliderValue, type HitRegion, type Measure, type NodeTarget, type PanelLayout } from './layout.ts';
 import {
   cleanText,
@@ -23,6 +24,8 @@ export interface PanelCallbacks {
   /** Without `optionId`: cancelled. */
   onPermission(id: string, optionId: string | undefined): void;
   onChangeAction(action: 'keep' | 'undo'): void;
+  /** The switch, or the answer to the host's question before it goes on. */
+  onAutoApprove(wish: AutoApproveWish): void;
   /** The panel's own close button. */
   onClose(): void;
 }
@@ -86,6 +89,7 @@ export class PanelModel {
   private pressedKey: string | null = null;
   private drag: { target: SliderTarget; value: number } | null = null;
   private answered: string | null = null;
+  private confirmed: string | null = null;
   private restarting = false;
 
   private replyTurn = -1;
@@ -217,10 +221,10 @@ export class PanelModel {
     } else if (agent.status === 'working' && agent.activity && agent.activity !== before?.activity) {
       this.line = { text: agent.activity, dim: false, tail: false };
     }
-    this.askGuard.ask(agent?.permission?.id ?? null);
+    this.askGuard.ask(askKey(agent));
     if (agent?.permission?.id !== this.answered) this.answered = null;
     // A question that came or went moves every button.
-    if ((agent?.permission?.id ?? null) !== (before?.permission?.id ?? null)) this.dropPress();
+    if (askKey(agent) !== askKey(before)) this.dropPress();
     this.touch(true);
   }
 
@@ -299,7 +303,7 @@ export class PanelModel {
     this.pointerMove(u, v);
     const layout = this.layout();
     let hit = this.hoverIndex >= 0 ? layout.hits[this.hoverIndex] : null;
-    // While a question is up only its buttons can be hit; none of them right after it appeared.
+    // While a question is up only its buttons can be hit, and the switch above it; none of them right after it appeared.
     if (layout.modal && this.askGuard.closed) hit = null;
     this.drag = null;
     this.pressedKey = hit ? hit.key : null;
@@ -435,6 +439,17 @@ export class PanelModel {
         return cb.onChangeAction?.(hit.target);
       case 'close':
         return cb.onClose?.();
+      case 'auto-approve':
+        return cb.onAutoApprove?.({ on: this.hostedAgent?.auto_approve !== true });
+      case 'confirm:on':
+      case 'confirm:on-waiting':
+      case 'confirm:cancel': {
+        const agent = this.hostedAgent;
+        const button = agent && autoApproveAsk(agent)?.buttons.find((b) => `confirm:${b.key}` === hit.target);
+        if (!button || agent.confirm?.id === this.confirmed) return;
+        this.confirmed = agent.confirm!.id;
+        return cb.onAutoApprove?.(button.wish);
+      }
       default: {
         const id = this.hostedAgent?.permission?.id;
         // One answer to a question: a second press before the bridge reacts is not another.

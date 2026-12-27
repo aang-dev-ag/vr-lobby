@@ -25,6 +25,7 @@ function setup(panel: unknown = COUNTER_PANEL, state: unknown = COUNTER_STATE) {
     onRestart: vi.fn<PanelCallbacks['onRestart']>(),
     onPermission: vi.fn<PanelCallbacks['onPermission']>(),
     onChangeAction: vi.fn<PanelCallbacks['onChangeAction']>(),
+    onAutoApprove: vi.fn<PanelCallbacks['onAutoApprove']>(),
     onClose: vi.fn<PanelCallbacks['onClose']>(),
   };
   const clock = { ms: 0 };
@@ -179,6 +180,44 @@ describe('PanelModel', () => {
     model.applyUi({ revision: 7, state: { ...COUNTER_STATE, 'score.count': 99 } });
     model.pointerUp();
     expect(calls.onInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches auto-approve on only through the question, whose buttons are guarded, and off at once', () => {
+    const { model, calls, click, clock, shown } = setup();
+    model.setAgent(readAgent({ name: 'A', status: 'idle' }));
+    clock.ms = 1000;
+    click('host:auto-approve');
+    expect(calls.onAutoApprove).toHaveBeenLastCalledWith({ on: true });
+    expect(shown('auto-approve off')).toBe(true);
+    model.setAgent(readAgent({ name: 'A', status: 'idle', confirm: { id: 'c1', kind: 'auto_approve' } }));
+    click('host:confirm:on');
+    expect(calls.onAutoApprove).toHaveBeenCalledTimes(1);
+    clock.ms = 1500;
+    click('host:confirm:on');
+    click('host:confirm:cancel');
+    expect(calls.onAutoApprove).toHaveBeenCalledTimes(2);
+    expect(calls.onAutoApprove).toHaveBeenLastCalledWith({ on: true, id: 'c1' });
+    model.setAgent(readAgent({ name: 'A', status: 'working', auto_approve: true }));
+    expect(shown('auto-approve ON')).toBe(true);
+    click('host:auto-approve');
+    expect(calls.onAutoApprove).toHaveBeenLastCalledWith({ on: false });
+    expect(calls.onInput).not.toHaveBeenCalled();
+  });
+
+  it('guards the buttons again when a question comes in under the one about auto-approve, or is left of it', () => {
+    const { model, calls, click, clock } = setup();
+    const confirm = { id: 'c1', kind: 'auto_approve' };
+    model.setAgent(readAgent({ name: 'A', status: 'working', confirm }));
+    clock.ms = 1000;
+    model.setAgent(readAgent({ ...PERMISSION_AGENT, confirm }));
+    click('host:confirm:on-waiting');
+    expect(calls.onAutoApprove).not.toHaveBeenCalled();
+    clock.ms = 2000;
+    click('host:confirm:on-waiting');
+    expect(calls.onAutoApprove).toHaveBeenLastCalledWith({ on: true, id: 'c1', permissionId: 'perm-1' });
+    model.setAgent(readAgent(PERMISSION_AGENT));
+    click('host:permission:allow');
+    expect(calls.onPermission).not.toHaveBeenCalled();
   });
 
   it('answers a permission question once', () => {

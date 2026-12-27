@@ -27,13 +27,19 @@ Decisions taken since:
 - **An answer becomes a caption** unless the agent called `lobby_say` in that turn, was stopped or failed.
 - **The session is loaded again** (§6.2) if the agent advertises `loadSession`: its id is kept in `.session.json` in the workspace, from the first prompt that was answered. One attempt per start, 30 s at most, then a fresh session; what the agent replays is dropped. If the agent dies of it, it is started once more without. `session/resume` is not used.
 - **An agent that ended comes back only by the player** (§6.6): `agent_restart`, or a request, which becomes the first prompt. After two failed restarts within a minute, only `agent_restart`.
+- **The agent is kept in a mode that asks** (§6.4), by the owner's decision: `src/acp/modes.js` tells asking modes from others and fails closed, `host.js` sets one after `session/new` and `session/load` and whenever the agent reports another, and gives the agent up if it cannot. Both forms of ACP v1 are used, `modes` and the config option of the category `mode`. `plan` counts as neither, since an agent in it cannot build.
+- **Auto-approve is a switch of the player's, not a mode of the agent's** (§6.4): the bridge answers `allow_once` in their place. It is never stored, takes a confirmation in the host's part of the panel, and can be said ("auto approve on"), which only brings up that confirmation.
+- **OpenCode is told to ask through its environment** (`askEnv` in `agents.json`), as its only mode that can build allows everything by default.
 - **Its name** is `--acp-name`, the catalog's, `agentInfo` or the program's, in this order.
 
 Known gaps:
 
 - No real agent has used the room's tools, asked a permission or written a widget. Whether a real one asks for every MCP tool is unknown.
 - Windows: the launch of `.cmd` files and `taskkill` are unit-tested on Linux only.
-- An agent's own permission mode is left as it is. The Claude adapter opened its session here in a mode called `auto`, in which it decides about permissions itself, so the player might not be asked; whether that is its default elsewhere is unknown. The bridge neither shows nor sets modes (`session/set_mode`).
+- Setting the mode was tried with the scripted agent only. For the real ones the modes are known from `session/new` (Claude, OpenCode) or from their source (Codex, Qwen Code); Copilot's and Cursor's are not known. Table: [bridge README](../tools/lobby-bridge/README.md#host-an-agent-acp).
+- Pi asks for no permission at all, and has no mode in which it would.
+- Codex in `read-only` may be asked about every edit, also of `ui/` if it says more about it than the classifier knows. How that feels is unknown.
+- Auto-approve cannot be switched on the wrist menu; it is on the panel, which the wrist menu opens.
 - A `prompt` button on the panel does not start an agent that is gone.
 - There is no control for a fresh session: the file has to be deleted.
 - ACP's `authenticate` is not offered: signing in is done in a terminal.
@@ -212,7 +218,8 @@ Key ownership decisions:
 | `agent_thought_chunk` | Optional dim status line; not persisted in history. |
 | `tool_call`, `tool_call_update` | Compact activity line: title, kind, status; `locations` shown relative to workspace; diffs not used to infer Keep/Undo labels (the real file diff is). |
 | `plan`, `plan_update`, `plan_removed` | Optional checklist in host chrome (advertise capability only if we render it). |
-| `current_mode_update`, `config_option_update`, `available_commands_update` | Optional; can be ignored or shown in a status area. |
+| `current_mode_update`, `config_option_update` | Not to be ignored: the agent may have left the mode in which it asks (§6.4). |
+| `available_commands_update` | Optional; ignored. |
 | `usage_update` | Optional status (tokens/cost). |
 | `notice` | Host toast/status; only if we advertise `session.notices`. |
 | Unknown/future variants | Ignore safely; never throw on an unknown `sessionUpdate`. |
@@ -226,7 +233,9 @@ Key ownership decisions:
   - **Ask the player** for `execute`, `delete`, `move`, writes outside `ui/` (including `AGENTS.md`), network/fetch tools, or anything whose details we cannot classify. The host renders a modal on the agent panel and in the flatscreen drawer: tool title (Agent-authored text, shown as plain text), kind, full command/paths (with zero-width/bidi control characters removed or revealed), and the agent's offered options mapped to host buttons by `kind` (`allow_once`, `allow_always`, `reject_once`, `reject_always`). Cancel → answer `outcome: 'cancelled'`.
   - Never auto-approve based only on the agent's `title` or option `name`; classify from `kind`, `locations` and `rawInput` where possible, otherwise ask.
 - **When the page is disconnected**, a permission request is held briefly (e.g. 30 s) or cancelled; never auto-allowed. Pending requests are visible when the page reconnects.
-- **ACP honesty:** ACP permissions are advisory. Our `fs/*` checks and UI limits control what the bridge performs; an agent that ignores permission requests and uses its own shell still runs with its own OS permissions. Document this in the guide and recommend an agent configured with a workspace-scoped permission mode. Optional hardening later: launch the agent in a light OS sandbox (bubblewrap on Linux, sandbox-exec on macOS, restricted token on Windows) when available.
+- **The agent's mode.** An agent that decides for itself never asks. After `session/new` and `session/load`, and on every `current_mode_update` or `config_option_update`, a mode that is not known to ask is changed for one that is (`--acp-mode`, the catalog's `askMode`, else `default`, `ask`, `read-only`). The answer and later updates have to confirm it. Otherwise the turn is cancelled, the status is an error with the code `mode`, and no request is delivered. `--acp-allow-auto-mode` is the way out, and the agent then decides. An agent without modes is left as it is.
+- **Auto-approve.** While the player's switch is on, what would be asked is answered `allow_once`, never `allow_always`. The rules for `ui/` and the workspace stay as they are. Only the host's part of the panel and of the drawer and the player's voice reach the switch. Rules: [protocol/agent-ui.md](../protocol/agent-ui.md) §7.
+- **ACP honesty:** ACP permissions are advisory. Our `fs/*` checks and UI limits control what the bridge performs; an agent that ignores permission requests and uses its own shell still runs with its own OS permissions. Document this in the guide. Optional hardening later: launch the agent in a light OS sandbox (bubblewrap on Linux, sandbox-exec on macOS, restricted token on Windows) when available.
 
 ### 6.5 Filesystem capability
 
