@@ -1,0 +1,415 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  CLOSE_BAD_TOKEN,
+  CLOSE_REPLACED,
+  DEFAULT_BRIDGE_URL,
+  createAgentLink,
+  loadAgentPairing,
+  parseAgentFragment,
+  parseAgentPairing,
+  saveAgentPairing,
+  stripAgentFragment,
+  type AgentLinkOptions,
+} from './agentLink';
+import {
+  DEFAULT_PHYSICS,
+  WorldError,
+  type EntitySpec,
+  type PhysicsConfig,
+  type WorldChange,
+  type WorldEntity,
+  type WorldStore,
+} from './types';
+
+const URL_ = 'ws://127.0.0.1:47810/page';
+
+/** Just enough of a store: entities by id, and changes reported to listeners. */
+function fakeStore() {
+  const entities = new Map<string, WorldEntity>();
+  const listeners = new Set<(change: WorldChange) => void>();
+  let physics: PhysicsConfig = DEFAULT_PHYSICS;
+  const notify = (change: WorldChange): void => listeners.forEach((l) => l(change));
+  const store = {
+    localPeerId: 0,
+    get physics() {
+      return physics;
+    },
+    get size() {
+      return entities.size;
+    },
+    entities: () => entities.values(),
+    spawn(spec: EntitySpec) {
+      const id = spec.id ?? 'box-1';
+      if (entities.has(id)) throw new WorldError('exists', `entity "${id}" already exists`);
+      const entity: WorldEntity = { pos: [0, 0, 0], rot: [0, 0, 0, 1], ...spec, id, nid: 1, creator: 0, owner: 0 };
+      entities.set(id, entity);
+      notify({ kind: 'spawn', entity, remote: false });
+      return entity;
+    },
+    update(id: string, patch: object) {
+      const entity = entities.get(id);
+      if (!entity) throw new WorldError('not_found', `no entity "${id}"`);
+      Object.assign(entity, patch);
+      notify({ kind: 'update', entity, patch, remote: false });
+      return entity;
+    },
+    remove(id: string) {
+      const entity = entities.get(id);
+      if (!entity) return false;
+      entities.delete(id);
+      notify({ kind: 'remove', entity, remote: false });
+      return true;
+    },
+    clear: () => entities.clear(),
+    setPhysics(next: PhysicsConfig) {
+      physics = next;
+      notify({ kind: 'physics', physics, remote: false });
+    },
+    subscribe(listener: (change: WorldChange) => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+  return { store: store as unknown as WorldStore, notify, listeners };
+}
+
+class FakeSocket {
+  static all: FakeSocket[] = [];
+  readyState = 0;
+  bufferedAmount = 0;
+  sent: unknown[] = [];
+  closed = false;
+  onmessage: ((ev: MessageEvent) => void) | null = null;
+  onclose: ((ev: CloseEvent) => void) | null = null;
+
+  constructor(readonly url: string) {
+    FakeSocket.all.push(this);
+  }
+
+  send(data: string): void {
+    this.sent.push(JSON.parse(data));
+  }
+
+  close(): void {
+    this.closed = true;
+    this.readyState = 3;
+  }
+
+  /** The bridge accepts: its first frame is the agent count. */
+  accept(agents = 0): void {
+    this.readyState = 1;
+    this.receive({ event: 'agents', count: agents });
+  }
+
+  receive(message: unknown): void {
+    this.onmessage?.({ data: JSON.stringify(message) } as MessageEvent);
+  }
+
+  end(code = 1006): void {
+    this.readyState = 3;
+    this.onclose?.({ code } as CloseEvent);
+  }
+}
+
+const last = (): FakeSocket => FakeSocket.all[FakeSocket.all.length - 1]!;
+
+function setup(overrides: Partial<AgentLinkOptions> = {}) {
+  const world = fakeStore();
+  const onSay = vi.fn();
+  const onStatus = vi.fn();
+  const link = createAgentLink({
+    store: world.store,
+    getPlayers: () => [{ peer_id: 0 }],
+    listEngines: () => ['none', 'simple'],
+    onSay,
+    onStatus,
+    WebSocket: FakeSocket,
+    ...overrides,
+  });
+  return { ...world, link, onSay, onStatus };
+}
+
+function connected(overrides: Partial<AgentLinkOptions> = {}) {
+  const ctx = setup(overrides);
+  ctx.link.connect(URL_, 'secret');
+  last().accept(1);
+  const socket = last();
+  /** Runs an op and gives back its reply. */
+  const op = (name: string, args: object = {}): unknown => {
+    socket.receive({ id: 7, op: name, args });
+    return socket.sent.find((m) => (m as { id?: number }).id === 7);
+  };
+  return { ...ctx, socket, op };
+}
+
+beforeEach(() => {
+  FakeSocket.all = [];
+  vi.useFakeTimers();
+});
+afterEach(() => void vi.useRealTimers());
+
+describe('connecting', () => {
+  it('opens nothing until asked, then presents the token', () => {
+    const { link, onStatus } = setup();
+    expect(FakeSocket.all).toHaveLength(0);
+    link.connect(URL_, ' secret ');
+    expect(last().url).toBe(`${URL_}?token=secret`);
+    expect(onStatus.mock.calls).toEqual([['connecting', 0]]);
+    last().accept(2);
+    expect(onStatus).toHaveBeenLastCalledWith('connected', 2);
+    last().receive({ event: 'agents', count: 1 });
+    expect(onStatus).toHaveBeenLastCalledWith('connected', 1);
+  });
+
+  it('retries with growing pauses while the bridge is not there, and starts over once it was', () => {
+    const { link } = setup();
+    link.connect(URL_, 't');
+    for (const wait of [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000]) {
+      const before = FakeSocket.all.length;
+      last().end();
+      expect(link.state).toBe('unreachable');
+      vi.advanceTimersByTime(wait - 1);
+      expect(FakeSocket.all).toHaveLength(before);
+      vi.advanceTimersByTime(1);
+      expect(FakeSocket.all).toHaveLength(before + 1);
+    }
+    last().accept();
+    last().end();
+    expect(link.state).toBe('connecting');
+    vi.advanceTimersByTime(1000);
+    last().accept();
+    expect(link.state).toBe('connected');
+  });
+
+  it.each([
+    [CLOSE_BAD_TOKEN, 'unauthorized'],
+    [CLOSE_REPLACED, 'off'],
+  ])('does not retry after close code %i', (code, state) => {
+    const { link } = setup();
+    link.connect(URL_, 't');
+    last().end(code);
+    expect(link.state).toBe(state);
+    vi.advanceTimersByTime(120_000);
+    expect(FakeSocket.all).toHaveLength(1);
+  });
+
+  it('stays off after disconnect and dispose', () => {
+    const { link, listeners } = setup();
+    link.connect(URL_, 't');
+    last().end();
+    link.disconnect();
+    vi.advanceTimersByTime(120_000);
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(link.state).toBe('off');
+    link.connect(URL_, 't');
+    link.dispose();
+    expect(last().closed).toBe(true);
+    expect(listeners.size).toBe(0);
+    link.connect(URL_, 't');
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
+  it('reports an address no socket can be opened to, without retrying', () => {
+    const { link } = setup();
+    link.connect('not an address', 't');
+    expect(link.state).toBe('unreachable');
+    vi.advanceTimersByTime(120_000);
+    expect(FakeSocket.all).toHaveLength(0);
+  });
+});
+
+describe('ops', () => {
+  it('spawns, updates, removes and clears through the store', () => {
+    const { op, store, socket } = connected();
+    expect(op('spawn', { spec: { id: 'ball', pos: [0, 1, 0] } })).toMatchObject({ ok: true, result: { entity: { id: 'ball', nid: 1 } } });
+    socket.sent = [];
+    expect(op('update', { id: 'ball', patch: { pos: [1, 1, 0] } })).toMatchObject({ ok: true, result: { entity: { pos: [1, 1, 0] } } });
+    socket.sent = [];
+    expect(op('remove', { id: 'ball' })).toEqual({ id: 7, ok: true, result: { removed: 'ball' } });
+    store.spawn({ id: 'a' });
+    store.spawn({ id: 'b' });
+    socket.sent = [];
+    expect(op('clear')).toEqual({ id: 7, ok: true, result: { removed: 2 } });
+    expect(store.size).toBe(0);
+  });
+
+  it('answers get with the whole room', () => {
+    const { op, store } = connected();
+    store.spawn({ id: 'a' });
+    expect(op('get')).toMatchObject({
+      ok: true,
+      result: { local_peer_id: 0, entities: [{ id: 'a' }], physics: DEFAULT_PHYSICS, engines: ['none', 'simple'], players: [{ peer_id: 0 }] },
+    });
+  });
+
+  it('sets the physics', () => {
+    const { op, store } = connected();
+    const physics = { engine: 'none', gravity: [0, 0, 0] };
+    expect(op('set_physics', { physics })).toEqual({ id: 7, ok: true, result: { physics } });
+    expect(store.physics.engine).toBe('none');
+  });
+
+  it('shows what the agent says', () => {
+    const { op, onSay, socket } = connected();
+    expect(op('say', { text: 'done' })).toMatchObject({ ok: true });
+    expect(onSay).toHaveBeenCalledWith('done');
+    socket.sent = [];
+    expect(op('say', { text: 'x'.repeat(501) })).toMatchObject({ ok: false, error: { code: 'invalid' } });
+    expect(onSay).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes a WorldError on word for word', () => {
+    const { op, store } = connected();
+    store.spawn({ id: 'ball' });
+    expect(op('spawn', { spec: { id: 'ball' } })).toEqual({
+      id: 7,
+      ok: false,
+      error: { code: 'exists', message: 'entity "ball" already exists' },
+    });
+  });
+
+  it.each([
+    ['remove', { id: 'ghost' }, 'not_found'],
+    ['spawn', {}, 'invalid'],
+    ['update', { id: 'a', patch: null }, 'invalid'],
+    ['set_physics', {}, 'invalid'],
+    ['dance', {}, 'unknown_op'],
+  ])('refuses %s %j as %s', (name, args, code) => {
+    expect(connected().op(name, args)).toMatchObject({ ok: false, error: { code } });
+  });
+
+  it('answers even when something in the page breaks', () => {
+    const { op } = connected({
+      getPlayers: () => {
+        throw new Error('no avatar yet');
+      },
+    });
+    expect(op('get')).toEqual({ id: 7, ok: false, error: { code: 'internal', message: 'no avatar yet' } });
+  });
+
+  it('ignores frames it cannot read', () => {
+    const { socket, link } = connected();
+    socket.onmessage?.({ data: '{' } as MessageEvent);
+    socket.onmessage?.({ data: new ArrayBuffer(4) } as MessageEvent);
+    socket.receive([1]);
+    socket.receive({ event: 'later' });
+    expect(socket.sent).toEqual([]);
+    expect(link.state).toBe('connected');
+  });
+});
+
+describe('world notices', () => {
+  it('says what happened and whose side it came from', () => {
+    const { op, store, notify, socket } = connected();
+    op('spawn', { spec: { id: 'ball' } });
+    const ball = [...store.entities()][0]!;
+    store.remove('ball');
+    notify({ kind: 'event', event: { name: 'grab', id: 'ball' }, remote: true });
+    notify({ kind: 'reset', remote: true });
+    expect(socket.sent.filter((m) => 'event' in (m as object))).toEqual([
+      { event: 'world', change: { kind: 'spawn', source: 'agent', entity: ball } },
+      { event: 'world', change: { kind: 'remove', source: 'local', id: 'ball' } },
+      { event: 'world', change: { kind: 'event', source: 'friend', event: { name: 'grab', id: 'ball' } } },
+      { event: 'world', change: { kind: 'reset', source: 'friend' } },
+    ]);
+  });
+
+  it('leaves out motion, and everything while the connection is behind or down', () => {
+    const { store, notify, socket } = connected();
+    const entity = store.spawn({ id: 'ball' });
+    socket.sent = [];
+    store.update('ball', { pos: [0, 2, 0] });
+    notify({ kind: 'owner', entity, previous: 1 });
+    socket.bufferedAmount = 2 * 1024 * 1024;
+    notify({ kind: 'reset', remote: true });
+    socket.bufferedAmount = 0;
+    socket.end();
+    notify({ kind: 'reset', remote: true });
+    expect(socket.sent).toEqual([]);
+  });
+});
+
+describe('player requests', () => {
+  it('sends the text with its context', () => {
+    const { link, socket } = connected();
+    vi.setSystemTime(1000);
+    const head = { pos: [0, 1.6, 0.8] as [number, number, number], rot: [0, 0, 0, 1] as [number, number, number, number] };
+    expect(link.sendRequest('  make this blue ', { pointing_at: 'ball', head })).toBe(true);
+    expect(socket.sent).toEqual([
+      { event: 'request', request: { text: 'make this blue', peer_id: 0, at_ms: 1000, pointing_at: 'ball', head } },
+    ]);
+    expect(link.sendRequest('   ')).toBe(false);
+  });
+
+  it('holds requests made before the bridge answers, and refuses them when off', () => {
+    const { link } = setup();
+    expect(link.sendRequest('a ball')).toBe(false);
+    link.connect(URL_, 't');
+    for (let i = 0; i < 10; i++) expect(link.sendRequest(`r${i}`)).toBe(true);
+    expect(link.sendRequest('one too many')).toBe(false);
+    last().end();
+    vi.advanceTimersByTime(1000);
+    last().accept();
+    expect(last().sent).toHaveLength(10);
+    expect(last().sent[0]).toMatchObject({ event: 'request', request: { text: 'r0' } });
+  });
+});
+
+describe('pairing', () => {
+  const token = 'A'.repeat(43);
+  const fragment = `#agent=${encodeURIComponent(`${URL_}?token=${token}`)}`;
+
+  it('reads the fragment the bridge prints', () => {
+    expect(parseAgentFragment(fragment)).toEqual({ url: URL_, token });
+    expect(parseAgentFragment(`#invite=tcABC&${fragment.slice(1)}`)).toEqual({ url: URL_, token });
+    expect(parseAgentFragment('#invite=tcABC')).toBeNull();
+    expect(parseAgentFragment('')).toBeNull();
+  });
+
+  it.each([
+    'ws://evil.example/page?token=x',
+    'ws://127.0.0.1.evil.example/page?token=x',
+    'ws://127.0.0.1@evil.example/page?token=x',
+    'https://127.0.0.1/page?token=x',
+    `${URL_}?token=`,
+    'nonsense',
+  ])('refuses %s', (address) => {
+    expect(parseAgentFragment(`#agent=${encodeURIComponent(address)}`)).toBeNull();
+  });
+
+  it('takes its part out of the fragment and leaves the rest as it was', () => {
+    expect(stripAgentFragment(fragment)).toBe('');
+    expect(stripAgentFragment(`#invite=tcA%2BB&${fragment.slice(1)}`)).toBe('#invite=tcA%2BB');
+    expect(stripAgentFragment('#agents=1')).toBe('#agents=1');
+    expect(stripAgentFragment('')).toBe('');
+  });
+
+  it('accepts a pasted link, address or bare token', () => {
+    expect(parseAgentPairing(` https://example.github.io/vr-lobby/${fragment} `)).toEqual({ url: URL_, token });
+    expect(parseAgentPairing(`${URL_}?token=${token}`)).toEqual({ url: URL_, token });
+    expect(parseAgentPairing(token)).toEqual({ url: DEFAULT_BRIDGE_URL, token });
+    expect(parseAgentPairing('hello')).toBeNull();
+  });
+
+  it('survives storage that is empty, broken or unavailable', () => {
+    const data = new Map<string, string>();
+    const storage = {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    };
+    expect(loadAgentPairing(storage)).toBeNull();
+    saveAgentPairing(storage, { url: URL_, token });
+    expect(loadAgentPairing(storage)).toEqual({ url: URL_, token });
+    data.set([...data.keys()][0]!, '{"url":1}');
+    expect(loadAgentPairing(storage)).toBeNull();
+    saveAgentPairing(storage, null);
+    expect(data.size).toBe(0);
+    const blocked = () => {
+      throw new Error('blocked');
+    };
+    const none = { getItem: blocked, setItem: blocked, removeItem: blocked };
+    expect(loadAgentPairing(none)).toBeNull();
+    expect(() => saveAgentPairing(none, null)).not.toThrow();
+  });
+});
