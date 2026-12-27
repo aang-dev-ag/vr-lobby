@@ -67,7 +67,16 @@ export function writeFileAtomic(path, data, mode) {
   try {
     writeFileSync(tmp, data, mode === undefined ? {} : { mode });
     if (mode !== undefined) chmodSync(tmp, mode);
-    renameSync(tmp, path);
+    try {
+      renameSync(tmp, path);
+    } catch (e) {
+      // Windows refuses to rename over a read-only file, as the seeded ones are. Only a real file is made
+      // writable: chmod would follow a link.
+      const target = lstatOrNull(path);
+      if (process.platform !== 'win32' || !target?.isFile() || (target.mode & 0o200) !== 0) throw e;
+      chmodSync(path, 0o666);
+      renameSync(tmp, path);
+    }
   } catch (e) {
     rmSync(tmp, { force: true });
     throw e;
