@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PoseJitterBuffer } from './avatar/jitterBuffer.ts';
 import { AVATAR_FLAG_HAS_HANDS, HAND_JOINT_COUNT, decodeAvatarPacket, encodeAvatarPacket } from './protocol/packets.ts';
-import { readThumbstick } from './scene/lobbyScene.ts';
+import { nextTriggerState, readThumbstick, readTrigger } from './scene/lobbyScene.ts';
 import { describeCaptureTarget, encodeAgentInput } from './screen/desktopAgent.ts';
 import { handPoseToWire, jointsRelativeToWrist, wireToHandPose } from './xr/hands.ts';
 
@@ -16,6 +16,28 @@ describe('thumbstick', () => {
     expect(readThumbstick([0, 0, 0.1, -0.1])).toEqual({ x: 0, y: 0 });
     const half = readThumbstick([0, 0, 0.59, 0]);
     expect(half.x).toBeCloseTo(0.5, 2);
+  });
+});
+
+describe('trigger', () => {
+  const run = (pulls: number[], start: boolean | null = false) => {
+    let state = start;
+    return pulls.map((p) => (state = nextTriggerState(state, p)));
+  };
+
+  it('presses before the physical click and does not flicker around the threshold', () => {
+    expect(run([0.3, 0.6, 0.8, 0.65, 0.72, 0.5, 0.6])).toEqual([false, false, true, true, true, false, false]);
+  });
+
+  it('ignores a trigger already held when first seen until it is let go', () => {
+    expect(run([1, 0.6, 0.1, 0.9], null)).toEqual([null, null, false, true]);
+  });
+
+  it('reads controllers but leaves tracked hands to their pinch events', () => {
+    const gamepad = { buttons: [{ value: 0.8 }] };
+    expect(readTrigger({ profiles: ['valve-index', 'generic-trigger-squeeze'], gamepad })).toBe(0.8);
+    expect(readTrigger({ profiles: ['generic-hand-select', 'generic-hand'], gamepad })).toBeNull();
+    expect(readTrigger({ profiles: [], gamepad: null })).toBeNull();
   });
 });
 
