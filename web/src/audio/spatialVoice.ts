@@ -80,6 +80,14 @@ export class SpatialVoiceEngine {
     }
   }
 
+  /**
+   * Where a sound of that peer's goes to be heard from their mouth like their voice, at the same
+   * falloff, and silenced with it. Null while the peer has no voice here.
+   */
+  peerOutput(peerKey: string): AudioNode | null {
+    return this.peers.get(peerKey)?.panner ?? null;
+  }
+
   getRemoteAudioPeak(peerKey: string): number {
     const entry = this.peers.get(peerKey);
     if (!entry) return 0;

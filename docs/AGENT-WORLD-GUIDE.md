@@ -134,7 +134,7 @@ First [set up transcription](#set-up-transcription), once. Then hold a control, 
 | **Talk to agent** on the wrist menu | In VR, for tracked hands | Press once to start; it then reads **Stop and send**: press again |
 
 A chime of two rising notes tells you that it listens, and two falling ones that it stopped. Your friend hears both
-chimes too, a little softer. In VR a strip shows it as well.
+chimes too, from where you are, fainter the further away they stand. In VR a strip shows it as well.
 What was understood appears as *You said: …* and goes to the agent like a typed request.
 
 **Your friend hears it too**, as they hear everything else you say. To speak to your agent alone, mute your

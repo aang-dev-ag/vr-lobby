@@ -377,7 +377,7 @@ written down, and the text becomes a request like a typed one, marked `spoken: t
   so it also works for a player who has muted themselves, and the friend does not hear that player.
 - **A chime says when to speak.** Two rising notes once the recorder runs, two falling ones when it stops. It is not
   mixed into the voice track: the speaker's page plays it and sends `world_talk`, at which the friend's page plays it
-  too, a little softer. A friend whose page is older, or has no world, hears none.
+  too, from the speaker's mouth and with the falloff of their voice. A friend whose page is older, or has no world, hears none.
 - **Transcription is pluggable, and nothing is built in.** `--stt-cmd` runs a program on this computer; `--stt-url`
   posts the recording to a server; `--stt-module` hands it to a JavaScript file of the player's own, for any other
   protocol. `stt-relay` puts a program on another machine behind the address `--stt-url` takes. A model in the page would have cost every visitor a large download, and a fixed

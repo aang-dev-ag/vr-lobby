@@ -2667,8 +2667,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         onWorldMessage: (msg) => {
           const talk = msg as { type?: unknown; on?: unknown } | null;
           if (talk?.type === 'world_talk') {
-            // The friend began or stopped speaking to their agent: their chime, a little softer.
-            if (typeof talk.on === 'boolean') playEarcon(voiceEngine.audioContext, talk.on ? 'start' : 'stop', 0.6);
+            // The friend began or stopped speaking to their agent: their chime, from where their voice
+            // comes from. Before their voice is here it has no place, and plays a little softer.
+            const out = voiceEngine.peerOutput(`peer-${remotePeerId}`);
+            if (typeof talk.on === 'boolean') playEarcon(voiceEngine.audioContext, talk.on ? 'start' : 'stop', out, out ? 1 : 0.6);
           } else if (!world.media.assets.handleMessage(msg) && !rulesHost.handleMessage(msg)) world.store.handleMessage(msg);
         },
         onAssetsOpen: () => world.media.assets.channelOpened(),
