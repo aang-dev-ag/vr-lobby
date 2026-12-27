@@ -45,6 +45,23 @@ describe('wrist menu layout', () => {
     }
   });
 
+  it('has a button for the panel of a hosted agent only while there is one, beside those of its row', () => {
+    expect(targetCenter('agent_panel')).toBeNull();
+    const row = (['agent_target', 'agent_chat', 'agent_panel'] as const).map((t) => targetCenter(t, null, true)!);
+    expect(row[0].u).toBeLessThan(row[1].u);
+    expect(row[1].u).toBeLessThan(row[2].u);
+    expect(new Set(row.map((c) => c.v)).size).toBe(1);
+    // Without it that spot belongs to the conversation, as before.
+    expect(targetAt(row[2].u, row[2].v)).toBe('agent_chat');
+    for (const drawer of [null, 'games', 'backgrounds'] as const) {
+      for (const target of [...main, 'agent_panel' as const]) {
+        const c = targetCenter(target, drawer, true)!;
+        expect(c.u).toBeLessThan(MENU_EDGE_U);
+        expect(targetAt(c.u, c.v, drawer, true)).toBe(target);
+      }
+    }
+  });
+
   it('presses nothing between the controls or outside the panel', () => {
     const table = targetCenter('game_table')!;
     const helper = targetCenter('update_helper')!;

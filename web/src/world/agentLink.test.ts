@@ -648,3 +648,131 @@ describe('rule set ops', () => {
     link.dispose();
   });
 });
+
+describe('a hosted agent', () => {
+  const AGENT = { name: 'Claude Code', status: 'waiting-permission', permission: { id: 'p1', title: 'Run it', kind: 'execute', detail: [], options: [] } };
+  const CHANGE = { label: 'Added the timer widget', changes: [{ kind: 'added', what: 'widget', id: 'timer' }] };
+
+  function hosted(overrides: Partial<AgentLinkOptions> = {}) {
+    const on = { onHostedAgent: vi.fn(), onAgentReply: vi.fn(), onAgentChange: vi.fn(), onUi: vi.fn() };
+    const s = setup({ ...on, ...overrides });
+    s.link.connect(URL_, 't');
+    last().accept(1);
+    return { ...s, ...on };
+  }
+
+  it('is passed on with its panel, its change and what it says', () => {
+    const { link, onHostedAgent, onAgentReply, onAgentChange, onUi } = hosted();
+    last().receive({ event: 'agent', agent: AGENT });
+    last().receive({ event: 'agent_change', change: CHANGE });
+    last().receive({ event: 'ui', revision: 3, panel: { version: 1 }, state: { a: 1 }, errors: ['x'] });
+    last().receive({ event: 'ui', revision: 3, state: { a: 2 } });
+    last().receive({ event: 'agent_reply', turn: 1, text: ' and\u202e so', done: false, thought: true });
+    last().receive({ event: 'agent_reply', turn: 1, text: 'Done.', done: true, stop: 'end_turn' });
+    expect(link.hostedAgent).toMatchObject(AGENT);
+    expect(onHostedAgent).toHaveBeenLastCalledWith(link.hostedAgent);
+    expect(link.agentChange).toEqual(CHANGE);
+    expect(onAgentChange).toHaveBeenLastCalledWith(link.agentChange);
+    expect(onUi.mock.calls[0][0]).toEqual({ revision: 3, panel: { version: 1 }, state: { a: 1 }, errors: ['x'] });
+    // Without `panel` the panel stays: the property must not be there at all.
+    expect('panel' in onUi.mock.calls[1][0]).toBe(false);
+    expect(onAgentReply.mock.calls).toEqual([
+      [{ turn: 1, text: ' and so', done: false, thought: true }],
+      [{ turn: 1, text: 'Done.', done: true, stop: 'end_turn' }],
+    ]);
+    last().receive({ event: 'agent_change', change: null });
+    expect(link.agentChange).toBeNull();
+  });
+
+  it('ignores frames that make no sense', () => {
+    const { link, onAgentReply, onUi } = hosted();
+    last().receive({ event: 'agent', agent: { name: 'x', status: 'dancing' } });
+    last().receive({ event: 'agent_reply', text: 'no turn' });
+    last().receive({ event: 'ui', panel: null });
+    expect(link.hostedAgent).toBeNull();
+    expect(onAgentReply).not.toHaveBeenCalled();
+    expect(onUi).not.toHaveBeenCalled();
+  });
+
+  it('is gone with the connection, and all of it before any callback', () => {
+    const seen: unknown[] = [];
+    let ready = false;
+    const look = (): void => void (ready && seen.push([link.state, link.agentList.length, link.hostedAgent, link.agentChange]));
+    const { link, onHostedAgent, onAgentChange, onUi } = hosted({ onStatus: () => look(), onAgents: look });
+    last().receive({ event: 'agents', count: 1, agents: [{ id: 'acp', name: 'Claude Code', listening: true }] });
+    last().receive({ event: 'agent', agent: AGENT });
+    last().receive({ event: 'agent_change', change: CHANGE });
+    last().receive({ event: 'ui', revision: 3, panel: { version: 1 }, state: {} });
+    ready = true;
+    last().end();
+    expect(seen).toEqual([
+      ['connecting', 0, null, null],
+      ['connecting', 0, null, null],
+    ]);
+    expect(onHostedAgent).toHaveBeenLastCalledWith(null);
+    expect(onAgentChange).toHaveBeenLastCalledWith(null);
+    expect(onUi).toHaveBeenLastCalledWith({ revision: 0, panel: null, state: {}, errors: [] });
+  });
+
+  it('is also gone when the player turns the link off, and a bridge without one causes no callback', () => {
+    const a = hosted();
+    last().receive({ event: 'agent', agent: AGENT });
+    a.link.disconnect();
+    expect(a.link.hostedAgent).toBeNull();
+    expect(a.onHostedAgent).toHaveBeenLastCalledWith(null);
+    expect(a.onUi).not.toHaveBeenCalled();
+    const b = hosted();
+    last().end();
+    b.link.dispose();
+    for (const fn of [b.onHostedAgent, b.onAgentChange, b.onUi, b.onAgentReply]) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('gets what the player does, and only while connected', () => {
+    const { link } = hosted();
+    const socket = last();
+    expect(link.sendUiInput({ revision: 3, widget: 'timer', node: 'start' })).toBe(true);
+    link.sendUiInput({ revision: 3, widget: 'p', node: 'loop', value: false });
+    link.cancelAgent();
+    link.restartAgent();
+    link.answerPermission('p1', 'allow');
+    link.answerPermission('p1');
+    link.resolveChange('undo');
+    link.setAutoApprove({ on: true });
+    link.setAutoApprove({ on: true, id: 'c1', permissionId: 'p1' });
+    link.setAutoApprove({ on: false });
+    expect(socket.sent).toEqual([
+      { event: 'ui_input', revision: 3, widget: 'timer', node: 'start' },
+      { event: 'ui_input', revision: 3, widget: 'p', node: 'loop', value: false },
+      { event: 'agent_cancel' },
+      { event: 'agent_restart' },
+      { event: 'permission_answer', id: 'p1', option_id: 'allow' },
+      { event: 'permission_answer', id: 'p1' },
+      { event: 'change_action', action: 'undo' },
+      { event: 'agent_auto_approve', on: true },
+      { event: 'agent_auto_approve', on: true, id: 'c1', permission_id: 'p1' },
+      { event: 'agent_auto_approve', on: false },
+    ]);
+    socket.end();
+    expect(link.cancelAgent()).toBe(false);
+    expect(link.restartAgent()).toBe(false);
+    expect(link.answerPermission('p1', 'allow')).toBe(false);
+  });
+
+  it('gets a picture of its panel, or the reason why not', () => {
+    const shot = { mime: 'image/png', data_b64: 'AA==', width: 512, height: 300 };
+    const takeUiScreenshot = vi.fn().mockReturnValueOnce(shot).mockReturnValue(null);
+    hosted({ takeUiScreenshot });
+    last().receive({ id: 1, op: 'ui_screenshot', args: { width: 512 } });
+    last().receive({ id: 2, op: 'ui_screenshot', args: {} });
+    last().receive({ id: 3, op: 'ui_screenshot', args: { width: 5000 } });
+    expect(takeUiScreenshot.mock.calls).toEqual([[512], [768]]);
+    expect(last().sent).toMatchObject([
+      { id: 1, ok: true, result: shot },
+      { id: 2, ok: false, error: { code: 'unavailable' } },
+      { id: 3, ok: false, error: { code: 'invalid' } },
+    ]);
+    hosted();
+    last().receive({ id: 1, op: 'ui_screenshot', args: {} });
+    expect(last().sent).toMatchObject([{ id: 1, ok: false, error: { code: 'unknown_op' } }]);
+  });
+});

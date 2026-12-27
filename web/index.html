@@ -79,6 +79,34 @@
         <span id="ai-status" class="status" role="status"></span>
         <button id="btn-ai-helper" class="hidden" title="Replaces the helper on this PC with the current version, which can start your lobby bridge">Update helper</button>
         <input id="ai-pairing" type="password" placeholder="Paste the pairing link or token from the bridge" title="The lobby bridge prints it when it starts. It is kept in this browser; do not share it." autocomplete="off" />
+        <div id="ai-hosted" class="ai-hosted hidden">
+          <div class="ai-hosted-side">
+            <div class="ai-hosted-head">
+              <span class="ai-hosted-dot"></span>
+              <strong data-part="name"></strong>
+              <span data-part="status" class="status" role="status"></span>
+              <button data-part="auto" class="hidden" title="Whether the bridge allows what your agent asks for, without asking you. It is off again when the agent or the bridge starts anew."></button>
+              <button data-part="stop" class="hidden" title="Stops what the agent is doing now">Stop</button>
+              <button data-part="restart" class="hidden" title="Starts the agent again. Your panel stays as it is.">Restart</button>
+            </div>
+            <div data-part="auto-on" class="ai-auto-on hidden" role="status">auto-approve ON: your agent runs commands and changes files without asking you</div>
+            <div data-part="mode" class="status hidden"></div>
+            <div data-part="error" class="ai-hosted-error hidden" role="alert"></div>
+            <div data-part="ask" class="ai-ask hidden" role="alertdialog" aria-label="A question about what your agent may do">
+              <strong data-part="ask-title"></strong>
+              <div data-part="ask-detail" class="ai-ask-detail"></div>
+              <div data-part="ask-options" class="ai-ask-options"></div>
+            </div>
+            <div data-part="reply" class="ai-hosted-reply hidden"></div>
+            <div data-part="change" class="ai-hosted-change hidden">
+              <span data-part="change-label" class="status"></span>
+              <button data-part="undo" title="Puts the panel back as it was before the agent's last change">Undo</button>
+              <button data-part="keep" class="primary">Keep</button>
+            </div>
+            <button id="btn-ai-panel" title="Opens the panel your agent made in the room, in front of you. Only you see it. In VR it is on the wrist menu.">Show panel in the room</button>
+          </div>
+          <div id="ai-panel" class="ai-panel"></div>
+        </div>
         <div id="ai-chat" class="ai-chat" role="log" aria-label="Conversation with your agents" tabindex="0"></div>
         <div class="ai-row">
           <label for="ai-target" class="ai-target-label">To</label>
@@ -118,7 +146,7 @@
       </div>
 
       <div class="hint">
-        Flatscreen: drag to look · WASD / Arrow keys to move · Q/E height · VR: left stick moves, right stick snap-turns, hold a stick (~0.5 s, or press R) to recalibrate height and seat · aim at a screen and pull the trigger (or pinch) to click, grip to right-click, right stick up/down to scroll · turn the back of your hand towards your face for the wrist menu (game table, load your games, update helper, background), point at it with the other hand and pull the trigger or pinch · Game Shelf: point at a cartridge and hold trigger or grip to pick it up, let go over the console to play (mouse: click a cartridge) · objects your AI agent made: grab and throw them the same way (mouse: drag) · talk to your AI agent: hold V, in VR hold A or X, or use the wrist menu, which also chooses the agent and shows the conversation · <span id="build-label"></span>
+        Flatscreen: drag to look · WASD / Arrow keys to move · Q/E height · VR: left stick moves, right stick snap-turns, hold a stick (~0.5 s, or press R) to recalibrate height and seat · aim at a screen and pull the trigger (or pinch) to click, grip to right-click, right stick up/down to scroll · turn the back of your hand towards your face for the wrist menu (game table, load your games, update helper, background), point at it with the other hand and pull the trigger or pinch · Game Shelf: point at a cartridge and hold trigger or grip to pick it up, let go over the console to play (mouse: click a cartridge) · objects your AI agent made: grab and throw them the same way (mouse: drag) · talk to your AI agent: hold V, in VR hold A or X, or use the wrist menu, which also chooses the agent and shows the conversation and the panel your agent made · <span id="build-label"></span>
       </div>
     </div>
 

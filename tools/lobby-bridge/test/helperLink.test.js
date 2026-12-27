@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import { HELPER_VERSION } from '../src/helperLink.js';
 import { readCommandLine, winArgument } from './winArgument.js';
 
 const BIN = fileURLToPath(new URL('../bin/lobby-bridge.js', import.meta.url));
+const MOCK = fileURLToPath(new URL('./fixtures/acp-mock-agent.js', import.meta.url));
 const HELPER = fileURLToPath(new URL('../../desktop-agent/desktop-agent.ps1', import.meta.url));
 const ORIGIN = 'https://example.github.io';
 const STT = String.raw`"C:\Program Files\whisper\cli.exe" -m "D:\my models\" -p "say \"hi\"" -f {file}`;
@@ -48,6 +49,25 @@ test('--link-helper writes down how to start the bridge, with the options exactl
   assert.match(stderr, /https:\/\/example\.github\.io/);
 });
 
+test('--link-helper carries the options of a hosted agent, and makes nothing yet', () => {
+  const agent = `"${process.execPath}" "my agent.js" --acp`;
+  const options = [...config(), '--acp-agent', agent, '--acp-name', 'Bob', '--acp-workspace', 'panel files', '--acp-ask-edits'];
+  const { status, stderr } = run('--link-helper', '--helper-dir', helperDir(), ...options);
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(readLink().args, options);
+  assert.equal(readLink().cwd, realpathSync(root), 'the workspace is relative to where this was run');
+  assert.equal(existsSync(join(root, 'panel files')), false);
+});
+
+test('--link-helper carries the choice of a permission mode', () => {
+  const agent = ['--acp-agent', `"${process.execPath}" "my agent.js" --acp`];
+  for (const more of [['--acp-mode', 'careful'], ['--acp-allow-auto-mode']]) {
+    const { status, stderr } = run('--link-helper', '--helper-dir', helperDir(), ...config(), ...agent, ...more);
+    assert.equal(status, 0, stderr);
+    assert.deepEqual(readLink().args, [...config(), ...agent, ...more]);
+  }
+});
+
 test('linking again replaces the link, and --unlink-helper removes it', () => {
   assert.equal(run('--link-helper', `--helper-dir=${helperDir()}`, ...config()).status, 0);
   assert.deepEqual(readLink().args, config());
@@ -69,6 +89,21 @@ test('what cannot work later is refused now, and nothing is written', () => {
     [['--port', 'x'], /--port/],
     [['--origin', '*'], /--origin/],
     [['--stt-cmd', 'whisper'], /\{file\}/],
+    [['--acp-ask-edits'], /needs --acp-agent/],
+    [['--acp-mode', 'ask'], /--acp-mode needs --acp-agent/],
+    [['--acp-allow-auto-mode'], /--acp-allow-auto-mode needs --acp-agent/],
+    [['--acp-agent', 'node x.js', '--acp-mode', ' '], /--acp-mode needs the id/],
+    [['--acp-agent', 'node x.js', '--acp-mode', 'bypass-permissions'], /decides for itself.*--acp-allow-auto-mode/],
+    [['--acp-agent', 'codex', '--acp-mode', 'agent'], /decides for itself/],
+    [['--acp-agent', 'node x.js', '--acp-mode', 'ask', '--acp-allow-auto-mode'], /cannot be used together/],
+    [['--acp-name', 'Bob'], /needs --acp-agent/],
+    [['--acp-agent', ''], /one of: opencode/],
+    [['--acp-agent', 'node "x'], /never closed/],
+    [['--acp-agent', 'no-such-agent-xyz --acp'], /--acp-agent: "no-such-agent-xyz" was not found/],
+    [['--acp-agent', 'node x.js', '--acp-name', '\u200B '], /--acp-name/],
+    [['--acp-agent', 'node x.js', '--acp-name', 'x'.repeat(25)], /at most|1 to 24/],
+    [['--acp-agent', 'node x.js', '--acp-workspace', ''], /--acp-workspace/],
+    [['--acp-agent', 'node x.js', '--acp-workspace', join(BIN, 'agent')], /--acp-workspace cannot be used: .* is not a directory/],
   ])) {
     const { status, stderr } = run('--link-helper', '--helper-dir', helperDir(), ...config(), ...options);
     assert.equal(status, 1, options.join(' '));
@@ -123,6 +158,53 @@ test('started as the helper starts it, the bridge serves the page and stops when
     assert.match(log, /Lobby page connected/);
     assert.ok(!log.includes(token), 'the token is not in the log');
     assert.equal(stderr, '');
+  } finally {
+    child.kill();
+  }
+});
+
+test('started by the helper, the bridge takes its hosted agent along when its input closes', async () => {
+  const free = createServer().listen(0, '127.0.0.1');
+  await once(free, 'listening');
+  const port = /** @type {import('node:net').AddressInfo} */ (free.address()).port;
+  free.close();
+  await once(free, 'close');
+  const linked = run('--link-helper', '--helper-dir', helperDir(), ...config(), '--origin', ORIGIN, '--port', String(port),
+    '--acp-agent', `"${process.execPath}" "${MOCK}" --http --stubborn --title Turtle`);
+  assert.equal(linked.status, 0, linked.stderr);
+  const link = readLink();
+  // The mock agent does nothing when it seems to be started by the test runner (see there).
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  const child = spawn(link.node, [link.script, ...link.args, '--from-helper', join(helperDir(), 'bridge.log')], { cwd: link.cwd, env, stdio: ['pipe', 'ignore', 'ignore'] });
+  const exit = once(child, 'exit');
+  try {
+    const token = readFileSync(link.tokenFile, 'utf8').trim();
+    /** @type {any[]} */
+    const frames = [];
+    /** @param {(f: any) => boolean} what @param {string} name */
+    const frame = async (what, name) => {
+      for (let i = 0; i < 1000; i++) {
+        const found = frames.find(what);
+        if (found) return found;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      throw new Error(`No ${name}: ${JSON.stringify(frames)}`);
+    };
+    /** @type {WebSocket | undefined} */
+    let page;
+    for (let i = 0; i < 100 && !page; i++) {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/page?token=${token}`, { origin: ORIGIN });
+      ws.on('message', (d) => frames.push(JSON.parse(d.toString())));
+      page = await new Promise((done) => ws.on('open', () => done(ws)).on('error', () => setTimeout(() => done(undefined), 100)));
+    }
+    assert.ok(page, 'the page is connected');
+    assert.equal((await frame((f) => f.agent?.status === 'idle', 'idle agent')).agent.name, 'Turtle');
+    page.send(JSON.stringify({ event: 'request', request: { text: 'pid', peer_id: 1, at_ms: 1 } }));
+    const pid = Number((await frame((f) => f.event === 'agent_reply' && f.done, 'answer')).text);
+    process.kill(pid, 0);
+    child.stdin.end();
+    assert.deepEqual(await exit, [0, null]);
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
   } finally {
     child.kill();
   }

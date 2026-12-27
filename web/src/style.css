@@ -408,6 +408,131 @@ button.danger {
   opacity: 0.8;
 }
 
+/* The agent the bridge hosts: how it is and what it asks on the left, the panel it made on the right. */
+.ai-hosted {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-glass);
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.ai-hosted.hidden,
+.ai-hosted .hidden {
+  display: none;
+}
+
+.ai-hosted-side {
+  flex: 1 1 300px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.ai-hosted-side > div {
+  width: 100%;
+}
+
+.ai-hosted-head,
+.ai-hosted-change,
+.ai-ask-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-hosted-head .status,
+.ai-hosted-change .status {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.ai-hosted-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #64748b;
+}
+
+.ai-hosted[data-status='idle'] .ai-hosted-dot {
+  background: var(--ok);
+}
+
+.ai-hosted[data-status='starting'] .ai-hosted-dot,
+.ai-hosted[data-status='working'] .ai-hosted-dot {
+  background: #38bdf8;
+}
+
+.ai-hosted[data-status='waiting-permission'] .ai-hosted-dot {
+  background: #fbbf24;
+}
+
+.ai-hosted[data-status='error'] .ai-hosted-dot {
+  background: #f87171;
+}
+
+.ai-auto-on {
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #fbbf24;
+  background: rgba(69, 43, 8, 0.6);
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.ai-hosted-error {
+  color: #fecaca;
+}
+
+.ai-hosted-reply {
+  max-height: 120px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.ai-hosted-reply.thought {
+  opacity: 0.6;
+  font-style: italic;
+}
+
+.ai-ask {
+  display: grid;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(251, 191, 36, 0.6);
+  background: rgba(69, 43, 8, 0.6);
+}
+
+.ai-ask-detail {
+  max-height: 50vh;
+  overflow-y: auto;
+  color: var(--muted);
+}
+
+.ai-panel {
+  flex: 0 1 400px;
+  min-width: 260px;
+}
+
+.ai-panel canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 /* The conversation with the agents, newest at the bottom. */
 .ai-chat {
   flex: 1 1 100%;

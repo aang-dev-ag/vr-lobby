@@ -15,6 +15,7 @@
   "files": [
     "bin",
     "src",
+    "agents.json",
     "README.md",
     "REMOTE-SPEECH.md"
   ],
@@ -24,6 +25,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "2.16.1",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "ws": "^8.23.4",
     "zod": "^4.6.7"

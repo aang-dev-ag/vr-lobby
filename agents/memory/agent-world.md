@@ -14,6 +14,8 @@ it says otherwise, a point was read from the code.
   | All of `types.ts` that is on the wire | `protocol/schema.json` | `messages.test.ts` |
   | Limits of rule sets, `web/src/world/rules/types.ts` | `tools/lobby-bridge/src/rulesTools.js`, in the schema and in prose | Only that its four examples load, by `examples.test.ts` |
   | Page protocol, `tools/lobby-bridge/src/protocol.js` | `web/src/world/agentLink.ts`; agents and chat messages in `web/src/world/agentChat.ts` | Nothing |
+  | Frames of the hosted agent, `protocol/agent-ui.md` §7 | `protocol.js` and the types it names in the bridge; `agentLink.ts` in `web/` | Nothing |
+  | Panel format, its limits and `formatValue`, `tools/lobby-bridge/src/ui/schema.js` | `web/src/agentUi/types.ts` | `protocol/agent-ui-vectors.json`, loaded by the tests of both |
 - **Before changing `worldStore.ts`**, know that `random changes on both sides` in `worldStore.test.ts` (seeded) is what
   guards that both sides end up equal. Run `pnpm exec vitest run src/world` in `web/`. A changed rule has to change
   `protocol/world.md` §4–§5 as well: it is normative.
@@ -88,6 +90,67 @@ it says otherwise, a point was read from the code.
   with an older bridge over HTTP; the MCP tool only has it once the bridge runs the new `rulesTools.js`. The game's source
   and assets live in `localStorage` (`vr-lobby.saved-games.v1`), about 5 MB per origin in Chromium, hence the 3 million
   character limit. A saved game starts in an empty room: the set must spawn everything itself and tag it.
+- **The hosted agent (ACP) and its panel (2026-12-27)**, design and what is decided: `docs/ACP-AGENT-UI.md`.
+  - `@agentclientprotocol/sdk` 2.16.1 has no `ClientSideConnection`, whatever examples say. A client is
+    `client({ name }).onRequest(…).connect(stream)`. It checks messages strictly against its schema, so `src/acp/host.js` takes
+    `session/update` off the stream first. Read from the installed package.
+  - Node 20's `node --test` runs every `.js` below `test/`, fixtures too. `test/fixtures/acp-mock-agent.js` therefore exits
+    when `NODE_TEST_CONTEXT` is set, and a test that starts it has to take that variable away (`stripEnv`).
+  - `/mcp` needs no token: a loopback `Host` and no `Origin` are all it asks for. The hosted agent's own session is told
+    from others by `?acp=<random>` in the address it is given. Only that session has `ui_check` and `ui_screenshot`; to call
+    them in a test, take the address from the mock's `session` command.
+  - The permission classifier fails closed (2026-12-27, after a review): a `rawInput` field that is not on the lists in
+    `src/acp/permissions.js` makes the player be asked. An agent whose harmless edits are always asked about probably sends a
+    new field name (or a `diff`, or text in `content`); add the name there only if it can neither name a file nor run anything.
+  - Killing the agent's process group is not over when its leader has exited: descendants that ignore SIGTERM live on in it.
+    `host.js` signals `-pid` until the group is empty. A killed orphan nobody collects still answers `kill(pid, 0)`.
+  - The agent is started in a process group of its own, so Ctrl-C does not reach it: whoever starts a bridge with `acp` has
+    to call `bridge.close()`. After `SIGKILL` of the bridge the mock agent was gone too, as its stdin closed (seen on Linux).
+  - The bridge writes files by way of short-lived dot-files; whatever watches the workspace has to ignore those.
+  - Windows: Node starts no `.cmd` (such as `npx`) without a shell, so `src/acp/launch.js` finds the program itself and gives a shim to cmd.exe,
+    refusing characters it cannot make safe. Process trees end with `taskkill`, which has to come before the program leaves. From
+    documentation and unit tests on Linux; **not run on Windows** as of 2026-12-27.
+  - A restart makes a new `createAcpHost`; the panel (`ui/`) is made once. Turn and question numbers are shared (`counters`), since a page
+    takes a question id it knows for answered. The MCP address changes with every process.
+  - The page relies on two things (2026-12-27): every `agent_restart` gets an `agent` frame, and `agent_reply` with `done` comes before the `say` of
+    the same answer.
+  - The session id is written down only after the first prompt was answered: a loaded session gets no introduction, so an empty one
+    would never learn the rules. It is taken out while `session/load` runs, so that one the agent dies of is not tried for ever.
+  - See-through panels draw with render orders 18–21 (the agent's panel 18), the wrist menu with 22, lasers with 23. Read from the code
+    on 2026-12-27; the menu lay over the panel in a headless run.
+  - A permission question ignores presses that begin within 400 ms of its appearing or of the panel or drawer opening on it
+    (`agentUi/askGuard.ts`). An automated press has to wait. The bridge gives options ids of its own (`o1`, …) and question ids start
+    again at `p1` with the bridge.
+  - The question must never be cut silently: it may carry 8 lines of 200 characters, and the end of a command is what matters.
+    `layout.ts` wraps all of it; only beyond 32 lines is the middle left out, with a line that says so.
+  - Layout remembers sizes per pass (`Pass.sizes`): a `row` measures each child twice, which without it doubles at every level. The worst
+    panel of the review went from 424 ms to 6 ms in Node on 2026-12-27.
+  - **Real page against real bridge, 2026-12-27**, headless Chromium, production build, bridge CLI with the mock agent: chooser and drawer,
+    streamed answer, countdown from the seeded recipe, Start, Undo, Keep, reload, Allow and Reject, a request refused while busy,
+    Stop, prompt, toggle, slider and spawn buttons, a refused toggle that snaps back, a long command shown to its end, `ui_screenshot`, `lobby_screenshot` without the panel, restart of the bridge
+    with a running timer, a crashed agent; in emulated VR: panel from the wrist menu, Pause and Start by ray, a question that opens by itself.
+    Later the same day, by the web session, in headless Chromium with an emulated headset: live update with the panel open, a rewrite while a
+    slider is held included. Not covered: a headset, a real agent, a friend in the room, speech to the hosted agent (the bridge's tests have it).
+  - Captions and the open panel in VR: an answer of `acp` that the panel shows in full gets no caption, every other caption is placed above
+    the panel (2026-12-27, seen in headless Chromium with an emulated headset).
+  - **Real ACP agents, run on 2026-12-27** in a container: Claude, Codex, OpenCode and Pi start and answer `initialize` (table in
+    `docs/ACP-AGENT-UI.md`, "Real agents"). None has used a tool, asked a permission or written a widget; whether they ask for every
+    MCP tool is unknown. `node src/acp/spike.js <agent> "<prompt>"` tries one.
+  - **Testing the Claude adapter can spend a real account's quota.** With an empty `HOME`, a clean environment and no proxy it still found the
+    account of the container it ran in and answered (seen 2026-12-27). Run it only where that is wanted.
+  - **Permission modes (2026-12-27).** The bridge keeps a hosted agent in a mode that asks (`src/acp/modes.js`, `host.js`), and gives it up if it
+    cannot. What agents call their modes says little: OpenCode's `build` allows everything unless configured (seen with
+    `opencode debug agent build`, which needs no account and no model), Codex's default `agent` has a reviewer decide (its source), Pi's
+    "modes" are levels of thinking and it never asks (its source). Claude's adapter tells the mode twice, as `modes` and as a config option,
+    and reports a change only through the option (its source); the mock's `--mode-both` does the same. No real agent was asked to change its mode yet.
+  - `session/set_mode` has an empty answer. An update that follows an answer closely is handled before the SDK resolves the answer, so
+    `host.js` reads modes off the stream, in order, and not from the awaited result.
+  - Auto-approve is a switch of the bridge, not a mode: `agent_auto_approve` from the page and `src/hostCommands.js` for speech are the only ways
+    to it, and nothing of the agent's may become a third. Its place in the panel's header is fixed, so that a press meant for Stop or ✕ never
+    lands on it. Seen in headless Chromium and an emulated headset, with the scripted agent.
+  - OpenCode without an account offers free hosted models and takes prompts (from its `session/new` answer, 2026-12-27).
+- **`AbortSignal.timeout()` does not keep Node alive** (its timer is unref'd). A test that waits only for it ends as "cancelled" with "Promise
+  resolution is still pending"; `transcribe.js` had that until 2026-12-27 (seen on Node 22.24).
 - **Shared scripts (2026-12-27).** `rules_load` with `shared: true` makes the friend's page run a copy of a script
   (`rules/sharedScript.ts`, the `copies` map in `rulesHost.ts`, `world_script` and `world_script_end` in `protocol/world.md`
   §8, the security row in `docs/AGENT-WORLD.md` §12). Traps:

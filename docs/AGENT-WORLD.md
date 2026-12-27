@@ -348,8 +348,9 @@ A pairing entered by hand comes first, and a bridge started by hand is never sto
 `web/src/world/helperBridge.ts`. *Built on 2026-12-27. Its start, quoting, stop and refusals were run on one Windows 11 PC with Windows PowerShell 5.1 on 2026-12-27, by [the checklist](../tools/desktop-agent/TESTING-bridge.md) on ports and in a folder of its own (reported from there). Not run with PowerShell 7, and not yet as an installed helper with a real lobby page in a browser.*
 
 **Requests.** What a player types or says goes to their own agent only, with their `peer_id`, the time, and, if known,
-what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. An adaptor that
-starts an agent turn by itself does not exist yet.
+what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. The bridge cannot start a
+turn of an agent that connects like this. It can of one it hosts itself over ACP (`--acp-agent`), which gets requests as
+prompts and can build its player a private panel: [ACP-AGENT-UI.md](ACP-AGENT-UI.md).
 
 **Several agents, and the conversation.** A player may have more than one agent session in the room, such as one that
 builds and one that referees. Without more, a request went to whichever asked first, and an answer was a caption that

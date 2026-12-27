@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 /**
  * Linking the bridge to the lobby's Windows helper (tools/desktop-agent), so that the helper can start it when
@@ -76,6 +76,21 @@ export function writeLink({ helperDir, script, args, port, tokenFile }) {
   writeFileSync(`${file}.new`, text, { mode: 0o600 });
   renameSync(`${file}.new`, file);
   return file;
+}
+
+/**
+ * Throws when a directory could not be used or made later. Makes nothing.
+ * @param {string} dir @param {string} option  Which it was given with.
+ */
+export function checkDirectory(dir, option) {
+  let at = resolve(dir);
+  while (!existsSync(at) && dirname(at) !== at) at = dirname(at);
+  try {
+    if (!statSync(at).isDirectory()) throw new Error(`${at} is not a directory`);
+    accessSync(at, constants.W_OK);
+  } catch (err) {
+    throw new Error(`${option} cannot be used: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 /** Removes the link. @param {string | undefined} helperDir @returns {string | null} The file, or null when there was none. */

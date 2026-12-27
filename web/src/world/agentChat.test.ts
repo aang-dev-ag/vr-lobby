@@ -42,12 +42,16 @@ describe('agent chat', () => {
   it('reads messages, and keeps the player-only parts off what an agent said', () => {
     expect(readChatMessage({ id: 1, from: 'friend', text: 'x' })).toBeNull();
     expect(readChatMessage({ id: 1, from: 'agent' })).toBeNull();
-    expect(readChatMessage({ id: 3, at_ms: 9, from: 'agent', text: 'hi', agent: builder, spoken: true, undelivered: true })).toEqual({
+    expect(readChatMessage({ id: 3, at_ms: 9, from: 'agent', text: 'hi', agent: builder, spoken: true, panel: true, undelivered: true })).toEqual({
       id: 3, at_ms: 9, from: 'agent', text: 'hi', agent: builder,
     });
     expect(readChatMessage({ id: 4, from: 'player', text: 'x', spoken: true, taken_by: builder })).toEqual({
       id: 4, at_ms: 0, from: 'player', text: 'x', spoken: true, taken_by: builder,
     });
+    expect(readChatMessage({ id: 5, from: 'player', text: 'x', panel: true })).toMatchObject({ panel: true });
+    expect(readChatMessage({ id: 5, from: 'player', text: 'x', spoken: true, host: 'auto-approve\nis off' })).toMatchObject({ host: 'auto-approve is off' });
+    expect(readChatMessage({ id: 5, from: 'agent', text: 'x', host: 'y' })).not.toHaveProperty('host');
+    expect(readChatMessage({ id: 5, from: 'player', text: 'x', panel: 'yes' })).not.toHaveProperty('panel');
     const many = Array.from({ length: MAX_CHAT_MESSAGES + 5 }, (_, i) => player(i));
     expect(readChatHistory(many)).toHaveLength(MAX_CHAT_MESSAGES);
     expect(readChatHistory(many)[0].id).toBe(5);
@@ -72,7 +76,9 @@ describe('agent chat', () => {
 
   it('says what an agent is doing, and reads a silent one as such', () => {
     const [silent] = readAgents([{ id: 'a5', name: 'Gone?', listening: false, silent: true }]);
-    expect([agents[0], agents[1], silent].map(agentActivity)).toEqual(['listening', 'busy', 'silent for a while']);
+    expect([agents[0], agents[1], silent].map((a) => agentActivity(a))).toEqual(['listening', 'busy', 'silent for a while']);
+    const hosted = { id: 'acp', name: 'Mock', listening: false };
+    expect([agentActivity(hosted, 'working'), agentActivity(hosted, 'error'), agentActivity(agents[1], 'error')]).toEqual(['busy', 'not running', 'busy']);
   });
 
   it('names an agent with its program unless the name already says it', () => {
@@ -87,9 +93,13 @@ describe('agent chat', () => {
     expect(chatLine(player(1, { agent: builder, taken_by: builder, spoken: true }))).toMatchObject({
       who: 'You → Builder', status: 'spoken · received',
     });
+    expect(chatLine(player(1, { agent: builder, taken_by: builder, panel: true })).status).toBe('from your panel · received');
     expect(chatLine(player(1, { agent: builder, undelivered: true }))).toMatchObject({
       status: 'not delivered: Builder is gone', failed: true,
     });
+    // The hosted agent takes one request at a time and is still there when it refuses one.
+    expect(chatLine(player(1, { agent: { id: 'acp', name: 'Mock' }, undelivered: true })).status).toBe('not delivered: Mock was busy or not running');
+    expect(chatLine(player(1, { spoken: true, host: 'auto-approve is off' }))).toMatchObject({ who: 'You → lobby', status: 'spoken · auto-approve is off', failed: false });
     expect(chatLine(player(1, { undelivered: true })).status).toBe('not delivered: too many were waiting');
     expect(chatLine({ id: 2, at_ms: 0, from: 'agent', text: 'Done.', agent: builder })).toEqual({
       who: 'Builder', text: 'Done.', status: '', failed: false,
