@@ -39,6 +39,7 @@ Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no len
 | `layout_change` | `layout` (`"co-watch" \| "conversational"`) | — | Synchronized `SpatialTemplate` preset |
 | `backdrop_change` | `backdrop` (`^[a-z0-9-]{1,32}$`) | — | The lobby's background, shared by everyone; either player may change it. The host also sends it after `peer_info`. Ignore ids you do not know. Web ids: `void` (default), `swirls`, `synthwave`, `nebula`, `ink-mountains`, `stained-glass`, `aurora`, `marble` |
 | `screen_state` | `peer_id`, `sharing` (`boolean`), `width`, `height` | `label` | Active Steam/window video share state. |
+| `screen_limits` | `peer_id`, `max_pixels` (`64000..16000000`), `max_fps` (`1..120`) | — | The most shared-screen video its sender wants to **receive**. The sharer scales its encoder down to fit. Sent after `peer_info`, whenever it changes, and every few seconds while a share runs. Without it, send at most 1920×1080 at 30 fps. |
 | `voice_state` | `peer_id`, `muted` (`boolean`) | `handoff_reason`, `game_name` | Mic mute or Steam Frame per-game voice handoff |
 | `pointer` | `peer_id`, `visible` (`boolean`), `u` (`0..1`), `v` (`0..1`), `screen_owner_peer_id` | — | Laser cursor UV on a shared virtual screen |
 | `rtc_signal` | `signal` (`SignalingSdp \| SignalingIce`) | — | In-band WebRTC renegotiation (`sdp`/`ice`) over `"control"` DC once open, surviving idle Tailcat DERP timeouts |

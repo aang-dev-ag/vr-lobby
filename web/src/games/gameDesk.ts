@@ -120,6 +120,20 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number,
 }
 
 /**
+ * A cartridge box in three draw calls instead of six: its four plain sides (one material) are
+ * joined, then come the label (+Z) and the back (-Z). With full racks that halves the scene's draws.
+ */
+export function makeCartGeometry(): THREE.BoxGeometry {
+  const geometry = new THREE.BoxGeometry(CART_W, CART_H, CART_D);
+  // BoxGeometry lists its faces +x, -x, +y, -y, +z, -z with six indices each.
+  geometry.clearGroups();
+  geometry.addGroup(0, 24, 0);
+  geometry.addGroup(24, 6, 1);
+  geometry.addGroup(30, 6, 2);
+  return geometry;
+}
+
+/**
  * A desk with a game console, a small TV and two racks of game cartridges (one per player,
  * each player's rack in front of their own seat). Cartridges can be picked up and dropped on
  * the console. This class only renders and tracks where each cartridge is; deciding whether a
@@ -147,7 +161,7 @@ export class GameDesk {
   private localGames: GameEntry[] | null = null;
   private remoteGames: GameEntry[] | null = null;
 
-  private readonly cartGeometry = new THREE.BoxGeometry(CART_W, CART_H, CART_D);
+  private readonly cartGeometry = makeCartGeometry();
   private readonly cartBackMaterial = new THREE.MeshStandardMaterial({ color: 0x151c26, roughness: 0.7 });
   private readonly disposables: Array<{ dispose: () => void }> = [this.cartGeometry, this.cartBackMaterial];
 
@@ -444,8 +458,8 @@ export class GameDesk {
     labelTexture.colorSpace = THREE.SRGBColorSpace;
     const labelMaterial = new THREE.MeshBasicMaterial({ map: labelTexture });
     const body = new THREE.MeshStandardMaterial({ color: COLOR_LOCAL, roughness: 0.5, metalness: 0.1 });
-    // Box faces: +x, -x, +y, -y, +z (label), -z (back).
-    const mesh = new THREE.Mesh(this.cartGeometry, [body, body, body, body, labelMaterial, this.cartBackMaterial]);
+    // Same order as the groups in makeCartGeometry().
+    const mesh = new THREE.Mesh(this.cartGeometry, [body, labelMaterial, this.cartBackMaterial]);
     const group = new THREE.Group();
     group.add(mesh);
     this.group.add(group);
