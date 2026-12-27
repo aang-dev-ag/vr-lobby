@@ -252,3 +252,13 @@ describe('backdrop_change', () => {
     }
   });
 });
+
+describe('screen_limits', () => {
+  it('accepts sane limits and rejects anything that could stall or blow up the encoder', () => {
+    const msg = { type: 'screen_limits', peer_id: 1, max_pixels: 1280 * 720, max_fps: 30 };
+    expect(isControlMessage(msg)).toBe(true);
+    for (const bad of [{ max_pixels: 0 }, { max_pixels: 1e9 }, { max_pixels: NaN }, { max_fps: 0 }, { max_fps: '30' }]) {
+      expect(isControlMessage({ ...msg, ...bad })).toBe(false);
+    }
+  });
+});

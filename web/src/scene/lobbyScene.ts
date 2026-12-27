@@ -23,6 +23,12 @@ import { VirtualScreen } from '../screen/virtualScreen.ts';
 import { HandVisual, jointsRelativeToWrist, type HandPose, type Handedness } from '../xr/hands.ts';
 import { WristMenu, type MenuState, type MenuTarget } from '../xr/wristMenu.ts';
 import { Backdrop } from './backdrops.ts';
+import {
+  chooseGraphicsProfile,
+  framebufferScaleFor,
+  readGpuName,
+  type GraphicsProfile,
+} from './graphicsProfile.ts';
 
 export type ScreenId = 'local' | 'remote';
 
@@ -339,7 +345,8 @@ export class LobbyScene {
   /** Grabbable objects in the room (set by the app). */
   interactable: SceneInteractable | null = null;
 
-  private readonly backdrop = new Backdrop();
+  readonly graphics: GraphicsProfile;
+  private readonly backdrop: Backdrop;
   private readonly wristMenu: WristMenu;
   private readonly canvas: HTMLCanvasElement;
   private readonly callbacks: LobbySceneCallbacks;
@@ -428,6 +435,12 @@ export class LobbyScene {
       alpha: true,
       powerPreference: 'high-performance',
     });
+    this.graphics = chooseGraphicsProfile({
+      search: window.location.search,
+      userAgent: navigator.userAgent,
+      gpu: readGpuName(this.renderer.getContext() as WebGL2RenderingContext),
+    });
+    this.backdrop = new Backdrop(this.graphics);
     // Reading back shader logs stalls the first frame, which shows as a freeze in a live update.
     this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -800,6 +813,7 @@ export class LobbyScene {
 
     try {
       await this.ensureXRCompatibleContext();
+      this.applyEyeResolution(session);
       const { detach } = await captureThreeXRSessionEnd(session, () =>
         withThreeXRLayersFallback(sessionWithFeatures, () => this.renderer.xr.setSession(session)),
       );
@@ -842,6 +856,26 @@ export class LobbyScene {
     this.applyRig();
     this.tryConfigureUnderlayLayers(session);
     this.callbacks.onXRSessionChange?.(true);
+  }
+
+  /**
+   * Asks for the profile's eye resolution. WebXR only takes a factor of the browser's own default,
+   * which a throwaway layer reveals. Must run before three.js creates the session's real layer.
+   */
+  private applyEyeResolution(session: XRSession): void {
+    const target = this.graphics.eyeWidthPx;
+    if (target === null) return;
+    let scale = 1;
+    try {
+      const gl = this.renderer.getContext() as WebGL2RenderingContext;
+      const probe = new XRWebGLLayer(session, gl);
+      // Both eyes share the framebuffer side by side.
+      scale = framebufferScaleFor(target, probe.framebufferWidth / 2);
+    } catch (err) {
+      console.warn('[vr-lobby][xr] Could not read the default eye resolution; keeping it:', err);
+    }
+    this.renderer.xr.setFramebufferScaleFactor(scale);
+    console.info(`[vr-lobby][xr] ${this.graphics.id} graphics; framebuffer scale ${scale.toFixed(3)}`);
   }
 
   private onSessionEnded(): void {
@@ -991,7 +1025,7 @@ export class LobbyScene {
     this.remoteScreen.update(this.renderer, xrFrame ?? null, this.xrBinding);
 
     this.callbacks.onFrame(dtSec, timeMs, xrFrame ?? null, this.xrBinding);
-    this.backdrop.update(dtSec);
+    this.backdrop.update(dtSec, this.renderer);
     if (!this.renderer.xr.isPresenting && !this.enteringVR) this.backdrop.renderNextThumbnail(this.renderer);
     this.renderer.render(this.scene, this.camera);
   }
@@ -1542,6 +1576,8 @@ export class LobbyScene {
       if (hit && this.controllableScreens[hit.screen]) e.preventDefault();
     };
 
+    const onContextRestored = () => this.backdrop.restore();
+    canvas.addEventListener('webglcontextrestored', onContextRestored);
     window.addEventListener('resize', onResize);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -1560,6 +1596,7 @@ export class LobbyScene {
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('wheel', onWheel);

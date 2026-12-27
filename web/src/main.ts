@@ -78,6 +78,7 @@ import {
 } from './screen/desktopAgent.ts';
 import { startSteamWindowCapture, type ScreenShareHandle } from './screen/screenCapture.ts';
 import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScene.ts';
+import { ShareGovernor } from './screen/shareQuality.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
 import type { MenuTarget } from './xr/wristMenu.ts';
@@ -978,7 +979,20 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     0.016,
   );
 
+  const shareGovernor = new ShareGovernor(lobbyScene.graphics.shareTier);
+
+  /** Tells the friend how much video this machine can take. */
+  function sendScreenLimits(): void {
+    const { maxPixels, maxFps } = shareGovernor.limits;
+    peer?.sendControl({ type: 'screen_limits', peer_id: localPeerId, max_pixels: maxPixels, max_fps: maxFps });
+  }
+
   function tick(dtSec: number, nowMs: number): void {
+    if (shareGovernor.frame(nowMs, remoteSharing && lobbyScene.remoteScreen.isSharing, lobbyScene.inVR)) {
+      const { maxPixels, maxFps } = shareGovernor.limits;
+      console.info(`[vr-lobby] Frame rate dropped during the share; asking for at most ${maxPixels} px at ${maxFps} fps`);
+      sendScreenLimits();
+    }
     const localFace = faceDriver.update(dtSec * 1000, nowMs);
     rmsMeter.style.width = `${Math.round(localFace.rms * 100)}%`;
     driverLabel.textContent = `driver: ${faceDriver.mode}`;
@@ -1241,6 +1255,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         remoteDisplayName = msg.display_name;
         // The peer's control channel just opened: bring it up to date with our current state.
         sendScreenState();
+        sendScreenLimits();
         // Each side remembers its own last background; the host's wins when they meet.
         if (role === 'host') peer?.sendControl({ type: 'backdrop_change', backdrop: lobbyScene.backdropId });
         sendVoiceState();
@@ -1273,6 +1288,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         break;
       case 'backdrop_change':
         showBackdrop(msg.backdrop);
+        break;
+      case 'screen_limits':
+        peer?.setScreenLimits({ maxPixels: msg.max_pixels, maxFps: msg.max_fps });
         break;
       case 'screen_state':
         remoteSharing = msg.sharing;
@@ -2106,6 +2124,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     inVR: lobbyScene.inVR,
     xrFramesRendered: lobbyScene.xrFramesRendered,
     baseLayerName: lobbyScene.baseLayerName,
+    graphics: lobbyScene.graphics.id,
+    render: { ...lobbyScene.renderer.info.render },
     xrRigPose: lobbyScene.xrRigPose,
     seatLocalHead: lobbyScene.getSeatLocalHead(),
     remoteAvatarPosition: remoteAvatar.object.position.toArray(),
@@ -2153,6 +2173,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       const rect = canvas.getBoundingClientRect();
       return { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
     },
+    screenLimits: shareGovernor.limits,
     getTelemetry: () => peer?.getTelemetry() ?? null,
     applyUpdate,
   });
@@ -2185,12 +2206,17 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   // Live telemetry HUD (1 Hz).
+  let limitsAge = 0;
   const telemetryTimer = window.setInterval(async () => {
     if (!peer) {
       telemetryHud.innerHTML =
         `<span>Avatar: 0/0 pps</span><span>Voice: ${gameVoice.paused ? 'paused for game' : micMuted ? 'muted' : 'ready'}</span><span>Video: —</span><span>RTT: —</span>`;
       return;
     }
+    // The shared window may have been resized. Limits are repeated because a friend whose page has
+    // just updated itself has forgotten them.
+    peer.refreshScreenTuning();
+    if (remoteSharing && ++limitsAge % 5 === 0) sendScreenLimits();
     const t = await peer.getTelemetry();
     const rtt = t.rttMs !== null ? `${t.rttMs} ms` : '—';
     const voiceStr = gameVoice.paused
@@ -2202,7 +2228,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           : 'ready';
     const vid =
       t.videoRxFps !== null
-        ? `${t.videoCodec.replace('video/', '')} ${t.videoRxFps}fps ${t.videoRxKbps ?? 0}k`
+        ? `${t.videoCodec.replace('video/', '')} ${t.videoWidth ?? 0}x${t.videoHeight ?? 0} ${t.videoRxFps}fps ${t.videoRxKbps ?? 0}k` +
+          (t.videoDecodeMs !== null ? ` dec ${t.videoDecodeMs.toFixed(1)}ms` : '')
         : t.videoTxKbps !== null
           ? `tx ${t.videoTxKbps}k`
           : '—';
