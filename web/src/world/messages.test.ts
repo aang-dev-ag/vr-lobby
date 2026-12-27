@@ -1,0 +1,242 @@
+import { describe, expect, it } from 'vitest';
+import schema from '../../../protocol/schema.json';
+import * as messages from './messages.ts';
+import {
+  isWorldMessage,
+  parseWorldMessage,
+  validateEntity,
+  validateEntitySpec,
+  validatePatch,
+  validatePhysicsConfig,
+} from './messages.ts';
+import { WORLD_STATE_BODY_BYTES, WORLD_STATE_HEADER_BYTES, WORLD_STATE_MAGIC_VER, WORLD_STATE_MAX_PACKET_BYTES } from './stateCodec.ts';
+import * as types from './types.ts';
+import { WorldError } from './types.ts';
+
+const ENTITY = { id: 'ball', nid: 7, creator: 0, owner: 1, pos: [0, 1, -2], rot: [0, 0, 0, 1] };
+const PHYSICS = { engine: 'simple', gravity: [0, -9.81, 0] };
+const body = { type: 'dynamic' };
+const sphere = { kind: 'sphere', size: [0.2] };
+
+/** The error text for a rejected value; fails the test when it is accepted. */
+function rejection(validate: (v: unknown) => unknown, value: unknown): string {
+  try {
+    validate(value);
+  } catch (err) {
+    expect(err).toBeInstanceOf(WorldError);
+    return (err as WorldError).message;
+  }
+  throw new Error(`accepted ${JSON.stringify(value)}`);
+}
+
+describe('validateEntitySpec', () => {
+  it.each([
+    {},
+    { id: 'a' },
+    { id: 'x'.repeat(48) },
+    { pos: [30, -30, 0], rot: [0, 0.7071, 0, 0.7071], scale: 20 },
+    { shape: { kind: 'box', size: [0.005, 20, 1] }, body: { type: 'fixed' } },
+    { shape: { kind: 'capsule', size: [0.5, 1] } },
+    { shape: { kind: 'torus', size: [0.5, 0.5] } },
+    { material: { color: '#ff8800', emissive: '#000000', opacity: 0, metalness: 1, roughness: 0.5 } },
+    { shape: sphere, body: { ...body, mass: 10_000, restitution: 1, friction: 2, gravity_scale: -10, sensor: true } },
+    { label: { text: '🎯'.repeat(200), size: 2, color: '#ffffff' }, grabbable: false, tags: ['goal', 'team-1'] },
+  ])('accepts %j', (spec) => {
+    expect(() => validateEntitySpec(spec)).not.toThrow();
+  });
+
+  it.each([
+    ['not an object', 'ball', 'entity'],
+    ['a list', [], 'entity'],
+    ['an unknown field', { colour: '#ffffff' }, 'colour'],
+    ['a field the store assigns', { nid: 5 }, 'nid'],
+    ['a bad id', { id: 'My Ball' }, 'entity.id'],
+    ['a long id', { id: 'x'.repeat(49) }, 'entity.id'],
+    ['a short position', { pos: [0, 1] }, 'entity.pos'],
+    ['a position out of bounds', { pos: [0, 30.1, 0] }, 'entity.pos[1]'],
+    ['a non-finite position', { pos: [NaN, 0, 0] }, 'entity.pos[0]'],
+    ['a quaternion that is not unit', { rot: [1, 1, 1, 1] }, 'entity.rot'],
+    ['a zero quaternion', { rot: [0, 0, 0, 0] }, 'entity.rot'],
+    ['scale 0', { scale: 0 }, 'entity.scale'],
+    ['a large scale', { scale: 21 }, 'entity.scale'],
+    ['an unknown shape', { shape: { kind: 'pyramid', size: [1] } }, 'entity.shape.kind'],
+    ['an inherited name as shape', { shape: { kind: 'constructor', size: [1] } }, 'entity.shape.kind'],
+    ['too few sizes', { shape: { kind: 'box', size: [1, 1] } }, '[x, y, z]'],
+    ['too many sizes', { shape: { kind: 'sphere', size: [1, 1] } }, '[radius]'],
+    ['a sparse size', { shape: { kind: 'box', size: new Array(3) } }, 'entity.shape.size[0]'],
+    ['a tiny size', { shape: { kind: 'sphere', size: [0.004] } }, 'entity.shape.size[0]'],
+    ['a huge size', { shape: { kind: 'sphere', size: [21] } }, 'entity.shape.size[0]'],
+    ['a capsule shorter than its ends', { shape: { kind: 'capsule', size: [0.5, 0.9] } }, 'twice'],
+    ['a torus thicker than its radius', { shape: { kind: 'torus', size: [0.1, 0.2] } }, 'tube'],
+    ['an upper-case colour', { material: { color: '#FF0000' } }, 'lower-case'],
+    ['a colour name', { material: { emissive: 'red' } }, 'entity.material.emissive'],
+    ['opacity above 1', { material: { opacity: 1.1 } }, 'entity.material.opacity'],
+    ['an unknown material field', { material: { shiny: true } }, 'shiny'],
+    ['a body without a type', { shape: sphere, body: {} }, 'entity.body.type'],
+    ['a body without a shape', { body }, 'shape'],
+    ['mass 0', { shape: sphere, body: { ...body, mass: 0 } }, 'entity.body.mass'],
+    ['a large mass', { shape: sphere, body: { ...body, mass: 10_001 } }, 'entity.body.mass'],
+    ['a text sensor flag', { shape: sphere, body: { ...body, sensor: 'yes' } }, 'entity.body.sensor'],
+    ['an empty label', { label: { text: '' } }, 'entity.label.text'],
+    ['a label without text', { label: {} }, 'entity.label.text'],
+    ['a long label', { label: { text: 'x'.repeat(201) } }, 'entity.label.text'],
+    ['too many tags', { tags: new Array(9).fill('t') }, 'entity.tags'],
+    ['a bad tag', { tags: ['ok', 'Not OK'] }, 'entity.tags[1]'],
+    ['null for a component', { label: null }, 'entity.label'],
+  ])('rejects %s', (_what, spec, mention) => {
+    expect(rejection(validateEntitySpec, spec)).toContain(mention);
+  });
+
+  it('returns a normalised copy without undefined fields', () => {
+    const input = { id: undefined, rot: [0, 0, 0, 1.05], tags: ['a'] };
+    const spec = validateEntitySpec(input);
+    expect(spec).toStrictEqual({ rot: [0, 0, 0, 1], tags: ['a'] });
+    expect(spec.tags).not.toBe(input.tags);
+  });
+});
+
+describe('validateEntity', () => {
+  it.each([
+    [0, 1],
+    [0, 32767],
+    [1, 32768],
+    [1, 65534],
+  ])('accepts creator %i with nid %i', (creator, nid) => {
+    expect(validateEntity({ ...ENTITY, creator, nid })).toMatchObject({ creator, nid });
+  });
+
+  it.each([
+    [0, 0],
+    [0, 32768],
+    [1, 32767],
+    [1, 65535],
+    [2, 40000],
+    [0, 1.5],
+  ])('rejects creator %i with nid %d', (creator, nid) => {
+    rejection(validateEntity, { ...ENTITY, creator, nid });
+  });
+
+  it.each(['id', 'nid', 'creator', 'owner', 'pos', 'rot'])('requires %s', (key) => {
+    expect(rejection(validateEntity, { ...ENTITY, [key]: undefined })).toContain(key);
+  });
+});
+
+describe('validatePatch', () => {
+  it('accepts null for optional components, and velocities', () => {
+    const patch = { label: null, body: null, pos: [1, 2, 3], linvel: [0, 5, 0], angvel: [0, 0, 300] };
+    expect(validatePatch(patch)).toStrictEqual(patch);
+  });
+
+  it.each([{ pos: null }, { rot: null }, { id: 'other' }, { owner: 1 }, { linvel: [0, 1e9, 0] }, { label: 'hi' }])(
+    'rejects %j',
+    (patch) => {
+      rejection(validatePatch, patch);
+    },
+  );
+});
+
+describe('validatePhysicsConfig', () => {
+  it('accepts every field', () => {
+    const physics = { ...PHYSICS, engine: 'script:moon', time_scale: 0, floor: false, params: { solver_iterations: 8, ccd: true, mode: 'x' } };
+    expect(validatePhysicsConfig(physics)).toStrictEqual(physics);
+  });
+
+  it.each([
+    [{ gravity: [0, 0, 0] }, 'physics.engine'],
+    [{ engine: 'simple' }, 'physics.gravity'],
+    [{ ...PHYSICS, engine: 'Rapier 3D' }, 'physics.engine'],
+    [{ ...PHYSICS, gravity: [0, -101, 0] }, 'physics.gravity[1]'],
+    [{ ...PHYSICS, time_scale: 5 }, 'physics.time_scale'],
+    [{ ...PHYSICS, wind: 1 }, 'wind'],
+    [{ ...PHYSICS, params: { nested: {} } }, 'physics.params.nested'],
+    [{ ...PHYSICS, params: { bad: Infinity } }, 'physics.params.bad'],
+    [{ ...PHYSICS, params: { text: 'x'.repeat(201) } }, 'physics.params.text'],
+    [{ ...PHYSICS, params: JSON.parse('{"__proto__": 1}') }, '__proto__'],
+    [{ ...PHYSICS, params: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`p${i}`, i])) }, 'at most 16'],
+  ])('rejects %j', (physics, mention) => {
+    expect(rejection(validatePhysicsConfig, physics)).toContain(mention);
+  });
+});
+
+describe('isWorldMessage', () => {
+  it.each([
+    { type: 'world_hello', v: 1, peer_id: 0, engines: ['none', 'script:moon'], entities: 0 },
+    { type: 'world_reset', physics: PHYSICS },
+    { type: 'world_spawn', entity: ENTITY },
+    { type: 'world_update', id: 'ball', patch: { pos: [0, 0, 0] } },
+    { type: 'world_remove', id: 'ball' },
+    { type: 'world_physics', physics: PHYSICS },
+    { type: 'world_own', id: 'ball', peer_id: 1, seq: 1 },
+    { type: 'world_event', event: { name: 'goal', id: 'ball', other: 'net', peer_id: 0, data: { score: 3 } } },
+  ])('accepts $type', (msg) => {
+    expect(isWorldMessage(msg)).toBe(true);
+  });
+
+  it.each([
+    null,
+    'world_remove',
+    [],
+    {},
+    { type: 'world_teleport' },
+    { type: 'world_hello', v: 2, peer_id: 0, engines: [], entities: 0 },
+    { type: 'world_hello', v: 1, peer_id: 2, engines: [], entities: 0 },
+    { type: 'world_hello', v: 1, peer_id: 0, engines: 'simple', entities: 0 },
+    { type: 'world_hello', v: 1, peer_id: 0, engines: [], entities: 257 },
+    { type: 'world_reset' },
+    { type: 'world_spawn', entity: { ...ENTITY, script: 'alert(1)' } },
+    { type: 'world_update', id: 'ball' },
+    { type: 'world_update', id: '', patch: {} },
+    { type: 'world_remove' },
+    { type: 'world_own', id: 'ball', peer_id: 1, seq: 0 },
+    { type: 'world_own', id: 'ball', peer_id: 1, seq: 1.5 },
+    { type: 'world_event', event: { name: 'A goal!' } },
+    { type: 'world_event', event: { name: 'goal', data: { list: [] } } },
+  ])('rejects %j', (msg) => {
+    expect(isWorldMessage(msg)).toBe(false);
+  });
+
+  it('rejects a message over the size limit whose parts are all valid', () => {
+    const data = Object.fromEntries(Array.from({ length: 16 }, (_, i) => [`k${i}`, '\u0001'.repeat(200)]));
+    const msg = { type: 'world_event', event: { name: 'goal', data } };
+    expect(rejection(parseWorldMessage, msg)).toContain('16384');
+    expect(isWorldMessage(msg)).toBe(false);
+  });
+});
+
+describe('protocol/schema.json', () => {
+  it('carries the same world constants', () => {
+    expect(schema['x-constants'].world).toEqual({
+      version: types.WORLD_VERSION,
+      maxEntities: types.WORLD_MAX_ENTITIES,
+      maxMessageBytes: types.WORLD_MAX_MESSAGE_BYTES,
+      quatTolerance: messages.WORLD_QUAT_TOLERANCE,
+      nidHost: [types.WORLD_NID_HOST_MIN, types.WORLD_NID_HOST_MAX],
+      nidGuest: [types.WORLD_NID_GUEST_MIN, types.WORLD_NID_GUEST_MAX],
+      stateMagicVer: WORLD_STATE_MAGIC_VER,
+      stateHeaderBytes: WORLD_STATE_HEADER_BYTES,
+      stateBodyBytes: WORLD_STATE_BODY_BYTES,
+      stateMaxPacketBytes: WORLD_STATE_MAX_PACKET_BYTES,
+      stateMaxHz: types.WORLD_STATE_HZ,
+    });
+  });
+
+  it('states the same limits', () => {
+    const d = schema.$defs;
+    expect(d.WorldId.pattern).toBe(types.WORLD_ID_PATTERN.source);
+    expect(d.WorldEngine.pattern).toBe(types.WORLD_ENGINE_PATTERN.source);
+    expect(d.WorldColor.pattern).toBe(types.WORLD_COLOR_PATTERN.source);
+    expect(d.WorldScalars.propertyNames.pattern).toBe(messages.WORLD_PARAM_KEY_PATTERN.source);
+    expect(d.WorldScalars.maxProperties).toBe(types.WORLD_MAX_PARAMS);
+    expect(d.WorldPosition.items.maximum).toBe(types.WORLD_BOUNDS_M);
+    expect(d.WorldVelocity.items.maximum).toBe(messages.WORLD_MAX_SPEED);
+    expect(d.WorldSize).toMatchObject({ minimum: types.WORLD_MIN_SIZE_M, maximum: types.WORLD_MAX_SIZE_M });
+    expect(d.WorldScale).toMatchObject({ minimum: messages.WORLD_MIN_SCALE, maximum: types.WORLD_MAX_SCALE });
+    expect(d.WorldLabel.properties.text.maxLength).toBe(types.WORLD_MAX_LABEL_CHARS);
+    expect(d.WorldTags.maxItems).toBe(types.WORLD_MAX_TAGS);
+    expect(d.WorldBody.properties.mass).toMatchObject({
+      minimum: messages.WORLD_MIN_MASS_KG,
+      maximum: types.WORLD_MAX_MASS_KG,
+    });
+    expect(d.WorldPhysics.properties.gravity.items.maximum).toBe(types.WORLD_MAX_GRAVITY);
+  });
+});

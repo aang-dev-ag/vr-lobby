@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vr-lobby.local/protocol/v1/schema.json",
   "title": "vr-lobby Wire Protocol v1",
-  "description": "Shared contract for signaling (Tailcat port 100, 4-byte BE length-prefixed UTF-8 JSON), reliable control DataChannel ('control'), and unreliable avatar binary packet ('avatar').",
+  "description": "Shared contract for signaling (Tailcat port 100, 4-byte BE length-prefixed UTF-8 JSON), reliable control DataChannel ('control'), unreliable avatar binary packet ('avatar'), and the agent world ('world' JSON, 'world-state' binary; see world.md).",
   "x-constants": {
     "protocolVersion": 1,
     "signalingPort": 100,
@@ -41,7 +41,20 @@
     },
     "eyeGazeMaxDeg": 60,
     "eyeGazeMaxInt": 127,
-    "smallestThreeMaxQuantized": 1023
+    "smallestThreeMaxQuantized": 1023,
+    "world": {
+      "version": 1,
+      "maxEntities": 256,
+      "maxMessageBytes": 16384,
+      "quatTolerance": 0.1,
+      "nidHost": [1, 32767],
+      "nidGuest": [32768, 65534],
+      "stateMagicVer": 177,
+      "stateHeaderBytes": 5,
+      "stateBodyBytes": 19,
+      "stateMaxPacketBytes": 1100,
+      "stateMaxHz": 30
+    }
   },
   "$defs": {
     "Platform": {
@@ -385,6 +398,336 @@
           "items": { "type": "integer", "minimum": -128, "maximum": 127 },
           "minItems": 72,
           "maxItems": 72
+        }
+      }
+    },
+    "WorldMessage": {
+      "description": "JSON message on the reliable 'world' RTCDataChannel, at most 16384 bytes of UTF-8.",
+      "oneOf": [
+        { "$ref": "#/$defs/WorldMsgHello" },
+        { "$ref": "#/$defs/WorldMsgReset" },
+        { "$ref": "#/$defs/WorldMsgSpawn" },
+        { "$ref": "#/$defs/WorldMsgUpdate" },
+        { "$ref": "#/$defs/WorldMsgRemove" },
+        { "$ref": "#/$defs/WorldMsgPhysics" },
+        { "$ref": "#/$defs/WorldMsgOwn" },
+        { "$ref": "#/$defs/WorldMsgEvent" }
+      ]
+    },
+    "WorldMsgHello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "v", "peer_id", "engines", "entities"],
+      "properties": {
+        "type": { "const": "world_hello" },
+        "v": { "const": 1 },
+        "peer_id": { "$ref": "#/$defs/WorldPeerId" },
+        "engines": { "type": "array", "items": { "$ref": "#/$defs/WorldEngine" }, "maxItems": 32 },
+        "entities": { "type": "integer", "minimum": 0, "maximum": 256 }
+      }
+    },
+    "WorldMsgReset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "physics"],
+      "properties": { "type": { "const": "world_reset" }, "physics": { "$ref": "#/$defs/WorldPhysics" } }
+    },
+    "WorldMsgSpawn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "entity"],
+      "properties": { "type": { "const": "world_spawn" }, "entity": { "$ref": "#/$defs/WorldEntity" } }
+    },
+    "WorldMsgUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "patch"],
+      "properties": {
+        "type": { "const": "world_update" },
+        "id": { "$ref": "#/$defs/WorldId" },
+        "patch": { "$ref": "#/$defs/WorldPatch" }
+      }
+    },
+    "WorldMsgRemove": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": { "type": { "const": "world_remove" }, "id": { "$ref": "#/$defs/WorldId" } }
+    },
+    "WorldMsgPhysics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "physics"],
+      "properties": { "type": { "const": "world_physics" }, "physics": { "$ref": "#/$defs/WorldPhysics" } }
+    },
+    "WorldMsgOwn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "peer_id", "seq"],
+      "properties": {
+        "type": { "const": "world_own" },
+        "id": { "$ref": "#/$defs/WorldId" },
+        "peer_id": { "$ref": "#/$defs/WorldPeerId" },
+        "seq": { "type": "integer", "minimum": 1, "maximum": 4294967295 }
+      }
+    },
+    "WorldMsgEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "event"],
+      "properties": { "type": { "const": "world_event" }, "event": { "$ref": "#/$defs/WorldEvent" } }
+    },
+    "WorldPeerId": { "type": "integer", "minimum": 0, "maximum": 1, "description": "0 = host, 1 = guest" },
+    "WorldId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$" },
+    "WorldEngine": { "type": "string", "pattern": "^[a-z0-9][a-z0-9:_-]{0,63}$" },
+    "WorldColor": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
+    "WorldPosition": {
+      "type": "array",
+      "description": "Room frame, metres, +Y up",
+      "items": { "type": "number", "minimum": -30, "maximum": 30 },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "WorldRotation": {
+      "type": "array",
+      "description": "Unit quaternion [x, y, z, w]; its length must be within 0.1 of 1",
+      "items": { "type": "number", "minimum": -2, "maximum": 2 },
+      "minItems": 4,
+      "maxItems": 4
+    },
+    "WorldVelocity": {
+      "type": "array",
+      "description": "m/s or rad/s",
+      "items": { "type": "number", "minimum": -300, "maximum": 300 },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "WorldSize": { "type": "number", "minimum": 0.005, "maximum": 20, "description": "Metres" },
+    "WorldScale": { "type": "number", "minimum": 0.01, "maximum": 20 },
+    "WorldTags": { "type": "array", "items": { "$ref": "#/$defs/WorldId" }, "maxItems": 8 },
+    "WorldScalars": {
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$" },
+      "additionalProperties": { "oneOf": [{ "type": "number" }, { "type": "boolean" }, { "type": "string", "maxLength": 200 }] }
+    },
+    "WorldShape": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "size"],
+          "properties": {
+            "kind": { "const": "box" },
+            "size": {
+              "type": "array",
+              "description": "[x, y, z] full extents",
+              "items": { "$ref": "#/$defs/WorldSize" },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "size"],
+          "properties": {
+            "kind": { "const": "sphere" },
+            "size": {
+              "type": "array",
+              "description": "[radius]",
+              "items": { "$ref": "#/$defs/WorldSize" },
+              "minItems": 1,
+              "maxItems": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "size"],
+          "properties": {
+            "kind": { "enum": ["cylinder", "capsule", "cone"] },
+            "size": {
+              "type": "array",
+              "description": "[radius, height]; a capsule's height includes both caps and is at least twice the radius",
+              "items": { "$ref": "#/$defs/WorldSize" },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "size"],
+          "properties": {
+            "kind": { "const": "torus" },
+            "size": {
+              "type": "array",
+              "description": "[radius, tube]; tube is at most radius",
+              "items": { "$ref": "#/$defs/WorldSize" },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        }
+      ]
+    },
+    "WorldMaterial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "color": { "$ref": "#/$defs/WorldColor" },
+        "emissive": { "$ref": "#/$defs/WorldColor" },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "metalness": { "type": "number", "minimum": 0, "maximum": 1 },
+        "roughness": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "WorldBody": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["dynamic", "fixed", "kinematic"] },
+        "mass": { "type": "number", "minimum": 0.001, "maximum": 10000 },
+        "restitution": { "type": "number", "minimum": 0, "maximum": 1 },
+        "friction": { "type": "number", "minimum": 0, "maximum": 2 },
+        "linear_damping": { "type": "number", "minimum": 0, "maximum": 100 },
+        "angular_damping": { "type": "number", "minimum": 0, "maximum": 100 },
+        "gravity_scale": { "type": "number", "minimum": -10, "maximum": 10 },
+        "sensor": { "type": "boolean" }
+      }
+    },
+    "WorldLabel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "size": { "type": "number", "minimum": 0.01, "maximum": 2 },
+        "color": { "$ref": "#/$defs/WorldColor" }
+      }
+    },
+    "WorldEntity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "nid", "creator", "owner", "pos", "rot"],
+      "properties": {
+        "id": { "$ref": "#/$defs/WorldId" },
+        "nid": { "type": "integer", "minimum": 1, "maximum": 65534 },
+        "creator": { "$ref": "#/$defs/WorldPeerId" },
+        "owner": { "$ref": "#/$defs/WorldPeerId" },
+        "pos": { "$ref": "#/$defs/WorldPosition" },
+        "rot": { "$ref": "#/$defs/WorldRotation" },
+        "scale": { "$ref": "#/$defs/WorldScale" },
+        "shape": { "$ref": "#/$defs/WorldShape" },
+        "material": { "$ref": "#/$defs/WorldMaterial" },
+        "body": { "$ref": "#/$defs/WorldBody" },
+        "grabbable": { "type": "boolean" },
+        "label": { "$ref": "#/$defs/WorldLabel" },
+        "tags": { "$ref": "#/$defs/WorldTags" }
+      },
+      "dependentRequired": { "body": ["shape"] },
+      "if": {
+        "properties": { "creator": { "const": 0 } }
+      },
+      "then": {
+        "properties": { "nid": { "maximum": 32767 } }
+      },
+      "else": {
+        "properties": { "nid": { "minimum": 32768 } }
+      }
+    },
+    "WorldPatch": {
+      "type": "object",
+      "description": "An absent key leaves the component alone, null removes it.",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "pos": { "$ref": "#/$defs/WorldPosition" },
+        "rot": { "$ref": "#/$defs/WorldRotation" },
+        "scale": { "oneOf": [{ "$ref": "#/$defs/WorldScale" }, { "type": "null" }] },
+        "shape": { "oneOf": [{ "$ref": "#/$defs/WorldShape" }, { "type": "null" }] },
+        "material": { "oneOf": [{ "$ref": "#/$defs/WorldMaterial" }, { "type": "null" }] },
+        "body": { "oneOf": [{ "$ref": "#/$defs/WorldBody" }, { "type": "null" }] },
+        "grabbable": { "oneOf": [{ "type": "boolean" }, { "type": "null" }] },
+        "label": { "oneOf": [{ "$ref": "#/$defs/WorldLabel" }, { "type": "null" }] },
+        "tags": { "oneOf": [{ "$ref": "#/$defs/WorldTags" }, { "type": "null" }] },
+        "linvel": { "$ref": "#/$defs/WorldVelocity" },
+        "angvel": { "$ref": "#/$defs/WorldVelocity" }
+      }
+    },
+    "WorldPhysics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["engine", "gravity"],
+      "properties": {
+        "engine": { "$ref": "#/$defs/WorldEngine" },
+        "gravity": {
+          "type": "array",
+          "items": { "type": "number", "minimum": -100, "maximum": 100 },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "time_scale": { "type": "number", "minimum": 0, "maximum": 4 },
+        "floor": { "type": "boolean" },
+        "params": { "$ref": "#/$defs/WorldScalars" }
+      }
+    },
+    "WorldEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/WorldId" },
+        "id": { "$ref": "#/$defs/WorldId" },
+        "other": { "$ref": "#/$defs/WorldId" },
+        "peer_id": { "$ref": "#/$defs/WorldPeerId" },
+        "data": { "$ref": "#/$defs/WorldScalars" }
+      }
+    },
+    "WorldStatePacket": {
+      "type": "object",
+      "description": "Quantised representation of the binary little-endian packet on the unreliable 'world-state' RTCDataChannel.",
+      "required": ["magic_ver", "peer_id", "seq", "bodies"],
+      "properties": {
+        "magic_ver": { "const": 177 },
+        "peer_id": { "$ref": "#/$defs/WorldPeerId" },
+        "seq": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "bodies": {
+          "type": "array",
+          "maxItems": 57,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["nid", "pos_mm", "rot_quat", "linvel_cm_s", "sleeping"],
+            "properties": {
+              "nid": { "type": "integer", "minimum": 1, "maximum": 65534 },
+              "pos_mm": {
+                "type": "array",
+                "items": { "type": "integer", "minimum": -32767, "maximum": 32767 },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "rot_quat": {
+                "type": "array",
+                "items": { "type": "number", "minimum": -1, "maximum": 1 },
+                "minItems": 4,
+                "maxItems": 4
+              },
+              "linvel_cm_s": {
+                "type": "array",
+                "items": { "type": "integer", "minimum": -32767, "maximum": 32767 },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "sleeping": { "type": "boolean" }
+            }
+          }
         }
       }
     }

@@ -8,11 +8,23 @@ import {
   type ControlMessage,
   type SignalingMessage,
 } from '../protocol/packets.ts';
+import { utf8Length } from '../world/messages.ts';
+import { decodeBodyStates } from '../world/stateCodec.ts';
+import {
+  WORLD_CHANNEL,
+  WORLD_MAX_MESSAGE_BYTES,
+  WORLD_STATE_CHANNEL,
+  type BodyStatePacket,
+  type WorldMessage,
+} from '../world/types.ts';
 import type { SignalingRole, SignalingTransport } from './signaling.ts';
 
 export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
 ];
+
+/** Body states not yet on the wire beyond this are dropped: by the time they left they would be old. */
+const WORLD_STATE_MAX_BUFFERED_BYTES = 65_536;
 
 export interface PeerTelemetry {
   connectionState: RTCPeerConnectionState;
@@ -45,6 +57,12 @@ export interface WebRTCPeerCallbacks {
   onControlMessage?: (msg: ControlMessage) => void;
   onAvatarPacket?: (packet: AvatarPacket, recvTimeMs: number) => void;
   onRemoteHello?: (hello: Extract<SignalingMessage, { type: 'hello' }>) => void;
+  /** The `world` channel is open. Never called when the friend runs a build without the world. */
+  onWorldOpen?: () => void;
+  onWorldClose?: () => void;
+  /** Parsed JSON of acceptable size and nothing more: the world store validates it. */
+  onWorldMessage?: (msg: unknown) => void;
+  onWorldState?: (packet: BodyStatePacket) => void;
 }
 
 /**
@@ -55,6 +73,9 @@ export interface PeerHandoff {
   pc: RTCPeerConnection | null;
   avatarDc: RTCDataChannel | null;
   controlDc: RTCDataChannel | null;
+  /** Absent from a handoff made by a build that predates the world. */
+  worldDc?: RTCDataChannel | null;
+  worldStateDc?: RTCDataChannel | null;
   voiceSender: RTCRtpSender | null;
   screenSender: RTCRtpSender | null;
   localVoiceTrack: MediaStreamTrack | null;
@@ -93,7 +114,7 @@ function preferH264OnTransceiver(transceiver: RTCRtpTransceiver): void {
 
 /**
  * Direct 2-peer RTCPeerConnection manager:
- * - Host (peer_id=0) is WebRTC offerer and opens both DataChannels ('avatar', 'control').
+ * - Host (peer_id=0) is WebRTC offerer and opens the DataChannels ('avatar', 'control', 'world', 'world-state').
  * - Guest (peer_id=1) is answerer.
  * - Voice track: 48 kHz mono Opus.
  * - Screen share: dynamic video-only track, H.264 preferred, 'detail', 'maintain-resolution', sized to what the
@@ -110,6 +131,10 @@ export class WebRTCPeer {
   private pc: RTCPeerConnection | null = null;
   private avatarDc: RTCDataChannel | null = null;
   private controlDc: RTCDataChannel | null = null;
+  private worldDc: RTCDataChannel | null = null;
+  private worldStateDc: RTCDataChannel | null = null;
+  /** `onWorldOpen` was reported and `onWorldClose` has not followed yet. */
+  private worldOpen = false;
   private voiceSender: RTCRtpSender | null = null;
   private screenSender: RTCRtpSender | null = null;
   private pendingIce: RTCIceCandidateInit[] = [];
@@ -157,6 +182,8 @@ export class WebRTCPeer {
       pc: this.pc,
       avatarDc: this.avatarDc,
       controlDc: this.controlDc,
+      worldDc: this.worldDc,
+      worldStateDc: this.worldStateDc,
       voiceSender: this.voiceSender,
       screenSender: this.screenSender,
       localVoiceTrack: this.localVoiceTrack,
@@ -171,16 +198,20 @@ export class WebRTCPeer {
       this.pc.ondatachannel = null;
       this.pc.ontrack = null;
     }
-    for (const dc of [this.avatarDc, this.controlDc]) {
+    for (const dc of [this.avatarDc, this.controlDc, this.worldDc, this.worldStateDc]) {
       if (dc) {
         dc.onmessage = null;
         dc.onopen = null;
+        dc.onclose = null;
       }
     }
     if (this.remoteScreenTrack) this.remoteScreenTrack.onended = null;
     this.pc = null;
     this.avatarDc = null;
     this.controlDc = null;
+    this.worldDc = null;
+    this.worldStateDc = null;
+    this.worldOpen = false;
     this.voiceSender = null;
     this.screenSender = null;
     this.remoteScreenTrack = null;
@@ -202,11 +233,13 @@ export class WebRTCPeer {
     this.bindPeerConnection(pc);
     if (h.avatarDc) this.bindAvatarChannel(h.avatarDc);
     if (h.controlDc) this.bindControlChannel(h.controlDc);
+    if (h.worldDc) this.bindWorldChannel(h.worldDc);
+    if (h.worldStateDc) this.bindWorldStateChannel(h.worldStateDc);
   }
 
   /**
-   * Replays the adopted connection's current state (connection state, remote tracks) through
-   * the callbacks. Call once the owner is ready to receive them.
+   * Replays the adopted connection's current state (connection state, remote tracks, whether the
+   * world channel is open) through the callbacks. Call once the owner is ready to receive them.
    */
   announceAdopted(): void {
     const pc = this.pc;
@@ -218,6 +251,9 @@ export class WebRTCPeer {
       if (!track || track.readyState !== 'live' || !receiving) continue;
       this.deliverRemoteTrack(track, new MediaStream([track]));
     }
+    // A channel that opened or closed before it was adopted fires no event here.
+    if (this.worldDc?.readyState === 'open') this.reportWorldOpen();
+    else if (this.worldDc && this.worldDc.readyState !== 'connecting') this.callbacks.onWorldClose?.();
   }
 
   get connectionState(): RTCPeerConnectionState {
@@ -487,6 +523,10 @@ export class WebRTCPeer {
         this.bindAvatarChannel(ev.channel);
       } else if (ev.channel.label === 'control') {
         this.bindControlChannel(ev.channel);
+      } else if (ev.channel.label === WORLD_CHANNEL) {
+        this.bindWorldChannel(ev.channel);
+      } else if (ev.channel.label === WORLD_STATE_CHANNEL) {
+        this.bindWorldStateChannel(ev.channel);
       }
     };
 
@@ -514,6 +554,8 @@ export class WebRTCPeer {
     const pc = this.ensurePeerConnection();
     this.bindAvatarChannel(pc.createDataChannel('avatar', { ordered: false, maxRetransmits: 0 }));
     this.bindControlChannel(pc.createDataChannel('control', { ordered: true }));
+    this.bindWorldChannel(pc.createDataChannel(WORLD_CHANNEL, { ordered: true }));
+    this.bindWorldStateChannel(pc.createDataChannel(WORLD_STATE_CHANNEL, { ordered: false, maxRetransmits: 0 }));
   }
 
   private bindAvatarChannel(dc: RTCDataChannel): void {
@@ -554,6 +596,49 @@ export class WebRTCPeer {
       } catch {
         // ignore malformed control JSON
       }
+    };
+  }
+
+  private bindWorldChannel(dc: RTCDataChannel): void {
+    this.reportWorldClosed();
+    this.worldDc = dc;
+    dc.onopen = () => {
+      if (this.worldDc === dc) this.reportWorldOpen();
+    };
+    dc.onclose = () => {
+      if (this.worldDc === dc) this.reportWorldClosed();
+    };
+    dc.onmessage = (ev) => {
+      if (typeof ev.data !== 'string' || utf8Length(ev.data) > WORLD_MAX_MESSAGE_BYTES) return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(ev.data);
+      } catch {
+        return; // ignore malformed world JSON
+      }
+      this.callbacks.onWorldMessage?.(parsed);
+    };
+  }
+
+  private reportWorldOpen(): void {
+    if (this.worldOpen) return;
+    this.worldOpen = true;
+    this.callbacks.onWorldOpen?.();
+  }
+
+  private reportWorldClosed(): void {
+    if (!this.worldOpen) return;
+    this.worldOpen = false;
+    this.callbacks.onWorldClose?.();
+  }
+
+  private bindWorldStateChannel(dc: RTCDataChannel): void {
+    dc.binaryType = 'arraybuffer';
+    this.worldStateDc = dc;
+    dc.onmessage = (ev) => {
+      if (!(ev.data instanceof ArrayBuffer)) return;
+      const packet = decodeBodyStates(new Uint8Array(ev.data));
+      if (packet) this.callbacks.onWorldState?.(packet);
     };
   }
 
@@ -607,6 +692,27 @@ export class WebRTCPeer {
       dc.send(JSON.stringify(msg));
     } catch {
       // ignore send failure during teardown
+    }
+  }
+
+  sendWorld(msg: WorldMessage): void {
+    const dc = this.worldDc;
+    if (!dc || dc.readyState !== 'open') return;
+    try {
+      dc.send(JSON.stringify(msg));
+    } catch {
+      // ignore send failure during teardown
+    }
+  }
+
+  /** Sends one packet made by the world's state codec. */
+  sendWorldState(bytes: Uint8Array): void {
+    const dc = this.worldStateDc;
+    if (!dc || dc.readyState !== 'open' || dc.bufferedAmount > WORLD_STATE_MAX_BUFFERED_BYTES) return;
+    try {
+      dc.send(bytes as Uint8Array<ArrayBuffer>);
+    } catch {
+      // drop quietly on backpressure/close
     }
   }
 
@@ -718,16 +824,29 @@ export class WebRTCPeer {
       // ignore
     }
     try {
+      this.worldDc?.close();
+    } catch {
+      // ignore
+    }
+    try {
+      this.worldStateDc?.close();
+    } catch {
+      // ignore
+    }
+    try {
       this.pc?.close();
     } catch {
       // ignore
     }
     this.avatarDc = null;
     this.controlDc = null;
+    this.worldDc = null;
+    this.worldStateDc = null;
     this.pc = null;
     this.voiceSender = null;
     this.screenSender = null;
     this.pendingIce = [];
     this.remoteDescSet = false;
+    this.reportWorldClosed();
   }
 }

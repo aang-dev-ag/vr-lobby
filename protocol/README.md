@@ -4,6 +4,8 @@ Frozen v1 wire contract shared by the static TypeScript client (`web/`) and the 
 
 See [schema.json](schema.json) for the JSON Schema (Draft 2020-12) covering all signaling and control payloads plus binary packet metadata, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and future `cargo test`).
 
+The agent world (shared objects and physics that the players' AI agents build) has two data channels of its own, `world` and `world-state`: see [world.md](world.md). They are an addition; nothing below depends on them.
+
 ## 1. Signaling Channel (Tailcat `BrowserConn` Port `100`)
 
 Every message carried over the E2E-encrypted Tailcat stream (TCP port `100`) uses **4-byte big-endian unsigned length framing**:

@@ -1,0 +1,447 @@
+/**
+ * Validation of everything that can enter the world, from the peer or from a local agent.
+ * The `validate*` functions return a clean copy holding only known fields, or throw a
+ * `WorldError` that says what to change: agents see the text as a tool error.
+ */
+import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
+import {
+  WORLD_BOUNDS_M,
+  WORLD_COLOR_PATTERN,
+  WORLD_ENGINE_PATTERN,
+  WORLD_ID_PATTERN,
+  WORLD_MAX_ENTITIES,
+  WORLD_MAX_GRAVITY,
+  WORLD_MAX_LABEL_CHARS,
+  WORLD_MAX_MASS_KG,
+  WORLD_MAX_MESSAGE_BYTES,
+  WORLD_MAX_PARAMS,
+  WORLD_MAX_SCALE,
+  WORLD_MAX_SIZE_M,
+  WORLD_MAX_TAGS,
+  WORLD_MIN_SIZE_M,
+  WORLD_NID_GUEST_MAX,
+  WORLD_NID_GUEST_MIN,
+  WORLD_NID_HOST_MAX,
+  WORLD_NID_HOST_MIN,
+  WORLD_VERSION,
+  WorldError,
+  type EntityPatch,
+  type EntitySpec,
+  type PhysicsConfig,
+  type ShapeKind,
+  type WorldBody,
+  type WorldEntity,
+  type WorldEvent,
+  type WorldLabel,
+  type WorldMaterial,
+  type WorldMessage,
+  type WorldShape,
+} from './types.ts';
+
+/** Limits the contract leaves open; protocol/world.md lists them with the rest. */
+export const WORLD_MIN_SCALE = 0.01;
+export const WORLD_MIN_MASS_KG = 0.001;
+/** Per axis, for `linvel` (m/s) and `angvel` (rad/s). A body-state packet can carry up to 327. */
+export const WORLD_MAX_SPEED = 300;
+export const WORLD_MAX_PARAM_CHARS = 200;
+export const WORLD_MAX_ENGINES = 32;
+export const WORLD_PARAM_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
+/** How far from length 1 a quaternion may be; anything closer is normalised. */
+export const WORLD_QUAT_TOLERANCE = 0.1;
+
+const MAX_OWN_SEQ = 0xffffffff;
+const utf8 = new TextEncoder();
+
+export function utf8Length(text: string): number {
+  return utf8.encode(text).byteLength;
+}
+
+type Obj = Record<string, unknown>;
+type Scalars = Record<string, number | string | boolean>;
+
+function fail(path: string, problem: string): never {
+  throw new WorldError('invalid', `${path}: ${problem}`);
+}
+
+function show(v: unknown): string {
+  if (typeof v === 'string') return JSON.stringify(v.length > 60 ? `${v.slice(0, 60)}…` : v);
+  if (Array.isArray(v)) return 'a list';
+  return typeof v === 'object' && v !== null ? 'an object' : String(v);
+}
+
+function parseObject(v: unknown, path: string): Obj {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) fail(path, `must be an object, got ${show(v)}`);
+  return v as Obj;
+}
+
+function rejectUnknownKeys(o: Obj, allowed: readonly string[], path: string): void {
+  for (const key of Object.keys(o)) {
+    if (o[key] !== undefined && !allowed.includes(key)) {
+      fail(path, `unknown field ${show(key)}; allowed: ${allowed.join(', ')}`);
+    }
+  }
+}
+
+function parseNumber(v: unknown, path: string, min: number, max: number): number {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) {
+    fail(path, `must be a number from ${min} to ${max}, got ${show(v)}`);
+  }
+  return v;
+}
+
+function parseInteger(v: unknown, path: string, min: number, max: number): number {
+  if (!Number.isInteger(parseNumber(v, path, min, max))) fail(path, `must be a whole number, got ${show(v)}`);
+  return v as number;
+}
+
+function parseBoolean(v: unknown, path: string): boolean {
+  if (typeof v !== 'boolean') fail(path, `must be true or false, got ${show(v)}`);
+  return v;
+}
+
+function parseId(v: unknown, path: string): string {
+  if (typeof v !== 'string' || !WORLD_ID_PATTERN.test(v)) {
+    fail(path, `must be 1-48 characters of a-z, 0-9, "-" and "_", starting with a letter or digit, got ${show(v)}`);
+  }
+  return v;
+}
+
+function parseColor(v: unknown, path: string): string {
+  if (typeof v !== 'string' || !WORLD_COLOR_PATTERN.test(v)) {
+    fail(path, `must be a lower-case "#rrggbb" colour such as "#ff8800", got ${show(v)}`);
+  }
+  return v;
+}
+
+function parseEngine(v: unknown, path: string): string {
+  if (typeof v !== 'string' || !WORLD_ENGINE_PATTERN.test(v)) {
+    fail(path, `must be a physics engine name such as "simple", got ${show(v)}`);
+  }
+  return v;
+}
+
+/** The world has two sides: 0, the host, and 1, the guest. */
+function parsePeerId(v: unknown, path: string): number {
+  return parseInteger(v, path, 0, 1);
+}
+
+function parseVec3(v: unknown, path: string, limit: number): Vec3Tuple {
+  if (!Array.isArray(v) || v.length !== 3) fail(path, `must be a list of 3 numbers [x, y, z], got ${show(v)}`);
+  return [0, 1, 2].map((i) => parseNumber(v[i], `${path}[${i}]`, -limit, limit)) as Vec3Tuple;
+}
+
+function parseQuat(v: unknown, path: string): QuatTuple {
+  if (!Array.isArray(v) || v.length !== 4) fail(path, `must be a quaternion [x, y, z, w], got ${show(v)}`);
+  const q = [0, 1, 2, 3].map((i) => parseNumber(v[i], `${path}[${i}]`, -2, 2)) as QuatTuple;
+  const len = Math.hypot(...q);
+  if (Math.abs(len - 1) > WORLD_QUAT_TOLERANCE) {
+    fail(path, `must be a unit quaternion [x, y, z, w]; its length is ${len.toFixed(3)}, not 1`);
+  }
+  return [q[0] / len, q[1] / len, q[2] / len, q[3] / len];
+}
+
+const SHAPE_SIZES: Record<ShapeKind, readonly string[]> = {
+  box: ['x', 'y', 'z'],
+  sphere: ['radius'],
+  cylinder: ['radius', 'height'],
+  capsule: ['radius', 'height'],
+  cone: ['radius', 'height'],
+  torus: ['radius', 'tube'],
+};
+
+function parseShape(v: unknown, path: string): WorldShape {
+  const o = parseObject(v, path);
+  rejectUnknownKeys(o, ['kind', 'size'], path);
+  if (typeof o.kind !== 'string' || !Object.hasOwn(SHAPE_SIZES, o.kind)) {
+    fail(`${path}.kind`, `must be one of ${Object.keys(SHAPE_SIZES).join(', ')}, got ${show(o.kind)}`);
+  }
+  const kind = o.kind as ShapeKind;
+  const names = SHAPE_SIZES[kind];
+  const given = o.size;
+  if (!Array.isArray(given) || given.length !== names.length) {
+    fail(`${path}.size`, `a ${kind} needs [${names.join(', ')}] in metres`);
+  }
+  const size = names.map((name, i) =>
+    parseNumber(given[i], `${path}.size[${i}] (${name})`, WORLD_MIN_SIZE_M, WORLD_MAX_SIZE_M),
+  );
+  if (kind === 'capsule' && size[1] < 2 * size[0]) {
+    fail(`${path}.size`, 'a capsule\'s height includes both round ends, so it must be at least twice the radius');
+  }
+  if (kind === 'torus' && size[1] > size[0]) {
+    fail(`${path}.size`, 'a torus\'s tube must not be larger than its radius');
+  }
+  return { kind, size };
+}
+
+type FieldParser = (v: unknown, path: string) => unknown;
+
+/** Parses an object whose fields are all optional, keeping those that are set. */
+function parseFields(v: unknown, path: string, fields: Record<string, FieldParser>): Obj {
+  const o = parseObject(v, path);
+  rejectUnknownKeys(o, Object.keys(fields), path);
+  const out: Obj = {};
+  for (const [key, parse] of Object.entries(fields)) {
+    if (o[key] !== undefined) out[key] = parse(o[key], `${path}.${key}`);
+  }
+  return out;
+}
+
+const range =
+  (min: number, max: number): FieldParser =>
+  (v, path) =>
+    parseNumber(v, path, min, max);
+
+const MATERIAL_FIELDS: Record<string, FieldParser> = {
+  color: parseColor,
+  emissive: parseColor,
+  opacity: range(0, 1),
+  metalness: range(0, 1),
+  roughness: range(0, 1),
+};
+
+function parseBodyType(v: unknown, path: string): string {
+  if (v !== 'dynamic' && v !== 'fixed' && v !== 'kinematic') {
+    fail(path, `must be "dynamic", "fixed" or "kinematic", got ${show(v)}`);
+  }
+  return v;
+}
+
+const BODY_FIELDS: Record<string, FieldParser> = {
+  type: parseBodyType,
+  mass: range(WORLD_MIN_MASS_KG, WORLD_MAX_MASS_KG),
+  restitution: range(0, 1),
+  friction: range(0, 2),
+  linear_damping: range(0, 100),
+  angular_damping: range(0, 100),
+  gravity_scale: range(-10, 10),
+  sensor: parseBoolean,
+};
+
+function parseBody(v: unknown, path: string): WorldBody {
+  const body = parseFields(v, path, BODY_FIELDS);
+  if (body.type === undefined) parseBodyType(undefined, `${path}.type`);
+  return body as unknown as WorldBody;
+}
+
+/** Counted in characters, not UTF-16 units, as JSON Schema's `maxLength` does. */
+function parseLabelText(v: unknown, path: string): string {
+  if (typeof v !== 'string' || v.length === 0 || [...v].length > WORLD_MAX_LABEL_CHARS) {
+    fail(path, `must be text of 1 to ${WORLD_MAX_LABEL_CHARS} characters`);
+  }
+  return v;
+}
+
+const LABEL_FIELDS: Record<string, FieldParser> = {
+  text: parseLabelText,
+  size: range(0.01, 2),
+  color: parseColor,
+};
+
+function parseLabel(v: unknown, path: string): WorldLabel {
+  const label = parseFields(v, path, LABEL_FIELDS);
+  if (label.text === undefined) parseLabelText(undefined, `${path}.text`);
+  return label as unknown as WorldLabel;
+}
+
+function parseTags(v: unknown, path: string): string[] {
+  if (!Array.isArray(v) || v.length > WORLD_MAX_TAGS) fail(path, `must be a list of at most ${WORLD_MAX_TAGS} tags`);
+  return Array.from(v, (tag, i) => parseId(tag, `${path}[${i}]`));
+}
+
+function parseScalars(v: unknown, path: string): Scalars {
+  const o = parseObject(v, path);
+  const keys = Object.keys(o).filter((key) => o[key] !== undefined);
+  if (keys.length > WORLD_MAX_PARAMS) fail(path, `has ${keys.length} entries, at most ${WORLD_MAX_PARAMS} are allowed`);
+  const out: Scalars = {};
+  for (const key of keys) {
+    if (!WORLD_PARAM_KEY_PATTERN.test(key)) {
+      fail(path, `${show(key)} is not a valid name; use up to 48 letters, digits and "_", starting with a letter`);
+    }
+    const value = o[key];
+    const ok =
+      typeof value === 'boolean' ||
+      (typeof value === 'number' && Number.isFinite(value)) ||
+      (typeof value === 'string' && [...value].length <= WORLD_MAX_PARAM_CHARS);
+    if (!ok) {
+      fail(`${path}.${key}`, `must be a number, true/false or text of at most ${WORLD_MAX_PARAM_CHARS} characters`);
+    }
+    out[key] = value as number | string | boolean;
+  }
+  return out;
+}
+
+const parsePos: FieldParser = (v, path) => parseVec3(v, path, WORLD_BOUNDS_M);
+const parseVelocity: FieldParser = (v, path) => parseVec3(v, path, WORLD_MAX_SPEED);
+
+/** The optional parts of an entity: absent, or in a patch `null` to remove them. */
+const COMPONENT_FIELDS: Record<string, FieldParser> = {
+  scale: range(WORLD_MIN_SCALE, WORLD_MAX_SCALE),
+  shape: parseShape,
+  material: (v, path) => parseFields(v, path, MATERIAL_FIELDS) as WorldMaterial,
+  body: parseBody,
+  grabbable: parseBoolean,
+  label: parseLabel,
+  tags: parseTags,
+};
+
+const SPEC_FIELDS: Record<string, FieldParser> = {
+  id: parseId,
+  pos: parsePos,
+  rot: parseQuat,
+  ...COMPONENT_FIELDS,
+};
+
+const PATCH_FIELDS: Record<string, FieldParser> = {
+  pos: parsePos,
+  rot: parseQuat,
+  ...Object.fromEntries(
+    Object.entries(COMPONENT_FIELDS).map(([key, parse]): [string, FieldParser] => [
+      key,
+      (v, path) => (v === null ? null : parse(v, path)),
+    ]),
+  ),
+  linvel: parseVelocity,
+  angvel: parseVelocity,
+};
+
+const ENTITY_FIELDS: Record<string, FieldParser> = {
+  nid: (v, path) => parseInteger(v, path, WORLD_NID_HOST_MIN, WORLD_NID_GUEST_MAX),
+  creator: parsePeerId,
+  owner: parsePeerId,
+  ...SPEC_FIELDS,
+};
+
+/** A body collides as the entity's shape, so it cannot go without one. */
+function requireShapeForBody(entity: { shape?: unknown; body?: unknown }, path: string): void {
+  if (entity.body !== undefined && entity.shape === undefined) {
+    fail(path, 'has a body but no shape; a body needs a shape to collide with (add "shape", or leave out "body")');
+  }
+}
+
+export function validateEntitySpec(value: unknown): EntitySpec {
+  const spec = parseFields(value, 'entity', SPEC_FIELDS) as EntitySpec;
+  requireShapeForBody(spec, 'entity');
+  return spec;
+}
+
+export function validateEntity(value: unknown): WorldEntity {
+  const entity = parseFields(value, 'entity', ENTITY_FIELDS) as unknown as WorldEntity;
+  for (const key of ['id', 'nid', 'creator', 'owner', 'pos', 'rot'] as const) {
+    if (entity[key] === undefined) fail(`entity.${key}`, 'is required');
+  }
+  const [min, max] = nidRange(entity.creator);
+  if (entity.nid < min || entity.nid > max) {
+    fail('entity.nid', `must be from ${min} to ${max} for creator ${entity.creator}, got ${entity.nid}`);
+  }
+  requireShapeForBody(entity, 'entity');
+  return entity;
+}
+
+/** Checks the patch alone; whether the patched entity still makes sense is for `applyPatch`. */
+export function validatePatch(value: unknown): EntityPatch {
+  return parseFields(value, 'patch', PATCH_FIELDS) as EntityPatch;
+}
+
+/** The entity as it would be after `patch` (already validated), or throws if that is no valid entity. */
+export function applyPatch(entity: Readonly<WorldEntity>, patch: Readonly<EntityPatch>): WorldEntity {
+  const next = { ...entity } as unknown as Obj;
+  for (const [key, value] of Object.entries(patch)) {
+    if (key === 'linvel' || key === 'angvel') continue;
+    if (value === null) delete next[key];
+    else next[key] = value;
+  }
+  requireShapeForBody(next, `entity ${show(entity.id)}`);
+  return next as unknown as WorldEntity;
+}
+
+export function validatePhysicsConfig(value: unknown): PhysicsConfig {
+  const physics = parseFields(value, 'physics', {
+    engine: parseEngine,
+    gravity: (v, path) => parseVec3(v, path, WORLD_MAX_GRAVITY),
+    time_scale: range(0, 4),
+    floor: parseBoolean,
+    params: parseScalars,
+  });
+  if (physics.engine === undefined) fail('physics.engine', 'is required, for example "simple"');
+  if (physics.gravity === undefined) fail('physics.gravity', 'is required, for example [0, -9.81, 0]');
+  return physics as unknown as PhysicsConfig;
+}
+
+export function validateEvent(value: unknown): WorldEvent {
+  const event = parseFields(value, 'event', {
+    name: parseId,
+    id: parseId,
+    other: parseId,
+    peer_id: parsePeerId,
+    data: parseScalars,
+  });
+  if (event.name === undefined) parseId(undefined, 'event.name');
+  return event as unknown as WorldEvent;
+}
+
+/** Network ids the given side may allocate, inclusive. */
+export function nidRange(peerId: number): [min: number, max: number] {
+  return peerId === 0 ? [WORLD_NID_HOST_MIN, WORLD_NID_HOST_MAX] : [WORLD_NID_GUEST_MIN, WORLD_NID_GUEST_MAX];
+}
+
+/** Throws when the message would not fit in one data-channel message. */
+export function assertMessageSize(message: WorldMessage): void {
+  const bytes = utf8Length(JSON.stringify(message));
+  if (bytes > WORLD_MAX_MESSAGE_BYTES) {
+    throw new WorldError('limit', `${message.type} is ${bytes} bytes; at most ${WORLD_MAX_MESSAGE_BYTES} are allowed`);
+  }
+}
+
+/** A clean, normalised copy of a message from the peer. Throws `WorldError`. */
+export function parseWorldMessage(value: unknown): WorldMessage {
+  const message = parseMessageBody(parseObject(value, 'message'));
+  assertMessageSize(message);
+  return message;
+}
+
+function parseMessageBody(m: Obj): WorldMessage {
+  switch (m.type) {
+    case 'world_hello': {
+      if (m.v !== WORLD_VERSION) fail('v', `must be ${WORLD_VERSION}, got ${show(m.v)}`);
+      if (!Array.isArray(m.engines) || m.engines.length > WORLD_MAX_ENGINES) {
+        fail('engines', `must be a list of at most ${WORLD_MAX_ENGINES} engine names`);
+      }
+      return {
+        type: 'world_hello',
+        v: WORLD_VERSION,
+        peer_id: parsePeerId(m.peer_id, 'peer_id'),
+        engines: Array.from(m.engines, (engine, i) => parseEngine(engine, `engines[${i}]`)),
+        entities: parseInteger(m.entities, 'entities', 0, WORLD_MAX_ENTITIES),
+      };
+    }
+    case 'world_reset':
+    case 'world_physics':
+      return { type: m.type, physics: validatePhysicsConfig(m.physics) };
+    case 'world_spawn':
+      return { type: 'world_spawn', entity: validateEntity(m.entity) };
+    case 'world_update':
+      return { type: 'world_update', id: parseId(m.id, 'id'), patch: validatePatch(m.patch) };
+    case 'world_remove':
+      return { type: 'world_remove', id: parseId(m.id, 'id') };
+    case 'world_own':
+      return {
+        type: 'world_own',
+        id: parseId(m.id, 'id'),
+        peer_id: parsePeerId(m.peer_id, 'peer_id'),
+        seq: parseInteger(m.seq, 'seq', 1, MAX_OWN_SEQ),
+      };
+    case 'world_event':
+      return { type: 'world_event', event: validateEvent(m.event) };
+    default:
+      return fail('type', `unknown world message ${show(m.type)}`);
+  }
+}
+
+export function isWorldMessage(value: unknown): value is WorldMessage {
+  try {
+    parseWorldMessage(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
