@@ -121,6 +121,26 @@ const TRIGGER_PRESS = 0.7;
 /** Pull below which it counts as let go; the gap keeps a wavering finger from dropping a drag. */
 const TRIGGER_RELEASE = 0.55;
 export const RECENTER_HOLD_SEC = 0.5;
+/**
+ * How far (radians, seen from the hand) the ray may stray from where a button went down on a screen
+ * before it counts as a drag. Until then the pointer stays put, so a shaking hand still clicks.
+ */
+export const CLICK_HOLD_RAD = (1.5 * Math.PI) / 180;
+
+/** Whether a ray from `origin` along unit `direction` still points within `maxRad` of `anchor`. */
+export function rayHoldsAnchor(
+  origin: THREE.Vector3,
+  direction: THREE.Vector3,
+  anchor: THREE.Vector3,
+  maxRad = CLICK_HOLD_RAD,
+): boolean {
+  const dx = anchor.x - origin.x;
+  const dy = anchor.y - origin.y;
+  const dz = anchor.z - origin.z;
+  const len = Math.hypot(dx, dy, dz);
+  if (len === 0) return true;
+  return (dx * direction.x + dy * direction.y + dz * direction.z) / len >= Math.cos(maxRad);
+}
 
 /** Maps WebXR inputSource.handedness strictly to 'left' | 'right', ignoring 'none' / gaze sources. */
 export function resolveHandedness(handedness: string | undefined): Handedness | null {
@@ -347,6 +367,11 @@ interface PointerSource {
   onMenu: boolean;
   /** Pointing at the agent's panel, which then takes them. */
   onPanel: boolean;
+  /**
+   * Where a button of this hand went down on a screen, while the ray has not yet left
+   * CLICK_HOLD_RAD around it: the pointer is held there so the release lands on the same spot.
+   */
+  anchor: { hit: ScreenHit; point: THREE.Vector3 } | null;
 }
 
 /**
@@ -416,8 +441,8 @@ export class LobbyScene {
   private readonly handVisuals: Record<Handedness, HandVisual>;
   private readonly lasers: Record<Handedness, THREE.Line>;
   private readonly pointerSources: Record<Handedness, PointerSource> = {
-    left: { hit: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), rayDir: new THREE.Vector3(), onMenu: false, onPanel: false },
-    right: { hit: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), rayDir: new THREE.Vector3(), onMenu: false, onPanel: false },
+    left: { hit: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), rayDir: new THREE.Vector3(), onMenu: false, onPanel: false, anchor: null },
+    right: { hit: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), rayDir: new THREE.Vector3(), onMenu: false, onPanel: false, anchor: null },
   };
   private readonly localPointerDot: THREE.Mesh;
   private readonly pressed = new Map<string, ScreenHit>();
@@ -981,6 +1006,7 @@ export class LobbyScene {
       this.pointerSources[side].hit = null;
       this.pointerSources[side].onMenu = false;
       this.pointerSources[side].onPanel = false;
+      this.pointerSources[side].anchor = null;
       this.interactable?.clearAim(side);
       this.interactable?.setLocalHand(side, null, null);
       this.leftInput[side] = { pulled: null, selected: false };
@@ -1383,6 +1409,15 @@ export class LobbyScene {
       return;
     }
     ps.hit = this.hitTestScreens(ps.rayOrigin, this.tmpDir, ps.hitPoint);
+    // A button just went down on a screen: hold the pointer there until the hand clearly moves away.
+    if (ps.anchor) {
+      if (rayHoldsAnchor(ps.rayOrigin, this.tmpDir, ps.anchor.point)) {
+        ps.hit = { ...ps.anchor.hit };
+        ps.hitPoint.copy(ps.anchor.point);
+      } else {
+        ps.anchor = null;
+      }
+    }
 
     // A cartridge (or, while carrying one, the console) nearer than the screen takes the pointer.
     const screenDist = ps.hit ? ps.hitPoint.distanceTo(ps.rayOrigin) : Infinity;
@@ -1564,6 +1599,8 @@ export class LobbyScene {
       const hit = this.pointerSources[side].hit;
       if (!hit) return;
       this.pressed.set(key, { ...hit });
+      const ps = this.pointerSources[side];
+      ps.anchor = { hit: { ...hit }, point: ps.hitPoint.clone() };
       this.pulsePointer();
       this.callbacks.onScreenButton?.(hit, button, true);
     } else {
@@ -1573,6 +1610,7 @@ export class LobbyScene {
       // Release where the pointer is now if it is still on the same screen (drag), else where it started.
       const now = this.pointerSources[side].hit;
       this.callbacks.onScreenButton?.(now && now.screen === start.screen ? now : start, button, false);
+      if (!this.handBusy(side)) this.pointerSources[side].anchor = null;
     }
   }
 

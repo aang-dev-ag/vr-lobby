@@ -1,12 +1,13 @@
 /**
  * Rule sets: what an agent loads into the page so that the room reacts within a frame instead of
  * within the agent's loop. Design: docs/AGENT-WORLD.md §8. A set runs only on the page that
- * loaded it; the friend sees what it does to the world, and its name.
+ * loaded it; the friend sees what it does to the world, and its name. A script loaded as `shared`
+ * is the exception: the friend's page runs a copy of it, in the same sandbox.
  *
  * Like the store, everything here but `frameSandbox.ts` and `rulesPanel.ts` is free of the DOM.
  */
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
-import type { WorldStore } from '../types.ts';
+import type { WorldScriptMessage, WorldStore } from '../types.ts';
 
 export const RULES_MAX_SETS = 8;
 export const RULES_MAX_RULES = 64;
@@ -35,6 +36,11 @@ export const RULES_MAX_ERRORS_IN_A_ROW = 20;
 
 /** Tells the friend's side that a set started or stopped here: `data: { name, on }`. */
 export const RULES_EVENT = 'rules';
+/**
+ * From the page that runs a copy of the friend's shared script, to that friend's side: the copy
+ * runs, or has stopped here (the player stopped it, or it failed). `data: { name, load, on, reason? }`.
+ */
+export const RULES_COPY_EVENT = 'rules-copy';
 
 export type Scalar = number | string | boolean;
 export type Vars = Map<string, Scalar>;
@@ -42,6 +48,11 @@ export type Vars = Map<string, Scalar>;
 export type RuleSetKind = 'table' | 'script';
 /** `stopped`: by the player. `error`: by itself, see `reason`. Both stay listed until unloaded or replaced. */
 export type RuleSetState = 'running' | 'stopped' | 'error';
+/**
+ * Of a shared set, what its home knows of the copy on the friend's page. `none`: no friend is
+ * there, or their page has not said that it runs (it may be too old to know shared scripts).
+ */
+export type FriendCopyState = 'none' | 'running' | 'stopped';
 
 export interface RuleSetInfo {
   name: string;
@@ -51,6 +62,9 @@ export interface RuleSetInfo {
   vars: Record<string, Scalar>;
   /** Oldest first, each with the seconds since the set was loaded. */
   log: string[];
+  /** Only on a shared script. */
+  shared?: true;
+  friend_copy?: FriendCopyState;
 }
 
 /** What an agent sends. Everything is checked. */
@@ -59,6 +73,8 @@ export interface RulesLoadArgs {
   rules?: unknown;
   script?: unknown;
   vars?: unknown;
+  /** Scripts only: the friend's page runs a copy. */
+  shared?: unknown;
 }
 
 /** One running script, shut off from the page. Strings of JSON go both ways. */
@@ -89,6 +105,8 @@ export interface RulesHostOptions {
   requireAssets?: (change: unknown) => void;
   /** Whether a friend with a world is there to be told which sets run. */
   peerReady: () => boolean;
+  /** Puts a message on the `world` channel. Without it, a shared script runs here alone. */
+  send?: (message: WorldScriptMessage) => void;
   /** Something the player can see changed: a set came, went or stopped, here or on the friend's side. */
   onChange?: () => void;
   /** ms. Default `performance.now`. */
@@ -110,8 +128,21 @@ export interface RulesSnapshot {
     log: string[];
     /** ms since it was loaded, which the times in the log count from. */
     age_ms: number;
+    shared?: boolean;
   }>;
   friend: string[];
+  /** Copies of the friend's shared scripts that run here. */
+  copies?: Array<{
+    name: string;
+    load: number;
+    state: RuleSetState;
+    reason?: string;
+    script: string;
+    first_vars: Record<string, Scalar>;
+    vars: Record<string, Scalar>;
+    log: string[];
+    age_ms: number;
+  }>;
 }
 
 export interface RulesHost {
@@ -124,6 +155,12 @@ export interface RulesHost {
   list(): RuleSetInfo[];
   /** Names of the sets that run on the friend's side. */
   friendSets(): string[];
+  /** The friend's shared scripts of which a copy runs, or ran, in this page. Not this side's agent's to see or change. */
+  copies(): RuleSetInfo[];
+  /** For the player: ends the copy here at once and keeps it listed. The friend's side goes on, and is told. */
+  stopCopy(name: string): void;
+  /** True when the message from the friend was about a shared script and is dealt with; any other is for the store. */
+  handleMessage(message: unknown): boolean;
   /** Once per frame, after the runtime's `step`. Costs nothing while no set is loaded. */
   update(nowMs: number): void;
   snapshot(): RulesSnapshot;

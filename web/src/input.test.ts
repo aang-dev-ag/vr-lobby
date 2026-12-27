@@ -1,10 +1,13 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { PoseJitterBuffer } from './avatar/jitterBuffer.ts';
 import { shouldAutoUpdate, shouldTriggerAutoJoin, waitForQuiet } from './live/hotUpdate.ts';
 import { AVATAR_FLAG_HAS_HANDS, HAND_JOINTS_BYTES, HAND_JOINT_COUNT, decodeAvatarPacket, encodeAvatarPacket } from './protocol/packets.ts';
 import {
+  CLICK_HOLD_RAD,
   RECENTER_HOLD_SEC,
   nextTriggerState,
+  rayHoldsAnchor,
   readThumbstick,
   readTrigger,
   resolveHandedness,
@@ -25,6 +28,22 @@ describe('thumbstick', () => {
     expect(readThumbstick([0, 0, 0.1, -0.1])).toEqual({ x: 0, y: 0 });
     const half = readThumbstick([0, 0, 0.59, 0]);
     expect(half.x).toBeCloseTo(0.5, 2);
+  });
+});
+
+describe('click hold', () => {
+  const origin = new Vector3(0, 1.4, 2);
+  const anchor = new Vector3(0, 1.4, -0.4);
+  const aim = (offRad: number) => new Vector3(Math.sin(offRad), 0, -Math.cos(offRad));
+
+  it('keeps a shaking hand on the spot it pressed, at any distance', () => {
+    expect(rayHoldsAnchor(origin, aim(0), anchor)).toBe(true);
+    expect(rayHoldsAnchor(origin, aim(CLICK_HOLD_RAD * 0.9), anchor)).toBe(true);
+    expect(rayHoldsAnchor(new Vector3(0, 1.4, 8), aim(-CLICK_HOLD_RAD * 0.9), anchor)).toBe(true);
+  });
+
+  it('lets a deliberate move become a drag', () => {
+    expect(rayHoldsAnchor(origin, aim(CLICK_HOLD_RAD * 1.2), anchor)).toBe(false);
   });
 });
 

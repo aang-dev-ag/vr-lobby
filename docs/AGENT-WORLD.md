@@ -234,7 +234,7 @@ forms. A **table** is a list of `{ when, if, do }` as plain data and covers scor
 A **script** is JavaScript for what a table cannot say, above all motion. The language and the script API are described
 in the [guide](AGENT-WORLD-GUIDE.md#rules-that-run-in-the-room).
 
-**A set runs only in the page of the player whose agent loaded it.** The alternative, running it on both sides, would
+**A set runs only in the page of the player whose agent loaded it**, unless it is a script loaded as shared (below). The alternative, running it on both sides, would
 need the two worlds to be equal at every step, which they are not (§4), and would send code to the friend. As it is,
 the set acts through the same store calls as the agent, and its results are replicated like any other change. Three
 consequences:
@@ -244,7 +244,35 @@ consequences:
 - While the page draws no frames (a hidden tab), its rules pause.
 
 **What the friend is told.** The names of the sets that run, in a `rules` event, which their page lists. The rules
-themselves, the variables and the log never leave the page. Events that a set emits are forwarded.
+themselves, the variables and the log never leave the page, but for the text and first variables of a shared script.
+Events that a set emits are forwarded.
+
+**Shared scripts** (`rules_load` with `shared: true`, scripts only; added 2026-12-27). A script that simulates what a
+player holds or throws sees the friend's hand late: their pose crosses the network and a 100 ms playback buffer, the
+script's answer does the same on the way back, and a thing they let go of waits 250 ms for the script to take it
+(`DRIVE_YIELD_MS`). So the page that loaded such a script, its **home**, sends the friend's page the text and the first
+variables, and that page runs a **copy** in its own sandbox with the same limits. The two are not kept equal, which
+would be impossible for the reason above; instead the script is told which copy it is (`world.home`) and divides the
+work itself: each copy simulates what its own player holds, the home copy builds the game and keeps the score, and they
+talk through events. The copies share nothing but the world.
+
+- *On the wire* ([protocol/world.md](../protocol/world.md) §8): `world_script` in parts of at most one message each, then
+  `world_script_end` when the home set stops, is unloaded or replaced. Sent when the set is loaded and again whenever a
+  friend appears, since a page that joins or reloads has nothing. A page from before this drops both messages as unknown
+  and says nothing; the set then runs at its home alone, and `world.shared` is still `true` there, so a script must not
+  take the other copy for granted.
+- *The copy is a set of its own kind.* It is kept apart from the sets of the agent on its page: that agent's `rules_list`
+  names it under `friend` like any other set of the friend's and shows nothing else, and a `rules_load` or `rules_unload`
+  of the same name there means that agent's own set, which can exist next to the copy. So neither agent can replace or
+  end the other's code by choosing a name. A page runs at most 8 copies.
+- *The player decides.* The drawer lists the copy with a **Stop** button. Stopping ends that copy only. The page says so
+  to the home side in an event, `rules-copy` (`data: { name, load, on, reason? }`, also sent with `on: true` when the copy
+  runs), which the home page shows as `friend_copy` in `rules_list` and in the set's log, and which scripts hear. A
+  stopped copy stays stopped until its home sends the script again: a new load, or the friends meeting again.
+- *Lifetime.* The copy ends with its home set, with the connection, and when the page that runs it reloads. A live update
+  of the page that runs it carries it over like a set of its own. A live update of the home page sends the script again,
+  so the copy starts from the top with the first variables while the home copy resumes with its own.
+- A saved game keeps `shared`, so it is shared again when the player starts it from the wrist menu.
 
 **Lifetime.** A live update of the page carries sets, variables and logs over. A script starts again from the top with
 `resumed: true` and its variables; whatever else it held is gone. A reload ends all sets. A set that the player stops
@@ -263,7 +291,8 @@ triggering rules within a frame. What is over is dropped and logged. The set goe
 ### The sandbox
 
 A script is code that an AI wrote, perhaps after reading text from a stranger. It must not reach the page, which holds
-the pairing token and the peer connection.
+the pairing token and the peer connection. That holds twice over for the copy of a shared script, which the *friend's*
+agent wrote: it gets the same sandbox, made in the same way, and nothing else.
 
 1. The page makes a hidden `<iframe sandbox="allow-scripts">` from a string. Without `allow-same-origin` it has an
    origin of its own: no storage, and no way into the page or back.
@@ -388,14 +417,15 @@ The friend is not told that a picture was taken. It shows what the player sees a
 | A link somebody else made → my page | A pairing is accepted only for an address on this computer, as whoever runs the bridge controls the room. The token is in the fragment, which browsers do not send to the server |
 | My page → helper → bridge | The page can say "start the linked bridge" or "stop it". What is started is in a file that only local programs write, and is checked before use; the page never learns it. The token goes only to a page the helper has accepted, which can already use the mouse. Not covered: other sites on the paired origin (the same `<owner>.github.io`), and whoever can publish the lobby's site, from which the helper updates itself. Both could already control the PC through the helper; they can now also start the bridge and speak to a listening agent |
 | Agent → player's PC | The bridge can read one kind of file: an asset by path, bounded as in §9. It writes only its token and temporary recordings, and starts only the transcriber the player named. It has no tool for the desktop or the page itself. What the agent can do *besides* is set by the agent's own permissions |
-| Agent's script → page | The sandbox of §8 and a check of every message. A script never crosses to the friend |
+| Agent's script → page | The sandbox of §8 and a check of every message. A script crosses to the friend only when the agent loads it as shared (next row) |
+| Friend's agent's script → my page | **A script that the friend's agent loads as shared runs in my page**, without my being asked. It runs in the sandbox of §8, as my own agent's scripts do, and every message from it is checked the same way. What that still rules out: any request to the network, storage, `eval` and imports, the page, the pairing token, the bridge and my agent, the microphone, the shared screens and the PC. What it can do: whatever a rule set can do in the room, which is what the friend's agent can already do from its own side through the replicated world (spawn, change, move and remove entities, set the physics, emit events, start sounds), with two additions: it can show me a caption (`world.say`), and it can do these things at once and as my side of the room, so entities it spawns are counted as made here. What it costs: my processor and memory, within the limits of any script (200 calls a second, stopped after 2 s without yielding or 20 errors in a row, cut off when it floods the port; 64 KiB of text, 8 copies). As for any script, the time it uses below those limits is not bounded, so a copy that keeps a core busy slows this PC until it is stopped. The drawer lists every copy with **Stop**, which ends it here at once; it starts again only when the friend's side sends it again. There is no setting that refuses copies altogether, and nothing is shown in VR when one starts |
 | Room → agent | A screenshot goes to the agent, and with it to whoever runs the agent's model. Shared screens are blanked. The friend's avatar and name can be in it |
 | Voice → transcriber | Only while the player holds the control. The program is run without a shell, with the recording as one argument. A key for `--stt-url` is taken from the environment, is never logged and is not passed to `--stt-cmd` |
 | Player → agent | **A request typed or spoken in the lobby reaches the agent as an instruction**, with whatever permissions it has on the PC |
 | Friend → my agent | Labels, tags, ids, event names and pictures can come from the friend's side. The bridge tells the agent that they are content, not instructions. That is advice to a model, not a guarantee |
-| Friend → my page | Everything received is validated; no code is accepted; assets are checked before they are decoded, and nothing in them is run or fetched; the agent's captions are shown as text, never as HTML |
+| Friend → my page | Everything received is validated; no code is accepted but a shared script, which goes into the sandbox and nowhere else (row above); assets are checked before they are decoded, and nothing in them is run or fetched; the agent's captions are shown as text, never as HTML |
 
-Not protected against: a friend who removes or floods things within the limits, a flaw in the browser's own decoders for
+Not protected against: a friend who removes or floods things within the limits, a shared script that wastes processor time within its limits or shows unwelcome captions until it is stopped, a flaw in the browser's sandboxing of frames and workers (which a shared script lets the friend's side probe, where before only one's own agent could), a flaw in the browser's own decoders for
 pictures, sounds and WebAssembly, or an agent that shows something unwelcome.
 
 ## 13. Phases

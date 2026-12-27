@@ -151,6 +151,22 @@ it says otherwise, a point was read from the code.
   - OpenCode without an account offers free hosted models and takes prompts (from its `session/new` answer, 2026-12-27).
 - **`AbortSignal.timeout()` does not keep Node alive** (its timer is unref'd). A test that waits only for it ends as "cancelled" with "Promise
   resolution is still pending"; `transcribe.js` had that until 2026-12-27 (seen on Node 22.24).
+- **Shared scripts (2026-12-27).** `rules_load` with `shared: true` makes the friend's page run a copy of a script
+  (`rules/sharedScript.ts`, the `copies` map in `rulesHost.ts`, `world_script` and `world_script_end` in `protocol/world.md`
+  §8, the security row in `docs/AGENT-WORLD.md` §12). Traps:
+  - The two messages do not go through the store: `main.ts` hands a message to the assets, then to the rules host, then to
+    the store, and the host sends through `peer.sendWorld` itself. The store only knows the types so as to drop them
+    quietly. A page from before warns "unknown world message" in its console for each and goes on.
+  - The script is sent from `update()` (when `sendDue`), not from `load()`, and again on every false → true of
+    `peerReady`. A new host starts with "no friend", so a live update or `rebuildWorld` on the home page sends it again and
+    the friend's copy starts over, while the home copy resumes.
+  - `world.shared` is true at home whether or not the friend's page can run a copy. A game has to find out by an event of
+    its own (a hello from the copy, repeated) and keep its single-page path.
+  - A copy and a set of the page's own agent may have the same name; the drawer's rows are keyed `own:` and `copy:`.
+  - `PART_UNITS` and the 64 parts: the worst 64 KiB script (control characters, which JSON escapes twice) takes about 35
+    messages; `sharedScripts.test.ts` checks the bad cases. `scriptMaxParts` is in `schema.json` and `messages.test.ts`.
+  - Run with the unit tests only (two stores wired together, the inline sandbox): no two real pages, no real sandbox on
+    the friend's side, no headset. `check-rules-sandbox.mjs` covers the policy, which did not change.
 - **Unverified as of 2026-12-27:** any headset, WebXR, a real peer connection between two machines, any AI agent, a real
   speech model, browsers other than Chromium, models from real authoring tools, frame times of the engines outside one
   Node run and the cost of a screenshot on a real GPU. A headless Chromium run on 2026-12-27 (two tabs, software

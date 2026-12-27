@@ -484,6 +484,15 @@ test('rule sets go through as they are, over MCP and plain HTTP, and what is wro
   assert.equal((await call(client, 'rules_unload', { name: 'game' })).isError, false);
   assert.equal((await call(client, 'rules_load', { name: 'game', rules: [{ when: { evnt: 'x' }, do: [] }] })).isError, true);
 
+  // `shared` is the page's to judge: it goes through with a script and with a table, and must be true or false.
+  const shared = { name: 'game', script: 'world.log(world.home)', shared: true };
+  await call(client, 'rules_load', shared);
+  assert.deepEqual(page.frames.at(-1).args, shared);
+  assert.equal((await call(client, 'rules_load', { name: 'game', script: 'x', shared: 'yes' })).isError, true);
+  assert.deepEqual(page.frames.at(-1).args, shared);
+  await api('rules_load', { body: { ...args, shared: true } });
+  assert.deepEqual(page.frames.at(-1).args, { ...args, shared: true });
+
   // A script of the full 64 KiB fits, also when JSON makes two characters of each of its own.
   const long = await api('rules_load', { body: { name: 'game', script: '\n'.repeat(65_536) } });
   assert.equal(long.status, 400);

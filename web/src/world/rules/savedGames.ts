@@ -39,6 +39,8 @@ interface SavedGame {
   tag?: string;
   rules?: unknown;
   script?: string;
+  /** The script is loaded as shared, so that the friend's page runs a copy. */
+  shared?: boolean;
   vars?: Record<string, Scalar>;
   assets: SavedAsset[];
 }
@@ -158,6 +160,7 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
     if (tag !== undefined) game.tag = tag;
     if (typeof args.script === 'string') game.script = args.script;
     else game.rules = args.rules;
+    if (args.shared === true) game.shared = true;
     if (typeof args.vars === 'object' && args.vars !== null) game.vars = args.vars as Record<string, Scalar>;
     return game;
   };
@@ -167,6 +170,7 @@ export function createSavedGames(opts: SavedGamesOptions): SavedGames {
     const args: RulesLoadArgs = { name: game.name };
     if (game.script !== undefined) args.script = game.script;
     else args.rules = game.rules;
+    if (game.shared === true) args.shared = true;
     if (game.vars) args.vars = game.vars;
     await opts.rules().load(args);
   };

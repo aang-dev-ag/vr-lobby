@@ -255,6 +255,37 @@ describe('assets', () => {
   });
 });
 
+describe('shared scripts', () => {
+  const part = { type: 'world_script', name: 'game', load: 7, part: 1, parts: 2, text: 'x' };
+
+  it('have messages of their own', () => {
+    expect(parseWorldMessage({ ...part, extra: 1 })).toEqual(part);
+    expect(parseWorldMessage({ ...part, part: 0, parts: 1, text: '' })).toEqual({ ...part, part: 0, parts: 1, text: '' });
+    expect(parseWorldMessage({ type: 'world_script_end', name: 'game', load: 7 })).toEqual({ type: 'world_script_end', name: 'game' });
+    expect(parseWorldMessage({ ...part, part: types.WORLD_SCRIPT_MAX_PARTS - 1, parts: types.WORLD_SCRIPT_MAX_PARTS })).toBeTruthy();
+  });
+
+  it.each([
+    { name: 'Game' },
+    { load: 0 },
+    { load: 1.5 },
+    { part: 2 },
+    { part: -1 },
+    { parts: 0 },
+    { parts: types.WORLD_SCRIPT_MAX_PARTS + 1 },
+    { text: undefined },
+    { text: ['x'] },
+    { text: 'x'.repeat(types.WORLD_MAX_MESSAGE_BYTES) },
+  ])('refuses a part with %j', (bad) => {
+    expect(isWorldMessage({ ...part, ...bad })).toBe(false);
+  });
+
+  it('refuses an end without a name', () => {
+    expect(isWorldMessage({ type: 'world_script_end' })).toBe(false);
+    expect(isWorldMessage({ type: 'world_script_end', name: 'a b' })).toBe(false);
+  });
+});
+
 describe('protocol/schema.json', () => {
   it('carries the same world constants', () => {
     expect(schema['x-constants'].world).toEqual({
@@ -272,6 +303,7 @@ describe('protocol/schema.json', () => {
       stateMaxPacketBytes: WORLD_STATE_MAX_PACKET_BYTES,
       stateMaxHz: types.WORLD_STATE_HZ,
       maxRevJump: types.WORLD_MAX_REV_JUMP,
+      scriptMaxParts: types.WORLD_SCRIPT_MAX_PARTS,
       assets: {
         maxBytes: types.WORLD_MAX_ASSET_BYTES,
         maxCount: types.WORLD_MAX_ASSETS,
@@ -308,6 +340,9 @@ describe('protocol/schema.json', () => {
     });
     expect(d.WorldPhysics.properties.gravity.items.maximum).toBe(types.WORLD_MAX_GRAVITY);
     expect(d.WorldAssetHash.pattern).toBe(types.WORLD_ASSET_PATTERN.source);
+    expect(d.WorldMsgScript.properties.parts.maximum).toBe(types.WORLD_SCRIPT_MAX_PARTS);
+    expect(d.WorldMsgScript.properties.part.maximum).toBe(types.WORLD_SCRIPT_MAX_PARTS - 1);
+    expect(d.WorldMsgScript.properties.load.maximum).toBe(types.WORLD_MAX_REV);
     expect(d.WorldMsgAssetMeta.properties.size.maximum).toBe(types.WORLD_MAX_ASSET_BYTES);
     expect(d.WorldMsgAssetMeta.properties.mime.enum).toEqual(Object.keys(types.WORLD_ASSET_TYPES));
     expect(d.WorldModel.properties.scale).toMatchObject({
