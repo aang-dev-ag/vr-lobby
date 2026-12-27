@@ -1,0 +1,21 @@
+[package]
+name = "vr-lobby-daemon"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Background networking, spatial voice, and PipeWire per-game voice handoff daemon for Steam Frame"
+
+[[bin]]
+name = "vr-lobby-daemon"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+env_logger.workspace = true
+log.workspace = true
+tokio.workspace = true
+vr-lobby-avatar = { path = "../avatar" }
+vr-lobby-net = { path = "../net" }
+vr-lobby-proto = { path = "../proto", features = ["async-ipc"] }
+vr-lobby-voice = { path = "../voice" }

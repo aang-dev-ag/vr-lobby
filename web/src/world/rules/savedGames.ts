@@ -1,0 +1,220 @@
+/**
+ * Saved games: rule sets an agent asked this page to keep, so that the player can start and stop
+ * them from the wrist menu without the agent. Kept in this browser's storage with the pictures,
+ * models and sounds they need; nothing of it goes to the friend but what a running set does.
+ *
+ * Free of the DOM: storage, the rules host, the store and the assets are handed in.
+ */
+import { WorldError, type WorldEntity } from '../types.ts';
+import type { RuleSetInfo, RulesHost, RulesLoadArgs, Scalar } from './types.ts';
+
+/** As many as the wrist menu has room for. */
+export const SAVED_GAMES_MAX = 6;
+export const SAVED_GAME_TITLE_CHARS = 28;
+export const SAVED_GAME_MAX_ASSETS = 64;
+/** Of all saved games together, as JSON text: storage of a page is small. */
+export const SAVED_GAMES_MAX_CHARS = 3_000_000;
+export const SAVED_GAMES_KEY = 'vr-lobby.saved-games.v1';
+
+const NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+const HASH = /^[0-9a-f]{64}$/;
+
+/** What `rules_load` takes under `save`. Everything is checked. */
+export interface SaveArgs {
+  title?: unknown;
+  /** Entities with this tag are the game's: they are removed when the player stops it. */
+  tag?: unknown;
+  /** Hashes of the assets the game's entities use; they must be in the room now. */
+  assets?: unknown;
+}
+
+interface SavedAsset {
+  mime: string;
+  data_b64: string;
+}
+
+interface SavedGame {
+  name: string;
+  title: string;
+  tag?: string;
+  rules?: unknown;
+  script?: string;
+  vars?: Record<string, Scalar>;
+  assets: SavedAsset[];
+}
+
+export interface SavedGameInfo {
+  name: string;
+  title: string;
+  /** Its rule set is loaded and running. */
+  running: boolean;
+}
+
+export interface SavedGamesOptions {
+  storage: Pick<Storage, 'getItem' | 'setItem'>;
+  /** The host of the moment: it is replaced by a live update. */
+  rules: () => Pick<RulesHost, 'load' | 'unload' | 'list'>;
+  store: { entities(): Iterable<WorldEntity>; remove(id: string): boolean };
+  assets: {
+    put(bytes: Uint8Array, declaredMime?: string): Promise<unknown>;
+    read(hash: string): Promise<Uint8Array | null>;
+    meta(hash: string): { mime: string } | null;
+  };
+  /** A caption for the player. */
+  say: (text: string) => void;
+  onChange?: () => void;
+}
+
+export interface SavedGames {
+  /** The agent's `rules_load`: loads the set, and keeps it if `save` is given and it loaded. */
+  load(args: RulesLoadArgs & { save?: unknown }): Promise<RuleSetInfo>;
+  /** False if no game of that name is saved. */
+  forget(name: string): boolean;
+  list(): SavedGameInfo[];
+  /** For the player: starts the game, or stops it and takes what it made out of the room. */
+  toggle(name: string): Promise<void>;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+function fromBase64(text: string): Uint8Array {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function isSavedGame(value: unknown): value is SavedGame {
+  if (typeof value !== 'object' || value === null) return false;
+  const game = value as Partial<SavedGame>;
+  return (
+    typeof game.name === 'string' &&
+    NAME.test(game.name) &&
+    typeof game.title === 'string' &&
+    Array.isArray(game.assets) &&
+    game.assets.every((a) => typeof a?.mime === 'string' && typeof a?.data_b64 === 'string') &&
+    (typeof game.script === 'string') !== (game.rules !== undefined)
+  );
+}
+
+export function createSavedGames(opts: SavedGamesOptions): SavedGames {
+  let games: SavedGame[] = [];
+  try {
+    const stored: unknown = JSON.parse(opts.storage.getItem(SAVED_GAMES_KEY) ?? '[]');
+    if (Array.isArray(stored)) games = stored.filter(isSavedGame).slice(0, SAVED_GAMES_MAX);
+  } catch {
+    // Unreadable or unavailable storage: start with none.
+  }
+  /** Names of games being started or stopped: a second press waits for the first. */
+  const busy = new Set<string>();
+
+  const write = (next: SavedGame[]): void => {
+    const text = JSON.stringify(next);
+    if (text.length > SAVED_GAMES_MAX_CHARS) {
+      throw new WorldError('limit', `saved games may take ${SAVED_GAMES_MAX_CHARS} characters together; this would be ${text.length}. Save fewer or smaller assets, or forget a game`);
+    }
+    try {
+      opts.storage.setItem(SAVED_GAMES_KEY, text);
+    } catch {
+      throw new WorldError('unavailable', 'this browser did not let the page store the game (storage is full or switched off)');
+    }
+    games = next;
+    opts.onChange?.();
+  };
+
+  const running = (name: string): boolean => opts.rules().list().some((set) => set.name === name && set.state === 'running');
+
+  /** Checks `save` and collects the assets. Nothing is stored yet. */
+  const prepare = async (args: RulesLoadArgs, save: unknown): Promise<SavedGame> => {
+    if (typeof save !== 'object' || save === null || Array.isArray(save)) {
+      throw new WorldError('invalid', 'save must be an object such as {"title":"Ring toss","tag":"ringtoss"}');
+    }
+    const { title, tag, assets = [] } = save as SaveArgs;
+    const name = String(args.name);
+    if (typeof title !== 'string' || title.trim() === '' || title.length > SAVED_GAME_TITLE_CHARS) {
+      throw new WorldError('invalid', `save.title must be text of 1 to ${SAVED_GAME_TITLE_CHARS} characters: it is what the player reads on the wrist menu`);
+    }
+    if (tag !== undefined && (typeof tag !== 'string' || !NAME.test(tag))) {
+      throw new WorldError('invalid', 'save.tag must be a tag such as "ringtoss": lower-case letters, digits, - and _');
+    }
+    if (!Array.isArray(assets) || assets.length > SAVED_GAME_MAX_ASSETS || !assets.every((h) => typeof h === 'string' && HASH.test(h))) {
+      throw new WorldError('invalid', `save.assets must be a list of at most ${SAVED_GAME_MAX_ASSETS} hashes from world_upload_asset`);
+    }
+    if (!games.some((g) => g.name === name) && games.length >= SAVED_GAMES_MAX) {
+      throw new WorldError('limit', `${SAVED_GAMES_MAX} games are saved already, the most there is room for: forget one with rules_unload and "forget": true`);
+    }
+    const kept: SavedAsset[] = [];
+    for (const hash of new Set(assets as string[])) {
+      const bytes = await opts.assets.read(hash);
+      const mime = opts.assets.meta(hash)?.mime;
+      if (!bytes || !mime) throw new WorldError('not_found', `save.assets: the room does not have ${hash}; upload it again with world_upload_asset`);
+      kept.push({ mime, data_b64: toBase64(bytes) });
+    }
+    const game: SavedGame = { name, title: title.trim(), assets: kept };
+    if (tag !== undefined) game.tag = tag;
+    if (typeof args.script === 'string') game.script = args.script;
+    else game.rules = args.rules;
+    if (typeof args.vars === 'object' && args.vars !== null) game.vars = args.vars as Record<string, Scalar>;
+    return game;
+  };
+
+  const start = async (game: SavedGame): Promise<void> => {
+    for (const asset of game.assets) await opts.assets.put(fromBase64(asset.data_b64), asset.mime);
+    const args: RulesLoadArgs = { name: game.name };
+    if (game.script !== undefined) args.script = game.script;
+    else args.rules = game.rules;
+    if (game.vars) args.vars = game.vars;
+    await opts.rules().load(args);
+  };
+
+  const stop = (game: SavedGame): void => {
+    opts.rules().unload(game.name);
+    const { tag } = game;
+    if (!tag) return;
+    const ids = [...opts.store.entities()].filter((e) => e.tags?.includes(tag)).map((e) => e.id);
+    for (const id of ids) opts.store.remove(id);
+  };
+
+  return {
+    async load(args) {
+      const { save, ...plain } = args;
+      // Checked before the set is loaded: a refused save must not leave the game half done.
+      const game = save === undefined ? null : await prepare(plain, save);
+      const info = await opts.rules().load(plain);
+      if (game) write([...games.filter((g) => g.name !== game.name), game]);
+      return info;
+    },
+
+    forget(name) {
+      if (!games.some((g) => g.name === name)) return false;
+      write(games.filter((g) => g.name !== name));
+      return true;
+    },
+
+    list: () => games.map((g) => ({ name: g.name, title: g.title, running: running(g.name) })),
+
+    async toggle(name) {
+      const game = games.find((g) => g.name === name);
+      if (!game || busy.has(name)) return;
+      busy.add(name);
+      try {
+        if (running(name)) {
+          stop(game);
+          opts.say(`${game.title} is put away.`);
+        } else {
+          opts.say(`Setting up ${game.title}.`);
+          await start(game);
+        }
+      } catch (err) {
+        opts.say(`${game.title} could not start: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        busy.delete(name);
+        opts.onChange?.();
+      }
+    },
+  };
+}

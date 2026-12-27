@@ -1,0 +1,38 @@
+[package]
+name = "moonlight-common-proto"
+edition = "2024"
+version = "0.1.0"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+moonlight-common-internal = { git = "https://github.com/MrCreativ3001/moonlight-common-rust", rev = "985997ced6c057b5a6ebfd9b1e25c98a25316a25", default-features = false }
+moonlight-common-types = { git = "https://github.com/MrCreativ3001/moonlight-common-rust", rev = "985997ced6c057b5a6ebfd9b1e25c98a25316a25", default-features = false }
+moonlight-common-crypto = { git = "https://github.com/MrCreativ3001/moonlight-common-rust", rev = "985997ced6c057b5a6ebfd9b1e25c98a25316a25", default-features = false }
+
+thiserror = "2"
+tracing = "0.1"
+
+bitflags = "2.9"
+uuid = { version = "1", features = ["v4"] }
+bytes = "1"
+
+smallvec = "1"
+hex = "0.4"
+pem = "4"
+
+# Http
+http = { version = "1.6.0", default-features = false, features = ["std"] }
+httparse = { version = "1.10.1", default-features = false, features = ["std"] }
+
+# Stream
+sans-io-time = "0.2.0"
+fec-rs = { version = "0.1.0", features = ["parallel"] }
+rusty_enet = "0.4.0"
+
+[dev-dependencies]
+moonlight-common-rustcrypto = { git = "https://github.com/MrCreativ3001/moonlight-common-rust", rev = "985997ced6c057b5a6ebfd9b1e25c98a25316a25", default-features = false }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[lints.clippy]
+too_many_arguments = "allow"
+needless_range_loop = "allow"

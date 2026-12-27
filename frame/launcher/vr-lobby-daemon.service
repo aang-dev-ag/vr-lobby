@@ -1,0 +1,17 @@
+[Unit]
+Description=VR Lobby persistent P2P networking, spatial voice, and PipeWire handoff daemon
+After=pipewire-pulse.service wireplumber.service network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/mkdir -p %h/.local/state/vr-lobby
+ExecStart=%h/Applications/vr-lobby/vr-lobby-daemon-run.sh
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGINT
+TimeoutStopSec=5
+StandardOutput=append:%h/.local/state/vr-lobby/daemon.log
+StandardError=append:%h/.local/state/vr-lobby/daemon.log
+
+[Install]
+WantedBy=default.target

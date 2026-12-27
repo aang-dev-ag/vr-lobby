@@ -4,7 +4,7 @@
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::os::fd::{FromRawFd, OwnedFd};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 
 const XCB_ATOM_CARDINAL: u32 = 6;
 const XCB_ATOM_ANY: u32 = 0;
@@ -309,26 +309,31 @@ impl X11Dri3 {
             slice
         };
 
+        let mut targeted_fallback = None;
         let mut fallback = None;
         for win in children {
+            let target_bytes = self.get_property_bytes(win, target_atom, XCB_ATOM_CARDINAL);
             if let Some(handle) = overlay_handle {
-                let bytes = self.get_property_bytes(win, target_atom, XCB_ATOM_CARDINAL);
-                if bytes.len() >= 8 {
-                    let lo = u32::from_ne_bytes(bytes[0..4].try_into().unwrap());
-                    let hi = u32::from_ne_bytes(bytes[4..8].try_into().unwrap());
+                if target_bytes.len() >= 8 {
+                    let lo = u32::from_ne_bytes(target_bytes[0..4].try_into().unwrap());
+                    let hi = u32::from_ne_bytes(target_bytes[4..8].try_into().unwrap());
                     if lo == (handle as u32) && hi == ((handle >> 32) as u32) {
                         log::info!("matched Steam UI window {win:#x} via STEAM_GAMESCOPE_VROVERLAY_TARGET=({lo}, {hi})");
                         return Ok(win);
                     }
                 }
             }
-            if fallback.is_none() {
+            if targeted_fallback.is_none() || fallback.is_none() {
                 let name_bytes = self.get_property_bytes(win, name_atom, XCB_ATOM_ANY);
                 if let Ok(name) = std::str::from_utf8(&name_bytes) {
                     if name.trim_end_matches('\0') == "SteamVR" {
                         if let Some((w, h)) = self.get_geometry(win) {
                             if w >= 640 && h >= 360 {
-                                fallback = Some(win);
+                                if target_bytes.len() >= 8 && targeted_fallback.is_none() {
+                                    targeted_fallback = Some(win);
+                                } else if fallback.is_none() {
+                                    fallback = Some(win);
+                                }
                             }
                         }
                     }
@@ -336,7 +341,15 @@ impl X11Dri3 {
             }
         }
 
-        fallback.context("could not find Steam UI window on X11 display")
+        if let Some(win) = targeted_fallback {
+            log::info!("matched Steam UI window {win:#x} via _NET_WM_NAME=\"SteamVR\" + STEAM_GAMESCOPE_VROVERLAY_TARGET");
+            return Ok(win);
+        }
+        if let Some(win) = fallback {
+            log::info!("matched Steam UI window {win:#x} via _NET_WM_NAME=\"SteamVR\" fallback");
+            return Ok(win);
+        }
+        bail!("could not find Steam UI window on X11 display")
     }
 
     pub fn grab_dmabuf(&self, win: u32) -> Result<Dri3Dmabuf> {

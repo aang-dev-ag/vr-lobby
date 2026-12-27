@@ -105,6 +105,20 @@ the mouse rested on an object shortly before, or you hold or point at one in VR,
 *"make this one bigger"* works. Its answer appears as a caption for a few seconds, on the page and in VR. Only you see
 the caption.
 
+**The conversation.** Above the request box is everything you asked and everything your agents answered, newest at the
+bottom. Next to each of your requests it says where it is: *waiting to be picked up*, *received by Agent 1*, or *not
+delivered*. In VR, turn the back of your hand towards your face and press **Conversation** on the wrist menu: it opens
+as a panel in front of you and stays there until you press **Hide conversation**. The lobby bridge keeps the latest 200
+lines until it is closed, so they are still there after you reload the page.
+
+**More than one agent.** Every agent session that joins the bridge is listed under **To**, next to the request box, as
+*Agent 1*, *Agent 2*, … in the order they joined, until it gives itself a better name (tell it: *"call yourself
+Builder in the lobby"*). After the name it says *listening* (it is waiting for you), *busy* (it is doing something) or
+*silent for a while* (nothing heard from it for a minute: it may be thinking, or it was closed). Choose one, and what you
+type and what you say goes to that agent alone. **Any agent** gives it to whichever is listening. In VR the wrist
+menu's **To: …** button steps through the same list. If the agent you chose leaves, the page says so and goes back to
+**Any agent**.
+
 Grabbable objects can be picked up and thrown by either of you: point and squeeze, or reach out and take them;
 with a mouse, drag.
 
@@ -343,7 +357,8 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `world_set_physics` | `set_physics` | `{"engine":"simple","gravity":[0,-9.81,0]}` |
 | `world_events` | `GET events` | `{}`, or `{"max":100}` |
 | `lobby_next_request` | `GET next_request` | `{}`, or `{"timeout_s":50}` |
-| `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Only your player sees it |
+| `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Only your player sees it, under your name, and can read it back later |
+| `lobby_set_name` | none | `{"name":"Builder"}`, at most 24 characters: what your player calls you |
 | `lobby_screenshot` | `screenshot` | `{}`, or `{"view":"overview","width":1024}`: [look at the room](#looking-at-the-room) |
 | `world_upload_asset` | `POST asset`, the file as the body | `{"path":"/home/me/chair.glb"}`: [bring in files](#models-pictures-and-sounds) |
 | `world_assets` | `GET assets`, or `asset_list` | `{}` |
@@ -419,7 +434,10 @@ again.
   ball" is likely a red one. If a request makes no sense or would remove much, ask with `lobby_say` first. Typed
   requests do not have the field.
 - `pointing_at` and `head` can be missing. The entity can be gone by the time you act.
-- If several agents are connected, each request goes to only one of them.
+- If several agents are connected, each request goes to only one of them: the one the player chose, or, when they
+  chose none, the one that has waited longest. Call `lobby_set_name` once, early, with a short name for what you do, so
+  that the player can pick you out of the list. The player sees whether you are listening, and that you received a
+  request, so answer each one with `lobby_say`, if only to say that you are working on it.
 
 ### Reading events
 
@@ -594,6 +612,16 @@ The answer, and each entry of `sets` in `rules_list`:
 **Lifetime.** A set runs on your player's page only; the friend sees what it does. It ends when that page is reloaded or
 closed, so load it again when an expected set is missing from `rules_list`. An update of the page itself carries sets and
 variables over. While the page is hidden, rules pause.
+
+**Saving a game for the player.** When the player asks to keep a game, load its set with `save`, for example
+`"save": { "title": "Ring toss", "tag": "ringtoss", "assets": ["<hash>"] }` next to `name` and `script`. The page then
+keeps the set in that browser (not on the friend's side), and the player's wrist menu gets a button in its **Custom games** drawer
+that starts and stops it without an agent, also after a reload. A saved game starts in an empty room, so the set has to
+build everything itself: spawn in the script, or in a rule on `start`. Give each of its entities the `tag`: stopping the
+game from the menu unloads the set and removes them. `assets` are the hashes its entities use; their files are stored with
+the game and put back before it starts. There is room for 6 games with titles of up to 28 characters and 3 million
+characters of storage together; saving under a name again replaces that game. `rules_list` gives them as `saved` (name,
+title, running), and `rules_unload` with `"forget": true` deletes one, loaded or not. Do either only when the player asks.
 
 **Limits per set:** 200 calls a second; more are dropped and logged. Rules that trigger each other through `emit` stop after
 8 rounds in a frame. There can be 8 sets; one that is no longer running makes room for a new one.

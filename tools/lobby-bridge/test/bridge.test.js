@@ -163,7 +163,7 @@ test('every tool is there, and each world tool sends its op', async () => {
   const { client } = await agent();
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [
-    'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'rules_list', 'rules_load', 'rules_unload', 'world_assets', 'world_clear',
+    'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'lobby_set_name', 'rules_list', 'rules_load', 'rules_unload', 'world_assets', 'world_clear',
     'world_events', 'world_get', 'world_play_sound', 'world_remove', 'world_set_physics', 'world_spawn', 'world_update',
     'world_upload_asset',
   ]);
@@ -180,7 +180,7 @@ test('every tool is there, and each world tool sends its op', async () => {
     ['clear', {}],
     ['get', {}],
     ['set_physics', { physics }],
-    ['say', { text: 'done' }],
+    ['say', { text: 'done', agent: { id: 'a1', name: 'Agent 1' } }],
   ]);
 });
 
@@ -269,12 +269,104 @@ test('world changes are buffered for world_events', async () => {
 
 test('the page is told how many agents are connected', async () => {
   const page = await fakePage(() => undefined);
-  assert.deepEqual(page.frames, [{ event: 'agents', count: 0 }]);
+  await until(() => page.frames.length === 2);
+  assert.deepEqual(page.frames, [{ event: 'agents', count: 0, agents: [] }, { event: 'chat_history', messages: [] }]);
   const a = await agent();
   await agent();
   await until(() => page.frames.at(-1).count === 2);
   await a.transport.terminateSession();
   await until(() => page.frames.at(-1).count === 1);
+});
+
+/** The latest list of agents a page was sent. @param {{ frames: any[] }} page */
+const agentsSeen = (page) => page.frames.filter((f) => f.event === 'agents').at(-1)?.agents ?? [];
+/** The conversation as a page would show it: later frames for a message replace earlier ones. @param {{ frames: any[] }} page */
+function chatSeen(page) {
+  const lines = new Map();
+  for (const f of page.frames) if (f.event === 'chat') lines.set(f.message.id, f.message);
+  return [...lines.values()].map(({ id, at_ms, ...rest }) => rest);
+}
+
+test('agents have ids and names, can rename themselves, and the page sees who is listening', async () => {
+  const page = await fakePage(() => undefined);
+  const [one, two] = [await agent(), await agent()];
+  await until(() => agentsSeen(page).length === 2 && agentsSeen(page).every((/** @type {any} */ a) => a.client));
+  assert.deepEqual(agentsSeen(page), [
+    { id: 'a1', name: 'Agent 1', client: 'test-agent', listening: false },
+    { id: 'a2', name: 'Agent 2', client: 'test-agent', listening: false },
+  ]);
+  assert.deepEqual(JSON.parse((await call(two.client, 'lobby_set_name', { name: ' Builder ' })).text), { id: 'a2', name: 'Builder' });
+  assert.equal((await call(two.client, 'lobby_set_name', { name: 'x'.repeat(25) })).isError, true);
+  const waiting = call(one.client, 'lobby_next_request', { timeout_s: 0.3 });
+  await until(() => agentsSeen(page)[0].listening);
+  assert.deepEqual(agentsSeen(page).map((/** @type {any} */ a) => [a.name, a.listening]), [['Agent 1', true], ['Builder', false]]);
+  await waiting;
+  await until(() => !agentsSeen(page)[0].listening);
+});
+
+test('a request addressed to an agent waits for that agent, also while another is listening', async () => {
+  const page = await fakePage(() => undefined);
+  const [one, two] = [await agent(), await agent()];
+  const other = call(one.client, 'lobby_next_request', { timeout_s: 0.3 }).then((r) => JSON.parse(r.text));
+  await until(() => agentsSeen(page)[0]?.listening);
+  page.send({ event: 'request', request: { text: 'for the second', peer_id: 0, at_ms: 7, to: 'a2' } });
+  page.send({ event: 'request', request: { text: 'for anyone', peer_id: 0, at_ms: 8 } });
+  assert.deepEqual((await other).request, { text: 'for anyone', peer_id: 0, at_ms: 8 });
+  assert.equal(JSON.parse((await call(one.client, 'lobby_next_request', { timeout_s: 0 })).text).request, null);
+  const got = JSON.parse((await call(two.client, 'lobby_next_request', { timeout_s: 1 })).text);
+  assert.deepEqual(got.request, { text: 'for the second', peer_id: 0, at_ms: 7 });
+});
+
+test('the conversation is kept: who was asked, who took it, what was said, and a later page gets all of it', async () => {
+  const page = await fakePage((op) => (op === 'say' ? { ok: true, result: {} } : undefined));
+  const [one, two] = [await agent(), await agent()];
+  await call(two.client, 'lobby_set_name', { name: 'Builder' });
+  page.send({ event: 'request', request: { text: 'a ball please', peer_id: 0, at_ms: 7, to: 'a2' } });
+  page.send({ event: 'request', request: { text: 'anyone there?', peer_id: 0, at_ms: 8 } });
+  await until(() => chatSeen(page).length === 2);
+  assert.deepEqual(chatSeen(page), [
+    { from: 'player', text: 'a ball please', agent: { id: 'a2', name: 'Builder' } },
+    { from: 'player', text: 'anyone there?' },
+  ]);
+  await call(one.client, 'lobby_next_request', { timeout_s: 1 });
+  await call(two.client, 'lobby_next_request', { timeout_s: 1 });
+  await call(two.client, 'lobby_say', { text: 'Here is your ball.' });
+  const all = [
+    { from: 'player', text: 'a ball please', agent: { id: 'a2', name: 'Builder' }, taken_by: { id: 'a2', name: 'Builder' } },
+    { from: 'player', text: 'anyone there?', taken_by: { id: 'a1', name: 'Agent 1' } },
+    { from: 'agent', text: 'Here is your ball.', agent: { id: 'a2', name: 'Builder' } },
+  ];
+  await until(() => chatSeen(page).length === 3);
+  assert.deepEqual(chatSeen(page), all);
+
+  const reloaded = await fakePage(() => undefined);
+  await until(() => reloaded.frames.length >= 2);
+  assert.equal(reloaded.frames[1].event, 'chat_history');
+  assert.deepEqual(reloaded.frames[1].messages.map((/** @type {any} */ { id, at_ms, ...rest }) => rest), all);
+  assert.deepEqual(reloaded.frames[1].messages.map((/** @type {any} */ m) => m.id), [1, 2, 3]);
+});
+
+test('a caption the page refused is not in the conversation', async () => {
+  const page = await fakePage(() => ({ ok: false, error: { code: 'invalid', message: 'no' } }));
+  const { client } = await agent();
+  assert.equal((await call(client, 'lobby_say', { text: 'hello' })).isError, true);
+  assert.deepEqual(chatSeen(page), []);
+});
+
+test('a request for an agent that has left is marked undelivered and reaches nobody', async () => {
+  const page = await fakePage(() => undefined);
+  const [leaving, staying] = [await agent(), await agent()];
+  page.send({ event: 'request', request: { text: 'queued for a1', peer_id: 0, at_ms: 1, to: 'a1' } });
+  await until(() => chatSeen(page).length === 1);
+  await leaving.transport.terminateSession();
+  await until(() => chatSeen(page)[0].undelivered === true);
+  page.send({ event: 'request', request: { text: 'too late for a1', peer_id: 0, at_ms: 2, to: 'a1' } });
+  await until(() => chatSeen(page).length === 2);
+  assert.deepEqual(chatSeen(page), [
+    { from: 'player', text: 'queued for a1', agent: { id: 'a1', name: 'Agent 1' }, undelivered: true },
+    { from: 'player', text: 'too late for a1', agent: { id: 'a1', name: 'an agent that has left' }, undelivered: true },
+  ]);
+  assert.equal(JSON.parse((await call(staying.client, 'lobby_next_request', { timeout_s: 0 })).text).request, null);
 });
 
 const configDir = mkdtempSync(join(tmpdir(), 'lobby-bridge-'));
@@ -306,8 +398,12 @@ test('--stdio: the program serves an agent on its pipes and a page on its port',
   assert.equal(url.port, String(port));
   const ws = new WebSocket(url, { origin: ORIGIN });
   const [first] = await once(ws, 'message');
-  assert.deepEqual(JSON.parse(first.toString()), { event: 'agents', count: 1 });
-  ws.on('message', (d) => ws.send(JSON.stringify({ id: JSON.parse(d.toString()).id, ok: true, result: { entities: [] } })));
+  const hello = JSON.parse(first.toString());
+  assert.deepEqual([hello.event, hello.count, hello.agents.map((/** @type {any} */ a) => a.id)], ['agents', 1, ['a1']]);
+  ws.on('message', (d) => {
+    const { id } = JSON.parse(d.toString());
+    if (id !== undefined) ws.send(JSON.stringify({ id, ok: true, result: { entities: [] } }));
+  });
   assert.equal((await call(client, 'world_get')).text, '{"entities":[]}');
   assert.deepEqual(errors, []);
   assert.equal(stderr.includes('undefined'), false);
@@ -342,6 +438,11 @@ test('plain HTTP: an op reaches the page and its reply comes back', async () => 
   page.send({ event: 'world', change: { kind: 'reset', source: 'local' } });
   const asked = await api('next_request?timeout_s=2', { method: 'GET' });
   assert.equal(asked.json.result.request.text, 'a ball please');
+  // The API's callers are one agent, "Script": it can be addressed, and what it says is under that name.
+  await until(() => agentsSeen(page).length === 1);
+  assert.deepEqual(agentsSeen(page), [{ id: 'api', name: 'Script', listening: false }]);
+  page.send({ event: 'request', request: { text: 'script only', peer_id: 0, at_ms: 2, to: 'api' } });
+  assert.equal((await api('next_request?timeout_s=2', { method: 'GET' })).json.result.request.text, 'script only');
   assert.deepEqual((await api('events', { method: 'GET' })).json.result, { events: [{ kind: 'reset', source: 'local' }], dropped: 0, remaining: 0 });
 });
 

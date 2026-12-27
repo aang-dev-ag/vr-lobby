@@ -9,6 +9,16 @@ import {
 } from '../scene/captureTypes';
 import type { Transcript } from './agentTalk';
 import {
+  mergeChat,
+  readAgentRef,
+  readAgents,
+  readChatHistory,
+  readChatMessage,
+  type AgentInfo,
+  type AgentRef,
+  type ChatMessage,
+} from './agentChat';
+import {
   WorldError,
   type EntityPatch,
   type EntitySpec,
@@ -18,6 +28,7 @@ import {
   type WorldEvent,
   type WorldStore,
 } from './types';
+import type { SavedGameInfo } from './rules/savedGames';
 import type { RuleSetInfo, RulesHost, RulesLoadArgs } from './rules/types';
 
 /**
@@ -50,7 +61,8 @@ export interface PageOps {
   clear: { args: Record<string, never>; result: { removed: number } };
   get: { args: Record<string, never>; result: RoomView };
   set_physics: { args: { physics: unknown }; result: { physics: PhysicsConfig } };
-  say: { args: { text: string }; result: Record<string, never> };
+  /** `agent`: who says it. */
+  say: { args: { text: string; agent?: AgentRef }; result: Record<string, never> };
   // Assets: carried out by `asyncOps`, which main.ts fills from assets/assetOps.ts.
   asset_put: { args: { mime?: string; data_b64: string }; result: AssetInfo };
   asset_list: { args: Record<string, never>; result: AssetListing };
@@ -59,9 +71,11 @@ export interface PageOps {
   screenshot: { args: { view?: CaptureView; width?: number }; result: Screenshot };
   // Rule sets (world/rules/).
   /** Answers once a script runs, or has failed to. */
-  rules_load: { args: { name: string; rules?: unknown; script?: string; vars?: unknown }; result: RuleSetInfo };
-  rules_unload: { args: { name: string }; result: { unloaded: string } };
-  rules_list: { args: Record<string, never>; result: { sets: RuleSetInfo[]; friend: string[] } };
+  /** With `save` the set is also kept in this browser as a game the player can start from the wrist menu. */
+  rules_load: { args: { name: string; rules?: unknown; script?: string; vars?: unknown; save?: unknown }; result: RuleSetInfo };
+  /** With `forget` the saved game of that name goes too; it need not be loaded then. */
+  rules_unload: { args: { name: string; forget?: boolean }; result: { unloaded: string } };
+  rules_list: { args: Record<string, never>; result: { sets: RuleSetInfo[]; friend: string[]; saved?: SavedGameInfo[] } };
 }
 
 export interface Screenshot {
@@ -80,10 +94,15 @@ export interface RoomView {
   players: unknown;
 }
 
-/** Bridge → page. `agents` is always the first frame after connecting. */
+/**
+ * Bridge → page. `agents` is always the first frame after connecting, `chat_history` the second. A
+ * `chat` is a new message, or one that changed (same `id`).
+ */
 export type BridgeMessage =
   | { id: number; op: keyof PageOps; args: Record<string, unknown> }
-  | { event: 'agents'; count: number }
+  | { event: 'agents'; count: number; agents?: AgentInfo[] }
+  | { event: 'chat_history'; messages: ChatMessage[] }
+  | { event: 'chat'; message: ChatMessage }
   | ({ event: 'transcript' } & Transcript);
 
 /** `code`: a `WorldError` code, `unknown_op` or `internal`. */
@@ -113,12 +132,12 @@ export type WorldNotice = { source: 'agent' | 'local' | 'friend' } & (
   | { kind: 'event'; event: WorldEvent }
 );
 
-/** Page → bridge. */
+/** Page → bridge. `to`: the `id` of the one agent a request is for; without it, any agent may take it. */
 export type PageMessage =
   | { id: number; ok: true; result: unknown }
   | { id: number; ok: false; error: OpError }
-  | { event: 'request'; request: PlayerRequest }
-  | ({ event: 'speech'; audio_b64: string } & Omit<PlayerRequest, 'text' | 'spoken'>)
+  | { event: 'request'; request: PlayerRequest & { to?: string } }
+  | ({ event: 'speech'; audio_b64: string; to?: string } & Omit<PlayerRequest, 'text' | 'spoken'>)
   | { event: 'world'; change: WorldNotice };
 
 // --- Client.
@@ -146,9 +165,13 @@ export interface AgentLinkOptions {
   getPlayers: () => unknown;
   /** Names of the physics engines this page can run. */
   listEngines: () => string[];
-  /** The agent has something to tell the player (≤ MAX_SAY_CHARS). Show it as text, never as HTML. */
-  onSay: (text: string) => void;
+  /** An agent has something to tell the player (≤ MAX_SAY_CHARS). Show it as text, never as HTML. */
+  onSay: (text: string, agent?: AgentRef) => void;
   onStatus: (state: AgentLinkState, agents: number) => void;
+  /** The list of agents changed, or what one of them is doing. */
+  onAgents?: (agents: readonly AgentInfo[]) => void;
+  /** The conversation changed. Show it as text, never as HTML. */
+  onChat?: (chat: readonly ChatMessage[]) => void;
   /** Ops that live elsewhere or take a while, by name. A rejection becomes the op's error. */
   asyncOps?: Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
   /** Throws a `WorldError` when a spec or patch refers to an asset the room does not have. */
@@ -158,12 +181,18 @@ export interface AgentLinkOptions {
   /** What the bridge made of the last `sendSpeech`. */
   onTranscript?: (result: Transcript) => void;
   /** Rule sets; without it the page does not know their ops. */
-  rules?: Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'>;
+  rules?: Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'> & {
+    /** Saved games (world/rules/savedGames.ts); without these the page keeps none. */
+    forget?: (name: string) => boolean;
+    saved?: () => SavedGameInfo[];
+  };
   /** For tests. */
   WebSocket?: new (url: string) => AgentSocket;
 }
 
 export interface RequestContext {
+  /** Id of the one agent this is for. */
+  to?: string;
   pointing_at?: string;
   head?: { pos: Vec3Tuple; rot: QuatTuple };
 }
@@ -172,6 +201,10 @@ export interface AgentLink {
   readonly state: AgentLinkState;
   /** Agent sessions connected to the bridge; 0 unless `connected`. */
   readonly agents: number;
+  /** Who they are; empty unless `connected`, and with a bridge that does not name them. */
+  readonly agentList: readonly AgentInfo[];
+  /** The conversation so far, oldest first. Kept by the bridge; what was last seen stays here while it is away. */
+  readonly chat: readonly ChatMessage[];
   connect(url: string, token: string): void;
   disconnect(): void;
   /**
@@ -213,13 +246,19 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   /** An op is being carried out: store changes made now are the agent's. */
   let inOp = false;
-  let waiting: PlayerRequest[] = [];
+  let waiting: Array<PlayerRequest & { to?: string }> = [];
+  let agentList: AgentInfo[] = [];
+  let chat: ChatMessage[] = [];
 
-  const setStatus = (next: AgentLinkState, count = 0): void => {
-    if (next === state && count === agents) return;
+  const setStatus = (next: AgentLinkState, count = 0, list: AgentInfo[] = []): void => {
+    const changed = next !== state || count !== agents;
+    const listChanged = JSON.stringify(list) !== JSON.stringify(agentList);
+    // All three before either callback: what one of them reads has to fit together.
     state = next;
     agents = count;
-    opts.onStatus(state, agents);
+    if (listChanged) agentList = list;
+    if (changed) opts.onStatus(state, agents);
+    if (listChanged) opts.onAgents?.(agentList);
   };
 
   const send = (msg: PageMessage): void => {
@@ -231,10 +270,11 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     const { rules } = opts;
     if (!rules) return undefined;
     if (op === 'rules_load') return rules.load(args as RulesLoadArgs);
-    if (op === 'rules_list') return { sets: rules.list(), friend: rules.friendSets() };
+    if (op === 'rules_list') return { sets: rules.list(), friend: rules.friendSets(), ...(rules.saved ? { saved: rules.saved() } : {}) };
     if (op !== 'rules_unload') return undefined;
     const name = String(args.name);
-    if (!rules.unload(name)) throw new WorldError('not_found', `there is no rule set "${name}"; rules_list names them`);
+    const forgotten = args.forget === true && rules.forget?.(name) === true;
+    if (!rules.unload(name) && !forgotten) throw new WorldError('not_found', `there is no rule set "${name}"; rules_list names them`);
     return { unloaded: name };
   };
 
@@ -277,7 +317,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
         if (!text || text.length > MAX_SAY_CHARS) {
           throw new WorldError('invalid', `text must be 1 to ${MAX_SAY_CHARS} characters`);
         }
-        opts.onSay(text);
+        opts.onSay(text, readAgentRef(args.agent) ?? undefined);
         return {};
       }
       default:
@@ -395,10 +435,18 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     if (!isObject(msg)) return;
     if (msg.event === 'agents' && typeof msg.count === 'number') {
       retryMs = RETRY_MIN_MS;
-      setStatus('connected', msg.count);
+      setStatus('connected', msg.count, readAgents(msg.agents));
       const requests = waiting;
       waiting = [];
       for (const request of requests) send({ event: 'request', request });
+    } else if (msg.event === 'chat_history') {
+      chat = readChatHistory(msg.messages);
+      opts.onChat?.(chat);
+    } else if (msg.event === 'chat') {
+      const message = readChatMessage(msg.message);
+      if (!message) return;
+      chat = mergeChat(chat, message);
+      opts.onChat?.(chat);
     } else if (msg.event === 'transcript') {
       if (typeof msg.text === 'string') {
         opts.onTranscript?.({ text: msg.text.slice(0, MAX_REQUEST_CHARS) });
@@ -495,6 +543,12 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     get agents() {
       return agents;
     },
+    get agentList() {
+      return agentList;
+    },
+    get chat() {
+      return chat;
+    },
 
     connect(url, token) {
       if (disposed) return;
@@ -518,7 +572,8 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     sendRequest(text, context = {}) {
       const trimmed = text.trim().slice(0, MAX_REQUEST_CHARS);
       if (!trimmed || !wanted) return false;
-      const request: PlayerRequest = { text: trimmed, peer_id: store.localPeerId, at_ms: Date.now() };
+      const request: PlayerRequest & { to?: string } = { text: trimmed, peer_id: store.localPeerId, at_ms: Date.now() };
+      if (context.to !== undefined) request.to = context.to;
       if (context.pointing_at !== undefined) request.pointing_at = context.pointing_at;
       if (context.head) request.head = context.head;
       if (state === 'connected' && ws?.readyState === OPEN) {
@@ -533,12 +588,13 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     sendSpeech(audioB64, context = {}) {
       if (state !== 'connected' || ws?.readyState !== OPEN) return false;
       if (!audioB64 || audioB64.length > MAX_SPEECH_B64_CHARS) return false;
-      const { pointing_at, head } = context;
+      const { pointing_at, head, to } = context;
       send({
         event: 'speech',
         audio_b64: audioB64,
         peer_id: store.localPeerId,
         at_ms: Date.now(),
+        ...(to !== undefined ? { to } : {}),
         ...(pointing_at !== undefined ? { pointing_at } : {}),
         ...(head ? { head } : {}),
       });
