@@ -8,12 +8,15 @@
     "node": ">=20.3"
   },
   "bin": {
-    "lobby-bridge": "bin/lobby-bridge.js"
+    "lobby-bridge": "bin/lobby-bridge.js",
+    "stt-relay": "bin/stt-relay.js",
+    "stt-check": "bin/stt-check.js"
   },
   "files": [
     "bin",
     "src",
-    "README.md"
+    "README.md",
+    "REMOTE-SPEECH.md"
   ],
   "scripts": {
     "start": "node bin/lobby-bridge.js",

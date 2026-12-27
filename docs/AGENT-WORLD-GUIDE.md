@@ -152,7 +152,7 @@ You can speak for 30 seconds at once. Wait for *Listening…* before you begin.
 | Hold it a moment longer, and speak once it is listening. / That was too short. Hold it while you speak. | Nothing was sent |
 | I heard nothing. Is your microphone on? | The recording was silent; nothing was sent |
 | Stopped listening because the page lost the keyboard. / … the page was hidden. Nothing was sent. | You changed to another window while holding |
-| Speech is not set up. Start the lobby bridge with --stt-cmd or --stt-url … | See [below](#set-up-transcription) |
+| Speech is not set up. Start the lobby bridge with --stt-cmd, --stt-url or --stt-module … | See [below](#set-up-transcription) |
 | No words were heard. Try again, a little louder. | The transcriber found no words |
 | Writing down what you said took too long. … | It took over 60 seconds. Use a smaller speech model |
 | What you said could not be written down. The lobby bridge's window says why. | The program or server failed: read the bridge's window |
@@ -226,7 +226,8 @@ node bin/lobby-bridge.js --origin https://<owner>.github.io/vr-lobby/ --stt-url 
 `--stt-url` also takes any server with the OpenAI form of `/v1/audio/transcriptions`; add `--stt-model` with the
 model's name, and put a key into the environment variable `LOBBY_STT_KEY`. **Your voice then goes to that server.**
 With `--stt-cmd`, or a server on your own PC, it does not leave the PC. When it starts, the bridge says which of the two
-holds. If Claude Code starts the bridge, the options go into its `claude mcp add` command.
+holds. A recogniser on another machine that is a command and not a server, or one that speaks a protocol of its own:
+[step by step](../tools/lobby-bridge/REMOTE-SPEECH.md), and [`--stt-module`](../tools/lobby-bridge/README.md#another-protocol---stt-module). If Claude Code starts the bridge, the options go into its `claude mcp add` command.
 
 ### 6. What your agent can see and run
 

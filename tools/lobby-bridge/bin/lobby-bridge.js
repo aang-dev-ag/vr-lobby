@@ -7,7 +7,7 @@ import { startBridge } from '../src/bridge.js';
 import { HELPER_VERSION, bridgeArgs, installedHelperVersion, removeLink, writeLink } from '../src/helperLink.js';
 import { DEFAULT_PORT, MCP_PATH, pairingFragment } from '../src/protocol.js';
 import { DEFAULT_PAGES, defaultConfigDir, loadToken, parsePage, tokenFile } from '../src/security.js';
-import { createTranscriber } from '../src/transcribe.js';
+import { createTranscriber, loadSpeechModule } from '../src/transcribe.js';
 
 const HELP = `Lets an AI agent on this computer build things in your VR lobby.
 
@@ -31,7 +31,7 @@ Windows, with the lobby's helper installed: let the lobby page start the bridge 
   --helper-dir <dir>  The helper's folder, if it is not where its setup puts it
   --from-helper <log> Used by the helper: stop when standard input closes; messages go to this file
 
-Speech, for talking to your agent. Without one of these two, the page says that it is not set up:
+Speech, for talking to your agent. Without one of these three, the page says that it is not set up:
 
   --stt-cmd "<command>"  Program on this computer that prints what is said in a recording. {file}
                          stands for the recording, a 16 kHz mono WAV that is deleted afterwards. For
@@ -40,9 +40,17 @@ Speech, for talking to your agent. Without one of these two, the page says that 
   --stt-url <address>    Server that takes the recording as the multipart field "file" and answers
                          {"text": "..."}: whisper.cpp's server (http://127.0.0.1:8080/inference), or
                          any OpenAI-compatible /v1/audio/transcriptions. Your voice goes there.
-  --stt-model <name>     Sent along to --stt-url as the field "model", for servers that need it
+  --stt-module <file>    For anything else, such as a recogniser on another machine that speaks its own
+                         protocol: a JavaScript file of yours whose default export gets the recording and
+                         answers with the text: export default async (wav, { signal, key, model }) => "..."
+                         It runs inside the bridge, so use only a file you trust. See the README.
+  --stt-model <name>     Sent along to --stt-url as the field "model", for servers that need it, and
+                         given to --stt-module
 
-  A key for --stt-url goes in the environment variable LOBBY_STT_KEY (sent as a bearer token).
+  A recogniser on another machine: REMOTE-SPEECH.md, next to the README.
+
+  A key for --stt-url goes in the environment variable LOBBY_STT_KEY (sent as a bearer token); a
+  --stt-module is given it too.
 `;
 
 // Standard output belongs to MCP in --stdio mode, so everything for people goes to stderr.
@@ -86,6 +94,7 @@ async function main() {
       'from-helper': { type: 'string' },
       'stt-cmd': { type: 'string' },
       'stt-url': { type: 'string' },
+      'stt-module': { type: 'string' },
       'stt-model': { type: 'string' },
       help: { type: 'boolean', default: false },
     },
@@ -116,7 +125,8 @@ async function main() {
 
   /** Everything is checked as if the bridge were started now: later nobody sees what it says. */
   async function link() {
-    await createTranscriber({ cmd: values['stt-cmd'], url: values['stt-url'], model: values['stt-model'] }).close();
+    const module = values['stt-module'] === undefined ? undefined : await loadSpeechModule(values['stt-module']);
+    await createTranscriber({ cmd: values['stt-cmd'], url: values['stt-url'], module, model: values['stt-model'] }).close();
     const args = bridgeArgs(process.argv.slice(2), tokens);
     const script = fileURLToPath(import.meta.url);
     const file = writeLink({ helperDir: values['helper-dir'], script, args, port, tokenFile: tokenFile(configDir) });
@@ -126,7 +136,7 @@ async function main() {
     for (const arg of args) log(`  ${arg}`);
     log(`Pages that may connect: ${pages.map((p) => p.origin).join(', ')}`);
     if (!values.origin) log('If your lobby is somewhere else, run this again with --origin and its address.');
-    if (values['stt-url'] && process.env.LOBBY_STT_KEY) {
+    if ((values['stt-url'] || values['stt-module']) && process.env.LOBBY_STT_KEY) {
       log('LOBBY_STT_KEY is not written down. The helper passes it on only if it is set for your Windows user, for example with setx.');
     }
     const helper = installedHelperVersion(file);
@@ -146,6 +156,7 @@ async function main() {
   const transcriber = createTranscriber({
     cmd: values['stt-cmd'],
     url: values['stt-url'],
+    module: values['stt-module'] === undefined ? undefined : await loadSpeechModule(values['stt-module']),
     model: values['stt-model'],
     key: process.env.LOBBY_STT_KEY || undefined,
     log,

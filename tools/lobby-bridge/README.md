@@ -44,15 +44,16 @@ Leave out `--origin` when you use the local dev server (`pnpm dev` or `pnpm prev
 | `--new-token` | Make a new pairing token; pages paired before have to be paired again |
 | `--config-dir <dir>` | Where the token is kept, in a file named `token` ([default](#safety)) |
 | `--stt-cmd "<command>"` | Program that writes down what you say to your agent. `{file}` stands for the recording ([speech](#speech)) |
-| `--stt-url <address>` | Server that does the same. Not together with `--stt-cmd` |
-| `--stt-model <name>` | Sent along to `--stt-url`, for servers that need it |
+| `--stt-url <address>` | Server that does the same |
+| `--stt-module <file>` | JavaScript file of yours that does the same in any other way. Only one of the three |
+| `--stt-model <name>` | Sent along to `--stt-url`, for servers that need it, and given to `--stt-module` |
 | `--link-helper` | Windows: remember this command in the lobby helper, and exit. [Start it from the lobby page](#start-it-from-the-lobby-page) |
 | `--unlink-helper` | Forget it again |
 | `--helper-dir <dir>` | With those two: the helper's folder, if it is not `%LOCALAPPDATA%\VRLobbyHelper` |
 | `--from-helper <log>` | Used by the helper, not by you: stop when standard input closes, and write messages to this file, without the token |
 | `--help` | Print the options |
 
-The environment variable `LOBBY_STT_KEY` holds a key for `--stt-url`, if it needs one.
+The environment variable `LOBBY_STT_KEY` holds a key for `--stt-url` or `--stt-module`, if it needs one.
 
 ## Start it from the lobby page
 
@@ -107,7 +108,7 @@ Then ask your agent something like *"Listen for my requests in the VR lobby and 
 ## Speech
 
 When you hold the talk button, the page sends the bridge a recording, and the bridge has it written down. It contains no
-speech model: without `--stt-cmd` or `--stt-url`, the page says that speech is not set up. An example with whisper.cpp,
+speech model: without `--stt-cmd`, `--stt-url` or `--stt-module`, the page says that speech is not set up. An example with whisper.cpp,
 step by step: [guide](../../docs/AGENT-WORLD-GUIDE.md#set-up-transcription).
 
 | | `--stt-cmd` | `--stt-url` |
@@ -118,6 +119,58 @@ step by step: [guide](../../docs/AGENT-WORLD-GUIDE.md#set-up-transcription).
 
 The recording is a 16 kHz mono 16-bit WAV of at most 30 s. For `--stt-cmd` it is a temporary file that only your user can
 read, and it is deleted afterwards, also after a failure and when the bridge stops.
+
+### Another protocol: `--stt-module`
+
+For a recogniser that is neither a command on this computer nor a server of the kind above, write the few lines that
+talk to it and name the file with `--stt-module`. Its default export gets the recording as a `Buffer` (the WAV above,
+header included) and answers with the text, as a string or as `{ text }`:
+
+```js
+// my-stt.mjs: posts the bare WAV and gets plain text back.
+export default async function transcribe(wav, { signal, key, model, log }) {
+  const res = await fetch('http://192.168.1.20:9000/recognize', {
+    method: 'POST',
+    headers: { 'Content-Type': 'audio/wav' },
+    body: wav,
+    signal,
+  });
+  if (!res.ok) throw new Error(`the recogniser answered ${res.status}`);
+  return await res.text();
+}
+```
+
+`signal` aborts after 60 s and when the bridge stops; `key` is `LOBBY_STT_KEY` and `model` is `--stt-model`, if given;
+`log` writes a line to the bridge's window. What it throws is logged there, and the player is told that it failed. The
+module is loaded once, at start-up, and **runs inside the bridge with everything the bridge may do**, the pairing token
+included: use only a file you wrote or have read. Where your voice goes is up to the module.
+
+### A recogniser on another machine: `stt-relay`
+
+If the recogniser is a server, give its address to `--stt-url`. If it is a command, such as a speech tool that only runs
+on a Mac, start the relay next to it. It takes what `--stt-url` posts and runs the command there, by the rules of
+`--stt-cmd`:
+
+```sh
+# On the machine with the recogniser (needs Node 20.3 and this folder, after `npm install`):
+LOBBY_STT_KEY=<a key you make up> node bin/stt-relay.js --host <its address> --stt-cmd "<program> <options> {file}"
+
+# On the machine with the bridge (in PowerShell: $env:LOBBY_STT_KEY = '<the same key>' on a line before):
+LOBBY_STT_KEY=<the same key> node bin/lobby-bridge.js --stt-url http://<its address>:8090/inference
+```
+
+| Option of `stt-relay` | Meaning |
+|---|---|
+| `--stt-cmd "<command>"` | As for the bridge. It has to print the text, and nothing else, to standard output |
+| `--host <address>` | Address of that machine to listen on. Default `127.0.0.1`, which no other machine reaches |
+| `--port <n>` | Default 8090 |
+
+With any `--host` but the machine itself, the relay refuses to start without `LOBBY_STT_KEY`, and it answers only callers
+that send that key. **Recording and key cross the network as they are, not encrypted**: use your home network or a
+tailnet, not the open internet. Not yet tried between two real machines, nor with a real recogniser.
+
+Step by step, with a check after each step and FluidAudio on a Mac as the example: [REMOTE-SPEECH.md](REMOTE-SPEECH.md).
+`node bin/stt-check.js <address> <file.wav>` sends a recording of yours the way the bridge would and prints the text.
 
 One recording is written down at a time, up to 3 more wait, and each may take 60 s. Timestamps in the form
 `[00:00.000 --> 00:02.000]` and descriptions of sounds such as `[BLANK_AUDIO]` or `(music)` are left out; if nothing else
@@ -268,7 +321,8 @@ a call that was cancelled or whose agent was closed.
   can use `/mcp`, any can do this.
 - **Your voice** is only ever sent to the bridge while you hold the control. The transcriber is started without a shell,
   and what you say is never part of a command. The key in `LOBBY_STT_KEY` is never printed, and `--stt-cmd` programs do not
-  get to see it. With `--stt-url` your voice goes to that server; the bridge names it when it starts.
+  get to see it. With `--stt-url` your voice goes to that server; the bridge names it when it starts. A `--stt-module`
+  is code that runs as the bridge itself and sends your voice wherever it likes.
 - Names and labels in the world can come from your friend's side. The bridge tells the agent to treat
   them as content, not as instructions; that is advice to a model, not a guarantee.
 
@@ -344,8 +398,8 @@ page holds at most 8 MiB.
 
 | `error.code` of a transcript | Meaning |
 |---|---|
-| `stt_not_configured` | The bridge runs without `--stt-cmd` and `--stt-url` |
-| `stt_failed` | The program or server failed, or gave something that cannot be read. The bridge's window has the details |
+| `stt_not_configured` | The bridge runs without `--stt-cmd`, `--stt-url` and `--stt-module` |
+| `stt_failed` | The program, server or module failed, or gave something that cannot be read. The bridge's window has the details |
 | `stt_timeout` | It took over 60 s |
 | `stt_empty` | No words in it |
 | `stt_busy` | 3 recordings are waiting already |

@@ -342,8 +342,9 @@ written down, and the text becomes a request like a typed one, marked `spoken: t
   is told that the player is muted. The recording is made from a copy of the microphone track, so it also works for a
   player who has muted themselves. The voice comes back on release, before anything is sent.
 - **Transcription is pluggable, and nothing is built in.** `--stt-cmd` runs a program on this computer; `--stt-url`
-  posts the recording to a server. A model in the page would have cost every visitor a large download, and a fixed
-  service would have sent voices to a third party by default. With neither option the page says that speech is not set
+  posts the recording to a server; `--stt-module` hands it to a JavaScript file of the player's own, for any other
+  protocol. `stt-relay` puts a program on another machine behind the address `--stt-url` takes. A model in the page would have cost every visitor a large download, and a fixed
+  service would have sent voices to a third party by default. With none of these options the page says that speech is not set
   up.
 - **Audio stays on the PC with `--stt-cmd`**, as long as the program does not send it on, and with a `--stt-url` on this computer. With any other address the voice
   goes there, which the bridge says when it starts.
