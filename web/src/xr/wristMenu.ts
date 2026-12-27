@@ -3,17 +3,18 @@ import { BACKDROPS } from '../scene/backdrops.ts';
 import type { HandPose, Handedness } from './hands.ts';
 
 const PANEL_W = 0.3;
-const PANEL_H = 0.295;
+const PANEL_H = 0.33;
 const CANVAS_W = 960;
-const CANVAS_H = 944;
+const CANVAS_H = 1056;
 
 const COLUMNS = 4;
 const ROWS = 2;
 /** Top of the background pictures; the controls and the section title sit above. */
-const TILES_TOP_PX = 384;
+const TILES_TOP_PX = 496;
 const CONTROL_TOP_PX = 24;
 const CONTROL_H_PX = 168;
 const HELPER_H_PX = 96;
+const TALK_H_PX = 96;
 const TABLE_W_PX = 330;
 const MARGIN_PX = 24;
 const GAP_PX = 16;
@@ -34,12 +35,12 @@ const CLOSE_FACING = 0.65;
 const OPEN_MAX_UP = 0.9;
 const CLOSE_MAX_UP = 0.97;
 /** The menu floats this far above the hand. */
-const PANEL_RISE = 0.2175;
+const PANEL_RISE = 0.235;
 const OPEN_DWELL_SEC = 0.18;
 const FOLLOW_RATE = 14;
 
 /** Something on the menu that can be pressed. */
-export type MenuTarget = 'game_table' | 'load_games' | 'update_helper' | `background:${string}`;
+export type MenuTarget = 'game_table' | 'load_games' | 'update_helper' | 'talk_to_agent' | `background:${string}`;
 
 /** What the menu shows besides the backgrounds; the app keeps it up to date. */
 export interface MenuState {
@@ -48,6 +49,8 @@ export interface MenuState {
   gamesStatus: string;
   helperLabel: string;
   helperStatus: string;
+  talkLabel: string;
+  talkStatus: string;
 }
 
 interface Rect {
@@ -84,10 +87,18 @@ const HELPER_RECT: Rect = {
   h: HELPER_H_PX,
 };
 
+const TALK_RECT: Rect = {
+  x: MARGIN_PX,
+  y: HELPER_RECT.y + HELPER_H_PX + GAP_PX,
+  w: CANVAS_W - 2 * MARGIN_PX,
+  h: TALK_H_PX,
+};
+
 const TARGETS: ReadonlyArray<{ target: MenuTarget; rect: Rect }> = [
   { target: 'game_table', rect: TABLE_RECT },
   { target: 'load_games', rect: LOAD_RECT },
   { target: 'update_helper', rect: HELPER_RECT },
+  { target: 'talk_to_agent', rect: TALK_RECT },
   ...BACKDROPS.map((b, i) => ({ target: `background:${b.id}` as const, rect: tileRect(i) })),
 ];
 
@@ -168,6 +179,8 @@ export class WristMenu {
     gamesStatus: '',
     helperLabel: 'Update helper',
     helperStatus: '',
+    talkLabel: 'Talk to agent',
+    talkStatus: '',
   };
   private selectedId: string;
   private drawnKey = '';
@@ -347,7 +360,7 @@ export class WristMenu {
 
     ctx.textBaseline = 'middle';
     this.drawControls(ctx);
-    const titleY = (HELPER_RECT.y + HELPER_RECT.h + TILES_TOP_PX) / 2 + 2;
+    const titleY = (TALK_RECT.y + TALK_RECT.h + TILES_TOP_PX) / 2 + 2;
     ctx.textAlign = 'left';
     ctx.fillStyle = '#eaf3fc';
     ctx.font = '600 34px "Segoe UI", system-ui, sans-serif';
@@ -397,9 +410,9 @@ export class WristMenu {
     this.texture.needsUpdate = true;
   }
 
-  /** The game table switch, the button that loads this player's games onto it, and the helper's. */
+  /** The game table switch, the button that loads this player's games onto it, the helper's and the agent's. */
   private drawControls(ctx: CanvasRenderingContext2D): void {
-    const { gameTable, gamesLabel, gamesStatus, helperLabel, helperStatus } = this.state;
+    const { gameTable, gamesLabel, gamesStatus, helperLabel, helperStatus, talkLabel, talkStatus } = this.state;
     const box = (r: Rect, target: MenuTarget, fill: string): void => {
       const hovered = this.hovered === target;
       ctx.beginPath();
@@ -442,5 +455,9 @@ export class WristMenu {
     text(helperLabel, { ...HELPER_RECT, w: half }, 50, '600 32px', '#eaf3fc');
     const rest = { ...HELPER_RECT, x: HELPER_RECT.x + half, w: HELPER_RECT.w - half };
     text(helperStatus, rest, 50, '27px', 'rgba(206, 226, 246, 0.95)');
+
+    box(TALK_RECT, 'talk_to_agent', '#152438');
+    text(talkLabel, { ...TALK_RECT, w: half }, 50, '600 32px', '#eaf3fc');
+    text(talkStatus, { ...rest, y: TALK_RECT.y }, 50, '27px', 'rgba(206, 226, 246, 0.95)');
   }
 }

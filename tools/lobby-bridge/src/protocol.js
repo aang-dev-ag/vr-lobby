@@ -20,6 +20,14 @@
  * @property {{ args: {}, result: RoomView }} get
  * @property {{ args: { physics: unknown }, result: { physics: unknown } }} set_physics
  * @property {{ args: { text: string }, result: {} }} say
+ * @property {{ args: { view?: 'player' | 'overview' | 'top', width?: number }, result: Screenshot }} screenshot
+ *
+ * @typedef {object} Screenshot  The room, with the shared screens blank.
+ * @property {string} mime  `image/jpeg`
+ * @property {string} data_b64
+ * @property {number} width
+ * @property {number} height
+ * @property {string} view
  *
  * @typedef {object} RoomView
  * @property {number} local_peer_id  The player this bridge belongs to.
@@ -33,6 +41,8 @@
  * Bridge → page:
  * @typedef {{ id: number, op: PageOp, args: Record<string, unknown> }} OpRequest
  * @typedef {{ event: 'agents', count: number }} AgentsEvent  Always the first frame after connecting.
+ * @typedef {{ event: 'transcript', text: string } | { event: 'transcript', error: OpError }} TranscriptEvent
+ *   One for every `speech`, in the same order. `code` of the error: see `SpeechError` in transcribe.js.
  *
  * Page → bridge:
  * @typedef {{ code: string, message: string }} OpError
@@ -40,6 +50,9 @@
  * @typedef {{ id: number, ok: true, result: unknown } | { id: number, ok: false, error: OpError }} OpReply
  * @typedef {{ event: 'request', request: PlayerRequest }} RequestEvent
  * @typedef {{ event: 'world', change: WorldNotice }} WorldNoticeEvent
+ * @typedef {{ event: 'speech', audio_b64: string, peer_id: number, at_ms: number, pointing_at?: string,
+ *   head?: { pos: Vec3, rot: Quat } }} SpeechEvent
+ *   `audio_b64`: a WAV of 16 kHz mono PCM16 with the plain 44-byte header, at most 30 s.
  *
  * @typedef {object} PlayerRequest  Something the player typed or said to the agent.
  * @property {string} text
@@ -47,6 +60,7 @@
  * @property {number} at_ms  `Date.now()` on the page.
  * @property {string} [pointing_at]  Id of the entity the player was pointing at.
  * @property {{ pos: Vec3, rot: Quat }} [head]
+ * @property {true} [spoken]  Written down from speech by the bridge, so words may be misheard.
  *
  * @typedef {{ source: 'agent' | 'local' | 'friend' } & (
  *   | { kind: 'spawn', entity: unknown }
@@ -64,7 +78,7 @@ export const MCP_PATH = '/mcp';
 /** Plain HTTP: `POST /api/<op>`, plus `GET /api/events` and `GET /api/next_request`. */
 export const API_PATH = '/api/';
 /** The ops of the page protocol, by the names used on the wire. */
-export const API_OPS = ['spawn', 'update', 'remove', 'clear', 'get', 'set_physics', 'say'];
+export const API_OPS = ['spawn', 'update', 'remove', 'clear', 'get', 'set_physics', 'say', 'screenshot'];
 
 /** Close codes. A browser cannot see why a handshake was refused, but it can read these. */
 export const CLOSE_BAD_TOKEN = 4401;

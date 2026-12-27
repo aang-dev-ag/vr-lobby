@@ -382,6 +382,18 @@ button.danger {
   flex: 1 1 auto;
 }
 
+.ai-row .ai-talk {
+  flex: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ai-row .ai-talk.listening {
+  border-color: #f87171;
+  color: #fecaca;
+}
+
 .ai-caption {
   position: fixed;
   top: 72px;
