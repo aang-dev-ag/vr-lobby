@@ -20,6 +20,18 @@
  * @property {{ args: {}, result: RoomView }} get
  * @property {{ args: { physics: unknown }, result: { physics: unknown } }} set_physics
  * @property {{ args: { text: string }, result: {} }} say
+ * @property {{ args: { mime?: string, data_b64: string }, result: AssetInfo }} asset_put  Checks an asset and keeps it.
+ * @property {{ args: {}, result: { assets: unknown[], total_bytes: number, limits: unknown } }} asset_list
+ * @property {{ args: { id: string, stop?: boolean }, result: {} }} play_sound  Starts or stops an entity's sound, on both sides.
+ *
+ * @typedef {object} AssetInfo
+ * @property {string} hash  What entities refer to it by.
+ * @property {number} size  Bytes.
+ * @property {string} mime
+ * @property {'model' | 'image' | 'sound'} kind
+ * @property {{ triangles: number, textures: number, bounds: { min: Vec3, max: Vec3 } | null }} [model]
+ * @property {{ width: number, height: number }} [image]
+ * @property {{ seconds: number }} [sound]
  *
  * @typedef {object} RoomView
  * @property {number} local_peer_id  The player this bridge belongs to.
@@ -61,10 +73,10 @@
 export const DEFAULT_PORT = 47810;
 export const PAGE_PATH = '/page';
 export const MCP_PATH = '/mcp';
-/** Plain HTTP: `POST /api/<op>`, plus `GET /api/events` and `GET /api/next_request`. */
+/** Plain HTTP: `POST /api/<op>`, `POST /api/asset`, and `GET /api/events`, `next_request` and `assets`. */
 export const API_PATH = '/api/';
 /** The ops of the page protocol, by the names used on the wire. */
-export const API_OPS = ['spawn', 'update', 'remove', 'clear', 'get', 'set_physics', 'say'];
+export const API_OPS = ['spawn', 'update', 'remove', 'clear', 'get', 'set_physics', 'say', 'asset_list', 'play_sound'];
 
 /** Close codes. A browser cannot see why a handshake was refused, but it can read these. */
 export const CLOSE_BAD_TOKEN = 4401;

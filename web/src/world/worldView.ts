@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import type { GraphicsProfile } from '../scene/graphicsProfile.ts';
+import type { AssetVisuals, ModelInstance } from './assets/assetVisuals.ts';
 import { rayToShape, shapeHalfExtents } from './shapeMath.ts';
 import type { WorldEntity, WorldLabel, WorldShape, WorldStore } from './types.ts';
 
@@ -8,6 +9,8 @@ export interface WorldViewOptions {
   store: Pick<WorldStore, 'entities' | 'subscribe'>;
   /** Coarser curves and smaller labels when the headset draws the room itself. Default: full. */
   profile?: Pick<GraphicsProfile, 'id'>;
+  /** Where models and textures come from. Without it entities show only their shapes. */
+  assets?: Pick<AssetVisuals, 'model' | 'texture'>;
 }
 
 export interface WorldPick {
@@ -30,6 +33,13 @@ interface Item {
   emissive: THREE.Color;
   label: Label | null;
   hover: number;
+  /** Shown in place of `mesh` once it is loaded. */
+  model: ModelInstance | null;
+  modelAsset: string;
+  releaseModel: (() => void) | null;
+  texture: THREE.Texture | null;
+  textureAsset: string;
+  releaseTexture: (() => void) | null;
 }
 
 /** Grabbable things are at least this big (half extent) to the pointer, so small ones can be hit. */
@@ -58,6 +68,7 @@ export class WorldView {
   private highlighted: ReadonlySet<string> = new Set();
   private readonly unsubscribe: () => void;
   private readonly fine: boolean;
+  private readonly assets: WorldViewOptions['assets'];
 
   private readonly origin: Vec3Tuple = [0, 0, 0];
   private readonly direction: Vec3Tuple = [0, 0, 0];
@@ -66,7 +77,8 @@ export class WorldView {
   private readonly half: Vec3Tuple = [0, 0, 0];
   private readonly picked: WorldPick = { id: '', distance: 0 };
 
-  constructor({ store, profile }: WorldViewOptions) {
+  constructor({ store, profile, assets }: WorldViewOptions) {
+    this.assets = assets;
     this.group.name = 'agent-world';
     this.fine = profile?.id !== 'steam-frame';
     for (const entity of store.entities()) this.add(entity);
@@ -88,6 +100,7 @@ export class WorldView {
           const { patch } = change;
           if (patch.shape !== undefined || patch.scale !== undefined) this.buildMesh(item);
           else if (patch.material !== undefined) this.styleMesh(item);
+          if (patch.model !== undefined || patch.scale !== undefined) this.syncModel(item);
           if (patch.label !== undefined) this.buildLabel(item);
           if (patch.pos || patch.rot) this.setPose(change.entity.id, change.entity.pos, change.entity.rot);
           break;
@@ -148,10 +161,11 @@ export class WorldView {
     const k = 1 - Math.exp(-18 * dtSec);
     for (const item of this.items.values()) {
       const want = this.highlighted.has(item.entity.id) ? 1 : 0;
-      if (!item.mesh || item.hover === want) continue;
+      if ((!item.mesh && !item.model) || item.hover === want) continue;
       item.hover += (want - item.hover) * k;
       if (Math.abs(want - item.hover) < 0.01) item.hover = want;
-      item.mesh.material.emissive.copy(item.emissive).lerp(HIGHLIGHT, 0.6 * item.hover);
+      item.mesh?.material.emissive.copy(item.emissive).lerp(HIGHLIGHT, 0.6 * item.hover);
+      item.model?.highlight(HIGHLIGHT, 0.6 * item.hover);
     }
     for (const { entity, object, label } of this.labelled) {
       if (!label) continue;
@@ -194,11 +208,18 @@ export class WorldView {
       emissive: new THREE.Color(0),
       label: null,
       hover: 0,
+      model: null,
+      modelAsset: '',
+      releaseModel: null,
+      texture: null,
+      textureAsset: '',
+      releaseTexture: null,
     };
     this.items.set(entity.id, item);
     this.group.add(object);
     this.setPose(entity.id, entity.pos, entity.rot);
     this.buildMesh(item);
+    this.syncModel(item);
     this.buildLabel(item);
   }
 
@@ -206,6 +227,8 @@ export class WorldView {
     const item = this.items.get(id);
     if (!item) return;
     this.dropMesh(item);
+    this.takeTexture(item, '');
+    this.dropModel(item);
     this.dropLabel(item);
     this.group.remove(item.object);
     this.items.delete(id);
@@ -222,7 +245,7 @@ export class WorldView {
   private buildMesh(item: Item): void {
     this.dropMesh(item);
     const { shape, scale = 1 } = item.entity;
-    if (!shape) return;
+    if (!shape) return this.takeTexture(item, '');
     const [a, b = a, c = a] = shape.size;
     const unit = shape.kind !== 'capsule' && shape.kind !== 'torus';
     item.geometryKey = unit ? shape.kind : `${shape.kind}:${a}:${b}`;
@@ -238,11 +261,18 @@ export class WorldView {
 
   private styleMesh(item: Item): void {
     if (!item.mesh) return;
-    const { color, emissive, opacity = 1, metalness = 0, roughness = 0.6 } = item.entity.material ?? {};
+    const { color, emissive, opacity = 1, metalness = 0, roughness = 0.6, texture } = item.entity.material ?? {};
+    // May hand over the texture at once, which styles the mesh; the rest here then repeats it.
+    this.takeTexture(item, texture ?? '');
     const material = item.mesh.material;
+    // Cut out, not blended: that needs no sorting, and is cheaper in a headset.
+    const alphaTest = item.texture?.userData.cutout ? 0.5 * opacity : 0;
+    if (material.map !== item.texture || material.alphaTest !== alphaTest) material.needsUpdate = true;
+    material.map = item.texture;
+    material.alphaTest = alphaTest;
     const transparent = opacity < 1;
     if (material.transparent !== transparent) material.needsUpdate = true;
-    material.color.set(color ?? DEFAULT_COLOR);
+    material.color.set(color ?? (item.texture ? '#ffffff' : DEFAULT_COLOR));
     item.emissive.set(emissive ?? '#000000');
     material.emissive.copy(item.emissive).lerp(HIGHLIGHT, 0.6 * item.hover);
     material.metalness = metalness;
@@ -250,7 +280,55 @@ export class WorldView {
     material.opacity = opacity;
     material.transparent = transparent;
     material.depthWrite = !transparent;
-    item.mesh.visible = opacity > 0;
+    item.mesh.visible = opacity > 0 && !item.model;
+  }
+
+  // --- Assets ---
+
+  /** `asset`: the hash the material names now, or ''. */
+  private takeTexture(item: Item, asset: string): void {
+    if (item.textureAsset === asset) return;
+    item.releaseTexture?.();
+    item.releaseTexture = null;
+    item.texture = null;
+    item.textureAsset = asset;
+    if (!asset || !this.assets) return;
+    item.releaseTexture = this.assets.texture(asset, (texture) => {
+      item.texture = texture;
+      this.styleMesh(item);
+    });
+  }
+
+  private syncModel(item: Item): void {
+    const { model } = item.entity;
+    if (item.modelAsset !== (model?.asset ?? '')) this.dropModel(item);
+    if (!model || !this.assets) return;
+    if (item.modelAsset === model.asset) return this.placeModel(item);
+    item.modelAsset = model.asset;
+    item.releaseModel = this.assets.model(model.asset, (instance) => {
+      item.model = instance;
+      instance.highlight(HIGHLIGHT, 0.6 * item.hover);
+      item.object.add(instance.object);
+      this.placeModel(item);
+      this.styleMesh(item);
+    });
+  }
+
+  private placeModel(item: Item): void {
+    const { model, scale = 1 } = item.entity;
+    if (!item.model || !model) return;
+    const [x, y, z] = model.offset ?? [0, 0, 0];
+    item.model.object.position.set(x * scale, y * scale, z * scale);
+    item.model.object.scale.setScalar(scale * (model.scale ?? 1));
+  }
+
+  /** The shape shows again. */
+  private dropModel(item: Item): void {
+    item.model = null;
+    item.modelAsset = '';
+    item.releaseModel?.();
+    item.releaseModel = null;
+    this.styleMesh(item);
   }
 
   private takeGeometry(key: string, shape: WorldShape): THREE.BufferGeometry {

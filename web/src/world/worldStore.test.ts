@@ -697,6 +697,7 @@ describe('random changes on both sides', () => {
 
   it('end in the same world, through reconnects, reloads and live updates', () => {
     let changed = 0;
+    const hashes = ['a', 'b', 'c'].map((c) => c.repeat(64));
     for (let seed = 1; seed <= 400; seed++) {
       const rnd = random(seed);
       const int = (n: number): number => Math.floor(rnd() * n);
@@ -728,6 +729,9 @@ describe('random changes on both sides', () => {
         if (rnd() < 0.3) p.body = rnd() < 0.4 ? null : { type: 'dynamic', mass: 1 + int(9) };
         if (rnd() < 0.3) p.label = rnd() < 0.3 ? null : { text: `t${int(99)}` };
         if (rnd() < 0.3) p.tags = rnd() < 0.3 ? null : [`t${int(99)}`];
+        if (rnd() < 0.3) p.model = rnd() < 0.3 ? null : { asset: pick(hashes), scale: 1 + int(9) };
+        if (rnd() < 0.3) p.sound = rnd() < 0.3 ? null : { asset: pick(hashes), loop: rnd() < 0.5 };
+        if (rnd() < 0.3) p.material = rnd() < 0.3 ? null : { texture: pick(hashes) };
         return p;
       };
       const act = (i: number): void => {
@@ -735,7 +739,7 @@ describe('random changes on both sides', () => {
         const id = pick(['a', 'b', 'c', 'd']);
         const what = rnd();
         try {
-          if (what < 0.3) store.spawn({ id, scale: 1 + int(9) });
+          if (what < 0.3) store.spawn({ id, scale: 1 + int(9), ...(rnd() < 0.3 ? { model: { asset: pick(hashes) } } : {}) });
           else if (what < 0.6) store.update(id, patch());
           else if (what < 0.75) store.remove(id);
           else if (what < 0.87) store.claim(id);

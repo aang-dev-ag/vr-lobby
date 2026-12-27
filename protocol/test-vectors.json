@@ -638,5 +638,30 @@
         }
       ]
     }
+  ],
+  "world_asset_chunks": [
+    {
+      "name": "whole asset in one chunk",
+      "asset": {
+        "text": "abc"
+      },
+      "hash": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      "offset": 0,
+      "size": 3,
+      "payload_bytes": 3,
+      "hex": "c1000000ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad0000000003000000616263"
+    },
+    {
+      "name": "second and last chunk",
+      "asset": {
+        "length": 16389,
+        "byte_i": "(7 * i + floor(i / 256)) mod 256"
+      },
+      "hash": "c7679ee4ee43f213b3d0e9bc918d674792351282fd8f9a57e71d22ab5c274bfc",
+      "offset": 16384,
+      "size": 16389,
+      "payload_bytes": 5,
+      "hex": "c1000000c7679ee4ee43f213b3d0e9bc918d674792351282fd8f9a57e71d22ab5c274bfc004000000540000040474e555c"
+    }
   ]
 }

@@ -1,4 +1,5 @@
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets';
+import type { AssetInfo, AssetListing } from './assets/worldAssets';
 import {
   WorldError,
   type EntityPatch,
@@ -37,6 +38,10 @@ export interface PageOps {
   get: { args: Record<string, never>; result: RoomView };
   set_physics: { args: { physics: unknown }; result: { physics: PhysicsConfig } };
   say: { args: { text: string }; result: Record<string, never> };
+  // Assets: carried out by `asyncOps`, which main.ts fills from assets/assetOps.ts.
+  asset_put: { args: { mime?: string; data_b64: string }; result: AssetInfo };
+  asset_list: { args: Record<string, never>; result: AssetListing };
+  play_sound: { args: { id: string; stop?: boolean }; result: Record<string, never> };
 }
 
 export interface RoomView {
@@ -112,6 +117,10 @@ export interface AgentLinkOptions {
   /** The agent has something to tell the player (≤ MAX_SAY_CHARS). Show it as text, never as HTML. */
   onSay: (text: string) => void;
   onStatus: (state: AgentLinkState, agents: number) => void;
+  /** Ops that live elsewhere or take a while, by name. A rejection becomes the op's error. */
+  asyncOps?: Record<string, (args: Record<string, unknown>) => Promise<unknown>>;
+  /** Throws a `WorldError` when a spec or patch refers to an asset the room does not have. */
+  requireAssets?: (change: unknown) => void;
   /** For tests. */
   WebSocket?: new (url: string) => AgentSocket;
 }
@@ -176,9 +185,11 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     switch (op) {
       case 'spawn':
         if (!isObject(args.spec)) throw new WorldError('invalid', 'spec must be an object');
+        opts.requireAssets?.(args.spec);
         return { entity: store.spawn(args.spec as EntitySpec) };
       case 'update':
         if (!isObject(args.patch)) throw new WorldError('invalid', 'patch must be an object');
+        opts.requireAssets?.(args.patch);
         return { entity: store.update(String(args.id), args.patch as EntityPatch) };
       case 'remove': {
         const id = String(args.id);
@@ -217,7 +228,28 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     }
   };
 
+  /** For `asyncOps`. Only what one changes before it first waits counts as the agent's. */
+  const answerLater = async (id: number, run: Promise<unknown>): Promise<void> => {
+    const from = ws;
+    let reply: PageMessage;
+    try {
+      reply = { id, ok: true, result: await run };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      reply = { id, ok: false, error: { code: err instanceof WorldError ? err.code : 'internal', message } };
+    }
+    // Ids belong to a connection: another one may use the same number for something else.
+    if (ws === from) send(reply);
+  };
+
   const answer = (id: number, op: unknown, args: Record<string, unknown>): void => {
+    if (typeof op === 'string' && opts.asyncOps && Object.hasOwn(opts.asyncOps, op)) {
+      inOp = true;
+      const run = opts.asyncOps[op](args);
+      inOp = false;
+      void answerLater(id, run);
+      return;
+    }
     inOp = true;
     let reply: PageMessage;
     try {

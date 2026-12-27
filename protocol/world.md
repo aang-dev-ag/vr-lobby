@@ -1,15 +1,16 @@
 # vr-lobby World Protocol v1
 
 The wire format of the **agent world**: a replicated set of entities that the players' AI agents build
-in the room, on two data channels next to `control` and `avatar`. What it is for:
+in the room, on three data channels next to `control` and `avatar`. What it is for:
 [docs/AGENT-WORLD.md](../docs/AGENT-WORLD.md). It adds to the frozen [v1 protocol](README.md) and changes
 nothing in it. JSON Schema: `WorldMessage` and `WorldStatePacket` in [schema.json](schema.json);
-byte-exact packets: `world_state_packets` in [test-vectors.json](test-vectors.json).
+byte-exact packets: `world_state_packets` and `world_asset_chunks` in [test-vectors.json](test-vectors.json).
 
 | Channel | Opened by | Options | Carries |
 |---|---|---|---|
 | `world` | host | `{ ordered: true }` | UTF-8 JSON messages, ≤ 16 384 bytes each |
 | `world-state` | host | `{ ordered: false, maxRetransmits: 0 }` | Little-endian binary packets, ≤ 30 Hz |
+| `world-assets` | host | `{ ordered: true }` | Little-endian binary chunks of models, pictures and sounds (§7) |
 
 A guest binds channels by label and ignores labels it does not know, so a client without the world is
 unaffected. A peer that never says `world_hello` has no world: send it nothing but the hello.
@@ -33,6 +34,9 @@ agent or its own rules; everything else arrives as a message.
 | `world_own` | `id`, `nid`, `peer_id`, `seq` (`1..4294967295`) | `peer_id` now simulates the entity (§3) |
 | `world_event` | `event` | Something happened that the other side should know of |
 | `world_engines` | `engines` (≤ 32 names) | The sender's engines are no longer those of its hello: one failed to load, or loaded after all. Replaces the list (§2) |
+| `world_asset_need` | `hash` | Send me this asset (§7) |
+| `world_asset_meta` | `hash`, `size`, `mime` | I have it, and this is what it is (§7) |
+| `world_asset_none` | `hash` | I do not have it (§7) |
 
 `rev` (`1..4294967295`) says when a change was made; §5 says which change stands when two cross. The
 `nid` in `world_update` and `world_own` says which entity is meant when an `id` has been used again.
@@ -57,7 +61,10 @@ One of each, as sent:
   { "type": "world_physics", "rev": 10, "physics": { "engine": "rapier", "gravity": [0, 0, 0], "time_scale": 0.5, "floor": false, "params": { "iterations": 8 } } },
   { "type": "world_own", "id": "ball", "nid": 1, "peer_id": 1, "seq": 1 },
   { "type": "world_event", "event": { "name": "release", "id": "ball", "peer_id": 1, "data": { "vx": 0.4, "vy": 2, "vz": -3.1 } } },
-  { "type": "world_engines", "engines": ["none", "simple"] }
+  { "type": "world_engines", "engines": ["none", "simple"] },
+  { "type": "world_asset_need", "hash": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d" },
+  { "type": "world_asset_meta", "hash": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d", "size": 2984, "mime": "model/gltf-binary" },
+  { "type": "world_asset_none", "hash": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d" }
 ]
 ```
 
@@ -73,11 +80,13 @@ One of each, as sent:
 | `rot` | `[x, y, z, w]` | Unit quaternion, each component within ±2; a length within 0.1 of 1 is accepted and normalised |
 | `scale` | number | `0.01..20`, default 1 |
 | `shape` | `{ kind, size }` | See below |
-| `material` | object | `color`, `emissive` (`^#[0-9a-f]{6}$`); `opacity`, `metalness`, `roughness` (`0..1`) |
+| `material` | object | `color`, `emissive` (`^#[0-9a-f]{6}$`); `opacity`, `metalness`, `roughness` (`0..1`); `texture`, the hash of a picture (§7) shown on the `shape` and multiplied by `color`, which is then white by default |
 | `body` | object | See below. Its collider is the `shape`; a sender must not make a body without one |
 | `grabbable` | boolean | A player can pick it up |
 | `label` | object | `text` (1–200 characters), `size` (`0.01..2` m), `color` |
 | `tags` | list | ≤ 8, same pattern as `id` |
+| `model` | object | Drawn in place of the `shape`, see below |
+| `sound` | object | Heard from the entity's position, see below |
 
 The first six are required in `world_spawn`. Lengths of text are counted in Unicode characters, not in bytes
 or UTF-16 units. A `patch` may hold the others and `pos` and `rot` (not
@@ -101,6 +110,24 @@ the body once; they are not part of the entity.
 | `linear_damping`, `angular_damping` | `0..100` | 0.05 |
 | `gravity_scale` | `-10..10` | 1 |
 | `sensor` | boolean | false |
+
+| `model` field | Range | Default |
+|---|---|---|
+| `asset` | hash of a model (§7) | required |
+| `scale` | `0.0001..1000`, on top of the entity's `scale` | 1 |
+| `offset` | `[x, y, z]` m, each within ±30: from the entity's position to the model's origin, in the entity's frame and before its `scale` | `[0, 0, 0]` |
+
+| `sound` field | Range | Default |
+|---|---|---|
+| `asset` | hash of a sound (§7) | required |
+| `volume` | `0..1` | 1 |
+| `loop` | boolean | false |
+| `autoplay` | boolean: start when the entity is spawned, or when a patch gives it this sound | false |
+| `ref_distance` | `0.1..20` m, within which it is at full volume; beyond, it fades with `ref_distance / distance` | 1 |
+
+The `shape` stays the collider of an entity with a `model`, and is what is shown until the model is there or if it
+never comes. A sound without `loop` that is part of a world being joined is not played: it belongs to a moment that
+has passed.
 
 A room holds **256** entities: a side that has that many must not spawn more. As both sides can reach the
 limit at the same moment, a receiver accepts up to 512 and drops a `world_spawn` only beyond that.
@@ -133,7 +160,7 @@ has no `rev`, changes nothing in the world, and may arrive at any time after the
 
 | Field | Type | |
 |---|---|---|
-| `name` | same pattern as `id` | required: `contact`, `enter`, `leave`, `grab`, `release` (§6), or a rule set's own |
+| `name` | same pattern as `id` | required: `contact`, `enter`, `leave`, `grab`, `release`, `play`, `stop` (§6), or a rule set's own |
 | `id`, `other` | entity ids | optional |
 | `peer_id` | peer | optional: the player involved |
 | `data` | object | optional, see below |
@@ -244,7 +271,7 @@ side whose clock does reach 4294967295 can change nothing until the next join.
 equal and its `peer` is lower.
 
 **What is stamped.** The physics; the last `world_reset`; and per entity its spawn and, separately, each
-of `pos`, `rot`, `scale`, `shape`, `material`, `body`, `grabbable`, `label` and `tags`. A component that
+of `pos`, `rot`, `scale`, `shape`, `material`, `body`, `grabbable`, `label`, `tags`, `model` and `sound`. A component that
 was not changed since the spawn has the spawn's stamp, also if the entity does not have it. Poses from
 the simulation (§2) have no stamp and change none.
 
@@ -289,7 +316,10 @@ below have a fixed meaning; a rule set can use any other name.
 | `enter`, `leave` | A body begins or ceases to overlap a `sensor` | The sensor | The body | |
 | `grab` | A player picked something up | The entity | | `peer_id` |
 | `release` | They let go of it | The entity | | `peer_id`; `data` `{ vx, vy, vz }`, the speed of the throw in m/s |
+| `play`, `stop` | Somebody starts the entity's `sound` from its beginning, or stops it | The entity | | |
 
+- `play` and `stop` are the exception among events: they are requests, and each side carries them out when it sends
+  or receives one. They change nothing in the entity, so a side that joins later does not hear a loop started this way.
 - If both bodies of a `contact` are dynamic, or both of an overlap are sensors, either can be `id`.
 - Touching the floor is not reported.
 - **One side reports each pair:** if one owner has both, that owner. If one of the two is `dynamic` and the
@@ -305,7 +335,86 @@ below have a fixed meaning; a rule set can use any other name.
   engine, the other side takes the body over on `release` and launches it at that speed.
 - With the engine `none` there are no contacts and no overlaps.
 
-## 7. Writing another client
+## 7. Assets
+
+Models, pictures and sounds that entities refer to. An asset is named by the **lower-case hex SHA-256 of its
+bytes** (`^[0-9a-f]{64}$`), so a name can only ever mean one thing, and what arrives can be checked against it.
+
+| Kind | `mime` | Used by |
+|---|---|---|
+| Model | `model/gltf-binary` | `model.asset` |
+| Picture | `image/png`, `image/jpeg`, `image/webp` | `material.texture` |
+| Sound | `audio/mpeg`, `audio/ogg` (Opus or Vorbis), `audio/wav` | `sound.asset` |
+
+An asset is at most **4 194 304 bytes**. A room holds at most **64** of them and **50 331 648 bytes** together; as
+both sides can add at the same moment, a receiver accepts up to twice as much.
+
+### Chunks (`"world-assets"`)
+
+```text
+Offset  Size  Field           Type        Encoding
+------  ----  -----           ----        --------
+0       1     magic_ver       u8          0xC1 (high nibble 0xC = magic, low nibble 1 = version)
+1       3     reserved        [u8; 3]     0 in v1; receivers ignore them
+4       32    hash            [u8; 32]    SHA-256 of the whole asset
+36      4     offset          u32 LE      Where the payload goes in the asset
+40      4     size            u32 LE      Size of the whole asset, 1..4194304
+44      n     payload         bytes       1..16384 bytes, to the end of the message
+```
+
+Drop a message with another `magic_ver`, a payload that is empty or larger, a larger `size`, or a payload that ends
+beyond `size`.
+
+### Transfer
+
+1. A side that meets a hash it does not have sends `world_asset_need`, once it has the other's `world_hello` and
+   both channels are open. It has at most 2 open at a time.
+2. The other side answers in the order of the requests, one asset after the other: `world_asset_meta`, then all
+   chunks from `offset` 0 upwards without gaps. If it does not have the asset, or no entity of the room refers to it
+   and its player's agent did not upload it, it answers `world_asset_none`.
+3. When `size` bytes are there **and** the `world_asset_meta` has arrived, the receiver checks that the hash is
+   right, that the type found in the first bytes is the announced `mime`, and the limits below. Only then does it use
+   the asset or show it to anybody.
+
+- The two channels are not ordered against each other: a chunk can arrive before its `world_asset_meta`. That is why
+  each has the `size`.
+- A chunk with `offset` 0 starts the asset over. Ignore any other chunk that does not continue what is there, and any
+  for an asset that was not asked for.
+- **Asked again** for an asset it is sending, a side starts over, with a new `world_asset_meta`. The web client
+  asks again after 15 seconds without a byte of anything it asked for, or when the hash is wrong; after 3 failures it
+  gives up until the next connection. An asset that is whole but breaks a limit is not asked for again.
+- A side that sent `world_asset_none` and gets the asset later sends `world_asset_meta` for it, unasked. The other
+  may then ask again.
+- When a channel closes, both sides forget what was under way. After reconnecting, ask for what is still missing.
+- All channels share one connection. Keep little queued on this one (the web client: at most 128 KiB, refilled at
+  32 KiB), or the poses of players and bodies wait behind it.
+- Assets do not belong to the world's state: these messages have no `rev`, and may arrive at any time after the
+  hello, also between a `world_join` and its spawns, where they do not count as "another kind of message" (§4).
+- A side without the channel (an older build) never answers. Ask only while the channel is open, and treat silence
+  as above.
+
+### What an asset may be
+
+An asset is data. Nothing in it is run, and it must not make the receiver open any address. Check before decoding, as
+a small file can describe something enormous, and take no length in it for granted. **Refuse** a model that
+
+- is not one whole glTF 2.0 GLB with a single scene, or has a `uri` anywhere: it has to contain everything it needs;
+- uses `KHR_draco_mesh_compression`, `EXT_meshopt_compression`, `KHR_meshopt_compression`, `KHR_texture_basisu`,
+  `EXT_texture_avif` or `EXT_mesh_gpu_instancing`, or requires any extension the receiver does not support. The web
+  client supports the `KHR_materials_*` extensions that three.js does, and
+  `KHR_lights_punctual` (whose lights it leaves out), `KHR_mesh_quantization`, `KHR_texture_transform` and
+  `EXT_texture_webp`;
+- draws more than 200 000 triangles or 512 meshes, a mesh that is used several times counting each time, or has more
+  than 16 textures.
+
+Also refuse a picture, or a model whose pictures together have, more than 67 108 864 pixels (8192 × 8192), and a
+sound longer than 300 seconds. Pictures larger than 2048 pixels on a side are scaled down when shown. Animations
+in a model are not played, and its cameras are ignored.
+
+A receiver that refuses an asset another client took shows the `shape` instead. That is a difference in what is
+seen, not in the world.
+
+## 8. Writing another client
 
 This document, §3 of [README.md](README.md) (the quaternion encoding and `seq` comparison) and
 [schema.json](schema.json) are meant to be enough. No other client exists yet, so expect to find gaps, and
@@ -316,6 +425,8 @@ correct them here. The web client's modules are free of the DOM and three.js and
 | Validating messages | [`messages.ts`](../web/src/world/messages.ts) | `WorldMessage` in the schema, and the accepted and refused cases in [`messages.test.ts`](../web/src/world/messages.test.ts) |
 | Binary packets | [`stateCodec.ts`](../web/src/world/stateCodec.ts) | `world_state_packets` in [test-vectors.json](test-vectors.json): encoding `input` gives `hex`, decoding `hex` gives `decoded_bodies` |
 | Replication (§3–§5) | [`worldStore.ts`](../web/src/world/worldStore.ts) | The scenarios in [`worldStore.test.ts`](../web/src/world/worldStore.test.ts); port the seeded random test at its end first, which exchanges random changes, reconnects and reloads and compares the two worlds |
+| Asset chunks and transfer | [`chunkCodec.ts`](../web/src/world/assets/chunkCodec.ts), [`assetTransfer.ts`](../web/src/world/assets/assetTransfer.ts) | `world_asset_chunks` in [test-vectors.json](test-vectors.json); [`assetTransfer.test.ts`](../web/src/world/assets/assetTransfer.test.ts) |
+| Checking assets | [`inspect.ts`](../web/src/world/assets/inspect.ts), [`glb.ts`](../web/src/world/assets/glb.ts), [`sniff.ts`](../web/src/world/assets/sniff.ts) | [`inspect.test.ts`](../web/src/world/assets/inspect.test.ts) |
 | Simulation, streaming, events | [`worldRuntime.ts`](../web/src/world/worldRuntime.ts) | [`worldRuntime.test.ts`](../web/src/world/worldRuntime.test.ts) |
 
 The schema cannot express four rules: the length of a quaternion, a capsule's height of at least twice its

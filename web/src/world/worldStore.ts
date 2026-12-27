@@ -60,7 +60,7 @@ function beats(a: Stamp, b: Stamp): boolean {
 }
 
 /** The parts of an entity that change independently of each other. */
-const STAMPED_KEYS = ['pos', 'rot', 'scale', 'shape', 'material', 'body', 'grabbable', 'label', 'tags'] as const;
+const STAMPED_KEYS = ['pos', 'rot', 'scale', 'shape', 'material', 'body', 'grabbable', 'label', 'tags', 'model', 'sound'] as const;
 type StampedKey = (typeof STAMPED_KEYS)[number];
 
 interface EntityStamps {
@@ -402,6 +402,8 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       if (link.peer) link.peer = { ...link.peer, engines: message.engines };
       return;
     }
+    // Assets travel beside the world (assets/worldAssets.ts); they do not end a join either.
+    if (message.type === 'world_asset_need' || message.type === 'world_asset_meta' || message.type === 'world_asset_none') return;
     if (link.joining) {
       if (message.type === 'world_spawn') {
         link.joining.spawns.push(message);

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import guide from '../../../docs/AGENT-WORLD-GUIDE.md?raw';
+import { hashAsset } from './assets/chunkCodec.ts';
+import { inspectAsset } from './assets/inspect.ts';
+import { assetRefs } from './assets/worldAssets.ts';
 import { validateEntitySpec, validatePatch, validatePhysicsConfig } from './messages.ts';
 import { listPhysicsEngines } from './physics/registry.ts';
 import type { EntityPatch, EntitySpec, PhysicsConfig, WorldStore } from './types.ts';
@@ -15,6 +18,18 @@ const examples = import.meta.glob<{ title: string; steps: Step[] }>('../../../to
   eager: true,
   import: 'default',
 });
+
+/** The files `asset_put` steps name, as `data:` addresses. */
+const files = import.meta.glob<string>('../../../tools/lobby-bridge/examples/assets/*.{glb,png,wav}', {
+  eager: true,
+  import: 'default',
+  query: '?inline',
+});
+const fileBytes = (file: string): Uint8Array => {
+  const url = files[`../../../tools/lobby-bridge/examples/${file}`];
+  expect(url, file).toMatch(/^data:.*;base64,/);
+  return Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0));
+};
 
 const makeStore = (): WorldStore =>
   createWorldStore({ localPeerId: 0, engines: listPhysicsEngines, send: () => undefined });
@@ -43,6 +58,12 @@ function carryOut(store: WorldStore, { op, args }: Step): void {
     case 'get':
     case 'say':
       break;
+    case 'asset_put':
+      inspectAsset(fileBytes(args.file as string));
+      break;
+    case 'play_sound':
+      expect(store.get(args.id as string)?.sound).toBeDefined();
+      break;
     default:
       throw new Error(`unknown op ${op}`);
   }
@@ -57,6 +78,20 @@ describe('tools/lobby-bridge/examples', () => {
     const store = makeStore();
     for (const step of examples[name].steps) carryOut(store, step);
     expect(store.size).toBeGreaterThan(0);
+  });
+
+  it('refer only to assets they have uploaded, by the right hash and kind', async () => {
+    for (const name of names) {
+      const kinds = new Map<string, string>();
+      for (const { op, args } of examples[name].steps) {
+        if (op === 'asset_put') {
+          const bytes = fileBytes(args.file as string);
+          kinds.set(await hashAsset(bytes), inspectAsset(bytes).kind);
+        } else if (op === 'spawn') {
+          for (const [hash, kind] of assetRefs(args.spec as EntitySpec)) expect(kinds.get(hash), `${name} ${hash}`).toBe(kind);
+        }
+      }
+    }
   });
 
   it('work one after another in the same room', () => {

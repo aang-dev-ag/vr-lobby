@@ -22,5 +22,20 @@ export async function api(name, args) {
   return result;
 }
 
+/**
+ * Uploads a file for entities to refer to: a .glb, a picture or a sound. The page finds out its type.
+ * @param {string | URL} file @returns {Promise<{ hash: string }>}
+ */
+export async function upload(file) {
+  const res = await fetch(`${base}asset`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' },
+    body: readFileSync(file),
+  });
+  const { ok, result, error } = await res.json();
+  if (!ok) throw new Error(`${error.code ?? res.status}: ${error.message}`);
+  return result;
+}
+
 /** @param {number} seconds */
 export const wait = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));

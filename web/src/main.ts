@@ -96,6 +96,11 @@ import {
   type AgentLinkState,
   type AgentPairing,
 } from './world/agentLink.ts';
+import { createAssetCache, indexedDbStorage, type AssetMeta } from './world/assets/assetCache.ts';
+import { createAssetOps } from './world/assets/assetOps.ts';
+import { AssetVisuals } from './world/assets/assetVisuals.ts';
+import { createWorldAssets, touchesAssets, type WorldAssets } from './world/assets/worldAssets.ts';
+import { WorldSounds, type WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
 import { encodeBodyStatePackets } from './world/stateCodec.ts';
@@ -157,6 +162,15 @@ export interface AppHandoff {
     };
     /** The player's own AI agent, not the desktop helper (`agentWanted`). Same absence. */
     aiAgent?: { on: boolean; pairing: AgentPairing | null };
+    /** Assets of the agent world; the bytes themselves are in IndexedDB. Same absence. */
+    worldAssets?: {
+      uploaded: string[];
+      /** Those that could not be saved there. */
+      unsaved: Array<{ meta: AssetMeta; bytes: Uint8Array }>;
+      /** What the friend is waiting for. */
+      serving: string[];
+      sounds: WorldSoundsSnapshot;
+    };
   };
   peer: PeerHandoff | null;
   signaling: SignalingTransport | null;
@@ -213,6 +227,15 @@ interface World {
   view: WorldView;
   runtime: WorldRuntime;
   interact: WorldInteract;
+  media: WorldMedia;
+}
+
+/** The models, textures and sounds of a world. */
+interface WorldMedia {
+  assets: WorldAssets;
+  visuals: AssetVisuals;
+  sounds: WorldSounds;
+  dispose: () => void;
 }
 
 /** A player's pose as the agent sees it: room frame, metres, +Y up, `rot` as `[x, y, z, w]`. */
@@ -993,6 +1016,55 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** Engines that are registered but would not load here (a failed download, say). */
   const failedEngines = new Set<string>();
   const availableEngines = (): string[] => listPhysicsEngines().filter((engine) => !failedEngines.has(engine));
+
+  // Assets: models, textures and sounds that entities refer to by hash (world/assets/).
+  const aiAssetsLine = $<HTMLSpanElement>('ai-assets');
+  const assetCache = createAssetCache({ storage: () => indexedDbStorage() });
+  assetCache.adopt(handoff?.state.worldAssets?.unsaved ?? []);
+  for (const hash of handoff?.state.worldAssets?.uploaded ?? []) assetCache.uploaded.add(hash);
+
+  /** Before the view is made: it asks for models as soon as there are entities. */
+  function createWorldMedia(store: WorldStore, positionOf: (id: string) => Vector3 | null): WorldMedia {
+    const assets = createWorldAssets({
+      store,
+      cache: assetCache,
+      send: (msg) => peer?.sendWorld(msg),
+      sendChunk: (bytes) => peer?.sendAssetChunk(bytes) ?? false,
+      bufferedAmount: () => peer?.assetsBufferedAmount ?? 0,
+      canAsk: () => peer?.canSendAssets === true && peerEngines(store) !== null,
+    });
+    const visuals = new AssetVisuals({ assets, profile: lobbyScene.graphics });
+    const sounds = new WorldSounds({
+      store,
+      assets,
+      context: () => voiceEngine.audioContext,
+      positionOf,
+      hrtf: lobbyScene.graphics.id !== 'steam-frame',
+    });
+    assets.subscribe(renderAiAssets);
+    store.subscribe((change) => {
+      if (change.kind === 'update' ? touchesAssets(change.patch) : change.kind !== 'owner' && change.kind !== 'event') renderAiAssets();
+    });
+    return {
+      assets,
+      visuals,
+      sounds,
+      dispose: () => {
+        sounds.dispose();
+        visuals.dispose();
+        assets.dispose();
+      },
+    };
+  }
+
+  function renderAiAssets(): void {
+    if (handedOver || !(world as World | undefined)) return;
+    const { count, bytes, pending } = world.media.assets.summary();
+    aiAssetsLine.classList.toggle('hidden', count === 0);
+    aiAssetsLine.textContent =
+      `${count} asset${count === 1 ? '' : 's'}, ${(bytes / 1024 / 1024).toFixed(1)} MB${pending ? ` (${pending} not here yet)` : ''}`;
+  }
+
   // Its callbacks already run while it is being made, so it cannot be declared by its first value.
   let world!: World;
   world = resumeWorld();
@@ -1004,7 +1076,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       engines: availableEngines,
       send: (msg) => peer?.sendWorld(msg),
     });
-    const view = new WorldView({ store, profile: lobbyScene.graphics });
+    const media = createWorldMedia(store, (id) => view.objectFor(id)?.position ?? null);
+    const view: WorldView = new WorldView({ store, profile: lobbyScene.graphics, assets: media.visuals });
     lobbyScene.scene.add(view.group);
     const runtime = createWorldRuntime({
       store,
@@ -1032,12 +1105,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     });
     const interact = new WorldInteract({ store, runtime, view });
     store.subscribe(onWorldChange);
-    return { store, view, runtime, interact };
+    return { store, view, runtime, interact, media };
   }
 
   function disposeWorld(old: World): void {
     old.runtime.dispose();
     old.view.dispose();
+    old.media.dispose();
   }
 
   /** The world of the build before this one, or an empty one. */
@@ -1137,6 +1211,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       store: world.store,
       getPlayers: describePlayers,
       listEngines: listPhysicsEngines,
+      asyncOps: createAssetOps(world.store, world.media.assets),
+      requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: showCaption,
       onStatus: (state) => {
         if (aiClosing) return;
@@ -1605,6 +1681,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     world.interact.update(dtSec, worldMs);
     world.runtime.step(dtSec, worldMs);
     world.view.update(dtSec, listener.pos);
+    world.media.sounds.update();
     captionPanel.update(worldMs);
   }
 
@@ -1882,7 +1959,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         },
         onWorldOpen: () => world.store.peerOpened(),
         onWorldClose: () => world.store.peerClosed(),
-        onWorldMessage: (msg) => world.store.handleMessage(msg),
+        onWorldMessage: (msg) => {
+          if (!world.media.assets.handleMessage(msg)) world.store.handleMessage(msg);
+        },
+        onAssetsOpen: () => world.media.assets.channelOpened(),
+        onAssetsClose: () => world.media.assets.channelClosed(),
+        onAssetsDrained: () => world.media.assets.channelDrained(),
+        onAssetChunk: (bytes) => world.media.assets.handleChunk(bytes),
         onWorldState: (packet) => world.runtime.applyRemoteStates(packet, performance.now()),
       },
     });
@@ -2398,6 +2481,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const worldHandoff = { store: snapshotWorld(world.store), runtime: world.runtime.snapshot(), friendAdded };
     // The bridge has room for one page, so this one leaves before the next build connects.
     closeAiLink();
+    const worldAssets = {
+      uploaded: [...assetCache.uploaded],
+      unsaved: assetCache.unsaved(),
+      serving: world.media.assets.serving(),
+      sounds: world.media.sounds.snapshot(),
+    };
     const peerHandoff = peer?.detach() ?? null;
     peer = null;
     signalingSink.current = {};
@@ -2407,6 +2496,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     agent.disconnect();
     gameDesk.releaseAll();
     disposeWorld(world);
+    assetCache.close();
     captionPanel.dispose();
     const scene = lobbyScene.detachForHandoff();
     gameDesk.dispose();
@@ -2441,6 +2531,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         autoJoinPending,
         world: worldHandoff,
         aiAgent: { on: aiOn, pairing: aiPairing },
+        worldAssets,
       },
       peer: peerHandoff,
       signaling,
@@ -2593,9 +2684,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         recoverSession();
       } else {
         peer.announceAdopted();
+        world.media.assets.resume(h.state.worldAssets?.serving ?? []);
       }
       btnCopyInvite.disabled = !signaling.inviteUrl;
     }
+
+    if (h.state.worldAssets) world.media.sounds.restore(h.state.worldAssets.sounds);
 
     takeAiPairingFromAddress();
     syncAiLink();
@@ -2689,6 +2783,16 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       link: { state: aiLink.state, agents: aiLink.agents },
       ids: Array.from(world.store.entities(), (e) => e.id),
       caption: captionPanel.visible,
+      assets: {
+        ...world.media.assets.summary(),
+        list: world.media.assets.list().assets,
+        shown: world.media.visuals.shown,
+        playing: world.media.sounds.playingIds,
+        transferred: world.media.assets.transferred,
+        persistent: assetCache.persistent,
+        /** On the GPU, the whole scene's. */
+        memory: { ...lobbyScene.renderer.info.memory },
+      },
     },
     /** The world itself, for reading and driving it from automated tests. */
     worldStore: world.store,

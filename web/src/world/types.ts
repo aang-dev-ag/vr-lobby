@@ -68,6 +68,78 @@ export const WORLD_NID_HOST_MAX = 32767;
 export const WORLD_NID_GUEST_MIN = 32768;
 export const WORLD_NID_GUEST_MAX = 65534;
 
+// --- Assets: models, pictures and sounds, sent between the pages by hash (protocol/world.md §7). ---
+
+/** Reliable, ordered data channel carrying binary asset chunks. Opened by the host. */
+export const WORLD_ASSETS_CHANNEL = 'world-assets';
+/** An asset's name: the lower-case hex SHA-256 of its bytes. */
+export const WORLD_ASSET_PATTERN = /^[0-9a-f]{64}$/;
+export const WORLD_MAX_ASSET_BYTES = 4 * 1024 * 1024;
+/** Per room, and as much as the cache keeps. */
+export const WORLD_MAX_ASSETS = 64;
+export const WORLD_MAX_ASSETS_BYTES = 48 * 1024 * 1024;
+/** Payload of one chunk; its header comes on top. */
+export const WORLD_ASSET_CHUNK_BYTES = 16_384;
+export const WORLD_MAX_MODEL_TRIANGLES = 200_000;
+export const WORLD_MAX_MODEL_TEXTURES = 16;
+/** Meshes a model may draw one by one: each is a draw call per eye. */
+export const WORLD_MAX_MODEL_PARTS = 512;
+/** Pixels in all pictures of one asset together, before scaling down: a small file can hold a huge picture. */
+export const WORLD_MAX_IMAGE_PIXELS = 8192 * 8192;
+/** Larger pictures are scaled down to this on their longer side when shown. */
+export const WORLD_MAX_TEXTURE_PX = 2048;
+/** Decoded sound takes far more memory than the file. */
+export const WORLD_MAX_SOUND_S = 300;
+/** `model.scale`: files are often made in millimetres or centimetres. */
+export const WORLD_MIN_MODEL_SCALE = 0.0001;
+export const WORLD_MAX_MODEL_SCALE = 1000;
+export const WORLD_MIN_REF_DISTANCE_M = 0.1;
+export const WORLD_MAX_REF_DISTANCE_M = 20;
+
+export const WORLD_ASSET_TYPES = {
+  'model/gltf-binary': 'model',
+  'image/png': 'image',
+  'image/jpeg': 'image',
+  'image/webp': 'image',
+  'audio/mpeg': 'sound',
+  'audio/ogg': 'sound',
+  'audio/wav': 'sound',
+} as const;
+export type WorldAssetMime = keyof typeof WORLD_ASSET_TYPES;
+export type WorldAssetKind = (typeof WORLD_ASSET_TYPES)[WorldAssetMime];
+
+/** A GLB drawn in place of the `shape`, which stays the collider and what a pointer hits. */
+export interface WorldModel {
+  asset: string;
+  /** Uniform, on top of the entity's `scale`. Default 1: glTF is in metres. */
+  scale?: number;
+  /** Metres from the entity's position to the model's origin, in the entity's frame before its `scale`. */
+  offset?: Vec3Tuple;
+}
+
+/** Heard from where the entity is. */
+export interface WorldSound {
+  asset: string;
+  /** 0..1. Default 1. */
+  volume?: number;
+  loop?: boolean;
+  /** Start when the entity is spawned or gets this sound; otherwise a `play` event starts it. */
+  autoplay?: boolean;
+  /** Metres within which it is at full volume. Default 1. */
+  ref_distance?: number;
+}
+
+/** On the `world` channel, at any time after the hello. They change nothing in the world. */
+export type WorldAssetMessage =
+  /** Send me this asset. */
+  | { type: 'world_asset_need'; hash: string }
+  /** I have it: its bytes follow on `world-assets` if you asked, or will if you ask now. */
+  | { type: 'world_asset_meta'; hash: string; size: number; mime: WorldAssetMime }
+  /** I do not have it. */
+  | { type: 'world_asset_none'; hash: string };
+
+// --- End of assets. ---
+
 export type ShapeKind = 'box' | 'sphere' | 'cylinder' | 'capsule' | 'cone' | 'torus';
 
 /**
@@ -90,6 +162,8 @@ export interface WorldMaterial {
   metalness?: number;
   /** 0..1. */
   roughness?: number;
+  /** Hash of a picture shown on the `shape`, multiplied by `color`, which is then white by default. */
+  texture?: string;
 }
 
 export type BodyType = 'dynamic' | 'fixed' | 'kinematic';
@@ -145,6 +219,8 @@ export interface WorldEntity {
   label?: WorldLabel;
   /** Free-form handles for rule sets and agents. */
   tags?: string[];
+  model?: WorldModel;
+  sound?: WorldSound;
 }
 
 /** What a caller gives `WorldStore.spawn`: the store fills in `nid`, `creator`, `owner` and defaults. */
@@ -161,6 +237,8 @@ export interface EntitySpec {
   grabbable?: boolean;
   label?: WorldLabel;
   tags?: string[];
+  model?: WorldModel;
+  sound?: WorldSound;
 }
 
 /**
@@ -177,6 +255,8 @@ export interface EntityPatch {
   grabbable?: boolean | null;
   label?: WorldLabel | null;
   tags?: string[] | null;
+  model?: WorldModel | null;
+  sound?: WorldSound | null;
   /** Set together with `pos`/`rot` to launch or stop a body; not stored on the entity. */
   linvel?: Vec3Tuple;
   angvel?: Vec3Tuple;
@@ -201,7 +281,7 @@ export interface PhysicsConfig {
 export const DEFAULT_PHYSICS: PhysicsConfig = { engine: 'simple', gravity: [0, -9.81, 0] };
 
 export interface WorldEvent {
-  /** `contact`, `enter`, `leave`, `grab`, `release`, or a rule set's own name (same pattern as ids). */
+  /** `contact`, `enter`, `leave`, `grab`, `release`, `play`, `stop`, or a rule set's own name (same pattern as ids). */
   name: string;
   id?: string;
   other?: string;
@@ -236,7 +316,8 @@ export type WorldMessage =
    * The sender's engines changed since its `world_hello` (one failed to load, or loaded after
    * all). Replaces the list from the hello; the receiver simulates what the sender no longer can.
    */
-  | { type: 'world_engines'; engines: string[] };
+  | { type: 'world_engines'; engines: string[] }
+  | WorldAssetMessage;
 
 /** One body in a `world-state` packet. */
 export interface BodyState {

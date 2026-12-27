@@ -5,24 +5,31 @@
  */
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import {
+  WORLD_ASSET_PATTERN,
+  WORLD_ASSET_TYPES,
   WORLD_BOUNDS_M,
   WORLD_COLOR_PATTERN,
   WORLD_ENGINE_PATTERN,
   WORLD_ID_PATTERN,
+  WORLD_MAX_ASSET_BYTES,
   WORLD_MAX_ENGINES,
   WORLD_MAX_ENTITIES_HELD,
   WORLD_MAX_GRAVITY,
   WORLD_MAX_LABEL_CHARS,
   WORLD_MAX_MASS_KG,
   WORLD_MAX_MESSAGE_BYTES,
+  WORLD_MAX_MODEL_SCALE,
   WORLD_MAX_PARAMS,
   WORLD_MAX_PARAM_CHARS,
+  WORLD_MAX_REF_DISTANCE_M,
   WORLD_MAX_REV,
   WORLD_MAX_SCALE,
   WORLD_MAX_SIZE_M,
   WORLD_MAX_SPEED,
   WORLD_MAX_TAGS,
   WORLD_MIN_MASS_KG,
+  WORLD_MIN_MODEL_SCALE,
+  WORLD_MIN_REF_DISTANCE_M,
   WORLD_MIN_SCALE,
   WORLD_MIN_SIZE_M,
   WORLD_NID_GUEST_MAX,
@@ -37,13 +44,16 @@ import {
   type EntitySpec,
   type PhysicsConfig,
   type ShapeKind,
+  type WorldAssetMime,
   type WorldBody,
   type WorldEntity,
   type WorldEvent,
   type WorldLabel,
   type WorldMaterial,
   type WorldMessage,
+  type WorldModel,
   type WorldShape,
+  type WorldSound,
 } from './types.ts';
 
 const utf8 = new TextEncoder();
@@ -105,6 +115,13 @@ function parseId(v: unknown, path: string): string {
 function parseColor(v: unknown, path: string): string {
   if (typeof v !== 'string' || !WORLD_COLOR_PATTERN.test(v)) {
     fail(path, `must be a lower-case "#rrggbb" colour such as "#ff8800", got ${show(v)}`);
+  }
+  return v;
+}
+
+function parseAsset(v: unknown, path: string): string {
+  if (typeof v !== 'string' || !WORLD_ASSET_PATTERN.test(v)) {
+    fail(path, `must be an asset's hash, the 64 lower-case hex digits that uploading it returned, got ${show(v)}`);
   }
   return v;
 }
@@ -201,7 +218,34 @@ const MATERIAL_FIELDS: Record<string, FieldParser> = {
   opacity: range(0, 1),
   metalness: range(0, 1),
   roughness: range(0, 1),
+  texture: parseAsset,
 };
+
+const MODEL_FIELDS: Record<string, FieldParser> = {
+  asset: parseAsset,
+  scale: range(WORLD_MIN_MODEL_SCALE, WORLD_MAX_MODEL_SCALE),
+  offset: (v, path) => parseVec3(v, path, WORLD_BOUNDS_M),
+};
+
+function parseModel(v: unknown, path: string): WorldModel {
+  const model = parseFields(v, path, MODEL_FIELDS);
+  if (model.asset === undefined) parseAsset(undefined, `${path}.asset`);
+  return model as unknown as WorldModel;
+}
+
+const SOUND_FIELDS: Record<string, FieldParser> = {
+  asset: parseAsset,
+  volume: range(0, 1),
+  loop: parseBoolean,
+  autoplay: parseBoolean,
+  ref_distance: range(WORLD_MIN_REF_DISTANCE_M, WORLD_MAX_REF_DISTANCE_M),
+};
+
+function parseSound(v: unknown, path: string): WorldSound {
+  const sound = parseFields(v, path, SOUND_FIELDS);
+  if (sound.asset === undefined) parseAsset(undefined, `${path}.asset`);
+  return sound as unknown as WorldSound;
+}
 
 function parseBodyType(v: unknown, path: string): string {
   if (v !== 'dynamic' && v !== 'fixed' && v !== 'kinematic') {
@@ -286,6 +330,8 @@ const COMPONENT_FIELDS: Record<string, FieldParser> = {
   grabbable: parseBoolean,
   label: parseLabel,
   tags: parseTags,
+  model: parseModel,
+  sound: parseSound,
 };
 
 const SPEC_FIELDS: Record<string, FieldParser> = {
@@ -411,6 +457,13 @@ function parseEngines(v: unknown): string[] {
   return Array.from(v, (engine, i) => parseEngine(engine, `engines[${i}]`));
 }
 
+function parseMime(v: unknown, path: string): WorldAssetMime {
+  if (typeof v !== 'string' || !Object.hasOwn(WORLD_ASSET_TYPES, v)) {
+    fail(path, `must be one of ${Object.keys(WORLD_ASSET_TYPES).join(', ')}, got ${show(v)}`);
+  }
+  return v as WorldAssetMime;
+}
+
 function parseMessageBody(m: Obj): WorldMessage {
   switch (m.type) {
     case 'world_engines':
@@ -458,6 +511,17 @@ function parseMessageBody(m: Obj): WorldMessage {
       };
     case 'world_event':
       return { type: 'world_event', event: validateEvent(m.event) };
+    case 'world_asset_need':
+      return { type: 'world_asset_need', hash: parseAsset(m.hash, 'hash') };
+    case 'world_asset_none':
+      return { type: 'world_asset_none', hash: parseAsset(m.hash, 'hash') };
+    case 'world_asset_meta':
+      return {
+        type: 'world_asset_meta',
+        hash: parseAsset(m.hash, 'hash'),
+        size: parseInteger(m.size, 'size', 1, WORLD_MAX_ASSET_BYTES),
+        mime: parseMime(m.mime, 'mime'),
+      };
     default:
       return fail('type', `unknown world message ${show(m.type)}`);
   }

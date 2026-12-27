@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { WebSocketServer } from 'ws';
 import { API_OPS, API_PATH, CLOSE_BAD_TOKEN, MCP_PATH, PAGE_PATH, readPlayerRequest } from './protocol.js';
+import { MAX_ASSET_BYTES, putAsset, readAssetBody } from './assets.js';
 import { NO_PAGE_MESSAGE, PageError, PageLink } from './pageLink.js';
 import { EventRing, RequestQueue } from './queues.js';
 import { isLoopbackHost, tokenMatches } from './security.js';
@@ -15,6 +16,8 @@ const MAX_SESSIONS = 32;
 /** 256 entities at the world protocol's 16 KiB each, with room to spare. */
 const MAX_PAGE_FRAME_BYTES = 8 * 1024 * 1024;
 const MAX_API_BODY_BYTES = 64 * 1024;
+/** An asset as base64 in a tool call, with room for the JSON around it. */
+const MAX_MCP_BODY_BYTES = 2 * MAX_ASSET_BYTES;
 const API_STATUS = /** @type {Record<string, number>} */ ({
   invalid: 400,
   limit: 400,
@@ -102,6 +105,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       seenAt: Date.now(),
       transport: new StreamableHTTPServerTransport({
         sessionIdGenerator: randomUUID,
+        maxRequestBodySize: MAX_MCP_BODY_BYTES,
         onsessioninitialized: (sid) => {
           if (sessions.size >= MAX_SESSIONS) {
             const idle = [...sessions.values()].filter((s) => s.open === 0).sort((a, b) => a.seenAt - b.seenAt)[0];
@@ -157,6 +161,15 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
         res.on('close', () => gone.abort());
         const request = await requests.next(seconds * 1000, gone.signal);
         return send(200, { ok: true, result: { request } });
+      }
+      if (req.method === 'POST' && name === 'asset') {
+        // The file as it is: base64 in JSON is no way to upload with curl.
+        const { mime, bytes } = await readAssetBody(req);
+        if (!page.connected) return fail('no_page', NO_PAGE_MESSAGE);
+        return send(200, { ok: true, result: await putAsset(page, mime, bytes) });
+      }
+      if (req.method === 'GET' && name === 'assets') {
+        return send(200, { ok: true, result: await page.request('asset_list', {}) });
       }
       if (req.method !== 'POST' || !API_OPS.includes(name)) return fail('unknown_op', `No such operation: ${name}`, 404);
       const args = await readJsonBody(req);

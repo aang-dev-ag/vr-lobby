@@ -163,8 +163,8 @@ test('every tool is there, and each world tool sends its op', async () => {
   const { client } = await agent();
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [
-    'lobby_next_request', 'lobby_say', 'world_clear', 'world_events', 'world_get', 'world_remove', 'world_set_physics',
-    'world_spawn', 'world_update',
+    'lobby_next_request', 'lobby_say', 'world_assets', 'world_clear', 'world_events', 'world_get', 'world_play_sound',
+    'world_remove', 'world_set_physics', 'world_spawn', 'world_update', 'world_upload_asset',
   ]);
   const physics = { engine: 'rapier', gravity: [0, -1.6, 0], time_scale: 0.5, params: { substeps: 2 } };
   await call(client, 'world_update', { id: 'ball', patch: { label: null, linvel: [0, 3, 0] } });

@@ -74,23 +74,25 @@ export class PageLink {
    * @template {import('./protocol.js').PageOp} K
    * @param {K} op
    * @param {OpArgs<K>} args
+   * @param {number} [timeoutMs]  For an op that takes longer than most.
    * @returns {Promise<OpResult<K>>}
    */
-  request(op, args) {
+  request(op, args, timeoutMs = 0) {
     const ws = this.#ws;
     if (!ws || !this.connected) return Promise.reject(new PageError('no_page', NO_PAGE_MESSAGE));
     const id = this.#nextId++;
+    const limitMs = Math.max(timeoutMs, this.#timeoutMs);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#pending.delete(id);
         reject(
           new PageError(
             'timeout',
-            `The lobby page did not answer "${op}" within ${this.#timeoutMs / 1000} s. It may still be carried ` +
+            `The lobby page did not answer "${op}" within ${limitMs / 1000} s. It may still be carried ` +
               'out: check with world_get before repeating it.',
           ),
         );
-      }, this.#timeoutMs);
+      }, limitMs);
       this.#pending.set(id, { resolve, reject, timer });
       ws.send(JSON.stringify({ id, op, args }));
     });

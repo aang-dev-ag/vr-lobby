@@ -10,6 +10,7 @@ Small scenes and games for the [agent world](../../../docs/AGENT-WORLD.md), as d
 | [`03-tower.json`](03-tower.json) | Stacked blocks with the `rapier` engine |
 | [`04-live-physics.json`](04-live-physics.json) | Zero gravity, slow motion and back, while a ring is moving |
 | [`05-board.json`](05-board.json) | A noughts-and-crosses board without physics |
+| [`06-assets.json`](06-assets.json) | A model, a texture and a sound from the files in [`assets/`](assets/generate.js) |
 | [`keep-score.js`](keep-score.js) | Reads events and counts goals for `02-goal.json` |
 
 ## Running one
@@ -44,6 +45,7 @@ A step that is refused ends the run with the error. Running an example twice giv
 | `title` | Printed when the example runs |
 | `steps` | Carried out in order, each after the one before has succeeded |
 | `op`, `args` | An op of the [page protocol](../README.md#page-protocol) and its arguments |
+| `args.file` | For `asset_put` only, in place of `data_b64`: a file next to the example, sent with `POST /api/asset` |
 | `wait_s` | Optional: seconds to wait before the step |
 
 `web/src/world/examples.test.ts` runs every `.json` file here through the page's own validators and store, one by one and

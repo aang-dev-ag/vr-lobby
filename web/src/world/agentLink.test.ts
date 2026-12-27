@@ -413,3 +413,46 @@ describe('pairing', () => {
     expect(() => saveAgentPairing(none, null)).not.toThrow();
   });
 });
+
+describe('ops that take a while', () => {
+  it('answer when they are done, or with their error', async () => {
+    const { op, socket } = connected({
+      asyncOps: {
+        asset_put: async ({ data_b64 }) => ({ hash: `of ${String(data_b64)}` }),
+        asset_list: async () => {
+          throw new WorldError('limit', 'too many');
+        },
+      },
+    });
+    expect(op('asset_put', { data_b64: 'QQ==' })).toBeUndefined();
+    await vi.waitFor(() => expect(socket.sent).toContainEqual({ id: 7, ok: true, result: { hash: 'of QQ==' } }));
+    socket.receive({ id: 8, op: 'asset_list', args: {} });
+    await vi.waitFor(() =>
+      expect(socket.sent).toContainEqual({ id: 8, ok: false, error: { code: 'limit', message: 'too many' } }),
+    );
+  });
+
+  it('do not answer on another connection, where the id means something else', async () => {
+    let finish = (_: unknown): void => {};
+    const { op, link, socket } = connected({ asyncOps: { asset_put: () => new Promise((resolve) => (finish = resolve)) } });
+    op('asset_put');
+    link.disconnect();
+    link.connect(URL_, 'secret');
+    last().accept(1);
+    const before = last().sent.length;
+    finish({});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(last().sent).toHaveLength(before);
+    expect(socket.sent.some((m) => (m as { id?: number }).id === 7)).toBe(false);
+  });
+
+  it('are not needed for a spawn to be refused over its assets', () => {
+    const { op, store } = connected({
+      requireAssets: () => {
+        throw new WorldError('not_found', 'upload it first');
+      },
+    });
+    expect(op('spawn', { spec: { id: 'a' } })).toMatchObject({ ok: false, error: { code: 'not_found' } });
+    expect(store.size).toBe(0);
+  });
+});

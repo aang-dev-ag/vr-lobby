@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import schema from '../../../protocol/schema.json';
+import { ASSET_CHUNK_HEADER_BYTES, ASSET_CHUNK_MAGIC_VER } from './assets/chunkCodec.ts';
 import {
   isWorldMessage,
   parseWorldMessage,
@@ -15,6 +16,7 @@ import { WorldError } from './types.ts';
 const ENTITY = { id: 'ball', nid: 7, creator: 0, owner: 1, pos: [0, 1, -2], rot: [0, 0, 0, 1] };
 const PHYSICS = { engine: 'simple', gravity: [0, -9.81, 0] };
 const body = { type: 'dynamic' };
+const HASH = '0123456789abcdef'.repeat(4);
 const sphere = { kind: 'sphere', size: [0.2] };
 
 /** The error text for a rejected value; fails the test when it is accepted. */
@@ -39,6 +41,9 @@ describe('validateEntitySpec', () => {
     { shape: { kind: 'torus', size: [0.5, 0.5] } },
     { material: { color: '#ff8800', emissive: '#000000', opacity: 0, metalness: 1, roughness: 0.5 } },
     { shape: sphere, body: { ...body, mass: 10_000, restitution: 1, friction: 2, gravity_scale: -10, sensor: true } },
+    { model: { asset: HASH } },
+    { model: { asset: HASH, scale: 0.0001, offset: [30, -30, 0] }, shape: sphere },
+    { sound: { asset: HASH, volume: 0, loop: true, autoplay: false, ref_distance: 20 }, material: { texture: HASH } },
     { label: { text: '🎯'.repeat(200), size: 2, color: '#ffffff' }, grabbable: false, tags: ['goal', 'team-1'] },
   ])('accepts %j', (spec) => {
     expect(() => validateEntitySpec(spec)).not.toThrow();
@@ -215,6 +220,41 @@ describe('isWorldMessage', () => {
   });
 });
 
+describe('assets', () => {
+  it.each([
+    { model: { scale: 1 } },
+    { model: { asset: HASH.toUpperCase() } },
+    { model: { asset: HASH.slice(1) } },
+    { model: { asset: HASH, scale: 0 } },
+    { model: { asset: HASH, offset: [0, 31, 0] } },
+    { model: { asset: HASH, url: 'https://example.com/x.glb' } },
+    { sound: {} },
+    { sound: { asset: HASH, volume: 1.1 } },
+    { sound: { asset: HASH, ref_distance: 0 } },
+    { sound: { asset: HASH, loop: 1 } },
+    { material: { texture: 'wood' } },
+  ])('refuses %j in an entity and a patch', (value) => {
+    expect(rejection(validateEntitySpec, value)).toMatch(/model|sound|material/);
+    expect(rejection(validatePatch, value)).toMatch(/model|sound|material/);
+  });
+
+  it('can be removed by a patch', () => {
+    expect(validatePatch({ model: null, sound: null })).toEqual({ model: null, sound: null });
+  });
+
+  it('have messages of their own', () => {
+    for (const type of ['world_asset_need', 'world_asset_none']) {
+      expect(parseWorldMessage({ type, hash: HASH, extra: 1 })).toEqual({ type, hash: HASH });
+      expect(isWorldMessage({ type, hash: 'x' })).toBe(false);
+    }
+    const meta = { type: 'world_asset_meta', hash: HASH, size: 1, mime: 'image/png' };
+    expect(parseWorldMessage(meta)).toEqual(meta);
+    for (const bad of [{ size: 0 }, { size: types.WORLD_MAX_ASSET_BYTES + 1 }, { mime: 'image/svg+xml' }, { mime: 'toString' }]) {
+      expect(isWorldMessage({ ...meta, ...bad })).toBe(false);
+    }
+  });
+});
+
 describe('protocol/schema.json', () => {
   it('carries the same world constants', () => {
     expect(schema['x-constants'].world).toEqual({
@@ -232,6 +272,19 @@ describe('protocol/schema.json', () => {
       stateMaxPacketBytes: WORLD_STATE_MAX_PACKET_BYTES,
       stateMaxHz: types.WORLD_STATE_HZ,
       maxRevJump: types.WORLD_MAX_REV_JUMP,
+      assets: {
+        maxBytes: types.WORLD_MAX_ASSET_BYTES,
+        maxCount: types.WORLD_MAX_ASSETS,
+        maxTotalBytes: types.WORLD_MAX_ASSETS_BYTES,
+        chunkMagicVer: ASSET_CHUNK_MAGIC_VER,
+        chunkHeaderBytes: ASSET_CHUNK_HEADER_BYTES,
+        chunkPayloadBytes: types.WORLD_ASSET_CHUNK_BYTES,
+        maxModelTriangles: types.WORLD_MAX_MODEL_TRIANGLES,
+        maxModelTextures: types.WORLD_MAX_MODEL_TEXTURES,
+        maxModelParts: types.WORLD_MAX_MODEL_PARTS,
+        maxImagePixels: types.WORLD_MAX_IMAGE_PIXELS,
+        maxSoundSeconds: types.WORLD_MAX_SOUND_S,
+      },
     });
   });
 
@@ -254,5 +307,16 @@ describe('protocol/schema.json', () => {
       maximum: types.WORLD_MAX_MASS_KG,
     });
     expect(d.WorldPhysics.properties.gravity.items.maximum).toBe(types.WORLD_MAX_GRAVITY);
+    expect(d.WorldAssetHash.pattern).toBe(types.WORLD_ASSET_PATTERN.source);
+    expect(d.WorldMsgAssetMeta.properties.size.maximum).toBe(types.WORLD_MAX_ASSET_BYTES);
+    expect(d.WorldMsgAssetMeta.properties.mime.enum).toEqual(Object.keys(types.WORLD_ASSET_TYPES));
+    expect(d.WorldModel.properties.scale).toMatchObject({
+      minimum: types.WORLD_MIN_MODEL_SCALE,
+      maximum: types.WORLD_MAX_MODEL_SCALE,
+    });
+    expect(d.WorldSound.properties.ref_distance).toMatchObject({
+      minimum: types.WORLD_MIN_REF_DISTANCE_M,
+      maximum: types.WORLD_MAX_REF_DISTANCE_M,
+    });
   });
 });

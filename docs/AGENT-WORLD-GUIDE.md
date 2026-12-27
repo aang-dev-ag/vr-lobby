@@ -457,3 +457,27 @@ There are no collisions to detect a move with, so follow the players' hands: wai
 
 The nine squares are at `x` -0.16, 0 and 0.16 and `z` 0.94, 1.1 and 1.26. If a move is not allowed, put the piece back
 and say why with `lobby_say`.
+
+### 6. A house, a crate and a chime from files
+
+```json
+{
+  "title": "A house, a crate and a chime from files",
+  "steps": [
+    { "op": "asset_put", "args": { "file": "assets/house.glb" } },
+    { "op": "asset_put", "args": { "file": "assets/planks.png" } },
+    { "op": "asset_put", "args": { "file": "assets/chime.wav" } },
+    { "op": "spawn", "args": { "spec": { "id": "plinth", "pos": [0.9, 0.4, 0.4], "shape": { "kind": "box", "size": [0.5, 0.8, 0.5] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" } } } },
+    { "op": "spawn", "args": { "spec": { "id": "house", "pos": [0.9, 0.98, 0.4], "shape": { "kind": "box", "size": [0.24, 0.32, 0.24] }, "model": { "asset": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d", "scale": 0.2, "offset": [0, -0.16, 0] }, "body": { "type": "dynamic", "mass": 0.5, "restitution": 0 }, "grabbable": true } } },
+    { "op": "spawn", "args": { "spec": { "id": "crate", "pos": [-0.9, 0.2, 0.4], "shape": { "kind": "box", "size": [0.4, 0.4, 0.4] }, "material": { "texture": "63a3e0bc8135c2eda5f3367a0f2e8b67fec11d76e9f4b3859897f423579df7c5", "roughness": 0.9 }, "sound": { "asset": "3069359a5d9ad806a998c57a6fc1e08a0d1d8250a10f50f6767172262220a30a", "volume": 0.6 }, "body": { "type": "dynamic", "mass": 2 }, "grabbable": true } } },
+    { "op": "play_sound", "args": { "id": "crate" }, "wait_s": 2 }
+  ]
+}
+```
+
+An `asset_put` step uploads a file and gets back its hash, which the next steps use. Over MCP that is
+`world_upload_asset` with the file's absolute `path`; over HTTP, `POST /api/asset` with the file as the body. The hash
+is that of the file's contents, so it can be written down here.
+
+The house is 1.6 m high with its origin at its feet: `scale` makes it 0.32 m, and `offset` puts its feet at the bottom
+of the box that it collides with.
