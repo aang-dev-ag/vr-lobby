@@ -23,16 +23,16 @@ const LABEL_PX = 74;
 
 /**
  * Cosine between "out of the back of the hand" and "towards the face" at which the menu opens /
- * closes. A hand held flat, palm down, to point at something scores about 0.65 and must not open it.
+ * closes. Where the player looks plays no part.
  */
-export const OPEN_FACING = 0.8;
+const OPEN_FACING = 0.8;
 const CLOSE_FACING = 0.65;
 /**
- * Cosine between the view direction and the direction to the hand. Opening needs a look at the hand
- * itself; once open, the middle of hand and menu counts, so reading the menu does not close it.
+ * How straight up (cosine) the back of the hand may point. Seen from above, a hand lying palm down on
+ * a lap or pointing ahead also has its back to the face, but nobody turned it there.
  */
-export const OPEN_LOOK = 0.87;
-export const CLOSE_LOOK = 0.85;
+const OPEN_MAX_UP = 0.9;
+const CLOSE_MAX_UP = 0.97;
 /** The menu floats this far above the hand. */
 const PANEL_RISE = 0.2175;
 const OPEN_DWELL_SEC = 0.18;
@@ -118,14 +118,16 @@ function forearm(hasJoints: boolean, out: THREE.Vector3): THREE.Vector3 {
   return hasJoints ? out.set(0, 0, 1) : out.set(0, 0.82, 0.57);
 }
 
-/** How squarely the back of the hand faces the head, and how directly the head looks at it (cosines). */
-export function wristGaze(
+/**
+ * Whether the back of the hand is turned to the face, wherever the player is looking. An open menu
+ * tolerates more, so it does not flicker at the edge. Poses are in the tracking frame (+Y up).
+ */
+export function backTurnedToFace(
   side: Handedness,
   hand: Readonly<HandPose>,
-  headPos: THREE.Vector3,
-  headQuat: THREE.Quaternion,
+  headPos: Readonly<THREE.Vector3>,
   menuOpen = false,
-): { facing: number; look: number } {
+): boolean {
   const toHead = new THREE.Vector3(
     headPos.x - hand.wristPos[0],
     headPos.y - hand.wristPos[1],
@@ -134,19 +136,15 @@ export function wristGaze(
   const back = backOfHand(side, hand.joints !== null, new THREE.Vector3()).applyQuaternion(
     new THREE.Quaternion(hand.wristQuat[0], hand.wristQuat[1], hand.wristQuat[2], hand.wristQuat[3]),
   );
-  const view = new THREE.Vector3(0, 0, -1).applyQuaternion(headQuat);
-  const toHand = new THREE.Vector3(
-    hand.wristPos[0] - headPos.x,
-    hand.wristPos[1] + (menuOpen ? PANEL_RISE / 2 : 0) - headPos.y,
-    hand.wristPos[2] - headPos.z,
-  ).normalize();
-  return { facing: back.dot(toHead), look: view.dot(toHand) };
+  return (
+    back.dot(toHead) > (menuOpen ? CLOSE_FACING : OPEN_FACING) && back.y < (menuOpen ? CLOSE_MAX_UP : OPEN_MAX_UP)
+  );
 }
 
 /**
- * The lobby menu worn on the player's wrists. Looking at the back of either hand (like
- * checking a watch) opens it above that hand, and it closes as soon as you look away or turn the
- * hand over; the other hand points at something on it and pulls the trigger (or pinches).
+ * The lobby menu worn on the player's wrists. Turning the back of either hand to the face
+ * opens it above that hand, wherever the player is looking, and it stays until the hand turns
+ * away again; the other hand points at something on it and pulls the trigger (or pinches).
  *
  * Everything here is in the play-space rig's frame (the raw WebXR tracking frame), so walking
  * and snap-turning carry the menu along.
@@ -232,16 +230,15 @@ export class WristMenu {
     dtSec: number,
     hands: Readonly<Record<Handedness, HandPose | null>>,
     headPos: THREE.Vector3,
-    headQuat: THREE.Quaternion,
     busy: Readonly<Record<Handedness, boolean>>,
   ): void {
     for (const side of ['left', 'right'] as const) {
       const hand = hands[side];
       this.placeBand(side, hand);
-      const gaze = hand && !busy[side] ? wristGaze(side, hand, headPos, headQuat, this.openSide === side) : null;
+      const turned = hand !== null && !busy[side] && backTurnedToFace(side, hand, headPos, this.openSide === side);
       if (this.openSide === side) {
-        if (!gaze || gaze.facing < CLOSE_FACING || gaze.look < CLOSE_LOOK) this.close();
-      } else if (!this.openSide && gaze && gaze.facing > OPEN_FACING && gaze.look > OPEN_LOOK) {
+        if (!turned) this.close();
+      } else if (!this.openSide && turned) {
         this.dwell[side] += dtSec;
         if (this.dwell[side] >= OPEN_DWELL_SEC) {
           this.openSide = side;

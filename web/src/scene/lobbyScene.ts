@@ -851,7 +851,7 @@ export class LobbyScene {
       }
     }
 
-    this.wristMenu.update(dtSec, this.localHands, this.headLocalPos, this.headLocalQuat, {
+    this.wristMenu.update(dtSec, this.localHands, this.headLocalPos, {
       left: this.handBusy('left'),
       right: this.handBusy('right'),
     });
