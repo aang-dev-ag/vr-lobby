@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import { ARKIT52_COUNT } from '../protocol/arkit52.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
+import type { HandPose, Handedness } from '../xr/hands.ts';
 
 /**
  * Canonical per-frame facial expression state shared between any FaceDriver,
@@ -47,6 +48,11 @@ export interface AvatarWorldPose {
   quaternion: QuatTuple;
 }
 
+export interface AvatarHandsWorldState {
+  left: HandPose | null;
+  right: HandPose | null;
+}
+
 export interface AvatarRendererState {
   pose: AvatarWorldPose;
   face: FaceFrame;
@@ -54,6 +60,7 @@ export interface AvatarRendererState {
   muted: boolean;
   isLocal: boolean;
   accentColor: number;
+  hands?: AvatarHandsWorldState;
 }
 
 /**
@@ -79,6 +86,7 @@ export interface AvatarRenderer {
   readonly object: THREE.Object3D;
   /** Returns world-space mouth position for HRTF PannerNode anchoring. */
   getMouthWorldPosition(out: THREE.Vector3): THREE.Vector3;
+  getHandModes?(): Record<Handedness, 'skeleton' | 'controller' | 'hidden'>;
   update(state: AvatarRendererState, dtSec: number): void;
   dispose(): void;
 }

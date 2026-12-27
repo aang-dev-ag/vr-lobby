@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  captureThreeXRSessionEnd,
   createXRCompatibleWebGL2Context,
   hasXRLayerFeature,
   withThreeXRLayersFallback,
@@ -73,5 +74,39 @@ describe('WebXR layer helpers', () => {
       if (hadPrev) g.XRWebGLBinding = prev;
       else delete g.XRWebGLBinding;
     }
+  });
+
+  it('captures Three.js end listener without ending the session and restores addEventListener', async () => {
+    const end = vi.fn();
+    const removed = vi.fn();
+    const sessionListeners = new Map<string, EventListenerOrEventListenerObject[]>();
+    const origAdd = (type: string, listener: EventListenerOrEventListenerObject | null) => {
+      if (!listener) return;
+      const list = sessionListeners.get(type) ?? [];
+      list.push(listener);
+      sessionListeners.set(type, list);
+    };
+    const fakeSession = {
+      addEventListener: origAdd,
+      removeEventListener: removed,
+      end,
+    };
+    const internalOnEnd = vi.fn();
+
+    const { detach } = await captureThreeXRSessionEnd(
+      fakeSession as unknown as EventTarget,
+      async () => {
+        fakeSession.addEventListener('end', internalOnEnd);
+      },
+    );
+
+    expect(fakeSession.addEventListener).toBe(origAdd);
+    expect(internalOnEnd).not.toHaveBeenCalled();
+    expect(end).not.toHaveBeenCalled();
+
+    detach();
+    detach(); // idempotent
+    expect(internalOnEnd).toHaveBeenCalledTimes(1);
+    expect(end).not.toHaveBeenCalled();
   });
 });

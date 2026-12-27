@@ -14,11 +14,24 @@
     "avatarPosePacketBytes": 22,
     "avatarFaceBytes": 52,
     "avatarPoseFacePacketBytes": 74,
+    "avatarMaxPacketBytes": 239,
     "avatarTargetHz": 30,
     "avatarFlags": {
       "hasFace": 1,
       "hasEyeGaze": 2,
-      "speaking": 4
+      "speaking": 4,
+      "hasHands": 8
+    },
+    "handJointCount": 25,
+    "handFingerJointCount": 24,
+    "handWristBytes": 10,
+    "handJointsBytes": 72,
+    "handJointUnitMm": 2,
+    "handsFlags": {
+      "left": 1,
+      "right": 2,
+      "leftJoints": 4,
+      "rightJoints": 8
     },
     "blinkFlags": {
       "leftBlink": 1,

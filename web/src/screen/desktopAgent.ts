@@ -349,6 +349,21 @@ export const HELPER_INSTALLER_FILE = 'vr-lobby-helper-setup.cmd';
 /** Link type the one-time setup registers; opening it starts the installed helper. */
 export const HELPER_LAUNCH_URL = 'vrlobby-helper://start';
 
+/**
+ * Decides whether starting a screen share should probe/connect to the localhost helper or
+ * trigger the `vrlobby-helper://` protocol handler. Users who never set up the helper get
+ * zero localhost probes, zero LNA prompts, and zero unregistered-scheme errors.
+ */
+export function helperSharePlan(opts: { optedIn: boolean; hasToken: boolean }): {
+  connect: boolean;
+  launchIfStopped: boolean;
+} {
+  return {
+    connect: opts.optedIn || opts.hasToken,
+    launchIfStopped: opts.optedIn,
+  };
+}
+
 /** Resolves true when a helper answers on `url` within `timeoutMs` (i.e. it is already running). */
 export function probeHelper(url: string, token: string, timeoutMs = 700): Promise<boolean> {
   return new Promise((resolve) => {

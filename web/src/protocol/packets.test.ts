@@ -1,12 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import schema from '../../../protocol/schema.json';
 import vectors from '../../../protocol/test-vectors.json';
 import { ARKIT52, oculusVisemesToArkit52 } from './arkit52.ts';
 import {
+  AVATAR_FLAG_HAS_EYE_GAZE,
   AVATAR_FLAG_HAS_FACE,
   AVATAR_FLAG_HAS_HANDS,
+  AVATAR_FLAG_SPEAKING,
   AVATAR_MAGIC_VER,
   AVATAR_POSE_PACKET_BYTES,
+  HAND_FINGER_JOINT_COUNT,
   HAND_JOINTS_BYTES,
+  HAND_JOINT_COUNT,
+  HAND_JOINT_UNIT_MM,
+  HAND_WRIST_BYTES,
+  HANDS_FLAG_LEFT,
+  HANDS_FLAG_LEFT_JOINTS,
+  HANDS_FLAG_RIGHT,
+  HANDS_FLAG_RIGHT_JOINTS,
   decodeAvatarPacket,
   decodeSmallestThree,
   encodeAvatarPacket,
@@ -212,6 +223,24 @@ describe('protocol v1 test vectors', () => {
     const plain = decodeAvatarPacket(hexToBytes(vectors.avatar_packets[0].hex))!;
     expect(plain.hands).toBeUndefined();
     expect(hexToBytes(vectors.avatar_packets[0].hex).byteLength).toBe(AVATAR_POSE_PACKET_BYTES);
+  });
+
+  it('keeps schema x-constants synced with packet constants', () => {
+    const c = schema['x-constants'];
+    expect(c.avatarFlags.hasFace).toBe(AVATAR_FLAG_HAS_FACE);
+    expect(c.avatarFlags.hasEyeGaze).toBe(AVATAR_FLAG_HAS_EYE_GAZE);
+    expect(c.avatarFlags.speaking).toBe(AVATAR_FLAG_SPEAKING);
+    expect(c.avatarFlags.hasHands).toBe(AVATAR_FLAG_HAS_HANDS);
+    expect(c.handJointCount).toBe(HAND_JOINT_COUNT);
+    expect(c.handFingerJointCount).toBe(HAND_FINGER_JOINT_COUNT);
+    expect(c.handWristBytes).toBe(HAND_WRIST_BYTES);
+    expect(c.handJointsBytes).toBe(HAND_JOINTS_BYTES);
+    expect(c.handJointUnitMm).toBe(HAND_JOINT_UNIT_MM);
+    expect(c.avatarMaxPacketBytes).toBe(74 + 1 + 2 * (HAND_WRIST_BYTES + HAND_JOINTS_BYTES));
+    expect(c.handsFlags.left).toBe(HANDS_FLAG_LEFT);
+    expect(c.handsFlags.right).toBe(HANDS_FLAG_RIGHT);
+    expect(c.handsFlags.leftJoints).toBe(HANDS_FLAG_LEFT_JOINTS);
+    expect(c.handsFlags.rightJoints).toBe(HANDS_FLAG_RIGHT_JOINTS);
   });
 });
 

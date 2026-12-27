@@ -12,7 +12,13 @@ import {
   yawFromQuat,
   type RigPose,
 } from '../avatar/spatialTemplate.ts';
-import { HAND_JOINT_COUNT, type LobbyLayout, type QuatTuple, type Vec3Tuple } from '../protocol/packets.ts';
+import {
+  HAND_JOINTS_BYTES,
+  HAND_JOINT_COUNT,
+  type LobbyLayout,
+  type QuatTuple,
+  type Vec3Tuple,
+} from '../protocol/packets.ts';
 import { VirtualScreen } from '../screen/virtualScreen.ts';
 import { HandVisual, jointsRelativeToWrist, type HandPose, type Handedness } from '../xr/hands.ts';
 import { WristMenu, type MenuState, type MenuTarget } from '../xr/wristMenu.ts';
@@ -84,9 +90,119 @@ const SCROLL_NOTCHES_PER_SEC = 12;
 const TRIGGER_PRESS = 0.7;
 /** Pull below which it counts as let go; the gap keeps a wavering finger from dropping a drag. */
 const TRIGGER_RELEASE = 0.55;
+export const RECENTER_HOLD_SEC = 0.5;
 
-function sideOf(source: XRInputSource): Handedness {
-  return source.handedness === 'left' ? 'left' : 'right';
+/** Maps WebXR inputSource.handedness strictly to 'left' | 'right', ignoring 'none' / gaze sources. */
+export function resolveHandedness(handedness: string | undefined): Handedness | null {
+  if (handedness === 'left') return 'left';
+  if (handedness === 'right') return 'right';
+  return null;
+}
+
+export interface SelectedXRInputSide<T> {
+  handSource: T | null;
+  gamepadSource: T | null;
+  pointerSource: T | null;
+}
+
+/**
+ * Groups WebXR input sources by strict 'left' / 'right' handedness so auxiliary 'none' sources
+ * cannot steal a hand slot, and prefers dedicated hand/gamepad sources when both exist on one side.
+ */
+export function selectXRInputSources<
+  T extends { handedness?: string; hand?: unknown; gamepad?: unknown },
+>(sources: Iterable<T>): Record<Handedness, SelectedXRInputSide<T>> {
+  const result: Record<Handedness, SelectedXRInputSide<T>> = {
+    left: { handSource: null, gamepadSource: null, pointerSource: null },
+    right: { handSource: null, gamepadSource: null, pointerSource: null },
+  };
+  for (const source of sources) {
+    const side = resolveHandedness(source.handedness);
+    if (!side) continue;
+    const slot = result[side];
+    if (!slot.handSource || (!slot.handSource.hand && source.hand)) {
+      slot.handSource = source;
+    }
+    if (!slot.gamepadSource || (!slot.gamepadSource.gamepad && source.gamepad)) {
+      slot.gamepadSource = source;
+    }
+  }
+  for (const side of ['left', 'right'] as const) {
+    const slot = result[side];
+    slot.pointerSource = slot.gamepadSource?.gamepad ? slot.gamepadSource : slot.handSource;
+  }
+  return result;
+}
+
+/** Advances a hold-to-trigger timer, firing exactly once per continuous hold >= thresholdSec. */
+export function stepHoldTrigger(
+  pressed: boolean,
+  dtSec: number,
+  heldSec: number,
+  triggered: boolean,
+  thresholdSec = RECENTER_HOLD_SEC,
+): { heldSec: number; triggered: boolean; fired: boolean } {
+  if (!pressed) {
+    return { heldSec: 0, triggered: false, fired: false };
+  }
+  const nextHeld = heldSec + Math.max(0, dtSec);
+  if (!triggered && nextHeld >= thresholdSec) {
+    return { heldSec: nextHeld, triggered: true, fired: true };
+  }
+  return { heldSec: nextHeld, triggered, fired: false };
+}
+
+/**
+ * Captures Three.js WebXRManager's internal `'end'` listener registered during `setSession()`,
+ * letting `detachForHandoff()` cleanly unhook Three.js listeners and cancel its XR rAF loop
+ * without ending the live `XRSession`.
+ */
+export async function captureThreeXRSessionEnd<T>(
+  session: Pick<EventTarget, 'addEventListener'>,
+  fn: () => Promise<T>,
+): Promise<{ result: T; detach: () => void }> {
+  const endListeners: EventListenerOrEventListenerObject[] = [];
+  const hadOwn = Object.prototype.hasOwnProperty.call(session, 'addEventListener');
+  const ownDesc = hadOwn ? Object.getOwnPropertyDescriptor(session, 'addEventListener') : undefined;
+  const origAdd = session.addEventListener.bind(session);
+
+  (session as EventTarget).addEventListener = (
+    type: string,
+    listener: EventListenerOrEventListenerObject | null,
+    options?: boolean | AddEventListenerOptions,
+  ) => {
+    if (type === 'end' && listener) {
+      endListeners.push(listener);
+    }
+    origAdd(type, listener, options);
+  };
+
+  let result: T;
+  try {
+    result = await fn();
+  } finally {
+    if (hadOwn && ownDesc) {
+      Object.defineProperty(session, 'addEventListener', ownDesc);
+    } else {
+      delete (session as { addEventListener?: unknown }).addEventListener;
+    }
+  }
+
+  let detached = false;
+  const detach = () => {
+    if (detached) return;
+    detached = true;
+    const ev = typeof Event === 'function' ? new Event('end') : ({ type: 'end' } as Event);
+    for (const listener of endListeners) {
+      try {
+        if (typeof listener === 'function') listener.call(session as unknown as EventTarget, ev);
+        else listener.handleEvent(ev);
+      } catch (err) {
+        console.warn('[vr-lobby][xr] Error detaching Three.js XR listener:', err);
+      }
+    }
+  };
+  return { result, detach };
 }
 
 /** Thumbstick axes of an xr-standard gamepad (axes 2/3), falling back to the first axis pair. */
@@ -231,6 +347,7 @@ export class LobbyScene {
   private currentLayout: LobbyLayout = 'co-watch';
   private xrSession: XRSession | null = null;
   private xrSessionAbort: AbortController | null = null;
+  private detachThreeXR: (() => void) | null = null;
   private xrBinding: XRWebGLBinding | null = null;
   private xrRefSpace: XRReferenceSpace | null = null;
   private enteringVR = false;
@@ -245,7 +362,8 @@ export class LobbyScene {
   private readonly headLocalPos = new THREE.Vector3();
   private readonly headLocalQuat = new THREE.Quaternion();
   private snapTurnArmed = true;
-  private recenterButtonHeld = false;
+  private recenterHoldSec = 0;
+  private recenterTriggered = false;
   private scrollAccum = 0;
   private pointerPulse = 0;
 
@@ -278,6 +396,14 @@ export class LobbyScene {
   private flatHit: ScreenHit | null = null;
   private readonly jointMatrices = new Float32Array(16 * HAND_JOINT_COUNT);
   private readonly jointPositions = new Float32Array(3 * HAND_JOINT_COUNT);
+  private readonly localJointScratch: Record<Handedness, Float32Array> = {
+    left: new Float32Array(HAND_JOINTS_BYTES),
+    right: new Float32Array(HAND_JOINTS_BYTES),
+  };
+  private readonly localHandScratch: Record<Handedness, HandPose> = {
+    left: { wristPos: [0, 0, 0], wristQuat: [0, 0, 0, 1], joints: null },
+    right: { wristPos: [0, 0, 0], wristQuat: [0, 0, 0, 1], joints: null },
+  };
 
   private readonly tmpVec = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
@@ -550,6 +676,10 @@ export class LobbyScene {
     return this.xrSession !== null;
   }
 
+  get isFlatDraggingScreen(): boolean {
+    return this.pressed.has('flat:left') || this.pressed.has('flat:right');
+  }
+
   get xrFramesRendered(): number {
     return this.xrFrameCount;
   }
@@ -635,15 +765,33 @@ export class LobbyScene {
     session.addEventListener('end', () => this.onSessionEnded(), opts);
     session.addEventListener('selectstart', (ev) => this.onXRSelect(ev, true), opts);
     session.addEventListener('selectend', (ev) => this.onXRSelect(ev, false), opts);
-    session.addEventListener('squeezestart', (ev) => this.onXRButton(sideOf(ev.inputSource), 'right', true), opts);
-    session.addEventListener('squeezeend', (ev) => this.onXRButton(sideOf(ev.inputSource), 'right', false), opts);
+    session.addEventListener(
+      'squeezestart',
+      (ev) => {
+        const side = resolveHandedness(ev.inputSource.handedness);
+        if (side) this.onXRButton(side, 'right', true);
+      },
+      opts,
+    );
+    session.addEventListener(
+      'squeezeend',
+      (ev) => {
+        const side = resolveHandedness(ev.inputSource.handedness);
+        if (side) this.onXRButton(side, 'right', false);
+      },
+      opts,
+    );
 
     try {
       await this.ensureXRCompatibleContext();
-      await withThreeXRLayersFallback(sessionWithFeatures, () => this.renderer.xr.setSession(session));
+      const { detach } = await captureThreeXRSessionEnd(session, () =>
+        withThreeXRLayersFallback(sessionWithFeatures, () => this.renderer.xr.setSession(session)),
+      );
+      this.detachThreeXR = detach;
     } catch (err) {
       console.error('[vr-lobby][xr] renderer.xr.setSession failed:', err);
       abort.abort();
+      this.detachThreeXR = null;
       this.xrSession = null;
       this.xrSessionAbort = null;
       this.xrBinding = null;
@@ -683,6 +831,7 @@ export class LobbyScene {
   private onSessionEnded(): void {
     this.xrSessionAbort?.abort();
     this.xrSessionAbort = null;
+    this.detachThreeXR = null;
     this.xrSession = null;
     this.xrBinding = null;
     this.xrRefSpace = null;
@@ -700,6 +849,8 @@ export class LobbyScene {
 
   private clearXRInputState(): void {
     this.wristMenu.hide();
+    this.recenterHoldSec = 0;
+    this.recenterTriggered = false;
     for (const side of ['left', 'right'] as const) {
       this.localHands[side] = null;
       this.handVisuals[side].hide();
@@ -861,40 +1012,70 @@ export class LobbyScene {
     let turnX = 0;
     let scrollY = 0;
     let recenterButton = false;
-    const seen: Record<Handedness, boolean> = { left: false, right: false };
+    const grouped = selectXRInputSources(session.inputSources);
 
-    for (const source of session.inputSources) {
-      const side = sideOf(source);
-      if (seen[side]) continue;
-      seen[side] = true;
+    for (const side of ['left', 'right'] as const) {
+      const { handSource, gamepadSource, pointerSource } = grouped[side];
 
-      this.localHands[side] = this.readHand(frame, source, refSpace);
-      const hand = this.localHands[side];
-      if (hand) this.handVisuals[side].setPose(hand);
-      else this.handVisuals[side].hide();
-      if (hand && this.interactable) {
-        this.interactable.setLocalHand(
-          side,
-          this.tmpHandPos.set(hand.wristPos[0], hand.wristPos[1], hand.wristPos[2]).applyMatrix4(this.xrRig.matrixWorld),
-          this.tmpHandQuat
-            .set(hand.wristQuat[0], hand.wristQuat[1], hand.wristQuat[2], hand.wristQuat[3])
-            .premultiply(this.xrRig.quaternion),
-        );
+      if (handSource) {
+        const hand = this.readHand(frame, handSource, refSpace, side);
+        this.localHands[side] = hand;
+        if (hand) {
+          this.handVisuals[side].setPose(hand);
+          if (this.interactable) {
+            this.interactable.setLocalHand(
+              side,
+              this.tmpHandPos
+                .set(hand.wristPos[0], hand.wristPos[1], hand.wristPos[2])
+                .applyMatrix4(this.xrRig.matrixWorld),
+              this.tmpHandQuat
+                .set(hand.wristQuat[0], hand.wristQuat[1], hand.wristQuat[2], hand.wristQuat[3])
+                .premultiply(this.xrRig.quaternion),
+            );
+          }
+        } else {
+          this.handVisuals[side].hide();
+          this.interactable?.setLocalHand(side, null, null);
+        }
       } else {
+        this.localHands[side] = null;
+        this.handVisuals[side].hide();
         this.interactable?.setLocalHand(side, null, null);
       }
 
-      this.updatePointerSource(frame, source, refSpace, side);
+      if (pointerSource) {
+        this.updatePointerSource(frame, pointerSource, refSpace, side);
+      } else {
+        this.lasers[side].visible = false;
+        this.pointerSources[side].hit = null;
+        this.pointerSources[side].onMenu = false;
+        this.wristMenu.clearAim(side);
+        this.interactable?.clearAim(side);
+      }
 
-      const pull = readTrigger(source);
-      this.setLeftInput(side, { pulled: pull === null ? null : nextTriggerState(this.leftInput[side].pulled, pull) });
+      if (!handSource && !pointerSource) {
+        // A controller that vanished can no longer be holding anything.
+        for (const key of [...this.grabs]) {
+          if (!key.startsWith(`${side}:`)) continue;
+          this.grabs.delete(key);
+          this.interactable?.release(side);
+        }
+      }
+
+      const triggerSrc = gamepadSource ?? pointerSource ?? handSource;
+      if (triggerSrc) {
+        const pull = readTrigger(triggerSrc);
+        this.setLeftInput(side, { pulled: pull === null ? null : nextTriggerState(this.leftInput[side].pulled, pull) });
+      } else {
+        this.setLeftInput(side, { pulled: null, selected: false });
+      }
 
       // Left stick walks. Right stick snap-turns (X) and, while the right hand is aimed at a
       // screen, acts as that screen's scroll wheel (Y). Keeping the two axes on separate jobs
       // means resting a controller that happens to point at a screen never blocks movement.
-      // Clicking either thumbstick in (xr-standard button 3) recalibrates height + seat in VR.
-      if (source.gamepad?.buttons[3]?.pressed) recenterButton = true;
-      const stick = readThumbstick(source.gamepad?.axes);
+      // Holding either thumbstick in (xr-standard button 3) for ~0.5 s recalibrates height + seat in VR.
+      if (gamepadSource?.gamepad?.buttons[3]?.pressed) recenterButton = true;
+      const stick = readThumbstick(gamepadSource?.gamepad?.axes);
       if (side === 'left') {
         moveX += stick.x;
         moveY += stick.y;
@@ -904,30 +1085,13 @@ export class LobbyScene {
       }
     }
 
-    for (const side of ['left', 'right'] as const) {
-      if (seen[side]) continue;
-      this.localHands[side] = null;
-      this.handVisuals[side].hide();
-      this.lasers[side].visible = false;
-      this.pointerSources[side].hit = null;
-      this.pointerSources[side].onMenu = false;
-      this.wristMenu.clearAim(side);
-      this.interactable?.clearAim(side);
-      this.interactable?.setLocalHand(side, null, null);
-      // A controller that vanished can no longer be holding anything.
-      this.setLeftInput(side, { pulled: null, selected: false });
-      for (const key of [...this.grabs]) {
-        if (!key.startsWith(`${side}:`)) continue;
-        this.grabs.delete(key);
-        this.interactable?.release(side);
-      }
-    }
-
-    if (recenterButton && !this.recenterButtonHeld) {
+    const hold = stepHoldTrigger(recenterButton, dtSec, this.recenterHoldSec, this.recenterTriggered);
+    this.recenterHoldSec = hold.heldSec;
+    this.recenterTriggered = hold.triggered;
+    if (hold.fired) {
       this.needsRecenter = true;
       this.callbacks.onXRReset?.();
     }
-    this.recenterButtonHeld = recenterButton;
 
     this.applyLocomotion(moveX, moveY, turnX, dtSec);
     this.updatePointerOutput(scrollY, dtSec);
@@ -940,19 +1104,28 @@ export class LobbyScene {
     }
   }
 
-  private readHand(frame: XRFrame, source: XRInputSource, refSpace: XRReferenceSpace): HandPose | null {
+  private readHand(
+    frame: XRFrame,
+    source: XRInputSource,
+    refSpace: XRReferenceSpace,
+    side: Handedness,
+  ): HandPose | null {
+    const out = this.localHandScratch[side];
     const handFrame = frame as unknown as XRHandFrame;
     if (source.hand && handFrame.getJointPose) {
       const wristSpace = source.hand.get('wrist');
       const wrist = wristSpace ? handFrame.getJointPose(wristSpace, refSpace) : undefined;
       if (wrist && this.readJointPositions(handFrame, source.hand, refSpace)) {
         const o = wrist.transform.orientation;
-        const wristQuat: QuatTuple = [o.x, o.y, o.z, o.w];
-        return {
-          wristPos: [this.jointPositions[0], this.jointPositions[1], this.jointPositions[2]],
-          wristQuat,
-          joints: jointsRelativeToWrist(this.jointPositions, wristQuat),
-        };
+        out.wristPos[0] = this.jointPositions[0];
+        out.wristPos[1] = this.jointPositions[1];
+        out.wristPos[2] = this.jointPositions[2];
+        out.wristQuat[0] = o.x;
+        out.wristQuat[1] = o.y;
+        out.wristQuat[2] = o.z;
+        out.wristQuat[3] = o.w;
+        out.joints = jointsRelativeToWrist(this.jointPositions, out.wristQuat, this.localJointScratch[side]);
+        return out;
       }
     }
     // Controller (or a hand whose skeleton is momentarily untracked): grip pose only.
@@ -961,7 +1134,15 @@ export class LobbyScene {
     if (!pose) return null;
     const p = pose.transform.position;
     const o = pose.transform.orientation;
-    return { wristPos: [p.x, p.y, p.z], wristQuat: [o.x, o.y, o.z, o.w], joints: null };
+    out.wristPos[0] = p.x;
+    out.wristPos[1] = p.y;
+    out.wristPos[2] = p.z;
+    out.wristQuat[0] = o.x;
+    out.wristQuat[1] = o.y;
+    out.wristQuat[2] = o.z;
+    out.wristQuat[3] = o.w;
+    out.joints = null;
+    return out;
   }
 
   private readJointPositions(frame: XRHandFrame, hand: XRHand, refSpace: XRReferenceSpace): boolean {
@@ -1153,7 +1334,8 @@ export class LobbyScene {
   }
 
   private onXRSelect(ev: XRInputSourceEvent, down: boolean): void {
-    this.setLeftInput(sideOf(ev.inputSource), { selected: down });
+    const side = resolveHandedness(ev.inputSource.handedness);
+    if (side) this.setLeftInput(side, { selected: down });
   }
 
   /**
@@ -1373,7 +1555,11 @@ export class LobbyScene {
     const handoff: SceneHandoff = { xrSession: this.xrSession, view: this.viewState };
     this.xrSessionAbort?.abort();
     this.xrSessionAbort = null;
+    this.detachThreeXR?.();
+    this.detachThreeXR = null;
     this.xrSession = null;
+    this.xrBinding = null;
+    this.xrRefSpace = null;
     this.dispose();
     return handoff;
   }
@@ -1388,6 +1574,16 @@ export class LobbyScene {
     this.backdrop.dispose();
     this.handVisuals.left.dispose();
     this.handVisuals.right.dispose();
+    for (const mesh of [this.pointerDot, this.localPointerDot]) {
+      mesh.geometry.dispose();
+      if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+      else mesh.material.dispose();
+    }
+    for (const laser of [this.lasers.left, this.lasers.right]) {
+      laser.geometry.dispose();
+      if (Array.isArray(laser.material)) laser.material.forEach((m) => m.dispose());
+      else laser.material.dispose();
+    }
     this.renderer.dispose();
   }
 }
