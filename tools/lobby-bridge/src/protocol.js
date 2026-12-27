@@ -23,6 +23,7 @@
  * @property {{ args: { mime?: string, data_b64: string }, result: AssetInfo }} asset_put  Checks an asset and keeps it.
  * @property {{ args: {}, result: { assets: unknown[], total_bytes: number, limits: unknown } }} asset_list
  * @property {{ args: { id: string, stop?: boolean }, result: {} }} play_sound  Starts or stops an entity's sound, on both sides.
+ * @property {{ args: { view?: 'player' | 'overview' | 'top', width?: number }, result: Screenshot }} screenshot
  *
  * @typedef {object} AssetInfo
  * @property {string} hash  What entities refer to it by.
@@ -32,7 +33,6 @@
  * @property {{ triangles: number, textures: number, bounds: { min: Vec3, max: Vec3 } | null }} [model]
  * @property {{ width: number, height: number }} [image]
  * @property {{ seconds: number }} [sound]
- * @property {{ args: { view?: 'player' | 'overview' | 'top', width?: number }, result: Screenshot }} screenshot
  *
  * @typedef {object} Screenshot  The room, with the shared screens blank.
  * @property {string} mime  `image/jpeg`
