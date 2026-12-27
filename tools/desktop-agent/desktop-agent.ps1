@@ -13,6 +13,9 @@
   the page asks. It can only start games from that list, through Steam itself, and programs the
   player has picked in a file dialog on this PC.
 
+  While a page is connected it also watches whether a game on this PC is using the microphone, so
+  the page can pause the lobby's voice chat until that game is closed. It never records anything.
+
   Works with the built-in Windows PowerShell 5.1 or PowerShell 7. Nothing to install.
 
 .PARAMETER Port
@@ -83,9 +86,10 @@ $ErrorActionPreference = 'Stop'
 # 3: the game shelf lists VR games only and leaves out games hidden in Steam.
 # 4: can replace itself with the published version when the page asks (update).
 # 5: keeps programs other than Steam games, picked in a file dialog (program_add, program_remove).
+# 6: tells the page while a game with its own voice chat is running (voice).
 # Raise this with EVERY change to this script, together with AGENT_LATEST_VERSION in
 # web/src/screen/desktopAgent.ts: it is how the page and the helper tell that an update exists.
-$ProtocolVersion = 5
+$ProtocolVersion = 6
 
 $IsWin = $true
 if ($PSVersionTable.PSVersion.Major -ge 6) { $IsWin = $IsWindows }
@@ -303,6 +307,8 @@ function Release-Buttons {
 # --- Game shelf: installed Steam games, their covers, and starting one ---
 
 $script:GameIds = $null
+# Install folder name under steamapps\common -> AppID, for the games in $GameIds only.
+$script:GameFolders = @{}
 
 function Get-SteamRoot {
   if (-not [string]::IsNullOrEmpty($SteamPath)) {
@@ -446,6 +452,7 @@ function Get-SteamGames {
     # Fail closed: no list, and nothing can be started from the shelf either.
     $script:GameProblem = 'hidden'
     $script:GameIds = @{}
+    $script:GameFolders = @{}
     return , @()
   }
   $byId = @{}
@@ -486,6 +493,11 @@ function Get-SteamGames {
   $ids = @{}
   foreach ($g in $list) { $ids[[long]$g.id] = $true }
   $script:GameIds = $ids
+  $folders = @{}
+  foreach ($id in $ids.Keys) {
+    if ($installDirs.ContainsKey($id)) { $folders[(Split-Path -Leaf $installDirs[$id])] = $id }
+  }
+  $script:GameFolders = $folders
   # The comma keeps an empty or one-item list an array instead of unrolling it.
   return , $list
 }
@@ -769,6 +781,128 @@ function Invoke-Shelf($Msg, $Socket) {
   return $false
 }
 
+# --- Games with their own voice chat ---
+# Windows notes which programs are using the microphone (it is what its own microphone icon and
+# privacy page show). A game that opens the microphone counts as having voice chat from then on
+# until it is closed, so push-to-talk or a pause between matches does not switch the lobby's
+# voice back on in the middle of a game.
+
+$MicrophoneKey = 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged'
+# Installed through Steam or added to the shelf, but not games with voice chat. The lobby itself
+# runs in a browser and holds the microphone the whole time.
+$NotGameFolders = @('SteamVR', 'Steamworks Shared', 'OBS Studio', 'Soundpad', 'VoiceMod', 'fpsVR', 'XSOverlay', 'OVR Toolkit', 'OVR_AdvancedSettings')
+$BrowserExes = @('chrome.exe', 'msedge.exe', 'firefox.exe', 'brave.exe', 'vivaldi.exe', 'opera.exe', 'chromium.exe')
+$VoiceScanSeconds = 2
+# Running games that have used the microphone, by the name Windows files them under: the path of
+# the program with every \ written as #.
+$script:VoiceGames = @{}
+$script:VoiceSent = $null
+$script:NextVoiceScan = [DateTime]::MinValue
+$script:ProgramFolders = $null
+$script:ProgramFoldersFor = $null
+
+# Folder (or, for a program in a folder shared with others, file) of each added program -> its id.
+function Get-ProgramFolders {
+  $list = $null
+  try { $list = Get-Programs } catch { return @{} }
+  if ($null -ne $script:ProgramFolders -and [object]::ReferenceEquals($list, $script:ProgramFoldersFor)) { return $script:ProgramFolders }
+  $folders = @{}
+  foreach ($p in $list) {
+    $exe = $p.path
+    if ([IO.Path]::GetExtension($exe) -eq '.lnk') {
+      try { $exe = [string](New-Object -ComObject WScript.Shell).CreateShortcut($exe).TargetPath } catch { $exe = '' }
+    }
+    if ([IO.Path]::GetExtension($exe) -ne '.exe') { continue }
+    $key = $exe.Replace('\', '#')
+    $folder = $key.Substring(0, $key.LastIndexOf('#') + 1)
+    # The game proper often sits in a subfolder of its launcher. Not for C:\ or C:\Program Files,
+    # which hold much else.
+    if ($folder.Split('#').Count -ge 4) { $folders[$folder] = $p.id } else { $folders[$key] = $p.id }
+  }
+  $script:ProgramFolders = $folders
+  $script:ProgramFoldersFor = $list
+  return $folders
+}
+
+# The id of the game a program belongs to, 0 for a game the page has not been told about (for
+# example one hidden in Steam), or -1 when it is not a game.
+function Get-VoiceGameId([string]$Key) {
+  if ($BrowserExes -contains $Key.Substring($Key.LastIndexOf('#') + 1)) { return -1 }
+  $m = [regex]::Match($Key, '#steamapps#common#([^#]+)#', 'IgnoreCase')
+  if ($m.Success) {
+    $folder = $m.Groups[1].Value
+    if ($NotGameFolders -contains $folder) { return -1 }
+    if ($script:GameFolders.ContainsKey($folder)) { return [long]$script:GameFolders[$folder] }
+    return 0
+  }
+  $folders = Get-ProgramFolders
+  foreach ($prefix in $folders.Keys) {
+    if ($Key.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { return [long]$folders[$prefix] }
+  }
+  return -1
+}
+
+# Games that have the microphone open right now.
+function Get-MicrophoneGames {
+  if (-not $IsWin) { return }
+  $root = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($MicrophoneKey)
+  if ($null -eq $root) { return }
+  try {
+    foreach ($name in $root.GetSubKeyNames()) {
+      if ((Get-VoiceGameId $name) -lt 0) { continue }
+      $sub = $root.OpenSubKey($name)
+      if ($null -eq $sub) { continue }
+      try {
+        # The stop time is 0 for as long as the microphone is in use.
+        if ([long]$sub.GetValue('LastUsedTimeStart', 0) -gt 0 -and [long]$sub.GetValue('LastUsedTimeStop', 1) -eq 0) { $name }
+      } finally { $sub.Close() }
+    }
+  } finally { $root.Close() }
+}
+
+function Test-ProgramRunning([string]$Key) {
+  $file = $Key.Substring($Key.LastIndexOf('#') + 1)
+  $running = $false
+  foreach ($proc in [Diagnostics.Process]::GetProcessesByName([IO.Path]::GetFileNameWithoutExtension($file))) {
+    $path = ''
+    # Games with anti-cheat, or run as administrator, do not reveal their path: the name has to do.
+    try { $path = [string]$proc.MainModule.FileName } catch { }
+    if ([string]::IsNullOrEmpty($path) -or $path.Replace('\', '#') -eq $Key) { $running = $true }
+    $proc.Dispose()
+  }
+  return $running
+}
+
+# Called regularly while a page is connected; tells it when the list of such games changes.
+function Update-GameVoice($Socket) {
+  $now = [DateTime]::UtcNow
+  if ($now -lt $script:NextVoiceScan) { return }
+  $script:NextVoiceScan = $now.AddSeconds($VoiceScanSeconds)
+  try {
+    foreach ($key in @(Get-MicrophoneGames)) {
+      # Windows can leave the mark behind when a game crashes, hence the check that it is running.
+      if (-not $script:VoiceGames.ContainsKey($key) -and (Test-ProgramRunning $key)) {
+        $script:VoiceGames[$key] = $true
+        Write-Log "Voice: $($key.Replace('#', '\')) is using the microphone"
+      }
+    }
+    foreach ($key in @($script:VoiceGames.Keys)) {
+      if (-not (Test-ProgramRunning $key)) {
+        $script:VoiceGames.Remove($key)
+        Write-Log "Voice: $($key.Replace('#', '\')) was closed"
+      }
+    }
+  } catch {
+    Write-Log "Voice: could not check for games: $($_.Exception.Message)"
+  }
+  # A program removed from the shelf while it runs is still a game the page does not know (0).
+  $ids = @($script:VoiceGames.Keys | ForEach-Object { [Math]::Max([long]0, [long](Get-VoiceGameId $_)) } | Sort-Object -Unique)
+  $text = $ids -join ','
+  if ($text -ceq $script:VoiceSent) { return }
+  Send-Json $Socket @{ t = 'voice'; games = $ids }
+  $script:VoiceSent = $text
+}
+
 # --- Updating itself ---
 
 function Test-CanUpdate {
@@ -895,9 +1029,10 @@ function Receive-Loop($Socket) {
   $sb = New-Object System.Text.StringBuilder
   while ($Socket.State -eq [System.Net.WebSockets.WebSocketState]::Open -and -not $script:QuitRequested -and -not $script:RestartRequested) {
     Complete-ProgramPick $Socket
+    Update-GameVoice $Socket
     $task = $Socket.ReceiveAsync($seg, [System.Threading.CancellationToken]::None)
     # Wait in short slices so Ctrl+C stays responsive.
-    while (-not $task.Wait(200)) { Complete-ProgramPick $Socket }
+    while (-not $task.Wait(200)) { Complete-ProgramPick $Socket; Update-GameVoice $Socket }
     $res = $task.Result
     if ($res.MessageType -eq [System.Net.WebSockets.WebSocketMessageType]::Close) { break }
     if ($res.MessageType -ne [System.Net.WebSockets.WebSocketMessageType]::Text) { continue }
@@ -991,6 +1126,9 @@ try {
       $socket = $wsCtx.WebSocket
       Write-Log "Page connected from $origin"
       Send-Text $socket (ConvertTo-Json -Compress @{ t = 'hello'; version = $ProtocolVersion; canUpdate = [bool](Test-CanUpdate); dryRun = [bool]$DryRun })
+      # Every page is told the current state once, right after the greeting.
+      $script:VoiceSent = $null
+      $script:NextVoiceScan = [DateTime]::MinValue
       Receive-Loop $socket
     } catch {
       Write-Log "Connection error: $($_.Exception.Message)"

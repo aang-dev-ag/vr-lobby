@@ -30,7 +30,7 @@ export type AgentState = 'off' | 'connecting' | 'ready' | 'error';
 export const AGENT_SHELF_VERSION = 3;
 
 /** The helper version published with this page: `$ProtocolVersion` in desktop-agent.ps1. */
-export const AGENT_LATEST_VERSION = 5;
+export const AGENT_LATEST_VERSION = 6;
 
 /** First helper version that can keep programs other than Steam games. */
 export const AGENT_PROGRAMS_VERSION = 5;
@@ -51,7 +51,12 @@ export type AgentShelfMessage =
   | { t: 'programs'; programs: unknown; added: number; message: string }
   /** A game's cover as a data: URL, or null when Steam has none cached. */
   | { t: 'art'; id: number; dataUrl: string | null }
-  | { t: 'launched'; id: number; ok: boolean };
+  | { t: 'launched'; id: number; ok: boolean }
+  /**
+   * Running games that have used the microphone, i.e. have their own voice chat (unvalidated).
+   * Sent on connecting and on every change, by helper version 6 and later.
+   */
+  | { t: 'voice'; games: unknown };
 
 /** Answer to `requestUpdate`. When `ok`, the helper is restarting as the new version. */
 export interface AgentUpdateResult {
@@ -314,6 +319,8 @@ export class DesktopAgentClient {
           this.onShelf({ t: 'art', id: msg.id, dataUrl: b64 ? `data:image/jpeg;base64,${b64}` : null });
         } else if (msg.t === 'launched' && typeof msg.id === 'number') {
           this.onShelf({ t: 'launched', id: msg.id, ok: msg.ok === true });
+        } else if (msg.t === 'voice') {
+          this.onShelf({ t: 'voice', games: msg.games });
         } else if (msg.t === 'updated') {
           this.onUpdated({ ok: msg.ok === true, message: String(msg.message ?? '') });
         } else if (msg.t === 'error') {

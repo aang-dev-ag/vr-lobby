@@ -144,6 +144,26 @@ If Steam is installed somewhere the registry does not point to, run the script b
 `-SteamPath "D:\Steam"`. A helper installed before the game shelf listed VR games only is not used
 for the shelf: the page says so, and **Update helper** replaces it (see [Updating](#updating)).
 
+## Games with their own voice chat
+
+While a page is connected, the helper (version 6 and later) checks every 2 seconds whether a game on
+this PC is using the microphone, and tells the page, which pauses the lobby's voice chat until that
+game is closed. It never opens the microphone itself.
+
+- Windows records which programs use the microphone (the same record as **Settings → Privacy →
+  Microphone**), under `HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged`.
+- **What counts as a game:** anything under a Steam library's `steamapps\common`, and programs you
+  added to the shelf (a shortcut counts as the program it points to). Browsers, SteamVR and a few
+  tools (`$NotGameFolders` in the script) never count.
+- A game counts from the first time it opens the microphone until its process ends.
+- The page is told only the game's AppID, or 0 for a game hidden in Steam.
+- **Not noticed:** games from the Microsoft Store or Xbox app, shortcuts of the `.url` kind that
+  start a non-Steam game, and games whose voice goes through the Steam client instead of the game.
+- **A game that opens the microphone for something else** (voice commands, say) also pauses the
+  lobby. Press **Resume Voice** on the page.
+- If the helper stops while a game is running, the lobby's voice comes back after about 20 seconds,
+  since nothing would notice the game closing.
+
 ## How the pointer is mapped
 
 - **Shared window:** Chrome labels a window capture with its native window handle; the agent

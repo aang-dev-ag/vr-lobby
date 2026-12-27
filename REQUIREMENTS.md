@@ -37,6 +37,7 @@ Create a **multiplayer VR environment / pre-game lobby** inspired by the calm, l
   - *Research conclusion:* Software NEON **`libopus`** (48 kHz mono VOIP, 32–48 kbps, FEC + DTX + PLC) uses **<1–2% of 1 core** on Snapdragon 8 Gen 3 and matches WebRTC natively with zero transcoding.
   - Respect SteamOS's built-in **PipeWire AEC/NS** (`steamos.mic-filters` / `microphone-tracker.lua`, which enables smart filters dynamically only while a non-virtual capture stream is active) to prevent double-AEC audio pumping; handle unworn mic auto-mute and PipeWire restarts.
 - **Per-game native voice handoff (Steam Frame):** Watch PipeWire for external non-virtual `Stream/Input/Audio` streams (games or Steam Voice turning on the microphone) and auto-disable lobby voice when detected, with per-`AppID` overrides.
+- **Per-game voice handoff (Windows web client, experimental helper):** When a game that has voice chat starts, lobby voice disengages automatically, and resumes when that game is **closed** (not merely when it releases the microphone).
 - *Deferred past v1:* Shared window audio capture is **not needed yet** (v1 screen sharing is video-only).
 
 ### 3.3 Spatial Avatars ("Vision Pro–Like Floating 3D Windows")
