@@ -23,6 +23,17 @@ export interface AgentInput {
 
 export type AgentState = 'off' | 'connecting' | 'ready' | 'error';
 
+/** First helper version that can list, illustrate and start Steam games (the game shelf). */
+export const AGENT_SHELF_VERSION = 2;
+
+/** Game-shelf replies from the helper. */
+export type AgentShelfMessage =
+  /** `steam` is false when Steam is not installed on this PC. `games` is unvalidated. */
+  | { t: 'library'; steam: boolean; games: unknown }
+  /** A game's cover as a data: URL, or null when Steam has none cached. */
+  | { t: 'art'; id: number; dataUrl: string | null }
+  | { t: 'launched'; id: number; ok: boolean };
+
 /**
  * Describes what a getDisplayMedia() track captures so the desktop agent can map screen UVs to
  * desktop pixels. Chromium labels desktop capture tracks `window:<id>:<n>` / `screen:<id>:<n>`.
@@ -76,8 +87,42 @@ export class DesktopAgentClient {
   private retryTimer: number | null = null;
   private _state: AgentState = 'off';
   private detail = '';
+  private version = 0;
 
-  constructor(private readonly onState: (state: AgentState, detail: string) => void) {}
+  constructor(
+    private readonly onState: (state: AgentState, detail: string) => void,
+    private readonly onShelf: (msg: AgentShelfMessage) => void = () => {},
+  ) {}
+
+  /** The helper is connected and new enough for the game shelf. */
+  get shelfReady(): boolean {
+    return this._state === 'ready' && this.version >= AGENT_SHELF_VERSION && this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  /** The helper is connected but predates the game shelf: its setup has to be run again. */
+  get shelfOutdated(): boolean {
+    return this._state === 'ready' && this.version < AGENT_SHELF_VERSION;
+  }
+
+  /** Asks for the installed Steam games; the answer arrives through `onShelf`. */
+  requestLibrary(): boolean {
+    return this.sendShelf({ t: 'library' });
+  }
+
+  requestArt(appId: number): boolean {
+    return this.sendShelf({ t: 'art', id: appId });
+  }
+
+  /** Starts an installed game through Steam. The helper refuses anything not in its own list. */
+  launchGame(appId: number): boolean {
+    return this.sendShelf({ t: 'launch', id: appId });
+  }
+
+  private sendShelf(msg: { t: string; id?: number }): boolean {
+    if (!this.shelfReady) return false;
+    this.ws!.send(JSON.stringify(msg));
+    return true;
+  }
 
   get state(): AgentState {
     return this._state;
@@ -105,7 +150,8 @@ export class DesktopAgentClient {
 
   /**
    * Closes the connection. With `quit`, first tells an on-demand helper that the session is
-   * over so it exits now instead of waiting out its idle timeout.
+   * over (no screen shared, game shelf off) so it exits now instead of waiting out its idle
+   * timeout.
    */
   disconnect(quit = false): void {
     this.wanted = false;
@@ -166,10 +212,27 @@ export class DesktopAgentClient {
     ws.onmessage = (ev) => {
       if (typeof ev.data !== 'string') return;
       try {
-        const msg = JSON.parse(ev.data) as { t?: string; message?: string };
+        const msg = JSON.parse(ev.data) as {
+          t?: string;
+          message?: string;
+          version?: unknown;
+          steam?: unknown;
+          games?: unknown;
+          id?: unknown;
+          data?: unknown;
+          ok?: unknown;
+        };
         if (msg.t === 'hello') {
+          this.version = typeof msg.version === 'number' ? msg.version : 1;
           this.setState('ready', '');
           this.sendTarget();
+        } else if (msg.t === 'library') {
+          this.onShelf({ t: 'library', steam: msg.steam !== false, games: msg.games });
+        } else if (msg.t === 'art' && typeof msg.id === 'number') {
+          const b64 = typeof msg.data === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(msg.data) ? msg.data : '';
+          this.onShelf({ t: 'art', id: msg.id, dataUrl: b64 ? `data:image/jpeg;base64,${b64}` : null });
+        } else if (msg.t === 'launched' && typeof msg.id === 'number') {
+          this.onShelf({ t: 'launched', id: msg.id, ok: msg.ok === true });
         } else if (msg.t === 'error') {
           this.detail = String(msg.message ?? 'agent error');
           this.onState(this._state, this.detail);

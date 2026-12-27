@@ -8,6 +8,10 @@
   you can click and scroll the window or monitor you are sharing from inside VR. Only your
   own page talks to it: a friend in the lobby cannot control your desktop.
 
+  For the game shelf it also tells the page which Steam games are installed on this PC (names,
+  AppIDs and their cover pictures from Steam's local cache) and starts one of those games when
+  the page asks. It can only start games from that list, through Steam itself.
+
   Works with the built-in Windows PowerShell 5.1 or PowerShell 7. Nothing to install.
 
 .PARAMETER Port
@@ -40,8 +44,11 @@
   when it runs from a folder named VRLobbyHelper, i.e. the installed copy) and any startup
   entry. For a helper that should leave nothing behind after a session.
 
+.PARAMETER SteamPath
+  Steam's install folder, when it cannot be found from the registry (used for the game shelf).
+
 .PARAMETER DryRun
-  Log the input that would be injected instead of injecting it.
+  Log the input that would be injected, and the games that would be started, instead of doing it.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File desktop-agent.ps1
@@ -54,11 +61,13 @@ param(
   [int]$Monitor = 0,
   [int]$ExitAfterIdle = 0,
   [switch]$RemoveOnExit,
+  [string]$SteamPath = '',
   [switch]$DryRun
 )
 
 $ErrorActionPreference = 'Stop'
-$ProtocolVersion = 1
+# 2: game shelf (library / art / launch).
+$ProtocolVersion = 2
 
 $IsWin = $true
 if ($PSVersionTable.PSVersion.Major -ge 6) { $IsWin = $IsWindows }
@@ -272,13 +281,170 @@ function Release-Buttons {
   $script:Held = @{}
 }
 
-function Invoke-Input($Msg) {
+# --- Game shelf: installed Steam games, their covers, and starting one ---
+
+$script:GameIds = $null
+
+function Get-SteamRoot {
+  if (-not [string]::IsNullOrEmpty($SteamPath)) {
+    if (Test-Path -LiteralPath $SteamPath) { return $SteamPath }
+    return $null
+  }
+  if (-not $IsWin) { return $null }
+  foreach ($probe in @(
+      @{ Key = 'HKCU:\Software\Valve\Steam'; Name = 'SteamPath' },
+      @{ Key = 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam'; Name = 'InstallPath' },
+      @{ Key = 'HKLM:\SOFTWARE\Valve\Steam'; Name = 'InstallPath' })) {
+    try {
+      $p = [string](Get-ItemProperty -Path $probe.Key -Name $probe.Name -ErrorAction Stop).($probe.Name)
+      if (-not [string]::IsNullOrEmpty($p) -and (Test-Path -LiteralPath $p)) { return $p }
+    } catch { }
+  }
+  return $null
+}
+
+# Steam's own folder plus every extra library folder listed in libraryfolders.vdf.
+function Get-SteamLibraryDirs([string]$Root) {
+  $dirs = New-Object 'System.Collections.Generic.List[string]'
+  $dirs.Add($Root)
+  $vdf = Join-Path (Join-Path $Root 'steamapps') 'libraryfolders.vdf'
+  if (Test-Path -LiteralPath $vdf) {
+    $text = [IO.File]::ReadAllText($vdf, [Text.Encoding]::UTF8)
+    foreach ($m in [regex]::Matches($text, '"path"\s+"((?:[^"\\]|\\.)*)"')) {
+      $p = $m.Groups[1].Value.Replace('\\', '\')
+      $known = $false
+      foreach ($d in $dirs) {
+        if ([string]::Equals($d.TrimEnd('\', '/'), $p.TrimEnd('\', '/'), [StringComparison]::OrdinalIgnoreCase)) { $known = $true }
+      }
+      if (-not $known -and (Test-Path -LiteralPath $p)) { $dirs.Add($p) }
+    }
+  }
+  return $dirs
+}
+
+# Installed games as @{ id; name }, sorted by name. $null when Steam is not on this PC.
+function Get-SteamGames {
+  $root = Get-SteamRoot
+  if ($null -eq $root) { return $null }
+  $byId = @{}
+  foreach ($dir in (Get-SteamLibraryDirs $root)) {
+    $apps = Join-Path $dir 'steamapps'
+    if (-not (Test-Path -LiteralPath $apps)) { continue }
+    foreach ($file in (Get-ChildItem -LiteralPath $apps -Filter 'appmanifest_*.acf' -File -ErrorAction SilentlyContinue)) {
+      try {
+        $text = [IO.File]::ReadAllText($file.FullName, [Text.Encoding]::UTF8)
+        $idMatch = [regex]::Match($text, '"appid"\s+"(\d{1,10})"')
+        $nameMatch = [regex]::Match($text, '"name"\s+"((?:[^"\\]|\\.)*)"')
+        if (-not $idMatch.Success -or -not $nameMatch.Success) { continue }
+        $id = [long]$idMatch.Groups[1].Value
+        $name = $nameMatch.Groups[1].Value.Replace('\"', '"').Replace('\\', '\').Trim()
+        if ($id -le 0 -or $id -gt 4294967295 -or [string]::IsNullOrEmpty($name)) { continue }
+        # Only fully installed apps (StateFlags bit 4), and not Steam's own runtimes and tools.
+        $flags = [regex]::Match($text, '"StateFlags"\s+"(\d+)"')
+        if ($flags.Success -and (([long]$flags.Groups[1].Value) -band 4) -eq 0) { continue }
+        if ($id -eq 228980 -or $id -eq 250820) { continue }
+        if ($name -match '^(Steamworks Common|Steam Linux Runtime|Proton\b|SteamVR\b)') { continue }
+        if ($name.Length -gt 128) { $name = $name.Substring(0, 128) }
+        $byId[$id] = $name
+      } catch { }
+    }
+  }
+  $list = @($byId.GetEnumerator() | Sort-Object -Property Value, Name | Select-Object -First 200 |
+      ForEach-Object { @{ id = $_.Name; name = $_.Value } })
+  $ids = @{}
+  foreach ($g in $list) { $ids[[long]$g.id] = $true }
+  $script:GameIds = $ids
+  # The comma keeps an empty or one-item list an array instead of unrolling it.
+  return , $list
+}
+
+# The cover Steam has already downloaded for a game, if any (portrait cover preferred).
+function Get-SteamArtFile([long]$Id) {
+  $root = Get-SteamRoot
+  if ($null -eq $root) { return $null }
+  $cache = Join-Path (Join-Path $root 'appcache') 'librarycache'
+  $wanted = @('library_600x900.jpg', 'library_capsule.jpg', 'library_header.jpg', 'header.jpg')
+  $appDir = Join-Path $cache ([string]$Id)
+  if (Test-Path -LiteralPath $appDir) {
+    # Newer Steam clients keep each picture in a per-version subfolder.
+    $files = @(Get-ChildItem -LiteralPath $appDir -Recurse -File -ErrorAction SilentlyContinue)
+    foreach ($name in $wanted) {
+      $hit = $files | Where-Object { $_.Name -eq $name } | Select-Object -First 1
+      if ($null -ne $hit) { return $hit.FullName }
+    }
+  }
+  foreach ($name in @('library_600x900.jpg', 'header.jpg')) {
+    $flat = Join-Path $cache ("{0}_{1}" -f $Id, $name)
+    if (Test-Path -LiteralPath $flat) { return $flat }
+  }
+  return $null
+}
+
+function Send-Json($Socket, $Value) {
+  Send-Text $Socket (ConvertTo-Json -Compress -Depth 4 $Value)
+}
+
+function Invoke-Shelf($Msg, $Socket) {
+  switch ([string]$Msg.t) {
+    'library' {
+      $games = Get-SteamGames
+      if ($null -eq $games) {
+        Write-Log 'Game shelf: Steam was not found on this PC'
+        Send-Json $Socket @{ t = 'library'; steam = $false; games = @() }
+      } else {
+        Write-Log "Game shelf: $($games.Count) installed games"
+        Send-Json $Socket @{ t = 'library'; steam = $true; games = @($games) }
+      }
+      return $true
+    }
+    'art' {
+      $id = [long]$Msg.id
+      $data = ''
+      if ($null -eq $script:GameIds) { [void](Get-SteamGames) }
+      if ($null -ne $script:GameIds -and $script:GameIds.ContainsKey($id)) {
+        $file = Get-SteamArtFile $id
+        # Covers are a few hundred KB at most; never send anything larger.
+        if ($null -ne $file -and (Get-Item -LiteralPath $file).Length -le 2MB) {
+          $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+        }
+      }
+      Send-Json $Socket @{ t = 'art'; id = $id; mime = 'image/jpeg'; data = $data }
+      return $true
+    }
+    'launch' {
+      $id = [long]$Msg.id
+      if ($null -eq $script:GameIds) { [void](Get-SteamGames) }
+      $ok = ($null -ne $script:GameIds -and $script:GameIds.ContainsKey($id))
+      if (-not $ok) {
+        Write-Log "Game shelf: refused to start app $id (not an installed game)"
+      } elseif ($DryRun) {
+        Write-Log "DRYRUN launch steam://rungameid/$id"
+      } else {
+        try {
+          # Steam starts the game exactly as if it had been clicked in the library.
+          Start-Process "steam://rungameid/$id"
+          Write-Log "Game shelf: started app $id"
+        } catch {
+          $ok = $false
+          Write-Log "Game shelf: could not start app ${id}: $($_.Exception.Message)"
+        }
+      }
+      Send-Json $Socket @{ t = 'launched'; id = $id; ok = [bool]$ok }
+      return $true
+    }
+  }
+  return $false
+}
+
+function Invoke-Input($Msg, $Socket) {
+  if (Invoke-Shelf $Msg $Socket) { return }
   switch ([string]$Msg.t) {
     'target' { Set-Target $Msg; return }
     'release' { Release-Buttons; return }
     'quit' {
-      # The page says the session is over (Stop Sharing). Only an on-demand helper obeys; a
-      # script started by hand keeps running until it is closed.
+      # The page says the session is over (it no longer shares a screen or uses the game
+      # shelf). Only an on-demand helper obeys; a script started by hand keeps running until
+      # it is closed.
       if ($ExitAfterIdle -gt 0) { $script:QuitRequested = $true }
       return
     }
@@ -347,7 +513,7 @@ function Receive-Loop($Socket) {
     $text = $sb.ToString()
     [void]$sb.Clear()
     try {
-      Invoke-Input (ConvertFrom-Json $text)
+      Invoke-Input (ConvertFrom-Json $text) $Socket
     } catch {
       Write-Log "Ignored bad message: $($_.Exception.Message)"
     }

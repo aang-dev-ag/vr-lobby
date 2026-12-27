@@ -53,6 +53,23 @@ export interface LobbySceneCallbacks {
   onScreenScroll?: (hit: ScreenHit, dy: number) => void;
 }
 
+/**
+ * Things in the room other than the screens that can be pointed at and grabbed (the game
+ * cartridges). The scene feeds it rays, hand poses and button presses; it takes priority over
+ * a screen when it is nearer along the ray.
+ */
+export interface SceneInteractable {
+  /** Distance along the ray to what `source` is now pointing at, or null. */
+  aim(source: Handedness | 'flat', origin: THREE.Vector3, direction: THREE.Vector3): number | null;
+  clearAim(source: Handedness | 'flat'): void;
+  /** World pose of a tracked hand / controller grip, or nulls when it is not tracked. */
+  setLocalHand(hand: Handedness, position: THREE.Vector3 | null, quaternion: THREE.Quaternion | null): void;
+  /** A button went down; true when the interactable used it. */
+  press(source: Handedness | 'flat'): boolean;
+  release(source: Handedness | 'flat'): void;
+  releaseAll(): void;
+}
+
 const MOVE_SPEED_MPS = 2.0;
 const STICK_DEADZONE = 0.18;
 const SNAP_TURN_RAD = Math.PI / 6;
@@ -166,6 +183,8 @@ export class LobbyScene {
   readonly pointerDot: THREE.Mesh;
   /** Screens whose owner accepts input; flatscreen clicks on these control the desktop. */
   readonly controllableScreens: Record<ScreenId, boolean> = { local: false, remote: false };
+  /** Grabbable objects in the room (set by the app). */
+  interactable: SceneInteractable | null = null;
 
   private readonly canvas: HTMLCanvasElement;
   private readonly callbacks: LobbySceneCallbacks;
@@ -209,6 +228,8 @@ export class LobbyScene {
   };
   private readonly localPointerDot: THREE.Mesh;
   private readonly pressed = new Map<string, ScreenHit>();
+  /** Buttons currently held on a grabbable object rather than on a screen (`side:button`). */
+  private readonly grabs = new Set<string>();
   private lastEmittedHit: ScreenHit | null = null;
   private flatHit: ScreenHit | null = null;
   private readonly jointMatrices = new Float32Array(16 * HAND_JOINT_COUNT);
@@ -220,6 +241,8 @@ export class LobbyScene {
   private readonly tmpFwd = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
   private readonly tmpMat = new THREE.Matrix4();
+  private readonly tmpHandPos = new THREE.Vector3();
+  private readonly tmpHandQuat = new THREE.Quaternion();
   private readonly tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
   private readonly disposeHandlers: Array<() => void> = [];
 
@@ -663,7 +686,11 @@ export class LobbyScene {
       this.handVisuals[side].hide();
       this.lasers[side].visible = false;
       this.pointerSources[side].hit = null;
+      this.interactable?.clearAim(side);
+      this.interactable?.setLocalHand(side, null, null);
     }
+    this.grabs.clear();
+    this.interactable?.releaseAll();
     for (const [key, hit] of this.pressed) {
       if (key.startsWith('xr:')) {
         this.callbacks.onScreenButton?.(hit, key.endsWith(':right') ? 'right' : 'left', false);
@@ -817,6 +844,17 @@ export class LobbyScene {
       const hand = this.localHands[side];
       if (hand) this.handVisuals[side].setPose(hand);
       else this.handVisuals[side].hide();
+      if (hand && this.interactable) {
+        this.interactable.setLocalHand(
+          side,
+          this.tmpHandPos.set(hand.wristPos[0], hand.wristPos[1], hand.wristPos[2]).applyMatrix4(this.xrRig.matrixWorld),
+          this.tmpHandQuat
+            .set(hand.wristQuat[0], hand.wristQuat[1], hand.wristQuat[2], hand.wristQuat[3])
+            .premultiply(this.xrRig.quaternion),
+        );
+      } else {
+        this.interactable?.setLocalHand(side, null, null);
+      }
 
       this.updatePointerSource(frame, source, refSpace, side);
 
@@ -841,6 +879,14 @@ export class LobbyScene {
       this.handVisuals[side].hide();
       this.lasers[side].visible = false;
       this.pointerSources[side].hit = null;
+      this.interactable?.clearAim(side);
+      this.interactable?.setLocalHand(side, null, null);
+      // A controller that vanished can no longer be holding anything.
+      for (const key of [...this.grabs]) {
+        if (!key.startsWith(`${side}:`)) continue;
+        this.grabs.delete(key);
+        this.interactable?.release(side);
+      }
     }
 
     if (recenterButton && !this.recenterButtonHeld) {
@@ -919,6 +965,7 @@ export class LobbyScene {
     if (!rayPose) {
       ps.hit = null;
       laser.visible = false;
+      this.interactable?.clearAim(side);
       return;
     }
     const p = rayPose.transform.position;
@@ -930,8 +977,20 @@ export class LobbyScene {
       .applyQuaternion(this.xrRig.quaternion);
     ps.hit = this.hitTestScreens(ps.rayOrigin, this.tmpDir, ps.hitPoint);
 
-    laser.visible = ps.hit !== null;
-    if (ps.hit) {
+    // A cartridge (or, while carrying one, the console) nearer than the screen takes the pointer.
+    const screenDist = ps.hit ? ps.hitPoint.distanceTo(ps.rayOrigin) : Infinity;
+    const objectDist = this.interactable?.aim(side, ps.rayOrigin, this.tmpDir) ?? null;
+    let onObject = false;
+    if (objectDist !== null && objectDist < screenDist) {
+      onObject = true;
+      ps.hit = null;
+      ps.hitPoint.copy(this.tmpDir).multiplyScalar(objectDist).add(ps.rayOrigin);
+    } else if (objectDist !== null) {
+      this.interactable?.clearAim(side);
+    }
+
+    laser.visible = ps.hit !== null || onObject;
+    if (laser.visible) {
       const attr = laser.geometry.getAttribute('position') as THREE.BufferAttribute;
       attr.setXYZ(0, ps.rayOrigin.x, ps.rayOrigin.y, ps.rayOrigin.z);
       attr.setXYZ(1, ps.hitPoint.x, ps.hitPoint.y, ps.hitPoint.z);
@@ -1038,6 +1097,16 @@ export class LobbyScene {
   private onXRButton(ev: XRInputSourceEvent, button: ScreenButton, down: boolean): void {
     const side: Handedness = ev.inputSource.handedness === 'left' ? 'left' : 'right';
     const key = `xr:${side}:${button}`;
+    // Trigger, pinch or grip on a cartridge picks it up; letting go drops it.
+    const grabKey = `${side}:${button}`;
+    if (down && this.interactable?.press(side)) {
+      this.grabs.add(grabKey);
+      return;
+    }
+    if (!down && this.grabs.delete(grabKey)) {
+      if (![...this.grabs].some((k) => k.startsWith(`${side}:`))) this.interactable?.release(side);
+      return;
+    }
     if (down) {
       const hit = this.pointerSources[side].hit;
       if (!hit) return;
@@ -1083,15 +1152,28 @@ export class LobbyScene {
     this.headLocalQuat.copy(this.camera.quaternion);
   }
 
-  private flatHitTest(e: { clientX: number; clientY: number }): ScreenHit | null {
+  /** Sets `tmpVec` / `tmpDir` to the world ray under the mouse; false when there is no canvas area. */
+  private flatRay(e: { clientX: number; clientY: number }): boolean {
     const rect = this.canvas.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return null;
+    if (rect.width === 0 || rect.height === 0) return false;
     const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     const ndcY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
     this.camera.updateMatrixWorld(true);
     this.camera.getWorldPosition(this.tmpVec);
     this.tmpDir.set(ndcX, ndcY, 0.5).unproject(this.camera).sub(this.tmpVec).normalize();
-    return this.hitTestScreens(this.tmpVec, this.tmpDir);
+    return true;
+  }
+
+  private flatHitTest(e: { clientX: number; clientY: number }): ScreenHit | null {
+    return this.flatRay(e) ? this.hitTestScreens(this.tmpVec, this.tmpDir) : null;
+  }
+
+  /** Points the mouse at the grabbable objects; true when it is on one. */
+  private flatAimObjects(e: { clientX: number; clientY: number }): boolean {
+    if (!this.interactable) return false;
+    if (this.flatRay(e) && this.interactable.aim('flat', this.tmpVec, this.tmpDir) !== null) return true;
+    this.interactable.clearAim('flat');
+    return false;
   }
 
   private bindInput(canvas: HTMLCanvasElement): void {
@@ -1115,6 +1197,11 @@ export class LobbyScene {
       e.button === 0 ? 'left' : e.button === 2 ? 'right' : null;
     const onPointerDown = (e: PointerEvent) => {
       if (e.target !== canvas || this.xrSession) return;
+      // Clicking a cartridge moves it to the console (or back) instead of looking around.
+      if (e.button === 0 && this.flatAimObjects(e) && this.interactable?.press('flat')) {
+        e.preventDefault();
+        return;
+      }
       const hit = this.flatHitTest(e);
       const button = flatButton(e);
       if (hit && button && this.controllableScreens[hit.screen]) {
@@ -1142,7 +1229,10 @@ export class LobbyScene {
         this.applyRig();
         return;
       }
-      this.flatHit = e.target === canvas || this.pressed.size > 0 ? this.flatHitTest(e) : null;
+      const onObject = e.target === canvas && this.pressed.size === 0 && this.flatAimObjects(e);
+      if (e.target !== canvas) this.interactable?.clearAim('flat');
+      this.canvas.style.cursor = onObject ? 'pointer' : '';
+      this.flatHit = !onObject && (e.target === canvas || this.pressed.size > 0) ? this.flatHitTest(e) : null;
       this.emitPointer(this.flatHit);
     };
     const onPointerUp = (e: PointerEvent) => {
@@ -1156,6 +1246,7 @@ export class LobbyScene {
       }
     };
     const onPointerLeave = () => {
+      this.interactable?.clearAim('flat');
       if (this.xrSession || this.pressed.size > 0) return;
       this.flatHit = null;
       this.emitPointer(null);

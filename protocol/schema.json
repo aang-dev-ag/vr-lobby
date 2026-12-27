@@ -129,7 +129,10 @@
         { "$ref": "#/$defs/ControlScreenState" },
         { "$ref": "#/$defs/ControlVoiceState" },
         { "$ref": "#/$defs/ControlPointer" },
-        { "$ref": "#/$defs/ControlRtcSignal" }
+        { "$ref": "#/$defs/ControlRtcSignal" },
+        { "$ref": "#/$defs/ControlGameLibrary" },
+        { "$ref": "#/$defs/ControlGameArt" },
+        { "$ref": "#/$defs/ControlCartridge" }
       ]
     },
     "ControlPeerInfo": {
@@ -203,6 +206,53 @@
             { "$ref": "#/$defs/SignalingIce" }
           ]
         }
+      }
+    },
+    "AppId": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Steam AppID" },
+    "ControlGameLibrary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "games"],
+      "properties": {
+        "type": { "const": "game_library" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "games": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["app_id", "name"],
+            "properties": {
+              "app_id": { "$ref": "#/$defs/AppId" },
+              "name": { "type": "string", "maxLength": 128 }
+            }
+          }
+        }
+      }
+    },
+    "ControlGameArt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "app_id", "jpeg_b64"],
+      "properties": {
+        "type": { "const": "game_art" },
+        "app_id": { "$ref": "#/$defs/AppId" },
+        "jpeg_b64": { "type": "string", "minLength": 1, "maxLength": 40000, "pattern": "^[A-Za-z0-9+/]+={0,2}$" }
+      }
+    },
+    "ControlCartridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "owner_peer_id", "app_id", "state"],
+      "properties": {
+        "type": { "const": "cartridge" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "owner_peer_id": { "$ref": "#/$defs/PeerId" },
+        "app_id": { "$ref": "#/$defs/AppId" },
+        "state": { "enum": ["shelf", "held", "console"] },
+        "hand": { "enum": ["left", "right"] },
+        "launch": { "type": "boolean" }
       }
     },
     "AvatarPacket": {

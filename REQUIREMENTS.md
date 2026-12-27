@@ -52,6 +52,7 @@ Create a **multiplayer VR environment / pre-game lobby** inspired by the calm, l
 
 ### 3.4 Content Sharing (Virtual Floating Windows — Steam UI Only, Video-Only in v1)
 - **Game picking UX (confirmed):** Individual users' **Steam windows** only for now (no separate structured owned-games UI yet).
+- **Game shelf (added):** Each player's **installed Steam games** appear as cartridges on a desk with a console and a TV. Dropping a cartridge into the console launches that game for both players, **only if both have it installed**. Opt-in per player (the game list is shared with the friend only after pressing **Game Shelf**); read and launched by the local helper ([tools/desktop-agent](tools/desktop-agent/README.md)), no Steam Web API or server.
 - **Windows browser client (Chrome/Edge 147+):** Share the **Steam window** (or full monitor if Steam popups/games need to follow) using `getDisplayMedia({ video: ..., audio: false })` via the 2D pre-VR picker or SteamVR Desktop View, and display it as a crisp floating virtual window (`XRQuadLayer`/`XRCylinderLayer` underlay + alpha punch-through, with mipmapped/anisotropic eye-buffer fallback).
 - **Steam Frame native client (Steam UI only for v1):**
   - **Primary (Probe 1 passed `IsViewingPermitted = True`):** `IVROverlayView_003::AcquireOverlayView` on **`valve.steam.gamepadui.main`** (zero-copy `VkImage`; live awake test pending).

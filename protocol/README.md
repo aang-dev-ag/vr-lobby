@@ -41,6 +41,25 @@ Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no len
 | `voice_state` | `peer_id`, `muted` (`boolean`) | `handoff_reason`, `game_name` | Mic mute or Steam Frame per-game voice handoff |
 | `pointer` | `peer_id`, `visible` (`boolean`), `u` (`0..1`), `v` (`0..1`), `screen_owner_peer_id` | — | Laser cursor UV on a shared virtual screen |
 | `rtc_signal` | `signal` (`SignalingSdp \| SignalingIce`) | — | In-band WebRTC renegotiation (`sdp`/`ice`) over `"control"` DC once open, surviving idle Tailcat DERP timeouts |
+| `game_library` | `peer_id`, `games` (≤ 200 × `{ app_id, name }`) | — | The sender's installed Steam games. Replaces any earlier list; an empty list clears the sender's rack. Sent when loaded and again after `peer_info` |
+| `game_art` | `app_id`, `jpeg_b64` (≤ 40 000 base64 chars) | — | Small JPEG cover (128×192) for a cartridge label |
+| `cartridge` | `peer_id` (who acted), `owner_peer_id`, `app_id`, `state` (`"shelf" \| "held" \| "console"`) | `hand` (`"left" \| "right"`), `launch` | A game cartridge was picked up, put back, or pushed into the console |
+
+### Game cartridges
+
+Each player's installed games appear as cartridges on a shared desk; a cartridge is identified by
+`(owner_peer_id, app_id)`. Both clients derive the rack order from the two libraries the same way:
+games both players have first, then by name (case-insensitive), then by `app_id`; the first 36 per
+player get a cartridge.
+
+- `held`: the cartridge follows the acting player's `hand` (from the avatar packets). If both
+  players grab the same cartridge, the lower `peer_id` keeps it.
+- `console`: at most one cartridge is in the console; inserting one sends the previous one back to
+  its rack. With `launch: true` (a player has just pushed it in) **each client starts the game
+  itself, on its own machine, 3 s later — only if `app_id` is in both libraries.** Any other
+  `cartridge` message for that cartridge during those 3 s cancels the launch. `launch: false` (or
+  absent) only reports what is already in the console, e.g. after a reconnect, and never launches.
+- No client ever starts a game because a peer asked for one it does not have installed.
 
 ## 3. Unreliable `RTCDataChannel` (`"avatar"`)
 

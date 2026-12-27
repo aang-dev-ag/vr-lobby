@@ -135,7 +135,44 @@ export type ControlMessage =
   | {
       type: 'rtc_signal';
       signal: Extract<SignalingMessage, { type: 'sdp' | 'ice' }>;
+    }
+  | {
+      /** The sender's installed games (replaces any earlier list; empty = shelf cleared). */
+      type: 'game_library';
+      peer_id: number;
+      games: Array<{ app_id: number; name: string }>;
+    }
+  | {
+      /** Small JPEG cover for one game, so a player who does not have it still sees its label. */
+      type: 'game_art';
+      app_id: number;
+      jpeg_b64: string;
+    }
+  | {
+      /** A game cartridge was picked up, put back on its rack, or pushed into the console. */
+      type: 'cartridge';
+      /** Who did it. */
+      peer_id: number;
+      /** Whose library the cartridge belongs to. */
+      owner_peer_id: number;
+      app_id: number;
+      state: 'shelf' | 'held' | 'console';
+      hand?: 'left' | 'right';
+      /** With state 'console': true when just pushed in (start the launch), false when only re-syncing. */
+      launch?: boolean;
     };
+
+export const GAME_LIBRARY_MAX_GAMES = 200;
+export const GAME_NAME_MAX_LENGTH = 128;
+export const GAME_ART_MAX_B64_LENGTH = 40_000;
+
+function isAppId(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= 0xffffffff;
+}
+
+function isPeerId(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 255;
+}
 
 export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -430,6 +467,34 @@ export function isControlMessage(value: unknown): value is ControlMessage {
       return (
         isSignalingMessage(v.signal) &&
         (v.signal.type === 'sdp' || v.signal.type === 'ice')
+      );
+    case 'game_library':
+      return (
+        isPeerId(v.peer_id) &&
+        Array.isArray(v.games) &&
+        v.games.length <= GAME_LIBRARY_MAX_GAMES &&
+        v.games.every((g: unknown) => {
+          if (!g || typeof g !== 'object') return false;
+          const game = g as Record<string, unknown>;
+          return isAppId(game.app_id) && typeof game.name === 'string' && game.name.length <= GAME_NAME_MAX_LENGTH;
+        })
+      );
+    case 'game_art':
+      return (
+        isAppId(v.app_id) &&
+        typeof v.jpeg_b64 === 'string' &&
+        v.jpeg_b64.length > 0 &&
+        v.jpeg_b64.length <= GAME_ART_MAX_B64_LENGTH &&
+        /^[A-Za-z0-9+/]+={0,2}$/.test(v.jpeg_b64)
+      );
+    case 'cartridge':
+      return (
+        isPeerId(v.peer_id) &&
+        isPeerId(v.owner_peer_id) &&
+        isAppId(v.app_id) &&
+        (v.state === 'shelf' || v.state === 'held' || v.state === 'console') &&
+        (v.hand === undefined || v.hand === 'left' || v.hand === 'right') &&
+        (v.launch === undefined || typeof v.launch === 'boolean')
       );
     default:
       return false;

@@ -1,5 +1,5 @@
 import './style.css';
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import {
   PoseJitterBuffer,
   SpatialTemplate,
@@ -35,6 +35,7 @@ import {
   AVATAR_FLAG_SPEAKING,
   encodeEyeGazeDeg,
   packBlinkFlags,
+  GAME_ART_MAX_B64_LENGTH,
   type ControlMessage,
   type LobbyLayout,
   type WireHands,
@@ -49,6 +50,8 @@ import {
   describeCaptureTarget,
   type AgentInput,
 } from './screen/desktopAgent.ts';
+import { GameDesk, makeCoverThumbnail } from './games/gameDesk.ts';
+import { ConsoleFlow, describeTv, ownership, sanitizeGames, type ConsoleCart, type GameEntry } from './games/library.ts';
 import { startSteamWindowCapture, type ScreenShareHandle } from './screen/screenCapture.ts';
 import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScene.ts';
 import { HandVisual, handPoseToWire, type Handedness } from './xr/hands.ts';
@@ -70,6 +73,16 @@ interface AppHandoff {
     avatarSeq: number;
     agentWanted: boolean;
     statusText: string;
+    /** Game shelf (absent when handed over by a build that predates it). */
+    games?: {
+      wanted: boolean;
+      local: GameEntry[] | null;
+      remote: GameEntry[] | null;
+      /** [appId, base64 JPEG thumbnail] */
+      covers: Array<[number, string]>;
+      console: ConsoleCart | null;
+      launched: boolean;
+    };
   };
   peer: PeerHandoff | null;
   signaling: SignalingTransport | null;
@@ -146,6 +159,7 @@ const btnRecenter = $<HTMLButtonElement>('btn-recenter');
 const btnEnterVR = $<HTMLButtonElement>('btn-enter-vr');
 const btnTurnToggle = $<HTMLButtonElement>('btn-turn-toggle');
 const btnControlToggle = $<HTMLButtonElement>('btn-control-toggle');
+const btnGames = $<HTMLButtonElement>('btn-games');
 const btnUpdate = $<HTMLButtonElement>('btn-update');
 const turnDrawer = $<HTMLDivElement>('turn-drawer');
 const controlDrawer = $<HTMLDivElement>('control-drawer');
@@ -216,6 +230,7 @@ let latestRemoteFace = createNeutralFaceFrame(0);
 const AGENT_URL_KEY = 'vr-lobby.agentUrl';
 const AGENT_TOKEN_KEY = 'vr-lobby.agentToken';
 const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
+const GAME_SHELF_KEY = 'vr-lobby.gameShelf';
 
 function readStored(key: string): string {
   try {
@@ -242,17 +257,124 @@ if (!handoff) {
 }
 nameInput.addEventListener('input', () => writeStored(DISPLAY_NAME_KEY, nameInput.value.trim()));
 
-const agent = new DesktopAgentClient((state, detail) => {
-  agentStatus.textContent =
-    state === 'off'
-      ? 'Helper: checked when you share a screen'
-      : state === 'ready'
-        ? `Helper: connected${detail ? ` (${detail})` : ''} — you can click your shared screen`
-        : state === 'connecting'
-          ? 'Helper: looking for it on this PC…'
-          : `Helper: ${detail || 'not found'} — click Start helper (first time: Download helper and run it once)`;
-  refreshControl();
-});
+// --- Game shelf state (the 3D desk itself is created once the scene exists) ---
+
+/** The player asked for their Steam games on the desk; remembered between visits. */
+let gamesWanted = handoff?.state.games?.wanted ?? readStored(GAME_SHELF_KEY) === '1';
+/** null = not loaded. */
+let localGames: GameEntry[] | null = handoff?.state.games?.local ?? null;
+let remoteGames: GameEntry[] | null = handoff?.state.games?.remote ?? null;
+/** Cover thumbnails (base64 JPEG) by AppID: ours from the helper, the friend's from the friend. */
+const coverB64 = new Map<number, string>(handoff?.state.games?.covers ?? []);
+const coverRequested = new Set<number>();
+/** Covers still to be sent to the friend, a few per second. */
+const coverOutbox: number[] = [];
+let lastCoverTxMs = 0;
+const consoleFlow = new ConsoleFlow();
+let launchProblem: string | null = null;
+let agentWasReady = false;
+
+const agent = new DesktopAgentClient(
+  (state, detail) => {
+    agentStatus.textContent =
+      state === 'off'
+        ? 'Helper: starts when you share a screen or open the game shelf'
+        : state === 'ready'
+          ? agent.shelfOutdated && gamesWanted
+            ? 'Helper: connected, but too old for the game shelf — Download helper and run it once more'
+            : `Helper: connected${detail ? ` (${detail})` : ''}`
+          : state === 'connecting'
+            ? 'Helper: looking for it on this PC…'
+            : `Helper: ${detail || 'not found'} — click Start helper (first time: Download helper and run it once)`;
+    const ready = state === 'ready';
+    if (ready && !agentWasReady) onAgentConnected();
+    agentWasReady = ready;
+    refreshControl();
+    setGamesLabel();
+  },
+  (msg) => {
+    if (msg.t === 'library') {
+      if (!gamesWanted) return;
+      localGames = msg.steam ? sanitizeGames(msg.games) : null;
+      setStatus(
+        msg.steam
+          ? `Game shelf: ${localGames?.length ?? 0} installed Steam games on the desk`
+          : 'Game shelf: Steam was not found on this PC',
+      );
+      sendLibrary();
+      refreshShelf();
+    } else if (msg.t === 'art') {
+      if (msg.dataUrl) void addLocalCover(msg.id, msg.dataUrl);
+    } else if (msg.t === 'launched' && !msg.ok) {
+      launchProblem = 'Steam could not start this game on this PC.';
+    }
+  },
+);
+
+function onAgentConnected(): void {
+  if (!gamesWanted) return;
+  if (agent.shelfOutdated) {
+    setStatus('Game shelf needs the newer helper — Desktop Control → Download helper, then run it once');
+    return;
+  }
+  coverRequested.clear();
+  agent.requestLibrary();
+}
+
+async function addLocalCover(appId: number, dataUrl: string): Promise<void> {
+  const b64 = await makeCoverThumbnail(dataUrl, GAME_ART_MAX_B64_LENGTH);
+  if (!b64 || handedOver) return;
+  coverB64.set(appId, b64);
+  gameDesk.setArt(appId, `data:image/jpeg;base64,${b64}`);
+  coverOutbox.push(appId);
+}
+
+function sendLibrary(): void {
+  peer?.sendControl({
+    type: 'game_library',
+    peer_id: localPeerId,
+    games: (localGames ?? []).map((g) => ({ app_id: g.appId, name: g.name })),
+  });
+}
+
+/** Rebuilds the racks from the two libraries and asks the helper for any covers still missing. */
+function refreshShelf(): void {
+  gameDesk.setLibraries(localGames, remoteGames, localPeerId, remotePeerId);
+  gameDesk.setNames(localDisplayName, remoteDisplayName);
+  for (const game of gameDesk.displayedLocalGames()) {
+    if (coverB64.has(game.appId) || coverRequested.has(game.appId)) continue;
+    if (agent.requestArt(game.appId)) coverRequested.add(game.appId);
+  }
+  // A cartridge that left with its owner's library is no longer in the console.
+  if (!gameDesk.consoleCart) consoleFlow.eject();
+  setGamesLabel();
+}
+
+function setGamesLabel(): void {
+  btnGames.classList.toggle('active', gamesWanted);
+  btnGames.textContent = !gamesWanted
+    ? 'Game Shelf'
+    : localGames
+      ? `Game Shelf: ${localGames.length} game${localGames.length === 1 ? '' : 's'}`
+      : agent.shelfOutdated
+        ? 'Game Shelf: update helper'
+        : agent.state === 'ready'
+          ? 'Game Shelf: loading…'
+          : 'Game Shelf: waiting for helper';
+}
+
+const sameCart = (a: ConsoleCart | null, b: ConsoleCart): boolean =>
+  a !== null && a.owner === b.owner && a.appId === b.appId;
+
+/** Keeps the console's launch logic in step with a cartridge that just moved. */
+function onCartridgeMoved(cart: ConsoleCart, state: 'shelf' | 'held' | 'console', launch: boolean): void {
+  if (state === 'console') {
+    launchProblem = null;
+    consoleFlow.insert(cart, launch);
+  } else if (sameCart(consoleFlow.cart, cart)) {
+    consoleFlow.eject();
+  }
+}
 
 /** Our own shared screen can be driven (we are sharing and the local agent is connected). */
 function localScreenControllable(): boolean {
@@ -356,6 +478,25 @@ const lobbyScene = new LobbyScene(canvas, {
 });
 
 lobbyScene.scene.add(remoteAvatar.object, remoteHands.left.object, remoteHands.right.object);
+
+const gameDesk = new GameDesk({
+  onCartridge: (cart, state, hand) => {
+    onCartridgeMoved(cart, state, true);
+    peer?.sendControl({
+      type: 'cartridge',
+      peer_id: localPeerId,
+      owner_peer_id: cart.owner,
+      app_id: cart.appId,
+      state,
+      ...(hand ? { hand } : {}),
+      ...(state === 'console' ? { launch: true } : {}),
+    });
+  },
+});
+lobbyScene.scene.add(gameDesk.group);
+lobbyScene.interactable = gameDesk;
+const tmpHandPos = new Vector3();
+const tmpHandQuat = new Quaternion();
 lobbyScene.setLocalSeat(localPeerId);
 spatialTemplate.setLayout(layout);
 lobbyScene.applyLayout(layout);
@@ -438,10 +579,12 @@ function tick(dtSec: number, nowMs: number): void {
     const hand = sampled && performance.now() - lastAvatarRxMs < 1000 ? sampled.hands[side] : null;
     if (!hand) {
       remoteHands[side].hide();
+      gameDesk.setRemoteHand(side, null, null);
       continue;
     }
     const world = spatialTemplate.toWorldPose(remoteSeatIdx, hand.wristPos, hand.wristQuat);
     remoteHands[side].setPose({ wristPos: world.position, wristQuat: world.quaternion, joints: hand.joints });
+    gameDesk.setRemoteHand(side, tmpHandPos.fromArray(world.position), tmpHandQuat.fromArray(world.quaternion));
   }
 
   // Sync HRTF voice listener + remote mouth source position every frame.
@@ -449,6 +592,50 @@ function tick(dtSec: number, nowMs: number): void {
   voiceEngine.updateListener(listener.pos, listener.forward, listener.up);
   remoteAvatar.getMouthWorldPosition(tmpMouthPos);
   voiceEngine.setPeerPosition(`peer-${remotePeerId}`, tmpMouthPos);
+
+  // Game shelf: covers trickle out to the friend; the console counts down and launches.
+  if (coverOutbox.length > 0 && peer?.connectionState === 'connected' && nowMs - lastCoverTxMs >= 60) {
+    lastCoverTxMs = nowMs;
+    const appId = coverOutbox.shift()!;
+    const b64 = coverB64.get(appId);
+    if (b64) peer.sendControl({ type: 'game_art', app_id: appId, jpeg_b64: b64 });
+  }
+  const consoleCart = consoleFlow.cart;
+  const launchId = consoleFlow.step(
+    nowMs,
+    consoleCart ? ownership(consoleCart.appId, localGames, remoteGames) : 'none',
+  );
+  if (launchId !== null) {
+    if (agent.launchGame(launchId)) {
+      setStatus(`Launching ${consoleCart?.name ?? 'game'} for both of you…`);
+    } else {
+      launchProblem =
+        'Not started on this PC: the helper is not running (Desktop Control → Start helper), so start it from Steam.';
+    }
+  }
+  gameDesk.setHeads(listener.pos, remoteAvatar.object.position);
+  gameDesk.setTv(
+    describeTv({
+      nowMs,
+      flow: consoleFlow,
+      local: localGames,
+      remote: remoteGames,
+      friendName: remoteDisplayName,
+      friendConnected: peer?.connectionState === 'connected',
+      canLaunchHere: agent.shelfReady,
+      launchProblem,
+      focus: gameDesk.focus,
+    }),
+  );
+  gameDesk.update(dtSec);
+}
+
+/** The friend is gone: their rack empties and anything they were carrying goes back. */
+function forgetRemoteShelf(): void {
+  remoteGames = null;
+  coverOutbox.length = 0;
+  gameDesk.dropRemoteHolds();
+  refreshShelf();
 }
 
 function buildIceServers(): RTCIceServer[] {
@@ -511,6 +698,7 @@ function teardownSession(): void {
   remoteJitter.reset();
   voiceEngine.removePeer(`peer-${remotePeerId}`);
   remoteSharing = false;
+  forgetRemoteShelf();
   refreshControl();
   btnCopyInvite.disabled = true;
 }
@@ -527,6 +715,22 @@ function handleControlMessage(msg: ControlMessage): void {
       // The peer's control channel just opened: bring it up to date with our current state.
       sendScreenState();
       if (micMuted) peer?.sendControl({ type: 'voice_state', peer_id: localPeerId, muted: true });
+      // Game shelf: our games, their covers, and what is already in the console (not a launch).
+      if (localGames) sendLibrary();
+      coverOutbox.length = 0;
+      for (const game of gameDesk.displayedLocalGames()) if (coverB64.has(game.appId)) coverOutbox.push(game.appId);
+      if (consoleFlow.cart) {
+        peer?.sendControl({
+          type: 'cartridge',
+          peer_id: localPeerId,
+          owner_peer_id: consoleFlow.cart.owner,
+          app_id: consoleFlow.cart.appId,
+          state: 'console',
+          // Still waiting on a library to decide: the friend should wait with us, then launch too.
+          launch: consoleFlow.armed,
+        });
+      }
+      refreshShelf();
       break;
     case 'layout_change':
       layout = msg.layout;
@@ -554,6 +758,34 @@ function handleControlMessage(msg: ControlMessage): void {
     case 'pointer':
       lobbyScene.updateRemotePointer(msg.visible, msg.u, msg.v, msg.screen_owner_peer_id, localPeerId);
       break;
+    case 'game_library':
+      // An empty list means the friend switched their shelf off (or has nothing installed).
+      remoteGames = msg.games.length > 0 ? sanitizeGames(msg.games) : null;
+      refreshShelf();
+      if (consoleFlow.cart) {
+        // Our console cartridge may have been sent before the friend had it on their desk.
+        peer?.sendControl({
+          type: 'cartridge',
+          peer_id: localPeerId,
+          owner_peer_id: consoleFlow.cart.owner,
+          app_id: consoleFlow.cart.appId,
+          state: 'console',
+          // Still waiting on a library to decide: the friend should wait with us, then launch too.
+          launch: consoleFlow.armed,
+        });
+      }
+      break;
+    case 'game_art':
+      if (!coverB64.has(msg.app_id)) {
+        coverB64.set(msg.app_id, msg.jpeg_b64);
+        gameDesk.setArt(msg.app_id, `data:image/jpeg;base64,${msg.jpeg_b64}`);
+      }
+      break;
+    case 'cartridge': {
+      const cart = gameDesk.applyRemote(msg.owner_peer_id, msg.app_id, msg.state, msg.hand);
+      if (cart) onCartridgeMoved(cart, msg.state, msg.launch === true);
+      break;
+    }
   }
 }
 
@@ -609,6 +841,7 @@ function resetPeer(): void {
   remoteJitter.reset();
   voiceEngine.removePeer(`peer-${remotePeerId}`);
   remoteSharing = false;
+  forgetRemoteShelf();
   peer = createPeer(signaling);
   peerGreeted = false;
   if (localMicTrack) peer.attachLocalVoiceTrack(localMicTrack);
@@ -688,6 +921,9 @@ async function startSession(transport: SignalingTransport): Promise<void> {
   remotePeerId = role === 'host' ? 1 : 0;
   lobbyScene.setLocalSeat(localPeerId);
   signaling = transport;
+  refreshShelf();
+  // Joining is a click or key press, which is what the browser needs to start the helper.
+  if (gamesWanted) void startHelperIfMissing();
 
   await ensureLocalMic();
 
@@ -885,16 +1121,44 @@ btnControlToggle.onclick = () => {
   controlDrawer.classList.toggle('hidden');
 };
 
-/** The helper is only needed, and only connected, while this player shares a screen. */
+/** The helper is only needed, and only connected, while this player shares a screen or uses the game shelf. */
 function syncAgentConnection(): void {
-  if (screenHandle) {
+  if (screenHandle || gamesWanted) {
     if (!agent.enabled) agent.connect(agentUrlInput.value, agentTokenInput.value);
   } else if (agent.enabled) {
-    // Sharing was stopped on purpose: the helper is no longer needed, so let it exit now.
+    // Neither is in use any more: the helper is no longer needed, so let it exit now.
     agent.disconnect(true);
   }
   syncAgentTarget();
 }
+
+/** Starts the installed helper unless one already answers. Needs a recent click or key press. */
+async function startHelperIfMissing(): Promise<void> {
+  if (agent.state === 'ready') return;
+  if (!(await probeHelper(agentUrlInput.value, agentTokenInput.value))) launchHelper();
+}
+
+btnGames.onclick = async () => {
+  if (gamesWanted) {
+    gamesWanted = false;
+    writeStored(GAME_SHELF_KEY, '0');
+    localGames = null;
+    coverRequested.clear();
+    sendLibrary();
+    refreshShelf();
+    syncAgentConnection();
+    setStatus('Game shelf off — your cartridges were removed from the desk');
+    return;
+  }
+  gamesWanted = true;
+  writeStored(GAME_SHELF_KEY, '1');
+  setGamesLabel();
+  setStatus('Game shelf: reading your installed Steam games…');
+  await startHelperIfMissing();
+  syncAgentConnection();
+  // Already connected (a screen is being shared): no new connection event will ask for us.
+  if (agent.state === 'ready') onAgentConnected();
+};
 
 for (const [input, key] of [
   [agentUrlInput, AGENT_URL_KEY],
@@ -963,7 +1227,9 @@ function detachForHandoff(): AppHandoff {
   screenSink.onEnded = () => {};
   const agentWanted = agent.enabled;
   agent.disconnect();
+  gameDesk.releaseAll();
   const scene = lobbyScene.detachForHandoff();
+  gameDesk.dispose();
   faceDriver.dispose();
   remoteAvatar.dispose();
   remoteHands.left.dispose();
@@ -982,6 +1248,14 @@ function detachForHandoff(): AppHandoff {
       avatarSeq,
       agentWanted,
       statusText: statusText.textContent ?? '',
+      games: {
+        wanted: gamesWanted,
+        local: localGames,
+        remote: remoteGames,
+        covers: [...coverB64],
+        console: consoleFlow.cart,
+        launched: consoleFlow.launched,
+      },
     },
     peer: peerHandoff,
     signaling,
@@ -1036,6 +1310,7 @@ cleanups.push(
 
 /** Resumes the session handed over by the previous build. */
 async function adoptHandoff(h: AppHandoff): Promise<void> {
+  setGamesLabel();
   setMuteLabel();
   setShareLabel();
   setLayoutLabel();
@@ -1068,6 +1343,15 @@ async function adoptHandoff(h: AppHandoff): Promise<void> {
     console.warn('[vr-lobby] Audio restart after update deferred:', err);
   }
 
+  // Game shelf: same cartridges, covers and console as before the update (nothing relaunches).
+  refreshShelf();
+  for (const [appId, b64] of coverB64) gameDesk.setArt(appId, `data:image/jpeg;base64,${b64}`);
+  const inConsole = h.state.games?.console;
+  if (inConsole && gameDesk.applyRemote(inConsole.owner, inConsole.appId, 'console', undefined)) {
+    consoleFlow.insert(inConsole, false);
+    consoleFlow.launched = h.state.games?.launched === true;
+  }
+
   syncAgentConnection();
   refreshControl();
   if (!peer || peer.connectionState !== 'connected') setStatus(h.state.statusText || `Updated to build ${BUILD_ID}`);
@@ -1095,6 +1379,29 @@ async function adoptHandoff(h: AppHandoff): Promise<void> {
   },
   layout,
   role,
+  gameShelf: {
+    wanted: gamesWanted,
+    local: localGames?.length ?? null,
+    remote: remoteGames?.length ?? null,
+    covers: coverB64.size,
+    carts: gameDesk.snapshot,
+    console: consoleFlow.cart,
+    armed: consoleFlow.armed,
+    launched: consoleFlow.launched,
+    launchProblem,
+    tv: gameDesk.tvState,
+    helperShelfReady: agent.shelfReady,
+  },
+  /** The desk itself, for driving grabs from automated tests. */
+  gameDesk,
+  /** Page coordinates of a cartridge (`owner:appId`) in the flatscreen view, for automated tests. */
+  cartClientXY: (key: string) => {
+    const cart = gameDesk.snapshot.find((c) => c.key === key);
+    if (!cart) return null;
+    const p = new Vector3().fromArray(cart.position).project(lobbyScene.camera);
+    const rect = canvas.getBoundingClientRect();
+    return { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
+  },
   getTelemetry: () => peer?.getTelemetry() ?? null,
   applyUpdate,
 });
@@ -1105,6 +1412,11 @@ if (handoff) {
     window.location.reload();
   });
 } else {
+  setGamesLabel();
+  // The game shelf was on last time: reconnect to the helper if it is still running. If it is
+  // not, joining the lobby (a click or key press) starts it.
+  if (gamesWanted) syncAgentConnection();
+
   // Auto-join when opened via ?transport=local&room=<id>&role=guest or #invite=tc...
   const queryTransport = params.get('transport');
   if (queryTransport === 'local' && params.get('room')) {
@@ -1168,4 +1480,5 @@ listen('beforeunload', () => {
   remoteAvatar.dispose();
   voiceEngine.dispose();
   lobbyScene.dispose();
+  gameDesk.dispose();
 });

@@ -25,10 +25,11 @@ What the setup does, for the current Windows user only (no administrator rights)
   for the helper to start but cannot give it instructions.
 - pairs it with the site the installer was downloaded from: that exact origin may connect
   without a token. A browser always reports a page's true origin to the helper, so other
-  websites cannot connect. The page connects only while you are sharing a screen.
+  websites cannot connect. The page connects only while you are sharing a screen or have the
+  game shelf on.
 - adds nothing to Windows startup
 
-The helper stops as soon as you click **Stop Sharing**. If the page just goes away (closed,
+The helper stops as soon as you click **Stop Sharing** (and the game shelf is off). If the page just goes away (closed,
 reloaded, live update) it waits about 2 minutes for it to reconnect and then stops. If it is
 started and no page connects, it stops after 10 minutes.
 
@@ -58,7 +59,8 @@ It prints a token. In the lobby page open **Desktop Control → Advanced**, past
 | `-Monitor 2` | Which monitor to control when a whole screen is shared and it can't be matched by resolution |
 | `-ExitAfterIdle 120` | Stop by itself this many seconds after the page disconnects (what the setup uses) |
 | `-RemoveOnExit` | With `-ExitAfterIdle`: also delete the installed copy when stopping (not used by the setup) |
-| `-DryRun` | Log what would be injected without touching the mouse |
+| `-SteamPath "D:\Steam"` | Steam's folder, when it is not where the registry says |
+| `-DryRun` | Log what would be injected (and which game would be started) without doing it |
 
 ## Using it
 
@@ -70,6 +72,29 @@ It prints a token. In the lobby page open **Desktop Control → Advanced**, past
   clicks are never sent to your PC.
 
 Pointer only: the keyboard is not forwarded.
+
+## Game shelf
+
+The same helper powers the lobby's **Game Shelf** (cartridges on the desk). While the shelf is
+on, the page stays connected to the helper and asks it for three things:
+
+- **Which Steam games are installed** on this PC: names and AppIDs, read from Steam's own
+  `steamapps\appmanifest_*.acf` files in every Steam library folder. Steam's runtimes and tools
+  (SteamVR, Proton, redistributables) and half-installed games are left out.
+- **Their cover pictures**, from the covers Steam has already downloaded
+  (`appcache\librarycache`). Nothing is fetched from the internet.
+- **To start a game** (`steam://rungameid/<AppID>`), exactly as if you had clicked Play in Steam.
+  The helper only starts AppIDs from its own installed list; a page cannot make it open
+  anything else.
+
+Your game list and small cover thumbnails are sent to your friend in the lobby, and only after
+you press **Game Shelf**. Turning the shelf off removes your cartridges from their desk too.
+A game is started on your PC only when its cartridge is pushed into the console **and** it is
+installed on both PCs.
+
+If Steam is installed somewhere the registry does not point to, run the script by hand with
+`-SteamPath "D:\Steam"`. A helper installed before the game shelf existed does not know these
+requests: the page says so, and running the downloaded setup once more replaces it.
 
 ## How the pointer is mapped
 
