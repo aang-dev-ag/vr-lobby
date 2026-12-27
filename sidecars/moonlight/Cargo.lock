@@ -600,7 +600,6 @@ dependencies = [
 [[package]]
 name = "moonlight-common-proto"
 version = "0.1.0"
-source = "git+https://github.com/MrCreativ3001/moonlight-common-rust?rev=985997ced6c057b5a6ebfd9b1e25c98a25316a25#985997ced6c057b5a6ebfd9b1e25c98a25316a25"
 dependencies = [
  "bitflags",
  "bytes",
@@ -610,6 +609,7 @@ dependencies = [
  "httparse",
  "moonlight-common-crypto",
  "moonlight-common-internal",
+ "moonlight-common-rustcrypto",
  "moonlight-common-types",
  "pem",
  "rusty_enet",
@@ -617,6 +617,7 @@ dependencies = [
  "smallvec",
  "thiserror",
  "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 

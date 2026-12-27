@@ -89,13 +89,29 @@
   steady state; in-app 720-frame logs showed `avg_app_cpu=0.49–0.53 ms` (`max=0.95–1.48 ms` steady
   state) and `avg_vk_submit=0.11–0.13 ms`, with Adreno 750 at `366–500 MHz` (`36.6–38.5 °C`,
   `8.33 W` total battery draw).
-- **Not yet verified on hardware:** live paired Moonlight→Apollo H.264 video session end-to-end
-  into `vr-lobby-xr` + remote Chrome WebRTC (only unauthenticated `info` + IPC fan-out smoke were
-  run), lit `valve.steam.gamepadui.main` frames (window stayed `visible=false` / valid `Y=16` black
-  during the unattended run), visual check of the shortcut tile/artwork and `--demo-fallbacks` VR
-  fallback notice board/placeholders, a live 2-peer Frame↔Windows WebRTC session (including voice,
-  bidirectional H.264 video, and Agent World interoperability), and live external game voice
-  handoff triggering.
+  - **Live paired Moonlight/Apollo streaming & inline video fix (2026-12-27):**
+    - Vendored and patched `moonlight-common-proto` inside
+      `sidecars/moonlight/vendor/moonlight-common-proto/` via `[patch]` so idle desktop gaps
+      (`IDLE_FRAME_TIMEOUT = 2000 ms`) no longer trigger the upstream `100 ms`
+      `FULL_FRAME_RECEIVE_TIMEOUT` unsync/IDR loop (`84/84` proto tests, `9/9` sidecar tests,
+      `clippy -D warnings` clean). Verified live paired `1920×1080 @ 30 fps` H.264 streaming from
+      Apollo into `vr-lobby-daemon` and `vr-lobby-xr` (`4,320+` frames, `0` dropped, `0` IDR
+      unsyncs after the first video packet).
+    - **Human-worn visual check & fix:** the separate OpenXR `CompositionLayerQuad` underlay
+      floated/lagged relative to its 3D bezel in `CompositionLayerProjection`, compounded by a
+      synchronous `vkWaitForFences` stall in `VideoLayer::upload_one` (`avg_app_cpu` rose from
+      `0.53 ms` to `2.0–3.7 ms`, `max 12.8 ms`). Replaced the underlay quad with inline mipmapped
+      (`4` mips, trilinear, IEC sRGB→linear `shaders/video.frag`) textured quads inside
+      `VkRenderer`'s main multiview 4× MSAA render pass with per-frame-slot (`2`) zero-stall async
+      compute recorded into the frame command buffer. Deployed to Frame (`iris` `1920×1088` decode
+      active; `frame/` tests, `clippy -D warnings`, and release build pass).
+- **Not yet verified on hardware:** post-fix human-worn visual stability and `Perf (720 frames)`
+  CPU timing for inline video quads (waiting for next headset focus), remote Chrome WebRTC receipt
+  of live paired Moonlight H.264 frames, lit `valve.steam.gamepadui.main` frames (window stayed
+  `visible=false` / valid `Y=16` black during the unattended run), visual check of the shortcut
+  tile/artwork and `--demo-fallbacks` VR fallback notice board/placeholders, a live 2-peer
+  Frame↔Windows WebRTC session (including voice, bidirectional H.264 video, and Agent World
+  interoperability), and live external game voice handoff triggering.
 - Web changes made after commit `8e27342` have not been re-checked on a real headset. NOTES.md says so
   per entry; keep that up.
 - Pushing to `main` deploys `web/` to GitHub Pages at once.

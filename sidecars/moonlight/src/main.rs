@@ -531,7 +531,10 @@ async fn main() -> Result<()> {
                                             }
                                         }
                                     }
-                                    if frames_received == 1 || frames_received.is_multiple_of(150) {
+                                    if frames_received == 1
+                                        || frames_received == 10
+                                        || frames_received.is_multiple_of(60)
+                                    {
                                         info!(
                                             frames = frames_received,
                                             dropped = frames_dropped,

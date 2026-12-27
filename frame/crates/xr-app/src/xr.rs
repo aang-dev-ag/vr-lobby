@@ -797,6 +797,7 @@ impl XrContext {
         Ok(idx)
     }
 
+    #[allow(dead_code)]
     pub fn create_quad_swapchain(&self, width: u32, height: u32) -> Result<(xr::Swapchain<xr::Vulkan>, Vec<vk::Image>)> {
         let sc = self
             .session

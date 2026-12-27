@@ -13,6 +13,8 @@ use vr_lobby_avatar::{PrimitiveKind, RenderPrimitive};
 
 use crate::backdrops::{BackdropDef, DEFAULT_BACKDROP_ID, find_backdrop};
 use crate::ui_text::{ATLAS_BYTES, ATLAS_HEIGHT, ATLAS_WIDTH, SignQuad};
+use crate::video_layer::VideoLayer;
+use crate::xr::XrContext;
 
 const SKY_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sky.vert.spv"));
 const SKY_VOID_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sky_void.frag.spv"));
@@ -23,9 +25,15 @@ const FLOOR_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/floor.ve
 const FLOOR_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/floor.frag.spv"));
 const MESH_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mesh.vert.spv"));
 const MESH_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mesh.frag.spv"));
-const PUNCH_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/punch.frag.spv"));
 const SIGN_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sign.vert.spv"));
 const SIGN_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sign.frag.spv"));
+const VIDEO_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/video.frag.spv"));
+
+pub struct VideoQuadInput<'a> {
+    pub layer: &'a mut VideoLayer,
+    pub visible: bool,
+    pub model: Mat4,
+}
 
 const CUBE_SIZE: u32 = 1024;
 const MSAA_SAMPLES: vk::SampleCountFlags = vk::SampleCountFlags::TYPE_4;
@@ -136,7 +144,6 @@ pub struct VkRenderer {
     mesh_layout: vk::PipelineLayout,
     mesh_opaque_pipe: vk::Pipeline,
     mesh_alpha_pipe: vk::Pipeline,
-    punch_pipe: vk::Pipeline,
 
     // Sign atlas (VR fallback notice board & floating cards)
     sign_layout: vk::PipelineLayout,
@@ -149,6 +156,12 @@ pub struct VkRenderer {
     sign_stage_buf: vk::Buffer,
     sign_stage_mem: vk::DeviceMemory,
 
+    // Inline textured video quads (welded into main projection layer)
+    video_pipe: vk::Pipeline,
+    video_sampler: vk::Sampler,
+    video_sets: [vk::DescriptorSet; 2],
+    bound_video_views: [vk::ImageView; 2],
+
     // Shared unit geometry VBO
     vbo: vk::Buffer,
     vbo_mem: vk::DeviceMemory,
@@ -156,7 +169,6 @@ pub struct VkRenderer {
     sphere_range: MeshRange,
     cyl_range: MeshRange,
     cone_range: MeshRange,
-    quad_range: MeshRange,
 
     current_backdrop: &'static BackdropDef,
 }
@@ -174,7 +186,7 @@ fn push_tri(verts: &mut Vec<Vertex>, a: Vec3, b: Vec3, c: Vec3, n: Vec3) {
     verts.push(Vertex { pos: c.to_array(), normal: n.to_array() });
 }
 
-fn build_unit_geometry() -> (Vec<Vertex>, MeshRange, MeshRange, MeshRange, MeshRange, MeshRange) {
+fn build_unit_geometry() -> (Vec<Vertex>, MeshRange, MeshRange, MeshRange, MeshRange) {
     let mut verts = Vec::with_capacity(2048);
 
     // 1. Unit box [-0.5, +0.5]
@@ -278,17 +290,7 @@ fn build_unit_geometry() -> (Vec<Vertex>, MeshRange, MeshRange, MeshRange, MeshR
         vertex_count: verts.len() as u32 - cone_start,
     };
 
-    // 5. Unit quad facing +Z ([-0.5,+0.5])
-    let quad_start = verts.len() as u32;
-    let qn = Vec3::Z;
-    push_tri(&mut verts, Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0), qn);
-    push_tri(&mut verts, Vec3::new(-0.5, -0.5, 0.0), Vec3::new(0.5, 0.5, 0.0), Vec3::new(-0.5, 0.5, 0.0), qn);
-    let quad_range = MeshRange {
-        first_vertex: quad_start,
-        vertex_count: verts.len() as u32 - quad_start,
-    };
-
-    (verts, box_range, sphere_range, cyl_range, cone_range, quad_range)
+    (verts, box_range, sphere_range, cyl_range, cone_range)
 }
 
 impl VkRenderer {
@@ -701,11 +703,11 @@ impl VkRenderer {
         };
         let pool_sizes = [vk::DescriptorPoolSize::default()
             .ty(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-            .descriptor_count(2)];
+            .descriptor_count(4)];
         let cube_desc_pool = unsafe {
             device.create_descriptor_pool(
                 &vk::DescriptorPoolCreateInfo::default()
-                    .max_sets(2)
+                    .max_sets(4)
                     .pool_sizes(&pool_sizes),
                 None,
             )?
@@ -861,7 +863,6 @@ impl VkRenderer {
         };
         let mesh_vert = load_shader(&device, MESH_VERT_SPV)?;
         let mesh_frag = load_shader(&device, MESH_FRAG_SPV)?;
-        let punch_frag = load_shader(&device, PUNCH_FRAG_SPV)?;
         let mesh_opaque_pipe = Self::create_simple_pipeline(
             &device,
             mesh_layout,
@@ -894,26 +895,9 @@ impl VkRenderer {
             true,
             true,
         )?;
-        let punch_pipe = Self::create_simple_pipeline(
-            &device,
-            mesh_layout,
-            render_pass,
-            mesh_vert,
-            punch_frag,
-            width,
-            height,
-            MSAA_SAMPLES,
-            true,
-            true,
-            true,
-            vk::CompareOp::LESS,
-            false,
-            false,
-        )?;
         unsafe {
             device.destroy_shader_module(mesh_vert, None);
             device.destroy_shader_module(mesh_frag, None);
-            device.destroy_shader_module(punch_frag, None);
         }
 
         // Sign atlas image, staging buffer, descriptor set, and pipeline.
@@ -1032,6 +1016,7 @@ impl VkRenderer {
         };
         let sign_vert = load_shader(&device, SIGN_VERT_SPV)?;
         let sign_frag = load_shader(&device, SIGN_FRAG_SPV)?;
+        let video_frag = load_shader(&device, VIDEO_FRAG_SPV)?;
         let sign_pipe = Self::create_simple_pipeline(
             &device,
             sign_layout,
@@ -1048,13 +1033,52 @@ impl VkRenderer {
             true,
             false,
         )?;
+        let video_pipe = Self::create_simple_pipeline(
+            &device,
+            sign_layout,
+            render_pass,
+            sign_vert,
+            video_frag,
+            width,
+            height,
+            MSAA_SAMPLES,
+            false,
+            true,
+            true,
+            vk::CompareOp::LESS,
+            false,
+            false,
+        )?;
         unsafe {
             device.destroy_shader_module(sign_vert, None);
             device.destroy_shader_module(sign_frag, None);
+            device.destroy_shader_module(video_frag, None);
         }
+        let video_sampler = unsafe {
+            device.create_sampler(
+                &vk::SamplerCreateInfo::default()
+                    .mag_filter(vk::Filter::LINEAR)
+                    .min_filter(vk::Filter::LINEAR)
+                    .mipmap_mode(vk::SamplerMipmapMode::LINEAR)
+                    .max_lod(4.0)
+                    .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                    .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                    .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE),
+                None,
+            )?
+        };
+        let video_set_layouts = [cube_set_layout; 2];
+        let video_sets_vec = unsafe {
+            device.allocate_descriptor_sets(
+                &vk::DescriptorSetAllocateInfo::default()
+                    .descriptor_pool(cube_desc_pool)
+                    .set_layouts(&video_set_layouts),
+            )?
+        };
+        let video_sets = [video_sets_vec[0], video_sets_vec[1]];
 
         // Upload shared unit geometry VBO.
-        let (verts, box_range, sphere_range, cyl_range, cone_range, quad_range) = build_unit_geometry();
+        let (verts, box_range, sphere_range, cyl_range, cone_range) = build_unit_geometry();
         let vbo_bytes = (verts.len() * std::mem::size_of::<Vertex>()) as vk::DeviceSize;
         let vbo = unsafe {
             device.create_buffer(
@@ -1131,7 +1155,6 @@ impl VkRenderer {
             mesh_layout,
             mesh_opaque_pipe,
             mesh_alpha_pipe,
-            punch_pipe,
             sign_layout,
             sign_pipe,
             sign_img,
@@ -1141,13 +1164,16 @@ impl VkRenderer {
             sign_set,
             sign_stage_buf,
             sign_stage_mem,
+            video_pipe,
+            video_sampler,
+            video_sets,
+            bound_video_views: [vk::ImageView::null(); 2],
             vbo,
             vbo_mem,
             box_range,
             sphere_range,
             cyl_range,
             cone_range,
-            quad_range,
             current_backdrop,
         };
         renderer.upload_sign_atlas(&vec![0u8; ATLAS_BYTES])?;
@@ -1455,12 +1481,13 @@ impl VkRenderer {
     #[allow(clippy::too_many_arguments)]
     pub fn render_frame(
         &mut self,
+        xr_ctx: &XrContext,
         swapchain_index: usize,
         view_mats: [Mat4; 2],
         proj_mats: [Mat4; 2],
         primitives: &[RenderPrimitive],
         signs: &[SignQuad],
-        punch_through_models: &[Mat4],
+        videos: &mut [VideoQuadInput<'_>; 2],
         elapsed_sec: f32,
     ) -> Result<()> {
         let slot = self.frame_slot;
@@ -1483,6 +1510,31 @@ impl VkRenderer {
                 &vk::CommandBufferBeginInfo::default()
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )?;
+
+            // Reclaim finished DMA-BUFs for this slot and record newest NV12 -> RGBA + mipmaps.
+            for (i, v) in videos.iter_mut().enumerate() {
+                v.layer.reclaim_slot(d, slot);
+                if let Err(e) = v.layer.record_upload_if_ready(xr_ctx, cmd_buf, slot) {
+                    log::warn!("video[{i}] upload error: {e:#}");
+                }
+                if let Some(view) = v.layer.sampled_view() {
+                    if self.bound_video_views[i] != view {
+                        let img_info = [vk::DescriptorImageInfo::default()
+                            .sampler(self.video_sampler)
+                            .image_view(view)
+                            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+                        d.update_descriptor_sets(
+                            &[vk::WriteDescriptorSet::default()
+                                .dst_set(self.video_sets[i])
+                                .dst_binding(0)
+                                .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+                                .image_info(&img_info)],
+                            &[],
+                        );
+                        self.bound_video_views[i] = view;
+                    }
+                }
+            }
 
             let clears = [
                 vk::ClearValue {
@@ -1583,33 +1635,43 @@ impl VkRenderer {
                 draw_prim(prim);
             }
 
-            // 3. Underlay alpha=0 punch-through quads (write depth + transparent holes).
-            if !punch_through_models.is_empty() {
-                d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, self.punch_pipe);
-                for &model in punch_through_models {
-                    let pc = MeshPc {
-                        mvp: [(vp[0] * model).to_cols_array_2d(), (vp[1] * model).to_cols_array_2d()],
-                        model: model.to_cols_array_2d(),
-                        color: [0.0; 4],
-                        emissive: [0.0; 4],
+            // 3. Inline mipmapped video quads (welded into the main projection layer).
+            let any_video = videos
+                .iter()
+                .any(|v| v.visible && v.layer.sampled_view().is_some());
+            if any_video {
+                d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, self.video_pipe);
+                for (i, v) in videos.iter().enumerate() {
+                    if !v.visible || v.layer.sampled_view().is_none() {
+                        continue;
+                    }
+                    d.cmd_bind_descriptor_sets(
+                        cmd_buf,
+                        vk::PipelineBindPoint::GRAPHICS,
+                        self.sign_layout,
+                        0,
+                        &[self.video_sets[i]],
+                        &[],
+                    );
+                    let pc = SignPc {
+                        mvp: [
+                            (vp[0] * v.model).to_cols_array_2d(),
+                            (vp[1] * v.model).to_cols_array_2d(),
+                        ],
+                        uv_rect: [0.0, 0.0, 1.0, 1.0],
+                        tint: [1.0; 4],
                     };
                     d.cmd_push_constants(
                         cmd_buf,
-                        self.mesh_layout,
+                        self.sign_layout,
                         vk::ShaderStageFlags::VERTEX,
                         0,
                         std::slice::from_raw_parts(
-                            (&pc as *const MeshPc).cast::<u8>(),
-                            std::mem::size_of::<MeshPc>(),
+                            (&pc as *const SignPc).cast::<u8>(),
+                            std::mem::size_of::<SignPc>(),
                         ),
                     );
-                    d.cmd_draw(
-                        cmd_buf,
-                        self.quad_range.vertex_count,
-                        1,
-                        self.quad_range.first_vertex,
-                        0,
-                    );
+                    d.cmd_draw(cmd_buf, 6, 1, 0, 0);
                 }
             }
 
@@ -1733,8 +1795,8 @@ impl Drop for VkRenderer {
                 self.floor_pipe,
                 self.mesh_opaque_pipe,
                 self.mesh_alpha_pipe,
-                self.punch_pipe,
                 self.sign_pipe,
+                self.video_pipe,
                 self.bake_pipe,
             ] {
                 d.destroy_pipeline(p, None);
@@ -1748,6 +1810,7 @@ impl Drop for VkRenderer {
             ] {
                 d.destroy_pipeline_layout(l, None);
             }
+            d.destroy_sampler(self.video_sampler, None);
             d.destroy_buffer(self.sign_stage_buf, None);
             d.free_memory(self.sign_stage_mem, None);
             d.destroy_sampler(self.sign_sampler, None);

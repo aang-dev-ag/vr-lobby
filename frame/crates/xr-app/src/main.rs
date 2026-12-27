@@ -42,7 +42,7 @@ use vr_lobby_proto::{
 use crate::backdrops::next_backdrop_id;
 use crate::ui_text::{SignAtlas, SignCardSpec, SignQuad};
 use crate::video_layer::VideoLayer;
-use crate::vk_renderer::VkRenderer;
+use crate::vk_renderer::{VideoQuadInput, VkRenderer};
 use crate::world_view::WorldViewState;
 use crate::xr::{proj_matrix_from_fov, view_matrix_from_pose, XrContext};
 
@@ -278,8 +278,10 @@ fn main() -> Result<()> {
     let mut avatar_seq = 0u16;
     let mut rendered_frames = 0u32;
     let mut first_render_at: Option<Instant> = None;
+    if args.cylinder_screen {
+        log::info!("--cylinder-screen is currently ignored while video renders inline in the projection layer");
+    }
     let mut primitives = Vec::<RenderPrimitive>::with_capacity(256);
-    let mut punch_models = Vec::<Mat4>::with_capacity(2);
     let mut window_frames = 0u32;
     let mut window_cpu_ms = 0.0f64;
     let mut window_submit_ms = 0.0f64;
@@ -416,12 +418,21 @@ fn main() -> Result<()> {
                 }
                 DaemonToXr::LocalVideoState { active, .. } => {
                     local_sharing = active;
-                    if !active {
+                    if active {
+                        if let Some(st) = steam_streamer.take() {
+                            log::info!("Stopping Steam UI capture because Moonlight local video became active");
+                            st.stop();
+                        }
+                    } else {
                         local_video_layer.set_ended();
                     }
                 }
                 DaemonToXr::LocalVideoAccessUnit { pts_us, data, .. } => {
                     local_sharing = true;
+                    if let Some(st) = steam_streamer.take() {
+                        log::info!("Stopping Steam UI capture because Moonlight local video arrived");
+                        st.stop();
+                    }
                     local_video_layer.push_access_unit(pts_us, data);
                 }
                 DaemonToXr::LocalVideoEnded => {
@@ -553,14 +564,6 @@ fn main() -> Result<()> {
             }
         }
 
-        // Upload newest decoded video frames into OpenXR Quad swapchains.
-        if let Err(e) = local_video_layer.poll_and_upload(&xr_ctx) {
-            log::warn!("local video upload error: {e:#}");
-        }
-        if let Err(e) = remote_video_layer.poll_and_upload(&xr_ctx) {
-            log::warn!("remote video upload error: {e:#}");
-        }
-
         // Update remote avatar bust from jitter buffer.
         if let Some(sampled) = remote_jitter.sample(now_ms) {
             let (wpos, wrot) =
@@ -570,9 +573,15 @@ fn main() -> Result<()> {
             let r_pos = Vec3::from_array(r_seat.position);
             let to_r_world = |h: &HandPose| HandPose {
                 wrist_pos: (r_pos + r_rot * Vec3::from_array(h.wrist_pos)).to_array(),
-                wrist_quat: (r_rot * Quat::from_xyzw(h.wrist_quat[0], h.wrist_quat[1], h.wrist_quat[2], h.wrist_quat[3]))
-                    .normalize()
-                    .to_array(),
+                wrist_quat: (r_rot
+                    * Quat::from_xyzw(
+                        h.wrist_quat[0],
+                        h.wrist_quat[1],
+                        h.wrist_quat[2],
+                        h.wrist_quat[3],
+                    ))
+                .normalize()
+                .to_array(),
                 joints: h.joints,
             };
             remote_avatar.update(
@@ -604,10 +613,10 @@ fn main() -> Result<()> {
         }
 
         // Screen bezels & idle panels.
-        let bezel_col = srgb_hex_to_linear(0x0f1726, 0.90);
+        let bezel_col = srgb_hex_to_linear(0x0f1726, 1.0);
         let idle_col = srgb_hex_to_linear(0x10273f, 0.96);
         let local_bezel_col = if local_sharing {
-            srgb_hex_to_linear(0x22d3ee, 0.95)
+            srgb_hex_to_linear(0x22d3ee, 1.0)
         } else {
             bezel_col
         };
@@ -824,14 +833,6 @@ fn main() -> Result<()> {
             proj_matrix_from_fov(&views[1].fov, 0.05, 80.0),
         ];
 
-        punch_models.clear();
-        if local_sharing && local_video_layer.is_active() {
-            punch_models.push(screen_model_matrix(&local_screen, 0.0, 0.0, 1.0));
-        }
-        if remote_sharing && remote_video_layer.is_active() {
-            punch_models.push(screen_model_matrix(&remote_screen, 0.0, 0.0, 1.0));
-        }
-
         let color_idx = XrContext::acquire_swapchain_index(&mut xr_ctx.color_swapchain)? as usize;
         let depth_idx = if let Some(ref mut dsc) = xr_ctx.depth_swapchain {
             Some(XrContext::acquire_swapchain_index(dsc)? as usize)
@@ -839,14 +840,28 @@ fn main() -> Result<()> {
             None
         };
 
+        let mut videos = [
+            VideoQuadInput {
+                layer: &mut local_video_layer,
+                visible: local_sharing,
+                model: screen_model_matrix(&local_screen, -0.004, 0.0, 1.0),
+            },
+            VideoQuadInput {
+                layer: &mut remote_video_layer,
+                visible: remote_sharing,
+                model: screen_model_matrix(&remote_screen, -0.004, 0.0, 1.0),
+            },
+        ];
+
         let submit_start = Instant::now();
         renderer.render_frame(
+            &xr_ctx,
             color_idx,
             view_mats,
             proj_mats,
             &primitives,
             &sign_quads,
-            &punch_models,
+            &mut videos,
             elapsed_sec,
         )?;
         let submit_ms = submit_start.elapsed().as_secs_f64() * 1000.0;
@@ -856,7 +871,7 @@ fn main() -> Result<()> {
             dsc.release_image()?;
         }
 
-        // Submit underlay Quad/Cylinder layer (when video active) + Projection layer with depth!
+        // Submit a single opaque Projection layer with depth (video quads render inline).
         let rect = oxr::Rect2Di {
             offset: oxr::Offset2Di { x: 0, y: 0 },
             extent: oxr::Extent2Di {
@@ -897,137 +912,13 @@ fn main() -> Result<()> {
             unsafe { oxr::CompositionLayerProjectionView::from_raw(raw) }
         });
         let proj_layer = oxr::CompositionLayerProjection::new()
-            .layer_flags(oxr::CompositionLayerFlags::BLEND_TEXTURE_SOURCE_ALPHA)
             .space(&xr_ctx.ref_space)
             .views(&proj_views);
 
-        let build_underlay_pose = |scr: &ScreenTransform| {
-            let scr_ref_pos = rig_from_world.transform_point3(Vec3::from_array(scr.position));
-            let scr_ref_rot = world_rig_rot.inverse() * Quat::from_rotation_y(scr.yaw_rad);
-            oxr::Posef {
-                position: oxr::Vector3f {
-                    x: scr_ref_pos.x,
-                    y: scr_ref_pos.y,
-                    z: scr_ref_pos.z,
-                },
-                orientation: oxr::Quaternionf {
-                    x: scr_ref_rot.x,
-                    y: scr_ref_rot.y,
-                    z: scr_ref_rot.z,
-                    w: scr_ref_rot.w,
-                },
-            }
-        };
-        let use_cyl = args.cylinder_screen && xr_ctx.caps.cylinder_layer;
-        let local_quad = if local_sharing && local_video_layer.is_active() && !use_cyl {
-            let (vw, vh) = local_video_layer.dimensions();
-            let v_rect = oxr::Rect2Di {
-                offset: oxr::Offset2Di { x: 0, y: 0 },
-                extent: oxr::Extent2Di {
-                    width: vw as i32,
-                    height: vh as i32,
-                },
-            };
-            let sc_ref = local_video_layer.swapchain().unwrap();
-            Some(
-                oxr::CompositionLayerQuad::new()
-                    .space(&xr_ctx.ref_space)
-                    .sub_image(oxr::SwapchainSubImage::new().swapchain(sc_ref).image_rect(v_rect))
-                    .pose(build_underlay_pose(&local_screen))
-                    .size(oxr::Extent2Df {
-                        width: local_screen.width_m,
-                        height: local_screen.height_m,
-                    }),
-            )
-        } else {
-            None
-        };
-        let local_cyl = if local_sharing && local_video_layer.is_active() && use_cyl {
-            let (vw, vh) = local_video_layer.dimensions();
-            let v_rect = oxr::Rect2Di {
-                offset: oxr::Offset2Di { x: 0, y: 0 },
-                extent: oxr::Extent2Di {
-                    width: vw as i32,
-                    height: vh as i32,
-                },
-            };
-            let sc_ref = local_video_layer.swapchain().unwrap();
-            Some(
-                oxr::CompositionLayerCylinderKHR::new()
-                    .space(&xr_ctx.ref_space)
-                    .sub_image(oxr::SwapchainSubImage::new().swapchain(sc_ref).image_rect(v_rect))
-                    .pose(build_underlay_pose(&local_screen))
-                    .radius(3.2)
-                    .central_angle(local_screen.width_m / 3.2)
-                    .aspect_ratio(local_screen.width_m / local_screen.height_m),
-            )
-        } else {
-            None
-        };
-        let remote_quad = if remote_sharing && remote_video_layer.is_active() && !use_cyl {
-            let (vw, vh) = remote_video_layer.dimensions();
-            let v_rect = oxr::Rect2Di {
-                offset: oxr::Offset2Di { x: 0, y: 0 },
-                extent: oxr::Extent2Di {
-                    width: vw as i32,
-                    height: vh as i32,
-                },
-            };
-            let sc_ref = remote_video_layer.swapchain().unwrap();
-            Some(
-                oxr::CompositionLayerQuad::new()
-                    .space(&xr_ctx.ref_space)
-                    .sub_image(oxr::SwapchainSubImage::new().swapchain(sc_ref).image_rect(v_rect))
-                    .pose(build_underlay_pose(&remote_screen))
-                    .size(oxr::Extent2Df {
-                        width: remote_screen.width_m,
-                        height: remote_screen.height_m,
-                    }),
-            )
-        } else {
-            None
-        };
-        let remote_cyl = if remote_sharing && remote_video_layer.is_active() && use_cyl {
-            let (vw, vh) = remote_video_layer.dimensions();
-            let v_rect = oxr::Rect2Di {
-                offset: oxr::Offset2Di { x: 0, y: 0 },
-                extent: oxr::Extent2Di {
-                    width: vw as i32,
-                    height: vh as i32,
-                },
-            };
-            let sc_ref = remote_video_layer.swapchain().unwrap();
-            Some(
-                oxr::CompositionLayerCylinderKHR::new()
-                    .space(&xr_ctx.ref_space)
-                    .sub_image(oxr::SwapchainSubImage::new().swapchain(sc_ref).image_rect(v_rect))
-                    .pose(build_underlay_pose(&remote_screen))
-                    .radius(3.2)
-                    .central_angle(remote_screen.width_m / 3.2)
-                    .aspect_ratio(remote_screen.width_m / remote_screen.height_m),
-            )
-        } else {
-            None
-        };
-
-        let mut layers: Vec<&oxr::CompositionLayerBase<oxr::Vulkan>> = Vec::with_capacity(3);
-        if let Some(ref l) = local_cyl {
-            layers.push(l);
-        }
-        if let Some(ref l) = local_quad {
-            layers.push(l);
-        }
-        if let Some(ref r) = remote_cyl {
-            layers.push(r);
-        }
-        if let Some(ref r) = remote_quad {
-            layers.push(r);
-        }
-        layers.push(&proj_layer);
         xr_ctx.frame_stream.end(
             frame_state.predicted_display_time,
             oxr::EnvironmentBlendMode::OPAQUE,
-            &layers,
+            &[&proj_layer],
         )?;
 
         let cpu_ms = cpu_start.elapsed().as_secs_f64() * 1000.0;
