@@ -15,7 +15,7 @@ try {
     for (const { op, args, wait_s = 0 } of steps) {
       await wait(wait_s);
       await api(op, args);
-      console.log(`  ${op} ${args.spec?.id ?? args.id ?? args.physics?.engine ?? ''}`);
+      console.log(`  ${op} ${args.spec?.id ?? args.id ?? args.physics?.engine ?? args.name ?? ''}`);
     }
   }
 } catch (err) {

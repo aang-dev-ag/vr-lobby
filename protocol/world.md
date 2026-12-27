@@ -167,8 +167,9 @@ Offset  Size  Field           Type        Encoding
 - Compare `seq` with the wrap-aware rule in README.md, **per body**: the packets of one tick may arrive
   in any order, and each holds different bodies. Start over, taking any `seq`, when the body changes
   owner and after a second without a packet for it: the sender may have reloaded.
-- Send only what moves by itself: awake `dynamic` bodies this side owns, and whatever its player is holding,
-  with or without a `body`. Anything else changes place through `world_update`.
+- Send only what moves by itself: awake `dynamic` bodies this side owns, whatever its player is holding, and
+  what one of its rule sets is moving; the last two with or without a `body`. Anything else changes place
+  through `world_update`.
 - When a body comes to rest, send it a few more times with `sleeping` set (any one packet may be lost),
   then leave it out while it stays there.
 
@@ -185,6 +186,8 @@ entity, 0 when it is spawned.
 A side takes an entity over when
 
 - its player picks it up;
+- one of its rule sets moves it, if it is not `dynamic`, `fixed` or in the other player's hand. The `grab` event comes
+  after the claim: do not take back in this way what the other side claimed or moved in the last 250 ms;
 - a local change moves or launches a `dynamic` body that the other side owns: otherwise the owner's next
   packet would put it back;
 - a moving body of its own hits a `dynamic` body of the other side that is at rest and not being held, so
@@ -271,8 +274,8 @@ the later one does, or the host's if they are level.
   `body` without a `shape`, on both sides: it is stored, and not simulated until there is a shape again.
 - Poses of moving bodies. They follow the owner's stream and are close, not identical.
 - `world_event`: events are reports, delivered in the order of their sender, and settle nothing.
-- Where an entity that is not `dynamic` ends up when a player puts it down: only the last few packets of §2
-  say so, and all of them can be lost. The next `world_update` of its `pos`, or a join, puts it right.
+- Where an entity that is not `dynamic` ends up when a player puts it down or a rule set stops moving it: only
+  the last few packets of §2 say so, and all of them can be lost. The next `world_update` of its `pos`, or a join, puts it right.
 
 Two agents that spawn the same `id` at the same moment lose one of the two entities. A client that
 generates ids should therefore make them differ by side; the web client numbers them odd for the host and
@@ -281,7 +284,8 @@ even for the guest.
 ## 6. Events
 
 Sent for the other side's agent or rule set, which would otherwise see only half of what happens. The names
-below have a fixed meaning; a rule set can use any other name.
+below have a fixed meaning; a rule set can use any other name. A rule set runs only on the side that loaded it: the
+other side sees what it changes, the events it makes, and `rules`.
 
 | `name` | When | `id` | `other` | Also |
 |---|---|---|---|---|
@@ -289,6 +293,7 @@ below have a fixed meaning; a rule set can use any other name.
 | `enter`, `leave` | A body begins or ceases to overlap a `sensor` | The sensor | The body | |
 | `grab` | A player picked something up | The entity | | `peer_id` |
 | `release` | They let go of it | The entity | | `peer_id`; `data` `{ vx, vy, vz }`, the speed of the throw in m/s |
+| `rules` | A rule set started or stopped on the sender's side | | | `data` `{ name, on }`: its name (same pattern as `id`) and whether it runs now |
 
 - If both bodies of a `contact` are dynamic, or both of an overlap are sensors, either can be `id`.
 - Touching the floor is not reported.
@@ -304,6 +309,10 @@ below have a fixed meaning; a rule set can use any other name.
 - `data` in `release` also matters to the simulation: when the thrower's side does not have the room's
   engine, the other side takes the body over on `release` and launches it at that speed.
 - With the engine `none` there are no contacts and no overlaps.
+- `rules` is only for showing the player what runs, and a receiver ignores one whose `data` is not of that form. A side
+  sends one for each running set when the two worlds have been joined (§4), and may repeat it. Whoever receives them
+  forgets them when the channel closes. A side runs at most 8 sets.
+- `play` and `stop` with the `id` of an entity are sent when a rule set starts or stops that entity's sound.
 
 ## 7. Writing another client
 

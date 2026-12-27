@@ -382,6 +382,14 @@ button.danger {
   flex: 1 1 auto;
 }
 
+.ai-rules {
+  flex-basis: 100%;
+}
+
+.ai-rules.hidden {
+  display: none;
+}
+
 .ai-caption {
   position: fixed;
   top: 72px;

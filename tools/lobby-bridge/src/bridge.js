@@ -14,7 +14,8 @@ const AGENT_QUIET_MS = 5 * 60_000;
 const MAX_SESSIONS = 32;
 /** 256 entities at the world protocol's 16 KiB each, with room to spare. */
 const MAX_PAGE_FRAME_BYTES = 8 * 1024 * 1024;
-const MAX_API_BODY_BYTES = 64 * 1024;
+/** A rule script of 64 KiB, with every character escaped in the JSON around it. */
+const MAX_API_BODY_BYTES = 256 * 1024;
 const API_STATUS = /** @type {Record<string, number>} */ ({
   invalid: 400,
   limit: 400,

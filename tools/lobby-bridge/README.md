@@ -72,7 +72,7 @@ curl -s http://127.0.0.1:47810/api/spawn -H "Authorization: Bearer $TOKEN" -H 'C
   -d '{"spec":{"id":"ball","pos":[0,1.2,1.1],"shape":{"kind":"sphere","size":[0.08]},"body":{"type":"dynamic"},"grabbable":true}}'
 ```
 
-Ops: `spawn`, `update`, `remove`, `clear`, `get`, `set_physics`, `say`. Two more are `GET` and answer from the
+Ops: `spawn`, `update`, `remove`, `clear`, `get`, `set_physics`, `say`, `rules_load`, `rules_unload`, `rules_list`. Two more are `GET` and answer from the
 bridge's own queues:
 
 | Request | Parameter | `result` |
@@ -80,7 +80,7 @@ bridge's own queues:
 | `GET /api/events` | `max`: 1–500, default 100 | `{ events, dropped, remaining }`, like `world_events`. At once, also when there are none, and also without a page |
 | `GET /api/next_request` | `timeout_s`: 0–300, default 60 | `{ request }`, like `lobby_next_request`; `null` after the time |
 
-An empty body counts as `{}`; a body holds at most 64 KiB. An MCP tool and its op take the same values, except that
+An empty body counts as `{}`; a body holds at most 256 KiB. An MCP tool and its op take the same values, except that
 `spawn` wraps them in `spec` and `set_physics` in `physics`.
 
 | Status | `error.code` |

@@ -734,6 +734,19 @@
         "other": { "$ref": "#/$defs/WorldId" },
         "peer_id": { "$ref": "#/$defs/WorldPeerId" },
         "data": { "$ref": "#/$defs/WorldScalars" }
+      },
+      "if": { "properties": { "name": { "const": "rules" } } },
+      "then": {
+        "description": "A rule set started or stopped on the sender's side",
+        "required": ["data"],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "on"],
+            "properties": { "name": { "$ref": "#/$defs/WorldId" }, "on": { "type": "boolean" } }
+          }
+        }
       }
     },
     "WorldStatePacket": {
