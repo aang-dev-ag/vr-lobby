@@ -12,7 +12,7 @@
   - **Valve Steam Frame:** Native Linux ARM64 **Rust** app (`aarch64-unknown-linux-gnu`, OpenXR + Vulkan) installed under `/home/steamos/Applications/vr-lobby/` (no root).
 - **Environment:** Minimalist Steam Frame–inspired calm skybox void, 2 `SpatialTemplate` seat anchors (`Co-Watch` side-by-side / `Conversational` arc; ring-free look), fixed per-seat floating shared Steam screens (host left, guest right), thumbstick locomotion (`±8 m` arena) + snap turn, and `~0.5 s` thumbstick-hold height/seat recalibration.
 - **Signaling:** Permanent shared lobby link via persisted `tailcat` key (`localStorage` on web; `~/.config/vr-lobby/` on Steam Frame) with exponential-backoff guest dialing and auto-reconnect.
-- **Live updates (`web/`):** `version.json` polling with an opt-in **Apply Update** button by default (`?autoupdate=1` for auto-swap), fetching/validating the incoming module before detaching `RTCPeerConnection`/`XRSession`.
+- **Live updates (`web/`):** `version.json` polling with an automatic swap once the player is idle (`?autoupdate=0` opts out), fetching/validating the incoming module before detaching `RTCPeerConnection`/`XRSession`.
 - **Experimental Windows helper (`tools/desktop-agent/`, outside core v1 milestones):** Optional localhost-only PowerShell input agent for clicking/scrolling your own shared screen (friend screens are view-only).
 - **Content Sharing (v1):** Video-only sharing of each user's **Steam window** (no window audio capture in v1).
 - **Voice Chat (v1):** Low-latency spatialized HRTF voice (`48 kHz` mono Opus) with **PipeWire per-game native voice-chat detection** on Steam Frame that disables lobby voice whenever a launched game activates the mic.
@@ -45,7 +45,7 @@ vr-lobby/
 │       ├── xr/                # WebXR hand tracking / wire encoding / HandVisual (hands.ts) + unified wrist menu (wristMenu.ts)
 │       ├── screen/            # getDisplayMedia() video-only + XRQuadLayer/fallback + desktopAgent.ts (experimental)
 │       ├── games/             # Optional Game Shelf cartridges/console/TV backed by the experimental helper (gameDesk.ts, library.ts)
-│       ├── live/              # version.json poll + opt-in fetch-before-teardown live update (hotUpdate.ts)
+│       ├── live/              # version.json poll + automatic fetch-before-teardown live update (hotUpdate.ts)
 │       ├── audio/             # WebAudio PannerNode HRTF + Opus track management
 │       └── scene/             # Procedural sky backdrops (backdrops.ts), 2 seats, locomotion, recalibration, flatscreen dev mode
 ├── tools/

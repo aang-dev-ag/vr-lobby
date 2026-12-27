@@ -38,9 +38,46 @@ export function isHotLoading(): boolean {
   return Boolean((window as HandoffWindow)[HOT_LOADING_KEY]);
 }
 
-/** Live updates are opt-in via the "Apply Update" button by default; pass `?autoupdate=1` to auto-swap. */
+/** Live updates apply by themselves; `?autoupdate=0` pins the page to the build it opened with. */
 export function shouldAutoUpdate(search: string): boolean {
-  return new URLSearchParams(search).get('autoupdate') === '1';
+  return new URLSearchParams(search).get('autoupdate') !== '0';
+}
+
+/** How long the player must have been idle before a swap. */
+export const QUIET_MS = 1500;
+/** Longer while a text field has the focus, so a pause between words does not count as idle. */
+export const QUIET_TYPING_MS = 10_000;
+
+/** Resolves once `busy()` has been false for `quietMs()` in a row, or with false if `cancelled()`. */
+export async function waitForQuiet(opts: {
+  busy: () => boolean;
+  quietMs: () => number;
+  cancelled: () => boolean;
+  /** Time of the player's last key press, click or scroll (performance.now() clock). */
+  lastInputMs: () => number;
+  pollMs?: number;
+}): Promise<boolean> {
+  let lastBusyMs = -Infinity;
+  for (;;) {
+    if (opts.cancelled()) return false;
+    const now = performance.now();
+    if (opts.busy()) lastBusyMs = now;
+    else if (now - Math.max(lastBusyMs, opts.lastInputMs()) >= opts.quietMs()) return true;
+    await new Promise((resolve) => setTimeout(resolve, opts.pollMs ?? 100));
+  }
+}
+
+const RELOADED_FOR_KEY = 'vr-lobby.reloadedFor';
+
+/** True the first time it is asked about a build, so a page that cannot get past it never reload-loops. */
+export function claimReloadFor(moduleUrl: string): boolean {
+  try {
+    if (window.sessionStorage.getItem(RELOADED_FOR_KEY) === moduleUrl) return false;
+    window.sessionStorage.setItem(RELOADED_FOR_KEY, moduleUrl);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -108,15 +145,24 @@ export async function fetchEntryAssets(): Promise<EntryAssets | null> {
   return parseEntryAssets(await res.text(), base);
 }
 
+/** Panels the player opens and closes; the markup ships them closed. */
+const PANEL_SELECTOR = '.turn-drawer[id], .invite-row[id]';
+
 /**
  * Replaces the page markup with the new build's, keeping what the user typed or toggled in
- * any form control that still exists (matched by id).
+ * any form control that still exists (matched by id), which panels are open, and the focus.
  */
 export function swapBody(next: HTMLElement): void {
   const values = new Map<string, { value: string; checked: boolean }>();
   document.body.querySelectorAll<HTMLInputElement>('input[id]').forEach((el) => {
     values.set(el.id, { value: el.value, checked: el.checked });
   });
+  const openPanels = Array.from(document.body.querySelectorAll(PANEL_SELECTOR))
+    .filter((el) => !el.classList.contains('hidden'))
+    .map((el) => el.id);
+  const focused = document.activeElement;
+  const focusId = focused?.id ?? '';
+  const caret = focused instanceof HTMLInputElement ? [focused.selectionStart, focused.selectionEnd] : null;
   document.body.replaceChildren(...Array.from(next.childNodes).map((n) => document.importNode(n, true)));
   document.body.querySelectorAll<HTMLInputElement>('input[id]').forEach((el) => {
     const prev = values.get(el.id);
@@ -124,6 +170,10 @@ export function swapBody(next: HTMLElement): void {
     if (el.type === 'checkbox' || el.type === 'radio') el.checked = prev.checked;
     else el.value = prev.value;
   });
+  for (const id of openPanels) document.getElementById(id)?.classList.remove('hidden');
+  const refocus = focusId ? document.getElementById(focusId) : null;
+  refocus?.focus({ preventScroll: true });
+  if (refocus instanceof HTMLInputElement && caret && caret[0] !== null) refocus.setSelectionRange(caret[0], caret[1]);
 }
 
 /** Swaps in the new build's stylesheets, removing the previous build's once they have loaded. */
@@ -148,18 +198,22 @@ export async function swapStylesheets(urls: string[]): Promise<void> {
 }
 
 /**
- * Polls for a newer published build. Calls `onUpdate` once per new build id; returns a stop
- * function. Does nothing in dev (no version.json).
+ * Polls for a newer published build and calls `applyUpdate` when there is one, one call at a time.
+ * An update that did not go in (it resolved false) is tried again at the next poll. Returns a
+ * stop function. Does nothing in dev (no version.json).
  */
-export function watchForUpdates(onUpdate: (buildId: string) => void, intervalMs = 30_000): () => void {
-  let notified = BUILD_ID;
+export function watchForUpdates(applyUpdate: () => Promise<boolean>, intervalMs = 30_000): () => void {
+  let checking = false;
   let stopped = false;
   const check = async () => {
-    if (stopped) return;
-    const published = await fetchPublishedBuild();
-    if (stopped || !published || published.buildId === notified) return;
-    notified = published.buildId;
-    onUpdate(published.buildId);
+    if (stopped || checking) return;
+    checking = true;
+    try {
+      const published = await fetchPublishedBuild();
+      if (!stopped && published && published.buildId !== BUILD_ID) await applyUpdate();
+    } finally {
+      checking = false;
+    }
   };
   const timer = window.setInterval(() => void check(), intervalMs);
   const onVisible = () => void check();

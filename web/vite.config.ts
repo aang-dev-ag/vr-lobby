@@ -4,7 +4,7 @@ import { defineConfig, type Plugin } from 'vite';
 
 /**
  * Unique id for this build. The deployed page polls `version.json` and, when the id changes,
- * prompts for an opt-in live update (or auto-swaps with `?autoupdate=1`) — see src/live/hotUpdate.ts.
+ * swaps the new build in by itself (unless `?autoupdate=0`) — see src/live/hotUpdate.ts.
  */
 function resolveBuildId(): string {
   if (process.env.VR_LOBBY_BUILD_ID) return process.env.VR_LOBBY_BUILD_ID;
@@ -27,6 +27,30 @@ function versionManifest(buildId: string): Plugin {
         fileName: 'version.json',
         source: `${JSON.stringify({ buildId })}\n`,
       });
+    },
+  };
+}
+
+/**
+ * Keeps `mountApp` and friends importable from the built entry file, which is how a running page
+ * swaps the build in (applyUpdate in src/main.ts). Vite's entry is a wrapper around index.html that
+ * imports src/main.ts only for its effects, so without this the exports are dropped.
+ */
+function liveUpdateExports(): Plugin {
+  return {
+    name: 'vr-lobby-live-update-exports',
+    apply: 'build',
+    enforce: 'post',
+    transform(code, id) {
+      if (!id.endsWith('/index.html')) return null;
+      return { code: `${code}\nexport * from '/src/main.ts';\n`, map: null };
+    },
+    generateBundle(_options, bundle) {
+      const entry = Object.values(bundle).find((f) => f.type === 'chunk' && f.isEntry);
+      const exported = entry?.type === 'chunk' ? entry.exports : [];
+      for (const name of ['mountApp', 'HANDOFF_CONTRACT']) {
+        if (!exported.includes(name)) this.error(`Live updates need the entry module to export ${name}`);
+      }
     },
   };
 }
@@ -104,11 +128,20 @@ export default defineConfig(({ command }) => {
     define: {
       __BUILD_ID__: JSON.stringify(buildId),
     },
-    plugins: [versionManifest(buildId), helperInstaller()],
+    plugins: [versionManifest(buildId), liveUpdateExports(), helperInstaller()],
     build: {
       target: 'es2022',
       assetsInlineLimit: 0,
       sourcemap: true,
+      rolldownOptions: {
+        // Vite drops the entry's exports by default; see liveUpdateExports().
+        preserveEntrySignatures: 'strict',
+        output: {
+          // Three.js keeps its own file, whose name only changes when Three.js does. A live update
+          // then reuses the copy already running and downloads just the app code.
+          codeSplitting: { groups: [{ name: 'three', test: /node_modules[\\/]three[\\/]/ }] },
+        },
+      },
     },
     server: {
       host: '127.0.0.1',

@@ -16,6 +16,10 @@ import {
   isHotLoading,
   setHotLoading,
   shouldAutoUpdate,
+  waitForQuiet,
+  claimReloadFor,
+  QUIET_MS,
+  QUIET_TYPING_MS,
   shouldTriggerAutoJoin,
   swapBody,
   swapStylesheets,
@@ -106,7 +110,11 @@ export interface AppHandoff {
       covers: Array<[number, string]>;
       console: ConsoleCart | null;
       launched: boolean;
+      /** The cartridge in the console still has to launch (it is waiting for a game list). */
+      armed?: boolean;
     };
+    /** The page was opened from a lobby link and is waiting for the click that joins it. */
+    autoJoinPending?: boolean;
   };
   peer: PeerHandoff | null;
   signaling: SignalingTransport | null;
@@ -218,7 +226,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const gamesDrawer = $<HTMLDivElement>('games-drawer');
   const gamesList = $<HTMLDivElement>('games-list');
   const gamesNote = $<HTMLSpanElement>('games-note');
-  const btnUpdate = $<HTMLButtonElement>('btn-update');
   const turnDrawer = $<HTMLDivElement>('turn-drawer');
   const controlDrawer = $<HTMLDivElement>('control-drawer');
   const turnUrlsInput = $<HTMLInputElement>('turn-urls');
@@ -269,6 +276,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let helperTimer = 0;
   let cancelAutoJoin: (() => void) | null = null;
   let nameSyncTimer: number | null = null;
+  /** A lobby is being opened or joined (including the microphone prompt). */
+  let sessionStarting = false;
+  /** The browser's window picker is open. */
+  let sharePicking = false;
 
   cleanups.push(() => {
     window.clearTimeout(dropTimer);
@@ -1336,6 +1347,16 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   async function startSession(transport: SignalingTransport): Promise<void> {
+    sessionStarting = true;
+    try {
+      await runStartSession(transport);
+    } finally {
+      // A newer attempt that replaced this one is still going.
+      if (signaling === transport || signaling === null) sessionStarting = false;
+    }
+  }
+
+  async function runStartSession(transport: SignalingTransport): Promise<void> {
     cancelAutoJoin?.();
     cancelAutoJoin = null;
     teardownSession();
@@ -1357,6 +1378,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
     setStatus('Starting signaling…', 'connecting');
     bindSignalingSink();
+    // A guest dials until the friend shows up, which can take hours; that carries on across an update.
+    if (transport.role === 'guest') sessionStarting = false;
     try {
       // The transport outlives this build across live updates, so it only ever calls the sink.
       await transport.start({
@@ -1487,6 +1510,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       onLocalShareStopped();
       return;
     }
+    sharePicking = true;
     try {
       if (!navigator.mediaDevices?.getDisplayMedia) {
         throw new Error(
@@ -1512,6 +1536,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       setShareLabel();
     } catch (err) {
       setStatus(`Screen share cancelled: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      sharePicking = false;
     }
   };
 
@@ -1718,6 +1744,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** Stops this build and returns its live resources, leaving them all running. */
   function detachForHandoff(): AppHandoff {
     handedOver = true;
+    const autoJoinPending = cancelAutoJoin !== null;
     cleanups.forEach((fn) => fn());
     cleanups.length = 0;
     const peerHandoff = peer?.detach() ?? null;
@@ -1755,7 +1782,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           covers: [...coverB64],
           console: consoleFlow.cart,
           launched: consoleFlow.launched,
+          armed: consoleFlow.armed,
         },
+        autoJoinPending,
       },
       peer: peerHandoff,
       signaling,
@@ -1768,17 +1797,45 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     };
   }
 
+  /** Something is under way that a swap would cut off or lose. */
+  function busyForUpdate(): boolean {
+    return (
+      lobbyScene.isInteracting ||
+      gameDesk.focus?.held === true ||
+      consoleFlow.countdownEndMs !== null ||
+      sessionStarting ||
+      sharePicking ||
+      helperBusy ||
+      btnHelperStart.disabled ||
+      btnEnterVR.disabled ||
+      // The connection is being made or repaired, and the repair timer belongs to this build.
+      dropTimer !== 0 ||
+      peer?.connectionState === 'connecting' ||
+      // Ticks in the game list are not saved until they are applied.
+      (!lobbyScene.inVR && !gamesDrawer.classList.contains('hidden'))
+    );
+  }
+
+  let lastInputMs = -Infinity;
+  const noteInput = (): void => {
+    lastInputMs = performance.now();
+  };
+  for (const type of ['pointerdown', 'pointerup', 'keydown', 'wheel', 'input'] as const) {
+    window.addEventListener(type, noteInput, { capture: true, passive: true });
+    cleanups.push(() => window.removeEventListener(type, noteInput, { capture: true }));
+  }
+
+  /**
+   * Loads the published build in the background, waits for a moment when the player is not in the
+   * middle of anything, then swaps it in. Resolves false if this build is still the one running.
+   */
   async function applyUpdate(): Promise<boolean> {
     if (updating || handedOver) return false;
     updating = true;
     try {
       const assets = await fetchEntryAssets();
-      if (!assets) {
-        setStatus('Update could not be loaded — staying on current build');
-        return false;
-      }
-      if (assets.moduleUrl === import.meta.url) return false;
-      setStatus('Loading update…');
+      // The same module means index.html has not caught up with version.json yet.
+      if (!assets || assets.moduleUrl === import.meta.url) return false;
       // Fetch and validate the incoming module BEFORE tearing down the running build or XR session.
       let nextMod: { mountApp?: (h: AppHandoff | null) => void; HANDOFF_CONTRACT?: number };
       setHotLoading(true);
@@ -1787,9 +1844,18 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       } finally {
         setHotLoading(false);
       }
+      const quiet = await waitForQuiet({
+        busy: busyForUpdate,
+        quietMs: () =>
+          !lobbyScene.inVR && document.activeElement instanceof HTMLInputElement ? QUIET_TYPING_MS : QUIET_MS,
+        cancelled: () => handedOver,
+        lastInputMs: () => lastInputMs,
+      });
+      if (!quiet) return false;
       if (typeof nextMod.mountApp !== 'function' || nextMod.HANDOFF_CONTRACT !== HANDOFF_CONTRACT) {
-        console.warn('[vr-lobby] Fetched build is incompatible with live handoff; staying on current build');
-        setStatus('Update requires a manual reload — staying on current build');
+        // Only a reload can get to this build, so it waits until there is no session to lose.
+        const inUse = signaling !== null || screenHandle !== null || lobbyScene.inVR;
+        if (!inUse && claimReloadFor(assets.moduleUrl)) window.location.reload();
         return false;
       }
       await swapStylesheets(assets.stylesheetUrls);
@@ -1804,26 +1870,52 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       }
       return true;
     } catch (err) {
-      console.warn('[vr-lobby] Update check failed:', err);
-      setStatus('Update could not be loaded — staying on current build');
+      console.warn('[vr-lobby] Update could not be loaded; trying again later:', err);
       return false;
     } finally {
       updating = false;
     }
   }
 
-  const autoUpdate = shouldAutoUpdate(window.location.search);
-  btnUpdate.onclick = () => void applyUpdate();
-  cleanups.push(
-    watchForUpdates((buildId) => {
-      if (autoUpdate) {
-        void applyUpdate();
-      } else {
-        btnUpdate.textContent = `Apply Update (${buildId})`;
-        btnUpdate.classList.remove('hidden');
-      }
-    }),
-  );
+  if (shouldAutoUpdate(window.location.search)) cleanups.push(watchForUpdates(applyUpdate));
+
+  /**
+   * Opened from the bookmarked lobby link: wait for a click on the scene (never HUD controls)
+   * or a non-modifier keypress while focus is outside the HUD, or clicking Join Lobby.
+   */
+  function armAutoJoin(joinNow: boolean): void {
+    let autoJoined = false;
+    const stopAutoJoin = (): void => {
+      window.removeEventListener('click', onAutoJoinClick);
+      window.removeEventListener('keydown', onAutoJoinKey);
+      if (cancelAutoJoin === stopAutoJoin) cancelAutoJoin = null;
+    };
+    const triggerAutoJoin = (): void => {
+      const invite = readInviteFromHash();
+      if (autoJoined || signaling || !invite) return;
+      autoJoined = true;
+      stopAutoJoin();
+      joinLobby(invite);
+    };
+    const onAutoJoinClick = (ev: MouseEvent): void => {
+      if (!shouldTriggerAutoJoin(ev.target as HTMLElement | null)) return;
+      triggerAutoJoin();
+    };
+    const onAutoJoinKey = (ev: KeyboardEvent): void => {
+      if (ev.key === 'Shift' || ev.key === 'Control' || ev.key === 'Alt' || ev.key === 'Meta') return;
+      if (!shouldTriggerAutoJoin(document.activeElement as HTMLElement | null)) return;
+      if (!shouldTriggerAutoJoin(ev.target as HTMLElement | null)) return;
+      triggerAutoJoin();
+    };
+    if (joinNow) {
+      triggerAutoJoin();
+      return;
+    }
+    setStatus('Lobby link detected — click the scene or "Join Lobby" to connect');
+    window.addEventListener('click', onAutoJoinClick);
+    window.addEventListener('keydown', onAutoJoinKey);
+    cancelAutoJoin = stopAutoJoin;
+  }
 
   /** Resumes the session handed over by the previous build. */
   async function adoptHandoff(h: AppHandoff): Promise<void> {
@@ -1866,13 +1958,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     for (const [appId, b64] of coverB64) gameDesk.setArt(appId, `data:image/jpeg;base64,${b64}`);
     const inConsole = h.state.games?.console;
     if (inConsole && gameDesk.applyRemote(inConsole.owner, inConsole.appId, 'console', undefined)) {
-      consoleFlow.insert(inConsole, false);
+      consoleFlow.insert(inConsole, h.state.games?.armed === true);
       consoleFlow.launched = h.state.games?.launched === true;
     }
 
     syncAgentConnection();
     refreshControl();
     if (!peer || peer.connectionState !== 'connected') setStatus(h.state.statusText || `Updated to build ${BUILD_ID}`);
+    if (h.state.autoJoinPending && !signaling && readInviteFromHash()) armAutoJoin(false);
     console.info(`[vr-lobby] Live update applied: now running build ${BUILD_ID}`);
   }
 
@@ -1954,39 +2047,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       }
       void startSession(new LocalSignaling(queryRole, room));
     } else if (readInviteFromHash()) {
-      // Opened from the bookmarked lobby link: wait for a click on the scene (never HUD controls)
-      // or a non-modifier keypress while focus is outside the HUD, or clicking Join Lobby.
-      let autoJoined = false;
-      const stopAutoJoin = (): void => {
-        window.removeEventListener('click', onAutoJoinClick);
-        window.removeEventListener('keydown', onAutoJoinKey);
-        if (cancelAutoJoin === stopAutoJoin) cancelAutoJoin = null;
-      };
-      const triggerAutoJoin = (): void => {
-        const invite = readInviteFromHash();
-        if (autoJoined || signaling || !invite) return;
-        autoJoined = true;
-        stopAutoJoin();
-        joinLobby(invite);
-      };
-      const onAutoJoinClick = (ev: MouseEvent): void => {
-        if (!shouldTriggerAutoJoin(ev.target as HTMLElement | null)) return;
-        triggerAutoJoin();
-      };
-      const onAutoJoinKey = (ev: KeyboardEvent): void => {
-        if (ev.key === 'Shift' || ev.key === 'Control' || ev.key === 'Alt' || ev.key === 'Meta') return;
-        if (!shouldTriggerAutoJoin(document.activeElement as HTMLElement | null)) return;
-        if (!shouldTriggerAutoJoin(ev.target as HTMLElement | null)) return;
-        triggerAutoJoin();
-      };
-      if (navigator.userActivation?.hasBeenActive) {
-        triggerAutoJoin();
-      } else {
-        setStatus('Lobby link detected — click the scene or "Join Lobby" to connect');
-        window.addEventListener('click', onAutoJoinClick);
-        window.addEventListener('keydown', onAutoJoinKey);
-        cancelAutoJoin = stopAutoJoin;
-      }
+      armAutoJoin(navigator.userActivation?.hasBeenActive === true);
     }
   }
 
