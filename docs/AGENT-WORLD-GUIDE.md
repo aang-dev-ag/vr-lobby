@@ -556,7 +556,7 @@ variables over. While the page is hidden, rules pause.
 
 **Saving a game for the player.** When the player asks to keep a game, load its set with `save`, for example
 `"save": { "title": "Ring toss", "tag": "ringtoss", "assets": ["<hash>"] }` next to `name` and `script`. The page then
-keeps the set in that browser (not on the friend's side), and the player's wrist menu gets a button under **Custom games**
+keeps the set in that browser (not on the friend's side), and the player's wrist menu gets a button in its **Custom games** drawer
 that starts and stops it without an agent, also after a reload. A saved game starts in an empty room, so the set has to
 build everything itself: spawn in the script, or in a rule on `start`. Give each of its entities the `tag`: stopping the
 game from the menu unloads the set and removes them. `assets` are the hashes its entities use; their files are stored with

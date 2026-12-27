@@ -1287,7 +1287,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       savedGamesShown = null;
     },
   });
-  /** What the wrist menu shows of them; null when it has to be worked out again. */
+  /** What the wrist menu shows of them in its drawer; null when it has to be worked out again. */
   let savedGamesShown: SavedGameInfo[] | null = null;
   let savedGamesShownAtMs = 0;
 
