@@ -3,7 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { WebSocketServer } from 'ws';
-import { API_OPS, API_PATH, CLOSE_BAD_TOKEN, MCP_PATH, PAGE_PATH, readPlayerRequest } from './protocol.js';
+import {
+  API_OPS, API_PATH, CLOSE_BAD_TOKEN, MAX_CHAT_MESSAGES, MAX_SAY_CHARS, MCP_PATH, PAGE_PATH, isObject, readAddressee,
+  readPlayerRequest,
+} from './protocol.js';
 import { MAX_ASSET_BYTES, putAsset, readAssetBody } from './assets.js';
 import { NO_PAGE_MESSAGE, PageError, PageLink } from './pageLink.js';
 import { EventRing, RequestQueue } from './queues.js';
@@ -13,6 +16,8 @@ import { SpeechError, createTranscriber } from './transcribe.js';
 
 /** An agent that was killed never says goodbye: it stops counting after this long without a sign of life. */
 const AGENT_QUIET_MS = 5 * 60_000;
+/** Shorter than that, an agent with no call open is marked as silent: it may be thinking, or gone. */
+const AGENT_SILENT_MS = 60_000;
 const MAX_SESSIONS = 32;
 /** 256 entities at the world protocol's 16 KiB each, with room to spare. */
 const MAX_PAGE_FRAME_BYTES = 8 * 1024 * 1024;
@@ -50,8 +55,17 @@ async function readJsonBody(req) {
 }
 
 /**
+ * @typedef {import('./protocol.js').PlayerRequest} PlayerRequest
+ * @typedef {import('./protocol.js').ChatMessage} ChatMessage
+ *
+ * @typedef {object} Agent  One agent session. `id` is '' until the session is set up.
+ * @property {string} id
+ * @property {string} name
+ * @property {string} [client]
+ *
  * @typedef {object} Session
  * @property {StreamableHTTPServerTransport} transport
+ * @property {Agent} agent
  * @property {number} open  HTTP requests and event streams it has open now.
  * @property {number} seenAt
  */
@@ -68,13 +82,94 @@ async function readJsonBody(req) {
  */
 export async function startBridge({ port, origins, token, log = () => {}, requestTimeoutMs, transcriber = createTranscriber() }) {
   const allowed = new Set(origins);
-  const requests = new RequestQueue();
+
+  // --- The conversation: what the player asked, whom, who took it, and what the agents said.
+
+  /** @type {ChatMessage[]} */
+  const chat = [];
+  let chatSerial = 0;
+  /** The chat line of a request that no agent has taken yet. @type {WeakMap<PlayerRequest, ChatMessage>} */
+  const asked = new WeakMap();
+  /** @param {Agent} agent */
+  const ref = (agent) => ({ id: agent.id, name: agent.name });
+  /** @param {Omit<ChatMessage, 'id' | 'at_ms'>} line */
+  const record = (line) => {
+    const message = { id: ++chatSerial, at_ms: Date.now(), ...line };
+    chat.push(message);
+    if (chat.length > MAX_CHAT_MESSAGES) chat.shift();
+    page.notify({ event: 'chat', message });
+    return message;
+  };
+  /** @param {PlayerRequest} request @param {Partial<ChatMessage>} change */
+  const amend = (request, change) => {
+    const message = asked.get(request);
+    if (!message) return;
+    asked.delete(request);
+    Object.assign(message, change);
+    page.notify({ event: 'chat', message });
+  };
+
+  // --- Agents: every session has an id the player can address, and a name they can tell it by.
+
+  /** Every agent a request can be addressed to. @type {Map<string, Agent>} */
+  const known = new Map();
+  let agentSerial = 0;
+  /** Gives a session its id and default name. @param {Agent} agent */
+  const admit = (agent) => {
+    const n = ++agentSerial;
+    agent.id = `a${n}`;
+    agent.name = `Agent ${n}`;
+    known.set(agent.id, agent);
+  };
+  /** @param {Agent} agent */
+  const dismiss = (agent) => {
+    if (!known.delete(agent.id)) return;
+    for (const request of requests.forget(agent.id)) amend(request, { undelivered: true });
+  };
+  /** Whoever uses the HTTP API: one agent, as its callers cannot be told apart. */
+  /** @type {Agent} */
+  const apiAgent = { id: 'api', name: 'Script' };
+  let apiSeenAt = -Infinity;
+  known.set(apiAgent.id, apiAgent);
+
+  const requests = new RequestQueue(50, {
+    onTaken: (request, id) => {
+      const agent = id === undefined ? undefined : known.get(id);
+      if (agent) amend(request, { taken_by: ref(agent) });
+    },
+    onLost: (request) => amend(request, { undelivered: true }),
+    onWaiting: () => announceAgents(),
+  });
   /** @type {EventRing<unknown>} */
   const events = new EventRing();
+
+  /** What the player typed or said: into the conversation, and on to the agent it is for. @param {PlayerRequest} request @param {string} [to] */
+  const ask = (request, to) => {
+    const target = to === undefined ? undefined : known.get(to);
+    const message = record({
+      from: 'player',
+      text: request.text,
+      ...(request.spoken ? { spoken: /** @type {const} */ (true) } : {}),
+      ...(to === undefined ? {} : { agent: target ? ref(target) : { id: to, name: 'an agent that has left' } }),
+      // Better lost in plain sight than done by an agent the player did not choose.
+      ...(to !== undefined && !target ? { undelivered: /** @type {const} */ (true) } : {}),
+    });
+    if (message.undelivered) return;
+    asked.set(request, message);
+    if (!requests.push(request, to)) log('No agent is taking requests: dropped the oldest one.');
+  };
+
+  /** What an agent tells the player: shown by the page, then kept in the conversation. @param {Agent} agent @param {Record<string, unknown>} args */
+  const say = async (agent, args) => {
+    const result = await page.request('say', /** @type {any} */ ({ ...args, agent: ref(agent) }));
+    record({ from: 'agent', text: String(args.text).trim().slice(0, MAX_SAY_CHARS), agent: ref(agent) });
+    return result;
+  };
+
   const page = new PageLink((msg) => {
     if (msg.event === 'request') {
       const request = readPlayerRequest(msg.request);
-      if (request && !requests.push(request)) log('No agent is taking requests: dropped the oldest one.');
+      if (request) ask(request, readAddressee(msg.request));
     } else if (msg.event === 'world') {
       events.push(msg.change);
     } else if (msg.event === 'speech') {
@@ -88,7 +183,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       const text = await transcriber.transcribe(msg.audio_b64);
       const request = readPlayerRequest({ ...msg, text });
       if (!request) return;
-      if (!requests.push({ ...request, spoken: true })) log('No agent is taking requests: dropped the oldest one.');
+      ask({ ...request, spoken: true }, readAddressee(msg));
       page.notify({ event: 'transcript', text: request.text });
     } catch (err) {
       const known = err instanceof SpeechError;
@@ -100,22 +195,53 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
 
   /** @type {Map<string, Session>} */
   const sessions = new Map();
-  /** @type {Set<import('@modelcontextprotocol/sdk/server/mcp.js').McpServer>} */
-  const directAgents = new Set();
+  /** @type {Map<import('@modelcontextprotocol/sdk/server/mcp.js').McpServer, Agent>} */
+  const directAgents = new Map();
   /** Per HTTP request: aborted when the caller hangs up, so that no player request is handed to it. */
   /** @type {AsyncLocalStorage<AbortSignal>} */
   const caller = new AsyncLocalStorage();
-  const newServer = () => createMcpServer({ page, requests, events, callerGone: () => caller.getStore() });
-
-  let agents = 0;
-  const countAgents = () => {
-    const now = Date.now();
-    let count = directAgents.size;
-    for (const s of sessions.values()) if (s.open > 0 || now - s.seenAt < AGENT_QUIET_MS) count++;
-    if (count === agents) return;
-    agents = count;
-    page.notify({ event: 'agents', count });
+  /** @param {Agent} agent */
+  const newServer = (agent) => {
+    const server = createMcpServer({
+      page, requests, events, agent, say: (args) => say(agent, args), renamed: () => announceAgents(),
+      callerGone: () => caller.getStore(),
+    });
+    server.server.oninitialized = () => {
+      const client = server.server.getClientVersion()?.name;
+      if (typeof client === 'string' && client) agent.client = client.slice(0, 40);
+      announceAgents();
+    };
+    return server;
   };
+
+  /** The agents the player can talk to now, in the order they came. */
+  const listAgents = () => {
+    const now = Date.now();
+    /** @type {Array<[Agent, boolean]>} */
+    const list = [];
+    for (const s of sessions.values()) {
+      if (s.open > 0 || now - s.seenAt < AGENT_QUIET_MS) list.push([s.agent, s.open === 0 && now - s.seenAt >= AGENT_SILENT_MS]);
+    }
+    for (const a of directAgents.values()) list.push([a, false]);
+    if (now - apiSeenAt < AGENT_QUIET_MS) list.push([apiAgent, now - apiSeenAt >= AGENT_SILENT_MS]);
+    return list.map(([a, silent]) => ({
+      id: a.id,
+      name: a.name,
+      ...(a.client ? { client: a.client } : {}),
+      listening: requests.isWaiting(a.id),
+      ...(silent && !requests.isWaiting(a.id) ? { silent: /** @type {const} */ (true) } : {}),
+    }));
+  };
+  let announced = '[]';
+  /** Tells the page who is there, if that changed or `always`. */
+  const announceAgents = (always = false) => {
+    const agents = listAgents();
+    const text = JSON.stringify(agents);
+    if (text === announced && !always) return;
+    announced = text;
+    page.notify({ event: 'agents', count: agents.length, agents });
+  };
+  const countAgents = () => announceAgents();
   const recount = setInterval(countAgents, 30_000);
   recount.unref();
 
@@ -123,6 +249,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   const newSession = async () => {
     /** @type {Session} */
     const session = {
+      agent: { id: '', name: '' },
       open: 0,
       seenAt: Date.now(),
       transport: new StreamableHTTPServerTransport({
@@ -133,6 +260,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
             const idle = [...sessions.values()].filter((s) => s.open === 0).sort((a, b) => a.seenAt - b.seenAt)[0];
             void idle?.transport.close();
           }
+          admit(session.agent);
           sessions.set(sid, session);
           countAgents();
         },
@@ -142,9 +270,10 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
     session.transport.onclose = () => {
       const sid = session.transport.sessionId;
       if (sid !== undefined) sessions.delete(sid);
+      dismiss(session.agent);
       countAgents();
     };
-    await newServer().connect(/** @type {any} */ (session.transport));
+    await newServer(session.agent).connect(/** @type {any} */ (session.transport));
     return session;
   };
 
@@ -181,7 +310,10 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
         if (requests.size === 0 && !page.connected) return fail('no_page', NO_PAGE_MESSAGE);
         const gone = new AbortController();
         res.on('close', () => gone.abort());
-        const request = await requests.next(seconds * 1000, gone.signal);
+        apiSeenAt = Date.now();
+        announceAgents();
+        const request = await requests.next(seconds * 1000, gone.signal, apiAgent.id);
+        apiSeenAt = Date.now();
         return send(200, { ok: true, result: { request } });
       }
       if (req.method === 'POST' && name === 'asset') {
@@ -196,6 +328,12 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       if (req.method !== 'POST' || !API_OPS.includes(name)) return fail('unknown_op', `No such operation: ${name}`, 404);
       const args = await readJsonBody(req);
       if (!page.connected) return fail('no_page', NO_PAGE_MESSAGE);
+      if (name === 'say') {
+        apiSeenAt = Date.now();
+        const result = await say(apiAgent, isObject(args) ? args : {});
+        announceAgents();
+        return send(200, { ok: true, result });
+      }
       return send(200, { ok: true, result: await page.request(/** @type {any} */ (name), /** @type {any} */ (args)) });
     } catch (err) {
       if (err instanceof PageError) return fail(err.code, err.message);
@@ -261,8 +399,8 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       page.attach(ws);
       ws.on('close', () => log('Lobby page disconnected.'));
       log('Lobby page connected.');
-      countAgents();
-      page.notify({ event: 'agents', count: agents });
+      announceAgents(true);
+      page.notify({ event: 'chat_history', messages: chat });
     });
   });
 
@@ -279,20 +417,23 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
 
     /** Serves an agent on another transport (stdio). @param {import('@modelcontextprotocol/sdk/shared/transport.js').Transport} transport */
     async connectAgent(transport) {
-      const server = newServer();
+      const agent = { id: '', name: '' };
+      admit(agent);
+      const server = newServer(agent);
       server.server.onclose = () => {
         directAgents.delete(server);
+        dismiss(agent);
         countAgents();
       };
+      directAgents.set(server, agent);
       await server.connect(transport);
-      directAgents.add(server);
       countAgents();
     },
 
     async close() {
       clearInterval(recount);
       await transcriber.close();
-      for (const server of [...directAgents]) await server.close();
+      for (const server of [...directAgents.keys()]) await server.close();
       for (const s of [...sessions.values()]) await s.transport.close();
       for (const ws of wss.clients) ws.terminate();
       await new Promise((resolve) => {

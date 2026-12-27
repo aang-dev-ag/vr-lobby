@@ -246,6 +246,13 @@ themselves, the variables and the log never leave the page. Events that a set em
 `resumed: true` and its variables; whatever else it held is gone. A reload ends all sets. A set that the player stops
 stays in the list as stopped, so that the agent can see it and ask before loading it again.
 
+**Saved games** (`web/src/world/rules/savedGames.ts`). `rules_load` with `save` keeps the set's source, its first
+variables and the files of the assets it names in the browser's `localStorage`, under a title. The wrist menu shows a
+button for each (6 at most) in its Custom games drawer: pressing it puts the assets back and loads the set, or unloads it and removes the entities
+that carry the game's tag. This is the one way a set outlives a reload, and it takes a press by the player: nothing
+starts by itself. The save is checked before the set is loaded and written only after it loaded, so a set that does
+not run is not kept. Saved games are local to the player whose agent saved them.
+
 **Limits.** 8 sets, 64 rules or 64 KiB of script each, 64 variables, 200 calls a second per set, and 8 rounds of rules
 triggering rules within a frame. What is over is dropped and logged. The set goes on.
 
@@ -295,13 +302,36 @@ through the same `WorldStore` calls a scene interaction uses. One validator ther
 - **Speech is written down in the bridge**, not in the page (§10).
 - The tool schemas repeat the limits so that an agent sees them before it tries.
 - Requests and events are queued in the bridge, because an agent asks for them only when it is ready.
-  Several agents share the queues, and each item goes to one of them.
+  Several agents share the queues, and each item goes to one of them: a request to the agent the player chose, or, if
+  they chose none, to the one that has waited longest.
 - One page at a time: a second one replaces the first, which must not reconnect by itself, or the two would
   fight for ever.
+
+**Started by the helper.** On Windows the player can link the bridge to the [desktop helper](../tools/desktop-agent/README.md#the-lobby-bridge-of-your-ai-agent)
+once, on the PC (`lobby-bridge --link-helper`). Turning the agent on then has the helper start the bridge, without a window,
+and hand the page its address and token, so nothing has to be copied. The helper is kept while such a bridge is in use, and the
+bridge ends with it: the helper holds the other end of the bridge's standard input, which closes however the helper ends.
+A pairing entered by hand comes first, and a bridge started by hand is never stopped. The decisions of the page are in
+`web/src/world/helperBridge.ts`. *Built on 2026-12-27. Its start, quoting, stop and refusals were run on one Windows 11 PC with Windows PowerShell 5.1 on 2026-12-27, by [the checklist](../tools/desktop-agent/TESTING-bridge.md) on ports and in a folder of its own (reported from there). Not run with PowerShell 7, and not yet as an installed helper with a real lobby page in a browser.*
 
 **Requests.** What a player types or says goes to their own agent only, with their `peer_id`, the time, and, if known,
 what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. An adaptor that
 starts an agent turn by itself does not exist yet.
+
+**Several agents, and the conversation.** A player may have more than one agent session in the room, such as one that
+builds and one that referees. Without more, a request went to whichever asked first, and an answer was a caption that
+was gone after eight seconds: the player could neither choose nor read back.
+
+- **The bridge names the sessions.** Each gets an id (`a1`, `a2`, …) and the name `Agent 1`, `Agent 2`, … until it names
+  itself with `lobby_set_name`. The page is sent the list, with whether each is waiting for a request now.
+- **The player chooses whom to talk to**, in a list on the page or with a button on the wrist menu, for what they type
+  and what they say alike. "Any agent" stays the default. A request for one agent is kept for it; if that agent leaves
+  first, the request is marked as not delivered rather than handed to an agent the player did not choose.
+- **The bridge keeps the conversation**: what was asked, of whom, which agent received it, and what each agent said, the
+  latest 200 lines, in memory. It is there, and not in the page, because only the bridge knows who took a request, and
+  because it then outlives a reload. The page shows it in the drawer; in VR the wrist menu opens it as a panel in the room.
+- What a rule set says is a caption only, not part of the conversation: it is not an answer from an agent.
+- The friend sees and hears none of this, as before.
 
 ## 10. Speech
 
@@ -312,8 +342,9 @@ written down, and the text becomes a request like a typed one, marked `spoken: t
   is told that the player is muted. The recording is made from a copy of the microphone track, so it also works for a
   player who has muted themselves. The voice comes back on release, before anything is sent.
 - **Transcription is pluggable, and nothing is built in.** `--stt-cmd` runs a program on this computer; `--stt-url`
-  posts the recording to a server. A model in the page would have cost every visitor a large download, and a fixed
-  service would have sent voices to a third party by default. With neither option the page says that speech is not set
+  posts the recording to a server; `--stt-module` hands it to a JavaScript file of the player's own, for any other
+  protocol. `stt-relay` puts a program on another machine behind the address `--stt-url` takes. A model in the page would have cost every visitor a large download, and a fixed
+  service would have sent voices to a third party by default. With none of these options the page says that speech is not set
   up.
 - **Audio stays on the PC with `--stt-cmd`**, as long as the program does not send it on, and with a `--stt-url` on this computer. With any other address the voice
   goes there, which the bridge says when it starts.
@@ -350,6 +381,7 @@ The friend is not told that a picture was taken. It shows what the player sees a
 | Web pages → bridge | `/page` needs an allowed `Origin` and the pairing token. `/mcp` and `/api/` refuse every request that has an `Origin`. A `Host` that is not loopback is refused everywhere (DNS rebinding) |
 | Local programs → bridge | `/api/` needs the pairing token. **`/mcp` needs nothing**: any program on the PC can use it while the bridge runs |
 | A link somebody else made → my page | A pairing is accepted only for an address on this computer, as whoever runs the bridge controls the room. The token is in the fragment, which browsers do not send to the server |
+| My page → helper → bridge | The page can say "start the linked bridge" or "stop it". What is started is in a file that only local programs write, and is checked before use; the page never learns it. The token goes only to a page the helper has accepted, which can already use the mouse. Not covered: other sites on the paired origin (the same `<owner>.github.io`), and whoever can publish the lobby's site, from which the helper updates itself. Both could already control the PC through the helper; they can now also start the bridge and speak to a listening agent |
 | Agent → player's PC | The bridge can read one kind of file: an asset by path, bounded as in §9. It writes only its token and temporary recordings, and starts only the transcriber the player named. It has no tool for the desktop or the page itself. What the agent can do *besides* is set by the agent's own permissions |
 | Agent's script → page | The sandbox of §8 and a check of every message. A script never crosses to the friend |
 | Room → agent | A screenshot goes to the agent, and with it to whoever runs the agent's model. Shared screens are blanked. The friend's avatar and name can be in it |
@@ -368,6 +400,7 @@ pictures, sounds and WebAssembly, or an agent that shows something unwelcome.
 | 1 | Channels, store, validation, binary codec, primitives, engines with hot swap, grab and throw | Built |
 | 2 | Bridge, MCP tools, plain HTTP, page link, typed requests, captions | Built |
 | 3 | Push-to-talk speech, screenshots for the agent, wrist-menu control | Built |
+| 3b | Named agent sessions, requests to one of them, the conversation kept and shown | Built |
 | 4 | Assets: models, textures, sounds, by hash, sent peer-to-peer in chunks, cached | Built |
 | 5 | Rule sets: tables, and sandboxed scripts that can also move things | Built |
 | 6 | Save and load a whole game as one bundle | Not started. A game can be kept as a list of steps, as in the [examples](../tools/lobby-bridge/examples/README.md), which an agent or a script plays back |
@@ -380,6 +413,7 @@ plain HTTP:
 |---|---|---|
 | Phases 1 and 2 | Pairing, a ball falling and resting at the same place on both pages, the live swap to `rapier`, drag and throw, a typed request, captions, a grab in emulated VR, reloads of either side, a live update with objects in flight. The bridge also with a real MCP SDK client and a fake page | |
 | Assets | Upload of a generated GLB, PNG and WAV; transfer to the other page, with exactly the files' bytes crossing and nothing before an entity needed them; model and texture in screenshots; the cache reused after a reload; a live update in mid-transfer; GPU memory back to its start after a clear | Models from real authoring tools; JPEG, WebP, MP3 and OGG in a browser; transparent textures; what a sound is like to hear |
+| Started by the helper | With a stand-in for the helper, written in Node, that starts the real bridge from a real link: paired without a link, an op, reload, live update, the helper restarting for an update, a crashed bridge, a second tab, off; nothing linked, an old helper, a wrong `--origin`, Node missing; no contact for a player who never used the helper | The helper itself was run separately, on one Windows 11 PC with Windows PowerShell 5.1, by the [checklist](../tools/desktop-agent/TESTING-bridge.md): start in 0.8 s, quoting, every way of stopping, a hand-started bridge left alone, damaged links refused. Not checked: PowerShell 7; an installed helper with a real page; the browser's prompt for the helper's link |
 | Rule sets | A label changed by a table on both pages 54 to 152 ms after the `enter`, at frames of about 100 ms; a script's motion on both pages; an endless loop stopped after about 2.5 s; the Stop button; a live update. The sandbox as in §8 | Browsers other than Chromium |
 | Speech | With a stand-in for the transcriber: every hold arrived as a spoken request; an analyser on the friend's page read exactly 0 during each hold and normal levels before and after, for the button, the V key and the emulated VR button; muted; the 30 s limit; no recording left over | A real speech model; real controllers; tracked hands; touch; a `--stt-url` other than a local stub |
 | Screenshots | With a magenta test picture on both screens, no magenta pixel in any of the three views, in flat mode and emulated VR | Screens drawn as XR composition layers, except in a unit test, as the emulator has none; what a picture costs on a real GPU |

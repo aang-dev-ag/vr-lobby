@@ -1,38 +1,54 @@
 /** @typedef {import('./protocol.js').PlayerRequest} PlayerRequest */
 
 /**
- * Player requests on their way to an agent. Every request goes to exactly one caller, oldest
- * request to the caller that has waited longest.
+ * Player requests on their way to an agent. Every request goes to exactly one caller: one that the
+ * player addressed to an agent only to that agent, any other to the caller that has waited longest.
  */
 export class RequestQueue {
-  /** @type {PlayerRequest[]} */
+  /** @type {Array<{ request: PlayerRequest, to: string | undefined }>} */
   #items = [];
-  /** @type {Array<(request: PlayerRequest) => void>} */
+  /** @type {Array<{ finish: (request: PlayerRequest) => void, agent: string | undefined }>} */
   #waiting = [];
   #limit;
+  #hooks;
 
-  /** @param {number} [limit] */
-  constructor(limit = 50) {
+  /**
+   * @param {number} [limit]
+   * @param {object} [hooks]
+   * @param {(request: PlayerRequest, agent: string | undefined) => void} [hooks.onTaken]  A caller got it.
+   * @param {(request: PlayerRequest) => void} [hooks.onLost]  The queue was full and it was the oldest.
+   * @param {() => void} [hooks.onWaiting]  Who is waiting has changed.
+   */
+  constructor(limit = 50, hooks = {}) {
     this.#limit = limit;
+    this.#hooks = hooks;
   }
 
   get size() {
     return this.#items.length;
   }
 
+  /** Whether `agent` is waiting for a request now. @param {string} agent */
+  isWaiting(agent) {
+    return this.#waiting.some((w) => w.agent === agent);
+  }
+
   /**
    * Returns false when the queue was full and its oldest request had to go.
    * @param {PlayerRequest} request
+   * @param {string} [to]  Id of the only agent that may have it.
    */
-  push(request) {
-    const next = this.#waiting.shift();
-    if (next) {
-      next(request);
+  push(request, to) {
+    const at = this.#waiting.findIndex((w) => to === undefined || w.agent === to);
+    if (at >= 0) {
+      const [next] = this.#waiting.splice(at, 1);
+      next.finish(request);
       return true;
     }
-    this.#items.push(request);
+    this.#items.push({ request, to });
     if (this.#items.length <= this.#limit) return true;
-    this.#items.shift();
+    const lost = this.#items.shift();
+    if (lost) this.#hooks.onLost?.(lost.request);
     return false;
   }
 
@@ -41,28 +57,47 @@ export class RequestQueue {
    * away must abort, or the next request would be handed to nobody.
    * @param {number} timeoutMs
    * @param {AbortSignal} [signal]
+   * @param {string} [agent]  Who is asking; without it, only requests for any agent are given out.
    * @returns {Promise<PlayerRequest | null>}
    */
-  next(timeoutMs, signal) {
+  next(timeoutMs, signal, agent) {
     if (signal?.aborted) return Promise.resolve(null);
-    const ready = this.#items.shift();
-    if (ready) return Promise.resolve(ready);
+    const at = this.#items.findIndex((item) => item.to === undefined || item.to === agent);
+    if (at >= 0) {
+      const [{ request }] = this.#items.splice(at, 1);
+      this.#hooks.onTaken?.(request, agent);
+      return Promise.resolve(request);
+    }
     return new Promise((resolve) => {
       /** @param {PlayerRequest | null} request */
-      const finish = (request) => {
+      const settle = (request) => {
         clearTimeout(timer);
         signal?.removeEventListener('abort', giveUp);
+        if (request) this.#hooks.onTaken?.(request, agent);
+        this.#hooks.onWaiting?.();
         resolve(request);
       };
+      const entry = { finish: settle, agent };
       const giveUp = () => {
-        const at = this.#waiting.indexOf(finish);
-        if (at >= 0) this.#waiting.splice(at, 1);
-        finish(null);
+        const i = this.#waiting.indexOf(entry);
+        if (i >= 0) this.#waiting.splice(i, 1);
+        settle(null);
       };
       const timer = setTimeout(giveUp, timeoutMs);
       signal?.addEventListener('abort', giveUp);
-      this.#waiting.push(finish);
+      this.#waiting.push(entry);
+      this.#hooks.onWaiting?.();
     });
+  }
+
+  /**
+   * Takes out the requests addressed to an agent that has left, and returns them.
+   * @param {string} agent
+   */
+  forget(agent) {
+    const lost = this.#items.filter((item) => item.to === agent).map((item) => item.request);
+    this.#items = this.#items.filter((item) => item.to !== agent);
+    return lost;
   }
 }
 

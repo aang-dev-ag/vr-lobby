@@ -3,23 +3,53 @@ import { describe, expect, it } from 'vitest';
 import { BACKDROPS, DEFAULT_BACKDROP_ID, findBackdrop } from '../scene/backdrops.ts';
 import { isControlMessage, type QuatTuple, type Vec3Tuple } from '../protocol/packets.ts';
 import type { HandPose } from './hands.ts';
-import { backTurnedToFace, targetAt, targetCenter, type MenuTarget } from './wristMenu.ts';
+import { GAME_SLOTS, MENU_EDGE_U, backTurnedToFace, targetAt, targetCenter, type MenuTarget } from './wristMenu.ts';
 
 describe('backdrops', () => {
-  it('have unique ids that are valid on the wire, and all fit on the menu', () => {
+  it('have unique ids that are valid on the wire', () => {
     expect(new Set(BACKDROPS.map((b) => b.id)).size).toBe(BACKDROPS.length);
     expect(findBackdrop(DEFAULT_BACKDROP_ID)).not.toBeNull();
     for (const b of BACKDROPS) expect(isControlMessage({ type: 'backdrop_change', backdrop: b.id })).toBe(true);
-    const targets: MenuTarget[] = ['game_table', 'load_games', 'update_helper', 'talk_to_agent', ...BACKDROPS.map((b) => `background:${b.id}` as const)];
-    for (const target of targets) {
-      const c = targetCenter(target)!;
-      expect(c.v).toBeLessThan(1);
-      expect(targetAt(c.u, c.v)).toBe(target);
+  });
+});
+
+describe('wrist menu layout', () => {
+  const main: MenuTarget[] = ['game_table', 'load_games', 'update_helper', 'talk_to_agent', 'agent_target', 'agent_chat', 'drawer:games', 'drawer:backgrounds'];
+  const games: MenuTarget[] = Array.from({ length: GAME_SLOTS }, (_, i) => `saved_game:${i}` as const);
+  const backgrounds: MenuTarget[] = BACKDROPS.map((b) => `background:${b.id}` as const);
+
+  it('has every control of the menu itself where it can be pressed, whatever drawer is out', () => {
+    for (const drawer of [null, 'games', 'backgrounds'] as const) {
+      for (const target of main) {
+        const c = targetCenter(target, drawer)!;
+        expect(c.u).toBeLessThan(MENU_EDGE_U);
+        expect(c.v).toBeLessThan(1);
+        expect(targetAt(c.u, c.v, drawer)).toBe(target);
+      }
+    }
+  });
+
+  it('has the saved games and the backgrounds each in a drawer, right of the menu', () => {
+    for (const [drawer, inside, other] of [['games', games, backgrounds], ['backgrounds', backgrounds, games]] as const) {
+      for (const target of inside) {
+        const c = targetCenter(target, drawer)!;
+        expect(c.u).toBeGreaterThan(MENU_EDGE_U);
+        expect(c.u).toBeLessThan(1);
+        expect(c.v).toBeLessThan(1);
+        expect(targetAt(c.u, c.v, drawer)).toBe(target);
+        // Nothing of a drawer can be pressed while it is in.
+        expect(targetAt(c.u, c.v)).toBeNull();
+        expect(targetCenter(target)).toBeNull();
+      }
+      for (const target of other) expect(targetCenter(target, drawer)).toBeNull();
     }
   });
 
   it('presses nothing between the controls or outside the panel', () => {
-    expect(targetAt(0.5, 0.43)).toBeNull();
+    const table = targetCenter('game_table')!;
+    const helper = targetCenter('update_helper')!;
+    expect(targetAt(table.u, (table.v + helper.v) / 2 + 0.02)).toBeNull();
+    expect(targetAt(MENU_EDGE_U + 0.005, 0.5, 'games')).toBeNull();
     expect(targetAt(1.2, 0.5)).toBeNull();
   });
 });

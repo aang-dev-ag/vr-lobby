@@ -397,6 +397,74 @@ button.danger {
   color: #fecaca;
 }
 
+.ai-row select {
+  flex: 0 1 auto;
+  max-width: 45%;
+}
+
+.ai-target-label {
+  flex: none;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+/* The conversation with the agents, newest at the bottom. */
+.ai-chat {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 190px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-glass);
+  background: rgba(0, 0, 0, 0.22);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.ai-chat-empty {
+  opacity: 0.7;
+}
+
+.ai-chat-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 10px;
+}
+
+.ai-chat-line .who {
+  font-weight: 600;
+  color: #93c5fd;
+}
+
+.ai-chat-line.from-agent .who {
+  color: #5eead4;
+}
+
+.ai-chat-line .meta {
+  font-size: 12px;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.ai-chat-line.failed .meta {
+  color: #fbbf24;
+  opacity: 1;
+}
+
+.ai-chat-line .text {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ai-chat-line.failed .text {
+  opacity: 0.65;
+}
+
 .ai-rules {
   flex-basis: 100%;
   display: grid;

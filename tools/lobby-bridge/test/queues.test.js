@@ -65,3 +65,35 @@ test('a player request keeps its text when the rest is malformed', () => {
   assert.equal(readPlayerRequest({ text: '  ' }), null);
   assert.equal(readPlayerRequest('hi'), null);
 });
+
+test('an addressed request goes to its agent only, an open one to whoever waited longest', async () => {
+  /** @type {Array<[string, string | undefined]>} */
+  const taken = [];
+  const q = new RequestQueue(50, { onTaken: (r, agent) => taken.push([r.text, agent]) });
+  const one = q.next(1000, undefined, 'a1');
+  const two = q.next(1000, undefined, 'a2');
+  assert.equal(q.isWaiting('a2'), true);
+  q.push(req('for two'), 'a2');
+  q.push(req('for three'), 'a3');
+  q.push(req('open'));
+  assert.equal((await two)?.text, 'for two');
+  assert.equal((await one)?.text, 'open');
+  assert.equal(q.isWaiting('a1'), false);
+  assert.equal(await q.next(5, undefined, 'a1'), null);
+  assert.equal(await q.next(5), null);
+  assert.equal((await q.next(0, undefined, 'a3'))?.text, 'for three');
+  assert.deepEqual(taken, [['for two', 'a2'], ['open', 'a1'], ['for three', 'a3']]);
+});
+
+test('requests for an agent that left are taken out, and the oldest one lost to a full queue is reported', async () => {
+  /** @type {string[]} */
+  const lost = [];
+  const q = new RequestQueue(2, { onLost: (r) => lost.push(r.text) });
+  q.push(req('a'), 'a1');
+  q.push(req('b'));
+  assert.deepEqual(q.forget('a1').map((r) => r.text), ['a']);
+  q.push(req('c'));
+  assert.equal(q.push(req('d')), false);
+  assert.deepEqual(lost, ['b']);
+  assert.equal((await q.next(0))?.text, 'c');
+});
