@@ -1061,8 +1061,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (handedOver || !(world as World | undefined)) return;
     const { count, bytes, pending } = world.media.assets.summary();
     aiAssetsLine.classList.toggle('hidden', count === 0);
+    const size = bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
     aiAssetsLine.textContent =
-      `${count} asset${count === 1 ? '' : 's'}, ${(bytes / 1024 / 1024).toFixed(1)} MB${pending ? ` (${pending} not here yet)` : ''}`;
+      `${count} asset${count === 1 ? '' : 's'}, ${size}${pending ? ` (${pending} not here yet)` : ''}`;
   }
 
   // Its callbacks already run while it is being made, so it cannot be declared by its first value.
