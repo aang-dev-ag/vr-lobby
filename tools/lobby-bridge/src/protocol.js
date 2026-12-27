@@ -24,7 +24,7 @@
  * @property {{ args: {}, result: { assets: unknown[], total_bytes: number, limits: unknown } }} asset_list
  * @property {{ args: { id: string, stop?: boolean }, result: {} }} play_sound  Starts or stops an entity's sound, on both sides.
  * @property {{ args: { view?: 'player' | 'overview' | 'top', width?: number }, result: Screenshot }} screenshot
- * @property {{ args: { name: string, rules?: unknown, script?: string, vars?: unknown, save?: { title: string, tag?: string, assets?: string[] } }, result: RuleSetInfo }} rules_load
+ * @property {{ args: { name: string, rules?: unknown, script?: string, vars?: unknown, shared?: boolean, save?: { title: string, tag?: string, assets?: string[] } }, result: RuleSetInfo }} rules_load
  *   Answers once a script runs, or has failed to: up to about 3 s.
  * @property {{ args: { name: string, forget?: boolean }, result: { unloaded: string } }} rules_unload
  * @property {{ args: {}, result: { sets: RuleSetInfo[], friend: string[], saved?: Array<{ name: string, title: string, running: boolean }> } }} rules_list
@@ -52,6 +52,8 @@
  * @property {string} [reason]
  * @property {Record<string, number | string | boolean>} vars
  * @property {string[]} log
+ * @property {true} [shared]  A script that the friend's page runs a copy of.
+ * @property {'none' | 'running' | 'stopped'} [friend_copy]  With `shared`: what became of that copy.
  *
  * @typedef {object} RoomView
  * @property {number} local_peer_id  The player this bridge belongs to.

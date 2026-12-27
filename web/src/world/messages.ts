@@ -38,6 +38,7 @@ import {
   WORLD_NID_HOST_MIN,
   WORLD_PARAM_KEY_PATTERN,
   WORLD_QUAT_TOLERANCE,
+  WORLD_SCRIPT_MAX_PARTS,
   WORLD_VERSION,
   WorldError,
   type EntityPatch,
@@ -522,6 +523,20 @@ function parseMessageBody(m: Obj): WorldMessage {
         size: parseInteger(m.size, 'size', 1, WORLD_MAX_ASSET_BYTES),
         mime: parseMime(m.mime, 'mime'),
       };
+    case 'world_script': {
+      const parts = parseInteger(m.parts, 'parts', 1, WORLD_SCRIPT_MAX_PARTS);
+      if (typeof m.text !== 'string') fail('text', `must be text, got ${show(m.text)}`);
+      return {
+        type: 'world_script',
+        name: parseId(m.name, 'name'),
+        load: parseInteger(m.load, 'load', 1, WORLD_MAX_REV),
+        part: parseInteger(m.part, 'part', 0, parts - 1),
+        parts,
+        text: m.text as string,
+      };
+    }
+    case 'world_script_end':
+      return { type: 'world_script_end', name: parseId(m.name, 'name') };
     default:
       return fail('type', `unknown world message ${show(m.type)}`);
   }

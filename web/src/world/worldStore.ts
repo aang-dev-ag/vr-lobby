@@ -416,6 +416,8 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
     }
     // Assets travel beside the world (assets/worldAssets.ts); they do not end a join either.
     if (message.type === 'world_asset_need' || message.type === 'world_asset_meta' || message.type === 'world_asset_none') return;
+    // Shared scripts are for the rules host (rules/rulesHost.ts), which gets them before the store.
+    if (message.type === 'world_script' || message.type === 'world_script_end') return;
     if (link.joining) {
       if (message.type === 'world_spawn') {
         link.joining.spawns.push(message);

@@ -32,6 +32,8 @@
   let physics = null;
   let players = null;
   let peerId = 0;
+  let shared = false;
+  let home = true;
   let started = null;
   let time = 0;
   let nextCall = 1;
@@ -145,6 +147,14 @@
     /** Which player this script belongs to: 0 or 1. */
     get peerId() {
       return peerId;
+    },
+    /** Loaded as shared: the friend's page runs a copy of this script. */
+    get shared() {
+      return shared;
+    },
+    /** True on the page whose agent loaded the script, false in the copy on the friend's page. */
+    get home() {
+      return home;
     },
     get physics() {
       return structuredClone(physics);
@@ -263,6 +273,8 @@
       }
     } else if (m.t === 'init') {
       peerId = m.peer_id;
+      shared = m.shared === true;
+      home = m.home !== false;
       physics = m.physics;
       players = { live: false, value: m.players };
       for (const e of m.entities) entities.set(e.id, e);

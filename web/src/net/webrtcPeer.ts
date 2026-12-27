@@ -454,11 +454,13 @@ export class WebRTCPeer {
             sdp_type: 'answer',
             sdp: pc.localDescription?.sdp ?? answer.sdp ?? '',
           });
+          await this.offerUnsentMedia();
         } else {
           if (pc.signalingState !== 'have-local-offer') return;
           await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
           this.remoteDescSet = true;
           await this.flushPendingIce();
+          await this.offerUnsentMedia();
         }
         break;
       }
@@ -709,6 +711,18 @@ export class WebRTCPeer {
     } finally {
       this.makingOffer = false;
     }
+  }
+
+  /**
+   * Offers what no exchange has carried yet. An answer cannot add media, so a screen that was already
+   * shared when the friend's offer arrived (they came back, and we are the guest) is in none; neither is a
+   * track added while an offer of ours was on its way.
+   */
+  private async offerUnsentMedia(): Promise<void> {
+    const pc = this.pc;
+    if (!pc || pc.signalingState !== 'stable') return;
+    const unsent = pc.getTransceivers().some((t) => t.mid === null && t.direction !== 'inactive');
+    if (unsent) await this.renegotiate();
   }
 
   private async flushPendingIce(): Promise<void> {

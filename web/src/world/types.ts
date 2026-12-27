@@ -140,6 +140,22 @@ export type WorldAssetMessage =
 
 // --- End of assets. ---
 
+/** A shared script is sent in at most this many `world_script` messages (protocol/world.md §8). */
+export const WORLD_SCRIPT_MAX_PARTS = 64;
+
+/**
+ * On the `world` channel, at any time after the hello. They change nothing in the world: they give
+ * the other side a copy of a rule script to run (rules/sharedScript.ts), and take it back.
+ */
+export type WorldScriptMessage =
+  /**
+   * Part `part` (from 0) of `parts` of what the set `name` is. The parts of one `load` follow each
+   * other; their `text`s, joined, are JSON: `{ script, vars }`. The last part starts the copy.
+   */
+  | { type: 'world_script'; name: string; load: number; part: number; parts: number; text: string }
+  /** The sender no longer runs `name`: end the copy. */
+  | { type: 'world_script_end'; name: string };
+
 export type ShapeKind = 'box' | 'sphere' | 'cylinder' | 'capsule' | 'cone' | 'torus';
 
 /**
@@ -317,7 +333,8 @@ export type WorldMessage =
    * all). Replaces the list from the hello; the receiver simulates what the sender no longer can.
    */
   | { type: 'world_engines'; engines: string[] }
-  | WorldAssetMessage;
+  | WorldAssetMessage
+  | WorldScriptMessage;
 
 /** One body in a `world-state` packet. */
 export interface BodyState {
@@ -416,7 +433,9 @@ export interface PhysicsContact {
  * while the old one keeps stepping, then reads every body's `BodyPose`, disposes the old
  * backend and adds the bodies to the new one with their poses and velocities.
  *
- * Bodies simulated by the other peer are added as `kinematic` and driven with `setPose`.
+ * A `dynamic` body the other peer owns is added as `dynamic` too when both sides run the engine,
+ * and corrected with `setPose` and `setVelocity` as its states arrive. Other bodies of the peer's,
+ * and things in a hand, are added as `kinematic` and driven with `setPose`.
  */
 export interface PhysicsBackend {
   readonly engine: string;
@@ -424,7 +443,7 @@ export interface PhysicsBackend {
   /** `shape` and `scale` give the collider. Replaces a body with the same id. */
   addBody(id: string, body: WorldBody, shape: WorldShape, scale: number, pose: BodyPose): void;
   removeBody(id: string): void;
-  /** Teleport, or drive a kinematic body. */
+  /** Teleport, keeping the velocities, or drive a kinematic body. With a new velocity, `setVelocity` comes first. */
   setPose(id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>): void;
   setVelocity(id: string, linvel: Readonly<Vec3Tuple>, angvel: Readonly<Vec3Tuple>): void;
   applyImpulse(id: string, impulse: Readonly<Vec3Tuple>): void;

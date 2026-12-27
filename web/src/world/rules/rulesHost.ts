@@ -2,22 +2,30 @@
  * Holds the rule sets of this page: loads and stops them, feeds them what happens in the world,
  * and carries out what they do through the same store calls the agent uses. Nothing a set does
  * may throw into the frame or hold it up.
+ *
+ * A script loaded as shared has its home here and a copy on the friend's page. The copies this page
+ * runs of the friend's shared scripts are kept apart from its own sets (`copies`): the local agent
+ * neither lists nor replaces them, and a set of its own may have the same name.
  */
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
-import { utf8Length } from '../messages.ts';
+import { parseWorldMessage, utf8Length } from '../messages.ts';
 import {
   WORLD_ID_PATTERN,
+  WORLD_MAX_PARAM_CHARS,
   WorldError,
   type EntityPatch,
   type EntitySpec,
   type PhysicsConfig,
   type WorldChange,
   type WorldEvent,
+  type WorldScriptMessage,
 } from '../types.ts';
 import { ScriptSet, WATCH_INTERVAL_MS } from './scriptSet.ts';
+import { packScript, unpackScript } from './sharedScript.ts';
 import { SAY_MAX_CHARS, checkEmit, checkSetName, matchEvent, parseRules, parseVars, runRule, type Rule, type RuleEvent, type RuleOp } from './tableRules.ts';
 import {
   RULES_CALLS_PER_SEC,
+  RULES_COPY_EVENT,
   RULES_EVENT,
   RULES_LIST_LOG_LINES,
   RULES_LOG_LINES,
@@ -26,6 +34,7 @@ import {
   RULES_MAX_SETS,
   RULES_MAX_SOURCE_BYTES,
   RULES_TICK_HZ,
+  type FriendCopyState,
   type RuleSetInfo,
   type RuleSetKind,
   type RuleSetState,
@@ -68,6 +77,22 @@ interface RuleSet {
   windowMs: number;
   calls: number;
   dropped: number;
+  /** A script whose copy the friend's page runs too. */
+  shared: boolean;
+  /** Loaded by this page's agent. False for the copy of a friend's shared script. */
+  home: boolean;
+  /** Which sending of the script the copy belongs to; 0 before the first. */
+  load: number;
+  /** At home: the friend's page has yet to be sent the script. */
+  sendDue: boolean;
+  friendCopy: FriendCopyState;
+}
+
+/** Parts of a shared script from the friend, until the last one has come. */
+interface Incoming {
+  load: number;
+  parts: number;
+  texts: string[];
 }
 
 interface QueuedEvent extends RuleEvent {
@@ -79,6 +104,16 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   const { store } = options;
   const now = options.now ?? (() => performance.now());
   const sets = new Map<string, RuleSet>();
+  /** Copies of the friend's shared scripts, by name. A name here and in `sets` are two different sets. */
+  const copies = new Map<string, RuleSet>();
+  const incoming = new Map<string, Incoming>();
+  /** Not from 1: a copy that outlived a reload of its home must not be taken for one of the new page's. */
+  let nextLoad = 1 + Math.floor(Math.random() * 1e9);
+  function* all(): IterableIterator<RuleSet> {
+    yield* sets.values();
+    yield* copies.values();
+  }
+  const none = (): boolean => sets.size === 0 && copies.size === 0;
   let queue: QueuedEvent[] = [];
   /** Tags of entities removed since the queue was last worked through: a `leave` may still name them. */
   const goneTags = new Map<string, readonly string[]>();
@@ -210,9 +245,11 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       if (change.remote) noteFriend(change.event);
       return;
     }
+    // Scripts hear this one too: a home copy may want to know that the other one runs.
+    if (change.kind === 'event' && change.event.name === RULES_COPY_EVENT && change.remote) noteCopy(change.event);
     // Joining replaced this side's world, and until then nothing sent from here arrived.
     if (change.kind === 'reset' && change.remote) announceDue = true;
-    if (sets.size === 0) return;
+    if (none()) return;
     switch (change.kind) {
       case 'event':
         enqueue(change.event);
@@ -220,19 +257,19 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       case 'spawn':
       case 'update':
         goneTags.delete(change.entity.id);
-        for (const set of sets.values()) {
+        for (const set of all()) {
           set.script?.noteEntity(change.entity.id, change.kind === 'spawn' || !!(change.patch.pos ?? change.patch.rot));
         }
         return;
       case 'remove':
         if (change.entity.tags) goneTags.set(change.entity.id, change.entity.tags);
-        for (const set of sets.values()) set.script?.noteEntity(change.entity.id, true);
+        for (const set of all()) set.script?.noteEntity(change.entity.id, true);
         return;
       case 'reset':
-        for (const set of sets.values()) set.script?.noteCleared();
+        for (const set of all()) set.script?.noteCleared();
         return;
       case 'physics':
-        for (const set of sets.values()) set.script?.notePhysics();
+        for (const set of all()) set.script?.notePhysics();
     }
   }
 
@@ -274,7 +311,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
     let at = 0;
     for (; at < queue.length && at < MAX_EVENTS_PER_FRAME; at++) {
       const e = queue[at];
-      for (const set of sets.values()) {
+      for (const set of all()) {
         if (set.state !== 'running') continue;
         set.script?.noteEvent(e.event);
         for (let i = 0; i < set.table.length && set.state === 'running'; i++) {
@@ -285,7 +322,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
     }
     if (at < queue.length) {
       const lost = queue.length - at;
-      for (const set of sets.values()) if (set.state === 'running') log(set, `missed ${lost} events: too many in one frame`);
+      for (const set of all()) if (set.state === 'running') log(set, `missed ${lost} events: too many in one frame`);
     }
     queue = [];
     goneTags.clear();
@@ -328,15 +365,116 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
     const here = options.peerReady();
     if (here !== friendHere) {
       friendHere = here;
-      if (here) announceDue = true;
-      else if (friend.length > 0) {
-        friend = [];
-        changed();
+      if (here) {
+        announceDue = true;
+        for (const set of sets.values()) set.sendDue = set.shared && set.state === 'running';
+      } else {
+        // Their sets are gone with them, and so is what they ran of ours.
+        incoming.clear();
+        for (const copy of copies.values()) halt(copy, 'stopped', 'the friend left', true);
+        for (const set of sets.values()) set.friendCopy = 'none';
+        if (friend.length > 0 || copies.size > 0) {
+          friend = [];
+          copies.clear();
+          changed();
+        }
       }
     }
+    if (here) for (const set of sets.values()) if (set.sendDue) sendScript(set);
     if (!announceDue || !here) return;
     announceDue = false;
     for (const set of sets.values()) if (set.state === 'running') announce(set.name, true);
+  }
+
+  // --- Shared scripts: at their home ---
+
+  /** Gives the friend's page the script, from its start: a copy it has of an earlier sending ends. */
+  function sendScript(set: RuleSet): void {
+    set.sendDue = false;
+    if (!options.send || set.state !== 'running' || set.source === undefined) return;
+    set.load = nextLoad++;
+    set.friendCopy = 'none';
+    try {
+      for (const message of packScript(set.name, set.load, set.source, Object.fromEntries(set.firstVars))) options.send(message);
+    } catch (err) {
+      log(set, `could not be shared: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** The friend's page says what became of its copy. Checked like anything else from the other side. */
+  function noteCopy({ data }: WorldEvent): void {
+    if (typeof data?.name !== 'string' || typeof data.on !== 'boolean') return;
+    const set = sets.get(data.name);
+    if (!set?.shared || set.state !== 'running' || set.load === 0 || data.load !== set.load) return;
+    const next: FriendCopyState = data.on ? 'running' : 'stopped';
+    if (next === set.friendCopy) return;
+    set.friendCopy = next;
+    log(set, data.on ? 'the copy on the friend\'s page runs' : `the copy on the friend's page stopped${typeof data.reason === 'string' ? `: ${data.reason}` : ''}`);
+    changed();
+  }
+
+  // --- Shared scripts: the friend's, of which this page runs a copy ---
+
+  function tellHome(copy: RuleSet, on: boolean): void {
+    const data: NonNullable<WorldEvent['data']> = { name: copy.name, load: copy.load, on };
+    if (!on && copy.reason !== undefined) data.reason = [...copy.reason].slice(0, WORLD_MAX_PARAM_CHARS).join('');
+    try {
+      store.emit({ name: RULES_COPY_EVENT, data }, true);
+    } catch (err) {
+      console.warn('[rules] Could not tell the friend:', err);
+    }
+  }
+
+  /** The home side ended or replaced it: nothing is left of it here, and nothing is said. */
+  function endCopy(name: string): void {
+    const copy = copies.get(name);
+    if (!copy) return;
+    halt(copy, 'stopped', 'ended by the friend\'s side', true);
+    copies.delete(name);
+    changed();
+  }
+
+  function onPart(m: Extract<WorldScriptMessage, { type: 'world_script' }>): void {
+    if (m.part === 0) {
+      if (!incoming.has(m.name) && incoming.size >= RULES_MAX_SETS) return;
+      incoming.set(m.name, { load: m.load, parts: m.parts, texts: [] });
+    }
+    const parts = incoming.get(m.name);
+    if (!parts) return;
+    // The channel keeps the order, so anything else is not what this side was promised.
+    if (parts.load !== m.load || parts.parts !== m.parts || parts.texts.length !== m.part) {
+      incoming.delete(m.name);
+      return;
+    }
+    parts.texts.push(m.text);
+    if (parts.texts.length < parts.parts) return;
+    incoming.delete(m.name);
+    // Whatever becomes of the new one, the home side no longer runs the old.
+    endCopy(m.name);
+    try {
+      const { script, vars } = unpackScript(parts.texts.join(''));
+      startCopy(m.name, m.load, checkScript(script), parseVars(vars), false);
+    } catch (err) {
+      console.warn(`[rules] Dropped the friend's shared script "${m.name}":`, err instanceof Error ? err.message : err);
+    }
+  }
+
+  function startCopy(name: string, load: number, source: string, vars: Vars, resumed: boolean): RuleSet {
+    if (copies.size >= RULES_MAX_SETS) {
+      const dead = [...copies.values()].find((s) => s.state !== 'running');
+      if (!dead) throw new WorldError('limit', `${RULES_MAX_SETS} of the friend's shared scripts run here already`);
+      copies.delete(dead.name);
+    }
+    const copy = make(name, 'script', vars);
+    copy.shared = true;
+    copy.home = false;
+    copy.load = load;
+    copy.source = source;
+    copies.set(name, copy);
+    // Nobody waits for it: what goes wrong is in its state, and the home side is told.
+    launch(copy, source, resumed).then(() => copy.state === 'running' && tellHome(copy, true), () => undefined);
+    changed();
+    return copy;
   }
 
   // --- Coming and going ---
@@ -345,6 +483,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
     return {
       name, kind, state: 'running', vars, firstVars: new Map(vars), table: [], timers: new Map(), startDue: false, script: null,
       poses: new Map(), log: [], lastLine: '', repeats: 0, loadedMs: now(), windowMs: -Infinity, calls: 0, dropped: 0,
+      shared: false, home: true, load: 0, sendDue: false, friendCopy: 'none',
     };
   }
 
@@ -366,6 +505,8 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         source,
         vars: set.vars,
         resumed,
+        shared: set.shared,
+        home: set.home,
         createSandbox: options.createSandbox,
         players: options.players,
         drive: options.drive,
@@ -399,7 +540,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   function watch(): void {
     const nowMs = now();
     let any = false;
-    for (const set of [...sets.values()]) {
+    for (const set of [...all()]) {
       if (set.state !== 'running' || !set.script) continue;
       any = true;
       set.script.watch(nowMs);
@@ -409,8 +550,11 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
     watchTimer = null;
   }
 
-  /** Ends a set that runs and says so to everyone who should know. */
-  function halt(set: RuleSet, state: 'stopped' | 'error', reason: string): void {
+  /**
+   * Ends a set that runs and says so to everyone who should know: of a set of this page the friend's
+   * side, which ends its copy; of a copy its home, unless `quiet` (the home side ended it itself).
+   */
+  function halt(set: RuleSet, state: 'stopped' | 'error', reason: string, quiet = false): void {
     if (set.state !== 'running') return;
     set.state = state;
     set.reason = reason;
@@ -420,7 +564,13 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
     const refuse = launching.get(set);
     launching.delete(set);
     refuse?.(new WorldError('invalid', `the script does not run: ${reason}`));
-    announce(set.name, false);
+    if (!set.home) {
+      if (!quiet) tellHome(set, false);
+    } else {
+      announce(set.name, false);
+      set.sendDue = false;
+      if (set.shared && set.load !== 0 && options.peerReady()) options.send?.({ type: 'world_script_end', name: set.name });
+    }
     changed();
   }
 
@@ -432,6 +582,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       ...(set.reason === undefined ? {} : { reason: set.reason }),
       vars: Object.fromEntries(set.vars),
       log: set.log.slice(-RULES_LIST_LOG_LINES),
+      ...(set.shared && set.home ? { shared: true as const, friend_copy: set.friendCopy } : {}),
     };
   }
 
@@ -462,10 +613,19 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       throw new WorldError('invalid', 'give either "rules" (a table) or "script" (JavaScript), not both');
     }
     const vars = parseVars(args.vars);
+    if (args.shared !== undefined && typeof args.shared !== 'boolean') throw new WorldError('invalid', 'shared: must be true or false');
+    if (args.shared === true && args.script === undefined) {
+      throw new WorldError('invalid', 'shared: only a script can be shared; a table of rules runs on your player\'s page alone');
+    }
     if (args.script !== undefined) {
       const source = checkScript(args.script);
+      // Refused now rather than left unshared without a word.
+      if (args.shared === true) packScript(name, 1, source, Object.fromEntries(vars));
       const set = make(name, 'script', vars);
       set.source = source;
+      set.shared = args.shared === true;
+      // Sent from `update`, like the names: by then a friend who is just arriving can take it.
+      set.sendDue = set.shared;
       install(set);
       const running = launch(set, source, false);
       announce(name, true);
@@ -513,11 +673,38 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
 
     list: () => [...sets.values()].map(describe),
     friendSets: () => friend,
+    copies: () => [...copies.values()].map(describe),
+
+    stopCopy(name) {
+      const copy = copies.get(name);
+      if (!copy || copy.state !== 'running') return;
+      log(copy, 'stopped by the player');
+      halt(copy, 'stopped', 'stopped by the player');
+    },
+
+    handleMessage(message) {
+      const type = (message as { type?: unknown } | null)?.type;
+      if (type !== 'world_script' && type !== 'world_script_end') return false;
+      if (disposed) return true;
+      try {
+        const m = parseWorldMessage(message) as WorldScriptMessage;
+        if (m.type === 'world_script') {
+          onPart(m);
+        } else {
+          incoming.delete(m.name);
+          endCopy(m.name);
+        }
+      } catch (err) {
+        if (!(err instanceof WorldError)) throw err;
+        console.warn('[world] Dropped a message from the peer:', err.message);
+      }
+      return true;
+    },
 
     update(nowMs) {
       if (disposed) return;
       followFriend();
-      if (sets.size === 0) {
+      if (none()) {
         lastFrameMs = -1;
         return;
       }
@@ -543,7 +730,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         tickSec = sinceTickMs / 1000;
         sinceTickMs = 0;
       }
-      for (const set of sets.values()) {
+      for (const set of all()) {
         if (set.state === 'running') set.script?.flush(tickSec);
         if (set.dropped > 0 && now() - set.windowMs >= 1000) noteDropped(set);
       }
@@ -562,8 +749,20 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         poses: [...set.poses].map(([id, [pos, rot]]) => [id, pos, rot] as [string, Vec3Tuple, QuatTuple]),
         log: [...set.log],
         age_ms: now() - set.loadedMs,
+        ...(set.shared ? { shared: true } : {}),
       })),
       friend: [...friend],
+      copies: [...copies.values()].map((copy) => ({
+        name: copy.name,
+        load: copy.load,
+        state: copy.state,
+        ...(copy.reason === undefined ? {} : { reason: copy.reason }),
+        script: copy.source ?? '',
+        first_vars: Object.fromEntries(copy.firstVars),
+        vars: Object.fromEntries(copy.vars),
+        log: [...copy.log],
+        age_ms: now() - copy.loadedMs,
+      })),
     }),
 
     restore(snapshot: RulesSnapshot) {
@@ -577,6 +776,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
           set.poses = new Map(saved.poses.map(([id, pos, rot]) => [id, [pos, rot]]));
           set.rules = saved.rules;
           set.source = saved.script;
+          set.shared = saved.shared === true && saved.kind === 'script';
           const table = saved.kind === 'table' && saved.state === 'running' ? parseRules(saved.rules, set.firstVars) : [];
           install(set);
           if (saved.state !== 'running') {
@@ -592,6 +792,19 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
           console.warn(`[rules] Could not carry over "${saved.name}":`, err);
         }
       }
+      // The friend's page went on running these meanwhile; this page's part of them starts over.
+      // Only with the friend still there, and only those that ran: the rest has nothing left to stop.
+      for (const saved of options.peerReady() ? (snapshot.copies ?? []) : []) {
+        if (saved.state !== 'running') continue;
+        try {
+          const copy = startCopy(checkSetName(saved.name), saved.load, checkScript(saved.script), parseVars(saved.vars), true);
+          copy.firstVars = parseVars(saved.first_vars);
+          copy.log = saved.log.slice(-RULES_LOG_LINES);
+          copy.loadedMs = now() - saved.age_ms;
+        } catch (err) {
+          console.warn(`[rules] Could not carry over the friend's "${saved.name}":`, err);
+        }
+      }
       announceDue = true;
       changed();
     },
@@ -604,8 +817,10 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       watchTimer = null;
       for (const refuse of launching.values()) refuse(new WorldError('invalid', 'the page is closing or was updated'));
       launching.clear();
-      for (const set of sets.values()) set.script?.close();
+      for (const set of all()) set.script?.close();
       sets.clear();
+      copies.clear();
+      incoming.clear();
       queue = [];
     },
   };

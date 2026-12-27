@@ -34,6 +34,14 @@ it says otherwise, a point was read from the code.
 - A full `pnpm test` hung on 2026-12-27 during the build. Cause found the same day with the Node inspector: two stores
   answered each other's `world_hello` for ever in `worldStore.test.ts`. The store now takes one hello per channel, and
   the hang has not been seen since. A vitest worker at 100 % CPU for minutes means a loop of that kind, not slowness.
+- **The friend's dynamic bodies are simulated here too, since 2026-12-27** (`predictable`, `reconcile`, `readPredicted`
+  and `claimTouch` in `worldRuntime.ts`; rules in `protocol/world.md` §2, §3 and §6). Before, they were kinematic and played
+  back 100 ms late, which the guest felt as delay on everything the host's agent had spawned. Only the unit tests have
+  run it, with packets that arrive at once: unverified on two real machines, under real latency, and for stacks of
+  bodies with mixed owners. Known weak points: a hit on a body within 300 ms of losing it is mostly undone by its
+  owner's packets; with nearly equal speeds both sides or neither may report the `contact`. For this, `setPose` of
+  `simple` puts a moving dynamic body a part of a substep ahead of the pose given, so that `readBody` shows that pose;
+  the runtime therefore calls `setVelocity` before `setPose`.
 - **Assets (`web/src/world/assets/`), traps:**
   - Two tabs of one origin share IndexedDB, so a 2-tab test shows no transfer at all unless one tab gets a database of its
     own (wrap `IDBFactory.prototype.open` in an init script). They also share the "agent on" setting: a tab that is
@@ -80,6 +88,22 @@ it says otherwise, a point was read from the code.
   with an older bridge over HTTP; the MCP tool only has it once the bridge runs the new `rulesTools.js`. The game's source
   and assets live in `localStorage` (`vr-lobby.saved-games.v1`), about 5 MB per origin in Chromium, hence the 3 million
   character limit. A saved game starts in an empty room: the set must spawn everything itself and tag it.
+- **Shared scripts (2026-12-27).** `rules_load` with `shared: true` makes the friend's page run a copy of a script
+  (`rules/sharedScript.ts`, the `copies` map in `rulesHost.ts`, `world_script` and `world_script_end` in `protocol/world.md`
+  §8, the security row in `docs/AGENT-WORLD.md` §12). Traps:
+  - The two messages do not go through the store: `main.ts` hands a message to the assets, then to the rules host, then to
+    the store, and the host sends through `peer.sendWorld` itself. The store only knows the types so as to drop them
+    quietly. A page from before warns "unknown world message" in its console for each and goes on.
+  - The script is sent from `update()` (when `sendDue`), not from `load()`, and again on every false → true of
+    `peerReady`. A new host starts with "no friend", so a live update or `rebuildWorld` on the home page sends it again and
+    the friend's copy starts over, while the home copy resumes.
+  - `world.shared` is true at home whether or not the friend's page can run a copy. A game has to find out by an event of
+    its own (a hello from the copy, repeated) and keep its single-page path.
+  - A copy and a set of the page's own agent may have the same name; the drawer's rows are keyed `own:` and `copy:`.
+  - `PART_UNITS` and the 64 parts: the worst 64 KiB script (control characters, which JSON escapes twice) takes about 35
+    messages; `sharedScripts.test.ts` checks the bad cases. `scriptMaxParts` is in `schema.json` and `messages.test.ts`.
+  - Run with the unit tests only (two stores wired together, the inline sandbox): no two real pages, no real sandbox on
+    the friend's side, no headset. `check-rules-sandbox.mjs` covers the policy, which did not change.
 - **Unverified as of 2026-12-27:** any headset, WebXR, a real peer connection between two machines, any AI agent, a real
   speech model, browsers other than Chromium, models from real authoring tools, frame times of the engines outside one
   Node run and the cost of a screenshot on a real GPU. A headless Chromium run on 2026-12-27 (two tabs, software

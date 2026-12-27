@@ -72,7 +72,7 @@ export interface PageOps {
   // Rule sets (world/rules/).
   /** Answers once a script runs, or has failed to. */
   /** With `save` the set is also kept in this browser as a game the player can start from the wrist menu. */
-  rules_load: { args: { name: string; rules?: unknown; script?: string; vars?: unknown; save?: unknown }; result: RuleSetInfo };
+  rules_load: { args: { name: string; rules?: unknown; script?: string; vars?: unknown; shared?: boolean; save?: unknown }; result: RuleSetInfo };
   /** With `forget` the saved game of that name goes too; it need not be loaded then. */
   rules_unload: { args: { name: string; forget?: boolean }; result: { unloaded: string } };
   rules_list: { args: Record<string, never>; result: { sets: RuleSetInfo[]; friend: string[]; saved?: SavedGameInfo[] } };
