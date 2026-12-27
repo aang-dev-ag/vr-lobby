@@ -120,7 +120,7 @@ fetch() { curl -s "$BRIDGE/$1" -H "Authorization: Bearer $TOKEN"; }
 | `POST /api/play_sound` | `post play_sound '{"id":"bell"}'`, or with `"stop":true` | `{}` |
 | `POST /api/rules_load` | `post rules_load '{"name":"hi","rules":[{"when":{"event":"start"},"do":[{"say":"Hi"}]}]}'` | The rule set |
 | `POST /api/rules_unload` | `post rules_unload '{"name":"hi"}'` | `{ unloaded }` |
-| `POST /api/rules_list` | `post rules_list '{}'` | `{ sets, friend }` |
+| `POST /api/rules_list` | `post rules_list '{}'` | `{ sets, friend, saved }` |
 | `POST /api/asset` | `curl -s "$BRIDGE/asset" -H "Authorization: Bearer $TOKEN" --data-binary @house.glb` | `{ hash, size, mime, kind, … }` |
 | `GET /api/assets` | `fetch assets`; the same as `post asset_list '{}'` | `{ assets, total_bytes, limits }` |
 | `GET /api/events` | `fetch 'events?max=100'` (1–500, default 100) | `{ events, dropped, remaining }`, like `world_events`. At once, also when there are none, and also without a page |
@@ -188,9 +188,9 @@ If the page cannot connect, look at the bridge's output: it names the origin of 
 | `world_upload_asset` | Brings in a model, picture or sound, from a `path` on this computer or as `data_b64` with `mime`, and returns its hash |
 | `world_assets` | Lists the room's assets, what uses them, and whether they are here |
 | `world_play_sound` | Starts an entity's sound on both sides, or stops it (`id`, `stop`) |
-| `rules_load` | Loads a rule set into the page, as a table (`rules`) or a `script`, with `vars`. Its description holds the whole language |
-| `rules_unload` | Ends one (`name`) |
-| `rules_list` | Lists them with state, variables and log, and the names of the friend's |
+| `rules_load` | Loads a rule set into the page, as a table (`rules`) or a `script`, with `vars`. Its description holds the whole language. With `save` the set is also kept in the player's browser as a game on their wrist menu |
+| `rules_unload` | Ends one (`name`); with `forget` also deletes the saved game of that name |
+| `rules_list` | Lists them with state, variables and log, the names of the friend's, and the saved games |
 
 How to use them: [guide](../../docs/AGENT-WORLD-GUIDE.md#for-an-agent-or-its-author).
 
@@ -297,9 +297,9 @@ page holds at most 8 MiB.
 | `asset_list` | `{}` | `{ assets, total_bytes, limits }`. Each asset: `{ hash, state, used_by, size?, mime?, kind?, received?, problem? }` and its details. `state`: `ready`, `waiting`, `loading`, `missing`, `failed` or `broken` |
 | `play_sound` | `{ id, stop? }` | `{}` |
 | `screenshot` | `{ view?, width? }` | `{ mime, data_b64, width, height, view }` |
-| `rules_load` | `{ name, rules? \| script?, vars? }` | `{ name, kind, state, reason?, vars, log }`, once a script runs or has failed to: up to about 3 s |
-| `rules_unload` | `{ name }` | `{ unloaded: name }` |
-| `rules_list` | `{}` | `{ sets, friend }` |
+| `rules_load` | `{ name, rules? \| script?, vars?, save?: { title, tag?, assets? } }` | `{ name, kind, state, reason?, vars, log }`, once a script runs or has failed to: up to about 3 s |
+| `rules_unload` | `{ name, forget? }` | `{ unloaded: name }` |
+| `rules_list` | `{}` | `{ sets, friend, saved }` |
 
 - `{ "event": "transcript", "text": "…" }` or `{ "event": "transcript", "error": { "code": "…", "message": "…" } }`: the
   answer to a `speech` event. The bridge sends one for each. One that is refused at once can overtake one that is still

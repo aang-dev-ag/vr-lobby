@@ -554,6 +554,16 @@ The answer, and each entry of `sets` in `rules_list`:
 closed, so load it again when an expected set is missing from `rules_list`. An update of the page itself carries sets and
 variables over. While the page is hidden, rules pause.
 
+**Saving a game for the player.** When the player asks to keep a game, load its set with `save`, for example
+`"save": { "title": "Ring toss", "tag": "ringtoss", "assets": ["<hash>"] }` next to `name` and `script`. The page then
+keeps the set in that browser (not on the friend's side), and the player's wrist menu gets a button under **Custom games**
+that starts and stops it without an agent, also after a reload. A saved game starts in an empty room, so the set has to
+build everything itself: spawn in the script, or in a rule on `start`. Give each of its entities the `tag`: stopping the
+game from the menu unloads the set and removes them. `assets` are the hashes its entities use; their files are stored with
+the game and put back before it starts. There is room for 6 games with titles of up to 28 characters and 3 million
+characters of storage together; saving under a name again replaces that game. `rules_list` gives them as `saved` (name,
+title, running), and `rules_unload` with `"forget": true` deletes one, loaded or not. Do either only when the player asks.
+
 **Limits per set:** 200 calls a second; more are dropped and logged. Rules that trigger each other through `emit` stop after
 8 rounds in a frame. There can be 8 sets; one that is no longer running makes room for a new one.
 

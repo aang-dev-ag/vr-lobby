@@ -67,6 +67,8 @@ Example 3, a platform that goes up and down (kinematic body "lift"):
 Example 4, a ball that speeds up with every hit:
 {"name":"faster","vars":{"hits":0},"script":"world.on('contact', async ({ id, other }) => {\\n  if (id !== 'ball' && other !== 'ball') return;\\n  world.vars.hits++;\\n  await world.update('counter', { label: { text: world.vars.hits + ' hits' } });\\n  await world.update('ball', { linvel: [0, 2 + 0.2 * world.vars.hits, 0] });\\n});"}
 
+SAVING A GAME: with "save" the set is also kept in the player's browser as a game of theirs, with a button on their wrist menu that starts and stops it without you, also after the page was reloaded. Give it only when the player asks to keep a game, and make the set build the whole game itself (spawn everything in the script, or in a "start" rule), since a saved game starts in an empty room. "tag": give every entity of the game this tag, and stopping the game removes them. "assets": the hashes its entities use, which are stored with it. At most 6 games; saving under the same name replaces.
+
 Returns {name, kind, state, vars, log}. Look at rules_list after a while: what went wrong later is in the log.`;
 
 /**
@@ -89,6 +91,14 @@ export function registerRulesTools(server, { page, reply }) {
           .record(z.string(), scalar)
           .optional()
           .describe('Variables and their first values, such as {"score":0}. Names: letters, digits and _, starting with a letter; not "id" or "other".'),
+        save: z
+          .strictObject({
+            title: z.string().min(1).max(28).describe('What the player reads on the wrist menu.'),
+            tag: entityId.optional().describe('Tag of the game\'s entities: they are removed when the player stops the game.'),
+            assets: z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(64).optional().describe('Hashes from world_upload_asset that the game\'s entities use.'),
+          })
+          .optional()
+          .describe('Keeps the set as a game on the player\'s wrist menu. Only when the player asks for that.'),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
@@ -99,8 +109,13 @@ export function registerRulesTools(server, { page, reply }) {
     'rules_unload',
     {
       title: 'Stop and remove a rule set',
-      description: 'Stops a rule set and forgets its variables and log. What it made in the room stays: remove that with world_remove.',
-      inputSchema: z.strictObject({ name: setName.describe('Name of the set, from rules_load or rules_list.') }),
+      description:
+        'Stops a rule set and forgets its variables and log. What it made in the room stays: remove that with world_remove. ' +
+        'With "forget": true the saved game of that name is deleted from the player\'s wrist menu as well, whether it is loaded or not: only when the player asks for that.',
+      inputSchema: z.strictObject({
+        name: setName.describe('Name of the set, from rules_load or rules_list.'),
+        forget: z.boolean().optional().describe('Also delete the saved game of this name. Default false.'),
+      }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     },
     (args) => reply(() => page.request('rules_unload', args)),
@@ -111,10 +126,11 @@ export function registerRulesTools(server, { page, reply }) {
     {
       title: 'Look at the rule sets',
       description:
-        'Returns {sets, friend}. Each of sets has name, kind ("table" or "script"), state, vars as they are now, and log: the last ' +
+        'Returns {sets, friend, saved}. Each of sets has name, kind ("table" or "script"), state, vars as they are now, and log: the last ' +
         '30 lines of what it logged and what failed, with the seconds since it was loaded. state is "running", "stopped" (the ' +
         'player stopped it: ask before you load it again) or "error", with a reason. friend names the sets that the other ' +
-        'player\'s agent runs; you cannot see into those.',
+        'player\'s agent runs; you cannot see into those. saved lists the games kept on the player\'s wrist menu (see "save" in ' +
+        'rules_load): name, title and whether each is running.',
       inputSchema: z.strictObject({}),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

@@ -3,14 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { BACKDROPS, DEFAULT_BACKDROP_ID, findBackdrop } from '../scene/backdrops.ts';
 import { isControlMessage, type QuatTuple, type Vec3Tuple } from '../protocol/packets.ts';
 import type { HandPose } from './hands.ts';
-import { backTurnedToFace, targetAt, targetCenter, type MenuTarget } from './wristMenu.ts';
+import { GAME_SLOTS, backTurnedToFace, targetAt, targetCenter, type MenuTarget } from './wristMenu.ts';
 
 describe('backdrops', () => {
   it('have unique ids that are valid on the wire, and all fit on the menu', () => {
     expect(new Set(BACKDROPS.map((b) => b.id)).size).toBe(BACKDROPS.length);
     expect(findBackdrop(DEFAULT_BACKDROP_ID)).not.toBeNull();
     for (const b of BACKDROPS) expect(isControlMessage({ type: 'backdrop_change', backdrop: b.id })).toBe(true);
-    const targets: MenuTarget[] = ['game_table', 'load_games', 'update_helper', 'talk_to_agent', 'agent_target', 'agent_chat', ...BACKDROPS.map((b) => `background:${b.id}` as const)];
+    const targets: MenuTarget[] = ['game_table', 'load_games', 'update_helper', 'talk_to_agent', 'agent_target', 'agent_chat', ...Array.from({ length: GAME_SLOTS }, (_, i) => `saved_game:${i}` as const), ...BACKDROPS.map((b) => `background:${b.id}` as const)];
     for (const target of targets) {
       const c = targetCenter(target)!;
       expect(c.v).toBeLessThan(1);
@@ -19,7 +19,9 @@ describe('backdrops', () => {
   });
 
   it('presses nothing between the controls or outside the panel', () => {
-    expect(targetAt(0.5, 0.49)).toBeNull();
+    // The titles of the saved games and of the backgrounds.
+    expect(targetAt(0.5, 0.395)).toBeNull();
+    expect(targetAt(0.5, 0.576)).toBeNull();
     expect(targetAt(1.2, 0.5)).toBeNull();
   });
 });

@@ -28,6 +28,7 @@ import {
   type WorldEvent,
   type WorldStore,
 } from './types';
+import type { SavedGameInfo } from './rules/savedGames';
 import type { RuleSetInfo, RulesHost, RulesLoadArgs } from './rules/types';
 
 /**
@@ -70,9 +71,11 @@ export interface PageOps {
   screenshot: { args: { view?: CaptureView; width?: number }; result: Screenshot };
   // Rule sets (world/rules/).
   /** Answers once a script runs, or has failed to. */
-  rules_load: { args: { name: string; rules?: unknown; script?: string; vars?: unknown }; result: RuleSetInfo };
-  rules_unload: { args: { name: string }; result: { unloaded: string } };
-  rules_list: { args: Record<string, never>; result: { sets: RuleSetInfo[]; friend: string[] } };
+  /** With `save` the set is also kept in this browser as a game the player can start from the wrist menu. */
+  rules_load: { args: { name: string; rules?: unknown; script?: string; vars?: unknown; save?: unknown }; result: RuleSetInfo };
+  /** With `forget` the saved game of that name goes too; it need not be loaded then. */
+  rules_unload: { args: { name: string; forget?: boolean }; result: { unloaded: string } };
+  rules_list: { args: Record<string, never>; result: { sets: RuleSetInfo[]; friend: string[]; saved?: SavedGameInfo[] } };
 }
 
 export interface Screenshot {
@@ -178,7 +181,11 @@ export interface AgentLinkOptions {
   /** What the bridge made of the last `sendSpeech`. */
   onTranscript?: (result: Transcript) => void;
   /** Rule sets; without it the page does not know their ops. */
-  rules?: Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'>;
+  rules?: Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'> & {
+    /** Saved games (world/rules/savedGames.ts); without these the page keeps none. */
+    forget?: (name: string) => boolean;
+    saved?: () => SavedGameInfo[];
+  };
   /** For tests. */
   WebSocket?: new (url: string) => AgentSocket;
 }
@@ -263,10 +270,11 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     const { rules } = opts;
     if (!rules) return undefined;
     if (op === 'rules_load') return rules.load(args as RulesLoadArgs);
-    if (op === 'rules_list') return { sets: rules.list(), friend: rules.friendSets() };
+    if (op === 'rules_list') return { sets: rules.list(), friend: rules.friendSets(), ...(rules.saved ? { saved: rules.saved() } : {}) };
     if (op !== 'rules_unload') return undefined;
     const name = String(args.name);
-    if (!rules.unload(name)) throw new WorldError('not_found', `there is no rule set "${name}"; rules_list names them`);
+    const forgotten = args.forget === true && rules.forget?.(name) === true;
+    if (!rules.unload(name) && !forgotten) throw new WorldError('not_found', `there is no rule set "${name}"; rules_list names them`);
     return { unloaded: name };
   };
 

@@ -3,14 +3,19 @@ import { BACKDROPS } from '../scene/backdrops.ts';
 import type { HandPose, Handedness } from './hands.ts';
 
 const PANEL_W = 0.3;
-const PANEL_H = 0.365;
 const CANVAS_W = 960;
-const CANVAS_H = 1168;
+const CANVAS_H = 1416;
+const PANEL_H = (PANEL_W * CANVAS_H) / CANVAS_W;
 
 const COLUMNS = 4;
 const ROWS = 2;
-/** Top of the background pictures; the controls and the section title sit above. */
-const TILES_TOP_PX = 608;
+/** Top of the background pictures; the controls, the saved games and the section titles sit above. */
+const TILES_TOP_PX = 856;
+/** The saved games: a title, then this many buttons in rows. */
+export const GAME_SLOTS = 6;
+const GAME_COLUMNS = 3;
+const GAMES_TOP_PX = 592;
+const GAME_H_PX = 84;
 const CONTROL_TOP_PX = 24;
 const CONTROL_H_PX = 168;
 const HELPER_H_PX = 96;
@@ -36,7 +41,7 @@ const CLOSE_FACING = 0.65;
 const OPEN_MAX_UP = 0.9;
 const CLOSE_MAX_UP = 0.97;
 /** The menu floats this far above the hand. */
-const PANEL_RISE = 0.25;
+const PANEL_RISE = 0.292;
 const OPEN_DWELL_SEC = 0.18;
 const FOLLOW_RATE = 14;
 
@@ -48,6 +53,7 @@ export type MenuTarget =
   | 'talk_to_agent'
   | 'agent_target'
   | 'agent_chat'
+  | `saved_game:${number}`
   | `background:${string}`;
 
 /** What the menu shows besides the backgrounds; the app keeps it up to date. */
@@ -63,6 +69,8 @@ export interface MenuState {
   agentTarget: string;
   /** Opens and closes the conversation in the room. */
   chatLabel: string;
+  /** Games the player's agent saved in this browser, in the order of their buttons; at most `GAME_SLOTS` are shown. */
+  savedGames: ReadonlyArray<{ title: string; running: boolean }>;
 }
 
 interface Rect {
@@ -114,6 +122,16 @@ const CHAT_RECT: Rect = {
   w: CANVAS_W - 2 * MARGIN_PX - AGENT_W_PX - GAP_PX,
   h: AGENT_H_PX,
 };
+/** Pixel rectangle of a saved game's button on the menu's canvas. */
+export function gameRect(index: number): Rect {
+  const w = (CANVAS_W - 2 * MARGIN_PX - (GAME_COLUMNS - 1) * GAP_PX) / GAME_COLUMNS;
+  return {
+    x: MARGIN_PX + (index % GAME_COLUMNS) * (w + GAP_PX),
+    y: GAMES_TOP_PX + Math.floor(index / GAME_COLUMNS) * (GAME_H_PX + GAP_PX),
+    w,
+    h: GAME_H_PX,
+  };
+}
 
 const TARGETS: ReadonlyArray<{ target: MenuTarget; rect: Rect }> = [
   { target: 'game_table', rect: TABLE_RECT },
@@ -122,6 +140,7 @@ const TARGETS: ReadonlyArray<{ target: MenuTarget; rect: Rect }> = [
   { target: 'talk_to_agent', rect: TALK_RECT },
   { target: 'agent_target', rect: AGENT_RECT },
   { target: 'agent_chat', rect: CHAT_RECT },
+  ...Array.from({ length: GAME_SLOTS }, (_, i) => ({ target: `saved_game:${i}` as const, rect: gameRect(i) })),
   ...BACKDROPS.map((b, i) => ({ target: `background:${b.id}` as const, rect: tileRect(i) })),
 ];
 
@@ -206,6 +225,7 @@ export class WristMenu {
     talkStatus: '',
     agentTarget: 'To: any agent',
     chatLabel: 'Conversation',
+    savedGames: [],
   };
   private selectedId: string;
   private drawnKey = '';
@@ -368,7 +388,7 @@ export class WristMenu {
   }
 
   private draw(): void {
-    const key = [this.hovered, this.selectedId, this.thumbnails.size, ...Object.values(this.state)].join('|');
+    const key = [this.hovered, this.selectedId, this.thumbnails.size, JSON.stringify(this.state)].join('|');
     if (key === this.drawnKey) return;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
@@ -385,7 +405,8 @@ export class WristMenu {
 
     ctx.textBaseline = 'middle';
     this.drawControls(ctx);
-    const titleY = (AGENT_RECT.y + AGENT_RECT.h + TILES_TOP_PX) / 2 + 2;
+    this.drawSavedGames(ctx);
+    const titleY = (gameRect(GAME_SLOTS - 1).y + GAME_H_PX + TILES_TOP_PX) / 2 + 2;
     ctx.textAlign = 'left';
     ctx.fillStyle = '#eaf3fc';
     ctx.font = '600 34px "Segoe UI", system-ui, sans-serif';
@@ -433,6 +454,38 @@ export class WristMenu {
       }
     });
     this.texture.needsUpdate = true;
+  }
+
+  /** The games the agent saved: a button each, lit while its game is out. Pressing one starts or stops it. */
+  private drawSavedGames(ctx: CanvasRenderingContext2D): void {
+    const games = this.state.savedGames.slice(0, GAME_SLOTS);
+    const titleY = (AGENT_RECT.y + AGENT_RECT.h + GAMES_TOP_PX) / 2 + 2;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#eaf3fc';
+    ctx.font = '600 34px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText('Custom games', MARGIN_PX + 8, titleY);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(186, 212, 238, 0.85)';
+    ctx.font = '26px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(games.length ? 'press to start or stop' : 'ask your agent to save one', CANVAS_W - MARGIN_PX - 8, titleY);
+
+    games.forEach((game, i) => {
+      const r = gameRect(i);
+      const hovered = this.hovered === `saved_game:${i}`;
+      ctx.beginPath();
+      ctx.roundRect(r.x, r.y, r.w, r.h, 18);
+      ctx.fillStyle = hovered ? '#24405c' : game.running ? '#14532d' : '#152438';
+      ctx.fill();
+      if (hovered || game.running) {
+        ctx.strokeStyle = hovered ? '#ffffff' : '#34d399';
+        ctx.lineWidth = hovered ? 7 : 4;
+        ctx.stroke();
+      }
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#eaf3fc';
+      ctx.font = '600 28px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(game.title, r.x + r.w / 2, r.y + r.h / 2 + 1, r.w - 24);
+    });
   }
 
   /** The game table switch, the button that loads this player's games onto it, the helper's and the agent's. */
