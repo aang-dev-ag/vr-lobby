@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isControlMessage } from '../protocol/packets.ts';
 import {
   ConsoleFlow,
+  carryOverChoices,
   LAUNCH_COUNTDOWN_MS,
   describeTv,
   layoutShelf,
@@ -44,21 +45,26 @@ describe('sanitizeGames', () => {
 });
 
 describe('layoutShelf', () => {
-  it('shows only games both players have, sorted by name, identically on both sides', () => {
-    const mine = [portal, beat, alyx];
+  it('shows every game, the ones both players have first, in the same order on both sides', () => {
+    const mine = [portal, beat, alyx, { appId: 9, name: 'Aircar' }];
     const theirs = [alyx, { appId: 1, name: 'Zed' }, beat];
     expect(layoutShelf(mine, theirs).map((g) => [g.name, g.shared])).toEqual([
       ['Beat Saber', true],
       ['Half-Life: Alyx', true],
+      ['Aircar', false],
+      ['Portal 2', false],
     ]);
-    expect(layoutShelf(theirs, mine).map((g) => g.name)).toEqual(['Beat Saber', 'Half-Life: Alyx']);
+    expect(layoutShelf(theirs, mine).map((g) => g.name)).toEqual(['Beat Saber', 'Half-Life: Alyx', 'Zed']);
     expect(layoutShelf([...mine].reverse(), theirs)).toEqual(layoutShelf(mine, theirs));
-    expect(layoutShelf(mine, theirs, 1)).toHaveLength(1);
   });
 
-  it('shows nothing until the other player has loaded their games', () => {
-    expect(layoutShelf([portal, beat], null)).toEqual([]);
-    expect(layoutShelf([portal, beat], [])).toEqual([]);
+  it("does not wait for the other player's games, and leaves none out", () => {
+    expect(layoutShelf([portal, beat], null).map((g) => [g.name, g.shared])).toEqual([
+      ['Beat Saber', false],
+      ['Portal 2', false],
+    ]);
+    const many = Array.from({ length: 120 }, (_, i) => ({ appId: i + 1, name: `Game ${i}` }));
+    expect(layoutShelf(many, null)).toHaveLength(120);
   });
 });
 
@@ -71,6 +77,12 @@ describe('shelf choices', () => {
       undecided: [beat],
     });
     expect(splitByChoice([portal], parseChoices('')).approved).toEqual([]);
+  });
+
+  it('asks again about games approved when a friend only saw the shared ones', () => {
+    const carried = carryOverChoices(parseChoices('{"620":1,"546560":0}'));
+    const split = splitByChoice([portal, alyx], carried);
+    expect(split).toEqual({ approved: [], undecided: [portal], declined: [alyx] });
   });
 
   it('round-trips and ignores junk', () => {
@@ -101,7 +113,7 @@ describe('ConsoleFlow', () => {
 
   it('launches once, after the countdown, only when both have the game', () => {
     const flow = new ConsoleFlow();
-    flow.insert(cart, true);
+    flow.insert(cart, true, true);
     expect(flow.step(1000, 'both')).toBeNull();
     expect(flow.secondsLeft(1000)).toBe(3);
     expect(flow.step(1000 + LAUNCH_COUNTDOWN_MS - 1, 'both')).toBeNull();
@@ -110,28 +122,64 @@ describe('ConsoleFlow', () => {
     expect(flow.step(99_999, 'both')).toBeNull();
   });
 
-  it('never launches a game only one player has, even if the other gets it later', () => {
+  it('starts a game only we have on this PC, when we pushed it in', () => {
+    for (const own of ['only-local', 'friend-unknown'] as const) {
+      const flow = new ConsoleFlow();
+      flow.insert(cart, true, true);
+      expect(flow.step(0, own)).toBeNull();
+      expect(flow.step(LAUNCH_COUNTDOWN_MS, own)).toBe(620);
+      expect(flow.launchedAlone).toBe(true);
+    }
+  });
+
+  it('never lets a friend start something here that they do not have', () => {
     const flow = new ConsoleFlow();
-    flow.insert(cart, true);
+    flow.insert(cart, true, false);
     expect(flow.step(0, 'only-local')).toBeNull();
     expect(flow.armed).toBe(false);
     expect(flow.step(10_000, 'both')).toBeNull();
-    expect(flow.step(20_000, 'both')).toBeNull();
+    expect(flow.launched).toBe(false);
+
+    // The same while their list is not known: refused when the countdown ends.
+    flow.eject();
+    flow.insert(cart, true, false);
+    expect(flow.step(0, 'friend-unknown')).toBeNull();
+    expect(flow.step(LAUNCH_COUNTDOWN_MS, 'friend-unknown')).toBeNull();
+    expect(flow.step(99_999, 'both')).toBeNull();
     expect(flow.launched).toBe(false);
   });
 
-  it("waits for the friend's library, then launches", () => {
+  it('starts nothing here for a game only the friend has', () => {
+    for (const byLocal of [true, false]) {
+      const flow = new ConsoleFlow();
+      flow.insert(cart, true, byLocal);
+      expect(flow.step(0, 'only-remote')).toBeNull();
+      expect(flow.step(99_999, 'only-remote')).toBeNull();
+    }
+  });
+
+  it("launches for both when the friend's library arrives during the countdown", () => {
     const flow = new ConsoleFlow();
-    flow.insert(cart, true);
+    flow.insert(cart, true, false);
     expect(flow.step(0, 'friend-unknown')).toBeNull();
     expect(flow.armed).toBe(true);
-    expect(flow.step(5000, 'both')).toBeNull();
-    expect(flow.step(5000 + LAUNCH_COUNTDOWN_MS, 'both')).toBe(620);
+    expect(flow.step(LAUNCH_COUNTDOWN_MS, 'both')).toBe(620);
+    expect(flow.launchedAlone).toBe(false);
+  });
+
+  it("is not restarted or taken over by the friend's report of the same cartridge", () => {
+    const flow = new ConsoleFlow();
+    flow.insert(cart, true, true);
+    flow.step(0, 'only-local');
+    flow.insert(cart, true, false);
+    expect(flow.step(LAUNCH_COUNTDOWN_MS, 'only-local')).toBe(620);
+    flow.insert(cart, true, false);
+    expect(flow.step(99_999, 'both')).toBeNull();
   });
 
   it('cancels when the cartridge is pulled out during the countdown', () => {
     const flow = new ConsoleFlow();
-    flow.insert(cart, true);
+    flow.insert(cart, true, true);
     flow.step(0, 'both');
     flow.eject();
     expect(flow.step(LAUNCH_COUNTDOWN_MS + 1, 'both')).toBeNull();
@@ -140,15 +188,15 @@ describe('ConsoleFlow', () => {
 
   it('does not launch from a state re-sync, and a re-sync does not disturb a launch', () => {
     const flow = new ConsoleFlow();
-    flow.insert(cart, false);
+    flow.insert(cart, false, false);
     expect(flow.step(0, 'both')).toBeNull();
     expect(flow.step(60_000, 'both')).toBeNull();
 
-    flow.insert(cart, true);
+    flow.insert(cart, true, true);
     flow.step(100, 'both');
-    flow.insert(cart, false);
+    flow.insert(cart, false, false);
     expect(flow.step(100 + LAUNCH_COUNTDOWN_MS, 'both')).toBe(620);
-    flow.insert(cart, false);
+    flow.insert(cart, false, false);
     expect(flow.launched).toBe(true);
   });
 });
@@ -167,19 +215,30 @@ describe('describeTv', () => {
     ...over,
   });
 
-  it('explains why a game only one player has is not launching', () => {
-    const flow = new ConsoleFlow();
-    flow.insert({ owner: 0, ...alyx }, true);
-    flow.step(0, ownership(alyx.appId, [portal, alyx], [portal]));
-    const tv = describeTv(base({ flow }));
-    expect(tv.tone).toBe('warn');
-    expect(tv.detail).toContain('Only you have this game');
-    expect(tv.detail).toContain('Sam');
+  it('says where a game only one player has will start', () => {
+    const own = ownership(alyx.appId, [portal, alyx], [portal]);
+    const mine = new ConsoleFlow();
+    mine.insert({ owner: 0, ...alyx }, true, true);
+    mine.step(0, own);
+    expect(describeTv(base({ flow: mine })).detail).toContain('on your PC only in 3');
+    mine.step(LAUNCH_COUNTDOWN_MS, own);
+    expect(describeTv(base({ flow: mine })).detail).toContain('Started on your PC');
+
+    const byFriend = new ConsoleFlow();
+    byFriend.insert({ owner: 0, ...alyx }, true, false);
+    byFriend.step(0, own);
+    expect(describeTv(base({ flow: byFriend }))).toMatchObject({ tone: 'warn' });
+    expect(describeTv(base({ flow: byFriend })).detail).toContain('put it in the console yourself');
+
+    const theirs = new ConsoleFlow();
+    theirs.insert({ owner: 1, ...beat }, true, true);
+    theirs.step(0, 'only-remote');
+    expect(describeTv(base({ flow: theirs, remote: [beat] })).detail).toContain('Sam has to put it in the console');
   });
 
   it('counts down and then reports the launch', () => {
     const flow = new ConsoleFlow();
-    flow.insert({ owner: 1, ...portal }, true);
+    flow.insert({ owner: 1, ...portal }, true, true);
     flow.step(0, 'both');
     expect(describeTv(base({ flow, nowMs: 500 })).detail).toContain('in 3');
     flow.step(LAUNCH_COUNTDOWN_MS, 'both');
@@ -189,8 +248,8 @@ describe('describeTv', () => {
 
   it('guides the player when idle', () => {
     expect(describeTv(base({ local: null, remote: null })).detail).toContain('Game Shelf');
-    expect(describeTv(base({})).detail).toContain('1 VR game in common');
-    expect(describeTv(base({ remote: [beat] })).headline).toBe('No VR games in common');
+    expect(describeTv(base({})).detail).toContain('You both have 1');
+    expect(describeTv(base({ remote: [beat] })).detail).toContain('no games in common');
     expect(describeTv(base({ focus: { owner: 0, held: true, ...portal } })).detail).toContain('Drop it on the console');
   });
 });

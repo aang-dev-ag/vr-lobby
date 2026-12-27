@@ -62,6 +62,8 @@ import {
   splitByChoice,
   type ConsoleCart,
   type GameEntry,
+  carryOverChoices,
+  isProgramId,
 } from './games/library.ts';
 import { startSteamWindowCapture, type ScreenShareHandle } from './screen/screenCapture.ts';
 import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScene.ts';
@@ -178,6 +180,7 @@ const btnControlToggle = $<HTMLButtonElement>('btn-control-toggle');
 const btnGames = $<HTMLButtonElement>('btn-games');
 const btnGamesReview = $<HTMLButtonElement>('btn-games-review');
 const btnGameTable = $<HTMLButtonElement>('btn-game-table');
+const btnProgramAdd = $<HTMLButtonElement>('btn-program-add');
 const btnGamesApply = $<HTMLButtonElement>('btn-games-apply');
 const gamesDrawer = $<HTMLDivElement>('games-drawer');
 const gamesList = $<HTMLDivElement>('games-list');
@@ -254,7 +257,9 @@ const AGENT_TOKEN_KEY = 'vr-lobby.agentToken';
 const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 const BACKDROP_KEY = 'vr-lobby.backdrop';
 const GAME_SHELF_KEY = 'vr-lobby.gameShelf';
-const GAME_SHELF_CHOICES_KEY = 'vr-lobby.gameShelfChoices';
+const GAME_SHELF_CHOICES_KEY = 'vr-lobby.gameShelfChoices2';
+/** Answers from when a friend only saw games both players had (see `carryOverChoices`). */
+const OLD_GAME_SHELF_CHOICES_KEY = 'vr-lobby.gameShelfChoices';
 const GAME_TABLE_KEY = 'vr-lobby.tool.gameTable';
 
 function readStored(key: string): string {
@@ -284,10 +289,14 @@ nameInput.addEventListener('input', () => writeStored(DISPLAY_NAME_KEY, nameInpu
 
 // --- Game shelf state (the 3D desk itself is created once the scene exists) ---
 
-/** The player asked for their Steam games on the desk; remembered between visits. */
+/** The player asked for their games on the desk; remembered between visits. */
 let gamesWanted = handoff?.state.games?.wanted ?? readStored(GAME_SHELF_KEY) === '1';
+/** Installed VR games that are not hidden in Steam, from the helper. */
+let steamGames: GameEntry[] = [];
+/** Programs the player added on this PC, from the helper. */
+let programs: GameEntry[] = [];
 /**
- * What the helper found on this PC: installed VR games that are not hidden in Steam.
+ * What this PC could put on the shelf: `programs` and `steamGames`.
  * Stays on this PC; only the games the player has approved (`localGames`) are sent on.
  */
 let shelfCandidates: GameEntry[] | null = null;
@@ -295,9 +304,12 @@ let shelfHiddenCount = 0;
 /** Why the helper's last answer could not be used, if it could not. */
 let shelfProblem: string | null = null;
 /** The player's yes/no per game, remembered in this browser. */
-const shelfChoices = parseChoices(readStored(GAME_SHELF_CHOICES_KEY));
+const savedChoices = readStored(GAME_SHELF_CHOICES_KEY);
+const shelfChoices = savedChoices
+  ? parseChoices(savedChoices)
+  : carryOverChoices(parseChoices(readStored(OLD_GAME_SHELF_CHOICES_KEY)));
 /** The approved games: the only ones the friend's side ever receives. null = not loaded. */
-let localGames: GameEntry[] | null = handoff?.state.games?.local ?? null;
+let localGames: GameEntry[] | null = savedChoices ? (handoff?.state.games?.local ?? null) : null;
 let remoteGames: GameEntry[] | null = handoff?.state.games?.remote ?? null;
 /** Cover thumbnails (base64 JPEG) by AppID: ours from the helper, the friend's from the friend. */
 const coverB64 = new Map<number, string>(handoff?.state.games?.covers ?? []);
@@ -330,8 +342,12 @@ const agent = new DesktopAgentClient(
   (msg) => {
     if (msg.t === 'library') {
       if (!gamesWanted) return;
-      if (!msg.steam || msg.hiddenUnknown) {
-        shelfProblem = msg.steam ? 'Could not check your hidden games' : 'Steam was not found on this PC';
+      programs = sanitizeGames(msg.programs).filter((g) => isProgramId(g.appId));
+      const steamOk = msg.steam && !msg.hiddenUnknown;
+      steamGames = steamOk ? sanitizeGames(msg.games).filter((g) => !isProgramId(g.appId)) : [];
+      shelfHiddenCount = msg.hiddenCount;
+      shelfProblem = steamOk ? null : msg.steam ? 'Could not check your hidden games' : 'Steam was not found on this PC';
+      if (!steamOk && programs.length === 0) {
         shelfCandidates = null;
         localGames = null;
         setStatus(
@@ -344,14 +360,25 @@ const agent = new DesktopAgentClient(
         refreshShelf();
         return;
       }
-      shelfProblem = null;
-      shelfCandidates = sanitizeGames(msg.games);
-      shelfHiddenCount = msg.hiddenCount;
+      shelfCandidates = sanitizeGames([...programs, ...steamGames]);
       applyShelfChoices(true);
+    } else if (msg.t === 'programs') {
+      if (!gamesWanted) return;
+      programs = sanitizeGames(msg.programs).filter((g) => isProgramId(g.appId));
+      const added = programs.find((g) => g.appId === msg.added);
+      if (added) {
+        // Picking it was the player's yes.
+        shelfChoices.set(added.appId, true);
+        writeStored(GAME_SHELF_CHOICES_KEY, serializeChoices(shelfChoices));
+      }
+      shelfCandidates = sanitizeGames([...programs, ...steamGames]);
+      applyShelfChoices(true);
+      if (msg.message) setStatus(`Programs: ${msg.message}`);
+      else if (added) setStatus(`Added ${added.name} to your game shelf`);
     } else if (msg.t === 'art') {
       if (msg.dataUrl) void addLocalCover(msg.id, msg.dataUrl);
     } else if (msg.t === 'launched' && !msg.ok) {
-      launchProblem = 'Steam could not start this game on this PC.';
+      launchProblem = 'This could not be started on this PC.';
     }
   },
   (result) => {
@@ -475,17 +502,18 @@ function applyShelfChoices(openReviewIfNeeded: boolean): void {
   if (!shelfCandidates) return;
   const { approved, undecided } = splitByChoice(shelfCandidates, shelfChoices);
   localGames = approved;
-  const plural = (n: number): string => `${n} VR game${n === 1 ? '' : 's'}`;
+  const plural = (n: number): string => `${n} game${n === 1 ? '' : 's'}`;
   if (undecided.length > 0) {
     if (openReviewIfNeeded) gamesDrawer.classList.remove('hidden');
     setStatus(
-      `Game shelf: ${plural(undecided.length)} waiting for your OK — untick any you want kept off, then press "Use these games". They are not shared until you do.`,
+      `Game shelf: ${plural(undecided.length)} waiting for your OK — your friend will see every game you leave ticked, so untick any you want kept off, then press "Use these games".`,
     );
   } else {
     setStatus(
       `Game shelf: offering ${plural(approved.length)}` +
         (shelfHiddenCount > 0 ? ` (${shelfHiddenCount} hidden in Steam left out)` : '') +
-        '. Cartridges appear for the ones your friend has too.',
+        (shelfProblem ? `. ${shelfProblem}, so no Steam games are included` : '') +
+        '.',
     );
   }
   renderGamesDrawer();
@@ -493,19 +521,28 @@ function applyShelfChoices(openReviewIfNeeded: boolean): void {
   refreshShelf();
 }
 
-/** The tick list of this PC's VR games. Built with text nodes only: names come from files. */
+/** The tick list of this PC's VR games and added programs. Built with text nodes only: names come from files. */
 function renderGamesDrawer(): void {
   btnGamesReview.classList.toggle('hidden', !gamesWanted);
   if (!gamesWanted) gamesDrawer.classList.add('hidden');
+  // Ticks the player has changed but not applied yet survive a rebuild of an open list.
+  const pending = new Map<number, boolean>();
+  if (!gamesDrawer.classList.contains('hidden')) {
+    for (const box of gamesList.querySelectorAll<HTMLInputElement>('input[type=checkbox]')) {
+      pending.set(Number(box.dataset.appId), box.checked);
+    }
+  }
+  btnProgramAdd.textContent =
+    agent.state === 'ready' && !agent.programsReady ? 'Update helper to add programs' : 'Add a program…';
   gamesList.replaceChildren();
   const games = shelfCandidates ?? [];
   btnGamesApply.disabled = games.length === 0;
   gamesNote.textContent = !shelfCandidates
     ? 'No game list yet.'
     : games.length === 0
-      ? 'No installed VR games were found on this PC' +
+      ? (shelfProblem ?? 'No installed VR games were found on this PC') +
         (shelfHiddenCount > 0 ? ` (${shelfHiddenCount} hidden in Steam left out).` : '.')
-      : 'Ticked games are offered on the shelf. Your friend only sees a cartridge for a game they have too. ' +
+      : 'Your friend sees every game you tick, including ones they do not have. ' +
         'Games hidden in Steam are never listed' +
         (shelfHiddenCount > 0 ? ` (${shelfHiddenCount} left out).` : '.') +
         ' Games marked private in Steam cannot be told apart here, so untick those yourself.';
@@ -515,13 +552,34 @@ function renderGamesDrawer(): void {
     if (choice === undefined) label.className = 'new';
     const box = document.createElement('input');
     box.type = 'checkbox';
-    box.checked = choice ?? true;
+    box.checked = pending.get(game.appId) ?? choice ?? true;
     box.dataset.appId = String(game.appId);
     label.append(box, document.createTextNode(game.name));
     label.title = game.name;
+    if (isProgramId(game.appId)) {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.title = `Forget ${game.name}. The program itself stays on your PC.`;
+      remove.onclick = (e) => {
+        e.preventDefault();
+        if (!agent.removeProgram(game.appId)) setStatus('Programs: the helper is not running, so nothing was removed');
+      };
+      label.append(remove);
+    }
     gamesList.append(label);
   }
 }
+
+btnProgramAdd.onclick = () => {
+  if (agent.addProgram()) {
+    setStatus('Programs: choose one in the window that opened on this PC');
+  } else if (agent.state === 'ready') {
+    void updateHelper();
+  } else {
+    setStatus('Programs: the helper is not running — Desktop Control → Start helper, then try again');
+  }
+};
 
 btnGamesReview.onclick = () => {
   renderGamesDrawer();
@@ -551,7 +609,7 @@ function refreshShelf(): void {
   gameDesk.setLibraries(localGames, remoteGames, localPeerId, remotePeerId);
   gameDesk.setNames(localDisplayName, remoteDisplayName);
   for (const game of gameDesk.displayedLocalGames()) {
-    if (coverB64.has(game.appId) || coverRequested.has(game.appId)) continue;
+    if (isProgramId(game.appId) || coverB64.has(game.appId) || coverRequested.has(game.appId)) continue;
     if (agent.requestArt(game.appId)) coverRequested.add(game.appId);
   }
   // A cartridge that left with its owner's library is no longer in the console.
@@ -569,7 +627,7 @@ function setGamesLabel(): void {
   btnGames.textContent = !gamesWanted
     ? 'Game Shelf'
     : localGames
-      ? `Game Shelf: ${localGames.length} VR game${localGames.length === 1 ? '' : 's'}`
+      ? `Game Shelf: ${localGames.length} game${localGames.length === 1 ? '' : 's'}`
       : shelfNeedsHelperUpdate()
         ? 'Game Shelf: update helper'
         : agent.state === 'ready'
@@ -585,14 +643,14 @@ function gamesMenuText(): { gamesLabel: string; gamesStatus: string } {
     if (agent.state !== 'ready' && !localGames) {
       return agent.state === 'connecting' ? 'Looking for the helper…' : 'Helper not running: start it on the page';
     }
-    if (shelfProblem) return shelfProblem;
+    if (shelfProblem && !localGames?.length) return shelfProblem;
     if (!localGames) return 'Reading your Steam games…';
     // Nothing is offered without the player's tick, and the tick list is on the page.
     const waiting = shelfCandidates ? splitByChoice(shelfCandidates, shelfChoices).undecided.length : 0;
     if (waiting > 0) return `${waiting} waiting for your OK on the page`;
-    if (localGames.length === 0) return 'No VR games to offer';
-    if (!remoteGames) return `${localGames.length} ready, waiting for ${remoteDisplayName}'s games`;
-    return `${gameDesk.displayedLocalGames().length} on the table (games you both have)`;
+    if (localGames.length === 0) return 'No games to offer';
+    const both = localGames.filter((g) => remoteGames?.some((r) => r.appId === g.appId)).length;
+    return `${localGames.length} on the table` + (remoteGames ? `, ${both} you both have` : '');
   };
   return { gamesLabel: localGames ? 'Reload my games' : 'Load my games', gamesStatus: status() };
 }
@@ -601,10 +659,10 @@ const sameCart = (a: ConsoleCart | null, b: ConsoleCart): boolean =>
   a !== null && a.owner === b.owner && a.appId === b.appId;
 
 /** Keeps the console's launch logic in step with a cartridge that just moved. */
-function onCartridgeMoved(cart: ConsoleCart, state: 'shelf' | 'held' | 'console', launch: boolean): void {
+function onCartridgeMoved(cart: ConsoleCart, state: 'shelf' | 'held' | 'console', launch: boolean, byLocal: boolean): void {
   if (state === 'console') {
     launchProblem = null;
-    consoleFlow.insert(cart, launch);
+    consoleFlow.insert(cart, launch, byLocal);
   } else if (sameCart(consoleFlow.cart, cart)) {
     consoleFlow.eject();
   }
@@ -743,7 +801,7 @@ lobbyScene.scene.add(remoteAvatar.object, remoteHands.left.object, remoteHands.r
 
 const gameDesk = new GameDesk({
   onCartridge: (cart, state, hand) => {
-    onCartridgeMoved(cart, state, true);
+    onCartridgeMoved(cart, state, true, true);
     peer?.sendControl({
       type: 'cartridge',
       peer_id: localPeerId,
@@ -913,10 +971,12 @@ function tick(dtSec: number, nowMs: number): void {
   );
   if (launchId !== null) {
     if (agent.launchGame(launchId)) {
-      setStatus(`Launching ${consoleCart?.name ?? 'game'} for both of you…`);
+      setStatus(
+        `Launching ${consoleCart?.name ?? 'game'} ${consoleFlow.launchedAlone ? 'on your PC' : 'for both of you'}…`,
+      );
     } else {
       launchProblem =
-        'Not started on this PC: the helper is not running (Desktop Control → Start helper), so start it from Steam.';
+        'Not started on this PC: the helper is not running (Desktop Control → Start helper), so start it yourself.';
     }
   }
   gameDesk.setHeads(listener.pos, remoteAvatar.object.position);
@@ -1109,7 +1169,7 @@ function handleControlMessage(msg: ControlMessage): void {
     case 'cartridge': {
       if (!gameTableOn) break;
       const cart = gameDesk.applyRemote(msg.owner_peer_id, msg.app_id, msg.state, msg.hand);
-      if (cart) onCartridgeMoved(cart, msg.state, msg.launch === true);
+      if (cart) onCartridgeMoved(cart, msg.state, msg.launch === true, false);
       break;
     }
   }
@@ -1719,7 +1779,7 @@ async function adoptHandoff(h: AppHandoff): Promise<void> {
   for (const [appId, b64] of coverB64) gameDesk.setArt(appId, `data:image/jpeg;base64,${b64}`);
   const inConsole = h.state.games?.console;
   if (inConsole && gameDesk.applyRemote(inConsole.owner, inConsole.appId, 'console', undefined)) {
-    consoleFlow.insert(inConsole, false);
+    consoleFlow.insert(inConsole, false, false);
     consoleFlow.launched = h.state.games?.launched === true;
   }
 

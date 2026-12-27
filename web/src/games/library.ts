@@ -1,8 +1,10 @@
 /**
- * Game cartridges: the installed Steam VR games both players have, shown as cartridges on a
- * shared desk. Dropping one into the console launches that game for both players.
- * A player's list holds only VR games that are not hidden in Steam (the helper sees to that)
- * and that the player has approved for the shelf (see `splitByChoice`).
+ * Game cartridges: each player's installed Steam VR games, plus any other programs they added,
+ * shown as cartridges on a shared desk. Dropping one into the console starts it on the PC of
+ * everyone who has it (see `ConsoleFlow`).
+ * A player's list holds only VR games that are not hidden in Steam and programs the player
+ * picked by hand (the helper sees to that), and only what the player has approved for the shelf
+ * (see `splitByChoice`).
  * This file is the rule book (no rendering, no networking) so both clients reach the same
  * conclusions from the same two libraries.
  */
@@ -15,7 +17,7 @@ export interface GameEntry {
 }
 
 export interface ShelfEntry extends GameEntry {
-  /** The other player has this game too, so the console can launch it. */
+  /** The other player has this game too, so the console starts it for both. */
   shared: boolean;
 }
 
@@ -30,12 +32,22 @@ export type CartState = 'shelf' | 'held' | 'console';
 export const MAX_LIBRARY_GAMES = GAME_LIBRARY_MAX_GAMES;
 export const MAX_GAME_NAME_LENGTH = GAME_NAME_MAX_LENGTH;
 export const MAX_APP_ID = 0xffffffff;
-/** Cartridges that fit on one player's rack (see gameDesk.ts). */
-export const SHELF_CAPACITY = 36;
+/**
+ * Ids from here up are programs the player added by hand; Steam's own AppIDs are far below.
+ * The helper derives the id from the program's name, so the same program has the same id on
+ * both PCs.
+ */
+export const FIRST_PROGRAM_ID = 0x80000000;
+/** Cartridges that fit on one player's rack at a time; more are on further pages (gameDesk.ts). */
+export const RACK_PAGE_SIZE = 36;
 export const LAUNCH_COUNTDOWN_MS = 3000;
 
 export function isValidAppId(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= MAX_APP_ID;
+}
+
+export function isProgramId(appId: number): boolean {
+  return appId >= FIRST_PROGRAM_ID;
 }
 
 /**
@@ -61,6 +73,14 @@ export function sanitizeGames(raw: unknown): GameEntry[] {
 
 export function cartKey(owner: number, appId: number): string {
   return `${owner}:${appId}`;
+}
+
+/**
+ * Answers saved when the friend only ever saw games both players had. A "no" still stands, but
+ * a "yes" was given on that promise, so those games are put to the player once more.
+ */
+export function carryOverChoices(old: ShelfChoices): ShelfChoices {
+  return new Map([...old].filter(([, on]) => !on));
 }
 
 /** The player's saved answer per AppID: true = on the shelf, false = kept off it. */
@@ -107,25 +127,23 @@ export function splitByChoice(
 }
 
 /**
- * Which of a player's games get a cartridge, and in which rack slot: only games both players
- * have, alphabetical. Until the other player's games are known the rack is empty. Both clients
- * run this on the same two libraries, so a cartridge sits in the same slot for both.
+ * The order of a player's cartridges on their rack: the games both players have first, then the
+ * rest, each alphabetical. Both clients run this on the same two libraries, so a cartridge has
+ * the same slot for both.
  */
 export function layoutShelf(
   own: ReadonlyArray<GameEntry>,
   other: ReadonlyArray<GameEntry> | null,
-  capacity = SHELF_CAPACITY,
 ): ShelfEntry[] {
   const otherIds = new Set((other ?? []).map((g) => g.appId));
   return own
-    .filter((g) => otherIds.has(g.appId))
-    .map((g) => ({ ...g, shared: true }))
+    .map((g) => ({ ...g, shared: otherIds.has(g.appId) }))
     .sort(
       (a, b) =>
+        Number(b.shared) - Number(a.shared) ||
         a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }) ||
         a.appId - b.appId,
-    )
-    .slice(0, capacity);
+    );
 }
 
 export type Ownership =
@@ -159,43 +177,61 @@ export interface ConsoleCart extends CartRef {
 /**
  * What the console is doing with the cartridge in its slot. Each client runs its own copy and
  * starts its own copy of the game; the cartridge messages keep the two in step.
+ *
+ * A game both players have starts on both PCs, whoever pushed it in. One that only one player
+ * has starts on that player's PC, and only if they pushed it in themselves: a friend cannot
+ * start something on your PC that they do not have.
  */
 export class ConsoleFlow {
   cart: ConsoleCart | null = null;
   /** The cartridge was just pushed in and has not been launched (or refused) yet. */
   armed = false;
+  /** The local player pushed it in. */
+  byLocal = false;
   countdownEndMs: number | null = null;
+  /** Started on this PC. */
   launched = false;
+  /** Started on this PC only. */
+  launchedAlone = false;
 
   /**
    * `launch` is true when a player has just pushed the cartridge in. It is false when a peer
    * only reports what is already in the console (after a reconnect): that must not start the
-   * game again.
+   * game again. Taking a cartridge out always ejects it first, so a second report of the
+   * cartridge already counting down or launched is never a new insertion.
    */
-  insert(cart: ConsoleCart, launch: boolean): void {
+  insert(cart: ConsoleCart, launch: boolean, byLocal: boolean): void {
     const same = this.cart !== null && this.cart.owner === cart.owner && this.cart.appId === cart.appId;
-    if (same && !launch) return;
+    if (same && (!launch || this.armed || this.launched)) return;
+    this.eject();
     this.cart = { ...cart };
     this.armed = launch;
-    this.countdownEndMs = null;
-    this.launched = false;
+    this.byLocal = byLocal;
   }
 
   eject(): void {
     this.cart = null;
     this.armed = false;
+    this.byLocal = false;
     this.countdownEndMs = null;
     this.launched = false;
+    this.launchedAlone = false;
+  }
+
+  /** Whether the cartridge in the console starts on this PC. */
+  startsHere(own: Ownership): boolean {
+    return own === 'both' || (this.byLocal && (own === 'only-local' || own === 'friend-unknown'));
   }
 
   /** Call every frame. Returns the app to launch, exactly once per insertion. */
   step(nowMs: number, own: Ownership): number | null {
     if (!this.cart || !this.armed) return null;
-    if (own !== 'both') {
+    // A library that is still loading may yet decide it, but only until the countdown ends:
+    // nothing starts later by surprise.
+    const undecided = own === 'self-unknown' || own === 'friend-unknown';
+    if (!this.startsHere(own) && !undecided) {
+      this.armed = false;
       this.countdownEndMs = null;
-      // While a library is still loading the launch waits for it. Once it is certain that
-      // one player lacks the game, the insertion is spent: nothing starts later by surprise.
-      if (own !== 'friend-unknown' && own !== 'self-unknown') this.armed = false;
       return null;
     }
     if (this.countdownEndMs === null) {
@@ -205,7 +241,9 @@ export class ConsoleFlow {
     if (nowMs < this.countdownEndMs) return null;
     this.armed = false;
     this.countdownEndMs = null;
+    if (!this.startsHere(own)) return null;
     this.launched = true;
+    this.launchedAlone = own !== 'both';
     return this.cart.appId;
   }
 
@@ -242,18 +280,31 @@ export interface TvInput {
 function ownershipLine(own: Ownership, friendName: string): string {
   switch (own) {
     case 'both':
-      return 'You both have this game';
+      return 'You both have this';
     case 'only-local':
-      return `Only you have this game — ${friendName} does not`;
+      return `Only you have this, ${friendName} does not`;
     case 'only-remote':
-      return `Only ${friendName} has this game`;
+      return `Only ${friendName} has this`;
     case 'friend-unknown':
-      return `${friendName}'s games are not loaded yet`;
+      return `${friendName}'s games are not loaded`;
     case 'self-unknown':
-      return 'Your games are not loaded yet';
+      return 'Your games are not loaded';
     case 'none':
-      return 'Nobody here has this game any more';
+      return 'Nobody here has this any more';
   }
+}
+
+/** Why the cartridge in the console is not starting on this PC. */
+function notStartingLine(own: Ownership, byLocal: boolean, friendName: string): string {
+  if (own === 'only-remote') {
+    return byLocal
+      ? `Only ${friendName} has this, so ${friendName} has to put it in the console.`
+      : `Only ${friendName} has this. It starts on their PC only.`;
+  }
+  if (own === 'only-local' || own === 'friend-unknown') {
+    return 'To start this on your PC, pull it out and put it in the console yourself.';
+  }
+  return `Not launching: ${ownershipLine(own, friendName)}.`;
 }
 
 /** Text for the TV on the desk. */
@@ -266,17 +317,20 @@ export function describeTv(input: TvInput): TvState {
       return {
         appId: cart.appId,
         headline: cart.name,
-        detail: input.launchProblem ?? 'Launched for both of you. Pull the cartridge out to pick another.',
+        detail:
+          input.launchProblem ??
+          `${flow.launchedAlone ? 'Started on your PC.' : 'Launched for both of you.'} Pull the cartridge out to pick another.`,
         tone: input.launchProblem ? 'warn' : 'go',
       };
     }
-    if (own === 'both' && flow.armed) {
+    if (flow.startsHere(own) && flow.armed) {
       const secs = flow.secondsLeft(input.nowMs);
+      const where = own === 'both' ? 'for both of you' : 'on your PC only';
       return {
         appId: cart.appId,
         headline: cart.name,
         detail:
-          (secs === null ? 'Launching…' : `Launching for both of you in ${secs}…`) +
+          (secs === null ? 'Launching…' : `Launching ${where} in ${secs}…`) +
           (input.canLaunchHere ? '' : ' (the helper is not running on this PC)'),
         tone: 'go',
       };
@@ -292,21 +346,21 @@ export function describeTv(input: TvInput): TvState {
     return {
       appId: cart.appId,
       headline: cart.name,
-      detail: `Not launching: ${ownershipLine(own, friendName)}.`,
+      detail: notStartingLine(own, flow.byLocal, friendName),
       tone: 'warn',
     };
   }
 
   if (input.focus) {
     const own = ownership(input.focus.appId, local, remote);
+    const playable = own === 'both' || own === 'only-local' || own === 'friend-unknown';
     return {
       appId: input.focus.appId,
       headline: input.focus.name,
-      detail:
-        own === 'both'
-          ? `${ownershipLine(own, friendName)}. ${input.focus.held ? 'Drop it on the console to play.' : 'Grab it and drop it on the console.'}`
-          : `${ownershipLine(own, friendName)}.`,
-      tone: own === 'both' ? 'info' : 'idle',
+      detail: playable
+        ? `${ownershipLine(own, friendName)}. ${input.focus.held ? 'Drop it on the console' : 'Grab it and drop it on the console'} to start it ${own === 'both' ? 'for both of you' : 'on your PC'}.`
+        : `${ownershipLine(own, friendName)}.`,
+      tone: playable ? 'info' : 'idle',
     };
   }
 
@@ -314,7 +368,7 @@ export function describeTv(input: TvInput): TvState {
     return {
       appId: null,
       headline: 'Game shelf',
-      detail: 'Look at the back of your hand and press "Load my games" (or "Game Shelf" on the page) to put the VR games you both have on the desk as cartridges.',
+      detail: 'Look at the back of your hand and press "Load my games" (or "Game Shelf" on the page) to put your VR games on the desk as cartridges.',
       tone: 'idle',
     };
   }
@@ -322,28 +376,25 @@ export function describeTv(input: TvInput): TvState {
     return {
       appId: null,
       headline: 'Game shelf',
-      detail: `${friendName} is ready. Press "Game Shelf" on the page to see which VR games you both have.`,
+      detail: `${friendName}'s games are on the desk. Press "Game Shelf" on the page to add yours.`,
       tone: 'idle',
     };
   }
-  if (remote === null) {
-    return {
-      appId: null,
-      headline: 'Game shelf',
-      detail: input.friendConnected
-        ? `Your VR games are ready. Cartridges appear once ${friendName} turns on their game shelf.`
-        : 'Your VR games are ready. Cartridges appear when your friend joins.',
-      tone: 'idle',
-    };
+  if (local.length === 0 && !remote?.length) {
+    return { appId: null, headline: 'Game shelf', detail: 'No games on the desk yet. Choose yours on the page.', tone: 'idle' };
   }
-  const sharedCount = local.filter((g) => remote.some((r) => r.appId === g.appId)).length;
+  const sharedCount = local.filter((g) => remote?.some((r) => r.appId === g.appId)).length;
   return {
     appId: null,
-    headline: sharedCount > 0 ? 'Insert a cartridge' : 'No VR games in common',
+    headline: 'Insert a cartridge',
     detail:
-      sharedCount > 0
-        ? `You have ${sharedCount} VR game${sharedCount === 1 ? '' : 's'} in common. Drop one on the console to launch it for both of you.`
-        : `None of your installed VR games match ${friendName}'s.`,
+      remote === null
+        ? input.friendConnected
+          ? `Drop one on the console to start it on your PC. ${friendName}'s games appear once they turn on their game shelf.`
+          : 'Drop one on the console to start it on your PC.'
+        : sharedCount > 0
+          ? `You both have ${sharedCount} (marked green): dropping one on the console starts it for both of you. Others start only for their owner.`
+          : 'You have no games in common, so each one starts only on its owner\'s PC.',
     tone: 'idle',
   };
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  SHELF_CAPACITY,
+  RACK_PAGE_SIZE,
   cartKey,
   layoutShelf,
   type CartState,
@@ -44,9 +44,18 @@ interface HandPose {
   tracked: boolean;
 }
 
+/** An arrow in front of a rack that has more cartridges than fit on it. */
+interface Pager {
+  side: number;
+  delta: number;
+  mesh: THREE.Mesh;
+  hover: number;
+}
+
 interface Aim {
   cart: Cart | null;
   console: boolean;
+  pager: Pager | null;
 }
 
 // The desk stands between the two seats and the big screens, low enough not to hide them.
@@ -62,7 +71,7 @@ const LABEL_W = 128;
 const LABEL_H = 192;
 
 const RACK_COLUMNS = 9;
-const RACK_TIERS = SHELF_CAPACITY / RACK_COLUMNS;
+const RACK_TIERS = RACK_PAGE_SIZE / RACK_COLUMNS;
 const RACK_PITCH_X = 0.085;
 const RACK_CENTER_X = 0.63;
 const RACK_FRONT_Z = 1.44;
@@ -76,6 +85,8 @@ const CONSOLE_AIM_RADIUS = 0.17;
 const CONSOLE_DROP_RADIUS = 0.2;
 const CART_AIM_RADIUS = 0.05;
 const NEAR_GRAB_RADIUS = 0.11;
+const PAGER_OFFSET_X = 0.3;
+const PAGER_AIM_RADIUS = 0.04;
 
 const TV_W = 0.48;
 const TV_H = 0.27;
@@ -147,6 +158,10 @@ export class GameDesk {
   private tvKey = '';
   private tvDirty = true;
   private readonly rackSteps: Array<{ side: number; tier: number; mesh: THREE.Mesh }> = [];
+  private readonly pagers: Pager[] = [];
+  /** Page each rack shows, by side (-1 left, 1 right). Each player turns pages for themselves. */
+  private readonly pages = new Map<number, number>([[-1, 0], [1, 0]]);
+  private names: [string, string] = ['', ''];
   private readonly plates: Array<{ canvas: HTMLCanvasElement; texture: THREE.CanvasTexture; text: string }> = [];
 
   private readonly tmpPos = new THREE.Vector3();
@@ -232,6 +247,7 @@ export class GameDesk {
       plate.position.set(side * RACK_CENTER_X, DESK_TOP_Y + 0.002, RACK_FRONT_Z + RACK_TIER_DEPTH / 2 + 0.03);
       this.group.add(plate);
       this.plates.push({ canvas, texture, text: '' });
+      for (const delta of [-1, 1]) this.buildPager(side, delta);
     }
 
     // Console: a low box with a cartridge slot on top and a status light on the front.
@@ -254,10 +270,88 @@ export class GameDesk {
     this.box(0.16, 0.03, 0.1, dark, 0, DESK_TOP_Y + 0.015, 0.97);
   }
 
+  private buildPager(side: number, delta: number): void {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#24405c';
+      ctx.fillRect(0, 0, 64, 64);
+      ctx.fillStyle = '#eaf3fc';
+      ctx.beginPath();
+      ctx.moveTo(32 + delta * 16, 32);
+      ctx.lineTo(32 - delta * 12, 14);
+      ctx.lineTo(32 - delta * 12, 50);
+      ctx.fill();
+    }
+    const texture = this.track(new THREE.CanvasTexture(canvas));
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const mesh = new THREE.Mesh(
+      this.track(new THREE.PlaneGeometry(0.055, 0.055)),
+      this.track(new THREE.MeshBasicMaterial({ map: texture })),
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(
+      side * RACK_CENTER_X + delta * PAGER_OFFSET_X,
+      DESK_TOP_Y + 0.003,
+      RACK_FRONT_Z + RACK_TIER_DEPTH / 2 + 0.03,
+    );
+    mesh.visible = false;
+    this.group.add(mesh);
+    this.pagers.push({ side, delta, mesh, hover: 0 });
+  }
+
   // --- Libraries -> cartridges ---
+
+  /** Seat 0 (the host) sits on the left, so the host's rack is the left one for both players. */
+  private sideOf(owner: number): number {
+    return owner === Math.min(this.localPeerId, this.remotePeerId) ? -1 : 1;
+  }
+
+  private cartCount(side: number): number {
+    let count = 0;
+    for (const cart of this.carts.values()) if (this.sideOf(cart.owner) === side) count++;
+    return count;
+  }
+
+  private pageCount(side: number): number {
+    return Math.max(1, Math.ceil(this.cartCount(side) / RACK_PAGE_SIZE));
+  }
+
+  /** On its rack, but on a page that is not showing. */
+  private offPage(cart: Cart): boolean {
+    return cart.state === 'shelf' && Math.floor(cart.slot / RACK_PAGE_SIZE) !== this.pages.get(this.sideOf(cart.owner));
+  }
+
+  private turnPage(pager: Pager): void {
+    const count = this.pageCount(pager.side);
+    this.pages.set(pager.side, ((this.pages.get(pager.side) ?? 0) + pager.delta + count) % count);
+    this.refreshPages();
+  }
+
+  /** Shows the arrows and page numbers a rack needs, and as many steps as it has rows. */
+  private refreshPages(): void {
+    for (const side of [-1, 1]) {
+      const count = this.pageCount(side);
+      const page = Math.min(this.pages.get(side) ?? 0, count - 1);
+      this.pages.set(side, page);
+      for (const pager of this.pagers) if (pager.side === side) pager.mesh.visible = count > 1;
+      // Only as many rack steps as there are rows of cartridges, so a small library is not
+      // sitting on an empty grandstand.
+      const rows = Math.ceil(Math.min(this.cartCount(side), RACK_PAGE_SIZE) / RACK_COLUMNS);
+      for (const step of this.rackSteps) if (step.side === side) step.mesh.visible = step.tier < rows;
+    }
+    this.drawPlates();
+  }
 
   /** Player names for the plates in front of the racks. */
   setNames(localName: string, remoteName: string): void {
+    this.names = [localName, remoteName];
+    this.drawPlates();
+  }
+
+  private drawPlates(): void {
+    const [localName, remoteName] = this.names;
     const texts = [`${localName}'s games`, `${remoteName}'s games`];
     const bySide = this.localPeerId <= this.remotePeerId ? texts : [texts[1], texts[0]];
     const haveGames =
@@ -265,7 +359,10 @@ export class GameDesk {
         ? [this.localGames !== null, this.remoteGames !== null]
         : [this.remoteGames !== null, this.localGames !== null];
     this.plates.forEach((plate, i) => {
-      const text = haveGames[i] ? bySide[i] : '';
+      const side = i === 0 ? -1 : 1;
+      const pages = this.pageCount(side);
+      const suffix = pages > 1 ? `  ${(this.pages.get(side) ?? 0) + 1}/${pages}` : '';
+      const text = haveGames[i] ? bySide[i].slice(0, 32) + suffix : '';
       if (plate.text === text) return;
       plate.text = text;
       const ctx = plate.canvas.getContext('2d');
@@ -275,7 +372,7 @@ export class GameDesk {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = 'rgba(234, 243, 252, 0.85)';
-      ctx.fillText(text.slice(0, 40), plate.canvas.width / 2, plate.canvas.height / 2);
+      ctx.fillText(text, plate.canvas.width / 2, plate.canvas.height / 2);
       plate.texture.needsUpdate = true;
     });
   }
@@ -326,18 +423,11 @@ export class GameDesk {
       this.styleCart(cart);
       if (relabel || !cart.placed) this.drawLabel(cart);
     }
-    // Only as many rack steps as there are rows of cartridges, so a small library is not
-    // sitting on an empty grandstand.
-    const lowPeer = Math.min(localPeerId, remotePeerId);
-    for (const step of this.rackSteps) {
-      let count = 0;
-      for (const spec of wanted.values()) if ((spec.owner === lowPeer ? -1 : 1) === step.side) count++;
-      step.mesh.visible = step.tier < Math.ceil(count / RACK_COLUMNS);
-    }
+    this.refreshPages();
     this.tvDirty = true;
   }
 
-  /** The local player's games that currently have a cartridge (the ones worth fetching covers for). */
+  /** The local player's games that have a cartridge (the ones worth fetching covers for). */
   displayedLocalGames(): GameEntry[] {
     const out: GameEntry[] = [];
     for (const cart of this.carts.values()) {
@@ -440,11 +530,10 @@ export class GameDesk {
   // --- Where each cartridge belongs ---
 
   private slotPose(cart: Cart, outPos: THREE.Vector3, outQuat: THREE.Quaternion): void {
-    // Seat 0 (the host) sits on the left, so the host's rack is the left one — the same side
-    // as the host's screen, for both players.
-    const side = cart.owner === Math.min(this.localPeerId, this.remotePeerId) ? -1 : 1;
-    const col = cart.slot % RACK_COLUMNS;
-    const tier = Math.floor(cart.slot / RACK_COLUMNS);
+    const side = this.sideOf(cart.owner);
+    const slot = cart.slot % RACK_PAGE_SIZE;
+    const col = slot % RACK_COLUMNS;
+    const tier = Math.floor(slot / RACK_COLUMNS);
     outPos.set(
       side * RACK_CENTER_X + (col - (RACK_COLUMNS - 1) / 2) * RACK_PITCH_X,
       DESK_TOP_Y + 0.02 + tier * RACK_TIER_RISE + CART_H * 0.46,
@@ -499,10 +588,10 @@ export class GameDesk {
 
   /**
    * Records what `source` is pointing at and returns the distance along the ray to it, or
-   * null. Empty-handed that is a cartridge; while carrying one it is the console.
+   * null. Empty-handed that is a cartridge or a page arrow; while carrying one it is the console.
    */
   aim(source: PointerSourceId, origin: THREE.Vector3, dir: THREE.Vector3): number | null {
-    const aim: Aim = { cart: null, console: false };
+    const aim: Aim = { cart: null, console: false, pager: null };
     this.aims.set(source, aim);
     if (this.heldBy(source)) {
       const d = this.raySphere(origin, dir, CONSOLE_SLOT, CONSOLE_AIM_RADIUS);
@@ -511,11 +600,20 @@ export class GameDesk {
     }
     let best: number | null = null;
     for (const cart of this.carts.values()) {
-      if (cart.state === 'held') continue;
+      if (cart.state === 'held' || this.offPage(cart)) continue;
       const d = this.raySphere(origin, dir, cart.group.position, CART_AIM_RADIUS);
       if (d !== null && (best === null || d < best)) {
         best = d;
         aim.cart = cart;
+      }
+    }
+    for (const pager of this.pagers) {
+      if (!pager.mesh.visible) continue;
+      const d = this.raySphere(origin, dir, pager.mesh.position, PAGER_AIM_RADIUS);
+      if (d !== null && (best === null || d < best)) {
+        best = d;
+        aim.cart = null;
+        aim.pager = pager;
       }
     }
     return best;
@@ -553,7 +651,7 @@ export class GameDesk {
     let best: Cart | null = null;
     let bestDist = NEAR_GRAB_RADIUS;
     for (const cart of this.carts.values()) {
-      if (cart.state === 'held') continue;
+      if (cart.state === 'held' || this.offPage(cart)) continue;
       const d = cart.group.position.distanceTo(pose.pos);
       if (d < bestDist) {
         bestDist = d;
@@ -569,6 +667,11 @@ export class GameDesk {
    * cannot carry, moves it straight to the console (or back to its rack).
    */
   press(source: PointerSourceId): boolean {
+    const pager = this.aims.get(source)?.pager;
+    if (pager) {
+      this.turnPage(pager);
+      return true;
+    }
     if (source === 'flat') {
       const cart = this.aims.get('flat')?.cart;
       if (!cart) return false;
@@ -671,13 +774,14 @@ export class GameDesk {
   }
 
   /** Summary for diagnostics and tests. */
-  get snapshot(): Array<{ key: string; name: string; state: CartState; shared: boolean; slot: number; position: number[] }> {
+  get snapshot(): Array<{ key: string; name: string; state: CartState; shared: boolean; slot: number; showing: boolean; position: number[] }> {
     return [...this.carts.values()].map((c) => ({
       key: c.key,
       name: c.name,
       state: c.state,
       shared: c.shared,
       slot: c.slot,
+      showing: !this.offPage(c),
       position: c.group.position.toArray(),
     }));
   }
@@ -743,7 +847,14 @@ export class GameDesk {
       if (near) highlighted.add(near);
     }
 
+    for (const pager of this.pagers) {
+      const want = [...this.aims.values()].some((aim) => aim.pager === pager) ? 1 : 0;
+      pager.hover += (want - pager.hover) * (1 - Math.exp(-18 * dtSec));
+      pager.mesh.scale.setScalar(1 + 0.22 * pager.hover);
+    }
+
     for (const cart of this.carts.values()) {
+      cart.group.visible = !this.offPage(cart);
       if (this.targetPose(cart, this.tmpPos, this.tmpQuat)) {
         if (!cart.placed) {
           cart.group.position.copy(this.tmpPos);

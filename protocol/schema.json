@@ -219,7 +219,7 @@
         }
       }
     },
-    "AppId": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Steam AppID" },
+    "AppId": { "type": "integer", "minimum": 1, "maximum": 4294967295, "description": "Steam AppID, or 2147483648 and up for a program the player added by hand" },
     "ControlGameLibrary": {
       "type": "object",
       "additionalProperties": false,

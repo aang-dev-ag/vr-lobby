@@ -10,7 +10,8 @@
 
   For the game shelf it also tells the page which Steam games are installed on this PC (names,
   AppIDs and their cover pictures from Steam's local cache) and starts one of those games when
-  the page asks. It can only start games from that list, through Steam itself.
+  the page asks. It can only start games from that list, through Steam itself, and programs the
+  player has picked in a file dialog on this PC.
 
   Works with the built-in Windows PowerShell 5.1 or PowerShell 7. Nothing to install.
 
@@ -53,6 +54,10 @@
 .PARAMETER SteamPath
   Steam's install folder, when it cannot be found from the registry (used for the game shelf).
 
+.PARAMETER ProgramsFile
+  Where the programs added to the game shelf are remembered. Default: programs.json in
+  %LOCALAPPDATA%\VRLobbyHelper.
+
 .PARAMETER DryRun
   Log the input that would be injected, and the games that would be started, instead of doing it.
 
@@ -69,6 +74,7 @@ param(
   [switch]$RemoveOnExit,
   [string]$SteamPath = '',
   [string]$UpdateUrl = '',
+  [string]$ProgramsFile = '',
   [switch]$DryRun
 )
 
@@ -76,9 +82,10 @@ $ErrorActionPreference = 'Stop'
 # 2: game shelf (library / art / launch).
 # 3: the game shelf lists VR games only and leaves out games hidden in Steam.
 # 4: can replace itself with the published version when the page asks (update).
+# 5: keeps programs other than Steam games, picked in a file dialog (program_add, program_remove).
 # Raise this with EVERY change to this script, together with AGENT_LATEST_VERSION in
 # web/src/screen/desktopAgent.ts: it is how the page and the helper tell that an update exists.
-$ProtocolVersion = 4
+$ProtocolVersion = 5
 
 $IsWin = $true
 if ($PSVersionTable.PSVersion.Major -ge 6) { $IsWin = $IsWindows }
@@ -509,20 +516,183 @@ function Send-Json($Socket, $Value) {
   Send-Text $Socket (ConvertTo-Json -Compress -Depth 4 $Value)
 }
 
+# --- Game shelf: programs other than Steam games ---
+# The player picks them in a file dialog on this PC. The page can ask for that dialog, and later
+# for a program by its id, but it never supplies or learns a path.
+
+if ([string]::IsNullOrEmpty($ProgramsFile) -and -not [string]::IsNullOrEmpty($env:LOCALAPPDATA)) {
+  $ProgramsFile = Join-Path (Join-Path $env:LOCALAPPDATA 'VRLobbyHelper') 'programs.json'
+}
+$ProgramTypes = @('.exe', '.lnk', '.url', '.bat', '.cmd')
+# Steam's own AppIDs are far below this, so a program's id can never be taken for a game's.
+$FirstProgramId = [long]2147483648
+$MaxPrograms = 50
+$script:Programs = $null
+$script:ProgramPick = $null
+
+# The saved programs, as a list of @{ id; name; path }.
+function Get-Programs {
+  if ($null -ne $script:Programs) { return , $script:Programs }
+  $list = New-Object 'System.Collections.Generic.List[object]'
+  if (-not [string]::IsNullOrEmpty($ProgramsFile) -and (Test-Path -LiteralPath $ProgramsFile)) {
+    # Left to throw if unreadable, so that saving never replaces a list that was not understood.
+    $doc = ConvertFrom-Json ([IO.File]::ReadAllText($ProgramsFile, [Text.Encoding]::UTF8))
+    foreach ($p in @($doc.programs)) {
+      if ($null -eq $p -or [long]$p.id -lt $FirstProgramId -or [long]$p.id -gt 4294967295) { continue }
+      if ($ProgramTypes -notcontains [IO.Path]::GetExtension([string]$p.path)) { continue }
+      $list.Add(@{ id = [long]$p.id; name = [string]$p.name; path = [string]$p.path })
+    }
+  }
+  $script:Programs = $list
+  return , $list
+}
+
+function Save-Programs($List) {
+  if ([string]::IsNullOrEmpty($ProgramsFile)) { throw 'there is no place to save programs' }
+  [void][IO.Directory]::CreateDirectory((Split-Path -Parent $ProgramsFile))
+  $staged = "$ProgramsFile.new"
+  $json = ConvertTo-Json -Depth 4 @{ programs = @($List.ToArray()) }
+  [IO.File]::WriteAllText($staged, $json, (New-Object Text.UTF8Encoding $false))
+  Move-Item -LiteralPath $staged -Destination $ProgramsFile -Force
+  $script:Programs = $List
+}
+
+# What the page gets to see: never the path.
+function Get-ProgramSummaries {
+  try {
+    (Get-Programs).ToArray() | ForEach-Object { @{ id = $_.id; name = $_.name } }
+  } catch {
+    Write-Log "Programs: could not read ${ProgramsFile}: $($_.Exception.Message)"
+  }
+}
+
+function Get-ProgramName([string]$Path) {
+  $name = ''
+  if ([IO.Path]::GetExtension($Path) -eq '.exe') {
+    try { $name = [string][Diagnostics.FileVersionInfo]::GetVersionInfo($Path).FileDescription } catch { }
+  }
+  if ([string]::IsNullOrWhiteSpace($name)) { $name = [IO.Path]::GetFileNameWithoutExtension($Path) }
+  $name = ($name -replace ' - Shortcut$', '').Trim()
+  if ($name.Length -gt 128) { $name = $name.Substring(0, 128) }
+  return $name
+}
+
+# Remembers a program and returns its id. The id comes from the name, so that the same program
+# is recognised as such on both players' PCs.
+function Add-Program([string]$Path) {
+  if ($ProgramTypes -notcontains [IO.Path]::GetExtension($Path)) { throw 'that is not a program or shortcut' }
+  if (-not [IO.File]::Exists($Path)) { throw 'that file does not exist' }
+  $list = New-Object 'System.Collections.Generic.List[object]'
+  foreach ($p in (Get-Programs)) {
+    if ([string]::Equals($p.path, $Path, [StringComparison]::OrdinalIgnoreCase)) { return $p.id }
+    $list.Add($p)
+  }
+  if ($list.Count -ge $MaxPrograms) { throw "no more than $MaxPrograms programs fit; remove one first" }
+  $name = Get-ProgramName $Path
+  $sha = [Security.Cryptography.SHA256]::Create()
+  $hash = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($name.ToLowerInvariant()))
+  $sha.Dispose()
+  $offset = [long][BitConverter]::ToUInt32($hash, 0) % $FirstProgramId
+  while (@($list | Where-Object { $_.id -eq ($FirstProgramId + $offset) }).Count -gt 0) {
+    $offset = ($offset + 1) % $FirstProgramId
+  }
+  $id = $FirstProgramId + $offset
+  $list.Add(@{ id = $id; name = $name; path = $Path })
+  Save-Programs $list
+  return $id
+}
+
+function Remove-Program([long]$Id) {
+  $list = New-Object 'System.Collections.Generic.List[object]'
+  foreach ($p in (Get-Programs)) { if ($p.id -ne $Id) { $list.Add($p) } }
+  Save-Programs $list
+}
+
+function Find-Program([long]$Id) {
+  try {
+    foreach ($p in (Get-Programs)) { if ($p.id -eq $Id) { return $p } }
+  } catch { }
+  return $null
+}
+
+function Send-Programs($Socket, [long]$Added, [string]$Message) {
+  Send-Json $Socket @{ t = 'programs'; programs = @(Get-ProgramSummaries); added = $Added; message = $Message }
+}
+
+# Opens the file dialog on a thread of its own, so the pointer keeps working while it is up (it
+# can be operated from VR on a shared screen). Complete-ProgramPick collects the answer.
+function Start-ProgramPick {
+  if ($null -ne $script:ProgramPick) { throw 'the file dialog is already open on this PC' }
+  if (-not $IsWin) { throw 'programs can only be picked on Windows' }
+  $runspace = [Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
+  $runspace.ApartmentState = [Threading.ApartmentState]::STA
+  $runspace.Open()
+  $ps = [PowerShell]::Create()
+  $ps.Runspace = $runspace
+  [void]$ps.AddScript({
+      Add-Type -AssemblyName System.Windows.Forms
+      # The helper has no window: without an owner on top the dialog could open behind the browser.
+      $owner = New-Object System.Windows.Forms.Form
+      $owner.TopMost = $true
+      $owner.ShowInTaskbar = $false
+      $owner.Opacity = 0
+      $owner.StartPosition = 'CenterScreen'
+      $dialog = New-Object System.Windows.Forms.OpenFileDialog
+      $dialog.Title = 'VR Lobby: choose a program for your game shelf'
+      $dialog.Filter = 'Programs and shortcuts|*.exe;*.lnk;*.url;*.bat;*.cmd'
+      # Keep a shortcut as it is: it may carry options the program needs.
+      $dialog.DereferenceLinks = $false
+      $dialog.InitialDirectory = [Environment]::GetFolderPath('CommonPrograms')
+      try {
+        $owner.Show()
+        $owner.Activate()
+        if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { $dialog.FileName }
+      } finally {
+        $dialog.Dispose()
+        $owner.Dispose()
+      }
+    })
+  $script:ProgramPick = @{ ps = $ps; runspace = $runspace; async = $ps.BeginInvoke() }
+}
+
+# Called regularly. $Socket is $null when no page is connected; the program is kept all the same.
+function Complete-ProgramPick($Socket) {
+  $pick = $script:ProgramPick
+  if ($null -eq $pick -or -not $pick.async.IsCompleted) { return }
+  $script:ProgramPick = $null
+  $added = [long]0
+  $message = ''
+  try {
+    $path = [string](@($pick.ps.EndInvoke($pick.async)) | Select-Object -First 1)
+    if ($pick.ps.Streams.Error.Count -gt 0) { throw $pick.ps.Streams.Error[0].Exception }
+    if (-not [string]::IsNullOrEmpty($path)) {
+      $added = [long](Add-Program $path)
+      Write-Log "Programs: added $path"
+    }
+  } catch {
+    $message = $_.Exception.Message
+    Write-Log "Programs: nothing added: $message"
+  } finally {
+    $pick.ps.Dispose()
+    $pick.runspace.Dispose()
+  }
+  if ($null -ne $Socket) { Send-Programs $Socket $added $message }
+}
+
 function Invoke-Shelf($Msg, $Socket) {
   switch ([string]$Msg.t) {
     'library' {
       $games = Get-SteamGames
       if ($null -eq $games) {
         Write-Log 'Game shelf: Steam was not found on this PC'
-        Send-Json $Socket @{ t = 'library'; steam = $false; games = @() }
+        Send-Json $Socket @{ t = 'library'; steam = $false; games = @(); programs = @(Get-ProgramSummaries) }
       } else {
         if ($script:GameProblem -eq 'hidden') {
           Write-Log 'Game shelf: could not check which games are hidden in Steam; sharing none'
         } else {
           Write-Log "Game shelf: $($games.Count) installed VR games ($($script:GameHiddenCount) hidden in Steam left out)"
         }
-        Send-Json $Socket @{ t = 'library'; steam = $true; games = @($games); problem = $script:GameProblem; hidden = $script:GameHiddenCount }
+        Send-Json $Socket @{ t = 'library'; steam = $true; games = @($games); programs = @(Get-ProgramSummaries); problem = $script:GameProblem; hidden = $script:GameHiddenCount }
       }
       return $true
     }
@@ -540,8 +710,42 @@ function Invoke-Shelf($Msg, $Socket) {
       Send-Json $Socket @{ t = 'art'; id = $id; mime = 'image/jpeg'; data = $data }
       return $true
     }
+    'program_add' {
+      # Anything else in the message is ignored: what gets added is only ever up to the player.
+      try { Start-ProgramPick } catch { Send-Programs $Socket 0 $_.Exception.Message }
+      return $true
+    }
+    'program_remove' {
+      $message = ''
+      try { Remove-Program ([long]$Msg.id) } catch { $message = $_.Exception.Message }
+      Send-Programs $Socket 0 $message
+      return $true
+    }
     'launch' {
       $id = [long]$Msg.id
+      if ($id -ge $FirstProgramId) {
+        $program = Find-Program $id
+        $ok = ($null -ne $program)
+        if (-not $ok) {
+          Write-Log "Game shelf: refused to start program $id (not one that was added here)"
+        } elseif ($DryRun) {
+          Write-Log "DRYRUN start $($program.path)"
+        } else {
+          try {
+            # As if it had been double-clicked.
+            $start = New-Object Diagnostics.ProcessStartInfo $program.path
+            $start.UseShellExecute = $true
+            $start.WorkingDirectory = Split-Path -Parent $program.path
+            [void][Diagnostics.Process]::Start($start)
+            Write-Log "Game shelf: started $($program.path)"
+          } catch {
+            $ok = $false
+            Write-Log "Game shelf: could not start $($program.path): $($_.Exception.Message)"
+          }
+        }
+        Send-Json $Socket @{ t = 'launched'; id = $id; ok = [bool]$ok }
+        return $true
+      }
       if ($null -eq $script:GameIds) { [void](Get-SteamGames) }
       $ok = ($null -ne $script:GameIds -and $script:GameIds.ContainsKey($id))
       if (-not $ok) {
@@ -690,9 +894,10 @@ function Receive-Loop($Socket) {
   $seg = New-Object 'System.ArraySegment[byte]' -ArgumentList @(, $buffer)
   $sb = New-Object System.Text.StringBuilder
   while ($Socket.State -eq [System.Net.WebSockets.WebSocketState]::Open -and -not $script:QuitRequested -and -not $script:RestartRequested) {
+    Complete-ProgramPick $Socket
     $task = $Socket.ReceiveAsync($seg, [System.Threading.CancellationToken]::None)
     # Wait in short slices so Ctrl+C stays responsive.
-    while (-not $task.Wait(200)) { }
+    while (-not $task.Wait(200)) { Complete-ProgramPick $Socket }
     $res = $task.Result
     if ($res.MessageType -eq [System.Net.WebSockets.WebSocketMessageType]::Close) { break }
     if ($res.MessageType -ne [System.Net.WebSockets.WebSocketMessageType]::Text) { continue }
@@ -763,6 +968,7 @@ try {
   while ($listener.IsListening) {
     $ctxTask = $listener.GetContextAsync()
     while (-not $ctxTask.Wait(200)) {
+      Complete-ProgramPick $null
       if (Test-IdleExpired) { $expired = $true; break }
     }
     if ($expired) { Write-Log 'No page connected: session over, stopping'; break }

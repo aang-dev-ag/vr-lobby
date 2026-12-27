@@ -79,6 +79,7 @@ It prints a token. In the lobby page open **Desktop Control → Advanced**, past
 | `-ExitAfterIdle 120` | Stop by itself this many seconds after the page disconnects (what the setup uses) |
 | `-RemoveOnExit` | With `-ExitAfterIdle`: also delete the installed copy when stopping (not used by the setup) |
 | `-UpdateUrl <address>` | Where the installed copy updates itself from (filled in by the setup) |
+| `-ProgramsFile <path>` | Where added programs are remembered, instead of `%LOCALAPPDATA%\VRLobbyHelper\programs.json` |
 | `-SteamPath "D:\Steam"` | Steam's folder, when it is not where the registry says |
 | `-DryRun` | Log what would be injected (and which game would be started) without doing it |
 
@@ -96,7 +97,7 @@ Pointer only: the keyboard is not forwarded.
 ## Game shelf
 
 The same helper powers the lobby's **Game Shelf** (cartridges on the desk). While the shelf is
-on, the page stays connected to the helper and asks it for three things:
+on, the page stays connected to the helper and asks it for these things:
 
 - **Which VR games are installed** on this PC: names and AppIDs, read from Steam's own
   `steamapps\appmanifest_*.acf` files in every Steam library folder. Steam's runtimes and tools
@@ -114,17 +115,22 @@ on, the page stays connected to the helper and asks it for three things:
 - **Their cover pictures**, from the covers Steam has already downloaded
   (`appcache\librarycache`). Nothing is fetched from the internet.
 - **To start a game** (`steam://rungameid/<AppID>`), exactly as if you had clicked Play in Steam.
-  The helper only starts AppIDs from its own installed list; a page cannot make it open
-  anything else.
+  The helper only starts AppIDs from its own installed list and programs you added (next
+  point); a page cannot make it open anything else.
+- **To add another program** (helper version 5 and later). The helper opens a normal Windows file
+  dialog on this PC, where you pick an `.exe`, `.bat`, `.cmd` or a shortcut (`.lnk`, `.url`). The
+  choice is saved in `%LOCALAPPDATA%\VRLobbyHelper\programs.json`. The page can only ask for the
+  dialog to open: it never supplies a path, and is told only the program's name and an id made
+  from that name. Starting one is the same as double-clicking it. **Remove** forgets it.
 
 The helper's list stays in the page on your PC. The page shows it as a tick list; the games
 you leave ticked are sent to your friend's page **only after you press Use these games**, and a
 game installed later waits for your tick in the same way. Your friend's page receives the names
-and AppIDs of the games you approved and shows a cartridge only for those they have too.
-Turning the shelf off removes your cartridges from their desk. A game is started on your PC
-only when its cartridge is pushed into the console **and** it is in both players' lists. The
-helper refuses to start anything that is not in its own list, so hidden and non-VR games
-cannot be started from the lobby either.
+and AppIDs of everything you approved and shows a cartridge for each, whether or not they have it
+too. Turning the shelf off removes your cartridges from their desk. A game is started on your PC
+only when its cartridge is pushed into the console **and** either it is in both players' lists or
+you pushed it in yourself. The helper refuses to start anything that is not in its own list, so
+hidden games, and non-VR games you have not added yourself, cannot be started from the lobby.
 
 If Steam is installed somewhere the registry does not point to, run the script by hand with
 `-SteamPath "D:\Steam"`. A helper installed before the game shelf listed VR games only is not used

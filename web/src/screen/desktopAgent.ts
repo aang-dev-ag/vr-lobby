@@ -30,7 +30,10 @@ export type AgentState = 'off' | 'connecting' | 'ready' | 'error';
 export const AGENT_SHELF_VERSION = 3;
 
 /** The helper version published with this page: `$ProtocolVersion` in desktop-agent.ps1. */
-export const AGENT_LATEST_VERSION = 4;
+export const AGENT_LATEST_VERSION = 5;
+
+/** First helper version that can keep programs other than Steam games. */
+export const AGENT_PROGRAMS_VERSION = 5;
 
 /** Game-shelf replies from the helper. */
 export type AgentShelfMessage =
@@ -38,8 +41,14 @@ export type AgentShelfMessage =
    * `steam` is false when Steam is not installed on this PC. `games` is unvalidated.
    * `hiddenUnknown`: the helper could not check which games are hidden in Steam and so sent
    * none. `hiddenCount`: how many installed VR games it left out for being hidden.
+   * `programs`: what the player added by hand (unvalidated; sent whatever the state of Steam).
    */
-  | { t: 'library'; steam: boolean; games: unknown; hiddenUnknown: boolean; hiddenCount: number }
+  | { t: 'library'; steam: boolean; games: unknown; programs: unknown; hiddenUnknown: boolean; hiddenCount: number }
+  /**
+   * The added programs after a change. `added` is the id of the one just picked, or 0.
+   * `message` says why nothing was added ('' when the player simply cancelled).
+   */
+  | { t: 'programs'; programs: unknown; added: number; message: string }
   /** A game's cover as a data: URL, or null when Steam has none cached. */
   | { t: 'art'; id: number; dataUrl: string | null }
   | { t: 'launched'; id: number; ok: boolean };
@@ -122,6 +131,11 @@ export class DesktopAgentClient {
     return this._state === 'ready' && this.version < AGENT_SHELF_VERSION;
   }
 
+  /** The helper is connected and can keep programs other than Steam games. */
+  get programsReady(): boolean {
+    return this.shelfReady && this.version >= AGENT_PROGRAMS_VERSION;
+  }
+
   /** The helper is connected but this page comes with a newer one. */
   get outdated(): boolean {
     return this._state === 'ready' && this.version < AGENT_LATEST_VERSION;
@@ -151,6 +165,18 @@ export class DesktopAgentClient {
   /** Starts an installed game through Steam. The helper refuses anything not in its own list. */
   launchGame(appId: number): boolean {
     return this.sendShelf({ t: 'launch', id: appId });
+  }
+
+  /**
+   * Opens a file dialog on this PC for the player to pick a program. The choice is made there
+   * and stays there: the page only ever learns the program's id and name.
+   */
+  addProgram(): boolean {
+    return this.programsReady && this.sendShelf({ t: 'program_add' });
+  }
+
+  removeProgram(id: number): boolean {
+    return this.programsReady && this.sendShelf({ t: 'program_remove', id });
   }
 
   private sendShelf(msg: { t: string; id?: number }): boolean {
@@ -254,6 +280,8 @@ export class DesktopAgentClient {
           canUpdate?: unknown;
           steam?: unknown;
           games?: unknown;
+          programs?: unknown;
+          added?: unknown;
           problem?: unknown;
           hidden?: unknown;
           id?: unknown;
@@ -270,8 +298,16 @@ export class DesktopAgentClient {
             t: 'library',
             steam: msg.steam !== false,
             games: msg.problem === 'hidden' ? [] : msg.games,
+            programs: msg.programs,
             hiddenUnknown: msg.problem === 'hidden',
             hiddenCount: typeof msg.hidden === 'number' && msg.hidden > 0 ? Math.floor(msg.hidden) : 0,
+          });
+        } else if (msg.t === 'programs') {
+          this.onShelf({
+            t: 'programs',
+            programs: msg.programs,
+            added: typeof msg.added === 'number' ? msg.added : 0,
+            message: String(msg.message ?? ''),
           });
         } else if (msg.t === 'art' && typeof msg.id === 'number') {
           const b64 = typeof msg.data === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(msg.data) ? msg.data : '';
