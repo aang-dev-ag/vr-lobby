@@ -428,6 +428,8 @@ export class LobbyScene {
       alpha: true,
       powerPreference: 'high-performance',
     });
+    // Reading back shader logs stalls the first frame, which shows as a freeze in a live update.
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -674,6 +676,20 @@ export class LobbyScene {
 
   get inVR(): boolean {
     return this.xrSession !== null;
+  }
+
+  /** The player is in the middle of something a live update would cut off. */
+  get isInteracting(): boolean {
+    if (this.pressed.size > 0 || this.grabs.size > 0 || this.keys.size > 0) return true;
+    if (this.dragging || this.enteringVR || this.wristMenuSide) return true;
+    for (const source of this.xrSession?.inputSources ?? []) {
+      const pad = source.gamepad;
+      if (!pad) continue;
+      if (pad.buttons.some((b) => b.pressed)) return true;
+      const stick = readThumbstick(pad.axes);
+      if (stick.x !== 0 || stick.y !== 0) return true;
+    }
+    return false;
   }
 
   get isFlatDraggingScreen(): boolean {
@@ -1453,6 +1469,8 @@ export class LobbyScene {
       this.keys.add(e.code);
     };
     const onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
+    // The key-up goes elsewhere when the window loses focus (Alt+Tab), which would leave it held.
+    const onBlur = () => this.keys.clear();
     const flatButton = (e: PointerEvent): ScreenButton | null =>
       e.button === 0 ? 'left' : e.button === 2 ? 'right' : null;
     const onPointerDown = (e: PointerEvent) => {
@@ -1527,6 +1545,7 @@ export class LobbyScene {
     window.addEventListener('resize', onResize);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointerdown', onPointerDown);
@@ -1538,6 +1557,7 @@ export class LobbyScene {
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointerdown', onPointerDown);
