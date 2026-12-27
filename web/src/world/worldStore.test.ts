@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   WORLD_MAX_ENTITIES,
+  WORLD_MAX_ENTITIES_HELD,
+  WORLD_MAX_TOMBSTONES,
   WORLD_NID_GUEST_MIN,
   WORLD_NID_HOST_MAX,
   WorldError,
+  type EntityPatch,
   type WorldChange,
+  type WorldEntity,
   type WorldMessage,
   type WorldStore,
 } from './types.ts';
@@ -56,8 +60,23 @@ function connected(): { host: Side; guest: Side } {
   return { host, guest };
 }
 
+function byId(a: WorldEntity, b: WorldEntity): number {
+  return a.id < b.id ? -1 : 1;
+}
+
 function world(side: Side): unknown {
-  return { physics: side.store.physics, entities: [...side.store.entities()] };
+  return { physics: side.store.physics, entities: [...side.store.entities()].sort(byId) };
+}
+
+/** Everything the two sides must agree on for later changes to turn out the same. */
+function stampsOf(side: Side): unknown {
+  const { stamps, physics_stamp, clear_stamp, own_seqs } = snapshotWorld(side.store);
+  return { stamps, physics_stamp, clear_stamp, own_seqs };
+}
+
+function expectSame(a: Side, b: Side, what?: string): void {
+  expect(world(b), what).toEqual(world(a));
+  expect(stampsOf(b), what).toEqual(stampsOf(a));
 }
 
 function codeOf(fn: () => unknown): string {
@@ -237,29 +256,41 @@ describe('replication', () => {
     for (const msg of [
       null,
       'x',
-      { type: 'world_update', id: 'ball', patch: { pos: [0, 1e9, 0] } },
-      { type: 'world_update', id: 'ball', patch: { shape: null } },
-      { type: 'world_update', id: 'ghost', patch: { pos: [0, 0, 0] } },
-      { type: 'world_remove', id: 'ghost' },
-      { type: 'world_own', id: 'ghost', peer_id: 1, seq: 1 },
+      { type: 'world_update', rev: 99, id: 'ball', nid: ball.nid, patch: { pos: [0, 1e9, 0] } },
+      { type: 'world_update', rev: 99, id: 'ghost', nid: 9, patch: { pos: [0, 0, 0] } },
+      { type: 'world_remove', rev: 99, id: 'ghost' },
+      { type: 'world_own', id: 'ghost', nid: 9, peer_id: 1, seq: 1 },
+      { type: 'world_own', id: 'ball', nid: 9, peer_id: 1, seq: 1 },
       // A nid that another entity already has.
-      { type: 'world_spawn', entity: { ...ball, id: 'twin' } },
+      { type: 'world_spawn', rev: 99, entity: { ...ball, id: 'twin' } },
     ]) {
       host.store.handleMessage(msg);
     }
     expect(host.changes).toEqual([]);
     expect(host.store.size).toBe(1);
-    expect(warn).toHaveBeenCalledTimes(4);
+    expect(warn).toHaveBeenCalledTimes(3);
   });
 
-  it('refuses a spawn from the peer beyond the cap', () => {
-    const { host } = connected();
-    for (let i = 0; i < WORLD_MAX_ENTITIES; i++) host.store.spawn({});
+  it('keeps both worlds the same when both sides reach the cap at once, and stops there', () => {
+    const { host, guest } = connected();
+    for (let i = 0; i < WORLD_MAX_ENTITIES; i++) {
+      host.store.spawn({});
+      guest.store.spawn({});
+    }
+    deliver(host, guest);
+    expect(host.store.size).toBe(WORLD_MAX_ENTITIES_HELD);
+    expectSame(host, guest);
+    expect(codeOf(() => host.store.spawn({}))).toBe('limit');
     host.store.handleMessage({
       type: 'world_spawn',
-      entity: { id: 'extra', nid: 40000, creator: 1, owner: 1, pos: [0, 0, 0], rot: [0, 0, 0, 1] },
+      rev: 9999,
+      entity: { id: 'extra', nid: 50000, creator: 1, owner: 1, pos: [0, 0, 0], rot: [0, 0, 0, 1] },
     });
-    expect(host.store.size).toBe(WORLD_MAX_ENTITIES);
+    expect(host.store.get('extra')).toBeUndefined();
+    guest.store.peerClosed();
+    const fresh = makeSide(0);
+    connect(fresh, guest);
+    expect(fresh.store.size).toBe(WORLD_MAX_ENTITIES_HELD);
   });
 });
 
@@ -382,17 +413,364 @@ describe('joining', () => {
     expect([...host.store.entities()].map((e) => e.id)).toEqual(['a', 'c']);
   });
 
-  it('syncs again when the peer starts over on the same channel', () => {
+  it('leaves both sides with the same stamps, whatever their clocks said before', () => {
+    const host = makeSide(0);
+    const guest = makeSide(1);
+    host.store.spawn({ id: 'a' });
+    host.store.update('a', { scale: 2 });
+    host.store.remove(host.store.spawn({ id: 'gone' }).id);
+    for (let i = 0; i < 50; i++) guest.store.setPhysics({ engine: 'none', gravity: [0, i, 0] });
+    guest.store.spawn({ id: 'a', scale: 5 });
+    connect(host, guest);
+    expectSame(host, guest);
+    expect(host.store.get('a')?.scale).toBe(2);
+    expect(snapshotWorld(host.store).tombstones).toEqual([]);
+    // The side with the slower clock can still change what the other one had.
+    host.store.update('a', { scale: 3 });
+    host.store.setPhysics({ engine: 'none', gravity: [1, 1, 1] });
+    deliver(host, guest);
+    expectSame(host, guest);
+    expect(guest.store.get('a')?.scale).toBe(3);
+  });
+
+  it('takes the peer\'s world all at once', () => {
+    const { host: before, guest } = connected();
+    before.store.spawn({ id: 'a' });
+    guest.store.spawn({ id: 'b' });
+    deliver(before, guest);
+    guest.store.peerClosed();
+    const host = makeSide(0);
+    host.store.peerOpened();
+    guest.store.peerOpened();
+    guest.store.handleMessage(host.out.shift());
+    host.changes.length = 0;
+    while (guest.out.length > 1) host.store.handleMessage(guest.out.shift());
+    expect(host.changes).toEqual([]);
+    host.store.spawn({ id: 'early' });
+    expect(host.out).toEqual([]);
+    deliver(host, guest);
+    expect(host.changes.map((c) => c.kind)).toEqual(['spawn', 'reset', 'physics', 'spawn', 'spawn']);
+    expect(host.store.get('early')).toBeUndefined();
+    expectSame(host, guest);
+  });
+
+  it('takes one hello per channel', () => {
+    const { host, guest } = connected();
+    guest.store.spawn({ id: 'ball' });
+    host.store.handleMessage({ type: 'world_hello', v: 1, peer_id: 1, engines: [], entities: 0 });
+    deliver(host, guest);
+    expect(peerEngines(host.store)).toEqual(['none', 'simple']);
+    expectSame(host, guest);
+  });
+});
+
+describe('changes that cross on the wire', () => {
+  /** A synced pair that both have `ball`, with nothing in flight. */
+  function withBall(): { host: Side; guest: Side } {
+    const pair = connected();
+    pair.host.store.spawn({ id: 'ball', shape: sphere });
+    deliver(pair.host, pair.guest);
+    return pair;
+  }
+
+  it('settle two changes to one component on the later, or on the host\'s when level', () => {
+    const { host, guest } = withBall();
+    host.store.update('ball', { scale: 2 });
+    guest.store.update('ball', { scale: 3 });
+    deliver(host, guest);
+    expectSame(host, guest);
+    expect(guest.store.get('ball')?.scale).toBe(2);
+
+    host.store.update('ball', { scale: 4 });
+    guest.store.update('ball', { scale: 5 });
+    guest.store.update('ball', { scale: null });
+    host.changes.length = 0;
+    guest.changes.length = 0;
+    deliver(host, guest);
+    expectSame(host, guest);
+    expect('scale' in host.store.get('ball')!).toBe(false);
+    // The side whose change stands is not told of the one that lost.
+    expect(guest.changes).toEqual([]);
+  });
+
+  it('keep both changes to different components, pos and rot included', () => {
+    const { host, guest } = withBall();
+    host.store.update('ball', { material: { color: '#ff0000' }, pos: [1, 2, 3], tags: ['host'] });
+    guest.store.update('ball', { label: { text: 'hi' }, rot: [1, 0, 0, 0], tags: ['guest'] });
+    host.changes.length = 0;
+    deliver(host, guest);
+    expectSame(host, guest);
+    expect(host.store.get('ball')).toMatchObject({
+      material: { color: '#ff0000' }, pos: [1, 2, 3], label: { text: 'hi' }, rot: [1, 0, 0, 0], tags: ['host'],
+    });
+    expect(host.changes).toMatchObject([{ kind: 'update', patch: { label: { text: 'hi' }, rot: [1, 0, 0, 0] } }]);
+    expect(host.changes[0]).not.toHaveProperty('patch.tags');
+  });
+
+  it('drop a velocity with the move it came with', () => {
+    const { host, guest } = withBall();
+    host.store.update('ball', { pos: [0, 5, 0] });
+    guest.store.update('ball', { pos: [0, 1, 0], linvel: [9, 0, 0], angvel: [0, 9, 0] });
+    host.changes.length = 0;
+    deliver(host, guest);
+    expect(host.changes).toMatchObject([{ kind: 'update', patch: { angvel: [0, 9, 0] } }]);
+    expect(host.changes[0]).not.toHaveProperty('patch.linvel');
+    guest.store.update('ball', { linvel: [0, 3, 0] });
+    deliver(host, guest);
+    expect(host.changes.at(-1)).toMatchObject({ patch: { linvel: [0, 3, 0] } });
+  });
+
+  it('can leave a body without a shape, the same on both sides, and it can be put right', () => {
+    const { host, guest } = withBall();
+    host.store.update('ball', { body: { type: 'dynamic' } });
+    guest.store.update('ball', { shape: null });
+    deliver(host, guest);
+    expectSame(host, guest);
+    expect(host.store.get('ball')).toMatchObject({ body: { type: 'dynamic' } });
+    expect(host.store.get('ball')?.shape).toBeUndefined();
+    host.store.update('ball', { pos: [1, 1, 1] });
+    guest.store.peerClosed();
+    guest.out.length = 0;
+    const fresh = makeSide(0);
+    connect(fresh, guest);
+    expectSame(fresh, guest);
+    fresh.store.update('ball', { shape: sphere });
+    deliver(fresh, guest);
+    expectSame(fresh, guest);
+  });
+
+  it('let a removal stand against an update', () => {
+    for (const remover of [0, 1]) {
+      const { host, guest } = withBall();
+      const [a, b] = remover === 0 ? [host, guest] : [guest, host];
+      a.store.remove('ball');
+      for (let i = 1; i < 5; i++) b.store.update('ball', { scale: i });
+      b.store.claim('ball');
+      deliver(host, guest);
+      expect(host.store.size).toBe(0);
+      expectSame(host, guest);
+    }
+  });
+
+  it('do not let an update or claim for an old entity reach a new one with its id', () => {
+    const { host, guest } = withBall();
+    host.store.remove('ball');
+    host.store.spawn({ id: 'ball', tags: ['new'] });
+    for (let i = 1; i < 9; i++) guest.store.update('ball', { scale: i });
+    guest.store.claim('ball');
+    deliver(host, guest);
+    expectSame(host, guest);
+    expect(guest.store.get('ball')).toEqual({
+      id: 'ball', nid: 2, creator: 0, owner: 0, pos: [0, 1, 0], rot: [0, 0, 0, 1], tags: ['new'],
+    });
+  });
+
+  it('settle a removal against a new spawn of the id on the later', () => {
+    const early = withBall();
+    early.guest.store.remove('ball');
+    early.host.store.remove('ball');
+    early.host.store.spawn({ id: 'ball' });
+    deliver(early.host, early.guest);
+    expectSame(early.host, early.guest);
+    expect(early.host.store.size).toBe(1);
+
+    const late = withBall();
+    late.host.store.remove('ball');
+    late.host.store.spawn({ id: 'ball' });
+    for (let i = 1; i < 5; i++) late.guest.store.spawn({});
+    late.guest.store.remove('ball');
+    deliver(late.host, late.guest);
+    expectSame(late.host, late.guest);
+    expect(late.host.store.get('ball')).toBeUndefined();
+  });
+
+  it('settle one id spawned by both on the later', () => {
+    const { host, guest } = connected();
+    host.store.spawn({ id: 'goal' });
+    guest.store.spawn({ id: 'other' });
+    guest.store.spawn({ id: 'goal' });
+    deliver(host, guest);
+    expectSame(host, guest);
+    expect(host.store.get('goal')?.creator).toBe(1);
+  });
+
+  it('settle a clear against a spawn on the later, keeping the physics', () => {
+    const older = withBall();
+    older.guest.store.spawn({ id: 'new' });
+    older.guest.store.setPhysics({ engine: 'none', gravity: [0, 1, 0] });
+    older.host.store.spawn({});
+    older.host.store.clear();
+    deliver(older.host, older.guest);
+    expectSame(older.host, older.guest);
+    expect(older.host.store.size).toBe(0);
+    expect(older.host.store.physics.engine).toBe('none');
+
+    const newer = withBall();
+    newer.host.store.clear();
+    newer.guest.store.spawn({ id: 'before' });
+    newer.guest.store.spawn({ id: 'after' });
+    newer.guest.changes.length = 0;
+    deliver(newer.host, newer.guest);
+    expectSame(newer.host, newer.guest);
+    expect([...newer.host.store.entities()].map((e) => e.id)).toEqual(['after']);
+    // The one that stays is left alone rather than spawned again.
+    expect(newer.guest.changes.map((c) => c.kind)).toEqual(['remove', 'remove']);
+  });
+
+  it('settle two physics settings', () => {
+    const { host, guest } = connected();
+    host.store.setPhysics({ engine: 'none', gravity: [0, 1, 0] });
+    guest.store.setPhysics({ engine: 'none', gravity: [0, 2, 0] });
+    deliver(host, guest);
+    expectSame(host, guest);
+    expect(guest.store.physics.gravity).toEqual([0, 1, 0]);
+    host.store.setPhysics({ engine: 'none', gravity: [0, 3, 0] });
+    guest.store.setPhysics({ engine: 'none', gravity: [0, 4, 0] });
+    guest.store.setPhysics({ engine: 'none', gravity: [0, 5, 0] });
+    deliver(host, guest);
+    expectSame(host, guest);
+    expect(host.store.physics.gravity).toEqual([0, 5, 0]);
+  });
+
+  it('ignore what arrives late or twice', () => {
     const { host, guest } = connected();
     host.store.spawn({ id: 'ball' });
+    host.store.update('ball', { scale: 2 });
+    const old = structuredClone(host.out);
     deliver(host, guest);
-    const fresh = makeSide(1);
-    fresh.store.peerOpened();
-    deliver(host, fresh);
-    expect(world(fresh)).toEqual(world(host));
-    fresh.store.spawn({ id: 'more' });
-    deliver(host, fresh);
-    expect(host.store.get('more')).toBeDefined();
+    guest.store.update('ball', { scale: 3 });
+    deliver(host, guest);
+    guest.changes.length = 0;
+    for (const msg of old) guest.store.handleMessage(msg);
+    expect(guest.changes).toEqual([]);
+    expectSame(host, guest);
+
+    guest.store.remove('ball');
+    const removal = structuredClone(guest.out);
+    guest.store.clear();
+    deliver(host, guest);
+    guest.changes.length = 0;
+    for (const msg of old) guest.store.handleMessage(msg);
+    for (const msg of removal) host.store.handleMessage(msg);
+    expect(guest.changes).toEqual([]);
+    expectSame(host, guest);
+  });
+
+  it('remember a limited number of removals', () => {
+    const { store } = makeSide(0);
+    for (let i = 0; i < WORLD_MAX_TOMBSTONES + 10; i++) store.remove(store.spawn({ id: `e${i}` }).id);
+    const { tombstones } = snapshotWorld(store);
+    expect(tombstones).toHaveLength(WORLD_MAX_TOMBSTONES);
+    expect(tombstones[0][0]).toBe('e10');
+    store.clear();
+    expect(snapshotWorld(store).tombstones).toEqual([]);
+  });
+});
+
+describe('random changes on both sides', () => {
+  /** mulberry32 */
+  function random(seed: number): () => number {
+    let a = seed;
+    return () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /** Rebuilds the set of entities from the changes alone, as the scene does. */
+  function follow(store: WorldStore): Map<string, WorldEntity> {
+    const shown = new Map<string, WorldEntity>();
+    store.subscribe((c) => {
+      if (c.kind === 'reset') shown.clear();
+      else if (c.kind === 'remove') expect(shown.delete(c.entity.id)).toBe(true);
+      else if (c.kind === 'spawn') {
+        expect(shown.has(c.entity.id)).toBe(false);
+        shown.set(c.entity.id, c.entity);
+      } else if (c.kind === 'update' || c.kind === 'owner') expect(shown.get(c.entity.id)).toBe(c.entity);
+    });
+    return shown;
+  }
+
+  it('end in the same world, through reconnects, reloads and live updates', () => {
+    let changed = 0;
+    for (let seed = 1; seed <= 400; seed++) {
+      const rnd = random(seed);
+      const int = (n: number): number => Math.floor(rnd() * n);
+      const pick = <T>(list: readonly T[]): T => list[int(list.length)];
+      const sides = [makeSide(0), makeSide(1)];
+      const shown = sides.map((s) => follow(s.store));
+      const replace = (i: number): void => {
+        sides[i] = { ...makeSide(i), out: sides[i].out };
+        const { out } = sides[i];
+        sides[i].store = createWorldStore({
+          localPeerId: i, engines: () => ['none', 'simple'], send: (m) => out.push(structuredClone(m)),
+        });
+        shown[i] = follow(sides[i].store);
+      };
+      const reconnect = (): void => {
+        for (const s of sides) {
+          s.store.peerClosed();
+          s.out.length = 0;
+        }
+        for (const s of rnd() < 0.5 ? sides : [...sides].reverse()) s.store.peerOpened();
+      };
+      const patch = (): EntityPatch => {
+        const p: EntityPatch = {};
+        if (rnd() < 0.3) p.pos = [int(9), int(9), int(9)];
+        if (rnd() < 0.3) p.rot = pick([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1]]);
+        if (rnd() < 0.3) p.linvel = [int(9), 0, 0];
+        if (rnd() < 0.3) p.scale = rnd() < 0.3 ? null : 1 + int(9);
+        if (rnd() < 0.3) p.shape = rnd() < 0.4 ? null : { kind: 'sphere', size: [1 + int(9)] };
+        if (rnd() < 0.3) p.body = rnd() < 0.4 ? null : { type: 'dynamic', mass: 1 + int(9) };
+        if (rnd() < 0.3) p.label = rnd() < 0.3 ? null : { text: `t${int(99)}` };
+        if (rnd() < 0.3) p.tags = rnd() < 0.3 ? null : [`t${int(99)}`];
+        return p;
+      };
+      const act = (i: number): void => {
+        const { store } = sides[i];
+        const id = pick(['a', 'b', 'c', 'd']);
+        const what = rnd();
+        try {
+          if (what < 0.3) store.spawn({ id, scale: 1 + int(9) });
+          else if (what < 0.6) store.update(id, patch());
+          else if (what < 0.75) store.remove(id);
+          else if (what < 0.87) store.claim(id);
+          else if (what < 0.93) store.setPhysics({ engine: 'none', gravity: [int(99), 0, 0] });
+          else if (what < 0.96) store.clear();
+          else store.spawn({ shape: sphere });
+        } catch (err) {
+          expect(err).toBeInstanceOf(WorldError);
+        }
+      };
+
+      for (const s of sides) for (let n = int(4); n > 0; n--) act(s.store.localPeerId);
+      reconnect();
+      for (let step = 0; step < 120; step++) {
+        const i = int(2);
+        const what = rnd();
+        if (what < 0.5) act(i);
+        else if (what < 0.97) {
+          for (let n = 1 + int(4); n > 0 && sides[i].out.length; n--) sides[1 - i].store.handleMessage(sides[i].out.shift());
+        } else if (what < 0.985) {
+          // A live update.
+          const snapshot = JSON.parse(JSON.stringify(snapshotWorld(sides[i].store)));
+          replace(i);
+          restoreWorld(sides[i].store, snapshot);
+        } else if (what < 0.995) reconnect();
+        else {
+          // A reload: the page starts over with an empty world.
+          replace(i);
+          reconnect();
+        }
+      }
+      deliver(sides[0], sides[1]);
+      expectSame(sides[0], sides[1], `seed ${seed}`);
+      sides.forEach((s, i) => expect([...shown[i].values()].sort(byId)).toEqual([...s.store.entities()].sort(byId)));
+      changed += sides[0].store.size;
+    }
+    expect(changed).toBeGreaterThan(400);
   });
 });
 
@@ -420,6 +798,26 @@ describe('snapshotWorld / restoreWorld', () => {
     deliver(next, guest);
     expect(guest.store.get('ball')?.owner).toBe(0);
     expect(world(guest)).toEqual(world(next));
+  });
+
+  it('keeps what decides between changes that are still crossing', () => {
+    const { host, guest } = connected();
+    host.store.spawn({ id: 'ball' });
+    host.store.spawn({ id: 'gone' });
+    deliver(host, guest);
+    guest.store.update('ball', { scale: 5 });
+    guest.store.setPhysics({ engine: 'none', gravity: [5, 0, 0] });
+    host.store.update('ball', { scale: 2 });
+    host.store.setPhysics({ engine: 'none', gravity: [2, 0, 0] });
+    host.store.remove('gone');
+    const next = makeSide(0);
+    restoreWorld(next.store, JSON.parse(JSON.stringify(snapshotWorld(host.store))));
+    expect(snapshotWorld(next.store)).toEqual(snapshotWorld(host.store));
+    next.out.push(...host.out);
+    deliver(next, guest);
+    expectSame(next, guest);
+    expect(guest.store.get('ball')?.scale).toBe(2);
+    expect(guest.store.physics.gravity).toEqual([2, 0, 0]);
   });
 
   it('is a copy', () => {

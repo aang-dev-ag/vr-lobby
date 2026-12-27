@@ -9,20 +9,28 @@ import {
   WORLD_COLOR_PATTERN,
   WORLD_ENGINE_PATTERN,
   WORLD_ID_PATTERN,
-  WORLD_MAX_ENTITIES,
+  WORLD_MAX_ENGINES,
+  WORLD_MAX_ENTITIES_HELD,
   WORLD_MAX_GRAVITY,
   WORLD_MAX_LABEL_CHARS,
   WORLD_MAX_MASS_KG,
   WORLD_MAX_MESSAGE_BYTES,
   WORLD_MAX_PARAMS,
+  WORLD_MAX_PARAM_CHARS,
+  WORLD_MAX_REV,
   WORLD_MAX_SCALE,
   WORLD_MAX_SIZE_M,
+  WORLD_MAX_SPEED,
   WORLD_MAX_TAGS,
+  WORLD_MIN_MASS_KG,
+  WORLD_MIN_SCALE,
   WORLD_MIN_SIZE_M,
   WORLD_NID_GUEST_MAX,
   WORLD_NID_GUEST_MIN,
   WORLD_NID_HOST_MAX,
   WORLD_NID_HOST_MIN,
+  WORLD_PARAM_KEY_PATTERN,
+  WORLD_QUAT_TOLERANCE,
   WORLD_VERSION,
   WorldError,
   type EntityPatch,
@@ -38,18 +46,6 @@ import {
   type WorldShape,
 } from './types.ts';
 
-/** Limits the contract leaves open; protocol/world.md lists them with the rest. */
-export const WORLD_MIN_SCALE = 0.01;
-export const WORLD_MIN_MASS_KG = 0.001;
-/** Per axis, for `linvel` (m/s) and `angvel` (rad/s). A body-state packet can carry up to 327. */
-export const WORLD_MAX_SPEED = 300;
-export const WORLD_MAX_PARAM_CHARS = 200;
-export const WORLD_MAX_ENGINES = 32;
-export const WORLD_PARAM_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
-/** How far from length 1 a quaternion may be; anything closer is normalised. */
-export const WORLD_QUAT_TOLERANCE = 0.1;
-
-const MAX_OWN_SEQ = 0xffffffff;
 const utf8 = new TextEncoder();
 
 export function utf8Length(text: string): number {
@@ -123,6 +119,14 @@ function parseEngine(v: unknown, path: string): string {
 /** The world has two sides: 0, the host, and 1, the guest. */
 function parsePeerId(v: unknown, path: string): number {
   return parseInteger(v, path, 0, 1);
+}
+
+function parseRev(v: unknown, path: string): number {
+  return parseInteger(v, path, 1, WORLD_MAX_REV);
+}
+
+function parseNid(v: unknown, path: string): number {
+  return parseInteger(v, path, WORLD_NID_HOST_MIN, WORLD_NID_GUEST_MAX);
 }
 
 function parseVec3(v: unknown, path: string, limit: number): Vec3Tuple {
@@ -305,14 +309,17 @@ const PATCH_FIELDS: Record<string, FieldParser> = {
 };
 
 const ENTITY_FIELDS: Record<string, FieldParser> = {
-  nid: (v, path) => parseInteger(v, path, WORLD_NID_HOST_MIN, WORLD_NID_GUEST_MAX),
+  nid: parseNid,
   creator: parsePeerId,
   owner: parsePeerId,
   ...SPEC_FIELDS,
 };
 
-/** A body collides as the entity's shape, so it cannot go without one. */
-function requireShapeForBody(entity: { shape?: unknown; body?: unknown }, path: string): void {
+/**
+ * A body collides as the entity's shape, so a caller must not make one without. Not asked of what
+ * the peer sends: two changes that are each fine can add up to this (see `WorldBody`).
+ */
+export function requireShapeForBody(entity: { shape?: unknown; body?: unknown }, path: string): void {
   if (entity.body !== undefined && entity.shape === undefined) {
     fail(path, 'has a body but no shape; a body needs a shape to collide with (add "shape", or leave out "body")');
   }
@@ -333,16 +340,15 @@ export function validateEntity(value: unknown): WorldEntity {
   if (entity.nid < min || entity.nid > max) {
     fail('entity.nid', `must be from ${min} to ${max} for creator ${entity.creator}, got ${entity.nid}`);
   }
-  requireShapeForBody(entity, 'entity');
   return entity;
 }
 
-/** Checks the patch alone; whether the patched entity still makes sense is for `applyPatch`. */
+/** Checks the patch alone, not the entity that results. */
 export function validatePatch(value: unknown): EntityPatch {
   return parseFields(value, 'patch', PATCH_FIELDS) as EntityPatch;
 }
 
-/** The entity as it would be after `patch` (already validated), or throws if that is no valid entity. */
+/** A copy of the entity as it would be after `patch`, which must be validated. */
 export function applyPatch(entity: Readonly<WorldEntity>, patch: Readonly<EntityPatch>): WorldEntity {
   const next = { ...entity } as unknown as Obj;
   for (const [key, value] of Object.entries(patch)) {
@@ -350,7 +356,6 @@ export function applyPatch(entity: Readonly<WorldEntity>, patch: Readonly<Entity
     if (value === null) delete next[key];
     else next[key] = value;
   }
-  requireShapeForBody(next, `entity ${show(entity.id)}`);
   return next as unknown as WorldEntity;
 }
 
@@ -411,24 +416,39 @@ function parseMessageBody(m: Obj): WorldMessage {
         v: WORLD_VERSION,
         peer_id: parsePeerId(m.peer_id, 'peer_id'),
         engines: Array.from(m.engines, (engine, i) => parseEngine(engine, `engines[${i}]`)),
-        entities: parseInteger(m.entities, 'entities', 0, WORLD_MAX_ENTITIES),
+        entities: parseInteger(m.entities, 'entities', 0, WORLD_MAX_ENTITIES_HELD),
       };
     }
+    case 'world_join':
+      return {
+        type: 'world_join',
+        rev: parseRev(m.rev, 'rev'),
+        physics: validatePhysicsConfig(m.physics),
+        entities: parseInteger(m.entities, 'entities', 0, WORLD_MAX_ENTITIES_HELD),
+      };
     case 'world_reset':
+      return { type: 'world_reset', rev: parseRev(m.rev, 'rev') };
     case 'world_physics':
-      return { type: m.type, physics: validatePhysicsConfig(m.physics) };
+      return { type: 'world_physics', rev: parseRev(m.rev, 'rev'), physics: validatePhysicsConfig(m.physics) };
     case 'world_spawn':
-      return { type: 'world_spawn', entity: validateEntity(m.entity) };
+      return { type: 'world_spawn', rev: parseRev(m.rev, 'rev'), entity: validateEntity(m.entity) };
     case 'world_update':
-      return { type: 'world_update', id: parseId(m.id, 'id'), patch: validatePatch(m.patch) };
+      return {
+        type: 'world_update',
+        rev: parseRev(m.rev, 'rev'),
+        id: parseId(m.id, 'id'),
+        nid: parseNid(m.nid, 'nid'),
+        patch: validatePatch(m.patch),
+      };
     case 'world_remove':
-      return { type: 'world_remove', id: parseId(m.id, 'id') };
+      return { type: 'world_remove', rev: parseRev(m.rev, 'rev'), id: parseId(m.id, 'id') };
     case 'world_own':
       return {
         type: 'world_own',
         id: parseId(m.id, 'id'),
+        nid: parseNid(m.nid, 'nid'),
         peer_id: parsePeerId(m.peer_id, 'peer_id'),
-        seq: parseInteger(m.seq, 'seq', 1, MAX_OWN_SEQ),
+        seq: parseInteger(m.seq, 'seq', 1, WORLD_MAX_REV),
       };
     case 'world_event':
       return { type: 'world_event', event: validateEvent(m.event) };

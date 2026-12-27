@@ -62,8 +62,8 @@ sizes 5 mm–20 m, bounded strings. Out-of-range input is rejected, never clampe
 
 Two data channels, both opened by the host next to `control` and `avatar`:
 
-- **`world`** (reliable, ordered, JSON): `world_hello`, `world_reset`, `world_spawn`, `world_update`,
-  `world_remove`, `world_physics`, `world_own`, `world_event`.
+- **`world`** (reliable, ordered, JSON): `world_hello`, `world_join`, `world_spawn`, `world_update`,
+  `world_remove`, `world_reset`, `world_physics`, `world_own`, `world_event`.
 - **`world-state`** (unreliable, binary, ≤ 30 Hz): poses and linear velocities of awake bodies, sent
   by whichever peer simulates them.
 
@@ -71,16 +71,26 @@ Two data channels, both opened by the host next to `control` and `avatar`:
 runs it in its physics engine and streams its state; the other side shows it interpolated and adds it
 to its own engine as a kinematic body, so its own bodies collide with it. Ownership moves with
 `world_own` when a player grabs an entity, or when a moving body a peer owns hits a resting one it
-does not. Conflicts resolve by higher `seq`, then lower `peer_id`.
+does not. Conflicts resolve by higher `seq`, then lower `peer_id`. When the friend leaves, the side that
+remains owns everything, so nothing freezes in mid-air.
+
+**Changes that cross.** Each side applies its own changes at once, so two can pass each other on the
+wire. Every change carries a `rev` from a clock the two sides share (a Lamport clock), and each
+component of an entity, each id and the physics keep the latest change only; on a tie the host's stands.
+Both sides therefore end up with the same world, and changes to different components of one entity both
+survive. The exact rules, which any other client must follow, are in
+[protocol/world.md](../protocol/world.md) §5.
 
 **Joining and reconnecting.** Both sides send `world_hello` with their entity count. The host's world
-wins unless the host is empty and the guest is not (the host reloaded); the winner sends `world_reset`
-followed by its entities. Either player may change or remove any entity: this is a room for two
+wins unless the host is empty and the guest is not (the host reloaded); the winner sends `world_join`
+followed by its entities, and the other side swaps its world for them in one step. Until the two are in
+sync neither side sends its own changes, and what the losing side changed in the meantime is replaced
+with the rest of its world. Either player may change or remove any entity: this is a room for two
 people who trust each other, and the limits are there against bugs and runaway agents, not against
 the friend.
 
 **Live updates.** The world must survive the page's automatic module swap: the two channels travel in
-the peer handoff and the store's state is handed to the incoming build.
+the peer handoff and the store's state, clock and stamps included, is handed to the incoming build.
 
 ## 5. Physics is pluggable and hot-swappable
 

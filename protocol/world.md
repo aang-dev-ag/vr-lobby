@@ -20,18 +20,22 @@ Peers: `0` is the host, `1` the guest. World v1 has no others.
 
 | `type` | Fields | Meaning |
 |---|---|---|
-| `world_hello` | `v` (`1`), `peer_id`, `engines` (≤ 32 names), `entities` (count) | First message on the channel, from both sides (§4) |
-| `world_reset` | `physics` | Drop every entity and take these physics settings. Also sent when a player clears the world |
-| `world_spawn` | `entity` | Add an entity |
-| `world_update` | `id`, `patch` | Change an entity. Each key replaces that component whole; `null` removes it; an absent key leaves it alone |
-| `world_remove` | `id` | Remove an entity |
-| `world_physics` | `physics` | Change the room's physics |
-| `world_own` | `id`, `peer_id`, `seq` (`1..4294967295`) | `peer_id` now simulates the entity (§3) |
+| `world_hello` | `v` (`1`), `peer_id`, `engines` (≤ 32 names), `entities` (count) | First message on the channel, from both sides, once (§4) |
+| `world_join` | `rev`, `physics`, `entities` (count) | From the side whose world stays: its physics, and how many `world_spawn`s follow (§4) |
+| `world_spawn` | `rev`, `entity` | Add an entity |
+| `world_update` | `rev`, `id`, `nid`, `patch` | Change an entity. Each key replaces that component whole; `null` removes it; an absent key leaves it alone |
+| `world_remove` | `rev`, `id` | Remove an entity |
+| `world_reset` | `rev` | A player cleared the world: remove every entity. Physics stay |
+| `world_physics` | `rev`, `physics` | Change the room's physics |
+| `world_own` | `id`, `nid`, `peer_id`, `seq` (`1..4294967295`) | `peer_id` now simulates the entity (§3) |
 | `world_event` | `event` | Something happened that the other side should know of |
+
+`rev` (`1..4294967295`) says when a change was made; §5 says which change stands when two cross. The
+`nid` in `world_update` and `world_own` says which entity is meant when an `id` has been used again.
 
 Receivers validate every message against the limits below and **drop it whole** if anything is out of
 range; nothing is clamped. Unknown fields inside `entity`, `patch`, `physics` and `event` are out of
-range too. Messages about an unknown `id` are ignored. Applying a message never sends one.
+range too. Applying a message never sends one.
 
 ### Entity
 
@@ -46,7 +50,7 @@ range too. Messages about an unknown `id` are ignored. Applying a message never 
 | `scale` | number | `0.01..20`, default 1 |
 | `shape` | `{ kind, size }` | See below |
 | `material` | object | `color`, `emissive` (`^#[0-9a-f]{6}$`); `opacity`, `metalness`, `roughness` (`0..1`) |
-| `body` | object | See below. Needs a `shape`, which is its collider |
+| `body` | object | See below. Its collider is the `shape`; a sender must not make a body without one |
 | `grabbable` | boolean | A player can pick it up |
 | `label` | object | `text` (1–200 characters), `size` (`0.01..2` m), `color` |
 | `tags` | list | ≤ 8, same pattern as `id` |
@@ -54,8 +58,6 @@ range too. Messages about an unknown `id` are ignored. Applying a message never 
 The first six are required in `world_spawn`. A `patch` may hold the others and `pos` and `rot` (not
 `null`), and also `linvel` (m/s) and `angvel` (rad/s), each axis within ±300. Velocities launch or stop
 the body once; they are not part of the entity.
-
-A `world_update` that would leave a `body` without a `shape` is dropped.
 
 | `shape.kind` | `size`, metres, each `0.005..20` |
 |---|---|
@@ -75,7 +77,8 @@ A `world_update` that would leave a `body` without a `shape` is dropped.
 | `gravity_scale` | `-10..10` | 1 |
 | `sensor` | boolean | false |
 
-A room holds at most **256** entities. A `world_spawn` beyond that is dropped.
+A room holds **256** entities: a side that has that many must not spawn more. As both sides can reach the
+limit at the same moment, a receiver accepts up to 512 and drops a `world_spawn` only beyond that.
 
 ### Physics
 
@@ -137,25 +140,68 @@ entity, 0 when it is spawned.
 
 ## 4. Joining
 
-1. When `world` opens, each side sends `world_hello` with the number of entities it has.
+1. When `world` opens, each side sends `world_hello` with the number of entities it has. There is one
+   hello per side and channel; ignore any further one.
 2. Once a side has sent its hello and received the other's, it knows whose world stays, from those two
    counts: **the host's, unless the host has 0 entities and the guest has some** (a host that reloaded).
-3. The winner sets every ownership `seq` to 0 and sends `world_reset`, then one `world_spawn` per
-   entity, with the current `owner`.
-4. Neither side sends anything else before this. The winner may from step 3 on, the other side once it
-   has received the `world_reset`. What it changed in between is replaced along with the rest of its world.
+3. The winner sends `world_join`, then one `world_spawn` per entity with its current pose and `owner`.
+   The join has `rev = clock + 1`; its spawns all have the join's `rev + 1`, which is then the winner's
+   clock.
+4. The other side collects the spawns and, once it has as many as the join announced, replaces its whole
+   world with them in one step, whatever the stamps say. If another kind of message arrives first, an
+   invalid spawn was dropped: go ahead with the rest.
+5. Both sides now forget their earlier stamps, removals and ownership `seq`s, and hold the same:
+   physics and clear are stamped `(join rev, winner)`, each entity and all its components
+   `(join rev + 1, creator)`, and every ownership `seq` is 0. The side that joined sets its clock to at
+   least the join's `rev + 1`.
 
-A second `world_hello` on the same channel means that its sender started over: answer with a new hello
-and repeat from step 2.
+Neither side sends anything but the hello before this. The winner may from step 3 on, the other side
+after step 4. What the other side changes until then is applied locally, not sent, and replaced along
+with the rest of its world.
 
-## 5. Simultaneous changes
+If a client loses its world while the channel stays open, it has to reconnect.
 
-Changes are applied in the order they arrive, so two changes to the same thing that cross on the wire
-need a rule:
+## 5. Which change stands
 
-- **Same `id` spawned by both:** the entity whose `creator` is lower stays, on both sides. (A client
-  that generates ids should make them differ by side. The web client numbers them odd for the host and even
-  for the guest.)
-- **Ownership:** §3.
-- **Anything else** (two updates of one component, two physics settings, a clear and a spawn) has no
-  rule in v1. The two sides can then differ until the next change to the same thing.
+Each side applies its own changes at once, so changes cross on the wire. These rules are normative: with
+them both sides end up with the same entities and physics, whatever crossed.
+
+**Clock.** Each side keeps a counter, 0 at first. A change made here has `rev = clock + 1` and sets the
+clock to it. On receiving any `rev`, set `clock = max(clock, rev)`.
+
+**Stamp.** A change is stamped `(rev, peer)`, where `peer` is the side that sent the message, or for a
+`world_spawn` the entity's `creator`. Stamp A beats stamp B if its `rev` is higher, or if the `rev`s are
+equal and its `peer` is lower.
+
+**What is stamped.** The physics; the last `world_reset`; and per entity its spawn and, separately, each
+of `pos`, `rot`, `scale`, `shape`, `material`, `body`, `grabbable`, `label` and `tags`. A component that
+was not changed since the spawn has the spawn's stamp, also if the entity does not have it. Poses from
+the simulation (§2) have no stamp and change none.
+
+| Message | Applies if its stamp beats |
+|---|---|
+| `world_spawn` | The last reset, the removal of that `id` if there was one, and the spawn of the entity that has the `id` now, if any. That entity is then replaced, components and ownership included |
+| `world_update` | For each key in the patch on its own, that component's stamp. Keys that do not are left out, the others apply. `linvel` is held against the stamp of `pos` and `angvel` against that of `rot`, as they were before this patch, and neither has a stamp itself |
+| `world_remove` | The spawn of the entity. Remember the removal's stamp |
+| `world_reset` | The last reset; then it removes each entity whose spawn it beats. Remember its stamp |
+| `world_physics` | That of the current physics |
+
+- A `world_update` or `world_own` whose `id` is unknown, or whose `nid` is not that of the entity with
+  that `id`, is ignored: it was meant for an entity that is gone.
+- Removals have to be remembered only while an older spawn may still be on its way. Keep the last 512; a
+  reset covers those it beats.
+- `world_own` has no `rev`; it goes by `seq` (§3).
+
+So changes to different components of one entity both stand, and of two changes to the same component
+the later one does, or the host's if they are level.
+
+**Not covered:**
+
+- What two changes mean *together*. One side removing a `shape` while the other adds a `body` leaves a
+  `body` without a `shape`, on both sides: it is stored, and not simulated until there is a shape again.
+- Poses of moving bodies. They follow the owner's stream and are close, not identical.
+- `world_event`: events are reports, delivered in the order of their sender, and settle nothing.
+
+Two agents that spawn the same `id` at the same moment lose one of the two entities. A client that
+generates ids should therefore make them differ by side; the web client numbers them odd for the host and
+even for the guest.

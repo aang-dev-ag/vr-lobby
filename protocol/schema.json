@@ -45,6 +45,8 @@
     "world": {
       "version": 1,
       "maxEntities": 256,
+      "maxEntitiesHeld": 512,
+      "maxTombstones": 512,
       "maxMessageBytes": 16384,
       "quatTolerance": 0.1,
       "nidHost": [1, 32767],
@@ -405,6 +407,7 @@
       "description": "JSON message on the reliable 'world' RTCDataChannel, at most 16384 bytes of UTF-8.",
       "oneOf": [
         { "$ref": "#/$defs/WorldMsgHello" },
+        { "$ref": "#/$defs/WorldMsgJoin" },
         { "$ref": "#/$defs/WorldMsgReset" },
         { "$ref": "#/$defs/WorldMsgSpawn" },
         { "$ref": "#/$defs/WorldMsgUpdate" },
@@ -423,50 +426,76 @@
         "v": { "const": 1 },
         "peer_id": { "$ref": "#/$defs/WorldPeerId" },
         "engines": { "type": "array", "items": { "$ref": "#/$defs/WorldEngine" }, "maxItems": 32 },
-        "entities": { "type": "integer", "minimum": 0, "maximum": 256 }
+        "entities": { "type": "integer", "minimum": 0, "maximum": 512 }
+      }
+    },
+    "WorldMsgJoin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "rev", "physics", "entities"],
+      "properties": {
+        "type": { "const": "world_join" },
+        "rev": { "$ref": "#/$defs/WorldRev" },
+        "physics": { "$ref": "#/$defs/WorldPhysics" },
+        "entities": { "type": "integer", "minimum": 0, "maximum": 512 }
       }
     },
     "WorldMsgReset": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "physics"],
-      "properties": { "type": { "const": "world_reset" }, "physics": { "$ref": "#/$defs/WorldPhysics" } }
+      "required": ["type", "rev"],
+      "properties": { "type": { "const": "world_reset" }, "rev": { "$ref": "#/$defs/WorldRev" } }
     },
     "WorldMsgSpawn": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "entity"],
-      "properties": { "type": { "const": "world_spawn" }, "entity": { "$ref": "#/$defs/WorldEntity" } }
+      "required": ["type", "rev", "entity"],
+      "properties": {
+        "type": { "const": "world_spawn" },
+        "rev": { "$ref": "#/$defs/WorldRev" },
+        "entity": { "$ref": "#/$defs/WorldEntity" }
+      }
     },
     "WorldMsgUpdate": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "id", "patch"],
+      "required": ["type", "rev", "id", "nid", "patch"],
       "properties": {
         "type": { "const": "world_update" },
+        "rev": { "$ref": "#/$defs/WorldRev" },
         "id": { "$ref": "#/$defs/WorldId" },
+        "nid": { "$ref": "#/$defs/WorldNid" },
         "patch": { "$ref": "#/$defs/WorldPatch" }
       }
     },
     "WorldMsgRemove": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "id"],
-      "properties": { "type": { "const": "world_remove" }, "id": { "$ref": "#/$defs/WorldId" } }
+      "required": ["type", "rev", "id"],
+      "properties": {
+        "type": { "const": "world_remove" },
+        "rev": { "$ref": "#/$defs/WorldRev" },
+        "id": { "$ref": "#/$defs/WorldId" }
+      }
     },
     "WorldMsgPhysics": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "physics"],
-      "properties": { "type": { "const": "world_physics" }, "physics": { "$ref": "#/$defs/WorldPhysics" } }
+      "required": ["type", "rev", "physics"],
+      "properties": {
+        "type": { "const": "world_physics" },
+        "rev": { "$ref": "#/$defs/WorldRev" },
+        "physics": { "$ref": "#/$defs/WorldPhysics" }
+      }
     },
     "WorldMsgOwn": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "id", "peer_id", "seq"],
+      "required": ["type", "id", "nid", "peer_id", "seq"],
       "properties": {
         "type": { "const": "world_own" },
         "id": { "$ref": "#/$defs/WorldId" },
+        "nid": { "$ref": "#/$defs/WorldNid" },
         "peer_id": { "$ref": "#/$defs/WorldPeerId" },
         "seq": { "type": "integer", "minimum": 1, "maximum": 4294967295 }
       }
@@ -478,6 +507,13 @@
       "properties": { "type": { "const": "world_event" }, "event": { "$ref": "#/$defs/WorldEvent" } }
     },
     "WorldPeerId": { "type": "integer", "minimum": 0, "maximum": 1, "description": "0 = host, 1 = guest" },
+    "WorldRev": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295,
+      "description": "Lamport clock over all changes in the room"
+    },
+    "WorldNid": { "type": "integer", "minimum": 1, "maximum": 65534 },
     "WorldId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$" },
     "WorldEngine": { "type": "string", "pattern": "^[a-z0-9][a-z0-9:_-]{0,63}$" },
     "WorldColor": { "type": "string", "pattern": "^#[0-9a-f]{6}$" },
@@ -618,7 +654,7 @@
       "required": ["id", "nid", "creator", "owner", "pos", "rot"],
       "properties": {
         "id": { "$ref": "#/$defs/WorldId" },
-        "nid": { "type": "integer", "minimum": 1, "maximum": 65534 },
+        "nid": { "$ref": "#/$defs/WorldNid" },
         "creator": { "$ref": "#/$defs/WorldPeerId" },
         "owner": { "$ref": "#/$defs/WorldPeerId" },
         "pos": { "$ref": "#/$defs/WorldPosition" },
@@ -631,7 +667,6 @@
         "label": { "$ref": "#/$defs/WorldLabel" },
         "tags": { "$ref": "#/$defs/WorldTags" }
       },
-      "dependentRequired": { "body": ["shape"] },
       "if": {
         "properties": { "creator": { "const": 0 } }
       },

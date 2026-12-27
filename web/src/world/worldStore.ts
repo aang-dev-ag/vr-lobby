@@ -1,6 +1,10 @@
 /**
  * The replicated set of entities behind the `WorldStore` interface. Rules for replication,
  * ownership and joining: docs/AGENT-WORLD.md §4 and protocol/world.md.
+ *
+ * Every change has a stamp, and each thing that can change keeps the highest stamp it has seen:
+ * an id (spawned, removed or cleared), each component of an entity, and the physics. Changes thus
+ * give the same result in whichever order the two sides see them.
  */
 import { clamp, normalizeQuat } from '../protocol/packets.ts';
 import {
@@ -8,6 +12,7 @@ import {
   assertMessageSize,
   nidRange,
   parseWorldMessage,
+  requireShapeForBody,
   validateEntity,
   validateEntitySpec,
   validateEvent,
@@ -18,6 +23,8 @@ import {
   DEFAULT_PHYSICS,
   WORLD_BOUNDS_M,
   WORLD_MAX_ENTITIES,
+  WORLD_MAX_ENTITIES_HELD,
+  WORLD_MAX_TOMBSTONES,
   WORLD_VERSION,
   WorldError,
   type EntityPatch,
@@ -37,6 +44,28 @@ export interface WorldStoreOptions {
 }
 
 type Hello = Extract<WorldMessage, { type: 'world_hello' }>;
+type Spawn = Extract<WorldMessage, { type: 'world_spawn' }>;
+type Join = Extract<WorldMessage, { type: 'world_join' }>;
+
+/** When a change was made, on the room's Lamport clock, and by which side. */
+export type Stamp = [rev: number, peerId: number];
+
+/** Before every real stamp. */
+const NEVER: Stamp = [0, 0];
+
+function beats(a: Stamp, b: Stamp): boolean {
+  return a[0] > b[0] || (a[0] === b[0] && a[1] < b[1]);
+}
+
+/** The parts of an entity that change independently of each other. */
+const STAMPED_KEYS = ['pos', 'rot', 'scale', 'shape', 'material', 'body', 'grabbable', 'label', 'tags'] as const;
+type StampedKey = (typeof STAMPED_KEYS)[number];
+
+interface EntityStamps {
+  spawn: Stamp;
+  /** Components changed since the spawn; the others count as set by it. */
+  keys: Partial<Record<StampedKey, Stamp>>;
+}
 
 /** How far the two sides have got with agreeing on one world. */
 interface Link {
@@ -44,6 +73,8 @@ interface Link {
   sent: number | null;
   /** The peer's hello; null until it arrives. A peer without a world never says it. */
   peer: Hello | null;
+  /** The peer's world is arriving to replace this one, and takes effect once it is complete. */
+  joining: { join: Join; spawns: Spawn[] } | null;
   /** Both sides hold the same world, so local changes are sent. */
   synced: boolean;
 }
@@ -55,6 +86,13 @@ export interface WorldSnapshot {
   /** Ownership seq by entity id, for those above 0. */
   own_seqs: Record<string, number>;
   next_nid: number;
+  clock: number;
+  /** By entity id. */
+  stamps: Record<string, EntityStamps>;
+  physics_stamp: Stamp;
+  clear_stamp: Stamp;
+  /** Removed ids, oldest first. */
+  tombstones: Array<[id: string, stamp: Stamp]>;
   link: Link;
 }
 
@@ -92,15 +130,21 @@ export function peerEngines(store: WorldStore): string[] | null {
 
 export function createWorldStore(opts: WorldStoreOptions): WorldStore {
   const { localPeerId } = opts;
+  const remotePeerId = localPeerId === 0 ? 1 : 0;
   const [nidMin, nidMax] = nidRange(localPeerId);
   const byId = new Map<string, WorldEntity>();
   const byNid = new Map<number, WorldEntity>();
   const ownSeqs = new Map<string, number>();
   const idCounters = new Map<string, number>();
   const listeners = new Set<(change: WorldChange) => void>();
+  const stamps = new Map<string, EntityStamps>();
+  const tombstones = new Map<string, Stamp>();
+  let clearStamp = NEVER;
+  let physicsStamp = NEVER;
+  let clock = 0;
   let physics: PhysicsConfig = structuredClone(DEFAULT_PHYSICS);
   let nextNid = nidMin;
-  let link: Link = { sent: null, peer: null, synced: false };
+  let link: Link = { sent: null, peer: null, joining: null, synced: false };
 
   // Listeners may change the world themselves (a rule set reacting to a spawn). Both queues keep
   // the order right then: every listener sees changes, and the peer gets messages, as they happened.
@@ -137,20 +181,50 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
     }
   }
 
-  function put(entity: WorldEntity): void {
+  /** The stamp of a change made here now: later than everything this side has seen. */
+  function tick(): Stamp {
+    clock += 1;
+    return [clock, localPeerId];
+  }
+
+  function put(entity: WorldEntity, entityStamps: EntityStamps): void {
     byId.set(entity.id, entity);
     byNid.set(entity.nid, entity);
+    stamps.set(entity.id, entityStamps);
+    tombstones.delete(entity.id);
+    // One of ours from before a reload: carry on after it.
+    if (entity.nid >= nextNid && entity.nid <= nidMax) nextNid = entity.nid === nidMax ? nidMin : entity.nid + 1;
   }
 
   function drop(entity: WorldEntity): void {
     byId.delete(entity.id);
     byNid.delete(entity.nid);
+    stamps.delete(entity.id);
     ownSeqs.delete(entity.id);
+  }
+
+  /** Remembers a removal, so an older spawn of the id that is still on its way does not undo it. */
+  function bury(id: string, stamp: Stamp): void {
+    tombstones.delete(id);
+    tombstones.set(id, stamp);
+    if (tombstones.size > WORLD_MAX_TOMBSTONES) tombstones.delete(tombstones.keys().next().value!);
+  }
+
+  /** Remembers a clear, which covers the removals before it. */
+  function setClearStamp(stamp: Stamp): void {
+    clearStamp = stamp;
+    for (const [id, buried] of tombstones) if (beats(stamp, buried)) tombstones.delete(id);
+  }
+
+  function setKeyStamps(id: string, patch: EntityPatch, stamp: Stamp): void {
+    const { keys } = stamps.get(id)!;
+    for (const key of STAMPED_KEYS) if (patch[key] !== undefined) keys[key] = stamp;
   }
 
   function dropAll(): void {
     byId.clear();
     byNid.clear();
+    stamps.clear();
     ownSeqs.clear();
   }
 
@@ -196,17 +270,6 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
     changes.push({ kind: 'owner', entity, previous });
   }
 
-  function queueHello(): void {
-    link.sent = byId.size;
-    outbox.push({
-      type: 'world_hello',
-      v: WORLD_VERSION,
-      peer_id: localPeerId,
-      engines: opts.engines(),
-      entities: byId.size,
-    });
-  }
-
   /**
    * Runs once both hellos are known. Both sides decide from the two counts in them, so they agree.
    * The winner sends its world; the other side stays quiet until that arrives.
@@ -218,74 +281,158 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
     const hostWins = hostCount > 0 || guestCount === 0;
     link.synced = isHost === hostWins;
     if (!link.synced) return;
-    // The peer starts counting ownership from 0 for what it is about to receive.
+    // Forget how the world came to be, down to what the peer will know from these messages. The
+    // spawns are one later than the join, which stands as a clear on both sides.
+    const [rev] = tick();
+    const [spawnRev] = tick();
+    startOver([rev, localPeerId]);
     ownSeqs.clear();
-    outbox.push({ type: 'world_reset', physics: structuredClone(physics) });
-    for (const entity of byId.values()) outbox.push({ type: 'world_spawn', entity: structuredClone(entity) });
+    outbox.push({ type: 'world_join', rev, physics: structuredClone(physics), entities: byId.size });
+    for (const entity of byId.values()) {
+      stamps.set(entity.id, { spawn: [spawnRev, entity.creator], keys: {} });
+      outbox.push({ type: 'world_spawn', rev: spawnRev, entity: structuredClone(entity) });
+    }
+  }
+
+  function startOver(join: Stamp): void {
+    tombstones.clear();
+    clearStamp = join;
+    physicsStamp = join;
+  }
+
+  /**
+   * Takes the peer's world in place of this one, whatever the stamps say. All at once: a local
+   * change made while it was arriving would otherwise be in one world and not in the other.
+   */
+  function finishJoin(): void {
+    if (!link.joining) return;
+    const { join, spawns } = link.joining;
+    link.joining = null;
+    link.synced = true;
+    dropAll();
+    startOver([join.rev, remotePeerId]);
+    clock = Math.max(clock, join.rev + 1);
+    physics = join.physics;
+    changes.push({ kind: 'reset', remote: true }, { kind: 'physics', physics, remote: true });
+    for (const { rev, entity } of spawns) {
+      put(entity, { spawn: [rev, entity.creator], keys: {} });
+      changes.push({ kind: 'spawn', entity, remote: true });
+    }
+    flush();
   }
 
   function onHello(hello: Hello): void {
-    if (hello.peer_id === localPeerId) return;
-    // A second hello means the peer started over on this channel; so does this side.
-    const again = link.peer !== null && link.sent !== null;
+    // One hello each per channel: answering another one could go back and forth for ever.
+    if (hello.peer_id === localPeerId || link.peer) return;
     link.peer = hello;
-    link.synced = false;
-    if (again) queueHello();
     settle();
     flush();
   }
 
-  function onSpawn(entity: WorldEntity): void {
+  function onSpawn({ rev, entity }: Spawn): void {
+    const stamp: Stamp = [rev, entity.creator];
     const existing = byId.get(entity.id);
-    // Both sides used the same id at the same moment: the lower creator's entity stays on both.
-    if (existing && entity.creator > existing.creator) return;
+    if (!beats(stamp, clearStamp) || !beats(stamp, tombstones.get(entity.id) ?? NEVER)) return;
+    if (existing && !beats(stamp, stamps.get(entity.id)!.spawn)) return;
     const sameNid = byNid.get(entity.nid);
     if (sameNid && sameNid !== existing) return;
-    if (!existing && byId.size >= WORLD_MAX_ENTITIES) return;
+    if (!existing && byId.size >= WORLD_MAX_ENTITIES_HELD) return;
     if (existing) {
       drop(existing);
       changes.push({ kind: 'remove', entity: existing, remote: true });
     }
-    put(entity);
+    put(entity, { spawn: stamp, keys: {} });
     commit({ kind: 'spawn', entity, remote: true });
   }
 
+  /** The part of a patch from the peer that is newer than what is here. */
+  function newerPart(id: string, patch: EntityPatch, stamp: Stamp): EntityPatch {
+    const { spawn, keys } = stamps.get(id)!;
+    const newer = (key: StampedKey): boolean => beats(stamp, keys[key] ?? spawn);
+    const part: Record<string, unknown> = {};
+    for (const key of STAMPED_KEYS) if (patch[key] !== undefined && newer(key)) part[key] = patch[key];
+    // A velocity belongs to the move it came with, and is no use to a body that was moved since.
+    if (patch.linvel && newer('pos')) part.linvel = patch.linvel;
+    if (patch.angvel && newer('rot')) part.angvel = patch.angvel;
+    return part as EntityPatch;
+  }
+
+  /** Removes what was spawned before the clear. Usually that is everything. */
+  function onClear(stamp: Stamp): void {
+    if (!beats(stamp, clearStamp)) return;
+    setClearStamp(stamp);
+    const cleared = [...byId.values()].filter((entity) => beats(stamp, stamps.get(entity.id)!.spawn));
+    if (cleared.length === byId.size) {
+      dropAll();
+      changes.push({ kind: 'reset', remote: true });
+    } else {
+      for (const entity of cleared) {
+        drop(entity);
+        changes.push({ kind: 'remove', entity, remote: true });
+      }
+    }
+    flush();
+  }
+
   function apply(message: WorldMessage): void {
+    if (message.type === 'world_hello') {
+      onHello(message);
+      return;
+    }
+    if (link.joining) {
+      if (message.type === 'world_spawn') {
+        link.joining.spawns.push(message);
+        if (link.joining.spawns.length >= link.joining.join.entities) finishJoin();
+        return;
+      }
+      // Anything else comes after the last spawn, so one of them was invalid and got dropped.
+      finishJoin();
+    }
+    if ('rev' in message) clock = Math.max(clock, message.rev);
     switch (message.type) {
-      case 'world_hello':
-        onHello(message);
+      case 'world_join':
+        if (link.sent === null || !link.peer) return;
+        link.joining = { join: message, spawns: [] };
+        if (message.entities === 0) finishJoin();
         break;
       case 'world_reset':
-        dropAll();
-        physics = message.physics;
-        if (link.sent !== null && link.peer) link.synced = true;
-        changes.push({ kind: 'reset', remote: true });
-        commit({ kind: 'physics', physics, remote: true });
+        onClear([message.rev, remotePeerId]);
         break;
       case 'world_spawn':
-        onSpawn(message.entity);
+        onSpawn(message);
         break;
       case 'world_update': {
         const entity = byId.get(message.id);
-        if (!entity) return;
-        patchEntity(entity, message.patch);
-        commit({ kind: 'update', entity, patch: message.patch, remote: true });
+        // Another nid: the update was meant for an entity that has been replaced, here or there.
+        if (entity?.nid !== message.nid) return;
+        const stamp: Stamp = [message.rev, remotePeerId];
+        const patch = newerPart(message.id, message.patch, stamp);
+        if (Object.keys(patch).length === 0) return;
+        patchEntity(entity, patch);
+        setKeyStamps(message.id, patch, stamp);
+        commit({ kind: 'update', entity, patch, remote: true });
         break;
       }
       case 'world_remove': {
+        const stamp: Stamp = [message.rev, remotePeerId];
         const entity = byId.get(message.id);
-        if (!entity) return;
-        drop(entity);
-        commit({ kind: 'remove', entity, remote: true });
+        if (!beats(stamp, stamps.get(message.id)?.spawn ?? tombstones.get(message.id) ?? NEVER)) return;
+        if (entity) drop(entity);
+        if (beats(stamp, clearStamp)) bury(message.id, stamp);
+        if (entity) commit({ kind: 'remove', entity, remote: true });
         break;
       }
-      case 'world_physics':
+      case 'world_physics': {
+        const stamp: Stamp = [message.rev, remotePeerId];
+        if (!beats(stamp, physicsStamp)) return;
+        physicsStamp = stamp;
         physics = message.physics;
         commit({ kind: 'physics', physics, remote: true });
         break;
+      }
       case 'world_own': {
         const entity = byId.get(message.id);
-        if (!entity) return;
+        if (entity?.nid !== message.nid) return;
         const seq = ownSeqs.get(message.id) ?? 0;
         if (message.seq < seq || (message.seq === seq && message.peer_id >= entity.owner)) return;
         ownSeqs.set(message.id, message.seq);
@@ -328,16 +475,28 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
         creator: localPeerId,
         owner: localPeerId,
       };
-      put(entity);
-      commit({ kind: 'spawn', entity, remote: false }, { type: 'world_spawn', entity: structuredClone(entity) });
+      const stamp = tick();
+      put(entity, { spawn: stamp, keys: {} });
+      commit(
+        { kind: 'spawn', entity, remote: false },
+        { type: 'world_spawn', rev: stamp[0], entity: structuredClone(entity) },
+      );
       return entity;
     },
 
     update(id, input) {
       const entity = mustGet(id);
       const patch = validatePatch(input);
+      if (patch.shape !== undefined || patch.body !== undefined) {
+        requireShapeForBody(applyPatch(entity, patch), `entity "${id}"`);
+      }
       patchEntity(entity, patch);
-      commit({ kind: 'update', entity, patch, remote: false }, { type: 'world_update', id, patch });
+      const stamp = tick();
+      setKeyStamps(id, patch, stamp);
+      commit(
+        { kind: 'update', entity, patch, remote: false },
+        { type: 'world_update', rev: stamp[0], id, nid: entity.nid, patch },
+      );
       return entity;
     },
 
@@ -345,13 +504,17 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       const entity = byId.get(id);
       if (!entity) return false;
       drop(entity);
-      commit({ kind: 'remove', entity, remote: false }, { type: 'world_remove', id });
+      const stamp = tick();
+      bury(id, stamp);
+      commit({ kind: 'remove', entity, remote: false }, { type: 'world_remove', rev: stamp[0], id });
       return true;
     },
 
     clear() {
       dropAll();
-      commit({ kind: 'reset', remote: false }, { type: 'world_reset', physics: structuredClone(physics) });
+      const stamp = tick();
+      setClearStamp(stamp);
+      commit({ kind: 'reset', remote: false }, { type: 'world_reset', rev: stamp[0] });
     },
 
     setPhysics(input) {
@@ -360,8 +523,9 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       if (!engines.includes(next.engine)) {
         throw new WorldError('invalid', `physics.engine: no engine "${next.engine}" here; available: ${engines.join(', ')}`);
       }
-      const message: WorldMessage = { type: 'world_physics', physics: next };
+      const message: WorldMessage = { type: 'world_physics', rev: clock + 1, physics: next };
       assertMessageSize(message);
+      physicsStamp = tick();
       physics = next;
       commit({ kind: 'physics', physics, remote: false }, message);
     },
@@ -372,7 +536,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       const seq = (ownSeqs.get(id) ?? 0) + 1;
       ownSeqs.set(id, seq);
       setOwner(entity, localPeerId);
-      if (link.synced) outbox.push({ type: 'world_own', id, peer_id: localPeerId, seq });
+      if (link.synced) outbox.push({ type: 'world_own', id, nid: entity.nid, peer_id: localPeerId, seq });
       flush();
       return true;
     },
@@ -400,13 +564,20 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
 
     peerOpened() {
       if (link.sent !== null) return;
-      queueHello();
+      link.sent = byId.size;
+      outbox.push({
+        type: 'world_hello',
+        v: WORLD_VERSION,
+        peer_id: localPeerId,
+        engines: opts.engines(),
+        entities: byId.size,
+      });
       settle();
       flush();
     },
 
     peerClosed() {
-      link = { sent: null, peer: null, synced: false };
+      link = { sent: null, peer: null, joining: null, synced: false };
       outbox.length = 0;
       // Nobody else is left to simulate what the peer owned.
       for (const entity of byId.values()) setOwner(entity, localPeerId);
@@ -430,6 +601,11 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
         entities: [...byId.values()],
         own_seqs: Object.fromEntries(ownSeqs),
         next_nid: nextNid,
+        clock,
+        stamps: Object.fromEntries(stamps),
+        physics_stamp: physicsStamp,
+        clear_stamp: clearStamp,
+        tombstones: [...tombstones],
         link,
       }),
     restore(snapshot) {
@@ -439,13 +615,18 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       changes.push({ kind: 'reset', remote: false }, { kind: 'physics', physics, remote: false });
       for (const value of copy.entities) {
         const entity = validateEntity(value);
-        put(entity);
+        put(entity, copy.stamps[entity.id]);
         changes.push({ kind: 'spawn', entity, remote: false });
       }
       for (const [id, seq] of Object.entries(copy.own_seqs)) {
         if (byId.has(id)) ownSeqs.set(id, seq);
       }
       if (copy.next_nid >= nidMin && copy.next_nid <= nidMax) nextNid = copy.next_nid;
+      clock = copy.clock;
+      physicsStamp = copy.physics_stamp;
+      clearStamp = copy.clear_stamp;
+      tombstones.clear();
+      for (const [id, stamp] of copy.tombstones) tombstones.set(id, stamp);
       link = copy.link;
       flush();
     },

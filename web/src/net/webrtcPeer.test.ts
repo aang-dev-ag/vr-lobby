@@ -121,15 +121,15 @@ describe('world channels', () => {
   it('send only while open, and drop body states that would pile up', async () => {
     const { peer, world, state } = await makeHost();
     const bytes = encodeBodyStates(STATE);
-    peer.sendWorld({ type: 'world_remove', id: 'a' });
+    peer.sendWorld({ type: 'world_remove', rev: 1, id: 'a' });
     peer.sendWorldState(bytes);
     world.open();
     state.open();
-    peer.sendWorld({ type: 'world_remove', id: 'b' });
+    peer.sendWorld({ type: 'world_remove', rev: 1, id: 'b' });
     peer.sendWorldState(bytes);
     state.bufferedAmount = 1_000_000;
     peer.sendWorldState(bytes);
-    expect(world.sent).toEqual(['{"type":"world_remove","id":"b"}']);
+    expect(world.sent).toEqual(['{"type":"world_remove","rev":1,"id":"b"}']);
     expect(state.sent).toEqual([bytes]);
   });
 
@@ -187,7 +187,7 @@ describe('world channels', () => {
     const { worldDc: _w, worldStateDc: _s, ...handoff } = old.peer.detach();
     const next = makePeer('host', handoff);
     next.peer.announceAdopted();
-    next.peer.sendWorld({ type: 'world_remove', id: 'a' });
+    next.peer.sendWorld({ type: 'world_remove', rev: 1, id: 'a' });
     next.peer.sendWorldState(encodeBodyStates(STATE));
     next.peer.close();
     expect(next.callbacks.onWorldOpen).not.toHaveBeenCalled();

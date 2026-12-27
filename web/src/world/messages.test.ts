@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import schema from '../../../protocol/schema.json';
-import * as messages from './messages.ts';
 import {
   isWorldMessage,
   parseWorldMessage,
@@ -161,12 +160,14 @@ describe('validatePhysicsConfig', () => {
 describe('isWorldMessage', () => {
   it.each([
     { type: 'world_hello', v: 1, peer_id: 0, engines: ['none', 'script:moon'], entities: 0 },
-    { type: 'world_reset', physics: PHYSICS },
-    { type: 'world_spawn', entity: ENTITY },
-    { type: 'world_update', id: 'ball', patch: { pos: [0, 0, 0] } },
-    { type: 'world_remove', id: 'ball' },
-    { type: 'world_physics', physics: PHYSICS },
-    { type: 'world_own', id: 'ball', peer_id: 1, seq: 1 },
+    { type: 'world_join', rev: 1, physics: PHYSICS, entities: 0 },
+    { type: 'world_reset', rev: 0xffffffff },
+    { type: 'world_spawn', rev: 1, entity: ENTITY },
+    { type: 'world_spawn', rev: 1, entity: { ...ENTITY, body } },
+    { type: 'world_update', rev: 1, id: 'ball', nid: 7, patch: { pos: [0, 0, 0] } },
+    { type: 'world_remove', rev: 1, id: 'ball' },
+    { type: 'world_physics', rev: 1, physics: PHYSICS },
+    { type: 'world_own', id: 'ball', nid: 7, peer_id: 1, seq: 1 },
     { type: 'world_event', event: { name: 'goal', id: 'ball', other: 'net', peer_id: 0, data: { score: 3 } } },
   ])('accepts $type', (msg) => {
     expect(isWorldMessage(msg)).toBe(true);
@@ -181,14 +182,25 @@ describe('isWorldMessage', () => {
     { type: 'world_hello', v: 2, peer_id: 0, engines: [], entities: 0 },
     { type: 'world_hello', v: 1, peer_id: 2, engines: [], entities: 0 },
     { type: 'world_hello', v: 1, peer_id: 0, engines: 'simple', entities: 0 },
-    { type: 'world_hello', v: 1, peer_id: 0, engines: [], entities: 257 },
+    { type: 'world_hello', v: 1, peer_id: 0, engines: [], entities: 513 },
+    { type: 'world_join', rev: 1, physics: PHYSICS },
+    { type: 'world_join', rev: 1, entities: 0 },
     { type: 'world_reset' },
-    { type: 'world_spawn', entity: { ...ENTITY, script: 'alert(1)' } },
-    { type: 'world_update', id: 'ball' },
-    { type: 'world_update', id: '', patch: {} },
-    { type: 'world_remove' },
-    { type: 'world_own', id: 'ball', peer_id: 1, seq: 0 },
-    { type: 'world_own', id: 'ball', peer_id: 1, seq: 1.5 },
+    { type: 'world_reset', rev: 0 },
+    { type: 'world_reset', rev: 1.5 },
+    { type: 'world_reset', rev: 0x100000000 },
+    { type: 'world_spawn', entity: ENTITY },
+    { type: 'world_spawn', rev: 1, entity: { ...ENTITY, script: 'alert(1)' } },
+    { type: 'world_update', rev: 1, id: 'ball', nid: 7 },
+    { type: 'world_update', rev: 1, id: 'ball', patch: {} },
+    { type: 'world_update', id: 'ball', nid: 7, patch: {} },
+    { type: 'world_update', rev: 1, id: '', nid: 7, patch: {} },
+    { type: 'world_remove', rev: 1 },
+    { type: 'world_remove', id: 'ball' },
+    { type: 'world_physics', physics: PHYSICS },
+    { type: 'world_own', id: 'ball', nid: 7, peer_id: 1, seq: 0 },
+    { type: 'world_own', id: 'ball', nid: 7, peer_id: 1, seq: 1.5 },
+    { type: 'world_own', id: 'ball', peer_id: 1, seq: 1 },
     { type: 'world_event', event: { name: 'A goal!' } },
     { type: 'world_event', event: { name: 'goal', data: { list: [] } } },
   ])('rejects %j', (msg) => {
@@ -208,8 +220,10 @@ describe('protocol/schema.json', () => {
     expect(schema['x-constants'].world).toEqual({
       version: types.WORLD_VERSION,
       maxEntities: types.WORLD_MAX_ENTITIES,
+      maxEntitiesHeld: types.WORLD_MAX_ENTITIES_HELD,
+      maxTombstones: types.WORLD_MAX_TOMBSTONES,
       maxMessageBytes: types.WORLD_MAX_MESSAGE_BYTES,
-      quatTolerance: messages.WORLD_QUAT_TOLERANCE,
+      quatTolerance: types.WORLD_QUAT_TOLERANCE,
       nidHost: [types.WORLD_NID_HOST_MIN, types.WORLD_NID_HOST_MAX],
       nidGuest: [types.WORLD_NID_GUEST_MIN, types.WORLD_NID_GUEST_MAX],
       stateMagicVer: WORLD_STATE_MAGIC_VER,
@@ -222,19 +236,20 @@ describe('protocol/schema.json', () => {
 
   it('states the same limits', () => {
     const d = schema.$defs;
+    expect(d.WorldRev.maximum).toBe(types.WORLD_MAX_REV);
     expect(d.WorldId.pattern).toBe(types.WORLD_ID_PATTERN.source);
     expect(d.WorldEngine.pattern).toBe(types.WORLD_ENGINE_PATTERN.source);
     expect(d.WorldColor.pattern).toBe(types.WORLD_COLOR_PATTERN.source);
-    expect(d.WorldScalars.propertyNames.pattern).toBe(messages.WORLD_PARAM_KEY_PATTERN.source);
+    expect(d.WorldScalars.propertyNames.pattern).toBe(types.WORLD_PARAM_KEY_PATTERN.source);
     expect(d.WorldScalars.maxProperties).toBe(types.WORLD_MAX_PARAMS);
     expect(d.WorldPosition.items.maximum).toBe(types.WORLD_BOUNDS_M);
-    expect(d.WorldVelocity.items.maximum).toBe(messages.WORLD_MAX_SPEED);
+    expect(d.WorldVelocity.items.maximum).toBe(types.WORLD_MAX_SPEED);
     expect(d.WorldSize).toMatchObject({ minimum: types.WORLD_MIN_SIZE_M, maximum: types.WORLD_MAX_SIZE_M });
-    expect(d.WorldScale).toMatchObject({ minimum: messages.WORLD_MIN_SCALE, maximum: types.WORLD_MAX_SCALE });
+    expect(d.WorldScale).toMatchObject({ minimum: types.WORLD_MIN_SCALE, maximum: types.WORLD_MAX_SCALE });
     expect(d.WorldLabel.properties.text.maxLength).toBe(types.WORLD_MAX_LABEL_CHARS);
     expect(d.WorldTags.maxItems).toBe(types.WORLD_MAX_TAGS);
     expect(d.WorldBody.properties.mass).toMatchObject({
-      minimum: messages.WORLD_MIN_MASS_KG,
+      minimum: types.WORLD_MIN_MASS_KG,
       maximum: types.WORLD_MAX_MASS_KG,
     });
     expect(d.WorldPhysics.properties.gravity.items.maximum).toBe(types.WORLD_MAX_GRAVITY);

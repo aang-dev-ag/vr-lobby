@@ -14,7 +14,13 @@ export const WORLD_CHANNEL = 'world';
 /** Unreliable, unordered data channel carrying binary body-state packets. Opened by the host. */
 export const WORLD_STATE_CHANNEL = 'world-state';
 
+/** A side that holds this many cannot spawn more. */
 export const WORLD_MAX_ENTITIES = 256;
+/**
+ * Both sides may reach the limit at the same moment, so a receiver holds twice as many before it
+ * drops a spawn: dropping it earlier would leave the two sides with different worlds.
+ */
+export const WORLD_MAX_ENTITIES_HELD = 2 * WORLD_MAX_ENTITIES;
 export const WORLD_MAX_MESSAGE_BYTES = 16_384;
 /** Entity ids and tags. */
 export const WORLD_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,47}$/;
@@ -24,12 +30,26 @@ export const WORLD_COLOR_PATTERN = /^#[0-9a-f]{6}$/;
 export const WORLD_BOUNDS_M = 30;
 export const WORLD_MIN_SIZE_M = 0.005;
 export const WORLD_MAX_SIZE_M = 20;
+export const WORLD_MIN_SCALE = 0.01;
 export const WORLD_MAX_SCALE = 20;
 export const WORLD_MAX_LABEL_CHARS = 200;
 export const WORLD_MAX_TAGS = 8;
+export const WORLD_MIN_MASS_KG = 0.001;
 export const WORLD_MAX_MASS_KG = 10_000;
+/** Per axis, for `linvel` (m/s) and `angvel` (rad/s). */
+export const WORLD_MAX_SPEED = 300;
 export const WORLD_MAX_GRAVITY = 100;
+/** Entries in `PhysicsConfig.params` and `WorldEvent.data`. */
 export const WORLD_MAX_PARAMS = 16;
+export const WORLD_MAX_PARAM_CHARS = 200;
+export const WORLD_PARAM_KEY_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,47}$/;
+export const WORLD_MAX_ENGINES = 32;
+/** How far from length 1 a quaternion may be; anything closer is normalised. */
+export const WORLD_QUAT_TOLERANCE = 0.1;
+/** Highest `rev` and ownership `seq`. */
+export const WORLD_MAX_REV = 0xffffffff;
+/** Removed ids each side remembers, to ignore an older spawn that arrives late. */
+export const WORLD_MAX_TOMBSTONES = 512;
 /** Body states are streamed at most this often by the peer that simulates them. */
 export const WORLD_STATE_HZ = 30;
 
@@ -68,7 +88,11 @@ export interface WorldMaterial {
 
 export type BodyType = 'dynamic' | 'fixed' | 'kinematic';
 
-/** Presence of `body` puts the entity into the physics world; its collider is its `shape`. */
+/**
+ * Presence of `body` puts the entity into the physics world; its collider is its `shape`. Local
+ * callers cannot make a body without a shape, but one side removing the shape while the other adds
+ * a body does: such a body is stored, and is not simulated until the entity has a shape again.
+ */
 export interface WorldBody {
   type: BodyType;
   /** kg, dynamic bodies only. Default 1. */
@@ -121,6 +145,7 @@ export interface WorldEntity {
 export interface EntitySpec {
   /** Optional; the store generates one (`<kind>-<n>`) when absent. */
   id?: string;
+  /** Default `[0, 1, 0]`. */
   pos?: Vec3Tuple;
   rot?: QuatTuple;
   scale?: number;
@@ -132,7 +157,10 @@ export interface EntitySpec {
   tags?: string[];
 }
 
-/** A change to an entity. `null` removes an optional component; an absent key leaves it alone. */
+/**
+ * A change to an entity. Each key replaces that component whole; `null` removes an optional one;
+ * an absent key leaves it alone.
+ */
 export interface EntityPatch {
   pos?: Vec3Tuple;
   rot?: QuatTuple;
@@ -176,17 +204,27 @@ export interface WorldEvent {
   data?: Record<string, number | string | boolean>;
 }
 
-/** Everything on the reliable `world` channel. */
+/**
+ * Everything on the reliable `world` channel.
+ *
+ * `rev` is a Lamport clock over all changes in the room. A change is stamped `(rev, peer_id of the
+ * side that made it)`; the higher `rev` wins and on a tie the lower `peer_id`, per entity and per
+ * patch key, so both sides end up the same whatever crossed on the wire. Rules: protocol/world.md §5.
+ *
+ * `nid` in a message about an entity says which one is meant when an id has been used again.
+ */
 export type WorldMessage =
   | { type: 'world_hello'; v: number; peer_id: number; engines: string[]; entities: number }
-  /** Drop every entity and set the physics; the sender's `world_spawn`s follow. */
-  | { type: 'world_reset'; physics: PhysicsConfig }
-  | { type: 'world_spawn'; entity: WorldEntity }
-  | { type: 'world_update'; id: string; patch: EntityPatch }
-  | { type: 'world_remove'; id: string }
-  | { type: 'world_physics'; physics: PhysicsConfig }
+  /** After the hellos, from the side whose world stays: replace yours with the `entities` spawns that follow. */
+  | { type: 'world_join'; rev: number; physics: PhysicsConfig; entities: number }
+  /** A player cleared the world: remove every entity spawned before this. Physics stay. */
+  | { type: 'world_reset'; rev: number }
+  | { type: 'world_spawn'; rev: number; entity: WorldEntity }
+  | { type: 'world_update'; rev: number; id: string; nid: number; patch: EntityPatch }
+  | { type: 'world_remove'; rev: number; id: string }
+  | { type: 'world_physics'; rev: number; physics: PhysicsConfig }
   /** `peer_id` now simulates `id`. Higher `seq` wins; on a tie the lower `peer_id` does. */
-  | { type: 'world_own'; id: string; peer_id: number; seq: number }
+  | { type: 'world_own'; id: string; nid: number; peer_id: number; seq: number }
   | { type: 'world_event'; event: WorldEvent };
 
 /** One body in a `world-state` packet. */
@@ -215,6 +253,7 @@ export class WorldError extends Error {
   }
 }
 
+/** `update` carries only the keys that took effect; a change that lost to a newer one is not reported. */
 export type WorldChange =
   | { kind: 'spawn'; entity: WorldEntity; remote: boolean }
   | { kind: 'update'; entity: WorldEntity; patch: EntityPatch; remote: boolean }
@@ -247,7 +286,7 @@ export interface WorldStore {
   setPhysics(physics: PhysicsConfig): void;
   /** Take over simulating `id` (a grab, or a moving body of ours hit it). False if unknown. */
   claim(id: string): boolean;
-  /** Report something that happened; `forward` also sends it to the peer. */
+  /** Report something that happened; `forward` also sends it to the peer. Throws `WorldError`. */
   emit(event: WorldEvent, forward?: boolean): void;
   /**
    * The simulation moved a body: store the pose without telling the peer on the reliable
@@ -259,6 +298,7 @@ export interface WorldStore {
 
   /** The `world` channel opened: say hello and, if this side holds the world, send it. */
   peerOpened(): void;
+  /** The channel closed: this side takes over everything the peer owned. */
   peerClosed(): void;
   /** Anything received on the `world` channel, already JSON-parsed. Invalid input is dropped. */
   handleMessage(message: unknown): void;
