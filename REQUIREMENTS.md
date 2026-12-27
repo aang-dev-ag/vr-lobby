@@ -73,7 +73,7 @@ Create a **multiplayer VR environment / pre-game lobby** inspired by the calm, l
   - **Sequence numbers on updates** before the feature is published, so that changes that cross are settled the same way on both sides.
   - **Everything documented.**
   - Speech input, screenshots, assets and rule sets were asked for by the project owner on 2026-12-27, after the first version. None of the agent world has been checked on a headset or with an AI agent yet.
-- **Guardrails:** opt-in per player, and the page contacts nothing on the PC before that; only data goes to the friend's client, never code; an agent's scripts run only in its own player's page, in a sandbox without network or storage; everything received is validated against hard limits; the friend does not hear what is said to an agent, and a screenshot never shows a shared screen; the v1 protocol stays frozen and a client without the feature is unaffected.
+- **Guardrails:** opt-in per player, and the page contacts nothing on the PC before that; only data goes to the friend's client, never code; an agent's scripts run only in its own player's page, in a sandbox without network or storage; everything received is validated against hard limits; what is said to an agent stays in the room's voice chat, so the friend hears it unless the player is muted (changed 2026-12-27 at the player's request; before, it was cut from the friend); a screenshot never shows a shared screen; the v1 protocol stays frozen and a client without the feature is unaffected.
 - Design and state: [docs/AGENT-WORLD.md](docs/AGENT-WORLD.md); use: [docs/AGENT-WORLD-GUIDE.md](docs/AGENT-WORLD-GUIDE.md).
 
 ---

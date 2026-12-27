@@ -1921,7 +1921,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     openMic: openTalkMic,
     record: async (track) => recordClip(track, await voiceEngine.ensureContext()),
-    onHold: applyVoice,
     context: () => {
       const id = pointedAt(performance.now());
       const head = localHeadInRoom();
@@ -1955,7 +1954,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function talkText(state: TalkState): string {
     switch (state) {
       case 'idle':
-        return 'Your friend does not hear what you say to your agent.';
+        return 'Your friend hears what you say to your agent too.';
       case 'starting':
         return 'Starting the microphone…';
       case 'listening':
@@ -1988,7 +1987,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       panelUnread: aiPanelNews.unread,
     };
     if (!aiOn) return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Off: turn your agent on on the page' };
-    if (agentTalk.holding) return { ...rest, talkLabel: 'Stop and send', talkStatus: 'Listening… your friend does not hear you' };
+    if (agentTalk.holding) return { ...rest, talkLabel: 'Stop and send', talkStatus: 'Listening… press again to send' };
     if (agentTalk.state === 'waiting') return { ...rest, talkLabel: 'Talk to agent', talkStatus: talkText('waiting') };
     return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Press, speak, then press again' };
   }
@@ -2404,9 +2403,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return servers;
   }
 
-  /** Our voice is being sent: not muted by the player, paused for a game, or meant for the agent. */
+  /** Our voice is being sent: not muted by the player, nor paused for a game. Talking to the agent leaves it on. */
   function voiceOn(): boolean {
-    return !micMuted && !gameVoice.paused && !agentTalk.holding;
+    return !micMuted && !gameVoice.paused;
   }
 
   function sendVoiceState(): void {

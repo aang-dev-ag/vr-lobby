@@ -22,11 +22,6 @@ export interface AgentTalkOptions<Context> {
   /** The page's microphone, asked for if there is none yet. Rejects in words for the player. */
   openMic: () => Promise<MediaStreamTrack>;
   record: (track: MediaStreamTrack) => Promise<ClipRecorder>;
-  /**
-   * `holding` has changed: brings the outgoing voice in line with it. The player's own mute setting
-   * is never touched, so there is nothing to put back but this one flag.
-   */
-  onHold: () => void;
   /** What "this" means: read when the player starts to speak. */
   context: () => Context;
   /** False when the bridge has gone meanwhile. */
@@ -40,8 +35,8 @@ export const TRANSCRIPT_TIMEOUT_MS = 90_000;
 const words = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /**
- * Push-to-talk to the player's own agent. While a control is held, the microphone goes to a recording
- * and not to the friend; letting go sends the recording to the bridge. Knows nothing of buttons,
+ * Push-to-talk to the player's own agent. While a control is held, the microphone is recorded, and
+ * the friend goes on hearing the player; letting go sends the recording to the bridge. Knows nothing of buttons,
  * audio nodes or the network, and does nothing at all until the first press.
  */
 export class AgentTalk<Context> {
@@ -59,7 +54,7 @@ export class AgentTalk<Context> {
 
   constructor(private readonly opts: AgentTalkOptions<Context>) {}
 
-  /** The player's voice belongs to the agent now, and must not reach the friend. */
+  /** A control is held: the player is speaking to the agent, or is about to. */
   get holding(): boolean {
     return this.holder !== null;
   }
@@ -80,7 +75,6 @@ export class AgentTalk<Context> {
 
     const hold = ++this.hold;
     this.holder = source;
-    this.opts.onHold();
     this.report();
     let recorder: ClipRecorder;
     try {
@@ -122,7 +116,6 @@ export class AgentTalk<Context> {
 
   private async finish(note?: TalkNote): Promise<void> {
     const { recorder, context } = this;
-    // The friend hears the player again at once, whatever becomes of the recording.
     this.letGo();
     if (!recorder) return this.report({ kind: 'hint', text: 'Hold it a moment longer, and speak once it is listening.' });
     this.waiting++;
@@ -191,7 +184,6 @@ export class AgentTalk<Context> {
     this.holder = null;
     this.recorder = null;
     this.context = null;
-    this.opts.onHold();
   }
 
   private report(note?: TalkNote): void {

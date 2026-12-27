@@ -95,7 +95,7 @@ function scriptTap(ctx: AudioContext, onSamples: (samples: Float32Array) => void
 
 /**
  * Records the microphone the page already has. It listens to a clone of the track: the clone has its
- * own `enabled`, so the player's voice can be cut from the friend, and muted, while this one hears it.
+ * own `enabled`, so a player who has muted themselves for the friend is still heard by this one.
  * No second `getUserMedia`, which would start another echo canceller on the Steam Frame.
  */
 export async function recordClip(track: MediaStreamTrack, ctx: AudioContext): Promise<ClipRecorder> {
