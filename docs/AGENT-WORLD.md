@@ -250,3 +250,82 @@ stays light and the audio never leaves the PC. While it is held, the audio does 
   configuration.
 - **Fast rules.** Whether games need rule sets in the page before assets is not known until somebody has
   played one.
+
+## 11. Phases 3–5: decisions for the build
+
+*Written 2026-12-27 before building; this section is the contract for that work and will be folded into the
+sections above once it is built. World v1 has not been deployed, so it is extended in place.*
+
+### Screenshots (`lobby_screenshot`)
+
+- Page op `screenshot { view?: "player" | "overview" | "top", width?: 256..1024 }` → `{ mime: "image/jpeg",
+  data_b64, width, height }`. `player` is what the agent's player sees, `overview` looks at the play area from
+  behind and above the seats, `top` looks straight down. Default `player`, 768 wide.
+- **Shared screens are never in it.** A screenshot goes to an AI agent, and a shared screen is the other
+  player's window. The screens are drawn as blank panels for the capture, video or not.
+- Works in flat mode and during a VR session, without a visible hitch.
+- MCP returns it as image content; plain HTTP as the JSON above.
+
+### Speech (push-to-talk)
+
+- Held control: `#btn-ai-talk` and the `V` key in flat mode (not while typing), a face button held on either
+  controller in VR, and a wrist-menu item to start and stop for tracked hands.
+- While held, the player's voice does not go to the friend, and the page records the microphone as 16 kHz mono
+  PCM16 WAV, at most 30 s.
+- Page → bridge `{ event: "speech", audio_b64, peer_id, at_ms, pointing_at?, head? }`. The bridge transcribes
+  and queues the text as a player request with `spoken: true`, and answers the page with
+  `{ event: "transcript", text }` or `{ event: "transcript", error }`, which the page shows.
+- **Transcription is pluggable and local by default.** `--stt-cmd "<command with {file}>"` runs a program that
+  prints the transcript (whisper.cpp's CLI, for one); `--stt-url <address>` posts the WAV as multipart `file`
+  to a server that answers `{ "text": … }` (whisper.cpp's server, or any OpenAI-compatible
+  `/v1/audio/transcriptions`). With neither, the page says that speech is not set up and how to. Audio is
+  never written anywhere but a temporary file that is deleted after use.
+
+### Assets
+
+- Three kinds: models (`model/gltf-binary`, self-contained GLB only), images (`image/png`, `image/jpeg`,
+  `image/webp`) and sounds (`audio/mpeg`, `audio/ogg`, `audio/wav`). An asset is named by the lower-case hex
+  SHA-256 of its bytes. At most 4 MiB each, 64 per room, 48 MiB together.
+- New entity components: `model: { asset, scale?, offset? }` (drawn in place of `shape`, which stays the
+  collider), `material.texture: <asset>`, and `sound: { asset, volume?, loop?, autoplay?, ref_distance? }`
+  played at the entity's position. `model` and `sound` are stamped like the other components.
+- Events `play` and `stop` with `id`, forwarded, start and stop an entity's sound on both sides.
+- **Transfer.** A side that meets a hash it does not have asks with `world_asset_need { hash }` on `world`.
+  The other answers `world_asset_meta { hash, size, mime }` and sends the bytes on a third data channel,
+  `world-assets` (reliable, binary, chunks of at most 16 KiB with the hash and offset in front), or
+  `world_asset_none { hash }`. The receiver checks size, type and hash before using anything. Until an asset
+  is there the entity shows its `shape`.
+- **Cache.** IndexedDB, by hash, least recently used out first; it survives reloads and live updates.
+- **Data, not code.** A GLB may not refer to anything outside itself; extensions that need a decoder (Draco,
+  meshopt, KTX2) are refused; at most 200 000 triangles and 16 textures, textures above 2048 px are scaled
+  down. Nothing in an asset is executed.
+- Agent side: `world_upload_asset { path }` (a file the bridge can read) or `{ data_b64, mime }` returns the
+  hash; `world_assets` lists what the room holds. Plain HTTP: `POST /api/asset` with the bytes as the body.
+  Page ops `asset_put { mime, data_b64 }` and `asset_list`.
+
+### Rule sets
+
+A rule set reacts to events within a frame, where an agent would take seconds. **It runs only on the page of
+the player whose agent loaded it**, acts through the same store calls the agent uses, and the friend sees
+only the results. When that player leaves, the rules stop. The player can see and stop every rule set in the
+AI Agent drawer (`#ai-rules`).
+
+- Page ops and MCP tools `rules_load { name, rules?, script?, vars? }`, `rules_unload { name }`, `rules_list`
+  (name, kind, state, vars, recent log). Loading a name again replaces it. At most 8 sets.
+- **Table rules** (`rules`, at most 64): `{ when, if?, do }`.
+  - `when`: `{ event, id?, tag?, other?, other_tag?, peer_id? }` for `contact`, `enter`, `leave`, `grab`,
+    `release` or a custom name; `{ event: "start" }`; `{ event: "timer", every_s }`.
+  - `if`: comparisons on variables (`{ var, op, value }`, all must hold).
+  - `do`, in order: `set`/`add` a variable; `update`, `spawn`, `remove` an entity; `reset` an entity to the
+    pose it had when the set was loaded; `physics`; `say`; `emit` an event; `play`/`stop` a sound. Strings
+    may contain `{name}` for a variable and `{id}`, `{other}` for the event's entities.
+- **Scripts** (`script`, at most 64 KiB of JavaScript) get a `world` object: `on(event, fn)` including
+  `tick`, `spawn`, `update`, `remove`, `get`, `entities`, `setPose` (drives a kinematic body through the
+  body-state stream, for custom motion and physics), `setPhysics`, `players`, `say`, `emit`, `vars`, `log`.
+  Custom physics is a script moving kinematic bodies under engine `none`; there is no separate
+  `script:<name>` engine.
+- **Sandbox.** A script runs in a worker inside a sandboxed frame with its own content security policy: no
+  network, no storage, no DOM, no access to the page. It can only send the calls above, which are validated
+  and rate-limited (200 a second per set) like an agent's. A script that does not answer for 2 s is stopped.
+- Rule sets and their variables are carried through a live update. They are lost on a reload; the agent loads
+  them again.
