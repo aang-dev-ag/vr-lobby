@@ -1,7 +1,7 @@
 FROM ubuntu:24.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential ca-certificates curl clang libclang-dev pkg-config \
+        build-essential ca-certificates curl git clang libclang-dev pkg-config \
         glslang-tools libvulkan-dev \
         libxcb1-dev libxcb-composite0-dev libxcb-dri3-dev \
         libpipewire-0.3-dev libopus-dev libopenal-dev \

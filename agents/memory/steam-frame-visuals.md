@@ -25,13 +25,20 @@ Already at maximum, nothing to gain: three.js requests full fixed foveation by d
 **Not yet verified on a Frame:** the GPU name Chromium reports there, frame rate at 1728, comfort.
 If it misses 72 fps, lower `eyeWidthPx` first (1440 at the least).
 
-## Native renderer (M2), not written yet
+## Native renderer (M2, `frame/crates/xr-app`)
 
-- Vulkan through `XR_KHR_vulkan_enable2`; OpenGL goes through Zink.
-- Eye-tracked foveation: `XR_FB_foveation*` with `XR_META_foveation_eye_tracked`.
-- Submit depth (`XR_KHR_composition_layer_depth`) for reprojection.
-- Shared screens go on Quad/Cylinder compositor layers, not into the eye buffer, so text stays sharp.
-- Draw both eyes in one multiview pass with 4x MSAA resolved in tile memory; do not store the MSAA image.
-- Bake skies the same way as the web client. The GLSL is in `web/src/scene/backdrops.ts`.
+Implemented and smoke-tested on a live Steam Frame on 2026-12-27 (synthetic pose, not human-worn):
 
-The last two are design advice, not measured here.
+- Vulkan 1.2 via `XR_KHR_vulkan_enable2` (`Turnip Adreno (TM) 750`, `dmabuf_import=true`).
+- Recommended stereo swapchain `1728×1728`, multiview (`array_size = 2`) with 4× MSAA transient color
+  and depth resolved in tile memory via `RenderPassCreateInfo2` (`STORE_OP_DONT_CARE` on MSAA images).
+- Submits `CompositionLayerDepthInfoKHR` for reprojection.
+- Runtime reports `hand_tracking=true`, `eye_gaze=true`, `local_floor=true`, `cylinder_layer=true`,
+  and `foveation_eye_tracked=true`; foveation profile creation succeeds (eye-tracked binding not yet
+  verified human-worn).
+- Skies: `void` draws live; the 7 noise-heavy skies bake once into a `1024×1024` `RGBA8_SRGB` cubemap.
+- Remote video: background `iris` `/dev/video-dec0` DMA-BUF import (`StorageBuffer` → `nv12_to_rgba.comp`
+  into `R8G8B8A8_UNORM` OpenXR Quad/Cylinder underlay swapchain with explicit `UNDEFINED → GENERAL →
+  SHADER_READ_ONLY_OPTIMAL` barriers) + alpha=0 depth-writing punch-through quad.
+- Measured on hardware (2026-12-27, synthetic pose): `void` 120 frames @ `71.8–72.4 fps`; baked
+  `nebula` 30 frames @ `74.7 fps`. Live incoming Quad video and human-worn visual check are pending.

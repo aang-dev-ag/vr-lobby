@@ -1,0 +1,16 @@
+[package]
+name = "vr-lobby-proto"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Shared wire protocol v1 and daemon-to-XR IPC for vr-lobby on Steam Frame"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, optional = true }
+
+[features]
+default = []
+async-ipc = ["dep:tokio"]

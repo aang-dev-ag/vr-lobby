@@ -1,0 +1,19 @@
+[package]
+name = "vr-lobby-net"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Persisted tailcat-rs signaling, RFC 5389 STUN, and str0m direct P2P WebRTC for vr-lobby"
+
+[dependencies]
+anyhow.workspace = true
+hex = "0.4"
+if-addrs = "0.15"
+log.workspace = true
+rand = "0.8"
+serde.workspace = true
+serde_json.workspace = true
+str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
+tailcat = { git = "https://github.com/spullara/tailcat-rs.git", rev = "4a443675afd98bb12e7ca7ad7381c983245a5af3" }
+tokio.workspace = true
+vr-lobby-proto = { path = "../proto" }

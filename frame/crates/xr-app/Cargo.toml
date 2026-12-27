@@ -1,0 +1,23 @@
+[package]
+name = "vr-lobby-xr"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Native OpenXR + Vulkan Steam Frame lobby client with multiview MSAA, baked skies, hand tracking, and zero-copy iris quad screen layer"
+
+[[bin]]
+name = "vr-lobby-xr"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+ash.workspace = true
+clap.workspace = true
+env_logger.workspace = true
+glam.workspace = true
+libc.workspace = true
+log.workspace = true
+openxr = "0.23"
+vr-lobby-avatar = { path = "../avatar" }
+vr-lobby-capture = { path = "../capture" }
+vr-lobby-proto = { path = "../proto" }
