@@ -11,7 +11,8 @@ screen and it stops by itself afterwards, so nothing runs between sessions. Only
 ## One-time setup (recommended)
 
 1. On the lobby page open **Desktop Control** and click **Download helper (one-time setup)**.
-2. Run the downloaded `vr-lobby-helper-setup.cmd` once. Windows may warn that the file is from
+2. Run the downloaded `vr-lobby-helper-setup-v<version>.cmd` once (the highest number, if you have
+   several; the page always offers the newest and refuses an outdated copy). Windows may warn that the file is from
    the internet and unsigned ("More info" → "Run anyway").
 3. **Share Steam Window** and click on your screen.
 

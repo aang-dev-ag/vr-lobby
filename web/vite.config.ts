@@ -67,8 +67,12 @@ function buildHelperInstallerSource(agentDir: URL): string {
     .filter((line) => !line.startsWith('#'))
     .join('\n')
     .replace('__VRL_AGENT_B64__', agent.toString('base64'));
+  const version = /^\$ProtocolVersion = (\d+)\r?$/m.exec(agent.toString('utf8'))?.[1];
+  if (!version) throw new Error('desktop-agent.ps1 is missing its $ProtocolVersion');
   const header = [
     '@echo off',
+    // Read by the page before it offers the file: installerVersion() in src/screen/desktopAgent.ts.
+    `rem vr-lobby helper version ${version}`,
     'setlocal',
     'title vr-lobby helper setup',
     'set "VRL_SELF=%~f0"',

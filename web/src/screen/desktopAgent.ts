@@ -353,6 +353,19 @@ export class DesktopAgentClient {
 
 export const HELPER_INSTALLER_FILE = 'vr-lobby-helper-setup.cmd';
 
+/** The helper version inside a setup file, from the line vite.config.ts writes; 0 when it has none. */
+export function installerVersion(installer: string): number {
+  return Number(/^rem vr-lobby helper version (\d{1,6})\r?$/m.exec(installer)?.[1] ?? 0);
+}
+
+/**
+ * The name a setup is saved under. It carries the version because browsers add "(1)" to a repeated
+ * name, which leaves the plain name on the oldest file in the downloads folder.
+ */
+export function installerDownloadName(version: number): string {
+  return `vr-lobby-helper-setup-v${version}.cmd`;
+}
+
 /** Link type the one-time setup registers; opening it starts the installed helper. */
 export const HELPER_LAUNCH_URL = 'vrlobby-helper://start';
 

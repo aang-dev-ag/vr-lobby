@@ -66,7 +66,10 @@ import {
 } from './games/library.ts';
 import {
   DEFAULT_AGENT_URL,
+  AGENT_LATEST_VERSION,
   HELPER_INSTALLER_FILE,
+  installerDownloadName,
+  installerVersion,
   DesktopAgentClient,
   describeCaptureTarget,
   helperSharePlan,
@@ -1812,23 +1815,32 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     };
   }
 
-  /** Downloads the helper setup. Running it installs the helper, or replaces an older one. */
+  /**
+   * Downloads the newest helper setup. Running it installs the helper, or replaces an older one.
+   * A copy older than this page expects (a cache just after a release) is refused, not offered.
+   */
   async function downloadHelper(): Promise<boolean> {
     try {
-      const res = await fetch(`./${HELPER_INSTALLER_FILE}`, { cache: 'no-store' });
+      const res = await fetch(`./${HELPER_INSTALLER_FILE}?t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const file = personaliseInstaller(await res.text(), window.location.origin, window.location.href);
+      const template = await res.text();
+      const version = installerVersion(template);
+      if (version < AGENT_LATEST_VERSION) {
+        throw new Error(`version ${AGENT_LATEST_VERSION} is still being published, try again in a few minutes`);
+      }
+      const fileName = installerDownloadName(version);
+      const file = personaliseInstaller(template, window.location.origin, window.location.href);
       const url = URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' }));
       const a = document.createElement('a');
       a.href = url;
-      a.download = HELPER_INSTALLER_FILE;
+      a.download = fileName;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
       writeStored(HELPER_OPT_IN_KEY, '1');
       refreshControl();
       agentStatus.textContent = agent.shelfOutdated
-        ? `Helper: update downloaded — run ${HELPER_INSTALLER_FILE} to replace the old helper; this page reconnects by itself`
-        : 'Helper: downloaded — run the file once, then share a window';
+        ? `Helper: update downloaded — run ${fileName} to replace the old helper; this page reconnects by itself`
+        : `Helper: downloaded — run ${fileName} once, then share a window`;
       return true;
     } catch (err) {
       agentStatus.textContent = `Helper: download failed (${err instanceof Error ? err.message : String(err)})`;
