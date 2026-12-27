@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clearStoredLobby,
   decodeWasmBytes,
   isPermanentDialError,
+  nextDialRetryDelayMs,
   parseInvite,
   readStoredLobby,
   roleForInvite,
@@ -38,22 +40,46 @@ describe('decodeWasmBytes', () => {
   });
 });
 
-function memoryStorage(): Pick<Storage, 'getItem' | 'setItem'> {
+function memoryStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> {
   const items = new Map<string, string>();
   return {
     getItem: (key) => items.get(key) ?? null,
     setItem: (key, value) => void items.set(key, value),
+    removeItem: (key) => void items.delete(key),
   };
 }
 
 describe('persistent lobby link', () => {
   const lobby = { addr: 'tcABC123', privateKeyJSON: '{"Private":"x","Public":{}}' };
 
-  it('remembers the hosted lobby across page loads', () => {
+  it('remembers and clears the hosted lobby across page loads', () => {
     const storage = memoryStorage();
     expect(readStoredLobby(storage)).toBeNull();
-    writeStoredLobby(lobby, storage);
+    expect(writeStoredLobby(lobby, storage)).toBe(true);
     expect(readStoredLobby(storage)).toEqual(lobby);
+    clearStoredLobby(storage);
+    expect(readStoredLobby(storage)).toBeNull();
+  });
+
+  it('returns false when storage is unavailable or rejects writes', () => {
+    expect(writeStoredLobby(lobby, null)).toBe(false);
+    const throwing = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    expect(writeStoredLobby(lobby, throwing)).toBe(false);
+  });
+
+  it('applies exponential backoff to guest dial retries and throttles hidden tabs', () => {
+    expect(nextDialRetryDelayMs(0, false)).toBe(2000);
+    expect(nextDialRetryDelayMs(1, false)).toBe(4000);
+    expect(nextDialRetryDelayMs(2, false)).toBe(8000);
+    expect(nextDialRetryDelayMs(3, false)).toBe(15_000);
+    expect(nextDialRetryDelayMs(10, false)).toBe(15_000);
+    expect(nextDialRetryDelayMs(0, true)).toBe(30_000);
+    expect(nextDialRetryDelayMs(5, true)).toBe(30_000);
   });
 
   it('ignores corrupt or incomplete saved lobbies', () => {

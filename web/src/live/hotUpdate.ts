@@ -14,6 +14,7 @@ export const BUILD_ID: string = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ 
 export const HANDOFF_CONTRACT = 1;
 
 const HANDOFF_KEY = '__vrLobbyHandoff';
+const HOT_LOADING_KEY = '__vrLobbyHotLoading';
 
 export interface HandoffEnvelope<T> {
   contract: number;
@@ -21,7 +22,35 @@ export interface HandoffEnvelope<T> {
   payload: T;
 }
 
-type HandoffWindow = Window & { [HANDOFF_KEY]?: HandoffEnvelope<unknown> };
+type HandoffWindow = Window & {
+  [HANDOFF_KEY]?: HandoffEnvelope<unknown>;
+  [HOT_LOADING_KEY]?: boolean;
+};
+
+/** Marks a module import as a pre-handoff fetch so the incoming bundle waits for `mountApp(handoff)`. */
+export function setHotLoading(active: boolean): void {
+  if (typeof window === 'undefined') return;
+  (window as HandoffWindow)[HOT_LOADING_KEY] = active;
+}
+
+export function isHotLoading(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean((window as HandoffWindow)[HOT_LOADING_KEY]);
+}
+
+/** Live updates are opt-in via the "Apply Update" button by default; pass `?autoupdate=1` to auto-swap. */
+export function shouldAutoUpdate(search: string): boolean {
+  return new URLSearchParams(search).get('autoupdate') === '1';
+}
+
+/**
+ * Ignores clicks/keypresses inside the HUD or form controls so changing nickname, TURN config,
+ * or clicking toolbar buttons never hijacks the interaction into auto-joining an invite link.
+ */
+export function shouldTriggerAutoJoin(target: { closest?: (selector: string) => unknown } | null): boolean {
+  if (!target || typeof target.closest !== 'function') return true;
+  return !target.closest('input, textarea, select, button, label, a, #hud, #control-dock, .hud-top, #secure-banner');
+}
 
 /** Takes (and clears) the handoff left by the previous build, if it is one this build understands. */
 export function takeHandoff<T>(): T | null {

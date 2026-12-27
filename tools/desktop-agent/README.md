@@ -1,10 +1,12 @@
-# Desktop input agent
+# Desktop input agent (Experimental)
+
+> **Experimental (Windows-only, outside core v1 milestones):** This optional helper sits outside the core M1–M4 milestones.
 
 A web page cannot move your mouse. To let you click and scroll the window or monitor you are
 sharing from inside the lobby, a small helper runs on the **Windows PC whose desktop is being
 shared**. The page sends it pointer events over a WebSocket on `localhost`; it injects them as
 real mouse input with `SendInput`. The helper is installed once and paired with the web page; the page starts it when you share a
-screen and it stops by itself afterwards, so nothing runs between sessions.
+screen and it stops by itself afterwards, so nothing runs between sessions. Only your own screen can be controlled; a friend's screen is view-only.
 
 ## One-time setup (recommended)
 
@@ -13,9 +15,13 @@ screen and it stops by itself afterwards, so nothing runs between sessions.
    the internet and unsigned ("More info" → "Run anyway").
 3. **Share Steam Window** and click on your screen.
 
-From then on, **Share Steam Window** starts the helper by itself. The first time, the browser
-asks **"Open VR Lobby Helper?"** — tick **"Always allow … to open links of this type"** and it
-will not ask again. If you dismiss it, use **Desktop Control → Start helper**.
+From then on, **Share Steam Window** opens the capture picker immediately with zero delay,
+probes in parallel, and launches the helper only after capture begins (never if you cancel the
+picker). Users who never opt in (download/start the helper or enter a manual token) get no
+localhost probes, no LNA prompt, and no `vrlobby-helper://` launch attempt. The first time,
+the browser asks **"Open VR Lobby Helper?"** — tick **"Always allow … to open links of this
+type"** and it will not ask again. If you dismiss it or Chrome blocks the launch after a long
+picker pause, click **Desktop Control → Start helper**.
 
 What the setup does, for the current Windows user only (no administrator rights):
 
@@ -56,7 +62,8 @@ To remove it, run `uninstall.cmd` in `%LOCALAPPDATA%\VRLobbyHelper` and delete t
 run the setup file with the argument `uninstall`, which also deletes the folder.
 If the site moves to a different address, download and run the setup again from the new one.
 
-The installer is assembled by the web build from `setup-template.ps1` and `desktop-agent.ps1`.
+The installer is assembled by `web/vite.config.ts` from `setup-template.ps1` and
+`desktop-agent.ps1` (both served in production builds and `pnpm dev`).
 
 ## Running the script by hand
 
@@ -67,7 +74,8 @@ powershell -ExecutionPolicy Bypass -File tools\desktop-agent\desktop-agent.ps1
 ```
 
 It prints a token. In the lobby page open **Desktop Control → Advanced**, paste the token, then
-**Share Steam Window** as usual.
+**Share Steam Window** as usual — the page connects only while you are actively sharing (not on
+idle page load) and stops when you stop sharing.
 
 | Option | Meaning |
 |---|---|
@@ -86,8 +94,8 @@ It prints a token. In the lobby page open **Desktop Control → Advanced**, past
 
 - **VR:** aim a controller (or a tracked hand) at a shared screen. Trigger or pinch = left click
   (hold to drag), grip = right click, right stick up/down = scroll.
-- **Flatscreen:** click, right-click and scroll directly on a controllable screen. Dragging
-  anywhere else still looks around.
+- **Flatscreen:** click, right-click and scroll directly on a controllable screen. Hovering alone
+  does **not** move your physical Windows mouse (cursor updates send while in VR or while dragging/clicking/scrolling on the screen). Dragging anywhere else still looks around.
 - **Only you** can control your screen. Your friend sees it and can point at it, but their
   clicks are never sent to your PC.
 
@@ -141,9 +149,11 @@ for the shelf: the page says so, and **Update helper** replaces it (see [Updatin
 ## Safety
 
 - Listens on `localhost` only; nothing on your network can reach it.
-- Every connection must present the token and come from an allowed page origin, so other
-  websites open in your browser cannot use it.
-- Releases any held mouse button when the page disconnects or control is revoked.
-- A friend's input is forwarded by your own page, only while you have opted in.
+- The paired `-TrustedOrigin` may connect without a token (note: HTTP `Origin` has no path, so sibling sites on the same `<owner>.github.io` origin share that origin); any other allowed origin must present the token.
+- Releases any held mouse button when the page disconnects or stops sharing.
+- Only your own page talks to the agent; your friend's clicks are never sent to your PC.
+- **Chrome 147+ Local Network Access (LNA):** Connecting `ws://localhost:47800` from HTTPS GitHub Pages triggers a client-side LNA permission prompt in Chrome — approve it on the 2D monitor (it may be hidden in single-window VR view).
+- **Window focus (`SetForegroundWindow`):** Windows restricts background processes from forcing a window to the foreground; if the shared window is occluded behind Chrome, clicks may fail to focus it — keep the shared window visible/unoccluded (or share the monitor).
+- **Unsigned `.cmd` / VBScript caveat:** The setup `.cmd` embeds base64 PowerShell and writes a `start-helper.vbs` launcher (`wscript.exe` → hidden PowerShell), which can trigger SmartScreen/Defender heuristics on download; note that VBScript/`wscript.exe` is also deprecated on Windows 11.
 - Windows does not let a normal process send input to an elevated (administrator) window. To
   control one, run the agent from an elevated PowerShell.

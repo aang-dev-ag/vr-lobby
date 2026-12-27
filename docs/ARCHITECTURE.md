@@ -10,7 +10,10 @@
 - **Clients (two thin clients sharing protocol & assets):**
   - **Windows (Valve Index):** Static **TypeScript + Vite + Three.js** WebGL2/WebXR app hosted on GitHub Pages (Chrome/Edge `147+`, SteamVR as active OpenXR runtime). Also includes a flatscreen 3D preview mode for fast desktop/Mac testing and Frame Chromium 157+ smoke tests.
   - **Valve Steam Frame:** Native Linux ARM64 **Rust** app (`aarch64-unknown-linux-gnu`, OpenXR + Vulkan) installed under `/home/steamos/Applications/vr-lobby/` (no root).
-- **Environment:** Minimalist Steam Frame–inspired calm skybox void, 2 `SpatialTemplate` seat anchors (`Co-Watch` side-by-side / `Conversational` arc), and crisp floating shared Steam screens.
+- **Environment:** Minimalist Steam Frame–inspired calm skybox void, 2 `SpatialTemplate` seat anchors (`Co-Watch` side-by-side / `Conversational` arc; ring-free look), fixed per-seat floating shared Steam screens (host left, guest right), thumbstick locomotion (`±8 m` arena) + snap turn, and `~0.5 s` thumbstick-hold height/seat recalibration.
+- **Signaling:** Permanent shared lobby link via persisted `tailcat` key (`localStorage` on web; `~/.config/vr-lobby/` on Steam Frame) with exponential-backoff guest dialing and auto-reconnect.
+- **Live updates (`web/`):** `version.json` polling with an opt-in **Apply Update** button by default (`?autoupdate=1` for auto-swap), fetching/validating the incoming module before detaching `RTCPeerConnection`/`XRSession`.
+- **Experimental Windows helper (`tools/desktop-agent/`, outside core v1 milestones):** Optional localhost-only PowerShell input agent for clicking/scrolling your own shared screen (friend screens are view-only).
 - **Content Sharing (v1):** Video-only sharing of each user's **Steam window** (no window audio capture in v1).
 - **Voice Chat (v1):** Low-latency spatialized HRTF voice (`48 kHz` mono Opus) with **PipeWire per-game native voice-chat detection** on Steam Frame that disables lobby voice whenever a launched game activates the mic.
 - **Avatars (v1):** Abstracted, pluggable **Avatar subsystem** with an ultra-minimal, reusable PoC backend so appearance/animation can be tuned later without touching networking or XR code.
@@ -37,11 +40,16 @@ vr-lobby/
 ├── protocol/                  # Versioned wire spec + test vectors (shared by web & frame)
 ├── web/                       # Static TypeScript + Vite + Three.js WebGL2/WebXR client (GH Pages)
 │   └── src/
-│       ├── net/               # tailcat WASM signaling + RTCPeerConnection + TURN config
-│       ├── avatar/            # FaceDriver (@met4citizen/headaudio) + AvatarRenderer (minimal PoC)
-│       ├── screen/            # getDisplayMedia() video-only + XRQuadLayer/XRCylinderLayer punch-through
+│       ├── net/               # tailcat WASM signaling (persisted key, backoff) + RTCPeerConnection + TURN config
+│       ├── avatar/            # FaceDriver (@met4citizen/headaudio) + AvatarRenderer (minimal PoC + hands)
+│       ├── xr/                # WebXR hand tracking / wire encoding / HandVisual (hands.ts) + unified wrist menu (wristMenu.ts)
+│       ├── screen/            # getDisplayMedia() video-only + XRQuadLayer/fallback + desktopAgent.ts (experimental)
+│       ├── games/             # Optional Game Shelf cartridges/console/TV backed by the experimental helper (gameDesk.ts, library.ts)
+│       ├── live/              # version.json poll + opt-in fetch-before-teardown live update (hotUpdate.ts)
 │       ├── audio/             # WebAudio PannerNode HRTF + Opus track management
-│       └── scene/             # Minimalist skybox, 2 seats, flatscreen dev mode
+│       └── scene/             # Procedural sky backdrops (backdrops.ts), 2 seats, locomotion, recalibration, flatscreen dev mode
+├── tools/
+│   └── desktop-agent/         # Experimental (Windows-only, outside core v1 milestones): desktop-agent.ps1 + setup-template.ps1 (assembled into vr-lobby-helper-setup.cmd by web/vite.config.ts and checked by CI)
 └── frame/                     # Rust workspace (aarch64-unknown-linux-gnu, glibc 2.39 baseline)
     └── crates/
         ├── proto/             # Shared binary pose/face packets + JSON/CBOR control messages
@@ -80,13 +88,14 @@ To keep avatar style and animation completely tunable later without touching net
 2. **`AvatarTransport` (canonical wire format + smoothing):**
    - Dedicated unreliable/unordered WebRTC `RTCDataChannel` (`ordered: false, maxRetransmits: 0`) @ `30 Hz`.
    - Includes a **`peer_id` byte** so v1 (2 peers) does not hardcode away future multi-peer lobbies.
-   - **Pose packet (`19 B` payload):** `seq (u16)` + `media_ts_ms (u32)` + `delta_pos (3×i16 mm)` + `delta_rot (4 B smallest-three quat)` + `eye_gaze (2×i8)` + `blink_flags (u8)`.
-   - **Face packet (`52 B` payload):** canonical ARKit-52 `uint8` weights + `has_sender_face` flag (if absent, receiver runs a lightweight local DSP fallback from decoded voice audio).
-   - Receiver applies a **~60 ms jitter buffer** with LERP/SLERP interpolation and ≤120 ms velocity-damped dead reckoning.
+   - **Pose packet (`22 B` header+pose):** `magic_ver (0xA1)` + `peer_id` + `flags` (`has_face=0x01`, `has_eye_gaze=0x02`, `speaking=0x04`, `has_hands=0x08`) + `seq (u16)` + `media_ts_ms (u32)` + `delta_pos_mm (3×i16)` + `delta_rot_s3 (u32 smallest-three)` + `eye_gaze (2×i8)` + `blink_flags (u8)`. `delta_pos_mm` / `delta_rot_s3` carry the **unclamped true head pose in the seat's frame** (`world = seat ∘ delta`, `±8 m` locomotion arena).
+   - **Face block (optional, `52 B`):** canonical ARKit-52 `uint8` weights (`74 B` total pose+face). If absent, receiver runs a lightweight local DSP fallback from decoded voice audio.
+   - **Hands block (optional, `+1..165 B`, max `239 B` packet):** `hand_flags (u8)` + per present hand wrist pose (`10 B`) + optional `24 × [i8; 3]` wrist-local finger joints in `2 mm` units (`72 B`). Controllers omit joints and render a proxy mitt.
+   - Receiver applies a **~60 ms jitter buffer** with LERP/SLERP interpolation (reusing scratch buffers for finger joints) and ≤120 ms velocity-damped dead reckoning.
 
 3. **`AvatarRenderer` (state → pixels):**
-   - Inputs: `WorldPose` (seat anchor + clamped local 6DoF delta) + `FaceFrame` + speaking RMS.
-   - **v1 PoC:** Ultra-minimal procedural voxel/primitive head (1–2 draw calls) with hinged jaw, eyes/pupils, optional speaking halo ring, and soft lower fade — cheap and immediately tunable.
+   - Inputs: `WorldPose` (seat anchor + rig/tracked 6DoF delta) + `FaceFrame` + speaking RMS + optional world-space `hands` (`AvatarRendererState.hands`).
+   - **v1 PoC:** Ultra-minimal procedural voxel/primitive head with hinged jaw, eyes/pupils, world-upright nameplate with lit green speaking border (no avatar halo or floor rings), soft lower shoulder fade, and per-hand `HandVisual` skeletons/controller mitts rendered inside the `AvatarRenderer` boundary.
    - **Future swap-ins:** Feathered Spatial Persona bust, translucent glass portal frame, or realistic MPFB2/MetaHuman/VRM `.glb` with 52 morph targets (`DataArrayTexture` in WebGL2 / SSBO compute pass in Vulkan).
 
 ---
@@ -118,8 +127,8 @@ To keep avatar style and animation completely tunable later without touching net
 | Milestone | Goal | Key Deliverables |
 |---|---|---|
 | **M0.5 — Live Frame Capture Check (Done 2026-12-26)** | De-risk Steam UI capture while compositor is awake | **PASS (`DRI3` UBWC):** `AcquireOverlayView` returned error `23`; `XComposite` + `DRI3 v1.2` UBWC → Vulkan NV12 → `iris` H.264 passed (`60/60` @ `30.51 fps`, `0.296 ms` p95 GPU). See [probes/2026-12-26-m05-steam-ui-capture.md](probes/2026-12-26-m05-steam-ui-capture.md). |
-| **M1 — Shared Protocol + Static Web Client (Done 2026-12-26)** | Prove 2-peer P2P, voice, video & avatar abstraction fast | **DONE:** `protocol/` (`README.md`, `schema.json`, `test-vectors.json`), `scripts/build-tailcat-wasm.sh` (pinned `tailcat-rs` `4a443675`, `main.wasm.gz` `245 KB`), and static `web/` app (TypeScript + Vite + Three.js + Vitest, `@met4citizen/headaudio`, `MinimalVoxelBustRenderer`, `XRQuadLayer` underlay + `VideoTexture` fallback, `TailcatSignaling` + `LocalSignaling`). |
-| **M2 — Native Steam Frame Core** | Ship native ARM64 VR hangout + Windows screen viewing | `ubuntu:24.04` ARM64 container build → copy to Frame. `openxrs`/`ash` minimalist skybox, `tailcat-rs` + `str0m`, PipeWire + NEON Opus + OpenAL Soft HRTF, AEC check + per-game voice handoff watcher, minimal `AvatarSubsystem`, `/dev/video22` `iris` HW decode onto OpenXR Quad/Cylinder layer. |
+| **M1 — Shared Protocol + Static Web Client (Done 2026-12-26; stabilized)** | Prove 2-peer P2P, voice, video & avatar abstraction fast | **DONE:** `protocol/` (`README.md`, `schema.json`, `test-vectors.json` including `has_hands` & `rtc_signal`), `scripts/build-tailcat-wasm.sh` (pinned `tailcat-rs` `4a443675`, `main.wasm.gz` `245 KB`), and static `web/` app (TypeScript + Vite + Three.js + Vitest, `@met4citizen/headaudio`, `MinimalVoxelBustRenderer` with hands, `XRQuadLayer`/fallback, permanent `tailcat` link + backoff, locomotion + `~0.5 s` hold recalibration, opt-in live updates). Post-`8e27342` changes await real headset re-verification. |
+| **M2 — Native Steam Frame Core (full parity)** | Ship native ARM64 VR hangout + Windows screen viewing at web parity | `ubuntu:24.04` ARM64 container build → copy to Frame. `openxrs`/`ash` minimalist skybox, **fixed per-seat screens** (host left, guest right), **unclamped seat-local pose** (`seat ∘ delta`), **persisted `tailcat-rs` key** (`~/.config/vr-lobby/`), **thumbstick locomotion + snap turn + `~0.5 s` hold recalibration**, **`XR_EXT_hand_tracking` send + remote hand rendering** (`has_hands`), `str0m`, PipeWire + NEON Opus + OpenAL Soft HRTF, AEC check + per-game voice handoff watcher, minimal `AvatarSubsystem`, `/dev/video22` `iris` HW decode onto OpenXR Quad/Cylinder layer. |
 | **M3 — Native Steam Frame Steam UI Sharing** | Complete bidirectional Steam window sharing | `IVROverlayView_003` (or `DRI3` UBWC fallback) → Vulkan NV12 compute → `/dev/video23` `iris` H.264 CBR encode → WebRTC stream to Windows friend. |
 | **M4 — Polish & Taste Iteration** | Dial in ergonomics, avatars & NAT resilience | Host-minted ephemeral Cloudflare Realtime TURN credentials, tune avatar look/feel via `AvatarRenderer` & `FaceDriver`, refine `voice-handoff.toml` rules, optional AV1/HEVC Windows→Frame upgrade. |
 

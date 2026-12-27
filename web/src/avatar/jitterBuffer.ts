@@ -3,6 +3,7 @@ import {
   AVATAR_FLAG_HAS_EYE_GAZE,
   AVATAR_FLAG_HAS_FACE,
   AVATAR_FLAG_SPEAKING,
+  HAND_JOINTS_BYTES,
   clamp,
   isNewerSeq,
   normalizeQuat,
@@ -19,22 +20,26 @@ export interface SampledHands {
   right: HandPose | null;
 }
 
-function lerpHand(a: HandPose | null, b: HandPose | null, t: number): HandPose | null {
+function lerpHand(
+  a: HandPose | null,
+  b: HandPose | null,
+  t: number,
+  outPose: HandPose,
+  outJoints: Float32Array,
+): HandPose | null {
   if (!a || !b) return t >= 0.5 ? b : a;
-  let joints: Float32Array | null = b.joints ?? a.joints;
   if (a.joints && b.joints) {
-    joints = new Float32Array(a.joints.length);
-    for (let i = 0; i < joints.length; i++) joints[i] = lerp(a.joints[i], b.joints[i], t);
+    const n = Math.min(a.joints.length, b.joints.length, outJoints.length);
+    for (let i = 0; i < n; i++) outJoints[i] = lerp(a.joints[i], b.joints[i], t);
+    outPose.joints = outJoints;
+  } else {
+    outPose.joints = b.joints ?? a.joints;
   }
-  return {
-    wristPos: [
-      lerp(a.wristPos[0], b.wristPos[0], t),
-      lerp(a.wristPos[1], b.wristPos[1], t),
-      lerp(a.wristPos[2], b.wristPos[2], t),
-    ],
-    wristQuat: slerpQuat(a.wristQuat, b.wristQuat, t),
-    joints,
-  };
+  outPose.wristPos[0] = lerp(a.wristPos[0], b.wristPos[0], t);
+  outPose.wristPos[1] = lerp(a.wristPos[1], b.wristPos[1], t);
+  outPose.wristPos[2] = lerp(a.wristPos[2], b.wristPos[2], t);
+  outPose.wristQuat = slerpQuat(a.wristQuat, b.wristQuat, t);
+  return outPose;
 }
 
 export interface PoseSnapshot {
@@ -162,6 +167,14 @@ export class PoseJitterBuffer {
   private snapshots: PoseSnapshot[] = [];
   private lastSeq: number | null = null;
   private droppedOutOfOrder = 0;
+  private readonly interpJoints: Record<'left' | 'right', Float32Array> = {
+    left: new Float32Array(HAND_JOINTS_BYTES),
+    right: new Float32Array(HAND_JOINTS_BYTES),
+  };
+  private readonly interpHands: Record<'left' | 'right', HandPose> = {
+    left: { wristPos: [0, 0, 0], wristQuat: [0, 0, 0, 1], joints: null },
+    right: { wristPos: [0, 0, 0], wristQuat: [0, 0, 0, 1], joints: null },
+  };
 
   constructor(options: PoseJitterBufferOptions = {}) {
     this.playoutDelayMs = options.playoutDelayMs ?? 60;
@@ -303,8 +316,8 @@ export class PoseJitterBuffer {
       rotQuat: slerpQuat(a.rotQuat, b.rotQuat, t),
       face: this.buildFace(a, b, t),
       hands: {
-        left: lerpHand(a.hands.left, b.hands.left, t),
-        right: lerpHand(a.hands.right, b.hands.right, t),
+        left: lerpHand(a.hands.left, b.hands.left, t, this.interpHands.left, this.interpJoints.left),
+        right: lerpHand(a.hands.right, b.hands.right, t, this.interpHands.right, this.interpJoints.right),
       },
       extrapolating: false,
       stale: false,

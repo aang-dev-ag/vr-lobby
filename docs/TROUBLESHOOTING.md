@@ -4,7 +4,9 @@ Practical runbook and best practices captured while bringing up Milestone 1 (`we
 
 ---
 
-## 1. Verified M1 Baseline (`2026-12-26`)
+## 1. Verified Pre-Expansion M1 Baseline (`2026-12-26`, commit `8e27342`)
+
+> **Note:** The live headset metrics below were captured on commit `8e27342` *before* the post-M1 web expansion (`28317d8`..`183a937`) and stabilization pass (unified `seat ∘ rigPose ∘ trackedHead` rig, locomotion, `~0.5 s` hold recalibration, hands, permanent lobby link, opt-in live updates). Re-verify those changes on Windows + headset before starting M2.
 
 Confirmed both **in-headset** and via live **Chrome CDP + SteamVR logs**:
 
@@ -23,7 +25,7 @@ Confirmed both **in-headset** and via live **Chrome CDP + SteamVR logs**:
   - `crbug/933677` sink check: `0.00000` (no `<audio>`) → **`0.40272`** (hidden muted `<audio>` sink)
   - STUN `srflx` gathering: succeeded on UDP via `stun.cloudflare.com:3478` / `stun.l.google.com:19302` with zero ICE errors
   - Windows audio routing: `Steam Streaming Microphone` / `Steam Streaming Speakers`
-- **Automated unit checks:** `7/7` Vitest files (`23/23` tests), `tsc --noEmit`, and `vite build` clean.
+- **Automated unit checks (current HEAD):** `11/11` Vitest files (`80/80` tests), `tsc --noEmit`, and `vite build` clean.
 
 ### Not Yet Verified on Two Physical Machines
 - **Symmetric NAT / CGNAT traversal:** Direct STUN (`host`/`srflx`) will not punch through symmetric NAT; supply ephemeral credentials in the **TURN Config** drawer until M4 automates Cloudflare Realtime TURN.
@@ -57,10 +59,12 @@ Use a short Node script with native `WebSocket` to:
 1. Enable `Runtime.enable`, `Log.enable`, and `Page.enable` **before** reproducing bugs so WebGL warnings, `CONTEXT_LOST_WEBGL`, 404s, and rejected promises are captured immediately.
 2. Dispatch user-gated actions (`#btn-enter-vr`, `#btn-create`, `#btn-join`) via `Runtime.evaluate({ expression: '...', userGesture: true })` so Chrome preserves transient user activation.
 3. Read live app diagnostics from **`window.__vrLobbyDiag()`**:
-   - `inVR`, `xrFramesRendered`, `baseLayerName` (`"XRWebGLLayer"` expected on Chrome 159 + SteamVR)
-   - `xrRigPose` (`position` + `yawRad`), `localAvatarVisible`
-   - `peerState`, `remoteVoicePeak`, `layout`, `role`
+   - `buildId`, `inVR`, `xrFramesRendered`, `baseLayerName` (`"XRWebGLLayer"` expected on Chrome 159 + SteamVR)
+   - `xrRigPose` (`position` + `yawRad`), `seatLocalHead`, `remoteAvatarPosition`, `headWorld`
+   - `localHands`, `remoteHands` (`'skeleton' | 'controller' | 'hidden'` per hand)
+   - `peerState`, `remoteVoicePeak`, `agentState`, `controllable`, `screenPositions`, `layout`, `backdrop`, `wristMenu`, `role`, `gameShelf`, `tools`, `wristMenuTarget`
    - `await window.__vrLobbyDiag().getTelemetry()` (`audioCodec`, `audioTxPackets`, `audioRxPackets`, `audioRxLevel`, `rttMs`, `candidatePair`, video stats)
+   - `applyUpdate()` (manual trigger for live update)
 4. Always exit test VR sessions cleanly (`#btn-enter-vr` click) so the headset isn't left stuck inside a test session.
 
 ### Step 3 — Inspect SteamVR, OpenXR & Chrome Permissions on the Windows PC
@@ -117,7 +121,10 @@ Every issue below occurred during real M1 bring-up on Windows and is fixed in th
 | Second/background tab stuck showing `Enter VR (no XR)` | Chrome returns `isSessionSupported('immersive-vr') === false` while `document.hidden === true`. | Replaced one-shot check with `refreshVRSupport()` re-run on `visibilitychange` (`557daf7`). |
 | Opus packets flow cleanly (`tx/rx > 0`), yet remote voice is **completely silent** | Chromium bug **`crbug/933677`**: `AudioContext.createMediaStreamSource(remoteStream)` outputs `0.00000` unless a `<audio>` element is also pulling the stream. | Created a hidden **muted** `<audio autoplay>` sink inside `SpatialVoiceEngine.attachRemoteTrack()` (`0.00000` → `0.40272`) with `AnalyserNode` peak metering (`8e27342`). |
 | Voice/renegotiation breaks on 2 real machines or after idle Tailcat DERP close | Guest added an audio transceiver before host offer; late mic didn't flip `recvonly`→`sendrecv`; glare wasn't handled; idle Tailcat stream closed after a few minutes and overwrote green WebRTC status. | Host-only initial audio transceiver, late-mic upgrade + renegotiation, Perfect Negotiation glare handling (`guest` polite), `rtc_signal` relay over reliable `"control"` DataChannel, keep green WebRTC status on idle signaling close (`8e27342`). |
-| Centering with Steam Frame puts you **between the two screens** | `this.camera` wasn't parented under a seat-anchored `xrRig`, so `local-floor` placed you at world `(0, eyeY, 0)` right between the screens at `z = -0.35`. | Parented `this.camera` under `xrRig` (`y = 0`, Seat 0 `[-0.62, 0, 1.95], yaw -0.14` / Seat 1 `[+0.62, 0, 1.95], yaw +0.14` in `Co-Watch`), kept `getHeadPose()` rig-local and `getListenerPose()` world-space, cleared `SpatialTemplate` on VR entry/exit and `xrRefSpace` `'reset'`, and hid `localAvatar` in VR (`8e27342`). |
+| Centering with Steam Frame puts you **between the two screens** | `this.camera` wasn't parented under a seat-anchored `xrRig`, and later the rig didn't subtract the player's physical play-space offset. | Unified `seat ∘ rigPose ∘ trackedHead` transform (`recenterRig()` inverts both horizontal offset and eye height to `1.5 m`, so `xrRig.y = 1.5 - headY`), sent verbatim on the wire (`8e27342`, `28317d8`, `~0.5 s` hold recalibration in stabilization pass). |
+| Need to rotate a permanent lobby link | Creator's `tailcat-rs` `privateKeyJSON` is persisted in `localStorage` (`vr-lobby.lobby`). | Click **Reset Link** in the HUD (or clear `vr-lobby.lobby` in browser site data) and press **Create Lobby** again. |
+| Running page stays on old build after deploy | Live updates default to opt-in to avoid unexpected mid-session context swaps. | Click **Apply Update** when it appears, or open with `?autoupdate=1` to opt into automatic fetch-before-teardown swapping. |
+| Experimental `tools/desktop-agent` won't connect or clicks miss | Chrome 147+ Local Network Access (LNA) prompt on `ws://localhost:47800`; `SetForegroundWindow` blocked when shared window is occluded behind Chrome; UIPI blocks input to elevated windows. | Approve the LNA prompt on the 2D monitor, keep the shared window visible/unoccluded (or share the monitor), and run the agent elevated only if you must control an elevated window. |
 | `/favicon.ico` 404 or `GL_INVALID_*` warnings | Missing favicon caused 404; manual `gl.generateMipmap` + `bindTexture(null)` collided with Three.js's state cache. | Added inline SVG favicon (`557daf7`) and switched `VideoTexture` to `generateMipmaps = true` (removing manual GL calls) (`557daf7`). |
 
 ---

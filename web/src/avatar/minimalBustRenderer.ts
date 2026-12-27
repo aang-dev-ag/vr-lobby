@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ARKIT52 } from '../protocol/arkit52.ts';
+import { HandVisual, type HandPose, type Handedness } from '../xr/hands.ts';
 import type { AvatarRenderer, AvatarRendererState } from './types.ts';
 
 export interface MinimalBustOptions {
@@ -27,6 +28,11 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
   private readonly leftEyelid: THREE.Mesh;
   private readonly rightEyelid: THREE.Mesh;
   private readonly mouthAnchor = new THREE.Object3D();
+  private readonly hands: Record<Handedness, HandVisual>;
+  private readonly handScratch: Record<Handedness, HandPose> = {
+    left: { wristPos: [0, 0, 0], wristQuat: [0, 0, 0, 1], joints: null },
+    right: { wristPos: [0, 0, 0], wristQuat: [0, 0, 0, 1], joints: null },
+  };
   private readonly nameplateCanvas: HTMLCanvasElement;
   private readonly nameplateTex: THREE.CanvasTexture;
   /** Neck and shoulders: stays level and only turns with the head's facing direction. */
@@ -210,6 +216,12 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     };
     this.object.add(plate);
 
+    this.hands = {
+      left: new HandVisual(opts.accentColor),
+      right: new HandVisual(opts.accentColor),
+    };
+    this.object.add(this.hands.left.object, this.hands.right.object);
+
     this.drawNameplate(opts.displayName, false, false);
     if (opts.isLocal) {
       // Hide local bust in first-person headset view by default; scene toggles it if desired.
@@ -219,6 +231,10 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
 
   getMouthWorldPosition(out: THREE.Vector3): THREE.Vector3 {
     return this.mouthAnchor.getWorldPosition(out);
+  }
+
+  getHandModes(): Record<Handedness, 'skeleton' | 'controller' | 'hidden'> {
+    return { left: this.hands.left.mode, right: this.hands.right.mode };
   }
 
   update(state: AvatarRendererState, dtSec: number): void {
@@ -296,6 +312,26 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     if (state.displayName !== this.lastLabel || state.muted !== this.lastMuted || speaking !== this.lastSpeaking) {
       this.drawNameplate(state.displayName, state.muted, speaking);
     }
+
+    // `this.object` carries only the avatar world position (identity rotation), so converting
+    // world-space hands into this renderer's local frame is a straight position subtraction.
+    for (const side of ['left', 'right'] as const) {
+      const hand = state.hands?.[side] ?? null;
+      if (!hand) {
+        this.hands[side].hide();
+        continue;
+      }
+      const scratch = this.handScratch[side];
+      scratch.wristPos[0] = hand.wristPos[0] - state.pose.position[0];
+      scratch.wristPos[1] = hand.wristPos[1] - state.pose.position[1];
+      scratch.wristPos[2] = hand.wristPos[2] - state.pose.position[2];
+      scratch.wristQuat[0] = hand.wristQuat[0];
+      scratch.wristQuat[1] = hand.wristQuat[1];
+      scratch.wristQuat[2] = hand.wristQuat[2];
+      scratch.wristQuat[3] = hand.wristQuat[3];
+      scratch.joints = hand.joints;
+      this.hands[side].setPose(scratch);
+    }
   }
 
   private drawNameplate(label: string, muted: boolean, speaking: boolean): void {
@@ -335,6 +371,9 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
   }
 
   dispose(): void {
+    this.object.remove(this.hands.left.object, this.hands.right.object);
+    this.hands.left.dispose();
+    this.hands.right.dispose();
     this.nameplateTex.dispose();
     this.object.traverse((child) => {
       if (child instanceof THREE.Mesh) {

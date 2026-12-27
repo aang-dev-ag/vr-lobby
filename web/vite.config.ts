@@ -4,7 +4,7 @@ import { defineConfig, type Plugin } from 'vite';
 
 /**
  * Unique id for this build. The deployed page polls `version.json` and, when the id changes,
- * swaps the new build in live (see src/live/hotUpdate.ts) without dropping the connection.
+ * prompts for an opt-in live update (or auto-swaps with `?autoupdate=1`) — see src/live/hotUpdate.ts.
  */
 function resolveBuildId(): string {
   if (process.env.VR_LOBBY_BUILD_ID) return process.env.VR_LOBBY_BUILD_ID;
@@ -36,36 +36,61 @@ function versionManifest(buildId: string): Plugin {
  * batch header runs the PowerShell that follows it; the helper script itself is embedded, so
  * the download is a single self-contained file. The page fills in its own origin on download.
  */
+function buildHelperInstallerSource(agentDir: URL): string {
+  const agent = readFileSync(new URL('desktop-agent.ps1', agentDir));
+  const setup = readFileSync(new URL('setup-template.ps1', agentDir), 'utf8')
+    .split('\n')
+    .filter((line) => !line.startsWith('#'))
+    .join('\n')
+    .replace('__VRL_AGENT_B64__', agent.toString('base64'));
+  const header = [
+    '@echo off',
+    'setlocal',
+    'title vr-lobby helper setup',
+    'set "VRL_SELF=%~f0"',
+    'set "VRL_ARG=%~1"',
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText($env:VRL_SELF); $m='#__VRL'+'_PS__'; Invoke-Expression $s.Substring($s.LastIndexOf($m))"`,
+    'echo.',
+    'pause',
+    'exit /b',
+    '#__VRL_PS__',
+  ].join('\n');
+  return `${header}\n${setup}`.replace(/\r?\n/g, '\r\n');
+}
+
 function helperInstaller(): Plugin {
   const agentDir = new URL('../tools/desktop-agent/', import.meta.url);
   return {
     name: 'vr-lobby-helper-installer',
-    apply: 'build',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const pathname = req.url?.split('?')[0] ?? '';
+        if (pathname.endsWith('/desktop-agent.ps1')) {
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          res.end(readFileSync(new URL('desktop-agent.ps1', agentDir)));
+          return;
+        }
+        if (!pathname.endsWith('/vr-lobby-helper-setup.cmd')) {
+          next();
+          return;
+        }
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+        res.end(buildHelperInstallerSource(agentDir));
+      });
+    },
     generateBundle() {
-      const agent = readFileSync(new URL('desktop-agent.ps1', agentDir));
-      const setup = readFileSync(new URL('setup-template.ps1', agentDir), 'utf8')
-        .split('\n')
-        .filter((line) => !line.startsWith('#'))
-        .join('\n')
-        .replace('__VRL_AGENT_B64__', agent.toString('base64'));
-      const header = [
-        '@echo off',
-        'setlocal',
-        'title vr-lobby helper setup',
-        'set "VRL_SELF=%~f0"',
-        'set "VRL_ARG=%~1"',
-        `powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText($env:VRL_SELF); $m='#__VRL'+'_PS__'; Invoke-Expression $s.Substring($s.LastIndexOf($m))"`,
-        'echo.',
-        'pause',
-        'exit /b',
-        '#__VRL_PS__',
-      ].join('\n');
       // An installed helper updates itself from this copy.
-      this.emitFile({ type: 'asset', fileName: 'desktop-agent.ps1', source: agent });
+      this.emitFile({
+        type: 'asset',
+        fileName: 'desktop-agent.ps1',
+        source: readFileSync(new URL('desktop-agent.ps1', agentDir)),
+      });
       this.emitFile({
         type: 'asset',
         fileName: 'vr-lobby-helper-setup.cmd',
-        source: `${header}\n${setup}`.replace(/\r?\n/g, '\r\n'),
+        source: buildHelperInstallerSource(agentDir),
       });
     },
   };

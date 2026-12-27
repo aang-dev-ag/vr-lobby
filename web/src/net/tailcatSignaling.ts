@@ -139,6 +139,8 @@ export function readInviteFromHash(): string | null {
 
 const LOBBY_STORAGE_KEY = 'vr-lobby.lobby';
 const DIAL_RETRY_MS = 2000;
+const DIAL_RETRY_MAX_MS = 15_000;
+const DIAL_RETRY_HIDDEN_MIN_MS = 30_000;
 
 /** The lobby this browser hosts: its permanent address and the key that address is derived from. */
 export interface StoredLobby {
@@ -147,8 +149,9 @@ export interface StoredLobby {
 }
 
 type LobbyStorage = Pick<Storage, 'getItem' | 'setItem'>;
+type RemovableStorage = Pick<Storage, 'removeItem'>;
 
-function defaultStorage(): LobbyStorage | null {
+function defaultStorage(): Storage | null {
   try {
     return window.localStorage;
   } catch {
@@ -168,12 +171,30 @@ export function readStoredLobby(storage: LobbyStorage | null = defaultStorage())
   }
 }
 
-export function writeStoredLobby(lobby: StoredLobby, storage: LobbyStorage | null = defaultStorage()): void {
+export function writeStoredLobby(lobby: StoredLobby, storage: LobbyStorage | null = defaultStorage()): boolean {
+  if (!storage) return false;
   try {
-    storage?.setItem(LOBBY_STORAGE_KEY, JSON.stringify(lobby));
+    storage.setItem(LOBBY_STORAGE_KEY, JSON.stringify(lobby));
+    return true;
   } catch {
     // storage unavailable (private mode) — the lobby link just won't survive a reload
+    return false;
   }
+}
+
+export function clearStoredLobby(storage: RemovableStorage | null = defaultStorage()): void {
+  try {
+    storage?.removeItem(LOBBY_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/** Exponential backoff for guest dial retries, throttled further when the tab is hidden. */
+export function nextDialRetryDelayMs(attempt: number, hidden = false): number {
+  const exp = Math.max(0, Math.min(attempt, 10));
+  const base = Math.min(DIAL_RETRY_MAX_MS, DIAL_RETRY_MS * 2 ** exp);
+  return hidden ? Math.max(DIAL_RETRY_HIDDEN_MIN_MS, base) : base;
 }
 
 /**
@@ -216,6 +237,7 @@ export class TailcatSignaling implements SignalingTransport {
   private listener: TailcatListenerHandle | null = null;
   private conn: TailcatBrowserConn | null = null;
   private writeChain: Promise<void> = Promise.resolve();
+  private dialSleepCancel: (() => void) | null = null;
   private closed = false;
   private events: SignalingEvents = {};
 
@@ -262,9 +284,13 @@ export class TailcatSignaling implements SignalingTransport {
         return;
       }
       this.listener = listener;
-      writeStoredLobby({ addr: listener.addr, privateKeyJSON: listener.privateKeyJSON });
+      const saved = writeStoredLobby({ addr: listener.addr, privateKeyJSON: listener.privateKeyJSON });
       this._inviteUrl = inviteUrlFor(listener.addr);
-      events.onStatus?.('Lobby open — waiting for your friend (this link is permanent, bookmark it)');
+      events.onStatus?.(
+        saved
+          ? 'Lobby open — waiting for your friend (this link is permanent, bookmark it)'
+          : 'Lobby open — waiting for your friend (private browsing: link will reset on reload)',
+      );
       return;
     }
 
@@ -275,6 +301,7 @@ export class TailcatSignaling implements SignalingTransport {
     events.onStatus?.('Joining lobby…');
     // The host may not have opened the lobby yet (or may be reloading), so keep dialing until it answers.
     let conn: TailcatBrowserConn | null = null;
+    let attempt = 0;
     while (!conn) {
       try {
         conn = await g.tailcatDial!({
@@ -287,7 +314,9 @@ export class TailcatSignaling implements SignalingTransport {
         if (this.closed) return;
         if (isPermanentDialError(err)) throw err;
         events.onStatus?.('Waiting for your friend to open the lobby…');
-        await new Promise((resolve) => setTimeout(resolve, DIAL_RETRY_MS));
+        const hidden = typeof document !== 'undefined' && document.hidden;
+        await this.sleepDial(nextDialRetryDelayMs(attempt, hidden));
+        attempt = Math.min(attempt + 1, 10);
       }
       if (this.closed) {
         conn?.close();
@@ -365,8 +394,39 @@ export class TailcatSignaling implements SignalingTransport {
     await this.writeChain;
   }
 
+  private sleepDial(ms: number): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        if (typeof document !== 'undefined') {
+          document.removeEventListener('visibilitychange', onVis);
+        }
+        if (this.dialSleepCancel === finish) {
+          this.dialSleepCancel = null;
+        }
+        resolve();
+      };
+      const onVis = () => {
+        if (typeof document !== 'undefined' && !document.hidden) {
+          finish();
+        }
+      };
+      const timer = window.setTimeout(finish, ms);
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', onVis);
+      }
+      this.dialSleepCancel = finish;
+    });
+  }
+
   close(): void {
     this.closed = true;
+    this.dialSleepCancel?.();
+    this.dialSleepCancel = null;
     try {
       this.conn?.close();
     } catch {

@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { PoseJitterBuffer } from './avatar/jitterBuffer.ts';
-import { AVATAR_FLAG_HAS_HANDS, HAND_JOINT_COUNT, decodeAvatarPacket, encodeAvatarPacket } from './protocol/packets.ts';
-import { nextTriggerState, readThumbstick, readTrigger } from './scene/lobbyScene.ts';
+import { shouldAutoUpdate, shouldTriggerAutoJoin } from './live/hotUpdate.ts';
+import { AVATAR_FLAG_HAS_HANDS, HAND_JOINTS_BYTES, HAND_JOINT_COUNT, decodeAvatarPacket, encodeAvatarPacket } from './protocol/packets.ts';
+import {
+  RECENTER_HOLD_SEC,
+  nextTriggerState,
+  readThumbstick,
+  readTrigger,
+  resolveHandedness,
+  selectXRInputSources,
+  stepHoldTrigger,
+} from './scene/lobbyScene.ts';
 import { describeCaptureTarget, encodeAgentInput } from './screen/desktopAgent.ts';
 import { handPoseToWire, jointsRelativeToWrist, wireToHandPose } from './xr/hands.ts';
 
@@ -77,9 +86,11 @@ describe('hand wire format', () => {
     }
   });
 
-  it('carries hands through the jitter buffer and interpolates the wrist', () => {
+  it('carries hands through the jitter buffer and interpolates wrist and joints', () => {
     const jb = new PoseJitterBuffer({ playoutDelayMs: 0 });
-    const packet = (seq: number, x: number) => ({
+    const j0 = new Int8Array(HAND_JOINTS_BYTES).fill(0);
+    const j1 = new Int8Array(HAND_JOINTS_BYTES).fill(10); // 20 mm = 0.02 m
+    const packet = (seq: number, x: number, joints?: Int8Array) => ({
       peerId: 0,
       flags: AVATAR_FLAG_HAS_HANDS,
       seq,
@@ -88,14 +99,85 @@ describe('hand wire format', () => {
       deltaRotQuat: [0, 0, 0, 1] as [number, number, number, number],
       eyeGaze: [0, 0] as [number, number],
       blinkFlags: 0,
-      hands: { right: { wristPosMm: [x, 0, 0] as [number, number, number], wristRotQuat: [0, 0, 0, 1] as [number, number, number, number] } },
+      hands: {
+        right: {
+          wristPosMm: [x, 0, 0] as [number, number, number],
+          wristRotQuat: [0, 0, 0, 1] as [number, number, number, number],
+          ...(joints ? { joints } : {}),
+        },
+      },
     });
-    jb.pushPacket(packet(1, 0), 1000);
-    jb.pushPacket(packet(2, 100), 1100);
+    jb.pushPacket(packet(1, 0, j0), 1000);
+    jb.pushPacket(packet(2, 100, j1), 1100);
     const mid = jb.sample(1050)!;
     expect(mid.hands.left).toBeNull();
     expect(mid.hands.right!.wristPos[0]).toBeCloseTo(0.05, 4);
-    expect(mid.hands.right!.joints).toBeNull();
+    expect(mid.hands.right!.joints![0]).toBeCloseTo(0.01, 4);
+    const firstJointBuf = mid.hands.right!.joints;
+
+    const quarter = jb.sample(1025)!;
+    expect(quarter.hands.right!.wristPos[0]).toBeCloseTo(0.025, 4);
+    expect(quarter.hands.right!.joints![0]).toBeCloseTo(0.005, 4);
+    expect(quarter.hands.right!.joints).toBe(firstJointBuf); // reuses scratch buffer
+  });
+});
+
+describe('XR input selection and hold recalibration', () => {
+  it('ignores handedness none and prevents auxiliary sources from stealing right', () => {
+    expect(resolveHandedness('left')).toBe('left');
+    expect(resolveHandedness('right')).toBe('right');
+    expect(resolveHandedness('none')).toBeNull();
+    expect(resolveHandedness(undefined)).toBeNull();
+
+    const gaze = { id: 'gaze', handedness: 'none' };
+    const leftHand = { id: 'l-hand', handedness: 'left', hand: {} };
+    const leftCtrl = { id: 'l-ctrl', handedness: 'left', gamepad: {} };
+    const rightCtrl = { id: 'r-ctrl', handedness: 'right', gamepad: {} };
+    const grouped = selectXRInputSources([gaze, leftHand, leftCtrl, rightCtrl]);
+    expect(grouped.right.gamepadSource).toBe(rightCtrl);
+    expect(grouped.right.pointerSource).toBe(rightCtrl);
+    expect(grouped.left.handSource).toBe(leftHand);
+    expect(grouped.left.gamepadSource).toBe(leftCtrl);
+    expect(grouped.left.pointerSource).toBe(leftCtrl);
+  });
+
+  it('requires a continuous hold to recalibrate and fires once per hold', () => {
+    let s = stepHoldTrigger(true, 0.25, 0, false);
+    expect(s.fired).toBe(false);
+    expect(s.heldSec).toBeCloseTo(0.25, 6);
+
+    s = stepHoldTrigger(true, RECENTER_HOLD_SEC, s.heldSec, s.triggered);
+    expect(s.fired).toBe(true);
+    expect(s.triggered).toBe(true);
+
+    // Holding past threshold does not re-fire until released.
+    s = stepHoldTrigger(true, 0.2, s.heldSec, s.triggered);
+    expect(s.fired).toBe(false);
+
+    // Release resets state.
+    s = stepHoldTrigger(false, 0.016, s.heldSec, s.triggered);
+    expect(s).toEqual({ heldSec: 0, triggered: false, fired: false });
+  });
+});
+
+describe('live update and autoJoin guards', () => {
+  it('defaults live updates to opt-in unless ?autoupdate=1 is passed', () => {
+    expect(shouldAutoUpdate('')).toBe(false);
+    expect(shouldAutoUpdate('?autoupdate=0')).toBe(false);
+    expect(shouldAutoUpdate('?autoupdate=true')).toBe(false);
+    expect(shouldAutoUpdate('?autoupdate=1')).toBe(true);
+  });
+
+  it('ignores autoJoin interactions inside HUD or form controls', () => {
+    const dockTarget = { closest: (sel: string) => (sel.includes('#control-dock') ? {} : null) };
+    const topHudTarget = { closest: (sel: string) => (sel.includes('.hud-top') ? {} : null) };
+    const inputTarget = { closest: (sel: string) => (sel.includes('input') ? {} : null) };
+    const canvasTarget = { closest: () => null };
+    expect(shouldTriggerAutoJoin(dockTarget)).toBe(false);
+    expect(shouldTriggerAutoJoin(topHudTarget)).toBe(false);
+    expect(shouldTriggerAutoJoin(inputTarget)).toBe(false);
+    expect(shouldTriggerAutoJoin(canvasTarget)).toBe(true);
+    expect(shouldTriggerAutoJoin(null)).toBe(true);
   });
 });
 
@@ -150,5 +232,25 @@ describe('helper installer pairing', () => {
     const { AGENT_LATEST_VERSION } = await import('./screen/desktopAgent.ts');
     const { default: script } = await import('../../tools/desktop-agent/desktop-agent.ps1?raw');
     expect(/^\$ProtocolVersion = (\d+)/m.exec(script)?.[1]).toBe(String(AGENT_LATEST_VERSION));
+  });
+
+  it('only probes/connects/launches the helper when opted in or given a manual token', async () => {
+    const { helperSharePlan } = await import('./screen/desktopAgent.ts');
+    expect(helperSharePlan({ optedIn: false, hasToken: false })).toEqual({
+      connect: false,
+      launchIfStopped: false,
+    });
+    expect(helperSharePlan({ optedIn: false, hasToken: true })).toEqual({
+      connect: true,
+      launchIfStopped: false,
+    });
+    expect(helperSharePlan({ optedIn: true, hasToken: false })).toEqual({
+      connect: true,
+      launchIfStopped: true,
+    });
+    expect(helperSharePlan({ optedIn: true, hasToken: true })).toEqual({
+      connect: true,
+      launchIfStopped: true,
+    });
   });
 });
