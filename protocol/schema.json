@@ -349,6 +349,7 @@
         "yaw": { "type": "number", "minimum": -1000, "maximum": 1000 },
         "size": { "type": "array", "description": "Width in letters' heights (16 to 48) and rows of text (6 to 30).", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 6, "maximum": 48 } },
         "up": { "type": "number", "minimum": 0, "maximum": 100000 },
+        "older": { "type": "boolean", "description": "The lines are from further back and join those the receiver has; without it they are the newest." },
         "lines": {
           "type": "array",
           "maxItems": 40,
@@ -359,7 +360,8 @@
             "properties": {
               "agent": { "type": "boolean" },
               "who": { "type": "string", "maxLength": 80 },
-              "text": { "type": "string", "maxLength": 4000 }
+              "text": { "type": "string", "maxLength": 4000 },
+              "id": { "type": "integer", "minimum": 0, "description": "Rises with every line of the owner's conversations; orders lines that arrive in several messages." }
             }
           }
         }

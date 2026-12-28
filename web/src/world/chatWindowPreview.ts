@@ -18,6 +18,12 @@ const chats: Record<string, ChatMessage[]> = {
   c2: [line('player', 'Build me a kitchen timer.', 'c2')],
   c3: [],
 };
+// With ?long: a conversation with more in it than is sent to the other player at once.
+if (new URLSearchParams(location.search).has('long')) {
+  chats.c1.unshift(...Array.from({ length: 120 }, (_, i) => line(i % 2 ? 'agent' : 'player', i % 2 ? `Answer number ${(i - 1) / 2 + 1}.` : `Question number ${i / 2 + 1}?`, 'c1')));
+  // Ids rise in the order things were said.
+  chats.c1.forEach((m, i) => (m.id = 1000 + i));
+}
 let front = 'c1';
 const views = (): ChatWindowView[] => [
   { key: 'c1', title: 'Message queuing for verbal commands', mark: '', selected: front === 'c1', chat: chats.c1 },

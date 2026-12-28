@@ -4,7 +4,7 @@ import type { ScenePanel } from '../scene/lobbyScene.ts';
 import { PanelStack } from '../scene/panelStack.ts';
 import { CHAT_WINDOW_COLS, CHAT_WINDOW_ROWS, type ChatWindowLine, type ControlMessage } from '../protocol/packets.ts';
 import { chatRows, type ChatMessage, type ChatRow } from './agentChat.ts';
-import type { SharedWindow } from './chatShare.ts';
+import { mergeLines, type SharedWindow } from './chatShare.ts';
 import { wrapLabel } from './worldView.ts';
 
 const DISTANCE_M = 1.3;
@@ -98,9 +98,13 @@ class ChatWindow implements ScenePanel {
   /** Held by the grip in its corner. */
   private sizing = false;
   private scrolledAt = -Infinity;
+  /** The id of the newest line of another player's window, as it was last laid out. */
+  private lastLine: number | undefined;
   private texture: THREE.CanvasTexture | null = null;
   private view: ChatWindowView;
   private rows: ChatRow[] = [];
+  /** For each message of `view.chat`, the row it begins at. */
+  private starts: number[] = [];
   /** Rows scrolled up from the end; a fraction while the stick is held. */
   private up = 0;
   private hitU = 0;
@@ -179,6 +183,14 @@ class ChatWindow implements ScenePanel {
     return true;
   }
 
+  /** The id of the message at the top of what shows; null when there is none. */
+  get topId(): number | null {
+    const row = Math.max(0, Math.floor(this.rows.length - this.shownRows - this.up));
+    let at = -1;
+    for (let i = 0; i < this.starts.length && this.starts[i] <= row; i++) at = i;
+    return this.view.chat[Math.max(0, at)]?.id ?? null;
+  }
+
   /** Rows scrolled up from the newest line. */
   get scrollUp(): number {
     return this.up;
@@ -253,8 +265,8 @@ class ChatWindow implements ScenePanel {
       // Laid out anew already.
     } else if (view.chat !== before.chat || view.lines !== before.lines) this.layout();
     else if (view.title !== before.title || view.mark !== before.mark || view.selected !== before.selected || view.shared !== before.shared || view.owner !== before.owner) this.dirty = true;
-    // Where the other player has theirs, unless the reader is scrolling this one themself.
-    if (view.up !== undefined && view.up !== before.up && performance.now() - this.scrolledAt > OWN_SCROLL_MS) this.setScroll(view.up);
+    // Where the other player has theirs, unless the reader is scrolling this one themself. Also when more lines came: it may not have reached that far before.
+    if (view.up !== undefined && (view.up !== before.up || view.lines !== before.lines) && performance.now() - this.scrolledAt > OWN_SCROLL_MS) this.setScroll(view.up);
   }
 
   private layout(): void {
@@ -267,6 +279,19 @@ class ChatWindow implements ScenePanel {
     this.rows = lines
       ? lines.flatMap((l) => [{ kind: 'who' as const, text: l.who, agent: l.agent, failed: false }, ...wrap(l.text).map((text) => ({ kind: 'text' as const, text, agent: l.agent, failed: false }))])
       : chatRows(this.view.chat, wrap);
+    this.starts = [];
+    if (!lines) {
+      this.rows.forEach((row, i) => {
+        if (row.kind === 'who') this.starts.push(i);
+      });
+    }
+    // Lines from further back that joined another player's window do not move what the reader looks at.
+    const joined = lines !== undefined && this.lastLine !== undefined && lines.at(-1)?.id === this.lastLine;
+    this.lastLine = lines?.at(-1)?.id;
+    if (joined) {
+      this.dirty = true;
+      return;
+    }
     // A reader who scrolled up stays where they were; one at the end follows what is new.
     if (this.up > 0) this.up = scrolledUp(this.up + (this.rows.length - before), 0, this.rows.length, this.shownRows);
     this.dirty = true;
@@ -605,7 +630,7 @@ export class ChatWindows implements ScenePanel {
   /** The windows the other player is to see now: those that are shared and show here. A window that is put away is not seen by anyone. */
   sharedNow(): SharedWindow[] {
     if (!this.shown) return [];
-    return this.windows.filter((w) => this.sharedKeys.has(w.key)).map((w) => ({ key: w.key, title: w.title, chat: w.chat, size: w.size, up: w.scrollUp, ...w.pose() }));
+    return this.windows.filter((w) => this.sharedKeys.has(w.key)).map((w) => ({ key: w.key, title: w.title, chat: w.chat, size: w.size, up: w.scrollUp, topId: w.topId, ...w.pose() }));
   }
 
   /**
@@ -688,7 +713,7 @@ export class FriendChatWindows implements ScenePanel {
     const before = this.views.get(message.key);
     const view: ChatWindowView = {
       key: message.key, title: message.title ?? '', mark: '', selected: false, chat: before?.chat ?? [], owner,
-      lines: message.lines ?? before?.lines ?? [],
+      lines: message.lines ? mergeLines(before?.lines ?? [], message.lines, message.older === true) : before?.lines ?? [],
       ...(message.size ?? before?.size ? { size: message.size ?? before?.size } : {}),
       ...(message.up ?? before?.up) !== undefined ? { up: message.up ?? before?.up } : {},
     };

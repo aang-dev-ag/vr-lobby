@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHAT_WINDOW_MAX_CHARS, CHAT_WINDOW_MAX_LINES, CHAT_WINDOW_MAX_TEXT, isControlMessage, type ControlMessage } from '../protocol/packets.ts';
 import type { ChatMessage } from './agentChat.ts';
-import { ChatShareSender, sharedLines, type SharedWindow } from './chatShare.ts';
+import { ChatShareSender, MAX_KEPT_LINES, mergeLines, sharedLines, type SharedWindow } from './chatShare.ts';
 
 const agent = { id: 'acp', name: 'Claude Code' };
 let serial = 0;
@@ -12,8 +12,8 @@ describe('a conversation window shown to the other player', () => {
   it('is told in names they can read, without what was the owner\'s business', () => {
     const chat = [said('make a ball', { taken_by: agent }), answer('Done.'), said('auto approve on', { host: 'auto-approve is on' }), said('lost', { undelivered: true })];
     expect(sharedLines(chat, 'Abe')).toEqual([
-      { agent: false, who: 'Abe', text: 'make a ball' },
-      { agent: true, who: 'Claude Code', text: 'Done.' },
+      { agent: false, who: 'Abe', text: 'make a ball', id: chat[0].id },
+      { agent: true, who: 'Claude Code', text: 'Done.', id: chat[1].id },
     ]);
     expect(sharedLines([said('hi')], '')[0].who).toBe('Player');
   });
@@ -37,11 +37,11 @@ describe('a conversation window shown to the other player', () => {
       sent.push(m);
     };
     const chat = [said('hello')];
-    const w: SharedWindow = { key: 'c2', title: 'Red ball', pos: [0, 1.4, -1], yaw: 0, chat, size: [27, 14], up: 0 };
+    const w: SharedWindow = { key: 'c2', title: 'Red ball', pos: [0, 1.4, -1], yaw: 0, chat, size: [27, 14], up: 0, topId: chat[0].id };
     sender.tick(0, [], 0, 'Abe', send);
     expect(sent).toEqual([]);
     sender.tick(0, [w], 0, 'Abe', send);
-    expect(sent).toEqual([{ type: 'chat_window', peer_id: 0, key: 'c2', open: true, title: 'Red ball', pos: [0, 1.4, -1], yaw: 0, size: [27, 14], up: 0, lines: [{ agent: false, who: 'Abe', text: 'hello' }] }]);
+    expect(sent).toEqual([{ type: 'chat_window', peer_id: 0, key: 'c2', open: true, title: 'Red ball', pos: [0, 1.4, -1], yaw: 0, size: [27, 14], up: 0, lines: [{ agent: false, who: 'Abe', text: 'hello', id: chat[0].id }] }]);
     // Nothing new, nothing sent; moved, but not more often than ten times a second, and without its lines.
     sender.tick(16, [w], 0, 'Abe', send);
     sender.tick(32, [{ ...w, pos: [0.5, 1.4, -1] }], 0, 'Abe', send);
@@ -67,13 +67,75 @@ describe('a conversation window shown to the other player', () => {
     expect(sent.slice(4).map((m) => 'lines' in m && m.lines !== undefined)).toEqual([true, true]);
   });
 
+  it('gets its older lines as it is scrolled towards them, and the reader puts them in order', () => {
+    const sender = new ChatShareSender();
+    const sent: Array<Extract<ControlMessage, { type: 'chat_window' }>> = [];
+    const send = (m: ControlMessage): void => {
+      expect(isControlMessage(m)).toBe(true);
+      if (m.type === 'chat_window') sent.push(m);
+    };
+    const chat = Array.from({ length: 130 }, (_, i) => said(`line ${i}`));
+    const at = (i: number): SharedWindow => ({ key: 'c1', title: 'Long', pos: [0, 1, 0], yaw: 0, chat, size: [27, 14], up: 0, topId: chat[i].id });
+    let had: ReturnType<typeof sharedLines> = [];
+    const read = (): void => {
+      for (const m of sent.splice(0)) if (m.lines) had = mergeLines(had, m.lines, m.older === true);
+    };
+    sender.tick(0, [at(125)], 0, 'A', send);
+    expect(sent[0].older).toBeUndefined();
+    read();
+    expect(had.map((l) => l.text)).toEqual(chat.slice(-CHAT_WINDOW_MAX_LINES).map((m) => m.text));
+    // Near the end nothing more is needed; nearer than 20 lines to the oldest they have, the 40 before it follow.
+    sender.tick(200, [at(115)], 0, 'A', send);
+    expect(sent).toEqual([]);
+    sender.tick(400, [at(105)], 0, 'A', send);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].older).toBe(true);
+    expect(sent[0].lines!.map((l) => l.text)).toEqual(chat.slice(50, 90).map((m) => m.text));
+    read();
+    // Not twice, and not more often than it is told of moves; then on to the beginning, and no further.
+    sender.tick(410, [at(60)], 0, 'A', send);
+    expect(sent).toEqual([]);
+    sender.tick(600, [at(60)], 0, 'A', send);
+    sender.tick(800, [at(0)], 0, 'A', send);
+    sender.tick(1000, [at(0)], 0, 'A', send);
+    expect(sent.map((m) => m.lines?.length)).toEqual([40, 10]);
+    read();
+    expect(had.map((l) => l.text)).toEqual(chat.map((m) => m.text));
+    // Something new is said: the newest again, and what the reader had from further back stays.
+    const more = [...chat, answer('newest')];
+    sender.tick(1200, [{ ...at(0), chat: more }], 0, 'A', send);
+    expect(sent[0].older).toBeUndefined();
+    read();
+    expect(had).toHaveLength(131);
+    expect(had.at(-1)!.text).toBe('newest');
+    sender.tick(1400, [{ ...at(0), chat: more }], 0, 'A', send);
+    expect(sent).toEqual([]);
+  });
+
+  it('keeps a reader\'s lines in order and within bounds', () => {
+    const l = (id: number): { agent: boolean; who: string; text: string; id: number } => ({ agent: false, who: 'A', text: String(id), id });
+    expect(mergeLines([l(5), l(6)], [l(3), l(4), l(5)], true).map((x) => x.id)).toEqual([3, 4, 5, 6]);
+    // The newest replace what there was from there on: a conversation that began anew has lower numbers.
+    expect(mergeLines([l(50), l(60)], [l(1), l(2)], false).map((x) => x.id)).toEqual([1, 2]);
+    expect(mergeLines([l(1), l(2), l(3)], [l(3), l(4)], false).map((x) => x.id)).toEqual([1, 2, 3, 4]);
+    expect(mergeLines([l(1)], [], false)).toEqual([]);
+    // From a page that sends no numbers the newest are all there is.
+    const plain = [{ agent: true, who: 'B', text: 'x' }];
+    expect(mergeLines([l(1)], plain, false)).toEqual(plain);
+    expect(mergeLines(plain, [l(1)], true)).toEqual(plain);
+    const many = Array.from({ length: MAX_KEPT_LINES + 30 }, (_, i) => l(i));
+    const kept = mergeLines(many.slice(30), many.slice(0, 30), true);
+    expect(kept).toHaveLength(MAX_KEPT_LINES);
+    expect(kept[0].id).toBe(30);
+  });
+
   it('is refused when it is not as agreed', () => {
     const ok = { type: 'chat_window', peer_id: 1, key: '', open: true, title: 'All', pos: [0, 0, 0], yaw: 1 };
     expect(isControlMessage(ok)).toBe(true);
     expect(isControlMessage({ type: 'chat_window', peer_id: 1, key: 'c1', open: false })).toBe(true);
     for (const bad of [
       { ...ok, key: 'x1' }, { ...ok, pos: [0, 0] }, { ...ok, pos: [0, Infinity, 0] }, { ...ok, yaw: 'left' }, { ...ok, title: 'x'.repeat(81) }, { ...ok, peer_id: 999 },
-      { ...ok, lines: [{ agent: true, who: 'A' }] }, { ...ok, size: [10, 14] }, { ...ok, size: [27.5, 14] }, { ...ok, size: [27] }, { ...ok, up: -1 }, { ...ok, up: NaN }, { ...ok, lines: Array.from({ length: CHAT_WINDOW_MAX_LINES + 1 }, () => ({ agent: true, who: 'A', text: '' })) },
+      { ...ok, lines: [{ agent: true, who: 'A' }] }, { ...ok, size: [10, 14] }, { ...ok, size: [27.5, 14] }, { ...ok, size: [27] }, { ...ok, up: -1 }, { ...ok, up: NaN }, { ...ok, older: 'yes' }, { ...ok, lines: [{ agent: true, who: 'A', text: 'x', id: 1.5 }] }, { ...ok, lines: Array.from({ length: CHAT_WINDOW_MAX_LINES + 1 }, () => ({ agent: true, who: 'A', text: '' })) },
       { ...ok, lines: [{ agent: true, who: 'A', text: 'x'.repeat(CHAT_WINDOW_MAX_TEXT + 1) }] },
     ]) expect(isControlMessage(bad)).toBe(false);
     expect(isControlMessage({ ...ok, size: [48, 30], up: 12.5 })).toBe(true);

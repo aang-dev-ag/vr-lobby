@@ -195,8 +195,10 @@ export type ControlMessage =
       /** In the room's frame, metres; `yaw` in radians about the vertical. */
       pos?: [number, number, number];
       yaw?: number;
-      /** Oldest first; left out when only the place changed. */
+      /** Oldest first; left out when only the place changed. Without `older` they are the newest there are. */
       lines?: ChatWindowLine[];
+      /** `lines` are from further back, sent because the window was scrolled towards them: they join those the receiver has. */
+      older?: boolean;
       /** How wide it is, in letters' heights of text, and how many rows of text it shows. */
       size?: [number, number];
       /** How many rows it is scrolled up from its newest line. */
@@ -218,6 +220,8 @@ export interface ChatWindowLine {
   agent: boolean;
   who: string;
   text: string;
+  /** Rises with every line of its owner's conversations: puts lines that arrive in several messages in order. */
+  id?: number;
 }
 
 export const CHAT_WINDOW_MAX_LINES = 40;
@@ -249,6 +253,7 @@ function isChatWindow(v: Record<string, unknown>): boolean {
   if (typeof v.title !== 'string' || v.title.length > CHAT_WINDOW_MAX_NAME) return false;
   if (!Array.isArray(v.pos) || v.pos.length !== 3 || !v.pos.every(near) || !near(v.yaw)) return false;
   if ((v.size !== undefined && !isWindowSize(v.size)) || (v.up !== undefined && !isScrolledUp(v.up))) return false;
+  if (v.older !== undefined && typeof v.older !== 'boolean') return false;
   if (v.lines === undefined) return true;
   if (!Array.isArray(v.lines) || v.lines.length > CHAT_WINDOW_MAX_LINES) return false;
   let chars = 0;
@@ -257,6 +262,7 @@ function isChatWindow(v: Record<string, unknown>): boolean {
     const line = raw as Record<string, unknown>;
     if (typeof line.agent !== 'boolean' || typeof line.who !== 'string' || line.who.length > CHAT_WINDOW_MAX_NAME) return false;
     if (typeof line.text !== 'string' || line.text.length > CHAT_WINDOW_MAX_TEXT) return false;
+    if (line.id !== undefined && !(Number.isSafeInteger(line.id) && (line.id as number) >= 0)) return false;
     chars += line.text.length;
   }
   return chars <= CHAT_WINDOW_MAX_CHARS;
