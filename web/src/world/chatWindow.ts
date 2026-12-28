@@ -137,10 +137,10 @@ class ChatWindow implements ScenePanel {
     if (!this.canvas) return;
     this.mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
-      // Seen through whatever stands in between, like the captions: it is there to be read.
-      new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false }),
+      // A thing in the room: a person or an object in front of it hides it, and it hides what is behind it.
+      // Its clear corners write no depth, so what is behind them still shows.
+      new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.5 }),
     );
-    this.mesh.renderOrder = 19;
     this.group.add(this.mesh);
     if (view.size) [this.cols, this.shownRows] = windowSize(view.size[0], view.size[1]);
     this.fit();

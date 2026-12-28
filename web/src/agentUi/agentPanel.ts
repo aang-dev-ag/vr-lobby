@@ -94,10 +94,10 @@ export class AgentPanel {
     this.model = new PanelModel(ruler ? canvasMeasure(ruler) : roughMeasure, callbacks, { noClose: options.noClose });
     this.mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
-      // Seen through whatever stands in between, like the conversation: it is there to be read and pressed.
-      new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false }),
+      // A thing in the room, like the conversations' windows: what stands in front of it hides it, and it hides
+      // what is behind it. Its clear corners write no depth, so what is behind them still shows.
+      new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.5, toneMapped: false }),
     );
-    this.mesh.renderOrder = 18;
     this.mesh.scale.set(WIDTH_M, WIDTH_M / 2, 1);
     this.group.add(this.mesh);
   }
