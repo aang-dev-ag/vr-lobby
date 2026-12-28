@@ -4,6 +4,7 @@ pub mod acp;
 pub mod app;
 pub mod assets;
 pub mod autostart;
+pub mod behaviors;
 pub mod cli;
 pub mod config;
 pub mod config_store;

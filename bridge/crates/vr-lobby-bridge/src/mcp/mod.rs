@@ -3,6 +3,7 @@
 //! agent's own connection with the `ui_*` tools of its panel.
 
 mod defs;
+mod puppets;
 mod room;
 pub mod sessions;
 pub mod stdio_proxy;

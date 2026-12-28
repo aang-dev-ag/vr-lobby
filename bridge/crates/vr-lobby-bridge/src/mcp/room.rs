@@ -1,11 +1,11 @@
-//! The 17 room tools.
+//! The room tools; those of puppets are in [`super::puppets`].
 
 use std::time::Duration;
 
 use rmcp::model::{CallToolResult, ContentBlock, ProgressNotificationParam};
 use serde_json::{Value, json};
 
-use super::{Call, CallerGone, ToolOutcome, json_result};
+use super::{Call, CallerGone, ToolOutcome, json_result, puppets};
 use crate::assets;
 use crate::page_link::{OP_TIMEOUT, PageError};
 
@@ -17,6 +17,7 @@ fn view_text(view: &str) -> &str {
         "player" => "from your player's eyes",
         "overview" => "from behind and above the seats, looking towards -Z",
         "top" => "straight down, with -Z at the top",
+        "puppet" => "from the eyes of the puppet",
         other => other,
     }
 }
@@ -117,11 +118,41 @@ impl Call<'_> {
         Ok(json_result(&result))
     }
 
+    /// `rules_load`, where a behavior's name stands for its script and first variables.
+    async fn load_rules(&self) -> ToolOutcome {
+        let mut args = self.args.clone();
+        let Some(behavior) = args.remove("behavior") else {
+            return self.page("rules_load", Value::Object(args)).await;
+        };
+        if args.contains_key("rules") || args.contains_key("script") {
+            return Err(PageError::invalid(
+                "give a behavior, a script or rules, not several",
+            ));
+        }
+        let behavior = self
+            .hub
+            .behaviors
+            .get(behavior.as_str().unwrap_or_default())?;
+        let mut vars = behavior.vars;
+        if let Some(given) = args.get("vars").and_then(Value::as_object) {
+            vars.extend(given.clone());
+        }
+        args.insert("script".into(), json!(behavior.script));
+        args.insert("vars".into(), Value::Object(vars));
+        self.page("rules_load", Value::Object(args)).await
+    }
+
     async fn screenshot(&self) -> ToolOutcome {
-        let args = json!({
+        let mut args = json!({
             "view": self.str("view").unwrap_or("player"),
             "width": self.args.get("width").and_then(Value::as_u64).unwrap_or(768),
         });
+        if let Some(puppet) = self.str("puppet") {
+            args["puppet"] = json!(puppet);
+        }
+        if let Some(convo) = self.who() {
+            args["convo"] = json!(convo);
+        }
         let shot = self
             .hub
             .page
@@ -190,7 +221,32 @@ pub(super) async fn call(name: &str, call: &Call<'_>) -> ToolOutcome {
         "world_assets" => call.page("asset_list", json!({})).await,
         "world_play_sound" => call.page("play_sound", args()).await,
         "lobby_screenshot" => call.screenshot().await,
-        "rules_load" => call.page("rules_load", args()).await,
+        "puppet_spawn" | "puppet_move_to" | "puppet_look_at" | "puppet_remove" | "puppet_grab"
+        | "puppet_release" | "puppet_throw" | "puppet_reach" | "puppet_catch" | "puppet_sense" => {
+            puppets::call(name, call).await
+        }
+        "behavior_list" => {
+            let behaviors = &call.hub.behaviors;
+            Ok(json_result(&match call.str("name") {
+                Some(name) => json!({ "behavior": behaviors.get(name)?.full() }),
+                None => json!({ "behaviors": behaviors.list() }),
+            }))
+        }
+        "behavior_save" => {
+            let text = |name| call.str(name).unwrap_or_default();
+            let saved = call.hub.behaviors.save(
+                text("name"),
+                text("about"),
+                text("script"),
+                call.args.get("vars"),
+            )?;
+            Ok(json_result(&saved))
+        }
+        "behavior_remove" => {
+            let name = call.str("name").unwrap_or_default();
+            Ok(json_result(&call.hub.behaviors.remove(name)?))
+        }
+        "rules_load" => call.load_rules().await,
         "rules_unload" => call.page("rules_unload", args()).await,
         "rules_list" => call.page("rules_list", json!({})).await,
         other => Err(PageError::new("unknown_op", format!("no tool {other}"))),

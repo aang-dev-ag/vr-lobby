@@ -183,6 +183,7 @@ async fn start_node(paths: &Paths, config: &Config, overrides: &Overrides) -> Re
     let NodePlan { listen, options } = node_plan(paths, config, overrides).await?;
     let bind = options.bind;
     let hub = Arc::new(Hub::default());
+    hub.behaviors.keep_in(paths.dir.join("behaviors"));
     let node = http::start(hub, options).await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::AddrInUse {
             anyhow!(

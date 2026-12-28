@@ -17,6 +17,7 @@ use vr_lobby_bridge_proto::v2_page::{
 };
 use vr_lobby_bridge_proto::{HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_REQUEST_CHARS, MAX_SAY_CHARS};
 
+use crate::behaviors::Behaviors;
 use crate::host_commands;
 use crate::page_link::{OP_TIMEOUT, PageError, PageLink};
 use crate::queues::{Drained, EventRing, MAX_EVENTS, MAX_QUEUED_REQUESTS, Pushed, RequestQueue};
@@ -119,6 +120,7 @@ struct State {
 
 pub struct Hub {
     pub page: PageLink,
+    pub behaviors: Behaviors,
     pub panels: Panels,
     state: Mutex<State>,
     /// Never called while `state` is locked.
@@ -145,6 +147,7 @@ impl Default for Hub {
         Self {
             control: Mutex::new(None),
             page: PageLink::default(),
+            behaviors: Behaviors::default(),
             panels: Panels::default(),
             state: Mutex::new(State {
                 chats: BTreeMap::new(),

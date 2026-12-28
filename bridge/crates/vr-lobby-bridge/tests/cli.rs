@@ -99,7 +99,7 @@ async fn an_agent_can_start_the_bridge_itself() {
     )
     .await;
     let tools = agent.request("tools/list", json!({})).await;
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 17);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 32);
     let answer = agent
         .request(
             "tools/call",

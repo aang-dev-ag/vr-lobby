@@ -591,3 +591,21 @@ async fn a_conversation_goes_to_the_desktop_app_and_comes_back() {
     assert_eq!(world.ask("say:after").await, "after");
     world.end().await;
 }
+
+#[tokio::test]
+async fn a_rule_set_wakes_the_conversation_it_names_and_says_that_it_is_not_the_player() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+    let wake = |convo: &str| json!({ "type": "acp.wake", "wake": { "text": "echo", "rules": "oxo", "convo": convo, "peer_id": 0, "at_ms": 1 } });
+    world.send(wake("c9"));
+    let lost = world.line(|m| m["rules"] == "oxo").await;
+    assert_eq!(lost["undelivered"], true);
+
+    world.send(wake("c1"));
+    let said = world.answer().await;
+    assert!(
+        said.contains("not from the player. The rule set \"oxo\""),
+        "{said}"
+    );
+    world.end().await;
+}
