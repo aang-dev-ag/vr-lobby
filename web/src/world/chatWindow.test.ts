@@ -9,6 +9,11 @@ describe('chat windows', () => {
     expect(windowPart(0.5, 0.05, 0.1, 0.1)).toBe('bar');
     expect(windowPart(0.95, 0.05, 0.1, 0.1)).toBe('close');
     expect(windowPart(0.95, 0.5, 0.1, 0.1)).toBe('body');
+    // The buttons of the bar, from the right: close, share, and the one that hands it to the desktop app where there is one.
+    expect(windowPart(0.85, 0.05, 0.1, 0.1, 0.1)).toBe('share');
+    expect(windowPart(0.75, 0.05, 0.1, 0.1, 0.1)).toBe('bar');
+    expect(windowPart(0.75, 0.05, 0.1, 0.1, 0.1, 0.1)).toBe('desktop');
+    expect(windowPart(0.65, 0.05, 0.1, 0.1, 0.1, 0.1)).toBe('bar');
   });
 
   it('scrolls up from the end, and no further than there is to read', () => {

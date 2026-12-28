@@ -93,10 +93,11 @@
  * @typedef {{ event: 'agent_change', change: import('./ui/changes.js').Change | null }} AgentChangeEvent
  * @typedef {{ event: 'ui' } & (import('./ui/index.js').UiFullFrame | import('./ui/index.js').UiStateFrame)} UiEvent
  *   Without `panel` the state alone changed.
- * @typedef {import('./acp/host.js').SessionInfo & { state?: 'working' | 'asking' | 'starting' | 'ready' | 'error' }} SessionRow
+ * @typedef {import('./acp/host.js').SessionInfo & { state?: 'working' | 'asking' | 'starting' | 'ready' | 'error' | 'desktop' }} SessionRow
  *   A conversation of the hosted agent. With `state` it is open, with a process of its own: what that is doing.
- * @typedef {{ key: string, id: string | null, title: string, state: NonNullable<SessionRow['state']> }} OpenConvo
+ * @typedef {{ key: string, id: string | null, title: string, state: NonNullable<SessionRow['state']>, can_desktop?: boolean }} OpenConvo
  *   A conversation that has an agent process: `key` names it while it is open, in `convo` of the chat's lines and in `session_open`.
+ *   `can_desktop`: `session_desktop` can hand it to the Claude desktop app. With the state `desktop` the app has it, and it has no process here.
  * @typedef {{ event: 'sessions', sessions: SessionRow[], current: string | null, can: boolean, open: OpenConvo[], front: string, archived?: SessionRow[] }} SessionsEvent
  *   The agent's conversations in its workspace, after the three above and whenever they may have changed.
  * @typedef {{ id: string, name: string, transport: 'stdio' | 'relay' | 'ws' | 'http' }} ProviderInfo
@@ -332,6 +333,16 @@ export function readSessionOpen(raw) {
 export function readSessionArchive(raw) {
   if (!isObject(raw) || typeof raw.session !== 'string' || !raw.session || raw.session.length > 512) return null;
   return { session: raw.session, archived: raw.archived !== false };
+}
+
+/**
+ * @param {unknown} raw  A `session_desktop` event: hands an open conversation to the Claude desktop app.
+ * @returns {{ key?: string } | null}  `key`: one that is open; without it, the one the player talks to.
+ */
+export function readSessionDesktop(raw) {
+  if (!isObject(raw)) return null;
+  if (raw.key === undefined) return {};
+  return typeof raw.key === 'string' && /^c\d{1,9}$/.test(raw.key) ? { key: raw.key } : null;
 }
 
 /** @param {unknown} raw  A `change_action` event. @returns {'keep' | 'undo' | null} */

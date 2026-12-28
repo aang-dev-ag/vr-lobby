@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { splitCommandLine } from './acp/argv.js';
 import { MAX_SESSIONS_ASKED, MAX_SESSIONS_LISTED, createAcpHost } from './acp/host.js';
+import { createDesktop } from './acp/desktop.js';
 import { MCP_SERVER_NAME, mcpServersFor } from './acp/mcpStdio.js';
 import { nameOfCommand } from './acp/naming.js';
 import { createSessionStore } from './acp/sessionStore.js';
@@ -12,7 +13,7 @@ import { createHttpTransport, createRelayTransport, createWsTransport } from './
 import { PageError } from './pageLink.js';
 import {
   HOSTED_AGENT_ID, MAX_AGENT_NAME_CHARS, MAX_REQUEST_CHARS, MAX_SAY_CHARS, isObject,
-  readAgentConfig, readAutoApprove, readChangeAction, readPermissionAnswer, readProviderSelect, readSessionArchive, readSessionOpen, readUiInput,
+  readAgentConfig, readAutoApprove, readChangeAction, readPermissionAnswer, readProviderSelect, readSessionArchive, readSessionDesktop, readSessionOpen, readUiInput,
 } from './protocol.js';
 import { tokenMatches } from './security.js';
 import { createUiHost } from './ui/index.js';
@@ -35,6 +36,9 @@ import { createUiHost } from './ui/index.js';
  * @property {NormalizedProvider[]} [providers]  Configured ACP providers (enables multi-provider switching & `providers` frame).
  * @property {string | null} [defaultProvider]  Initial provider id when `providers` is set.
  * @property {McpConfig} [mcp]  Optional remote MCP endpoint config for generic `ws`/`http` ACP servers.
+ * @property {import('./acp/desktop.js').Desktop | null} [desktop]  The Claude desktop app, to which a conversation can be handed
+ *   (`acp/desktop.js`); null for none. Left out: the one of this computer.
+ * @property {number} [desktopPollMs]  How often it is asked which conversations the app has open.
  *
  * @typedef {HostedOptions & Omit<import('./acp/host.js').AcpHostOptions,
  *   'cwd' | 'uiDir' | 'readOnlyPaths' | 'mcpServers' | 'firstPrompt' | 'log' | 'onStatus' | 'onReply' | 'onUpdate' | 'onFileWritten' |
@@ -58,6 +62,9 @@ const MAX_FOLDERS = 12;
 /** In the workspace: the ids of the conversations the player has put away. They are not deleted, only not listed. */
 export const ARCHIVE_FILE = '.archived.json';
 const MAX_ARCHIVED = 500;
+/** How often the list of running Claude Code sessions is read, to see what the desktop app has open. */
+const DESKTOP_POLL_MS = 3000;
+const BUSY = ['working', 'waiting-permission', 'starting'];
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 /**
  * The bridge's own tools that the hosted agent uses without the player being asked: they change the room and the
@@ -93,7 +100,9 @@ const providerKey = (p) => (p.transport === 'stdio' ? p.command ?? '' : `${p.tra
  * @param {(providerId: string | null) => void} [deps.onProviderSwitch]  Swaps per-provider chat history in `bridge.js`.
  */
 export function createHosted({ options, log, page, record, say, changed, disconnect, onProviderSwitch }) {
-  const { workspaceDir, askRoomTools = false, providers: configuredProviders, defaultProvider, mcp, ...legacyHostOptions } = options;
+  const { workspaceDir, askRoomTools = false, providers: configuredProviders, defaultProvider, mcp, desktop: givenDesktop, desktopPollMs = DESKTOP_POLL_MS, ...legacyHostOptions } = options;
+  /** @type {import('./acp/desktop.js').Desktop | null} */
+  const desktop = givenDesktop === undefined ? createDesktop() : givenDesktop;
   const dir = resolve(workspaceDir);
   const multiProvider = Array.isArray(configuredProviders);
 
@@ -183,6 +192,12 @@ export function createHosted({ options, log, page, record, say, changed, disconn
    * @property {boolean} gone  It was closed: nothing it says counts any more.
    * @property {boolean} pastTold  What was said in it before it was opened is in the conversation's lines.
    * @property {boolean} spoke  The agent used `lobby_say` in this turn: its answer needs no caption of its own.
+   * @property {'opening' | 'open' | null} desktop  It was handed to the Claude desktop app: it has no process here, and takes no request.
+   * @property {boolean} held  The desktop app was seen to have a process for it since it was handed over.
+   * @property {boolean} returning  It comes back from the desktop app: only what was said there is new to the conversation.
+   * @property {string | null} lastAsked  What the player last asked in it here, as its lines have it.
+   * @property {number} pastCount  How many earlier lines the agent told of when it was last opened.
+   * @property {() => Promise<void>} park  Ends its process and leaves it stopped, for another program to have the conversation.
    * @property {number} usedAt
    * @property {import('./acp/host.js').Reply | null} lastReply  The whole of its last answer, for a player who comes back to it.
    * @property {Array<{ send: () => { ok: boolean, code?: string }, settle: (line: Partial<ChatMessage>) => void }>} waiting
@@ -332,6 +347,13 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       pastTold: false,
       /** The agent used `lobby_say` in this turn: its answer needs no caption of its own. */
       spoke: false,
+      /** @type {'opening' | 'open' | null} */
+      desktop: null,
+      held: false,
+      returning: false,
+      /** @type {string | null} */
+      lastAsked: null,
+      pastCount: 0,
       usedAt: performance.now(),
       /** The whole of its last answer, for a player who comes back to it. @type {import('./acp/host.js').Reply | null} */
       lastReply: null,
@@ -353,6 +375,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
        * @returns {HostedAgent}
        */
       status() {
+        if (me.desktop) return { name: agent.name, status: 'stopped', ...providerMeta };
         if (between || (launching && !closed && host?.status.status === 'error')) return { name: agent.name, status: 'starting', ...providerMeta };
         if (host) return { ...host.status, ...providerMeta };
         return { name: agent.name, status: failure ? 'error' : 'stopped', ...providerMeta, ...(failure ? { error: failure } : {}) };
@@ -373,6 +396,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       /** Gives the agent the oldest waiting request if it is idle; starts it again for it if its process is gone. */
       drain() {
         while (waiting.length && !closed && !me.gone) {
+          if (me.desktop) return me.giveUp();
           if (me.isDown()) {
             if (!p || onlyWhenTold) me.giveUp();
             else void me.restart().then((ok) => (ok ? me.drain() : me.giveUp()));
@@ -391,7 +415,10 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       /** Starts a turn. @param {string} text @param {string} [context] */
       prompt(text, context) {
         const sent = host ? host.prompt(context ? `${text}\n\n${context}` : text) : { ok: /** @type {const} */ (false), message: failure?.message ?? `${agent.name} is not running.` };
-        if (sent.ok) me.prompted = true;
+        if (sent.ok) {
+          me.prompted = true;
+          me.lastAsked = clip(text.trim(), MAX_REQUEST_CHARS);
+        }
         return sent;
       },
 
@@ -448,8 +475,22 @@ export function createHosted({ options, log, page, record, say, changed, disconn
             // Once: a process that is started again opens the same session, and tells the same.
             if (me.pastTold || me.gone) return;
             me.pastTold = true;
-            for (const line of past) {
-              const text = clip((line.from === 'player' ? ownWords(line.text) : line.text).trim(), MAX_REQUEST_CHARS);
+            /** @param {import('./acp/host.js').PastLine} line */
+            const words = (line) => clip((line.from === 'player' ? ownWords(line.text) : line.text).trim(), MAX_REQUEST_CHARS);
+            let from = 0;
+            if (me.returning) {
+              // Back from the desktop app: the conversation's lines have all that was said before it went. What is new
+              // follows the player's last request here and its answer; where nothing was asked here, the lines told before.
+              me.returning = false;
+              let asked = me.lastAsked === null ? -1 : past.length - 1;
+              while (asked >= 0 && !(past[asked].from === 'player' && words(past[asked]) === me.lastAsked)) asked--;
+              if (asked < 0) from = Math.min(me.pastCount, past.length);
+              else for (from = asked + 1; past[from]?.from === 'agent'; from++);
+            }
+            me.pastCount = past.length;
+            me.lastAsked = null;
+            for (const line of past.slice(from)) {
+              const text = words(line);
               if (text) record(line.from === 'player' ? { from: 'player', text, taken_by: ref(), convo: key, past: true } : { from: 'agent', text, agent: ref(), convo: key, past: true });
             }
           },
@@ -480,6 +521,16 @@ export function createHosted({ options, log, page, record, say, changed, disconn
         renewNonce(); // Nobody has this one: the old address is of no use from here on.
         disconnect(key);
         if (me === front) delete agent.client;
+      },
+
+      /** Ends its process and leaves it stopped: another program is to have the conversation. */
+      async park() {
+        await launching;
+        // Its lines here have all that was said in it: a process that opens it again has nothing to tell but what comes after.
+        me.pastTold = true;
+        await me.tearDown();
+        host = null;
+        between = false;
       },
 
       /** Starts the agent, for the first time or again. What goes wrong is its status. */
@@ -611,6 +662,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
 
   /** What an open conversation is doing, for its row. @param {Slot} slot @returns {import('./protocol.js').SessionRow['state']} */
   const stateOf = (slot) => {
+    if (slot.desktop) return 'desktop';
     const { status } = slot.status();
     if (status === 'working') return 'working';
     if (status === 'waiting-permission') return 'asking';
@@ -641,6 +693,16 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     return out.slice(0, MAX_SESSIONS_LISTED);
   };
 
+  /** The conversations the desktop app was found to know: one that it knows stays known. @type {Set<string>} */
+  const onDisk = new Set();
+  /** Whether a conversation can be handed to the Claude desktop app: it is one of Claude Code, with something said in it. @param {Slot} slot */
+  const handable = (slot) => {
+    const id = slot.id();
+    if (!desktop || id === null) return false;
+    if (!onDisk.has(id) && desktop.has(id)) onDisk.add(id);
+    return onDisk.has(id);
+  };
+
   /** Tells the page of the conversations as they are known now. */
   const sendSessions = () => {
     if (closed || !offered) return;
@@ -648,7 +710,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     const open = front.id();
     page.notify({
       event: 'sessions', sessions: listed, current: listed.some((s) => s.id === open) ? open : null, can: known !== null,
-      open: slots.map((s) => ({ key: s.key, id: s.id(), title: known?.find((k) => k.id === s.id())?.title ?? '', state: stateOf(s) ?? 'ready' })),
+      open: slots.map((s) => ({ key: s.key, id: s.id(), title: known?.find((k) => k.id === s.id())?.title ?? '', state: stateOf(s) ?? 'ready', ...(handable(s) ? { can_desktop: true } : {}) })),
       front: front.key,
       archived: (known ?? []).filter((s) => archived.has(s.id)).slice(0, MAX_SESSIONS_LISTED),
     });
@@ -671,7 +733,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
   const archive = async (id, away) => {
     if (closed || !(known ?? []).some((s) => s.id === id) || archived.has(id) === away) return sendSessions();
     const slot = away ? slots.find((s) => s.id() === id) : undefined;
-    if (slot && (slot.waiting.length || ['working', 'waiting-permission', 'starting'].includes(slot.status().status))) {
+    if (slot && (slot.waiting.length || BUSY.includes(slot.status().status))) {
       note(`${titleOf(slot)} is still at work. Stop it, or wait for it, before you archive it.`);
       return sendSessions();
     }
@@ -789,6 +851,84 @@ export function createHosted({ options, log, page, record, say, changed, disconn
   };
 
   /**
+   * Takes a conversation back from the desktop app: its agent is started again and tells what was said there.
+   * @param {Slot} slot
+   */
+  const comeBack = (slot) => {
+    slot.desktop = null;
+    slot.held = false;
+    slot.returning = true;
+    slot.pastTold = false;
+    log(`${titleOf(slot)} is back from the Claude desktop app.`);
+    void slot.launch();
+    sendSessions();
+  };
+
+  /** Why a conversation that is with the desktop app takes nothing here. @param {Slot} slot */
+  const withDesktop = (slot) => `${titleOf(slot)} is open in the Claude desktop app. Archive it there to go on with it here.`;
+
+  /**
+   * Hands a conversation to the Claude desktop app: its process here ends, and the app goes on with the same one. It
+   * comes back when the app has no process for it any more (the session was archived there), or, while the app has
+   * none yet, when the player asks something in it here.
+   * @param {Slot} slot
+   */
+  const toDesktop = async (slot) => {
+    if (closed || slot.gone) return;
+    const id = slot.id();
+    if (!desktop) return note('This lobby bridge does not hand conversations to the Claude desktop app.');
+    if (slot.desktop) return note(withDesktop(slot));
+    if (id === null || !handable(slot)) return note('Only a conversation of Claude Code in which something was said can be opened in the desktop app.');
+    if (slot.waiting.length || BUSY.includes(slot.status().status)) return note(`${titleOf(slot)} is still at work. Stop it, or wait for it, before you open it in the desktop app.`);
+    slot.desktop = 'opening';
+    sendSessions();
+    await slot.park(); // Nothing else may have it open, or the app does not take it.
+    if (closed || slot.gone) return;
+    tellStatus(slot, slot.status());
+    const opened = await desktop.open(id, slot.dir);
+    if (closed || slot.gone) return;
+    if (!opened.ok) {
+      slot.desktop = null;
+      note(opened.message);
+      void slot.launch();
+      return sendSessions();
+    }
+    slot.desktop = 'open';
+    slot.held = desktop.holds(id);
+    log(`${titleOf(slot)} was handed to the Claude desktop app.`);
+    note(`${titleOf(slot)} is open in the Claude desktop app. It comes back here when you archive it there.`);
+    sendSessions();
+  };
+
+  /** Looks at what the desktop app has open: a conversation it let go comes back, and one it took by itself is left to it. */
+  const watchDesktop = () => {
+    if (closed || !desktop) return;
+    for (const slot of [...slots]) {
+      const id = slot.id();
+      if (id === null || slot.gone) continue;
+      if (slot.desktop === 'open') {
+        if (desktop.holds(id)) slot.held = true;
+        else if (slot.held) {
+          note(`${titleOf(slot)} is back from the desktop app.`);
+          comeBack(slot);
+        }
+      } else if (!slot.desktop && slot.host && slot.waiting.length === 0 && slot.status().status === 'idle' && desktop.holds(id)) {
+        // Opened there by other means: two processes in one conversation do not see each other's turns.
+        slot.desktop = 'open';
+        slot.held = true;
+        note(withDesktop(slot));
+        void slot.park().then(() => {
+          if (closed || slot.gone) return;
+          tellStatus(slot, slot.status());
+          sendSessions();
+        });
+      }
+    }
+  };
+  const desktopWatch = desktop ? setInterval(watchDesktop, desktopPollMs) : null;
+  desktopWatch?.unref();
+
+  /**
    * Goes over to another of the configured providers. Every conversation that is open belongs to the one that is left,
    * and is closed; the conversation the new one was last in opens.
    * @param {string} id
@@ -882,6 +1022,15 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     ask(request) {
       if (!activeProvider()) return { undelivered: true };
       const slot = front;
+      if (slot.desktop) {
+        // While the app has no process for it, the conversation is nobody's: asking here takes it back.
+        const id = slot.id();
+        if (slot.desktop === 'opening' || id === null || desktop?.holds(id)) {
+          note(withDesktop(slot));
+          return { undelivered: true };
+        }
+        comeBack(slot);
+      }
       /** @type {string[]} */
       const context = [];
       // Ids are like this (web/src/world/types.ts); anything else is not one.
@@ -915,12 +1064,16 @@ export function createHosted({ options, log, page, record, say, changed, disconn
         void openSession(null).then((ok) => note(ok ? 'A new conversation has started.' : 'A new conversation could not be started.'));
         return 'starting a new conversation';
       }
+      if (command.kind === 'session_desktop') {
+        void toDesktop(front);
+        return 'opening this conversation in the desktop app';
+      }
       if (command.kind === 'session_list') {
         void tellSessions().then((list) => {
           spoken = list;
           if (list.length === 0) return note('There are no earlier conversations to go back to.');
           const open = front.id();
-          const doing = { working: 'working', asking: 'asks you', starting: 'starting', error: 'stopped', ready: '' };
+          const doing = { working: 'working', asking: 'asks you', starting: 'starting', error: 'stopped', desktop: 'on the desktop', ready: '' };
           const lines = list.map((s, i) => {
             const marks = [s.id === open ? 'open now' : '', s.state ? doing[s.state] : ''].filter(Boolean);
             return `${i + 1}. ${clip(s.title || 'Untitled', 40)}${marks.length ? ` (${marks.join(', ')})` : ''}`;
@@ -989,6 +1142,11 @@ export function createHosted({ options, log, page, record, say, changed, disconn
         if (open) bring(open);
         else if (wish && 'session' in wish) void openSession(wish.session).then((ok) => (ok ? undefined : tellSessions()));
         else void tellSessions();
+      } else if (msg.event === 'session_desktop') {
+        const wish = readSessionDesktop(msg);
+        const which = wish?.key === undefined ? front : slots.find((s) => s.key === wish.key);
+        if (wish && which) void toDesktop(which);
+        else sendSessions();
       } else if (msg.event === 'session_archive') {
         const wish = readSessionArchive(msg);
         if (wish) void archive(wish.session, wish.archived);
@@ -996,7 +1154,13 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       } else if (msg.event === 'agent_cancel') {
         host?.cancel();
       } else if (msg.event === 'agent_restart') {
-        if (slot.isDown() && activeProvider()) void slot.restart();
+        if (slot.desktop) {
+          // Restart is the player's wish to have it here again; the app may not have let go of it.
+          const id = slot.id();
+          if (slot.desktop === 'open' && id !== null && !desktop?.holds(id)) comeBack(slot);
+          else note(withDesktop(slot));
+          page.notify({ event: 'agent', agent: slot.status() });
+        } else if (slot.isDown() && activeProvider()) void slot.restart();
         else page.notify({ event: 'agent', agent: slot.status() });
       } else if (msg.event === 'provider_select') {
         const id = readProviderSelect(msg);
@@ -1087,6 +1251,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     /** Stops every turn and process of the agent, then the panel. Resolves once the processes are gone. */
     async close() {
       closed = true;
+      if (desktopWatch) clearInterval(desktopWatch);
       await Promise.all([...slots].map((slot) => slot.close()));
     },
   };

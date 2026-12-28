@@ -25,9 +25,11 @@ if (new URLSearchParams(location.search).has('long')) {
   chats.c1.forEach((m, i) => (m.id = 1000 + i));
 }
 let front = 'c1';
+/** Those that were handed to the Claude desktop app: here the button alone does it, and again takes it back. */
+const onDesktop = new Set<string>();
 const views = (): ChatWindowView[] => [
-  { key: 'c1', title: 'Message queuing for verbal commands', mark: '', selected: front === 'c1', chat: chats.c1 },
-  { key: 'c2', title: front === 'c2' ? 'Kitchen timer panel · working' : 'Kitchen timer panel', mark: 'working', selected: front === 'c2', chat: chats.c2 },
+  { key: 'c1', title: 'Message queuing for verbal commands', mark: onDesktop.has('c1') ? 'on desktop' : '', selected: front === 'c1', chat: chats.c1, canDesktop: true, desktop: onDesktop.has('c1') },
+  { key: 'c2', title: front === 'c2' ? 'Kitchen timer panel · working' : 'Kitchen timer panel', mark: 'working', selected: front === 'c2', chat: chats.c2, canDesktop: true, desktop: onDesktop.has('c2') },
   { key: 'c3', title: 'New conversation', mark: 'asks you', selected: front === 'c3', chat: chats.c3 },
 ];
 
@@ -42,6 +44,10 @@ camera.position.set(0, 1.5, 0.35);
 const windows = new ChatWindows(undefined, {
   onSelect: (key) => {
     front = key;
+    windows.set(views());
+  },
+  onDesktop: (key) => {
+    if (!onDesktop.delete(key)) onDesktop.add(key);
     windows.set(views());
   },
   onAllClosed: () => undefined,

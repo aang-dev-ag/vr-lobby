@@ -10,7 +10,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { WebSocket } from 'ws';
 import { startBridge } from '../src/bridge.js';
 import { createTranscriber } from '../src/transcribe.js';
-import { readAutoApprove, readChangeAction, readPermissionAnswer, readUiInput } from '../src/protocol.js';
+import { readAutoApprove, readChangeAction, readPermissionAnswer, readSessionDesktop, readUiInput } from '../src/protocol.js';
 
 const ORIGIN = 'http://localhost:5173';
 const TOKEN = 'test-token';
@@ -68,7 +68,8 @@ async function hosting({ flags = '--http', command = `"${process.execPath}" "${M
   const bridge = await startBridge({
     port: 0, origins: [ORIGIN], token: TOKEN, requestTimeoutMs: 1000, log: (line) => logs.push(line), transcriber,
     // The mock agent does nothing when the test runner starts it as if it were a test (see there).
-    acp: { command, name: 'Mock', workspaceDir: dir, killGraceMs: 300, stripEnv: ['NODE_TEST_CONTEXT'], ...acp },
+    // No test looks at the Claude desktop app of the computer it runs on.
+    acp: { command, name: 'Mock', workspaceDir: dir, killGraceMs: 300, stripEnv: ['NODE_TEST_CONTEXT'], desktop: null, ...acp },
   });
   cleanups.push(() => bridge.close());
   return { bridge, dir, logs };
@@ -448,6 +449,90 @@ test('a conversation is put away and brought back; it is not listed meanwhile, a
   await until(() => again.last('sessions')?.can, 'its list');
   assert.deepEqual(ids(again.last('sessions').archived), [second]);
   assert.ok(!ids(again.last('sessions').sessions).includes(second));
+});
+
+test('a conversation is handed to the desktop app, takes nothing meanwhile, and comes back with what was said there', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'acp-bridge-'));
+  temps.push(base);
+  const kept = join(base, 'sessions.json');
+  /** What the app has a process for, and what it was asked to open. */
+  const held = new Set();
+  /** @type {string[]} */
+  const opened = [];
+  let refuse = false;
+  const desktop = {
+    has: () => true,
+    holds: (/** @type {string} */ id) => held.has(id),
+    async open(/** @type {string} */ id) {
+      if (refuse) return { ok: /** @type {const} */ (false), message: 'The app is not there.' };
+      opened.push(id);
+      return { ok: /** @type {const} */ (true) };
+    },
+  };
+  const { bridge } = await hosting({ flags: `--http --sessions "${kept}"`, acp: { desktop, desktopPollMs: 20 } });
+  const page = await openPage(bridge);
+  await page.idle();
+  const stateOf = () => page.last('sessions')?.open.find((/** @type {any} */ o) => o.key === 'c1')?.state;
+  const notes = () => page.chat().filter((m) => m.agent?.id === 'lobby').map((m) => m.text);
+
+  // One that is at work is not handed over.
+  page.ask('slow');
+  await until(() => page.status() === 'working', 'a turn under way');
+  page.send({ event: 'session_desktop', key: 'c1' });
+  await until(() => notes().some((t) => /still at work/.test(t)), 'the refusal');
+  page.send({ event: 'agent_cancel' });
+  await page.idle();
+  await page.turn('say:one');
+  await until(() => page.last('sessions')?.current, 'it in the list');
+  const id = page.last('sessions').current;
+  assert.deepEqual(opened, []);
+
+  // The app does not take it: it goes on here.
+  refuse = true;
+  page.send({ event: 'session_desktop' });
+  await until(() => notes().includes('The app is not there.'), 'the failure');
+  await until(() => stateOf() === 'ready', 'it here again');
+  refuse = false;
+
+  // Handed over: its process here ends, and it is marked.
+  page.send({ event: 'session_desktop', key: 'c1' });
+  await until(() => stateOf() === 'desktop' && opened.length === 1, 'it on the desktop');
+  assert.deepEqual(opened, [id]);
+  assert.equal(page.status(), 'stopped');
+  held.add(id);
+  await new Promise((r) => setTimeout(r, 60));
+
+  // While the app has it, a request is not delivered, and Restart does not start it.
+  page.ask('say:not now');
+  await until(() => page.chat().some((m) => m.text === 'say:not now' && m.undelivered), 'the request given up');
+  page.send({ event: 'agent_restart' });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(stateOf(), 'desktop');
+  assert.ok(notes().some((t) => /Archive it there/.test(t)));
+
+  // Something is said in it there; then the app lets it go, and it comes back with that alone as new lines.
+  const stored = JSON.parse(readFileSync(kept, 'utf8'));
+  stored[id].push({ prompt: 'asked on the desktop', answer: 'answered there' });
+  writeFileSync(kept, JSON.stringify(stored));
+  held.delete(id);
+  await until(() => stateOf() === 'ready' && page.status() === 'idle', 'it back');
+  const texts = page.chat().filter((m) => m.agent?.id !== 'lobby' && !m.undelivered).map((m) => m.text);
+  assert.deepEqual(texts.slice(-2), ['asked on the desktop', 'answered there']);
+  assert.equal(texts.filter((t) => t === 'one').length, 1, 'what was said here is not told twice');
+  assert.equal((await page.turn('echo')).text, 'echo');
+
+  // Handed over again, and the app has no process for it yet: asking here takes it back.
+  page.send({ event: 'session_desktop' });
+  await until(() => stateOf() === 'desktop' && opened.length === 2, 'it on the desktop again');
+  assert.deepEqual(opened, [id, id]);
+  assert.equal((await page.turn('say:here again')).text, 'here again');
+  assert.equal(stateOf(), 'ready');
+  assert.equal(page.chat().filter((m) => m.text === 'echo' && m.from === 'agent').length, 1);
+
+  // One that the app opened by itself is left to it.
+  held.add(id);
+  await until(() => stateOf() === 'desktop', 'it taken by the app');
+  assert.equal(page.status(), 'stopped');
 });
 
 test('a widget the agent writes is on the panel while it still works; its button runs; Undo and Keep', async () => {
@@ -1028,6 +1113,9 @@ test('without an agent to host there is none of it', async () => {
 });
 
 test('frames from the page are read strictly', () => {
+  assert.deepEqual(readSessionDesktop({ event: 'session_desktop' }), {});
+  assert.deepEqual(readSessionDesktop({ event: 'session_desktop', key: 'c12' }), { key: 'c12' });
+  for (const bad of [null, 'c1', { key: 1 }, { key: 'a1' }, { key: '' }]) assert.equal(readSessionDesktop(bad), null);
   const input = { event: 'ui_input', revision: 3, widget: 'timer', node: 'start' };
   assert.deepEqual(readUiInput({ ...input, more: 1 }), { revision: 3, widget: 'timer', node: 'start' });
   assert.deepEqual(readUiInput({ ...input, value: 0.5 })?.value, 0.5);

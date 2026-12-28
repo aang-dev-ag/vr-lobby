@@ -241,6 +241,8 @@ test('a spoken command for the lobby is the whole of what was said, in one of a 
   for (const text of ['auto approve off', 'Turn off auto-approval.', 'disable autoapprove']) assert.deepEqual(readHostCommand(text), { kind: 'auto_approve', on: false }, text);
   for (const text of ['New conversation.', 'start a new session', 'new chat', 'Open a new conversation']) assert.deepEqual(readHostCommand(text), { kind: 'session_new' }, text);
   for (const text of ['List conversations', 'sessions', 'Show me my sessions.', 'which conversation?', 'what sessions do I have']) assert.deepEqual(readHostCommand(text), { kind: 'session_list' }, text);
+  for (const text of ['Open this on the desktop.', 'send it to my desktop', 'Open this conversation in the Claude desktop app', 'hand this session over to the desktop app', 'move the chat to desktop']) assert.deepEqual(readHostCommand(text), { kind: 'session_desktop' }, text);
+  for (const text of ['desktop', 'open the desktop', 'put a desk on top of this', 'open this on the desktop and fix the bug']) assert.equal(readHostCommand(text), null, text);
   assert.deepEqual(readHostCommand('Conversation two.'), { kind: 'session_open', number: 2 });
   assert.deepEqual(readHostCommand('switch to session 9'), { kind: 'session_open', number: 9 });
   assert.deepEqual(readHostCommand('open conversation number three'), { kind: 'session_open', number: 3 });

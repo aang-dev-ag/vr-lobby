@@ -218,6 +218,8 @@ After a change of front the bridge also sends `agent_change` and a full `ui` of 
 
 The page sends `{ event: 'session_archive', session, archived }` to put a listed conversation away (`archived` true, the default) or bring it back. `sessions` then leaves it out of `sessions` and lists it in `archived` (same rows, at most 9), and it cannot be opened until it is back. One that is open is closed for it, unless it is at work, in which case nothing changes; if it was in front, a new one takes its place.
 
+The page sends `{ event: 'session_desktop', key? }` to hand an open conversation to the Claude desktop app (`key` as in `open`; without it, the one in front). A row of `open` with `can_desktop: true` can be handed over: it is a conversation of Claude Code that is on this computer. From then on the row's `state` is `desktop`, the conversation has no agent process, its `agent` status is `stopped`, and a request to it is marked `undelivered` while the app has a process for it; `agent_restart` starts it only once the app has none. When the app lets it go, the agent is started again, and what was said in the app follows as lines with `past: true`. A bridge without this never sends `can_desktop`.
+
 **Auto-approve.** While it is on, the bridge answers every permission request it would ask the player about with the agent's
 `allow_once` option, never `allow_always`; without such an option it asks as usual. `activity` is then `approved: <title>`.
 

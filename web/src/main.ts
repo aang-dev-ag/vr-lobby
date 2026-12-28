@@ -359,6 +359,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const aiSessionNew = $<HTMLButtonElement>('ai-session-new');
   const aiSessionArchive = $<HTMLButtonElement>('ai-session-archive');
   const aiSessionArchived = $<HTMLSelectElement>('ai-session-archived');
+  const aiSessionDesktop = $<HTMLButtonElement>('ai-session-desktop');
   const aiChat = $<HTMLDivElement>('ai-chat');
   const btnAiPanel = $<HTMLButtonElement>('btn-ai-panel');
   const btnAiSend = $<HTMLButtonElement>('btn-ai-send');
@@ -1284,6 +1285,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     onSelect: (key) => {
       if (key && key !== aiLink.sessions?.front) aiLink.frontConvo(key);
     },
+    // The Claude desktop app goes on with it; the bridge says what came of that, and when it is back.
+    onDesktop: (key) => void aiLink.desktopConvo(key),
     onAllClosed: () => undefined,
   });
   lobbyScene.scene.add(chatPanel.group);
@@ -1776,6 +1779,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiSessionArchive.title = all.canArchive
       ? 'Puts the conversation you are in away: it is kept, but no longer listed. You can bring it back.'
       : 'The lobby bridge on this PC is from before archiving. Restart it to archive conversations.';
+    // Only a conversation the Claude desktop app can go on with has the button.
+    const inFront = all.open.find((o) => o.key === all.front);
+    aiSessionDesktop.classList.toggle('hidden', !inFront?.canDesktop);
+    aiSessionDesktop.disabled = inFront?.state !== 'ready';
+    aiSessionDesktop.textContent = inFront?.state === 'desktop' ? 'On desktop' : 'To desktop';
     aiSessionArchived.classList.toggle('hidden', all.archived.length === 0);
     aiSessionArchived.replaceChildren(new Option(`Archived (${all.archived.length})…`, ''), ...all.archived.map((s) => new Option(`Restore: ${sessionName(s)}${when(s.changedMs)}`, s.id)));
     aiSessionArchived.value = '';
@@ -1786,6 +1794,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   aiSessionArchive.onclick = () => {
     const open = aiLink.sessions?.current;
     if (open) aiLink.archiveSession(open, true);
+  };
+  aiSessionDesktop.onclick = () => {
+    const front = aiLink.sessions?.front;
+    if (front) aiLink.desktopConvo(front);
   };
   aiSessionArchived.onchange = () => {
     const chosen = aiSessionArchived.value;
@@ -1849,7 +1861,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       const doing = o.state === 'ready' ? '' : sessionStateWord(o.state);
       const selected = o.key === all.front;
       const name = o.title || 'New conversation';
-      return { key: o.key, title: selected && doing ? `${name} · ${doing}` : name, mark: doing, selected, chat: chatOf(chat, o.key, all.front) };
+      return { key: o.key, title: selected && doing ? `${name} · ${doing}` : name, mark: doing, selected, chat: chatOf(chat, o.key, all.front), canDesktop: o.canDesktop, desktop: o.state === 'desktop' };
     });
   }
 

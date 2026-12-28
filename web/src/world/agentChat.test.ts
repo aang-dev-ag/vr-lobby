@@ -110,9 +110,13 @@ describe('agent chat', () => {
   it('reads which conversations are open, and gives each window its own lines, whole', () => {
     const all = readSessions({
       sessions: [], can: true, front: 'c2',
-      open: [{ key: 'c1', id: 's1', title: ' Red  ball ', state: 'working' }, { key: 'c2', id: null, state: 'dancing' }, { key: 'x' }, { key: 'c1' }, 7],
+      open: [{ key: 'c1', id: 's1', title: ' Red  ball ', state: 'working', can_desktop: true }, { key: 'c2', id: null, state: 'dancing', can_desktop: 'yes' }, { key: 'x' }, { key: 'c1' }, { key: 'c3', id: 's3', state: 'desktop' }, 7],
     });
-    expect(all.open).toEqual([{ key: 'c1', id: 's1', title: 'Red ball', state: 'working' }, { key: 'c2', id: null, title: '', state: 'ready' }]);
+    expect(all.open).toEqual([
+      { key: 'c1', id: 's1', title: 'Red ball', state: 'working', canDesktop: true },
+      { key: 'c2', id: null, title: '', state: 'ready', canDesktop: false },
+      { key: 'c3', id: 's3', title: '', state: 'desktop', canDesktop: false },
+    ]);
     expect(all.front).toBe('c2');
     expect(readSessions({ open: [{ key: 'c1' }], front: 'c9' }).front).toBeNull();
 
