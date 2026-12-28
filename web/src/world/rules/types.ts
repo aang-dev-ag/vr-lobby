@@ -8,6 +8,7 @@
  */
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { WorldScriptMessage, WorldStore } from '../types.ts';
+import type { PuppetOp } from './scriptSet.ts';
 
 export const RULES_MAX_SETS = 8;
 export const RULES_MAX_RULES = 64;
@@ -99,6 +100,8 @@ export interface RulesHostOptions {
   drive: (id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>) => boolean;
   /** The same as the agent's `world_get` gives under `players`. */
   players: () => unknown;
+  /** Carries out what a script asks of a puppet (world/actors.ts). Throws a `WorldError`. Without it, scripts have no puppets. */
+  puppet?: (op: PuppetOp, args: Record<string, unknown>) => unknown;
   say: (text: string) => void;
   createSandbox: SandboxFactory;
   /** As for the agent's own calls: throws a `WorldError` when a spec or patch refers to an asset the room does not have. */

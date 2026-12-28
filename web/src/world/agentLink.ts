@@ -253,7 +253,7 @@ export interface AgentLinkOptions {
   /** Throws a `WorldError` when a spec or patch refers to an asset the room does not have. */
   requireAssets?: (change: unknown) => void;
   /** Takes a picture of the room for the agent. Without it the page does not know the op. */
-  /** `who`: the op's arguments, which say whose body the view `self` is from. */
+  /** `who`: the op's arguments, which say which puppet the view `puppet` is from. */
   takeScreenshot?: (view: CaptureView, width: number, who: Record<string, unknown>) => Promise<Screenshot>;
   /** What the bridge made of the last `sendSpeech`. */
   onTranscript?: (result: Transcript) => void;

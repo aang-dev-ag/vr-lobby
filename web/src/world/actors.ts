@@ -2,6 +2,7 @@ import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import { parseWorldMessage } from './messages.ts';
 import {
   WORLD_BOUNDS_M,
+  WORLD_ID_PATTERN,
   WORLD_MAX_ACTOR_NAME_CHARS,
   WORLD_MAX_ACTORS,
   WorldError,
@@ -11,9 +12,10 @@ import {
 } from './types.ts';
 
 /**
- * Agents with a head in the room (docs/EMBODIED-AGENTS.md, protocol/world.md §8). Each side has its own, moves
- * them itself and tells the other side how they stand; the other side only shows them. Free of the DOM and
- * three.js: `actorView.ts` draws what this holds.
+ * Puppets: heads in the room that agents and scripts move (docs/EMBODIED-AGENTS.md, protocol/world.md §8). A puppet
+ * knows nothing of who moves it. Each side has its own, moves them itself and tells the other side how they stand;
+ * the other side only shows them. Which conversation a puppet is the body of, if any, is the page's to know
+ * (`main.ts`); here that is only the mark `agent`. Free of the DOM and three.js: `actorView.ts` draws what this holds.
  */
 
 /** How fast an actor glides when its agent does not say, and the range it may ask for, in m/s. */
@@ -33,10 +35,18 @@ const FOLLOW_PER_S = 10;
 const ARRIVED_M = 0.005;
 const FACING_RAD = 0.01;
 
-/** The conversation an actor is the body of: the key of its window, `''` for the one window there is without several. */
-export type ActorKey = string;
-const KEY = /^(c\d{1,9})?$/;
-const idOf = (key: ActorKey): string => key || 'main';
+export interface PuppetSpec {
+  /** Without one it is `p1`, `p2`, … */
+  id?: string;
+  name?: string;
+  /** Its eyes. */
+  pos: unknown;
+  rot?: QuatTuple;
+  /** A point to face from the start, in place of `rot`. */
+  look_at?: unknown;
+  /** It is the body of an agent. */
+  agent?: boolean;
+}
 
 export interface MoveResult {
   /** Where its eyes are now. */
@@ -47,7 +57,6 @@ export interface MoveResult {
 }
 
 interface Own {
-  key: ActorKey;
   actor: WorldActor;
   /** What its agent does; `looking` is laid over it for a moment. */
   base: Exclude<WorldActorState, 'looking'>;
@@ -112,7 +121,8 @@ function checkPoint(v: unknown, what: string): Vec3Tuple {
 const atEyeHeight = (pos: Vec3Tuple): Vec3Tuple => [pos[0], clamp(pos[1], ACTOR_HEIGHT.min, ACTOR_HEIGHT.max), pos[2]];
 
 export class Actors {
-  private readonly own = new Map<ActorKey, Own>();
+  private readonly own = new Map<string, Own>();
+  private nextId = 1;
   private readonly theirs = new Map<string, Theirs>();
 
   /** `send`: to the other side, if there is one. `onChange`: an actor came, went or was renamed, here or there. */
@@ -120,42 +130,63 @@ export class Actors {
 
   // --- This side's.
 
-  has(key: ActorKey): boolean {
-    return this.own.has(key);
+  has(id: string): boolean {
+    return this.own.has(id);
   }
 
-  get(key: ActorKey): WorldActor | null {
-    return this.own.get(key)?.actor ?? null;
+  get(id: string): WorldActor | null {
+    return this.own.get(id)?.actor ?? null;
   }
 
-  keys(): ActorKey[] {
-    return [...this.own.keys()];
+  /** This side's, in the order they came. */
+  list(): WorldActor[] {
+    return [...this.own.values()].map((o) => o.actor);
   }
 
-  /** Gives the conversation `key` a body with its eyes at `pos`. Throws when it has one, or there are too many. */
-  add(key: ActorKey, name: string, pos: Vec3Tuple, rot: QuatTuple): WorldActor {
-    if (!KEY.test(key)) throw new WorldError('invalid', 'not a conversation');
-    if (this.own.has(key)) throw new WorldError('exists', 'this conversation has a body already');
-    if (this.own.size >= WORLD_MAX_ACTORS) throw new WorldError('limit', `at most ${WORLD_MAX_ACTORS} agents can have a body at once`);
-    const actor: WorldActor = { id: idOf(key), name: nameOf(name), pos: atEyeHeight(checkPoint(pos, 'pos')), rot: normalised(rot), state: 'idle' };
-    this.own.set(key, { key, actor, base: 'idle', lookingUntilMs: -Infinity, goal: null, facing: null, dirty: false, sentMs: -Infinity });
-    this.tell(this.own.get(key)!, -Infinity);
+  /** Puts a puppet in the room. Throws when its id is taken, or there are too many. */
+  spawn(spec: PuppetSpec): WorldActor {
+    let { id } = spec;
+    if (id === undefined) {
+      do id = `p${this.nextId++}`;
+      while (this.own.has(id));
+    } else if (typeof id !== 'string' || !WORLD_ID_PATTERN.test(id)) {
+      throw new WorldError('invalid', 'id must be 1-48 characters of a-z, 0-9, "-" and "_", starting with a letter or digit');
+    }
+    if (this.own.has(id)) throw new WorldError('exists', `there is a puppet "${id}" already`);
+    if (this.own.size >= WORLD_MAX_ACTORS) throw new WorldError('limit', `at most ${WORLD_MAX_ACTORS} puppets can be in the room at once; remove one first`);
+    const pos = atEyeHeight(checkPoint(spec.pos, 'pos'));
+    let rot = normalised(spec.rot ?? [0, 0, 0, 1]);
+    if (spec.look_at !== undefined) {
+      const at = checkPoint(spec.look_at, 'look_at');
+      rot = lookRotation([at[0] - pos[0], at[1] - pos[1], at[2] - pos[2]]) ?? rot;
+    }
+    const actor: WorldActor = { id, name: nameOf(spec.name ?? id), pos, rot, state: 'idle', ...(spec.agent ? { agent: true as const } : {}) };
+    const o: Own = { actor, base: 'idle', lookingUntilMs: -Infinity, goal: null, facing: null, dirty: false, sentMs: -Infinity };
+    this.own.set(id, o);
+    this.tell(o, -Infinity);
     this.opts.onChange?.();
     return actor;
   }
 
-  remove(key: ActorKey): boolean {
-    const o = this.own.get(key);
+  remove(id: string): boolean {
+    const o = this.own.get(id);
     if (!o) return false;
     this.endMove(o, false);
-    this.own.delete(key);
+    this.own.delete(id);
     this.opts.send({ type: 'world_actor_gone', id: o.actor.id });
     this.opts.onChange?.();
     return true;
   }
 
-  rename(key: ActorKey, name: string): void {
-    const o = this.own.get(key);
+  /** Takes away those that are nobody's body. Returns how many there were. */
+  clear(): number {
+    const loose = this.list().filter((a) => !a.agent);
+    for (const a of loose) this.remove(a.id);
+    return loose.length;
+  }
+
+  rename(id: string, name: string): void {
+    const o = this.own.get(id);
     const next = nameOf(name);
     if (!o || o.actor.name === next) return;
     o.actor = { ...o.actor, name: next };
@@ -163,24 +194,24 @@ export class Actors {
     this.opts.onChange?.();
   }
 
-  /** What its agent is doing now. */
-  setState(key: ActorKey, state: Exclude<WorldActorState, 'looking'>): void {
-    const o = this.own.get(key);
+  /** What the agent whose body it is does now. */
+  setState(id: string, state: Exclude<WorldActorState, 'looking'>): void {
+    const o = this.own.get(id);
     if (o) o.base = state;
   }
 
-  /** It takes a picture now: its eyes light up for a moment, for both players to see. */
-  looked(key: ActorKey, nowMs: number): void {
-    const o = this.own.get(key);
+  /** A picture is taken from its eyes now: they light up for a moment, for both players to see. */
+  looked(id: string, nowMs: number): void {
+    const o = this.own.get(id);
     if (o) o.lookingUntilMs = nowMs + ACTOR_LOOK_MS;
   }
 
   /**
    * Sends it gliding to where its eyes are to be, turned the way it goes. Answers when it is there, when it was
-   * sent elsewhere or put away, or after `ACTOR_MOVE_WAIT_MS` while still on its way.
+   * sent elsewhere or taken away, or after `ACTOR_MOVE_WAIT_MS` while still on its way.
    */
-  moveTo(key: ActorKey, pos: unknown, speed: unknown = ACTOR_SPEED.default): Promise<MoveResult> {
-    const o = this.need(key);
+  moveTo(id: string, pos: unknown, speed: unknown = ACTOR_SPEED.default): Promise<MoveResult> {
+    const o = this.need(id);
     const to = atEyeHeight(checkPoint(pos, 'pos'));
     if (typeof speed !== 'number' || !(speed >= ACTOR_SPEED.min && speed <= ACTOR_SPEED.max)) {
       throw new WorldError('invalid', `speed must be ${ACTOR_SPEED.min} to ${ACTOR_SPEED.max} metres a second`);
@@ -196,13 +227,31 @@ export class Actors {
   }
 
   /** Turns its head towards a point in the room. */
-  lookAt(key: ActorKey, point: unknown): WorldActor {
-    const o = this.need(key);
+  lookAt(id: string, point: unknown): WorldActor {
+    const o = this.need(id);
     const at = checkPoint(point, 'at');
     const from = o.actor.pos;
     const facing = lookRotation([at[0] - from[0], at[1] - from[1], at[2] - from[2]]);
     if (!facing) throw new WorldError('invalid', 'that is where its eyes are: there is no direction to look in');
     o.facing = facing;
+    return o.actor;
+  }
+
+  /** Puts it somewhere at once, for a script that moves it every tick. Ends a move and a turn that were under way. */
+  setPose(id: string, pos: unknown, rot?: unknown): WorldActor {
+    const o = this.need(id);
+    const to = atEyeHeight(checkPoint(pos, 'pos'));
+    let turn = o.actor.rot;
+    if (rot !== undefined) {
+      if (!Array.isArray(rot) || rot.length !== 4 || !rot.every((n) => typeof n === 'number' && Number.isFinite(n)) || Math.abs(Math.hypot(...(rot as number[])) - 1) > 0.1) {
+        throw new WorldError('invalid', 'rot must be a unit quaternion [x, y, z, w]');
+      }
+      turn = normalised(rot as QuatTuple);
+    }
+    this.endMove(o, false);
+    o.facing = null;
+    o.actor = { ...o.actor, pos: to, rot: turn };
+    o.dirty = true;
     return o.actor;
   }
 
@@ -249,9 +298,9 @@ export class Actors {
 
   // --- Both.
 
-  /** Every actor as it is to be drawn now: this side's with the key of their conversation, the other side's without. */
-  shown(): Array<{ actor: WorldActor; key?: ActorKey }> {
-    return [...[...this.own.values()].map((o) => ({ actor: o.actor, key: o.key })), ...[...this.theirs.values()].map((t) => ({ actor: t.shown }))];
+  /** Every puppet as it is to be drawn now, and whether it is this side's. */
+  shown(): Array<{ actor: WorldActor; own: boolean }> {
+    return [...[...this.own.values()].map((o) => ({ actor: o.actor, own: true })), ...[...this.theirs.values()].map((t) => ({ actor: t.shown, own: false }))];
   }
 
   /** Call once a frame. */
@@ -283,11 +332,9 @@ export class Actors {
     this.theirs.clear();
   }
 
-  private need(key: ActorKey): Own {
-    const o = this.own.get(key);
-    if (!o) {
-      throw new WorldError('unavailable', 'you have no body in the room: the player gives a conversation one with the Body button of its window, and can take it away again');
-    }
+  private need(id: string): Own {
+    const o = this.own.get(id);
+    if (!o) throw new WorldError('not_found', `there is no puppet "${id}" of this player's`);
     return o;
   }
 

@@ -20,7 +20,7 @@ import {
   type WorldEvent,
   type WorldScriptMessage,
 } from '../types.ts';
-import { ScriptSet, WATCH_INTERVAL_MS } from './scriptSet.ts';
+import { PUPPET_OPS, ScriptSet, WATCH_INTERVAL_MS, type PuppetOp } from './scriptSet.ts';
 import { packScript, unpackScript } from './sharedScript.ts';
 import { SAY_MAX_CHARS, checkEmit, checkSetName, matchEvent, parseRules, parseVars, runRule, type Rule, type RuleEvent, type RuleOp } from './tableRules.ts';
 import {
@@ -512,7 +512,11 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         drive: options.drive,
         act: (op, args) => {
           if (!spend(set)) throw new WorldError('limit', LIMIT_MESSAGE);
-          return perform(set, op, args);
+          if ((PUPPET_OPS as readonly string[]).includes(op)) {
+            if (!options.puppet) throw new WorldError('unavailable', 'this page has no puppets');
+            return options.puppet(op as PuppetOp, args);
+          }
+          return perform(set, op as RuleOp, args);
         },
         log: (line) => log(set, line),
         onReady: () => {

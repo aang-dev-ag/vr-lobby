@@ -20,7 +20,7 @@ export interface CaptureRequest {
   width: number;
   /** The player's eyes in the room frame. */
   head: { position: THREE.Vector3; quaternion: THREE.Quaternion };
-  /** For the view `self`: the eyes of the agent's body, in the room frame. */
+  /** For the view `puppet`: its eyes, in the room frame. */
   eye?: { position: THREE.Vector3; quaternion: THREE.Quaternion };
   /** Blanks the shared screens, and gives back what undoes it. */
   blankScreens: () => () => void;
@@ -123,8 +123,8 @@ export class SceneCapture {
   private aim({ view, head, eye }: CaptureRequest): void {
     const { camera } = this;
     camera.up.set(0, 1, 0);
-    if (view === 'player' || view === 'self') {
-      const from = view === 'self' && eye ? eye : head;
+    if (view === 'player' || view === 'puppet') {
+      const from = view === 'puppet' && eye ? eye : head;
       camera.fov = 70;
       camera.position.copy(from.position);
       camera.quaternion.copy(from.quaternion);

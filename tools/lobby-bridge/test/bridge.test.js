@@ -163,8 +163,8 @@ test('every tool is there, and each world tool sends its op', async () => {
   const { client } = await agent();
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [
-    'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'lobby_set_name', 'rules_list', 'rules_load', 'rules_unload', 'self_get', 'self_look_at',
-    'self_move_to', 'world_assets', 'world_clear',
+    'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'lobby_set_name', 'puppet_list', 'puppet_look_at', 'puppet_move_to', 'puppet_remove',
+    'puppet_spawn', 'rules_list', 'rules_load', 'rules_unload', 'world_assets', 'world_clear',
     'world_events', 'world_get', 'world_play_sound', 'world_remove', 'world_set_physics', 'world_spawn', 'world_update',
     'world_upload_asset',
   ]);
@@ -185,24 +185,36 @@ test('every tool is there, and each world tool sends its op', async () => {
   ]);
 });
 
-test('an agent moves its body, turns its head, and is told when it asks for too much', async () => {
-  const page = await fakePage((op) => ({ ok: true, result: op === 'self_move' ? { pos: [1, 1.4, 1], arrived: true } : { body: null } }));
+test('an agent makes puppets, moves them and its own body, and is told when it asks for too much', async () => {
+  const shot = { mime: 'image/jpeg', data_b64: 'AAAA', width: 768, height: 576, view: 'puppet' };
+  const page = await fakePage((op) => ({
+    ok: true,
+    result: op === 'puppet_move' ? { id: 'p1', pos: [1, 1.4, 1], arrived: true } : op === 'screenshot' ? shot : { puppets: [], yours: null },
+  }));
   const { client } = await agent();
-  assert.deepEqual(JSON.parse((await call(client, 'self_get')).text), { body: null });
-  assert.deepEqual(JSON.parse((await call(client, 'self_move_to', { pos: [1, 1.4, 1] })).text), { pos: [1, 1.4, 1], arrived: true });
-  await call(client, 'self_look_at', { entity: 'ball' });
-  await call(client, 'self_look_at', { player: 'friend' });
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_list')).text), { puppets: [], yours: null });
+  await call(client, 'puppet_spawn', { id: 'scout', name: 'Scout', pos: [0, 1.4, 1], look_at: [0, 1, 0] });
+  // Without an id: the caller's own body, which the page knows.
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_move_to', { pos: [1, 1.4, 1] })).text), { id: 'p1', pos: [1, 1.4, 1], arrived: true });
+  await call(client, 'puppet_look_at', { id: 'scout', entity: 'ball' });
+  await call(client, 'puppet_look_at', { player: 'friend' });
+  await call(client, 'lobby_screenshot', { view: 'puppet', puppet: 'scout' });
+  await call(client, 'puppet_remove', { id: 'scout' });
   // One thing at a time, and nothing the page would have to guess at.
-  const both = await call(client, 'self_look_at', { entity: 'ball', player: 'mine' });
+  const both = await call(client, 'puppet_look_at', { entity: 'ball', player: 'mine' });
   assert.equal(both.isError, true);
   assert.match(both.text, /^invalid: give exactly one/);
-  assert.equal((await call(client, 'self_look_at', {})).isError, true);
-  assert.equal((await call(client, 'self_move_to', { pos: [1, 1.4, 1], speed: 9 })).isError, true);
+  assert.equal((await call(client, 'puppet_look_at', {})).isError, true);
+  assert.equal((await call(client, 'puppet_move_to', { pos: [1, 1.4, 1], speed: 9 })).isError, true);
+  assert.equal((await call(client, 'puppet_remove', {})).isError, true);
   assert.deepEqual(page.frames.filter((f) => f.op).map((f) => [f.op, f.args]), [
-    ['self_get', {}],
-    ['self_move', { pos: [1, 1.4, 1], speed: 1 }],
-    ['self_look', { entity: 'ball' }],
-    ['self_look', { player: 'friend' }],
+    ['puppet_list', {}],
+    ['puppet_spawn', { id: 'scout', name: 'Scout', pos: [0, 1.4, 1], look_at: [0, 1, 0] }],
+    ['puppet_move', { pos: [1, 1.4, 1], speed: 1 }],
+    ['puppet_look', { id: 'scout', entity: 'ball' }],
+    ['puppet_look', { player: 'friend' }],
+    ['screenshot', { view: 'puppet', width: 768, puppet: 'scout' }],
+    ['puppet_remove', { id: 'scout' }],
   ]);
 });
 

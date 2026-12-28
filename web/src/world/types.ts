@@ -162,16 +162,16 @@ export type WorldScriptMessage =
  */
 export type WorldTalkMessage = { type: 'world_talk'; on: boolean };
 
-/** How many actors one side may have in the room. A receiver keeps no more of the sender's. */
-export const WORLD_MAX_ACTORS = 8;
+/** How many puppets one side may have in the room. A receiver keeps no more of the sender's. */
+export const WORLD_MAX_ACTORS = 32;
 export const WORLD_MAX_ACTOR_NAME_CHARS = 80;
 /** `idle`: waiting. `working`: its agent is in a turn. `asking`: it waits for its player's answer. `looking`: it takes a picture now. */
 export const WORLD_ACTOR_STATES = ['idle', 'working', 'asking', 'looking'] as const;
 export type WorldActorState = (typeof WORLD_ACTOR_STATES)[number];
 
 /**
- * An agent with a head in the room (docs/EMBODIED-AGENTS.md). Not an entity and not a peer: it belongs to
- * the side that sent it, which alone moves it, so no two changes ever cross.
+ * A puppet: a head in the room that an agent or a script moves (docs/EMBODIED-AGENTS.md). Not an entity and not
+ * a peer: it belongs to the side that sent it, which alone moves it, so no two changes ever cross.
  */
 export interface WorldActor {
   /** Unique among its side's actors. */
@@ -183,6 +183,8 @@ export interface WorldActor {
   /** Where it looks: -Z of this rotation. */
   rot: QuatTuple;
   state: WorldActorState;
+  /** It is the body of one of its side's agents; without it, a puppet that is nobody's body. */
+  agent?: true;
 }
 
 /**

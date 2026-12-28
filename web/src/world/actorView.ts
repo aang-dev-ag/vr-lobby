@@ -1,14 +1,13 @@
 import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
-import type { ActorKey } from './actors.ts';
 import type { WorldActor, WorldActorState } from './types.ts';
 import { wrapLabel } from './worldView.ts';
 
 /**
- * Draws the agents that have a body (actors.ts): a head with a visor and two lit eyes, a body that tapers off
- * below it, the name above. Made to look like a machine, so that nobody takes one for a player. The eyes say
- * what it does: still when idle, pulsing while it works, another colour while it asks, bright when it takes
- * a picture.
+ * Draws the puppets (actors.ts): a head with a visor and two lit eyes, a body that tapers off below it, the name
+ * above. Made to look like a machine, so that nobody takes one for a player. One that is an agent's body is
+ * full size and light; one that is nobody's body is smaller and grey. The eyes say what it does: still when idle,
+ * pulsing while its agent works, another colour while that asks, bright when a picture is taken from them.
  */
 
 const HEAD_M = 0.1;
@@ -32,7 +31,10 @@ interface Figure {
   name: string;
   namePlate: Plate | null;
   said: (Plate & { untilMs: number }) | null;
-  key: ActorKey | undefined;
+  /** The puppet's id among its side's, and whether that side is this player's. */
+  id: string;
+  own: boolean;
+  agent: boolean;
 }
 
 export class ActorView implements ScenePanel {
@@ -47,25 +49,30 @@ export class ActorView implements ScenePanel {
   private readonly sphere = new THREE.Sphere(new THREE.Vector3(), HIT_M);
   private readonly ray = new THREE.Ray();
   private readonly hit = new THREE.Vector3();
-  private aimed: ActorKey | null = null;
+  private aimed: string | null = null;
 
-  /** `onPress`: the player pressed one of their own. */
-  constructor(private readonly onPress: (key: ActorKey) => void) {
+  /** `onPress`: the player pressed one of their own; false when nothing came of it. */
+  constructor(private readonly onPress: (id: string) => boolean) {
     this.group.name = 'agent-actors';
   }
 
-  /** `shown`: every actor now, this player's with the key of their conversation. `viewer`: the eyes the names turn to, in the room frame. */
-  update(shown: ReadonlyArray<{ actor: WorldActor; key?: ActorKey }>, viewer: THREE.Vector3, nowMs: number): void {
+  /** `shown`: every puppet now. `viewer`: the eyes the names turn to, in the room frame. */
+  update(shown: ReadonlyArray<{ actor: WorldActor; own: boolean }>, viewer: THREE.Vector3, nowMs: number): void {
     const seen = new Set<string>();
-    for (const { actor, key } of shown) {
-      const id = `${key === undefined ? 'their' : 'own'}:${actor.id}`;
+    for (const { actor, own } of shown) {
+      const id = `${own ? 'own' : 'their'}:${actor.id}`;
       seen.add(id);
-      const figure = this.figures.get(id) ?? this.make(id, key);
+      let figure = this.figures.get(id);
+      if (figure && figure.agent !== (actor.agent === true)) {
+        this.drop(figure);
+        figure = undefined;
+      }
+      figure ??= this.make(id, actor, own);
       figure.group.position.fromArray(actor.pos);
       figure.group.quaternion.fromArray(actor.rot);
       const pulse = actor.state === 'working' ? 0.6 + 0.4 * Math.sin(nowMs / 160) : 1;
       figure.eyes.color.setHex(EYES[actor.state]).multiplyScalar(pulse);
-      figure.shell.emissive.setHex(key !== undefined && key === this.aimed ? 0x1c3a52 : 0x000000);
+      figure.shell.emissive.setHex(own && actor.id === this.aimed ? 0x1c3a52 : 0x000000);
       if (figure.name !== actor.name) this.rename(figure, actor.name);
       let y = actor.pos[1] + NAME_GAP_M;
       for (const plate of [figure.namePlate, figure.said]) {
@@ -83,9 +90,9 @@ export class ActorView implements ScenePanel {
     }
   }
 
-  /** What one of this player's actors says, over its head for a while. False when that conversation has no body. */
-  say(key: ActorKey, text: string, nowMs: number): boolean {
-    const figure = this.figures.get(`own:${key || 'main'}`);
+  /** What one of this player's puppets says, over its head for a while. False when it is not drawn. */
+  say(id: string, text: string, nowMs: number): boolean {
+    const figure = this.figures.get(`own:${id}`);
     if (!figure) return false;
     this.unsay(figure);
     const plate = makePlate(this.plate, text, 0.034, '#ffffff', 22);
@@ -104,7 +111,7 @@ export class ActorView implements ScenePanel {
 
   aim(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
     const hit = this.nearest(origin, direction);
-    this.aimed = hit?.key ?? null;
+    this.aimed = hit?.id ?? null;
     return hit?.dist ?? null;
   }
 
@@ -113,23 +120,21 @@ export class ActorView implements ScenePanel {
   }
 
   press(): boolean {
-    if (this.aimed === null) return false;
-    this.onPress(this.aimed);
-    return true;
+    return this.aimed !== null && this.onPress(this.aimed);
   }
 
   release(): void {}
 
   scroll(): void {}
 
-  /** The conversation whose body the pointer is on now, if any. */
-  get aimedKey(): ActorKey | null {
+  /** This player's puppet the pointer is on now, if any. */
+  get aimedId(): string | null {
     return this.aimed;
   }
 
-  /** The drawn body of this player's actor `key`, to leave out of the picture it takes. */
-  objectOf(key: ActorKey): THREE.Object3D | null {
-    return this.figures.get(`own:${key || 'main'}`)?.group ?? null;
+  /** This player's puppet as drawn, to leave out of the picture taken from its eyes. */
+  objectOf(id: string): THREE.Object3D | null {
+    return this.figures.get(`own:${id}`)?.group ?? null;
   }
 
   dispose(): void {
@@ -140,23 +145,26 @@ export class ActorView implements ScenePanel {
     this.group.removeFromParent();
   }
 
-  private nearest(origin: THREE.Vector3, direction: THREE.Vector3): { key: ActorKey; dist: number } | null {
+  private nearest(origin: THREE.Vector3, direction: THREE.Vector3): { id: string; dist: number } | null {
     this.ray.set(origin, direction);
-    let best: { key: ActorKey; dist: number } | null = null;
+    let best: { id: string; dist: number } | null = null;
     for (const figure of this.figures.values()) {
-      if (figure.key === undefined) continue;
+      // Only an agent's body is something to point at: it is how the player says "you".
+      if (!figure.own || !figure.agent) continue;
       this.sphere.center.copy(figure.group.position);
       if (!this.ray.intersectSphere(this.sphere, this.hit)) continue;
       const dist = this.hit.distanceTo(origin);
-      if (!best || dist < best.dist) best = { key: figure.key, dist };
+      if (!best || dist < best.dist) best = { id: figure.id, dist };
     }
     return best;
   }
 
-  private make(id: string, key: ActorKey | undefined): Figure {
+  private make(id: string, actor: WorldActor, own: boolean): Figure {
     const group = new THREE.Group();
-    // The other player's are a little warmer, to tell whose is whose.
-    const shell = new THREE.MeshStandardMaterial({ color: key === undefined ? 0xe9dcc8 : 0xd5e4f2, roughness: 0.5, metalness: 0.1 });
+    const agent = actor.agent === true;
+    // The other player's are a little warmer, to tell whose is whose; a puppet that is nobody's body is grey and smaller.
+    const shell = new THREE.MeshStandardMaterial({ color: !agent ? 0x8d97a3 : own ? 0xd5e4f2 : 0xe9dcc8, roughness: 0.5, metalness: 0.1 });
+    if (!agent) group.scale.setScalar(0.75);
     const eyes = new THREE.MeshBasicMaterial({ color: EYES.idle });
     group.add(new THREE.Mesh(this.head, shell), new THREE.Mesh(this.visor, this.dark));
     for (const side of [-1, 1]) {
@@ -169,7 +177,7 @@ export class ActorView implements ScenePanel {
     body.rotation.x = Math.PI;
     body.position.y = -HEAD_M - 0.25;
     group.add(body);
-    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, key };
+    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, id: actor.id, own, agent };
     this.figures.set(id, figure);
     this.group.add(group);
     return figure;
@@ -178,7 +186,7 @@ export class ActorView implements ScenePanel {
   private rename(figure: Figure, name: string): void {
     figure.name = name;
     if (figure.namePlate) this.discard(figure.namePlate);
-    figure.namePlate = makePlate(this.plate, name, 0.04, figure.key === undefined ? '#ffe9c4' : '#d9f1ff', 16);
+    figure.namePlate = makePlate(this.plate, name, 0.04, !figure.agent ? '#c9d2dc' : figure.own ? '#d9f1ff' : '#ffe9c4', 16);
     if (figure.namePlate) this.group.add(figure.namePlate.mesh);
   }
 

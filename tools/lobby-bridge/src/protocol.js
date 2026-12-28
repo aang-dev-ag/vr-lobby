@@ -25,13 +25,15 @@
  * @property {{ args: { mime?: string, data_b64: string }, result: AssetInfo }} asset_put  Checks an asset and keeps it.
  * @property {{ args: {}, result: { assets: unknown[], total_bytes: number, limits: unknown } }} asset_list
  * @property {{ args: { id: string, stop?: boolean }, result: {} }} play_sound  Starts or stops an entity's sound, on both sides.
- * @property {{ args: { view?: 'player' | 'overview' | 'top' | 'self', width?: number, convo?: string }, result: Screenshot }} screenshot
- *   `self`: from the eyes of the caller's body. `convo`, here and below: the hosted agent's open conversation the call is of; without
- *   it, the body of the page's one window for everything.
- * @property {{ args: { convo?: string }, result: { body: SelfBody | null } }} self_get  The caller's body in the room, if the player gave it one.
- * @property {{ args: { pos: Vec3, speed?: number, convo?: string }, result: { pos: Vec3, arrived: boolean, eta_s?: number } }} self_move
+ * @property {{ args: { view?: 'player' | 'overview' | 'top' | 'puppet', width?: number, puppet?: string, convo?: string }, result: Screenshot }} screenshot
+ *   `puppet`: from the eyes of the puppet named, or else of the caller's own body. `convo`, here and below: the hosted agent's
+ *   open conversation the call is of, which says whose body that is; without it, the body of the page's one window for everything.
+ * @property {{ args: { convo?: string }, result: { puppets: Puppet[], yours: string | null } }} puppet_list  This player's puppets, and the caller's own body.
+ * @property {{ args: { id?: string, name?: string, pos: Vec3, look_at?: Vec3 }, result: { puppet: Puppet } }} puppet_spawn
+ * @property {{ args: { id?: string, pos: Vec3, speed?: number, convo?: string }, result: { id: string, pos: Vec3, arrived: boolean, eta_s?: number } }} puppet_move
  *   Answers when it is there, or was sent elsewhere, or after 12 s on the way: give the request 15 s.
- * @property {{ args: { at?: Vec3, entity?: string, player?: 'mine' | 'friend', convo?: string }, result: { body: SelfBody } }} self_look
+ * @property {{ args: { id?: string, at?: Vec3, entity?: string, player?: 'mine' | 'friend', convo?: string }, result: { puppet: Puppet } }} puppet_look
+ * @property {{ args: { id: string }, result: { removed: string } }} puppet_remove  Not an agent's body.
  * @property {{ args: { name: string, rules?: unknown, script?: string, vars?: unknown, shared?: boolean, save?: { title: string, tag?: string, assets?: string[] } }, result: RuleSetInfo }} rules_load
  *   Answers once a script runs, or has failed to: up to about 3 s.
  * @property {{ args: { name: string, forget?: boolean }, result: { unloaded: string } }} rules_unload
@@ -48,11 +50,13 @@
  * @property {{ width: number, height: number }} [image]
  * @property {{ seconds: number }} [sound]
  *
- * @typedef {object} SelfBody  An agent's body in the room: docs/EMBODIED-AGENTS.md.
+ * @typedef {object} Puppet  A head in the room that agents and scripts move: docs/EMBODIED-AGENTS.md.
+ * @property {string} id
  * @property {string} name
  * @property {Vec3} pos  Of its eyes.
  * @property {Quat} rot  It looks along -Z of this.
  * @property {'idle' | 'working' | 'asking' | 'looking'} state
+ * @property {true} [agent]  It is an agent's body.
  *
  * @typedef {object} Screenshot  The room, with the shared screens blank.
  * @property {string} mime  `image/jpeg`

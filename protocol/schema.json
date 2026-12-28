@@ -640,7 +640,7 @@
       "properties": { "type": { "const": "world_talk" }, "on": { "type": "boolean" } }
     },
     "WorldMsgActor": {
-      "description": "The sender has this actor, an agent with a head in the room, or it changed; whole each time. At most 8 a side.",
+      "description": "The sender has this puppet, a head in the room that an agent or a script moves, or it changed; whole each time. At most 32 a side.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "id", "name", "pos", "rot", "state"],
@@ -650,7 +650,8 @@
         "name": { "type": "string", "minLength": 1, "maxLength": 80 },
         "pos": { "$ref": "#/$defs/WorldPosition" },
         "rot": { "$ref": "#/$defs/WorldRotation" },
-        "state": { "enum": ["idle", "working", "asking", "looking"] }
+        "state": { "enum": ["idle", "working", "asking", "looking"] },
+        "agent": { "const": true, "description": "It is the body of one of the sender's agents." }
       }
     },
     "WorldMsgActorGone": {

@@ -46,11 +46,11 @@ describe('lookRotation', () => {
 });
 
 describe('Actors', () => {
-  it('shows a body to the other side, follows its name, and takes it away', () => {
+  it('shows a puppet to the other side, follows its name, and takes it away', () => {
     const { a, b } = pair();
-    a.add('c1', 'Builder', [0, 1.4, 1], [0, 0, 0, 1]);
-    expect(b.shown()).toEqual([{ actor: { id: 'c1', name: 'Builder', pos: [0, 1.4, 1], rot: [0, 0, 0, 1], state: 'idle' } }]);
-    expect(a.shown()[0].key).toBe('c1');
+    a.spawn({ id: 'c1', name: 'Builder', pos: [0, 1.4, 1] });
+    expect(b.shown()).toEqual([{ actor: { id: 'c1', name: 'Builder', pos: [0, 1.4, 1], rot: [0, 0, 0, 1], state: 'idle' }, own: false }]);
+    expect(a.shown()[0].own).toBe(true);
     a.rename('c1', 'Tower');
     run([a, b], 0.2);
     expect(b.shown()[0].actor.name).toBe('Tower');
@@ -59,24 +59,54 @@ describe('Actors', () => {
     expect(a.remove('c1')).toBe(false);
   });
 
-  it('names the body of the one window there is "main"', () => {
+  it('gives a puppet an id and a name where it has none, and faces it where it is told', () => {
     const { a, sent } = pair();
-    a.add('', '  ', [0, 9, 0], [0, 0, 0, 1]);
-    // Without a name it is an agent; and its eyes are no higher than a body's can be.
-    expect(sent[0]).toMatchObject({ type: 'world_actor', id: 'main', name: 'Agent', pos: [0, 2.5, 0] });
+    const first = a.spawn({ pos: [0, 9, 0], look_at: [5, 2.5, 0] });
+    // Its eyes are no higher than a puppet's can be.
+    expect(first).toMatchObject({ id: 'p1', name: 'p1', pos: [0, 2.5, 0] });
+    expect(forward(first.rot)[0]).toBeCloseTo(1, 5);
+    expect(a.spawn({ name: '  ', pos: [0, 1, 0] })).toMatchObject({ id: 'p2', name: 'Agent' });
+    expect(sent[0]).not.toHaveProperty('agent');
+    // An agent's body says so, for the other side to draw it as one.
+    a.spawn({ id: 'me', pos: [0, 1, 0], agent: true });
+    expect(sent[2]).toMatchObject({ type: 'world_actor', id: 'me', agent: true });
   });
 
-  it('refuses a second body for a conversation, and more than a side may have', () => {
+  it('refuses an id that is taken or misspelt, and more than a side may have', () => {
     const { a } = pair();
-    for (let i = 1; i <= WORLD_MAX_ACTORS; i++) a.add(`c${i}`, 'x', [0, 1, 0], [0, 0, 0, 1]);
-    expect(() => a.add('c1', 'x', [0, 1, 0], [0, 0, 0, 1])).toThrow(WorldError);
-    expect(() => a.add('c99', 'x', [0, 1, 0], [0, 0, 0, 1])).toThrow(/at most/);
-    expect(() => a.add('nope', 'x', [0, 1, 0], [0, 0, 0, 1])).toThrow(WorldError);
+    for (let i = 1; i <= WORLD_MAX_ACTORS; i++) a.spawn({ pos: [0, 1, 0] });
+    expect(() => a.spawn({ pos: [0, 1, 0] })).toThrow(/at most/);
+    a.remove('p1');
+    expect(() => a.spawn({ id: 'p2', pos: [0, 1, 0] })).toThrow(/already/);
+    expect(() => a.spawn({ id: 'No Good', pos: [0, 1, 0] })).toThrow(WorldError);
+    expect(() => a.spawn({ pos: [0, 99, 0] })).toThrow(WorldError);
+  });
+
+  it('clears the puppets that are nobody\'s body, and leaves the agents theirs', () => {
+    const { a, b } = pair();
+    a.spawn({ pos: [0, 1, 0] });
+    a.spawn({ id: 'me', pos: [0, 1, 0], agent: true });
+    a.spawn({ pos: [1, 1, 0] });
+    expect(a.clear()).toBe(2);
+    expect(a.list().map((p) => p.id)).toEqual(['me']);
+    expect(b.shown().map((p) => p.actor.id)).toEqual(['me']);
+  });
+
+  it('is put somewhere at once by a script, which ends a move', async () => {
+    const { a } = pair();
+    a.spawn({ id: 'c1', pos: [0, 1.4, 0] });
+    const moving = a.moveTo('c1', [5, 1.4, 0]);
+    expect(a.setPose('c1', [1, 1, 1], [0, 1, 0, 0])).toMatchObject({ pos: [1, 1, 1], rot: [0, 1, 0, 0] });
+    expect(await moving).toMatchObject({ arrived: false });
+    run([a], 0.5);
+    expect(a.get('c1')!.pos).toEqual([1, 1, 1]);
+    expect(() => a.setPose('c1', [0, 1, 0], [0, 0, 0, 3])).toThrow(/quaternion/);
+    expect(() => a.setPose('nobody', [0, 1, 0])).toThrow(/no puppet/);
   });
 
   it('glides to where it is sent, turned the way it goes, and the other side follows', async () => {
     const { a, b, sent } = pair();
-    a.add('c1', 'Builder', [0, 1.4, 1], [0, 0, 0, 1]);
+    a.spawn({ id: 'c1', name: 'Builder', pos: [0, 1.4, 1] });
     const moving = a.moveTo('c1', [2, 1.4, 1], 1);
     run([a, b], 1);
     expect(a.get('c1')!.pos[0]).toBeCloseTo(1, 1);
@@ -93,7 +123,7 @@ describe('Actors', () => {
 
   it('answers a move that is cut short, or takes long', async () => {
     const { a } = pair();
-    a.add('c1', 'Builder', [0, 1.4, 0], [0, 0, 0, 1]);
+    a.spawn({ id: 'c1', name: 'Builder', pos: [0, 1.4, 0] });
     const first = a.moveTo('c1', [20, 1.4, 0], 0.5);
     run([a], 1);
     const second = a.moveTo('c1', [0, 1.4, 25], 0.5);
@@ -107,8 +137,8 @@ describe('Actors', () => {
 
   it('checks what an agent asks of it', () => {
     const { a } = pair();
-    expect(() => a.moveTo('c1', [0, 1, 0])).toThrow(/no body/);
-    a.add('c1', 'Builder', [0, 1.4, 0], [0, 0, 0, 1]);
+    expect(() => a.moveTo('c1', [0, 1, 0])).toThrow(/no puppet/);
+    a.spawn({ id: 'c1', name: 'Builder', pos: [0, 1.4, 0] });
     expect(() => a.moveTo('c1', [0, 1, 99])).toThrow(WorldError);
     expect(() => a.moveTo('c1', [0, 1, 0], 50)).toThrow(/speed/);
     expect(() => a.moveTo('c1', 'there')).toThrow(WorldError);
@@ -117,7 +147,7 @@ describe('Actors', () => {
 
   it('turns its head to a point', () => {
     const { a, b } = pair();
-    a.add('c1', 'Builder', [0, 1.4, 0], [0, 0, 0, 1]);
+    a.spawn({ id: 'c1', name: 'Builder', pos: [0, 1.4, 0] });
     a.lookAt('c1', [0, 0.4, 1]);
     run([a, b], 2);
     const f = forward(a.get('c1')!.rot);
@@ -128,7 +158,7 @@ describe('Actors', () => {
 
   it('lights its eyes for a picture on both sides, over what it was doing', () => {
     const { a, b } = pair();
-    a.add('c1', 'Builder', [0, 1.4, 0], [0, 0, 0, 1]);
+    a.spawn({ id: 'c1', name: 'Builder', pos: [0, 1.4, 0] });
     a.setState('c1', 'working');
     for (const s of [a, b]) s.update(0.016, 10);
     expect(b.shown()[0].actor.state).toBe('working');
@@ -141,7 +171,7 @@ describe('Actors', () => {
 
   it('tells a friend who comes later, and forgets the bodies of one who leaves', () => {
     const { a, b, sent } = pair();
-    a.add('c1', 'Builder', [0, 1.4, 0], [0, 0, 0, 1]);
+    a.spawn({ id: 'c1', name: 'Builder', pos: [0, 1.4, 0] });
     b.peerClosed();
     expect(b.shown()).toEqual([]);
     sent.length = 0;
@@ -150,7 +180,7 @@ describe('Actors', () => {
     expect(b.shown()).toHaveLength(1);
   });
 
-  it('leaves other messages alone, and drops a body that is not as agreed', () => {
+  it('leaves other messages alone, and drops a puppet that is not as agreed', () => {
     const { b } = pair();
     expect(b.handleMessage({ type: 'world_talk', on: true })).toBe(false);
     expect(b.handleMessage(null)).toBe(false);

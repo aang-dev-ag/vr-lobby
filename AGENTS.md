@@ -17,8 +17,9 @@ the code and git history do not show.
   use and examples [docs/AGENT-WORLD-GUIDE.md](docs/AGENT-WORLD-GUIDE.md), engines
   [docs/WORLD-PHYSICS.md](docs/WORLD-PHYSICS.md), wire format [protocol/world.md](protocol/world.md), bridge
   [tools/lobby-bridge/README.md](tools/lobby-bridge/README.md)
-- Embodied agents (an agent's body in the room: it moves, looks, sees from its eyes; steps towards agents that play games): design, status and
-  research [docs/EMBODIED-AGENTS.md](docs/EMBODIED-AGENTS.md), wire format [protocol/world.md §8](protocol/world.md#agents-with-a-body)
+- Puppets and embodied agents (heads in the room that agents and scripts move and see from; one can be an agent's body; steps towards agents
+  that play games): design, status and research [docs/EMBODIED-AGENTS.md](docs/EMBODIED-AGENTS.md), wire format
+  [protocol/world.md §8](protocol/world.md#puppets)
 - Hosted agent and its panel (the bridge runs an agent over ACP; the agent writes its own VR panel as JSON): design and
   status [docs/ACP-AGENT-UI.md](docs/ACP-AGENT-UI.md), contract [protocol/agent-ui.md](protocol/agent-ui.md)
 

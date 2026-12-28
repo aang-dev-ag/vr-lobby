@@ -41,7 +41,7 @@ agent or its own rules; everything else arrives as a message.
 | `world_script` | `name`, `load` (`1..4294967295`), `part` (`0..parts-1`), `parts` (`1..64`), `text` | One part of a shared rule script for the receiver to run a copy of (§8). Optional |
 | `world_script_end` | `name` | The sender no longer runs that shared script: end the copy (§8) |
 | `world_talk` | `on` (`true` or `false`) | The sender's player began, or stopped, speaking to their agent: play the chime that player hears. Optional; changes nothing in the world |
-| `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`) | The sender has this agent's body in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
+| `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`), optionally `agent` (`true`) | The sender has this puppet in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
 | `world_actor_gone` | `id` | The sender no longer has it. Optional |
 
 `rev` (`1..4294967295`) says when a change was made; §5 says which change stands when two cross. The
@@ -480,7 +480,7 @@ and still share a world. This is all that the other side gets to see of them:
 | Speech to the agent | Nothing on these channels. On `control`, `voice_state` with `muted` while the player speaks to the agent ([README.md](README.md)); the voice track is silent meanwhile | The recording and the text |
 | Screenshots | Nothing. The other side is not told | The picture |
 | Requests and captions | Nothing | Their text |
-| Agents with a body | `world_actor` and `world_actor_gone` (below): where each stands and looks, its name and what it does | What it says, what it sees, and which conversation it is |
+| Puppets | `world_actor` and `world_actor_gone` (below): where each is and looks, its name, what it does, and whether it is an agent's body | What moves it, what a body's agent says, what is seen from it, and which conversation a body is of |
 
 A client that wants rule sets of its own needs only the messages above. It must run them on one side, because the two
 worlds are never equal at the same moment, and should send `rules` so that the other player knows.
@@ -513,23 +513,25 @@ them drops them as unknown types, and the script then runs at its home alone.
 - What a copy may do is the receiver's to decide. The web client runs it in the same sandbox and under the same limits as
   a script of its own agent, and lets its player stop it.
 
-### Agents with a body
+### Puppets
 
-A player can give an agent a body in the room ([docs/EMBODIED-AGENTS.md](../docs/EMBODIED-AGENTS.md)). It is not an
-entity and has no `nid`, owner or `rev`: each side has its own, changes them alone, and tells the other side. Both
-messages are optional: a client that does not know them drops them as unknown types and shows no bodies.
+A puppet is a head in the room that a side's agents and scripts move, and that a player can make the body of one of
+their agents ([docs/EMBODIED-AGENTS.md](../docs/EMBODIED-AGENTS.md)). It is not an entity and has no `nid`, owner or
+`rev`: each side has its own, changes them alone, and tells the other side. Both messages are optional: a client that
+does not know them drops them as unknown types and shows no puppets.
 
-- `world_actor` gives one body whole: `id` (same pattern as an entity's, unique among the sender's bodies), `name`,
-  `pos` (its eyes, room frame, each within ±30), `rot` (a unit quaternion as for an entity; it looks along its -Z) and
-  `state`. A receiver that has a body of that `id` from this sender replaces it; otherwise it adds one. The ids of the
-  two sides are spaces of their own, and neither is the space of entities.
-- A side has at most **8**. A receiver that holds 8 of the sender's drops a `world_actor` with a new `id`.
-- The sender sends one when a body appears and when anything of it changes, at most 10 a second for one body while it
-  moves, except that a change of `state` goes at once. A receiver should ease what it shows towards the last `pos` and
-  `rot`, as nothing says how fast the body moves.
-- `world_actor_gone` removes the body of that `id`; one for an `id` the receiver does not have is ignored.
-- The sender sends every body again whenever a peer's `world_hello` has arrived on a new channel. A receiver drops all
-  of the sender's bodies when the channel closes.
+- `world_actor` gives one puppet whole: `id` (same pattern as an entity's, unique among the sender's puppets), `name`,
+  `pos` (its eyes, room frame, each within ±30), `rot` (a unit quaternion as for an entity; it looks along its -Z),
+  `state`, and `agent: true` if it is the body of one of the sender's agents (absent otherwise; any other value is out
+  of range). A receiver that has a puppet of that `id` from this sender replaces it; otherwise it adds one. The ids of
+  the two sides are spaces of their own, and neither is the space of entities.
+- A side has at most **32**. A receiver that holds 32 of the sender's drops a `world_actor` with a new `id`.
+- The sender sends one when a puppet appears and when anything of it changes, at most 10 a second for one puppet while
+  it moves, except that a change of `state` goes at once. A receiver should ease what it shows towards the last `pos`
+  and `rot`, as nothing says how fast the puppet moves.
+- `world_actor_gone` removes the puppet of that `id`; one for an `id` the receiver does not have is ignored.
+- The sender sends every puppet again whenever a peer's `world_hello` has arrived on a new channel. A receiver drops
+  all of the sender's puppets when the channel closes.
 - A message that is out of range is dropped whole, as every other. The name is text: a receiver must not interpret it.
 
 ## 9. Writing another client

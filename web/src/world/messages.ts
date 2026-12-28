@@ -556,6 +556,7 @@ function parseMessageBody(m: Obj): WorldMessage {
         pos: parseVec3(m.pos, 'pos', WORLD_BOUNDS_M),
         rot: parseQuat(m.rot, 'rot'),
         state: state as WorldActorState,
+        ...(m.agent === undefined ? {} : { agent: m.agent === true ? (true as const) : fail('agent', 'must be true where it is given') }),
       };
     }
     case 'world_actor_gone':

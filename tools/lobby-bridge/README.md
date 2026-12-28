@@ -485,10 +485,12 @@ If the page cannot connect, look at the bridge's output: it names the origin of 
 | `lobby_next_request` | Waits for the next thing you type or say to this agent, or to any agent (`timeout_s`, default 60, at most 300) |
 | `lobby_say` | Shows you a caption under the agent's name (at most 500 characters), and adds it to the conversation |
 | `lobby_set_name` | Names the session (`name`, at most 24 characters), for the list you choose from and in front of what it says. Until then it is `Agent 1`, `Agent 2`, … in the order they joined |
-| `lobby_screenshot` | Gives the agent a JPEG of the room, as image content (`view`: `player`, `overview`, `top`, or `self` from the eyes of its own body; `width` 256–1024, default 768). Shared screens are blank |
-| `self_get` | The agent's [body in the room](../../docs/EMBODIED-AGENTS.md), which the player gives it and both players see: `{ body }` with its name, `pos` (its eyes), `rot` and `state`, or `null` |
-| `self_move_to` | Glides the body to `pos` at `speed` (0.1–3 m/s, default 1). Answers on arrival, or after 12 s on the way with `arrived: false` and `eta_s` |
-| `self_look_at` | Turns its head to exactly one of `at` (a point), `entity` (an id) and `player` (`mine` or `friend`) |
+| `lobby_screenshot` | Gives the agent a JPEG of the room, as image content (`view`: `player`, `overview`, `top`, or `puppet` from the eyes of a puppet, named with `puppet` or else the agent's own body; `width` 256–1024, default 768). Shared screens are blank |
+| `puppet_list` | The player's [puppets](../../docs/EMBODIED-AGENTS.md), heads in the room that both players see, and which of them is the agent's own body (`yours`), if the player gave it one |
+| `puppet_spawn` | Makes a puppet at `pos`, with an `id`, a `name` and a point to `look_at` if wanted. At most 32 |
+| `puppet_move_to` | Glides a puppet to `pos` at `speed` (0.1–3 m/s, default 1). Answers on arrival, or after 12 s on the way with `arrived: false` and `eta_s`. Without `id`: the agent's own body |
+| `puppet_look_at` | Turns a puppet's head to exactly one of `at` (a point), `entity` (an id) and `player` (`mine` or `friend`) |
+| `puppet_remove` | Takes a puppet away. An agent's body is the player's to take away |
 | `world_upload_asset` | Brings in a model, picture or sound, from a `path` on this computer or as `data_b64` with `mime`, and returns its hash |
 | `world_assets` | Lists the room's assets, what uses them, and whether they are here |
 | `world_play_sound` | Starts an entity's sound on both sides, or stops it (`id`, `stop`) |

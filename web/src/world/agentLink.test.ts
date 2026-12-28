@@ -449,7 +449,7 @@ describe('screenshots', () => {
     expect(op('screenshot')).toBeUndefined();
     await flush();
     expect(socket.sent).toEqual([{ id: 7, ok: true, result: shot }]);
-    // With the op's arguments, which say whose body the view `self` is from.
+    // With the op's arguments, which say which puppet the view `puppet` is from.
     expect(takeScreenshot).toHaveBeenCalledWith('player', 768, {});
   });
 

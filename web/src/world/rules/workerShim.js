@@ -186,6 +186,20 @@
       }
       return structuredClone(players.value);
     },
+    /** The puppets of both players, as in world.players().puppets; empty until the first answer has come. */
+    puppets() {
+      return this.players()?.puppets ?? [];
+    },
+    /** Heads in the room that this script moves: docs/EMBODIED-AGENTS.md. Every call names the puppet by its id. */
+    puppet: Object.freeze({
+      spawn: (spec) => call('puppet_spawn', { ...spec }),
+      /** Sets it gliding and answers at once; where it is shows in world.puppets(). */
+      move: (id, pos, speed) => call('puppet_move', { id, pos, speed }),
+      look: (id, at) => call('puppet_look', { id, at }),
+      /** Puts it there now, for a script that steers it every tick. */
+      pose: (id, pos, rot) => call('puppet_pose', { id, pos, rot }),
+      remove: (id) => call('puppet_remove', { id }),
+    }),
     spawn: (spec) => call('spawn', { spec }),
     update: (id, patch) => call('update', { id, patch }),
     remove: (id) => call('remove', { id }),

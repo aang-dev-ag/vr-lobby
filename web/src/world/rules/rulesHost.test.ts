@@ -459,6 +459,35 @@ describe('scripts, with their real program and no sandbox', () => {
     expect((await ask())[0]).toBeCloseTo(2, 1);
   });
 
+  it('move puppets, and are told why when that cannot be done', async () => {
+    const asked: Array<[string, Record<string, unknown>]> = [];
+    const host = makeHost({
+      players: () => ({ local: { peer_id: 0 }, remote: null, puppets: [{ id: 'scout', peer_id: 0 }] }),
+      puppet: (op, args) => {
+        asked.push([op, args]);
+        if (op === 'puppet_remove') throw new WorldError('not_found', 'there is no puppet "ghost"');
+        return op === 'puppet_spawn' ? { id: args.id } : true;
+      },
+    });
+    await load(host, `
+      const made = await world.puppet.spawn({ id: 'scout', pos: [0, 1.4, 1] });
+      world.puppet.move(made.id, [1, 1.4, 1], 2);
+      world.puppet.look('scout', [0, 1, 0]);
+      world.puppet.pose('scout', [2, 1, 2]);
+      world.puppet.remove('ghost').catch((err) => world.log('refused', err.message));
+      world.on('tick', () => world.log('sees', world.puppets().map((p) => p.id).join()));`);
+    await live(host, 0.3);
+    expect(asked).toEqual([
+      ['puppet_spawn', { id: 'scout', pos: [0, 1.4, 1] }],
+      ['puppet_move', { id: 'scout', pos: [1, 1.4, 1], speed: 2 }],
+      ['puppet_look', { id: 'scout', at: [0, 1, 0] }],
+      ['puppet_pose', { id: 'scout', pos: [2, 1, 2] }],
+      ['puppet_remove', { id: 'ghost' }],
+    ]);
+    expect(info(host).log.join('\n')).toMatch(/refused.*no puppet "ghost"/);
+    expect(info(host).log.at(-1)).toMatch(/sees scout/);
+  });
+
   it('do not fall back when the worker is slow, nor undo a call that moved the thing', async () => {
     store.spawn({ id: 'moon', pos: [0, 1, 0] });
     // Answers arrive several frames late, as on a busy machine.

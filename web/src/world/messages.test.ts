@@ -301,6 +301,7 @@ describe('agents with a body', () => {
   it('have a message that is whole each time, and one for when they go', () => {
     expect(parseWorldMessage({ ...actor, extra: 1 })).toEqual(actor);
     expect(parseWorldMessage({ type: 'world_actor_gone', id: 'c1' })).toEqual({ type: 'world_actor_gone', id: 'c1' });
+    expect(parseWorldMessage({ ...actor, agent: true })).toEqual({ ...actor, agent: true });
   });
 
   it.each([
@@ -311,6 +312,7 @@ describe('agents with a body', () => {
     { rot: [0, 0, 0, 2] },
     { state: 'dancing' },
     { state: undefined },
+    { agent: false },
   ])('refuses %j', (bad) => {
     expect(isWorldMessage({ ...actor, ...bad })).toBe(false);
   });
