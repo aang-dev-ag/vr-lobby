@@ -150,9 +150,9 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   /** What the player typed or said: into the conversation, and on to the agent it is for. @param {PlayerRequest} request @param {string} [to] */
   const ask = (request, to) => {
     if (hosted && (to === undefined || to === HOSTED_AGENT_ID)) {
-      // A turn of the hosted agent, or none: nothing is queued for it.
+      // A turn of the hosted agent: at once, or when it is done with what it is doing.
       const outcome = hosted.ask(request);
-      // The agent has to be started again first: the line waits, and changes when that is over.
+      // The agent is busy, or has to be started again first: the line waits, and changes when that is over.
       const later = outcome instanceof Promise;
       const now = later ? {} : outcome;
       const message = record({

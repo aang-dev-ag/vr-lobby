@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { splitCommandLine } from './acp/argv.js';
 import { createAcpHost } from './acp/host.js';
-import { mcpServersFor } from './acp/mcpStdio.js';
+import { MCP_SERVER_NAME, mcpServersFor } from './acp/mcpStdio.js';
 import { nameOfCommand } from './acp/naming.js';
 import { createSessionStore } from './acp/sessionStore.js';
 import { cleanLine, clip } from './acp/text.js';
@@ -26,10 +26,11 @@ import { createUiHost } from './ui/index.js';
  *
  * @typedef {object} HostedOptions
  * @property {string} workspaceDir  The agent's working directory; made if it is not there.
+ * @property {boolean} [askRoomTools]  Ask the player about the agent's use of the room's tools as well (default false).
  *
  * @typedef {HostedOptions & Omit<import('./acp/host.js').AcpHostOptions,
  *   'cwd' | 'uiDir' | 'readOnlyPaths' | 'mcpServers' | 'firstPrompt' | 'log' | 'onStatus' | 'onReply' | 'onUpdate' | 'onFileWritten' |
- *   'beforeTurn' | 'afterTurn' | 'knownAs' | 'counters' | 'session'>} AcpOptions  `command` and what else `createAcpHost` takes that is not the bridge's own business.
+ *   'beforeTurn' | 'afterTurn' | 'knownAs' | 'counters' | 'session' | 'ownTools'>} AcpOptions  `command` and what else `createAcpHost` takes that is not the bridge's own business.
  */
 
 const SHIM = fileURLToPath(new URL('../bin/lobby-bridge-mcp-stdio.js', import.meta.url));
@@ -37,7 +38,20 @@ const SCREENSHOT_INTERVAL_MS = 500;
 const MAX_STATE_CHARS = 2000;
 /** Two failed restarts within this long, and a request no longer starts the agent by itself. */
 const RESTART_WINDOW_MS = 60_000;
-const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+/** So many requests of the player wait for a busy agent; one more is not delivered. */
+const MAX_WAITING = 20;
+const IMAGE_TYPES =['image/png', 'image/jpeg', 'image/webp'];
+/**
+ * The bridge's own tools that the hosted agent uses without the player being asked: they change the room and the
+ * panel, which is what the agent is there for, and the page checks every argument. Not among them is
+ * `world_upload_asset`, which with a `path` reads a file of the player's and can show it to their friend. A tool
+ * that is added to `tools.js` is asked about until it is listed here.
+ */
+export const UNASKED_ROOM_TOOLS = Object.freeze([
+  'world_spawn', 'world_update', 'world_remove', 'world_clear', 'world_get', 'world_set_physics', 'world_events', 'world_assets',
+  'world_play_sound', 'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'rules_load', 'rules_unload', 'rules_list', 'ui_check',
+  'ui_screenshot',
+]);
 
 const FIRST_PROMPT = `You are hosted in a VR lobby: a small room two people share. You help one of them, your player. This directory is your workspace. Read its AGENTS.md before you do anything else; it says how to build your player a panel by writing files under ui/, and which rules hold. Edit nothing outside ui/. Before you write a widget, read the recipe in recipes/ that is nearest to it. After every edit call ui_check, then ui_screenshot, before you say that it is done.
 You change the room itself with the tools of the MCP server vr-lobby (world_*, rules_*, lobby_*). What your player types or says arrives as a prompt like this one, so do not call lobby_next_request. Your answer is shown to them in a headset: keep it to a sentence or two.
@@ -54,7 +68,7 @@ The player's first request:`;
  * @param {() => void} deps.disconnect  Ends the agent's own MCP sessions.
  */
 export function createHosted({ options, log, page, record, say, changed, disconnect }) {
-  const { workspaceDir, ...hostOptions } = options;
+  const { workspaceDir, askRoomTools = false, ...hostOptions } = options;
   const dir = resolve(workspaceDir);
   /** Tells this agent's own MCP sessions from those of others. Another one for every process. */
   let nonce = '';
@@ -104,6 +118,35 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     agent.name = clip(now.name, MAX_AGENT_NAME_CHARS); // It may have introduced itself.
     page.notify({ event: 'agent', agent: now });
     changed();
+    if (waiting.length) setImmediate(drain); // Not from inside the host's own report of its status.
+  };
+
+  /**
+   * What the player asked while the agent was busy or starting, oldest first. Each becomes a turn of its own, in
+   * order, as soon as the agent is idle. `settle` tells the conversation what became of it.
+   * @type {Array<{ send: () => { ok: boolean, code?: string }, settle: (line: Partial<ChatMessage>) => void }>}
+   */
+  const waiting = [];
+  /** None of those waiting will be delivered. */
+  const giveUp = () => {
+    for (const { settle } of waiting.splice(0)) settle({ undelivered: true });
+  };
+  /** Gives the agent the oldest waiting request if it is idle; starts it again for it if its process is gone. */
+  const drain = () => {
+    while (waiting.length && !closed) {
+      if (isDown()) {
+        if (onlyWhenTold) giveUp();
+        else void restart().then((ok) => (ok ? drain() : giveUp()));
+        return;
+      }
+      if (status().status !== 'idle') return;
+      const next = waiting[0];
+      const sent = next.send();
+      if (!sent.ok && sent.code === 'busy') return; // A button of the panel was first.
+      waiting.shift();
+      next.settle(sent.ok ? { taken_by: ref() } : { undelivered: true });
+      if (sent.ok) return;
+    }
   };
 
   /** Starts a turn, and records what was asked if it did. @param {string} text @param {string} [context] */
@@ -165,6 +208,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       uiDir: join(dir, 'ui'),
       readOnlyPaths: ['AGENTS.md', 'recipes'],
       mcpServers: mcpServersFor({ port, bridgeBin: SHIM, query: `acp=${nonce}` }),
+      ownTools: askRoomTools ? undefined : { server: MCP_SERVER_NAME, allow: UNASKED_ROOM_TOOLS },
       firstPrompt: FIRST_PROMPT,
       log,
       onStatus: (now) => {
@@ -266,8 +310,9 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     },
 
     /**
-     * What the player typed or said, as a prompt. Refused, not queued, while the agent is busy. An agent whose
-     * process is gone is started again for it; the answer then is a promise, which does not reject.
+     * What the player typed or said, as a prompt. While the agent is busy or starting it waits its turn (at most
+     * `MAX_WAITING` do), and an agent whose process is gone is started again for it; the answer then is a promise,
+     * which does not reject.
      * @param {PlayerRequest} request
      * @returns {Partial<ChatMessage> | Promise<Partial<ChatMessage>>}  What became of it, for its line in the conversation.
      */
@@ -279,13 +324,19 @@ export function createHosted({ options, log, page, record, say, changed, disconn
         context.push(`The player was pointing at the entity "${request.pointing_at}".`);
       }
       if (request.spoken) context.push('This was written down from speech, so words may be misheard.');
-      /** @returns {Partial<ChatMessage>} */
-      const deliver = () => {
-        const sent = prompt(request.text, context.length ? `(From the lobby: ${context.join(' ')})` : undefined);
-        return sent.ok ? { taken_by: ref() } : { undelivered: true };
-      };
-      if (!isDown() || onlyWhenTold) return deliver();
-      return restart().then((ok) => (ok ? deliver() : { undelivered: true }));
+      const send = () => prompt(request.text, context.length ? `(From the lobby: ${context.join(' ')})` : undefined);
+      // Never ahead of one that waits already.
+      if (waiting.length === 0 && (!isDown() || onlyWhenTold)) {
+        const sent = send();
+        if (sent.ok) return { taken_by: ref() };
+        const held = ('code' in sent && sent.code === 'busy') || status().status === 'starting';
+        if (!held) return { undelivered: true };
+      }
+      if (closed || waiting.length >= MAX_WAITING) return { undelivered: true };
+      return new Promise((settle) => {
+        waiting.push({ send, settle });
+        setImmediate(drain);
+      });
     },
 
     /**
@@ -385,6 +436,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     /** Stops the agent's turn and its process, then the panel. Resolves once the process is gone. */
     async close() {
       closed = true;
+      giveUp();
       await host?.close();
       await launching;
       ui.close();

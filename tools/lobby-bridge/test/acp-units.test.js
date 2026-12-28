@@ -16,6 +16,7 @@ import { decidePermission } from '../src/acp/permissions.js';
 import { cleanLine, cleanText, clip } from '../src/acp/text.js';
 import { FsError, MAX_UI_BYTES, MAX_UI_ENTRIES, MAX_WRITE_BYTES, createWorkspaceFs, locateInside } from '../src/acp/workspaceFs.js';
 import { startBridge } from '../src/bridge.js';
+import { UNASKED_ROOM_TOOLS } from '../src/hosted.js';
 
 /** @type {string[]} */
 const temps = [];
@@ -214,6 +215,53 @@ test('fs/read_text_file reads inside the workspace only, with line and limit', a
   await assert.rejects(files.readTextFile('/etc/passwd'), { code: 'outside' });
   await assert.rejects(files.readTextFile(join(ui, 'missing.txt')), { code: 'not_found' });
   await assert.rejects(files.readTextFile(ui), { code: 'invalid' });
+});
+
+test("the bridge's own tools need no question, if the agent's program says that it is one, and only those listed", async () => {
+  const { root, ui } = workspace();
+  const options = [
+    { optionId: 'allow-once', name: 'Yes', kind: 'allow_once' },
+    { optionId: 'allow-with-updates', name: "Yes, and don't ask again for World Get commands", kind: 'allow_always' },
+    { optionId: 'reject', name: 'No', kind: 'reject_once' },
+  ];
+  const ownTools = { server: 'vr-lobby', allow: ['world_get', 'world_spawn'] };
+  /** As the Claude adapter sent it on 2026-12-27. @param {string} tool @param {string} [server] @param {string} [source] */
+  const call = (tool, server = 'vr-lobby', source = 'dynamic') => ({
+    toolCallId: 't',
+    name: `mcp__${server}__${tool}`,
+    status: 'pending',
+    rawInput: {},
+    title: `${server}: ${tool}`,
+    kind: 'other',
+    content: [],
+    _meta: { claudeCode: { toolName: `mcp__${server}__${tool}`, mcpServer: { name: server, source } } },
+  });
+  /** @param {Record<string, unknown>} toolCall @param {object} [policy] @param {unknown[]} [opts] */
+  const auto = async (toolCall, policy = { ownTools }, opts = options) => 'auto' in (await decidePermission({ sessionId: 's', toolCall, options: opts }, { cwd: root, uiDir: ui, ...policy }));
+
+  assert.deepEqual(await decidePermission({ toolCall: call('world_get'), options }, { cwd: root, uiDir: ui, ownTools }), { auto: 'allow-once' });
+  assert.equal(await auto({ ...call('world_spawn'), rawInput: { id: 'ball', command: 'anything', path: '/etc/passwd' } }), true);
+
+  // Not told to, not listed, another server, or the same name from the player's own settings.
+  assert.equal(await auto(call('world_get'), {}), false);
+  assert.equal(await auto(call('world_upload_asset')), false);
+  assert.equal(await auto(call('world_get', 'other')), false);
+  assert.equal(await auto(call('world_get', 'vr-lobby', 'user')), false);
+  assert.equal(await auto(call('world_get', 'vr-lobby__world_get__x')), false);
+  // The title and the name alone are not enough: a command's title is the command.
+  assert.equal(await auto({ ...call('world_get'), _meta: undefined }), false);
+  assert.equal(await auto({ ...call('world_get'), _meta: { claudeCode: { toolName: 'mcp__vr-lobby__world_get' } } }), false);
+  assert.equal(await auto({ ...call('world_get'), _meta: { claudeCode: { toolName: 'Bash', mcpServer: { name: 'vr-lobby', source: 'dynamic' } } } }), false);
+  assert.equal(await auto({ kind: 'execute', title: 'vr-lobby: world_get', rawInput: { command: 'vr-lobby: world_get' } }), false);
+  // Two names that differ.
+  assert.equal(await auto({ ...call('world_get'), name: 'Bash' }), false);
+  // Nothing to answer with but "always".
+  assert.equal(await auto(call('world_get'), { ownTools }, options.slice(1)), false);
+
+  // The list names tools that exist, and not the one that reads the player's files.
+  const source = readFileSync(new URL('../src/tools.js', import.meta.url), 'utf8') + readFileSync(new URL('../src/rulesTools.js', import.meta.url), 'utf8');
+  for (const tool of UNASKED_ROOM_TOOLS) assert.ok(source.includes(`    '${tool}',`), tool);
+  assert.equal(UNASKED_ROOM_TOOLS.includes('world_upload_asset'), false);
 });
 
 test('a permission is granted without asking only for reads in the workspace and edits in ui/', async () => {

@@ -39,6 +39,7 @@ Hosting an agent (ACP), which can then build you a panel as well. What you ask i
   --acp-name <name>      What you call it, at most ${MAX_AGENT_NAME_CHARS} characters. Otherwise the catalog's name for it, or its own
   --acp-workspace <dir>  Its working directory, with the panel's files (default: "agent" in the config directory)
   --acp-ask-edits        Ask you about its edits of the panel, too. They can be undone, so usually it does not
+  --acp-ask-tools        Ask you about its use of the room's tools, too (world_*, rules_*, lobby_*, ui_*)
   --acp-mode <id>        The agent's own permission mode to keep it in, for an agent the bridge does not know. The bridge
                          always keeps an agent in a mode in which it asks; if it finds none, the agent is not used
   --acp-allow-auto-mode  Leave the agent in whatever mode it starts in. In some it decides for itself what it may do,
@@ -122,6 +123,7 @@ async function main() {
       'acp-name': { type: 'string' },
       'acp-workspace': { type: 'string' },
       'acp-ask-edits': { type: 'boolean', default: false },
+      'acp-ask-tools': { type: 'boolean', default: false },
       'acp-mode': { type: 'string' },
       'acp-allow-auto-mode': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
@@ -148,7 +150,7 @@ async function main() {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--port needs a number from 1 to 65535, got "${values.port}"`);
   const pages = (values.origin ?? DEFAULT_PAGES).map(parsePage);
   if (values['acp-agent'] === undefined) {
-    const needy = /** @type {const} */ (['acp-name', 'acp-workspace', 'acp-ask-edits', 'acp-mode', 'acp-allow-auto-mode']);
+    const needy = /** @type {const} */ (['acp-name', 'acp-workspace', 'acp-ask-edits', 'acp-ask-tools', 'acp-mode', 'acp-allow-auto-mode']);
     const given = needy.find((o) => values[o] !== undefined && values[o] !== false);
     if (given) throw new Error(`--${given} needs --acp-agent. So do ${needy.filter((o) => o !== given).map((o) => `--${o}`).join(', ')}.`);
   }
@@ -222,6 +224,7 @@ async function main() {
     installHint: hosted.installHint,
     workspaceDir,
     autoAllowEdits: !values['acp-ask-edits'],
+    askRoomTools: values['acp-ask-tools'],
     mode,
     askMode: hosted.askMode,
     autoModes: hosted.autoModes,

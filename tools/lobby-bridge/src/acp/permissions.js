@@ -280,18 +280,44 @@ function detailLines(toolCall, paths, cwd) {
 }
 
 /**
+ * The tool of the bridge's own MCP server that a call is for, if the agent's program says so in a form that is known.
+ *
+ * Not from the title, which for a command is the command, so the model's own words. What is read here the agent's
+ * program writes itself, from the tool that is really called: the model can choose the tool, not what is said of it.
+ * Known so far is the Claude adapter (seen 2026-12-27, `claude-agent-acp` as `npx` installed it):
+ * `_meta.claudeCode = { toolName: 'mcp__<server>__<tool>', mcpServer: { name: '<server>', source: 'dynamic' } }`.
+ * `dynamic` is a server the session was given, as the bridge gives its own; one of the same name from the player's
+ * settings has another source and is asked about. Every other agent: undefined, and the player is asked.
+ * @param {Record<string, unknown>} toolCall @param {string} server
+ * @returns {string | undefined}
+ */
+function ownToolOf(toolCall, server) {
+  const meta = isObject(toolCall._meta) ? toolCall._meta.claudeCode : undefined;
+  if (!isObject(meta) || !isObject(meta.mcpServer) || typeof meta.toolName !== 'string') return undefined;
+  if (meta.mcpServer.name !== server || meta.mcpServer.source !== 'dynamic') return undefined;
+  const prefix = `mcp__${server}__`;
+  if (!meta.toolName.startsWith(prefix)) return undefined;
+  // Where the call names its tool a second time, the two have to agree.
+  if (toolCall.name !== undefined && toolCall.name !== meta.toolName) return undefined;
+  return meta.toolName.slice(prefix.length);
+}
+
+/**
  * @param {unknown} params  The request, as the agent sent it. Checked here.
  * @param {object} policy
  * @param {string} policy.cwd  The workspace: reads and searches inside it need no question.
  * @param {string} [policy.uiDir]  The tree whose edits need no question.
  * @param {boolean} [policy.autoAllowEdits]  False: ask for every edit.
+ * @param {{ server: string, allow: readonly string[] }} [policy.ownTools]  The bridge's own MCP server, as the agent was
+ *   given it, and those of its tools that need no question. The bridge checks their arguments itself.
  * @returns {Promise<Decision>}
  */
-export async function decidePermission(params, { cwd, uiDir, autoAllowEdits = true }) {
+export async function decidePermission(params, { cwd, uiDir, autoAllowEdits = true, ownTools }) {
   const request = isObject(params) ? params : {};
   const toolCall = isObject(request.toolCall) ? request.toolCall : {};
   const kind = typeof toolCall.kind === 'string' ? toolCall.kind : 'other';
   const { rawInput } = toolCall;
+  const ownTool = ownTools ? ownToolOf(toolCall, ownTools.server) : undefined;
 
   /** @type {string[]} */
   const paths = [];
@@ -328,6 +354,7 @@ export async function decidePermission(params, { cwd, uiDir, autoAllowEdits = tr
 
   const root = kind === 'read' || kind === 'search' ? cwd : kind === 'edit' && autoAllowEdits ? uiDir : undefined;
   const once = offered.find((o) => o.kind === 'allow_once');
+  if (once && ownTool !== undefined && ownTools?.allow.includes(ownTool)) return { auto: once.optionId };
   if (root && once && understood) {
     let inside = true;
     for (const p of paths) {

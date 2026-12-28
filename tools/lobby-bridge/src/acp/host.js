@@ -65,6 +65,10 @@ import { FsError, createWorkspaceFs } from './workspaceFs.js';
  * @property {string} [uiDir]  The tree whose edits are allowed without asking, absolute (`<workspace>/ui`).
  * @property {string[]} [readOnlyPaths]  Host-managed paths in `cwd` that `fs/write_text_file` refuses.
  * @property {boolean} [autoAllowEdits]  False: ask the player about every edit (default true).
+ * @property {{ server: string, allow: readonly string[] }} [ownTools]  The MCP server among `mcpServers` that is the host's own, and
+ *   those of its tools the player is not asked about (`permissions.js`). Without it every tool of it is asked about.
+ * @property {boolean} [logPermissions]  Log every permission request as the agent sent it. For finding out what a new agent sends:
+ *   it holds what the agent was about to do, text of files included.
  * @property {string} [mode]  The agent's mode the player wants, as one that asks. Without it `askMode`, or the best one known (`modes.js`).
  * @property {string} [askMode]  From the catalog: the mode of this agent that asks.
  * @property {string[]} [autoModes]  From the catalog: modes of this agent in which it decides by itself.
@@ -153,7 +157,7 @@ function fsRequestError(err) {
  */
 export function createAcpHost(opts) {
   const {
-    command, cwd, uiDir, readOnlyPaths, autoAllowEdits = true, firstPrompt, installHint, log = () => {},
+    command, cwd, uiDir, readOnlyPaths, autoAllowEdits = true, ownTools, logPermissions = false, firstPrompt, installHint, log = () => {},
     idleTimeoutMs = 5 * 60_000, permissionTimeoutMs = 5 * 60_000, noPageTimeoutMs = 30_000, startTimeoutMs = 120_000,
     cancelGraceMs = 10_000, killGraceMs = 2000, loadTimeoutMs = 30_000, counters = { turn: 0, question: 0 },
     allowAutoMode = false, modeTimeoutMs = 10_000, autoApproveNoPageMs = 30_000, confirmTimeoutMs = 60_000,
@@ -502,7 +506,8 @@ export function createAcpHost(opts) {
   /** @param {unknown} params @param {AbortSignal} signal */
   const onPermission = async (params, signal) => {
     alive();
-    const decision = await decidePermission(params, { cwd, uiDir, autoAllowEdits });
+    if (logPermissions) log(`ACP host: permission request: ${clip(JSON.stringify(params) ?? '', 4000)}`);
+    const decision = await decidePermission(params, { cwd, uiDir, autoAllowEdits, ownTools });
     const cancelled = { outcome: { outcome: /** @type {const} */ ('cancelled') } };
     if (!active || active.done || active.cancelled || closing || failure || signal.aborted) return cancelled;
     if ('auto' in decision) return { outcome: { outcome: /** @type {const} */ ('selected'), optionId: decision.auto } };

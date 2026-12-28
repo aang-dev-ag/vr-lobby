@@ -110,7 +110,7 @@ import { createWorldAssets, touchesAssets, type WorldAssets } from './world/asse
 import { WorldSounds, type WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
 import { CaptureRefused, type CaptureView } from './scene/captureTypes.ts';
 import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
-import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, nextTarget, type AgentRef } from './world/agentChat.ts';
+import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, nextTarget, talkTargetName, type AgentRef } from './world/agentChat.ts';
 import { ChatPanel } from './world/chatPanel.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
@@ -1704,7 +1704,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** In words, for the wrist menu and the panel in VR. */
   function aiTargetText(): string {
-    return aiTarget ? aiTarget.name : 'any agent';
+    return talkTargetName(aiLink.agentList, aiTarget);
   }
 
   function setAiTarget(next: AgentRef | null): void {
@@ -1721,13 +1721,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (still) {
         aiTarget = { id: still.id, name: still.name };
       } else {
-        const text = `${aiTarget.name} has left. You are talking to any agent again`;
+        const text = `${aiTarget.name} has left. You are talking to ${talkTargetName(agents, null)} again`;
         aiTarget = null;
         setStatus(text);
         showCaption(`${text}.`);
       }
     }
-    const options = [new Option(agents.length > 1 ? 'Any agent (whichever asks first)' : 'Any agent', '')];
+    // The hosted agent takes whatever is not for another one, so the first choice is that agent, by name.
+    const hostedName = agents.find((a) => a.id === HOSTED_AGENT_ID)?.name;
+    const options = [new Option(hostedName ? `${hostedName} (unless you choose another)` : agents.length > 1 ? 'Any agent (whichever asks first)' : 'Any agent', '')];
     for (const a of agents) options.push(new Option(`${agentLabel(a)} · ${agentActivity(a, aiLink.hostedAgent?.status)}`, a.id));
     // Chosen before the bridge went away: kept, so that it holds when the bridge is back.
     if (aiTarget && !agents.some((a) => a.id === aiTarget!.id)) options.push(new Option(aiTarget.name, aiTarget.id));
@@ -1958,7 +1960,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       case 'starting':
         return 'Starting the microphone…';
       case 'listening':
-        return agentTalk.heldBy === 'menu' ? 'Listening… stop on your wrist menu' : 'Listening… let go to send';
+        return `${aiTargetText()} is listening… ${agentTalk.heldBy === 'menu' ? 'stop on your wrist menu' : 'let go to send'}`;
       case 'waiting':
         return 'Writing down what you said…';
     }

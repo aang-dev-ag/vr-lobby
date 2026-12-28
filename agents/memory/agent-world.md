@@ -126,7 +126,7 @@ it says otherwise, a point was read from the code.
   - Layout remembers sizes per pass (`Pass.sizes`): a `row` measures each child twice, which without it doubles at every level. The worst
     panel of the review went from 424 ms to 6 ms in Node on 2026-12-27.
   - **Real page against real bridge, 2026-12-27**, headless Chromium, production build, bridge CLI with the mock agent: chooser and drawer,
-    streamed answer, countdown from the seeded recipe, Start, Undo, Keep, reload, Allow and Reject, a request refused while busy,
+    streamed answer, countdown from the seeded recipe, Start, Undo, Keep, reload, Allow and Reject, a request refused while busy (since 2026-12-27 it waits instead, in a queue of 20 in `hosted.js`: bridge tests only, not seen in a headset),
     Stop, prompt, toggle, slider and spawn buttons, a refused toggle that snaps back, a long command shown to its end, `ui_screenshot`, `lobby_screenshot` without the panel, restart of the bridge
     with a running timer, a crashed agent; in emulated VR: panel from the wrist menu, Pause and Start by ray, a question that opens by itself.
     Later the same day, by the web session, in headless Chromium with an emulated headset: live update with the panel open, a rewrite while a

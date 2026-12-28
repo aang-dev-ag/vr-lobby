@@ -187,7 +187,11 @@ Page → bridge:
 
 While an agent is hosted it is in the `agents` list with id `acp`; a `request` or `speech` without `to`, or to
 `acp`, becomes a turn of it rather than waiting for `lobby_next_request`. Its answers are chat messages from that
-agent. While it is busy a new request is refused: the chat line is marked `undelivered`. A `prompt` action that was
+agent. While it is busy or starting a new request waits: its chat line has neither `taken_by` nor `undelivered`, and
+comes again (same `id`) with `taken_by` when its own turn starts. Those that wait become turns one by one, oldest first,
+each as soon as the turn before it is over; `agent_cancel` ends the running turn only. At most 20 wait: one more is
+`undelivered` at once, and so are all of them when the agent cannot be started again. A `prompt` action is refused
+while the agent is busy and never waits. One that was
 accepted is a chat line of the player with `"panel": true`; a refused one is only in `ui_check`'s `refused_actions`.
 
 If an answer becomes a caption (the op `say`), its `agent_reply` with `done` is sent before that op.
@@ -196,7 +200,7 @@ An agent whose process is gone (status `error` or `stopped`) comes back only by 
 a `request` or `speech` for it, which starts it again and becomes the first prompt. The chat line of that request has
 neither `taken_by` nor `undelivered` until the agent is ready, and then comes again (same `id`) with one of them; if the
 start failed, `agent` says why. When two starts in a row have failed within a minute, a request no longer starts it and
-is `undelivered` at once, until an `agent_restart`. While it starts, other requests are `undelivered`. A `prompt` action does not
+is `undelivered` at once, until an `agent_restart`. While it starts, other requests wait behind that one. A `prompt` action does not
 start it. The panel, its state and a pending change stay as they are; turn numbers and permission ids go on counting.
 
 **Auto-approve.** While it is on, the bridge answers every permission request it would ask the player about with the agent's
