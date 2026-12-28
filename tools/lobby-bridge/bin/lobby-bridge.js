@@ -315,7 +315,7 @@ async function main() {
       isolationRoot,
     };
   }
-  const bridge = await startBridge({ port, origins: pages.map((p) => p.origin), token, log, transcriber, speaker, acp, skillsDir: join(configDir, 'skills') }).catch((err) => {
+  const bridge = await startBridge({ port, origins: pages.map((p) => p.origin), token, log, transcriber, speaker, acp, behaviorsDir: join(configDir, 'behaviors') }).catch((err) => {
     if (err.code !== 'EADDRINUSE') throw err;
     throw new Error(
       `Port ${port} is taken, probably by a bridge that is already running. Agents can share that one at ` +

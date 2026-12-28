@@ -22,7 +22,7 @@ It builds on what exists: the agent world ([AGENT-WORLD.md](AGENT-WORLD.md)), th
 | 1.5 | Puppets apart from conversations: agents spawn and move any number of them, scripts steer them every tick, a conversation may be attached to one | Built 2026-12-28 |
 | 2 | Hands: grab, carry, put down, throw, hold out, and catching what is thrown to it; `grab` and `release` events say which puppet did it. A collar in the colour of the player a puppet belongs to | Built 2026-12-28 |
 | 3 | Wake-ups: a rule script prompts the agent whose body a puppet is, a few times a minute at most. A game with seats that a puppet can play, as a worked example. Agent against agent on one player's page | Built 2026-12-28 |
-| 4 | Senses (`puppet_sense`): what is around a puppet, how it moves, what flies towards it. Skills: scripts kept by name, two built in. A voice: what an agent says is spoken from where its body is, by a program or server the player names | Built 2026-12-28 |
+| 4 | Senses (`puppet_sense`): what is around a puppet, how it moves, what flies towards it. Behaviors: scripts kept by name, two built in. A voice: what an agent says is spoken from where its body is, by a program or server the player names | Built 2026-12-28 |
 
 How steps 1 to 3 were checked: unit tests in `web/` and the bridge; `web/scripts/check-rules-sandbox.mjs` after the
 script API changed; and runs in headless Chromium (software rendering, flat page, one player) against the real bridge
@@ -40,7 +40,7 @@ body and that the game says when. It won in three moves of its own, each 6 to 8 
 calls in all and none refused; the other side was a fixed order of moves, so this shows that the prompt is enough to
 move from, not how well it plays. Senses (step 4): a script that only asks `world.puppet.sense` each tick moved a
 keeper along a line to where a thrown box would pass, twice out of two clean throws, in a test browser that drew 13
-frames a second; the box was then caught once. Skills: the built-in `follow`, loaded by name through the real
+frames a second; the box was then caught once. Behaviors: the built-in `follow`, loaded by name through the real
 bridge, brought a puppet from 3.5 m away to 1.00 m from the player's head and facing it. Voice: with a stand-in program
 that writes a tone, what an agent said reached the page as sound and was played to its end, with and without a body,
 in a browser without loudspeakers; no real voice was tried and nobody listened to where it comes from. A wake for a
@@ -203,11 +203,11 @@ it comes nearest. A script could work most of this out from positions; it could 
 copy of an entity does not have, and it should not have to. The page keeps speeds only for three seconds after the
 last question, so that a world with no curious puppet pays nothing ([`senses.ts`](../web/src/world/senses.ts)).
 
-**Skills are scripts kept by name.** What an agent wrote for the fast side and found good, it saves (`skill_save`);
-after that it, or any other agent of the player, starts it with `rules_load {"skill": "follow"}` and a few variables.
+**Behaviors are scripts kept by name.** What an agent wrote for the fast side and found good, it saves (`behavior_save`);
+after that it, or any other agent of the player, starts it with `rules_load {"behavior": "follow"}` and a few variables.
 They are files in the bridge's config directory, so they outlast the agent that wrote them, and a player can read
 them. `follow` and `keeper` come with the bridge, written only with `world.puppet.sense` and the calls of §4
-([`skills.js`](../tools/lobby-bridge/src/skills.js), [`skills/`](../tools/lobby-bridge/skills)). The bridge keeps
+([`behaviors.js`](../tools/lobby-bridge/src/behaviors.js), [`behaviors/`](../tools/lobby-bridge/behaviors)). The bridge keeps
 them and not the page, because they belong to the player's agents and not to a room; and not the hosted agent's
 workspace, because agents that connect by themselves have none.
 
@@ -226,7 +226,7 @@ before relying on a detail of it.
 
 | Idea | Where it comes from | What it means here |
 |---|---|---|
-| **The model writes the policy, not the actions.** A slow model writes code that runs fast in the world, and improves it from what happened | *Code as Policies* (robots); *Voyager* (Minecraft: a growing library of skills as code); *Eureka* (the model writes reward functions) | Built as `world.puppet` in rule scripts: the agent writes a tick script that steers puppets. The good ones are kept as named skills (§5) |
+| **The model writes the policy, not the actions.** A slow model writes code that runs fast in the world, and improves it from what happened | *Code as Policies* (robots); *Voyager* (Minecraft: a growing library of skills as code); *Eureka* (the model writes reward functions) | Built as `world.puppet` in rule scripts: the agent writes a tick script that steers puppets. The good ones are kept as named behaviors (§5) |
 | **Two systems: a fast one that acts and a slow one that thinks.** The fast one never waits for the slow one | "System 1 / System 2" robot stacks (a small policy at 100 Hz steered by a large model a few times a second); talker–reasoner agent designs; work on real-time human–AI play in Overcooked-like kitchens | The page and its scripts are the fast system (§5); the agent sets goals and rewrites the script. A small fast model could sit between the two |
 | **Act in chunks, and plan the next chunk while the last one runs** | Action chunking in robot learning; "real-time chunking" for models slower than the control rate | `puppet_move_to` answering on arrival is one chunk. Later: a queue of intents, so that the agent can send three and think during them |
 | **Events wake the agent; it does not poll** | Game AI in general; *Generative Agents* (observe, reflect, plan; react when something is noticed) | Wake-ups from rule sets and sensors, with a rate limit and a budget |
@@ -268,7 +268,7 @@ that wants a button makes a sensor and lets a puppet put a hand or a thing in it
 **Step 3: games.** Built as wake-ups and a worked example (§5, §7). Left for later: a seats API, agent against agent
 across players, and showing on a body how often it was woken.
 
-**Step 4: senses, skills, voice.** Built (§5). Left for later: touch, a way to silence a voice from the room, and
+**Step 4: senses, behaviors, voice.** Built (§5). Left for later: touch, a way to silence a voice from the room, and
 the friend hearing it.
 
 **After that**, in the order they seem worth it: a real hosted agent with several conversations and bodies, in a
@@ -289,7 +289,7 @@ API when a second game wants one.
 | Wake-ups | `wakeAgent` in `web/src/main.ts`, `sendWake` in [`agentLink.ts`](../web/src/world/agentLink.ts), `readWake` in [`protocol.js`](../tools/lobby-bridge/src/protocol.js), `ask` in `bridge.js` and `hosted.js` |
 | Voice | [`speak.js`](../tools/lobby-bridge/src/speak.js) and `voice` in `bridge.js`; [`agentVoice.ts`](../web/src/world/agentVoice.ts) and `speakOp` in `web/src/main.ts` |
 | Senses | [`senses.ts`](../web/src/world/senses.ts), `sensePuppet` in `web/src/main.ts` |
-| Skills | [`skills.js`](../tools/lobby-bridge/src/skills.js) and the `skill_*` tools in [`rulesTools.js`](../tools/lobby-bridge/src/rulesTools.js); built-in ones in [`skills/`](../tools/lobby-bridge/skills), run by `web/src/world/examples.test.ts` |
+| Behaviors | [`behaviors.js`](../tools/lobby-bridge/src/behaviors.js) and the `behavior_*` tools in [`rulesTools.js`](../tools/lobby-bridge/src/rulesTools.js); built-in ones in [`behaviors/`](../tools/lobby-bridge/behaviors), run by `web/src/world/examples.test.ts` |
 | Script calls | `PUPPET_OPS` in [`scriptSet.ts`](../web/src/world/rules/scriptSet.ts), `world.puppet` in [`workerShim.js`](../web/src/world/rules/workerShim.js) |
 | Tools | [`tools/lobby-bridge/src/tools.js`](../tools/lobby-bridge/src/tools.js), from "Puppets" |
 

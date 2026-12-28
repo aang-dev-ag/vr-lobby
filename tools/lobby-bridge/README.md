@@ -45,7 +45,7 @@ Leave out `--origin` when you use the local dev server (`pnpm dev` or `pnpm prev
 | `--stdio` | Speak MCP on stdin/stdout, for agents that start the bridge themselves. The HTTP endpoint is there too |
 | `--pair` | Print the pairing link and exit (goes to stderr, like all messages) |
 | `--new-token` | Make a new pairing token; pages paired before have to be paired again |
-| `--config-dir <dir>` | Where the token is kept, in a file named `token` ([default](#safety)), and agents' skills, in `skills/` |
+| `--config-dir <dir>` | Where the token is kept, in a file named `token` ([default](#safety)), and agents' behaviors, in `behaviors/` |
 | `--stt-cmd "<command>"` | Program that writes down what you say to your agent. `{file}` stands for the recording ([speech](#speech)) |
 | `--stt-url <address>` | Server that does the same |
 | `--stt-module <file>` | JavaScript file of yours that does the same in any other way. Only one of the three |
@@ -529,7 +529,7 @@ If the page cannot connect, look at the bridge's output: it names the origin of 
 | `rules_load` | Loads a rule set into the page, as a table (`rules`) or a `script`, with `vars`. Its description holds the whole language. With `shared` a script also runs, as a copy, in the friend's page. With `save` the set is also kept in the player's browser as a game on their wrist menu |
 | `rules_unload` | Ends one (`name`); with `forget` also deletes the saved game of that name |
 | `rules_list` | Lists them with state, variables and log (a shared script also with `friend_copy`), the names of the friend's, and the saved games |
-| `skill_list`, `skill_save`, `skill_remove` | Rule scripts kept by name in `skills/` of the config directory, one `.js` file each, for every agent of this player: `rules_load` starts one with `skill` in place of `script`. `follow` and `keeper` come with the bridge ([guide](../../docs/AGENT-WORLD-GUIDE.md#skills-scripts-kept-by-name)) |
+| `behavior_list`, `behavior_save`, `behavior_remove` | Rule scripts kept by name in `behaviors/` of the config directory, one `.js` file each, for every agent of this player: `rules_load` starts one with `behavior` in place of `script`. `follow` and `keeper` come with the bridge ([guide](../../docs/AGENT-WORLD-GUIDE.md#behaviors-scripts-kept-by-name)) |
 | `ui_check` | Only for the agent the bridge [hosts](#host-an-agent-acp), not for others that connect: checks the panel's files now and returns `{ ok, errors, warnings, widgets, node_count, limits, refused_actions }`. Needs no page |
 | `ui_screenshot` | Likewise: a picture of the panel as the player sees it (`width` 256–1024, default 768), with its state in words. At most 2 a second; `unavailable` without a page |
 

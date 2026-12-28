@@ -13,7 +13,7 @@ import { MAX_ASSET_BYTES, putAsset, readAssetBody } from './assets.js';
 import { NO_PAGE_MESSAGE, PageError, PageLink } from './pageLink.js';
 import { EventRing, RequestQueue } from './queues.js';
 import { isLoopbackHost, tokenMatches } from './security.js';
-import { createSkills } from './skills.js';
+import { createBehaviors } from './behaviors.js';
 import { createSpeaker } from './speak.js';
 import { createMcpServer } from './tools.js';
 import { SpeechError, createTranscriber } from './transcribe.js';
@@ -85,12 +85,12 @@ async function readJsonBody(req) {
  * @param {number} [opts.requestTimeoutMs]
  * @param {import('./transcribe.js').Transcriber} [opts.transcriber]  Without it, speech is refused with how to set it up.
  * @param {import('./speak.js').Speaker} [opts.speaker]  The agents' voice. Without it, what they say is only written.
- * @param {string} [opts.skillsDir]  Where agents' skills are kept (skills.js). Without it only those that come with the bridge exist.
+ * @param {string} [opts.behaviorsDir]  Where agents' behaviors are kept (behaviors.js). Without it only those that come with the bridge exist.
  * @param {import('./hosted.js').AcpOptions} [opts.acp]  An agent to host over ACP, with a panel of its own. A failure to
  *   start it is its status, not the bridge's.
  */
-export async function startBridge({ port, origins, token, log = () => {}, requestTimeoutMs, transcriber = createTranscriber(), speaker = createSpeaker(), acp, skillsDir }) {
-  const skills = createSkills({ dir: skillsDir });
+export async function startBridge({ port, origins, token, log = () => {}, requestTimeoutMs, transcriber = createTranscriber(), speaker = createSpeaker(), acp, behaviorsDir }) {
+  const behaviors = createBehaviors({ dir: behaviorsDir });
   const allowed = new Set(origins);
 
   // --- The conversation: what the player asked, whom, who took it, and what the agents said.
@@ -302,7 +302,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   const newServer = (agent, slot) => {
     const isHosted = agent === hosted?.agent;
     const server = createMcpServer({
-      page, requests, events, agent, renamed: () => announceAgents(), hosted: isHosted, skills,
+      page, requests, events, agent, renamed: () => announceAgents(), hosted: isHosted, behaviors,
       // The panel is the player's own, and `/mcp` is open to every program on this computer.
       panel: isHosted ? hosted?.panelOf(slot) : undefined,
       async say(args) {

@@ -44,8 +44,10 @@ the code unless it says otherwise.
 - **The headless test browser draws about 13 frames a second** (measured 2026-12-28). What the page does per frame
   (catching) works there; what a script does per tick gets a third of its chances, so a script that misses there may
   be fine on a real machine. Step the clock (`page.clock`) for anything that has to be exact.
-- **A built-in skill is tested from `web/`** (`examples.test.ts` runs `tools/lobby-bridge/skills/*.js` in the script
-  sandbox with a made-up puppet), and its two header lines (`// about:`, `// vars:`) are read by `skills.js` and by
+- **They are called behaviors, not skills**: the player asked on 2026-12-28, so that a puppet's scripts kept by name
+  are not mixed up with an agent's own skills. Keep the word out of tool names, files and docs for this.
+- **A built-in behavior is tested from `web/`** (`examples.test.ts` runs `tools/lobby-bridge/behaviors/*.js` in the script
+  sandbox with a made-up puppet), and its two header lines (`// about:`, `// vars:`) are read by `behaviors.js` and by
   that test. Run `pnpm test` in `web/` after touching one.
 - **`node --test` runs every `.js` under `test/`, fixtures too.** A fixture that waits on standard input hangs the
   whole run (cost six minutes on 2026-12-28): `fake-tts.js` exits when started without arguments.

@@ -24,10 +24,10 @@ const examples = import.meta.glob<{ title: string; steps: Step[] }>('../../../to
   import: 'default',
 });
 
-/** The skills that come with the bridge: scripts under a header of comment lines (tools/lobby-bridge/src/skills.js). */
-const skills = import.meta.glob<string>('../../../tools/lobby-bridge/skills/*.js', { eager: true, import: 'default', query: '?raw' });
-const skill = (name: string): { script: string; vars: Record<string, string | number | boolean> } => {
-  const text = skills[`../../../tools/lobby-bridge/skills/${name}.js`];
+/** The behaviors that come with the bridge: scripts under a header of comment lines (tools/lobby-bridge/src/behaviors.js). */
+const behaviors = import.meta.glob<string>('../../../tools/lobby-bridge/behaviors/*.js', { eager: true, import: 'default', query: '?raw' });
+const behavior = (name: string): { script: string; vars: Record<string, string | number | boolean> } => {
+  const text = behaviors[`../../../tools/lobby-bridge/behaviors/${name}.js`];
   const [about, vars, ...script] = text.split('\n');
   expect(about).toMatch(/^\/\/ about: \S/);
   return { script: script.join('\n'), vars: JSON.parse(vars.replace(/^\/\/ vars: /, '')) };
@@ -274,8 +274,8 @@ describe('the examples with rule sets', () => {
     host.dispose();
   });
 
-  /** Runs a skill with a puppet that perceives what the test says, and notes what the script has it do. */
-  async function withSkill(name: string, vars: Record<string, string | number | boolean>, sense: () => object) {
+  /** Runs a behavior with a puppet that perceives what the test says, and notes what the script has it do. */
+  async function withBehavior(name: string, vars: Record<string, string | number | boolean>, sense: () => object) {
     const did: Array<[string, Record<string, unknown>]> = [];
     const store = makeStore();
     let now = 0;
@@ -289,7 +289,7 @@ describe('the examples with rule sets', () => {
       now: () => now,
       puppet: (op, args) => (op === 'puppet_sense' ? Promise.resolve(sense()) : (did.push([op, args]), true)),
     });
-    const { script, vars: defaults } = skill(name);
+    const { script, vars: defaults } = behavior(name);
     const loading = host.load({ name, script, vars: { ...defaults, ...vars } });
     const frames = async (count: number): Promise<void> => {
       for (let i = 0; i < count; i++) {
@@ -300,9 +300,9 @@ describe('the examples with rule sets', () => {
     return { store, host, did, frames, loading };
   }
 
-  it('the skill "follow" goes after a player, stops short of them and turns to them', async () => {
+  it('the behavior "follow" goes after a player, stops short of them and turns to them', async () => {
     let player = { player: 'mine', pos: [3, 1.6, 0], dist: 3, bearing: 0 };
-    const { host, did, frames, loading } = await withSkill('follow', { puppet: 'p1' }, () => ({ pos: [0, 1.4, 0], facing: [1, 0], things: [], players: [player], puppets: [] }));
+    const { host, did, frames, loading } = await withBehavior('follow', { puppet: 'p1' }, () => ({ pos: [0, 1.4, 0], facing: [1, 0], things: [], players: [player], puppets: [] }));
     await loading;
     await frames(6);
     // 1.2 m short of the player, at its own height.
@@ -321,15 +321,15 @@ describe('the examples with rule sets', () => {
     expect(host.list()[0]).toMatchObject({ state: 'running', log: [] });
     host.dispose();
     // Without a puppet it says what it needs.
-    const none = await withSkill('follow', {}, () => ({}));
+    const none = await withBehavior('follow', {}, () => ({}));
     await expect(none.loading).rejects.toThrow(/vars\.puppet/);
     none.host.dispose();
   });
 
-  it('the skill "keeper" steps along its line to where a thing will pass, and counts what it catches', async () => {
+  it('the behavior "keeper" steps along its line to where a thing will pass, and counts what it catches', async () => {
     let things: object[] = [];
     // It faces +Z: its right is -X.
-    const { store, host, did, frames, loading } = await withSkill('keeper', { puppet: 'k', width: 1 }, () => ({ pos: [0, 1.4, 0.5], facing: [0, 1], things, players: [], puppets: [] }));
+    const { store, host, did, frames, loading } = await withBehavior('keeper', { puppet: 'k', width: 1 }, () => ({ pos: [0, 1.4, 0.5], facing: [0, 1], things, players: [], puppets: [] }));
     await loading;
     expect(did).toEqual([['puppet_catch', { id: 'k', order: { tag: 'ball' } }]]);
     await frames(4);
