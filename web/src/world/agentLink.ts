@@ -200,7 +200,7 @@ export type PageMessage =
   | { event: 'permission_answer'; id: string; option_id?: string }
   | { event: 'change_action'; action: 'keep' | 'undo' }
   /** The hosted agent's conversation to go on with: one of `sessions`, or without `session` a new one. It is started again for it. */
-  | { event: 'session_open'; session?: string }
+  | { event: 'session_open'; session?: string; key?: string }
   | { event: 'session_browse' }
   /** `on: true` alone brings up a `confirm`; with its `id` it switches auto-approve on. */
   | { event: 'agent_auto_approve'; on: boolean; id?: string; permission_id?: string };
@@ -305,6 +305,8 @@ export interface AgentLink {
   readonly sessions: AgentSessions | null;
   /** Goes on in that conversation of the hosted agent, or (null) in a new one. Ends a turn that runs. */
   openSession(id: string | null): boolean;
+  /** Talks to one that is open already, by its key. It goes on with what it is doing. */
+  frontConvo(key: string): boolean;
   // What the player does with it. Each is false unless connected: none is kept for later.
   sendUiInput(input: UiInput): boolean;
   /** Stops the hosted agent's turn. */
@@ -720,6 +722,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       return sessions;
     },
     openSession: (id) => sendNow({ event: 'session_open', ...(id !== null ? { session: id } : {}) }),
+    frontConvo: (key) => sendNow({ event: 'session_open', key }),
 
     connect(url, token) {
       if (disposed) return;

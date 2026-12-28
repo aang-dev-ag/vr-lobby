@@ -1,0 +1,61 @@
+import * as THREE from 'three';
+import type { ChatMessage } from './agentChat.ts';
+import { ChatWindows, type ChatWindowView } from './chatWindow.ts';
+
+/** The conversations' windows with made-up lines, answering to the mouse. Only for looking at; the app does not load this. */
+
+const agent = { id: 'acp', name: 'Claude Code' };
+const long =
+  'I looked at the queue and found that a request sent while a turn was running was refused rather than kept. It now waits its turn, up to twenty of them, ' +
+  'and each becomes a turn of its own in the order you said them. Stop ends only the turn that runs; what waits is asked next. If the agent has ended, the ' +
+  'first request starts it again. I also changed the wording of a line that was not delivered so that it says why.';
+let id = 0;
+const line = (from: 'player' | 'agent', text: string, convo: string): ChatMessage => ({ id: ++id, at_ms: 0, from, text, agent, convo, ...(from === 'player' ? { taken_by: agent } : {}) });
+const chats: Record<string, ChatMessage[]> = {
+  c1: [line('player', 'Fix the message queue so nothing I say is dropped.', 'c1'), line('agent', long, 'c1'), line('player', 'Good. Now add a test for it.', 'c1'), line('agent', `${long} ${long}`, 'c1')],
+  c2: [line('player', 'Build me a kitchen timer.', 'c2')],
+  c3: [],
+};
+let front = 'c1';
+const views = (): ChatWindowView[] => [
+  { key: 'c1', title: 'Message queuing for verbal commands', mark: '', selected: front === 'c1', chat: chats.c1 },
+  { key: 'c2', title: front === 'c2' ? 'Kitchen timer panel · working' : 'Kitchen timer panel', mark: 'working', selected: front === 'c2', chat: chats.c2 },
+  { key: 'c3', title: 'New conversation', mark: 'asks you', selected: front === 'c3', chat: chats.c3 },
+];
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.append(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x3b4a5c);
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 50);
+camera.position.set(0, 1.5, 0.35);
+const windows = new ChatWindows(undefined, {
+  onSelect: (key) => {
+    front = key;
+    windows.set(views());
+  },
+  onAllClosed: () => undefined,
+});
+scene.add(windows.group);
+windows.set(views());
+windows.show(new THREE.Vector3(0, 1.6, 0), new THREE.Vector3(0, 0, -1));
+
+const caster = new THREE.Raycaster();
+const ray = (e: { clientX: number; clientY: number }): THREE.Ray => {
+  caster.setFromCamera(new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2), camera);
+  return caster.ray;
+};
+const canvas = renderer.domElement;
+canvas.addEventListener('pointermove', (e) => void windows.aim(ray(e).origin, ray(e).direction));
+canvas.addEventListener('pointerdown', (e) => {
+  windows.aim(ray(e).origin, ray(e).direction);
+  windows.press();
+});
+canvas.addEventListener('pointerup', () => windows.release());
+canvas.addEventListener('wheel', (e) => windows.scroll(e.deltaY));
+renderer.setAnimationLoop(() => {
+  windows.update();
+  renderer.render(scene, camera);
+});

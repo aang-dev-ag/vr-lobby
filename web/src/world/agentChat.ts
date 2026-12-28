@@ -47,6 +47,8 @@ export interface ChatMessage {
   undelivered?: true;
   /** From the player, by voice: a command for the lobby itself, and what came of it. No agent gets it. */
   host?: string;
+  /** With the hosted agent: the key of the open conversation it is of (`AgentSessions.open`). */
+  convo?: string;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -94,6 +96,7 @@ export function readChatMessage(raw: unknown): ChatMessage | null {
   };
   const agent = readAgentRef(raw.agent);
   if (agent) message.agent = agent;
+  if (typeof raw.convo === 'string' && CONVO_KEY.test(raw.convo)) message.convo = raw.convo;
   if (raw.from === 'player') {
     if (raw.spoken === true) message.spoken = true;
     if (raw.panel === true) message.panel = true;
@@ -162,6 +165,18 @@ export function sessionStateWord(state: SessionState | undefined): string {
   return { working: 'working', asking: 'asks you', starting: 'starting', ready: 'open', error: 'stopped' }[state];
 }
 
+/** How the bridge names a conversation while it is open. */
+const CONVO_KEY = /^c\d{1,9}$/;
+
+/** A conversation that has an agent of its own at work or waiting: the player can talk to it without a wait. */
+export interface OpenConvo {
+  key: string;
+  /** The agent's id of it, once it has one. */
+  id: string | null;
+  title: string;
+  state: SessionState;
+}
+
 export interface AgentSessions {
   /** Newest first. */
   sessions: SessionInfo[];
@@ -169,6 +184,10 @@ export interface AgentSessions {
   current: string | null;
   /** False: this agent cannot list or reopen them, or is not running. */
   can: boolean;
+  /** Those that are open, in the order they were opened. */
+  open: OpenConvo[];
+  /** The key of the one the player talks to; null from a bridge that does not say. */
+  front: string | null;
 }
 
 /** A `sessions` event of the bridge. What is not usable in it is left out. */
@@ -183,7 +202,16 @@ export function readSessions(raw: Record<string, unknown>): AgentSessions {
     sessions.push({ id: item.id, title, changedMs: changed, ...(state ? { state } : {}) });
   }
   const current = typeof raw.current === 'string' && sessions.some((s) => s.id === raw.current) ? raw.current : null;
-  return { sessions, current, can: raw.can === true };
+  const open: OpenConvo[] = [];
+  for (const item of Array.isArray(raw.open) ? raw.open : []) {
+    if (open.length >= MAX_SESSIONS) break;
+    if (!isObject(item) || typeof item.key !== 'string' || !CONVO_KEY.test(item.key) || open.some((o) => o.key === item.key)) continue;
+    const title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SESSION_TITLE_CHARS) : '';
+    const state = typeof item.state === 'string' && SESSION_STATES.includes(item.state) ? (item.state as SessionState) : 'ready';
+    open.push({ key: item.key, id: typeof item.id === 'string' && item.id.length <= 512 ? item.id : null, title, state });
+  }
+  const front = typeof raw.front === 'string' && open.some((o) => o.key === raw.front) ? raw.front : null;
+  return { sessions, current, can: raw.can === true, open, front };
 }
 
 /** What to call a conversation. */
@@ -257,8 +285,29 @@ export interface ChatRow {
   failed: boolean;
 }
 
-/** A long message is cut here in VR; the page shows all of it. */
+/** A long message is cut here where the rows are counted (`layoutChat`). */
 const MAX_ROWS_PER_MESSAGE = 7;
+
+/**
+ * The lines of one open conversation: its own, and with the one in front those that are of no conversation (the
+ * lobby's words, other agents). Without `key` (no hosted agent, or one conversation only) all of them.
+ */
+export function chatOf(chat: readonly ChatMessage[], key: string | null, front: string | null): readonly ChatMessage[] {
+  if (key === null) return chat;
+  return chat.filter((m) => (m.convo === undefined ? key === front : m.convo === key));
+}
+
+/** Every message whole, oldest first, as rows: for a window that scrolls. */
+export function chatRows(chat: readonly ChatMessage[], wrap: (text: string) => string[]): ChatRow[] {
+  const rows: ChatRow[] = [];
+  for (const message of chat) {
+    const line = chatLine(message);
+    const agent = message.from === 'agent';
+    rows.push({ kind: 'who', text: line.status ? `${line.who} · ${line.status}` : line.who, agent, failed: line.failed });
+    for (const t of wrap(line.text)) rows.push({ kind: 'text', text: t, agent, failed: line.failed });
+  }
+  return rows;
+}
 
 /**
  * The latest messages that fit into `maxRows`, oldest first: for each, who and where it is, then its

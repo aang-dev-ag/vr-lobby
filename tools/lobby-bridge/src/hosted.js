@@ -412,7 +412,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     prompt(text) {
       const sent = front.prompt(text);
       // Only what was sent: a button pressed again and again while the agent works would fill the conversation.
-      if (sent.ok) record({ from: 'player', text, panel: true, agent: ref(), taken_by: ref() });
+      if (sent.ok) record({ from: 'player', text, panel: true, agent: ref(), taken_by: ref(), convo: front.key });
       return sent;
     },
     cancel: () => void front.host?.cancel(),
@@ -428,7 +428,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     setTimeout(() => void tellSessions(), 500).unref();
     const text = clip(reply.text.trim(), MAX_REQUEST_CHARS);
     if (!text) return;
-    record({ from: 'agent', text, agent: ref() });
+    record({ from: 'agent', text, agent: ref(), convo: slot.key });
     // Nobody wants to hear the rest of what they stopped, and an error is on the panel. One in the background says only that it is done.
     if (slot !== front || slot.spoke || closed || !page.connected || reply.stop === 'cancelled' || reply.stop === 'error') return;
     page.request('say', { text: clip(text, MAX_SAY_CHARS), agent: ref() }).catch((err) => log(`The answer could not be shown as a caption: ${err.message}`));
@@ -480,7 +480,11 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     if (closed || !offered) return;
     listed = rows();
     const open = front.id();
-    page.notify({ event: 'sessions', sessions: listed, current: listed.some((s) => s.id === open) ? open : null, can: known !== null });
+    page.notify({
+      event: 'sessions', sessions: listed, current: listed.some((s) => s.id === open) ? open : null, can: known !== null,
+      open: slots.map((s) => ({ key: s.key, id: s.id(), title: known?.find((k) => k.id === s.id())?.title ?? '', state: stateOf(s) ?? 'ready' })),
+      front: front.key,
+    });
   };
 
   /** Asks the agent which conversations it has here, and tells the page. @returns {Promise<import('./protocol.js').SessionRow[]>} */
@@ -568,6 +572,11 @@ export function createHosted({ options, log, page, record, say, changed, disconn
 
     get listening() {
       return front.status().status === 'idle';
+    },
+
+    /** The `key` of the conversation the player talks to. */
+    get frontKey() {
+      return front.key;
     },
 
     /** The agent called `lobby_say`, in the process `owner` named. @param {string | null} [slot] */
@@ -686,7 +695,9 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       } else if (msg.event === 'session_open') {
         const wish = readSessionOpen(msg);
         // Whatever became of it, the page is not left showing a choice that was not taken.
-        if (wish) void openSession(wish.session).then((ok) => (ok ? undefined : tellSessions()));
+        const open = wish && 'key' in wish ? slots.find((s) => s.key === wish.key) : undefined;
+        if (open) bring(open);
+        else if (wish && 'session' in wish) void openSession(wish.session).then((ok) => (ok ? undefined : tellSessions()));
         else void tellSessions();
       } else if (msg.event === 'agent_cancel') {
         host?.cancel();

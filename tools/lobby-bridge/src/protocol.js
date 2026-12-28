@@ -93,7 +93,9 @@
  *   Without `panel` the state alone changed.
  * @typedef {import('./acp/host.js').SessionInfo & { state?: 'working' | 'asking' | 'starting' | 'ready' | 'error' }} SessionRow
  *   A conversation of the hosted agent. With `state` it is open, with a process of its own: what that is doing.
- * @typedef {{ event: 'sessions', sessions: SessionRow[], current: string | null, can: boolean }} SessionsEvent
+ * @typedef {{ key: string, id: string | null, title: string, state: NonNullable<SessionRow['state']> }} OpenConvo
+ *   A conversation that has an agent process: `key` names it while it is open, in `convo` of the chat's lines and in `session_open`.
+ * @typedef {{ event: 'sessions', sessions: SessionRow[], current: string | null, can: boolean, open: OpenConvo[], front: string }} SessionsEvent
  *   The agent's conversations in its workspace, after the three above and whenever they may have changed.
  * @typedef {AgentEvent | AgentReplyEvent | AgentChangeEvent | UiEvent | SessionsEvent} HostedEvent
  *
@@ -160,6 +162,7 @@
  * @property {true} [panel]  From the player, by pressing a button on the hosted agent's panel: the text is the button's.
  * @property {string} [host]  From the player, by voice: a command for the lobby itself, which no agent gets. What came of it, in a few words.
  * @property {AgentRef} [taken_by]  From the player: the agent that received it. Absent while it waits, also for the hosted agent to be started again.
+ * @property {string} [convo]  With the hosted agent: the `key` of the open conversation it belongs to (`sessions`).
  * @property {true} [undelivered]  From the player: no agent will get it. The agent it was for has left, or too many were waiting; the hosted agent was not running, or too many waited for it.
  *
  * @typedef {{ source: 'agent' | 'local' | 'friend' } & (
@@ -304,9 +307,13 @@ export function readAutoApprove(raw) {
   return read;
 }
 
-/** @param {unknown} raw  A `session_open` event. @returns {{ session: string | null } | null}  `session: null`: a new one. */
+/**
+ * @param {unknown} raw  A `session_open` event.
+ * @returns {{ session: string | null } | { key: string } | null}  `session: null`: a new one. `key`: one that is open.
+ */
 export function readSessionOpen(raw) {
   if (!isObject(raw)) return null;
+  if (raw.key !== undefined) return typeof raw.key === 'string' && /^c\d{1,9}$/.test(raw.key) ? { key: raw.key } : null;
   if (raw.session === undefined) return { session: null };
   return typeof raw.session === 'string' && raw.session && raw.session.length <= 512 ? { session: raw.session } : null;
 }

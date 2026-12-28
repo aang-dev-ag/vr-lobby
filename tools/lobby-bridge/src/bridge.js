@@ -152,6 +152,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   const ask = (request, to) => {
     if (hosted && (to === undefined || to === HOSTED_AGENT_ID)) {
       // A turn of the hosted agent: at once, or when it is done with what it is doing.
+      const convo = hosted.frontKey;
       const outcome = hosted.ask(request);
       // The agent is busy, or has to be started again first: the line waits, and changes when that is over.
       const later = outcome instanceof Promise;
@@ -162,6 +163,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
         ...(request.spoken ? { spoken: /** @type {const} */ (true) } : {}),
         // Refused: the page has to know by whom, to say why.
         ...(to === undefined && !now.undelivered ? {} : { agent: ref(hosted.agent) }),
+        convo,
         ...now,
       });
       if (later) {

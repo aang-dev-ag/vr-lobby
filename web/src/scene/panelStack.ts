@@ -1,0 +1,58 @@
+import type * as THREE from 'three';
+import type { ScenePanel } from './lobbyScene.ts';
+
+/**
+ * Several panels as the one the scene knows: the pointer goes to the nearest one a ray meets, and stays with
+ * the one it holds something on until that is let go.
+ */
+export class PanelStack implements ScenePanel {
+  private aimed: ScenePanel | null = null;
+  private held: ScenePanel | null = null;
+
+  constructor(private readonly panels: () => readonly ScenePanel[]) {}
+
+  private nearest(origin: THREE.Vector3, direction: THREE.Vector3, holding: boolean): { panel: ScenePanel; dist: number } | null {
+    if (this.held && holding) {
+      const dist = this.held.intersect(origin, direction, true);
+      return dist === null ? null : { panel: this.held, dist };
+    }
+    let best: { panel: ScenePanel; dist: number } | null = null;
+    for (const panel of this.panels()) {
+      const dist = panel.intersect(origin, direction, false);
+      if (dist !== null && (!best || dist < best.dist)) best = { panel, dist };
+    }
+    return best;
+  }
+
+  intersect(origin: THREE.Vector3, direction: THREE.Vector3, holding = false): number | null {
+    return this.nearest(origin, direction, holding)?.dist ?? null;
+  }
+
+  aim(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
+    const hit = this.nearest(origin, direction, this.held !== null);
+    const panel = hit?.panel ?? null;
+    if (this.aimed && this.aimed !== panel) this.aimed.clearAim();
+    this.aimed = panel;
+    return panel ? panel.aim(origin, direction) : null;
+  }
+
+  clearAim(): void {
+    this.aimed?.clearAim();
+    this.aimed = null;
+  }
+
+  press(): boolean {
+    if (!this.aimed || !this.aimed.press()) return false;
+    this.held = this.aimed;
+    return true;
+  }
+
+  release(): void {
+    this.held?.release();
+    this.held = null;
+  }
+
+  scroll(dy: number): void {
+    (this.held ?? this.aimed)?.scroll(dy);
+  }
+}

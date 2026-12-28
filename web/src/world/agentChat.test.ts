@@ -4,6 +4,8 @@ import {
   agentActivity,
   agentLabel,
   chatLine,
+  chatOf,
+  chatRows,
   currentSessionName,
   layoutChat,
   mergeChat,
@@ -85,6 +87,8 @@ describe('agent chat', () => {
       can: true,
     });
     expect(all).toEqual({
+      open: [],
+      front: null,
       sessions: [{ id: 's1', title: 'Red ball spawn', changedMs: 5 }, { id: 's2', title: '', changedMs: 0, state: 'working' }, { id: 's3', title: '', changedMs: 0 }],
       current: 's2',
       can: true,
@@ -97,6 +101,29 @@ describe('agent chat', () => {
     expect(currentSessionName(readSessions({ sessions: 'no' }))).toBeNull();
     expect(currentSessionName(null)).toBeNull();
     expect(readSessions({ sessions: Array.from({ length: 20 }, (_, i) => ({ id: `s${i}` })), can: true }).sessions).toHaveLength(9);
+  });
+
+  it('reads which conversations are open, and gives each window its own lines, whole', () => {
+    const all = readSessions({
+      sessions: [], can: true, front: 'c2',
+      open: [{ key: 'c1', id: 's1', title: ' Red  ball ', state: 'working' }, { key: 'c2', id: null, state: 'dancing' }, { key: 'x' }, { key: 'c1' }, 7],
+    });
+    expect(all.open).toEqual([{ key: 'c1', id: 's1', title: 'Red ball', state: 'working' }, { key: 'c2', id: null, title: '', state: 'ready' }]);
+    expect(all.front).toBe('c2');
+    expect(readSessions({ open: [{ key: 'c1' }], front: 'c9' }).front).toBeNull();
+
+    const line = (id: number, text: string, convo?: string): ChatMessage => readChatMessage({ id, from: 'agent', text, convo })!;
+    const chat = [line(1, 'one', 'c1'), line(2, 'lobby'), line(3, 'two', 'c2'), line(4, 'bad', 'nope')];
+    expect(chat[3].convo).toBeUndefined();
+    expect(chatOf(chat, 'c1', 'c2').map((m) => m.text)).toEqual(['one']);
+    // What is of no conversation stands with the one the player talks to.
+    expect(chatOf(chat, 'c2', 'c2').map((m) => m.text)).toEqual(['lobby', 'two', 'bad']);
+    expect(chatOf(chat, null, null)).toBe(chat);
+
+    const words = Array.from({ length: 40 }, (_, i) => `w${i}`).join(' ');
+    const rows = chatRows([line(1, words, 'c1')], (text) => text.split(' '));
+    expect(rows).toHaveLength(41);
+    expect(rows.at(-1)).toEqual({ kind: 'text', text: 'w39', agent: true, failed: false });
   });
 
   it('steps through any agent and then each one, and back to any when the choice has left', () => {

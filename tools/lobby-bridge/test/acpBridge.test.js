@@ -96,15 +96,15 @@ async function openPage(bridge, answer = () => ({ ok: true, result: {} })) {
   const page = {
     ws, frames, send, of, last,
     status: () => last('agent')?.agent.status,
-    /** The conversation as the page holds it: a message that came again replaces the first. */
-    chat() {
+    /** The conversation as the page holds it: a message that came again replaces the first. `convos`: with the open conversation each line is of. @param {boolean} [convos] */
+    chat(convos = false) {
       /** @type {Map<number, any>} */
       const lines = new Map();
       for (const f of frames) {
         if (f.event === 'chat_history') for (const m of f.messages) lines.set(m.id, m);
         if (f.event === 'chat') lines.set(f.message.id, f.message);
       }
-      return [...lines.values()].map(({ id, at_ms, ...rest }) => rest);
+      return [...lines.values()].map(({ id, at_ms, convo, ...rest }) => (convos && convo ? { ...rest, convo } : rest));
     },
     /** @param {string} text @param {object} [more] */
     ask: (text, more = {}) => send({ event: 'request', request: { text, peer_id: 1, at_ms: 5, ...more } }),
@@ -268,7 +268,9 @@ test('the player chooses the conversation: a new one, or an earlier one, from th
   const page = await openPage(bridge);
   await page.idle();
   await until(() => page.last('sessions')?.can, 'the list of conversations');
-  assert.deepEqual(page.last('sessions'), { event: 'sessions', sessions: [], current: null, can: true });
+  const { open: [only], ...frame } = page.last('sessions');
+  assert.deepEqual(frame, { event: 'sessions', sessions: [], current: null, can: true, front: 'c1' });
+  assert.deepEqual([only.key, only.title, only.state], ['c1', '', 'ready']);
 
   await page.turn('say:first topic');
   await until(() => page.last('sessions').sessions.length === 1, 'the first conversation in the list');
@@ -310,6 +312,19 @@ test('the player chooses the conversation: a new one, or an earlier one, from th
   page.send({ event: 'agent_cancel' });
   await page.idle();
   assert.deepEqual(lobby(), []);
+  // Every line says which conversation it is of, and an open one can be chosen by its key.
+  assert.deepEqual(page.chat(true).filter((m) => m.convo).map((m) => `${m.convo} ${m.from} ${m.text}`), [
+    'c1 player say:first topic', 'c1 agent first topic', 'c2 player echo', `c2 agent ${page.chat()[3].text}`, 'c1 player echo', 'c1 agent echo',
+    'c1 player slow', 'c2 player say:meanwhile', 'c2 agent meanwhile', 'c1 agent started',
+  ]);
+  assert.deepEqual(page.last('sessions').open.map((/** @type {any} */ o) => [o.key, o.id, o.title]), [['c1', first.id, 'say:first topic'], ['c2', second.id, 'echo']]);
+  assert.equal(page.last('sessions').front, 'c1');
+  page.send({ event: 'session_open', key: 'c2' });
+  await until(() => page.last('sessions').front === 'c2', 'the second by its key');
+  assert.equal(page.last('sessions').current, second.id);
+  page.send({ event: 'session_open', key: 'c9' });
+  page.send({ event: 'session_open', key: 'c1' });
+  await until(() => page.last('sessions').front === 'c1', 'the first by its key');
   // A third that is new, and left without a word, is not kept.
   page.send({ event: 'session_open' });
   await until(() => page.last('sessions').current === null && page.status() === 'idle', 'a new one');

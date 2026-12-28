@@ -110,8 +110,9 @@ import { createWorldAssets, touchesAssets, type WorldAssets } from './world/asse
 import { WorldSounds, type WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
 import { CaptureRefused, type CaptureView } from './scene/captureTypes.ts';
 import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
-import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, currentSessionName, nextTarget, sessionName, sessionStateWord, talkTargetName, type AgentRef, type SessionInfo } from './world/agentChat.ts';
-import { ChatPanel } from './world/chatPanel.ts';
+import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, chatOf, currentSessionName, nextTarget, sessionName, sessionStateWord, talkTargetName, type AgentRef, type SessionInfo } from './world/agentChat.ts';
+import { ChatWindows, type ChatWindowView } from './world/chatWindow.ts';
+import { PanelStack } from './scene/panelStack.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
 import { LiveReply, PanelNews, askKey, canRestart, type AutoApproveWish } from './agentUi/hostedView.ts';
@@ -1271,7 +1272,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   lobbyScene.scene.add(captionPanel.group);
   /** The one agent the player talks to; null for whichever agent asks first. The name is for when it has left. */
   let aiTarget: AgentRef | null = handoff?.state.aiAgent?.target ?? null;
-  const chatPanel = new ChatPanel(lobbyScene.graphics);
+  const chatPanel = new ChatWindows(lobbyScene.graphics, {
+    // Pressing a window makes its conversation the one that is talked to; it goes on with what it is doing.
+    onSelect: (key) => {
+      if (key && key !== aiLink.sessions?.front) aiLink.frontConvo(key);
+    },
+    onAllClosed: () => undefined,
+  });
   lobbyScene.scene.add(chatPanel.group);
 
   /** The helper was too old to start the bridge: turn the agent on once it has been updated. */
@@ -1342,7 +1349,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   });
   aiPanel.model.setClosable(false);
   lobbyScene.scene.add(aiPanel.group);
-  lobbyScene.agentPanel = aiPanel;
+  // The agent's panel and the conversations' windows share the one pointer the scene gives to a panel.
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel]);
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
 
@@ -1364,8 +1372,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** In front of the player, also when it was open somewhere else. */
   function openAiPanel(place?: PanelPlace): void {
     aiPanelBefore = null;
-    // Both are read straight ahead; together neither could be.
-    chatPanel.hide();
     const { pos, forward } = place
       ? { pos: new Vector3(...place.head), forward: new Vector3(...place.forward) }
       : lobbyScene.getListenerPose();
@@ -1779,7 +1785,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiTargetSelect.replaceChildren(...options);
     aiTargetSelect.value = aiTarget?.id ?? '';
     aiTargetSelect.disabled = agents.length === 0 && !aiTarget;
-    chatPanel.set(aiLink.chat, aiTalkingTo());
+    chatPanel.set(chatViews());
   }
 
   /** The wrist menu's button: any agent, then each one in turn. */
@@ -1790,18 +1796,32 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     setAiTarget(next ? { id: next.id, name: next.name } : null);
   }
 
+  /** A window for each conversation that is open; one for everything where there is no such thing. */
+  function chatViews(): ChatWindowView[] {
+    const all = aiLink.sessions;
+    const chat = aiLink.chat;
+    if (!all?.can || all.front === null || all.open.length === 0) return [{ key: '', title: aiTalkingTo(), mark: '', selected: true, chat }];
+    return all.open.map((o) => {
+      const doing = o.state === 'ready' ? '' : sessionStateWord(o.state);
+      const selected = o.key === all.front;
+      const name = o.title || 'New conversation';
+      return { key: o.key, title: selected && doing ? `${name} · ${doing}` : name, mark: doing, selected, chat: chatOf(chat, o.key, all.front) };
+    });
+  }
+
   function toggleChatPanel(): void {
     if (chatPanel.visible) return chatPanel.hide();
-    if (aiPanel.visible) closeAiPanel();
     const { pos, forward } = lobbyScene.getListenerPose();
-    chatPanel.show(pos, forward);
+    chatPanel.set(chatViews());
+    // Beside the agent's panel when that stands straight ahead.
+    chatPanel.show(pos, forward, aiPanel.visible);
   }
 
   /** The conversation as a list on the page. Everything in it is put in as text, never as HTML. */
   function renderAiChat(): void {
     if (handedOver) return;
     const chat = aiLink.chat;
-    chatPanel.set(chat, aiTalkingTo());
+    chatPanel.set(chatViews());
     // Follows the newest line unless the player has scrolled up to read.
     const atEnd = aiChat.scrollHeight - aiChat.scrollTop - aiChat.clientHeight < 24;
     const rows = chat.map((message) => {
@@ -2420,6 +2440,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       openAiPanel();
     }
     aiPanel.update(worldMs);
+    chatPanel.update();
     captionPanel.update(worldMs, aiPanel.obstacle);
     if (talkShown !== 'idle' || talkIndicator.group.visible) {
       const { pos, forward } = lobbyScene.getListenerPose();
