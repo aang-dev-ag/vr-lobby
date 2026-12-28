@@ -38,6 +38,8 @@ jobs:
       BUILD: ${{ matrix.build }}
       # aws-lc-sys builds its Windows assembly without NASM being installed.
       AWS_LC_SYS_PREBUILT_NASM: "1"
+      # cargo-xwin would fetch the ARM headers and libraries from Microsoft as well.
+      XWIN_ARCH: x86_64
       VR_LOBBY_RELEASE_PUBKEY: ${{ vars.VR_LOBBY_RELEASE_PUBKEY }}
     defaults:
       run:
