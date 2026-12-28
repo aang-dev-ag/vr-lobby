@@ -9,6 +9,23 @@ the code and git history do not show.
 - **Stabilize the web client (`web/`) first.** The native Rust Steam Frame client (`frame/`) is on the back burner until `web/` is solid.
 - Do **not** proactively port features to `frame/`, enforce `frame/` parity, or block `web/` changes on `frame/` unless explicitly asked.
 
+## Guardrail: versioned protocols, one version back
+
+Everything ships continuously from `main` (the page to GitHub Pages, the Steam Frame client as a GitHub Release),
+with no stable channel, so the two ends of a connection are often on different builds. **A protocol at version N
+must keep working with version N-1, and that compatibility is handled in code.** This covers every protocol between
+programs that update separately: peer to peer, page to lobby bridge, page to desktop helper.
+
+- A protocol has its own version number. Build and release numbers say nothing about compatibility.
+- A change that N-1 code would reject or misread needs a new number. Check what the old code does with it; do not
+  assume it ignores what it does not know.
+- Each end states its version first (peers: `hello.version` in signaling) and the connection runs at the lower one,
+  so the newer end does all the adapting. The first message must stay readable by N-1: only add fields to it.
+- A peer older than N-1 is refused, with a message that says to update.
+- Test N against N-1. Support for N-2 can go when N arrives.
+
+Details for peers: [protocol/README.md](protocol/README.md#versioning).
+
 - What to build and the guardrails: [REQUIREMENTS.md](REQUIREMENTS.md)
 - Platform traps and dated history: [NOTES.md](NOTES.md)
 - Design and milestones: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

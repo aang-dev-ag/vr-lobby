@@ -7,6 +7,12 @@ function bytesToHex(bytes: Uint8Array): string {
 }
 
 describe('signaling 4-byte BE framing', () => {
+  it('accepts the hello of a newer peer, which is the side that adapts', () => {
+    const hello = { type: 'hello', version: 2, peer_id: 0, display_name: 'Host', platform: 'web', added_later: true };
+    const frame = encodeFramedMessage(hello as unknown as Parameters<typeof encodeFramedMessage>[0]);
+    expect(new FrameDecoder().push(frame)).toEqual([hello]);
+  });
+
   it('matches protocol test-vector hex bytes exactly', () => {
     for (const vec of vectors.signaling_frames) {
       const framed = encodeFramedMessage(vec.message as { type: 'bye'; reason: string });

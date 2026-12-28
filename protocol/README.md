@@ -1,6 +1,19 @@
 # vr-lobby Wire Protocol v1
 
-Frozen v1 wire contract shared by the static TypeScript client (`web/`) and the future native ARM64 Rust client (`frame/crates/proto`).
+Version 1 of the wire contract shared by the static TypeScript client (`web/`) and the future native ARM64 Rust client (`frame/crates/proto`).
+
+## Versioning
+
+`hello.version` (now `1`) is the protocol version of a whole peer connection, the data channels included.
+
+- Each side sends the highest version it speaks, and both use the lower of the two. The newer side adapts: it sends
+  only what the older version defines, from the first message after `hello` on.
+- A receiver must accept a `hello` with a higher version than its own, and ignore fields it does not know there.
+- A side that speaks version N supports N-1, and refuses anything older with a `bye` that says to update.
+- The version numbers inside single messages and packets (the `magic_ver` low nibble, `world_hello.v`) follow from
+  the connection's version: the newer side sends the older form.
+
+Version 1 is the only one so far, so there is no older form to support yet.
 
 See [schema.json](schema.json) for the JSON Schema (Draft 2020-12) covering all signaling and control payloads plus binary packet metadata, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and future `cargo test`).
 
