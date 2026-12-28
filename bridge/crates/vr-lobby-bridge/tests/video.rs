@@ -119,7 +119,15 @@ struct Browser {
 
 impl Browser {
     async fn answer(offer: &str) -> (Self, String) {
-        let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        // As Chrome does once the page may use the microphone: it asks from a network adapter's
+        // address, from which loopback cannot be reached.
+        let adapter = if_addrs::get_if_addrs()
+            .unwrap()
+            .into_iter()
+            .map(|i| i.ip())
+            .find(|ip| ip.is_ipv4() && !ip.is_loopback())
+            .unwrap_or_else(|| "127.0.0.1".parse().unwrap());
+        let socket = UdpSocket::bind((adapter, 0)).await.unwrap();
         let mut rtc = Rtc::builder()
             .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
             .clear_codecs()
@@ -150,10 +158,8 @@ impl Browser {
             let wake = match self.rtc.poll_output().unwrap() {
                 Output::Timeout(at) => at,
                 Output::Transmit(out) => {
-                    self.socket
-                        .send_to(&out.contents, out.destination)
-                        .await
-                        .unwrap();
+                    // Not every candidate can be reached from here.
+                    let _ = self.socket.send_to(&out.contents, out.destination).await;
                     continue;
                 }
                 Output::Event(Event::MediaData(data)) => return data.data.to_vec(),
@@ -168,7 +174,8 @@ impl Browser {
                     self.rtc.handle_input(Input::Timeout(Instant::now())).unwrap();
                 }
                 received = self.socket.recv_from(&mut buffer) => {
-                    let (length, source) = received.unwrap();
+                    // Windows says here that an earlier packet found nobody.
+                    let Ok((length, source)) = received else { continue };
                     let input = Input::Receive(Instant::now(), Receive {
                         proto: Protocol::Udp,
                         source,

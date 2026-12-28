@@ -188,6 +188,7 @@ fn copy_from(program: &Path, to: &Path) -> Result<()> {
 }
 
 /// After an update of the programs in `from`: brings the copy that runs at login up to date.
+#[cfg(unix)]
 pub(crate) fn refresh_copy(from: &Path) -> Result<()> {
     let to = settled_program()?;
     if to.is_file() && (service_file()?.exists() || crate::autostart::is_enabled()) {

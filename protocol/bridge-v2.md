@@ -130,8 +130,9 @@ fps, state }`, with `state` one of `idle`, `starting`, `live`, `error`.
 
 1. The client sends `video.start { source_id }`.
 2. The bridge sends `video.offer { source_id, sdp }`; the client answers `video.answer`. The bridge
-   is an ICE-lite peer on a loopback UDP port with one H.264 track, so only a browser on the node's
-   computer can watch.
+   is an ICE-lite peer with one H.264 track and a candidate for each of its computer's own
+   addresses. It ignores packets from anywhere else, so only a browser on the node's computer can
+   watch.
 3. `video.state { source_id, state, detail? }` follows the stream. `video.keyframe` asks for a
    keyframe, `video.stop` ends it.
 

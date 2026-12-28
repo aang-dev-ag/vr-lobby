@@ -1,7 +1,12 @@
 //! WebRTC to a browser on this computer: str0m as an ICE-lite answerer of the browser's checks,
-//! on a loopback UDP port, sending one H.264 track. The bridge makes the offer.
+//! sending one H.264 track. The bridge makes the offer.
+//!
+//! It listens on a UDP port of each of this computer's own addresses and hears this computer only.
+//! Loopback alone is not enough: a browser whose page may use the microphone asks from its network
+//! adapters' addresses, and Windows lets none of those reach 127.0.0.1.
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::collections::HashSet;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -13,6 +18,7 @@ use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
 use tokio::net::UdpSocket;
 use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use super::h264::{self, AccessUnit};
@@ -63,10 +69,38 @@ fn choose<'a>(
         })
 }
 
+/// This computer's own IPv4 addresses, loopback first.
+fn own_addresses() -> Vec<Ipv4Addr> {
+    let mut found = vec![Ipv4Addr::LOCALHOST];
+    for interface in if_addrs::get_if_addrs().unwrap_or_default() {
+        if let IpAddr::V4(ip) = interface.ip()
+            && !ip.is_loopback()
+            && !found.contains(&ip)
+        {
+            found.push(ip);
+        }
+    }
+    found
+}
+
+/// Whether a packet was sent by this computer, whose addresses are `own`.
+fn from_here(source: IpAddr, own: &HashSet<IpAddr>) -> bool {
+    source.is_loopback() || own.contains(&source)
+}
+
+/// What one of the sockets heard.
+struct Heard {
+    local: SocketAddr,
+    source: SocketAddr,
+    contents: Vec<u8>,
+}
+
 struct Task {
     rtc: Rtc,
-    socket: UdpSocket,
-    local: SocketAddr,
+    sockets: Vec<(SocketAddr, Arc<UdpSocket>)>,
+    heard: mpsc::Receiver<Heard>,
+    /// Reading the sockets; they end with the task.
+    _readers: JoinSet<()>,
     mid: Mid,
     profile: Option<(u8, u8)>,
     connected: bool,
@@ -87,7 +121,10 @@ impl Task {
             match self.rtc.poll_output()? {
                 Output::Timeout(at) => return Ok(at),
                 Output::Transmit(out) => {
-                    let _ = self.socket.send_to(&out.contents, out.destination).await;
+                    let from = self.sockets.iter().find(|(local, _)| *local == out.source);
+                    if let Some((_, socket)) = from {
+                        let _ = socket.send_to(&out.contents, out.destination).await;
+                    }
                 }
                 Output::Event(Event::Connected) => {
                     self.connected = true;
@@ -130,7 +167,6 @@ impl Task {
         mut units: broadcast::Receiver<Arc<AccessUnit>>,
     ) -> Result<()> {
         let mut pending = Some(pending);
-        let mut buffer = vec![0u8; 2048];
         loop {
             let wake = self.drain().await?;
             if !self.rtc.is_alive() {
@@ -140,14 +176,12 @@ impl Task {
                 () = tokio::time::sleep_until(wake.into()) => {
                     self.rtc.handle_input(Input::Timeout(Instant::now()))?;
                 }
-                received = self.socket.recv_from(&mut buffer) => {
-                    // Windows says here that an earlier packet found nobody; that is no end.
-                    let Ok((length, source)) = received else { continue };
-                    let Ok(contents) = buffer[..length].try_into() else { continue };
+                Some(heard) = self.heard.recv() => {
+                    let Ok(contents) = heard.contents.as_slice().try_into() else { continue };
                     let input = Input::Receive(Instant::now(), Receive {
                         proto: Protocol::Udp,
-                        source,
-                        destination: self.local,
+                        source: heard.source,
+                        destination: heard.local,
                         contents,
                     });
                     if self.rtc.accepts(&input) {
@@ -178,24 +212,62 @@ pub async fn offer(
     keyframes: mpsc::Sender<()>,
     ended: impl FnOnce(String) + Send + 'static,
 ) -> Result<(String, Peer)> {
-    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-    let local = socket.local_addr()?;
+    let addresses = own_addresses();
+    let own: Arc<HashSet<IpAddr>> = Arc::new(addresses.iter().copied().map(IpAddr::V4).collect());
+    let mut sockets = Vec::new();
+    for address in addresses {
+        match UdpSocket::bind((address, 0)).await {
+            Ok(socket) => sockets.push((socket.local_addr()?, Arc::new(socket))),
+            // An adapter may have an address that cannot be listened on; the others serve.
+            Err(error) => tracing::debug!("no video socket on {address}: {error}"),
+        }
+    }
+    anyhow::ensure!(!sockets.is_empty(), "no address can be listened on");
     let mut rtc = Rtc::builder()
         .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
         .set_ice_lite(true)
         .clear_codecs()
         .enable_h264(true)
         .build(Instant::now());
-    rtc.add_local_candidate(Candidate::host(local, "udp")?);
+    for (local, _) in &sockets {
+        rtc.add_local_candidate(Candidate::host(*local, "udp")?);
+    }
     let mut change = rtc.sdp_api();
     let mid = change.add_media(MediaKind::Video, Direction::SendOnly, None, None, None);
     let (offer, pending) = change.apply().context("no offer can be made")?;
     let (answer, answered) = oneshot::channel();
     let stop = CancellationToken::new();
+    let (hear, heard) = mpsc::channel(64);
+    let mut readers = JoinSet::new();
+    for (local, socket) in &sockets {
+        let (local, socket, own, hear) = (*local, socket.clone(), own.clone(), hear.clone());
+        readers.spawn(async move {
+            let mut buffer = vec![0u8; 2048];
+            loop {
+                // Windows says here that an earlier packet found nobody; that is no end.
+                let Ok((length, source)) = socket.recv_from(&mut buffer).await else {
+                    continue;
+                };
+                if !from_here(source.ip(), &own) {
+                    continue;
+                }
+                let contents = buffer[..length].to_vec();
+                let packet = Heard {
+                    local,
+                    source,
+                    contents,
+                };
+                if hear.send(packet).await.is_err() {
+                    return;
+                }
+            }
+        });
+    }
     let task = Task {
         rtc,
-        socket,
-        local,
+        sockets,
+        heard,
+        _readers: readers,
         mid,
         profile: None,
         connected: false,
@@ -220,4 +292,17 @@ pub async fn offer(
             stop,
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_this_computer_is_heard() {
+        let own: HashSet<IpAddr> = ["192.0.2.7".parse().unwrap()].into();
+        assert!(from_here("127.0.0.1".parse().unwrap(), &own));
+        assert!(from_here("192.0.2.7".parse().unwrap(), &own));
+        assert!(!from_here("192.0.2.8".parse().unwrap(), &own));
+    }
 }
