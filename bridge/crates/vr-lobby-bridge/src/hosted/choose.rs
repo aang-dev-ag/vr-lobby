@@ -172,7 +172,12 @@ impl Hosted {
             }
             // Those that were started as new ones each have a folder. One that is open may have
             // changed; the others are as they were.
-            for folder in self.folders() {
+            let folders = if host.runs_elsewhere() {
+                Vec::new()
+            } else {
+                self.folders()
+            };
+            for folder in folders {
                 let kept = (!open_dirs.contains(&folder))
                     .then(|| in_folder.get(&folder).cloned())
                     .flatten();

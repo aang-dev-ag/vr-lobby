@@ -308,6 +308,11 @@ struct State {
 }
 
 impl State {
+    /// The agent works in a folder of another computer.
+    fn runs_elsewhere(&self) -> bool {
+        self.peer.as_ref().is_some_and(|p| p.cwd.is_some())
+    }
+
     /// The session's working directory.
     fn cwd(&self, config: &HostConfig) -> PathBuf {
         self.peer
@@ -769,8 +774,13 @@ impl Host {
             }
             state.connection.clone()?
         };
-        let cwd = self.inner.lock().cwd(&self.inner.config);
-        let dir = dir.unwrap_or(&cwd);
+        let (cwd, elsewhere) = {
+            let state = self.inner.lock();
+            (state.cwd(&self.inner.config), state.runs_elsewhere())
+        };
+        // An agent on another computer has its conversations in the folder it was given there;
+        // this computer's folders mean nothing to it.
+        let dir = dir.filter(|_| !elsewhere).unwrap_or(&cwd);
         let params = json!({ "cwd": dir });
         let listed = connection
             .request_within(self.inner.config.timeouts.list, "session/list", params)
@@ -808,6 +818,11 @@ impl Host {
         out.sort_by_key(|s| std::cmp::Reverse(s.changed_ms));
         out.truncate(most);
         Some(out)
+    }
+
+    /// The agent works in a folder of another computer.
+    pub fn runs_elsewhere(&self) -> bool {
+        self.inner.lock().runs_elsewhere()
     }
 
     /// The agent can load its sessions: ending its process loses nothing of a conversation.

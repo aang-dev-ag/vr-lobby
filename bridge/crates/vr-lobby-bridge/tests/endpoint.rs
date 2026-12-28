@@ -160,6 +160,28 @@ async fn status(page: &mut FakePage, wanted: &str) -> Value {
 const WIDGET: &str = r#"{"id":"w","doc":{"root":{"type":"text","text":"From afar"}}}"#;
 
 #[tokio::test]
+async fn the_conversations_of_an_endpoints_agent_are_listed() {
+    let rig = Rig::new();
+    let endpoint = rig.endpoint("--http", "").await;
+    let mut world = rig.world(&tunnel(&endpoint, "mock")).await;
+    assert_eq!(world.ask("say:one").await, "one");
+    // The agent has them in its own folder: asked about the node's, it would have none.
+    world
+        .page
+        .out
+        .send(serde_json::json!({ "type": "acp.session_browse" }))
+        .unwrap();
+    loop {
+        let frame = world.page.frame("acp.sessions").await;
+        if frame["sessions"].as_array().is_some_and(|s| s.len() == 1) {
+            break;
+        }
+    }
+    world.end().await;
+    endpoint.shutdown().await;
+}
+
+#[tokio::test]
 async fn an_agent_of_an_endpoint_answers_and_builds_the_nodes_panel() {
     // With MCP over HTTP, and through the stdio shim of the endpoint's computer.
     for flags in ["--http", ""] {
