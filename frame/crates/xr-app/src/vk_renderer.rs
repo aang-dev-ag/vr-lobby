@@ -1,8 +1,11 @@
 //! Vulkan 1.2 multiview 4x MSAA tile-resolved renderer for Steam Frame:
 //! - Baked 1024x1024 cubemap skies (all 7 heavy backdrops) + live cheap Night Void
 //! - Anti-aliased procedural floor + grid
-//! - Lit unit box/sphere/cylinder primitive pass (opaque + alpha-blended)
-//! - Depth-writing alpha=0 punch-through quad for OpenXR Quad underlay video
+//! - Lit unit geometry pass (Box, Sphere, Cylinder, Cone, Capsule, Torus) with UVs
+//! - Multiview PBR-ish textured mesh pass (opaque, double-sided, alpha-mask cutout, alpha-blend)
+//! - Inline mipmapped video quads welded into the main projection layer (`3bf8e32` zero-stall path)
+//! - Depth-tested UI/sign quads + depth-disabled overlay quads (CaptionPanel, TalkIndicator, dots)
+//! - Privacy-safe single-view offscreen scene capture helper (structurally omits video!)
 
 use std::io::Cursor;
 
@@ -11,8 +14,9 @@ use ash::vk;
 use glam::{Mat4, Quat, Vec3};
 use vr_lobby_avatar::{PrimitiveKind, RenderPrimitive};
 
-use crate::backdrops::{BackdropDef, DEFAULT_BACKDROP_ID, find_backdrop};
-use crate::ui_text::{ATLAS_BYTES, ATLAS_HEIGHT, ATLAS_WIDTH, SignQuad};
+use crate::backdrops::{find_backdrop, BackdropDef, DEFAULT_BACKDROP_ID};
+use crate::gpu_assets::PbrVertex;
+use crate::ui_text::{SignQuad, ATLAS_BYTES, ATLAS_HEIGHT, ATLAS_WIDTH};
 use crate::video_layer::VideoLayer;
 use crate::xr::XrContext;
 
@@ -25,6 +29,8 @@ const FLOOR_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/floor.ve
 const FLOOR_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/floor.frag.spv"));
 const MESH_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mesh.vert.spv"));
 const MESH_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mesh.frag.spv"));
+const MESH_PBR_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mesh_pbr.vert.spv"));
+const MESH_PBR_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mesh_pbr.frag.spv"));
 const SIGN_VERT_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sign.vert.spv"));
 const SIGN_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/sign.frag.spv"));
 const VIDEO_FRAG_SPV: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/video.frag.spv"));
@@ -35,16 +41,88 @@ pub struct VideoQuadInput<'a> {
     pub model: Mat4,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct TexturedQuadDraw {
+    pub model: Mat4,
+    pub tex_set: vk::DescriptorSet,
+    pub uv_rect: [f32; 4],
+    pub tint: [f32; 4],
+    pub depth_test: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PbrMeshDraw {
+    pub model: Mat4,
+    pub vbo: vk::Buffer,
+    pub ibo: Option<vk::Buffer>,
+    pub first_or_index_offset: u32,
+    pub count: u32,
+    pub tex_set: vk::DescriptorSet,
+    pub base_color: [f32; 4],
+    pub emissive: [f32; 4],
+    /// `[metallic, roughness, alpha_cutoff, has_texture]`
+    pub params: [f32; 4],
+    pub alpha_blend: bool,
+    pub double_sided: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MeshRange {
+    pub first_vertex: u32,
+    pub vertex_count: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct UnitMeshRanges {
+    pub box_range: MeshRange,
+    pub sphere_range: MeshRange,
+    pub cyl_range: MeshRange,
+    pub cone_range: MeshRange,
+    pub capsule_range: MeshRange,
+    pub torus_range: MeshRange,
+}
+
+/// Graphics pipelines for a given render pass and resolution — intentionally omits `video_pipe`
+/// so offscreen screenshot captures cannot accidentally draw shared desktop video.
+pub struct ScenePipes {
+    pub sky_void_pipe: vk::Pipeline,
+    pub sky_cube_pipe: vk::Pipeline,
+    pub floor_pipe: vk::Pipeline,
+    pub mesh_opaque_pipe: vk::Pipeline,
+    pub mesh_alpha_pipe: vk::Pipeline,
+    pub mesh_pbr_opaque_pipe: vk::Pipeline,
+    pub mesh_pbr_opaque_ds_pipe: vk::Pipeline,
+    pub mesh_pbr_mask_pipe: vk::Pipeline,
+    pub mesh_pbr_alpha_pipe: vk::Pipeline,
+    pub ui_quad_pipe: vk::Pipeline,
+    pub ui_overlay_pipe: vk::Pipeline,
+}
+
+impl ScenePipes {
+    pub fn destroy(&mut self, d: &ash::Device) {
+        unsafe {
+            for p in [
+                self.sky_void_pipe,
+                self.sky_cube_pipe,
+                self.floor_pipe,
+                self.mesh_opaque_pipe,
+                self.mesh_alpha_pipe,
+                self.mesh_pbr_opaque_pipe,
+                self.mesh_pbr_opaque_ds_pipe,
+                self.mesh_pbr_mask_pipe,
+                self.mesh_pbr_alpha_pipe,
+                self.ui_quad_pipe,
+                self.ui_overlay_pipe,
+            ] {
+                d.destroy_pipeline(p, None);
+            }
+        }
+    }
+}
+
 const CUBE_SIZE: u32 = 1024;
 const MSAA_SAMPLES: vk::SampleCountFlags = vk::SampleCountFlags::TYPE_4;
 const FRAMES_IN_FLIGHT: usize = 2;
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Vertex {
-    pos: [f32; 3],
-    normal: [f32; 3],
-}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -83,15 +161,20 @@ struct MeshPc {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+struct MeshPbrPc {
+    mvp: [[[f32; 4]; 4]; 2],
+    model: [[f32; 4]; 4],
+    base_color: [f32; 4],
+    emissive: [f32; 4],
+    params: [f32; 4], // [metallic, roughness, alpha_cutoff, has_texture]
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 struct SignPc {
     mvp: [[[f32; 4]; 4]; 2],
     uv_rect: [f32; 4],
     tint: [f32; 4],
-}
-
-struct MeshRange {
-    first_vertex: u32,
-    vertex_count: u32,
 }
 
 pub struct VkRenderer {
@@ -135,19 +218,17 @@ pub struct VkRenderer {
     cube_set: vk::DescriptorSet,
     baked_id: i32,
 
-    // Scene pipelines
+    // Shared pipeline layouts
     sky_layout: vk::PipelineLayout,
-    sky_void_pipe: vk::Pipeline,
-    sky_cube_pipe: vk::Pipeline,
     floor_layout: vk::PipelineLayout,
-    floor_pipe: vk::Pipeline,
     mesh_layout: vk::PipelineLayout,
-    mesh_opaque_pipe: vk::Pipeline,
-    mesh_alpha_pipe: vk::Pipeline,
+    mesh_pbr_layout: vk::PipelineLayout,
+    sign_layout: vk::PipelineLayout,
+
+    // Main HMD render-pass pipelines (no video_pipe inside ScenePipes)
+    main_pipes: ScenePipes,
 
     // Sign atlas (VR fallback notice board & floating cards)
-    sign_layout: vk::PipelineLayout,
-    sign_pipe: vk::Pipeline,
     sign_img: vk::Image,
     sign_mem: vk::DeviceMemory,
     sign_view: vk::ImageView,
@@ -156,7 +237,7 @@ pub struct VkRenderer {
     sign_stage_buf: vk::Buffer,
     sign_stage_mem: vk::DeviceMemory,
 
-    // Inline textured video quads (welded into main projection layer)
+    // Inline textured video quads (welded into main projection layer — 3bf8e32)
     video_pipe: vk::Pipeline,
     video_sampler: vk::Sampler,
     video_sets: [vk::DescriptorSet; 2],
@@ -165,10 +246,7 @@ pub struct VkRenderer {
     // Shared unit geometry VBO
     vbo: vk::Buffer,
     vbo_mem: vk::DeviceMemory,
-    box_range: MeshRange,
-    sphere_range: MeshRange,
-    cyl_range: MeshRange,
-    cone_range: MeshRange,
+    unit_ranges: UnitMeshRanges,
 
     current_backdrop: &'static BackdropDef,
 }
@@ -180,14 +258,32 @@ fn load_shader(device: &ash::Device, spv: &[u8]) -> Result<vk::ShaderModule> {
     })
 }
 
-fn push_tri(verts: &mut Vec<Vertex>, a: Vec3, b: Vec3, c: Vec3, n: Vec3) {
-    verts.push(Vertex { pos: a.to_array(), normal: n.to_array() });
-    verts.push(Vertex { pos: b.to_array(), normal: n.to_array() });
-    verts.push(Vertex { pos: c.to_array(), normal: n.to_array() });
+fn push_tri(
+    verts: &mut Vec<PbrVertex>,
+    (a, uva): (Vec3, [f32; 2]),
+    (b, uvb): (Vec3, [f32; 2]),
+    (c, uvc): (Vec3, [f32; 2]),
+    n: Vec3,
+) {
+    verts.push(PbrVertex {
+        pos: a.to_array(),
+        normal: n.to_array(),
+        uv: uva,
+    });
+    verts.push(PbrVertex {
+        pos: b.to_array(),
+        normal: n.to_array(),
+        uv: uvb,
+    });
+    verts.push(PbrVertex {
+        pos: c.to_array(),
+        normal: n.to_array(),
+        uv: uvc,
+    });
 }
 
-fn build_unit_geometry() -> (Vec<Vertex>, MeshRange, MeshRange, MeshRange, MeshRange) {
-    let mut verts = Vec::with_capacity(2048);
+fn build_unit_geometry() -> (Vec<PbrVertex>, UnitMeshRanges) {
+    let mut verts = Vec::with_capacity(4096);
 
     // 1. Unit box [-0.5, +0.5]
     let box_start = verts.len() as u32;
@@ -208,8 +304,8 @@ fn build_unit_geometry() -> (Vec<Vertex>, MeshRange, MeshRange, MeshRange, MeshR
         let p10 = c + uv - vv;
         let p11 = c + uv + vv;
         let p01 = c - uv + vv;
-        push_tri(&mut verts, p00, p10, p11, nv);
-        push_tri(&mut verts, p00, p11, p01, nv);
+        push_tri(&mut verts, (p00, [0.0, 1.0]), (p10, [1.0, 1.0]), (p11, [1.0, 0.0]), nv);
+        push_tri(&mut verts, (p00, [0.0, 1.0]), (p11, [1.0, 0.0]), (p01, [0.0, 0.0]), nv);
     }
     let box_range = MeshRange {
         first_vertex: box_start,
@@ -218,28 +314,31 @@ fn build_unit_geometry() -> (Vec<Vertex>, MeshRange, MeshRange, MeshRange, MeshR
 
     // 2. Unit UV sphere (diameter 1.0, radius 0.5)
     let sph_start = verts.len() as u32;
-    let stacks = 8;
-    let slices = 12;
+    let stacks = 12;
+    let slices = 16;
     for i in 0..stacks {
-        let t0 = std::f32::consts::PI * (i as f32 / stacks as f32);
-        let t1 = std::f32::consts::PI * ((i + 1) as f32 / stacks as f32);
+        let v0 = i as f32 / stacks as f32;
+        let v1 = (i + 1) as f32 / stacks as f32;
+        let t0 = std::f32::consts::PI * v0;
+        let t1 = std::f32::consts::PI * v1;
         for j in 0..slices {
-            let p0 = 2.0 * std::f32::consts::PI * (j as f32 / slices as f32);
-            let p1 = 2.0 * std::f32::consts::PI * ((j + 1) as f32 / slices as f32);
-            let pt = |t: f32, p: f32| {
+            let u0 = j as f32 / slices as f32;
+            let u1 = (j + 1) as f32 / slices as f32;
+            let p0 = std::f32::consts::TAU * u0;
+            let p1 = std::f32::consts::TAU * u1;
+            let pt = |t: f32, p: f32, u: f32, v: f32| {
                 let n = Vec3::new(t.sin() * p.cos(), t.cos(), t.sin() * p.sin());
-                (n * 0.5, n)
+                PbrVertex {
+                    pos: (n * 0.5).to_array(),
+                    normal: n.to_array(),
+                    uv: [u, v],
+                }
             };
-            let (v00, n00) = pt(t0, p0);
-            let (v10, n10) = pt(t1, p0);
-            let (v11, n11) = pt(t1, p1);
-            let (v01, n01) = pt(t0, p1);
-            verts.push(Vertex { pos: v00.to_array(), normal: n00.to_array() });
-            verts.push(Vertex { pos: v10.to_array(), normal: n10.to_array() });
-            verts.push(Vertex { pos: v11.to_array(), normal: n11.to_array() });
-            verts.push(Vertex { pos: v00.to_array(), normal: n00.to_array() });
-            verts.push(Vertex { pos: v11.to_array(), normal: n11.to_array() });
-            verts.push(Vertex { pos: v01.to_array(), normal: n01.to_array() });
+            let v00 = pt(t0, p0, u0, v0);
+            let v10 = pt(t1, p0, u0, v1);
+            let v11 = pt(t1, p1, u1, v1);
+            let v01 = pt(t0, p1, u1, v0);
+            verts.extend_from_slice(&[v00, v10, v11, v00, v11, v01]);
         }
     }
     let sphere_range = MeshRange {
@@ -247,24 +346,33 @@ fn build_unit_geometry() -> (Vec<Vertex>, MeshRange, MeshRange, MeshRange, MeshR
         vertex_count: verts.len() as u32 - sph_start,
     };
 
-    // 3. Unit cylinder (diameter 1.0, height 1.0 along +Y)
+    // 3. Unit cylinder (diameter 1.0, height 1.0 along +Y) with top & bottom caps
     let cyl_start = verts.len() as u32;
-    let segs = 10;
+    let segs = 16;
+    let top_c = Vec3::new(0.0, 0.5, 0.0);
+    let bot_c = Vec3::new(0.0, -0.5, 0.0);
     for j in 0..segs {
-        let a0 = 2.0 * std::f32::consts::PI * (j as f32 / segs as f32);
-        let a1 = 2.0 * std::f32::consts::PI * ((j + 1) as f32 / segs as f32);
+        let u0 = j as f32 / segs as f32;
+        let u1 = (j + 1) as f32 / segs as f32;
+        let a0 = std::f32::consts::TAU * u0;
+        let a1 = std::f32::consts::TAU * u1;
         let n0 = Vec3::new(a0.cos(), 0.0, a0.sin());
         let n1 = Vec3::new(a1.cos(), 0.0, a1.sin());
-        let b0 = n0 * 0.5 + Vec3::new(0.0, -0.5, 0.0);
-        let t0 = n0 * 0.5 + Vec3::new(0.0, 0.5, 0.0);
-        let b1 = n1 * 0.5 + Vec3::new(0.0, -0.5, 0.0);
-        let t1 = n1 * 0.5 + Vec3::new(0.0, 0.5, 0.0);
-        verts.push(Vertex { pos: b0.to_array(), normal: n0.to_array() });
-        verts.push(Vertex { pos: b1.to_array(), normal: n1.to_array() });
-        verts.push(Vertex { pos: t1.to_array(), normal: n1.to_array() });
-        verts.push(Vertex { pos: b0.to_array(), normal: n0.to_array() });
-        verts.push(Vertex { pos: t1.to_array(), normal: n1.to_array() });
-        verts.push(Vertex { pos: t0.to_array(), normal: n0.to_array() });
+        let b0 = n0 * 0.5 + bot_c;
+        let t0 = n0 * 0.5 + top_c;
+        let b1 = n1 * 0.5 + bot_c;
+        let t1 = n1 * 0.5 + top_c;
+        verts.push(PbrVertex { pos: b0.to_array(), normal: n0.to_array(), uv: [u0, 1.0] });
+        verts.push(PbrVertex { pos: b1.to_array(), normal: n1.to_array(), uv: [u1, 1.0] });
+        verts.push(PbrVertex { pos: t1.to_array(), normal: n1.to_array(), uv: [u1, 0.0] });
+        verts.push(PbrVertex { pos: b0.to_array(), normal: n0.to_array(), uv: [u0, 1.0] });
+        verts.push(PbrVertex { pos: t1.to_array(), normal: n1.to_array(), uv: [u1, 0.0] });
+        verts.push(PbrVertex { pos: t0.to_array(), normal: n0.to_array(), uv: [u0, 0.0] });
+        // Caps
+        let uv0 = [a0.cos() * 0.5 + 0.5, a0.sin() * 0.5 + 0.5];
+        let uv1 = [a1.cos() * 0.5 + 0.5, a1.sin() * 0.5 + 0.5];
+        push_tri(&mut verts, (top_c, [0.5, 0.5]), (t0, uv0), (t1, uv1), Vec3::Y);
+        push_tri(&mut verts, (bot_c, [0.5, 0.5]), (b1, uv1), (b0, uv0), Vec3::NEG_Y);
     }
     let cyl_range = MeshRange {
         first_vertex: cyl_start,
@@ -273,24 +381,122 @@ fn build_unit_geometry() -> (Vec<Vertex>, MeshRange, MeshRange, MeshRange, MeshR
 
     // 4. Unit cone (diameter 1.0, height 1.0 along +Y, apex at +0.5)
     let cone_start = verts.len() as u32;
-    let cone_segs = 12;
+    let cone_segs = 16;
     let apex = Vec3::new(0.0, 0.5, 0.0);
     let base_center = Vec3::new(0.0, -0.5, 0.0);
     for j in 0..cone_segs {
-        let a0 = 2.0 * std::f32::consts::PI * (j as f32 / cone_segs as f32);
-        let a1 = 2.0 * std::f32::consts::PI * ((j + 1) as f32 / cone_segs as f32);
+        let u0 = j as f32 / cone_segs as f32;
+        let u1 = (j + 1) as f32 / cone_segs as f32;
+        let a0 = std::f32::consts::TAU * u0;
+        let a1 = std::f32::consts::TAU * u1;
         let p0 = Vec3::new(a0.cos() * 0.5, -0.5, a0.sin() * 0.5);
         let p1 = Vec3::new(a1.cos() * 0.5, -0.5, a1.sin() * 0.5);
         let n_mid = ((p1 - apex).cross(p0 - apex)).normalize();
-        push_tri(&mut verts, p0, p1, apex, n_mid);
-        push_tri(&mut verts, base_center, p1, p0, Vec3::NEG_Y);
+        push_tri(&mut verts, (p0, [u0, 1.0]), (p1, [u1, 1.0]), (apex, [(u0 + u1) * 0.5, 0.0]), n_mid);
+        let uv0 = [a0.cos() * 0.5 + 0.5, a0.sin() * 0.5 + 0.5];
+        let uv1 = [a1.cos() * 0.5 + 0.5, a1.sin() * 0.5 + 0.5];
+        push_tri(&mut verts, (base_center, [0.5, 0.5]), (p1, uv1), (p0, uv0), Vec3::NEG_Y);
     }
     let cone_range = MeshRange {
         first_vertex: cone_start,
         vertex_count: verts.len() as u32 - cone_start,
     };
 
-    (verts, box_range, sphere_range, cyl_range, cone_range)
+    // 5. Unit capsule (diameter 0.5, total height 1.0 along +Y: radius 0.25, cylinder mid_h 0.5)
+    let cap_start = verts.len() as u32;
+    let cap_r = 0.25f32;
+    let cap_half_mid = 0.25f32;
+    let cap_rings = 6usize;
+    let cap_segs = 16usize;
+    let mut ring_lats = Vec::with_capacity(cap_rings * 2 + 2);
+    for i in 0..=cap_rings {
+        let theta = std::f32::consts::FRAC_PI_2 * (i as f32 / cap_rings as f32);
+        ring_lats.push((cap_half_mid + theta.cos() * cap_r, theta.sin() * cap_r, theta.cos(), theta.sin()));
+    }
+    for i in 0..=cap_rings {
+        let theta = std::f32::consts::FRAC_PI_2 + std::f32::consts::FRAC_PI_2 * (i as f32 / cap_rings as f32);
+        ring_lats.push((-cap_half_mid + theta.cos() * cap_r, theta.sin() * cap_r, theta.cos(), theta.sin()));
+    }
+    for ri in 0..(ring_lats.len() - 1) {
+        let (y0, rad0, ny0, nr0) = ring_lats[ri];
+        let (y1, rad1, ny1, nr1) = ring_lats[ri + 1];
+        let v0 = ri as f32 / (ring_lats.len() - 1) as f32;
+        let v1 = (ri + 1) as f32 / (ring_lats.len() - 1) as f32;
+        for j in 0..cap_segs {
+            let u0 = j as f32 / cap_segs as f32;
+            let u1 = (j + 1) as f32 / cap_segs as f32;
+            let a0 = std::f32::consts::TAU * u0;
+            let a1 = std::f32::consts::TAU * u1;
+            let mk = |y: f32, rad: f32, ny: f32, nr: f32, a: f32, u: f32, v: f32| PbrVertex {
+                pos: [a.cos() * rad, y, a.sin() * rad],
+                normal: Vec3::new(a.cos() * nr, ny, a.sin() * nr).normalize_or_zero().to_array(),
+                uv: [u, v],
+            };
+            let v00 = mk(y0, rad0, ny0, nr0, a0, u0, v0);
+            let v10 = mk(y1, rad1, ny1, nr1, a0, u0, v1);
+            let v11 = mk(y1, rad1, ny1, nr1, a1, u1, v1);
+            let v01 = mk(y0, rad0, ny0, nr0, a1, u1, v0);
+            verts.extend_from_slice(&[v00, v10, v11, v00, v11, v01]);
+        }
+    }
+    let capsule_range = MeshRange {
+        first_vertex: cap_start,
+        vertex_count: verts.len() as u32 - cap_start,
+    };
+
+    // 6. Unit torus (major radius 0.5, tube radius 0.15, lying in XZ plane around +Y)
+    let torus_start = verts.len() as u32;
+    let major = 0.5f32;
+    let minor = 0.15f32;
+    let u_segs = 24usize;
+    let v_segs = 12usize;
+    for i in 0..u_segs {
+        let u0 = i as f32 / u_segs as f32;
+        let u1 = (i + 1) as f32 / u_segs as f32;
+        let phi0 = std::f32::consts::TAU * u0;
+        let phi1 = std::f32::consts::TAU * u1;
+        for j in 0..v_segs {
+            let v0 = j as f32 / v_segs as f32;
+            let v1 = (j + 1) as f32 / v_segs as f32;
+            let th0 = std::f32::consts::TAU * v0;
+            let th1 = std::f32::consts::TAU * v1;
+            let mk = |phi: f32, th: f32, u: f32, v: f32| {
+                let c_phi = phi.cos();
+                let s_phi = phi.sin();
+                let c_th = th.cos();
+                let s_th = th.sin();
+                let ring_r = major + minor * c_th;
+                let pos = [ring_r * c_phi, minor * s_th, ring_r * s_phi];
+                let normal = [c_th * c_phi, s_th, c_th * s_phi];
+                PbrVertex {
+                    pos,
+                    normal,
+                    uv: [u, v],
+                }
+            };
+            let p00 = mk(phi0, th0, u0, v0);
+            let p10 = mk(phi1, th0, u1, v0);
+            let p11 = mk(phi1, th1, u1, v1);
+            let p01 = mk(phi0, th1, u0, v1);
+            verts.extend_from_slice(&[p00, p01, p11, p00, p11, p10]);
+        }
+    }
+    let torus_range = MeshRange {
+        first_vertex: torus_start,
+        vertex_count: verts.len() as u32 - torus_start,
+    };
+
+    (
+        verts,
+        UnitMeshRanges {
+            box_range,
+            sphere_range,
+            cyl_range,
+            cone_range,
+            capsule_range,
+            torus_range,
+        },
+    )
 }
 
 impl VkRenderer {
@@ -320,7 +526,6 @@ impl VkRenderer {
         let view_mask = [0b11u32];
 
         let mut attachments = vec![
-            // 0: transient 4x MSAA color
             vk::AttachmentDescription2::default()
                 .format(vk::Format::R8G8B8A8_SRGB)
                 .samples(MSAA_SAMPLES)
@@ -328,7 +533,6 @@ impl VkRenderer {
                 .store_op(vk::AttachmentStoreOp::DONT_CARE)
                 .initial_layout(vk::ImageLayout::UNDEFINED)
                 .final_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL),
-            // 1: resolve target (OpenXR color swapchain array_size=2)
             vk::AttachmentDescription2::default()
                 .format(vk::Format::R8G8B8A8_SRGB)
                 .samples(vk::SampleCountFlags::TYPE_1)
@@ -336,7 +540,6 @@ impl VkRenderer {
                 .store_op(vk::AttachmentStoreOp::STORE)
                 .initial_layout(vk::ImageLayout::UNDEFINED)
                 .final_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL),
-            // 2: transient 4x MSAA depth
             vk::AttachmentDescription2::default()
                 .format(vk::Format::D32_SFLOAT)
                 .samples(MSAA_SAMPLES)
@@ -347,7 +550,6 @@ impl VkRenderer {
         ];
         if has_depth_resolve {
             attachments.push(
-                // 3: resolved depth (OpenXR depth swapchain array_size=2)
                 vk::AttachmentDescription2::default()
                     .format(vk::Format::D32_SFLOAT)
                     .samples(vk::SampleCountFlags::TYPE_1)
@@ -414,7 +616,6 @@ impl VkRenderer {
         let render_pass = unsafe { device.create_render_pass2(&rp_ci, None) }
             .context("creating multiview 4x MSAA render pass")?;
 
-        // Transient 4x MSAA color & depth images (2 array layers).
         let create_arr_img = |format: vk::Format,
                               samples: vk::SampleCountFlags,
                               usage: vk::ImageUsageFlags,
@@ -746,7 +947,7 @@ impl VkRenderer {
         };
         let bake_vert = load_shader(&device, SKY_BAKE_VERT_SPV)?;
         let bake_frag = load_shader(&device, SKY_BAKE_FRAG_SPV)?;
-        let bake_pipe = Self::create_simple_pipeline(
+        let bake_pipe = Self::create_pipeline_inner(
             &device,
             bake_pipe_layout,
             bake_rp,
@@ -755,7 +956,7 @@ impl VkRenderer {
             CUBE_SIZE,
             CUBE_SIZE,
             vk::SampleCountFlags::TYPE_1,
-            false,
+            0,
             false,
             false,
             vk::CompareOp::ALWAYS,
@@ -767,7 +968,7 @@ impl VkRenderer {
             device.destroy_shader_module(bake_frag, None);
         }
 
-        // Scene pipelines.
+        // Shared pipeline layouts.
         let sky_pc_range = [vk::PushConstantRange::default()
             .stage_flags(vk::ShaderStageFlags::VERTEX)
             .size(std::mem::size_of::<SkyPc>() as u32)];
@@ -779,47 +980,6 @@ impl VkRenderer {
                 None,
             )?
         };
-        let sky_vert = load_shader(&device, SKY_VERT_SPV)?;
-        let sky_void_frag = load_shader(&device, SKY_VOID_FRAG_SPV)?;
-        let sky_cube_frag = load_shader(&device, SKY_CUBE_FRAG_SPV)?;
-        let sky_void_pipe = Self::create_simple_pipeline(
-            &device,
-            sky_layout,
-            render_pass,
-            sky_vert,
-            sky_void_frag,
-            width,
-            height,
-            MSAA_SAMPLES,
-            false,
-            true,
-            false,
-            vk::CompareOp::LESS_OR_EQUAL,
-            false,
-            false,
-        )?;
-        let sky_cube_pipe = Self::create_simple_pipeline(
-            &device,
-            sky_layout,
-            render_pass,
-            sky_vert,
-            sky_cube_frag,
-            width,
-            height,
-            MSAA_SAMPLES,
-            false,
-            true,
-            false,
-            vk::CompareOp::LESS_OR_EQUAL,
-            false,
-            false,
-        )?;
-        unsafe {
-            device.destroy_shader_module(sky_vert, None);
-            device.destroy_shader_module(sky_void_frag, None);
-            device.destroy_shader_module(sky_cube_frag, None);
-        }
-
         let floor_pc_range = [vk::PushConstantRange::default()
             .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT)
             .size(std::mem::size_of::<FloorPc>() as u32)];
@@ -829,29 +989,6 @@ impl VkRenderer {
                 None,
             )?
         };
-        let floor_vert = load_shader(&device, FLOOR_VERT_SPV)?;
-        let floor_frag = load_shader(&device, FLOOR_FRAG_SPV)?;
-        let floor_pipe = Self::create_simple_pipeline(
-            &device,
-            floor_layout,
-            render_pass,
-            floor_vert,
-            floor_frag,
-            width,
-            height,
-            MSAA_SAMPLES,
-            false,
-            true,
-            true,
-            vk::CompareOp::LESS,
-            false,
-            false,
-        )?;
-        unsafe {
-            device.destroy_shader_module(floor_vert, None);
-            device.destroy_shader_module(floor_frag, None);
-        }
-
         let mesh_pc_range = [vk::PushConstantRange::default()
             .stage_flags(vk::ShaderStageFlags::VERTEX)
             .size(std::mem::size_of::<MeshPc>() as u32)];
@@ -861,46 +998,43 @@ impl VkRenderer {
                 None,
             )?
         };
-        let mesh_vert = load_shader(&device, MESH_VERT_SPV)?;
-        let mesh_frag = load_shader(&device, MESH_FRAG_SPV)?;
-        let mesh_opaque_pipe = Self::create_simple_pipeline(
-            &device,
-            mesh_layout,
-            render_pass,
-            mesh_vert,
-            mesh_frag,
-            width,
-            height,
-            MSAA_SAMPLES,
-            true,
-            true,
-            true,
-            vk::CompareOp::LESS,
-            false,
-            true,
-        )?;
-        let mesh_alpha_pipe = Self::create_simple_pipeline(
-            &device,
-            mesh_layout,
-            render_pass,
-            mesh_vert,
-            mesh_frag,
-            width,
-            height,
-            MSAA_SAMPLES,
-            true,
-            true,
-            false,
-            vk::CompareOp::LESS,
-            true,
-            true,
-        )?;
-        unsafe {
-            device.destroy_shader_module(mesh_vert, None);
-            device.destroy_shader_module(mesh_frag, None);
-        }
+        let mesh_pbr_pc_range = [vk::PushConstantRange::default()
+            .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT)
+            .size(std::mem::size_of::<MeshPbrPc>() as u32)];
+        let mesh_pbr_layout = unsafe {
+            device.create_pipeline_layout(
+                &vk::PipelineLayoutCreateInfo::default()
+                    .set_layouts(&[cube_set_layout])
+                    .push_constant_ranges(&mesh_pbr_pc_range),
+                None,
+            )?
+        };
+        let sign_pc_range = [vk::PushConstantRange::default()
+            .stage_flags(vk::ShaderStageFlags::VERTEX)
+            .size(std::mem::size_of::<SignPc>() as u32)];
+        let sign_layout = unsafe {
+            device.create_pipeline_layout(
+                &vk::PipelineLayoutCreateInfo::default()
+                    .set_layouts(&[cube_set_layout])
+                    .push_constant_ranges(&sign_pc_range),
+                None,
+            )?
+        };
 
-        // Sign atlas image, staging buffer, descriptor set, and pipeline.
+        let main_pipes = Self::create_scene_pipelines_with_layouts(
+            &device,
+            render_pass,
+            width,
+            height,
+            MSAA_SAMPLES,
+            sky_layout,
+            floor_layout,
+            mesh_layout,
+            mesh_pbr_layout,
+            sign_layout,
+        )?;
+
+        // Sign atlas image, staging buffer, descriptor set.
         let sign_img = unsafe {
             device.create_image(
                 &vk::ImageCreateInfo::default()
@@ -1003,37 +1137,11 @@ impl VkRenderer {
                 &[],
             );
         }
-        let sign_pc_range = [vk::PushConstantRange::default()
-            .stage_flags(vk::ShaderStageFlags::VERTEX)
-            .size(std::mem::size_of::<SignPc>() as u32)];
-        let sign_layout = unsafe {
-            device.create_pipeline_layout(
-                &vk::PipelineLayoutCreateInfo::default()
-                    .set_layouts(&[cube_set_layout])
-                    .push_constant_ranges(&sign_pc_range),
-                None,
-            )?
-        };
+
+        // Inline video pipeline (exact 3bf8e32 behavior).
         let sign_vert = load_shader(&device, SIGN_VERT_SPV)?;
-        let sign_frag = load_shader(&device, SIGN_FRAG_SPV)?;
         let video_frag = load_shader(&device, VIDEO_FRAG_SPV)?;
-        let sign_pipe = Self::create_simple_pipeline(
-            &device,
-            sign_layout,
-            render_pass,
-            sign_vert,
-            sign_frag,
-            width,
-            height,
-            MSAA_SAMPLES,
-            false,
-            true,
-            false,
-            vk::CompareOp::LESS_OR_EQUAL,
-            true,
-            false,
-        )?;
-        let video_pipe = Self::create_simple_pipeline(
+        let video_pipe = Self::create_pipeline_inner(
             &device,
             sign_layout,
             render_pass,
@@ -1042,7 +1150,7 @@ impl VkRenderer {
             width,
             height,
             MSAA_SAMPLES,
-            false,
+            0,
             true,
             true,
             vk::CompareOp::LESS,
@@ -1051,7 +1159,6 @@ impl VkRenderer {
         )?;
         unsafe {
             device.destroy_shader_module(sign_vert, None);
-            device.destroy_shader_module(sign_frag, None);
             device.destroy_shader_module(video_frag, None);
         }
         let video_sampler = unsafe {
@@ -1078,8 +1185,8 @@ impl VkRenderer {
         let video_sets = [video_sets_vec[0], video_sets_vec[1]];
 
         // Upload shared unit geometry VBO.
-        let (verts, box_range, sphere_range, cyl_range, cone_range) = build_unit_geometry();
-        let vbo_bytes = (verts.len() * std::mem::size_of::<Vertex>()) as vk::DeviceSize;
+        let (verts, unit_ranges) = build_unit_geometry();
+        let vbo_bytes = (verts.len() * std::mem::size_of::<PbrVertex>()) as vk::DeviceSize;
         let vbo = unsafe {
             device.create_buffer(
                 &vk::BufferCreateInfo::default()
@@ -1105,12 +1212,12 @@ impl VkRenderer {
         unsafe {
             device.bind_buffer_memory(vbo, vbo_mem, 0)?;
             let ptr = device.map_memory(vbo_mem, 0, vbo_bytes, vk::MemoryMapFlags::empty())?;
-            std::ptr::copy_nonoverlapping(verts.as_ptr(), ptr.cast::<Vertex>(), verts.len());
+            std::ptr::copy_nonoverlapping(verts.as_ptr(), ptr.cast::<PbrVertex>(), verts.len());
             device.unmap_memory(vbo_mem);
         }
 
-        let current_backdrop =
-            find_backdrop(initial_backdrop).unwrap_or_else(|| find_backdrop(DEFAULT_BACKDROP_ID).unwrap());
+        let current_backdrop = find_backdrop(initial_backdrop)
+            .unwrap_or_else(|| find_backdrop(DEFAULT_BACKDROP_ID).unwrap());
 
         let mut renderer = Self {
             device,
@@ -1148,15 +1255,11 @@ impl VkRenderer {
             cube_set,
             baked_id: -1,
             sky_layout,
-            sky_void_pipe,
-            sky_cube_pipe,
             floor_layout,
-            floor_pipe,
             mesh_layout,
-            mesh_opaque_pipe,
-            mesh_alpha_pipe,
+            mesh_pbr_layout,
             sign_layout,
-            sign_pipe,
+            main_pipes,
             sign_img,
             sign_mem,
             sign_view,
@@ -1170,10 +1273,7 @@ impl VkRenderer {
             bound_video_views: [vk::ImageView::null(); 2],
             vbo,
             vbo_mem,
-            box_range,
-            sphere_range,
-            cyl_range,
-            cone_range,
+            unit_ranges,
             current_backdrop,
         };
         renderer.upload_sign_atlas(&vec![0u8; ATLAS_BYTES])?;
@@ -1183,8 +1283,149 @@ impl VkRenderer {
         Ok(renderer)
     }
 
+    pub fn device(&self) -> &ash::Device {
+        &self.device
+    }
+
+    pub fn aux_handles(&self) -> (vk::CommandBuffer, vk::Fence, vk::DescriptorSetLayout) {
+        (self.aux_cmd_buf, self.aux_fence, self.cube_set_layout)
+    }
+
+    pub fn unit_vbo(&self) -> vk::Buffer {
+        self.vbo
+    }
+
+    pub fn unit_ranges(&self) -> UnitMeshRanges {
+        self.unit_ranges
+    }
+
+    pub fn create_scene_pipelines(
+        &self,
+        render_pass: vk::RenderPass,
+        width: u32,
+        height: u32,
+        samples: vk::SampleCountFlags,
+    ) -> Result<ScenePipes> {
+        Self::create_scene_pipelines_with_layouts(
+            &self.device,
+            render_pass,
+            width,
+            height,
+            samples,
+            self.sky_layout,
+            self.floor_layout,
+            self.mesh_layout,
+            self.mesh_pbr_layout,
+            self.sign_layout,
+        )
+    }
+
     #[allow(clippy::too_many_arguments)]
-    fn create_simple_pipeline(
+    fn create_scene_pipelines_with_layouts(
+        device: &ash::Device,
+        render_pass: vk::RenderPass,
+        width: u32,
+        height: u32,
+        samples: vk::SampleCountFlags,
+        sky_layout: vk::PipelineLayout,
+        floor_layout: vk::PipelineLayout,
+        mesh_layout: vk::PipelineLayout,
+        mesh_pbr_layout: vk::PipelineLayout,
+        sign_layout: vk::PipelineLayout,
+    ) -> Result<ScenePipes> {
+        let sky_vert = load_shader(device, SKY_VERT_SPV)?;
+        let sky_void_frag = load_shader(device, SKY_VOID_FRAG_SPV)?;
+        let sky_cube_frag = load_shader(device, SKY_CUBE_FRAG_SPV)?;
+        let floor_vert = load_shader(device, FLOOR_VERT_SPV)?;
+        let floor_frag = load_shader(device, FLOOR_FRAG_SPV)?;
+        let mesh_vert = load_shader(device, MESH_VERT_SPV)?;
+        let mesh_frag = load_shader(device, MESH_FRAG_SPV)?;
+        let mesh_pbr_vert = load_shader(device, MESH_PBR_VERT_SPV)?;
+        let mesh_pbr_frag = load_shader(device, MESH_PBR_FRAG_SPV)?;
+        let sign_vert = load_shader(device, SIGN_VERT_SPV)?;
+        let sign_frag = load_shader(device, SIGN_FRAG_SPV)?;
+
+        let sky_void_pipe = Self::create_pipeline_inner(
+            device, sky_layout, render_pass, sky_vert, sky_void_frag, width, height, samples, 0,
+            true, false, vk::CompareOp::LESS_OR_EQUAL, false, false,
+        )?;
+        let sky_cube_pipe = Self::create_pipeline_inner(
+            device, sky_layout, render_pass, sky_vert, sky_cube_frag, width, height, samples, 0,
+            true, false, vk::CompareOp::LESS_OR_EQUAL, false, false,
+        )?;
+        let floor_pipe = Self::create_pipeline_inner(
+            device, floor_layout, render_pass, floor_vert, floor_frag, width, height, samples, 0,
+            true, true, vk::CompareOp::LESS, false, false,
+        )?;
+        let mesh_opaque_pipe = Self::create_pipeline_inner(
+            device, mesh_layout, render_pass, mesh_vert, mesh_frag, width, height, samples, 2,
+            true, true, vk::CompareOp::LESS, false, true,
+        )?;
+        let mesh_alpha_pipe = Self::create_pipeline_inner(
+            device, mesh_layout, render_pass, mesh_vert, mesh_frag, width, height, samples, 2,
+            true, false, vk::CompareOp::LESS, true, true,
+        )?;
+        let mesh_pbr_opaque_pipe = Self::create_pipeline_inner(
+            device, mesh_pbr_layout, render_pass, mesh_pbr_vert, mesh_pbr_frag, width, height,
+            samples, 3, true, true, vk::CompareOp::LESS, false, true,
+        )?;
+        let mesh_pbr_opaque_ds_pipe = Self::create_pipeline_inner(
+            device, mesh_pbr_layout, render_pass, mesh_pbr_vert, mesh_pbr_frag, width, height,
+            samples, 3, true, true, vk::CompareOp::LESS, false, false,
+        )?;
+        // Alpha cutout via discard: writes depth and renders double-sided for foliage/planes.
+        let mesh_pbr_mask_pipe = Self::create_pipeline_inner(
+            device, mesh_pbr_layout, render_pass, mesh_pbr_vert, mesh_pbr_frag, width, height,
+            samples, 3, true, true, vk::CompareOp::LESS, false, false,
+        )?;
+        let mesh_pbr_alpha_pipe = Self::create_pipeline_inner(
+            device, mesh_pbr_layout, render_pass, mesh_pbr_vert, mesh_pbr_frag, width, height,
+            samples, 3, true, false, vk::CompareOp::LESS, true, false,
+        )?;
+        let ui_quad_pipe = Self::create_pipeline_inner(
+            device, sign_layout, render_pass, sign_vert, sign_frag, width, height, samples, 0,
+            true, false, vk::CompareOp::LESS_OR_EQUAL, true, false,
+        )?;
+        let ui_overlay_pipe = Self::create_pipeline_inner(
+            device, sign_layout, render_pass, sign_vert, sign_frag, width, height, samples, 0,
+            false, false, vk::CompareOp::ALWAYS, true, false,
+        )?;
+
+        unsafe {
+            for m in [
+                sky_vert,
+                sky_void_frag,
+                sky_cube_frag,
+                floor_vert,
+                floor_frag,
+                mesh_vert,
+                mesh_frag,
+                mesh_pbr_vert,
+                mesh_pbr_frag,
+                sign_vert,
+                sign_frag,
+            ] {
+                device.destroy_shader_module(m, None);
+            }
+        }
+
+        Ok(ScenePipes {
+            sky_void_pipe,
+            sky_cube_pipe,
+            floor_pipe,
+            mesh_opaque_pipe,
+            mesh_alpha_pipe,
+            mesh_pbr_opaque_pipe,
+            mesh_pbr_opaque_ds_pipe,
+            mesh_pbr_mask_pipe,
+            mesh_pbr_alpha_pipe,
+            ui_quad_pipe,
+            ui_overlay_pipe,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn create_pipeline_inner(
         device: &ash::Device,
         layout: vk::PipelineLayout,
         render_pass: vk::RenderPass,
@@ -1193,7 +1434,7 @@ impl VkRenderer {
         width: u32,
         height: u32,
         samples: vk::SampleCountFlags,
-        has_vertex_input: bool,
+        vertex_attrs: usize, // 0 = none, 2 = pos+normal, 3 = pos+normal+uv
         depth_test: bool,
         depth_write: bool,
         depth_op: vk::CompareOp,
@@ -1212,7 +1453,7 @@ impl VkRenderer {
         ];
         let v_bindings = [vk::VertexInputBindingDescription::default()
             .binding(0)
-            .stride(std::mem::size_of::<Vertex>() as u32)
+            .stride(std::mem::size_of::<PbrVertex>() as u32)
             .input_rate(vk::VertexInputRate::VERTEX)];
         let v_attrs = [
             vk::VertexInputAttributeDescription::default()
@@ -1225,11 +1466,16 @@ impl VkRenderer {
                 .binding(0)
                 .format(vk::Format::R32G32B32_SFLOAT)
                 .offset(12),
+            vk::VertexInputAttributeDescription::default()
+                .location(2)
+                .binding(0)
+                .format(vk::Format::R32G32_SFLOAT)
+                .offset(24),
         ];
-        let vi = if has_vertex_input {
+        let vi = if vertex_attrs > 0 {
             vk::PipelineVertexInputStateCreateInfo::default()
                 .vertex_binding_descriptions(&v_bindings)
-                .vertex_attribute_descriptions(&v_attrs)
+                .vertex_attribute_descriptions(&v_attrs[..vertex_attrs])
         } else {
             vk::PipelineVertexInputStateCreateInfo::default()
         };
@@ -1306,7 +1552,7 @@ impl VkRenderer {
         Ok(true)
     }
 
-    fn wait_all_in_flight(&self) -> Result<()> {
+    pub fn wait_all_in_flight(&self) -> Result<()> {
         unsafe {
             self.device
                 .wait_for_fences(&self.frame_fences, true, u64::MAX)?;
@@ -1479,6 +1725,236 @@ impl VkRenderer {
     }
 
     #[allow(clippy::too_many_arguments)]
+    unsafe fn draw_prim_list(
+        &self,
+        cmd_buf: vk::CommandBuffer,
+        vp: &[Mat4; 2],
+        primitives: &[RenderPrimitive],
+        alpha_blend: bool,
+    ) {
+        let d = &self.device;
+        for prim in primitives.iter().filter(|p| p.alpha_blend == alpha_blend) {
+            let model = Mat4::from_scale_rotation_translation(
+                Vec3::from_array(prim.scale),
+                Quat::from_xyzw(
+                    prim.rotation[0],
+                    prim.rotation[1],
+                    prim.rotation[2],
+                    prim.rotation[3],
+                )
+                .normalize(),
+                Vec3::from_array(prim.position),
+            );
+            let pc = MeshPc {
+                mvp: [
+                    (vp[0] * model).to_cols_array_2d(),
+                    (vp[1] * model).to_cols_array_2d(),
+                ],
+                model: model.to_cols_array_2d(),
+                color: prim.color,
+                emissive: prim.emissive,
+            };
+            d.cmd_push_constants(
+                cmd_buf,
+                self.mesh_layout,
+                vk::ShaderStageFlags::VERTEX,
+                0,
+                std::slice::from_raw_parts(
+                    (&pc as *const MeshPc).cast::<u8>(),
+                    std::mem::size_of::<MeshPc>(),
+                ),
+            );
+            let r = match prim.kind {
+                PrimitiveKind::Box => &self.unit_ranges.box_range,
+                PrimitiveKind::Sphere => &self.unit_ranges.sphere_range,
+                PrimitiveKind::Cylinder => &self.unit_ranges.cyl_range,
+                PrimitiveKind::Cone => &self.unit_ranges.cone_range,
+            };
+            d.cmd_draw(cmd_buf, r.vertex_count, 1, r.first_vertex, 0);
+        }
+    }
+
+    unsafe fn draw_pbr_list(
+        &self,
+        cmd_buf: vk::CommandBuffer,
+        vp: &[Mat4; 2],
+        pbr_draws: &[PbrMeshDraw],
+        pipes: &ScenePipes,
+        pass_kind: u8, // 0 = opaque, 1 = mask, 2 = alpha
+    ) {
+        let d = &self.device;
+        let mut cur_pipe = vk::Pipeline::null();
+        let mut cur_vbo = vk::Buffer::null();
+        let mut cur_ibo = vk::Buffer::null();
+        let mut cur_set = vk::DescriptorSet::null();
+
+        for draw in pbr_draws {
+            let is_mask = !draw.alpha_blend && draw.params[2] > 0.0;
+            let matches = match pass_kind {
+                0 => !draw.alpha_blend && !is_mask,
+                1 => is_mask,
+                _ => draw.alpha_blend,
+            };
+            if !matches || draw.count == 0 {
+                continue;
+            }
+            let pipe = match pass_kind {
+                0 if draw.double_sided => pipes.mesh_pbr_opaque_ds_pipe,
+                0 => pipes.mesh_pbr_opaque_pipe,
+                1 => pipes.mesh_pbr_mask_pipe,
+                _ => pipes.mesh_pbr_alpha_pipe,
+            };
+            if pipe != cur_pipe {
+                d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, pipe);
+                cur_pipe = pipe;
+            }
+            if draw.vbo != cur_vbo {
+                d.cmd_bind_vertex_buffers(cmd_buf, 0, &[draw.vbo], &[0]);
+                cur_vbo = draw.vbo;
+            }
+            if let Some(ibo) = draw.ibo {
+                if ibo != cur_ibo {
+                    d.cmd_bind_index_buffer(cmd_buf, ibo, 0, vk::IndexType::UINT32);
+                    cur_ibo = ibo;
+                }
+            }
+            if draw.tex_set != cur_set {
+                d.cmd_bind_descriptor_sets(
+                    cmd_buf,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    self.mesh_pbr_layout,
+                    0,
+                    &[draw.tex_set],
+                    &[],
+                );
+                cur_set = draw.tex_set;
+            }
+            let pc = MeshPbrPc {
+                mvp: [
+                    (vp[0] * draw.model).to_cols_array_2d(),
+                    (vp[1] * draw.model).to_cols_array_2d(),
+                ],
+                model: draw.model.to_cols_array_2d(),
+                base_color: draw.base_color,
+                emissive: draw.emissive,
+                params: draw.params,
+            };
+            d.cmd_push_constants(
+                cmd_buf,
+                self.mesh_pbr_layout,
+                vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
+                0,
+                std::slice::from_raw_parts(
+                    (&pc as *const MeshPbrPc).cast::<u8>(),
+                    std::mem::size_of::<MeshPbrPc>(),
+                ),
+            );
+            if draw.ibo.is_some() {
+                d.cmd_draw_indexed(cmd_buf, draw.count, 1, draw.first_or_index_offset, 0, 0);
+            } else {
+                d.cmd_draw(cmd_buf, draw.count, 1, draw.first_or_index_offset, 0);
+            }
+        }
+    }
+
+    unsafe fn draw_textured_quads(
+        &self,
+        cmd_buf: vk::CommandBuffer,
+        vp: &[Mat4; 2],
+        quads: &[TexturedQuadDraw],
+        depth_test: bool,
+    ) {
+        let d = &self.device;
+        let mut cur_set = vk::DescriptorSet::null();
+        for q in quads.iter().filter(|q| q.depth_test == depth_test) {
+            if q.tex_set != cur_set {
+                d.cmd_bind_descriptor_sets(
+                    cmd_buf,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    self.sign_layout,
+                    0,
+                    &[q.tex_set],
+                    &[],
+                );
+                cur_set = q.tex_set;
+            }
+            let pc = SignPc {
+                mvp: [
+                    (vp[0] * q.model).to_cols_array_2d(),
+                    (vp[1] * q.model).to_cols_array_2d(),
+                ],
+                uv_rect: q.uv_rect,
+                tint: q.tint,
+            };
+            d.cmd_push_constants(
+                cmd_buf,
+                self.sign_layout,
+                vk::ShaderStageFlags::VERTEX,
+                0,
+                std::slice::from_raw_parts(
+                    (&pc as *const SignPc).cast::<u8>(),
+                    std::mem::size_of::<SignPc>(),
+                ),
+            );
+            d.cmd_draw(cmd_buf, 6, 1, 0, 0);
+        }
+    }
+
+    unsafe fn draw_sign_quads(
+        &self,
+        cmd_buf: vk::CommandBuffer,
+        vp: &[Mat4; 2],
+        signs: &[SignQuad],
+        pipe: vk::Pipeline,
+    ) {
+        if signs.is_empty() {
+            return;
+        }
+        let d = &self.device;
+        d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, pipe);
+        d.cmd_bind_descriptor_sets(
+            cmd_buf,
+            vk::PipelineBindPoint::GRAPHICS,
+            self.sign_layout,
+            0,
+            &[self.sign_set],
+            &[],
+        );
+        for sign in signs {
+            let model = Mat4::from_scale_rotation_translation(
+                Vec3::new(sign.width_m, sign.height_m, 1.0),
+                Quat::from_xyzw(
+                    sign.rotation[0],
+                    sign.rotation[1],
+                    sign.rotation[2],
+                    sign.rotation[3],
+                )
+                .normalize(),
+                Vec3::from_array(sign.position),
+            );
+            let pc = SignPc {
+                mvp: [
+                    (vp[0] * model).to_cols_array_2d(),
+                    (vp[1] * model).to_cols_array_2d(),
+                ],
+                uv_rect: sign.uv_rect,
+                tint: sign.tint,
+            };
+            d.cmd_push_constants(
+                cmd_buf,
+                self.sign_layout,
+                vk::ShaderStageFlags::VERTEX,
+                0,
+                std::slice::from_raw_parts(
+                    (&pc as *const SignPc).cast::<u8>(),
+                    std::mem::size_of::<SignPc>(),
+                ),
+            );
+            d.cmd_draw(cmd_buf, 6, 1, 0, 0);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn render_frame(
         &mut self,
         xr_ctx: &XrContext,
@@ -1486,7 +1962,9 @@ impl VkRenderer {
         view_mats: [Mat4; 2],
         proj_mats: [Mat4; 2],
         primitives: &[RenderPrimitive],
+        pbr_draws: &[PbrMeshDraw],
         signs: &[SignQuad],
+        textured_quads: &[TexturedQuadDraw],
         videos: &mut [VideoQuadInput<'_>; 2],
         elapsed_sec: f32,
     ) -> Result<()> {
@@ -1567,7 +2045,7 @@ impl VkRenderer {
             );
 
             // 1. Floor + anti-aliased grid.
-            d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, self.floor_pipe);
+            d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, self.main_pipes.floor_pipe);
             let fpc = FloorPc {
                 vp: [vp[0].to_cols_array_2d(), vp[1].to_cols_array_2d()],
                 floor_color: self.current_backdrop.floor_color(),
@@ -1586,56 +2064,20 @@ impl VkRenderer {
             );
             d.cmd_draw(cmd_buf, 6, 1, 0, 0);
 
-            // 2. Unit geometry VBO bound once for opaque meshes, punch-through, and alpha meshes.
+            // 2. Opaque untextured primitives.
             d.cmd_bind_vertex_buffers(cmd_buf, 0, &[self.vbo], &[0]);
-
-            let draw_prim = |prim: &RenderPrimitive| {
-                let model = Mat4::from_scale_rotation_translation(
-                    Vec3::from_array(prim.scale),
-                    Quat::from_xyzw(
-                        prim.rotation[0],
-                        prim.rotation[1],
-                        prim.rotation[2],
-                        prim.rotation[3],
-                    )
-                    .normalize(),
-                    Vec3::from_array(prim.position),
-                );
-                let pc = MeshPc {
-                    mvp: [(vp[0] * model).to_cols_array_2d(), (vp[1] * model).to_cols_array_2d()],
-                    model: model.to_cols_array_2d(),
-                    color: prim.color,
-                    emissive: prim.emissive,
-                };
-                d.cmd_push_constants(
-                    cmd_buf,
-                    self.mesh_layout,
-                    vk::ShaderStageFlags::VERTEX,
-                    0,
-                    std::slice::from_raw_parts(
-                        (&pc as *const MeshPc).cast::<u8>(),
-                        std::mem::size_of::<MeshPc>(),
-                    ),
-                );
-                let r = match prim.kind {
-                    PrimitiveKind::Box => &self.box_range,
-                    PrimitiveKind::Sphere => &self.sphere_range,
-                    PrimitiveKind::Cylinder => &self.cyl_range,
-                    PrimitiveKind::Cone => &self.cone_range,
-                };
-                d.cmd_draw(cmd_buf, r.vertex_count, 1, r.first_vertex, 0);
-            };
-
             d.cmd_bind_pipeline(
                 cmd_buf,
                 vk::PipelineBindPoint::GRAPHICS,
-                self.mesh_opaque_pipe,
+                self.main_pipes.mesh_opaque_pipe,
             );
-            for prim in primitives.iter().filter(|p| !p.alpha_blend) {
-                draw_prim(prim);
-            }
+            self.draw_prim_list(cmd_buf, &vp, primitives, false);
 
-            // 3. Inline mipmapped video quads (welded into the main projection layer).
+            // 3. Opaque & alpha-cutout PBR meshes (GLB models + textured world shapes).
+            self.draw_pbr_list(cmd_buf, &vp, pbr_draws, &self.main_pipes, 0);
+            self.draw_pbr_list(cmd_buf, &vp, pbr_draws, &self.main_pipes, 1);
+
+            // 4. Inline mipmapped video quads (welded into the main projection layer — 3bf8e32).
             let any_video = videos
                 .iter()
                 .any(|v| v.visible && v.layer.sampled_view().is_some());
@@ -1675,11 +2117,11 @@ impl VkRenderer {
                 }
             }
 
-            // 4. Sky drawn after solids (depth LESS_OR_EQUAL at z=1.0 skips occluded pixels!).
+            // 5. Sky drawn after solids (depth LESS_OR_EQUAL at z=1.0 skips occluded pixels).
             let sky_pipe = if self.current_backdrop.cheap_sky {
-                self.sky_void_pipe
+                self.main_pipes.sky_void_pipe
             } else {
-                self.sky_cube_pipe
+                self.main_pipes.sky_cube_pipe
             };
             d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, sky_pipe);
             if !self.current_backdrop.cheap_sky {
@@ -1709,63 +2151,29 @@ impl VkRenderer {
             );
             d.cmd_draw(cmd_buf, 3, 1, 0, 0);
 
-            // 5. Alpha-blended primitives (translucent bust shoulders, badges, lasers, placeholder desk).
+            // 6. Alpha-blended untextured primitives.
+            d.cmd_bind_vertex_buffers(cmd_buf, 0, &[self.vbo], &[0]);
             d.cmd_bind_pipeline(
                 cmd_buf,
                 vk::PipelineBindPoint::GRAPHICS,
-                self.mesh_alpha_pipe,
+                self.main_pipes.mesh_alpha_pipe,
             );
-            for prim in primitives.iter().filter(|p| p.alpha_blend) {
-                draw_prim(prim);
+            self.draw_prim_list(cmd_buf, &vp, primitives, true);
+
+            // 7. Alpha-blended PBR meshes.
+            self.draw_pbr_list(cmd_buf, &vp, pbr_draws, &self.main_pipes, 2);
+
+            // 8. Depth-tested UI quads (WristMenu, LobbyDrawer, Nameplate, Desk TV/plates, labels) + Notice Board.
+            self.draw_sign_quads(cmd_buf, &vp, signs, self.main_pipes.ui_quad_pipe);
+            if textured_quads.iter().any(|q| q.depth_test) {
+                d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, self.main_pipes.ui_quad_pipe);
+                self.draw_textured_quads(cmd_buf, &vp, textured_quads, true);
             }
 
-            // 6. VR Fallback Notice Board & floating world sign quads.
-            if !signs.is_empty() {
-                d.cmd_bind_pipeline(
-                    cmd_buf,
-                    vk::PipelineBindPoint::GRAPHICS,
-                    self.sign_pipe,
-                );
-                d.cmd_bind_descriptor_sets(
-                    cmd_buf,
-                    vk::PipelineBindPoint::GRAPHICS,
-                    self.sign_layout,
-                    0,
-                    &[self.sign_set],
-                    &[],
-                );
-                for sign in signs {
-                    let model = Mat4::from_scale_rotation_translation(
-                        Vec3::new(sign.width_m, sign.height_m, 1.0),
-                        Quat::from_xyzw(
-                            sign.rotation[0],
-                            sign.rotation[1],
-                            sign.rotation[2],
-                            sign.rotation[3],
-                        )
-                        .normalize(),
-                        Vec3::from_array(sign.position),
-                    );
-                    let pc = SignPc {
-                        mvp: [
-                            (vp[0] * model).to_cols_array_2d(),
-                            (vp[1] * model).to_cols_array_2d(),
-                        ],
-                        uv_rect: sign.uv_rect,
-                        tint: sign.tint,
-                    };
-                    d.cmd_push_constants(
-                        cmd_buf,
-                        self.sign_layout,
-                        vk::ShaderStageFlags::VERTEX,
-                        0,
-                        std::slice::from_raw_parts(
-                            (&pc as *const SignPc).cast::<u8>(),
-                            std::mem::size_of::<SignPc>(),
-                        ),
-                    );
-                    d.cmd_draw(cmd_buf, 6, 1, 0, 0);
-                }
+            // 9. Depth-disabled overlay quads (CaptionPanel, TalkIndicator, pointer dots).
+            if textured_quads.iter().any(|q| !q.depth_test) {
+                d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, self.main_pipes.ui_overlay_pipe);
+                self.draw_textured_quads(cmd_buf, &vp, textured_quads, false);
             }
 
             d.cmd_end_render_pass(cmd_buf);
@@ -1780,6 +2188,209 @@ impl VkRenderer {
         }
         Ok(())
     }
+
+    /// Renders a privacy-safe single-view screenshot into an offscreen 4:3 target.
+    /// Structurally omits `VideoLayer` / `video_pipe`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_offscreen_capture(
+        &self,
+        capture_rp: vk::RenderPass,
+        capture_fb: vk::Framebuffer,
+        resolve_img: vk::Image,
+        readback_buf: vk::Buffer,
+        readback_mem: vk::DeviceMemory,
+        readback_bytes: usize,
+        width: u32,
+        height: u32,
+        pipes: &ScenePipes,
+        view_mat: Mat4,
+        proj_mat: Mat4,
+        primitives: &[RenderPrimitive],
+        pbr_draws: &[PbrMeshDraw],
+        signs: &[SignQuad],
+        textured_quads: &[TexturedQuadDraw],
+        elapsed_sec: f32,
+    ) -> Result<Vec<u8>> {
+        let d = &self.device;
+        let cmd_buf = self.aux_cmd_buf;
+        let vp_one = proj_mat * view_mat;
+        let vp = [vp_one, vp_one];
+        let inv_one = (proj_mat * Mat4::from_mat3(glam::Mat3::from_mat4(view_mat))).inverse();
+        let inv_rot_vp = [inv_one, inv_one];
+
+        unsafe {
+            d.reset_command_buffer(cmd_buf, vk::CommandBufferResetFlags::empty())?;
+            d.begin_command_buffer(
+                cmd_buf,
+                &vk::CommandBufferBeginInfo::default()
+                    .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
+            )?;
+
+            let clears = [
+                vk::ClearValue {
+                    color: vk::ClearColorValue {
+                        float32: [0.002, 0.006, 0.015, 1.0],
+                    },
+                },
+                vk::ClearValue::default(),
+                vk::ClearValue {
+                    depth_stencil: vk::ClearDepthStencilValue { depth: 1.0, stencil: 0 },
+                },
+            ];
+            d.cmd_begin_render_pass(
+                cmd_buf,
+                &vk::RenderPassBeginInfo::default()
+                    .render_pass(capture_rp)
+                    .framebuffer(capture_fb)
+                    .render_area(vk::Rect2D {
+                        offset: vk::Offset2D { x: 0, y: 0 },
+                        extent: vk::Extent2D { width, height },
+                    })
+                    .clear_values(&clears),
+                vk::SubpassContents::INLINE,
+            );
+
+            // Floor.
+            d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, pipes.floor_pipe);
+            let fpc = FloorPc {
+                vp: [vp[0].to_cols_array_2d(), vp[1].to_cols_array_2d()],
+                floor_color: self.current_backdrop.floor_color(),
+                grid_center_color: self.current_backdrop.grid_center_color(),
+                grid_color: self.current_backdrop.grid_color(),
+            };
+            d.cmd_push_constants(
+                cmd_buf,
+                self.floor_layout,
+                vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT,
+                0,
+                std::slice::from_raw_parts(
+                    (&fpc as *const FloorPc).cast::<u8>(),
+                    std::mem::size_of::<FloorPc>(),
+                ),
+            );
+            d.cmd_draw(cmd_buf, 6, 1, 0, 0);
+
+            // Opaque primitives + PBR meshes.
+            d.cmd_bind_vertex_buffers(cmd_buf, 0, &[self.vbo], &[0]);
+            d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, pipes.mesh_opaque_pipe);
+            self.draw_prim_list(cmd_buf, &vp, primitives, false);
+            self.draw_pbr_list(cmd_buf, &vp, pbr_draws, pipes, 0);
+            self.draw_pbr_list(cmd_buf, &vp, pbr_draws, pipes, 1);
+
+            // Sky (no video ever bound here).
+            let sky_pipe = if self.current_backdrop.cheap_sky {
+                pipes.sky_void_pipe
+            } else {
+                pipes.sky_cube_pipe
+            };
+            d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, sky_pipe);
+            if !self.current_backdrop.cheap_sky {
+                d.cmd_bind_descriptor_sets(
+                    cmd_buf,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    self.sky_layout,
+                    0,
+                    &[self.cube_set],
+                    &[],
+                );
+            }
+            let spc = SkyPc {
+                inv_vp: [inv_rot_vp[0].to_cols_array_2d(), inv_rot_vp[1].to_cols_array_2d()],
+                time: elapsed_sec,
+                pad: [0; 3],
+            };
+            d.cmd_push_constants(
+                cmd_buf,
+                self.sky_layout,
+                vk::ShaderStageFlags::VERTEX,
+                0,
+                std::slice::from_raw_parts(
+                    (&spc as *const SkyPc).cast::<u8>(),
+                    std::mem::size_of::<SkyPc>(),
+                ),
+            );
+            d.cmd_draw(cmd_buf, 3, 1, 0, 0);
+
+            // Alpha primitives + PBR meshes + signs + depth-tested UI quads.
+            d.cmd_bind_vertex_buffers(cmd_buf, 0, &[self.vbo], &[0]);
+            d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, pipes.mesh_alpha_pipe);
+            self.draw_prim_list(cmd_buf, &vp, primitives, true);
+            self.draw_pbr_list(cmd_buf, &vp, pbr_draws, pipes, 2);
+
+            self.draw_sign_quads(cmd_buf, &vp, signs, pipes.ui_quad_pipe);
+            if textured_quads.iter().any(|q| q.depth_test) {
+                d.cmd_bind_pipeline(cmd_buf, vk::PipelineBindPoint::GRAPHICS, pipes.ui_quad_pipe);
+                self.draw_textured_quads(cmd_buf, &vp, textured_quads, true);
+            }
+
+            d.cmd_end_render_pass(cmd_buf);
+
+            // Synchronize resolve image write -> transfer copy to host readback buffer.
+            let barrier = [vk::ImageMemoryBarrier::default()
+                .old_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+                .new_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+                .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+                .image(resolve_img)
+                .subresource_range(vk::ImageSubresourceRange {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    base_mip_level: 0,
+                    level_count: 1,
+                    base_array_layer: 0,
+                    layer_count: 1,
+                })
+                .src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE)
+                .dst_access_mask(vk::AccessFlags::TRANSFER_READ)];
+            d.cmd_pipeline_barrier(
+                cmd_buf,
+                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::DependencyFlags::empty(),
+                &[],
+                &[],
+                &barrier,
+            );
+            let copy = [vk::BufferImageCopy::default()
+                .image_subresource(vk::ImageSubresourceLayers {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    mip_level: 0,
+                    base_array_layer: 0,
+                    layer_count: 1,
+                })
+                .image_extent(vk::Extent3D {
+                    width,
+                    height,
+                    depth: 1,
+                })];
+            d.cmd_copy_image_to_buffer(
+                cmd_buf,
+                resolve_img,
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                readback_buf,
+                &copy,
+            );
+            d.end_command_buffer(cmd_buf)?;
+            d.reset_fences(&[self.aux_fence])?;
+            let cmds = [cmd_buf];
+            d.queue_submit(
+                self.queue,
+                &[vk::SubmitInfo::default().command_buffers(&cmds)],
+                self.aux_fence,
+            )?;
+            d.wait_for_fences(&[self.aux_fence], true, u64::MAX)?;
+
+            let ptr = d.map_memory(
+                readback_mem,
+                0,
+                readback_bytes as vk::DeviceSize,
+                vk::MemoryMapFlags::empty(),
+            )?;
+            let mut out = vec![0u8; readback_bytes];
+            std::ptr::copy_nonoverlapping(ptr.cast::<u8>(), out.as_mut_ptr(), readback_bytes);
+            d.unmap_memory(readback_mem);
+            Ok(out)
+        }
+    }
 }
 
 impl Drop for VkRenderer {
@@ -1789,22 +2400,14 @@ impl Drop for VkRenderer {
             let _ = d.device_wait_idle();
             d.destroy_buffer(self.vbo, None);
             d.free_memory(self.vbo_mem, None);
-            for p in [
-                self.sky_void_pipe,
-                self.sky_cube_pipe,
-                self.floor_pipe,
-                self.mesh_opaque_pipe,
-                self.mesh_alpha_pipe,
-                self.sign_pipe,
-                self.video_pipe,
-                self.bake_pipe,
-            ] {
-                d.destroy_pipeline(p, None);
-            }
+            self.main_pipes.destroy(d);
+            d.destroy_pipeline(self.video_pipe, None);
+            d.destroy_pipeline(self.bake_pipe, None);
             for l in [
                 self.sky_layout,
                 self.floor_layout,
                 self.mesh_layout,
+                self.mesh_pbr_layout,
                 self.sign_layout,
                 self.bake_pipe_layout,
             ] {

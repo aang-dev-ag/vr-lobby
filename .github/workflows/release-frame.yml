@@ -1,0 +1,124 @@
+# Builds the native Steam Frame client and publishes it as a GitHub Release.
+#
+# Triggered by tags like `frame-v0.2.0`. The release carries:
+#   - vr-lobby-frame-aarch64-unknown-linux-gnu.tar.gz
+#   - SHA256SUMS
+#   - SHA256SUMS.sig (when secrets.VR_LOBBY_RELEASE_SIGNING_KEY is configured)
+# The installed `vr-lobby-update` binary (built with `self_update`) checks
+# these `frame-v*` releases and installs them transactionally.
+
+name: Release Steam Frame client
+
+on:
+  push:
+    tags:
+      - "frame-v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-frame-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Derive frame version from tag
+        run: |
+          version="${GITHUB_REF_NAME#frame-v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-].+)?$ ]]; then
+            echo "Tag ${GITHUB_REF_NAME} is not frame-v<semver>" >&2
+            exit 1
+          fi
+          echo "VR_LOBBY_FRAME_VERSION=${version}" >> "$GITHUB_ENV"
+          echo "FRAME_VERSION=${version}" >> "$GITHUB_ENV"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ca-certificates cmake curl git clang libclang-dev \
+            pkg-config glslang-tools libvulkan-dev \
+            libxcb1-dev libxcb-composite0-dev libxcb-dri3-dev \
+            libpipewire-0.3-dev libopus-dev libopenal-dev
+
+      - name: Build Steam Frame workspace
+        working-directory: frame
+        env:
+          VR_LOBBY_RELEASE_PUBKEY: ${{ vars.VR_LOBBY_RELEASE_PUBKEY }}
+        run: cargo build --release --locked --workspace
+
+      - name: Build Moonlight sidecar
+        working-directory: sidecars/moonlight
+        run: cargo build --release --locked
+
+      - name: Package release archive
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          cp frame/target/release/vr-lobby-update \
+             frame/target/release/vr-lobby-daemon \
+             frame/target/release/vr-lobby-xr \
+             sidecars/moonlight/target/release/vr-lobby-moonlight \
+             frame/launcher/vr-lobby.sh \
+             frame/launcher/vr-lobby-daemon-run.sh \
+             frame/launcher/register-steam-shortcut.py \
+             "$stage/"
+          chmod +x "$stage/vr-lobby-update" "$stage/vr-lobby-daemon" "$stage/vr-lobby-xr" \
+                   "$stage/vr-lobby-moonlight" "$stage/vr-lobby.sh" \
+                   "$stage/vr-lobby-daemon-run.sh" "$stage/register-steam-shortcut.py"
+          mkdir -p dist
+          archive="vr-lobby-frame-aarch64-unknown-linux-gnu.tar.gz"
+          tar -C "$stage" -czf "dist/${archive}" \
+            vr-lobby-update vr-lobby-daemon vr-lobby-xr vr-lobby-moonlight \
+            vr-lobby.sh vr-lobby-daemon-run.sh register-steam-shortcut.py
+          (cd dist && sha256sum "$archive" > SHA256SUMS)
+          cat dist/SHA256SUMS
+
+      - name: Sign SHA256SUMS (when release signing key is configured)
+        env:
+          VR_LOBBY_RELEASE_SIGNING_KEY: ${{ secrets.VR_LOBBY_RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${VR_LOBBY_RELEASE_SIGNING_KEY}" ]]; then
+            echo "VR_LOBBY_RELEASE_SIGNING_KEY is not set; skipping SHA256SUMS.sig"
+            exit 0
+          fi
+          command -v openssl >/dev/null 2>&1 || {
+            echo "openssl is required to sign dist/SHA256SUMS" >&2
+            exit 1
+          }
+          umask 077
+          key_file="$(mktemp)"
+          sig_file="$(mktemp)"
+          trap 'rm -f "$key_file" "$sig_file"' EXIT
+          printf '%s\n' "$VR_LOBBY_RELEASE_SIGNING_KEY" > "$key_file"
+          openssl pkeyutl -sign -rawin -inkey "$key_file" -in dist/SHA256SUMS -out "$sig_file"
+          base64 -w 0 "$sig_file" > dist/SHA256SUMS.sig
+          printf '\n' >> dist/SHA256SUMS.sig
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          assets=(
+            "dist/vr-lobby-frame-aarch64-unknown-linux-gnu.tar.gz"
+            "dist/SHA256SUMS"
+          )
+          if [[ -f "dist/SHA256SUMS.sig" ]]; then
+            assets+=("dist/SHA256SUMS.sig")
+          fi
+          gh release create "$GITHUB_REF_NAME" \
+            "${assets[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Steam Frame client ${FRAME_VERSION}" \
+            --generate-notes

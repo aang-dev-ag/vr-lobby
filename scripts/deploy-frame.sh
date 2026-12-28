@@ -22,7 +22,7 @@ if [[ "${DO_BUILD}" -eq 1 ]]; then
   "${REPO_ROOT}/scripts/build-frame.sh" build
 fi
 
-for bin in vr-lobby-daemon vr-lobby-xr iris_decode_smoke steam_ui_smoke; do
+for bin in vr-lobby-update vr-lobby-daemon vr-lobby-xr iris_decode_smoke steam_ui_smoke; do
   if [[ ! -f "${REPO_ROOT}/frame/dist/${bin}" ]]; then
     echo "Missing ${REPO_ROOT}/frame/dist/${bin} (run ./scripts/build-frame.sh build or pass --build)" >&2
     exit 1
@@ -84,6 +84,7 @@ echo "prepared"
 echo "== Copying binaries, launcher scripts, service, artwork, and desktop entry via rex cp"
 REMOTE_HOME="/home/steamos"
 rex -S "${REX_HOST}" cp \
+  "${REPO_ROOT}/frame/dist/vr-lobby-update" \
   "${REPO_ROOT}/frame/dist/vr-lobby-daemon" \
   "${REPO_ROOT}/frame/dist/vr-lobby-xr" \
   "${REPO_ROOT}/frame/dist/iris_decode_smoke" \
@@ -120,6 +121,7 @@ echo "== Finalizing permissions, systemd unit, and Steam shortcut on ${REX_HOST}
 rex_run_capture '
 set -euo pipefail
 chmod +x \
+  "$HOME/Applications/vr-lobby/bin/vr-lobby-update" \
   "$HOME/Applications/vr-lobby/bin/vr-lobby-daemon" \
   "$HOME/Applications/vr-lobby/bin/vr-lobby-xr" \
   "$HOME/Applications/vr-lobby/bin/iris_decode_smoke" \

@@ -36,7 +36,7 @@ case "${CMD}" in
     shift || true
     run_in_container cargo build --release --workspace "$@"
     mkdir -p "${REPO_ROOT}/frame/dist"
-    for bin in vr-lobby-daemon vr-lobby-xr iris_decode_smoke steam_ui_smoke; do
+    for bin in vr-lobby-update vr-lobby-daemon vr-lobby-xr iris_decode_smoke steam_ui_smoke; do
       src="${REPO_ROOT}/frame/target/release/${bin}"
       if [[ -f "${src}" ]]; then
         cp "${src}" "${REPO_ROOT}/frame/dist/${bin}"

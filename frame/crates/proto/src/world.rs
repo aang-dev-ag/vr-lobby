@@ -42,6 +42,7 @@ pub const WORLD_MAX_GRAVITY: f64 = 100.0;
 pub const WORLD_MAX_PARAMS: usize = 16;
 pub const WORLD_MAX_PARAM_CHARS: usize = 200;
 pub const WORLD_MAX_ENGINES: usize = 32;
+pub const WORLD_SCRIPT_MAX_PARTS: usize = 64;
 pub const WORLD_MIN_MODEL_SCALE: f64 = 0.0001;
 pub const WORLD_MAX_MODEL_SCALE: f64 = 1000.0;
 pub const WORLD_MIN_REF_DISTANCE_M: f64 = 0.1;
@@ -393,6 +394,19 @@ pub enum WorldMessage {
     },
     WorldAssetNone {
         hash: String,
+    },
+    WorldScript {
+        name: String,
+        load: u32,
+        part: u8,
+        parts: u8,
+        text: String,
+    },
+    WorldScriptEnd {
+        name: String,
+    },
+    WorldTalk {
+        on: bool,
     },
 }
 
@@ -1174,6 +1188,151 @@ pub fn serialize_world_message(msg: &WorldMessage) -> Result<String> {
     Ok(json)
 }
 
+fn parse_json_hex4(bytes: &[u8]) -> Option<u16> {
+    if bytes.len() < 4 || !bytes[..4].iter().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let s = std::str::from_utf8(&bytes[..4]).ok()?;
+    u16::from_str_radix(s, 16).ok()
+}
+
+/// Reversibly escapes lone UTF-16 surrogate escapes (`\uD800`..=`\uDFFF`) and literal `U+E000`
+/// inside JSON string literals so `serde_json` can decode `world_script` parts sliced mid-pair by
+/// a UTF-16 peer. Valid surrogate pairs (`\uD800..DBFF\uDC00..DFFF`) and escaped backslashes
+/// (`\\ud83d`) are preserved intact.
+fn escape_lone_surrogates_in_json(raw: &str) -> String {
+    use std::fmt::Write as _;
+
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0;
+    let mut in_string = false;
+
+    while i < bytes.len() {
+        if !in_string {
+            let ch = raw[i..].chars().next().unwrap();
+            out.push(ch);
+            if ch == '"' {
+                in_string = true;
+            }
+            i += ch.len_utf8();
+            continue;
+        }
+        match bytes[i] {
+            b'"' => {
+                out.push('"');
+                in_string = false;
+                i += 1;
+            }
+            b'\\' => {
+                if i + 1 >= bytes.len() {
+                    out.push('\\');
+                    i += 1;
+                    continue;
+                }
+                match bytes[i + 1] {
+                    b'\\' => {
+                        // Consuming backslash pairs keeps the next byte at an even backslash count.
+                        out.push_str("\\\\");
+                        i += 2;
+                    }
+                    b'u' => {
+                        if let Some(code) = parse_json_hex4(&bytes[i + 2..]) {
+                            if code == 0xE000 {
+                                out.push_str("\\uE000E");
+                                i += 6;
+                            } else if (0xD800..=0xDBFF).contains(&code) {
+                                let has_low = bytes.len() >= i + 12
+                                    && bytes[i + 6] == b'\\'
+                                    && bytes[i + 7] == b'u'
+                                    && parse_json_hex4(&bytes[i + 8..])
+                                        .is_some_and(|lo| (0xDC00..=0xDFFF).contains(&lo));
+                                if has_low {
+                                    out.push_str(&raw[i..i + 12]);
+                                    i += 12;
+                                } else {
+                                    let _ = write!(out, "\\uE000{code:04x}");
+                                    i += 6;
+                                }
+                            } else if (0xDC00..=0xDFFF).contains(&code) {
+                                let _ = write!(out, "\\uE000{code:04x}");
+                                i += 6;
+                            } else {
+                                out.push_str(&raw[i..i + 6]);
+                                i += 6;
+                            }
+                        } else {
+                            out.push_str("\\u");
+                            i += 2;
+                        }
+                    }
+                    _ => {
+                        out.push('\\');
+                        let ch = raw[i + 1..].chars().next().unwrap();
+                        out.push(ch);
+                        i += 1 + ch.len_utf8();
+                    }
+                }
+            }
+            _ => {
+                let ch = raw[i..].chars().next().unwrap();
+                if ch == '\u{E000}' {
+                    out.push_str("\\uE000E");
+                } else {
+                    out.push(ch);
+                }
+                i += ch.len_utf8();
+            }
+        }
+    }
+    out
+}
+
+/// Joins `world_script` part `text` values decoded by [`parse_world_message`], reversing the
+/// private `U+E000` escape back into UTF-16 code units so surrogate pairs split across part
+/// boundaries rejoin losslessly into UTF-8.
+pub fn join_world_script_parts(parts: &[String]) -> Result<String> {
+    let mut units: Vec<u16> = Vec::new();
+    let mut chars = parts.iter().flat_map(|p| p.chars());
+    while let Some(ch) = chars.next() {
+        if ch == '\u{E000}' {
+            let first = chars
+                .next()
+                .context("truncated surrogate escape in world_script")?;
+            if first == 'E' {
+                units.push(0xE000);
+            } else {
+                let hex = [
+                    first,
+                    chars
+                        .next()
+                        .context("truncated surrogate escape in world_script")?,
+                    chars
+                        .next()
+                        .context("truncated surrogate escape in world_script")?,
+                    chars
+                        .next()
+                        .context("truncated surrogate escape in world_script")?,
+                ];
+                if !hex.iter().all(|c| c.is_ascii_hexdigit()) {
+                    bail!("invalid surrogate escape in world_script");
+                }
+                let s: String = hex.into_iter().collect();
+                let unit = u16::from_str_radix(&s, 16)
+                    .context("invalid surrogate code unit in world_script")?;
+                if !(0xD800..=0xDFFF).contains(&unit) {
+                    bail!("surrogate escape out of range in world_script: 0x{unit:04x}");
+                }
+                units.push(unit);
+            }
+        } else {
+            let mut buf = [0u16; 2];
+            units.extend_from_slice(ch.encode_utf16(&mut buf));
+        }
+    }
+    String::from_utf16(&units).context("invalid UTF-16 sequence in joined world_script")
+}
+
 /// Validates a JSON message received on the `"world"` DataChannel per `protocol/world.md` §1.
 /// Top-level unknown fields next to `"type"` are ignored; nested unknown fields are rejected.
 pub fn parse_world_message(raw: &str) -> Result<ParsedWorldMessage> {
@@ -1183,12 +1342,27 @@ pub fn parse_world_message(raw: &str) -> Result<ParsedWorldMessage> {
             raw.len()
         );
     }
-    let val: Value = serde_json::from_str(raw).context("parsing world JSON")?;
+    let (val, used_surrogate_escape): (Value, bool) = match serde_json::from_str(raw) {
+        Ok(v) => (v, false),
+        Err(orig_err) => {
+            let escaped = escape_lone_surrogates_in_json(raw);
+            match (escaped != raw)
+                .then(|| serde_json::from_str(&escaped).ok())
+                .flatten()
+            {
+                Some(v) => (v, true),
+                None => return Err(orig_err).context("parsing world JSON"),
+            }
+        }
+    };
     let obj = as_obj(&val, "message")?;
     let msg_type = obj
         .get("type")
         .and_then(|v| v.as_str())
         .context("message.type: must be a string")?;
+    if used_surrogate_escape && msg_type != "world_script" {
+        bail!("parsing world JSON: lone UTF-16 surrogate escape outside world_script");
+    }
 
     let msg = match msg_type {
         "world_hello" => {
@@ -1266,6 +1440,42 @@ pub fn parse_world_message(raw: &str) -> Result<ParsedWorldMessage> {
         },
         "world_asset_none" => WorldMessage::WorldAssetNone {
             hash: parse_asset(obj.get("hash").context("hash: required")?, "hash")?,
+        },
+        "world_script" => {
+            let parts = parse_integer(
+                obj.get("parts").context("parts: required")?,
+                "parts",
+                1,
+                WORLD_SCRIPT_MAX_PARTS as u64,
+            )? as u8;
+            let part = parse_integer(
+                obj.get("part").context("part: required")?,
+                "part",
+                0,
+                (parts - 1) as u64,
+            )? as u8;
+            let raw_text = obj
+                .get("text")
+                .and_then(|x| x.as_str())
+                .context("text: must be a string")?;
+            let text = if used_surrogate_escape {
+                raw_text.to_string()
+            } else {
+                raw_text.replace('\u{E000}', "\u{E000}E")
+            };
+            WorldMessage::WorldScript {
+                name: parse_id(obj.get("name").context("name: required")?, "name")?,
+                load: parse_rev(obj.get("load").context("load: required")?, "load")?,
+                part,
+                parts,
+                text,
+            }
+        }
+        "world_script_end" => WorldMessage::WorldScriptEnd {
+            name: parse_id(obj.get("name").context("name: required")?, "name")?,
+        },
+        "world_talk" => WorldMessage::WorldTalk {
+            on: parse_bool(obj.get("on").context("on: required")?, "on")?,
         },
         other => {
             return Ok(ParsedWorldMessage::UnknownType {

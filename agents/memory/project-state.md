@@ -115,3 +115,26 @@
 - Web changes made after commit `8e27342` have not been re-checked on a real headset. NOTES.md says so
   per entry; keep that up.
 - Pushing to `main` deploys `web/` to GitHub Pages at once.
+
+- **Steam Frame self-update (`vr-lobby-update`, 2026-12-27):** `frame/crates/update` wraps
+  `self_update` 1.4 for GitHub releases tagged `frame-v<semver>`
+  (`vr-lobby-frame-aarch64-unknown-linux-gnu.tar.gz`, `SHA256SUMS`, optional `SHA256SUMS.sig`),
+  enforces `https://` + GitHub host allowlist (`http://` loopback-only for `--api-base-url`),
+  rejects symlinks/special files via `symlink_metadata`, verifies SHA-256 and strict Ed25519
+  signatures when `VR_LOBBY_RELEASE_PUBKEY`/`--public-key` is set (never executes unsigned staged
+  binaries unless `--allow-unsigned-exec`), installs atomically via `MoveAll`, and restarts an
+  active daemon. Release workflow `.github/workflows/release-frame.yml` builds on
+  `ubuntu-24.04-arm` and optionally signs with `secrets.VR_LOBBY_RELEASE_SIGNING_KEY`; first tag
+  must be > `0.1.0`. Verified in the ARM64 container with `16/16` tests, `clippy -D warnings`,
+  and `--locked` release build (`GLIBC_2.39`) on 2026-12-27; **not yet released or run on the
+  Frame**.
+- **Steam Frame Wave 2 parity & wire interop (2026-12-27):** `frame/` now integrates `ui`,
+  `world` (with `2b24b7a` dynamic-body prediction), `assets` (P2P chunks, PBR GLBs, 16-source
+  OpenAL Soft pool + OGG Opus fallback), `games` (SteamOS fail-closed `GameDesk`/launcher),
+  `rules` (QuickJS sandbox, `3d210db` shared rule scripts, `AgentLink` client), `ShareGovernor`,
+  Cloudflare TURN (`rustls-tls`), privacy-safe `SceneCapture` (blank panels, no inline
+  `VideoQuadInput`), and `2dd5253`/`e90095b`/`caefc1d` (`AgentTalk` keeps voice live, two-note
+  chime, `world_talk` spatial peer earcon). Container-verified (`215/215` tests, `clippy -D warnings`,
+  `--locked` release build, `GLIBC <= 2.39`, zero `libssl.so`); **not yet verified on a real
+  Steam Frame**. Wave 3 / P7 (`347bab0`..`524c36e`: ACP-hosted agent UI panel, two-drawer Wrist
+  Menu + saved games, multi-agent chat) is not yet ported (see `docs/FRAME-PARITY-PLAN.md`).

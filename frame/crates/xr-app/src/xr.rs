@@ -38,9 +38,15 @@ pub struct InputFrame {
     pub right_hand: Option<HandPose>,
     pub eye_gaze_deg: Option<[f32; 2]>,
     pub cycle_backdrop_edge: bool,
-    pub toggle_layout_edge: bool,
-    pub toggle_mute_edge: bool,
     pub toggle_share_edge: bool,
+    pub left_trigger: f32,
+    pub right_trigger: f32,
+    pub left_squeeze: f32,
+    pub right_squeeze: f32,
+    pub left_talk_pressed: Option<bool>,
+    pub right_talk_pressed: Option<bool>,
+    pub left_is_hand_only: bool,
+    pub right_is_hand_only: bool,
 }
 
 #[allow(dead_code)]
@@ -80,9 +86,13 @@ pub struct XrContext {
     act_right_stick: xr::Action<xr::Vector2f>,
     act_left_stick_click: xr::Action<bool>,
     act_right_stick_click: xr::Action<bool>,
+    act_left_trigger: xr::Action<f32>,
+    act_right_trigger: xr::Action<f32>,
+    act_left_squeeze: xr::Action<f32>,
+    act_right_squeeze: xr::Action<f32>,
+    act_left_talk: xr::Action<bool>,
+    act_right_talk: xr::Action<bool>,
     act_backdrop_next: xr::Action<bool>,
-    act_layout_toggle: xr::Action<bool>,
-    act_mute_toggle: xr::Action<bool>,
     act_share_toggle: xr::Action<bool>,
     act_eye_gaze: Option<xr::Action<xr::Posef>>,
 
@@ -96,8 +106,6 @@ pub struct XrContext {
     hand_right: Option<xr::HandTracker>,
 
     prev_backdrop_btn: bool,
-    prev_layout_btn: bool,
-    prev_mute_btn: bool,
     prev_share_btn: bool,
     pub session_running: bool,
 }
@@ -464,12 +472,20 @@ impl XrContext {
             action_set.create_action::<bool>("left_stick_click", "Left Stick Click", &[])?;
         let act_right_stick_click =
             action_set.create_action::<bool>("right_stick_click", "Right Stick Click", &[])?;
+        let act_left_trigger =
+            action_set.create_action::<f32>("left_trigger", "Left Trigger", &[])?;
+        let act_right_trigger =
+            action_set.create_action::<f32>("right_trigger", "Right Trigger", &[])?;
+        let act_left_squeeze =
+            action_set.create_action::<f32>("left_squeeze", "Left Squeeze", &[])?;
+        let act_right_squeeze =
+            action_set.create_action::<f32>("right_squeeze", "Right Squeeze", &[])?;
+        let act_left_talk =
+            action_set.create_action::<bool>("left_talk", "Left Push To Talk (X)", &[])?;
+        let act_right_talk =
+            action_set.create_action::<bool>("right_talk", "Right Push To Talk (A)", &[])?;
         let act_backdrop_next =
             action_set.create_action::<bool>("backdrop_next", "Next Backdrop", &[])?;
-        let act_layout_toggle =
-            action_set.create_action::<bool>("layout_toggle", "Toggle Layout", &[])?;
-        let act_mute_toggle =
-            action_set.create_action::<bool>("mute_toggle", "Toggle Mute", &[])?;
         let act_share_toggle =
             action_set.create_action::<bool>("share_toggle", "Toggle Steam UI Share", &[])?;
         let act_eye_gaze = if caps.eye_gaze {
@@ -489,7 +505,7 @@ impl XrContext {
             }
         };
 
-        let build_std = |prefix_a: &str, prefix_b: &str| -> Result<Vec<xr::Binding<'_>>> {
+        let build_std = || -> Result<Vec<xr::Binding<'_>>> {
             Ok(vec![
                 xr::Binding::new(&act_left_grip, p("/user/hand/left/input/grip/pose")?),
                 xr::Binding::new(&act_right_grip, p("/user/hand/right/input/grip/pose")?),
@@ -505,17 +521,20 @@ impl XrContext {
                     &act_right_stick_click,
                     p("/user/hand/right/input/thumbstick/click")?,
                 ),
-                xr::Binding::new(&act_backdrop_next, p(prefix_a)?),
-                xr::Binding::new(&act_layout_toggle, p(prefix_b)?),
-                xr::Binding::new(&act_mute_toggle, p("/user/hand/left/input/x/click")?),
+                xr::Binding::new(&act_left_trigger, p("/user/hand/left/input/trigger/value")?),
+                xr::Binding::new(&act_right_trigger, p("/user/hand/right/input/trigger/value")?),
+                xr::Binding::new(&act_left_squeeze, p("/user/hand/left/input/squeeze/value")?),
+                xr::Binding::new(&act_right_squeeze, p("/user/hand/right/input/squeeze/value")?),
+                // X / A are dedicated to agent push-to-talk (matching web/src/xr/talkButton.ts);
+                // mute and layout toggles live in the Wrist Menu / Lobby Drawer.
+                xr::Binding::new(&act_left_talk, p("/user/hand/left/input/x/click")?),
+                xr::Binding::new(&act_right_talk, p("/user/hand/right/input/a/click")?),
+                xr::Binding::new(&act_backdrop_next, p("/user/hand/right/input/b/click")?),
                 xr::Binding::new(&act_share_toggle, p("/user/hand/left/input/y/click")?),
             ])
         };
 
-        if let Ok(b) = build_std(
-            "/user/hand/right/input/b/click",
-            "/user/hand/right/input/a/click",
-        ) {
+        if let Ok(b) = build_std() {
             suggest_profile("/interaction_profiles/valve/frame_controller", b.clone());
             suggest_profile("/interaction_profiles/oculus/touch_controller", b);
         }
@@ -595,9 +614,13 @@ impl XrContext {
             act_right_stick,
             act_left_stick_click,
             act_right_stick_click,
+            act_left_trigger,
+            act_right_trigger,
+            act_left_squeeze,
+            act_right_squeeze,
+            act_left_talk,
+            act_right_talk,
             act_backdrop_next,
-            act_layout_toggle,
-            act_mute_toggle,
             act_share_toggle,
             act_eye_gaze,
             space_left_grip,
@@ -608,8 +631,6 @@ impl XrContext {
             hand_left,
             hand_right,
             prev_backdrop_btn: false,
-            prev_layout_btn: false,
-            prev_mute_btn: false,
             prev_share_btn: false,
             session_running: false,
         })
@@ -688,26 +709,31 @@ impl XrContext {
         out.cycle_backdrop_edge = b_btn && !self.prev_backdrop_btn;
         self.prev_backdrop_btn = b_btn;
 
-        let l_btn = self
-            .act_layout_toggle
-            .state(&self.session, xr::Path::NULL)
-            .is_ok_and(|s| s.current_state);
-        out.toggle_layout_edge = l_btn && !self.prev_layout_btn;
-        self.prev_layout_btn = l_btn;
-
-        let m_btn = self
-            .act_mute_toggle
-            .state(&self.session, xr::Path::NULL)
-            .is_ok_and(|s| s.current_state);
-        out.toggle_mute_edge = m_btn && !self.prev_mute_btn;
-        self.prev_mute_btn = m_btn;
-
         let s_btn = self
             .act_share_toggle
             .state(&self.session, xr::Path::NULL)
             .is_ok_and(|s| s.current_state);
         out.toggle_share_edge = s_btn && !self.prev_share_btn;
         self.prev_share_btn = s_btn;
+
+        let lt_state = self.act_left_trigger.state(&self.session, xr::Path::NULL).ok();
+        let rt_state = self.act_right_trigger.state(&self.session, xr::Path::NULL).ok();
+        let ls_state = self.act_left_squeeze.state(&self.session, xr::Path::NULL).ok();
+        let rs_state = self.act_right_squeeze.state(&self.session, xr::Path::NULL).ok();
+        let lk_state = self.act_left_talk.state(&self.session, xr::Path::NULL).ok();
+        let rk_state = self.act_right_talk.state(&self.session, xr::Path::NULL).ok();
+
+        out.left_trigger = lt_state.as_ref().filter(|s| s.is_active).map_or(0.0, |s| s.current_state);
+        out.right_trigger = rt_state.as_ref().filter(|s| s.is_active).map_or(0.0, |s| s.current_state);
+        out.left_squeeze = ls_state.as_ref().filter(|s| s.is_active).map_or(0.0, |s| s.current_state);
+        out.right_squeeze = rs_state.as_ref().filter(|s| s.is_active).map_or(0.0, |s| s.current_state);
+
+        let left_ctrl_active = lt_state.as_ref().is_some_and(|s| s.is_active)
+            || ls_state.as_ref().is_some_and(|s| s.is_active)
+            || lk_state.as_ref().is_some_and(|s| s.is_active);
+        let right_ctrl_active = rt_state.as_ref().is_some_and(|s| s.is_active)
+            || rs_state.as_ref().is_some_and(|s| s.is_active)
+            || rk_state.as_ref().is_some_and(|s| s.is_active);
 
         for (space, slot) in [
             (&self.space_left_aim, &mut out.left_aim),
@@ -724,7 +750,8 @@ impl XrContext {
         }
 
         // Hands: prefer XR_EXT_hand_tracking 26-joint skeleton; fallback to controller grip pose.
-        for (side, tracker, grip_space, slot) in [
+        let mut got_joints = [false; 2];
+        for (idx, (side, tracker, grip_space, slot)) in [
             (
                 Handedness::Left,
                 &self.hand_left,
@@ -737,7 +764,10 @@ impl XrContext {
                 &self.space_right_grip,
                 &mut out.right_hand,
             ),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let _ = side;
             let mut got = false;
             if let Some(ht) = tracker {
@@ -752,6 +782,7 @@ impl XrContext {
                         [wq.x, wq.y, wq.z, wq.w],
                     ));
                     got = true;
+                    got_joints[idx] = true;
                 }
             }
             if !got {
@@ -770,6 +801,19 @@ impl XrContext {
                 }
             }
         }
+
+        out.left_is_hand_only = got_joints[0] && !left_ctrl_active;
+        out.right_is_hand_only = got_joints[1] && !right_ctrl_active;
+        out.left_talk_pressed = if out.left_is_hand_only {
+            None
+        } else {
+            lk_state.as_ref().filter(|s| s.is_active).map(|s| s.current_state)
+        };
+        out.right_talk_pressed = if out.right_is_hand_only {
+            None
+        } else {
+            rk_state.as_ref().filter(|s| s.is_active).map(|s| s.current_state)
+        };
 
         // Eye gaze relative to view space.
         if let Some(ref space) = self.space_eye_gaze {

@@ -63,6 +63,19 @@ pnpm preview
 - **Games with their own voice chat (experimental, Windows helper version 6):** when a game on your PC opens the microphone, the lobby's voice chat pauses by itself — your friend stops hearing you through the lobby and you stop hearing them — and comes back when you close that game. It stays paused while the game runs, even between matches or with push-to-talk. A mic you had muted yourself stays muted afterwards. **Resume Voice** (where **Mute Mic** normally is) brings it back early, for that run of the game. Your friend sees that you are paused, and the game's name only if you approved it for the shelf. It works for Steam games and programs you added to the shelf, however they were started, while the page is connected to the helper (game shelf on, or a screen shared). [How it decides](tools/desktop-agent/README.md#games-with-their-own-voice-chat).
 - **Live updates:** every build publishes `version.json`. Open pages poll it every 30 s and swap a newer build in by themselves, keeping the WebRTC connection and VR session. The new code loads in the background (Three.js is a separate file, reused if unchanged) and goes in once the player has been idle for a moment: never while a button, key or cartridge is held, during typing, a launch countdown, or while connecting. `?autoupdate=0` pins the page to the build it opened with.
 
+## Updating the Steam Frame client
+
+The native Frame install includes `~/Applications/vr-lobby/bin/vr-lobby-update`, built with [`self_update`](https://github.com/jaemk/self_update). It checks GitHub Releases tagged `frame-v<semver>` for assets `vr-lobby-frame-aarch64-unknown-linux-gnu.tar.gz` and `SHA256SUMS`:
+
+```sh
+~/Applications/vr-lobby/bin/vr-lobby-update check     # show latest available release
+~/Applications/vr-lobby/bin/vr-lobby-update install   # verify, install all files atomically, restart daemon
+```
+
+`install` enforces `https://` and a GitHub host allowlist (`http://` is allowed only on loopback for `--api-base-url` tests), selects only the exact archive asset name, rejects symlinks and special files in the extracted archive (without following symlinks when checking or running `chmod +x`), and requires a release digest or `SHA256SUMS` entry. When compiled with `VR_LOBBY_RELEASE_PUBKEY` (or passed `--public-key`), it fails closed unless `SHA256SUMS.sig` passes strict Ed25519 verification before trusting `SHA256SUMS`; unsigned releases never execute the staged `vr-lobby-update --version` binary unless `--allow-unsigned-exec` is passed. It then swaps `bin/{vr-lobby-update,vr-lobby-daemon,vr-lobby-xr,vr-lobby-moonlight}` and the launcher scripts in one `MoveAll` transaction (rollback on failure). It restarts an active `vr-lobby-daemon.service`; `vr-lobby-xr` picks up the new build on its next launch. Release builds inject their version from the tag via `VR_LOBBY_FRAME_VERSION`; local builds report `0.1.0`, so the first published tag should be higher (for example `frame-v0.2.0`).
+
+Pushing a `frame-v*` tag runs [`.github/workflows/release-frame.yml`](.github/workflows/release-frame.yml), which builds the ARM64 workspace and Moonlight sidecar on `ubuntu-24.04-arm`, optionally signs `SHA256SUMS` into `SHA256SUMS.sig` when `secrets.VR_LOBBY_RELEASE_SIGNING_KEY` is configured (passing `vars.VR_LOBBY_RELEASE_PUBKEY` into the build), and publishes the GitHub Release. `scripts/build-frame.sh` and `scripts/deploy-frame.sh` also build and copy `vr-lobby-update`.
+
 ## Deploy (GitHub Pages)
 
 [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) publishes `web/dist/` to GitHub Pages on every push to `main` (or manually via **Actions → Deploy static site to GitHub Pages → Run workflow**). It restores the gitignored, pinned `tailcat-rs` WASM bundle (`web/public/tailcat/{tailcat.js,main.wasm,main.wasm.gz}`) from the Actions cache, rebuilding it only when `scripts/build-tailcat-wasm.sh` changes or the cache has expired, then runs tests, typecheck, and the Vite build before uploading the static site.
@@ -88,6 +101,7 @@ One-time repository setup: **Settings → Pages → Build and deployment → Sou
 | [docs/WORLD-PHYSICS.md](docs/WORLD-PHYSICS.md) | The physics engines, live engine swap, motion by a script, and how to add an engine |
 | [protocol/world.md](protocol/world.md) | Wire spec of the `world`, `world-state` and `world-assets` data channels |
 | `frame/` | Native Steam Frame Rust workspace (`Dockerfile.dev` `ubuntu:24.04` ARM64, `crates/capture` M0.5 smoke test) |
+| `frame/crates/update/` | `vr-lobby-update` self-updater using `self_update` (GitHub `frame-v*` releases, `SHA256SUMS`, atomic multi-file install) |
 | [docs/probes/2026-12-26-m05-steam-ui-capture.md](docs/probes/2026-12-26-m05-steam-ui-capture.md) | M0.5 live awake Steam UI capture & `iris` H.264 verification (`DRI3` UBWC winner vs. `AcquireOverlayView` err 23) |
 | [docs/probes/2026-12-26-steam-frame-probes.md](docs/probes/2026-12-26-steam-frame-probes.md) | Live read-only Steam Frame hardware probes (`SteamOS 0.5.12`, `IVROverlayView`, `DRI3` UBWC, `iris` V4L2, PipeWire AEC, Vulkan/OpenXR) |
 | [docs/research/README.md](docs/research/README.md) | Research index, cross-report reconciliations, and probe status summary |

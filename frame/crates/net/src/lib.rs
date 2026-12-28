@@ -1,6 +1,7 @@
 pub mod signaling;
 pub mod store;
 pub mod stun;
+pub mod turn;
 pub mod webrtc;
 
 pub use signaling::{
@@ -12,4 +13,9 @@ pub use store::{
     next_dial_retry_delay_ms, parse_invite, read_stored_lobby, role_for_invite,
     write_stored_lobby, Role, StoredLobby,
 };
-pub use webrtc::{WebRtcConfig, WebRtcEvent, WebRtcHandle};
+pub use turn::{
+    default_turn_config_path, load_turn_config, mint_cloudflare_turn_credentials,
+    parse_cloudflare_turn_response, parse_turn_config_str, CloudflareTurnConfig,
+    DEFAULT_TURN_TTL_SECS,
+};
+pub use webrtc::{WebRtcConfig, WebRtcEvent, WebRtcHandle, WORLD_ASSETS_LOW_WATER_BYTES};

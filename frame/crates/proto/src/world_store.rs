@@ -183,6 +183,139 @@ impl WorldStore {
         self.by_id.get(id)
     }
 
+    pub fn get_by_nid(&self, nid: u16) -> Option<&WorldEntity> {
+        self.by_nid.get(&nid).and_then(|id| self.by_id.get(id))
+    }
+
+    pub fn engines(&self) -> &[String] {
+        &self.engines
+    }
+
+    pub fn set_engines(&mut self, engines: Vec<String>) -> Option<WorldMessage> {
+        self.engines = engines.clone();
+        self.link
+            .synced
+            .then_some(WorldMessage::WorldEngines { engines })
+    }
+
+    pub fn set_pose_local(&mut self, id: &str, pos: [f32; 3], rot: [f32; 4]) {
+        if let Some(entity) = self.by_id.get_mut(id) {
+            entity.pos = pos;
+            entity.rot = rot;
+        }
+    }
+
+    pub fn emit_local(&mut self, event: WorldEvent, forward: bool) -> Option<WorldMessage> {
+        if event.name == "rules" {
+            if let Some(ref data) = event.data {
+                if data.len() == 2 {
+                    if let (Some(WorldScalar::String(name)), Some(WorldScalar::Bool(on))) =
+                        (data.get("name"), data.get("on"))
+                    {
+                        if is_valid_world_id(name) {
+                            if *on {
+                                if self.active_rules.len() < 8 || self.active_rules.contains(name) {
+                                    self.active_rules.insert(name.clone());
+                                }
+                            } else {
+                                self.active_rules.remove(name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        (forward && self.link.synced).then_some(WorldMessage::WorldEvent { event })
+    }
+
+    /// Mirrors an already-applied outbound message from `vr-lobby-xr`'s authoritative `WorldStore`
+    /// into `vr-lobby-daemon`'s shadow store so reconnect snapshots stay accurate.
+    pub fn apply_local_outbound(&mut self, msg: &WorldMessage) {
+        match msg {
+            WorldMessage::WorldEngines { engines } => {
+                self.engines = engines.clone();
+            }
+            WorldMessage::WorldReset { rev } => {
+                self.clock = self.clock.max(*rev);
+                let stamp = Stamp {
+                    rev: *rev,
+                    peer: self.local_peer_id,
+                };
+                self.drop_all();
+                self.set_clear_stamp(stamp);
+            }
+            WorldMessage::WorldSpawn { rev, entity } => {
+                self.clock = self.clock.max(*rev);
+                let stamp = Stamp {
+                    rev: *rev,
+                    peer: entity.creator,
+                };
+                self.put_entity(
+                    entity.clone(),
+                    EntityStamps {
+                        spawn: stamp,
+                        keys: BTreeMap::new(),
+                    },
+                );
+            }
+            WorldMessage::WorldUpdate {
+                rev,
+                id,
+                nid,
+                patch,
+            } => {
+                self.clock = self.clock.max(*rev);
+                if self.by_id.get(id).is_some_and(|e| e.nid == *nid) {
+                    if let Some(entity) = self.by_id.get_mut(id) {
+                        apply_world_patch(entity, patch);
+                    }
+                    self.set_key_stamps(
+                        id,
+                        patch,
+                        Stamp {
+                            rev: *rev,
+                            peer: self.local_peer_id,
+                        },
+                    );
+                }
+            }
+            WorldMessage::WorldRemove { rev, id } => {
+                self.clock = self.clock.max(*rev);
+                self.drop_entity(id);
+                self.bury(
+                    id,
+                    Stamp {
+                        rev: *rev,
+                        peer: self.local_peer_id,
+                    },
+                );
+            }
+            WorldMessage::WorldPhysics { rev, physics } => {
+                self.clock = self.clock.max(*rev);
+                self.physics_stamp = Stamp {
+                    rev: *rev,
+                    peer: self.local_peer_id,
+                };
+                self.physics = physics.clone();
+            }
+            WorldMessage::WorldOwn {
+                id,
+                nid,
+                peer_id,
+                seq,
+            } => {
+                if let Some(entity) = self.by_id.get_mut(id).filter(|e| e.nid == *nid) {
+                    entity.owner = *peer_id;
+                    self.own_seqs.insert(id.clone(), *seq);
+                }
+            }
+            WorldMessage::WorldEvent { event } => {
+                let _ = self.emit_local(event.clone(), false);
+            }
+            _ => {}
+        }
+    }
+
     pub fn peer_engines(&self) -> Option<&[String]> {
         self.link.peer.as_ref().map(|h| h.engines.as_slice())
     }
@@ -293,7 +426,10 @@ impl WorldStore {
                 });
                 return;
             }
-            WorldMessage::WorldAssetNone { .. } => {
+            WorldMessage::WorldAssetNone { .. }
+            | WorldMessage::WorldScript { .. }
+            | WorldMessage::WorldScriptEnd { .. }
+            | WorldMessage::WorldTalk { .. } => {
                 return;
             }
             _ => {}
