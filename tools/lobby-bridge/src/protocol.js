@@ -91,7 +91,9 @@
  * @typedef {{ event: 'agent_change', change: import('./ui/changes.js').Change | null }} AgentChangeEvent
  * @typedef {{ event: 'ui' } & (import('./ui/index.js').UiFullFrame | import('./ui/index.js').UiStateFrame)} UiEvent
  *   Without `panel` the state alone changed.
- * @typedef {{ event: 'sessions', sessions: import('./acp/host.js').SessionInfo[], current: string | null, can: boolean }} SessionsEvent
+ * @typedef {import('./acp/host.js').SessionInfo & { state?: 'working' | 'asking' | 'starting' | 'ready' | 'error' }} SessionRow
+ *   A conversation of the hosted agent. With `state` it is open, with a process of its own: what that is doing.
+ * @typedef {{ event: 'sessions', sessions: SessionRow[], current: string | null, can: boolean }} SessionsEvent
  *   The agent's conversations in its workspace, after the three above and whenever they may have changed.
  * @typedef {AgentEvent | AgentReplyEvent | AgentChangeEvent | UiEvent | SessionsEvent} HostedEvent
  *

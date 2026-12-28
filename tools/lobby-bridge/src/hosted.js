@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { splitCommandLine } from './acp/argv.js';
-import { createAcpHost } from './acp/host.js';
+import { MAX_SESSIONS_LISTED, createAcpHost } from './acp/host.js';
 import { MCP_SERVER_NAME, mcpServersFor } from './acp/mcpStdio.js';
 import { nameOfCommand } from './acp/naming.js';
 import { createSessionStore } from './acp/sessionStore.js';
@@ -40,6 +40,8 @@ const MAX_STATE_CHARS = 2000;
 const RESTART_WINDOW_MS = 60_000;
 /** So many requests of the player wait for a busy agent; one more is not delivered. */
 const MAX_WAITING = 20;
+/** So many conversations have an agent process of their own at once. One more takes the place of one that is idle. */
+export const MAX_OPEN = 4;
 const IMAGE_TYPES =['image/png', 'image/jpeg', 'image/webp'];
 /**
  * The bridge's own tools that the hosted agent uses without the player being asked: they change the room and the
@@ -65,17 +67,11 @@ The player's first request:`;
  * @param {(line: Omit<ChatMessage, 'id' | 'at_ms'>) => unknown} deps.record  Adds a line to the conversation.
  * @param {(agent: { id: string, name: string }, args: Record<string, unknown>) => Promise<unknown>} deps.say  Shows a caption from an agent and records it.
  * @param {() => void} deps.changed  The agent's entry in the list may have changed.
- * @param {() => void} deps.disconnect  Ends the agent's own MCP sessions.
+ * @param {(slot: string) => void} deps.disconnect  Ends the MCP sessions of one of the agent's processes (`owner`).
  */
 export function createHosted({ options, log, page, record, say, changed, disconnect }) {
   const { workspaceDir, askRoomTools = false, ...hostOptions } = options;
   const dir = resolve(workspaceDir);
-  /** Tells this agent's own MCP sessions from those of others. Another one for every process. */
-  let nonce = '';
-  const renewNonce = () => {
-    nonce = randomBytes(24).toString('base64url');
-  };
-  renewNonce();
   const givenName = clip(cleanLine(options.name ?? '', 60), MAX_AGENT_NAME_CHARS);
   const nameFromCommand = () => {
     try {
@@ -88,99 +84,57 @@ export function createHosted({ options, log, page, record, say, changed, disconn
   const agent = { id: HOSTED_AGENT_ID, name: givenName || nameFromCommand() };
   const ref = () => ({ id: agent.id, name: agent.name });
 
-  /** @type {ReturnType<typeof createAcpHost> | null} */
-  let host = null;
-  /** Why there is no host. @type {HostedAgent['error']} */
-  let failure;
-  /** The agent used `lobby_say` in this turn: its answer needs no caption of its own. */
-  let spoke = false;
   let shotAt = -Infinity;
   let closed = false;
   let port = 0;
-  /** Between one process and the next: to the page the agent is starting. */
-  let between = false;
-  /** A start under way. Resolves with whether the agent is ready; never rejects. @type {Promise<boolean> | null} */
-  let launching = null;
-  let restartFailedAt = -Infinity;
-  /** Restarting failed twice in a short while: only the player's explicit wish starts it again. */
-  let onlyWhenTold = false;
   /** Turns and questions go on counting across processes: the page takes a known question id for answered. */
   const counters = { turn: 0, question: 0, confirm: 0 };
-  const session = createSessionStore({ dir, command: options.command, log });
+  /** Remembers the conversation the player was last in, for the next start of the bridge. */
+  const remembered = createSessionStore({ dir, command: options.command, log });
+  /** Why the workspace cannot be used. @type {HostedAgent['error']} */
+  let failure;
+  /** Agents in the middle of a turn: what they change on the panel is one change, to keep or undo. */
+  let turns = 0;
+  let slotCount = 0;
 
   /**
-   * To the page a start has failed only when it is over (see launch): from then on Restart and requests do something again.
-   * @returns {HostedAgent}
+   * One conversation that is open: an agent process of its own, what waits for it, and what it last said. The player
+   * talks to one of them, the one in `front`; the others go on working, and only their state is shown.
+   * @typedef {object} Slot
+   * @property {string} key
+   * @property {boolean} isNew  It was opened as a new conversation.
+   * @property {boolean} prompted  Something was asked in it since it was opened.
+   * @property {boolean} gone  It was closed: nothing it says counts any more.
+   * @property {boolean} spoke  The agent used `lobby_say` in this turn: its answer needs no caption of its own.
+   * @property {number} usedAt
+   * @property {import('./acp/host.js').Reply | null} lastReply  The whole of its last answer, for a player who comes back to it.
+   * @property {Array<{ send: () => { ok: boolean, code?: string }, settle: (line: Partial<ChatMessage>) => void }>} waiting
+   * @property {ReturnType<typeof createAcpHost> | null} host
+   * @property {string} nonce
+   * @property {boolean} launching
+   * @property {boolean} onlyWhenTold
+   * @property {() => string | null} id  The agent's id of this conversation, as far as it is known.
+   * @property {() => HostedAgent} status
+   * @property {() => boolean} isDown
+   * @property {() => void} giveUp
+   * @property {() => void} drain
+   * @property {(text: string, context?: string) => { ok: boolean, code?: string, message?: string }} prompt
+   * @property {() => ReturnType<typeof createAcpHost>} newHost
+   * @property {() => Promise<void>} tearDown
+   * @property {() => Promise<boolean>} launch
+   * @property {() => Promise<boolean>} restart
+   * @property {(now: string) => string | undefined} look
+   * @property {() => Promise<void>} close
    */
-  const status = () => between || (launching && !closed && host?.status.status === 'error') ? { name: agent.name, status: 'starting' } : host?.status ?? { name: agent.name, status: failure ? 'error' : 'stopped', ...(failure ? { error: failure } : {}) };
-  /** @param {HostedAgent} now */
-  const tellStatus = (now) => {
-    agent.name = clip(now.name, MAX_AGENT_NAME_CHARS); // It may have introduced itself.
-    page.notify({ event: 'agent', agent: now });
-    changed();
-    if (waiting.length) setImmediate(drain); // Not from inside the host's own report of its status.
-  };
+  /** @type {Slot[]} */
+  const slots = [];
+  /** @type {Slot} */
+  let front;
 
-  /**
-   * What the player asked while the agent was busy or starting, oldest first. Each becomes a turn of its own, in
-   * order, as soon as the agent is idle. `settle` tells the conversation what became of it.
-   * @type {Array<{ send: () => { ok: boolean, code?: string }, settle: (line: Partial<ChatMessage>) => void }>}
-   */
-  const waiting = [];
-  /** None of those waiting will be delivered. */
-  const giveUp = () => {
-    for (const { settle } of waiting.splice(0)) settle({ undelivered: true });
-  };
-  /** Gives the agent the oldest waiting request if it is idle; starts it again for it if its process is gone. */
-  const drain = () => {
-    while (waiting.length && !closed) {
-      if (isDown()) {
-        if (onlyWhenTold) giveUp();
-        else void restart().then((ok) => (ok ? drain() : giveUp()));
-        return;
-      }
-      if (status().status !== 'idle') return;
-      const next = waiting[0];
-      const sent = next.send();
-      if (!sent.ok && sent.code === 'busy') return; // A button of the panel was first.
-      waiting.shift();
-      next.settle(sent.ok ? { taken_by: ref() } : { undelivered: true });
-      if (sent.ok) return;
-    }
-  };
-
-  /** Starts a turn, and records what was asked if it did. @param {string} text @param {string} [context] */
-  const prompt = (text, context) =>
-    host ? host.prompt(context ? `${text}\n\n${context}` : text) : { ok: /** @type {const} */ (false), message: failure?.message ?? `${agent.name} is not running.` };
-
-  const ui = createUiHost({
-    dir,
-    log,
-    onUi: (frame) => page.notify({ event: 'ui', ...frame }),
-    onChange: (change) => page.notify({ event: 'agent_change', change }),
-    // The runtime lets only the ops of the contract through, and the page checks the arguments.
-    invokeWorld: (op, args) => (op === 'say' ? say(agent, args) : page.request(/** @type {any} */ (op), /** @type {any} */ (args))),
-    prompt(text) {
-      const sent = prompt(text);
-      // Only what was sent: a button pressed again and again while the agent works would fill the conversation.
-      if (sent.ok) record({ from: 'player', text, panel: true, agent: ref(), taken_by: ref() });
-      return sent;
-    },
-    cancel: () => void host?.cancel(),
-  });
-
-  /** @param {import('./acp/host.js').Reply} reply */
-  const onReply = (reply) => {
-    page.notify({ event: 'agent_reply', ...reply });
-    if (!reply.done) return;
-    // A new conversation is among the agent's sessions, and has its title, once it has an answer in it.
-    setTimeout(() => void tellSessions(), 500).unref();
-    const text = clip(reply.text.trim(), MAX_REQUEST_CHARS);
-    if (!text) return;
-    record({ from: 'agent', text, agent: ref() });
-    // Nobody wants to hear the rest of what they stopped, and an error is on the panel.
-    if (spoke || closed || !page.connected || reply.stop === 'cancelled' || reply.stop === 'error') return;
-    page.request('say', { text: clip(text, MAX_SAY_CHARS), agent: ref() }).catch((err) => log(`The answer could not be shown as a caption: ${err.message}`));
+  /** A word from the lobby itself to the player, as a caption and a line of the conversation. @param {string} text */
+  const note = (text) => {
+    if (closed) return;
+    say({ id: 'lobby', name: 'Lobby' }, { text: clip(text, MAX_SAY_CHARS) }).catch((err) => log(`The lobby's answer could not be shown: ${err instanceof Error ? err.message : String(err)}`));
   };
 
   /** Makes the workspace and the panel ready. @returns {boolean} */
@@ -197,156 +151,402 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     }
   };
 
-  /** Puts a new host in the place of the last one. It is not started yet. */
-  const newHost = () => {
+  /** @param {string | null} opened  The session to go on with; null for a new one. @returns {Slot} */
+  function makeSlot(opened) {
+    const key = `c${++slotCount}`;
+    /** Tells this process's own MCP sessions from those of others. Another one for every process. */
+    let nonce = '';
+    const renewNonce = () => {
+      nonce = randomBytes(24).toString('base64url');
+    };
     renewNonce();
-    const mine = createAcpHost({
-      ...hostOptions,
-      name: givenName || undefined,
-      knownAs: agent.name,
-      counters,
-      session,
-      cwd: dir,
-      uiDir: join(dir, 'ui'),
-      readOnlyPaths: ['AGENTS.md', 'recipes'],
-      mcpServers: mcpServersFor({ port, bridgeBin: SHIM, query: `acp=${nonce}` }),
-      ownTools: askRoomTools ? undefined : { server: MCP_SERVER_NAME, allow: UNASKED_ROOM_TOOLS },
-      firstPrompt: FIRST_PROMPT,
-      log,
-      onStatus: (now) => {
-        if (between || host !== mine || (launching && !closed && now.status === 'error')) return;
-        tellStatus(now);
+    /** @type {ReturnType<typeof createAcpHost> | null} */
+    let host = null;
+    /** Between one process and the next: to the page the agent is starting. */
+    let between = false;
+    /** A start under way. Resolves with whether the agent is ready; never rejects. @type {Promise<boolean> | null} */
+    let launching = null;
+    let restartFailedAt = -Infinity;
+    /** Restarting failed twice in a short while: only the player's explicit wish starts it again. */
+    let onlyWhenTold = false;
+    /** The session the next process opens. */
+    let wanted = opened;
+    let inTurn = false;
+    /** @type {string | undefined} */
+    let seen;
+
+    /**
+     * What the player asked while the agent was busy or starting, oldest first. Each becomes a turn of its own, in
+     * order, as soon as the agent is idle. `settle` tells the conversation what became of it.
+     * @type {Array<{ send: () => { ok: boolean, code?: string }, settle: (line: Partial<ChatMessage>) => void }>}
+     */
+    const waiting = [];
+
+    /** @type {Slot} */
+    const me = {
+      key,
+      /** It was opened as a new conversation. */
+      isNew: opened === null,
+      /** Something was asked in it since it was opened. */
+      prompted: false,
+      /** It was closed: nothing it says counts any more. */
+      gone: false,
+      /** The agent used `lobby_say` in this turn: its answer needs no caption of its own. */
+      spoke: false,
+      usedAt: performance.now(),
+      /** The whole of its last answer, for a player who comes back to it. @type {import('./acp/host.js').Reply | null} */
+      lastReply: null,
+      waiting,
+      get host() {
+        return host;
       },
-      onReply,
-      onFileWritten: () => ui.refresh(),
-      onUpdate({ kind, status: state }) {
-        if (kind === 'tool_call_update' && (state === 'completed' || state === 'failed')) ui.refresh();
+      get nonce() {
+        return nonce;
       },
-      beforeTurn() {
-        spoke = false;
-        ui.beginTurn();
+      get launching() {
+        return launching !== null;
       },
-      afterTurn: () => void ui.endTurn(),
-    });
-    host = mine;
-    mine.pageConnected(page.connected);
-    return mine;
+      /** The agent's id of this conversation, as far as it is known. @returns {string | null} */
+      id: () => host?.sessionId ?? wanted ?? opened,
+
+      /**
+       * To the page a start has failed only when it is over (see launch): from then on Restart and requests do something again.
+       * @returns {HostedAgent}
+       */
+      status: () => between || (launching && !closed && host?.status.status === 'error') ? { name: agent.name, status: 'starting' } : host?.status ?? { name: agent.name, status: failure ? 'error' : 'stopped', ...(failure ? { error: failure } : {}) },
+
+      /** Its process is gone, or never came up, and nothing is being done about it. */
+      isDown: () => !closed && !me.gone && !launching && ['error', 'stopped'].includes(me.status().status),
+
+      get onlyWhenTold() {
+        return onlyWhenTold;
+      },
+
+      /** None of those waiting will be delivered. */
+      giveUp() {
+        for (const { settle } of waiting.splice(0)) settle({ undelivered: true });
+      },
+
+      /** Gives the agent the oldest waiting request if it is idle; starts it again for it if its process is gone. */
+      drain() {
+        while (waiting.length && !closed && !me.gone) {
+          if (me.isDown()) {
+            if (onlyWhenTold) me.giveUp();
+            else void me.restart().then((ok) => (ok ? me.drain() : me.giveUp()));
+            return;
+          }
+          if (me.status().status !== 'idle') return;
+          const next = waiting[0];
+          const sent = next.send();
+          if (!sent.ok && sent.code === 'busy') return; // A button of the panel was first.
+          waiting.shift();
+          next.settle(sent.ok ? { taken_by: ref() } : { undelivered: true });
+          if (sent.ok) return;
+        }
+      },
+
+      /** Starts a turn. @param {string} text @param {string} [context] */
+      prompt(text, context) {
+        const sent = host ? host.prompt(context ? `${text}\n\n${context}` : text) : { ok: /** @type {const} */ (false), message: failure?.message ?? `${agent.name} is not running.` };
+        if (sent.ok) me.prompted = true;
+        return sent;
+      },
+
+      /** Puts a new host in the place of the last one. It is not started yet. */
+      newHost() {
+        renewNonce();
+        const mine = createAcpHost({
+          ...hostOptions,
+          name: givenName || undefined,
+          knownAs: agent.name,
+          counters,
+          session: {
+            load: () => wanted,
+            save(id) {
+              wanted = id;
+              if (me === front && !me.gone) remembered.save(id);
+            },
+          },
+          cwd: dir,
+          uiDir: join(dir, 'ui'),
+          readOnlyPaths: ['AGENTS.md', 'recipes'],
+          mcpServers: mcpServersFor({ port, bridgeBin: SHIM, query: `acp=${nonce}` }),
+          ownTools: askRoomTools ? undefined : { server: MCP_SERVER_NAME, allow: UNASKED_ROOM_TOOLS },
+          firstPrompt: FIRST_PROMPT,
+          log,
+          onStatus: (now) => {
+            if (between || host !== mine || me.gone || (launching && !closed && now.status === 'error')) return;
+            tellStatus(me, now);
+          },
+          onReply: (reply) => onReply(me, reply),
+          onFileWritten: () => ui.refresh(),
+          onUpdate({ kind, status: state }) {
+            if (kind === 'tool_call_update' && (state === 'completed' || state === 'failed')) ui.refresh();
+          },
+          beforeTurn() {
+            me.spoke = false;
+            if (inTurn) return;
+            inTurn = true;
+            if (turns++ === 0) ui.beginTurn();
+          },
+          afterTurn() {
+            if (!inTurn) return;
+            inTurn = false;
+            if (--turns === 0) void ui.endTurn();
+          },
+        });
+        host = mine;
+        mine.pageConnected(page.connected);
+        return mine;
+      },
+
+      /** Ends what is left of the last process: the program and all it started, and its connection to the tools. */
+      async tearDown() {
+        if (!host) return;
+        between = true;
+        if (!me.gone) tellStatus(me, me.status());
+        await host.close();
+        renewNonce(); // Nobody has this one: the old address is of no use from here on.
+        disconnect(key);
+        if (me === front) delete agent.client;
+      },
+
+      /** Starts the agent, for the first time or again. What goes wrong is its status. */
+      launch() {
+        launching ??= (async () => {
+          between = true; // From the first moment it is starting, not stopped.
+          await me.tearDown();
+          if (closed || me.gone) return false;
+          const usable = openWorkspace();
+          if (!usable) host = null;
+          between = false;
+          if (!usable) return false;
+          let mine = me.newHost();
+          const ready = () => mine.start().then(() => true, () => false); // The host has logged why, and its status says so.
+          if (await ready()) return !closed && !me.gone;
+          if (closed || me.gone || !mine.diedLoading) return false;
+          log(`${agent.name} did not survive opening its last session; starting it once more with a fresh one.`);
+          await me.tearDown();
+          if (closed || me.gone) return false;
+          between = false;
+          mine = me.newHost();
+          return (await ready()) && !closed && !me.gone;
+        })().then((ok) => {
+          launching = null;
+          if (!ok && !closed && !me.gone) tellStatus(me, me.status());
+          if (!closed && !me.gone) void tellSessions();
+          return ok;
+        });
+        return launching;
+      },
+
+      /** Only ever for something the player did. @returns {Promise<boolean>}  Whether the agent is ready. */
+      async restart() {
+        log(`Starting ${agent.name} again.`);
+        const ok = await me.launch();
+        if (ok) {
+          restartFailedAt = -Infinity;
+          onlyWhenTold = false;
+        } else if (!closed && !me.gone) {
+          const now = performance.now();
+          onlyWhenTold = now - restartFailedAt < RESTART_WINDOW_MS;
+          restartFailedAt = now;
+          if (onlyWhenTold) log(`${agent.name} could not be started again twice in a row. It stays off until you press Restart in the lobby.`);
+        }
+        return ok;
+      },
+
+      /** What the status was when it was last looked at, and is now. @param {string} now @returns {string | undefined} */
+      look(now) {
+        const was = seen;
+        seen = now;
+        return was;
+      },
+
+      /** Ends its process for good. Resolves once it is gone. */
+      async close() {
+        me.gone = true;
+        me.giveUp();
+        const at = slots.indexOf(me);
+        if (at >= 0) slots.splice(at, 1);
+        await host?.close();
+        await launching;
+        if (inTurn) {
+          inTurn = false;
+          if (--turns === 0 && !closed) void ui.endTurn();
+        }
+        disconnect(key);
+      },
+    };
+    slots.push(me);
+    return me;
+  }
+
+  /** @param {Slot} slot @param {HostedAgent} now */
+  const tellStatus = (slot, now) => {
+    agent.name = clip(now.name, MAX_AGENT_NAME_CHARS); // It may have introduced itself.
+    if (slot === front) {
+      page.notify({ event: 'agent', agent: now });
+      changed();
+    }
+    const was = slot.look(now.status);
+    if (was !== now.status) {
+      // One that the player is not looking at does not come to the front by itself: a word, and its mark in the list.
+      if (slot !== front && !slot.gone) {
+        if (now.status === 'waiting-permission') note(`${titleOf(slot)} asks for permission. Switch to it to answer.`);
+        else if (was === 'working' && now.status === 'idle') note(`${titleOf(slot)} is done.`);
+        else if (now.status === 'error' && was !== undefined) note(`${titleOf(slot)} has stopped with an error.`);
+      }
+      sendSessions();
+    }
+    if (slot.waiting.length) setImmediate(slot.drain); // Not from inside the host's own report of its status.
   };
 
-  /** Ends what is left of the last process: the program and all it started, and its connection to the tools. */
-  const tearDown = async () => {
-    if (!host) return;
-    between = true;
-    tellStatus(status());
-    await host.close();
-    renewNonce(); // Nobody has this one: the old address is of no use from here on.
-    disconnect();
-    delete agent.client;
+  const ui = createUiHost({
+    dir,
+    log,
+    onUi: (frame) => page.notify({ event: 'ui', ...frame }),
+    onChange: (change) => page.notify({ event: 'agent_change', change }),
+    // The runtime lets only the ops of the contract through, and the page checks the arguments.
+    invokeWorld: (op, args) => (op === 'say' ? say(agent, args) : page.request(/** @type {any} */ (op), /** @type {any} */ (args))),
+    prompt(text) {
+      const sent = front.prompt(text);
+      // Only what was sent: a button pressed again and again while the agent works would fill the conversation.
+      if (sent.ok) record({ from: 'player', text, panel: true, agent: ref(), taken_by: ref() });
+      return sent;
+    },
+    cancel: () => void front.host?.cancel(),
+  });
+
+  /** @param {Slot} slot @param {import('./acp/host.js').Reply} reply */
+  const onReply = (slot, reply) => {
+    if (slot.gone) return;
+    if (slot === front) page.notify({ event: 'agent_reply', ...reply });
+    if (!reply.done) return;
+    slot.lastReply = reply;
+    // A new conversation is among the agent's sessions, and has its title, once it has an answer in it.
+    setTimeout(() => void tellSessions(), 500).unref();
+    const text = clip(reply.text.trim(), MAX_REQUEST_CHARS);
+    if (!text) return;
+    record({ from: 'agent', text, agent: ref() });
+    // Nobody wants to hear the rest of what they stopped, and an error is on the panel. One in the background says only that it is done.
+    if (slot !== front || slot.spoke || closed || !page.connected || reply.stop === 'cancelled' || reply.stop === 'error') return;
+    page.request('say', { text: clip(text, MAX_SAY_CHARS), agent: ref() }).catch((err) => log(`The answer could not be shown as a caption: ${err.message}`));
   };
 
-  /** Starts the agent, for the first time or again. What goes wrong is its status. */
-  const launch = () => {
-    launching ??= (async () => {
-      await tearDown();
-      if (closed) return false;
-      const usable = openWorkspace();
-      if (!usable) host = null;
-      between = false;
-      if (!usable) return false;
-      let mine = newHost();
-      const ready = () => mine.start().then(() => true, () => false); // The host has logged why, and its status says so.
-      if (await ready()) return !closed;
-      if (closed || !mine.diedLoading) return false;
-      log(`${agent.name} did not survive opening its last session; starting it once more with a fresh one.`);
-      await tearDown();
-      if (closed) return false;
-      between = false;
-      mine = newHost();
-      return (await ready()) && !closed;
-    })().then((ok) => {
-      launching = null;
-      if (!ok && !closed) tellStatus(status());
-      if (!closed) void tellSessions();
-      return ok;
-    });
-    return launching;
-  };
-
-  /** The conversations the page was last told of: only one of them can be opened. @type {import('./acp/host.js').SessionInfo[]} */
+  /** The agent's own list, as it last gave it; null when it could not. @type {import('./acp/host.js').SessionInfo[] | null} */
+  let known = null;
+  /** The conversations the page was last told of: only one of them can be opened. @type {import('./protocol.js').SessionRow[]} */
   let listed = [];
-  /** Those the player last heard listed: the numbers they say count in this. @type {import('./acp/host.js').SessionInfo[]} */
+  /** Those the player last heard listed: the numbers they say count in this. @type {import('./protocol.js').SessionRow[]} */
   let spoken = [];
-  let switching = false;
   /** The page was last told that there are conversations to choose from. */
   let offered = false;
 
-  /** Tells the page which conversations the agent has here, and which is open. @returns {Promise<import('./acp/host.js').SessionInfo[]>} */
+  /** What an open conversation is doing, for its row. @param {Slot} slot @returns {import('./protocol.js').SessionRow['state']} */
+  const stateOf = (slot) => {
+    const { status } = slot.status();
+    if (status === 'working') return 'working';
+    if (status === 'waiting-permission') return 'asking';
+    if (status === 'starting') return 'starting';
+    return status === 'idle' ? 'ready' : 'error';
+  };
+
+  /** What the player knows a conversation by. @param {Slot} slot */
+  const titleOf = (slot) => {
+    const id = slot.id();
+    const title = id === null ? '' : known?.find((s) => s.id === id)?.title;
+    return title ? `"${clip(title, 40)}"` : 'The new conversation';
+  };
+
+  /** The rows as they are now: the agent's list, with what each open one is doing, and those it does not list yet. */
+  const rows = () => {
+    /** @type {import('./protocol.js').SessionRow[]} */
+    const out = (known ?? []).map((s) => {
+      const slot = slots.find((x) => x.id() === s.id);
+      return slot ? { ...s, state: stateOf(slot) } : s;
+    });
+    // A new one is not among the agent's sessions before its first answer. In front it is "a new conversation"; behind, it needs a row to come back by.
+    for (const slot of slots) {
+      const id = slot.id();
+      if (slot === front || id === null || out.some((s) => s.id === id)) continue;
+      out.unshift({ id, title: 'New conversation', changed_ms: Date.now(), state: stateOf(slot) });
+    }
+    return out.slice(0, MAX_SESSIONS_LISTED);
+  };
+
+  /** Tells the page of the conversations as they are known now. */
+  const sendSessions = () => {
+    if (closed || !offered) return;
+    listed = rows();
+    const open = front.id();
+    page.notify({ event: 'sessions', sessions: listed, current: listed.some((s) => s.id === open) ? open : null, can: known !== null });
+  };
+
+  /** Asks the agent which conversations it has here, and tells the page. @returns {Promise<import('./protocol.js').SessionRow[]>} */
   const tellSessions = async () => {
-    // While it is started again there is nothing to say: the list follows as soon as it is up.
-    if (between || launching) return listed;
-    const mine = host;
-    const sessions = mine ? await mine.sessions() : null;
-    if (closed || host !== mine) return listed;
-    listed = sessions ?? [];
+    // While the one in front is started there is nothing to say: the list follows as soon as it is up.
+    if (front.launching) return listed;
+    const asked = front.host ?? slots.find((s) => s.host)?.host ?? null;
+    const sessions = asked ? await asked.sessions() : null;
+    if (closed) return listed;
+    // One that is being started again cannot say; what the others had said still holds.
+    if (sessions === null && slots.some((s) => s.host && s.host !== asked)) return listed;
+    known = sessions;
     // An agent that is not running has none to offer, which the page knows from its status: said once, not at every turn of events.
-    if (sessions === null && !offered) return listed;
+    if (sessions === null && !offered) return (listed = []);
+    offered = true;
+    sendSessions();
     offered = sessions !== null;
-    const open = mine?.sessionId ?? null;
-    page.notify({ event: 'sessions', sessions: listed, current: listed.some((s) => s.id === open) ? open : null, can: sessions !== null });
     return listed;
   };
 
+  /** Makes this the conversation the player talks to and sees on the panel. @param {Slot} slot */
+  const bring = (slot) => {
+    if (slot === front) return;
+    const before = front;
+    front = slot;
+    slot.usedAt = performance.now();
+    spoken = [];
+    // A new one in which nothing was asked is not kept: there is nothing in it to come back to.
+    if (before.isNew && !before.prompted && before.waiting.length === 0) void before.close();
+    remembered.save(slot.isNew && !slot.prompted ? null : slot.id());
+    page.notify({ event: 'agent', agent: slot.status() });
+    page.notify({ event: 'agent_reply', turn: slot.lastReply?.turn ?? 0, text: slot.lastReply?.text ?? '', done: true });
+    changed();
+    sendSessions();
+  };
+
   /**
-   * Goes on in another conversation of the agent, or (null) in a new one. The agent is started again for it, which ends
-   * a turn that runs; what waits for it is asked in the conversation that opens.
+   * Goes on in another conversation of the agent, or (null) in a new one. Each has a process of its own, so the one
+   * that was in front goes on with what it is doing.
    * @param {string | null} id  One the page was told of. @returns {Promise<boolean>}  Whether the agent is ready in it.
    */
   const openSession = async (id) => {
-    if (closed || switching || (id !== null && !listed.some((s) => s.id === id))) return false;
-    switching = true;
-    try {
-      if (launching) await launching;
-      // Only once the old process is gone: a turn that ends late would write its own session down again.
-      await tearDown();
-      if (closed) return false;
-      session.save(id);
-      spoken = [];
-      log(id === null ? `${agent.name} starts a new conversation.` : `${agent.name} goes on with another conversation.`);
-      const ok = await launch();
-      if (ok) {
-        restartFailedAt = -Infinity;
-        onlyWhenTold = false;
+    if (closed) return false;
+    const open = id === null ? slots.find((s) => s.isNew && !s.prompted) : slots.find((s) => s.id() === id);
+    if (open) {
+      bring(open);
+      return true;
+    }
+    if (id !== null && !listed.some((s) => s.id === id)) return false;
+    if (slots.length >= MAX_OPEN) {
+      // The one that was left alone longest and has nothing to do makes room.
+      const idle = slots.filter((s) => s !== front && s.waiting.length === 0 && !['working', 'waiting-permission', 'starting'].includes(s.status().status)).sort((a, b) => a.usedAt - b.usedAt)[0];
+      if (!idle) {
+        note(`${MAX_OPEN} conversations are open and busy. Wait for one to finish, or stop one, before you open another.`);
+        return false;
       }
-      return ok;
-    } finally {
-      switching = false;
+      void idle.close();
     }
+    log(id === null ? `${agent.name} starts a new conversation.` : `${agent.name} opens another conversation.`);
+    const slot = makeSlot(id);
+    const starting = slot.launch();
+    bring(slot);
+    return starting;
   };
 
-  /** A word from the lobby itself to the player, as a caption and a line of the conversation. @param {string} text */
-  const note = (text) => {
-    if (closed) return;
-    say({ id: 'lobby', name: 'Lobby' }, { text: clip(text, MAX_SAY_CHARS) }).catch((err) => log(`The lobby's answer could not be shown: ${err instanceof Error ? err.message : String(err)}`));
-  };
-
-  /** Its process is gone, or never came up, and nothing is being done about it. */
-  const isDown = () => !closed && !launching && ['error', 'stopped'].includes(status().status);
-
-  /** Only ever for something the player did. @returns {Promise<boolean>}  Whether the agent is ready. */
-  const restart = async () => {
-    log(`Starting ${agent.name} again.`);
-    const ok = await launch();
-    if (ok) {
-      restartFailedAt = -Infinity;
-      onlyWhenTold = false;
-    } else if (!closed) {
-      const now = performance.now();
-      onlyWhenTold = now - restartFailedAt < RESTART_WINDOW_MS;
-      restartFailedAt = now;
-      if (onlyWhenTold) log(`${agent.name} could not be started again twice in a row. It stays off until you press Restart in the lobby.`);
-    }
-    return ok;
-  };
+  front = makeSlot(remembered.load());
 
   return {
     agent,
@@ -354,29 +554,37 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     /** Once the bridge listens. Does not wait for the agent, and never fails: what goes wrong is its status. @param {number} listeningOn */
     start(listeningOn) {
       port = listeningOn;
-      void launch();
-    },
-
-    /** Whether an MCP session with this query is the hosted agent's own. @param {string | undefined} query */
-    owns: (query) => tokenMatches(new URLSearchParams(query).get('acp'), nonce),
-
-    get listening() {
-      return status().status === 'idle';
-    },
-
-    /** The agent called `lobby_say`. */
-    spoke() {
-      spoke = true;
+      void front.launch();
     },
 
     /**
-     * What the player typed or said, as a prompt. While the agent is busy or starting it waits its turn (at most
-     * `MAX_WAITING` do), and an agent whose process is gone is started again for it; the answer then is a promise,
-     * which does not reject.
+     * Which of the agent's processes an MCP session with this query belongs to, if any.
+     * @param {string | undefined} query @returns {string | null}
+     */
+    owner(query) {
+      const given = new URLSearchParams(query).get('acp');
+      return slots.find((s) => tokenMatches(given, s.nonce))?.key ?? null;
+    },
+
+    get listening() {
+      return front.status().status === 'idle';
+    },
+
+    /** The agent called `lobby_say`, in the process `owner` named. @param {string | null} [slot] */
+    spoke(slot) {
+      const which = slots.find((s) => s.key === slot);
+      if (which) which.spoke = true;
+    },
+
+    /**
+     * What the player typed or said, as a prompt for the conversation in front. While its agent is busy or starting it
+     * waits its turn (at most `MAX_WAITING` do), and one whose process is gone is started again for it; the answer
+     * then is a promise, which does not reject.
      * @param {PlayerRequest} request
      * @returns {Partial<ChatMessage> | Promise<Partial<ChatMessage>>}  What became of it, for its line in the conversation.
      */
     ask(request) {
+      const slot = front;
       /** @type {string[]} */
       const context = [];
       // Ids are like this (web/src/world/types.ts); anything else is not one.
@@ -384,18 +592,18 @@ export function createHosted({ options, log, page, record, say, changed, disconn
         context.push(`The player was pointing at the entity "${request.pointing_at}".`);
       }
       if (request.spoken) context.push('This was written down from speech, so words may be misheard.');
-      const send = () => prompt(request.text, context.length ? `(From the lobby: ${context.join(' ')})` : undefined);
+      const send = () => slot.prompt(request.text, context.length ? `(From the lobby: ${context.join(' ')})` : undefined);
       // Never ahead of one that waits already.
-      if (waiting.length === 0 && (!isDown() || onlyWhenTold)) {
+      if (slot.waiting.length === 0 && (!slot.isDown() || slot.onlyWhenTold)) {
         const sent = send();
         if (sent.ok) return { taken_by: ref() };
-        const held = ('code' in sent && sent.code === 'busy') || status().status === 'starting';
+        const held = ('code' in sent && sent.code === 'busy') || slot.status().status === 'starting';
         if (!held) return { undelivered: true };
       }
-      if (closed || waiting.length >= MAX_WAITING) return { undelivered: true };
+      if (closed || slot.gone || slot.waiting.length >= MAX_WAITING) return { undelivered: true };
       return new Promise((settle) => {
-        waiting.push({ send, settle });
-        setImmediate(drain);
+        slot.waiting.push({ send, settle });
+        setImmediate(slot.drain);
       });
     },
 
@@ -414,8 +622,12 @@ export function createHosted({ options, log, page, record, say, changed, disconn
         void tellSessions().then((list) => {
           spoken = list;
           if (list.length === 0) return note('There are no earlier conversations to go back to.');
-          const open = host?.sessionId;
-          const lines = list.map((s, i) => `${i + 1}. ${clip(s.title || 'Untitled', 40)}${s.id === open ? ' (open now)' : ''}`);
+          const open = front.id();
+          const doing = { working: 'working', asking: 'asks you', starting: 'starting', error: 'stopped', ready: '' };
+          const lines = list.map((s, i) => {
+            const marks = [s.id === open ? 'open now' : '', s.state ? doing[s.state] : ''].filter(Boolean);
+            return `${i + 1}. ${clip(s.title || 'Untitled', 40)}${marks.length ? ` (${marks.join(', ')})` : ''}`;
+          });
           return note(`Conversations: ${lines.join(' · ')}. Say "conversation" and its number, or "new conversation".`);
         });
         return 'listing your conversations';
@@ -431,6 +643,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
         })();
         return `opening conversation ${number}`;
       }
+      const host = front.host;
       if (!command.on) {
         host?.autoApproveOff();
         return 'auto-approve is off';
@@ -442,9 +655,9 @@ export function createHosted({ options, log, page, record, say, changed, disconn
 
     /** A page has connected: tells it everything. */
     greet() {
-      host?.pageConnected(true);
+      for (const slot of slots) slot.host?.pageConnected(true);
       const { ui: frame, change } = ui.snapshotForPage();
-      page.notify({ event: 'agent', agent: status() });
+      page.notify({ event: 'agent', agent: front.status() });
       page.notify({ event: 'agent_change', change });
       page.notify({ event: 'ui', ...frame });
       void tellSessions();
@@ -452,11 +665,13 @@ export function createHosted({ options, log, page, record, say, changed, disconn
 
     /** A page has gone, perhaps for another one. */
     pageGone() {
-      host?.pageConnected(page.connected);
+      for (const slot of slots) slot.host?.pageConnected(page.connected);
     },
 
     /** A frame from the page that is about this agent; others are ignored. @param {Record<string, unknown>} msg */
     receive(msg) {
+      const slot = front;
+      const host = slot.host;
       if (msg.event === 'ui_input') {
         const input = readUiInput(msg);
         if (!input) return;
@@ -476,8 +691,8 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       } else if (msg.event === 'agent_cancel') {
         host?.cancel();
       } else if (msg.event === 'agent_restart') {
-        if (isDown()) void restart();
-        else page.notify({ event: 'agent', agent: status() });
+        if (slot.isDown()) void slot.restart();
+        else page.notify({ event: 'agent', agent: slot.status() });
       } else if (msg.event === 'agent_auto_approve') {
         // The only way to it besides the player's voice: nothing the agent has, tools, files or panel, ends up here.
         const wish = readAutoApprove(msg);
@@ -485,13 +700,13 @@ export function createHosted({ options, log, page, record, say, changed, disconn
         else if (wish && wish.id !== undefined) host?.confirmAutoApprove(wish.id, wish.permission_id);
         else if (wish) host?.askAutoApprove();
         // Whatever became of it, the page is not left with a switch that shows something else.
-        page.notify({ event: 'agent', agent: status() });
+        page.notify({ event: 'agent', agent: slot.status() });
       } else if (msg.event === 'permission_answer') {
         const answer = readPermissionAnswer(msg);
         if (answer && host?.answerPermission(answer.id, answer.option_id)) return;
         // Not usable. If it was meant for the open question, that is asked again under a new id, as the page takes the
         // old one for answered; otherwise the page is shown what is open.
-        if (!(typeof msg.id === 'string' && host?.askAgain(msg.id))) page.notify({ event: 'agent', agent: status() });
+        if (!(typeof msg.id === 'string' && host?.askAgain(msg.id))) page.notify({ event: 'agent', agent: slot.status() });
       } else if (msg.event === 'change_action') {
         const action = readChangeAction(msg);
         if (!action) return;
@@ -526,12 +741,10 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       },
     },
 
-    /** Stops the agent's turn and its process, then the panel. Resolves once the process is gone. */
+    /** Stops every turn and process of the agent, then the panel. Resolves once the processes are gone. */
     async close() {
       closed = true;
-      giveUp();
-      await host?.close();
-      await launching;
+      await Promise.all([...slots].map((slot) => slot.close()));
       ui.close();
     },
   };

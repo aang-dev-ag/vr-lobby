@@ -80,12 +80,12 @@ describe('agent chat', () => {
 
   it('reads the hosted agent\'s conversations, and names the one that is open', () => {
     const all = readSessions({
-      sessions: [{ id: 's1', title: ' Red  ball\n spawn ', changed_ms: 5 }, { id: 's2' }, { id: '' }, 'x', { id: 's3', title: 7, changed_ms: 'now' }],
+      sessions: [{ id: 's1', title: ' Red  ball\n spawn ', changed_ms: 5 }, { id: 's2', state: 'working' }, { id: '' }, 'x', { id: 's3', title: 7, changed_ms: 'now', state: 'dancing' }],
       current: 's2',
       can: true,
     });
     expect(all).toEqual({
-      sessions: [{ id: 's1', title: 'Red ball spawn', changedMs: 5 }, { id: 's2', title: '', changedMs: 0 }, { id: 's3', title: '', changedMs: 0 }],
+      sessions: [{ id: 's1', title: 'Red ball spawn', changedMs: 5 }, { id: 's2', title: '', changedMs: 0, state: 'working' }, { id: 's3', title: '', changedMs: 0 }],
       current: 's2',
       can: true,
     });

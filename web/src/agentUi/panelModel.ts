@@ -93,7 +93,7 @@ export class PanelModel {
   private answered: string | null = null;
   private confirmed: string | null = null;
   private restarting = false;
-  private sessions: { items: ReadonlyArray<{ id: string; title: string }>; current: string | null } | null = null;
+  private sessions: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null } | null = null;
   private sessionsOpen = false;
 
   private replyTurn = -1;
@@ -233,7 +233,7 @@ export class PanelModel {
   }
 
   /** The agent's conversations to choose from, newest first; null when it has none to offer. */
-  setSessions(sessions: { items: ReadonlyArray<{ id: string; title: string }>; current: string | null } | null): void {
+  setSessions(sessions: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null } | null): void {
     this.sessions = sessions;
     if (!sessions) this.sessionsOpen = false;
     this.dropPress();

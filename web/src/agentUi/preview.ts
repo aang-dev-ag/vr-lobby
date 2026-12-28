@@ -31,7 +31,7 @@ const SAMPLES: Sample[] = [
     setup: ({ model }) => {
       model.applyUi({ revision: 3, panel: TIMER_PANEL, state: TIMER_STATE, errors: [] });
       model.setAgent(readAgent({ name: 'Claude Code', status: 'idle' }));
-      model.setSessions({ items: [{ id: 'a', title: 'Message queuing for verbal commands' }, { id: 'b', title: 'Kitchen timer panel' }, { id: 'c', title: '' }], current: 'a' });
+      model.setSessions({ items: [{ id: 'a', title: 'Message queuing for verbal commands' }, { id: 'b', title: 'Kitchen timer panel', mark: 'working' }, { id: 'c', title: '' }], current: 'a' });
     },
   },
   {
@@ -39,7 +39,7 @@ const SAMPLES: Sample[] = [
     setup: ({ model }) => {
       model.applyUi({ revision: 3, panel: TIMER_PANEL, state: TIMER_STATE, errors: [] });
       model.setAgent(readAgent({ name: 'Claude Code', status: 'idle' }));
-      model.setSessions({ items: [{ id: 'a', title: 'Message queuing for verbal commands' }, { id: 'b', title: 'Kitchen timer panel' }, { id: 'c', title: '' }], current: 'a' });
+      model.setSessions({ items: [{ id: 'a', title: 'Message queuing for verbal commands' }, { id: 'b', title: 'Kitchen timer panel', mark: 'working' }, { id: 'c', title: '' }], current: 'a' });
       model.showSessions(true);
     },
   },

@@ -88,6 +88,17 @@ const sessions = new Map();
 let serial = 0;
 /** What was said in each session that is kept. @type {Record<string, Array<{ prompt: string, answer: string }>>} */
 const kept = flags.sessions && existsSync(flags.sessions) ? JSON.parse(readFileSync(flags.sessions, 'utf8')) : {};
+/** Those this process has added to: another process may keep sessions in the same file, and its word counts for the others. */
+const mine = new Set();
+const sync = () => {
+  if (!flags.sessions || !existsSync(flags.sessions)) return;
+  try {
+    const disk = JSON.parse(readFileSync(flags.sessions, 'utf8'));
+    for (const id of Object.keys(disk)) if (!mine.has(id)) kept[id] = disk[id];
+  } catch {
+    // Half written by another one: what is known already will do.
+  }
+};
 /** What came of the last write outside a turn. */
 let lately = 'nothing yet';
 const never = new Promise(() => {});
@@ -141,7 +152,7 @@ agent({ name: 'acp-mock-agent' })
   })
   // Those it has kept, titled with their first prompt; a later one is newer.
   .onRequest(methods.agent.session.list, ({ params }) => ({
-    sessions: Object.keys(kept).map((sessionId, i) => ({
+    sessions: (sync(), Object.keys(kept)).map((sessionId, i) => ({
       sessionId, cwd: String(params.cwd ?? ''), title: String(kept[sessionId][0]?.prompt ?? '').split('\n').at(-1), updatedAt: new Date(1_700_000_000_000 + i * 1000).toISOString(),
     })),
   }))
@@ -150,6 +161,7 @@ agent({ name: 'acp-mock-agent' })
     if (flags.auth) throw RequestError.authRequired();
     if (flags.load === 'crash') process.exit(5);
     if (flags.load === 'hang') await never;
+    sync();
     if (flags.load === 'error' || !kept[sessionId]) throw RequestError.sessionNotFound(sessionId);
     /** @param {any} update */
     const replay = (update) => client.notify(methods.client.session.update, { sessionId, update });
@@ -182,7 +194,10 @@ agent({ name: 'acp-mock-agent' })
     const { sessionId } = params;
     const prompt = params.prompt.map((block) => (block.type === 'text' ? block.text : '')).join('');
     const turn = flags.sessions ? { prompt, answer: '' } : undefined;
-    if (turn) (kept[sessionId] ??= []).push(turn);
+    if (turn) {
+      mine.add(sessionId);
+      (kept[sessionId] ??= []).push(turn);
+    }
     /** @param {string} text */
     const say = (text) => {
       if (turn) turn.answer += text;
@@ -364,7 +379,10 @@ agent({ name: 'acp-mock-agent' })
           break;
       }
     }
-    if (flags.sessions) writeFileSync(flags.sessions, JSON.stringify(kept));
+    if (flags.sessions) {
+      sync();
+      writeFileSync(flags.sessions, JSON.stringify(kept));
+    }
     return { stopReason: session.isCancelled ? 'cancelled' : 'end_turn' };
   })
   .connect(ndJsonStream(

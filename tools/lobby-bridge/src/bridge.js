@@ -68,6 +68,7 @@ async function readJsonBody(req) {
  * @typedef {object} Session
  * @property {StreamableHTTPServerTransport} transport
  * @property {Agent} agent
+ * @property {string} [slot]  Of the hosted agent: which of its processes this is the connection of.
  * @property {number} open  HTTP requests and event streams it has open now.
  * @property {number} seenAt
  */
@@ -204,7 +205,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   }, requestTimeoutMs);
 
   /** The agent the bridge hosts itself, if any. */
-  const hosted = acp ? createHosted({ options: acp, log, page, record, say, changed: () => announceAgents(), disconnect: () => dropHostedSessions() }) : null;
+  const hosted = acp ? createHosted({ options: acp, log, page, record, say, changed: () => announceAgents(), disconnect: (slot) => dropHostedSessions(slot) }) : null;
 
   /** Speech becomes a request like a typed one; the page is told what was understood. @param {Record<string, unknown>} msg */
   const hearSpeech = async (msg) => {
@@ -228,16 +229,17 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   /** @type {Map<string, Session>} */
   const sessions = new Map();
   /** Ends the MCP sessions of the hosted agent: its process is gone, and the next one gets an address of its own. */
-  const dropHostedSessions = () => {
-    for (const s of [...sessions.values()]) if (s.agent === hosted?.agent) void s.transport.close().catch(() => {});
+  /** @param {string} slot  Which of its processes (`hosted.owner`). */
+  const dropHostedSessions = (slot) => {
+    for (const s of [...sessions.values()]) if (s.agent === hosted?.agent && s.slot === slot) void s.transport.close().catch(() => {});
   };
   /** @type {Map<import('@modelcontextprotocol/sdk/server/mcp.js').McpServer, Agent>} */
   const directAgents = new Map();
   /** Per HTTP request: aborted when the caller hangs up, so that no player request is handed to it. */
   /** @type {AsyncLocalStorage<AbortSignal>} */
   const caller = new AsyncLocalStorage();
-  /** @param {Agent} agent */
-  const newServer = (agent) => {
+  /** @param {Agent} agent @param {string | null} [slot]  The hosted agent's process it is for. */
+  const newServer = (agent, slot) => {
     const isHosted = agent === hosted?.agent;
     const server = createMcpServer({
       page, requests, events, agent, renamed: () => announceAgents(), hosted: isHosted,
@@ -245,7 +247,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       panel: isHosted ? hosted?.panel : undefined,
       async say(args) {
         const result = await say(agent, args);
-        if (isHosted) hosted?.spoke();
+        if (isHosted) hosted?.spoke(slot);
         return result;
       },
       callerGone: () => caller.getStore(),
@@ -295,10 +297,12 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   /** @param {string} [query]  Of the address the agent connects to. @returns {Promise<Session>} */
   const newSession = async (query) => {
     // The hosted agent's own connection to the tools is not a second agent.
-    const own = hosted?.owns(query) ? hosted.agent : undefined;
+    const slot = hosted?.owner(query) ?? null;
+    const own = hosted && slot !== null ? hosted.agent : undefined;
     /** @type {Session} */
     const session = {
       agent: own ?? { id: '', name: '' },
+      ...(slot !== null ? { slot } : {}),
       open: 0,
       seenAt: Date.now(),
       transport: new StreamableHTTPServerTransport({
@@ -322,7 +326,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       dismiss(session.agent);
       countAgents();
     };
-    await newServer(session.agent).connect(/** @type {any} */ (session.transport));
+    await newServer(session.agent, slot).connect(/** @type {any} */ (session.transport));
     return session;
   };
 

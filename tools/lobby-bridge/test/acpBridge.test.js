@@ -276,7 +276,7 @@ test('the player chooses the conversation: a new one, or an earlier one, from th
   assert.equal(first.title, 'say:first topic');
   assert.equal(page.last('sessions').current, first.id);
 
-  // A new one: the agent is started again, and is told the rules again.
+  // A new one: another process of the agent, which is told the rules again.
   page.send({ event: 'session_open' });
   await until(() => page.last('sessions').current === null && page.status() === 'idle', 'the new conversation');
   assert.match((await page.turn('echo')).text, /The player's first request:\n\necho$/);
@@ -284,10 +284,38 @@ test('the player chooses the conversation: a new one, or an earlier one, from th
   const [second] = page.last('sessions').sessions;
   assert.deepEqual([second.title, page.last('sessions').current, page.last('sessions').sessions[1].id], ['echo', second.id, first.id]);
 
-  // Back to the first, which knows the rules already.
+  // Back to the first, which knows the rules already and was not started again: the panel shows what it last said.
+  const starts = () => page.of('agent').filter((f) => f.agent.status === 'starting').length;
+  const started = starts();
   page.send({ event: 'session_open', session: first.id });
   await until(() => page.last('sessions').current === first.id && page.status() === 'idle', 'the first conversation again');
+  assert.equal(starts(), started);
+  assert.equal(page.last('agent_reply').text, 'first topic');
+  assert.deepEqual(page.last('sessions').sessions.map((s) => s.state), ['ready', 'ready']);
   assert.equal((await page.turn('echo')).text, 'echo');
+
+  // One works while the player talks to the other, which says only that it is done.
+  const lobby = () => page.chat().filter((m) => m.agent?.id === 'lobby').map((m) => m.text);
+  page.ask('slow');
+  await until(() => page.status() === 'working', 'the first one at work');
+  page.send({ event: 'session_open', session: second.id });
+  await until(() => page.last('sessions').current === second.id && page.status() === 'idle', 'the second, while the first works');
+  assert.deepEqual(page.last('sessions').sessions.map((s) => [s.id, s.state]), [[second.id, 'ready'], [first.id, 'working']]);
+  assert.equal((await page.turn('say:meanwhile')).text, 'meanwhile');
+  assert.equal(page.last('sessions').sessions.find((/** @type {any} */ s) => s.id === first.id).state, 'working');
+  // Stop is for the one in front; the other is stopped once the player is back in it.
+  page.send({ event: 'agent_cancel' });
+  page.send({ event: 'session_open', session: first.id });
+  await until(() => page.status() === 'working', 'the first one, still at work');
+  page.send({ event: 'agent_cancel' });
+  await page.idle();
+  assert.deepEqual(lobby(), []);
+  // A third that is new, and left without a word, is not kept.
+  page.send({ event: 'session_open' });
+  await until(() => page.last('sessions').current === null && page.status() === 'idle', 'a new one');
+  page.send({ event: 'session_open', session: first.id });
+  await until(() => page.last('sessions').current === first.id, 'the first once more');
+  assert.equal(page.last('sessions').sessions.length, 2);
 
   // One the page was never told of is not opened.
   const told = page.of('sessions').length;
@@ -298,7 +326,6 @@ test('the player chooses the conversation: a new one, or an earlier one, from th
 
   // By voice: the list is said with numbers, and a number opens that one.
   const speak = () => page.send({ event: 'speech', audio_b64: silence(), peer_id: 1, at_ms: 7 });
-  const lobby = () => page.chat().filter((m) => m.agent?.id === 'lobby').map((m) => m.text);
   speak();
   await until(() => lobby().length === 1, 'the list in words');
   assert.equal(lobby()[0], 'Conversations: 1. echo · 2. say:first topic (open now). Say "conversation" and its number, or "new conversation".');

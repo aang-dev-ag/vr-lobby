@@ -149,6 +149,17 @@ export interface SessionInfo {
   title: string;
   /** When it last changed; 0 when the agent did not say. */
   changedMs: number;
+  /** It is open, with an agent process of its own: what that is doing. Absent: not open. */
+  state?: SessionState;
+}
+
+export type SessionState = 'working' | 'asking' | 'starting' | 'ready' | 'error';
+const SESSION_STATES: readonly string[] = ['working', 'asking', 'starting', 'ready', 'error'];
+
+/** What an open conversation is doing, in a word or two; empty for one that is not open. */
+export function sessionStateWord(state: SessionState | undefined): string {
+  if (state === undefined) return '';
+  return { working: 'working', asking: 'asks you', starting: 'starting', ready: 'open', error: 'stopped' }[state];
 }
 
 export interface AgentSessions {
@@ -168,7 +179,8 @@ export function readSessions(raw: Record<string, unknown>): AgentSessions {
     if (!isObject(item) || typeof item.id !== 'string' || !item.id || item.id.length > 512) continue;
     const title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SESSION_TITLE_CHARS) : '';
     const changed = typeof item.changed_ms === 'number' && Number.isFinite(item.changed_ms) ? item.changed_ms : 0;
-    sessions.push({ id: item.id, title, changedMs: changed });
+    const state = typeof item.state === 'string' && SESSION_STATES.includes(item.state) ? (item.state as SessionState) : undefined;
+    sessions.push({ id: item.id, title, changedMs: changed, ...(state ? { state } : {}) });
   }
   const current = typeof raw.current === 'string' && sessions.some((s) => s.id === raw.current) ? raw.current : null;
   return { sessions, current, can: raw.can === true };

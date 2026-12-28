@@ -207,10 +207,13 @@ describe('PanelModel', () => {
     click('host:sessions:close');
     expect(model.layout().modal).toBe(false);
     expect(calls.onOpenSession).toHaveBeenCalledTimes(2);
-    // While it works the list can be read, not used; a question takes its place.
+    // While it works the player can go to another one, and sees what each is doing; a question takes the list's place.
     model.setAgent(readAgent({ name: 'A', status: 'working' }));
+    model.setSessions({ items: [{ id: 's1', title: 'Red ball', mark: 'working' }, { id: 's2', title: 'Blue', mark: 'asks you' }], current: 's1' });
     click('host:sessions');
-    expect(keys().filter((k) => k.startsWith('host:session'))).toEqual(['host:sessions', 'host:sessions:close']);
+    expect(shown('● Red ball')).toBe(true);
+    expect(shown('Blue · asks you')).toBe(true);
+    expect(keys()).toContain('host:session:s2');
     model.setAgent(readAgent(PERMISSION_AGENT));
     expect(keys()).not.toContain('host:sessions');
     expect(keys()).toContain('host:permission:allow');

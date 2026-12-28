@@ -106,7 +106,7 @@ export interface LayoutInput {
    * The agent's conversations to choose from, newest first; absent when it has none to offer. The agent's name then is a
    * button that opens the list (`open`), and the title of the open one stands beside it. Titles are the agent's words.
    */
-  sessions?: { items: ReadonlyArray<{ id: string; title: string }>; current: string | null; open: boolean };
+  sessions?: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null; open: boolean };
 }
 
 export interface PanelLayout {
@@ -688,23 +688,22 @@ export const MAX_SESSION_ROWS = 6;
 /** The list of conversations, which the player called up: as tall as it has rows. */
 function planSessions(agent: HostedAgent | null, sessions: NonNullable<LayoutInput['sessions']>, measure: Measure): ModalPlan {
   const innerW = PANEL_WIDTH - 2 * 16 - 2 * MODAL_MARGIN - 2 * MODAL_PAD;
-  // Changing it starts the agent again, which would end what it is doing.
-  const idle = agent?.status === 'idle';
   const cells: ModalPlan['cells'] = [];
   for (const s of sessions.items.slice(0, MAX_SESSION_ROWS)) {
     const here = s.id === sessions.current;
     cells.push({
       target: `session:${s.id}`,
       key: `host:session:${s.id}`,
-      label: fitText(`${here ? '● ' : ''}${s.title || 'Untitled conversation'}`, BUTTON, innerW - 24, measure),
+      // What one that is open does stands behind its title, where it is not cut off with it.
+      label: `${fitText(`${here ? '● ' : ''}${s.title || 'Untitled conversation'}`, BUTTON, innerW - 24 - (s.mark && !here ? measure(` · ${s.mark}`, BUTTON) : 0), measure)}${s.mark && !here ? ` · ${s.mark}` : ''}`,
       primary: here,
-      enabled: idle && !here,
+      enabled: !here,
     });
   }
   const fresh = sessions.current === null;
-  cells.push({ target: 'session:new', key: 'host:session:new', label: fresh ? '● New conversation' : '+ New conversation', primary: fresh, enabled: idle && !fresh });
+  cells.push({ target: 'session:new', key: 'host:session:new', label: fresh ? '● New conversation' : '+ New conversation', primary: fresh, enabled: !fresh });
   cells.push({ target: 'sessions:close', key: 'host:sessions:close', label: 'Close', primary: false });
-  const title = wrapEnds(idle ? 'Which conversation do you want to be in?' : 'Your agent is busy. You can change the conversation when it is ready.', MODAL_TITLE, innerW, MODAL_TITLE_LINES, measure);
+  const title = wrapEnds('Which conversation do you want to talk to?', MODAL_TITLE, innerW, MODAL_TITLE_LINES, measure);
   const rows = cells.length;
   const height = 2 * MODAL_MARGIN + 2 * MODAL_PAD + LABEL.line + 8 + title.length * MODAL_TITLE.line + 20 + rows * BUTTON_H + (rows - 1) * MODAL_GAP;
   return { heading: `${agent?.name ?? 'Your agent'} · conversations`.toUpperCase(), title, detail: [], cells, rows, height, wide: true };

@@ -110,7 +110,7 @@ import { createWorldAssets, touchesAssets, type WorldAssets } from './world/asse
 import { WorldSounds, type WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
 import { CaptureRefused, type CaptureView } from './scene/captureTypes.ts';
 import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
-import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, currentSessionName, nextTarget, sessionName, talkTargetName, type AgentRef } from './world/agentChat.ts';
+import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, currentSessionName, nextTarget, sessionName, sessionStateWord, talkTargetName, type AgentRef, type SessionInfo } from './world/agentChat.ts';
 import { ChatPanel } from './world/chatPanel.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
@@ -1546,7 +1546,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         if (aiReply.add(reply) && !handedOver) aiHostedSection.renderReply(aiReply);
       },
       onSessions: (all) => {
-        aiPanel.model.setSessions(all?.can ? { items: all.sessions.map((s) => ({ id: s.id, title: s.title })), current: all.current } : null);
+        aiPanel.model.setSessions(all?.can ? { items: all.sessions.map((s) => ({ id: s.id, title: s.title, mark: sessionStateWord(s.state) })), current: all.current } : null);
         renderAiSessions();
         renderAiChat();
       },
@@ -1733,21 +1733,21 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiSessionRow.classList.toggle('hidden', !shown);
     if (!shown) return;
     const when = (ms: number): string => (ms > 0 ? ` · ${new Date(ms).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}` : '');
-    const options = all.sessions.map((s) => new Option(`${sessionName(s)}${when(s.changedMs)}`, s.id));
+    const doing = (s: SessionInfo): string => (s.state && s.id !== all.current ? ` · ${sessionStateWord(s.state)}` : '');
+    const options = all.sessions.map((s) => new Option(`${sessionName(s)}${doing(s)}${when(s.changedMs)}`, s.id));
     // Open and still empty: it is in the agent's list only once something was said in it.
     options.unshift(new Option(all.current === null ? 'New conversation (nothing in it yet)' : 'Start a new conversation', SESSION_NEW));
     aiSessionSelect.replaceChildren(...options);
     aiSessionSelect.value = all.current ?? SESSION_NEW;
-    // Changing it starts the agent again, which would end what it is doing: Stop first.
-    aiSessionSelect.disabled = agent.status !== 'idle';
+    // Each open conversation has an agent of its own: the one that is left goes on with what it is doing.
+    aiSessionSelect.disabled = false;
   }
 
   aiSessionSelect.onchange = () => {
     const chosen = aiSessionSelect.value;
     const current = aiLink.sessions?.current ?? SESSION_NEW;
     if (chosen === current) return;
-    if (aiLink.openSession(chosen === SESSION_NEW ? null : chosen)) aiSessionSelect.disabled = true;
-    else renderAiSessions();
+    if (!aiLink.openSession(chosen === SESSION_NEW ? null : chosen)) renderAiSessions();
   };
 
   function setAiTarget(next: AgentRef | null): void {
