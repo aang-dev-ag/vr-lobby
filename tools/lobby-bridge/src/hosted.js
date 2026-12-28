@@ -757,6 +757,8 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     }
     if (away) archived.add(id);
     else archived.delete(id);
+    // The next start of the bridge does not go on with one that was put away.
+    if (away && remembered.load() === id) remembered.save(null);
     while (archived.size > MAX_ARCHIVED) archived.delete(archived.values().next().value ?? '');
     try {
       mkdirSync(dir, { recursive: true });
@@ -767,6 +769,12 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     if (slot === front) await openSession(null);
     if (slot) void slot.close();
     sendSessions();
+  };
+
+  /** The conversation a start goes on with: the one the player was last in, unless it was put away since; else a new one. */
+  const toResume = () => {
+    const id = remembered.load();
+    return id !== null && archived.has(id) ? null : id;
   };
 
   /** Where each conversation the agent listed lives. @type {Map<string, string>} */
@@ -980,7 +988,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     remembered = storeNow();
     onProviderSwitch?.(activeId);
     tellProviders();
-    front = makeSlot(remembered.load(), dir);
+    front = makeSlot(toResume(), dir);
     openWorkspace(front); // Its panel is read before the agent is up: the workspace's own is the same for every provider.
     const { ui: frame, change } = front.ui.snapshotForPage();
     page.notify({ event: 'agent_change', change });
@@ -988,7 +996,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     void front.launch();
   };
 
-  front = makeSlot(remembered.load(), dir);
+  front = makeSlot(toResume(), dir);
 
   return {
     agent,
