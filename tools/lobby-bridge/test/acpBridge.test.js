@@ -291,7 +291,7 @@ test('the player chooses the conversation: a new one, or an earlier one, from th
   await until(() => page.last('sessions').current === first.id && page.status() === 'idle', 'the first conversation again');
   assert.equal(starts(), started);
   assert.equal(page.last('agent_reply').text, 'first topic');
-  assert.deepEqual(page.last('sessions').sessions.map((s) => s.state), ['ready', 'ready']);
+  assert.deepEqual(page.last('sessions').sessions.map((/** @type {any} */ s) => s.state), ['ready', 'ready']);
   assert.equal((await page.turn('echo')).text, 'echo');
 
   // One works while the player talks to the other, which says only that it is done.
@@ -300,7 +300,7 @@ test('the player chooses the conversation: a new one, or an earlier one, from th
   await until(() => page.status() === 'working', 'the first one at work');
   page.send({ event: 'session_open', session: second.id });
   await until(() => page.last('sessions').current === second.id && page.status() === 'idle', 'the second, while the first works');
-  assert.deepEqual(page.last('sessions').sessions.map((s) => [s.id, s.state]), [[second.id, 'ready'], [first.id, 'working']]);
+  assert.deepEqual(page.last('sessions').sessions.map((/** @type {any} */ s) => [s.id, s.state]), [[second.id, 'ready'], [first.id, 'working']]);
   assert.equal((await page.turn('say:meanwhile')).text, 'meanwhile');
   assert.equal(page.last('sessions').sessions.find((/** @type {any} */ s) => s.id === first.id).state, 'working');
   // Stop is for the one in front; the other is stopped once the player is back in it.
