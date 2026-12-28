@@ -6,6 +6,7 @@
 //! - H.264 video receive (Windows -> Frame) with Annex-B framing, SPS/PPS caching, and PLI
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -30,6 +31,13 @@ use crate::store::Role;
 use crate::stun::{build_binding_request, is_stun_packet, parse_xor_mapped_address};
 
 pub const DEFAULT_STUN_HOSTS: &[&str] = &["stun.cloudflare.com:3478", "stun.l.google.com:19302"];
+/// Low-water mark matching `ASSETS_LOW_WATER_BYTES` in `web/src/world/assets/assetTransfer.ts`.
+pub const WORLD_ASSETS_LOW_WATER_BYTES: usize = 32 * 1024;
+/// Headroom above the 128 KiB `world-assets` high-water mark so control/avatar traffic and one
+/// in-flight chunk fit without `str0m` rejecting writes.
+const SCTP_MAX_BUFFERED_AMOUNT_BYTES: usize = 256 * 1024;
+/// Maximum queued lossy media/state commands before hot frames are dropped.
+const MAX_LOSSY_PENDING_CMDS: usize = 128;
 
 #[derive(Clone, Debug)]
 pub struct WebRtcConfig {
@@ -81,6 +89,10 @@ pub enum WebRtcEvent {
     WorldClose,
     WorldAssetsOpen,
     WorldAssetsClose,
+    WorldAssetChunk(Vec<u8>),
+    WorldAssetsDrained {
+        buffered_bytes: usize,
+    },
     WorldRawJson(String),
     WorldStateRaw {
         recv_ms: u64,
@@ -101,6 +113,11 @@ pub enum WebRtcCommand {
     SendOpus(Vec<u8>),
     SendWorld(Box<WorldMessage>),
     SendWorldState(Vec<u8>),
+    SendWorldAssetChunk(Vec<u8>),
+    SetScreenLimits {
+        max_pixels: u32,
+        max_fps: u32,
+    },
     StartVideoSendTrack,
     StopVideoSendTrack,
     SendVideoAu {
@@ -113,54 +130,98 @@ pub enum WebRtcCommand {
 }
 
 pub struct WebRtcHandle {
-    pub cmd_tx: mpsc::Sender<WebRtcCommand>,
+    pub cmd_tx: mpsc::UnboundedSender<WebRtcCommand>,
+    lossy_pending: Arc<AtomicUsize>,
+    world_assets_buffered: Arc<AtomicUsize>,
+    world_assets_queued: Arc<AtomicUsize>,
 }
 
 impl WebRtcHandle {
+    fn try_send_lossy(&self, cmd: WebRtcCommand) {
+        if self
+            .lossy_pending
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < MAX_LOSSY_PENDING_CMDS).then_some(n + 1)
+            })
+            .is_err()
+        {
+            return;
+        }
+        if self.cmd_tx.send(cmd).is_err() {
+            self.lossy_pending.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+
     pub async fn send_control(&self, msg: ControlMessage) {
-        let _ = self.cmd_tx.send(WebRtcCommand::SendControl(msg)).await;
+        let _ = self.cmd_tx.send(WebRtcCommand::SendControl(msg));
     }
 
     pub fn try_send_avatar(&self, bytes: Vec<u8>) {
-        let _ = self.cmd_tx.try_send(WebRtcCommand::SendAvatar(bytes));
+        self.try_send_lossy(WebRtcCommand::SendAvatar(bytes));
     }
 
     pub fn try_send_opus(&self, bytes: Vec<u8>) {
-        let _ = self.cmd_tx.try_send(WebRtcCommand::SendOpus(bytes));
+        self.try_send_lossy(WebRtcCommand::SendOpus(bytes));
     }
 
     pub async fn send_world(&self, msg: WorldMessage) {
-        let _ = self.cmd_tx.send(WebRtcCommand::SendWorld(Box::new(msg))).await;
+        let _ = self.cmd_tx.send(WebRtcCommand::SendWorld(Box::new(msg)));
     }
 
     pub fn try_send_world_state(&self, bytes: Vec<u8>) {
-        let _ = self.cmd_tx.try_send(WebRtcCommand::SendWorldState(bytes));
+        self.try_send_lossy(WebRtcCommand::SendWorldState(bytes));
+    }
+
+    pub fn try_send_world_asset_chunk(&self, bytes: Vec<u8>) -> bool {
+        let len = bytes.len();
+        self.world_assets_queued.fetch_add(len, Ordering::AcqRel);
+        if self
+            .cmd_tx
+            .send(WebRtcCommand::SendWorldAssetChunk(bytes))
+            .is_ok()
+        {
+            true
+        } else {
+            self.world_assets_queued.fetch_sub(len, Ordering::AcqRel);
+            false
+        }
+    }
+
+    pub fn world_assets_buffered_bytes(&self) -> usize {
+        self.world_assets_buffered
+            .load(Ordering::Acquire)
+            .saturating_add(self.world_assets_queued.load(Ordering::Acquire))
+    }
+
+    pub async fn set_screen_limits(&self, max_pixels: u32, max_fps: u32) {
+        let _ = self.cmd_tx.send(WebRtcCommand::SetScreenLimits {
+            max_pixels,
+            max_fps,
+        });
     }
 
     pub async fn start_video_send_track(&self) {
-        let _ = self.cmd_tx.send(WebRtcCommand::StartVideoSendTrack).await;
+        let _ = self.cmd_tx.send(WebRtcCommand::StartVideoSendTrack);
     }
 
     pub async fn stop_video_send_track(&self) {
-        let _ = self.cmd_tx.send(WebRtcCommand::StopVideoSendTrack).await;
+        let _ = self.cmd_tx.send(WebRtcCommand::StopVideoSendTrack);
     }
 
     pub fn try_send_video_au(&self, pts_90k: u64, keyframe: bool, data: Vec<u8>) {
-        let _ = self
-            .cmd_tx
-            .try_send(WebRtcCommand::SendVideoAu {
-                pts_90k,
-                keyframe,
-                data,
-            });
+        self.try_send_lossy(WebRtcCommand::SendVideoAu {
+            pts_90k,
+            keyframe,
+            data,
+        });
     }
 
     pub async fn request_keyframe(&self) {
-        let _ = self.cmd_tx.send(WebRtcCommand::RequestKeyframe).await;
+        let _ = self.cmd_tx.send(WebRtcCommand::RequestKeyframe);
     }
 
     pub async fn close(&self) {
-        let _ = self.cmd_tx.send(WebRtcCommand::Close).await;
+        let _ = self.cmd_tx.send(WebRtcCommand::Close);
     }
 }
 
@@ -343,15 +404,32 @@ pub async fn spawn_webrtc_peer(
         .await
         .with_context(|| format!("binding WebRTC UDP socket on {}", cfg.bind_addr))?;
     let local_bound = socket.local_addr()?;
-    let (cmd_tx, cmd_rx) = mpsc::channel::<WebRtcCommand>(256);
+    let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<WebRtcCommand>();
+    let lossy_pending = Arc::new(AtomicUsize::new(0));
+    let world_assets_buffered = Arc::new(AtomicUsize::new(0));
+    let world_assets_queued = Arc::new(AtomicUsize::new(0));
 
-    let task_handle = WebRtcTask::new(cfg, signaling, socket, local_bound, ev_tx);
+    let task_handle = WebRtcTask::new(
+        cfg,
+        signaling,
+        socket,
+        local_bound,
+        ev_tx,
+        Arc::clone(&lossy_pending),
+        Arc::clone(&world_assets_buffered),
+        Arc::clone(&world_assets_queued),
+    );
     tokio::spawn(async move {
         if let Err(err) = task_handle.run(sig_rx, cmd_rx).await {
             log::error!("WebRTC task exited with error: {err:#}");
         }
     });
-    Ok(WebRtcHandle { cmd_tx })
+    Ok(WebRtcHandle {
+        cmd_tx,
+        lossy_pending,
+        world_assets_buffered,
+        world_assets_queued,
+    })
 }
 
 struct WebRtcTask {
@@ -362,6 +440,7 @@ struct WebRtcTask {
     local_addrs: Vec<SocketAddr>,
     rtc: Rtc,
     ev_tx: mpsc::Sender<WebRtcEvent>,
+    lossy_pending: Arc<AtomicUsize>,
     start_instant: Instant,
     audio_mid: Option<Mid>,
     video_rx_mid: Option<Mid>,
@@ -375,6 +454,10 @@ struct WebRtcTask {
     world_state_ch: Option<ChannelId>,
     world_assets_ch: Option<ChannelId>,
     world_assets_open: bool,
+    world_assets_buffered: Arc<AtomicUsize>,
+    world_assets_queued: Arc<AtomicUsize>,
+    last_world_assets_buffered: usize,
+    screen_limits: (u32, u32),
     pending_offer: Option<SdpPendingOffer>,
     making_offer: bool,
     ignore_offer: bool,
@@ -390,17 +473,21 @@ struct WebRtcTask {
 }
 
 impl WebRtcTask {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         cfg: WebRtcConfig,
         signaling: Arc<SignalingHandle>,
         socket: UdpSocket,
         local_bound: SocketAddr,
         ev_tx: mpsc::Sender<WebRtcEvent>,
+        lossy_pending: Arc<AtomicUsize>,
+        world_assets_buffered: Arc<AtomicUsize>,
+        world_assets_queued: Arc<AtomicUsize>,
     ) -> Self {
         let now = Instant::now();
-        let mut rtc_cfg = Rtc::builder().set_crypto_provider(Arc::new(
-            str0m::crypto::from_feature_flags(),
-        ));
+        let mut rtc_cfg = Rtc::builder()
+            .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
+            .set_sctp_max_buffered_amount(SCTP_MAX_BUFFERED_AMOUNT_BYTES);
         let codecs = rtc_cfg.codec_config();
         codecs.clear();
         codecs.enable_opus(true, false);
@@ -423,6 +510,7 @@ impl WebRtcTask {
             local_addrs,
             rtc,
             ev_tx,
+            lossy_pending,
             start_instant: now,
             audio_mid: None,
             video_rx_mid: None,
@@ -436,6 +524,10 @@ impl WebRtcTask {
             world_state_ch: None,
             world_assets_ch: None,
             world_assets_open: false,
+            world_assets_buffered,
+            world_assets_queued,
+            last_world_assets_buffered: 0,
+            screen_limits: (1920 * 1080, 30),
             pending_offer: None,
             making_offer: false,
             ignore_offer: false,
@@ -703,7 +795,27 @@ impl WebRtcTask {
                 }
             }
         }
+        if self.world_assets_open {
+            self.sync_world_assets_buffered(false);
+        }
         timeout
+    }
+
+    fn sync_world_assets_buffered(&mut self, force_emit: bool) {
+        let buffered_bytes = self
+            .world_assets_ch
+            .and_then(|cid| self.rtc.channel(cid))
+            .map(|mut ch| ch.buffered_amount())
+            .unwrap_or(0);
+        let prev = self.last_world_assets_buffered;
+        self.world_assets_buffered
+            .store(buffered_bytes, Ordering::Release);
+        self.last_world_assets_buffered = buffered_bytes;
+        if force_emit || buffered_bytes < prev {
+            let _ = self
+                .ev_tx
+                .try_send(WebRtcEvent::WorldAssetsDrained { buffered_bytes });
+        }
     }
 
     async fn handle_rtc_event(&mut self, ev: Event, _deferred: &mut Vec<SignalingMessage>) {
@@ -761,11 +873,11 @@ impl WebRtcTask {
                     let mut au = Vec::with_capacity(data.data.len() + 64);
                     let mut nal_buf = Vec::with_capacity(data.data.len() + 4);
                     ensure_annex_b(&data.data, &mut nal_buf);
-                    if contains_nal_type(&nal_buf, 7) {
-                        self.cached_sps = Some(nal_buf.clone());
+                    if let Some(sps) = extract_nal_units(&nal_buf, 7) {
+                        self.cached_sps = Some(sps);
                     }
-                    if contains_nal_type(&nal_buf, 8) {
-                        self.cached_pps = Some(nal_buf.clone());
+                    if let Some(pps) = extract_nal_units(&nal_buf, 8) {
+                        self.cached_pps = Some(pps);
                     }
                     let is_idr = contains_nal_type(&nal_buf, 5);
                     if is_idr && !contains_nal_type(&nal_buf, 7) {
@@ -773,9 +885,7 @@ impl WebRtcTask {
                             au.extend_from_slice(sps);
                         }
                         if let Some(ref pps) = self.cached_pps {
-                            if self.cached_sps.as_ref() != Some(pps) {
-                                au.extend_from_slice(pps);
-                            }
+                            au.extend_from_slice(pps);
                         }
                     }
                     au.extend_from_slice(&nal_buf);
@@ -812,6 +922,9 @@ impl WebRtcTask {
                     self.world_state_ch = Some(cid);
                 } else if label == WORLD_ASSETS_CHANNEL {
                     self.world_assets_ch = Some(cid);
+                    if let Some(mut ch) = self.rtc.channel(cid) {
+                        ch.set_buffered_amount_low_threshold(WORLD_ASSETS_LOW_WATER_BYTES);
+                    }
                     if !self.world_assets_open {
                         self.world_assets_open = true;
                         let _ = self.ev_tx.send(WebRtcEvent::WorldAssetsOpen).await;
@@ -837,7 +950,14 @@ impl WebRtcTask {
                     let _ = self.ev_tx.send(WebRtcEvent::WorldClose).await;
                 } else if self.world_assets_ch == Some(cid) && self.world_assets_open {
                     self.world_assets_open = false;
+                    self.last_world_assets_buffered = 0;
+                    self.world_assets_buffered.store(0, Ordering::Release);
                     let _ = self.ev_tx.send(WebRtcEvent::WorldAssetsClose).await;
+                }
+            }
+            Event::ChannelBufferedAmountLow(cid) => {
+                if self.world_assets_ch == Some(cid) && self.world_assets_open {
+                    self.sync_world_assets_buffered(true);
                 }
             }
             Event::ChannelData(cd) => {
@@ -905,16 +1025,13 @@ impl WebRtcTask {
                         bytes: cd.data,
                     });
                 } else if self.world_assets_ch == Some(cd.id) && cd.binary {
-                    match decode_world_asset_chunk(&cd.data) {
-                        Some(chunk) => {
-                            log::debug!(
-                                "Ignored unsolicited world-assets chunk ({} bytes)",
-                                chunk.payload.len()
-                            );
-                        }
-                        None => {
-                            log::warn!("Dropped malformed world-assets chunk");
-                        }
+                    if decode_world_asset_chunk(&cd.data).is_some() {
+                        let _ = self
+                            .ev_tx
+                            .send(WebRtcEvent::WorldAssetChunk(cd.data))
+                            .await;
+                    } else {
+                        log::warn!("Dropped malformed world-assets chunk");
                     }
                 }
             }
@@ -931,15 +1048,15 @@ impl WebRtcTask {
         self.last_limits_tx = Instant::now();
         self.send_control(&ControlMessage::ScreenLimits {
             peer_id: self.cfg.role.peer_id(),
-            max_pixels: 1920 * 1080,
-            max_fps: 30,
+            max_pixels: self.screen_limits.0,
+            max_fps: self.screen_limits.1,
         });
     }
 
     async fn run(
         mut self,
         mut sig_rx: mpsc::Receiver<SignalingEvent>,
-        mut cmd_rx: mpsc::Receiver<WebRtcCommand>,
+        mut cmd_rx: mpsc::UnboundedReceiver<WebRtcCommand>,
     ) -> Result<()> {
         self.send_stun_probes().await;
         let mut udp_buf = vec![0u8; 65536];
@@ -1007,6 +1124,8 @@ impl WebRtcTask {
                             self.handle_signaling_msg(msg).await;
                         }
                         SignalingEvent::PeerDisconnected(r) => {
+                            self.video_tx_mid = None;
+                            self.pending_offer = None;
                             let _ = self.ev_tx.send(WebRtcEvent::Status(r)).await;
                         }
                         SignalingEvent::Error(e) => {
@@ -1016,6 +1135,15 @@ impl WebRtcTask {
                 }
                 maybe_cmd = cmd_rx.recv() => {
                     let Some(cmd) = maybe_cmd else { break; };
+                    if matches!(
+                        cmd,
+                        WebRtcCommand::SendAvatar(_)
+                            | WebRtcCommand::SendOpus(_)
+                            | WebRtcCommand::SendVideoAu { .. }
+                            | WebRtcCommand::SendWorldState(_)
+                    ) {
+                        self.lossy_pending.fetch_sub(1, Ordering::AcqRel);
+                    }
                     match cmd {
                         WebRtcCommand::SendControl(msg) => {
                             self.send_control(&msg);
@@ -1065,6 +1193,43 @@ impl WebRtcTask {
                             if let Some(cid) = self.world_state_ch {
                                 if let Some(mut ch) = self.rtc.channel(cid) {
                                     let _ = ch.write(true, &bytes);
+                                }
+                            }
+                        }
+                        WebRtcCommand::SendWorldAssetChunk(bytes) => {
+                            let len = bytes.len();
+                            if self.world_assets_open {
+                                if let Some(cid) = self.world_assets_ch {
+                                    if let Some(mut ch) = self.rtc.channel(cid) {
+                                        match ch.write(true, &bytes) {
+                                            Ok(true) => {}
+                                            Ok(false) => {
+                                                log::warn!(
+                                                    "world-assets SCTP buffer full; dropped {len}-byte chunk"
+                                                );
+                                            }
+                                            Err(e) => {
+                                                log::warn!("world-assets write failed: {e}");
+                                            }
+                                        }
+                                        let buffered = ch.buffered_amount();
+                                        self.world_assets_buffered
+                                            .store(buffered, Ordering::Release);
+                                        self.last_world_assets_buffered = buffered;
+                                    }
+                                }
+                            }
+                            self.world_assets_queued.fetch_sub(len, Ordering::AcqRel);
+                        }
+                        WebRtcCommand::SetScreenLimits {
+                            max_pixels,
+                            max_fps,
+                        } => {
+                            let next = (max_pixels, max_fps);
+                            if next != self.screen_limits {
+                                self.screen_limits = next;
+                                if self.control_open {
+                                    self.send_screen_limits();
                                 }
                             }
                         }
@@ -1624,6 +1789,111 @@ mod tests {
             }
         }
         assert!(got_hello && got_spawn && got_state, "world hello/spawn/state exchanged");
+
+        h_peer.close().await;
+        g_peer.close().await;
+    }
+
+    #[tokio::test]
+    async fn loopback_webrtc_forwards_world_asset_chunks_and_updates_screen_limits() {
+        use vr_lobby_proto::world::encode_world_asset_chunk;
+
+        let (h_sig_tx, h_sig_rx) = mpsc::channel(64);
+        let (g_sig_tx, g_sig_rx) = mpsc::channel(64);
+        let h_sig = Arc::new(SignalingHandle::Channel(ChannelSignalingHandle::from_tx(
+            g_sig_tx.clone(),
+        )));
+        let g_sig = Arc::new(SignalingHandle::Channel(ChannelSignalingHandle::from_tx(
+            h_sig_tx.clone(),
+        )));
+
+        let (h_ev_tx, mut h_ev_rx) = mpsc::channel(128);
+        let (g_ev_tx, mut g_ev_rx) = mpsc::channel(128);
+
+        let mut h_cfg = WebRtcConfig::new(Role::Host, "Host".into());
+        h_cfg.loopback_only = true;
+        let mut g_cfg = WebRtcConfig::new(Role::Guest, "Guest".into());
+        g_cfg.loopback_only = true;
+
+        let h_peer = spawn_webrtc_peer(h_cfg, h_sig, h_sig_rx, h_ev_tx)
+            .await
+            .unwrap();
+        let g_peer = spawn_webrtc_peer(g_cfg, g_sig, g_sig_rx, g_ev_tx)
+            .await
+            .unwrap();
+
+        g_sig_tx.send(SignalingEvent::PeerConnected).await.unwrap();
+        h_sig_tx.send(SignalingEvent::PeerConnected).await.unwrap();
+
+        let mut h_assets_open = false;
+        let mut g_assets_open = false;
+        let mut g_got_peer_info = false;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while tokio::time::Instant::now() < deadline
+            && !(h_assets_open && g_assets_open && g_got_peer_info)
+        {
+            tokio::select! {
+                Some(ev) = g_ev_rx.recv() => match ev {
+                    WebRtcEvent::WorldAssetsOpen => g_assets_open = true,
+                    WebRtcEvent::Control(ControlMessage::PeerInfo { .. }) => {
+                        g_got_peer_info = true;
+                    }
+                    _ => {}
+                },
+                Some(ev) = h_ev_rx.recv() => {
+                    if matches!(ev, WebRtcEvent::WorldAssetsOpen) {
+                        h_assets_open = true;
+                    }
+                }
+                _ = tokio::time::sleep(Duration::from_millis(20)) => {}
+            }
+        }
+        assert!(
+            h_assets_open && g_assets_open && g_got_peer_info,
+            "control and world-assets DCs opened"
+        );
+
+        let hash = [0xABu8; 32];
+        let payload = vec![0x42u8; 256];
+        let valid_chunk = encode_world_asset_chunk(&hash, &payload, 0).unwrap();
+        let malformed_chunk = vec![0xFFu8; 64];
+
+        // Malformed chunk first: the very first WorldAssetChunk received must be valid_chunk.
+        assert!(h_peer.try_send_world_asset_chunk(malformed_chunk));
+        assert!(h_peer.try_send_world_asset_chunk(valid_chunk.clone()));
+        h_peer.set_screen_limits(1280 * 720, 15).await;
+
+        let mut got_valid_chunk = false;
+        let mut got_updated_limits = false;
+        let deadline2 = tokio::time::Instant::now() + Duration::from_secs(5);
+        while tokio::time::Instant::now() < deadline2
+            && !(got_valid_chunk && got_updated_limits)
+        {
+            tokio::select! {
+                Some(ev) = g_ev_rx.recv() => match ev {
+                    WebRtcEvent::WorldAssetChunk(bytes) => {
+                        assert_eq!(bytes, valid_chunk, "malformed chunk must be dropped");
+                        got_valid_chunk = true;
+                    }
+                    WebRtcEvent::Control(ControlMessage::ScreenLimits {
+                        peer_id,
+                        max_pixels,
+                        max_fps,
+                    }) if max_pixels == 1280 * 720 && max_fps == 15 => {
+                        assert_eq!(peer_id, 0);
+                        got_updated_limits = true;
+                    }
+                    _ => {}
+                },
+                Some(_) = h_ev_rx.recv() => {}
+                _ = tokio::time::sleep(Duration::from_millis(20)) => {}
+            }
+        }
+        assert!(got_valid_chunk, "guest should receive valid 0xC1 world-assets chunk");
+        assert!(
+            got_updated_limits,
+            "guest should receive updated ScreenLimits(1280x720, 15)"
+        );
 
         h_peer.close().await;
         g_peer.close().await;

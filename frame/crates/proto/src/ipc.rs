@@ -5,11 +5,12 @@
 
 use std::path::PathBuf;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::arkit52::ARKIT52_COUNT;
-use crate::packets::ControlMessage;
+use crate::packets::{ControlMessage, GameEntry};
+use crate::world::{WorldAssetMime, WorldMessage};
 use crate::world_store::{WorldDelta, WorldSyncPayload};
 
 pub const IPC_MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
@@ -63,6 +64,115 @@ pub struct ScreenSharePayload {
     pub label: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum SoundIpcCmd {
+    LoadBuffer {
+        hash: String,
+        path: String,
+        mime: WorldAssetMime,
+    },
+    Play {
+        id: String,
+        hash: String,
+        pos: [f32; 3],
+        volume: f32,
+        looping: bool,
+        ref_distance: f32,
+        offset_sec: f32,
+    },
+    Stop {
+        id: String,
+    },
+    SetPose {
+        id: String,
+        pos: [f32; 3],
+    },
+    StopAll,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameShelfIpcAction {
+    ScanAndPublish,
+    SetChoice { app_id: u32, approved: bool },
+    LaunchApp { app_id: u32 },
+    SetDisplayName(String),
+    ResetLink,
+    SetScreenLimits { max_pixels: u32, max_fps: u32 },
+    StopMoonlight,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AgentTalkPayload {
+    pub active: bool,
+    pub pointing_at: Option<String>,
+    pub head_pos: [f32; 3],
+    pub head_rot: [f32; 4],
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BridgeReplyPayload {
+    pub conn_id: u64,
+    pub msg_json: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BridgeConfigPayload {
+    pub enabled: bool,
+    pub url: Option<String>,
+    pub token: Option<String>,
+    pub allow_tailnet: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorldAssetReadyPayload {
+    pub hash: String,
+    pub path: String,
+    pub mime: WorldAssetMime,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorldAssetStatusPayload {
+    pub hash: String,
+    pub state: String,
+    pub problem: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BridgeStatusPayload {
+    pub state: String,
+    pub agents: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BridgeOpRequestPayload {
+    pub conn_id: u64,
+    pub id: u64,
+    pub op_json: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BridgeTranscriptPayload {
+    pub text: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LocalGameShelfPayload {
+    pub games: Vec<GameEntry>,
+    pub candidates: Vec<(GameEntry, Option<bool>)>,
+    pub hidden_count: usize,
+    pub hidden_unknown: bool,
+    pub problem: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LocalGameArtPayload {
+    pub app_id: u32,
+    pub jpeg_b64: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum XrToDaemon {
     /// Raw head/hands/gaze binary avatar packet (`AVATAR_MAGIC_VER`) produced by `vr-lobby-xr`.
@@ -84,6 +194,32 @@ pub enum XrToDaemon {
         keyframe: bool,
         data: Vec<u8>,
     },
+    WorldEngines(Vec<String>),
+    WorldOp(Box<WorldMessage>),
+    WorldStateRaw(Vec<u8>),
+    WorldAssetsWanted(Vec<String>),
+    WorldSoundCommands(Vec<SoundIpcCmd>),
+    PlayEarcon {
+        start: bool,
+    },
+    AgentTalk {
+        active: bool,
+        pointing_at: Option<String>,
+        head_pos: [f32; 3],
+        head_rot: [f32; 4],
+    },
+    BridgeReply {
+        conn_id: u64,
+        msg_json: String,
+    },
+    BridgeWorldNotice(String),
+    BridgeConfig {
+        enabled: bool,
+        url: Option<String>,
+        token: Option<String>,
+        allow_tailnet: bool,
+    },
+    GameShelfAction(GameShelfIpcAction),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -153,6 +289,44 @@ pub enum DaemonToXr {
         data: Vec<u8>,
     },
     LocalVideoEnded,
+    WorldAssetReady {
+        hash: String,
+        path: String,
+        mime: WorldAssetMime,
+    },
+    WorldAssetStatus {
+        hash: String,
+        state: String,
+        problem: Option<String>,
+    },
+    BridgeStatus {
+        state: String,
+        agents: usize,
+    },
+    BridgeOpRequest {
+        conn_id: u64,
+        id: u64,
+        op_json: String,
+    },
+    BridgeTranscript {
+        text: Option<String>,
+        error: Option<String>,
+    },
+    LocalGameShelf {
+        games: Vec<GameEntry>,
+        candidates: Vec<(GameEntry, Option<bool>)>,
+        hidden_count: usize,
+        hidden_unknown: bool,
+        problem: Option<String>,
+    },
+    LocalGameArt {
+        app_id: u32,
+        jpeg_b64: String,
+    },
+    ShutdownForGameLaunch {
+        app_id: u32,
+    },
+    WorldScriptMessage(Box<WorldMessage>),
 }
 
 /// Messages sent from the standalone GPLv3 `vr-lobby-moonlight` sidecar to `vr-lobby-daemon`.
@@ -203,6 +377,17 @@ const TAG_XR_REQ_KF: u8 = 0x05;
 const TAG_XR_PING: u8 = 0x06;
 const TAG_XR_SCREEN_SHARE: u8 = 0x07;
 const TAG_XR_LOCAL_VIDEO_AU: u8 = 0x08;
+const TAG_XR_WORLD_ENGINES: u8 = 0x09;
+const TAG_XR_WORLD_OP: u8 = 0x0A;
+const TAG_XR_WORLD_STATE_RAW: u8 = 0x0B;
+const TAG_XR_WORLD_ASSETS_WANTED: u8 = 0x0C;
+const TAG_XR_WORLD_SOUND_CMDS: u8 = 0x0D;
+const TAG_XR_PLAY_EARCON: u8 = 0x0E;
+const TAG_XR_AGENT_TALK: u8 = 0x0F;
+const TAG_XR_BRIDGE_REPLY: u8 = 0x10;
+const TAG_XR_BRIDGE_WORLD_NOTICE: u8 = 0x11;
+const TAG_XR_BRIDGE_CONFIG: u8 = 0x12;
+const TAG_XR_GAME_SHELF_ACTION: u8 = 0x13;
 
 const TAG_DAEMON_STATUS: u8 = 0x81;
 const TAG_DAEMON_REMOTE_AVATAR: u8 = 0x82;
@@ -218,6 +403,15 @@ const TAG_DAEMON_PROTOCOL_NOTICE: u8 = 0x8B;
 const TAG_DAEMON_LOCAL_VIDEO_STATE: u8 = 0x8C;
 const TAG_DAEMON_LOCAL_VIDEO_AU: u8 = 0x8D;
 const TAG_DAEMON_LOCAL_VIDEO_ENDED: u8 = 0x8E;
+const TAG_DAEMON_WORLD_ASSET_READY: u8 = 0x8F;
+const TAG_DAEMON_WORLD_ASSET_STATUS: u8 = 0x90;
+const TAG_DAEMON_BRIDGE_STATUS: u8 = 0x91;
+const TAG_DAEMON_BRIDGE_OP_REQUEST: u8 = 0x92;
+const TAG_DAEMON_BRIDGE_TRANSCRIPT: u8 = 0x93;
+const TAG_DAEMON_LOCAL_GAME_SHELF: u8 = 0x94;
+const TAG_DAEMON_LOCAL_GAME_ART: u8 = 0x95;
+const TAG_DAEMON_SHUTDOWN_GAME_LAUNCH: u8 = 0x96;
+const TAG_DAEMON_WORLD_SCRIPT_MSG: u8 = 0x97;
 
 const TAG_SIDECAR_STREAM_STARTED: u8 = 0x01;
 const TAG_SIDECAR_VIDEO_AU: u8 = 0x02;
@@ -277,6 +471,68 @@ pub fn encode_xr_to_daemon(msg: &XrToDaemon) -> Result<Vec<u8>> {
             p.extend_from_slice(data);
             frame_with_tag(TAG_XR_LOCAL_VIDEO_AU, &p)
         }
+        XrToDaemon::WorldEngines(engines) => {
+            let p = serde_json::to_vec(engines)?;
+            frame_with_tag(TAG_XR_WORLD_ENGINES, &p)
+        }
+        XrToDaemon::WorldOp(msg) => {
+            let p = serde_json::to_vec(msg.as_ref())?;
+            frame_with_tag(TAG_XR_WORLD_OP, &p)
+        }
+        XrToDaemon::WorldStateRaw(bytes) => frame_with_tag(TAG_XR_WORLD_STATE_RAW, bytes),
+        XrToDaemon::WorldAssetsWanted(hashes) => {
+            let p = serde_json::to_vec(hashes)?;
+            frame_with_tag(TAG_XR_WORLD_ASSETS_WANTED, &p)
+        }
+        XrToDaemon::WorldSoundCommands(cmds) => {
+            let p = serde_json::to_vec(cmds)?;
+            frame_with_tag(TAG_XR_WORLD_SOUND_CMDS, &p)
+        }
+        XrToDaemon::PlayEarcon { start } => {
+            frame_with_tag(TAG_XR_PLAY_EARCON, &[u8::from(*start)])
+        }
+        XrToDaemon::AgentTalk {
+            active,
+            pointing_at,
+            head_pos,
+            head_rot,
+        } => {
+            let p = serde_json::to_vec(&AgentTalkPayload {
+                active: *active,
+                pointing_at: pointing_at.clone(),
+                head_pos: *head_pos,
+                head_rot: *head_rot,
+            })?;
+            frame_with_tag(TAG_XR_AGENT_TALK, &p)
+        }
+        XrToDaemon::BridgeReply { conn_id, msg_json } => {
+            let p = serde_json::to_vec(&BridgeReplyPayload {
+                conn_id: *conn_id,
+                msg_json: msg_json.clone(),
+            })?;
+            frame_with_tag(TAG_XR_BRIDGE_REPLY, &p)
+        }
+        XrToDaemon::BridgeWorldNotice(json) => {
+            frame_with_tag(TAG_XR_BRIDGE_WORLD_NOTICE, json.as_bytes())
+        }
+        XrToDaemon::BridgeConfig {
+            enabled,
+            url,
+            token,
+            allow_tailnet,
+        } => {
+            let p = serde_json::to_vec(&BridgeConfigPayload {
+                enabled: *enabled,
+                url: url.clone(),
+                token: token.clone(),
+                allow_tailnet: *allow_tailnet,
+            })?;
+            frame_with_tag(TAG_XR_BRIDGE_CONFIG, &p)
+        }
+        XrToDaemon::GameShelfAction(action) => {
+            let p = serde_json::to_vec(action)?;
+            frame_with_tag(TAG_XR_GAME_SHELF_ACTION, &p)
+        }
     }
 }
 
@@ -318,6 +574,54 @@ pub fn decode_xr_to_daemon(body: &[u8]) -> Result<XrToDaemon> {
                 keyframe,
                 data: payload[9..].to_vec(),
             })
+        }
+        TAG_XR_WORLD_ENGINES => Ok(XrToDaemon::WorldEngines(serde_json::from_slice(payload)?)),
+        TAG_XR_WORLD_OP => Ok(XrToDaemon::WorldOp(Box::new(serde_json::from_slice(payload)?))),
+        TAG_XR_WORLD_STATE_RAW => Ok(XrToDaemon::WorldStateRaw(payload.to_vec())),
+        TAG_XR_WORLD_ASSETS_WANTED => {
+            Ok(XrToDaemon::WorldAssetsWanted(serde_json::from_slice(payload)?))
+        }
+        TAG_XR_WORLD_SOUND_CMDS => {
+            Ok(XrToDaemon::WorldSoundCommands(serde_json::from_slice(payload)?))
+        }
+        TAG_XR_PLAY_EARCON => {
+            if payload.len() != 1 {
+                bail!("invalid PlayEarcon payload");
+            }
+            Ok(XrToDaemon::PlayEarcon {
+                start: payload[0] != 0,
+            })
+        }
+        TAG_XR_AGENT_TALK => {
+            let a: AgentTalkPayload = serde_json::from_slice(payload)?;
+            Ok(XrToDaemon::AgentTalk {
+                active: a.active,
+                pointing_at: a.pointing_at,
+                head_pos: a.head_pos,
+                head_rot: a.head_rot,
+            })
+        }
+        TAG_XR_BRIDGE_REPLY => {
+            let r: BridgeReplyPayload = serde_json::from_slice(payload)?;
+            Ok(XrToDaemon::BridgeReply {
+                conn_id: r.conn_id,
+                msg_json: r.msg_json,
+            })
+        }
+        TAG_XR_BRIDGE_WORLD_NOTICE => Ok(XrToDaemon::BridgeWorldNotice(
+            String::from_utf8(payload.to_vec())?,
+        )),
+        TAG_XR_BRIDGE_CONFIG => {
+            let c: BridgeConfigPayload = serde_json::from_slice(payload)?;
+            Ok(XrToDaemon::BridgeConfig {
+                enabled: c.enabled,
+                url: c.url,
+                token: c.token,
+                allow_tailnet: c.allow_tailnet,
+            })
+        }
+        TAG_XR_GAME_SHELF_ACTION => {
+            Ok(XrToDaemon::GameShelfAction(serde_json::from_slice(payload)?))
         }
         other => bail!("unknown XrToDaemon tag: 0x{other:02x}"),
     }
@@ -407,6 +711,82 @@ pub fn encode_daemon_to_xr(msg: &DaemonToXr) -> Result<Vec<u8>> {
             frame_with_tag(TAG_DAEMON_LOCAL_VIDEO_AU, &p)
         }
         DaemonToXr::LocalVideoEnded => frame_with_tag(TAG_DAEMON_LOCAL_VIDEO_ENDED, &[]),
+        DaemonToXr::WorldAssetReady { hash, path, mime } => {
+            let p = serde_json::to_vec(&WorldAssetReadyPayload {
+                hash: hash.clone(),
+                path: path.clone(),
+                mime: *mime,
+            })?;
+            frame_with_tag(TAG_DAEMON_WORLD_ASSET_READY, &p)
+        }
+        DaemonToXr::WorldAssetStatus {
+            hash,
+            state,
+            problem,
+        } => {
+            let p = serde_json::to_vec(&WorldAssetStatusPayload {
+                hash: hash.clone(),
+                state: state.clone(),
+                problem: problem.clone(),
+            })?;
+            frame_with_tag(TAG_DAEMON_WORLD_ASSET_STATUS, &p)
+        }
+        DaemonToXr::BridgeStatus { state, agents } => {
+            let p = serde_json::to_vec(&BridgeStatusPayload {
+                state: state.clone(),
+                agents: *agents,
+            })?;
+            frame_with_tag(TAG_DAEMON_BRIDGE_STATUS, &p)
+        }
+        DaemonToXr::BridgeOpRequest {
+            conn_id,
+            id,
+            op_json,
+        } => {
+            let p = serde_json::to_vec(&BridgeOpRequestPayload {
+                conn_id: *conn_id,
+                id: *id,
+                op_json: op_json.clone(),
+            })?;
+            frame_with_tag(TAG_DAEMON_BRIDGE_OP_REQUEST, &p)
+        }
+        DaemonToXr::BridgeTranscript { text, error } => {
+            let p = serde_json::to_vec(&BridgeTranscriptPayload {
+                text: text.clone(),
+                error: error.clone(),
+            })?;
+            frame_with_tag(TAG_DAEMON_BRIDGE_TRANSCRIPT, &p)
+        }
+        DaemonToXr::LocalGameShelf {
+            games,
+            candidates,
+            hidden_count,
+            hidden_unknown,
+            problem,
+        } => {
+            let p = serde_json::to_vec(&LocalGameShelfPayload {
+                games: games.clone(),
+                candidates: candidates.clone(),
+                hidden_count: *hidden_count,
+                hidden_unknown: *hidden_unknown,
+                problem: problem.clone(),
+            })?;
+            frame_with_tag(TAG_DAEMON_LOCAL_GAME_SHELF, &p)
+        }
+        DaemonToXr::LocalGameArt { app_id, jpeg_b64 } => {
+            let p = serde_json::to_vec(&LocalGameArtPayload {
+                app_id: *app_id,
+                jpeg_b64: jpeg_b64.clone(),
+            })?;
+            frame_with_tag(TAG_DAEMON_LOCAL_GAME_ART, &p)
+        }
+        DaemonToXr::ShutdownForGameLaunch { app_id } => {
+            frame_with_tag(TAG_DAEMON_SHUTDOWN_GAME_LAUNCH, &app_id.to_le_bytes())
+        }
+        DaemonToXr::WorldScriptMessage(msg) => {
+            let p = serde_json::to_vec(msg.as_ref())?;
+            frame_with_tag(TAG_DAEMON_WORLD_SCRIPT_MSG, &p)
+        }
     }
 }
 
@@ -499,6 +879,71 @@ pub fn decode_daemon_to_xr(body: &[u8]) -> Result<DaemonToXr> {
             })
         }
         TAG_DAEMON_LOCAL_VIDEO_ENDED => Ok(DaemonToXr::LocalVideoEnded),
+        TAG_DAEMON_WORLD_ASSET_READY => {
+            let r: WorldAssetReadyPayload = serde_json::from_slice(payload)?;
+            Ok(DaemonToXr::WorldAssetReady {
+                hash: r.hash,
+                path: r.path,
+                mime: r.mime,
+            })
+        }
+        TAG_DAEMON_WORLD_ASSET_STATUS => {
+            let s: WorldAssetStatusPayload = serde_json::from_slice(payload)?;
+            Ok(DaemonToXr::WorldAssetStatus {
+                hash: s.hash,
+                state: s.state,
+                problem: s.problem,
+            })
+        }
+        TAG_DAEMON_BRIDGE_STATUS => {
+            let s: BridgeStatusPayload = serde_json::from_slice(payload)?;
+            Ok(DaemonToXr::BridgeStatus {
+                state: s.state,
+                agents: s.agents,
+            })
+        }
+        TAG_DAEMON_BRIDGE_OP_REQUEST => {
+            let r: BridgeOpRequestPayload = serde_json::from_slice(payload)?;
+            Ok(DaemonToXr::BridgeOpRequest {
+                conn_id: r.conn_id,
+                id: r.id,
+                op_json: r.op_json,
+            })
+        }
+        TAG_DAEMON_BRIDGE_TRANSCRIPT => {
+            let t: BridgeTranscriptPayload = serde_json::from_slice(payload)?;
+            Ok(DaemonToXr::BridgeTranscript {
+                text: t.text,
+                error: t.error,
+            })
+        }
+        TAG_DAEMON_LOCAL_GAME_SHELF => {
+            let g: LocalGameShelfPayload = serde_json::from_slice(payload)?;
+            Ok(DaemonToXr::LocalGameShelf {
+                games: g.games,
+                candidates: g.candidates,
+                hidden_count: g.hidden_count,
+                hidden_unknown: g.hidden_unknown,
+                problem: g.problem,
+            })
+        }
+        TAG_DAEMON_LOCAL_GAME_ART => {
+            let a: LocalGameArtPayload = serde_json::from_slice(payload)?;
+            Ok(DaemonToXr::LocalGameArt {
+                app_id: a.app_id,
+                jpeg_b64: a.jpeg_b64,
+            })
+        }
+        TAG_DAEMON_SHUTDOWN_GAME_LAUNCH => {
+            if payload.len() != 4 {
+                bail!("invalid ShutdownForGameLaunch payload");
+            }
+            let app_id = u32::from_le_bytes(payload.try_into().unwrap());
+            Ok(DaemonToXr::ShutdownForGameLaunch { app_id })
+        }
+        TAG_DAEMON_WORLD_SCRIPT_MSG => Ok(DaemonToXr::WorldScriptMessage(Box::new(
+            serde_json::from_slice(payload)?,
+        ))),
         other => bail!("unknown DaemonToXr tag: 0x{other:02x}"),
     }
 }
@@ -609,6 +1054,7 @@ pub fn read_ipc_frame_sync<R: std::io::Read>(reader: &mut R) -> std::io::Result<
 pub async fn read_ipc_frame_async<R: tokio::io::AsyncRead + Unpin>(
     reader: &mut R,
 ) -> Result<Option<Vec<u8>>> {
+    use anyhow::Context as _;
     use tokio::io::AsyncReadExt;
     let mut hdr = [0u8; 4];
     match reader.read_exact(&mut hdr).await {
@@ -709,6 +1155,135 @@ mod tests {
         for msg in [DaemonToSidecar::RequestKeyframe, DaemonToSidecar::Shutdown] {
             let framed = encode_daemon_to_sidecar(&msg).unwrap();
             assert_eq!(decode_daemon_to_sidecar(&framed[4..]).unwrap(), msg);
+        }
+    }
+
+    #[test]
+    fn roundtrip_wave2_ipc_variants() {
+        let xr_msgs = [
+            XrToDaemon::WorldEngines(vec!["none".into(), "simple".into(), "rapier".into()]),
+            XrToDaemon::WorldOp(Box::new(WorldMessage::WorldReset { rev: 7 })),
+            XrToDaemon::WorldStateRaw(vec![0xB1, 0, 1, 0, 0]),
+            XrToDaemon::WorldAssetsWanted(vec!["a".repeat(64)]),
+            XrToDaemon::WorldSoundCommands(vec![
+                SoundIpcCmd::LoadBuffer {
+                    hash: "b".repeat(64),
+                    path: "/tmp/snd.wav".into(),
+                    mime: WorldAssetMime::AudioWav,
+                },
+                SoundIpcCmd::Play {
+                    id: "bell".into(),
+                    hash: "b".repeat(64),
+                    pos: [1.0, 1.5, 2.0],
+                    volume: 0.8,
+                    looping: false,
+                    ref_distance: 1.5,
+                    offset_sec: 0.25,
+                },
+                SoundIpcCmd::SetPose {
+                    id: "bell".into(),
+                    pos: [1.0, 1.6, 2.0],
+                },
+                SoundIpcCmd::Stop { id: "bell".into() },
+                SoundIpcCmd::StopAll,
+            ]),
+            XrToDaemon::PlayEarcon { start: true },
+            XrToDaemon::AgentTalk {
+                active: true,
+                pointing_at: Some("ball".into()),
+                head_pos: [0.0, 1.5, 1.8],
+                head_rot: [0.0, 0.0, 0.0, 1.0],
+            },
+            XrToDaemon::BridgeReply {
+                conn_id: 42,
+                msg_json: r#"{"id":1,"ok":true,"result":{}}"#.into(),
+            },
+            XrToDaemon::BridgeWorldNotice(r#"{"kind":"reset"}"#.into()),
+            XrToDaemon::BridgeConfig {
+                enabled: true,
+                url: Some("ws://127.0.0.1:47810/page".into()),
+                token: Some("tok".into()),
+                allow_tailnet: false,
+            },
+            XrToDaemon::GameShelfAction(GameShelfIpcAction::ScanAndPublish),
+            XrToDaemon::GameShelfAction(GameShelfIpcAction::SetChoice {
+                app_id: 440,
+                approved: true,
+            }),
+            XrToDaemon::GameShelfAction(GameShelfIpcAction::LaunchApp { app_id: 620 }),
+            XrToDaemon::GameShelfAction(GameShelfIpcAction::SetDisplayName("Alice".into())),
+            XrToDaemon::GameShelfAction(GameShelfIpcAction::ResetLink),
+            XrToDaemon::GameShelfAction(GameShelfIpcAction::SetScreenLimits {
+                max_pixels: 1280 * 720,
+                max_fps: 30,
+            }),
+            XrToDaemon::GameShelfAction(GameShelfIpcAction::StopMoonlight),
+        ];
+        for msg in xr_msgs {
+            let framed = encode_xr_to_daemon(&msg).unwrap();
+            assert_eq!(decode_xr_to_daemon(&framed[4..]).unwrap(), msg);
+        }
+
+        let daemon_msgs = [
+            DaemonToXr::WorldAssetReady {
+                hash: "c".repeat(64),
+                path: "/cache/c".into(),
+                mime: WorldAssetMime::GltfBinary,
+            },
+            DaemonToXr::WorldAssetStatus {
+                hash: "d".repeat(64),
+                state: "loading".into(),
+                problem: None,
+            },
+            DaemonToXr::BridgeStatus {
+                state: "connected".into(),
+                agents: 2,
+            },
+            DaemonToXr::BridgeOpRequest {
+                conn_id: 9,
+                id: 3,
+                op_json: r#"{"id":3,"op":"get","args":{}}"#.into(),
+            },
+            DaemonToXr::BridgeTranscript {
+                text: Some("spawn a ball".into()),
+                error: None,
+            },
+            DaemonToXr::LocalGameShelf {
+                games: vec![GameEntry {
+                    app_id: 620,
+                    name: "Portal 2".into(),
+                }],
+                candidates: vec![(
+                    GameEntry {
+                        app_id: 620,
+                        name: "Portal 2".into(),
+                    },
+                    Some(true),
+                )],
+                hidden_count: 1,
+                hidden_unknown: false,
+                problem: None,
+            },
+            DaemonToXr::LocalGameArt {
+                app_id: 620,
+                jpeg_b64: "/9j/4AAQ".into(),
+            },
+            DaemonToXr::ShutdownForGameLaunch { app_id: 620 },
+            DaemonToXr::WorldScriptMessage(Box::new(WorldMessage::WorldScript {
+                name: "toss".into(),
+                load: 71003,
+                part: 0,
+                parts: 2,
+                text: "{\"script\":\"hi\"}".into(),
+            })),
+            DaemonToXr::WorldScriptMessage(Box::new(WorldMessage::WorldScriptEnd {
+                name: "toss".into(),
+            })),
+            DaemonToXr::WorldScriptMessage(Box::new(WorldMessage::WorldTalk { on: true })),
+        ];
+        for msg in daemon_msgs {
+            let framed = encode_daemon_to_xr(&msg).unwrap();
+            assert_eq!(decode_daemon_to_xr(&framed[4..]).unwrap(), msg);
         }
     }
 }

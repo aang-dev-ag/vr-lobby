@@ -696,6 +696,11 @@ pub enum AgentLinkCommand {
         conn_id: u64,
         msg: PageMessage,
     },
+    /// Sends a pre-serialized op reply JSON string only if `conn_id` still matches the active socket.
+    SendRawReply {
+        conn_id: u64,
+        msg_json: String,
+    },
     /// Queued up to `MAX_WAITING_REQUESTS` while connecting/reconnecting.
     SendRequest {
         request: PlayerRequest,
@@ -753,6 +758,12 @@ impl AgentLinkClient {
         let _ = self
             .cmd_tx
             .try_send(AgentLinkCommand::SendReply { conn_id, msg });
+    }
+
+    pub fn send_raw_reply(&self, conn_id: u64, msg_json: String) {
+        let _ = self
+            .cmd_tx
+            .try_send(AgentLinkCommand::SendRawReply { conn_id, msg_json });
     }
 
     pub fn send_request(&self, request: PlayerRequest) -> bool {
@@ -900,7 +911,8 @@ async fn run_link_task(
         let ws_stream = match tokio_tungstenite::connect_async(&url).await {
             Ok((stream, _resp)) => stream,
             Err(err) => {
-                log::debug!("agent link connect failed ({url}): {err}");
+                let safe_url = url.split('?').next().unwrap_or(&url);
+                log::debug!("agent link connect failed ({safe_url}): {err}");
                 let next_state = if state == AgentLinkState::Connected {
                     AgentLinkState::Connecting
                 } else {
@@ -1023,6 +1035,11 @@ async fn run_link_task(
                                 if let Ok(payload) = msg.to_json_string() {
                                     let _ = queue_outgoing(&out_tx, &buffered_bytes, payload, false);
                                 }
+                            }
+                        }
+                        Some(AgentLinkCommand::SendRawReply { conn_id: reply_conn, msg_json }) => {
+                            if reply_conn == active_conn {
+                                let _ = queue_outgoing(&out_tx, &buffered_bytes, msg_json, false);
                             }
                         }
                         Some(AgentLinkCommand::SendRequest { request }) => {

@@ -22,17 +22,19 @@ use vr_lobby_proto::packets::{
 };
 use vr_lobby_proto::world::{
     decode_world_asset_chunk, decode_world_state_packet, encode_world_asset_chunk,
-    encode_world_state_packet, parse_world_message, ParsedWorldMessage,
-    PatchField, WorldBodyState, WorldEntity, WorldEvent, WorldMessage,
-    WorldPatch, WorldPhysics, WorldScalar, WorldScalars, WorldShape, WorldShapeKind,
-    WorldStatePacket, WORLD_ASSET_CHUNK_HEADER_BYTES, WORLD_ASSET_CHUNK_MAGIC_VER,
-    WORLD_ASSET_CHUNK_PAYLOAD_BYTES, WORLD_ASSET_MAX_BYTES, WORLD_ASSET_MAX_COUNT,
-    WORLD_ASSET_MAX_IMAGE_PIXELS, WORLD_ASSET_MAX_MODEL_PARTS, WORLD_ASSET_MAX_MODEL_TEXTURES,
-    WORLD_ASSET_MAX_MODEL_TRIANGLES, WORLD_ASSET_MAX_SOUND_SECONDS, WORLD_ASSET_MAX_TOTAL_BYTES,
-    WORLD_MAX_ENTITIES, WORLD_MAX_ENTITIES_HELD, WORLD_MAX_MESSAGE_BYTES, WORLD_MAX_REV_JUMP,
-    WORLD_MAX_TOMBSTONES, WORLD_NID_GUEST_MAX, WORLD_NID_GUEST_MIN, WORLD_NID_HOST_MAX,
-    WORLD_NID_HOST_MIN, WORLD_QUAT_TOLERANCE, WORLD_STATE_BODY_BYTES, WORLD_STATE_HEADER_BYTES,
-    WORLD_STATE_MAGIC_VER, WORLD_STATE_MAX_HZ, WORLD_STATE_MAX_PACKET_BYTES, WORLD_VERSION,
+    encode_world_state_packet, join_world_script_parts, parse_world_message,
+    serialize_world_message, ParsedWorldMessage, PatchField, WorldBodyState, WorldEntity,
+    WorldEvent, WorldMessage, WorldPatch, WorldPhysics, WorldScalar, WorldScalars, WorldShape,
+    WorldShapeKind, WorldStatePacket, WORLD_ASSET_CHUNK_HEADER_BYTES,
+    WORLD_ASSET_CHUNK_MAGIC_VER, WORLD_ASSET_CHUNK_PAYLOAD_BYTES, WORLD_ASSET_MAX_BYTES,
+    WORLD_ASSET_MAX_COUNT, WORLD_ASSET_MAX_IMAGE_PIXELS, WORLD_ASSET_MAX_MODEL_PARTS,
+    WORLD_ASSET_MAX_MODEL_TEXTURES, WORLD_ASSET_MAX_MODEL_TRIANGLES,
+    WORLD_ASSET_MAX_SOUND_SECONDS, WORLD_ASSET_MAX_TOTAL_BYTES, WORLD_MAX_ENTITIES,
+    WORLD_MAX_ENTITIES_HELD, WORLD_MAX_MESSAGE_BYTES, WORLD_MAX_REV_JUMP, WORLD_MAX_TOMBSTONES,
+    WORLD_NID_GUEST_MAX, WORLD_NID_GUEST_MIN, WORLD_NID_HOST_MAX, WORLD_NID_HOST_MIN,
+    WORLD_QUAT_TOLERANCE, WORLD_SCRIPT_MAX_PARTS, WORLD_STATE_BODY_BYTES,
+    WORLD_STATE_HEADER_BYTES, WORLD_STATE_MAGIC_VER, WORLD_STATE_MAX_HZ,
+    WORLD_STATE_MAX_PACKET_BYTES, WORLD_VERSION,
 };
 use vr_lobby_proto::world_store::{WorldDelta, WorldStore};
 
@@ -905,4 +907,145 @@ fn world_store_random_convergence_400_seeds() {
         assert_eq!(h_entities, g_entities, "entities diverged on seed {seed}");
         assert_eq!(host.physics(), guest.physics(), "physics diverged on seed {seed}");
     }
+}
+
+#[test]
+fn parse_and_serialize_world_script_and_talk_messages() {
+    // Valid world_talk (including ignored extra top-level field).
+    let talk_on = parse_world_message(r#"{"type":"world_talk","on":true,"extra":1}"#).unwrap();
+    assert_eq!(
+        talk_on,
+        ParsedWorldMessage::Message(Box::new(WorldMessage::WorldTalk { on: true }))
+    );
+    assert_eq!(
+        serialize_world_message(&WorldMessage::WorldTalk { on: false }).unwrap(),
+        r#"{"type":"world_talk","on":false}"#
+    );
+    assert!(parse_world_message(r#"{"type":"world_talk"}"#).is_err());
+    assert!(parse_world_message(r#"{"type":"world_talk","on":"yes"}"#).is_err());
+
+    // Valid world_script_end (including ignored extra top-level field).
+    let end =
+        parse_world_message(r#"{"type":"world_script_end","name":"toss","load":7}"#).unwrap();
+    assert_eq!(
+        end,
+        ParsedWorldMessage::Message(Box::new(WorldMessage::WorldScriptEnd {
+            name: "toss".into(),
+        }))
+    );
+    assert_eq!(
+        serialize_world_message(&WorldMessage::WorldScriptEnd {
+            name: "toss".into(),
+        })
+        .unwrap(),
+        r#"{"type":"world_script_end","name":"toss"}"#
+    );
+    assert!(parse_world_message(r#"{"type":"world_script_end"}"#).is_err());
+    assert!(parse_world_message(r#"{"type":"world_script_end","name":"Bad Name"}"#).is_err());
+
+    // Valid world_script and serialization shape.
+    let script_msg = WorldMessage::WorldScript {
+        name: "toss".into(),
+        load: 71003,
+        part: 0,
+        parts: 1,
+        text: r#"{"script":"world.log(1)"}"#.into(),
+    };
+    let script_json = serialize_world_message(&script_msg).unwrap();
+    assert_eq!(
+        parse_world_message(&script_json).unwrap(),
+        ParsedWorldMessage::Message(Box::new(script_msg))
+    );
+    let max_parts_raw = format!(
+        r#"{{"type":"world_script","name":"toss","load":1,"part":{},"parts":{WORLD_SCRIPT_MAX_PARTS},"text":"x"}}"#,
+        WORLD_SCRIPT_MAX_PARTS - 1
+    );
+    assert!(parse_world_message(&max_parts_raw).is_ok());
+
+    let invalid = [
+        r#"{"type":"world_script","name":"toss","load":0,"part":0,"parts":1,"text":"x"}"#.to_string(),
+        r#"{"type":"world_script","name":"toss","load":1,"part":0,"parts":0,"text":"x"}"#.to_string(),
+        format!(
+            r#"{{"type":"world_script","name":"toss","load":1,"part":0,"parts":{},"text":"x"}}"#,
+            WORLD_SCRIPT_MAX_PARTS + 1
+        ),
+        r#"{"type":"world_script","name":"toss","load":1,"part":2,"parts":2,"text":"x"}"#.to_string(),
+        r#"{"type":"world_script","name":"Bad","load":1,"part":0,"parts":1,"text":"x"}"#.to_string(),
+        r#"{"type":"world_script","name":"toss","load":1,"part":0,"parts":1,"text":123}"#.to_string(),
+        // Lone surrogate rejected outside world_script.
+        r#"{"type":"world_talk","on":true,"pad":"\ud83d"}"#.to_string(),
+    ];
+    for raw in invalid {
+        assert!(parse_world_message(&raw).is_err(), "should reject: {raw}");
+    }
+
+    // Split non-BMP emoji (😀 = U+1F600 = D83D DE00) across two world_script parts.
+    let extract_text = |raw: &str| -> String {
+        match parse_world_message(raw).unwrap() {
+            ParsedWorldMessage::Message(m) => match *m {
+                WorldMessage::WorldScript { text, .. } => text,
+                other => panic!("expected WorldScript, got {other:?}"),
+            },
+            other => panic!("expected Message, got {other:?}"),
+        }
+    };
+    let p0 = extract_text(
+        r#"{"type":"world_script","name":"emoji","load":1,"part":0,"parts":2,"text":"a\ud83d"}"#,
+    );
+    let p1 = extract_text(
+        r#"{"type":"world_script","name":"emoji","load":1,"part":1,"parts":2,"text":"\ude00b"}"#,
+    );
+    assert_eq!(join_world_script_parts(&[p0, p1]).unwrap(), "a😀b");
+
+    // Literal U+E000, valid pair, and escaped backslash `\\ud83d` all round-trip losslessly.
+    let lit_pua_0 = extract_text(
+        r#"{"type":"world_script","name":"pua","load":2,"part":0,"parts":3,"text":"\uE000d83d\\ud83d"}"#,
+    );
+    let lit_pua_1 = extract_text(
+        r#"{"type":"world_script","name":"pua","load":2,"part":1,"parts":3,"text":"\uE000de00\ud83d\ude00\ud83d"}"#,
+    );
+    let lit_pua_2 = extract_text(
+        r#"{"type":"world_script","name":"pua","load":2,"part":2,"parts":3,"text":"\ude00"}"#,
+    );
+    assert_eq!(
+        join_world_script_parts(&[lit_pua_0, lit_pua_1, lit_pua_2]).unwrap(),
+        "\u{E000}d83d\\ud83d\u{E000}de00😀😀"
+    );
+
+    // Unpaired surrogate still fails on join.
+    let orphan = extract_text(
+        r#"{"type":"world_script","name":"bad","load":3,"part":0,"parts":1,"text":"\ud83d"}"#,
+    );
+    assert!(join_world_script_parts(&[orphan]).is_err());
+
+    // WorldStore ignores all three messages, including mid-join.
+    let mut host = WorldStore::new(0, vec!["none".into()]);
+    let mut guest = WorldStore::new(1, vec!["none".into()]);
+    let _ = guest.peer_opened();
+    for m in host.peer_opened() {
+        let _ = guest.handle_message(m);
+    }
+    let _ = guest.handle_message(WorldMessage::WorldJoin {
+        rev: 1,
+        physics: vr_lobby_proto::world::default_world_physics(),
+        entities: 1,
+    });
+    let clock_before = guest.clock();
+    for m in [
+        WorldMessage::WorldScript {
+            name: "s".into(),
+            load: 1,
+            part: 0,
+            parts: 1,
+            text: "{}".into(),
+        },
+        WorldMessage::WorldScriptEnd { name: "s".into() },
+        WorldMessage::WorldTalk { on: true },
+    ] {
+        let (out, deltas) = guest.handle_message(m);
+        assert!(out.is_empty());
+        assert!(deltas.is_empty());
+    }
+    assert_eq!(guest.clock(), clock_before);
+    assert!(!guest.is_synced());
 }

@@ -1,6 +1,10 @@
 //! Keeps world entity state, the active physics backend, replication packets, ownership
 //! transfers, contacts/sensors, hot-swaps, and `drive()` in step.
 //! Exact Rust port of `web/src/world/worldRuntime.ts`.
+//!
+//! A `dynamic` body of the other side is simulated here too ("predicted") when both sides run
+//! the room's engine, and its owner's packets correct it. Everything else of theirs is played
+//! back late.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -42,6 +46,16 @@ const DRIVE_GLIDE_SEC: f64 = 1.0 / 30.0;
 const DRIVE_YIELD_MS: f64 = 250.0;
 /// Not driven for this long: the body has come to rest.
 const DRIVE_REST_SEC: f64 = 0.15;
+/// A predicted body further than this from its owner's pose is put there at once.
+const PREDICT_SNAP_M: f64 = 0.75;
+/// Otherwise it moves this part of the way with each packet.
+const PREDICT_BLEND: f64 = 0.25;
+/// A predicted body that rests for its owner is put back when it has moved this far here.
+const PIN_M: f64 = 0.01;
+/// The same for turning: the dot product of the two rotations, about 5 degrees.
+const PIN_ROT_DOT: f64 = 0.999;
+/// What the other side took from this side is not taken back by a touch for this long.
+const CLAIM_BACK_MS: f64 = 300.0;
 
 const BUFFER_SIZE: usize = 16;
 
@@ -278,6 +292,14 @@ struct Tracked {
     in_backend: bool,
     held: bool,
     playing: bool,
+    /// The other side owns it, and this side's engine simulates it as well; its packets correct it.
+    predicted: bool,
+    /// Predicted, and its owner said it rests at `rest_pos`/`rest_rot`: kept there until claimed or moved.
+    remote_asleep: bool,
+    rest_pos: [f64; 3],
+    rest_rot: [f64; 4],
+    /// When the other side last took it from this side.
+    lost_ms: f64,
     peer_held: bool,
     asleep: bool,
     final_sends: u32,
@@ -300,6 +322,11 @@ impl Tracked {
             in_backend: false,
             held: false,
             playing: false,
+            predicted: false,
+            remote_asleep: false,
+            rest_pos: [0.0; 3],
+            rest_rot: [0.0, 0.0, 0.0, 1.0],
+            lost_ms: f64::NEG_INFINITY,
             peer_held: false,
             asleep: false,
             final_sends: 0,
@@ -430,6 +457,7 @@ impl WorldRuntime {
             t.peer_held = false;
         }
         self.cover_for_peer();
+        self.remode();
     }
 
     pub fn entity(&self, id: &str) -> Option<&WorldEntity> {
@@ -638,12 +666,10 @@ impl WorldRuntime {
 
         let ids: Vec<String> = self.by_id.keys().cloned().collect();
         for id in &ids {
-            let (held, driven, playing, owner) = {
+            let (held, driven, playing, predicted, sim) = {
                 let t = &self.by_id[id];
-                (t.held, t.driven, t.playing, t.owner)
+                (t.held, t.driven, t.playing, t.predicted, self.simulates(t))
             };
-            let sim = owner == self.local_peer_id
-                && (!self.passive || held || driven);
             if held {
                 let t = self.by_id.get_mut(id).unwrap();
                 if dt > 0.0 {
@@ -657,7 +683,7 @@ impl WorldRuntime {
                 }
             } else if driven {
                 self.glide(id, dt);
-            } else if playing && !sim {
+            } else if playing && !predicted && !sim {
                 self.play_back(id, now_ms);
             }
         }
@@ -674,8 +700,14 @@ impl WorldRuntime {
         }
         let ids: Vec<String> = self.by_id.keys().cloned().collect();
         for id in &ids {
-            if self.by_id.get(id).is_some_and(|t| self.simulates(t)) {
+            let (sim, predicted) = match self.by_id.get(id) {
+                Some(t) => (self.simulates(t), t.predicted),
+                None => continue,
+            };
+            if sim {
                 self.read_back(id);
+            } else if predicted {
+                self.read_predicted(id);
             }
         }
         self.send_states(now_ms);
@@ -690,7 +722,10 @@ impl WorldRuntime {
             let Some(id) = self.by_nid.get(&state.nid).cloned() else {
                 continue;
             };
-            let sim = self.simulates(&self.by_id[&id]);
+            let (sim, predicted) = {
+                let t = &self.by_id[&id];
+                (self.simulates(t), t.predicted)
+            };
             let t = self.by_id.get_mut(&id).unwrap();
             if sim || (!self.passive && t.owner != incoming.peer_id) {
                 continue;
@@ -704,6 +739,10 @@ impl WorldRuntime {
             }
             t.last_seq = Some(incoming.seq);
             t.last_heard_ms = now_ms;
+            if predicted {
+                self.reconcile(&id, state);
+                continue;
+            }
             if t.buffer.is_empty() {
                 t.buffer.push(
                     now_ms - STATE_INTERVAL_MS,
@@ -773,20 +812,57 @@ impl WorldRuntime {
         t.owner == self.local_peer_id && (!self.passive || t.held || t.driven)
     }
 
+    /// The other side owns it, and this side's engine should simulate it too.
+    #[inline]
+    fn predictable(&self, t: &Tracked) -> bool {
+        !self.passive
+            && self.backend.engine() != "none"
+            && self
+                .peer_engines
+                .as_ref()
+                .is_none_or(|engines| engines.iter().any(|e| e == &self.physics.engine))
+            && t.is_dynamic()
+            && t.owner != self.local_peer_id
+            && !t.held
+            && !t.peer_held
+    }
+
     fn sync_body(&mut self, id: &str) {
         let Some(t) = self.by_id.get(id) else {
             return;
         };
+        let has_body_and_shape = t.entity.body.is_some() && t.entity.shape.is_some();
+        let predicted = has_body_and_shape && self.predictable(t);
+        let sim = self.simulates(t);
+        let local_peer_id = self.local_peer_id;
+        let clock_ms = self.clock_ms;
+
+        let t = self.by_id.get_mut(id).unwrap();
+        if predicted != t.predicted {
+            t.predicted = predicted;
+            t.remote_asleep = false;
+            t.playing = false;
+            t.buffer.clear();
+            // Played back from now on: go on from where it is when the first packet comes.
+            if !predicted && t.owner != local_peer_id {
+                t.buffer.push(
+                    clock_ms,
+                    t.pose.pos,
+                    t.pose.rot,
+                    t.pose.linvel,
+                    t.pose.sleeping,
+                );
+            }
+        }
         let (Some(ref body), Some(ref shape)) = (&t.entity.body, &t.entity.shape) else {
             if t.in_backend {
                 self.backend.remove_body(id);
-                if let Some(t) = self.by_id.get_mut(id) {
-                    t.in_backend = false;
-                }
+                t.in_backend = false;
             }
             return;
         };
-        let body_type = if !t.held && (self.simulates(t) || body.body_type == WorldBodyType::Fixed) {
+        // A fixed body of the other side stays fixed: it does not move there either.
+        let body_type = if !t.held && (sim || predicted || body.body_type == WorldBodyType::Fixed) {
             body.body_type
         } else {
             WorldBodyType::Kinematic
@@ -797,13 +873,35 @@ impl WorldRuntime {
         };
         let shape = shape.clone();
         let scale = t.entity.scale.unwrap_or(1.0) as f64;
-        let t = self.by_id.get_mut(id).unwrap();
-        t.pose.sleeping = false;
+        let pinned = predicted && t.remote_asleep;
+        if pinned {
+            t.pose.pos = t.rest_pos;
+            t.pose.rot = t.rest_rot;
+            t.pose.linvel = [0.0; 3];
+            t.pose.angvel = [0.0; 3];
+        }
+        t.pose.sleeping = pinned;
         self.backend
             .add_body(id, &effective_body, &shape, scale, &t.pose);
         t.in_backend = true;
         if t.is_dynamic() {
             t.stir();
+        }
+        if pinned {
+            t.asleep = true;
+        }
+    }
+
+    /// Puts each body of the other side into the mode it should have now.
+    fn remode(&mut self) {
+        let to_sync: Vec<String> = self
+            .by_id
+            .values()
+            .filter(|t| t.owner != self.local_peer_id && self.predictable(t) != t.predicted)
+            .map(|t| t.entity.id.clone())
+            .collect();
+        for id in to_sync {
+            self.sync_body(&id);
         }
     }
 
@@ -912,33 +1010,67 @@ impl WorldRuntime {
     }
 
     fn on_owner(&mut self, id: &str) {
-        let Some(t) = self.by_id.get_mut(id) else {
-            return;
+        let (had, has, was_predicted, in_backend, is_dynamic, was_held) = {
+            let Some(t) = self.by_id.get(id) else {
+                return;
+            };
+            let had = t.owner == self.local_peer_id;
+            let has = t.entity.owner == self.local_peer_id;
+            (had, has, t.predicted, t.in_backend, t.is_dynamic(), t.held)
         };
-        let had = t.owner == self.local_peer_id;
-        t.owner = t.entity.owner;
-        let has = t.owner == self.local_peer_id;
         if had == has {
             return;
         }
-        t.playing = false;
-        t.peer_held = false;
-        t.buffer.clear();
-        t.last_seq = None;
-        t.last_heard_ms = f64::NEG_INFINITY;
+        let clock_ms = self.clock_ms;
+        let passive = self.passive;
+        {
+            let t = self.by_id.get_mut(id).unwrap();
+            t.owner = t.entity.owner;
+            t.playing = false;
+            t.peer_held = false;
+            t.buffer.clear();
+            t.last_seq = None;
+            t.last_heard_ms = f64::NEG_INFINITY;
+            t.remote_asleep = false;
+        }
         if has {
-            t.pose.angvel = [0.0; 3];
+            if was_predicted && in_backend {
+                // The engine has simulated it all along: it goes on from there, spin included.
+                let t = self.by_id.get_mut(id).unwrap();
+                t.predicted = false;
+                self.backend.read_body(id, &mut t.pose);
+                // It may sleep where the other side had it rest, with nothing under it here.
+                if t.pose.sleeping {
+                    self.backend
+                        .set_velocity(id, t.pose.linvel, t.pose.angvel);
+                }
+                t.stir();
+                return;
+            }
+            self.by_id.get_mut(id).unwrap().pose.angvel = [0.0; 3];
         } else {
-            t.held = false;
-            t.driven = false;
+            let simulated = in_backend && is_dynamic && !was_held && !passive;
+            {
+                let t = self.by_id.get_mut(id).unwrap();
+                t.held = false;
+                t.driven = false;
+                t.lost_ms = clock_ms;
+                t.last_heard_ms = clock_ms;
+            }
+            if simulated && self.predictable(&self.by_id[id]) {
+                // It stays in the engine as it is, and the new owner's packets correct it.
+                self.by_id.get_mut(id).unwrap().predicted = true;
+                return;
+            }
+            // Play on from where it is when the first packet comes.
+            let t = self.by_id.get_mut(id).unwrap();
             t.buffer.push(
-                self.clock_ms,
+                clock_ms,
                 t.pose.pos,
                 t.pose.rot,
                 t.pose.linvel,
                 t.pose.sleeping,
             );
-            t.last_heard_ms = self.clock_ms;
         }
         self.sync_body(id);
     }
@@ -988,26 +1120,31 @@ impl WorldRuntime {
             t.buffer.clear();
             t.playing = false;
             t.driven = false;
-            if t.in_backend {
-                self.backend.set_pose(&id, t.pose.pos, t.pose.rot);
-            }
         }
+        // Its owner moved or launched it: it rests no longer where it did.
+        t.remote_asleep = false;
         if let Some(lv) = patch.linvel {
             t.pose.linvel = [lv[0] as f64, lv[1] as f64, lv[2] as f64];
         }
         if let Some(av) = patch.angvel {
             t.pose.angvel = [av[0] as f64, av[1] as f64, av[2] as f64];
         }
-        let sim = self.simulates(&self.by_id[&id]);
+        let live = {
+            let t = &self.by_id[&id];
+            (self.simulates(t) || t.predicted) && t.is_dynamic()
+        };
         let t = self.by_id.get_mut(&id).unwrap();
-        if !sim || !t.is_dynamic() {
-            return;
-        }
-        if t.in_backend && has_vel {
+        // The velocity first: an engine may place a moving body by the speed it has.
+        if live && t.in_backend && has_vel {
             self.backend
                 .set_velocity(&id, t.pose.linvel, t.pose.angvel);
         }
-        t.stir();
+        if moved && t.in_backend {
+            self.backend.set_pose(&id, t.pose.pos, t.pose.rot);
+        }
+        if live {
+            t.stir();
+        }
     }
 
     fn on_remote_event(&mut self, event: &WorldEvent) {
@@ -1017,27 +1154,28 @@ impl WorldRuntime {
         let Some(ref id) = event.id else {
             return;
         };
-        let (owner, is_dynamic) = {
+        let (owner, is_dynamic, was_predicted) = {
             let Some(t) = self.by_id.get(id) else {
                 return;
             };
-            (t.owner, t.is_dynamic())
+            (t.owner, t.is_dynamic(), t.predicted)
         };
         if owner == self.local_peer_id {
             return;
         }
         let grabbed = event.name == "grab";
         self.by_id.get_mut(id).unwrap().peer_held = grabbed;
-        if grabbed || !is_dynamic {
+        if !is_dynamic {
+            return;
+        }
+        if grabbed {
+            // In their hand it is no longer physics that moves it: play their poses back.
+            if was_predicted {
+                self.sync_body(id);
+            }
             return;
         }
         if self.passive {
-            return;
-        }
-        let Some(ref peer_engines) = self.peer_engines else {
-            return;
-        };
-        if peer_engines.iter().any(|e| e == &self.physics.engine) {
             return;
         }
         if let Some(ref data) = event.data {
@@ -1050,7 +1188,18 @@ impl WorldRuntime {
                 self.by_id.get_mut(id).unwrap().pose.linvel = [*vx, *vy, *vz];
             }
         }
-        self.take(id);
+        let peer_lacks_engine = self
+            .peer_engines
+            .as_ref()
+            .is_some_and(|engines| !engines.iter().any(|e| e == &self.physics.engine));
+        if peer_lacks_engine {
+            // They let go of something their side cannot simulate: carry the throw on here.
+            self.take(id);
+        } else if !was_predicted && self.predictable(&self.by_id[id]) {
+            // Thrown: simulate it here from where it is shown, until their packets say otherwise.
+            self.by_id.get_mut(id).unwrap().pose.angvel = [0.0; 3];
+            self.sync_body(id);
+        }
     }
 
     fn apply_physics(&mut self, config: &WorldPhysics) {
@@ -1090,7 +1239,7 @@ impl WorldRuntime {
         for id in &ids {
             let can_read = {
                 let t = &self.by_id[id];
-                t.in_backend && t.is_dynamic() && self.simulates(t) && !t.held
+                t.in_backend && t.is_dynamic() && (self.simulates(t) || t.predicted) && !t.held
             };
             if can_read {
                 let mut pose = self.by_id[id].pose.clone();
@@ -1171,9 +1320,16 @@ impl WorldRuntime {
             if self.settle_sec > 0.0 {
                 return;
             }
-            let claimed =
-                self.claim_hit(&contact.a, &contact.b) || self.claim_hit(&contact.b, &contact.a);
-            if claimed || self.reporter(&contact.a, &contact.b) == Some(self.local_peer_id) {
+            let claimed = self.claim_touch(&contact.a, &contact.b)
+                || self.claim_touch(&contact.b, &contact.a)
+                || self.claim_hit(&contact.a, &contact.b)
+                || self.claim_hit(&contact.b, &contact.a);
+            // The side that takes a body over reports the touch, so the side that loses it must not.
+            if claimed
+                || (self.reporter(&contact.a, &contact.b) == Some(self.local_peer_id)
+                    && !self.yields(&contact.a, &contact.b)
+                    && !self.yields(&contact.b, &contact.a))
+            {
                 self.report(PhysicsContactKind::Contact, &contact.a, &contact.b);
             }
             return;
@@ -1204,6 +1360,59 @@ impl WorldRuntime {
         }
     }
 
+    /// `mine` is a body whose touch can take another over: one this side moves.
+    fn hits(&self, mine: &Tracked, other: &Tracked) -> bool {
+        if self.passive
+            || !self.simulates(mine)
+            || !other.predicted
+            || mine.is_sensor()
+            || other.is_sensor()
+        {
+            return false;
+        }
+        mine.is_dynamic() || mine.held || mine.driven
+    }
+
+    /// `mine` touched a body of the friend's that this side predicts: take it over if `mine` is
+    /// the one that hit. Both are dynamic in the engine, which has resolved the collision already,
+    /// so the other simply goes on from its state there.
+    fn claim_touch(&mut self, mine_id: &str, other_id: &str) -> bool {
+        let should_claim = {
+            let (Some(mine), Some(other)) = (self.by_id.get(mine_id), self.by_id.get(other_id))
+            else {
+                return false;
+            };
+            if !self.hits(mine, other) {
+                return false;
+            }
+            let fast = hypot3(mine.pose.linvel); // Both from before this step.
+            if fast < HIT_MIN_MPS {
+                return false;
+            }
+            // They have just taken it from this side: taking it back would go on for ever.
+            if self.clock_ms - other.lost_ms < CLAIM_BACK_MS && !mine.held {
+                return false;
+            }
+            let resting =
+                other.remote_asleep || self.clock_ms - other.last_heard_ms > RESTING_AFTER_MS;
+            resting || mine.held || mine.driven || fast > hypot3(other.pose.linvel)
+        };
+        should_claim && self.take(other_id)
+    }
+
+    /// `other`, the friend's, hit `mine` harder than `mine` hit it: their side takes `mine` over
+    /// and reports the touch.
+    fn yields(&self, mine_id: &str, other_id: &str) -> bool {
+        let (Some(mine), Some(other)) = (self.by_id.get(mine_id), self.by_id.get(other_id)) else {
+            return false;
+        };
+        if !self.hits(mine, other) || mine.held || mine.driven {
+            return false;
+        }
+        let fast = hypot3(other.pose.linvel);
+        fast >= HIT_MIN_MPS && fast > hypot3(mine.pose.linvel)
+    }
+
     fn claim_hit(&mut self, mine_id: &str, other_id: &str) -> bool {
         if self.passive {
             return false;
@@ -1215,6 +1424,7 @@ impl WorldRuntime {
             let mine_sim = self.simulates(mine);
             let mine_ok = !mine.is_sensor() && (mine.is_dynamic() || mine.held || mine.driven);
             let other_ok = other.owner != self.local_peer_id
+                && !other.predicted
                 && other.is_dynamic()
                 && !other.is_sensor()
                 && self.resting(other);
@@ -1324,8 +1534,8 @@ impl WorldRuntime {
         ];
         t.pose.linvel = [0.0; 3];
         t.pose.angvel = [0.0; 3];
-        self.backend.set_pose(id, t.pose.pos, t.pose.rot);
         self.backend.set_velocity(id, t.pose.linvel, t.pose.angvel);
+        self.backend.set_pose(id, t.pose.pos, t.pose.rot);
     }
 
     fn glide(&mut self, id: &str, dt: f64) {
@@ -1419,6 +1629,135 @@ impl WorldRuntime {
             t.stir();
         }
         self.show(id);
+    }
+
+    /// A body of the friend's that this side's engine simulates as well.
+    fn read_predicted(&mut self, id: &str) {
+        let (in_backend, remote_asleep, rest_pos, rest_rot) = {
+            let t = &self.by_id[id];
+            (t.in_backend, t.remote_asleep, t.rest_pos, t.rest_rot)
+        };
+        if !in_backend {
+            return;
+        }
+        if remote_asleep {
+            // Shown where its owner says it rests. Its support may differ here, or something pushed it.
+            let mut scratch = BodyPose::default();
+            self.backend.read_body(id, &mut scratch);
+            let away = hypot3([
+                scratch.pos[0] - rest_pos[0],
+                scratch.pos[1] - rest_pos[1],
+                scratch.pos[2] - rest_pos[2],
+            ]);
+            let same = scratch.rot[0] * rest_rot[0]
+                + scratch.rot[1] * rest_rot[1]
+                + scratch.rot[2] * rest_rot[2]
+                + scratch.rot[3] * rest_rot[3];
+            if !(away <= PIN_M && same.abs() >= PIN_ROT_DOT) {
+                self.sync_body(id);
+            }
+            return;
+        }
+        let mut pose = self.by_id[id].pose.clone();
+        self.backend.read_body(id, &mut pose);
+        let was_asleep = self.by_id[id].asleep;
+        if pose.sleeping && was_asleep {
+            self.by_id.get_mut(id).unwrap().pose = pose;
+            return;
+        }
+        if Self::out_of_bounds(pose.pos) {
+            // Its owner brings it back. Until then it waits where it was last shown.
+            let t = self.by_id.get_mut(id).unwrap();
+            t.pose.pos = [
+                t.entity.pos[0] as f64,
+                t.entity.pos[1] as f64,
+                t.entity.pos[2] as f64,
+            ];
+            t.pose.rot = [
+                t.entity.rot[0] as f64,
+                t.entity.rot[1] as f64,
+                t.entity.rot[2] as f64,
+                t.entity.rot[3] as f64,
+            ];
+            t.pose.linvel = [0.0; 3];
+            t.pose.angvel = [0.0; 3];
+            self.backend.set_velocity(id, t.pose.linvel, t.pose.angvel);
+            self.backend.set_pose(id, t.pose.pos, t.pose.rot);
+            return;
+        }
+        let t = self.by_id.get_mut(id).unwrap();
+        t.pose = pose;
+        t.asleep = t.pose.sleeping;
+        self.show(id);
+    }
+
+    /// The owner's word on a body this side predicts. Its state is one latency old, and so is the
+    /// body here once it has been set to it: both engines then make the same motion, so no time is
+    /// estimated.
+    fn reconcile(&mut self, id: &str, state: &WorldBodyState) {
+        let s_pos = [state.pos[0] as f64, state.pos[1] as f64, state.pos[2] as f64];
+        let s_rot = [
+            state.rot[0] as f64,
+            state.rot[1] as f64,
+            state.rot[2] as f64,
+            state.rot[3] as f64,
+        ];
+        let s_linvel = [
+            state.linvel[0] as f64,
+            state.linvel[1] as f64,
+            state.linvel[2] as f64,
+        ];
+        if state.sleeping {
+            let t = self.by_id.get_mut(id).unwrap();
+            let known = t.remote_asleep && t.rest_pos == s_pos && t.rest_rot == s_rot;
+            if known {
+                return;
+            }
+            t.rest_pos = s_pos;
+            t.rest_rot = s_rot;
+            t.remote_asleep = true;
+            self.sync_body(id);
+            self.show(id);
+            return;
+        }
+        self.by_id.get_mut(id).unwrap().remote_asleep = false;
+        let mut scratch = BodyPose::default();
+        if !self.backend.read_body(id, &mut scratch) {
+            return;
+        }
+        let dx = s_pos[0] - scratch.pos[0];
+        let dy = s_pos[1] - scratch.pos[1];
+        let dz = s_pos[2] - scratch.pos[2];
+        let k = if hypot3([dx, dy, dz]) > PREDICT_SNAP_M {
+            1.0
+        } else {
+            PREDICT_BLEND
+        };
+        let pos = [
+            scratch.pos[0] + dx * k,
+            scratch.pos[1] + dy * k,
+            scratch.pos[2] + dz * k,
+        ];
+        let same = scratch.rot[0] * s_rot[0]
+            + scratch.rot[1] * s_rot[1]
+            + scratch.rot[2] * s_rot[2]
+            + scratch.rot[3] * s_rot[3];
+        let u = if same < 0.0 { -k } else { k };
+        let mut rot = [
+            scratch.rot[0] * (1.0 - k) + s_rot[0] * u,
+            scratch.rot[1] * (1.0 - k) + s_rot[1] * u,
+            scratch.rot[2] * (1.0 - k) + s_rot[2] * u,
+            scratch.rot[3] * (1.0 - k) + s_rot[3] * u,
+        ];
+        let len_sq = rot[0] * rot[0] + rot[1] * rot[1] + rot[2] * rot[2] + rot[3] * rot[3];
+        let len = len_sq.sqrt();
+        let inv = if len > 0.0 { 1.0 / len } else { 1.0 };
+        for r in &mut rot {
+            *r *= inv;
+        }
+        // Neither call may stop it: the pose keeps both velocities, and the spin is not on the wire.
+        self.backend.set_velocity(id, s_linvel, scratch.angvel);
+        self.backend.set_pose(id, pos, rot);
     }
 
     fn send_states(&mut self, now_ms: f64) {

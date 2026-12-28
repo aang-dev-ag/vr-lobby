@@ -23,6 +23,8 @@ fn main() {
     compile("shaders/floor.frag", "frag", "floor.frag.spv");
     compile("shaders/mesh.vert", "vert", "mesh.vert.spv");
     compile("shaders/mesh.frag", "frag", "mesh.frag.spv");
+    compile("shaders/mesh_pbr.vert", "vert", "mesh_pbr.vert.spv");
+    compile("shaders/mesh_pbr.frag", "frag", "mesh_pbr.frag.spv");
     compile("shaders/punch.frag", "frag", "punch.frag.spv");
     compile("shaders/sign.vert", "vert", "sign.vert.spv");
     compile("shaders/sign.frag", "frag", "sign.frag.spv");

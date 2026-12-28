@@ -144,17 +144,23 @@ Wave 2 (Integration into vr-lobby-xr, vr-lobby-daemon, vr-lobby-voice, vr-lobby-
 | **P3-core** | `frame/crates/assets` (`vr-lobby-assets`) | 1 | Complete | `28/28` tests pass; `clippy --no-deps -D warnings` clean |
 | **P4-core** | `frame/crates/games` (`vr-lobby-games`) | 1 | Complete | `24/24` tests pass; `clippy --no-deps -D warnings` clean |
 | **P5-core** | `frame/crates/rules` (`vr-lobby-rules`) | 1 | Complete | `25/25` tests pass; `clippy --no-deps -D warnings` clean |
-| **P1–P5 wiring** | `xr-app`, `daemon`, `voice`, `proto` IPC | 2 | Ready to start | `3bf8e32` committed cleanly; integrate Wave 1 crates + fix `ipc.rs:8` warning |
-| **P6 (M4)** | TURN, `ShareGovernor`, Moonlight VR UI, worn matrix | 2 | Not started | Pending Wave 2 |
+| **P1–P5 wiring** | `proto`, `voice`, `net`, `xr-app`, `daemon` | 2 | Complete (container-verified) | Wired across all 5 crates + audit fixes (`end_batch()`, `UnboundedSender` deadlock fix, `MAX_TEXTURE_SETS = 2048`, `DynamicTexture` double-free fix, `xr_disc_rx` `conn_id` guard, `0600` socket setup, `read_cache_file_safe`, `SoundDecodeQueue`, `ShutdownForGameLaunch` ordering, `?token=` log redaction, SPS/PPS NAL cache, `capture_and_enqueue` error reply). **215/215** workspace tests pass; `clippy -D warnings` clean; `--locked` release build passes (`GLIBC_2.39` daemon/update, `GLIBC_2.35` xr, zero `libssl.so`). Hardware tests pending. |
+| **P6 (M4)** | TURN, `ShareGovernor`, Moonlight VR UI, worn matrix | 2 | Partial (container-verified) | Cloudflare Realtime TURN minting (`net/src/turn.rs`) and `ShareGovernor` (`xr-app/src/share_governor.rs`) wired & tested; Moonlight VR UI polish & worn 72 fps matrix pending real Steam Frame |
+| **Wire-interop updates** | `2dd5253`/`e90095b`/`caefc1d`, `2b24b7a`, `3d210db`, `44936b5` | 2 | Complete (container-verified) | Live voice during `AgentTalk` + two-note chime + `world_talk` spatial peer earcon; remote dynamic-body prediction (`claim_touch`, `CLAIM_BACK_MS`, `yields`, substep-ahead shift); shared rule scripts (`world_script`/`world_script_end`/`rules-copy`, split-surrogate safe reassembly, separate `copies` namespace, `world.shared`/`world.home`); `PeerDisconnected` video-mid reset |
+| **Wave 3 / P7** | ACP-hosted agent UI, two-drawer Wrist Menu, saved games, multi-agent chat | 3 | Not started | Follow-up milestone for upstream web features merged in `347bab0`..`524c36e` (see Section 5) |
 
-### Working-Tree Guardrails During Wave 1
-Wave 1 kept all changes strictly inside `frame/Cargo.toml`, `frame/Cargo.lock`, `docs/FRAME-PARITY-PLAN.md`, and the five new crate directories under `frame/crates/{ui,world,assets,games,rules}/`. The pre-existing `xr-app` / `sidecars/moonlight` changes were not touched by this run (and are now committed as `3bf8e32`).
+### Wave 2 Audit & Verification Summary (2026-12-27)
+- Verified in ARM64 Ubuntu 24.04 container (`vr-lobby-frame-dev:latest`, `rustc 1.101.0`, `glibc 2.39`): `215/215` workspace tests pass (`assets` 28, `avatar` 7, `capture` 5, `daemon` 6, `games` 24, `net` 15, `proto` 17, `rules` 30, `ui` 20, `update` 16, `voice` 8, `world` 26, `xr` 13), `clippy --all-targets -- -D warnings` clean, `cargo build --release --locked --workspace` passes.
+- `readelf -d` / `objdump -T`: `vr-lobby-daemon` links only `libopus.so.0`, `libopenal.so.1`, `libpipewire-0.3.so.0`, and standard system libs (`max GLIBC_2.39`, zero `libssl.so`); `vr-lobby-xr` links only `libxcb*` and standard libs (`max GLIBC_2.35`); `vr-lobby-update` links only standard system libs (`max GLIBC_2.39`).
+- **Not yet verified on real Steam Frame hardware:** worn visual review, live 72 fps frame pacing, live Frame↔Windows Chrome WebRTC + physics + shared script + game launch + asset transfer + `lobby-bridge` speech session.
 
-### Wave 2 Integration Notes Caught in Wave 1
-- **Cleanup:** Remove pre-existing unused import `Context` in `frame/crates/proto/src/ipc.rs:8` so full-dependency `clippy -- -D warnings` passes without `--no-deps`.
-- **OGG Opus decoding (`vr-lobby-assets`):** `inspect_asset` accepts OGG Opus headers per protocol, while `decode_audio_pcm48k` returns `invalid` until bridged to `vr-lobby-voice`'s linked `libopus` in Wave 2.
-- **Re-entrancy (`vr-lobby-rules`):** Do not feed `RulesHost::perform` self-initiated changes back into `RulesHost::on_world_change`; pass `conn_id` back to `AgentLinkClient::send_reply`.
-- **TLS (`vr-lobby-rules`):** `tokio-tungstenite` currently has no TLS feature enabled (`ws://` works over loopback and Tailscale WireGuard); enable `rustls` or `native-tls` if `wss://` is needed.
-- **Audio batching (`vr-lobby-assets`):** Call `WorldSoundsManager::end_batch()` after reset/physics/spawn takeover bursts so non-looping `autoplay` sounds stay muted on join.
-- **UI orientation (`vr-lobby-ui`):** Surfaces emit straight sRGBA8 (`R8G8B8A8_SRGB`), front face `+Z` (`u=0,v=0` top-left). Call `WristMenu::with_drawer_button(true)` in `vr-lobby-xr`.
-- **Physics loop order (`vr-lobby-world`):** `interact.aim/press/release` → `interact.update` → `runtime.step` → drain `pose_updates`, `claims`, `events`, and `state_packets`.
+---
+
+## 5. Wave 3 / P7 — Subsequent Upstream Web Features
+
+Features merged on `origin/main` (`b43edf3`..`524c36e`) beyond Wave 2's wire-interop scope:
+- **ACP-hosted agent & self-authored VR UI panel** (`347bab0`, `4330d4b`, `925f890`, `26c4741`, `a5543a6`, `1b8ab82`, `524c36e`; [ACP-AGENT-UI.md](ACP-AGENT-UI.md), [protocol/agent-ui.md](../protocol/agent-ui.md)): declarative JSON `PanelDoc` renderer on `vr-lobby-ui::Canvas`, `ui_input`/`ui_screenshot`, permission modal + 400 ms `AskGuard`, player-only `auto_approve` + confirm, Keep/Undo snapshots, restart/resume/naming, forced asking mode, and queued busy requests (up to 20).
+- **Compact two-drawer Wrist Menu & browser-saved games** (`7cf936f`, `7af17ef`): `960×560` main menu with sliding Games and Backgrounds drawers (`saved_game:0..5`, `rules_load.save`, `rules_unload.forget`).
+- **Multi-agent selector & room chat log** (`d895cfc`, `524c36e`): agent list/names, `request.to`, `chat_history`, `chat`, naming the active agent.
+- **Desktop helper bridge startup** (`6d95140`/`5ac6d6b`/`e78e556`): PC helper starts/stops the linked bridge (web/Windows helper; Frame daemon already manages `AgentLink` directly).
+- **Modular speech & relay** (`7cc3da2`, `fb23167`, `a5543a6`): `--stt-module`, `stt-relay`, `stt-check` (works automatically with `vr-lobby-daemon` since transcription lives in `tools/lobby-bridge`).

@@ -1,4 +1,5 @@
-use std::collections::VecDeque;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 use vr_lobby_proto::world::{
     apply_world_patch, decode_world_state_packet, PatchField, WorldBody, WorldBodyState,
@@ -7,8 +8,8 @@ use vr_lobby_proto::world::{
 };
 use vr_lobby_proto::world_store::WorldDelta;
 use vr_lobby_world::{
-    create_physics_backend, BodyPose, PoseBuffer, RuntimeStatusState, WorldRuntime,
-    WorldRuntimeStatus, PLAYBACK_DELAY_MS,
+    create_physics_backend, BodyPose, PhysicsBackend, PhysicsContact, PoseBuffer,
+    RuntimeStatusState, WorldRuntime, WorldRuntimeStatus,
 };
 
 const FRAME_SEC: f64 = 1.0 / 72.0;
@@ -84,8 +85,87 @@ fn box_entity(
     }
 }
 
+type SharedBackend = Arc<Mutex<Box<dyn PhysicsBackend>>>;
+
+#[derive(Default)]
+struct SpyState {
+    body_types: BTreeMap<String, WorldBodyType>,
+    add_counts: BTreeMap<String, usize>,
+    last_backend: Option<SharedBackend>,
+}
+
+struct SpyBackend {
+    inner: SharedBackend,
+    state: Arc<Mutex<SpyState>>,
+}
+
+impl PhysicsBackend for SpyBackend {
+    fn engine(&self) -> &str {
+        // Only called with static names in create_physics_backend.
+        let inner = self.inner.lock().unwrap();
+        match inner.engine() {
+            "simple" => "simple",
+            "rapier" => "rapier",
+            _ => "none",
+        }
+    }
+
+    fn configure(&mut self, config: &WorldPhysics) {
+        self.inner.lock().unwrap().configure(config);
+    }
+
+    fn add_body(
+        &mut self,
+        id: &str,
+        spec: &WorldBody,
+        shape: &WorldShape,
+        scale: f64,
+        pose: &BodyPose,
+    ) {
+        {
+            let mut st = self.state.lock().unwrap();
+            st.body_types.insert(id.to_string(), spec.body_type);
+            *st.add_counts.entry(id.to_string()).or_default() += 1;
+        }
+        self.inner
+            .lock()
+            .unwrap()
+            .add_body(id, spec, shape, scale, pose);
+    }
+
+    fn remove_body(&mut self, id: &str) {
+        self.state.lock().unwrap().body_types.remove(id);
+        self.inner.lock().unwrap().remove_body(id);
+    }
+
+    fn set_pose(&mut self, id: &str, pos: [f64; 3], rot: [f64; 4]) {
+        self.inner.lock().unwrap().set_pose(id, pos, rot);
+    }
+
+    fn set_velocity(&mut self, id: &str, linvel: [f64; 3], angvel: [f64; 3]) {
+        self.inner.lock().unwrap().set_velocity(id, linvel, angvel);
+    }
+
+    fn apply_impulse(&mut self, id: &str, impulse: [f64; 3]) {
+        self.inner.lock().unwrap().apply_impulse(id, impulse);
+    }
+
+    fn step(&mut self, dt_sec: f64) {
+        self.inner.lock().unwrap().step(dt_sec);
+    }
+
+    fn read_body(&self, id: &str, out: &mut BodyPose) -> bool {
+        self.inner.lock().unwrap().read_body(id, out)
+    }
+
+    fn drain_contacts(&mut self) -> Vec<PhysicsContact> {
+        self.inner.lock().unwrap().drain_contacts()
+    }
+}
+
 struct Side {
     runtime: WorldRuntime,
+    spy: Arc<Mutex<SpyState>>,
     sent: Vec<Vec<u8>>,
     statuses: Vec<WorldRuntimeStatus>,
     events: Vec<(WorldEvent, bool)>,
@@ -103,29 +183,70 @@ impl Side {
         allowed: Option<Vec<String>>,
         peer_engines: Option<Vec<String>>,
     ) -> Self {
-        let mut rt = match allowed {
-            Some(list) => WorldRuntime::with_backend_factory(
-                peer,
-                physics,
-                Box::new(move |cfg| {
+        let spy = Arc::new(Mutex::new(SpyState::default()));
+        let spy_for_factory = Arc::clone(&spy);
+        let mut rt = WorldRuntime::with_backend_factory(
+            peer,
+            physics,
+            Box::new(move |cfg| {
+                if let Some(ref list) = allowed {
                     if !list.iter().any(|e| e == &cfg.engine) {
                         anyhow::bail!("unknown physics engine \"{}\"", cfg.engine);
                     }
-                    create_physics_backend(cfg)
-                }),
-            ),
-            None => WorldRuntime::new(peer, physics),
-        };
+                }
+                let inner = Arc::new(Mutex::new(create_physics_backend(cfg)?));
+                {
+                    let mut st = spy_for_factory.lock().unwrap();
+                    st.last_backend = Some(Arc::clone(&inner));
+                }
+                Ok(Box::new(SpyBackend {
+                    inner,
+                    state: Arc::clone(&spy_for_factory),
+                }))
+            }),
+        );
         if peer_engines.is_some() {
             rt.set_peer_engines(peer_engines);
         }
         Self {
             runtime: rt,
+            spy,
             sent: Vec::new(),
             statuses: Vec::new(),
             events: Vec::new(),
             next_nid: if peer == 0 { 1 } else { 32_768 },
         }
+    }
+
+    fn body_type(&self, id: &str) -> Option<WorldBodyType> {
+        self.spy.lock().unwrap().body_types.get(id).copied()
+    }
+
+    fn add_count(&self, id: &str) -> usize {
+        self.spy
+            .lock()
+            .unwrap()
+            .add_counts
+            .get(id)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    fn reset_add_counts(&self) {
+        self.spy.lock().unwrap().add_counts.clear();
+    }
+
+    fn backend_pose(&self, id: &str) -> BodyPose {
+        let mut pose = BodyPose::default();
+        let backend = self.spy.lock().unwrap().last_backend.clone().unwrap();
+        let ok = backend.lock().unwrap().read_body(id, &mut pose);
+        assert!(ok, "missing backend body {id}");
+        pose
+    }
+
+    fn set_backend_velocity(&self, id: &str, linvel: [f64; 3], angvel: [f64; 3]) {
+        let backend = self.spy.lock().unwrap().last_backend.clone().unwrap();
+        backend.lock().unwrap().set_velocity(id, linvel, angvel);
     }
 
     fn alloc_nid(&mut self) -> u16 {
@@ -602,24 +723,22 @@ fn two_sides_playback_stale_filter_claim_hit_and_single_reporter() {
     let nid = sides[0].alloc_nid();
     spawn_pair(&mut sides, 0, ball_entity("ball", nid, 0, [0.0, 3.0, 0.0]));
     step_pair(&mut sides, now);
-    let mut history = VecDeque::new();
+    assert_eq!(sides[0].body_type("ball"), Some(WorldBodyType::Dynamic));
+    assert_eq!(sides[1].body_type("ball"), Some(WorldBodyType::Dynamic));
     let mut worst = 0.0_f64;
-    let delay_frames = (PLAYBACK_DELAY_MS / FRAME_MS).round() as usize;
     for _ in 0..44 {
         now += FRAME_MS;
         step_pair(&mut sides, now);
         assert!(sides[1].sent.is_empty());
         exchange(&mut sides, now);
-        history.push_back(sides[0].height("ball"));
-        if history.len() > 20 {
-            let then = history[history.len() - 1 - delay_frames];
-            worst = worst.max((sides[1].height("ball") - then).abs());
-        }
+        worst = worst.max((sides[1].height("ball") - sides[0].height("ball")).abs());
     }
+    // No playback delay: at up to 6 m/s that would be 0.6 m. This is the time between two packets.
     assert!(worst < 0.2, "worst={worst}");
     for _ in 0..288 {
         now += FRAME_MS;
         step_pair(&mut sides, now);
+        assert!(sides[1].sent.is_empty());
         exchange(&mut sides, now);
     }
     assert!((sides[1].height("ball") - sides[0].height("ball")).abs() < 0.01);
@@ -1092,4 +1211,614 @@ fn drive_bodyless_when_passive_and_held_bodyless_streams() {
     let b = sides[1].runtime.pose("pawn").unwrap().pos;
     assert!((a[0] - 0.4).abs() < 1e-3 && (a[1] - 1.2).abs() < 1e-3);
     assert!((b[0] - 0.4).abs() < 1e-3 && (b[1] - 1.2).abs() < 1e-3);
+}
+
+fn floating_ball(id: &str, nid: u16, peer: u8, pos: [f32; 3], angular_damping: f32) -> WorldEntity {
+    let mut e = ball_entity(id, nid, peer, pos);
+    let b = e.body.as_mut().unwrap();
+    b.gravity_scale = Some(0.0);
+    b.linear_damping = Some(0.0);
+    b.angular_damping = Some(angular_damping);
+    e
+}
+
+fn state_pkt(
+    seq: u16,
+    nid: u16,
+    pos: [f32; 3],
+    rot: [f32; 4],
+    linvel: [f32; 3],
+    sleeping: bool,
+) -> WorldStatePacket {
+    WorldStatePacket {
+        peer_id: 0,
+        seq,
+        bodies: vec![WorldBodyState {
+            nid,
+            pos,
+            rot,
+            linvel,
+            sleeping,
+        }],
+    }
+}
+
+#[test]
+fn prediction_modes_and_free_fall_without_packets() {
+    let all = Some(vec!["none".into(), "simple".into(), "rapier".into()]);
+    // Remote dynamic body is predicted when both sides run engine, and falls without packets.
+    let mut sides = [
+        Side::with_engines(0, earth("simple"), None, all.clone()),
+        Side::with_engines(1, earth("simple"), None, all.clone()),
+    ];
+    let mut now = 1000.0;
+    let nid = sides[0].alloc_nid();
+    spawn_pair(&mut sides, 0, ball_entity("ball", nid, 0, [0.0, 3.0, 0.0]));
+    step_pair(&mut sides, now);
+    assert_eq!(sides[1].body_type("ball"), Some(WorldBodyType::Dynamic));
+    for _ in 0..216 {
+        now += FRAME_MS;
+        step_pair(&mut sides, now);
+    }
+    assert!((sides[0].height("ball") - 0.1).abs() < 0.01);
+    assert!((sides[1].height("ball") - 0.1).abs() < 0.01);
+    assert!(sides[1].sent.is_empty());
+    assert_eq!(sides[1].runtime.entity("ball").unwrap().owner, 0);
+
+    // Passive side (lacks room engine) plays back instead of predicting.
+    let mut sides = [
+        Side::with_engines(0, earth("simple"), None, Some(vec!["simple".into()])),
+        Side::with_engines(1, earth("simple"), Some(vec!["simple".into()]), all.clone()),
+    ];
+    let mut now = 1000.0;
+    step_pair(&mut sides, now);
+    sides[0]
+        .runtime
+        .apply_delta(&WorldDelta::Physics(earth("rapier")), false);
+    sides[1]
+        .runtime
+        .apply_delta(&WorldDelta::Physics(earth("rapier")), true);
+    step_pair(&mut sides, now);
+    assert_eq!(
+        sides[1].statuses.last().unwrap().state,
+        RuntimeStatusState::Unavailable
+    );
+    let nid = sides[0].alloc_nid();
+    spawn_pair(&mut sides, 0, ball_entity("ball", nid, 0, [0.0, 2.0, 0.0]));
+    for _ in 0..30 {
+        now += FRAME_MS;
+        step_pair(&mut sides, now);
+    }
+    assert!(sides[0].height("ball") < 1.5);
+    assert!((sides[1].height("ball") - 2.0).abs() < 1e-6);
+    for _ in 0..30 {
+        now += FRAME_MS;
+        step_pair(&mut sides, now);
+        exchange(&mut sides, now);
+    }
+    assert!(sides[1].height("ball") < 1.5);
+
+    // Engine "none" stays kinematic and plays back.
+    let mut sides = [
+        Side::with_engines(0, earth("simple"), None, all.clone()),
+        Side::with_engines(1, earth("simple"), None, all),
+    ];
+    let mut now = 1000.0;
+    let nid = sides[0].alloc_nid();
+    spawn_pair(&mut sides, 0, ball_entity("ball", nid, 0, [0.0, 2.0, 0.0]));
+    sides[0]
+        .runtime
+        .apply_delta(&WorldDelta::Physics(earth("none")), false);
+    sides[1]
+        .runtime
+        .apply_delta(&WorldDelta::Physics(earth("none")), true);
+    step_pair(&mut sides, now);
+    assert_eq!(sides[1].runtime.engine(), "none");
+    assert_eq!(sides[1].body_type("ball"), Some(WorldBodyType::Kinematic));
+    assert!(sides[0].runtime.grab("ball"));
+    flush_claims(&mut sides, 0);
+    sides[1].runtime.apply_delta(
+        &WorldDelta::Event(WorldEvent {
+            name: "grab".into(),
+            id: Some("ball".into()),
+            other: None,
+            peer_id: Some(0),
+            data: None,
+        }),
+        true,
+    );
+    for _ in 0..30 {
+        now += FRAME_MS;
+        sides[0]
+            .runtime
+            .move_held("ball", [0.5, 1.5, 0.0], [0.0, 0.0, 0.0, 1.0]);
+        step_pair(&mut sides, now);
+        exchange(&mut sides, now);
+    }
+    assert!((sides[1].runtime.pose("ball").unwrap().pos[0] - 0.5).abs() < 0.01);
+}
+
+#[test]
+fn prediction_reconcile_blends_snaps_keeps_spin_and_pins_asleep() {
+    let all = Some(vec!["none".into(), "simple".into(), "rapier".into()]);
+    let level = [0.0_f32, 0.0, 0.0, 1.0];
+
+    // Blend 0.25, snap > 0.75 m, ignore older seq, preserve local spin.
+    let mut sides = [
+        Side::with_engines(0, earth("simple"), None, all.clone()),
+        Side::with_engines(1, earth("simple"), None, all.clone()),
+    ];
+    let mut now = 1000.0;
+    let nid = sides[0].alloc_nid();
+    spawn_pair(&mut sides, 0, floating_ball("ball", nid, 0, [0.0, 1.0, 0.0], 0.0));
+    step_pair(&mut sides, now);
+    sides[1].set_backend_velocity("ball", [0.0; 3], [0.0, 4.0, 0.0]);
+    sides[1]
+        .runtime
+        .apply_remote_states(&state_pkt(100, nid, [0.4, 1.0, 0.0], level, [1.0, 0.0, 0.0], false), now);
+    now += FRAME_MS;
+    sides[1].step(now);
+    let x = sides[1].runtime.pose("ball").unwrap().pos[0];
+    assert!(x > 0.09 && x < 0.13, "x={x}");
+    let from = x;
+    for _ in 0..36 {
+        now += FRAME_MS;
+        sides[1].step(now);
+    }
+    assert!((sides[1].runtime.pose("ball").unwrap().pos[0] - from - 0.5).abs() < 0.08);
+    let v = sides[1].backend_pose("ball");
+    assert!((v.angvel[1] - 4.0).abs() < 0.1, "angvel={:?}", v.angvel);
+    assert!((v.linvel[0] - 1.0).abs() < 0.1, "linvel={:?}", v.linvel);
+
+    // Distance > 0.75 m snaps directly.
+    sides[1]
+        .runtime
+        .apply_remote_states(&state_pkt(101, nid, [3.0, 1.0, 0.0], level, [0.0; 3], false), now);
+    now += FRAME_MS;
+    sides[1].step(now);
+    assert!((sides[1].runtime.pose("ball").unwrap().pos[0] - 3.0).abs() < 0.01);
+    // Older seq is ignored.
+    sides[1]
+        .runtime
+        .apply_remote_states(&state_pkt(50, nid, [-3.0, 1.0, 0.0], level, [0.0; 3], false), now);
+    now += FRAME_MS;
+    sides[1].step(now);
+    assert!((sides[1].runtime.pose("ball").unwrap().pos[0] - 3.0).abs() < 0.01);
+
+    // Pinned asleep at rest pose, re-synced when pushed beyond PIN_M / PIN_ROT_DOT.
+    let mut sides = [
+        Side::with_engines(0, earth("simple"), None, all.clone()),
+        Side::with_engines(1, earth("simple"), None, all.clone()),
+    ];
+    let mut now = 1000.0;
+    let nid = sides[0].alloc_nid();
+    spawn_pair(&mut sides, 0, ball_entity("ball", nid, 0, [0.0, 1.0, 0.0]));
+    step_pair(&mut sides, now);
+    sides[1]
+        .runtime
+        .apply_remote_states(&state_pkt(100, nid, [0.0, 1.0, 0.0], level, [0.0; 3], true), now);
+    for _ in 0..36 {
+        now += FRAME_MS;
+        sides[1].step(now);
+    }
+    assert_eq!(sides[1].runtime.pose("ball").unwrap().pos, [0.0, 1.0, 0.0]);
+    assert!(sides[1].backend_pose("ball").sleeping);
+
+    // Drop another ball onto it: it gets re-synced back to rest without claiming.
+    let other_nid = sides[0].alloc_nid();
+    spawn_pair(&mut sides, 0, ball_entity("other", other_nid, 0, [0.02, 1.6, 0.0]));
+    let mut worst = 0.0_f64;
+    for _ in 0..108 {
+        now += FRAME_MS;
+        sides[1].step(now);
+        let p = sides[1].backend_pose("ball").pos;
+        worst = worst.max((p[0] * p[0] + (p[1] - 1.0).powi(2) + p[2] * p[2]).sqrt());
+    }
+    assert!(sides[1].height("other") < 0.5);
+    assert_eq!(sides[1].runtime.pose("ball").unwrap().pos, [0.0, 1.0, 0.0]);
+    assert!(worst < 0.05, "worst={worst}");
+    assert!(sides[1].events.is_empty());
+
+    // Direct rotation drift beyond PIN_ROT_DOT also triggers re-sync.
+    sides[1].reset_add_counts();
+    let backend = sides[1].spy.lock().unwrap().last_backend.clone().unwrap();
+    // 10 degrees around Y: dot(q_rest, q_rot) = cos(5 deg) ≈ 0.9962 < 0.999.
+    let half = 5.0_f64.to_radians();
+    backend
+        .lock()
+        .unwrap()
+        .set_pose("ball", [0.0, 1.0, 0.0], [0.0, half.sin(), 0.0, half.cos()]);
+    now += FRAME_MS;
+    sides[1].step(now);
+    assert_eq!(sides[1].add_count("ball"), 1);
+    assert!(sides[1].backend_pose("ball").sleeping);
+
+    // Owner says it moves again: wakes and falls.
+    sides[1]
+        .runtime
+        .apply_remote_states(&state_pkt(101, nid, [0.0, 1.0, 0.0], level, [0.0; 3], false), now);
+    for _ in 0..72 {
+        now += FRAME_MS;
+        sides[1].step(now);
+    }
+    assert!(sides[1].height("ball") < 0.5);
+
+    // Rapier honors sleeping pin and blend.
+    let mut sides = [
+        Side::with_engines(0, earth("simple"), None, all.clone()),
+        Side::with_engines(1, earth("simple"), None, all.clone()),
+    ];
+    let mut now = 1000.0;
+    let nid = sides[0].alloc_nid();
+    spawn_pair(&mut sides, 0, ball_entity("ball", nid, 0, [0.0, 3.0, 0.0]));
+    sides[0]
+        .runtime
+        .apply_delta(&WorldDelta::Physics(earth("rapier")), false);
+    sides[1]
+        .runtime
+        .apply_delta(&WorldDelta::Physics(earth("rapier")), true);
+    step_pair(&mut sides, now);
+    assert_eq!(sides[1].runtime.engine(), "rapier");
+    assert_eq!(sides[1].body_type("ball"), Some(WorldBodyType::Dynamic));
+    for _ in 0..22 {
+        now += FRAME_MS;
+        sides[1].step(now);
+    }
+    assert!(sides[1].height("ball") < 2.8);
+    sides[1]
+        .runtime
+        .apply_remote_states(&state_pkt(200, nid, [0.0, 2.0, 0.0], level, [0.0; 3], true), now);
+    for _ in 0..36 {
+        now += FRAME_MS;
+        sides[1].step(now);
+    }
+    assert!((sides[1].backend_pose("ball").pos[1] - 2.0).abs() < 0.01);
+    sides[1]
+        .runtime
+        .apply_remote_states(&state_pkt(201, nid, [0.2, 2.0, 0.0], level, [1.0, -1.0, 0.0], false), now);
+    now += FRAME_MS;
+    sides[1].step(now);
+    assert!((sides[1].runtime.pose("ball").unwrap().pos[0] - 0.064).abs() < 0.01);
+    assert!((sides[1].backend_pose("ball").linvel[0] - 1.0).abs() < 0.1);
+
+    // Substep-ahead shift in SimpleBackend keeps a fast body level with its owner.
+    let mut sides = [
+        Side::with_engines(0, earth("simple"), None, all.clone()),
+        Side::with_engines(1, earth("simple"), None, all),
+    ];
+    let mut now = 1000.0;
+    let nid = sides[0].alloc_nid();
+    spawn_pair(&mut sides, 0, floating_ball("ball", nid, 0, [0.0, 1.0, 0.0], 0.05));
+    step_pair(&mut sides, now);
+    update_pair(
+        &mut sides,
+        0,
+        "ball",
+        WorldPatch {
+            linvel: Some([3.0, 0.0, 0.0]),
+            ..Default::default()
+        },
+    );
+    let mut diffs = Vec::new();
+    for _ in 0..72 {
+        now += FRAME_MS;
+        step_pair(&mut sides, now);
+        exchange(&mut sides, now);
+        let a_x = sides[0].runtime.pose("ball").unwrap().pos[0];
+        let b_x = sides[1].runtime.pose("ball").unwrap().pos[0];
+        diffs.push((a_x - b_x).abs());
+    }
+    assert!(sides[0].runtime.pose("ball").unwrap().pos[0] > 2.5);
+    let tail_max = diffs[diffs.len() - 36..]
+        .iter()
+        .copied()
+        .fold(0.0_f64, f64::max);
+    assert!(tail_max < 0.01, "tail_max={tail_max}");
+}
+
+#[test]
+fn prediction_claim_touch_yields_and_claim_back_cooldown() {
+    let all = Some(vec!["none".into(), "simple".into(), "rapier".into()]);
+
+    // Moving predicted body hit by faster body: peer 1 claims without re-adding, preserves spin,
+    // and peer 0 yields contact reporting so only peer 1 emits it.
+    let mut sides = [
+        Side::with_engines(0, earth("simple"), None, all.clone()),
+        Side::with_engines(1, earth("simple"), None, all.clone()),
+    ];
+    let mut now = 1000.0;
+    let t_nid = sides[0].alloc_nid();
+    let m_nid = sides[1].alloc_nid();
+    spawn_pair(&mut sides, 0, ball_entity("theirs", t_nid, 0, [0.0, 0.1, 0.0]));
+    spawn_pair(&mut sides, 1, ball_entity("mine", m_nid, 1, [-1.0, 0.1, 0.0]));
+    for _ in 0..144 {
+        now += FRAME_MS;
+        step_pair(&mut sides, now);
+        exchange(&mut sides, now);
+    }
+    sides[0].events.clear();
+    sides[1].events.clear();
+    sides[1].reset_add_counts();
+    update_pair(
+        &mut sides,
+        0,
+        "theirs",
+        WorldPatch {
+            linvel: Some([0.5, 0.0, 0.0]),
+            ..Default::default()
+        },
+    );
+    update_pair(
+        &mut sides,
+        1,
+        "mine",
+        WorldPatch {
+            linvel: Some([3.0, 0.0, 0.0]),
+            ..Default::default()
+        },
+    );
+    let mut after: Option<BodyPose> = None;
+    let mut next: Option<BodyPose> = None;
+    for _ in 0..44 {
+        now += FRAME_MS;
+        step_pair(&mut sides, now);
+        if after.is_some() && next.is_none() {
+            next = Some(sides[1].backend_pose("theirs"));
+        }
+        if after.is_none() && sides[1].runtime.entity("theirs").unwrap().owner == 1 {
+            after = Some(sides[1].backend_pose("theirs"));
+        }
+        exchange(&mut sides, now);
+    }
+    assert_eq!(sides[0].runtime.entity("theirs").unwrap().owner, 1);
+    assert_eq!(sides[1].add_count("theirs"), 0);
+    assert!(after.unwrap().linvel[0] > 1.0);
+    assert!(next.as_ref().unwrap().linvel[0] > 1.0);
+    assert!(next.unwrap().angvel[2].abs() > 0.5);
+    assert!(sides[0].sent.is_empty() && sides[1].sent.is_empty());
+    let contacts_0 = sides[0]
+        .events
+        .iter()
+        .filter(|(e, _)| e.name == "contact")
+        .count();
+    let contacts_1 = sides[1]
+        .events
+        .iter()
+        .filter(|(e, _)| e.name == "contact")
+        .count();
+    assert_eq!(contacts_0, 0, "slower side must yield contact");
+    assert_eq!(contacts_1, 1, "faster side must report contact");
+
+    // CLAIM_BACK_MS prevents immediate ping-pong reclaim, unless mine.held is true.
+    let mut sides = [
+        Side::with_engines(0, earth("simple"), None, all.clone()),
+        Side::with_engines(1, earth("simple"), None, all.clone()),
+    ];
+    let mut now = 1000.0;
+    let t_nid = sides[0].alloc_nid();
+    let s_nid = sides[0].alloc_nid();
+    spawn_pair(&mut sides, 0, ball_entity("target", t_nid, 0, [0.0, 0.1, 0.0]));
+    spawn_pair(&mut sides, 0, ball_entity("shot", s_nid, 0, [-0.3, 0.1, 0.0]));
+    for _ in 0..144 {
+        now += FRAME_MS;
+        step_pair(&mut sides, now);
+        exchange(&mut sides, now);
+    }
+    // Peer 1 claims `target`, starting peer 0's 300 ms CLAIM_BACK_MS window.
+    sides[1].runtime.apply_delta(
+        &WorldDelta::Owner {
+            id: "target".into(),
+            owner: 1,
+        },
+        false,
+    );
+    sides[0].runtime.apply_delta(
+        &WorldDelta::Owner {
+            id: "target".into(),
+            owner: 1,
+        },
+        true,
+    );
+    assert_eq!(sides[0].runtime.entity("target").unwrap().owner, 1);
+    update_pair(
+        &mut sides,
+        0,
+        "shot",
+        WorldPatch {
+            linvel: Some([3.0, 0.0, 0.0]),
+            ..Default::default()
+        },
+    );
+    for _ in 0..14 {
+        now += FRAME_MS;
+        step_pair(&mut sides, now);
+        exchange(&mut sides, now);
+    }
+    assert!(sides[0].runtime.pose("target").unwrap().pos[0] > 0.01);
+    assert_eq!(sides[0].runtime.entity("target").unwrap().owner, 1);
+
+    // After cooldown expires (> 300 ms), peer 0 may take it back.
+    for _ in 0..216 {
+        now += FRAME_MS;
+        step_pair(&mut sides, now);
+        exchange(&mut sides, now);
+    }
+    let tx = sides[0].runtime.pose("target").unwrap().pos[0] as f32;
+    update_pair(
+        &mut sides,
+        0,
+        "shot",
+        WorldPatch {
+            pos: Some([tx - 0.3, 0.1, 0.0]),
+            linvel: Some([3.0, 0.0, 0.0]),
+            ..Default::default()
+        },
+    );
+    for _ in 0..22 {
+        now += FRAME_MS;
+        step_pair(&mut sides, now);
+        exchange(&mut sides, now);
+    }
+    assert_eq!(sides[0].runtime.entity("target").unwrap().owner, 0);
+    assert_eq!(sides[1].runtime.entity("target").unwrap().owner, 0);
+
+    // Holding a body bypasses CLAIM_BACK_MS.
+    let mut sides = [
+        Side::with_engines(0, earth("simple"), None, all.clone()),
+        Side::with_engines(1, earth("simple"), None, all),
+    ];
+    let mut now = 1000.0;
+    let t_nid = sides[0].alloc_nid();
+    let h_nid = sides[0].alloc_nid();
+    spawn_pair(&mut sides, 0, ball_entity("target", t_nid, 0, [0.0, 0.1, 0.0]));
+    spawn_pair(&mut sides, 0, ball_entity("bat", h_nid, 0, [-0.4, 0.1, 0.0]));
+    for _ in 0..144 {
+        now += FRAME_MS;
+        step_pair(&mut sides, now);
+        exchange(&mut sides, now);
+    }
+    sides[1].runtime.apply_delta(
+        &WorldDelta::Owner {
+            id: "target".into(),
+            owner: 1,
+        },
+        false,
+    );
+    sides[0].runtime.apply_delta(
+        &WorldDelta::Owner {
+            id: "target".into(),
+            owner: 1,
+        },
+        true,
+    );
+    assert!(sides[0].runtime.grab("bat"));
+    flush_claims(&mut sides, 0);
+    for i in 0..10 {
+        now += FRAME_MS;
+        sides[0]
+            .runtime
+            .move_held("bat", [-0.4 + i as f64 * 0.05, 0.1, 0.0], [0.0, 0.0, 0.0, 1.0]);
+        step_pair(&mut sides, now);
+        exchange(&mut sides, now);
+    }
+    assert_eq!(sides[0].runtime.entity("target").unwrap().owner, 0);
+}
+
+#[test]
+fn prediction_grab_release_and_hot_swap() {
+    let all = Some(vec!["none".into(), "simple".into(), "rapier".into()]);
+    let mut sides = [
+        Side::with_engines(0, earth("simple"), None, all.clone()),
+        Side::with_engines(1, earth("simple"), None, all.clone()),
+    ];
+    let mut now = 1000.0;
+    let nid = sides[0].alloc_nid();
+    spawn_pair(&mut sides, 0, ball_entity("ball", nid, 0, [0.0, 0.1, 0.0]));
+    step_pair(&mut sides, now);
+    assert_eq!(sides[1].body_type("ball"), Some(WorldBodyType::Dynamic));
+
+    // Grab demotes predicted body to kinematic playback.
+    assert!(sides[0].runtime.grab("ball"));
+    flush_claims(&mut sides, 0);
+    sides[1].runtime.apply_delta(
+        &WorldDelta::Event(WorldEvent {
+            name: "grab".into(),
+            id: Some("ball".into()),
+            other: None,
+            peer_id: Some(0),
+            data: None,
+        }),
+        true,
+    );
+    assert_eq!(sides[1].body_type("ball"), Some(WorldBodyType::Kinematic));
+    for _ in 0..36 {
+        now += FRAME_MS;
+        sides[0]
+            .runtime
+            .move_held("ball", [0.0, 1.5, 0.0], [0.0, 0.0, 0.0, 1.0]);
+        step_pair(&mut sides, now);
+        exchange(&mut sides, now);
+    }
+    assert!((sides[1].runtime.pose("ball").unwrap().pos[1] - 1.5).abs() < 0.01);
+
+    // Release promotes back to predicted and simulates throw without any packet.
+    sides[0].runtime.release("ball", [2.0, 0.0, 0.0], [0.0; 3]);
+    let mut data = WorldScalars::new();
+    data.insert("vx".into(), WorldScalar::Number(2.0));
+    data.insert("vy".into(), WorldScalar::Number(0.0));
+    data.insert("vz".into(), WorldScalar::Number(0.0));
+    sides[1].runtime.apply_delta(
+        &WorldDelta::Event(WorldEvent {
+            name: "release".into(),
+            id: Some("ball".into()),
+            other: None,
+            peer_id: Some(0),
+            data: Some(data),
+        }),
+        true,
+    );
+    assert_eq!(sides[1].body_type("ball"), Some(WorldBodyType::Dynamic));
+    for _ in 0..22 {
+        now += FRAME_MS;
+        step_pair(&mut sides, now);
+    }
+    assert!((sides[1].runtime.pose("ball").unwrap().pos[0] - 0.6).abs() < 0.1);
+    assert!(sides[1].height("ball") < 1.3);
+    assert_eq!(sides[1].runtime.entity("ball").unwrap().owner, 0);
+
+    // Hot-swap preserves predicted body state and mode across simple -> rapier -> none -> simple.
+    let mut sides = [
+        Side::with_engines(0, earth("simple"), None, all.clone()),
+        Side::with_engines(1, earth("simple"), None, all),
+    ];
+    let mut now = 1000.0;
+    let nid = sides[0].alloc_nid();
+    spawn_pair(&mut sides, 0, floating_ball("ball", nid, 0, [0.0, 2.0, 0.0], 0.0));
+    step_pair(&mut sides, now);
+    update_pair(
+        &mut sides,
+        0,
+        "ball",
+        WorldPatch {
+            linvel: Some([2.0, 0.0, 0.0]),
+            ..Default::default()
+        },
+    );
+    for _ in 0..15 {
+        now += FRAME_MS;
+        step_pair(&mut sides, now);
+        exchange(&mut sides, now);
+    }
+    let before_x = sides[1].runtime.pose("ball").unwrap().pos[0];
+    sides[1]
+        .runtime
+        .apply_delta(&WorldDelta::Physics(earth("rapier")), false);
+    now += FRAME_MS;
+    sides[1].step(now);
+    assert_eq!(sides[1].runtime.engine(), "rapier");
+    assert_eq!(sides[1].body_type("ball"), Some(WorldBodyType::Dynamic));
+    for _ in 0..18 {
+        now += FRAME_MS;
+        sides[1].step(now);
+    }
+    let after_rapier_x = sides[1].runtime.pose("ball").unwrap().pos[0];
+    assert!(
+        after_rapier_x > before_x + 0.35,
+        "expected predicted velocity preserved across swap: before={before_x}, after={after_rapier_x}"
+    );
+    assert_eq!(sides[1].runtime.entity("ball").unwrap().owner, 0);
+
+    // Swapping to none demotes to kinematic; swapping back to simple promotes back to dynamic.
+    sides[1]
+        .runtime
+        .apply_delta(&WorldDelta::Physics(earth("none")), false);
+    now += FRAME_MS;
+    sides[1].step(now);
+    assert_eq!(sides[1].body_type("ball"), Some(WorldBodyType::Kinematic));
+    sides[1]
+        .runtime
+        .apply_delta(&WorldDelta::Physics(earth("simple")), false);
+    now += FRAME_MS;
+    sides[1].step(now);
+    assert_eq!(sides[1].body_type("ball"), Some(WorldBodyType::Dynamic));
 }

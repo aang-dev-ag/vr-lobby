@@ -173,6 +173,7 @@ fn load_table(
                 rules: Some(rules),
                 script: None,
                 vars,
+                shared: None,
             },
             world,
         )
@@ -456,6 +457,7 @@ fn table_executes_every_action_and_enforces_assets_and_reset() {
                 rules: Some(json!([{ "when": { "event": "go" }, "do": [{ "reset": "ghost" }] }])),
                 script: None,
                 vars: None,
+                shared: None,
             },
             &mut world,
         )
@@ -649,6 +651,7 @@ fn host_limits_friend_sets_snapshot_restore_and_dispose() {
                 rules: Some(json!([{ "when": { "event": "go" }, "do": [{ "say": "x" }] }])),
                 script: None,
                 vars: None,
+                shared: None,
             },
             &mut world,
         )
@@ -806,6 +809,7 @@ fn script_protocol_watchdog_junk_resilience_and_rate_limit() {
                 rules: None,
                 script: Some(json!("/* fake */")),
                 vars: Some(json!({ "n": 1 })),
+                shared: None,
             },
             &mut world,
         )
@@ -904,6 +908,7 @@ fn script_protocol_watchdog_junk_resilience_and_rate_limit() {
             rules: None,
             script: Some(json!("/* fake */")),
             vars: None,
+            shared: None,
         },
         &mut world,
     );

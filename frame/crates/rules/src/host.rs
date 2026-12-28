@@ -6,22 +6,26 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
-use vr_lobby_proto::{is_valid_world_id, WorldEntity, WorldEvent, WorldPhysics, WorldScalar};
+use vr_lobby_proto::world::{
+    is_valid_world_id, WorldEntity, WorldEvent, WorldMessage, WorldPhysics, WorldScalar,
+    WORLD_MAX_PARAM_CHARS, WORLD_SCRIPT_MAX_PARTS,
+};
 
+use crate::shared_script::{pack_script, unpack_script_parts};
 use crate::table::{
     as_scalar, check_emit, check_set_name, match_event, parse_rules, parse_vars, run_rule, Rule,
     RuleEvent, RuleOp, TableContext,
 };
 use crate::types::{
-    RuleError, RuleSetInfo, RuleSetKind, RuleSetState, RuleVars, RulesLoadArgs, RulesSnapshot,
-    Sandbox, SandboxEvents, SandboxFactory, SavedRuleSet, RULES_CALLS_PER_SEC, RULES_EVENT,
-    RULES_LIST_LOG_LINES, RULES_LOG_LINES, RULES_LOG_LINE_CHARS, RULES_MAX_CASCADE,
-    RULES_MAX_ERRORS_IN_A_ROW, RULES_MAX_SETS, RULES_MAX_SOURCE_BYTES, RULES_TICK_HZ,
-    RULES_WATCHDOG_MS, SAY_MAX_CHARS,
+    FriendCopyState, RuleError, RuleSetInfo, RuleSetKind, RuleSetState, RuleVars, RulesLoadArgs,
+    RulesSnapshot, Sandbox, SandboxEvents, SandboxFactory, SavedCopy, SavedRuleSet,
+    RULES_CALLS_PER_SEC, RULES_COPY_EVENT, RULES_EVENT, RULES_LIST_LOG_LINES, RULES_LOG_LINES,
+    RULES_LOG_LINE_CHARS, RULES_MAX_CASCADE, RULES_MAX_ERRORS_IN_A_ROW, RULES_MAX_SETS,
+    RULES_MAX_SOURCE_BYTES, RULES_TICK_HZ, RULES_WATCHDOG_MS, SAY_MAX_CHARS,
 };
 
 const TICK_MS: f64 = 1000.0 / RULES_TICK_HZ as f64;
@@ -272,6 +276,41 @@ struct RuleSet {
     window_ms: f64,
     calls: u32,
     dropped: u32,
+    /// A script whose copy the peer client runs too.
+    shared: bool,
+    /// Loaded by this client's agent; `false` for a copy of the peer's shared script.
+    home: bool,
+    /// Which sending of the script the copy belongs to; 0 before the first send.
+    load: u32,
+    /// At home: the peer client has yet to be sent the script.
+    send_due: bool,
+    friend_copy: FriendCopyState,
+}
+
+/// Parts of a shared script from the peer, until the last one has arrived.
+struct Incoming {
+    load: u32,
+    parts: u8,
+    texts: Vec<String>,
+}
+
+/// Distinguishes local sets from peer copies, which may share the same name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SetKey {
+    Home(String),
+    Copy(String),
+}
+
+impl SetKey {
+    fn name(&self) -> &str {
+        match self {
+            Self::Home(n) | Self::Copy(n) => n.as_str(),
+        }
+    }
+
+    fn is_home(&self) -> bool {
+        matches!(self, Self::Home(_))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -282,13 +321,19 @@ struct QueuedEvent {
     depth: usize,
 }
 
-/// Manages up to 8 mixed table and script rule sets.
+/// Manages up to 8 mixed table and script rule sets, plus up to 8 copies of peer shared scripts.
 pub struct RulesHost {
     sandbox_factory: SandboxFactory,
     clock: Box<dyn Fn() -> f64>,
     inbox_tx: Sender<SandboxInboxMsg>,
     inbox_rx: Receiver<SandboxInboxMsg>,
     sets: BTreeMap<String, RuleSet>,
+    /// Copies of the peer's shared scripts, kept separate from `sets` so names never collide.
+    copies: BTreeMap<String, RuleSet>,
+    incoming: BTreeMap<String, Incoming>,
+    /// Seeded away from 0 and 1 so a copy outliving a home reload is not mistaken for the new load.
+    next_load: u32,
+    outbound_messages: Vec<WorldMessage>,
     launching: BTreeMap<u64, oneshot::Sender<Result<RuleSetInfo, RuleError>>>,
     next_gen: u64,
     queue: Vec<QueuedEvent>,
@@ -302,6 +347,15 @@ pub struct RulesHost {
     since_tick_ms: f64,
     tick_phase_ms: f64,
     disposed: bool,
+}
+
+fn seed_next_load() -> u32 {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let mixed = (nanos ^ (nanos >> 32)) as u32;
+    2 + (mixed % 999_999_999)
 }
 
 impl RulesHost {
@@ -320,6 +374,10 @@ impl RulesHost {
             inbox_tx,
             inbox_rx,
             sets: BTreeMap::new(),
+            copies: BTreeMap::new(),
+            incoming: BTreeMap::new(),
+            next_load: seed_next_load(),
+            outbound_messages: Vec::new(),
             launching: BTreeMap::new(),
             next_gen: 1,
             queue: Vec::new(),
@@ -334,6 +392,44 @@ impl RulesHost {
             tick_phase_ms: 0.0,
             disposed: false,
         }
+    }
+
+    fn none(&self) -> bool {
+        self.sets.is_empty() && self.copies.is_empty()
+    }
+
+    fn set_ref(&self, key: &SetKey) -> Option<&RuleSet> {
+        match key {
+            SetKey::Home(name) => self.sets.get(name),
+            SetKey::Copy(name) => self.copies.get(name),
+        }
+    }
+
+    fn set_mut(&mut self, key: &SetKey) -> Option<&mut RuleSet> {
+        match key {
+            SetKey::Home(name) => self.sets.get_mut(name),
+            SetKey::Copy(name) => self.copies.get_mut(name),
+        }
+    }
+
+    fn all_keys(&self) -> Vec<SetKey> {
+        let mut keys = Vec::with_capacity(self.sets.len() + self.copies.len());
+        keys.extend(self.sets.keys().cloned().map(SetKey::Home));
+        keys.extend(self.copies.keys().cloned().map(SetKey::Copy));
+        keys
+    }
+
+    fn find_by_gen(&self, gen: u64) -> Option<SetKey> {
+        self.sets
+            .values()
+            .find(|s| s.script.as_ref().is_some_and(|sc| sc.gen == gen))
+            .map(|s| SetKey::Home(s.name.clone()))
+            .or_else(|| {
+                self.copies
+                    .values()
+                    .find(|s| s.script.as_ref().is_some_and(|sc| sc.gen == gen))
+                    .map(|s| SetKey::Copy(s.name.clone()))
+            })
     }
 
     fn now(&self) -> f64 {
@@ -362,6 +458,11 @@ impl RulesHost {
             window_ms: f64::NEG_INFINITY,
             calls: 0,
             dropped: 0,
+            shared: false,
+            home: true,
+            load: 0,
+            send_due: false,
+            friend_copy: FriendCopyState::None,
         }
     }
 
@@ -388,9 +489,9 @@ impl RulesHost {
         }
     }
 
-    fn log_set(&mut self, name: &str, line: &str) {
+    fn log_by_key(&mut self, key: &SetKey, line: &str) {
         let now_ms = self.now();
-        if let Some(set) = self.sets.get_mut(name) {
+        if let Some(set) = self.set_mut(key) {
             Self::log_to(set, now_ms, line);
         }
     }
@@ -408,9 +509,9 @@ impl RulesHost {
         );
     }
 
-    fn spend(&mut self, name: &str) -> bool {
+    fn spend_key(&mut self, key: &SetKey) -> bool {
         let now_ms = self.now();
-        let Some(set) = self.sets.get_mut(name) else {
+        let Some(set) = self.set_mut(key) else {
             return false;
         };
         if now_ms - set.window_ms >= 1000.0 {
@@ -428,6 +529,11 @@ impl RulesHost {
 
     fn describe(set: &RuleSet) -> RuleSetInfo {
         let start = set.log.len().saturating_sub(RULES_LIST_LOG_LINES);
+        let (shared, friend_copy) = if set.shared && set.home {
+            (Some(true), Some(set.friend_copy))
+        } else {
+            (None, None)
+        };
         RuleSetInfo {
             name: set.name.clone(),
             kind: set.kind,
@@ -435,6 +541,8 @@ impl RulesHost {
             reason: set.reason.clone(),
             vars: set.vars.clone(),
             log: set.log.iter().skip(start).cloned().collect(),
+            shared,
+            friend_copy,
         }
     }
 
@@ -454,15 +562,45 @@ impl RulesHost {
         }
     }
 
-    fn halt(
-        &mut self,
+    fn tell_home(
+        bridge: &mut dyn RulesWorldBridge,
         name: &str,
+        load: u32,
+        on: bool,
+        reason: Option<&str>,
+    ) {
+        let mut data = BTreeMap::new();
+        data.insert("name".to_string(), WorldScalar::String(name.to_string()));
+        data.insert("load".to_string(), WorldScalar::Number(load as f64));
+        data.insert("on".to_string(), WorldScalar::Bool(on));
+        if !on {
+            if let Some(r) = reason {
+                let clipped: String = r.chars().take(WORLD_MAX_PARAM_CHARS).collect();
+                data.insert("reason".to_string(), WorldScalar::String(clipped));
+            }
+        }
+        let event = WorldEvent {
+            name: RULES_COPY_EVENT.to_string(),
+            id: None,
+            other: None,
+            peer_id: None,
+            data: Some(data),
+        };
+        if let Err(err) = bridge.emit(event, true) {
+            log::warn!("rules: could not tell the friend about copy {name}={on}: {err}");
+        }
+    }
+
+    fn halt_key(
+        &mut self,
+        key: &SetKey,
         state: RuleSetState,
         reason: &str,
+        quiet: bool,
         bridge: &mut dyn RulesWorldBridge,
     ) {
-        let (was_running, gen_opt) = {
-            let Some(set) = self.sets.get_mut(name) else {
+        let halted = {
+            let Some(set) = self.set_mut(key) else {
                 return;
             };
             if set.state != RuleSetState::Running {
@@ -470,30 +608,49 @@ impl RulesHost {
             }
             set.state = state;
             set.reason = Some(reason.to_string());
+            set.send_due = false;
             let gen_opt = set.script.as_ref().map(|s| s.gen);
             if let Some(mut script) = set.script.take() {
                 script.close();
             }
             set.timers.clear();
-            (true, gen_opt)
+            (gen_opt, set.home, set.shared, set.load)
         };
-        if was_running {
-            if let Some(gen) = gen_opt {
-                if let Some(tx) = self.launching.remove(&gen) {
-                    let _ = tx.send(Err(RuleError::invalid(format!(
-                        "the script does not run: {reason}"
-                    ))));
-                }
+        let (gen_opt, is_home, shared, load) = halted;
+        if let Some(gen) = gen_opt {
+            if let Some(tx) = self.launching.remove(&gen) {
+                let _ = tx.send(Err(RuleError::invalid(format!(
+                    "the script does not run: {reason}"
+                ))));
             }
-            Self::announce(bridge, name, false);
-            bridge.on_change();
         }
+        let name = key.name();
+        if !is_home {
+            if !quiet {
+                Self::tell_home(bridge, name, load, false, Some(reason));
+            }
+        } else {
+            Self::announce(bridge, name, false);
+            if shared && load != 0 && bridge.peer_ready() {
+                self.outbound_messages.push(WorldMessage::WorldScriptEnd {
+                    name: name.to_string(),
+                });
+            }
+        }
+        bridge.on_change();
     }
 
     fn install(&mut self, set: RuleSet, bridge: &mut dyn RulesWorldBridge) -> Result<(), RuleError> {
         let name = set.name.clone();
         if self.sets.contains_key(&name) {
-            self.halt(&name, RuleSetState::Stopped, "replaced by a new version", bridge);
+            let key = SetKey::Home(name.clone());
+            self.halt_key(
+                &key,
+                RuleSetState::Stopped,
+                "replaced by a new version",
+                false,
+                bridge,
+            );
             self.sets.remove(&name);
         } else if self.sets.len() >= RULES_MAX_SETS {
             let dead_name = self
@@ -527,9 +684,9 @@ impl RulesHost {
         set.start_due = !resumed;
     }
 
-    fn launch_script(
+    fn launch_script_key(
         &mut self,
-        name: &str,
+        key: &SetKey,
         source: &str,
         resumed: bool,
         with_waiter: bool,
@@ -551,13 +708,13 @@ impl RulesHost {
         let wrapped = crate::sandbox::build_worker_source(source);
         match (self.sandbox_factory)(wrapped, events) {
             Ok(sandbox) => {
-                if let Some(set) = self.sets.get_mut(name) {
+                if let Some(set) = self.set_mut(key) {
                     set.script = Some(ScriptSet::new(gen, sandbox, resumed));
                 }
             }
             Err(err) => {
                 let reason = format!("the sandbox could not be made: {}", err.message);
-                self.halt(name, RuleSetState::Error, &reason, bridge);
+                self.halt_key(key, RuleSetState::Error, &reason, false, bridge);
             }
         }
         rx
@@ -583,14 +740,34 @@ impl RulesHost {
             ));
         }
         let vars = parse_vars(args.vars.as_ref(), "vars")?;
+        let shared = match &args.shared {
+            None => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => {
+                return Err(RuleError::invalid("shared: must be true or false"));
+            }
+        };
+        if shared && args.script.is_none() {
+            return Err(RuleError::invalid(
+                "shared: only a script can be shared; a table of rules runs on your player's page alone",
+            ));
+        }
 
         if let Some(script_val) = &args.script {
             let source = check_script(script_val)?;
+            // Refuse now rather than leaving the script silently unshared.
+            if shared {
+                pack_script(&name, 1, &source, &vars)?;
+            }
             let mut set = self.make_set(name.clone(), RuleSetKind::Script, vars);
             set.source = Some(source.clone());
+            set.shared = shared;
+            // Sent from `update`, like rule announcements, so a peer arriving concurrently receives it.
+            set.send_due = shared;
             self.install(set, bridge)?;
+            let key = SetKey::Home(name.clone());
             let rx = self
-                .launch_script(&name, &source, false, true, bridge)
+                .launch_script_key(&key, &source, false, true, bridge)
                 .expect("waiter requested");
             Self::announce(bridge, &name, true);
             bridge.on_change();
@@ -657,13 +834,15 @@ impl RulesHost {
                         }
                         Err(oneshot::error::TryRecvError::Empty) => {
                             if start.elapsed() >= timeout {
-                                self.halt(
-                                    &name,
+                                let key = SetKey::Home(name.clone());
+                                self.halt_key(
+                                    &key,
                                     RuleSetState::Error,
                                     &format!(
                                         "it did not answer for {} s, as if in an endless loop, and was stopped",
                                         RULES_WATCHDOG_MS / 1000
                                     ),
+                                    false,
                                     bridge,
                                 );
                                 self.poll(bridge);
@@ -684,7 +863,8 @@ impl RulesHost {
         if !self.sets.contains_key(name) {
             return false;
         }
-        self.halt(name, RuleSetState::Stopped, "unloaded", bridge);
+        let key = SetKey::Home(name.to_string());
+        self.halt_key(&key, RuleSetState::Stopped, "unloaded", false, bridge);
         self.sets.remove(name);
         bridge.on_change();
         true
@@ -699,12 +879,77 @@ impl RulesHost {
         if !running {
             return;
         }
-        self.log_set(name, "stopped by the player");
-        self.halt(name, RuleSetState::Stopped, "stopped by the player", bridge);
+        let key = SetKey::Home(name.to_string());
+        self.log_by_key(&key, "stopped by the player");
+        self.halt_key(
+            &key,
+            RuleSetState::Stopped,
+            "stopped by the player",
+            false,
+            bridge,
+        );
     }
 
     pub fn list(&self) -> Vec<RuleSetInfo> {
         self.sets.values().map(Self::describe).collect()
+    }
+
+    /// Copies of the peer's shared scripts running (or halted) on this client.
+    /// Separate from [`Self::list`]: the local agent neither lists nor replaces them.
+    pub fn copies(&self) -> Vec<RuleSetInfo> {
+        self.copies.values().map(Self::describe).collect()
+    }
+
+    /// Stops a running copy of a peer's shared script on player request, keeping it listed and
+    /// emitting `rules-copy` with `on: false, reason: "stopped by player"`.
+    pub fn stop_copy(&mut self, name: &str, bridge: &mut dyn RulesWorldBridge) -> bool {
+        let running = self
+            .copies
+            .get(name)
+            .is_some_and(|s| s.state == RuleSetState::Running);
+        if !running {
+            return false;
+        }
+        let key = SetKey::Copy(name.to_string());
+        self.log_by_key(&key, "stopped by player");
+        self.halt_key(&key, RuleSetState::Stopped, "stopped by player", false, bridge);
+        true
+    }
+
+    /// Handles `WorldScript` part reassembly and `WorldScriptEnd`. Returns `true` when consumed;
+    /// any other message variant is left for the world store (`false`).
+    pub fn handle_message(
+        &mut self,
+        msg: &WorldMessage,
+        bridge: &mut dyn RulesWorldBridge,
+    ) -> bool {
+        match msg {
+            WorldMessage::WorldScript {
+                name,
+                load,
+                part,
+                parts,
+                text,
+            } => {
+                if !self.disposed {
+                    self.on_script_part(name, *load, *part, *parts, text, bridge);
+                }
+                true
+            }
+            WorldMessage::WorldScriptEnd { name } => {
+                if !self.disposed && is_valid_world_id(name) {
+                    self.incoming.remove(name);
+                    self.end_copy(name, bridge);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Returns and clears queued peer protocol messages (`WorldScript` / `WorldScriptEnd`).
+    pub fn drain_outbound_messages(&mut self) -> Vec<WorldMessage> {
+        std::mem::take(&mut self.outbound_messages)
     }
 
     pub fn friend_sets(&self) -> &[String] {
@@ -712,7 +957,7 @@ impl RulesHost {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.sets.is_empty()
+        self.none()
     }
 
     /// Feeds an external world change into the host's queues and script dirty sets.
@@ -725,7 +970,11 @@ impl RulesHost {
                     }
                     return;
                 }
-                if self.sets.is_empty() {
+                // Scripts hear `rules-copy` too: a home script may watch whether its peer copy runs.
+                if event.name == RULES_COPY_EVENT && remote {
+                    self.note_copy(&event, bridge);
+                }
+                if self.none() {
                     return;
                 }
                 let tags = self.tags_of(event.id.as_deref(), bridge);
@@ -736,55 +985,55 @@ impl RulesHost {
                 if remote {
                     self.announce_due = true;
                 }
-                if self.sets.is_empty() {
+                if self.none() {
                     return;
                 }
-                for set in self.sets.values_mut() {
+                for set in self.sets.values_mut().chain(self.copies.values_mut()) {
                     if let Some(script) = set.script.as_mut() {
                         script.note_cleared();
                     }
                 }
             }
             WorldChange::Spawn(entity) => {
-                if self.sets.is_empty() {
+                if self.none() {
                     return;
                 }
                 self.gone_tags.remove(&entity.id);
-                for set in self.sets.values_mut() {
+                for set in self.sets.values_mut().chain(self.copies.values_mut()) {
                     if let Some(script) = set.script.as_mut() {
                         script.note_entity(&entity.id, true);
                     }
                 }
             }
             WorldChange::Update { entity, moved } => {
-                if self.sets.is_empty() {
+                if self.none() {
                     return;
                 }
                 self.gone_tags.remove(&entity.id);
-                for set in self.sets.values_mut() {
+                for set in self.sets.values_mut().chain(self.copies.values_mut()) {
                     if let Some(script) = set.script.as_mut() {
                         script.note_entity(&entity.id, moved);
                     }
                 }
             }
             WorldChange::Remove { id, tags } => {
-                if self.sets.is_empty() {
+                if self.none() {
                     return;
                 }
                 if !tags.is_empty() {
                     self.gone_tags.insert(id.clone(), tags);
                 }
-                for set in self.sets.values_mut() {
+                for set in self.sets.values_mut().chain(self.copies.values_mut()) {
                     if let Some(script) = set.script.as_mut() {
                         script.note_entity(&id, true);
                     }
                 }
             }
             WorldChange::Physics => {
-                if self.sets.is_empty() {
+                if self.none() {
                     return;
                 }
-                for set in self.sets.values_mut() {
+                for set in self.sets.values_mut().chain(self.copies.values_mut()) {
                     if let Some(script) = set.script.as_mut() {
                         script.note_physics();
                     }
@@ -811,8 +1060,9 @@ impl RulesHost {
         };
         if next_depth > RULES_MAX_CASCADE {
             if let Some(name) = self.acting_name.clone() {
-                self.log_set(
-                    &name,
+                let key = SetKey::Home(name);
+                self.log_by_key(
+                    &key,
                     &format!(
                         "\"{}\" was not passed on: rules triggered each other more than {RULES_MAX_CASCADE} deep in one frame",
                         event.name
@@ -865,9 +1115,42 @@ impl RulesHost {
             self.friend_here = here;
             if here {
                 self.announce_due = true;
-            } else if !self.friend.is_empty() {
-                self.friend.clear();
-                bridge.on_change();
+                for set in self.sets.values_mut() {
+                    set.send_due = set.shared && set.state == RuleSetState::Running;
+                }
+            } else {
+                // Their sets are gone with them, and so is what they ran of ours.
+                self.incoming.clear();
+                let copy_names: Vec<String> = self.copies.keys().cloned().collect();
+                for name in &copy_names {
+                    let key = SetKey::Copy(name.clone());
+                    self.halt_key(
+                        &key,
+                        RuleSetState::Stopped,
+                        "the friend left",
+                        true,
+                        bridge,
+                    );
+                }
+                for set in self.sets.values_mut() {
+                    set.friend_copy = FriendCopyState::None;
+                }
+                if !self.friend.is_empty() || !self.copies.is_empty() {
+                    self.friend.clear();
+                    self.copies.clear();
+                    bridge.on_change();
+                }
+            }
+        }
+        if here {
+            let due_names: Vec<String> = self
+                .sets
+                .values()
+                .filter(|s| s.send_due)
+                .map(|s| s.name.clone())
+                .collect();
+            for name in due_names {
+                self.send_script(&name);
             }
         }
         if !self.announce_due || !here {
@@ -885,6 +1168,214 @@ impl RulesHost {
         }
     }
 
+    // --- Shared scripts: at their home ---
+
+    fn send_script(&mut self, name: &str) {
+        let Some(set) = self.sets.get_mut(name) else {
+            return;
+        };
+        set.send_due = false;
+        if set.state != RuleSetState::Running {
+            return;
+        }
+        let Some(source) = set.source.clone() else {
+            return;
+        };
+        let load = self.next_load;
+        self.next_load = self.next_load.wrapping_add(1).max(1);
+        set.load = load;
+        set.friend_copy = FriendCopyState::None;
+        let first_vars = set.first_vars.clone();
+        match pack_script(name, load, &source, &first_vars) {
+            Ok(messages) => {
+                self.outbound_messages.extend(messages);
+            }
+            Err(err) => {
+                let now_ms = self.now();
+                if let Some(set) = self.sets.get_mut(name) {
+                    Self::log_to(
+                        set,
+                        now_ms,
+                        &format!("could not be shared: {}", err.message),
+                    );
+                }
+            }
+        }
+    }
+
+    fn note_copy(&mut self, event: &WorldEvent, bridge: &mut dyn RulesWorldBridge) {
+        let Some(data) = event.data.as_ref() else {
+            return;
+        };
+        let (Some(WorldScalar::String(name)), Some(WorldScalar::Bool(on))) =
+            (data.get("name"), data.get("on"))
+        else {
+            return;
+        };
+        let load = match data.get("load") {
+            Some(WorldScalar::Number(n))
+                if n.is_finite()
+                    && *n >= 1.0
+                    && *n <= u32::MAX as f64
+                    && n.fract() == 0.0 =>
+            {
+                *n as u32
+            }
+            _ => return,
+        };
+        let reason = match data.get("reason") {
+            Some(WorldScalar::String(s)) => Some(s.clone()),
+            _ => None,
+        };
+        let next = if *on {
+            FriendCopyState::Running
+        } else {
+            FriendCopyState::Stopped
+        };
+        let now_ms = self.now();
+        let changed = {
+            let Some(set) = self.sets.get_mut(name) else {
+                return;
+            };
+            if !set.shared
+                || set.state != RuleSetState::Running
+                || set.load == 0
+                || load != set.load
+            {
+                return;
+            }
+            if next == set.friend_copy {
+                return;
+            }
+            set.friend_copy = next;
+            let line = if *on {
+                "the copy on the friend's page runs".to_string()
+            } else if let Some(r) = reason {
+                format!("the copy on the friend's page stopped: {r}")
+            } else {
+                "the copy on the friend's page stopped".to_string()
+            };
+            Self::log_to(set, now_ms, &line);
+            true
+        };
+        if changed {
+            bridge.on_change();
+        }
+    }
+
+    // --- Shared scripts: copies of the peer's shared scripts ---
+
+    /// The home side ended or replaced the copy: remove it quietly without emitting `rules-copy`.
+    fn end_copy(&mut self, name: &str, bridge: &mut dyn RulesWorldBridge) {
+        if !self.copies.contains_key(name) {
+            return;
+        }
+        let key = SetKey::Copy(name.to_string());
+        self.halt_key(
+            &key,
+            RuleSetState::Stopped,
+            "ended by the friend's side",
+            true,
+            bridge,
+        );
+        self.copies.remove(name);
+        bridge.on_change();
+    }
+
+    fn on_script_part(
+        &mut self,
+        name: &str,
+        load: u32,
+        part: u8,
+        parts: u8,
+        text: &str,
+        bridge: &mut dyn RulesWorldBridge,
+    ) {
+        if !is_valid_world_id(name)
+            || load == 0
+            || parts == 0
+            || parts as usize > WORLD_SCRIPT_MAX_PARTS
+            || part >= parts
+        {
+            log::warn!("rules: dropped invalid shared script part for {name:?}");
+            return;
+        }
+        if part == 0 {
+            if !self.incoming.contains_key(name) && self.incoming.len() >= RULES_MAX_SETS {
+                return;
+            }
+            self.incoming.insert(
+                name.to_string(),
+                Incoming {
+                    load,
+                    parts,
+                    texts: Vec::new(),
+                },
+            );
+        }
+        let Some(inc) = self.incoming.get_mut(name) else {
+            return;
+        };
+        // The channel preserves order, so anything else is not what this side was promised.
+        if inc.load != load || inc.parts != parts || inc.texts.len() != part as usize {
+            self.incoming.remove(name);
+            return;
+        }
+        inc.texts.push(text.to_string());
+        if inc.texts.len() < inc.parts as usize {
+            return;
+        }
+        let finished = self.incoming.remove(name).unwrap();
+        // Whatever becomes of the new one, the home side no longer runs the old.
+        self.end_copy(name, bridge);
+        let res: Result<(), RuleError> = (|| {
+            let (script_val, vars_val) = unpack_script_parts(&finished.texts)?;
+            let source = check_script(&script_val)?;
+            let vars = parse_vars(Some(&vars_val), "vars")?;
+            self.start_copy(name, finished.load, source, vars, false, bridge)
+        })();
+        if let Err(err) = res {
+            log::warn!(
+                "rules: dropped the friend's shared script {name:?}: {}",
+                err.message
+            );
+        }
+    }
+
+    fn start_copy(
+        &mut self,
+        name: &str,
+        load: u32,
+        source: String,
+        vars: RuleVars,
+        resumed: bool,
+        bridge: &mut dyn RulesWorldBridge,
+    ) -> Result<(), RuleError> {
+        if self.copies.len() >= RULES_MAX_SETS {
+            let dead_name = self
+                .copies
+                .values()
+                .find(|s| s.state != RuleSetState::Running)
+                .map(|s| s.name.clone());
+            let Some(evict) = dead_name else {
+                return Err(RuleError::limit(format!(
+                    "{RULES_MAX_SETS} of the friend's shared scripts run here already"
+                )));
+            };
+            self.copies.remove(&evict);
+        }
+        let mut copy = self.make_set(name.to_string(), RuleSetKind::Script, vars);
+        copy.shared = true;
+        copy.home = false;
+        copy.load = load;
+        copy.source = Some(source.clone());
+        self.copies.insert(name.to_string(), copy);
+        let key = SetKey::Copy(name.to_string());
+        let _ = self.launch_script_key(&key, &source, resumed, false, bridge);
+        bridge.on_change();
+        Ok(())
+    }
+
     /// Drains all pending asynchronous messages from script sandboxes.
     pub fn poll(&mut self, bridge: &mut dyn RulesWorldBridge) {
         if self.disposed {
@@ -893,24 +1384,14 @@ impl RulesHost {
         while let Ok(msg) = self.inbox_rx.try_recv() {
             match msg {
                 SandboxInboxMsg::Message { gen, text } => {
-                    let owner = self
-                        .sets
-                        .values()
-                        .find(|s| s.script.as_ref().is_some_and(|sc| sc.gen == gen))
-                        .map(|s| s.name.clone());
-                    if let Some(name) = owner {
-                        self.receive_script_message(&name, &text, bridge);
+                    if let Some(key) = self.find_by_gen(gen) {
+                        self.receive_script_message(&key, &text, bridge);
                     }
                 }
                 SandboxInboxMsg::Failed { gen, reason } => {
-                    let owner = self
-                        .sets
-                        .values()
-                        .find(|s| s.script.as_ref().is_some_and(|sc| sc.gen == gen))
-                        .map(|s| s.name.clone());
-                    if let Some(name) = owner {
-                        self.log_set(&name, &format!("stopped: {reason}"));
-                        self.halt(&name, RuleSetState::Error, &reason, bridge);
+                    if let Some(key) = self.find_by_gen(gen) {
+                        self.log_by_key(&key, &format!("stopped: {reason}"));
+                        self.halt_key(&key, RuleSetState::Error, &reason, false, bridge);
                     }
                 }
             }
@@ -919,7 +1400,7 @@ impl RulesHost {
 
     fn receive_script_message(
         &mut self,
-        name: &str,
+        key: &SetKey,
         text: &str,
         bridge: &mut dyn RulesWorldBridge,
     ) {
@@ -935,25 +1416,28 @@ impl RulesHost {
         match kind {
             "up" => {
                 let should_init = self
-                    .sets
-                    .get(name)
+                    .set_ref(key)
                     .and_then(|s| s.script.as_ref())
                     .is_some_and(|sc| sc.state == ScriptState::Starting);
                 if should_init {
-                    let vars_val = self
-                        .sets
-                        .get(name)
-                        .map(|s| serde_json::to_value(&s.vars).unwrap_or_else(|_| json!({})))
-                        .unwrap_or_else(|| json!({}));
+                    let (vars_val, shared, home) = self
+                        .set_ref(key)
+                        .map(|s| {
+                            let v = serde_json::to_value(&s.vars).unwrap_or_else(|_| json!({}));
+                            (v, s.shared, s.home)
+                        })
+                        .unwrap_or_else(|| (json!({}), false, true));
                     let init_msg = json!({
                         "t": "init",
                         "peer_id": bridge.local_peer_id(),
+                        "shared": shared,
+                        "home": home,
                         "vars": vars_val,
                         "entities": bridge.entities(),
                         "physics": bridge.physics(),
                         "players": bridge.players(),
                     });
-                    if let Some(script) = self.sets.get_mut(name).and_then(|s| s.script.as_mut()) {
+                    if let Some(script) = self.set_mut(key).and_then(|s| s.script.as_mut()) {
                         script.state = ScriptState::Loading;
                         script.dirty.clear();
                         script.cleared = false;
@@ -963,26 +1447,35 @@ impl RulesHost {
                 }
             }
             "ready" => {
-                let (gen_opt, info_opt) = if let Some(set) = self.sets.get_mut(name) {
+                let ready_info = if let Some(set) = self.set_mut(key) {
                     if let Some(script) = set.script.as_mut() {
                         if script.state == ScriptState::Loading {
                             script.state = ScriptState::Ready;
                             script
                                 .events
                                 .insert(0, json!({ "name": "start", "resumed": script.resumed }));
-                            (Some(script.gen), Some(Self::describe(set)))
+                            Some((
+                                script.gen,
+                                set.home,
+                                set.load,
+                                set.state == RuleSetState::Running,
+                                Self::describe(set),
+                            ))
                         } else {
-                            (None, None)
+                            None
                         }
                     } else {
-                        (None, None)
+                        None
                     }
                 } else {
-                    (None, None)
+                    None
                 };
-                if let (Some(gen), Some(info)) = (gen_opt, info_opt) {
+                if let Some((gen, is_home, load, is_running, info)) = ready_info {
                     if let Some(tx) = self.launching.remove(&gen) {
                         let _ = tx.send(Ok(info));
+                    }
+                    if !is_home && is_running {
+                        Self::tell_home(bridge, key.name(), load, true, None);
                     }
                 }
             }
@@ -995,14 +1488,14 @@ impl RulesHost {
                     })
                     .unwrap_or_else(|| "script failed".to_string());
                 let short: String = msg.chars().take(RULES_LOG_LINE_CHARS).collect();
-                self.log_set(name, &format!("stopped: {short}"));
-                self.halt(name, RuleSetState::Error, &short, bridge);
+                self.log_by_key(key, &format!("stopped: {short}"));
+                self.halt_key(key, RuleSetState::Error, &short, false, bridge);
             }
             "pong" => {
-                let key = obj.get("k").and_then(|v| v.as_str());
-                if let Some(script) = self.sets.get_mut(name).and_then(|s| s.script.as_mut()) {
+                let ping_key = obj.get("k").and_then(|v| v.as_str());
+                if let Some(script) = self.set_mut(key).and_then(|s| s.script.as_mut()) {
                     if let Some(ping) = &script.ping {
-                        if key == Some(ping.key.as_str()) {
+                        if ping_key == Some(ping.key.as_str()) {
                             script.ping = None;
                         }
                     }
@@ -1010,7 +1503,7 @@ impl RulesHost {
             }
             "done" => {
                 if let Some(n) = obj.get("n").and_then(|v| v.as_u64()) {
-                    if let Some(script) = self.sets.get_mut(name).and_then(|s| s.script.as_mut()) {
+                    if let Some(script) = self.set_mut(key).and_then(|s| s.script.as_mut()) {
                         if n > script.done && n <= script.sent {
                             script.done = n;
                         }
@@ -1025,20 +1518,20 @@ impl RulesHost {
                         None => v.to_string(),
                     })
                     .unwrap_or_else(|| "undefined".to_string());
-                self.log_set(name, &format!("error: {message}"));
+                self.log_by_key(key, &format!("error: {message}"));
                 if let Some(streak) = obj.get("streak").and_then(|v| v.as_f64()) {
                     if streak >= RULES_MAX_ERRORS_IN_A_ROW as f64 {
                         let clipped: String = message.chars().take(300).collect();
                         let reason = format!(
                             "{RULES_MAX_ERRORS_IN_A_ROW} errors in a row; the last: {clipped}"
                         );
-                        self.log_set(name, &format!("stopped: {reason}"));
-                        self.halt(name, RuleSetState::Error, &reason, bridge);
+                        self.log_by_key(key, &format!("stopped: {reason}"));
+                        self.halt_key(key, RuleSetState::Error, &reason, false, bridge);
                     }
                 }
             }
             "out" => {
-                self.carry_out_script(name, obj, bridge);
+                self.carry_out_script(key, obj, bridge);
             }
             _ => {}
         }
@@ -1046,7 +1539,7 @@ impl RulesHost {
 
     fn carry_out_script(
         &mut self,
-        name: &str,
+        key: &SetKey,
         msg: &serde_json::Map<String, Value>,
         bridge: &mut dyn RulesWorldBridge,
     ) {
@@ -1056,11 +1549,11 @@ impl RulesHost {
                     Some(s) => s.to_string(),
                     None => line.to_string(),
                 };
-                self.log_set(name, &text);
+                self.log_by_key(key, &text);
             }
         }
         if msg.get("players").and_then(|v| v.as_bool()) == Some(true) {
-            if let Some(script) = self.sets.get_mut(name).and_then(|s| s.script.as_mut()) {
+            if let Some(script) = self.set_mut(key).and_then(|s| s.script.as_mut()) {
                 script.wants_players = true;
             }
         }
@@ -1081,13 +1574,13 @@ impl RulesHost {
                         }
                     }
                     if let Some(err) = err_opt {
-                        self.log_set(name, &format!("error: {err}"));
-                    } else if let Some(set) = self.sets.get_mut(name) {
+                        self.log_by_key(key, &format!("error: {err}"));
+                    } else if let Some(set) = self.set_mut(key) {
                         set.vars = checked;
                     }
                 }
                 Err(err) => {
-                    self.log_set(name, &format!("error: {}", err.message));
+                    self.log_by_key(key, &format!("error: {}", err.message));
                 }
             }
         }
@@ -1111,8 +1604,7 @@ impl RulesHost {
                     continue;
                 }
                 let skip = self
-                    .sets
-                    .get(name)
+                    .set_ref(key)
                     .and_then(|s| s.script.as_ref())
                     .is_some_and(|sc| {
                         sc.done < sc.moved_at.get(id).copied().unwrap_or(0)
@@ -1128,7 +1620,7 @@ impl RulesHost {
                     vals[6] as f32,
                 ];
                 let ok = bridge.drive(id, pos, rot);
-                if let Some(script) = self.sets.get_mut(name).and_then(|s| s.script.as_mut()) {
+                if let Some(script) = self.set_mut(key).and_then(|s| s.script.as_mut()) {
                     if ok {
                         let next_batch = script.done + 1;
                         script.driving.insert(id.clone(), (vals, next_batch));
@@ -1162,12 +1654,12 @@ impl RulesHost {
             let args_obj = arr[2].as_object();
             let outcome = match (RuleOp::parse_script_op(op_name), args_obj) {
                 (Some(op), Some(args)) => {
-                    if !self.spend(name) {
+                    if !self.spend_key(key) {
                         Err(RuleError::limit(format!(
                             "more than {RULES_CALLS_PER_SEC} calls in a second; this one was dropped"
                         )))
                     } else {
-                        self.perform(name, op, args, bridge)
+                        self.perform(key, op, args, bridge)
                     }
                 }
                 _ => Err(RuleError::invalid(format!("unknown call {op_name}"))),
@@ -1181,28 +1673,26 @@ impl RulesHost {
                 ])),
             }
             let still_running = self
-                .sets
-                .get(name)
+                .set_ref(key)
                 .is_some_and(|s| s.state == RuleSetState::Running && s.script.is_some());
             if !still_running {
                 return;
             }
         }
-        if let Some(script) = self.sets.get(name).and_then(|s| s.script.as_ref()) {
+        if let Some(script) = self.set_ref(key).and_then(|s| s.script.as_ref()) {
             script.post(&json!({ "t": "results", "results": results }));
         }
     }
 
     fn perform(
         &mut self,
-        name: &str,
+        key: &SetKey,
         op: RuleOp,
         args: &serde_json::Map<String, Value>,
         bridge: &mut dyn RulesWorldBridge,
     ) -> Result<Value, RuleError> {
         let is_table = self
-            .sets
-            .get(name)
+            .set_ref(key)
             .is_some_and(|s| s.kind == RuleSetKind::Table);
         match op {
             RuleOp::Spawn => {
@@ -1211,12 +1701,12 @@ impl RulesHost {
                 bridge.require_assets(&validated)?;
                 let entity = bridge.spawn(&validated)?;
                 if is_table {
-                    if let Some(set) = self.sets.get_mut(name) {
+                    if let Some(set) = self.set_mut(key) {
                         set.poses.insert(entity.id.clone(), (entity.pos, entity.rot));
                     }
                 }
                 self.gone_tags.remove(&entity.id);
-                for set in self.sets.values_mut() {
+                for set in self.sets.values_mut().chain(self.copies.values_mut()) {
                     if let Some(script) = set.script.as_mut() {
                         script.note_entity(&entity.id, true);
                     }
@@ -1234,7 +1724,7 @@ impl RulesHost {
                 let moved = validated.get("pos").is_some() || validated.get("rot").is_some();
                 let entity = bridge.update(id, &validated)?;
                 self.gone_tags.remove(&entity.id);
-                for set in self.sets.values_mut() {
+                for set in self.sets.values_mut().chain(self.copies.values_mut()) {
                     if let Some(script) = set.script.as_mut() {
                         script.note_entity(&entity.id, moved);
                     }
@@ -1253,7 +1743,7 @@ impl RulesHost {
                 if !tags.is_empty() {
                     self.gone_tags.insert(id.clone(), tags);
                 }
-                for set in self.sets.values_mut() {
+                for set in self.sets.values_mut().chain(self.copies.values_mut()) {
                     if let Some(script) = set.script.as_mut() {
                         script.note_entity(&id, true);
                     }
@@ -1262,7 +1752,7 @@ impl RulesHost {
             }
             RuleOp::Reset => {
                 let id = must_exist(args.get("id"), bridge)?;
-                let pose = self.sets.get(name).and_then(|s| s.poses.get(&id).copied());
+                let pose = self.set_ref(key).and_then(|s| s.poses.get(&id).copied());
                 let Some((pos, rot)) = pose else {
                     return Err(RuleError::not_found(format!(
                         "\"{id}\" was not there when the set was loaded, so it has no place to go back to; use update with a pos"
@@ -1275,7 +1765,7 @@ impl RulesHost {
                     "angvel": [0.0, 0.0, 0.0],
                 });
                 let entity = bridge.update(&id, &patch)?;
-                for set in self.sets.values_mut() {
+                for set in self.sets.values_mut().chain(self.copies.values_mut()) {
                     if let Some(script) = set.script.as_mut() {
                         script.note_entity(&entity.id, true);
                     }
@@ -1286,7 +1776,7 @@ impl RulesHost {
                 let physics_raw = args.get("physics").unwrap_or(&Value::Null);
                 let validated = crate::table::validate_physics_config(physics_raw)?;
                 let next = bridge.set_physics(&validated)?;
-                for set in self.sets.values_mut() {
+                for set in self.sets.values_mut().chain(self.copies.values_mut()) {
                     if let Some(script) = set.script.as_mut() {
                         script.note_physics();
                     }
@@ -1363,12 +1853,13 @@ impl RulesHost {
             }
 
             fn act(&mut self, op: RuleOp, args: Value, where_path: &str) {
+                let key = SetKey::Home(self.name.to_string());
                 let running = self
                     .host
                     .sets
                     .get(self.name)
                     .is_some_and(|s| s.state == RuleSetState::Running);
-                if !running || !self.host.spend(self.name) {
+                if !running || !self.host.spend_key(&key) {
                     return;
                 }
                 let mut named = serde_json::Map::new();
@@ -1394,14 +1885,15 @@ impl RulesHost {
                         named.insert("id".into(), args);
                     }
                 }
-                if let Err(err) = self.host.perform(self.name, op, &named, self.bridge) {
+                if let Err(err) = self.host.perform(&key, op, &named, self.bridge) {
                     self.host
-                        .log_set(self.name, &format!("{where_path}: {}", err.message));
+                        .log_by_key(&key, &format!("{where_path}: {}", err.message));
                 }
             }
 
             fn log(&mut self, line: String) {
-                self.host.log_set(self.name, &line);
+                let key = SetKey::Home(self.name.to_string());
+                self.host.log_by_key(&key, &line);
             }
         }
         {
@@ -1427,7 +1919,7 @@ impl RulesHost {
             }
             return;
         }
-        let set_names: Vec<String> = self.sets.keys().cloned().collect();
+        let keys = self.all_keys();
         let mut at = 0;
         while at < self.queue.len() && at < MAX_EVENTS_PER_FRAME {
             let queued = self.queue[at].clone();
@@ -1436,8 +1928,8 @@ impl RulesHost {
                 tags: queued.tags,
                 other_tags: queued.other_tags,
             };
-            for name in &set_names {
-                let Some(set) = self.sets.get_mut(name) else {
+            for key in &keys {
+                let Some(set) = self.set_mut(key) else {
                     continue;
                 };
                 if set.state != RuleSetState::Running {
@@ -1445,6 +1937,9 @@ impl RulesHost {
                 }
                 if let Some(script) = set.script.as_mut() {
                     script.note_event(&queued.event);
+                }
+                if !key.is_home() {
+                    continue;
                 }
                 let matches: Vec<(usize, WorldEvent)> = set
                     .table
@@ -1454,6 +1949,7 @@ impl RulesHost {
                         match_event(&rule.when, &rule_ev).map(|seen| (i, seen.event))
                     })
                     .collect();
+                let name = key.name();
                 for (i, seen_event) in matches {
                     let still_running = self
                         .sets
@@ -1470,7 +1966,7 @@ impl RulesHost {
         if at < self.queue.len() {
             let lost = self.queue.len() - at;
             let now_ms = self.now();
-            for set in self.sets.values_mut() {
+            for set in self.sets.values_mut().chain(self.copies.values_mut()) {
                 if set.state == RuleSetState::Running {
                     Self::log_to(
                         set,
@@ -1484,9 +1980,9 @@ impl RulesHost {
         self.gone_tags.clear();
     }
 
-    fn flush_script(&mut self, name: &str, tick_sec: f64, bridge: &dyn RulesWorldBridge) {
+    fn flush_script(&mut self, key: &SetKey, tick_sec: f64, bridge: &dyn RulesWorldBridge) {
         let now_ms = self.now();
-        let Some(set) = self.sets.get_mut(name) else {
+        let Some(set) = self.set_mut(key) else {
             return;
         };
         if set.state != RuleSetState::Running {
@@ -1608,7 +2104,7 @@ impl RulesHost {
         }
         self.poll(bridge);
         self.follow_friend(bridge);
-        if self.sets.is_empty() {
+        if self.none() {
             self.last_frame_ms = None;
             return;
         }
@@ -1688,9 +2184,9 @@ impl RulesHost {
         }
 
         let clock_now = self.now();
-        for name in &names {
-            self.flush_script(name, tick_sec, bridge);
-            if let Some(set) = self.sets.get_mut(name) {
+        for key in self.all_keys() {
+            self.flush_script(&key, tick_sec, bridge);
+            if let Some(set) = self.set_mut(&key) {
                 if set.dropped > 0 && clock_now - set.window_ms >= 1000.0 {
                     Self::note_dropped_for(set, clock_now);
                 }
@@ -1704,10 +2200,9 @@ impl RulesHost {
             return;
         }
         self.poll(bridge);
-        let names: Vec<String> = self.sets.keys().cloned().collect();
-        for name in names {
+        for key in self.all_keys() {
             let fail_reason = {
-                let Some(set) = self.sets.get_mut(&name) else {
+                let Some(set) = self.set_mut(&key) else {
                     continue;
                 };
                 if set.state != RuleSetState::Running {
@@ -1731,10 +2226,10 @@ impl RulesHost {
                     ScriptState::Loading | ScriptState::Ready => match script.ping.as_mut() {
                         None => {
                             script.ping_seq += 1;
-                            let key = format!("p-{}-{}", script.gen, script.ping_seq);
-                            script.post(&json!({ "t": "ping", "k": key }));
+                            let ping_key = format!("p-{}-{}", script.gen, script.ping_seq);
+                            script.post(&json!({ "t": "ping", "k": ping_key }));
                             script.ping = Some(PendingPing {
-                                key,
+                                key: ping_key,
                                 at_ms: now_ms,
                                 looks: 0,
                             });
@@ -1757,8 +2252,8 @@ impl RulesHost {
                 }
             };
             if let Some(reason) = fail_reason {
-                self.log_set(&name, &format!("stopped: {reason}"));
-                self.halt(&name, RuleSetState::Error, &reason, bridge);
+                self.log_by_key(&key, &format!("stopped: {reason}"));
+                self.halt_key(&key, RuleSetState::Error, &reason, false, bridge);
             }
         }
     }
@@ -1785,13 +2280,29 @@ impl RulesHost {
                         .collect(),
                     log: set.log.iter().cloned().collect(),
                     age_ms: now_ms - set.loaded_ms,
+                    shared: set.shared.then_some(true),
                 })
                 .collect(),
             friend: self.friend.clone(),
+            copies: self
+                .copies
+                .values()
+                .map(|copy| SavedCopy {
+                    name: copy.name.clone(),
+                    load: copy.load,
+                    state: copy.state,
+                    reason: copy.reason.clone(),
+                    script: copy.source.clone().unwrap_or_default(),
+                    first_vars: copy.first_vars.clone(),
+                    vars: copy.vars.clone(),
+                    log: copy.log.iter().cloned().collect(),
+                    age_ms: now_ms - copy.loaded_ms,
+                })
+                .collect(),
         }
     }
 
-    /// Restores saved rule sets into this host; malformed entries are skipped with a warning.
+    /// Restores saved rule sets and (if a peer is ready) running copies; malformed entries are skipped with a warning.
     pub fn restore(&mut self, snapshot: &RulesSnapshot, bridge: &mut dyn RulesWorldBridge) {
         self.friend = snapshot.friend.iter().take(RULES_MAX_SETS).cloned().collect();
         for saved in &snapshot.sets {
@@ -1815,6 +2326,7 @@ impl RulesHost {
                     .collect();
                 set.rules_raw = saved.rules.clone();
                 set.source = saved.script.clone();
+                set.shared = saved.shared == Some(true) && saved.kind == RuleSetKind::Script;
                 let table = if saved.kind == RuleSetKind::Table
                     && saved.state == RuleSetState::Running
                 {
@@ -1838,13 +2350,48 @@ impl RulesHost {
                         Some(s) => check_script(&Value::String(s.clone()))?,
                         None => return Err(RuleError::invalid("script: missing")),
                     };
+                    set.send_due = set.shared;
                     self.install(set, bridge)?;
-                    let _ = self.launch_script(&name, &source, true, false, bridge);
+                    let key = SetKey::Home(name.clone());
+                    let _ = self.launch_script_key(&key, &source, true, false, bridge);
                 }
                 Ok(())
             })();
             if let Err(err) = res {
                 log::warn!("rules: could not carry over {:?}: {err}", saved.name);
+            }
+        }
+        // The peer kept running these meanwhile; restart our copy only if the peer is still connected.
+        if bridge.peer_ready() {
+            for saved in &snapshot.copies {
+                if saved.state != RuleSetState::Running {
+                    continue;
+                }
+                let res: Result<(), RuleError> = (|| {
+                    let name = check_set_name(&Value::String(saved.name.clone()))?;
+                    if saved.load == 0 {
+                        return Err(RuleError::invalid("load: must be non-zero"));
+                    }
+                    let source = check_script(&Value::String(saved.script.clone()))?;
+                    let vars_val = serde_json::to_value(&saved.vars)
+                        .map_err(|e| RuleError::internal(e.to_string()))?;
+                    let first_val = serde_json::to_value(&saved.first_vars)
+                        .map_err(|e| RuleError::internal(e.to_string()))?;
+                    let vars = parse_vars(Some(&vars_val), "vars")?;
+                    let first_vars = parse_vars(Some(&first_val), "vars")?;
+                    self.start_copy(&name, saved.load, source, vars, true, bridge)?;
+                    let loaded_ms = self.now() - saved.age_ms;
+                    if let Some(copy) = self.copies.get_mut(&name) {
+                        copy.first_vars = first_vars;
+                        let log_start = saved.log.len().saturating_sub(RULES_LOG_LINES);
+                        copy.log = saved.log.iter().skip(log_start).cloned().collect();
+                        copy.loaded_ms = loaded_ms;
+                    }
+                    Ok(())
+                })();
+                if let Err(err) = res {
+                    log::warn!("rules: could not carry over the friend's {:?}: {err}", saved.name);
+                }
             }
         }
         self.announce_due = true;
@@ -1861,12 +2408,15 @@ impl RulesHost {
                 "the client is closing or was updated",
             )));
         }
-        for set in self.sets.values_mut() {
+        for set in self.sets.values_mut().chain(self.copies.values_mut()) {
             if let Some(mut script) = set.script.take() {
                 script.close();
             }
         }
         self.sets.clear();
+        self.copies.clear();
+        self.incoming.clear();
+        self.outbound_messages.clear();
         self.queue.clear();
     }
 }

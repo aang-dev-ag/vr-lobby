@@ -38,6 +38,9 @@ pub const SAY_MAX_CHARS: usize = 500;
 
 /// Event name notifying the peer that a rule set started or stopped: `data: { name, on }`.
 pub const RULES_EVENT: &str = "rules";
+/// From the client running a copy of the peer's shared script, back to its home side: the copy
+/// runs, or has stopped here (stopped by the player or failed). `data: { name, load, on, reason? }`.
+pub const RULES_COPY_EVENT: &str = "rules-copy";
 
 /// Scalar value stored in rule set variables.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -120,6 +123,16 @@ pub enum RuleSetState {
     Error,
 }
 
+/// Of a shared script, what its home knows of the copy on the peer's client. `None`: no peer is
+/// ready, or their client has not said that it runs (it may be too old to know shared scripts).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FriendCopyState {
+    None,
+    Running,
+    Stopped,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RuleSetInfo {
     pub name: String,
@@ -130,6 +143,11 @@ pub struct RuleSetInfo {
     pub vars: RuleVars,
     /// Oldest first, each prefixed with elapsed seconds since the set was loaded.
     pub log: Vec<String>,
+    /// Only set on a shared home script.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub friend_copy: Option<FriendCopyState>,
 }
 
 /// Arguments sent by an agent or HTTP client to `rules_load`.
@@ -144,6 +162,9 @@ pub struct RulesLoadArgs {
     pub script: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vars: Option<Value>,
+    /// Scripts only: the peer's client runs a copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<Value>,
 }
 
 impl RulesLoadArgs {
@@ -158,6 +179,7 @@ impl RulesLoadArgs {
             rules: obj.get("rules").cloned(),
             script: obj.get("script").cloned(),
             vars: obj.get("vars").cloned(),
+            shared: obj.get("shared").cloned(),
         })
     }
 }
@@ -229,13 +251,33 @@ pub struct SavedRuleSet {
     pub log: Vec<String>,
     /// Milliseconds since the set was originally loaded.
     pub age_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared: Option<bool>,
 }
 
-/// Plain snapshot of all local rule sets and peer rule-set names.
+/// Serialized representation of a copy of the peer's shared script running on this client.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedCopy {
+    pub name: String,
+    pub load: u32,
+    pub state: RuleSetState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub script: String,
+    pub first_vars: RuleVars,
+    pub vars: RuleVars,
+    pub log: Vec<String>,
+    /// Milliseconds since the copy was started.
+    pub age_ms: f64,
+}
+
+/// Plain snapshot of all local rule sets, peer rule-set names, and copies of peer shared scripts.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct RulesSnapshot {
     pub sets: Vec<SavedRuleSet>,
     pub friend: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<SavedCopy>,
 }
 
 /// Running script handle isolated from the host. JSON strings travel in both directions.

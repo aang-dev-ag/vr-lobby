@@ -1721,6 +1721,21 @@ impl PhysicsBackend for SimpleBackend {
         }
         self.wake_neighbours(slot);
         self.place_slot(slot, pos, rot);
+        let body = &mut self.slots[slot];
+        if body.body_type != WorldBodyType::Dynamic {
+            return;
+        }
+        // `read_body` shows a point between the last two substeps, and `pos` is to be that point.
+        // A moving body is put the rest of the substep ahead of it, by the speed it has now, or
+        // each correction of a body that the friend's side owns would cost it up to one substep.
+        let behind = (self.accumulator / H).min(1.0) * H;
+        let ahead = H - behind;
+        body.ox -= body.vx * behind;
+        body.oy -= body.vy * behind;
+        body.oz -= body.vz * behind;
+        body.px += body.vx * ahead;
+        body.py += body.vy * ahead;
+        body.pz += body.vz * ahead;
     }
 
     fn set_velocity(&mut self, id: &str, linvel: [f64; 3], angvel: [f64; 3]) {
