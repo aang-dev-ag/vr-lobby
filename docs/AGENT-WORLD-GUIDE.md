@@ -382,6 +382,7 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `puppet_release` | none | `{}` to let go, `{"at":[0.4,0.8,0.9]}` to put it down there |
 | `puppet_throw` | none | `{"at":[2,0,-1]}`, `{"entity":"goal"}` or `{"player":"mine"}`, with `"speed":6` for a flatter arc |
 | `puppet_reach` | none | `{"at":[0,1.2,0.5]}`; `{"at":null}` takes the hand back |
+| `puppet_catch` | none | `{"tag":"ball"}` or `{"entities":["b1","b2"],"move":true,"speed":2}`; `{"stop":true}` ends it |
 | `world_upload_asset` | `POST asset`, the file as the body | `{"path":"/home/me/chair.glb"}`: [bring in files](#models-pictures-and-sounds) |
 | `world_assets` | `GET assets`, or `asset_list` | `{}` |
 | `world_play_sound` | `play_sound` | `{"id":"bell"}`, or `{"id":"bell","stop":true}` |
@@ -532,7 +533,10 @@ as a character in what you build.
 - It has two hands. `puppet_grab` takes a `grabbable` entity into one, going to it first; the thing then goes where
   the puppet goes. `puppet_release` lets go, or puts it down at a point; `puppet_throw` throws it at a point, an entity
   or a player, and works out the arc; `puppet_reach` holds a hand out, to point at something or to offer what it holds.
-  Rule sets hear `grab` and `release` as for a player, with the puppet in `data.puppet`. A player can take a thing out
+  `puppet_catch` is a standing order: from then on the puppet catches by itself what of the things you named flies
+  within reach of a free hand, since you would be too slow; with `move` it also goes to where one comes down. Look at
+  `puppet_list` for what it holds.
+  Rule sets hear `grab` and `release` as for a player, with the puppet in `data.puppet`, and `data.caught` on a catch. A player can take a thing out
   of a puppet's hand; a puppet cannot take one out of a player's.
 - It passes through things. Keep about a metre from a player, and out of the line between the players and their
   screens (near z = −0.4).
@@ -780,6 +784,7 @@ wants to hear, and stays alive. Everything goes through one object, `world`:
 | `world.entities(tag?)` | A list of copies: all, or those with the tag |
 | `world.players()` | `{ local, remote }` as in `world_get`, or `null` when it is not known yet; `remote` is `null` without a friend. Kept fresh every tick after the first call |
 | `world.puppets()` | The [puppets](#puppets-and-a-body-in-the-room) of both players, as `world_get` gives them under `players.puppets`; empty until `world.players()` has an answer, so call that once at the start |
+| `world.puppet.catch(id, { entities, tag, hand, move, speed })` | A standing order, as the tool `puppet_catch`: the page catches for the puppet, every frame. `null` ends it |
 | `world.puppet.grab(id, entity, hand)`, `.release(id, { hand, at })`, `.throw(id, at, { hand, speed })`, `.reach(id, at, hand)` | A puppet's hands, as the tools `puppet_grab`, `puppet_release`, `puppet_throw` and `puppet_reach`. `grab`, and `release` with `at`, keep their promise when the hand has got there, which takes time; do not start another every tick meanwhile |
 | `world.puppet.spawn(spec)`, `.move(id, pos, speed)`, `.look(id, at)`, `.pose(id, pos, rot)`, `.remove(id)` | Makes and steers puppets. `move` sets one gliding and answers at once; `pose` puts it somewhere now, for steering it every tick. Each is a call, of which a set has 200 a second |
 | `world.physics` | A copy of the physics settings |

@@ -48,20 +48,34 @@ const TAKE_M = 0.03;
 const STAND_OFF_M = 0.45;
 /** How fast it throws when it is not told, and at most, in m/s. */
 export const THROW_SPEED = { max: 10 } as const;
+/** A hand that catches is quicker than one that reaches, in m/s. */
+const CATCH_HAND_SPEED = 4;
+/** A flying thing this close to a catching hand is caught: at 5 m/s it goes 8 cm in a frame. */
+const CATCH_M = 0.12;
+/** Slower than this a thing is not flying, in m/s. */
+const FLYING_MPS = 0.5;
+/** How far ahead a flight is worked out, in seconds, and in steps of what. */
+const AHEAD_S = 1.5;
+const AHEAD_STEP_S = 1 / 60;
+/** What a puppet let go of is not caught again by it for this long, in seconds. */
+const OWN_THROW_S = 0.6;
+export const CATCH_MAX_ENTITIES = 16;
 /** A grab or a put answers by then. */
 export const HAND_WAIT_MS = 12_000;
 
 /** What hands need of the world: the page gives this, so that puppets stay apart from the store and the physics. */
 export interface HandWorld {
   /** Where the entity is, whether it can be taken, and whether the player has it in a hand. Null: there is none. */
-  thing(id: string): { pos: Vec3Tuple; rot: QuatTuple; grabbable: boolean; inPlayersHand: boolean } | null;
+  thing(id: string): { pos: Vec3Tuple; rot: QuatTuple; grabbable: boolean; inPlayersHand: boolean; /** Physics moves it, and it is in nobody's hand. */ free?: boolean } | null;
+  /** The ids of the entities with this tag. */
+  tagged?(tag: string): string[];
   /** As `WorldRuntime`. */
   grab(id: string): boolean;
   moveHeld(id: string, pos: Vec3Tuple, rot: QuatTuple): void;
   release(id: string, linvel: Vec3Tuple, angvel: Vec3Tuple): void;
   isHeld(id: string): boolean;
   /** Tells both sides' rules: `grab` or `release` of `entity` by `puppet`. */
-  emit(name: 'grab' | 'release', entity: string, puppet: string, linvel?: Vec3Tuple): void;
+  emit(name: 'grab' | 'release', entity: string, puppet: string, linvel?: Vec3Tuple, caught?: boolean): void;
   /** Metres a second squared, downwards. */
   gravity(): number;
 }
@@ -74,6 +88,22 @@ interface Hand {
   /** By its side, and carried along with the body. */
   home: boolean;
   hold: { id: string; rot: QuatTuple } | null;
+  /** It is on its way to meet something that flies. */
+  catching: boolean;
+}
+
+/** What a puppet catches by itself. */
+export interface CatchOrder {
+  /** These entities, */
+  entities?: string[];
+  /** and those with this tag. */
+  tag?: string;
+  /** Only with this hand. */
+  hand?: HandName;
+  /** It may go to where a thing comes down, */
+  move: boolean;
+  /** at up to this, in m/s. */
+  speed: number;
 }
 
 /** Something a hand is on its way to do. */
@@ -194,6 +224,11 @@ interface Own {
   sentMs: number;
   hands: Record<HandName, Hand>;
   task: Task | null;
+  catches: CatchOrder | null;
+  /** It is on its way to where something comes down. */
+  chasing: boolean;
+  /** What it let go of, and for how many seconds more it leaves that alone. */
+  letGo: Map<string, number>;
 }
 
 interface Theirs {
@@ -291,7 +326,7 @@ export class Actors {
       rot = lookRotation([at[0] - pos[0], at[1] - pos[1], at[2] - pos[2]]) ?? rot;
     }
     const actor: WorldActor = { id, name: nameOf(spec.name ?? id), pos, rot, state: 'idle', ...(spec.agent ? { agent: true as const } : {}) };
-    const hand = (name: HandName): Hand => ({ pos: handRest(pos, rot, name), target: null, home: true, hold: null });
+    const hand = (name: HandName): Hand => ({ pos: handRest(pos, rot, name), target: null, home: true, hold: null, catching: false });
     const o: Own = {
       actor,
       base: 'idle',
@@ -302,6 +337,9 @@ export class Actors {
       sentMs: -Infinity,
       hands: { left: hand('left'), right: hand('right') },
       task: null,
+      catches: null,
+      chasing: false,
+      letGo: new Map(),
     };
     this.own.set(id, o);
     this.tell(o, -Infinity);
@@ -472,6 +510,125 @@ export class Actors {
     return o.actor;
   }
 
+  /**
+   * What a puppet catches by itself from now on: a thing of these that flies within reach of a free hand is met by
+   * that hand and taken. With `move` the puppet goes to where one comes down, if it gets there in time at `speed`.
+   * Null: nothing any more. Returns the order as it stands.
+   */
+  setCatch(id: string, order: { entities?: unknown; tag?: unknown; hand?: unknown; move?: unknown; speed?: unknown } | null): CatchOrder | null {
+    const o = this.need(id);
+    this.world();
+    if (o.chasing) this.endMove(o, false);
+    o.chasing = false;
+    if (order === null) return (o.catches = null);
+    const { entities, tag, move = false, speed = ACTOR_SPEED.default } = order;
+    if (entities !== undefined && (!Array.isArray(entities) || entities.length > CATCH_MAX_ENTITIES || !entities.every((e) => typeof e === 'string' && WORLD_ID_PATTERN.test(e)))) {
+      throw new WorldError('invalid', `entities must be at most ${CATCH_MAX_ENTITIES} ids of entities`);
+    }
+    if (tag !== undefined && (typeof tag !== 'string' || !WORLD_ID_PATTERN.test(tag))) throw new WorldError('invalid', 'tag must be a tag as entities have them');
+    if (!(entities as string[] | undefined)?.length && tag === undefined) throw new WorldError('invalid', 'say what to catch: entities, a tag, or both');
+    if (typeof move !== 'boolean') throw new WorldError('invalid', 'move must be true or false');
+    if (typeof speed !== 'number' || !(speed >= ACTOR_SPEED.min && speed <= ACTOR_SPEED.max)) {
+      throw new WorldError('invalid', `speed must be ${ACTOR_SPEED.min} to ${ACTOR_SPEED.max} metres a second`);
+    }
+    const hand = handName(order.hand);
+    return (o.catches = {
+      ...(entities && (entities as string[]).length > 0 ? { entities: [...(entities as string[])] } : {}),
+      ...(tag === undefined ? {} : { tag: tag as string }),
+      ...(hand ? { hand } : {}),
+      move,
+      speed,
+    });
+  }
+
+  /** What a puppet catches by itself, if anything. */
+  catchOf(id: string): CatchOrder | null {
+    return this.own.get(id)?.catches ?? null;
+  }
+
+  /** Where each thing that somebody catches was a frame ago, and how fast it goes. */
+  private readonly flights = new Map<string, { pos: Vec3Tuple; vel: Vec3Tuple; frame: number }>();
+  private frame = 0;
+
+  /** How fast a thing goes now, from where it was a frame ago: whoever simulates it, and without asking the engine. */
+  private velocityOf(id: string, pos: Vec3Tuple, dtSec: number): Vec3Tuple | null {
+    const had = this.flights.get(id);
+    if (had?.frame === this.frame) return had.vel;
+    const fresh = had?.frame === this.frame - 1 && dtSec > 0;
+    const vel: Vec3Tuple = fresh ? [(pos[0] - had.pos[0]) / dtSec, (pos[1] - had.pos[1]) / dtSec, (pos[2] - had.pos[2]) / dtSec] : [0, 0, 0];
+    this.flights.set(id, { pos: [...pos], vel, frame: this.frame });
+    return fresh ? vel : null;
+  }
+
+  /** One frame of catching: finds the thing that can be met soonest, and sends a hand, or the puppet, to meet it. */
+  private watch(o: Own, dtSec: number): void {
+    for (const [id, left] of o.letGo) left > dtSec ? o.letGo.set(id, left - dtSec) : o.letGo.delete(id);
+    const world = this.opts.world;
+    const order = o.catches;
+    for (const name of HANDS) {
+      const h = o.hands[name];
+      if (h.catching) h.target = null;
+      h.catching = false;
+    }
+    const chased = o.chasing;
+    o.chasing = false;
+    const stop = (): void => {
+      if (chased) o.goal = null;
+    };
+    // Where it was sent it goes: it runs after a thing only when it has nowhere else to be.
+    const mayGo = order?.move === true && (!o.goal || chased);
+    if (!order || !world || o.task) return stop();
+    const free = HANDS.filter((name) => !o.hands[name].hold && o.hands[name].target === null && (!order.hand || order.hand === name));
+    if (free.length === 0) return stop();
+    const ids = new Set([...(order.entities ?? []), ...(order.tag ? (world.tagged?.(order.tag) ?? []) : [])]);
+    const gravity = world.gravity();
+    const from = shoulders(o.actor.pos);
+    let best: { id: string; t: number; at: Vec3Tuple; hand: HandName; go: Vec3Tuple | null } | null = null;
+    for (const id of ids) {
+      const thing = world.thing(id);
+      if (!thing || !thing.grabbable || !thing.free || thing.inPlayersHand) continue;
+      const vel = this.velocityOf(id, thing.pos, dtSec);
+      if (o.letGo.has(id) || !vel) continue;
+      // In a hand already, whatever it does: taken.
+      const near = free.find((name) => dist(o.hands[name].pos, thing.pos) <= CATCH_M);
+      if (near && Math.hypot(...vel) >= FLYING_MPS && world.grab(id)) {
+        o.hands[near].hold = { id, rot: thing.rot };
+        world.emit('grab', id, o.actor.id, undefined, true);
+        return stop();
+      }
+      if (Math.hypot(...vel) < FLYING_MPS) continue;
+      for (let t = AHEAD_STEP_S; t <= AHEAD_S && (!best || t < best.t); t += AHEAD_STEP_S) {
+        const at: Vec3Tuple = [thing.pos[0] + vel[0] * t, thing.pos[1] + vel[1] * t - 0.5 * gravity * t * t, thing.pos[2] + vel[2] * t];
+        if (at[1] < 0.03) break; // On the floor by then: what it does after is not known.
+        const off = dist(from, at);
+        // The hand that gets there first, if one does.
+        const hand = free.filter((name) => dist(o.hands[name].pos, at) <= CATCH_HAND_SPEED * t + CATCH_M / 2).sort((a, b) => dist(o.hands[a].pos, at) - dist(o.hands[b].pos, at))[0];
+        if (off <= HAND_REACH_M && hand) {
+          best = { id, t, at, hand, go: null };
+          break;
+        }
+        if (!mayGo) continue;
+        // Out of reach from here: where it would have to stand, and whether it gets there by then.
+        const short = off - (HAND_REACH_M - 0.15);
+        if (short > order.speed * t) continue;
+        const k = Math.max(0, short) / off;
+        const go = atEyeHeight([o.actor.pos[0] + (at[0] - from[0]) * k, o.actor.pos[1] + (at[1] - from[1]) * k, o.actor.pos[2] + (at[2] - from[2]) * k]);
+        if (dist(shoulders(go), at) > HAND_REACH_M) continue; // Too high or too low for it.
+        best = { id, t, at, hand: hand ?? free[0], go };
+        break;
+      }
+    }
+    if (!best) return stop();
+    const h = o.hands[best.hand];
+    h.catching = true;
+    h.home = false;
+    h.target = best.at;
+    if (best.go) {
+      o.chasing = true;
+      if (!o.goal || dist(o.goal.pos, best.go) > 0.03) o.goal = { pos: best.go, speed: order.speed, waitedMs: 0, done: null };
+    } else stop();
+  }
+
   /** The player took `entity` into their own hand: a puppet that held it no longer does. */
   taken(entity: string): void {
     for (const o of this.own.values()) {
@@ -518,6 +675,7 @@ export class Actors {
     h.hold = null;
     h.target = null;
     const world = this.opts.world;
+    o.letGo.set(hold.id, OWN_THROW_S);
     if (world?.isHeld(hold.id)) {
       world.release(hold.id, linvel, [0, 0, 0]);
       world.emit('release', hold.id, o.actor.id, linvel);
@@ -582,7 +740,7 @@ export class Actors {
       const far = dist(from, want);
       if (far > HAND_REACH_M) want = [from[0] + ((want[0] - from[0]) / far) * HAND_REACH_M, from[1] + ((want[1] - from[1]) / far) * HAND_REACH_M, from[2] + ((want[2] - from[2]) / far) * HAND_REACH_M];
       const left = dist(h.pos, want);
-      const stride = HAND_SPEED * dtSec;
+      const stride = (h.catching ? CATCH_HAND_SPEED : HAND_SPEED) * dtSec;
       // By its side it is part of the body; on its way it has a speed, on top of being taken along.
       const next: Vec3Tuple = h.home || left <= stride ? [...want] : [h.pos[0] + ((want[0] - h.pos[0]) / left) * stride, h.pos[1] + ((want[1] - h.pos[1]) / left) * stride, h.pos[2] + ((want[2] - h.pos[2]) / left) * stride];
       // A body that goes faster than its hands drags them along.
@@ -655,8 +813,10 @@ export class Actors {
 
   /** Call once a frame. */
   update(dtSec: number, nowMs: number): void {
+    this.frame++;
     for (const o of this.own.values()) {
       this.work(o, dtSec);
+      this.watch(o, dtSec);
       this.step(o, dtSec);
       this.moveHands(o, dtSec);
       const state = nowMs < o.lookingUntilMs ? 'looking' : o.base;
@@ -729,6 +889,7 @@ export class Actors {
 
   private endMove(o: Own, arrived: boolean): void {
     const { goal } = o;
+    o.chasing = false;
     o.goal = null;
     goal?.done?.({ pos: o.actor.pos, arrived });
   }

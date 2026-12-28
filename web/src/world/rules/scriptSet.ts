@@ -31,8 +31,8 @@ const MAX_POSES = 512;
 /** The script has let go of a body after this many batches in which it did not move it. */
 const DRIVING_BATCHES = 2;
 
-/** What a script does with puppets (world/actors.ts): `world.puppet.spawn`, `.move`, `.look`, `.pose`, `.remove`, and its hands' `.grab`, `.release`, `.throw` and `.reach`. */
-export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach'] as const;
+/** What a script does with puppets (world/actors.ts): `world.puppet.spawn`, `.move`, `.look`, `.pose`, `.remove`, and its hands' `.grab`, `.release`, `.throw`, `.reach` and `.catch`. */
+export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach', 'puppet_catch'] as const;
 export type PuppetOp = (typeof PUPPET_OPS)[number];
 export const SCRIPT_OPS = ['spawn', 'update', 'remove', 'physics', 'say', 'emit', 'play', 'stop', ...PUPPET_OPS] as const;
 export type ScriptOp = (typeof SCRIPT_OPS)[number];

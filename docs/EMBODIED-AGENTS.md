@@ -20,7 +20,7 @@ It builds on what exists: the agent world ([AGENT-WORLD.md](AGENT-WORLD.md)), th
 |---|---|---|
 | 1 | A body per conversation, seen by both players; move, look, see from its eyes; say things over its head; point at it to talk to it | Built 2026-12-28 |
 | 1.5 | Puppets apart from conversations: agents spawn and move any number of them, scripts steer them every tick, a conversation may be attached to one | Built 2026-12-28 |
-| 2 | Hands: grab, carry, put down, throw, hold out; `grab` and `release` events say which puppet did it. A collar in the colour of the player a puppet belongs to | Built 2026-12-28 |
+| 2 | Hands: grab, carry, put down, throw, hold out, and catching what is thrown to it; `grab` and `release` events say which puppet did it. A collar in the colour of the player a puppet belongs to | Built 2026-12-28 |
 | 3 | Seats in rule sets, wake-ups, one saved game playable by puppets, agent against agent with a cap | Planned |
 | 4 | Senses for scripts, named skills, a spoken voice | Planned |
 
@@ -29,7 +29,9 @@ script API changed; and runs in headless Chromium (software rendering, flat page
 with an MCP client, which spawned a puppet and took a picture from it, moved and turned its own body, and loaded a
 script that steered two puppets by itself. For step 2: an agent's body took a box from the floor, carried it, put it
 down at a point, took it again and threw it at a point 3.2 m away, where it first touched the floor about 0.1 m short;
-and a script had two puppets throw a box to each other six times in 14 seconds, with nobody prompting. **Not** checked:
+and a script had two puppets throw a box to each other six times in 14 seconds, with nobody prompting. Catching: two
+puppets 4.8 m apart, each told to catch the ball, threw it to each other by tool calls and caught it seven times out of
+seven. **Not** checked:
 how a friend's puppets look (their colour and their hands rest on unit tests of what is sent), in a headset, the `body` button of a window in VR, pointing
 at a body while talking, two players (what the friend sees rests on unit tests alone), a hosted (ACP) agent with
 several conversations, and a live update.
@@ -115,6 +117,7 @@ eyes, and goes at 1.6 m/s. What it holds is held as a player holds it: not simul
 | `puppet_release` | Lets go where the hand is; with `at`, puts the thing down there, going there first |
 | `puppet_throw` | Throws what a hand holds to come down at exactly one of `at`, `entity`, `player`. The page works out the arc; `speed` up to 10 m/s. `reaches: false` when that is not enough |
 | `puppet_reach` | Holds a hand out to a point, with what it holds; `at: null` takes it back |
+| `puppet_catch` | A standing order: which `entities`, or which `tag`, it catches by itself; `move: true` lets it go to where one comes down, at up to `speed`. `stop: true` ends it |
 | `lobby_screenshot` with `view: "puppet"` | The room from a puppet's eyes (`puppet`: its id). That puppet is left out; its eyes light up |
 | `world_get` | `players.puppets` lists the puppets of both players, with `peer_id` |
 
@@ -138,6 +141,7 @@ In a rule script ([AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md#rules-that-run-in-
 | `world.puppet.release(id, { hand, at })` | As `puppet_release` |
 | `world.puppet.throw(id, at, { hand, speed })` | As `puppet_throw`, at a point |
 | `world.puppet.reach(id, at, hand)` | Holds a hand out, for steering it every tick with what it holds |
+| `world.puppet.catch(id, { entities, tag, hand, move, speed })` | As `puppet_catch`; `null` ends it |
 
 Each counts against the 200 calls a second of a rule set, so a script steers about six puppets at 30 Hz with `pose`;
 with `move` it needs a call only when the goal changes.
@@ -153,6 +157,18 @@ turn.
   cannot react: the puppet goes where it was sent, whatever happens meanwhile. A **script** is a fast side that can:
   it runs every tick in the rule sandbox ([AGENT-WORLD.md §8](AGENT-WORLD.md)), sees entities, players and puppets,
   and steers puppets with `world.puppet`. The agent thinks between turns and rewrites the script.
+
+**Catching is the first reflex that is built in**, because neither an agent nor a script is fast enough for it: an
+agent by seconds, a script by the frame or two its worker is behind. The order is given once (`puppet_catch`), and the
+page does the rest every frame: for each thing named that flies, it works out the arc under the room's gravity for the
+next 1.5 s, finds the first moment it is within reach of a free hand that can be there by then, and sends that hand
+(at 4 m/s, where it reaches at 1.6). A thing within 0.12 m of the hand is taken, as by `puppet_grab`, and the `grab`
+event has `data.caught`. With `move`, a puppet that stands nowhere in particular goes to where the thing comes down, if
+it gets there in time at the speed it was allowed; one that was sent somewhere keeps going there. It does not catch
+with full hands, out of a hand, what moves slower than 0.5 m/s, what a script moves, or what it has itself let go of
+in the last 0.6 s. A bounce is not foreseen: after one the arc is worked out anew, which is in time for a lob and not
+for a ricochet. How fast a thing goes is taken from where it was a frame ago, so that the friend's throws count too;
+those arrive a little late, and are missed more often. Whether they are was not measured.
 
 What the fast side still lacks:
 
@@ -192,7 +208,8 @@ queue of intents) can come at any time.
 | Two controllers at once? | The last command counts. If that proves confusing: a puppet a script steers refuses tool calls until the script lets go |
 | One body for all agents that connect by themselves? | Give each MCP session a body once the page shows a window per agent |
 | Does a puppet collide? | No, and neither do its hands yet. Hands that are kinematic bodies would push things and enter sensors, which bats and buttons need; the head should stay a ghost so that it cannot knock a game over by passing through it |
-| Can a puppet catch? | Only what lies still enough to go to. Catching in the air needs the senses of step 4, and a `grab` that takes what passes within reach |
+| Should catching fail sometimes? | No: it catches whatever it can reach. A game that wants fumbles lets go again in its script |
+| Does an agent hear of a catch? | Not until it looks (`puppet_list`). With the wake-ups of step 3 a script can tell it |
 | How does a game name who acted? | Step 3: a seat holds a player or a puppet; events carry `puppet` beside `peer_id` |
 | Who pays for agent against agent? | A cap on wake-ups per minute per conversation, shown on the body, and a stop on the wrist menu |
 | Do puppets survive a reload or a live update? | Not yet. The handoff for a live update should carry them and the attachments; a reload should not |

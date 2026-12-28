@@ -197,7 +197,8 @@ function room(things: Record<string, { pos: Vec3Tuple; grabbable?: boolean; inPl
   const held = new Set<string>();
   const log: unknown[] = [];
   const world: HandWorld = {
-    thing: (id) => (things[id] ? { rot: [0, 0, 0, 1], grabbable: true, inPlayersHand: false, ...things[id] } : null),
+    thing: (id) => (things[id] ? { rot: [0, 0, 0, 1], grabbable: true, inPlayersHand: false, free: !held.has(id), ...things[id] } : null),
+    tagged: (tag) => Object.keys(things).filter((id) => id.startsWith(tag)),
     grab: (id) => (id === 'friends' ? false : (held.add(id), true)),
     moveHeld: (id, pos) => void (things[id].pos = [...pos]),
     release: (id, linvel) => {
@@ -205,7 +206,7 @@ function room(things: Record<string, { pos: Vec3Tuple; grabbable?: boolean; inPl
       log.push(['released', id, linvel.map((v) => Math.round(v * 100) / 100)]);
     },
     isHeld: (id) => held.has(id),
-    emit: (name, id, puppet) => void log.push([name, id, puppet]),
+    emit: (name, id, puppet, _v, caught) => void log.push(caught ? [name, id, puppet, 'caught'] : [name, id, puppet]),
     gravity: () => 9.81,
   };
   const sent: WorldActorMessage[] = [];
@@ -332,6 +333,101 @@ describe('hands', () => {
     expect(things.cube.pos[2]).toBeGreaterThan(-0.3);
     a.remove('p');
     expect(held.size).toBe(0);
+  });
+});
+
+describe('catching', () => {
+  /** Runs the side while a thing flies from `from` with `vel`, until it is caught or on the floor. Returns whether it was caught. */
+  function fly(r: ReturnType<typeof room>, id: string, from: Vec3Tuple, vel: Vec3Tuple, seconds = 2): boolean {
+    const v: Vec3Tuple = [...vel];
+    r.things[id].pos = [...from];
+    for (let i = 0; i < seconds * 60; i++) {
+      r.a.update(1 / 60, i * (1000 / 60));
+      if (r.held.has(id)) return true;
+      const p = r.things[id].pos;
+      if (p[1] <= 0.05) return false;
+      v[1] -= 9.81 / 60;
+      r.things[id].pos = [p[0] + v[0] / 60, p[1] + v[1] / 60, p[2] + v[2] / 60];
+    }
+    return false;
+  }
+  /** A lob from 4 m in front of the puppet at the origin, to come down `dx` beside its chest. */
+  const lob = (dx = 0): [Vec3Tuple, Vec3Tuple] => [[0, 1.2, -4], throwVelocity([0, 1.2, -4], [dx, 1.1, 0], 9.81, undefined, 10).velocity];
+
+  it('takes what flies within reach of a free hand, and says that it was caught', () => {
+    const r = room({ ball: { pos: [0, 1.2, -4] } });
+    r.a.spawn({ id: 'p', pos: [0, 1.4, 0] });
+    expect(r.a.setCatch('p', { entities: ['ball'] })).toEqual({ entities: ['ball'], move: false, speed: 1 });
+    expect(fly(r, 'ball', ...lob())).toBe(true);
+    expect(r.log).toEqual([['grab', 'ball', 'p', 'caught']]);
+    expect(Object.values(r.a.holding('p'))).toEqual(['ball']);
+    // It did not go anywhere for it.
+    expect(r.a.get('p')!.pos).toEqual([0, 1.4, 0]);
+  });
+
+  it('lets pass what it was not told to catch, what is out of reach, and what lies still', () => {
+    const r = room({ ball: { pos: [0, 1.2, -4] }, stone: { pos: [0, 1.2, -4] }, still: { pos: [0.2, 1.2, -0.2] } });
+    r.a.spawn({ id: 'p', pos: [0, 1.4, 0] });
+    r.a.setCatch('p', { entities: ['ball', 'still'] });
+    expect(fly(r, 'stone', ...lob())).toBe(false);
+    expect(fly(r, 'ball', ...lob(2))).toBe(false);
+    r.a.update(1 / 60, 0);
+    r.a.update(1 / 60, 17);
+    expect(r.held.size).toBe(0);
+    expect(r.a.get('p')!.pos).toEqual([0, 1.4, 0]);
+    // And nothing once it is told to stop.
+    expect(r.a.setCatch('p', null)).toBeNull();
+    expect(fly(r, 'ball', ...lob())).toBe(false);
+  });
+
+  it('goes to where a thing comes down when it may, if it gets there in time', () => {
+    const far = room({ ball: { pos: [0, 1.2, -4] } });
+    far.a.spawn({ id: 'p', pos: [0, 1.4, 0] });
+    far.a.setCatch('p', { tag: 'ball', move: true, speed: 3 });
+    expect(fly(far, 'ball', ...lob(1.6))).toBe(true);
+    expect(far.a.get('p')!.pos[0]).toBeGreaterThan(0.5);
+    // Too slow for it: it stays where it is.
+    const slow = room({ ball: { pos: [0, 1.2, -4] } });
+    slow.a.spawn({ id: 'p', pos: [0, 1.4, 0] });
+    slow.a.setCatch('p', { tag: 'ball', move: true, speed: 0.3 });
+    expect(fly(slow, 'ball', ...lob(2.5))).toBe(false);
+    expect(slow.a.get('p')!.pos).toEqual([0, 1.4, 0]);
+  });
+
+  it('does not catch with full hands, from a hand, or what it has just thrown', async () => {
+    const r = room({ ball: { pos: [0, 1.2, -4] }, a1: { pos: [0.1, 1.2, -0.2] }, a2: { pos: [-0.1, 1.2, -0.2] } });
+    r.a.spawn({ id: 'p', pos: [0, 1.4, 0] });
+    r.a.setCatch('p', { entities: ['ball'] });
+    // In the player's hand it moves, but does not fly.
+    r.things.ball.inPlayersHand = true;
+    expect(fly(r, 'ball', ...lob())).toBe(false);
+    r.things.ball.inPlayersHand = false;
+    for (const id of ['a1', 'a2']) {
+      const got = r.a.grab('p', id);
+      run([r.a], 1);
+      await got;
+    }
+    expect(fly(r, 'ball', ...lob())).toBe(false);
+    // One hand free again: straight up, and it leaves its own throw alone on the way.
+    r.a.release('p', 'right');
+    r.a.setCatch('p', { entities: ['a2'], hand: 'right' });
+    run([r.a], 1);
+    r.a.throwAt('p', [0, 3, -0.3], 'left');
+    r.a.update(1 / 60, 0);
+    r.things.a2.pos = [r.things.a2.pos[0], r.things.a2.pos[1] + 0.05, r.things.a2.pos[2]];
+    r.a.update(1 / 60, 17);
+    expect(r.held.has('a2')).toBe(false);
+  });
+
+  it('refuses an order that says nothing, or too much', () => {
+    const r = room({});
+    r.a.spawn({ id: 'p', pos: [0, 1.4, 0] });
+    expect(() => r.a.setCatch('p', {})).toThrow(/say what to catch/);
+    expect(() => r.a.setCatch('p', { entities: Array.from({ length: 17 }, (_, i) => `b${i}`) })).toThrow(/at most 16/);
+    expect(() => r.a.setCatch('p', { tag: 'ball', speed: 9 })).toThrow(/speed/);
+    expect(() => r.a.setCatch('p', { tag: 'ball', move: 'yes' })).toThrow(/move/);
+    expect(() => r.a.setCatch('nobody', { tag: 'ball' })).toThrow(/no puppet/);
+    expect(r.a.catchOf('p')).toBeNull();
   });
 });
 

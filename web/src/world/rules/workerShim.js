@@ -207,6 +207,8 @@
       throw: (id, at, { hand, speed } = {}) => call('puppet_throw', { id, at, hand, speed }),
       /** Holds a hand out to a point, and what it holds with it; `at` null: back to its side. */
       reach: (id, at, hand) => call('puppet_reach', { id, at: at ?? null, hand }),
+      /** From now on it catches these by itself: { entities, tag, hand, move, speed }. null: nothing any more. */
+      catch: (id, order) => call('puppet_catch', { id, order: order ?? null }),
     }),
     spawn: (spec) => call('spawn', { spec }),
     update: (id, patch) => call('update', { id, patch }),

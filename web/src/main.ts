@@ -1311,14 +1311,19 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     world: {
       thing: (id) => {
         const entity = world.store.get(id);
-        return entity ? { pos: entity.pos, rot: entity.rot, grabbable: entity.grabbable === true, inPlayersHand: world.interact.holdsEntity(id) } : null;
+        if (!entity) return null;
+        const inPlayersHand = world.interact.holdsEntity(id);
+        // What can be caught: what physics moves, in nobody's hand on either side.
+        const free = entity.body?.type === 'dynamic' && !inPlayersHand && !world.runtime.isHeld(id) && !world.runtime.isPeerHeld(id);
+        return { pos: entity.pos, rot: entity.rot, grabbable: entity.grabbable === true, inPlayersHand, free };
       },
+      tagged: (tag) => [...world.store.entities()].filter((e) => e.tags?.includes(tag)).map((e) => e.id),
       grab: (id) => world.runtime.grab(id),
       moveHeld: (id, pos, rot) => world.runtime.moveHeld(id, pos, rot),
       release: (id, linvel, angvel) => world.runtime.release(id, linvel, angvel),
       isHeld: (id) => world.runtime.isHeld(id),
-      emit: (name, id, puppet, v) =>
-        world.store.emit({ name, id, peer_id: localPeerId, data: { puppet, ...(v ? { vx: v[0], vy: v[1], vz: v[2] } : {}) } }, true),
+      emit: (name, id, puppet, v, caught) =>
+        world.store.emit({ name, id, peer_id: localPeerId, data: { puppet, ...(v ? { vx: v[0], vy: v[1], vz: v[2] } : {}), ...(caught ? { caught: true } : {}) } }, true),
       gravity: () => Math.max(0, -world.store.physics.gravity[1]),
     },
   });
@@ -1427,6 +1432,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       state: actor.state,
       ...(actor.agent ? { agent: true } : {}),
       ...(Object.keys(holding).length > 0 ? { holding } : {}),
+      ...(actors.catchOf(actor.id) ? { catches: actors.catchOf(actor.id) } : {}),
     };
   }
 
@@ -1480,6 +1486,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       return { id, ...thrown, velocity: agentPose(thrown.velocity, []).pos };
     },
     puppet_reach: async (args) => ({ puppet: describePuppet(actors.reach(puppetOf(args), args.at, args.hand)) }),
+    puppet_catch: async (args) => {
+      const id = puppetOf(args);
+      return { id, catches: actors.setCatch(id, args.stop === true ? null : args) };
+    },
   };
 
   /** The same for a rule script (world/rules/scriptSet.ts), which names the puppet every time and does not wait for a move. */
@@ -1505,6 +1515,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         return actors.throwAt(id, args.at, args.hand, args.speed ?? undefined);
       case 'puppet_reach':
         return describePuppet(actors.reach(id, args.at, args.hand));
+      case 'puppet_catch':
+        return actors.setCatch(id, args.order === null ? null : (args.order as Record<string, unknown>));
     }
   }
   /** The conversation windows the other player chose to show, where they put them; and the telling of ours. */

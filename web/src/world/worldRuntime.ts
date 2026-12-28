@@ -223,6 +223,8 @@ export interface WorldRuntime {
   release(id: string, linvel: Readonly<Vec3Tuple>, angvel: Readonly<Vec3Tuple>): void;
   /** False once the friend has taken it out of the hand, or it was removed. */
   isHeld(id: string): boolean;
+  /** The friend's side has it in a hand: their `grab` came, their `release` has not. */
+  isPeerHeld(id: string): boolean;
 
   /**
    * Moves something that physics does not: a `kinematic` body, or an entity without a body. For
@@ -1052,6 +1054,7 @@ export function createWorldRuntime(options: WorldRuntimeOptions): WorldRuntime {
       t.stir();
     },
     isHeld: (id) => byId.get(id)?.held === true,
+    isPeerHeld: (id) => byId.get(id)?.peerHeld === true,
     drive(id, pos, rot) {
       const t = byId.get(id);
       if (!t || t.held || t.peerHeld) return false;

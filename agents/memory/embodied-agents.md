@@ -27,6 +27,14 @@ the code unless it says otherwise.
   `moveHeld` and `release`. So `actors.update` runs **before** `world.runtime.step` in the frame, beside
   `world.interact.update`. The runtime knows one holder a side: who of player and puppets has a thing is kept apart by
   `WorldInteract.onGrab` (the player took it: `actors.taken`) and `holdsEntity` (a puppet may not take it).
+- **Catching is done by the page every frame** (`watch` in `actors.ts`), on a standing order; neither agents nor
+  scripts are fast enough. It takes a thing's speed from where it was a frame ago, not from the engine, so that it
+  also sees what the friend's side simulates. A hand counts as free only with no `target`, and `watch` clears the
+  targets it set itself (`catching`) at the top of every frame: a new reason for a hand to be somewhere must not be
+  mistaken for one of those.
+- **To film the room** the agents' screenshot is no use (3 a second, and it takes several frames). What worked on
+  2026-12-28: Playwright's `page.clock` to step the page a frame at a time, `page.screenshot` after each, the page's
+  panels hidden by a style, and for the camera a line in `lobbyScene.ts` before `renderer.render`, not committed.
 - **A script's call may now answer late.** `ScriptSet` posts a `results` message of its own when `act` returns a
   promise (`puppet_grab`, `puppet_release`). And the shim keeps the entity a result describes only for calls that are
   not `puppet_*`: a puppet has `id` and `pos` too, and once sat in a script's `world.entities()` as a ghost.

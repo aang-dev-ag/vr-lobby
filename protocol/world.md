@@ -349,7 +349,7 @@ below have a fixed meaning; a rule set can use any other name (§8).
 |---|---|---|---|---|
 | `contact` | Two bodies begin to touch; not again until they have been apart | The dynamic one | What it met | |
 | `enter`, `leave` | A body begins or ceases to overlap a `sensor` | The sensor | The body | |
-| `grab` | A player, or one of their puppets (§8), picked something up | The entity | | `peer_id`; for a puppet `data` `{ puppet }`, its id among that player's |
+| `grab` | A player, or one of their puppets (§8), picked something up | The entity | | `peer_id`; for a puppet `data` `{ puppet }`, its id among that player's, and `caught: true` when it took the thing out of the air |
 | `release` | They let go of it | The entity | | `peer_id`; `data` `{ vx, vy, vz }`, the speed of the throw in m/s, and for a puppet `puppet` |
 | `play`, `stop` | Somebody starts the entity's `sound` from its beginning, or stops it | The entity | | `play` after a join: `data` `{ at_s }`, see below |
 | `rules` | A rule set started or stopped on the sender's side | | | `data` `{ name, on }`: its name (same pattern as `id`) and whether it runs now |

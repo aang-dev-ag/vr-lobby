@@ -39,6 +39,8 @@
  * @property {{ args: { id?: string, hand?: 'left' | 'right', at?: Vec3, convo?: string }, result: { id: string, hand: 'left' | 'right', holding: null, released: string } }} puppet_release
  * @property {{ args: { id?: string, hand?: 'left' | 'right', at?: Vec3, entity?: string, player?: 'mine' | 'friend', speed?: number, convo?: string }, result: { id: string, hand: 'left' | 'right', holding: null, released: string, velocity: Vec3, reaches: boolean } }} puppet_throw
  * @property {{ args: { id?: string, hand?: 'left' | 'right', at: Vec3 | null, convo?: string }, result: { puppet: Puppet } }} puppet_reach
+ * @property {{ args: { id?: string, entities?: string[], tag?: string, hand?: 'left' | 'right', move?: boolean, speed?: number, stop?: boolean, convo?: string }, result: { id: string, catches: object | null } }} puppet_catch
+ *   A standing order: what the puppet catches by itself from now on. `stop: true` ends it.
  * @property {{ args: { name: string, rules?: unknown, script?: string, vars?: unknown, shared?: boolean, save?: { title: string, tag?: string, assets?: string[] } }, result: RuleSetInfo }} rules_load
  *   Answers once a script runs, or has failed to: up to about 3 s.
  * @property {{ args: { name: string, forget?: boolean }, result: { unloaded: string } }} rules_unload
@@ -63,6 +65,7 @@
  * @property {'idle' | 'working' | 'asking' | 'looking'} state
  * @property {true} [agent]  It is an agent's body.
  * @property {{ left?: string, right?: string }} [holding]  The entities in its hands, where one is full.
+ * @property {object} [catches]  What it catches by itself, as `puppet_catch` set it.
  *
  * @typedef {object} Screenshot  The room, with the shared screens blank.
  * @property {string} mime  `image/jpeg`
