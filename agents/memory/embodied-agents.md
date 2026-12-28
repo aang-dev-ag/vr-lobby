@@ -56,6 +56,10 @@ the code unless it says otherwise.
   player's own agents too; whether that is wanted was my reading, not said.
 - **A muted page is sent no voice**: `world_voice_hears` gates `world_voice`. Keep that when touching
   `voiceShare.ts`; it is why a friend's agent cannot push sound at a player who did not ask for it.
+- **A puppet's voice of its own lives in the bridge only** (`puppetVoices` in `bridge.js`, tool `puppet_voice`), on
+  purpose: the bridge makes the sound, and this way the page protocol did not change, so an older page still works.
+  The bridge finds the speaker's body with the existing `puppet_list` op. A voice name becomes part of a command or
+  a request: keep `VOICE_NAME` in `speak.js` strict.
 - **The voice has not been heard.** `speak.js` and `agentVoice.ts` were tested with a tone from `fake-tts.js` in a
   headless browser. A real voice (Piper, or a `/v1/audio/speech` server) and where it seems to come from in a
   headset are untried.

@@ -384,6 +384,7 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `puppet_reach` | none | `{"at":[0,1.2,0.5]}`; `{"at":null}` takes the hand back |
 | `puppet_catch` | none | `{"tag":"ball"}` or `{"entities":["b1","b2"],"move":true,"speed":2}`; `{"stop":true}` ends it |
 | `puppet_sense` | none | `{}` for your body, or `{"id":"scout","radius":6,"tag":"ball"}`: what is around it, how far, to which side, and how it moves |
+| `puppet_voice` | none | `{"voice":"joe"}` for your body, or `{"id":"scout","voice":null}`: the voice it speaks in. Only there if the player's voice program has more than one voice; the tool's description names them |
 | `world_upload_asset` | `POST asset`, the file as the body | `{"path":"/home/me/chair.glb"}`: [bring in files](#models-pictures-and-sounds) |
 | `world_assets` | `GET assets`, or `asset_list` | `{}` |
 | `world_play_sound` | `play_sound` | `{"id":"bell"}`, or `{"id":"bell","stop":true}` |

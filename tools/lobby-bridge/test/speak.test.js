@@ -23,7 +23,13 @@ test('settings that make no sense are refused at the start', () => {
   for (const [opts, message] of /** @type {Array<[object, RegExp]>} */ ([
     [{ cmd: 'x {file}', url: 'http://127.0.0.1:1/' }, /only one of --tts-cmd and --tts-url/],
     [{ cmd: 'piper --out' }, /--tts-cmd needs \{file\} where the name of the sound file/],
-    [{ cmd: 'x {file}', voice: 'amy' }, /go with --tts-url/],
+    [{ cmd: 'x {file}', voice: 'amy' }, /go with --tts-url, or with a --tts-cmd that has \{voice\}/],
+    [{ cmd: 'x {file}', voices: 'amy,joe' }, /go with --tts-url, or with a --tts-cmd that has \{voice\}/],
+    [{ cmd: 'x {voice} {file}' }, /say with --tts-voice/],
+    [{ voices: 'amy' }, /go with --tts-url or --tts-cmd/],
+    [{ cmd: 'x {file}', model: 'm' }, /--tts-model goes with --tts-url/],
+    [{ url: 'http://127.0.0.1:1/', voices: 'amy,../etc/passwd' }, /cannot be a voice's name/],
+    [{ url: 'http://127.0.0.1:1/', voices: ' , ' }, /names 1 to 64 voices/],
     [{ url: 'ftp://example.com/' }, /http:\/\/ or https:\/\//],
     [{ url: 'http://me:secret@example.com/' }, /must not contain a password/],
     [{ url: 'speech' }, /needs an address/],
@@ -95,6 +101,21 @@ test('--tts-url: the words are posted with model, voice and key, and the sound i
     assert.equal(speaker.about, `What agents say is sent to ${at} to be spoken.`);
     assert.deepEqual(await speaker.speak('Hello'), { audio: wav, mime: 'audio/wav' });
     assert.deepEqual(got[0], { auth: 'Bearer sk-test', type: 'application/json', input: 'Hello', response_format: 'wav', model: 'tts-1', voice: 'amy' });
+    // In a voice of the speaker's own; one that cannot be a voice is not sent, and the usual one speaks.
+    await speaker.speak('Hello', 'joe');
+    await speaker.speak('Hello', '../joe');
+    assert.deepEqual([got[1].voice, got[2].voice], ['joe', 'amy']);
+    got.splice(1, 2);
+    assert.equal(speaker.perPuppet, true);
+    assert.equal(speaker.voices, null);
+    assert.equal(speaker.refuses('joe'), null);
+    assert.match(String(speaker.refuses('a b')), /letters, digits/);
+    const few = createSpeaker({ url: `${at}/v1/audio/speech`, voice: 'amy', voices: 'joe, kim', log });
+    assert.deepEqual(few.voices, ['amy', 'joe', 'kim']);
+    assert.match(String(few.refuses('max')), /no voice "max": the voices are amy, joe, kim/);
+    await few.speak('Hello', 'max');
+    assert.equal(got[1].voice, 'amy');
+    got.splice(1, 1);
     assert.equal(await createSpeaker({ url: `${at}/junk`, log }).speak('Hello'), null);
     assert.equal(await createSpeaker({ url: `${at}/busy`, log }).speak('Hello'), null);
     assert.equal(got[1].auth, undefined);
@@ -105,4 +126,23 @@ test('--tts-url: the words are posted with model, voice and key, and the sound i
   } finally {
     server.close();
   }
+});
+
+test('--tts-cmd with {voice}: each speaks in a voice of their own, and one voice only without it', async () => {
+  const rate = (/** @type {{ audio: Buffer } | null} */ sound) => sound?.audio.readUInt32LE(24);
+  const speaker = createSpeaker({ cmd: `${cmd('--as')} {voice}`, voice: 'amy', voices: ['joe-low', 'kim'] });
+  assert.equal(speaker.perPuppet, true);
+  assert.equal(rate(await speaker.speak('Hello')), 11000);
+  assert.equal(rate(await speaker.speak('Hello', 'joe-low')), 15000);
+  assert.equal(rate(await speaker.speak('Hello', null)), 11000);
+  // Not on the list: the usual voice.
+  assert.equal(rate(await speaker.speak('Hello', 'someone')), 11000);
+  await speaker.close();
+  const one = createSpeaker({ cmd: cmd() });
+  assert.equal(one.perPuppet, false);
+  assert.match(String(one.refuses('amy')), /one voice only/);
+  assert.equal(rate(await one.speak('Hello', 'amy')), 8000);
+  await one.close();
+  assert.match(String(createSpeaker().refuses('amy')), /has no voice/);
+  assert.deepEqual(leftovers(), []);
 });

@@ -20,6 +20,10 @@ export const MAX_SPOKEN_CHARS = 600;
 export const MAX_VOICE_BYTES = 4 * 1024 * 1024;
 /** So many things said may wait for their turn. One more, and the oldest that waits is left unsaid. */
 export const MAX_VOICE_WAITING = 3;
+/** A voice's name, as an agent may give it: it becomes part of a command or a request, so nothing that could be a path. */
+export const VOICE_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+/** So many voices can be named with `--tts-voices`. */
+export const MAX_VOICES = 64;
 const MAX_LOG_CHARS = 400;
 const SOUNDS = ['audio/wav', 'audio/mpeg', 'audio/ogg'];
 
@@ -57,16 +61,16 @@ function checked(bytes) {
 }
 
 /**
- * @typedef {(text: string, signal: AbortSignal) => Promise<{ audio: Buffer, mime: string }>} Backend
+ * @typedef {(text: string, signal: AbortSignal, voice: string | undefined) => Promise<{ audio: Buffer, mime: string }>} Backend
  * @param {string[]} argv @param {(line: string) => void} log
  * @returns {Backend}
  */
 function commandBackend(argv, log) {
-  return async (text, signal) => {
+  return async (text, signal, voice) => {
     const dir = await mkdtemp(join(tmpdir(), 'lobby-voice-')); // 0700
     try {
       const file = join(dir, 'voice.wav');
-      await run(argv.map((arg) => arg.replaceAll('{file}', () => file)), text, log, signal);
+      await run(argv.map((arg) => arg.replaceAll('{file}', () => file).replaceAll('{voice}', () => voice ?? '')), text, log, signal);
       const size = (await stat(file).catch(() => null))?.size;
       if (size === undefined) throw new Error('the command wrote no file at {file}');
       if (size > MAX_VOICE_BYTES) throw new Error(`the sound is ${size} bytes; at most ${MAX_VOICE_BYTES} are played`);
@@ -114,11 +118,11 @@ function run([program, ...args], text, log, signal) {
 
 /**
  * An OpenAI-compatible `/v1/audio/speech`: JSON in, the sound out.
- * @param {URL} url @param {{ model?: string, voice?: string, key?: string }} opts
+ * @param {URL} url @param {{ model?: string, key?: string }} opts
  * @returns {Backend}
  */
-function serverBackend(url, { model, voice, key }) {
-  return async (text, signal) => {
+function serverBackend(url, { model, key }) {
+  return async (text, signal, voice) => {
     const res = await fetch(url, {
       method: 'POST',
       body: JSON.stringify({ input: text, response_format: 'wav', ...(model ? { model } : {}), ...(voice ? { voice } : {}) }),
@@ -160,27 +164,45 @@ function parseServer(text) {
  * @param {string} [opts.cmd]  `--tts-cmd`
  * @param {string} [opts.url]  `--tts-url`
  * @param {string} [opts.model]  `--tts-model`
- * @param {string} [opts.voice]  `--tts-voice`
+ * @param {string} [opts.voice]  `--tts-voice`: the voice of whoever has none of their own.
+ * @param {string | string[]} [opts.voices]  `--tts-voices`: the voices a puppet can be given, by name. Without it, any name is tried.
  * @param {string} [opts.key]  `LOBBY_TTS_KEY`; never logged.
  * @param {(line: string) => void} [opts.log]
  * @param {number} [opts.timeoutMs]
  */
-export function createSpeaker({ cmd, url, model, voice, key, log = () => {}, timeoutMs = TTS_TIMEOUT_MS } = {}) {
+export function createSpeaker({ cmd, url, model, voice, voices, key, log = () => {}, timeoutMs = TTS_TIMEOUT_MS } = {}) {
   if (cmd !== undefined && url !== undefined) throw new Error('Use only one of --tts-cmd and --tts-url, not both');
-  if ((model !== undefined || voice !== undefined) && url === undefined) throw new Error('--tts-model and --tts-voice go with --tts-url');
+  if (model !== undefined && url === undefined) throw new Error('--tts-model goes with --tts-url');
+  /** @type {string[] | null} */
+  let names = null;
+  if (voices !== undefined) {
+    names = [...new Set((Array.isArray(voices) ? voices : voices.split(',')).map((n) => String(n).trim()).filter(Boolean))];
+    const bad = names.find((n) => !VOICE_NAME.test(n));
+    if (bad !== undefined) throw new Error(`--tts-voices: ${JSON.stringify(bad)} cannot be a voice's name here: letters, digits, "-" and "_", at most 64`);
+    if (names.length === 0 || names.length > MAX_VOICES) throw new Error(`--tts-voices names 1 to ${MAX_VOICES} voices, with commas between them`);
+  }
+  /** Whether a puppet can have a voice of its own: the server takes a name, a command only where it has {voice}. */
+  let perPuppet = false;
   /** @type {Backend | null} */
   let backend = null;
   /** @type {string | null} */
   let about = null;
   if (cmd !== undefined) {
     const argv = parseCommand(cmd, '--tts-cmd', 'the name of the sound file it is to write');
+    perPuppet = argv.some((arg) => arg.includes('{voice}'));
+    if (!perPuppet && (voice !== undefined || names)) throw new Error('--tts-voice and --tts-voices go with --tts-url, or with a --tts-cmd that has {voice} in it');
+    if (perPuppet && voice === undefined) throw new Error('--tts-cmd has {voice} in it: say with --tts-voice which voice those without one of their own have');
     backend = commandBackend(argv, log);
     about = `What agents say is spoken by ${JSON.stringify(argv[0])} on this computer.`;
   } else if (url !== undefined) {
     const server = parseServer(url);
-    backend = serverBackend(server, { model, voice, key });
+    backend = serverBackend(server, { model, key });
+    perPuppet = true;
     about = `What agents say is sent to ${server.origin} to be spoken.`;
+  } else if (voice !== undefined || names) {
+    throw new Error('--tts-voice and --tts-voices go with --tts-url or --tts-cmd');
   }
+  if (names && voice !== undefined && VOICE_NAME.test(voice) && !names.includes(voice)) names.unshift(voice);
 
   const closing = new AbortController();
   /** One at a time, in the order it was said. */
@@ -193,14 +215,35 @@ export function createSpeaker({ cmd, url, model, voice, key, log = () => {}, tim
     about,
     /** Whether there is a voice at all. */
     available: backend !== null,
+    /** Whether a puppet can be given a voice of its own. */
+    perPuppet,
+    /** The voices there are to choose from, or null where any name is tried. */
+    voices: names,
+    /** The voice of whoever has none of their own, if it has a name. */
+    voice: voice ?? null,
+
+    /**
+     * Why `name` cannot be a puppet's voice, or null when it can.
+     * @param {unknown} name
+     * @returns {string | null}
+     */
+    refuses(name) {
+      if (!backend) return 'the bridge has no voice: the player starts it with --tts-cmd or --tts-url';
+      if (!perPuppet) return 'the player\'s voice program speaks with one voice only: its --tts-cmd has no {voice} in it';
+      if (typeof name !== 'string' || !VOICE_NAME.test(name)) return 'a voice\'s name is 1 to 64 letters, digits, "-" and "_"';
+      if (names && !names.includes(name)) return `there is no voice ${JSON.stringify(name)}: the voices are ${names.join(', ')}`;
+      return null;
+    },
 
     /**
      * The sound of `text`, or null: no voice, nothing to say, too much waiting, or it failed (which is logged).
      * It never throws: a voice that fails must not undo what was said in writing.
      * @param {unknown} text
+     * @param {string | null} [as]  The speaker's own voice; without it, or if it cannot be one, the voice of all.
      * @returns {Promise<{ audio: Buffer, mime: string } | null>}
      */
-    async speak(text) {
+    async speak(text, as) {
+      const own = as != null && this.refuses(as) === null ? as : voice;
       const words = spokenText(text);
       if (!backend || !words || closing.signal.aborted) return null;
       const mine = { skip: false };
@@ -213,7 +256,7 @@ export function createSpeaker({ cmd, url, model, voice, key, log = () => {}, tim
         const late = new AbortController();
         const clock = setTimeout(() => late.abort(new Error('the time is up')), timeoutMs);
         try {
-          return await /** @type {Backend} */ (backend)(words, AbortSignal.any([late.signal, closing.signal]));
+          return await /** @type {Backend} */ (backend)(words, AbortSignal.any([late.signal, closing.signal]), own);
         } catch (err) {
           if (!closing.signal.aborted) log(`It could not be spoken: ${printable(/** @type {Error} */ (err).message)}`);
           return null;

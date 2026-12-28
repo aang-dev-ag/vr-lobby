@@ -91,7 +91,11 @@ Speech, for talking to your agent. Without one of these three, the page says tha
   --tts-url <address>    Server that takes {"input": "...", "response_format": "wav"} and answers with
                          the sound: any OpenAI-compatible /v1/audio/speech. The words go there.
   --tts-model <name>     Sent along to --tts-url as "model"
-  --tts-voice <name>     Sent along to --tts-url as "voice"
+  --tts-voice <name>     The voice: sent along to --tts-url as "voice", or put where --tts-cmd has {voice}
+  --tts-voices <a,b,c>   Voices a puppet can be given in place of that one (an agent chooses with
+                         puppet_voice). Without the list, any name an agent gives is tried. With
+                         --tts-cmd the name goes where the command has {voice}, for Piper:
+                         "piper --model /path/to/voices/{voice}.onnx --output_file {file}"
 
   A key for --tts-url goes in the environment variable LOBBY_TTS_KEY (sent as a bearer token).
 `;
@@ -144,6 +148,7 @@ async function main() {
       'tts-url': { type: 'string' },
       'tts-model': { type: 'string' },
       'tts-voice': { type: 'string' },
+      'tts-voices': { type: 'string' },
       'acp-agent': { type: 'string' },
       'acp-name': { type: 'string' },
       'acp-workspace': { type: 'string' },
@@ -214,6 +219,7 @@ async function main() {
     url: values['tts-url'] ?? fileConfig.tts?.url,
     model: values['tts-model'] ?? fileConfig.tts?.model,
     voice: values['tts-voice'] ?? fileConfig.tts?.voice,
+    voices: values['tts-voices'] ?? fileConfig.tts?.voices,
   };
   if (values['link-helper']) return link();
   const token = loadToken(configDir, values['new-token']);

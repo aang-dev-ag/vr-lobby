@@ -198,6 +198,17 @@ const VIEW_TEXT = /** @type {Record<string, string>} */ ({
 });
 
 /**
+ * @typedef {object} PuppetVoices  The voices puppets have of their own (bridge.js), and what the player's voice program can do.
+ * @property {boolean} perPuppet  Whether a puppet can have a voice of its own at all.
+ * @property {string[] | null} names  The voices to choose from, or null where any name is tried.
+ * @property {string | null} usual  The voice of whoever has none of their own, if it has a name.
+ * @property {(name: unknown) => string | null} refuses  Why a name cannot be a voice, or null.
+ * @property {(id: string) => string | null} of
+ * @property {(id: string, name: string | null) => void} set
+ * @property {(ids: string[]) => void} keep  Forgets the voices of all puppets but these.
+ */
+
+/**
  * One MCP server, for one agent session. All sessions share the page, the requests and the events.
  * @param {object} deps
  * @param {import('./pageLink.js').PageLink} deps.page
@@ -211,11 +222,12 @@ const VIEW_TEXT = /** @type {Record<string, string>} */ ({
  *   The panel, for the hosted agent's own session only. Without it there are no `ui_*` tools.
  * @param {() => AbortSignal | undefined} [deps.callerGone]  Aborts when the HTTP request of the current call is dropped.
  * @param {import('./behaviors.js').Behaviors} [deps.behaviors]  The scripts kept by name. Without it: those that come with the bridge, and none can be saved.
+ * @param {PuppetVoices} [deps.voices]  The voices puppets have of their own. Without it there is no `puppet_voice`.
  * @param {() => { convo?: string }} [deps.who]  Which conversation this session is, for the ops that mean its own body where they name no puppet: goes with their arguments.
  */
 export function createMcpServer({
   page, requests, events, agent = { id: '', name: '' }, say = (args) => page.request('say', args), renamed = () => {},
-  hosted = false, panel, callerGone = () => undefined, who = () => ({}), behaviors = createBehaviors(),
+  hosted = false, panel, callerGone = () => undefined, who = () => ({}), behaviors = createBehaviors(), voices,
 }) {
   const server = new McpServer({ name: 'vr-lobby', version: '0.1.0' }, { instructions: instructions(hosted) });
 
@@ -530,8 +542,50 @@ export function createMcpServer({
       inputSchema: z.strictObject({}),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    () => reply(() => page.request('puppet_list', who())),
+    () =>
+      reply(async () => {
+        const list = /** @type {{ puppets: Array<{ id: string }>, yours: string | null }} */ (await page.request('puppet_list', who()));
+        if (!voices || !Array.isArray(list.puppets)) return list;
+        // A puppet that is gone takes its voice with it: another may get its id.
+        voices.keep(list.puppets.map((p) => p.id));
+        return { ...list, puppets: list.puppets.map((p) => (voices.of(p.id) ? { ...p, voice: voices.of(p.id) } : p)) };
+      }),
   );
+
+  if (voices) {
+    const choice = voices.names ? ` The voices: ${voices.names.join(', ')}.` : ' The player has not listed the voices: ask them for a name, which is tried as it is.';
+    server.registerTool(
+      'puppet_voice',
+      {
+        title: 'Give a puppet a voice of its own',
+        description:
+          'Chooses the voice in which an agent speaks through this puppet: what the agent whose body it is says aloud (lobby_say, or the ' +
+          'answer of a hosted agent) is then spoken in it, for both players, from the puppet\'s head. Only a body speaks, so the voice of ' +
+          'another puppet waits until it is one. voice: null gives it back the usual voice. The voice is kept while the bridge runs and ' +
+          'the puppet is in the room. Returns { puppet, voice }; puppet_list shows it as voice.' +
+          (voices.perPuppet ? choice : ' Not possible here: the player\'s voice program speaks with one voice, or there is none.'),
+        inputSchema: z.strictObject({
+          id: puppetId,
+          voice: z.string().min(1).max(64).nullable().describe('The name of the voice, or null for the usual one.'),
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      },
+      (args) =>
+        reply(async () => {
+          if (args.voice !== null) {
+            const why = voices.refuses(args.voice);
+            if (why) throw new PageError('invalid', why);
+          }
+          const list = /** @type {{ puppets: Array<{ id: string }>, yours: string | null }} */ (await page.request('puppet_list', who()));
+          const puppet = args.id ?? list.yours;
+          if (!puppet) throw new PageError('unavailable', 'you have no body in the room, and named no puppet: give the id of one (puppet_list)');
+          if (!list.puppets.some((p) => p.id === puppet)) throw new PageError('not_found', `your player has no puppet ${JSON.stringify(puppet)}: see puppet_list`);
+          voices.keep(list.puppets.map((p) => p.id));
+          voices.set(puppet, args.voice);
+          return { puppet, voice: args.voice ?? voices.usual };
+        }),
+    );
+  }
 
   server.registerTool(
     'puppet_spawn',

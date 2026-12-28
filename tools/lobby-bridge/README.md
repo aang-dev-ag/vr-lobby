@@ -52,7 +52,9 @@ Leave out `--origin` when you use the local dev server (`pnpm dev` or `pnpm prev
 | `--stt-model <name>` | Sent along to `--stt-url`, for servers that need it, and given to `--stt-module` |
 | `--tts-cmd "<command>"` | Program that speaks what an agent says: the words on its standard input, the sound into `{file}` ([a voice](#a-voice-for-agents)) |
 | `--tts-url <address>` | Server that does the same. Only one of the two |
-| `--tts-model <name>`, `--tts-voice <name>` | Sent along to `--tts-url` |
+| `--tts-model <name>` | Sent along to `--tts-url` |
+| `--tts-voice <name>` | The voice: sent along to `--tts-url`, or put where `--tts-cmd` has `{voice}` |
+| `--tts-voices <a,b,c>` | The voices a puppet can be given [of its own](#a-voice-for-agents) |
 | `--link-helper` | Windows: remember this command in the lobby helper, and exit. [Start it from the lobby page](#start-it-from-the-lobby-page) |
 | `--unlink-helper` | Forget it again |
 | `--helper-dir <dir>` | With those two: the helper's folder, if it is not `%LOCALAPPDATA%\VRLobbyHelper` |
@@ -354,7 +356,23 @@ The sound may be WAV, MP3 or Ogg, of at most 4 MiB; anything else is not played,
 most 600 characters are spoken, without markup, code blocks and web addresses. Things said are spoken one after the
 other; if more than three wait, the oldest of them is left unsaid, though still written. The tool does not wait for
 the voice. In `config.json`: `"tts": { "cmd": … }` or
-`{ "url": …, "model": …, "voice": …, "keyEnv": "LOBBY_TTS_KEY" }`.
+`{ "url": …, "model": …, "voice": …, "voices": ["amy", "joe"], "keyEnv": "LOBBY_TTS_KEY" }`.
+
+**A puppet can have a voice of its own.** An agent chooses it with `puppet_voice`, for its own body or another puppet
+of yours ("give yourself the voice joe"); the agent whose body that puppet is then speaks in it, and without one in
+`--tts-voice`. It needs a voice program that can speak in more than one voice:
+
+| | What makes it possible | Example |
+|---|---|---|
+| `--tts-url` | Always: the name is sent as `voice` | `--tts-url http://127.0.0.1:8880/v1/audio/speech --tts-voice amy --tts-voices joe,kim` |
+| `--tts-cmd` | `{voice}` in the command, where the name is put, and `--tts-voice` for those without one | `--tts-cmd "piper --model /path/to/voices/{voice}.onnx --output_file {file}" --tts-voice amy --tts-voices joe,kim` |
+
+`--tts-voices` lists the names an agent may choose from, and tells agents what they are; `--tts-voice` is always
+among them. Without the list any name an agent gives is tried, and one your program does not know fails when it is
+spoken (the bridge's window says so, and the words are still written). A name is 1 to 64 letters, digits, `-` and
+`_`, so that it cannot point anywhere else on your disk. Without `{voice}` in a `--tts-cmd` there is one voice and no
+`puppet_voice` tool. The bridge remembers a puppet's voice while it runs and the puppet is in the room: it is not
+stored, and the page and your friend's bridge know nothing of it. Your friend hears the voice you chose.
 
 **Voices are muted until you turn them on**: `Agent Voices` on the lobby page, or `Voices` on the wrist menu in VR.
 The page remembers your choice. The switch is for every puppet's voice, your agents' and your friend's alike.
@@ -365,7 +383,8 @@ Only a body's voice goes: what an agent without a body says stays with you. At m
 (about 45 s of 22 kHz WAV); what is longer, only you hear. The words themselves are not sent, only the sound.
 
 Tested on 2026-12-28 with a stand-in program that writes a tone, in a browser without loudspeakers: the page took the
-sound, played it and finished; muted, it played nothing; muting stopped it in the middle. Passing it to the friend is
+sound, played it and finished; muted, it played nothing; muting stopped it in the middle. With a stand-in that sounds
+different for each voice, a body spoke in the voice `puppet_voice` gave it and another body in the usual one. Passing it to the friend is
 tested between two made-up pages in unit tests only. **Not yet tried with a real voice, with two players, or in a
 headset, and nobody has listened to where it comes from.**
 
@@ -533,6 +552,7 @@ If the page cannot connect, look at the bridge's output: it names the origin of 
 | `puppet_reach` | Holds a hand out to a point, with what it holds; `at: null` takes it back |
 | `puppet_catch` | A standing order: the puppet catches by itself what of the `entities` or the `tag` flies within reach of a free hand; with `move` it goes to where one comes down. `stop: true` ends it |
 | `puppet_sense` | What a puppet perceives within `radius` metres: things (nearest first, at most `max`, only those with `tag` if given), players and puppets, each with `dist` and `bearing`; a thing also with `in_reach`, `held_by`, its speed, and where it comes nearest while it flies. Reads only |
+| `puppet_voice` | Gives a puppet a voice of its own, or with `voice: null` the usual one back: the agent whose body it is speaks in it. Only where the player's [voice program](#a-voice-for-agents) has more than one voice |
 | `world_upload_asset` | Brings in a model, picture or sound, from a `path` on this computer or as `data_b64` with `mime`, and returns its hash |
 | `world_assets` | Lists the room's assets, what uses them, and whether they are here |
 | `world_play_sound` | Starts an entity's sound on both sides, or stops it (`id`, `stop`) |

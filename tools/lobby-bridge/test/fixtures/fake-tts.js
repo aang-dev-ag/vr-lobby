@@ -1,8 +1,9 @@
 // Stands in for a speech program: reads the words from standard input and writes a WAV to the file it is
-// given, a tenth of a second of tone for each word. `--fail` ends with an error; `--junk` writes no sound.
+// given, a tenth of a second of tone for each word. `--fail` ends with an error; `--junk` writes no sound;
+// `--as <voice>` speaks in a voice.
 import { writeFileSync } from 'node:fs';
 
-const [file, mode] = process.argv.slice(2);
+const [file, mode, voice] = process.argv.slice(2);
 // The test runner starts every file under test/ once, also this one: there is nothing to do then.
 if (!file) process.exit(0);
 let text = '';
@@ -18,7 +19,8 @@ process.stdin.on('end', () => {
     return;
   }
   if (mode === '--said') writeFileSync(`${file}.said`, text);
-  const rate = 8000;
+  // With `--as <voice>` the voice shows in the sound: a thousand samples a second more for each letter of its name.
+  const rate = 8000 + (mode === '--as' ? 1000 * (voice ?? '').length : 0);
   const samples = Math.round(rate * 0.1 * Math.max(1, text.trim().split(/\s+/).length));
   const wav = Buffer.alloc(44 + samples * 2);
   wav.write('RIFF', 0, 'latin1');

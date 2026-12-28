@@ -49,6 +49,7 @@ import { parsePage } from './security.js';
  * @property {string} [url]
  * @property {string} [model]
  * @property {string} [voice]
+ * @property {string[]} [voices]  The voices a puppet can be given.
  * @property {string} [key]
  *
  * @typedef {object} McpConfig
@@ -359,6 +360,12 @@ export function loadBridgeConfig({ explicitPath, configDir, env = process.env, c
       if (tts[field] === undefined) continue;
       if (typeof tts[field] !== 'string' || !tts[field].trim()) throw new Error(`config.tts.${field} must be a non-empty string.`);
       out[field] = tts[field].trim();
+    }
+    if (tts.voices !== undefined) {
+      if (!Array.isArray(tts.voices) || tts.voices.length === 0 || tts.voices.some((v) => typeof v !== 'string' || !v.trim())) {
+        throw new Error('config.tts.voices must be a list of names.');
+      }
+      out.voices = tts.voices.map((v) => v.trim());
     }
     const key = readSecret(tts.key, tts.keyEnv, env, 'config.tts.key');
     if (key) out.key = key;

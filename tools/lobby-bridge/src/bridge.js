@@ -210,6 +210,26 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
     if (!requests.push(request, to)) log('No agent is taking requests: dropped the oldest one.');
   };
 
+  /** The voice of a puppet that has one of its own, by the puppet's id. Kept here, not by the page. @type {Map<string, string>} */
+  const puppetVoices = new Map();
+  /** @type {import('./tools.js').PuppetVoices} */
+  const voices = {
+    get perPuppet() {
+      return speaker.perPuppet;
+    },
+    names: speaker.voices,
+    usual: speaker.voice,
+    refuses: (name) => speaker.refuses(name),
+    of: (id) => puppetVoices.get(id) ?? null,
+    set(id, name) {
+      if (name === null) puppetVoices.delete(id);
+      else puppetVoices.set(id, name);
+    },
+    keep(ids) {
+      for (const id of [...puppetVoices.keys()]) if (!ids.includes(id)) puppetVoices.delete(id);
+    },
+  };
+
   /**
    * Says it aloud as well, if there is a voice: the page plays the sound from where that agent's body is.
    * Not waited for: the words are on the page already.
@@ -217,7 +237,19 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
    */
   const voice = (text, who, convo) => {
     if (!speaker.available) return;
-    void speaker.speak(text).then((sound) => {
+    // The speaker's body may have a voice of its own. Which puppet that is, only the page knows.
+    const own =
+      puppetVoices.size === 0 || !page.connected
+        ? Promise.resolve(null)
+        : page.request('puppet_list', typeof convo === 'string' ? { convo } : {}).then(
+            (list) => {
+              const { puppets, yours } = /** @type {{ puppets?: Array<{ id: string }>, yours?: string | null }} */ (list);
+              if (Array.isArray(puppets)) voices.keep(puppets.map((p) => p.id));
+              return (typeof yours === 'string' && puppetVoices.get(yours)) || null;
+            },
+            () => null,
+          );
+    void own.then((as) => speaker.speak(text, as)).then((sound) => {
       if (!sound || !page.connected) return;
       page
         .request('speak', /** @type {any} */ ({ audio_b64: sound.audio.toString('base64'), mime: sound.mime, agent: who, ...(typeof convo === 'string' ? { convo } : {}) }))
@@ -302,7 +334,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   const newServer = (agent, slot) => {
     const isHosted = agent === hosted?.agent;
     const server = createMcpServer({
-      page, requests, events, agent, renamed: () => announceAgents(), hosted: isHosted, behaviors,
+      page, requests, events, agent, renamed: () => announceAgents(), hosted: isHosted, behaviors, voices: speaker.perPuppet ? voices : undefined,
       // The panel is the player's own, and `/mcp` is open to every program on this computer.
       panel: isHosted ? hosted?.panelOf(slot) : undefined,
       async say(args) {

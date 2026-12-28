@@ -226,6 +226,12 @@ on** (`Agent Voices` on the page, `Voices` on the wrist menu), for their own age
 that is muted is sent nothing; and only a body's voice travels, never the words and never what an agent without a
 body says.
 
+A puppet can have a voice of its own (`puppet_voice`), if the player's voice program has more than one. The bridge
+keeps which puppet has which voice, since it makes the sound; the page knows nothing of it, and asks nothing new of
+an older page. When an agent speaks, the bridge asks the page which puppet is its body (`puppet_list`) and speaks in
+that puppet's voice. So the voice belongs to the puppet, not the agent: an agent that gets another body speaks in
+that body's voice. It is forgotten when the puppet goes or the bridge stops.
+
 What the fast side still lacks: touch. A puppet's hand passes through things (§7), so nothing is felt.
 
 ## 6. Research: real-time agents in a world
@@ -255,6 +261,7 @@ queue of intents) can come at any time.
 |---|---|
 | May the friend talk to my agent? | Not by default. Later: lending, by handing over an object, ended by taking it back |
 | Does the friend hear my agent's voice? | Yes, from its body, if they turned voices on (§5). Not what an agent without a body says |
+| Who chooses a puppet's voice? | An agent, with `puppet_voice`, among the voices the player listed (`--tts-voices`). The player asks their agent; there is no button for it in the room yet. A voice does not outlast the bridge |
 | Can I silence a voice? | Yes: the switch that turns voices on mutes them again, and stops what is being said. It is one switch for all. Later, if wanted: one puppet at a time, and the hosted agent's Stop ending its voice |
 | Should my own agents be muted at first too? | They are: one switch, off at first, as the player asked for on 2026-12-28. A player who set up `--tts-cmd` has to turn voices on once per browser |
 | Does the friend read what my agent says? | Only in a window I share. A bubble over the head that the friend sees too would need a new message, and a switch |

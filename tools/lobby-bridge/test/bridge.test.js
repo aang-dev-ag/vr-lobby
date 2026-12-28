@@ -628,3 +628,63 @@ test('with a voice, what an agent says is also sent to the page as sound', async
   // Two words: the markup was not read out.
   assert.equal(Buffer.from(ops[1].args.audio_b64, 'base64').length, 44 + 2 * 800 * 2);
 });
+
+test('a puppet can have a voice of its own, which the agent whose body it is speaks in', async () => {
+  await bridge.close();
+  const fake = fileURLToPath(new URL('./fixtures/fake-tts.js', import.meta.url));
+  const speaker = createSpeaker({ cmd: `${JSON.stringify(process.execPath).replaceAll('\\\\', '\\')} "${fake}" {file} --as {voice}`, voice: 'amy', voices: 'joe-low,kim-2' });
+  bridge = await startBridge({ port: 0, origins: [ORIGIN], token: TOKEN, requestTimeoutMs: 2000, speaker, behaviorsDir });
+  let puppets = [{ id: 'c1', name: 'Builder', agent: true }, { id: 'p1', name: 'p1' }];
+  /** @type {string | null} */
+  let yours = 'c1';
+  const page = await fakePage((op) => ({ ok: true, result: op === 'puppet_list' ? { puppets, yours } : {} }));
+  const { client } = await agent();
+  const rates = () => page.frames.filter((f) => f.op === 'speak').map((f) => Buffer.from(f.args.audio_b64, 'base64').readUInt32LE(24));
+  const say = async (/** @type {string} */ text) => {
+    const before = rates().length;
+    await call(client, 'lobby_say', { text });
+    await until(() => rates().length > before);
+  };
+  assert.match((await client.listTools()).tools.find((t) => t.name === 'puppet_voice')?.description ?? '', /The voices: amy, joe-low, kim-2\./);
+
+  // With no voice of its own, the usual one; the page is not asked which puppet speaks.
+  await say('One');
+  assert.equal(page.frames.some((f) => f.op === 'puppet_list'), false);
+  // Its own body, without naming it.
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_voice', { voice: 'joe-low' })).text), { puppet: 'c1', voice: 'joe-low' });
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_voice', { id: 'p1', voice: 'kim-2' })).text), { puppet: 'p1', voice: 'kim-2' });
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_list')).text).puppets.map((/** @type {any} */ p) => p.voice), ['joe-low', 'kim-2']);
+  await say('Two');
+  // Another puppet becomes the body: its voice.
+  yours = 'p1';
+  await say('Three');
+  // Back to the usual voice.
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_voice', { voice: null })).text), { puppet: 'p1', voice: 'amy' });
+  await say('Four');
+  // No body: the usual voice, whatever the puppets have.
+  yours = null;
+  await say('Five');
+  assert.deepEqual(rates(), [11000, 15000, 13000, 11000, 11000]);
+
+  // What cannot be: a voice that is not there, a name that is none, a puppet that is not there, no body and no id.
+  for (const [args, message] of /** @type {Array<[Record<string, unknown>, RegExp]>} */ ([
+    [{ id: 'c1', voice: 'max' }, /no voice "max"/],
+    [{ id: 'c1', voice: '../x' }, /letters, digits/],
+    [{ id: 'zz', voice: 'kim-2' }, /no puppet "zz"/],
+    [{ voice: 'kim-2' }, /no body in the room/],
+  ])) {
+    const result = await call(client, 'puppet_voice', args);
+    assert.equal(result.isError, true);
+    assert.match(result.text, message);
+  }
+  // A puppet that goes takes its voice with it: the next of that id speaks as usual.
+  puppets = [{ id: 'p1', name: 'p1' }];
+  await call(client, 'puppet_list');
+  puppets = [{ id: 'c1', name: 'Other', agent: true }, { id: 'p1', name: 'p1' }];
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_list')).text).puppets.map((/** @type {any} */ p) => p.voice), [undefined, undefined]);
+});
+
+test('without a voice that can change, there is no puppet_voice', async () => {
+  const { client } = await agent();
+  assert.equal((await client.listTools()).tools.some((t) => t.name === 'puppet_voice'), false);
+});
