@@ -196,6 +196,24 @@ export interface WorldActor {
  */
 export type WorldActorMessage = ({ type: 'world_actor' } & WorldActor) | { type: 'world_actor_gone'; id: string };
 
+/** A puppet's voice, sent to the friend, is at most this much sound. More is heard only by its own player. */
+export const WORLD_VOICE_MAX_BYTES = 2 * 1024 * 1024;
+/** The bytes of sound in one `world_voice`, before base64. */
+export const WORLD_VOICE_PART_BYTES = 9000;
+export const WORLD_VOICE_MAX_PARTS = Math.ceil(WORLD_VOICE_MAX_BYTES / WORLD_VOICE_PART_BYTES);
+/** The characters of base64 one part holds at most. */
+export const WORLD_VOICE_PART_CHARS = Math.ceil(WORLD_VOICE_PART_BYTES / 3) * 4;
+
+/**
+ * On the `world` channel, at any time after the hello. Change nothing in the world.
+ * `world_voice_hears`: whether the sender's player listens to puppets' voices; until it says `on`, send it none.
+ * `world_voice`: a piece of the sound of what the sender's puppet `actor` just said, as base64; `say` numbers the
+ * things said, and the `parts` of one come in order.
+ */
+export type WorldVoiceMessage =
+  | { type: 'world_voice_hears'; on: boolean }
+  | { type: 'world_voice'; actor: string; say: number; part: number; parts: number; data: string };
+
 export type ShapeKind = 'box' | 'sphere' | 'cylinder' | 'capsule' | 'cone' | 'torus';
 
 /**
@@ -376,7 +394,8 @@ export type WorldMessage =
   | WorldAssetMessage
   | WorldScriptMessage
   | WorldTalkMessage
-  | WorldActorMessage;
+  | WorldActorMessage
+  | WorldVoiceMessage;
 
 /** One body in a `world-state` packet. */
 export interface BodyState {

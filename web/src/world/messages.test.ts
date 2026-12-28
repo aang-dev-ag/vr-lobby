@@ -321,6 +321,34 @@ describe('agents with a body', () => {
     expect(isWorldMessage({ ...actor, ...bad })).toBe(false);
   });
 
+  it('have a voice that comes in parts of base64, and a message for whether the other listens', () => {
+    const part = { type: 'world_voice', actor: 'c1', say: 4, part: 0, parts: 2, data: 'UklGRg==' };
+    expect(parseWorldMessage({ ...part, extra: 1 })).toEqual(part);
+    expect(parseWorldMessage({ type: 'world_voice_hears', on: false })).toEqual({ type: 'world_voice_hears', on: false });
+    expect(isWorldMessage({ ...part, data: 'A'.repeat(types.WORLD_VOICE_PART_CHARS) })).toBe(true);
+    for (const bad of [
+      { ...part, part: 2 },
+      { ...part, parts: types.WORLD_VOICE_MAX_PARTS + 1 },
+      { ...part, parts: 0 },
+      { ...part, say: -1 },
+      { ...part, actor: 'Not An Id' },
+      { ...part, data: '' },
+      { ...part, data: 'not base64!' },
+      { ...part, data: 'A'.repeat(types.WORLD_VOICE_PART_CHARS + 4) },
+      { type: 'world_voice_hears', on: 1 },
+      { type: 'world_voice_hears' },
+    ]) {
+      expect(isWorldMessage(bad), JSON.stringify(bad).slice(0, 80)).toBe(false);
+    }
+    // A part of the largest size fits a message.
+    const full = { ...part, say: 4294967295, part: types.WORLD_VOICE_MAX_PARTS - 1, parts: types.WORLD_VOICE_MAX_PARTS, actor: 'a'.repeat(48), data: 'A'.repeat(types.WORLD_VOICE_PART_CHARS) };
+    expect(JSON.stringify(full).length).toBeLessThanOrEqual(types.WORLD_MAX_MESSAGE_BYTES);
+    const d = schema.$defs;
+    expect(d.WorldMsgVoice.properties.parts.maximum).toBe(types.WORLD_VOICE_MAX_PARTS);
+    expect(d.WorldMsgVoice.properties.part.maximum).toBe(types.WORLD_VOICE_MAX_PARTS - 1);
+    expect(d.WorldMsgVoice.properties.data.maxLength).toBe(types.WORLD_VOICE_PART_CHARS);
+  });
+
   it('are described alike by the schema', () => {
     const d = schema.$defs;
     expect(d.WorldMsgActor.properties.name.maxLength).toBe(types.WORLD_MAX_ACTOR_NAME_CHARS);

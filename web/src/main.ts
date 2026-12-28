@@ -115,6 +115,7 @@ import { ChatShareSender } from './world/chatShare.ts';
 import { ChatWindows, FriendChatWindows, type ChatWindowView } from './world/chatWindow.ts';
 import { Actors, HAND_REACH_M, shoulders, type PuppetSpec } from './world/actors.ts';
 import { AgentVoice, VOICE_MAX_BYTES } from './world/agentVoice.ts';
+import { VoiceShare } from './world/voiceShare.ts';
 import { facing, radiusOf, Senses, sight, type Holder, type SensedThing, type SenseQuestion, type Sight } from './world/senses.ts';
 import { ActorView } from './world/actorView.ts';
 import { PanelStack } from './scene/panelStack.ts';
@@ -230,6 +231,8 @@ const GAME_SHELF_CHOICES_KEY = 'vr-lobby.gameShelfChoices2';
 /** Answers from when a friend only saw games both players had (see `carryOverChoices`). */
 const OLD_GAME_SHELF_CHOICES_KEY = 'vr-lobby.gameShelfChoices';
 const GAME_TABLE_KEY = 'vr-lobby.tool.gameTable';
+/** '1': the player hears puppets' voices. Anything else, and at first: muted. */
+const AGENT_VOICES_KEY = 'vr-lobby.agentVoices';
 const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 const BACKDROP_KEY = 'vr-lobby.backdrop';
 /** The player turned their AI agent on. The pairing itself is kept by world/agentLink.ts. */
@@ -349,6 +352,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const btnGames = $<HTMLButtonElement>('btn-games');
   const btnGamesReview = $<HTMLButtonElement>('btn-games-review');
   const btnGameTable = $<HTMLButtonElement>('btn-game-table');
+  const btnAgentVoices = $<HTMLButtonElement>('btn-agent-voices');
   const btnProgramAdd = $<HTMLButtonElement>('btn-program-add');
   const btnGamesApply = $<HTMLButtonElement>('btn-games-apply');
   const btnAiAgent = $<HTMLButtonElement>('btn-ai-agent');
@@ -1028,6 +1032,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     onWristMenu: (target) => {
       if (target === 'game_table') toggleGameTable();
+      else if (target === 'agent_voices') setVoices(!voicesOn);
       else if (target === 'load_games') void loadGames();
       else if (target === 'update_helper') void updateHelper();
       else if (target === 'talk_to_agent') agentTalk.toggle('menu');
@@ -1446,13 +1451,41 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** What agents say, aloud: the bridge makes the sound, and it comes from the agent's body (world/agentVoice.ts). */
   const agentVoice = new AgentVoice({
     context: () => voiceEngine.audioContext,
-    headOf: (convo) => {
-      const body = bodyOf({ convo });
-      const actor = body === undefined ? null : actors.get(body);
+    headOf: (speaker) => {
+      // The friend's puppets speak under `their:<id>`, this side's agents under their conversation's key.
+      const actor = speaker.startsWith(THEIR_VOICE)
+        ? actors.shown().find(({ actor: a, own }) => !own && a.id === speaker.slice(THEIR_VOICE.length))?.actor
+        : actors.get(bodyOf({ convo: speaker }) ?? '');
       return actor ? { x: actor.pos[0], y: actor.pos[1], z: actor.pos[2] } : null;
     },
     hrtf: lobbyScene.graphics.id !== 'steam-frame',
   });
+  const THEIR_VOICE = 'their:';
+
+  /** Whether this player hears puppets' voices: their own agents' and the friend's. Muted until they turn it on. */
+  let voicesOn = readStored(AGENT_VOICES_KEY) === '1';
+  /** What a puppet of one player says, for the other to hear (world/voiceShare.ts). */
+  const voiceShare = new VoiceShare({
+    send: (message) => {
+      if (peerEngines(world.store) !== null) peer?.sendWorld(message);
+    },
+    hears: () => voicesOn,
+    play: (actor, bytes) => {
+      void voiceEngine.ensureContext().catch(() => undefined);
+      // A sound the browser cannot play is the friend's bridge's to put right.
+      void agentVoice.speak(`${THEIR_VOICE}${actor}`, bytes).catch(() => undefined);
+    },
+  });
+  function setVoices(on: boolean): void {
+    voicesOn = on;
+    writeStored(AGENT_VOICES_KEY, on ? '1' : '0');
+    btnAgentVoices.textContent = on ? 'Agent Voices: On' : 'Agent Voices: Muted';
+    btnAgentVoices.classList.toggle('active', on);
+    if (!on) agentVoice.stop();
+    voiceShare.hearsChanged();
+  }
+  btnAgentVoices.onclick = () => setVoices(!voicesOn);
+  setVoices(voicesOn);
 
   /** The bridge sends the sound of what an agent just said. */
   async function speakOp(args: Record<string, unknown>): Promise<unknown> {
@@ -1465,9 +1498,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     } catch {
       throw new WorldError('invalid', 'audio_b64 is not base64');
     }
+    const convo = typeof args.convo === 'string' ? args.convo : '';
+    // What a body says, the friend may hear too, from that body: only if they listen, and only a body.
+    const body = bodyOf({ convo });
+    const shared = body !== undefined && actors.has(body) && voiceShare.share(body, bytes);
+    if (!voicesOn) return { muted: true, shared };
     // The player may not have touched the page yet: the sound waits in a context that is not running.
     void voiceEngine.ensureContext().catch(() => undefined);
-    return agentVoice.speak(typeof args.convo === 'string' ? args.convo : '', bytes);
+    return { ...(await agentVoice.speak(convo, bytes)), shared };
   }
 
   /** The puppet an op is about: the one it names, or else its agent's own body. */
@@ -2840,6 +2878,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
     lobbyScene.setWristMenuState({
       gameTable: gameTableOn,
+      voices: voicesOn,
       ...gamesMenuText(),
       ...helperMenuText(),
       ...talkMenuText(),
@@ -2898,6 +2937,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
     agentVoice.update();
+    voiceShare.update();
     // The first frames of a session move the player to their seat.
     if (aiAskToShow !== null && lobbyScene.inVR && lobbyScene.xrFramesRendered > 5) {
       aiAskToShow = null;
@@ -3036,6 +3076,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     peerGreeted = false;
     friendChats.clear();
     actors.peerClosed();
+    voiceShare.peerClosed();
     chatShare.reset();
     peer?.close();
     peer = null;
@@ -3214,10 +3255,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         onWorldClose: () => {
           world.store.peerClosed();
           actors.peerClosed();
+          voiceShare.peerClosed();
         },
         onWorldMessage: (msg) => {
           const talk = msg as { type?: unknown; on?: unknown } | null;
-          if (actors.handleMessage(msg)) return;
+          if (actors.handleMessage(msg) || voiceShare.handleMessage(msg)) return;
           if (talk?.type === 'world_talk') {
             // The friend began or stopped speaking to their agent: their chime, from where their voice
             // comes from. Before their voice is here it has no place, and plays a little softer.
@@ -3226,7 +3268,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           } else if (!world.media.assets.handleMessage(msg) && !rulesHost.handleMessage(msg)) {
             world.store.handleMessage(msg);
             // A friend who is new, or back, hears of every body again.
-            if (talk?.type === 'world_hello') actors.peerJoined();
+            if (talk?.type === 'world_hello') {
+              actors.peerJoined();
+              voiceShare.peerJoined();
+            }
           }
         },
         onAssetsOpen: () => world.media.assets.channelOpened(),
@@ -3243,6 +3288,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (!signaling) return;
     friendChats.clear();
     actors.peerClosed();
+    voiceShare.peerClosed();
     chatShare.reset();
     window.clearTimeout(dropTimer);
     dropTimer = 0;
@@ -4082,7 +4128,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       chat: { messages: aiLink.chat, panel: chatPanel.visible },
       /** Agents with a body, and the means to give the conversation that is talked to one, for automated tests. */
       actors: { shown: actors.shown(), bodies: Object.fromEntries(bodies), toggle: () => toggleBody(frontKey()) },
-      voice: { speaking: agentVoice.speaking, context: voiceEngine.audioContext?.state ?? null },
+      voice: { speaking: agentVoice.speaking, context: voiceEngine.audioContext?.state ?? null, on: voicesOn, friendListens: voiceShare.friendListens },
       hosted: { agent: aiLink.hostedAgent, change: aiLink.agentChange, panel: aiPanel.visible, unread: aiPanelNews.unread },
       helperBridge: { stage: aiBridge.stage, fromHelper: aiBridge.fromHelper, needed: aiBridge.needed },
       ids: Array.from(world.store.entities(), (e) => e.id),

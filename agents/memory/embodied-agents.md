@@ -51,6 +51,11 @@ the code unless it says otherwise.
   that test. Run `pnpm test` in `web/` after touching one.
 - **`node --test` runs every `.js` under `test/`, fixtures too.** A fixture that waits on standard input hangs the
   whole run (cost six minutes on 2026-12-28): `fake-tts.js` exits when started without arguments.
+- **Voices are muted by default, with one switch for all** (`vr-lobby.agentVoices` in local storage, `setVoices` in
+  `main.ts`): the player asked for that on 2026-12-28 when asking for a voice both players hear. It mutes the
+  player's own agents too; whether that is wanted was my reading, not said.
+- **A muted page is sent no voice**: `world_voice_hears` gates `world_voice`. Keep that when touching
+  `voiceShare.ts`; it is why a friend's agent cannot push sound at a player who did not ask for it.
 - **The voice has not been heard.** `speak.js` and `agentVoice.ts` were tested with a tone from `fake-tts.js` in a
   headless browser. A real voice (Piper, or a `/v1/audio/speech` server) and where it seems to come from in a
   headset are untried.

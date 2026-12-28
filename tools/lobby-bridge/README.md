@@ -353,11 +353,21 @@ agents say is written, as before. The bridge contains no voice.
 The sound may be WAV, MP3 or Ogg, of at most 4 MiB; anything else is not played, and the bridge's window says why. At
 most 600 characters are spoken, without markup, code blocks and web addresses. Things said are spoken one after the
 other; if more than three wait, the oldest of them is left unsaid, though still written. The tool does not wait for
-the voice. Only you hear it: nothing of it is sent to your friend. In `config.json`: `"tts": { "cmd": … }` or
+the voice. In `config.json`: `"tts": { "cmd": … }` or
 `{ "url": …, "model": …, "voice": …, "keyEnv": "LOBBY_TTS_KEY" }`.
 
+**Voices are muted until you turn them on**: `Agent Voices` on the lobby page, or `Voices` on the wrist menu in VR.
+The page remembers your choice. The switch is for every puppet's voice, your agents' and your friend's alike.
+
+**Your friend can hear a puppet of yours, too.** What an agent says through its body is sent to your friend's page,
+which plays it from that puppet's head, if your friend has turned voices on; until then nothing is sent to them.
+Only a body's voice goes: what an agent without a body says stays with you. At most 2 MiB of sound is passed on
+(about 45 s of 22 kHz WAV); what is longer, only you hear. The words themselves are not sent, only the sound.
+
 Tested on 2026-12-28 with a stand-in program that writes a tone, in a browser without loudspeakers: the page took the
-sound, played it and finished. **Not yet tried with a real voice, and nobody has listened to where it comes from.**
+sound, played it and finished; muted, it played nothing; muting stopped it in the middle. Passing it to the friend is
+tested between two made-up pages in unit tests only. **Not yet tried with a real voice, with two players, or in a
+headset, and nobody has listened to where it comes from.**
 
 ### Another protocol: `--stt-module`
 
@@ -652,7 +662,7 @@ page holds at most 8 MiB.
 | `asset_put` | `{ data_b64, mime? }` | `{ hash, size, mime, kind, model? \| image? \| sound? }`. A `mime` that does not fit the contents is refused |
 | `asset_list` | `{}` | `{ assets, total_bytes, limits }`. Each asset: `{ hash, state, used_by, size?, mime?, kind?, received?, problem? }` and its details. `state`: `ready`, `waiting`, `loading`, `missing`, `failed` or `broken` |
 | `play_sound` | `{ id, stop? }` | `{}` |
-| `speak` | `{ audio_b64, mime, agent, convo? }`: the sound of what that agent just said, sent after its `say` when the bridge has [a voice](#a-voice-for-agents) | `{ seconds, from, waiting }`; `from` is `body` or `nowhere` |
+| `speak` | `{ audio_b64, mime, agent, convo? }`: the sound of what that agent just said, sent after its `say` when the bridge has [a voice](#a-voice-for-agents) | `{ seconds, from, waiting, shared }`, or `{ muted: true, shared }` while the player has voices muted; `from` is `body` or `nowhere`, `shared` whether it went to the friend |
 | `screenshot` | `{ view?, width? }` | `{ mime, data_b64, width, height, view }` |
 | `rules_load` | `{ name, rules? \| script?, vars?, shared?, save?: { title, tag?, assets? } }` | `{ name, kind, state, reason?, vars, log, shared?, friend_copy? }`, once a script runs or has failed to: up to about 3 s |
 | `rules_unload` | `{ name, forget? }` | `{ unloaded: name }` |
