@@ -19,7 +19,9 @@
  * @property {{ args: {}, result: { removed: number } }} clear  How many entities there were.
  * @property {{ args: {}, result: RoomView }} get
  * @property {{ args: { physics: unknown }, result: { physics: unknown } }} set_physics
- * @property {{ args: { text: string, agent?: AgentRef }, result: {} }} say  `agent`: who says it, for the caption.
+ * @property {{ args: { text: string, agent?: AgentRef, convo?: string, reply?: true }, result: {} }} say  `agent`: who says it, for the caption.
+ *   `convo`: the hosted agent's open conversation it is of; `reply`: it is the answer of a turn, which is in the chat's lines whole, so
+ *   that a notice that there is one will do.
  * @property {{ args: { mime?: string, data_b64: string }, result: AssetInfo }} asset_put  Checks an asset and keeps it.
  * @property {{ args: {}, result: { assets: unknown[], total_bytes: number, limits: unknown } }} asset_list
  * @property {{ args: { id: string, stop?: boolean }, result: {} }} play_sound  Starts or stops an entity's sound, on both sides.
@@ -162,6 +164,7 @@
  * @property {true} [panel]  From the player, by pressing a button on the hosted agent's panel: the text is the button's.
  * @property {string} [host]  From the player, by voice: a command for the lobby itself, which no agent gets. What came of it, in a few words.
  * @property {AgentRef} [taken_by]  From the player: the agent that received it. Absent while it waits, also for the hosted agent to be started again.
+ * @property {true} [past]  Said before this conversation was opened: told again from the agent's own record of it.
  * @property {string} [convo]  With the hosted agent: the `key` of the open conversation it belongs to (`sessions`).
  * @property {true} [undelivered]  From the player: no agent will get it. The agent it was for has left, or too many were waiting; the hosted agent was not running, or too many waited for it.
  *

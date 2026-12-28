@@ -231,7 +231,8 @@ export interface AgentLinkOptions {
   /** Names of the physics engines this page can run. */
   listEngines: () => string[];
   /** An agent has something to tell the player (≤ MAX_SAY_CHARS). Show it as text, never as HTML. */
-  onSay: (text: string, agent?: AgentRef) => void;
+  /** `about`: of the hosted agent, the open conversation it is said in, and whether it is the answer of a turn. */
+  onSay: (text: string, agent?: AgentRef, about?: { convo: string; reply: boolean }) => void;
   onStatus: (state: AgentLinkState, agents: number) => void;
   /** The list of agents changed, or what one of them is doing. */
   onAgents?: (agents: readonly AgentInfo[]) => void;
@@ -458,7 +459,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
         if (!text || text.length > MAX_SAY_CHARS) {
           throw new WorldError('invalid', `text must be 1 to ${MAX_SAY_CHARS} characters`);
         }
-        opts.onSay(text, readAgentRef(args.agent) ?? undefined);
+        const who = readAgentRef(args.agent) ?? undefined;
+        if (typeof args.convo === 'string' && /^c\d{1,9}$/.test(args.convo)) opts.onSay(text, who, { convo: args.convo, reply: args.reply === true });
+        else opts.onSay(text, who);
         return {};
       }
       default:

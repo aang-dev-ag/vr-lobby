@@ -189,7 +189,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   /** What an agent tells the player: shown by the page, then kept in the conversation. @param {Agent} agent @param {Record<string, unknown>} args */
   const say = async (agent, args) => {
     const result = await page.request('say', /** @type {any} */ ({ ...args, agent: ref(agent) }));
-    record({ from: 'agent', text: String(args.text).trim().slice(0, MAX_SAY_CHARS), agent: ref(agent) });
+    record({ from: 'agent', text: String(args.text).trim().slice(0, MAX_SAY_CHARS), agent: ref(agent), ...(typeof args.convo === 'string' ? { convo: args.convo } : {}) });
     return result;
   };
 
@@ -246,9 +246,10 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
     const server = createMcpServer({
       page, requests, events, agent, renamed: () => announceAgents(), hosted: isHosted,
       // The panel is the player's own, and `/mcp` is open to every program on this computer.
-      panel: isHosted ? hosted?.panel : undefined,
+      panel: isHosted ? hosted?.panelOf(slot) : undefined,
       async say(args) {
-        const result = await say(agent, args);
+        // Of the hosted agent, the conversation it is said in goes with it.
+        const result = await say(agent, isHosted && slot ? { ...args, convo: slot } : args);
         if (isHosted) hosted?.spoke(slot);
         return result;
       },

@@ -120,6 +120,10 @@ describe('agent chat', () => {
     expect(chatOf(chat, 'c2', 'c2').map((m) => m.text)).toEqual(['lobby', 'two', 'bad']);
     expect(chatOf(chat, null, null)).toBe(chat);
 
+    // What was said before the conversation was opened is told as that.
+    const old = readChatMessage({ id: 9, from: 'player', text: 'hello', convo: 'c1', past: true, taken_by: { id: 'acp', name: 'A' } })!;
+    expect(chatLine(old)).toEqual({ who: 'You', text: 'hello', status: 'earlier', failed: false });
+
     const words = Array.from({ length: 40 }, (_, i) => `w${i}`).join(' ');
     const rows = chatRows([line(1, words, 'c1')], (text) => text.split(' '));
     expect(rows).toHaveLength(41);

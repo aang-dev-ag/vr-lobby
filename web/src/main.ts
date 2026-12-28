@@ -1824,7 +1824,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     chatPanel.set(chatViews());
     // Follows the newest line unless the player has scrolled up to read.
     const atEnd = aiChat.scrollHeight - aiChat.scrollTop - aiChat.clientHeight < 24;
-    const rows = chat.map((message) => {
+    // On the page there is one list: of the conversation that is talked to, where there are several.
+    const rows = chatOf(chat, aiLink.sessions?.front ?? null, aiLink.sessions?.front ?? null).map((message) => {
       const line = chatLine(message);
       const row = document.createElement('div');
       row.className = `ai-chat-line ${message.from === 'agent' ? 'from-agent' : 'from-player'}${line.failed ? ' failed' : ''}`;
@@ -1921,9 +1922,27 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiCaption.classList.add('hidden');
   }
 
-  /** Shows what an agent says on the page and, in VR, where the page cannot be seen, in the room. */
-  function showCaption(said: string, agent?: AgentRef): void {
-    const text = agent ? `${agent.name}: ${said}` : said;
+  /**
+   * Shows what an agent says on the page and, in VR, where the page cannot be seen, in the room. The answer of a turn
+   * of the hosted agent is in its conversation, whole: of that there is only a notice, and none while the player has
+   * that conversation before their eyes.
+   */
+  function showCaption(said: string, agent?: AgentRef, about?: { convo: string; reply: boolean }): void {
+    let text = agent ? `${agent.name}: ${said}` : said;
+    if (about?.reply) {
+      const all = aiLink.sessions;
+      const { pos, forward } = lobbyScene.getListenerPose();
+      const windowed = chatPanel.visible && all?.front != null;
+      if (lobbyScene.inVR ? chatPanel.looksAt(windowed ? about.convo : '', pos, forward) : about.convo === all?.front && !aiDrawer.classList.contains('hidden')) return;
+      const title = all?.open.find((o) => o.key === about.convo)?.title;
+      text = `${agent?.name ?? 'Your agent'} replied${title ? ` in “${title}”` : all && all.open.length > 1 ? ' in a new conversation' : ''}`;
+      window.clearTimeout(captionTimer);
+      aiCaption.textContent = text;
+      aiCaption.classList.remove('hidden');
+      captionTimer = window.setTimeout(hideCaption, CAPTION_MS);
+      if (lobbyScene.inVR) captionPanel.show(text, pos, forward, performance.now(), aiPanel.obstacle);
+      return;
+    }
     window.clearTimeout(captionTimer);
     aiCaption.textContent = text;
     aiCaption.classList.remove('hidden');

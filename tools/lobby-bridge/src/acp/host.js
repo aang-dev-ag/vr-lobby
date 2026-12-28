@@ -81,6 +81,8 @@ import { FsError, createWorkspaceFs } from './workspaceFs.js';
  * @property {(line: string) => void} [log]
  * @property {(agent: HostedAgent) => void} [onStatus]  At every change.
  * @property {(reply: Reply) => void} [onReply]
+ * @property {(past: PastLine[]) => void} [onPast]  Once an earlier session is open again: what was said in it before, oldest
+ *   first, the last `MAX_PAST_LINES` of it, as the agent told it while loading.
  * @property {(update: { kind: string, status?: string }) => void} [onUpdate]  For every `session/update` of a running turn:
  *   its `sessionUpdate`, and a tool call's status. An agent that edits files with its own tools gives no other sign.
  * @property {(path: string) => void} [onFileWritten]  After an `fs/write_text_file`: the file, below `cwd`.
@@ -104,6 +106,9 @@ const MAX_PROMPT_CHARS = 32_000;
 /** So many of the agent's sessions are offered to the player. */
 export const MAX_SESSIONS_LISTED = 9;
 const LIST_TIMEOUT_MS = 10_000;
+/** So many lines of an earlier session are kept when it is opened again. */
+export const MAX_PAST_LINES = 30;
+/** @typedef {{ from: 'player' | 'agent', text: string }} PastLine  Something said in a session before it was opened again. */
 /** @typedef {{ id: string, title: string, changed_ms: number }} SessionInfo  One of the agent's sessions; `changed_ms` is 0 when it did not say. */
 const STDERR_BYTES = 8 * 1024;
 /** JSON-RPC: ACP's "authentication required". */
@@ -674,12 +679,34 @@ export function createAcpHost(opts) {
 
   // --- What the agent sends without being asked.
 
+  /** What the agent tells of an earlier session while it opens it again. @type {PastLine[]} */
+  let past = [];
+  /** The last line is still being told: a tool call, or the other one speaking, ends it. */
+  let pastOpen = false;
+  /** @param {Record<string, unknown>} update  One the agent sent while loading. */
+  const remember = (update) => {
+    const from = update.sessionUpdate === 'user_message_chunk' ? 'player' : update.sessionUpdate === 'agent_message_chunk' ? 'agent' : null;
+    if (!from) {
+      if (update.sessionUpdate === 'tool_call') pastOpen = false;
+      return;
+    }
+    const content = isObject(update.content) ? update.content : {};
+    if (content.type !== 'text' || typeof content.text !== 'string') return;
+    const piece = cleanText(content.text, MAX_REPLY_CHARS);
+    const last = past.at(-1);
+    if (pastOpen && last && last.from === from) last.text = clip(last.text + piece, MAX_REPLY_CHARS);
+    else if (piece.trim()) past.push({ from, text: piece });
+    pastOpen = true;
+    if (past.length > MAX_PAST_LINES) past.shift();
+  };
+
   /** @param {unknown} params  Of a `session/update`. Anything may be in here. */
   const onUpdate = (params) => {
     const turn = active;
     if (!isObject(params) || params.sessionId !== sessionId || !isObject(params.update)) return;
     // Turn or no turn.
     if (modes.absorb(params.update)) modesChanged();
+    if (loading) return remember(params.update);
     if (!turn || turn.done || !turn.sent) return;
     alive();
     const update = params.update;
@@ -945,6 +972,8 @@ export function createAcpHost(opts) {
     // Forgotten until it has worked, so that a session the agent dies of is not tried at every start.
     opts.session?.save(null);
     loading = true;
+    past = [];
+    pastOpen = false;
     modes.clear();
     opening = true;
     sessionId = previous;
@@ -969,6 +998,7 @@ export function createAcpHost(opts) {
     loading = false;
     greeted = true;
     opts.session?.save(previous);
+    if (past.length) tell(opts.onPast, past.splice(0));
     log(`ACP host: ${name} goes on with its last session.`);
     return true;
   };
@@ -1167,15 +1197,16 @@ export function createAcpHost(opts) {
 
     /**
      * The agent's sessions in this workspace, newest first, at most `MAX_SESSIONS_LISTED`. Titles are the agent's words.
+     * @param {string} [dir]  Of another working directory than its own.
      * @returns {Promise<SessionInfo[] | null>}  Null when it cannot say: not running, or not an agent that lists them.
      */
-    async sessions() {
+    async sessions(dir = cwd) {
       const conn = connection;
       if (!conn || !canList || closing || failure || hasExited || conn.signal.aborted) return null;
       /** @type {NodeJS.Timeout | undefined} */
       let clock;
       try {
-        const answer = conn.agent.request(methods.agent.session.list, { cwd });
+        const answer = conn.agent.request(methods.agent.session.list, { cwd: dir });
         answer.catch(() => {});
         const late = new Promise((_, reject) => {
           clock = setTimeout(() => reject(new Error('no answer in time')), LIST_TIMEOUT_MS);

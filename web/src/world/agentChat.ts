@@ -49,6 +49,8 @@ export interface ChatMessage {
   host?: string;
   /** With the hosted agent: the key of the open conversation it is of (`AgentSessions.open`). */
   convo?: string;
+  /** Said before the conversation was opened: told again from the agent's record of it. */
+  past?: true;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
@@ -97,6 +99,7 @@ export function readChatMessage(raw: unknown): ChatMessage | null {
   const agent = readAgentRef(raw.agent);
   if (agent) message.agent = agent;
   if (typeof raw.convo === 'string' && CONVO_KEY.test(raw.convo)) message.convo = raw.convo;
+  if (raw.past === true) message.past = true;
   if (raw.from === 'player') {
     if (raw.spoken === true) message.spoken = true;
     if (raw.panel === true) message.panel = true;
@@ -264,6 +267,8 @@ export function chatLine(message: ChatMessage): ChatLine {
   }
   const { agent, taken_by: taker } = message;
   const who = agent ? `You → ${agent.name}` : 'You';
+  // What was said before is told as it was: who received it then is not known.
+  if (message.past) return { who: 'You', text: message.text, status: 'earlier', failed: false };
   const said = message.panel ? 'from your panel · ' : message.spoken ? 'spoken · ' : '';
   if (message.host) return { who: 'You → lobby', text: message.text, status: `${said}${message.host}`, failed: false };
   if (message.undelivered) {

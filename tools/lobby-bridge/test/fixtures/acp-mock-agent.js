@@ -88,6 +88,18 @@ const sessions = new Map();
 let serial = 0;
 /** What was said in each session that is kept. @type {Record<string, Array<{ prompt: string, answer: string }>>} */
 const kept = flags.sessions && existsSync(flags.sessions) ? JSON.parse(readFileSync(flags.sessions, 'utf8')) : {};
+/** The working directory of each kept session, in a file beside them. @type {Record<string, string>} */
+const homes = {};
+const homesFile = flags.sessions ? `${flags.sessions}.cwd.json` : '';
+const syncHomes = () => {
+  try {
+    Object.assign(homes, JSON.parse(readFileSync(homesFile, 'utf8')));
+  } catch {
+    // None yet.
+  }
+};
+/** @param {unknown} a @param {unknown} b */
+const sameDir = (a, b) => String(a).replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase() === String(b).replace(/[\\/]+$/, '').replace(/\\/g, '/').toLowerCase();
 /** Those this process has added to: another process may keep sessions in the same file, and its word counts for the others. */
 const mine = new Set();
 const sync = () => {
@@ -148,13 +160,18 @@ agent({ name: 'acp-mock-agent' })
     if (flags.auth) throw RequestError.authRequired();
     const sessionId = `mock-${flags.sessions ? `${process.pid}-` : ''}${++serial}`;
     sessions.set(sessionId, { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false, mode: modeIds[0] });
+    if (homesFile) {
+      syncHomes();
+      homes[sessionId] = String(params.cwd);
+      writeFileSync(homesFile, JSON.stringify(homes));
+    }
     return { sessionId, ...modeState(modeIds[0]) };
   })
   // Those it has kept, titled with their first prompt; a later one is newer.
   .onRequest(methods.agent.session.list, ({ params }) => ({
-    sessions: (sync(), Object.keys(kept)).map((sessionId, i) => ({
+    sessions: (sync(), syncHomes(), Object.keys(kept)).map((sessionId, i) => ({
       sessionId, cwd: String(params.cwd ?? ''), title: String(kept[sessionId][0]?.prompt ?? '').split('\n').at(-1), updatedAt: new Date(1_700_000_000_000 + i * 1000).toISOString(),
-    })),
+    })).filter(({ sessionId: id }) => params.cwd === undefined || homes[id] === undefined || sameDir(homes[id], params.cwd)),
   }))
   .onRequest(methods.agent.session.load, async ({ params, client }) => {
     const { sessionId } = params;

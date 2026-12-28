@@ -207,6 +207,8 @@ start it. The panel, its state and a pending change stay as they are; turn numbe
 
 On the panel, the title of the open conversation takes the place of the agent's name and is a button; it opens a list of at most 6 with *New conversation* and *Close*, drawn as the questions are and under them when one is up. Its buttons act only while the agent is `idle`.
 
+After a change of front the bridge also sends `agent_change` and a full `ui` of that conversation's panel: one started as a new conversation has a workspace folder, and so a panel, of its own (`conversations/<name>/` below the workspace), and `ui`, `ui_input`, `agent_change` and `change_action` are always about the panel of the one in front. The answer of a turn is sent as the op `say` with `convo` (its conversation's key) and `reply: true`; a page that knows them shows a notice in place of the words, which are in `chat`. A `say` of the agent's own (`lobby_say`, a panel's action) has `convo` without `reply`. Lines of `chat` with `past: true` were said before the conversation was opened and are told from the agent's record while it loads (at most 30).
+
 **Auto-approve.** While it is on, the bridge answers every permission request it would ask the player about with the agent's
 `allow_once` option, never `allow_always`; without such an option it asks as usual. `activity` is then `approved: <title>`.
 

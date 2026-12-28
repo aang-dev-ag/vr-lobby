@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, test } from 'node:test';
@@ -170,7 +170,7 @@ test('a request becomes a turn: pieces, the whole answer, a line in the conversa
   await until(() => page.frames.some((f) => f.op === 'say'), 'the caption');
   // The page leaves out the caption of an answer it shows already, so it has to know the answer first.
   assert.ok(page.frames.findIndex((f) => f.event === 'agent_reply' && f.done) < page.frames.findIndex((f) => f.op === 'say'));
-  assert.deepEqual(page.frames.filter((f) => f.op).map((f) => [f.op, f.args]), [['say', { text: 'hello from the agent', agent: ACP }]]);
+  assert.deepEqual(page.frames.filter((f) => f.op).map((f) => [f.op, f.args]), [['say', { text: 'hello from the agent', agent: ACP, convo: 'c1', reply: true }]]);
 
   // The first prompt is introduced, later ones are not; what the player pointed at goes along.
   const { text } = await page.turn('echo', { to: 'acp', pointing_at: 'red-ball' });
@@ -354,6 +354,50 @@ test('the player chooses the conversation: a new one, or an earlier one, from th
   assert.match(lobby()[2], /^There is no conversation 7\./);
 });
 
+test('a new conversation has a folder and a panel of its own; the page shows that of the one in front', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'acp-bridge-'));
+  temps.push(base);
+  const { bridge, dir } = await hosting({ flags: `--http --sessions "${join(base, 'sessions.json')}"` });
+  const page = await openPage(bridge);
+  await page.idle();
+  await page.turn(`write:ui/widgets/timer.json:${TIMER}`);
+  await until(() => page.last('ui').panel?.widgets.length === 1, 'the first panel');
+  await until(() => page.last('sessions')?.current, 'the first conversation in the list');
+  const first = page.last('sessions').current;
+
+  page.send({ event: 'session_open' });
+  await until(() => page.last('sessions').front === 'c2' && page.status() === 'idle', 'the new conversation');
+  // Nothing of the other one's panel, nor of what it changed.
+  assert.equal(page.last('ui').panel, null);
+  assert.equal(page.last('agent_change').change, null);
+  const folders = () => (existsSync(join(dir, 'conversations')) ? readdirSync(join(dir, 'conversations')) : []);
+  assert.equal(folders().length, 1);
+  const home = join(dir, 'conversations', folders()[0]);
+  assert.ok(existsSync(join(home, 'AGENTS.md')));
+  await page.turn(`write:ui/widgets/timer.json:${TIMER.replace('"title":"timer"', '"title":"second"')}`);
+  await until(() => page.last('ui').panel?.widgets[0]?.title === 'second', 'its own panel');
+  assert.ok(existsSync(join(home, 'ui', 'widgets', 'timer.json')));
+  await until(() => page.last('sessions').current && page.last('sessions').current !== first, 'the second in the list');
+  const second = page.last('sessions').current;
+
+  // Back and forth: each time the panel of the one in front, and its change to keep or undo.
+  page.send({ event: 'session_open', session: first });
+  await until(() => page.last('sessions').front === 'c1', 'the first again');
+  assert.equal(page.last('ui').panel.widgets[0].title, 'timer');
+  assert.equal(page.last('agent_change').change.label, 'Added the timer widget');
+  page.send({ event: 'change_action', action: 'undo' });
+  await until(() => page.last('ui').panel === null, 'the first panel undone');
+  page.send({ event: 'session_open', session: second });
+  await until(() => page.last('sessions').front === 'c2', 'the second again');
+  assert.equal(page.last('ui').panel.widgets[0].title, 'second');
+  // A new one that is left without a word leaves no folder behind.
+  page.send({ event: 'session_open' });
+  await until(() => page.last('sessions').front === 'c3' && page.status() === 'idle', 'a third');
+  assert.equal(folders().length, 2);
+  page.send({ event: 'session_open', key: 'c2' });
+  await until(() => folders().length === 1, 'the empty folder gone');
+});
+
 test('a widget the agent writes is on the panel while it still works; its button runs; Undo and Keep', async () => {
   const { bridge, dir } = await hosting();
   const page = await openPage(bridge);
@@ -512,7 +556,7 @@ for (const flags of ['--http', '']) {
     assert.ok(tools.includes('ui_check') && tools.includes('ui_screenshot') && tools.includes('world_spawn'));
     assert.ok(!tools.includes('lobby_set_name'));
     // One caption: it has spoken for itself, so its answer is in the conversation only.
-    assert.deepEqual(page.frames.filter((f) => f.op).map((f) => [f.op, f.args]), [['say', { text: 'working on it', agent: ACP }]]);
+    assert.deepEqual(page.frames.filter((f) => f.op).map((f) => [f.op, f.args]), [['say', { text: 'working on it', agent: ACP, convo: 'c1' }]]);
     assert.deepEqual(page.chat().filter((m) => m.from === 'agent').map((m) => m.agent), [ACP, ACP]);
     for (const f of page.of('agents')) assert.deepEqual(f.agents.map((/** @type {any} */ a) => a.id), ['acp']);
     assert.equal(page.last('agents').agents[0].client, 'acp-mock-agent');
@@ -812,7 +856,7 @@ test('a page may press Restart the moment it hears of a failure', async () => {
   assert.deepEqual(statuses(page).slice(-4), ['error', 'starting', 'starting', 'error']);
 });
 
-test('the conversation of the agent goes on after a restart of the bridge, and its past is not told again', async () => {
+test('the conversation of the agent goes on after a restart of the bridge, with what was said in it before as its first lines', async () => {
   const base = mkdtempSync(join(tmpdir(), 'acp-bridge-'));
   temps.push(base);
   const flags = `--http --sessions "${join(base, 'sessions.json')}"`;
@@ -830,10 +874,16 @@ test('the conversation of the agent goes on after a restart of the bridge, and i
   assert.equal((await again.turn('echo')).text, 'echo', 'no introduction');
   assert.ok(second.logs.some((l) => l.includes('goes on with its last session')));
   await until(() => again.frames.some((f) => f.op === 'say'), 'the caption');
-  // Its title, the agent's own, is among its conversations; what was said in it is not.
-  assert.ok(!JSON.stringify(again.frames.filter((f) => f.event !== 'sessions')).includes('old answer'));
+  // What was said before is in the conversation's lines, in the player's own words, and is not answered or shown again as an answer.
+  assert.ok(!JSON.stringify(again.frames.filter((f) => f.event === 'agent_reply' || f.op)).includes('old answer'));
   assert.equal(again.last('sessions').sessions[0].title, 'say:an old answer');
-  assert.deepEqual(again.chat().map((m) => m.text), ['echo', 'echo']);
+  const lines = again.chat(true);
+  assert.deepEqual(lines.slice(0, 2), [
+    { from: 'player', text: 'say:an old answer', taken_by: ACP, past: true, convo: 'c1' },
+    { from: 'agent', text: 'an old answer', agent: ACP, past: true, convo: 'c1' },
+  ]);
+  assert.deepEqual(lines.filter((m) => !m.past).map((m) => m.text), ['echo', 'echo']);
+  assert.equal(lines.filter((m) => m.past).length, 4);
 
   // An agent that dies of its last session gets one more start, with a fresh one, and the page sees no error.
   await second.bridge.close();

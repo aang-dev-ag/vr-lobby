@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { splitCommandLine } from './acp/argv.js';
@@ -30,7 +30,7 @@ import { createUiHost } from './ui/index.js';
  *
  * @typedef {HostedOptions & Omit<import('./acp/host.js').AcpHostOptions,
  *   'cwd' | 'uiDir' | 'readOnlyPaths' | 'mcpServers' | 'firstPrompt' | 'log' | 'onStatus' | 'onReply' | 'onUpdate' | 'onFileWritten' |
- *   'beforeTurn' | 'afterTurn' | 'knownAs' | 'counters' | 'session' | 'ownTools'>} AcpOptions  `command` and what else `createAcpHost` takes that is not the bridge's own business.
+ *   'beforeTurn' | 'afterTurn' | 'onPast' | 'knownAs' | 'counters' | 'session' | 'ownTools'>} AcpOptions  `command` and what else `createAcpHost` takes that is not the bridge's own business.
  */
 
 const SHIM = fileURLToPath(new URL('../bin/lobby-bridge-mcp-stdio.js', import.meta.url));
@@ -42,6 +42,10 @@ const RESTART_WINDOW_MS = 60_000;
 const MAX_WAITING = 20;
 /** So many conversations have an agent process of their own at once. One more takes the place of one that is idle. */
 export const MAX_OPEN = 4;
+/** Below the workspace: a folder for each conversation started as a new one, with a panel of its own in it. */
+export const CONVERSATIONS_DIR = 'conversations';
+/** So many of those folders, the newest, are looked into for conversations to go back to. */
+const MAX_FOLDERS = 12;
 const IMAGE_TYPES =['image/png', 'image/jpeg', 'image/webp'];
 /**
  * The bridge's own tools that the hosted agent uses without the player being asked: they change the room and the
@@ -54,6 +58,9 @@ export const UNASKED_ROOM_TOOLS = Object.freeze([
   'world_play_sound', 'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'rules_load', 'rules_unload', 'rules_list', 'ui_check',
   'ui_screenshot',
 ]);
+
+/** What the player said, without what the bridge put around it. @param {string} text */
+const ownWords = (text) => (text.startsWith(FIRST_PROMPT) ? text.slice(FIRST_PROMPT.length) : text).replace(/\n\n\(From the lobby: [^\n]*\)\s*$/, '');
 
 const FIRST_PROMPT = `You are hosted in a VR lobby: a small room two people share. You help one of them, your player. This directory is your workspace. Read its AGENTS.md before you do anything else; it says how to build your player a panel by writing files under ui/, and which rules hold. Edit nothing outside ui/. Before you write a widget, read the recipe in recipes/ that is nearest to it. After every edit call ui_check, then ui_screenshot, before you say that it is done.
 You change the room itself with the tools of the MCP server vr-lobby (world_*, rules_*, lobby_*). What your player types or says arrives as a prompt like this one, so do not call lobby_next_request. Your answer is shown to them in a headset: keep it to a sentence or two.
@@ -93,8 +100,6 @@ export function createHosted({ options, log, page, record, say, changed, disconn
   const remembered = createSessionStore({ dir, command: options.command, log });
   /** Why the workspace cannot be used. @type {HostedAgent['error']} */
   let failure;
-  /** Agents in the middle of a turn: what they change on the panel is one change, to keep or undo. */
-  let turns = 0;
   let slotCount = 0;
 
   /**
@@ -102,9 +107,12 @@ export function createHosted({ options, log, page, record, say, changed, disconn
    * talks to one of them, the one in `front`; the others go on working, and only their state is shown.
    * @typedef {object} Slot
    * @property {string} key
+   * @property {string} dir  Its folder: the workspace itself, or one of its own below `conversations/`.
+   * @property {ReturnType<typeof createUiHost>} ui  Its panel.
    * @property {boolean} isNew  It was opened as a new conversation.
    * @property {boolean} prompted  Something was asked in it since it was opened.
    * @property {boolean} gone  It was closed: nothing it says counts any more.
+   * @property {boolean} pastTold  What was said in it before it was opened is in the conversation's lines.
    * @property {boolean} spoke  The agent used `lobby_say` in this turn: its answer needs no caption of its own.
    * @property {number} usedAt
    * @property {import('./acp/host.js').Reply | null} lastReply  The whole of its last answer, for a player who comes back to it.
@@ -137,11 +145,12 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     say({ id: 'lobby', name: 'Lobby' }, { text: clip(text, MAX_SAY_CHARS) }).catch((err) => log(`The lobby's answer could not be shown: ${err instanceof Error ? err.message : String(err)}`));
   };
 
-  /** Makes the workspace and the panel ready. @returns {boolean} */
-  const openWorkspace = () => {
+  /** Makes a conversation's folder and its panel ready. @param {Slot} slot @returns {boolean} */
+  const openWorkspace = (slot) => {
+    const { dir } = slot;
     try {
       mkdirSync(dir, { recursive: true });
-      ui.start(); // Once is enough: the panel does not depend on the agent.
+      slot.ui.start(); // Once is enough: the panel does not depend on the agent.
       failure = undefined;
       return true;
     } catch (err) {
@@ -151,8 +160,13 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     }
   };
 
-  /** @param {string | null} opened  The session to go on with; null for a new one. @returns {Slot} */
-  function makeSlot(opened) {
+  /**
+   * @param {string | null} opened  The session to go on with; null for a new one.
+   * @param {string} where  Its folder: the agent's working directory, with its panel in `ui/`.
+   * @param {boolean} [made]  The folder was made for it just now.
+   * @returns {Slot}
+   */
+  function makeSlot(opened, where, made = false) {
     const key = `c${++slotCount}`;
     /** Tells this process's own MCP sessions from those of others. Another one for every process. */
     let nonce = '';
@@ -171,7 +185,22 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     let onlyWhenTold = false;
     /** The session the next process opens. */
     let wanted = opened;
-    let inTurn = false;
+    const ui = createUiHost({
+      dir: where,
+      log,
+      // Only the panel of the conversation the player is in is on the page.
+      onUi: (frame) => void (me === front && !me.gone && page.notify({ event: 'ui', ...frame })),
+      onChange: (change) => void (me === front && !me.gone && page.notify({ event: 'agent_change', change })),
+      // The runtime lets only the ops of the contract through, and the page checks the arguments.
+      invokeWorld: (op, args) => (op === 'say' ? say(agent, { ...args, convo: key }) : page.request(/** @type {any} */ (op), /** @type {any} */ (args))),
+      prompt(text) {
+        const sent = me.prompt(text);
+        // Only what was sent: a button pressed again and again while the agent works would fill the conversation.
+        if (sent.ok) record({ from: 'player', text, panel: true, agent: ref(), taken_by: ref(), convo: key });
+        return sent;
+      },
+      cancel: () => void host?.cancel(),
+    });
     /** @type {string | undefined} */
     let seen;
 
@@ -185,12 +214,15 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     /** @type {Slot} */
     const me = {
       key,
+      dir: where,
+      ui,
       /** It was opened as a new conversation. */
       isNew: opened === null,
       /** Something was asked in it since it was opened. */
       prompted: false,
       /** It was closed: nothing it says counts any more. */
       gone: false,
+      pastTold: false,
       /** The agent used `lobby_say` in this turn: its answer needs no caption of its own. */
       spoke: false,
       usedAt: performance.now(),
@@ -264,11 +296,11 @@ export function createHosted({ options, log, page, record, say, changed, disconn
             load: () => wanted,
             save(id) {
               wanted = id;
-              if (me === front && !me.gone) remembered.save(id);
+              if (me === front && !me.gone && where === dir) remembered.save(id);
             },
           },
-          cwd: dir,
-          uiDir: join(dir, 'ui'),
+          cwd: where,
+          uiDir: join(where, 'ui'),
           readOnlyPaths: ['AGENTS.md', 'recipes'],
           mcpServers: mcpServersFor({ port, bridgeBin: SHIM, query: `acp=${nonce}` }),
           ownTools: askRoomTools ? undefined : { server: MCP_SERVER_NAME, allow: UNASKED_ROOM_TOOLS },
@@ -279,21 +311,24 @@ export function createHosted({ options, log, page, record, say, changed, disconn
             tellStatus(me, now);
           },
           onReply: (reply) => onReply(me, reply),
+          onPast(past) {
+            // Once: a process that is started again opens the same session, and tells the same.
+            if (me.pastTold || me.gone) return;
+            me.pastTold = true;
+            for (const line of past) {
+              const text = clip((line.from === 'player' ? ownWords(line.text) : line.text).trim(), MAX_REQUEST_CHARS);
+              if (text) record(line.from === 'player' ? { from: 'player', text, taken_by: ref(), convo: key, past: true } : { from: 'agent', text, agent: ref(), convo: key, past: true });
+            }
+          },
           onFileWritten: () => ui.refresh(),
           onUpdate({ kind, status: state }) {
             if (kind === 'tool_call_update' && (state === 'completed' || state === 'failed')) ui.refresh();
           },
           beforeTurn() {
             me.spoke = false;
-            if (inTurn) return;
-            inTurn = true;
-            if (turns++ === 0) ui.beginTurn();
+            ui.beginTurn();
           },
-          afterTurn() {
-            if (!inTurn) return;
-            inTurn = false;
-            if (--turns === 0) void ui.endTurn();
-          },
+          afterTurn: () => void ui.endTurn(),
         });
         host = mine;
         mine.pageConnected(page.connected);
@@ -317,7 +352,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
           between = true; // From the first moment it is starting, not stopped.
           await me.tearDown();
           if (closed || me.gone) return false;
-          const usable = openWorkspace();
+          const usable = openWorkspace(me);
           if (!usable) host = null;
           between = false;
           if (!usable) return false;
@@ -371,11 +406,16 @@ export function createHosted({ options, log, page, record, say, changed, disconn
         if (at >= 0) slots.splice(at, 1);
         await host?.close();
         await launching;
-        if (inTurn) {
-          inTurn = false;
-          if (--turns === 0 && !closed) void ui.endTurn();
-        }
+        ui.close();
         disconnect(key);
+        // A folder made for a conversation in which nothing was ever said has nothing in it to keep.
+        if (made && !me.prompted) {
+          try {
+            rmSync(where, { recursive: true, force: true });
+          } catch {
+            // Still in use by something: it stays, empty of conversations.
+          }
+        }
       },
     };
     slots.push(me);
@@ -394,29 +434,12 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       // One that the player is not looking at does not come to the front by itself: a word, and its mark in the list.
       if (slot !== front && !slot.gone) {
         if (now.status === 'waiting-permission') note(`${titleOf(slot)} asks for permission. Switch to it to answer.`);
-        else if (was === 'working' && now.status === 'idle') note(`${titleOf(slot)} is done.`);
         else if (now.status === 'error' && was !== undefined) note(`${titleOf(slot)} has stopped with an error.`);
       }
       sendSessions();
     }
     if (slot.waiting.length) setImmediate(slot.drain); // Not from inside the host's own report of its status.
   };
-
-  const ui = createUiHost({
-    dir,
-    log,
-    onUi: (frame) => page.notify({ event: 'ui', ...frame }),
-    onChange: (change) => page.notify({ event: 'agent_change', change }),
-    // The runtime lets only the ops of the contract through, and the page checks the arguments.
-    invokeWorld: (op, args) => (op === 'say' ? say(agent, args) : page.request(/** @type {any} */ (op), /** @type {any} */ (args))),
-    prompt(text) {
-      const sent = front.prompt(text);
-      // Only what was sent: a button pressed again and again while the agent works would fill the conversation.
-      if (sent.ok) record({ from: 'player', text, panel: true, agent: ref(), taken_by: ref(), convo: front.key });
-      return sent;
-    },
-    cancel: () => void front.host?.cancel(),
-  });
 
   /** @param {Slot} slot @param {import('./acp/host.js').Reply} reply */
   const onReply = (slot, reply) => {
@@ -429,9 +452,10 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     const text = clip(reply.text.trim(), MAX_REQUEST_CHARS);
     if (!text) return;
     record({ from: 'agent', text, agent: ref(), convo: slot.key });
-    // Nobody wants to hear the rest of what they stopped, and an error is on the panel. One in the background says only that it is done.
-    if (slot !== front || slot.spoke || closed || !page.connected || reply.stop === 'cancelled' || reply.stop === 'error') return;
-    page.request('say', { text: clip(text, MAX_SAY_CHARS), agent: ref() }).catch((err) => log(`The answer could not be shown as a caption: ${err.message}`));
+    // Nobody wants to hear the rest of what they stopped, and an error is on the panel. The page makes a short notice of it
+    // where the player is not looking at this conversation; one from before `convo` shows the words as a caption.
+    if (slot.spoke || closed || !page.connected || reply.stop === 'cancelled' || reply.stop === 'error') return;
+    page.request('say', { text: clip(text, MAX_SAY_CHARS), agent: ref(), convo: slot.key, reply: true }).catch((err) => log(`The answer could not be shown as a caption: ${err.message}`));
   };
 
   /** The agent's own list, as it last gave it; null when it could not. @type {import('./acp/host.js').SessionInfo[] | null} */
@@ -487,12 +511,41 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     });
   };
 
+  /** Where each conversation the agent listed lives. @type {Map<string, string>} */
+  const whereOf = new Map();
+  /** What the agent last said is in a conversation's folder. @type {Map<string, import('./acp/host.js').SessionInfo[]>} */
+  const inFolder = new Map();
+  const conversations = join(dir, CONVERSATIONS_DIR);
+  /** The folders of conversations, newest first: their names begin with when they were made. */
+  const folders = () => {
+    try {
+      return readdirSync(conversations, { withFileTypes: true }).filter((e) => e.isDirectory() && /^[0-9a-z-]{1,40}$/.test(e.name)).map((e) => e.name).sort().reverse().slice(0, MAX_FOLDERS).map((name) => join(conversations, name));
+    } catch {
+      return []; // None was ever started.
+    }
+  };
+
   /** Asks the agent which conversations it has here, and tells the page. @returns {Promise<import('./protocol.js').SessionRow[]>} */
   const tellSessions = async () => {
     // While the one in front is started there is nothing to say: the list follows as soon as it is up.
     if (front.launching) return listed;
     const asked = front.host ?? slots.find((s) => s.host)?.host ?? null;
-    const sessions = asked ? await asked.sessions() : null;
+    let sessions = asked ? await asked.sessions(dir) : null;
+    if (asked && sessions) {
+      for (const s of sessions) whereOf.set(s.id, dir);
+      // Those that were started as new ones each have a folder. One that is open may have changed; the others are as they were.
+      for (const folder of folders()) {
+        let theirs = slots.some((s) => s.dir === folder) ? undefined : inFolder.get(folder);
+        if (!theirs) {
+          theirs = (await asked.sessions(folder)) ?? [];
+          inFolder.set(folder, theirs);
+        }
+        for (const s of theirs) whereOf.set(s.id, folder);
+        sessions.push(...theirs);
+      }
+      const seen = new Set();
+      sessions = sessions.filter((s) => !seen.has(s.id) && seen.add(s.id)).sort((a, b) => b.changed_ms - a.changed_ms).slice(0, MAX_SESSIONS_LISTED);
+    }
     if (closed) return listed;
     // One that is being started again cannot say; what the others had said still holds.
     if (sessions === null && slots.some((s) => s.host && s.host !== asked)) return listed;
@@ -514,9 +567,14 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     spoken = [];
     // A new one in which nothing was asked is not kept: there is nothing in it to come back to.
     if (before.isNew && !before.prompted && before.waiting.length === 0) void before.close();
-    remembered.save(slot.isNew && !slot.prompted ? null : slot.id());
+    // At its next start the bridge goes on with the last conversation of the workspace itself.
+    if (slot.dir === dir) remembered.save(slot.isNew && !slot.prompted ? null : slot.id());
     page.notify({ event: 'agent', agent: slot.status() });
     page.notify({ event: 'agent_reply', turn: slot.lastReply?.turn ?? 0, text: slot.lastReply?.text ?? '', done: true });
+    // Each has a panel of its own: the page shows that of the one in front.
+    const { ui: frame, change } = slot.ui.snapshotForPage();
+    page.notify({ event: 'agent_change', change });
+    page.notify({ event: 'ui', ...frame });
     changed();
     sendSessions();
   };
@@ -544,13 +602,15 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       void idle.close();
     }
     log(id === null ? `${agent.name} starts a new conversation.` : `${agent.name} opens another conversation.`);
-    const slot = makeSlot(id);
+    // A new one gets a folder, and with it a panel, of its own; an earlier one goes on where it lives.
+    const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+    const slot = id === null ? makeSlot(null, join(conversations, `${stamp}-${randomBytes(3).toString('hex')}`), true) : makeSlot(id, whereOf.get(id) ?? dir);
     const starting = slot.launch();
     bring(slot);
     return starting;
   };
 
-  front = makeSlot(remembered.load());
+  front = makeSlot(remembered.load(), dir);
 
   return {
     agent,
@@ -665,7 +725,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     /** A page has connected: tells it everything. */
     greet() {
       for (const slot of slots) slot.host?.pageConnected(true);
-      const { ui: frame, change } = ui.snapshotForPage();
+      const { ui: frame, change } = front.ui.snapshotForPage();
       page.notify({ event: 'agent', agent: front.status() });
       page.notify({ event: 'agent_change', change });
       page.notify({ event: 'ui', ...frame });
@@ -681,6 +741,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     receive(msg) {
       const slot = front;
       const host = slot.host;
+      const { ui } = slot;
       if (msg.event === 'ui_input') {
         const input = readUiInput(msg);
         if (!input) return;
@@ -729,12 +790,20 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       }
     },
 
-    /** For the MCP tools. */
-    panel: {
+    /**
+     * For the MCP tools of one of the agent's processes (`owner`): the panel of its own conversation.
+     * @param {string | null} [key]
+     */
+    panelOf(key) {
+      const slot = slots.find((s) => s.key === key);
+      if (!slot) return undefined;
+      const { ui } = slot;
+      return {
       check: () => ui.check(),
       /** @param {number} width */
       async screenshot(width) {
         if (!page.connected) throw new PageError('unavailable', 'No lobby page is connected, so nobody sees the panel now. Tell the player that you could not look at it.');
+        if (slot !== front) throw new PageError('unavailable', 'Your player is in another conversation now, so your panel is not on their screen and cannot be pictured. ui_check still tells you whether it is valid. Say that you could not look at it.');
         const now = Date.now();
         if (now - shotAt < SCREENSHOT_INTERVAL_MS) throw new PageError('limit', 'At most 2 pictures of the panel a second. Wait a moment.');
         shotAt = now;
@@ -750,13 +819,13 @@ export function createHosted({ options, log, page, record, say, changed, disconn
           `${check.ok ? 'No errors.' : `${check.errors.length} error(s): call ui_check.`} State: ${clip(JSON.stringify(state), MAX_STATE_CHARS)}`;
         return { shot, summary };
       },
+      };
     },
 
     /** Stops every turn and process of the agent, then the panel. Resolves once the processes are gone. */
     async close() {
       closed = true;
       await Promise.all([...slots].map((slot) => slot.close()));
-      ui.close();
     },
   };
 }
