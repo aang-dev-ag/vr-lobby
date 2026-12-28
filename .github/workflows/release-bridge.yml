@@ -26,16 +26,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: x86_64-pc-windows-msvc, os: windows-latest }
-          - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
-          - { target: aarch64-apple-darwin, os: macos-15 }
-          - { target: x86_64-apple-darwin, os: macos-15 }
+          # Cross-built on Linux with cargo-xwin, which fetches Microsoft's CRT and Windows SDK.
+          - { target: x86_64-pc-windows-msvc, os: ubuntu-24.04, build: xwin build }
+          # A Mac: the menu bar links Apple's frameworks, whose SDK is for Apple hardware only.
+          - { target: aarch64-apple-darwin, os: macos-15, build: build }
           # The older Ubuntu, so that the programs run with an older glibc too.
-          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
-          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, build: build }
     runs-on: ${{ matrix.os }}
     env:
       TARGET: ${{ matrix.target }}
+      BUILD: ${{ matrix.build }}
       # aws-lc-sys builds its Windows assembly without NASM being installed.
       AWS_LC_SYS_PREBUILT_NASM: "1"
       VR_LOBBY_RELEASE_PUBKEY: ${{ vars.VR_LOBBY_RELEASE_PUBKEY }}
@@ -62,13 +62,27 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Install cargo-xwin
+        if: matrix.build == 'xwin build'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang lld llvm
+          rustup component add llvm-tools
+          # Pinned by checksum: what it builds goes into a signed release.
+          name=cargo-xwin-v0.25.0.x86_64-unknown-linux-musl.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$name" \
+            "https://github.com/rust-cross/cargo-xwin/releases/download/v0.25.0/$name"
+          echo "0f09f9df77889309550cf868f38172b3adc103f6509078c1130c145fc3016a85  $RUNNER_TEMP/$name" | sha256sum -c -
+          tar -C "$HOME/.cargo/bin" -xzf "$RUNNER_TEMP/$name"
+
       - name: Build the bridge
         working-directory: bridge
-        run: cargo build --release --locked --target "$TARGET" -p vr-lobby-bridge --bins
+        run: cargo $BUILD --release --locked --target "$TARGET" -p vr-lobby-bridge --bins
 
       - name: Build the Moonlight sidecar (GPL-3.0, a program of its own)
         working-directory: sidecars/moonlight
-        run: cargo build --release --locked --target "$TARGET"
+        run: cargo $BUILD --release --locked --target "$TARGET"
 
       - name: Package
         run: |
@@ -90,11 +104,16 @@ jobs:
           cat sidecars/moonlight/LICENSE sidecars/moonlight/COPYING > "$stage/LICENSE.moonlight"
           names+=("vr-lobby-moonlight$exe" LICENSE.moonlight)
 
-          said="$("$stage/vr-lobby-bridge$exe" --version || true)"
-          # An Intel program on an Apple Silicon runner starts only with Rosetta.
-          if [[ "$TARGET" != x86_64-apple-darwin && "$said" != *" $VR_LOBBY_BRIDGE_VERSION" ]]; then
-            echo "the program says \"$said\", not $VR_LOBBY_BRIDGE_VERSION" >&2
-            exit 1
+          if [[ "$TARGET" == *windows* ]]; then
+            # Built on Linux, so it cannot be asked: the version has to be inside it.
+            grep -qaF "$VR_LOBBY_BRIDGE_VERSION" "$stage/vr-lobby-bridge$exe" ||
+              { echo "the program does not carry $VR_LOBBY_BRIDGE_VERSION" >&2; exit 1; }
+          else
+            said="$("$stage/vr-lobby-bridge$exe" --version || true)"
+            if [[ "$said" != *" $VR_LOBBY_BRIDGE_VERSION" ]]; then
+              echo "the program says \"$said\", not $VR_LOBBY_BRIDGE_VERSION" >&2
+              exit 1
+            fi
           fi
 
           mkdir -p dist

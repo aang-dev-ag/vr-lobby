@@ -513,12 +513,11 @@ Both the local VR Node (`ws://127.0.0.1:47810/v1/listen`) and remote Endpoint (`
 
 | Target Triple | Runner | Archive | Bundled Binaries |
 |---|---|---|---|
-| `x86_64-pc-windows-msvc` | `windows-latest` | `.zip` | `vr-lobby-bridge.exe`, `vr-lobby-bridge-tray.exe`, `vr-lobby-moonlight.exe` *(GPL-3.0, separate `LICENSE.moonlight`)* |
-| `aarch64-pc-windows-msvc` | `windows-11-arm` (or cross) | `.zip` | same |
-| `aarch64-apple-darwin` | `macos-14` | `.tar.gz` | `vr-lobby-bridge`, `vr-lobby-moonlight` |
-| `x86_64-apple-darwin` | `macos-15-intel` (or cross) | `.tar.gz` | same |
-| `x86_64-unknown-linux-gnu` | `ubuntu-24.04` | `.tar.gz` | same (`glibc <= 2.39`, zero `libssl`) |
-| `aarch64-unknown-linux-gnu` | `ubuntu-24.04-arm` | `.tar.gz` | same (**Steam Frame**, `glibc <= 2.39`) |
+| `x86_64-pc-windows-msvc` | `ubuntu-24.04` (cross, `cargo-xwin`) | `.zip` | `vr-lobby-bridge.exe`, `vr-lobby-bridge-tray.exe`, `vr-lobby-moonlight.exe` *(GPL-3.0, separate `LICENSE.moonlight`)* |
+| `aarch64-apple-darwin` | `macos-15` | `.tar.gz` | `vr-lobby-bridge`, `vr-lobby-moonlight` |
+| `aarch64-unknown-linux-gnu` | `ubuntu-22.04-arm` | `.tar.gz` | same (**Steam Frame**, `glibc <= 2.39`, zero `libssl`) |
+
+No Windows on ARM, Intel Mac or x86-64 Linux builds: nothing of ours runs on them (2026-12-28).
 
 Artifacts: per-target archive, `SHA256SUMS`, and Ed25519 `SHA256SUMS.sig` (`secrets.VR_LOBBY_RELEASE_SIGNING_KEY`).
 
