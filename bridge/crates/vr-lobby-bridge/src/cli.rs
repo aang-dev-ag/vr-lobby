@@ -290,6 +290,27 @@ pub enum SecretCommand {
     New { name: String },
 }
 
+/// Starts a program that outlives this one. None of this command's pipes may stay open with it,
+/// or whoever reads them waits until that program ends.
+#[cfg(windows)]
+fn start_to_stay(command: &mut std::process::Command) -> Result<()> {
+    use std::process::Stdio;
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: the handle is this process's own, or one the call refuses.
+        unsafe { SetHandleInformation(GetStdHandle(which), HANDLE_FLAG_INHERIT, 0) };
+    }
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
+}
+
 /// `service` on Windows, where the tray started at login is what keeps the bridge running.
 #[cfg(windows)]
 fn windows_service(paths: &Paths, command: ServiceCommand) -> Result<String> {
@@ -299,10 +320,11 @@ fn windows_service(paths: &Paths, command: ServiceCommand) -> Result<String> {
             let role = Config::load(paths)?.role;
             autostart::enable(paths, Some(role))?;
             if !running {
-                std::process::Command::new(autostart::installed_tray()?)
-                    .arg("--config-dir")
-                    .arg(std::path::absolute(&paths.dir)?)
-                    .spawn()?;
+                start_to_stay(
+                    std::process::Command::new(autostart::installed_tray()?)
+                        .arg("--config-dir")
+                        .arg(std::path::absolute(&paths.dir)?),
+                )?;
             }
             "installed: the tray runs, and starts when you log in".into()
         }
