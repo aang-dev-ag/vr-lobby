@@ -50,6 +50,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-21` | `Contingent` | Agent-managed Tailscale IaC backbone (personal accounts, shared machines/services, ACL grants) | `Idea` | External private infra repo, `IDEA-20`, `IDEA-19`, `IDEA-02`, `IDEA-01` | Private infra repo (TBD); pairs with `IDEA-20` |
 | `IDEA-22` | `TBD` | Standard, agent-friendly framework for spawned VR objects & windows (composable primitives, 2D content surfaces) | `Idea` | `web/`, `frame/`, `protocol/`, `tools/lobby-bridge/` / `bridge/` | [agent-ui.md](../protocol/agent-ui.md), [thesysdev/openui](https://github.com/thesysdev/openui) |
 | `IDEA-23` | `TBD` | See a private, shared ideas repo inside the lobby (agent-edited, no screen share) | `Idea` | `tools/lobby-bridge/` / `bridge/`, `web/`, `protocol/` | [lobby-bridge README](../tools/lobby-bridge/README.md), [chatWindow.ts](../web/src/world/chatWindow.ts) |
+| `IDEA-24` | `TBD` | Puppets / NPCs as small robots: own neural network for movement, LLM for high-level actions | `Idea` | `web/`, `protocol/world.md`, `tools/lobby-bridge/` / `bridge/`, `IDEA-03` | [WORLD-PHYSICS.md](WORLD-PHYSICS.md), [AGENT-WORLD.md](AGENT-WORLD.md) |
 
 ---
 
@@ -595,6 +596,28 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   2. Can each player run a bridge wherever they actually use the lobby? If not, showing one player's window to the other is the fallback.
   3. If a board is worth building: one player's window shown to both (shared scroll, possibly pointing at an item), or each their own copy?
   4. Which window primitive should it use (`IDEA-22`, `IDEA-10`)?
+
+---
+
+### `IDEA-24` — Puppets / NPCs as Small Robots with Their Own Neural Networks, Directed by LLMs
+
+- **Priority:** `TBD`
+- **Status:** `Idea`
+- **Scope:** `web/`, `protocol/world.md`, `tools/lobby-bridge/` / `bridge/`, `IDEA-03`
+- **Proposed Goal:** Puppets or NPCs in the room that behave like small robots: each has its own neural network that moves its body, and an LLM chooses its high-level actions ("go to the table", "wave", "pick up the ball").
+- **Current State & Links:**
+  - Agents can already build in the room and run scripts there ([AGENT-WORLD.md](AGENT-WORLD.md), [guide](AGENT-WORLD-GUIDE.md)).
+  - A script moves only `kinematic` bodies and things without a body ([WORLD-PHYSICS.md](WORLD-PHYSICS.md)). We found no joints or motors in the world model, so a physically simulated, self-balancing puppet would need engine and protocol work. Rapier, one of our engines, has joints of its own.
+- **Research Notes & Constraints** *(quick look, 2026-12-28; search results only, nothing tried, licenses not checked)*:
+  - **The split is well established:** an LLM plans slowly and a small trained policy acts every few frames. [UniHSI](https://github.com/OpenRobotLab/UniHSI) (LLM planner over one physics-based humanoid controller) and [CLoSD](https://arxiv.org/html/2410.03441v1) (a diffusion planner, not an LLM, steering an RL physics controller from text) are close examples.
+  - **Small policies can run in the browser:** [mjswan](https://pypi.org/project/mjswan/) and [muwanx](https://pypi.org/project/muwanx/) run MuJoCo (WebAssembly) with ONNX policy inference and three.js. They use a different physics engine from ours, and a policy trained under one simulator may behave differently in another.
+  - **The hard part is training the body,** not the LLM link: each body shape generally needs its own trained policy (offline, on a GPU), unless a general one is used.
+  - **One side should run each brain,** as with rule sets today, and the other sees poses. The LLM is too slow for frame-by-frame control.
+  - **Frame budget:** inference and extra bodies must fit beside rendering on the headset.
+- **Probes & Planning Questions:**
+  1. What is the network for: balance and walking in real physics, or also choosing small behaviors? And how does it connect to other work on puppets?
+  2. Cheapest first step, no network: a `kinematic` puppet with a few scripted actions (walk to, look at, wave) that the agent calls. Is that already fun?
+  3. If it is, spike one jointed puppet in Rapier with a tiny policy (standing, then walking): is it stable at our step rate, and what does it cost per puppet on the headset?
 
 ---
 
