@@ -44,6 +44,9 @@ the code unless it says otherwise.
 - **The headless test browser draws about 13 frames a second** (measured 2026-12-28). What the page does per frame
   (catching) works there; what a script does per tick gets a third of its chances, so a script that misses there may
   be fine on a real machine. Step the clock (`page.clock`) for anything that has to be exact.
+- **A built-in skill is tested from `web/`** (`examples.test.ts` runs `tools/lobby-bridge/skills/*.js` in the script
+  sandbox with a made-up puppet), and its two header lines (`// about:`, `// vars:`) are read by `skills.js` and by
+  that test. Run `pnpm test` in `web/` after touching one.
 - **Speeds of things exist only in `senses.ts`**: entities carry none, in the store or in a script's copy. Senses keep
   them for 3 s after a question (`SENSE_TRACK_MS`), so the first answer waits two frames.
 - **Example 9's script is in three places** that a test compares: the `.json`, its quote in the guide, and the `js`

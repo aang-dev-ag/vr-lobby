@@ -1,4 +1,6 @@
 import * as z from 'zod';
+import { PageError } from './pageLink.js';
+import { MAX_ABOUT_CHARS, MAX_SKILL_CHARS, SKILL_NAME } from './skills.js';
 
 /**
  * The MCP tools for rule sets. Their descriptions are the whole reference an agent is sure to see,
@@ -78,8 +80,10 @@ Returns {name, kind, state, vars, log}, and for a shared script {shared, friend_
  * @param {object} deps
  * @param {import('./pageLink.js').PageLink} deps.page
  * @param {(run: () => Promise<unknown>) => Promise<any>} deps.reply  Turns the page's refusals into tool errors.
+ * @param {import('./skills.js').Skills} deps.skills  The scripts kept by name.
  */
-export function registerRulesTools(server, { page, reply }) {
+export function registerRulesTools(server, { page, reply, skills }) {
+  const skillName = z.string().regex(SKILL_NAME);
   server.registerTool(
     'rules_load',
     {
@@ -88,7 +92,8 @@ export function registerRulesTools(server, { page, reply }) {
       inputSchema: z.strictObject({
         name: setName.describe('Your name for the set: lower-case letters, digits, - and _.'),
         rules: z.array(rule).min(1).max(64).optional().describe('A table of rules. Leave out if you give a script.'),
-        script: z.string().max(65_536).optional().describe('JavaScript. Leave out if you give rules.'),
+        script: z.string().max(65_536).optional().describe('JavaScript. Leave out if you give rules or a skill.'),
+        skill: skillName.optional().describe('The name of a skill from skill_list, in place of a script: its script is loaded, with its variables where you give none.'),
         vars: z
           .record(z.string(), scalar)
           .optional()
@@ -108,7 +113,63 @@ export function registerRulesTools(server, { page, reply }) {
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    (args) => reply(() => page.request('rules_load', args)),
+    (args) =>
+      reply(async () => {
+        const { skill, ...rest } = args;
+        if (skill === undefined) return page.request('rules_load', rest);
+        if (rest.rules !== undefined || rest.script !== undefined) throw new PageError('invalid', 'give a skill, a script or rules, not several');
+        const { script, vars } = skills.get(skill);
+        return page.request('rules_load', { ...rest, script, vars: { ...vars, ...rest.vars } });
+      }),
+  );
+
+  server.registerTool(
+    'skill_list',
+    {
+      title: 'The skills kept by name',
+      description:
+        'Skills are rule scripts kept by name on the player\'s computer, so that you load one instead of writing it again: ' +
+        'rules_load {"name":"tail","skill":"follow","vars":{"puppet":"p1"}}. Look here before you write a script that moves a ' +
+        'puppet: there may be one already. Returns { skills }, each with name, about (what it does and what its variables ' +
+        'mean), vars (the variables it takes and their defaults) and built_in. With "name": that one, with its script, to ' +
+        'read it or to improve it and save it again.',
+      inputSchema: z.strictObject({ name: skillName.optional().describe('Only this one, with its script.') }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    (args) => reply(async () => (args.name === undefined ? { skills: skills.list() } : { skill: skills.get(args.name) })),
+  );
+
+  server.registerTool(
+    'skill_save',
+    {
+      title: 'Keep a script as a skill',
+      description:
+        'Keeps a script under a name, for you and for every other agent of this player, also after a restart. Save one ' +
+        'once it has worked in the room and is worth using again, and write it so that it takes what differs from time to ' +
+        'time (which puppet, which tag, how fast) from world.vars. A skill of that name is replaced; one that comes with ' +
+        'the bridge is left as it is and yours is used instead. Returns { name, about, vars, built_in }.',
+      inputSchema: z.strictObject({
+        name: skillName.describe('Lower-case letters, digits, - and _.'),
+        about: z.string().min(1).max(MAX_ABOUT_CHARS).describe('One line: what it does, and what each variable means. This is all another agent reads before it loads it.'),
+        script: z.string().min(1).max(MAX_SKILL_CHARS).describe('The script, as for rules_load.'),
+        vars: z.record(z.string(), scalar).optional().describe('The variables it takes, with their defaults, such as {"puppet":"","speed":1.5}.'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    (args) => reply(async () => skills.save(args)),
+  );
+
+  server.registerTool(
+    'skill_remove',
+    {
+      title: 'Forget a skill',
+      description:
+        'Deletes a saved skill. Rule sets that were loaded from it run on. One that comes with the bridge cannot be removed; ' +
+        'if yours had taken its place, the built-in one is used again. Returns { removed, built_in_again }.',
+      inputSchema: z.strictObject({ name: skillName }),
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    },
+    (args) => reply(async () => skills.remove(args.name)),
   );
 
   server.registerTool(

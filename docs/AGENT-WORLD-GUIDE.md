@@ -390,6 +390,9 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `rules_load` | `rules_load` | `{"name":"game","rules":[…]}` or `{"name":"game","script":"…"}`: [rules](#rules-that-run-in-the-room) |
 | `rules_unload` | `rules_unload` | `{"name":"game"}` |
 | `rules_list` | `rules_list` | `{}` |
+| `skill_list` | none | `{}`, or `{"name":"follow"}` for that one with its script: [skills](#skills-scripts-kept-by-name) |
+| `skill_save` | none | `{"name":"circle","about":"A puppet walks in a circle. vars: puppet, radius.","script":"…","vars":{"puppet":"","radius":1}}` |
+| `skill_remove` | none | `{"name":"circle"}` |
 
 Over HTTP the arguments of two ops are wrapped: `spawn` takes `{"spec": …}` and `set_physics` takes
 `{"physics": …}`. All fields and their ranges: [protocol/world.md](../protocol/world.md#entity).
@@ -681,6 +684,29 @@ game from the menu unloads the set and removes them. `assets` are the hashes its
 the game and put back before it starts. There is room for 6 games with titles of up to 28 characters and 3 million
 characters of storage together; saving under a name again replaces that game. `rules_list` gives them as `saved` (name,
 title, running), and `rules_unload` with `"forget": true` deletes one, loaded or not. Do either only when the player asks.
+
+#### Skills: scripts kept by name
+
+A script that proved itself is worth keeping, so that the next agent, or the same one tomorrow, loads it instead of
+writing it again. `skill_save` keeps a script under a name with one line that says what it does and which variables
+it takes; `skill_list` shows what there is; and `rules_load` starts one with `"skill"` in place of `"script"`:
+
+```
+rules_load {"name":"tail","skill":"follow","vars":{"puppet":"p1","distance":1}}
+```
+
+The skill's own variables are its defaults, and those you give go over them. Write a skill so that everything that
+differs from one use to the next (which puppet, which tag, how fast) comes from `world.vars`. Two come with the bridge:
+
+| Skill | What it does | Variables |
+|---|---|---|
+| `follow` | A puppet follows a player, stops a little way off and looks at them | `puppet`, `player` (`mine` or `friend`), `distance`, `speed` |
+| `keeper` | A puppet guards the line across where it stands: it steps sideways to where a thing will pass and catches it. `saves` counts | `puppet`, `tag`, `width`, `speed` |
+
+Skills are files on the player's computer (`skills/` in the bridge's config directory, one `.js` each), shared by all
+the player's agents and kept through restarts; a player can read and edit them. A saved skill with the name of a
+built-in one is used in its place. A skill is not a [saved game](#rules-that-run-in-the-room): that is a button on the player's wrist
+menu, kept in the browser; a skill is for agents, and nothing runs until one loads it.
 
 **Limits per set:** 200 calls a second; more are dropped and logged. Rules that trigger each other through `emit` stop after
 8 rounds in a frame. There can be 8 sets; one that is no longer running makes room for a new one.

@@ -24,6 +24,15 @@ const examples = import.meta.glob<{ title: string; steps: Step[] }>('../../../to
   import: 'default',
 });
 
+/** The skills that come with the bridge: scripts under a header of comment lines (tools/lobby-bridge/src/skills.js). */
+const skills = import.meta.glob<string>('../../../tools/lobby-bridge/skills/*.js', { eager: true, import: 'default', query: '?raw' });
+const skill = (name: string): { script: string; vars: Record<string, string | number | boolean> } => {
+  const text = skills[`../../../tools/lobby-bridge/skills/${name}.js`];
+  const [about, vars, ...script] = text.split('\n');
+  expect(about).toMatch(/^\/\/ about: \S/);
+  return { script: script.join('\n'), vars: JSON.parse(vars.replace(/^\/\/ vars: /, '')) };
+};
+
 /** The files `asset_put` steps name, as `data:` addresses. */
 const files = import.meta.glob<string>('../../../tools/lobby-bridge/examples/assets/*.{glb,png,wav}', {
   eager: true,
@@ -262,6 +271,82 @@ describe('the examples with rule sets', () => {
     await move('oxo-o3', at(1, 2), 'p1');
     expect(store.get('oxo-o1')!.pos).toEqual(home);
     expect(sign()).toBe('X to move');
+    host.dispose();
+  });
+
+  /** Runs a skill with a puppet that perceives what the test says, and notes what the script has it do. */
+  async function withSkill(name: string, vars: Record<string, string | number | boolean>, sense: () => object) {
+    const did: Array<[string, Record<string, unknown>]> = [];
+    const store = makeStore();
+    let now = 0;
+    const host = createRulesHost({
+      store,
+      drive: () => true,
+      players: () => null,
+      say: () => undefined,
+      createSandbox: createInlineSandbox,
+      peerReady: () => false,
+      now: () => now,
+      puppet: (op, args) => (op === 'puppet_sense' ? Promise.resolve(sense()) : (did.push([op, args]), true)),
+    });
+    const { script, vars: defaults } = skill(name);
+    const loading = host.load({ name, script, vars: { ...defaults, ...vars } });
+    const frames = async (count: number): Promise<void> => {
+      for (let i = 0; i < count; i++) {
+        host.update((now += FRAME_MS));
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    };
+    return { store, host, did, frames, loading };
+  }
+
+  it('the skill "follow" goes after a player, stops short of them and turns to them', async () => {
+    let player = { player: 'mine', pos: [3, 1.6, 0], dist: 3, bearing: 0 };
+    const { host, did, frames, loading } = await withSkill('follow', { puppet: 'p1' }, () => ({ pos: [0, 1.4, 0], facing: [1, 0], things: [], players: [player], puppets: [] }));
+    await loading;
+    await frames(6);
+    // 1.2 m short of the player, at its own height.
+    expect(did.at(-1)).toMatchObject(['puppet_move', { id: 'p1', speed: 1.5 }]);
+    expect((did.at(-1)![1].pos as number[]).map((n) => Math.round(n * 100) / 100)).toEqual([1.8, 1.4, 0]);
+    did.length = 0;
+    player = { player: 'mine', pos: [1.1, 1.6, 0.4], dist: 1.2, bearing: 40 };
+    await frames(6);
+    expect(did.every(([op]) => op === 'puppet_look')).toBe(true);
+    expect(did.at(-1)).toEqual(['puppet_look', { id: 'p1', at: [1.1, 1.6, 0.4] }]);
+    // Facing them, and near: it stands still.
+    did.length = 0;
+    player = { ...player, bearing: 3 };
+    await frames(6);
+    expect(did).toEqual([]);
+    expect(host.list()[0]).toMatchObject({ state: 'running', log: [] });
+    host.dispose();
+    // Without a puppet it says what it needs.
+    const none = await withSkill('follow', {}, () => ({}));
+    await expect(none.loading).rejects.toThrow(/vars\.puppet/);
+    none.host.dispose();
+  });
+
+  it('the skill "keeper" steps along its line to where a thing will pass, and counts what it catches', async () => {
+    let things: object[] = [];
+    // It faces +Z: its right is -X.
+    const { store, host, did, frames, loading } = await withSkill('keeper', { puppet: 'k', width: 1 }, () => ({ pos: [0, 1.4, 0.5], facing: [0, 1], things, players: [], puppets: [] }));
+    await loading;
+    expect(did).toEqual([['puppet_catch', { id: 'k', order: { tag: 'ball' } }]]);
+    await frames(4);
+    expect(did).toHaveLength(1);
+    things = [{ id: 'ball', nearest: { at: [0.6, 1.2, 0.9], in_s: 0.4 } }];
+    await frames(4);
+    // To the side of where the ball will pass, not towards it.
+    expect(did.at(-1)![0]).toBe('puppet_move');
+    expect((did.at(-1)![1].pos as number[]).map((n) => Math.round(n * 100) / 100)).toEqual([0.6, 1.4, 0.5]);
+    things = [{ id: 'ball', nearest: { at: [-4, 1.2, 0.5], in_s: 0.4 } }];
+    await frames(4);
+    // No further than it may go.
+    expect((did.at(-1)![1].pos as number[]).map((n) => Math.round(n * 100) / 100)).toEqual([-1, 1.4, 0.5]);
+    store.emit({ name: 'grab', id: 'ball', peer_id: 0, data: { puppet: 'k', caught: true } });
+    store.emit({ name: 'grab', id: 'ball', peer_id: 0, data: { puppet: 'other', caught: true } });
+    await frames(3);
+    expect(host.list()[0]).toMatchObject({ state: 'running', vars: { saves: 1 }, log: [] });
     host.dispose();
   });
 

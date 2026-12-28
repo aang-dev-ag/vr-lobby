@@ -40,7 +40,8 @@ body and that the game says when. It won in three moves of its own, each 6 to 8 
 calls in all and none refused; the other side was a fixed order of moves, so this shows that the prompt is enough to
 move from, not how well it plays. Senses (step 4): a script that only asks `world.puppet.sense` each tick moved a
 keeper along a line to where a thrown box would pass, twice out of two clean throws, in a test browser that drew 13
-frames a second; the box was then caught once. A wake for a
+frames a second; the box was then caught once. Skills: the built-in `follow`, loaded by name through the real
+bridge, brought a puppet from 3.5 m away to 1.00 m from the player's head and facing it. A wake for a
 conversation of the hosted agent that is not in front is covered by the bridge's tests with its mock agent. **Not** checked:
 how a friend's puppets look (their colour and their hands rest on unit tests of what is sent), in a headset, the `body` button of a window in VR, pointing
 at a body while talking, two players (what the friend sees rests on unit tests alone), a hosted (ACP) agent with
@@ -200,6 +201,14 @@ it comes nearest. A script could work most of this out from positions; it could 
 copy of an entity does not have, and it should not have to. The page keeps speeds only for three seconds after the
 last question, so that a world with no curious puppet pays nothing ([`senses.ts`](../web/src/world/senses.ts)).
 
+**Skills are scripts kept by name.** What an agent wrote for the fast side and found good, it saves (`skill_save`);
+after that it, or any other agent of the player, starts it with `rules_load {"skill": "follow"}` and a few variables.
+They are files in the bridge's config directory, so they outlast the agent that wrote them, and a player can read
+them. `follow` and `keeper` come with the bridge, written only with `world.puppet.sense` and the calls of §4
+([`skills.js`](../tools/lobby-bridge/src/skills.js), [`skills/`](../tools/lobby-bridge/skills)). The bridge keeps
+them and not the page, because they belong to the player's agents and not to a room; and not the hosted agent's
+workspace, because agents that connect by themselves have none.
+
 What the fast side still lacks: touch. A puppet's hand passes through things (§7), so nothing is felt.
 
 ## 6. Research: real-time agents in a world
@@ -209,7 +218,7 @@ before relying on a detail of it.
 
 | Idea | Where it comes from | What it means here |
 |---|---|---|
-| **The model writes the policy, not the actions.** A slow model writes code that runs fast in the world, and improves it from what happened | *Code as Policies* (robots); *Voyager* (Minecraft: a growing library of skills as code); *Eureka* (the model writes reward functions) | Built as `world.puppet` in rule scripts: the agent writes a tick script that steers puppets. Next: keeping the good ones as named skills |
+| **The model writes the policy, not the actions.** A slow model writes code that runs fast in the world, and improves it from what happened | *Code as Policies* (robots); *Voyager* (Minecraft: a growing library of skills as code); *Eureka* (the model writes reward functions) | Built as `world.puppet` in rule scripts: the agent writes a tick script that steers puppets. The good ones are kept as named skills (§5) |
 | **Two systems: a fast one that acts and a slow one that thinks.** The fast one never waits for the slow one | "System 1 / System 2" robot stacks (a small policy at 100 Hz steered by a large model a few times a second); talker–reasoner agent designs; work on real-time human–AI play in Overcooked-like kitchens | The page and its scripts are the fast system (§5); the agent sets goals and rewrites the script. A small fast model could sit between the two |
 | **Act in chunks, and plan the next chunk while the last one runs** | Action chunking in robot learning; "real-time chunking" for models slower than the control rate | `puppet_move_to` answering on arrival is one chunk. Later: a queue of intents, so that the agent can send three and think during them |
 | **Events wake the agent; it does not poll** | Game AI in general; *Generative Agents* (observe, reflect, plan; react when something is noticed) | Wake-ups from rule sets and sensors, with a rate limit and a budget |
@@ -265,6 +274,8 @@ recognition (`--tts-cmd`, `--tts-url`).
 | The view `puppet` | [`web/src/scene/sceneCapture.ts`](../web/src/scene/sceneCapture.ts) |
 | Messages | [`web/src/world/messages.ts`](../web/src/world/messages.ts), `WorldMsgActor` in [`protocol/schema.json`](../protocol/schema.json) |
 | Wake-ups | `wakeAgent` in `web/src/main.ts`, `sendWake` in [`agentLink.ts`](../web/src/world/agentLink.ts), `readWake` in [`protocol.js`](../tools/lobby-bridge/src/protocol.js), `ask` in `bridge.js` and `hosted.js` |
+| Senses | [`senses.ts`](../web/src/world/senses.ts), `sensePuppet` in `web/src/main.ts` |
+| Skills | [`skills.js`](../tools/lobby-bridge/src/skills.js) and the `skill_*` tools in [`rulesTools.js`](../tools/lobby-bridge/src/rulesTools.js); built-in ones in [`skills/`](../tools/lobby-bridge/skills), run by `web/src/world/examples.test.ts` |
 | Script calls | `PUPPET_OPS` in [`scriptSet.ts`](../web/src/world/rules/scriptSet.ts), `world.puppet` in [`workerShim.js`](../web/src/world/rules/workerShim.js) |
 | Tools | [`tools/lobby-bridge/src/tools.js`](../tools/lobby-bridge/src/tools.js), from "Puppets" |
 

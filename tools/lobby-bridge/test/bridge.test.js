@@ -21,13 +21,17 @@ const TOKEN = 'test-token';
 let bridge;
 /** @type {Array<() => unknown>} */
 let cleanups = [];
+/** Where this test's bridge keeps skills. */
+let skillsDir = '';
 
 beforeEach(async () => {
-  bridge = await startBridge({ port: 0, origins: [ORIGIN], token: TOKEN, requestTimeoutMs: 200 });
+  skillsDir = mkdtempSync(join(tmpdir(), 'lobby-skills-'));
+  bridge = await startBridge({ port: 0, origins: [ORIGIN], token: TOKEN, requestTimeoutMs: 200, skillsDir });
 });
 afterEach(async () => {
   for (const fn of cleanups) await fn();
   cleanups = [];
+  rmSync(skillsDir, { recursive: true, force: true });
   await bridge.close();
 });
 
@@ -164,7 +168,7 @@ test('every tool is there, and each world tool sends its op', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [
     'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'lobby_set_name', 'puppet_catch', 'puppet_grab', 'puppet_list', 'puppet_look_at', 'puppet_move_to', 'puppet_reach',
-    'puppet_release', 'puppet_remove', 'puppet_sense', 'puppet_spawn', 'puppet_throw', 'rules_list', 'rules_load', 'rules_unload', 'world_assets', 'world_clear',
+    'puppet_release', 'puppet_remove', 'puppet_sense', 'puppet_spawn', 'puppet_throw', 'rules_list', 'rules_load', 'rules_unload', 'skill_list', 'skill_remove', 'skill_save', 'world_assets', 'world_clear',
     'world_events', 'world_get', 'world_play_sound', 'world_remove', 'world_set_physics', 'world_spawn', 'world_update',
     'world_upload_asset',
   ]);
@@ -563,4 +567,44 @@ test('rule sets go through as they are, over MCP and plain HTTP, and what is wro
   const long = await api('rules_load', { body: { name: 'game', script: '\n'.repeat(65_536) } });
   assert.equal(long.status, 400);
   assert.equal(long.json.error.message, 'the script does not run: SyntaxError (line 2)');
+});
+
+test('skills are kept by name, and rules_load starts one', async () => {
+  const page = await fakePage((_op, args) => ({ ok: true, result: { name: args.name, kind: 'script', state: 'running' } }));
+  const { client } = await agent();
+  /** @returns {Promise<Array<{ name: string, about: string, vars: object, built_in: boolean }>>} */
+  const list = async () => JSON.parse((await call(client, 'skill_list')).text).skills;
+  // Those that come with the bridge are there from the start, each saying what it takes.
+  const builtIn = await list();
+  assert.deepEqual(builtIn.map((s) => [s.name, s.built_in]), [['follow', true], ['keeper', true]]);
+  assert.match(builtIn[0].about, /follows a player/);
+  assert.deepEqual(builtIn[0].vars, { puppet: '', player: 'mine', distance: 1.2, speed: 1.5 });
+  assert.equal('script' in builtIn[0], false);
+
+  const saved = await call(client, 'skill_save', { name: 'circle', about: 'A puppet walks in a circle. vars: puppet, radius.', script: 'world.log(world.vars.radius)', vars: { puppet: '', radius: 1 } });
+  assert.deepEqual(JSON.parse(saved.text), { name: 'circle', about: 'A puppet walks in a circle. vars: puppet, radius.', vars: { puppet: '', radius: 1 }, built_in: false });
+  assert.deepEqual((await list()).map((s) => s.name), ['circle', 'follow', 'keeper']);
+  assert.equal(JSON.parse((await call(client, 'skill_list', { name: 'circle' })).text).skill.script, 'world.log(world.vars.radius)');
+
+  // Loaded by name: the page gets the script, and the skill's variables where the agent gave none.
+  await call(client, 'rules_load', { name: 'round', skill: 'circle', vars: { puppet: 'p1' } });
+  assert.deepEqual(page.frames.at(-1), { id: 1, op: 'rules_load', args: { name: 'round', script: 'world.log(world.vars.radius)', vars: { puppet: 'p1', radius: 1 } } });
+  await call(client, 'rules_load', { name: 'tail', skill: 'follow', vars: { puppet: 'p1' } });
+  assert.match(page.frames.at(-1).args.script, /^const \{ puppet, player, distance, speed \} = world\.vars;/);
+  assert.equal(page.frames.at(-1).args.vars.distance, 1.2);
+  assert.match((await call(client, 'rules_load', { name: 'x', skill: 'circle', script: 'let a' })).text, /^invalid: give a skill, a script or rules/);
+  assert.match((await call(client, 'rules_load', { name: 'x', skill: 'nope' })).text, /^not_found: there is no skill "nope"/);
+
+  // Another bridge on the same folder finds it: it is a file. One of the player's own takes a built-in one's place.
+  await call(client, 'skill_save', { name: 'follow', about: 'Mine.', script: '// about: not a header\nworld.log(1)' });
+  const mine = JSON.parse((await call(client, 'skill_list', { name: 'follow' })).text).skill;
+  assert.deepEqual([mine.about, mine.built_in, mine.script.trim()], ['Mine.', false, '// about: not a header\nworld.log(1)']);
+  assert.deepEqual(JSON.parse((await call(client, 'skill_remove', { name: 'follow' })).text), { removed: 'follow', built_in_again: true });
+  assert.match((await call(client, 'skill_remove', { name: 'follow' })).text, /^invalid: "follow" comes with the bridge/);
+  assert.match((await call(client, 'skill_remove', { name: 'gone' })).text, /^not_found/);
+  // Nothing that is not a name gets near a file.
+  for (const name of ['../x', 'a/b', 'A', '']) assert.equal((await call(client, 'skill_save', { name, about: 'x', script: 'x' })).isError, true);
+  assert.equal((await call(client, 'skill_save', { name: 'x', about: 'two\nlines', script: 'x' })).isError, true);
+  assert.equal((await call(client, 'skill_save', { name: 'x', about: 'x', script: 'x', vars: { 'not a name': 1 } })).isError, true);
+  assert.deepEqual((await list()).map((s) => s.name), ['circle', 'follow', 'keeper']);
 });
