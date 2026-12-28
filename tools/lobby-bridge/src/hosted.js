@@ -8,29 +8,38 @@ import { MCP_SERVER_NAME, mcpServersFor } from './acp/mcpStdio.js';
 import { nameOfCommand } from './acp/naming.js';
 import { createSessionStore } from './acp/sessionStore.js';
 import { cleanLine, clip } from './acp/text.js';
+import { createHttpTransport, createRelayTransport, createWsTransport } from './acp/transport.js';
 import { PageError } from './pageLink.js';
 import {
-  HOSTED_AGENT_ID, MAX_AGENT_NAME_CHARS, MAX_REQUEST_CHARS, MAX_SAY_CHARS, isObject, readAutoApprove, readChangeAction, readPermissionAnswer, readSessionOpen, readUiInput,
+  HOSTED_AGENT_ID, MAX_AGENT_NAME_CHARS, MAX_REQUEST_CHARS, MAX_SAY_CHARS, isObject,
+  readAgentConfig, readAutoApprove, readChangeAction, readPermissionAnswer, readProviderSelect, readSessionOpen, readUiInput,
 } from './protocol.js';
 import { tokenMatches } from './security.js';
 import { createUiHost } from './ui/index.js';
 
 /**
- * The agent the bridge hosts itself (`--acp-agent`): one coding agent over ACP (`acp/`) and the
- * panel it writes for its player (`ui/`), tied to the page and the conversation of `bridge.js`.
+ * The agent the bridge hosts itself (`--acp-agent`, or `providers` in `config.json`): one provider at a time, reached
+ * over ACP (`stdio`, `relay`, `ws` or `http`), with a process and a panel (`ui/`) for each conversation that is open,
+ * tied to the page and the per-provider conversation buckets of `bridge.js`.
  * Contract: protocol/agent-ui.md. Design: docs/ACP-AGENT-UI.md.
  *
  * @typedef {import('./protocol.js').PlayerRequest} PlayerRequest
  * @typedef {import('./protocol.js').ChatMessage} ChatMessage
  * @typedef {import('./acp/host.js').HostedAgent} HostedAgent
+ * @typedef {import('./config.js').NormalizedProvider} NormalizedProvider
+ * @typedef {import('./config.js').McpConfig} McpConfig
  *
  * @typedef {object} HostedOptions
  * @property {string} workspaceDir  The agent's working directory; made if it is not there.
  * @property {boolean} [askRoomTools]  Ask the player about the agent's use of the room's tools as well (default false).
+ * @property {NormalizedProvider[]} [providers]  Configured ACP providers (enables multi-provider switching & `providers` frame).
+ * @property {string | null} [defaultProvider]  Initial provider id when `providers` is set.
+ * @property {McpConfig} [mcp]  Optional remote MCP endpoint config for generic `ws`/`http` ACP servers.
  *
  * @typedef {HostedOptions & Omit<import('./acp/host.js').AcpHostOptions,
  *   'cwd' | 'uiDir' | 'readOnlyPaths' | 'mcpServers' | 'firstPrompt' | 'log' | 'onStatus' | 'onReply' | 'onUpdate' | 'onFileWritten' |
- *   'beforeTurn' | 'afterTurn' | 'onPast' | 'knownAs' | 'counters' | 'session' | 'ownTools'>} AcpOptions  `command` and what else `createAcpHost` takes that is not the bridge's own business.
+ *   'beforeTurn' | 'afterTurn' | 'onPast' | 'knownAs' | 'counters' | 'session' | 'ownTools' | 'transport' | 'providerId' | 'defaultModel' |
+ *   'defaultEffort' | 'modelFilter'>} AcpOptions  `command` and what else `createAcpHost` takes that is not the bridge's own business.
  */
 
 const SHIM = fileURLToPath(new URL('../bin/lobby-bridge-mcp-stdio.js', import.meta.url));
@@ -46,7 +55,7 @@ export const MAX_OPEN = 4;
 export const CONVERSATIONS_DIR = 'conversations';
 /** So many of those folders, the newest, are looked into for conversations to go back to. */
 const MAX_FOLDERS = 12;
-const IMAGE_TYPES =['image/png', 'image/jpeg', 'image/webp'];
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 /**
  * The bridge's own tools that the hosted agent uses without the player being asked: they change the room and the
  * panel, which is what the agent is there for, and the page checks every argument. Not among them is
@@ -66,6 +75,9 @@ const FIRST_PROMPT = `You are hosted in a VR lobby: a small room two people shar
 You change the room itself with the tools of the MCP server vr-lobby (world_*, rules_*, lobby_*). What your player types or says arrives as a prompt like this one, so do not call lobby_next_request. Your answer is shown to them in a headset: keep it to a sentence or two.
 The player's first request:`;
 
+/** @param {NormalizedProvider} p */
+const providerKey = (p) => (p.transport === 'stdio' ? p.command ?? '' : `${p.transport}:${p.url ?? ''}:${p.agent ?? ''}`);
+
 /**
  * @param {object} deps
  * @param {AcpOptions} deps.options
@@ -75,21 +87,75 @@ The player's first request:`;
  * @param {(agent: { id: string, name: string }, args: Record<string, unknown>) => Promise<unknown>} deps.say  Shows a caption from an agent and records it.
  * @param {() => void} deps.changed  The agent's entry in the list may have changed.
  * @param {(slot: string) => void} deps.disconnect  Ends the MCP sessions of one of the agent's processes (`owner`).
+ * @param {(providerId: string | null) => void} [deps.onProviderSwitch]  Swaps per-provider chat history in `bridge.js`.
  */
-export function createHosted({ options, log, page, record, say, changed, disconnect }) {
-  const { workspaceDir, askRoomTools = false, ...hostOptions } = options;
+export function createHosted({ options, log, page, record, say, changed, disconnect, onProviderSwitch }) {
+  const { workspaceDir, askRoomTools = false, providers: configuredProviders, defaultProvider, mcp, ...legacyHostOptions } = options;
   const dir = resolve(workspaceDir);
-  const givenName = clip(cleanLine(options.name ?? '', 60), MAX_AGENT_NAME_CHARS);
-  const nameFromCommand = () => {
-    try {
-      return nameOfCommand(splitCommandLine(options.command));
-    } catch {
-      return 'Agent'; // What is wrong with the command is said when it is started.
-    }
-  };
+  const multiProvider = Array.isArray(configuredProviders);
+
+  /** @type {NormalizedProvider[]} */
+  const providerList = multiProvider
+    ? configuredProviders
+    : [{
+        id: 'default',
+        name: clip(cleanLine(legacyHostOptions.name ?? '', 60), MAX_AGENT_NAME_CHARS) || (() => {
+          try {
+            return nameOfCommand(splitCommandLine(legacyHostOptions.command ?? ''));
+          } catch {
+            return 'Agent';
+          }
+        })(),
+        transport: 'stdio',
+        command: legacyHostOptions.command ?? '',
+        allowAutoMode: legacyHostOptions.allowAutoMode === true,
+        autoAllowEdits: legacyHostOptions.autoAllowEdits !== false,
+        askRoomTools,
+        ...(legacyHostOptions.installHint ? { installHint: legacyHostOptions.installHint } : {}),
+        ...(legacyHostOptions.mode ? { mode: legacyHostOptions.mode } : {}),
+        ...(legacyHostOptions.askMode ? { askMode: legacyHostOptions.askMode } : {}),
+        ...(legacyHostOptions.autoModes ? { autoModes: legacyHostOptions.autoModes } : {}),
+        ...(legacyHostOptions.env ? { env: legacyHostOptions.env } : {}),
+      }];
+
+  const providersById = new Map(providerList.map((p) => [p.id, p]));
+  /** @type {string | null} */
+  let activeId = multiProvider
+    ? (defaultProvider === null ? null : (defaultProvider && providersById.has(defaultProvider) ? defaultProvider : (providerList[0]?.id ?? null)))
+    : (providerList[0]?.id ?? null);
+  /** Remembers last selected model/effort per provider during this bridge run. @type {Map<string, { model?: string, effort?: string }>} */
+  const overrides = new Map();
+  let switchSeq = 0;
+
+  const activeProvider = () => (activeId !== null ? providersById.get(activeId) ?? null : null);
+  const legacyGivenName = !multiProvider ? clip(cleanLine(legacyHostOptions.name ?? '', 60), MAX_AGENT_NAME_CHARS) : '';
+
+  /** For an agent that is reached at an address of its own (`ws`, `http`): what lets it use the bridge's tools from outside. */
+  const remoteBearer = randomBytes(24).toString('base64url');
+
   /** As the page's list of agents takes it. @type {{ id: string, name: string, client?: string }} */
-  const agent = { id: HOSTED_AGENT_ID, name: givenName || nameFromCommand() };
+  const agent = { id: HOSTED_AGENT_ID, name: activeProvider()?.name ?? 'Agent' };
   const ref = () => ({ id: agent.id, name: agent.name });
+
+  /** @returns {import('./protocol.js').ProviderInfo[]} */
+  const publicProviders = () => providerList.map((p) => ({ id: p.id, name: p.name, transport: p.transport }));
+  const tellProviders = () => {
+    if (multiProvider) page.notify({ event: 'providers', active: activeId, providers: publicProviders() });
+  };
+
+  /** @param {NormalizedProvider} p */
+  const sessionStoreFor = (p) => createSessionStore({
+    dir,
+    command: providerKey(p),
+    providerId: multiProvider ? p.id : undefined,
+    log,
+  });
+
+  /** That of the provider in use; with none there is nothing to remember. @returns {import('./acp/sessionStore.js').SessionStore} */
+  const storeNow = () => {
+    const p = activeProvider();
+    return p ? sessionStoreFor(p) : { load: () => null, save() {} };
+  };
 
   let shotAt = -Infinity;
   let closed = false;
@@ -97,7 +163,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
   /** Turns and questions go on counting across processes: the page takes a known question id for answered. */
   const counters = { turn: 0, question: 0, confirm: 0 };
   /** Remembers the conversation the player was last in, for the next start of the bridge. */
-  const remembered = createSessionStore({ dir, command: options.command, log });
+  let remembered = storeNow();
   /** Why the workspace cannot be used. @type {HostedAgent['error']} */
   let failure;
   let slotCount = 0;
@@ -185,6 +251,9 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     let onlyWhenTold = false;
     /** The session the next process opens. */
     let wanted = opened;
+    /** The provider it talks to, for as long as it is open. */
+    const p = activeProvider();
+    const providerMeta = multiProvider && p ? { provider_id: p.id } : {};
     const ui = createUiHost({
       dir: where,
       log,
@@ -203,6 +272,41 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     });
     /** @type {string | undefined} */
     let seen;
+
+    /** How a provider that is not a program of this machine is reached. @param {NormalizedProvider} p */
+    const makeTransport = (p) => {
+      if (p.transport === 'relay') {
+        return () => createRelayTransport({
+          url: /** @type {string} */ (p.url),
+          token: p.token,
+          agent: p.agent,
+          cwd: where,
+          bridgePort: port,
+          onRemoteUiChanged: () => ui.refresh(),
+          log,
+        });
+      }
+      if (p.transport === 'ws') {
+        return () => createWsTransport({
+          url: /** @type {string} */ (p.url),
+          token: p.token,
+          headers: p.headers,
+          cwd: where,
+          remoteCwd: p.remoteCwd,
+        });
+      }
+      if (p.transport === 'http') {
+        return () => createHttpTransport({
+          url: /** @type {string} */ (p.url),
+          token: p.token,
+          headers: p.headers,
+          cwd: where,
+          remoteCwd: p.remoteCwd,
+        });
+      }
+      return undefined;
+    };
+
 
     /**
      * What the player asked while the agent was busy or starting, oldest first. Each becomes a turn of its own, in
@@ -245,7 +349,11 @@ export function createHosted({ options, log, page, record, say, changed, disconn
        * To the page a start has failed only when it is over (see launch): from then on Restart and requests do something again.
        * @returns {HostedAgent}
        */
-      status: () => between || (launching && !closed && host?.status.status === 'error') ? { name: agent.name, status: 'starting' } : host?.status ?? { name: agent.name, status: failure ? 'error' : 'stopped', ...(failure ? { error: failure } : {}) },
+      status() {
+        if (between || (launching && !closed && host?.status.status === 'error')) return { name: agent.name, status: 'starting', ...providerMeta };
+        if (host) return { ...host.status, ...providerMeta };
+        return { name: agent.name, status: failure ? 'error' : 'stopped', ...providerMeta, ...(failure ? { error: failure } : {}) };
+      },
 
       /** Its process is gone, or never came up, and nothing is being done about it. */
       isDown: () => !closed && !me.gone && !launching && ['error', 'stopped'].includes(me.status().status),
@@ -263,7 +371,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       drain() {
         while (waiting.length && !closed && !me.gone) {
           if (me.isDown()) {
-            if (onlyWhenTold) me.giveUp();
+            if (!p || onlyWhenTold) me.giveUp();
             else void me.restart().then((ok) => (ok ? me.drain() : me.giveUp()));
             return;
           }
@@ -286,11 +394,27 @@ export function createHosted({ options, log, page, record, say, changed, disconn
 
       /** Puts a new host in the place of the last one. It is not started yet. */
       newHost() {
+        if (!p) throw new Error('No provider is chosen.');
         renewNonce();
+        const ov = overrides.get(p.id);
+        const usePublicMcp = (p.transport === 'ws' || p.transport === 'http') && Boolean(mcp?.publicUrl);
+        const customTransport = makeTransport(p);
         const mine = createAcpHost({
-          ...hostOptions,
-          name: givenName || undefined,
-          knownAs: agent.name,
+          ...legacyHostOptions,
+          ...(customTransport ? { transport: customTransport } : { command: p.command }),
+          name: multiProvider ? p.name : (legacyGivenName || undefined),
+          knownAs: p.name,
+          providerId: multiProvider ? p.id : undefined,
+          defaultModel: ov?.model ?? p.model,
+          defaultEffort: ov?.effort ?? p.effort,
+          modelFilter: p.models,
+          installHint: p.installHint,
+          autoAllowEdits: p.autoAllowEdits,
+          mode: p.mode,
+          askMode: p.askMode,
+          autoModes: p.autoModes,
+          allowAutoMode: p.allowAutoMode,
+          env: p.env,
           counters,
           session: {
             load: () => wanted,
@@ -302,8 +426,14 @@ export function createHosted({ options, log, page, record, say, changed, disconn
           cwd: where,
           uiDir: join(where, 'ui'),
           readOnlyPaths: ['AGENTS.md', 'recipes'],
-          mcpServers: mcpServersFor({ port, bridgeBin: SHIM, query: `acp=${nonce}` }),
-          ownTools: askRoomTools ? undefined : { server: MCP_SERVER_NAME, allow: UNASKED_ROOM_TOOLS },
+          mcpServers: mcpServersFor({
+            port,
+            bridgeBin: SHIM,
+            query: `acp=${nonce}`,
+            publicUrl: usePublicMcp ? mcp?.publicUrl : undefined,
+            bearer: usePublicMcp ? remoteBearer : undefined,
+          }),
+          ownTools: p.askRoomTools ? undefined : { server: MCP_SERVER_NAME, allow: UNASKED_ROOM_TOOLS },
           firstPrompt: FIRST_PROMPT,
           log,
           onStatus: (now) => {
@@ -328,7 +458,10 @@ export function createHosted({ options, log, page, record, say, changed, disconn
             me.spoke = false;
             ui.beginTurn();
           },
-          afterTurn: () => void ui.endTurn(),
+          async afterTurn() {
+            await mine.syncFlush();
+            ui.endTurn();
+          },
         });
         host = mine;
         mine.pageConnected(page.connected);
@@ -356,6 +489,11 @@ export function createHosted({ options, log, page, record, say, changed, disconn
           if (!usable) host = null;
           between = false;
           if (!usable) return false;
+          if (!p) {
+            failure = undefined;
+            return false;
+          }
+          if (me === front) agent.name = p.name;
           let mine = me.newHost();
           const ready = () => mine.start().then(() => true, () => false); // The host has logged why, and its status says so.
           if (await ready()) return !closed && !me.gone;
@@ -377,6 +515,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
 
       /** Only ever for something the player did. @returns {Promise<boolean>}  Whether the agent is ready. */
       async restart() {
+        if (!p) return false;
         log(`Starting ${agent.name} again.`);
         const ok = await me.launch();
         if (ok) {
@@ -610,10 +749,59 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     return starting;
   };
 
+  /**
+   * Goes over to another of the configured providers. Every conversation that is open belongs to the one that is left,
+   * and is closed; the conversation the new one was last in opens.
+   * @param {string} id
+   */
+  const selectProvider = async (id) => {
+    const next = providersById.get(id);
+    if (!next || closed) return;
+    if (id === activeId && !front.isDown()) {
+      tellProviders();
+      page.notify({ event: 'agent', agent: front.status() });
+      return;
+    }
+    const seq = ++switchSeq;
+    page.notify({ event: 'agent', agent: { name: agent.name, status: 'starting', ...(multiProvider && activeId ? { provider_id: activeId } : {}) } });
+    // What waits is marked undelivered in the lines of the provider that is left, before those of the next are shown.
+    await Promise.all([...slots].map((slot) => slot.close()));
+    if (seq !== switchSeq || closed) return;
+    activeId = next.id;
+    agent.name = next.name;
+    delete agent.client;
+    failure = undefined;
+    known = null;
+    listed = [];
+    spoken = [];
+    whereOf.clear();
+    inFolder.clear();
+    if (offered) {
+      offered = false;
+      page.notify({ event: 'sessions', sessions: [], current: null, can: false, open: [], front: '' });
+    }
+    remembered = storeNow();
+    onProviderSwitch?.(activeId);
+    tellProviders();
+    front = makeSlot(remembered.load(), dir);
+    openWorkspace(front); // Its panel is read before the agent is up: the workspace's own is the same for every provider.
+    const { ui: frame, change } = front.ui.snapshotForPage();
+    page.notify({ event: 'agent_change', change });
+    page.notify({ event: 'ui', ...frame });
+    void front.launch();
+  };
+
   front = makeSlot(remembered.load(), dir);
 
   return {
     agent,
+    get activeProviderId() {
+      return activeId;
+    },
+
+    /** Whether this is what an agent at an address of its own was given to reach the bridge's tools with. @param {string | undefined} bearer */
+    ownsBearer: (bearer) => tokenMatches(bearer ?? null, remoteBearer),
+
 
     /** Once the bridge listens. Does not wait for the agent, and never fails: what goes wrong is its status. @param {number} listeningOn */
     start(listeningOn) {
@@ -653,6 +841,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
      * @returns {Partial<ChatMessage> | Promise<Partial<ChatMessage>>}  What became of it, for its line in the conversation.
      */
     ask(request) {
+      if (!activeProvider()) return { undelivered: true };
       const slot = front;
       /** @type {string[]} */
       const context = [];
@@ -726,6 +915,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     greet() {
       for (const slot of slots) slot.host?.pageConnected(true);
       const { ui: frame, change } = front.ui.snapshotForPage();
+      tellProviders();
       page.notify({ event: 'agent', agent: front.status() });
       page.notify({ event: 'agent_change', change });
       page.notify({ event: 'ui', ...frame });
@@ -763,8 +953,32 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       } else if (msg.event === 'agent_cancel') {
         host?.cancel();
       } else if (msg.event === 'agent_restart') {
-        if (slot.isDown()) void slot.restart();
+        if (slot.isDown() && activeProvider()) void slot.restart();
         else page.notify({ event: 'agent', agent: slot.status() });
+      } else if (msg.event === 'provider_select') {
+        const id = readProviderSelect(msg);
+        if (!id || !providersById.has(id)) {
+          tellProviders();
+          return;
+        }
+        void selectProvider(id);
+      } else if (msg.event === 'agent_config') {
+        const cfg = readAgentConfig(msg);
+        if (!cfg || !host) {
+          page.notify({ event: 'agent', agent: slot.status() });
+          return;
+        }
+        const curProviderId = activeId;
+        void host.setConfig(cfg.kind, cfg.value).then((res) => {
+          if (res.ok && curProviderId !== null) {
+            const ov = overrides.get(curProviderId) ?? {};
+            ov[cfg.kind] = cfg.value;
+            overrides.set(curProviderId, ov);
+          } else if (!res.ok) {
+            log(`ACP host: ${res.message}`);
+            page.notify({ event: 'agent', agent: slot.status() });
+          }
+        });
       } else if (msg.event === 'agent_auto_approve') {
         // The only way to it besides the player's voice: nothing the agent has, tools, files or panel, ends up here.
         const wish = readAutoApprove(msg);
@@ -783,6 +997,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
         const action = readChangeAction(msg);
         if (!action) return;
         const done = ui.changeAction(action);
+        if (action === 'undo' && done.ok) void host?.syncPush();
         if (!done.ok) {
           log(`The agent's change: ${done.message}`);
           page.notify({ event: 'agent_change', change: ui.snapshotForPage().change });
@@ -799,7 +1014,10 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       if (!slot) return undefined;
       const { ui } = slot;
       return {
-      check: () => ui.check(),
+      async check() {
+        await slot.host?.syncFlush();
+        return ui.check();
+      },
       /** @param {number} width */
       async screenshot(width) {
         if (!page.connected) throw new PageError('unavailable', 'No lobby page is connected, so nobody sees the panel now. Tell the player that you could not look at it.');
@@ -807,6 +1025,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
         const now = Date.now();
         if (now - shotAt < SCREENSHOT_INTERVAL_MS) throw new PageError('limit', 'At most 2 pictures of the panel a second. Wait a moment.');
         shotAt = now;
+        await slot.host?.syncFlush();
         const check = ui.check();
         const shot = await page.request('ui_screenshot', { width });
         if (!isObject(shot) || typeof shot.data_b64 !== 'string' || !IMAGE_TYPES.includes(shot.mime)) {

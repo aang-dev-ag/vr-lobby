@@ -89,29 +89,43 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   const allowed = new Set(origins);
 
   // --- The conversation: what the player asked, whom, who took it, and what the agents said.
+  // Isolated per hosted provider id (bucket `''` when no provider is configured).
 
-  /** @type {ChatMessage[]} */
-  const chat = [];
+  /** @type {Map<string, ChatMessage[]>} */
+  const chatBuckets = new Map();
+  let activeChatKey = '';
+  /** @returns {ChatMessage[]} */
+  const bucketOf = (/** @type {string} */ key) => {
+    let list = chatBuckets.get(key);
+    if (!list) {
+      list = [];
+      chatBuckets.set(key, list);
+    }
+    return list;
+  };
+  const currentChat = () => bucketOf(activeChatKey);
   let chatSerial = 0;
-  /** The chat line of a request that no agent has taken yet. @type {WeakMap<PlayerRequest, ChatMessage>} */
+  /** The chat line of a request that no agent has taken yet. @type {WeakMap<PlayerRequest, { message: ChatMessage, key: string }>} */
   const asked = new WeakMap();
   /** @param {Agent} agent */
   const ref = (agent) => ({ id: agent.id, name: agent.name });
   /** @param {Omit<ChatMessage, 'id' | 'at_ms'>} line */
   const record = (line) => {
+    const key = activeChatKey;
+    const chat = bucketOf(key);
     const message = { id: ++chatSerial, at_ms: Date.now(), ...line };
     chat.push(message);
     if (chat.length > MAX_CHAT_MESSAGES) chat.shift();
     page.notify({ event: 'chat', message });
-    return message;
+    return { message, key };
   };
   /** @param {PlayerRequest} request @param {Partial<ChatMessage>} change */
   const amend = (request, change) => {
-    const message = asked.get(request);
-    if (!message) return;
+    const entry = asked.get(request);
+    if (!entry) return;
     asked.delete(request);
-    Object.assign(message, change);
-    page.notify({ event: 'chat', message });
+    Object.assign(entry.message, change);
+    if (entry.key === activeChatKey) page.notify({ event: 'chat', message: entry.message });
   };
 
   // --- Agents: every session has an id the player can address, and a name they can tell it by.
@@ -156,8 +170,8 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       const outcome = hosted.ask(request);
       // The agent is busy, or has to be started again first: the line waits, and changes when that is over.
       const later = outcome instanceof Promise;
-      const now = later ? {} : outcome;
-      const message = record({
+      const now = /** @type {Partial<ChatMessage>} */ (later ? {} : outcome);
+      const entry = record({
         from: 'player',
         text: request.text,
         ...(request.spoken ? { spoken: /** @type {const} */ (true) } : {}),
@@ -167,13 +181,13 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
         ...now,
       });
       if (later) {
-        asked.set(request, message);
+        asked.set(request, entry);
         void outcome.then((done) => amend(request, { ...(done.undelivered ? { agent: ref(hosted.agent) } : {}), ...done }));
       }
       return;
     }
     const target = to === undefined ? undefined : known.get(to);
-    const message = record({
+    const entry = record({
       from: 'player',
       text: request.text,
       ...(request.spoken ? { spoken: /** @type {const} */ (true) } : {}),
@@ -181,8 +195,8 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       // Better lost in plain sight than done by an agent the player did not choose.
       ...(to !== undefined && !target ? { undelivered: /** @type {const} */ (true) } : {}),
     });
-    if (message.undelivered) return;
-    asked.set(request, message);
+    if (entry.message.undelivered) return;
+    asked.set(request, entry);
     if (!requests.push(request, to)) log('No agent is taking requests: dropped the oldest one.');
   };
 
@@ -207,7 +221,20 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   }, requestTimeoutMs);
 
   /** The agent the bridge hosts itself, if any. */
-  const hosted = acp ? createHosted({ options: acp, log, page, record, say, changed: () => announceAgents(), disconnect: (slot) => dropHostedSessions(slot) }) : null;
+  const hosted = acp ? createHosted({
+    options: acp,
+    log,
+    page,
+    record,
+    say,
+    changed: () => announceAgents(),
+    disconnect: (slot) => dropHostedSessions(slot),
+    onProviderSwitch(nextId) {
+      activeChatKey = nextId ?? '';
+      page.notify({ event: 'chat_history', messages: currentChat() });
+    },
+  }) : null;
+  if (hosted?.activeProviderId) activeChatKey = hosted.activeProviderId;
 
   /** Speech becomes a request like a typed one; the page is told what was understood. @param {Record<string, unknown>} msg */
   const hearSpeech = async (msg) => {
@@ -459,7 +486,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       });
       log('Lobby page connected.');
       announceAgents(true);
-      page.notify({ event: 'chat_history', messages: chat });
+      page.notify({ event: 'chat_history', messages: currentChat() });
       hosted?.greet();
     });
   });
@@ -473,6 +500,55 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   });
 
   const listeningOn = /** @type {import('node:net').AddressInfo} */ (http.address()).port;
+  /**
+   * Optional separate authenticated `/mcp` listener for generic remote `ws`/`http` ACP servers
+   * when `acp.mcp.bind` is set. Requires the active hosted agent's per-process random bearer token.
+   * @type {import('node:http').Server | null}
+   */
+  let remoteMcpServer = null;
+  const mcpCfg = acp?.mcp;
+  if (mcpCfg?.bind && !isLoopbackHost(mcpCfg.bind)) {
+    const remotePort = mcpCfg.port ?? 0;
+    if (remotePort === listeningOn && remotePort !== 0) {
+      throw new Error('config.mcp.port must differ from config.port when binding /mcp on a non-loopback address.');
+    }
+    remoteMcpServer = createServer(async (req, res) => {
+      try {
+        const [path, query] = (req.url ?? '').split('?', 2);
+        if (path !== MCP_PATH) return refuse(res, 404, 'Not found');
+        if (req.headers.origin !== undefined) return refuse(res, 403, 'Not for web pages');
+        const bearer = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+        if (!hosted?.ownsBearer(bearer)) return refuse(res, 401, 'Unauthorized');
+        const sid = req.headers['mcp-session-id'];
+        const session = sid === undefined ? await newSession(query) : sessions.get(String(sid));
+        if (!session) return refuse(res, 404, 'Session not found');
+        const gone = new AbortController();
+        session.open++;
+        session.seenAt = Date.now();
+        res.on('close', () => {
+          session.open--;
+          session.seenAt = Date.now();
+          gone.abort();
+        });
+        countAgents();
+        await caller.run(gone.signal, () => session.transport.handleRequest(req, res));
+      } catch (err) {
+        log(`Remote MCP request failed: ${err instanceof Error ? err.message : String(err)}`);
+        if (!res.headersSent) refuse(res, 500, 'Internal error');
+        else res.destroy();
+      }
+    });
+    await new Promise((resolve, reject) => {
+      remoteMcpServer?.once('error', reject);
+      remoteMcpServer?.listen(remotePort, mcpCfg.bind, () => {
+        remoteMcpServer?.off('error', reject);
+        resolve(undefined);
+      });
+    });
+    const bound = /** @type {import('node:net').AddressInfo} */ (remoteMcpServer.address()).port;
+    log(`Authenticated remote MCP listening on http://${mcpCfg.bind}:${bound}${MCP_PATH}`);
+  }
+
   // Only now: the agent is given this address, and a second bridge that finds the port taken must not touch the workspace.
   hosted?.start(listeningOn);
 
@@ -501,6 +577,12 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       for (const server of [...directAgents.keys()]) await server.close();
       for (const s of [...sessions.values()]) await s.transport.close();
       for (const ws of wss.clients) ws.terminate();
+      if (remoteMcpServer) {
+        await new Promise((resolve) => {
+          remoteMcpServer?.close(resolve);
+          remoteMcpServer?.closeAllConnections();
+        });
+      }
       await new Promise((resolve) => {
         http.close(resolve);
         http.closeAllConnections();

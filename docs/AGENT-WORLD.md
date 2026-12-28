@@ -362,7 +362,7 @@ was gone after eight seconds: the player could neither choose nor read back.
   and what they say alike. "Any agent" stays the default. A request for one agent is kept for it; if that agent leaves
   first, the request is marked as not delivered rather than handed to an agent the player did not choose.
 - **The bridge keeps the conversation**: what was asked, of whom, which agent received it, and what each agent said, the
-  latest 200 lines, in memory. It is there, and not in the page, because only the bridge knows who took a request, and
+  latest 1000 lines, in memory. It is there, and not in the page, because only the bridge knows who took a request, and
   because it then outlives a reload. The page shows it in the drawer; in VR the wrist menu opens it as a panel in the room.
 - What a rule set says is a caption only, not part of the conversation: it is not an answer from an agent.
 - The friend sees and hears none of this, as before.

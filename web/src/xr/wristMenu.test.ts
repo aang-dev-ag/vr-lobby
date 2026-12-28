@@ -69,6 +69,42 @@ describe('wrist menu layout', () => {
     expect(targetAt(MENU_EDGE_U + 0.005, 0.5, 'games')).toBeNull();
     expect(targetAt(1.2, 0.5)).toBeNull();
   });
+
+  it('shows the Agent drawer with tabs and pagination when agentConfig is set', () => {
+    const agentConfig = {
+      providers: [
+        { id: 'opencode', name: 'OpenCode', active: true },
+        { id: 'antigravity', name: 'Antigravity', active: false },
+      ],
+      model: {
+        current: 'm7',
+        currentLabel: 'Model 7',
+        options: Array.from({ length: 8 }, (_, i) => ({ value: `m${i + 1}`, name: `Model ${i + 1}` })),
+      },
+      effort: {
+        current: 'high',
+        currentLabel: 'High',
+        options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }],
+      },
+      busy: false,
+    };
+    const btn = targetCenter('drawer:agent', null, false, agentConfig)!;
+    expect(btn.u).toBeLessThan(MENU_EDGE_U);
+    expect(targetAt(btn.u, btn.v, null, false, agentConfig)).toBe('drawer:agent');
+    // Provider tab hits
+    const p2 = targetCenter('provider:antigravity', 'agent', false, agentConfig, 'provider', 0)!;
+    expect(p2.u).toBeGreaterThan(MENU_EDGE_U);
+    expect(targetAt(p2.u, p2.v, 'agent', false, agentConfig, 'provider', 0)).toBe('provider:antigravity');
+    // Model tab paginates past 5 items
+    const next = targetCenter('agent_page:next', 'agent', false, agentConfig, 'model', 0)!;
+    expect(targetAt(next.u, next.v, 'agent', false, agentConfig, 'model', 0)).toBe('agent_page:next');
+    const m7 = targetCenter('model:m7', 'agent', false, agentConfig, 'model', 1)!;
+    expect(targetAt(m7.u, m7.v, 'agent', false, agentConfig, 'model', 1)).toBe('model:m7');
+    expect(targetCenter('model:m7', 'agent', false, agentConfig, 'model', 0)).toBeNull();
+    // Effort options disabled while busy
+    const busyCfg = { ...agentConfig, busy: true };
+    expect(targetCenter('effort:low', 'agent', false, busyCfg, 'effort', 0)).toBeNull();
+  });
 });
 
 describe('wrist menu gesture', () => {

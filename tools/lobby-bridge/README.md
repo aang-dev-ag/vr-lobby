@@ -39,6 +39,7 @@ Leave out `--origin` when you use the local dev server (`pnpm dev` or `pnpm prev
 
 | Option | Meaning |
 |---|---|
+| `--config <file>` | Load bridge, STT, MCP, and ACP providers from a JSON file (default: `config.json` in the config directory, if present). CLI options override file values |
 | `--port 47810` | Port on `127.0.0.1`. The pairing link names it, so pair the page again after a change |
 | `--origin <address>` | Lobby page that may connect; repeat for several. A full page address is fine: only its origin counts, and the rest is used for the pairing link. **Replaces** the defaults, which are `localhost` and `127.0.0.1` on ports 5173 (dev) and 4173 (preview) |
 | `--stdio` | Speak MCP on stdin/stdout, for agents that start the bridge themselves. The HTTP endpoint is there too |
@@ -129,7 +130,7 @@ node bin/lobby-bridge.js --acp-agent "/opt/my-agent --acp" --acp-workspace ~/lob
 
 Without `--acp-agent` nothing of this section is there, and the bridge works as described in the rest of this file.
 
-**The agent.** Names are in [`agents.json`](agents.json): `opencode`, `claude`, `codex`, `pi`, `cursor`, `copilot`, `qwen`.
+**The agent.** Names are in [`agents.json`](agents.json): `opencode`, `claude`, `codex`, `pi`, `cursor`, `copilot`, `qwen`, `antigravity`.
 The commands are the published ones. One with a date under `verified` was started from here on that day and answered; whether it
 then works for your account was not tried. Any other command is taken as it is: split into words (quotes work), started directly
 and not by a shell. Install the agent and sign in to it in a terminal first. It does not get the environment variables whose
@@ -156,7 +157,7 @@ the bridge and delete that file. Another `--acp-agent` does not get it.
 
 **A panel for each.** A conversation you start as a new one gets a folder of its own, `conversations/<time>-<random>/` in the workspace, and its agent works there: its `ui/` is its own panel, with its own Keep and Undo, and it can write nowhere else. The page and the panel in VR show the panel of the conversation in front, and change with it; a panel that is not in front goes on running (its timers tick), but cannot be pictured by its agent. The conversation the bridge starts with, and those from before 2026-12-27, live in the workspace itself and share the panel there.
 
-**What you see of an answer.** The whole answer is a line of its conversation. It is no longer shown as a caption: the lobby shows a short notice, "… replied in …", and not even that while you have that conversation's window before your eyes (or, on the page, its list open). What an agent says with `lobby_say` is still a caption. When a conversation from earlier is opened, the last 30 things said in it are put into its lines, marked "earlier".
+**What you see of an answer.** The whole answer is a line of its conversation. It is no longer shown as a caption: the lobby shows a short notice, "… replied in …", and not even that while you have that conversation's window before your eyes (or, on the page, its list open). What an agent says with `lobby_say` is still a caption. When a conversation from earlier is opened, the last 200 things said in it are put into its lines, marked "earlier".
 
 In VR, *Conversation* on the wrist menu opens a window for every open conversation, side by side around you. Each shows its own lines, every message whole; point at one and push the stick to scroll. Take a window by the bar at its top to move it, press it to make it the one you talk to (its edge lights up, and what you say next goes there), and ✕ puts it away until you open the windows again. Only you see them. The open conversation is named in the header of the conversation in VR, and at the top left of the agent's panel, where pressing it lists up to 6 to point at, with *New conversation*.
 
@@ -233,6 +234,55 @@ file or button of its panel. It is off when the bridge or the agent starts, and 
 | Ends | With a press or a word, and by itself (above) | When you start the bridge without it |
 
 `--acp-ask-edits` concerns the question alone: with it, the agent's edits in `ui/` are asked about like the rest, and so auto-approve allows them too.
+
+## Config file and remote ACP endpoints (`acp-relay`)
+
+Instead of passing flags every time, place `config.json` in the bridge's config directory (or pass `--config <file>`).
+CLI flags override values from the file. The page and VR UI only *select* among providers, models and effort levels
+defined here; they never send shell commands to the bridge.
+
+```json
+{
+  "port": 47810,
+  "origins": ["https://<owner>.github.io/vr-lobby/"],
+  "workspace": "/path/to/agent-workspace",
+  "stt": { "url": "http://<stt-host>:8090/inference", "keyEnv": "LOBBY_STT_KEY" },
+  "defaultProvider": "remote-opencode",
+  "providers": [
+    {
+      "id": "remote-opencode",
+      "name": "OpenCode",
+      "transport": "relay",
+      "url": "ws://<agent-host>:47820/acp",
+      "tokenEnv": "LOBBY_ACP_KEY",
+      "agent": "opencode",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "effort": "default",
+      "askMode": "build"
+    },
+    { "id": "local-pi", "name": "Pi", "transport": "stdio", "command": "pi" },
+    { "id": "generic-ws", "name": "Remote WS", "transport": "ws", "url": "wss://<host>/acp", "tokenEnv": "MY_ACP_TOKEN" }
+  ]
+}
+```
+
+Supported provider transports: `stdio` (local CLI or catalog name), `relay` (single authenticated WebSocket to
+`bin/acp-relay.js`), `ws` (ACP over WebSocket via `@agentclientprotocol/sdk/experimental/ws-client`), and `http` (ACP
+over Streamable HTTP via `@agentclientprotocol/sdk/experimental/http-client`). Switching providers keeps your panel
+(`ui/` and `state.json`) and isolates each provider's `.session.<id>.json` and chat history.
+
+For remote machines running stdio ACP CLIs, run `acp-relay` there (no SSH tunnels needed):
+
+```sh
+LOBBY_ACP_KEY=<secret> node bin/acp-relay.js --config acp-relay.json
+```
+
+`acp-relay` listens on `GET /info` and `WS /acp`, authenticates callers with `Authorization: Bearer <token>` (required
+for non-loopback `--host`), tunnels `/mcp` calls back over the same WebSocket (choosing HTTP or the local stdio shim
+automatically from `agentCapabilities.mcpCapabilities.http`), and syncs `AGENTS.md`, `recipes/` and `ui/` with an
+explicit flush before `ui_check` / `ui_screenshot` and after each turn. For generic third-party `ws`/`http` ACP
+endpoints, set `"mcp": { "bind": "<lan-ip>", "port": 47811, "publicUrl": "http://<lan-ip>:47811/mcp" }` to expose an
+authenticated per-session `/mcp` listener.
 
 ## Speech
 
@@ -498,7 +548,7 @@ page holds at most 8 MiB.
   API, `acp` for the [hosted agent](#host-an-agent-acp), which is always first and `listening` when it is idle). `client` is the program's own name, if it gave one. `listening`: it is waiting in `lobby_next_request` now.
   `silent: true`: no call open and nothing heard for a minute, so it is thinking for long or was killed; after five
   minutes it is off the list, though a request can still be addressed to it until its session ends.
-- `{ "event": "chat_history", "messages": [ … ] }`: the conversation so far, oldest first, at most 200 messages. Always
+- `{ "event": "chat_history", "messages": [ … ] }`: the conversation so far, oldest first, at most 1000 messages. Always
   the second frame. The bridge keeps it in memory, so it outlives a reload of the page but not the bridge.
 - `{ "event": "chat", "message": { … } }`: a new message, or one that changed, which has the same `id`.
 

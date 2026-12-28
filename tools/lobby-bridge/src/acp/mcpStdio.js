@@ -91,17 +91,21 @@ export async function runMcpStdioProxy({ url, headers, stdin = process.stdin, st
 
 /**
  * What to give `createAcpHost` as `mcpServers`: the bridge's tools, over HTTP for an agent that can,
- * through the go-between for one that cannot.
+ * through the go-between for one that cannot. When `publicUrl` is set (for generic remote ACP servers),
+ * HTTP is used with an optional `Authorization: Bearer <bearer>` header.
  * @param {object} opts
  * @param {number} opts.port  The running bridge's.
  * @param {string} opts.bridgeBin  Absolute path of the script that understands `--mcp-stdio --url <address>`.
  * @param {string} [opts.query]  Appended to the address after `?`, without the `?`. The go-between gets it in its environment.
+ * @param {string} [opts.publicUrl]  Externally reachable MCP URL for generic remote `ws`/`http` agents.
+ * @param {string} [opts.bearer]  Optional Bearer token for `publicUrl`.
  * @returns {(capabilities: import('@agentclientprotocol/sdk').AgentCapabilities) => import('@agentclientprotocol/sdk').McpServer[]}
  */
-export function mcpServersFor({ port, bridgeBin, query }) {
-  const url = `http://127.0.0.1:${port}/mcp`;
+export function mcpServersFor({ port, bridgeBin, query, publicUrl, bearer }) {
+  const url = publicUrl || `http://127.0.0.1:${port}/mcp`;
+  const httpHeaders = bearer ? [{ name: 'Authorization', value: `Bearer ${bearer}` }] : [];
   return (capabilities) =>
-    capabilities?.mcpCapabilities?.http
-      ? [{ type: 'http', name: MCP_SERVER_NAME, url: query ? `${url}?${query}` : url, headers: [] }]
+    publicUrl || capabilities?.mcpCapabilities?.http
+      ? [{ type: 'http', name: MCP_SERVER_NAME, url: query ? `${url}${url.includes('?') ? '&' : '?'}${query}` : url, headers: httpHeaders }]
       : [{ name: MCP_SERVER_NAME, command: process.execPath, args: [bridgeBin, '--mcp-stdio', '--url', url], env: query ? [{ name: QUERY_ENV, value: query }] : [] }];
 }

@@ -149,6 +149,11 @@ it says otherwise, a point was read from the code.
     to it, and nothing of the agent's may become a third. Its place in the panel's header is fixed, so that a press meant for Stop or ✕ never
     lands on it. Seen in headless Chromium and an emulated headset, with the scripted agent.
   - OpenCode without an account offers free hosted models and takes prompts (from its `session/new` answer, 2026-12-27).
+- **Universal ACP providers, `config.json`, `acp-relay`, and in-VR selectors (2026-12-27):**
+  - `tools/lobby-bridge/src/config.js` loads `port`, `origins`, `workspace`, `stt`, `mcp`, `defaultProvider`, and `providers` (`stdio` | `relay` | `ws` | `http`) from `--config <file>` or `<config-dir>/config.json` (CLI flags override).
+  - `tools/lobby-bridge/bin/acp-relay.js` + `src/acp/relay.js` multiplexes ACP JSON-RPC, local loopback `/mcp` tunneling (auto-selecting HTTP vs `bin/lobby-bridge-mcp-stdio.js` from `initialize`'s `agentCapabilities.mcpCapabilities.http` so `pi-acp` works identically to OpenCode/Antigravity), and workspace sync (`sync_flush` before `ui_check`/`ui_screenshot`/`afterTurn`, `syncPush` after `Undo`/`fs/write_text_file`) over a single bearer-authenticated WebSocket with zero SSH.
+  - `src/acp/options.js` reads ACP v1 `configOptions` (`category: 'model'` and `category: 'thought_level'`, plus legacy `models`). Note: OpenCode names its effort option `id: "effort"`, while Antigravity and `pi-acp` use `id: "thought_level"`. `pi-acp` returns 126 models, so both `WristMenu` (`drawer: 'agent'`) and `AgentPanel` (host-owned picker overlay) paginate.
+  - Switching providers shares `ui/` + `state.json` while isolating `.session.<id>.json` and per-provider chat history buckets (`chat_history` resent on switch). Legacy single-`--acp-agent` mode does not emit `providers` to keep older frame-order tests unchanged.
 - **`AbortSignal.timeout()` does not keep Node alive** (its timer is unref'd). A test that waits only for it ends as "cancelled" with "Promise
   resolution is still pending"; `transcribe.js` had that until 2026-12-27 (seen on Node 22.24).
 - **Shared scripts (2026-12-27).** `rules_load` with `shared: true` makes the friend's page run a copy of a script

@@ -94,6 +94,20 @@
               <select id="ai-session" title="Which conversation of your agent you are in. Choosing another, or a new one, starts the agent again in it; it remembers what was said there. In VR say: list conversations, conversation 2, new conversation."></select>
             </div>
             <div data-part="auto-on" class="ai-auto-on hidden" role="status">auto-approve ON: your agent runs commands and changes files without asking you</div>
+            <div data-part="selectors" class="ai-hosted-selectors hidden">
+              <label data-part="provider-wrap" class="ai-selector hidden">
+                <span>Provider</span>
+                <select data-part="provider" title="Choose which configured ACP endpoint to use"></select>
+              </label>
+              <label data-part="model-wrap" class="ai-selector hidden">
+                <span>Model</span>
+                <select data-part="model" title="Choose the active ACP model (available while idle)"></select>
+              </label>
+              <label data-part="effort-wrap" class="ai-selector hidden">
+                <span>Effort</span>
+                <select data-part="effort" title="Choose the active ACP reasoning/effort level (available while idle)"></select>
+              </label>
+            </div>
             <div data-part="mode" class="status hidden"></div>
             <div data-part="error" class="ai-hosted-error hidden" role="alert"></div>
             <div data-part="ask" class="ai-ask hidden" role="alertdialog" aria-label="A question about what your agent may do">

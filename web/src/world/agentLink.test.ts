@@ -758,6 +758,35 @@ describe('a hosted agent', () => {
     expect(link.answerPermission('p1', 'allow')).toBe(false);
   });
 
+  it('tracks configured providers and sends provider_select and agent_config', () => {
+    const onProviders = vi.fn();
+    const { link } = hosted({ onProviders });
+    const socket = last();
+    socket.receive({
+      event: 'providers',
+      active: 'oc',
+      providers: [
+        { id: 'oc', name: 'OpenCode', transport: 'relay' },
+        { id: 'pi', name: 'Pi', transport: 'relay' },
+      ],
+    });
+    expect(link.providers.active).toBe('oc');
+    expect(link.providers.providers).toHaveLength(2);
+    expect(onProviders).toHaveBeenLastCalledWith(link.providers);
+    expect(link.selectProvider('pi')).toBe(true);
+    expect(link.setAgentConfig('model', 'm2')).toBe(true);
+    expect(link.setAgentConfig('effort', 'high')).toBe(true);
+    expect(socket.sent).toEqual([
+      { event: 'provider_select', id: 'pi' },
+      { event: 'agent_config', kind: 'model', value: 'm2' },
+      { event: 'agent_config', kind: 'effort', value: 'high' },
+    ]);
+    socket.end();
+    expect(link.providers).toEqual({ active: null, providers: [] });
+    expect(link.selectProvider('oc')).toBe(false);
+    expect(link.setAgentConfig('effort', 'low')).toBe(false);
+  });
+
   it('gets a picture of its panel, or the reason why not', () => {
     const shot = { mime: 'image/png', data_b64: 'AA==', width: 512, height: 300 };
     const takeUiScreenshot = vi.fn().mockReturnValueOnce(shot).mockReturnValue(null);

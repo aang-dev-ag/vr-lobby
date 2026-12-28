@@ -11,6 +11,7 @@ import {
   readChange,
   readErrors,
   readPanel,
+  readProviders,
   readState,
   type ContainerNode,
   type PanelNode,
@@ -260,5 +261,37 @@ describe('readState and the host frames', () => {
       changes: [{ kind: 'added', what: 'widget', id: 'timer' }],
     });
     expect(readChange(null)).toBeNull();
+  });
+
+  it('reads providers and agent model/effort selectors', () => {
+    expect(readProviders({
+      active: 'oc',
+      providers: [
+        { id: 'oc', name: 'OpenCode', transport: 'relay' },
+        { id: 'bad id', name: 'Bad', transport: 'stdio' },
+        { id: 'pi', name: 'Pi', transport: 'unknown' },
+      ],
+    })).toEqual({
+      active: 'oc',
+      providers: [
+        { id: 'oc', name: 'OpenCode', transport: 'relay' },
+        { id: 'pi', name: 'Pi', transport: 'stdio' },
+      ],
+    });
+    expect(readProviders({ active: 'missing', providers: [{ id: 'a', name: 'A', transport: 'ws' }] })).toEqual({
+      active: null,
+      providers: [{ id: 'a', name: 'A', transport: 'ws' }],
+    });
+    const ag = readAgent({
+      name: 'OpenCode',
+      status: 'idle',
+      provider_id: 'oc',
+      model: { current: 'm1', options: [{ value: 'm1', name: 'Model 1' }, { value: 'm2', name: 'Model 2' }] },
+      effort: { current: 'high', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
+    });
+    expect(ag?.provider_id).toBe('oc');
+    expect(ag?.model?.current).toBe('m1');
+    expect(ag?.model?.options).toHaveLength(2);
+    expect(ag?.effort?.current).toBe('high');
   });
 });

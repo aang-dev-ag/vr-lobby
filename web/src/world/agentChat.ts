@@ -7,7 +7,7 @@
 
 export const MAX_AGENT_NAME_CHARS = 24;
 /** How much of the conversation the bridge keeps, and the page with it. */
-export const MAX_CHAT_MESSAGES = 200;
+export const MAX_CHAT_MESSAGES = 1000;
 /** The id of the agent the bridge hosts itself: it refuses a request while it is busy, others queue theirs. */
 export const HOSTED_AGENT_ID = 'acp';
 const MAX_ID_CHARS = 64;

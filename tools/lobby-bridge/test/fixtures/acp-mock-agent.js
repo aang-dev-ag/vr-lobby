@@ -66,6 +66,8 @@ const { values: flags } = parseArgs({
     'mode-option': { type: 'boolean', default: false },
     'mode-both': { type: 'boolean', default: false },
     'set-mode': { type: 'string' },
+    models: { type: 'string' },
+    efforts: { type: 'string' },
   },
 });
 // Node 20's test runner takes every script below test/ for a test and runs it. This is none.
@@ -83,7 +85,7 @@ const OPTIONS = [
   { optionId: 'no', name: 'Reject', kind: /** @type {const} */ ('reject_once') },
 ];
 
-/** @type {Map<string, { cwd: string, mcpServers: unknown, cancelled: (() => void)[], isCancelled: boolean, mode: string, mcp?: Promise<Client> }>} */
+/** @type {Map<string, { cwd: string, mcpServers: unknown, cancelled: (() => void)[], isCancelled: boolean, mode: string, model: string, effort: string, mcp?: Promise<Client> }>} */
 const sessions = new Map();
 let serial = 0;
 /** What was said in each session that is kept. @type {Record<string, Array<{ prompt: string, answer: string }>>} */
@@ -116,16 +118,33 @@ let lately = 'nothing yet';
 const never = new Promise(() => {});
 
 const modeIds = flags.modes?.split(',') ?? [];
+const modelIds = flags.models?.split(',') ?? [];
+const effortIds = flags.efforts?.split(',') ?? [];
 let setMode = flags['set-mode'];
-/** What `session/new` and `session/load` say about modes. @param {string} current @returns {any} */
-const modeState = (current) => {
-  if (!modeIds.length) return {};
-  const modes = { currentModeId: current, availableModes: modeIds.map((id) => ({ id, name: `Mode ${id}` })) };
-  if (!flags['mode-option'] && !flags['mode-both']) return { modes };
-  return { ...(flags['mode-both'] ? { modes } : {}), configOptions: [
-    { type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: 'auto', options: [{ value: 'auto', name: 'Auto' }] },
-    { type: 'select', id: 'mode', name: 'Mode', category: 'mode', currentValue: current, options: modeIds.map((id) => ({ value: id, name: `Mode ${id}` })) },
-  ] };
+/** What `session/new`, `session/load`, and `setConfigOption` say about modes/models/efforts. @param {{ mode: string, model?: string, effort?: string } | string} state @returns {any} */
+const modeState = (state) => {
+  const current = typeof state === 'string' ? state : state.mode;
+  const model = typeof state === 'string' ? modelIds[0] : (state.model ?? modelIds[0]);
+  const effort = typeof state === 'string' ? effortIds[0] : (state.effort ?? effortIds[0]);
+  const modes = modeIds.length ? { currentModeId: current, availableModes: modeIds.map((id) => ({ id, name: `Mode ${id}` })) } : undefined;
+  /** @type {any[]} */
+  const configOptions = [];
+  if (modelIds.length) {
+    configOptions.push({ type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: model, options: modelIds.map((id) => ({ value: id, name: `Model ${id}` })) });
+  } else if (flags['mode-option'] || flags['mode-both']) {
+    configOptions.push({ type: 'select', id: 'model', name: 'Model', category: 'model', currentValue: 'auto', options: [{ value: 'auto', name: 'Auto' }] });
+  }
+  if (effortIds.length) {
+    configOptions.push({ type: 'select', id: 'effort', name: 'Effort', category: 'thought_level', currentValue: effort, options: effortIds.map((id) => ({ value: id, name: `Effort ${id}` })) });
+  }
+  if (modeIds.length && (flags['mode-option'] || flags['mode-both'])) {
+    configOptions.push({ type: 'select', id: 'mode', name: 'Mode', category: 'mode', currentValue: current, options: modeIds.map((id) => ({ value: id, name: `Mode ${id}` })) });
+  }
+  const includeModes = modes && (flags['mode-both'] || !flags['mode-option']);
+  return {
+    ...(includeModes ? { modes } : {}),
+    ...(configOptions.length ? { configOptions } : {}),
+  };
 };
 /** @param {string} sessionId @param {string} id */
 const changeMode = async (sessionId, id) => {
@@ -159,13 +178,14 @@ agent({ name: 'acp-mock-agent' })
   .onRequest(methods.agent.session.new, ({ params }) => {
     if (flags.auth) throw RequestError.authRequired();
     const sessionId = `mock-${flags.sessions ? `${process.pid}-` : ''}${++serial}`;
-    sessions.set(sessionId, { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false, mode: modeIds[0] });
+    const state = { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false, mode: modeIds[0], model: modelIds[0], effort: effortIds[0] };
+    sessions.set(sessionId, state);
     if (homesFile) {
       syncHomes();
       homes[sessionId] = String(params.cwd);
       writeFileSync(homesFile, JSON.stringify(homes));
     }
-    return { sessionId, ...modeState(modeIds[0]) };
+    return { sessionId, ...modeState(state) };
   })
   // Those it has kept, titled with their first prompt; a later one is newer.
   .onRequest(methods.agent.session.list, ({ params }) => ({
@@ -187,8 +207,9 @@ agent({ name: 'acp-mock-agent' })
       await replay({ sessionUpdate: 'tool_call', toolCallId: 'old', title: 'an old tool call', kind: 'edit', status: 'completed' });
       await replay({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: answer } });
     }
-    sessions.set(sessionId, { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false, mode: modeIds[0] });
-    return modeState(modeIds[0]);
+    const state = { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false, mode: modeIds[0], model: modelIds[0], effort: effortIds[0] };
+    sessions.set(sessionId, state);
+    return modeState(state);
   })
   .onRequest(methods.agent.session.setMode, async ({ params, client }) => {
     const mode = await changeMode(params.sessionId, params.modeId);
@@ -197,7 +218,21 @@ agent({ name: 'acp-mock-agent' })
     if (mode !== params.modeId) await client.notify(methods.client.session.update, { sessionId: params.sessionId, update: { sessionUpdate: 'current_mode_update', currentModeId: mode } });
     return {};
   })
-  .onRequest(methods.agent.session.setConfigOption, async ({ params }) => modeState(await changeMode(params.sessionId, String(params.value))))
+  .onRequest(methods.agent.session.setConfigOption, async ({ params }) => {
+    const session = sessions.get(params.sessionId);
+    if (!session) throw RequestError.invalidParams();
+    if (params.configId === 'model' && modelIds.includes(String(params.value))) {
+      session.model = String(params.value);
+      // Simulate dependent effort options shrinking on a specific model named "narrow".
+      return modeState(session);
+    }
+    if (params.configId === 'effort' && effortIds.includes(String(params.value))) {
+      session.effort = String(params.value);
+      return modeState(session);
+    }
+    session.mode = await changeMode(params.sessionId, String(params.value));
+    return modeState(session);
+  })
   .onNotification(methods.agent.session.cancel, ({ params }) => {
     const session = sessions.get(params.sessionId);
     if (!session) return;
@@ -310,6 +345,9 @@ agent({ name: 'acp-mock-agent' })
           break;
         case 'alwaysonly':
           await say(`outcome:${await ask('execute', undefined, 'call-1', OPTIONS.slice(1))}`);
+          break;
+        case 'config':
+          await say(`model=${session.model ?? 'none'} effort=${session.effort ?? 'none'}`);
           break;
         case 'mode': {
           if (!arg) {

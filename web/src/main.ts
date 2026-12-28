@@ -87,7 +87,7 @@ import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScen
 import { ShareGovernor } from './screen/shareQuality.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
-import type { MenuState, MenuTarget } from './xr/wristMenu.ts';
+import type { AgentMenuConfig, MenuState, MenuTarget } from './xr/wristMenu.ts';
 import {
   createAgentLink,
   loadAgentPairing,
@@ -1023,6 +1023,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       else if (target === 'agent_target') cycleAiTarget();
       else if (target === 'agent_chat') toggleChatPanel();
       else if (target === 'agent_panel') toggleAiPanel();
+      else if (target.startsWith('provider:')) aiHosted.onSelectProvider(target.slice('provider:'.length));
+      else if (target.startsWith('model:')) aiHosted.onSetConfig('model', target.slice('model:'.length));
+      else if (target.startsWith('effort:')) aiHosted.onSetConfig('effort', target.slice('effort:'.length));
       else if (target.startsWith('saved_game:')) toggleSavedGame(Number(target.slice('saved_game:'.length)));
       else changeBackdrop(target.slice('background:'.length));
     },
@@ -1339,6 +1342,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       aiSwitchPressed = aiLink.setAutoApprove(wish) && wish.on && wish.id === undefined;
     },
     onOpenSession: (id: string | null) => void aiLink.openSession(id),
+    onSelectProvider: (id: string) => {
+      aiReply.clear();
+      aiHostedSection.renderReply(aiReply);
+      void aiLink.selectProvider(id);
+    },
+    onSetConfig: (kind: 'model' | 'effort', value: string) => {
+      void aiLink.setAgentConfig(kind, value);
+    },
   };
   const aiHostedSection = new HostedSection($('ai-hosted'), aiHosted);
   const aiPanel = new AgentPanel({
@@ -1445,7 +1456,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function renderAiHosted(): void {
-    if (!handedOver) aiHostedSection.render(aiLink.hostedAgent, aiLink.agentChange, aiRestarting);
+    if (!handedOver) aiHostedSection.render(aiLink.hostedAgent, aiLink.agentChange, aiRestarting, aiLink.providers);
   }
 
   btnAiPanel.onclick = toggleAiPanel;
@@ -1546,6 +1557,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         saved: () => savedGames.list(),
       },
       onAgents: renderAiAgent,
+      onProviders: (providers) => {
+        aiPanel.model.setProviders(providers);
+        renderAiHosted();
+      },
       onHostedAgent: onAiHostedAgent,
       onAgentReply: (reply) => {
         aiPanel.model.agentReply(reply);
@@ -2064,15 +2079,39 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (text && note?.kind !== 'hint') showCaption(text);
   }
 
-  /** The wrist menu's agent button. */
-  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'agentTarget' | 'chatLabel' | 'panelLabel' | 'panelUnread'> {
+  /** The wrist menu's agent button and Agent config drawer. */
+  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'agentTarget' | 'chatLabel' | 'panelLabel' | 'panelUnread' | 'agentConfig'> {
     const hosted = aiLink.hostedAgent !== null;
+    const providers = aiLink.providers;
+    const agent = aiLink.hostedAgent;
+    const hasConfig = providers.providers.length > 0 || Boolean(agent?.model) || Boolean(agent?.effort);
+    const agentConfig: AgentMenuConfig | undefined = hasConfig
+      ? {
+          providers: providers.providers.map((p) => ({ id: p.id, name: p.name, active: p.id === providers.active })),
+          ...(agent?.model ? {
+            model: {
+              current: agent.model.current,
+              currentLabel: agent.model.options.find((o) => o.value === agent.model!.current)?.name ?? agent.model.current,
+              options: agent.model.options,
+            },
+          } : {}),
+          ...(agent?.effort ? {
+            effort: {
+              current: agent.effort.current,
+              currentLabel: agent.effort.options.find((o) => o.value === agent.effort!.current)?.name ?? agent.effort.current,
+              options: agent.effort.options,
+            },
+          } : {}),
+          busy: agent?.status !== 'idle',
+        }
+      : undefined;
     const rest = {
       agentTarget: `To: ${aiTargetText()}`,
       // With a third button in its row there is only room for the short form.
       chatLabel: chatPanel.visible ? (hosted ? 'Hide chat' : 'Hide conversation') : 'Conversation',
       panelLabel: hosted ? (aiPanel.visible ? 'Hide panel' : 'Panel') : null,
       panelUnread: aiPanelNews.unread,
+      ...(agentConfig ? { agentConfig } : {}),
     };
     if (!aiOn) return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Off: turn your agent on on the page' };
     if (agentTalk.holding) return { ...rest, talkLabel: 'Stop and send', talkStatus: 'Listening… press again to send' };

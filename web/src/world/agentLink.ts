@@ -11,8 +11,10 @@ import {
   cleanText,
   readAgent,
   readChange,
+  readProviders,
   type Change,
   type HostedAgent,
+  type ProvidersState,
 } from '../agentUi/types';
 import type { AutoApproveWish } from '../agentUi/hostedView';
 import type { Transcript } from './agentTalk';
@@ -126,6 +128,7 @@ export type BridgeMessage =
   | { event: 'chat'; message: ChatMessage }
   | ({ event: 'transcript' } & Transcript)
   // Only from a bridge that hosts an agent itself (protocol/agent-ui.md §7).
+  | ({ event: 'providers' } & ProvidersState)
   | { event: 'agent'; agent: HostedAgent }
   | ({ event: 'agent_reply' } & AgentReply)
   | { event: 'agent_change'; change: Change | null }
@@ -203,7 +206,11 @@ export type PageMessage =
   | { event: 'session_open'; session?: string; key?: string }
   | { event: 'session_browse' }
   /** `on: true` alone brings up a `confirm`; with its `id` it switches auto-approve on. */
-  | { event: 'agent_auto_approve'; on: boolean; id?: string; permission_id?: string };
+  | { event: 'agent_auto_approve'; on: boolean; id?: string; permission_id?: string }
+  /** Switch active configured ACP provider. */
+  | { event: 'provider_select'; id: string }
+  /** Change the active session's model or effort/thought level. */
+  | { event: 'agent_config'; kind: 'model' | 'effort'; value: string };
 
 // --- Client.
 
@@ -257,6 +264,8 @@ export interface AgentLinkOptions {
    * player's panel and all that follows is only ever about this one.
    */
   onHostedAgent?: (agent: HostedAgent | null) => void;
+  /** The configured ACP providers exposed by the bridge, and which one is active. */
+  onProviders?: (providers: ProvidersState) => void;
   /** What it is saying right now. The finished answer also comes as a chat message. Show it as text, never as HTML. */
   onAgentReply?: (reply: AgentReply) => void;
   /** Its conversations to choose from, and the one that is open; null when the bridge is gone. Titles are text, never HTML. */
@@ -300,6 +309,8 @@ export interface AgentLink {
   sendSpeech(audioB64: string, context?: RequestContext): boolean;
   /** The agent the bridge hosts; null unless `connected`, and with a bridge that hosts none. */
   readonly hostedAgent: HostedAgent | null;
+  /** Configured ACP providers exposed by the bridge; empty unless `connected`. */
+  readonly providers: ProvidersState;
   /** Its change that waits for keep or undo. */
   readonly agentChange: Change | null;
   /** Its conversations, as the bridge last said; null before it has. */
@@ -314,6 +325,10 @@ export interface AgentLink {
   cancelAgent(): boolean;
   /** Starts the hosted agent again after it has ended. */
   restartAgent(): boolean;
+  /** Switches to another configured ACP provider. */
+  selectProvider(id: string): boolean;
+  /** Changes the active session's model or effort/thought level. */
+  setAgentConfig(kind: 'model' | 'effort', value: string): boolean;
   answerPermission(id: string, optionId?: string): boolean;
   resolveChange(action: 'keep' | 'undo'): boolean;
   setAutoApprove(wish: AutoApproveWish): boolean;
@@ -350,6 +365,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
   let agentList: AgentInfo[] = [];
   let chat: ChatMessage[] = [];
   let hostedAgent: HostedAgent | null = null;
+  let providers: ProvidersState = { active: null, providers: [] };
   let agentChange: Change | null = null;
   /** A panel or its state arrived on this connection, so there is something to clear. */
   let uiShown = false;
@@ -361,6 +377,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     // A hosted agent is only known through its bridge.
     const gone = next !== 'connected';
     const agentGone = gone && hostedAgent !== null;
+    const providersGone = gone && (providers.providers.length > 0 || providers.active !== null);
     const changeGone = gone && agentChange !== null;
     const uiGone = gone && uiShown;
     const sessionsGone = gone && sessions !== null;
@@ -370,12 +387,14 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     if (listChanged) agentList = list;
     if (gone) {
       hostedAgent = null;
+      providers = { active: null, providers: [] };
       agentChange = null;
       uiShown = false;
       sessions = null;
     }
     if (changed) opts.onStatus(state, agents);
     if (listChanged) opts.onAgents?.(agentList);
+    if (providersGone) opts.onProviders?.(providers);
     if (agentGone) opts.onHostedAgent?.(null);
     if (changeGone) opts.onAgentChange?.(null);
     if (sessionsGone) opts.onSessions?.(null);
@@ -596,6 +615,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
         const { code, message } = msg.error;
         opts.onTranscript?.({ error: { code: String(code), message: String(message).slice(0, MAX_SAY_CHARS) } });
       }
+    } else if (msg.event === 'providers') {
+      providers = readProviders(msg);
+      opts.onProviders?.(providers);
     } else if (msg.event === 'agent') {
       hostedAgent = readAgent(msg.agent);
       opts.onHostedAgent?.(hostedAgent);
@@ -718,6 +740,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     get hostedAgent() {
       return hostedAgent;
     },
+    get providers() {
+      return providers;
+    },
     get agentChange() {
       return agentChange;
     },
@@ -782,6 +807,8 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       sendNow({ event: 'ui_input', revision, widget, node, ...(value !== undefined ? { value } : {}) }),
     cancelAgent: () => sendNow({ event: 'agent_cancel' }),
     restartAgent: () => sendNow({ event: 'agent_restart' }),
+    selectProvider: (id) => sendNow({ event: 'provider_select', id }),
+    setAgentConfig: (kind, value) => sendNow({ event: 'agent_config', kind, value }),
     answerPermission: (id, optionId) =>
       sendNow({ event: 'permission_answer', id, ...(optionId !== undefined ? { option_id: optionId } : {}) }),
     resolveChange: (action) => sendNow({ event: 'change_action', action }),

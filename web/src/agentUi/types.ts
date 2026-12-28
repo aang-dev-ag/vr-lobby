@@ -25,6 +25,11 @@ export const MAX_DETAIL_LINES = 8;
 export const MAX_DETAIL_CHARS = 200;
 export const MAX_ACTIVITY = 120;
 export const MAX_CHANGES = 32;
+export const MAX_PROVIDERS = 32;
+export const MAX_MODEL_OPTIONS = 256;
+export const MAX_EFFORT_OPTIONS = 16;
+export const MAX_CONFIG_VALUE_CHARS = 160;
+export const MAX_CONFIG_NAME_CHARS = 80;
 
 export type Tone = 'ink' | 'muted' | 'live' | 'warn' | 'danger';
 export type Format = 'text' | 'integer' | 'decimal1' | 'percent' | 'duration';
@@ -184,14 +189,43 @@ export interface Permission {
   options: Array<{ id: string; name: string; kind: PermissionOptionKind }>;
 }
 
+export type ProviderTransport = 'stdio' | 'relay' | 'ws' | 'http';
+
+export interface ProviderInfo {
+  id: string;
+  name: string;
+  transport: ProviderTransport;
+}
+
+export interface ProvidersState {
+  active: string | null;
+  providers: ProviderInfo[];
+}
+
+export interface ConfigChoice {
+  value: string;
+  name: string;
+}
+
+export interface AgentConfigSelector {
+  current: string;
+  options: ConfigChoice[];
+}
+
 export interface HostedAgent {
   name: string;
   status: AgentStatus;
+  /** Configured provider id, when hosted via `config.json` providers. */
+  provider_id?: string;
   activity?: string;
   error?: { code: string; message: string };
   permission?: Permission;
   /** The agent's own permission mode, as it calls it. */
   mode?: string;
+  /** Selectable ACP model options, when exposed by the agent. */
+  model?: AgentConfigSelector;
+  /** Selectable ACP effort / thought level options, when exposed by the agent. */
+  effort?: AgentConfigSelector;
   /** The player has switched auto-approve on: what the agent asks is allowed without asking them. */
   auto_approve?: true;
   /** The player is to confirm that auto-approve goes on. */
@@ -220,6 +254,8 @@ const ACTIONS: readonly ActionKind[] = [
 ];
 const STATUSES: readonly AgentStatus[] = ['starting', 'idle', 'working', 'waiting-permission', 'error', 'stopped'];
 const OPTION_KINDS: readonly PermissionOptionKind[] = ['allow_once', 'allow_always', 'reject_once', 'reject_always'];
+const PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+const PROVIDER_TRANSPORTS: readonly ProviderTransport[] = ['stdio', 'relay', 'ws', 'http'];
 
 // The characters §3 has the bridge remove: controls, zero-width and bidirectional controls.
 const STRIP_KEEP_NEWLINE = /[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
@@ -538,11 +574,52 @@ function readPermission(raw: unknown): Permission | undefined {
   return { id: raw.id, title: cleanText(raw.title, MAX_DETAIL_CHARS), kind: cleanText(raw.kind, 40), detail, options };
 }
 
+function readConfigSelector(raw: unknown, maxOptions: number): AgentConfigSelector | undefined {
+  if (!isObj(raw) || typeof raw.current !== 'string' || !raw.current || raw.current.length > MAX_CONFIG_VALUE_CHARS) return undefined;
+  if (!Array.isArray(raw.options)) return undefined;
+  const options: ConfigChoice[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < raw.options.length && options.length < maxOptions; i++) {
+    const item: unknown = raw.options[i];
+    if (!isObj(item) || typeof item.value !== 'string' || !item.value || item.value.length > MAX_CONFIG_VALUE_CHARS) continue;
+    if (seen.has(item.value)) continue;
+    seen.add(item.value);
+    const name = cleanText(item.name, MAX_CONFIG_NAME_CHARS) || cleanText(item.value, MAX_CONFIG_NAME_CHARS);
+    options.push({ value: item.value, name });
+  }
+  if (options.length === 0) return undefined;
+  return { current: raw.current, options };
+}
+
+/** Reads the `providers` event safely. Never throws. */
+export function readProviders(raw: unknown): ProvidersState {
+  const empty: ProvidersState = { active: null, providers: [] };
+  try {
+    if (!isObj(raw) || !Array.isArray(raw.providers)) return empty;
+    const providers: ProviderInfo[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < raw.providers.length && providers.length < MAX_PROVIDERS; i++) {
+      const p: unknown = raw.providers[i];
+      if (!isObj(p) || typeof p.id !== 'string' || !PROVIDER_ID_RE.test(p.id) || seen.has(p.id)) continue;
+      const transport = typeof p.transport === 'string' && (PROVIDER_TRANSPORTS as readonly string[]).includes(p.transport)
+        ? (p.transport as ProviderTransport)
+        : 'stdio';
+      seen.add(p.id);
+      providers.push({ id: p.id, name: cleanText(p.name, 24) || p.id, transport });
+    }
+    const active = typeof raw.active === 'string' && seen.has(raw.active) ? raw.active : null;
+    return { active, providers };
+  } catch {
+    return empty;
+  }
+}
+
 /** The agent of an `agent` frame, or null. Never throws. */
 export function readAgent(raw: unknown): HostedAgent | null {
   try {
     if (!isObj(raw) || typeof raw.status !== 'string' || !(STATUSES as readonly string[]).includes(raw.status)) return null;
     const agent: HostedAgent = { name: cleanText(raw.name, MAX_TITLE) || 'Agent', status: raw.status as AgentStatus };
+    if (typeof raw.provider_id === 'string' && PROVIDER_ID_RE.test(raw.provider_id)) agent.provider_id = raw.provider_id;
     const activity = cleanText(raw.activity, MAX_ACTIVITY);
     if (activity) agent.activity = activity;
     if (isObj(raw.error)) agent.error = { code: cleanText(raw.error.code, 60), message: cleanText(raw.error.message, MAX_TEXT) };
@@ -550,6 +627,10 @@ export function readAgent(raw: unknown): HostedAgent | null {
     if (permission && agent.status === 'waiting-permission') agent.permission = permission;
     const mode = cleanText(raw.mode, 40);
     if (mode) agent.mode = mode;
+    const model = readConfigSelector(raw.model, MAX_MODEL_OPTIONS);
+    if (model) agent.model = model;
+    const effort = readConfigSelector(raw.effort, MAX_EFFORT_OPTIONS);
+    if (effort) agent.effort = effort;
     if (raw.auto_approve === true) agent.auto_approve = true;
     else if (isObj(raw.confirm) && raw.confirm.kind === 'auto_approve' && typeof raw.confirm.id === 'string' && raw.confirm.id !== '' && raw.confirm.id.length <= 200) {
       agent.confirm = { id: raw.confirm.id, kind: 'auto_approve' };

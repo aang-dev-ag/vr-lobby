@@ -10,6 +10,7 @@ import { checkLaunch } from '../src/acp/launch.js';
 import { isAutoMode } from '../src/acp/modes.js';
 import { cleanLine } from '../src/acp/text.js';
 import { startBridge } from '../src/bridge.js';
+import { loadBridgeConfig } from '../src/config.js';
 import { HELPER_VERSION, bridgeArgs, checkDirectory, installedHelperVersion, removeLink, writeLink } from '../src/helperLink.js';
 import { DEFAULT_PORT, MAX_AGENT_NAME_CHARS, MCP_PATH, pairingFragment } from '../src/protocol.js';
 import { DEFAULT_PAGES, defaultConfigDir, loadToken, parsePage, tokenFile } from '../src/security.js';
@@ -21,6 +22,9 @@ const HELP = `Lets an AI agent on this computer build things in your VR lobby.
 
   node bin/lobby-bridge.js [options]
 
+  --config <file>     Load bridge, STT, MCP, and ACP providers from a JSON file
+                      (default: config.json in the config directory, if present).
+                      CLI options override values from the config file.
   --port <n>          Port on 127.0.0.1 (default ${DEFAULT_PORT})
   --origin <address>  Lobby page that may connect; repeat for several. Replaces the defaults,
                       which are the local dev and preview servers.
@@ -105,6 +109,7 @@ async function main() {
   const { values, tokens } = parseArgs({
     tokens: true,
     options: {
+      config: { type: 'string' },
       port: { type: 'string' },
       origin: { type: 'string', multiple: true },
       stdio: { type: 'boolean', default: false },
@@ -146,13 +151,17 @@ async function main() {
   }
   if (values['from-helper'] !== undefined) logTo(values['from-helper']);
 
-  const port = values.port === undefined ? DEFAULT_PORT : Number(values.port);
+  const configDir = values['config-dir'] ?? defaultConfigDir();
+  const fileConfig = loadBridgeConfig({ explicitPath: values.config, configDir });
+  const port = values.port !== undefined ? Number(values.port) : (fileConfig.port ?? DEFAULT_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--port needs a number from 1 to 65535, got "${values.port}"`);
-  const pages = (values.origin ?? DEFAULT_PAGES).map(parsePage);
+  const pages = values.origin ? values.origin.map(parsePage) : (fileConfig.pages ?? DEFAULT_PAGES.map(parsePage));
   if (values['acp-agent'] === undefined) {
     const needy = /** @type {const} */ (['acp-name', 'acp-workspace', 'acp-ask-edits', 'acp-ask-tools', 'acp-mode', 'acp-allow-auto-mode']);
     const given = needy.find((o) => values[o] !== undefined && values[o] !== false);
-    if (given) throw new Error(`--${given} needs --acp-agent. So do ${needy.filter((o) => o !== given).map((o) => `--${o}`).join(', ')}.`);
+    if (given && !(given === 'acp-workspace' && fileConfig.providers.length > 0)) {
+      throw new Error(`--${given} needs --acp-agent. So do ${needy.filter((o) => o !== given).map((o) => `--${o}`).join(', ')}.`);
+    }
   }
   if (values['acp-workspace'] === '') throw new Error('--acp-workspace needs the name of a directory.');
   const givenName = values['acp-name'] === undefined ? undefined : cleanLine(values['acp-name'], 500);
@@ -166,15 +175,19 @@ async function main() {
     if (values['acp-allow-auto-mode']) throw new Error('--acp-mode and --acp-allow-auto-mode cannot be used together: one keeps the agent in a mode that asks you, the other leaves it in any.');
     if (isAutoMode(mode, hosted?.autoModes)) throw new Error(`--acp-mode is for a mode in which the agent asks you; in "${cleanLine(mode, 40)}" it decides for itself. If you want that, use --acp-allow-auto-mode.`);
   }
-  const configDir = values['config-dir'] ?? defaultConfigDir();
-  const workspaceDir = resolve(values['acp-workspace'] ?? join(configDir, 'agent'));
+  const workspaceDir = resolve(values['acp-workspace'] ?? fileConfig.workspace ?? join(configDir, 'agent'));
+  const sttCmd = values['stt-cmd'] ?? fileConfig.stt?.cmd;
+  const sttUrl = values['stt-url'] ?? fileConfig.stt?.url;
+  const sttModule = values['stt-module'] ?? fileConfig.stt?.module;
+  const sttModel = values['stt-model'] ?? fileConfig.stt?.model;
+  const sttKey = process.env.LOBBY_STT_KEY || fileConfig.stt?.key || undefined;
   if (values['link-helper']) return link();
   const token = loadToken(configDir, values['new-token']);
 
   /** Everything is checked as if the bridge were started now: later nobody sees what it says. */
   async function link() {
-    const module = values['stt-module'] === undefined ? undefined : await loadSpeechModule(values['stt-module']);
-    await createTranscriber({ cmd: values['stt-cmd'], url: values['stt-url'], module, model: values['stt-model'] }).close();
+    const module = sttModule === undefined ? undefined : await loadSpeechModule(sttModule);
+    await createTranscriber({ cmd: sttCmd, url: sttUrl, module, model: sttModel }).close();
     if (hosted) {
       checkDirectory(workspaceDir, '--acp-workspace');
       try {
@@ -191,8 +204,8 @@ async function main() {
     log('The helper will start the bridge with these options:');
     for (const arg of args) log(`  ${arg}`);
     log(`Pages that may connect: ${pages.map((p) => p.origin).join(', ')}`);
-    if (!values.origin) log('If your lobby is somewhere else, run this again with --origin and its address.');
-    if ((values['stt-url'] || values['stt-module']) && process.env.LOBBY_STT_KEY) {
+    if (!values.origin && !fileConfig.pages) log('If your lobby is somewhere else, run this again with --origin and its address.');
+    if ((sttUrl || sttModule) && process.env.LOBBY_STT_KEY) {
       log('LOBBY_STT_KEY is not written down. The helper passes it on only if it is set for your Windows user, for example with setx.');
     }
     const helper = installedHelperVersion(file);
@@ -205,33 +218,62 @@ async function main() {
   const pairing = () => {
     log(`Pairing token: ${token}`);
     log('Open the lobby with this link to pair it (it contains the token, so do not share it):');
-    for (const { page } of values.origin ? pages : pages.slice(0, 1)) log(`  ${page}${pairingFragment(port, token)}`);
+    for (const { page } of values.origin || fileConfig.pages ? pages : pages.slice(0, 1)) log(`  ${page}${pairingFragment(port, token)}`);
   };
   if (values.pair) return pairing();
 
   const transcriber = createTranscriber({
-    cmd: values['stt-cmd'],
-    url: values['stt-url'],
-    module: values['stt-module'] === undefined ? undefined : await loadSpeechModule(values['stt-module']),
-    model: values['stt-model'],
-    key: process.env.LOBBY_STT_KEY || undefined,
+    cmd: sttCmd,
+    url: sttUrl,
+    module: sttModule === undefined ? undefined : await loadSpeechModule(sttModule),
+    model: sttModel,
+    key: sttKey,
     log,
   });
-  const acp = hosted && {
-    command: hosted.command,
-    // Of a command, the agent itself knows better what it is called.
-    name: givenName ?? (hosted.catalog ? hosted.label : undefined),
-    installHint: hosted.installHint,
-    workspaceDir,
-    autoAllowEdits: !values['acp-ask-edits'],
-    askRoomTools: values['acp-ask-tools'],
-    mode,
-    askMode: hosted.askMode,
-    autoModes: hosted.autoModes,
-    allowAutoMode: values['acp-allow-auto-mode'],
-    // Some agents have to be told to ask in that mode.
-    env: values['acp-allow-auto-mode'] ? undefined : hosted.askEnv,
-  };
+
+  /** @type {import('../src/hosted.js').AcpOptions | undefined} */
+  let acp;
+  if (fileConfig.providers.length > 0) {
+    /** @type {import('../src/config.js').NormalizedProvider[]} */
+    const providers = [...fileConfig.providers];
+    let defaultProvider = fileConfig.defaultProvider;
+    if (hosted) {
+      const cliId = providers.some((p) => p.id === 'cli') ? `cli-${Date.now().toString(36)}` : 'cli';
+      providers.unshift({
+        id: cliId,
+        name: givenName ?? (hosted.catalog ? hosted.label : hosted.name),
+        transport: 'stdio',
+        command: hosted.command,
+        catalog: hosted.catalog,
+        installHint: hosted.installHint,
+        autoAllowEdits: !values['acp-ask-edits'],
+        askRoomTools: values['acp-ask-tools'],
+        mode,
+        askMode: hosted.askMode,
+        autoModes: hosted.autoModes,
+        allowAutoMode: values['acp-allow-auto-mode'],
+        env: values['acp-allow-auto-mode'] ? undefined : hosted.askEnv,
+      });
+      defaultProvider = cliId;
+    }
+    acp = { workspaceDir, providers, defaultProvider, mcp: fileConfig.mcp };
+  } else if (hosted) {
+    acp = {
+      command: hosted.command,
+      // Of a command, the agent itself knows better what it is called.
+      name: givenName ?? (hosted.catalog ? hosted.label : undefined),
+      installHint: hosted.installHint,
+      workspaceDir,
+      autoAllowEdits: !values['acp-ask-edits'],
+      askRoomTools: values['acp-ask-tools'],
+      mode,
+      askMode: hosted.askMode,
+      autoModes: hosted.autoModes,
+      allowAutoMode: values['acp-allow-auto-mode'],
+      // Some agents have to be told to ask in that mode.
+      env: values['acp-allow-auto-mode'] ? undefined : hosted.askEnv,
+    };
+  }
   const bridge = await startBridge({ port, origins: pages.map((p) => p.origin), token, log, transcriber, acp }).catch((err) => {
     if (err.code !== 'EADDRINUSE') throw err;
     throw new Error(
@@ -240,7 +282,12 @@ async function main() {
     );
   });
   log(`Lobby bridge for agents: http://127.0.0.1:${port}${MCP_PATH}`);
-  if (hosted) {
+  if (fileConfig.file) log(`Loaded config: ${fileConfig.file}`);
+  if (fileConfig.providers.length > 0 && !hosted) {
+    const active = fileConfig.defaultProvider ?? 'none';
+    log(`Configured ACP providers: ${fileConfig.providers.map((p) => `${p.id} (${p.transport})`).join(', ')} [default: ${active}]`);
+    log(`Workspace: ${workspaceDir}`);
+  } else if (hosted) {
     log(`Hosting ${givenName ?? hosted.label}: ${hosted.command}`);
     // A misspelt name is taken for a command.
     if (!hosted.catalog && !/\s/.test(hosted.command)) log(`(Not a name from the catalog: ${agentNames}.)`);

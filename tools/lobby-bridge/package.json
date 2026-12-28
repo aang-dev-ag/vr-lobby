@@ -9,6 +9,7 @@
   },
   "bin": {
     "lobby-bridge": "bin/lobby-bridge.js",
+    "acp-relay": "bin/acp-relay.js",
     "stt-relay": "bin/stt-relay.js",
     "stt-check": "bin/stt-check.js"
   },

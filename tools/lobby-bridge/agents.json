@@ -54,6 +54,14 @@
       "launchCommand": "qwen --acp",
       "installHint": "Install Qwen Code (npm install -g @qwen-code/qwen-code) and sign in by running: qwen",
       "askMode": "default"
+    },
+    {
+      "name": "antigravity",
+      "label": "Antigravity",
+      "launchCommand": "antigravity acp",
+      "installHint": "Install the Antigravity ACP server binary and sign in once before starting.",
+      "askMode": "default",
+      "autoModes": ["auto", "accept-edits"]
     }
   ]
 }

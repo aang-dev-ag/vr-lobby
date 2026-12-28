@@ -64,9 +64,9 @@ const FOLLOW_RATE = 14;
 const DRAWER_SLIDE_SEC = 0.16;
 
 /** The drawers of the menu: one at most is out. */
-export type MenuDrawer = 'games' | 'backgrounds';
+export type MenuDrawer = 'games' | 'backgrounds' | 'agent';
 
-/** Something on the menu that can be pressed. The `drawer:` buttons open and close a drawer and stay inside the menu. */
+/** Something on the menu that can be pressed. The `drawer:`, `agent_tab:` and `agent_page:` buttons stay inside the menu. */
 export type MenuTarget =
   | 'game_table'
   | 'load_games'
@@ -76,8 +76,24 @@ export type MenuTarget =
   | 'agent_chat'
   | 'agent_panel'
   | `drawer:${MenuDrawer}`
+  | `agent_tab:${AgentConfigTab}`
+  | 'agent_page:prev'
+  | 'agent_page:next'
+  | `provider:${string}`
+  | `model:${string}`
+  | `effort:${string}`
   | `saved_game:${number}`
   | `background:${string}`;
+
+export type AgentConfigTab = 'provider' | 'model' | 'effort';
+
+export interface AgentMenuConfig {
+  providers: ReadonlyArray<{ id: string; name: string; active: boolean }>;
+  model?: { current: string; currentLabel: string; options: ReadonlyArray<{ value: string; name: string }> };
+  effort?: { current: string; currentLabel: string; options: ReadonlyArray<{ value: string; name: string }> };
+  /** Disables model/effort selection while the agent is busy or starting. */
+  busy: boolean;
+}
 
 /** What the menu shows besides the backgrounds; the app keeps it up to date. */
 export interface MenuState {
@@ -98,6 +114,8 @@ export interface MenuState {
   panelUnread: boolean;
   /** Games the player's agent saved in this browser, in the order of their buttons; at most `GAME_SLOTS` are shown. */
   savedGames: ReadonlyArray<{ title: string; running: boolean }>;
+  /** Configured ACP provider, model, and effort options for the slide-out Agent drawer. */
+  agentConfig?: AgentMenuConfig;
 }
 
 interface Rect {
@@ -144,6 +162,86 @@ const PANEL_RECT: Rect = { ...NARROW_CHAT_RECT, x: NARROW_CHAT_RECT.x + NARROW_W
 const DRAWER_BUTTON_Y = AGENT_RECT.y + AGENT_H_PX + GAP_PX;
 const GAMES_BUTTON_RECT: Rect = { x: MARGIN_PX, y: DRAWER_BUTTON_Y, w: DRAWER_BUTTON_W, h: DRAWER_BUTTON_H_PX };
 const BACKGROUNDS_BUTTON_RECT: Rect = { ...GAMES_BUTTON_RECT, x: MARGIN_PX + DRAWER_BUTTON_W + GAP_PX };
+/** With an Agent config drawer available, the bottom row holds three drawer buttons. */
+const TRIPLE_DRAWER_W = (MAIN_INNER_W - 2 * GAP_PX) / 3;
+const AGENT_DRAWER_RECT: Rect = { x: MARGIN_PX, y: DRAWER_BUTTON_Y, w: TRIPLE_DRAWER_W, h: DRAWER_BUTTON_H_PX };
+const GAMES_TRIPLE_RECT: Rect = { ...AGENT_DRAWER_RECT, x: MARGIN_PX + TRIPLE_DRAWER_W + GAP_PX };
+const BACKGROUNDS_TRIPLE_RECT: Rect = { ...AGENT_DRAWER_RECT, x: MARGIN_PX + 2 * (TRIPLE_DRAWER_W + GAP_PX) };
+
+/** Geometry for the slide-out Agent drawer: 3 tabs, paginated list of full-width rows, Prev/Next footer. */
+const AGENT_TABS: readonly AgentConfigTab[] = ['provider', 'model', 'effort'];
+const AGENT_TAB_Y = DRAWER_TITLE_PX;
+const AGENT_TAB_H = 68;
+const AGENT_TAB_W = (DRAWER_INNER_W - 2 * GAP_PX) / 3;
+const AGENT_LIST_TOP = AGENT_TAB_Y + AGENT_TAB_H + 14;
+const AGENT_PAGE_H = 64;
+const AGENT_ROWS_PER_PAGE = 5;
+const AGENT_ROW_GAP = 10;
+const AGENT_ROW_H = Math.floor((CANVAS_H - AGENT_LIST_TOP - AGENT_PAGE_H - 2 * MARGIN_PX - (AGENT_ROWS_PER_PAGE - 1) * AGENT_ROW_GAP) / AGENT_ROWS_PER_PAGE);
+const AGENT_PAGE_Y = CANVAS_H - MARGIN_PX - AGENT_PAGE_H;
+const AGENT_PAGE_BTN_W = 190;
+
+const agentTabRect = (index: number): Rect => ({
+  x: DRAWER_X_PX + MARGIN_PX + index * (AGENT_TAB_W + GAP_PX),
+  y: AGENT_TAB_Y,
+  w: AGENT_TAB_W,
+  h: AGENT_TAB_H,
+});
+const agentRowRect = (index: number): Rect => ({
+  x: DRAWER_X_PX + MARGIN_PX,
+  y: AGENT_LIST_TOP + index * (AGENT_ROW_H + AGENT_ROW_GAP),
+  w: DRAWER_INNER_W,
+  h: AGENT_ROW_H,
+});
+const AGENT_PREV_RECT: Rect = { x: DRAWER_X_PX + MARGIN_PX, y: AGENT_PAGE_Y, w: AGENT_PAGE_BTN_W, h: AGENT_PAGE_H };
+const AGENT_NEXT_RECT: Rect = { x: DRAWER_X_PX + DRAWER_W_PX - MARGIN_PX - AGENT_PAGE_BTN_W, y: AGENT_PAGE_Y, w: AGENT_PAGE_BTN_W, h: AGENT_PAGE_H };
+
+function hasAgentConfig(config: AgentMenuConfig | undefined): boolean {
+  return Boolean(config && (config.providers.length > 0 || config.model || config.effort));
+}
+
+interface AgentDrawerItem {
+  target: MenuTarget;
+  label: string;
+  selected: boolean;
+  disabled: boolean;
+}
+
+function agentTabItems(config: AgentMenuConfig | undefined, tab: AgentConfigTab): AgentDrawerItem[] {
+  if (!config) return [];
+  if (tab === 'provider') {
+    return config.providers.map((p) => ({
+      target: `provider:${p.id}` as const,
+      label: p.name,
+      selected: p.active,
+      disabled: false,
+    }));
+  }
+  const sel = tab === 'model' ? config.model : config.effort;
+  if (!sel) return [];
+  return sel.options.map((o) => ({
+    target: `${tab}:${o.value}` as const,
+    label: o.name,
+    selected: o.value === sel.current,
+    disabled: config.busy,
+  }));
+}
+
+function agentDrawerTargets(config: AgentMenuConfig | undefined, tab: AgentConfigTab, page: number): Target[] {
+  const out: Target[] = AGENT_TABS.map((t, i) => ({ target: `agent_tab:${t}` as const, rect: agentTabRect(i) }));
+  const items = agentTabItems(config, tab);
+  const pages = Math.max(1, Math.ceil(items.length / AGENT_ROWS_PER_PAGE));
+  const clamped = Math.min(pages - 1, Math.max(0, page));
+  const slice = items.slice(clamped * AGENT_ROWS_PER_PAGE, (clamped + 1) * AGENT_ROWS_PER_PAGE);
+  slice.forEach((item, i) => {
+    if (!item.disabled) out.push({ target: item.target, rect: agentRowRect(i) });
+  });
+  if (pages > 1) {
+    if (clamped > 0) out.push({ target: 'agent_page:prev', rect: AGENT_PREV_RECT });
+    if (clamped < pages - 1) out.push({ target: 'agent_page:next', rect: AGENT_NEXT_RECT });
+  }
+  return out;
+}
 
 type Target = { target: MenuTarget; rect: Rect };
 const MAIN_TARGETS: readonly Target[] = [
@@ -156,37 +254,65 @@ const MAIN_TARGETS: readonly Target[] = [
   { target: 'drawer:games', rect: GAMES_BUTTON_RECT },
   { target: 'drawer:backgrounds', rect: BACKGROUNDS_BUTTON_RECT },
 ];
-const PANEL_MAIN_TARGETS: readonly Target[] = [
-  ...MAIN_TARGETS.map((t) =>
-    t.target === 'agent_target' ? { ...t, rect: NARROW_AGENT_RECT } : t.target === 'agent_chat' ? { ...t, rect: NARROW_CHAT_RECT } : t,
-  ),
-  { target: 'agent_panel', rect: PANEL_RECT },
-];
-const DRAWER_TARGETS: Readonly<Record<MenuDrawer, readonly Target[]>> = {
+const STATIC_DRAWER_TARGETS: Readonly<Record<'games' | 'backgrounds', readonly Target[]>> = {
   games: Array.from({ length: GAME_SLOTS }, (_, i) => ({ target: `saved_game:${i}` as const, rect: gameRect(i) })),
   backgrounds: BACKDROPS.map((b, i) => ({ target: `background:${b.id}` as const, rect: tileRect(i) })),
 };
 
-/** What can be pressed while `drawer` is out (or none is), and while there is an agent's panel to open (or not). */
-function targets(drawer: MenuDrawer | null, withPanel: boolean): readonly Target[] {
-  const main = withPanel ? PANEL_MAIN_TARGETS : MAIN_TARGETS;
-  return drawer ? [...main, ...DRAWER_TARGETS[drawer]] : main;
+/** What can be pressed while `drawer` is out (or none is), with optional panel button and agent drawer config. */
+function targets(
+  drawer: MenuDrawer | null,
+  withPanel: boolean,
+  agentConfig?: AgentMenuConfig,
+  agentTab: AgentConfigTab = 'provider',
+  agentPage = 0,
+): readonly Target[] {
+  const showAgentDrawer = hasAgentConfig(agentConfig);
+  const main = MAIN_TARGETS.map((t) => {
+    if (withPanel && t.target === 'agent_target') return { ...t, rect: NARROW_AGENT_RECT };
+    if (withPanel && t.target === 'agent_chat') return { ...t, rect: NARROW_CHAT_RECT };
+    if (showAgentDrawer && t.target === 'drawer:games') return { ...t, rect: GAMES_TRIPLE_RECT };
+    if (showAgentDrawer && t.target === 'drawer:backgrounds') return { ...t, rect: BACKGROUNDS_TRIPLE_RECT };
+    return t;
+  });
+  if (withPanel) main.push({ target: 'agent_panel', rect: PANEL_RECT });
+  if (showAgentDrawer) main.push({ target: 'drawer:agent', rect: AGENT_DRAWER_RECT });
+  if (!drawer) return main;
+  if (drawer === 'agent') return [...main, ...agentDrawerTargets(agentConfig, agentTab, agentPage)];
+  return [...main, ...STATIC_DRAWER_TARGETS[drawer]];
 }
 
 /** Where the menu itself ends, as `u`: right of it is the drawer. */
 export const MENU_EDGE_U = MAIN_W_PX / CANVAS_W;
 
 /** What is at `u`,`v` (0..1 from the top left of the menu with its drawer's space), or null. */
-export function targetAt(u: number, v: number, drawer: MenuDrawer | null = null, withPanel = false): MenuTarget | null {
+export function targetAt(
+  u: number,
+  v: number,
+  drawer: MenuDrawer | null = null,
+  withPanel = false,
+  agentConfig?: AgentMenuConfig,
+  agentTab: AgentConfigTab = 'provider',
+  agentPage = 0,
+): MenuTarget | null {
   const px = u * CANVAS_W;
   const py = v * CANVAS_H;
-  const hit = targets(drawer, withPanel).find(({ rect: r }) => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h);
+  const hit = targets(drawer, withPanel, agentConfig, agentTab, agentPage).find(
+    ({ rect: r }) => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h,
+  );
   return hit?.target ?? null;
 }
 
 /** Centre of a target as `u`,`v`; null for one that is in a drawer other than `drawer`, or not there. */
-export function targetCenter(target: MenuTarget, drawer: MenuDrawer | null = null, withPanel = false): { u: number; v: number } | null {
-  const r = targets(drawer, withPanel).find((t) => t.target === target)?.rect;
+export function targetCenter(
+  target: MenuTarget,
+  drawer: MenuDrawer | null = null,
+  withPanel = false,
+  agentConfig?: AgentMenuConfig,
+  agentTab: AgentConfigTab = 'provider',
+  agentPage = 0,
+): { u: number; v: number } | null {
+  const r = targets(drawer, withPanel, agentConfig, agentTab, agentPage).find((t) => t.target === target)?.rect;
   return r ? { u: (r.x + r.w / 2) / CANVAS_W, v: (r.y + r.h / 2) / CANVAS_H } : null;
 }
 
@@ -255,6 +381,8 @@ export class WristMenu {
   /** Whether it is wanted out; `drawerOut` follows, 0 (in) to 1 (out). */
   private drawerWanted = false;
   private drawerOut = 0;
+  private agentTab: AgentConfigTab = 'provider';
+  private agentPage = 0;
   private state: MenuState = {
     gameTable: true,
     gamesLabel: 'Load my games',
@@ -329,7 +457,7 @@ export class WristMenu {
 
   /** Where a target is right now in the rig's frame, for automated tests; null while it cannot be pressed. */
   targetPosition(target: MenuTarget): number[] | null {
-    const c = targetCenter(target, this.openDrawer, this.state.panelLabel !== null);
+    const c = targetCenter(target, this.openDrawer, this.state.panelLabel !== null, this.state.agentConfig, this.agentTab, this.agentPage);
     if (!c || !this.openSide) return null;
     this.panel.updateMatrix();
     return new THREE.Vector3(c.u * TOTAL_W - PANEL_W / 2, (0.5 - c.v) * PANEL_H, 0).applyMatrix4(this.panel.matrix).toArray();
@@ -401,7 +529,7 @@ export class WristMenu {
     const v = 0.5 - (o.y + d.y * dist) / PANEL_H;
     // Right of the menu there is nothing to point at unless a drawer is out.
     if (u < 0 || u > (this.openDrawer ? 1 : MENU_EDGE_U) || v < 0 || v > 1) return null;
-    this.hovered = targetAt(u, v, this.openDrawer, this.state.panelLabel !== null);
+    this.hovered = targetAt(u, v, this.openDrawer, this.state.panelLabel !== null, this.state.agentConfig, this.agentTab, this.agentPage);
     return dist;
   }
 
@@ -410,10 +538,32 @@ export class WristMenu {
     if (side !== this.openSide) this.hovered = null;
   }
 
-  /** Presses whatever is being pointed at. A drawer's button slides it out, or back in. */
+  /** Jumps the Agent drawer page so the currently selected item is visible. */
+  private centerAgentPage(): void {
+    const items = agentTabItems(this.state.agentConfig, this.agentTab);
+    const idx = items.findIndex((item) => item.selected);
+    this.agentPage = idx >= 0 ? Math.floor(idx / AGENT_ROWS_PER_PAGE) : 0;
+  }
+
+  /** Presses whatever is being pointed at. Drawer/tab/page buttons stay inside the menu. */
   press(): void {
     const target = this.hovered;
     if (!target) return;
+    if (target.startsWith('agent_tab:')) {
+      this.agentTab = target.slice('agent_tab:'.length) as AgentConfigTab;
+      this.centerAgentPage();
+      return;
+    }
+    if (target === 'agent_page:prev') {
+      this.agentPage = Math.max(0, this.agentPage - 1);
+      return;
+    }
+    if (target === 'agent_page:next') {
+      const count = agentTabItems(this.state.agentConfig, this.agentTab).length;
+      const maxPage = Math.max(0, Math.ceil(count / AGENT_ROWS_PER_PAGE) - 1);
+      this.agentPage = Math.min(maxPage, this.agentPage + 1);
+      return;
+    }
     if (!target.startsWith('drawer:')) return this.onPress(target);
     const drawer = target.slice('drawer:'.length) as MenuDrawer;
     if (this.openDrawer === drawer) {
@@ -422,6 +572,7 @@ export class WristMenu {
       // Another drawer that is out is swapped at once; only an opening from nothing slides.
       if (this.drawer !== drawer && this.drawer === null) this.drawerOut = 0;
       this.drawer = drawer;
+      if (drawer === 'agent') this.centerAgentPage();
       this.drawerWanted = true;
     }
   }
@@ -459,7 +610,7 @@ export class WristMenu {
 
   private draw(): void {
     const out = Math.round(this.drawerOut * 24) / 24;
-    const key = [this.hovered, this.selectedId, this.thumbnails.size, this.drawer, this.drawerWanted, out, JSON.stringify(this.state)].join('|');
+    const key = [this.hovered, this.selectedId, this.thumbnails.size, this.drawer, this.drawerWanted, out, this.agentTab, this.agentPage, JSON.stringify(this.state)].join('|');
     if (key === this.drawnKey) return;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
@@ -478,6 +629,7 @@ export class WristMenu {
       ctx.globalAlpha = eased;
       this.panelBackground(ctx, DRAWER_X_PX, DRAWER_W_PX);
       if (this.drawer === 'games') this.drawSavedGames(ctx);
+      else if (this.drawer === 'agent') this.drawAgentConfig(ctx);
       else this.drawBackgrounds(ctx);
       ctx.restore();
     }
@@ -585,6 +737,94 @@ export class WristMenu {
     });
   }
 
+  /** The drawer for switching ACP provider, model, and effort in VR. */
+  private drawAgentConfig(ctx: CanvasRenderingContext2D): void {
+    const config = this.state.agentConfig;
+    const activeProvider = config?.providers.find((p) => p.active)?.name ?? '';
+    this.drawerTitle(ctx, 'Agent', activeProvider);
+    const tabLabels: Record<AgentConfigTab, string> = { provider: 'Provider', model: 'Model', effort: 'Effort' };
+    AGENT_TABS.forEach((tab, i) => {
+      const r = agentTabRect(i);
+      const selected = this.agentTab === tab;
+      const hovered = this.hovered === `agent_tab:${tab}`;
+      ctx.beginPath();
+      ctx.roundRect(r.x, r.y, r.w, r.h, 14);
+      ctx.fillStyle = hovered ? '#24405c' : selected ? '#0c4a6e' : '#152438';
+      ctx.fill();
+      if (hovered || selected) {
+        ctx.strokeStyle = hovered ? '#ffffff' : '#7dd3fc';
+        ctx.lineWidth = hovered ? 6 : 3;
+        ctx.stroke();
+      }
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#eaf3fc';
+      ctx.font = '600 28px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(tabLabels[tab], r.x + r.w / 2, r.y + r.h / 2, r.w - 16);
+    });
+
+    const items = agentTabItems(config, this.agentTab);
+    if (items.length === 0) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(186, 212, 238, 0.85)';
+      ctx.font = '28px "Segoe UI", system-ui, sans-serif';
+      const empty = this.agentTab === 'provider'
+        ? 'No ACP providers configured'
+        : `No ${this.agentTab} options reported`;
+      ctx.fillText(empty, DRAWER_X_PX + DRAWER_W_PX / 2, AGENT_LIST_TOP + 160, DRAWER_INNER_W);
+      return;
+    }
+
+    const pages = Math.max(1, Math.ceil(items.length / AGENT_ROWS_PER_PAGE));
+    const page = Math.min(pages - 1, Math.max(0, this.agentPage));
+    const slice = items.slice(page * AGENT_ROWS_PER_PAGE, (page + 1) * AGENT_ROWS_PER_PAGE);
+    slice.forEach((item, i) => {
+      const r = agentRowRect(i);
+      const hovered = !item.disabled && this.hovered === item.target;
+      ctx.beginPath();
+      ctx.roundRect(r.x, r.y, r.w, r.h, 14);
+      ctx.fillStyle = hovered ? '#24405c' : item.selected ? '#14532d' : '#152438';
+      ctx.globalAlpha = item.disabled && !item.selected ? 0.55 : 1;
+      ctx.fill();
+      if (hovered || item.selected) {
+        ctx.strokeStyle = hovered ? '#ffffff' : '#34d399';
+        ctx.lineWidth = hovered ? 6 : 4;
+        ctx.stroke();
+      }
+      ctx.textAlign = 'left';
+      ctx.fillStyle = item.selected ? '#bbf7d0' : '#eaf3fc';
+      ctx.font = `${item.selected ? '600' : '500'} 27px "Segoe UI", system-ui, sans-serif`;
+      ctx.fillText(item.label, r.x + 22, r.y + r.h / 2, r.w - 44);
+      ctx.globalAlpha = 1;
+    });
+
+    if (pages > 1) {
+      const drawPager = (r: Rect, target: 'agent_page:prev' | 'agent_page:next', label: string, enabled: boolean): void => {
+        const hovered = enabled && this.hovered === target;
+        ctx.beginPath();
+        ctx.roundRect(r.x, r.y, r.w, r.h, 14);
+        ctx.globalAlpha = enabled ? 1 : 0.35;
+        ctx.fillStyle = hovered ? '#24405c' : '#152438';
+        ctx.fill();
+        if (hovered) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 6;
+          ctx.stroke();
+        }
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#eaf3fc';
+        ctx.font = '600 26px "Segoe UI", system-ui, sans-serif';
+        ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2, r.w - 16);
+        ctx.globalAlpha = 1;
+      };
+      drawPager(AGENT_PREV_RECT, 'agent_page:prev', '◀ Prev', page > 0);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(186, 212, 238, 0.9)';
+      ctx.font = '600 26px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(`${page + 1} / ${pages}`, DRAWER_X_PX + DRAWER_W_PX / 2, AGENT_PAGE_Y + AGENT_PAGE_H / 2);
+      drawPager(AGENT_NEXT_RECT, 'agent_page:next', 'Next ▶', page < pages - 1);
+    }
+  }
+
   /** The game table switch, the button that loads this player's games onto it, the helper's, the agent's, and the two that open the drawers. */
   private drawControls(ctx: CanvasRenderingContext2D): void {
     const { gameTable, gamesLabel, gamesStatus, helperLabel, helperStatus, talkLabel, talkStatus, agentTarget, chatLabel, panelLabel, panelUnread, savedGames } = this.state;
@@ -653,32 +893,46 @@ export class WristMenu {
     }
 
     const running = savedGames.filter((g) => g.running).length;
+    const showAgentDrawer = hasAgentConfig(this.state.agentConfig);
     const drawerButton = (r: Rect, drawer: MenuDrawer, label: string, status: string): void => {
       const isOut = this.openDrawer === drawer;
       box(r, `drawer:${drawer}`, isOut ? '#0c4a6e' : '#152438');
-      const words = { ...r, w: r.w - 56 };
-      text(label, words, 36, '600 32px', '#eaf3fc');
-      text(status, words, 74, '24px', 'rgba(206, 226, 246, 0.95)');
+      const compact = showAgentDrawer;
+      const words = { ...r, w: r.w - (compact ? 42 : 56) };
+      text(label, words, 36, compact ? '600 26px' : '600 32px', '#eaf3fc');
+      text(status, words, 74, compact ? '21px' : '24px', 'rgba(206, 226, 246, 0.95)');
       // An arrow towards the drawer: out when it is closed, back in when it is open.
-      const cx = r.x + r.w - 44;
+      const cx = r.x + r.w - (compact ? 26 : 44);
       const cy = r.y + r.h / 2;
       const dir = isOut ? -1 : 1;
       ctx.beginPath();
-      ctx.moveTo(cx - 9 * dir, cy - 18);
-      ctx.lineTo(cx + 9 * dir, cy);
-      ctx.lineTo(cx - 9 * dir, cy + 18);
+      ctx.moveTo(cx - 8 * dir, cy - 15);
+      ctx.lineTo(cx + 8 * dir, cy);
+      ctx.lineTo(cx - 8 * dir, cy + 15);
       ctx.strokeStyle = '#7dd3fc';
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 5;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.stroke();
     };
-    drawerButton(
-      GAMES_BUTTON_RECT,
-      'games',
-      'Custom games',
-      savedGames.length === 0 ? 'none saved' : running ? `${running} running` : `${savedGames.length} saved`,
-    );
-    drawerButton(BACKGROUNDS_BUTTON_RECT, 'backgrounds', 'Background', BACKDROPS.find((b) => b.id === this.selectedId)?.name ?? '');
+    if (showAgentDrawer) {
+      const activeName = this.state.agentConfig?.providers.find((p) => p.active)?.name ?? this.state.agentConfig?.model?.currentLabel ?? 'select';
+      drawerButton(AGENT_DRAWER_RECT, 'agent', 'ACP', activeName);
+      drawerButton(
+        GAMES_TRIPLE_RECT,
+        'games',
+        'Games',
+        savedGames.length === 0 ? 'none' : running ? `${running} on` : `${savedGames.length}`,
+      );
+      drawerButton(BACKGROUNDS_TRIPLE_RECT, 'backgrounds', 'Scene', BACKDROPS.find((b) => b.id === this.selectedId)?.name ?? '');
+    } else {
+      drawerButton(
+        GAMES_BUTTON_RECT,
+        'games',
+        'Custom games',
+        savedGames.length === 0 ? 'none saved' : running ? `${running} running` : `${savedGames.length} saved`,
+      );
+      drawerButton(BACKGROUNDS_BUTTON_RECT, 'backgrounds', 'Background', BACKDROPS.find((b) => b.id === this.selectedId)?.name ?? '');
+    }
   }
 }
