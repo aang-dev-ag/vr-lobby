@@ -49,6 +49,7 @@ Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no len
 | `game_art` | `app_id`, `jpeg_b64` (≤ 40 000 base64 chars) | — | Small JPEG cover (128×192) for a cartridge label |
 | `cartridge` | `peer_id` (who acted), `owner_peer_id`, `app_id`, `state` (`"shelf" \| "held" \| "console"`) | `hand` (`"left" \| "right"`), `launch` | A game cartridge was picked up, put back, or pushed into the console |
 | `room_tool` | `peer_id` (who switched it), `tool` (`"game_table"`), `on` (`boolean`) | — | A room tool was switched on or off from the tools menu (worn on the wrist in VR). Applies to both players; the host also sends its current value after `peer_info` |
+| `chat_window` | `peer_id` (whose it is), `key` (`^(c[0-9]{1,9})?$`), `open` (`boolean`); with `open: true` also `title` (≤ 80), `pos` (`[x, y, z]` metres in the room), `yaw` (radians) | `lines`: at most 40 of `{ agent, who, text }`, oldest first, ≤ 24000 characters of text together | A window with a conversation between a player and their AI agent, which that player chose to show (off by default, one window at a time). Sent in full once and when what is said changes, without `lines` as the window is moved, and with `open: false` when it is no longer shown. Receivers show it where it stands, to be read only, and drop it when the peer leaves. |
 
 ### Room tools
 

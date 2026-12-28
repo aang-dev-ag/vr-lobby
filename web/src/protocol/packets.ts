@@ -180,7 +180,57 @@ export type ControlMessage =
       peer_id: number;
       tool: 'game_table';
       on: boolean;
+    }
+  | {
+      /**
+       * A conversation window that its owner chose to show to the others: where it stands and, when they changed, its
+       * lines. `open: false` takes it away. Nothing of a conversation is sent unless its owner switched this on.
+       */
+      type: 'chat_window';
+      /** Whose window it is. */
+      peer_id: number;
+      key: string;
+      open: boolean;
+      title?: string;
+      /** In the room's frame, metres; `yaw` in radians about the vertical. */
+      pos?: [number, number, number];
+      yaw?: number;
+      /** Oldest first; left out when only the place changed. */
+      lines?: ChatWindowLine[];
     };
+
+/** One thing said in a shared conversation window: by an agent or by its owner, in `who`'s name. */
+export interface ChatWindowLine {
+  agent: boolean;
+  who: string;
+  text: string;
+}
+
+export const CHAT_WINDOW_MAX_LINES = 40;
+export const CHAT_WINDOW_MAX_TEXT = 4000;
+export const CHAT_WINDOW_MAX_NAME = 80;
+/** Of all the lines of one message together. */
+export const CHAT_WINDOW_MAX_CHARS = 24_000;
+export const CHAT_WINDOW_KEY = /^(c\d{1,9})?$/;
+
+function isChatWindow(v: Record<string, unknown>): boolean {
+  if (!isPeerId(v.peer_id) || typeof v.key !== 'string' || !CHAT_WINDOW_KEY.test(v.key) || typeof v.open !== 'boolean') return false;
+  if (!v.open) return true;
+  const near = (n: unknown): boolean => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1000;
+  if (typeof v.title !== 'string' || v.title.length > CHAT_WINDOW_MAX_NAME) return false;
+  if (!Array.isArray(v.pos) || v.pos.length !== 3 || !v.pos.every(near) || !near(v.yaw)) return false;
+  if (v.lines === undefined) return true;
+  if (!Array.isArray(v.lines) || v.lines.length > CHAT_WINDOW_MAX_LINES) return false;
+  let chars = 0;
+  for (const raw of v.lines as unknown[]) {
+    if (!raw || typeof raw !== 'object') return false;
+    const line = raw as Record<string, unknown>;
+    if (typeof line.agent !== 'boolean' || typeof line.who !== 'string' || line.who.length > CHAT_WINDOW_MAX_NAME) return false;
+    if (typeof line.text !== 'string' || line.text.length > CHAT_WINDOW_MAX_TEXT) return false;
+    chars += line.text.length;
+  }
+  return chars <= CHAT_WINDOW_MAX_CHARS;
+}
 
 export const GAME_LIBRARY_MAX_GAMES = 200;
 export const GAME_NAME_MAX_LENGTH = 128;
@@ -530,6 +580,8 @@ export function isControlMessage(value: unknown): value is ControlMessage {
       );
     case 'room_tool':
       return isPeerId(v.peer_id) && v.tool === 'game_table' && typeof v.on === 'boolean';
+    case 'chat_window':
+      return isChatWindow(v);
     default:
       return false;
   }

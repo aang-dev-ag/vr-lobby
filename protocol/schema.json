@@ -178,7 +178,8 @@
         { "$ref": "#/$defs/ControlGameLibrary" },
         { "$ref": "#/$defs/ControlGameArt" },
         { "$ref": "#/$defs/ControlCartridge" },
-        { "$ref": "#/$defs/ControlRoomTool" }
+        { "$ref": "#/$defs/ControlRoomTool" },
+        { "$ref": "#/$defs/ControlChatWindow" }
       ]
     },
     "ControlPeerInfo": {
@@ -330,6 +331,35 @@
         "peer_id": { "$ref": "#/$defs/PeerId" },
         "tool": { "enum": ["game_table"] },
         "on": { "type": "boolean" }
+      }
+    },
+    "ControlChatWindow": {
+      "type": "object",
+      "description": "A conversation window its owner chose to show to the others. With open true: title, pos and yaw are required; lines (oldest first, at most 24000 characters of text together) are left out when only the place changed. With open false the window is taken away.",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "key", "open"],
+      "properties": {
+        "type": { "const": "chat_window" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "key": { "type": "string", "pattern": "^(c[0-9]{1,9})?$" },
+        "open": { "type": "boolean" },
+        "title": { "type": "string", "maxLength": 80 },
+        "pos": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": -1000, "maximum": 1000 } },
+        "yaw": { "type": "number", "minimum": -1000, "maximum": 1000 },
+        "lines": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["agent", "who", "text"],
+            "properties": {
+              "agent": { "type": "boolean" },
+              "who": { "type": "string", "maxLength": 80 },
+              "text": { "type": "string", "maxLength": 4000 }
+            }
+          }
+        }
       }
     },
     "AvatarPacket": {

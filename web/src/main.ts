@@ -111,7 +111,8 @@ import { WorldSounds, type WorldSoundsSnapshot } from './world/assets/worldSound
 import { CaptureRefused, type CaptureView } from './scene/captureTypes.ts';
 import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
 import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, chatOf, currentSessionName, nextTarget, sessionName, sessionStateWord, talkTargetName, type AgentRef, type SessionInfo } from './world/agentChat.ts';
-import { ChatWindows, type ChatWindowView } from './world/chatWindow.ts';
+import { ChatShareSender } from './world/chatShare.ts';
+import { ChatWindows, FriendChatWindows, type ChatWindowView } from './world/chatWindow.ts';
 import { PanelStack } from './scene/panelStack.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
@@ -1286,6 +1287,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     onAllClosed: () => undefined,
   });
   lobbyScene.scene.add(chatPanel.group);
+  /** The conversation windows the other player chose to show, where they put them; and the telling of ours. */
+  const friendChats = new FriendChatWindows(lobbyScene.graphics);
+  lobbyScene.scene.add(friendChats.group);
+  const chatShare = new ChatShareSender();
 
   /** The helper was too old to start the bridge: turn the agent on once it has been updated. */
   let aiAfterUpdate = false;
@@ -1365,7 +1370,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   aiPanel.model.setClosable(false);
   lobbyScene.scene.add(aiPanel.group);
   // The agent's panel and the conversations' windows share the one pointer the scene gives to a panel.
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel]);
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats]);
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
 
@@ -2206,7 +2211,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       view,
       width,
       // Put there for the player to read, and in front of everything else.
-      hide: [captionPanel.group, chatPanel.group, aiPanel.group, talkIndicator.group],
+      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talkIndicator.group],
       faceLabels: (eye) => world.view.update(0, eye),
       // What the player points at is lit up for the player, not for the agent.
       plain: () => world.view.withoutHighlights(),
@@ -2520,6 +2525,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
     aiPanel.update(worldMs);
     chatPanel.update();
+    friendChats.update();
+    // Only the windows whose button says "shared", and only while they show here.
+    if (peer && remotePeerId !== localPeerId) chatShare.tick(performance.now(), chatPanel.sharedNow(), localPeerId, localDisplayName, (m) => peer?.sendControl(m));
     captionPanel.update(worldMs, aiPanel.obstacle);
     if (talkShown !== 'idle' || talkIndicator.group.visible) {
       const { pos, forward } = lobbyScene.getListenerPose();
@@ -2641,6 +2649,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     window.clearTimeout(dropTimer);
     dropTimer = 0;
     peerGreeted = false;
+    friendChats.clear();
+    chatShare.reset();
     peer?.close();
     peer = null;
     signaling?.close();
@@ -2665,6 +2675,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         remotePeerId = msg.peer_id;
         remoteDisplayName = msg.display_name;
         // The peer's control channel just opened: bring it up to date with our current state.
+        chatShare.reset();
         sendScreenState();
         sendScreenLimits();
         // Each side remembers its own last background; the host's wins when they meet.
@@ -2699,6 +2710,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         break;
       case 'backdrop_change':
         showBackdrop(msg.backdrop);
+        break;
+      case 'chat_window':
+        if (msg.peer_id !== localPeerId) friendChats.apply(msg, remoteDisplayName);
         break;
       case 'screen_limits':
         peer?.setScreenLimits({ maxPixels: msg.max_pixels, maxFps: msg.max_fps });
@@ -2830,6 +2844,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** Replaces the WebRTC peer with a fresh one on the same signaling transport. */
   function resetPeer(): void {
     if (!signaling) return;
+    friendChats.clear();
+    chatShare.reset();
     window.clearTimeout(dropTimer);
     dropTimer = 0;
     peer?.close();
@@ -3374,6 +3390,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     assetCache.close();
     captionPanel.dispose();
     chatPanel.dispose();
+    friendChats.dispose();
     aiPanel.dispose();
     talkIndicator.dispose();
     const scene = lobbyScene.detachForHandoff();
@@ -3778,6 +3795,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     disposeWorld(world);
     captionPanel.dispose();
     chatPanel.dispose();
+    friendChats.dispose();
     aiPanel.dispose();
     talkIndicator.dispose();
     lobbyScene.dispose();

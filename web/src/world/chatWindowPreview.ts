@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ChatMessage } from './agentChat.ts';
-import { ChatWindows, type ChatWindowView } from './chatWindow.ts';
+import { ChatShareSender } from './chatShare.ts';
+import { ChatWindows, FriendChatWindows, type ChatWindowView } from './chatWindow.ts';
 
 /** The conversations' windows with made-up lines, answering to the mouse. Only for looking at; the app does not load this. */
 
@@ -42,6 +43,15 @@ scene.add(windows.group);
 windows.set(views());
 windows.show(new THREE.Vector3(0, 1.6, 0), new THREE.Vector3(0, 0, -1));
 
+// With ?friend: what the other player would see of the windows that are shared, drawn above them.
+const friend = new URLSearchParams(location.search).has('friend') ? new FriendChatWindows(undefined) : null;
+const sender = new ChatShareSender();
+if (friend) {
+  scene.add(friend.group);
+  friend.group.position.y = 0.66;
+  camera.position.set(0, 1.9, 0.9);
+}
+
 const caster = new THREE.Raycaster();
 const ray = (e: { clientX: number; clientY: number }): THREE.Ray => {
   caster.setFromCamera(new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2), camera);
@@ -57,5 +67,9 @@ canvas.addEventListener('pointerup', () => windows.release());
 canvas.addEventListener('wheel', (e) => windows.scroll(e.deltaY));
 renderer.setAnimationLoop(() => {
   windows.update();
+  if (friend) {
+    sender.tick(performance.now(), windows.sharedNow(), 0, 'Abe', (m) => friend.apply(m, 'Abe'));
+    friend.update();
+  }
   renderer.render(scene, camera);
 });

@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import type { GraphicsProfile } from '../scene/graphicsProfile.ts';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
 import { PanelStack } from '../scene/panelStack.ts';
+import type { ChatWindowLine, ControlMessage } from '../protocol/packets.ts';
 import { chatRows, type ChatMessage, type ChatRow } from './agentChat.ts';
+import type { SharedWindow } from './chatShare.ts';
 import { wrapLabel } from './worldView.ts';
 
 const DISTANCE_M = 1.3;
@@ -29,15 +31,25 @@ export interface ChatWindowView {
   /** The player talks to this one. */
   selected: boolean;
   chat: readonly ChatMessage[];
+  /** The other player sees it too: its owner switched that on with the button in its bar. */
+  shared?: boolean;
+  /** Another player's window, shown here because they share it: their name. It is read, not talked to or moved. */
+  owner?: string;
+  /** What is said in another player's window, as they sent it; `chat` is empty then. */
+  lines?: readonly ChatWindowLine[];
 }
 
 /** The part of a window at `u`,`v` (0..1 from its top left). */
-export type WindowPart = 'close' | 'bar' | 'body';
+export type WindowPart = 'close' | 'share' | 'bar' | 'body';
 
-/** `headerFrac`: how much of the height the bar at the top takes; `closeFrac`: how much of the width its close button. */
-export function windowPart(u: number, v: number, headerFrac: number, closeFrac: number): WindowPart {
+/**
+ * `headerFrac`: how much of the height the bar at the top takes; `closeFrac`: how much of the width its close button;
+ * `shareFrac`: the button left of that, which shows the window to the other player or hides it from them.
+ */
+export function windowPart(u: number, v: number, headerFrac: number, closeFrac: number, shareFrac = 0): WindowPart {
   if (v >= headerFrac) return 'body';
-  return u >= 1 - closeFrac ? 'close' : 'bar';
+  if (u >= 1 - closeFrac) return 'close';
+  return u >= 1 - closeFrac - shareFrac ? 'share' : 'bar';
 }
 
 /**
@@ -51,7 +63,10 @@ export function scrolledUp(up: number, dy: number, rows: number, shown: number):
 interface WindowCallbacks {
   onSelect(key: string): void;
   onClose(key: string): void;
+  onShare(key: string): void;
 }
+
+const SHARE_EM = 5.4;
 
 /**
  * One conversation as a window in the room: every message whole, scrolled with the stick while pointing at it,
@@ -116,6 +131,35 @@ class ChatWindow implements ScenePanel {
     return this.canvas ? (this.em * 2.6) / this.canvas.width : 0;
   }
 
+  private get shareFrac(): number {
+    return this.canvas ? (this.em * SHARE_EM) / this.canvas.width : 0;
+  }
+
+  /** The part under the pointer. Another player's window has no buttons and is not taken by its bar. */
+  private partAt(): WindowPart {
+    return this.view.owner !== undefined ? 'body' : windowPart(this.hitU, this.hitV, this.headerFrac, this.closeFrac, this.shareFrac);
+  }
+
+  /** Where it stands: in the frame of the group's parent, turned by `yaw` about the vertical. */
+  pose(): { pos: [number, number, number]; yaw: number } {
+    const { position } = this.group;
+    const normal = this.tmpA.set(0, 0, 1).applyQuaternion(this.group.quaternion);
+    return { pos: [position.x, position.y, position.z], yaw: Math.atan2(normal.x, normal.z) };
+  }
+
+  setPose(pos: readonly [number, number, number], yaw: number): void {
+    this.group.position.set(pos[0], pos[1], pos[2]);
+    this.group.rotation.set(0, yaw, 0);
+  }
+
+  get chat(): readonly ChatMessage[] {
+    return this.view.chat;
+  }
+
+  get title(): string {
+    return this.view.title;
+  }
+
   /** `turn`: radians to the player's right of `forward`. All in the frame of the group's parent. */
   place(head: THREE.Vector3, forward: THREE.Vector3, turn: number): void {
     const flat = Math.hypot(forward.x, forward.z);
@@ -130,8 +174,8 @@ class ChatWindow implements ScenePanel {
   set(view: ChatWindowView): void {
     const before = this.view;
     this.view = view;
-    if (view.chat !== before.chat) this.layout();
-    else if (view.title !== before.title || view.mark !== before.mark || view.selected !== before.selected) this.dirty = true;
+    if (view.chat !== before.chat || view.lines !== before.lines) this.layout();
+    else if (view.title !== before.title || view.mark !== before.mark || view.selected !== before.selected || view.shared !== before.shared || view.owner !== before.owner) this.dirty = true;
   }
 
   private layout(): void {
@@ -139,7 +183,11 @@ class ChatWindow implements ScenePanel {
     if (!ctx) return;
     ctx.font = `500 ${this.em}px ${FAMILY}`;
     const before = this.rows.length;
-    this.rows = chatRows(this.view.chat, (text) => wrapLabel(text, (s) => ctx.measureText(s).width, this.em * WIDTH_EM));
+    const wrap = (text: string): string[] => wrapLabel(text, (s) => ctx.measureText(s).width, this.em * WIDTH_EM);
+    const { lines } = this.view;
+    this.rows = lines
+      ? lines.flatMap((l) => [{ kind: 'who' as const, text: l.who, agent: l.agent, failed: false }, ...wrap(l.text).map((text) => ({ kind: 'text' as const, text, agent: l.agent, failed: false }))])
+      : chatRows(this.view.chat, wrap);
     // A reader who scrolled up stays where they were; one at the end follows what is new.
     if (this.up > 0) this.up = scrolledUp(this.up + (this.rows.length - before), 0, this.rows.length, WINDOW_ROWS);
     this.dirty = true;
@@ -182,7 +230,7 @@ class ChatWindow implements ScenePanel {
     }
     const dist = this.intersect(origin, direction);
     if (dist !== null) this.lastDist = dist;
-    const over = dist === null ? null : windowPart(this.hitU, this.hitV, this.headerFrac, this.closeFrac);
+    const over = dist === null ? null : this.partAt();
     if (over !== this.over) this.dirty = true;
     this.over = over;
     return dist;
@@ -209,7 +257,11 @@ class ChatWindow implements ScenePanel {
     this.pressed = null;
     this.drag = null;
     this.dirty = true;
+    if (this.view.owner !== undefined) return;
     if (was === 'close' && this.over === 'close') this.callbacks.onClose(this.key);
+    else if (was === 'share') {
+      if (this.over === 'share') this.callbacks.onShare(this.key);
+    }
     // Taking it by the bar says "this one" as well as pressing it does.
     else if (was !== null && (moved || this.over === was)) this.callbacks.onSelect(this.key);
   }
@@ -245,8 +297,9 @@ class ChatWindow implements ScenePanel {
     ctx.roundRect(0, 0, W, H, em * 0.6);
     ctx.fill();
     // The one the player talks to has a bright edge; the others a faint one.
+    const theirs = view.owner !== undefined;
     ctx.lineWidth = view.selected ? em * 0.16 : em * 0.06;
-    ctx.strokeStyle = view.selected ? '#38bdf8' : 'rgba(186, 212, 238, 0.35)';
+    ctx.strokeStyle = theirs ? 'rgba(196, 181, 253, 0.7)' : view.selected ? '#38bdf8' : 'rgba(186, 212, 238, 0.35)';
     ctx.beginPath();
     ctx.roundRect(ctx.lineWidth / 2, ctx.lineWidth / 2, W - ctx.lineWidth, H - ctx.lineWidth, em * 0.6);
     ctx.stroke();
@@ -259,15 +312,27 @@ class ChatWindow implements ScenePanel {
       ctx.fill();
     }
     ctx.textBaseline = 'middle';
-    const closeW = em * 2.6;
+    // Another player's window has no buttons: it says whose it is.
+    const closeW = theirs ? em : em * 2.6 + em * SHARE_EM;
     ctx.textAlign = 'center';
-    ctx.font = `600 ${em}px ${FAMILY}`;
-    ctx.fillStyle = this.over === 'close' ? '#fca5a5' : 'rgba(186, 212, 238, 0.8)';
-    ctx.fillText('✕', W - closeW / 2, em * 1.25);
+    if (!theirs) {
+      ctx.font = `600 ${em}px ${FAMILY}`;
+      ctx.fillStyle = this.over === 'close' ? '#fca5a5' : 'rgba(186, 212, 238, 0.8)';
+      ctx.fillText('✕', W - em * 1.3, em * 1.25);
+      // Who else sees it: only the player, until they press this.
+      const shareX = W - em * 2.6 - em * SHARE_EM;
+      ctx.fillStyle = view.shared ? 'rgba(251, 191, 36, 0.22)' : this.over === 'share' ? 'rgba(56, 189, 248, 0.2)' : 'rgba(186, 212, 238, 0.1)';
+      ctx.beginPath();
+      ctx.roundRect(shareX + em * 0.2, em * 0.45, em * SHARE_EM - em * 0.4, em * 1.6, em * 0.8);
+      ctx.fill();
+      ctx.font = `600 ${em * 0.66}px ${FAMILY}`;
+      ctx.fillStyle = view.shared ? '#fbbf24' : 'rgba(206, 226, 246, 0.9)';
+      ctx.fillText(view.shared ? '● shared' : 'only you', shareX + (em * SHARE_EM) / 2, em * 1.28);
+    }
     ctx.textAlign = 'right';
     ctx.font = `600 ${em * 0.7}px ${FAMILY}`;
-    const tag = view.selected ? 'talking to this' : this.over === 'body' ? 'press to talk to this' : view.mark;
-    ctx.fillStyle = view.selected ? '#38bdf8' : view.mark === 'asks you' && this.over !== 'body' ? '#fbbf24' : 'rgba(186, 212, 238, 0.75)';
+    const tag = theirs ? `shared by ${view.owner}` : view.selected ? 'talking to this' : this.over === 'body' ? 'press to talk to this' : this.over === 'share' ? (view.shared ? 'press to hide it from others' : 'press to show it to others') : view.mark;
+    ctx.fillStyle = theirs ? '#c4b5fd' : view.selected ? '#38bdf8' : view.mark === 'asks you' && this.over !== 'body' ? '#fbbf24' : 'rgba(186, 212, 238, 0.75)';
     const tagW = tag ? ctx.measureText(tag).width + em * 0.8 : 0;
     if (tag) ctx.fillText(tag, W - closeW, em * 1.28);
     ctx.textAlign = 'left';
@@ -289,8 +354,8 @@ class ChatWindow implements ScenePanel {
     if (rows.length === 0) {
       ctx.font = `500 ${em}px ${FAMILY}`;
       ctx.fillStyle = 'rgba(206, 226, 246, 0.8)';
-      ctx.fillText('Nothing said here yet. Hold A or X and speak,', left, top + lineHeight * 0.5);
-      ctx.fillText('or talk from the wrist menu.', left, top + lineHeight * 1.5);
+      ctx.fillText(theirs ? 'Nothing said here yet.' : 'Nothing said here yet. Hold A or X and speak,', left, top + lineHeight * 0.5);
+      if (!theirs) ctx.fillText('or talk from the wrist menu.', left, top + lineHeight * 1.5);
     }
     const end = top + WINDOW_ROWS * lineHeight + this.up * lineHeight;
     for (let i = rows.length - 1; i >= 0; i--) {
@@ -334,6 +399,8 @@ export class ChatWindows implements ScenePanel {
   private readonly stack = new PanelStack(() => this.windows);
   /** Put away by their own button; they come back when the windows are opened again. */
   private readonly away = new Set<string>();
+  /** Those the player shows to the other player. None, until they press the button of one. */
+  private readonly sharedKeys = new Set<string>();
   private views: readonly ChatWindowView[] = [];
   private head = new THREE.Vector3();
   private forward = new THREE.Vector3(0, 0, -1);
@@ -387,12 +454,17 @@ export class ChatWindows implements ScenePanel {
     for (const view of this.views) {
       if (this.away.has(view.key)) continue;
       const open = this.windows.find((w) => w.key === view.key);
+      const shown = { ...view, shared: this.sharedKeys.has(view.key) };
       if (open) {
-        open.set(view);
+        open.set(shown);
         continue;
       }
-      const made = new ChatWindow(view, this.profile, {
+      const made = new ChatWindow(shown, this.profile, {
         onSelect: (key) => this.callbacks.onSelect(key),
+        onShare: (key) => {
+          if (!this.sharedKeys.delete(key)) this.sharedKeys.add(key);
+          this.sync();
+        },
         onClose: (key) => {
           this.away.add(key);
           this.sync();
@@ -406,6 +478,12 @@ export class ChatWindows implements ScenePanel {
       this.windows.push(made);
       this.group.add(made.group);
     }
+  }
+
+  /** The windows the other player is to see now: those that are shared and show here. A window that is put away is not seen by anyone. */
+  sharedNow(): SharedWindow[] {
+    if (!this.shown) return [];
+    return this.windows.filter((w) => this.sharedKeys.has(w.key)).map((w) => ({ key: w.key, title: w.title, chat: w.chat, ...w.pose() }));
   }
 
   /**
@@ -452,6 +530,93 @@ export class ChatWindows implements ScenePanel {
 
   dispose(): void {
     for (const w of this.windows.splice(0)) w.dispose();
+    this.group.removeFromParent();
+  }
+}
+
+/**
+ * The windows the other player shares, as they stand in the room: read and scrolled here, but theirs. They show
+ * whether or not the player's own windows do.
+ */
+export class FriendChatWindows implements ScenePanel {
+  readonly group = new THREE.Group();
+  private readonly windows: ChatWindow[] = [];
+  private readonly stack = new PanelStack(() => this.windows);
+  private readonly views = new Map<string, ChatWindowView>();
+
+  constructor(private readonly profile: Pick<GraphicsProfile, 'id'> | undefined) {
+    this.group.name = 'friend-chats';
+  }
+
+  get count(): number {
+    return this.windows.length;
+  }
+
+  /** A `chat_window` message of the other player, already checked. `owner`: their name. */
+  apply(message: Extract<ControlMessage, { type: 'chat_window' }>, owner: string): void {
+    const at = this.windows.findIndex((w) => w.key === message.key);
+    if (!message.open || !message.pos || message.yaw === undefined) {
+      if (at >= 0) this.windows.splice(at, 1)[0].dispose();
+      this.views.delete(message.key);
+      return;
+    }
+    const before = this.views.get(message.key);
+    const view: ChatWindowView = {
+      key: message.key, title: message.title ?? '', mark: '', selected: false, chat: before?.chat ?? [], owner,
+      lines: message.lines ?? before?.lines ?? [],
+    };
+    this.views.set(message.key, view);
+    let w = this.windows[at];
+    if (w) w.set(view);
+    else {
+      if (this.windows.length >= PLACES.length) return; // No more than the player themself can open.
+
+      w = new ChatWindow(view, this.profile, { onSelect: () => undefined, onClose: () => undefined, onShare: () => undefined });
+      this.windows.push(w);
+      this.group.add(w.group);
+    }
+    w.setPose(message.pos, message.yaw);
+  }
+
+  /** The other player has gone. */
+  clear(): void {
+    for (const w of this.windows.splice(0)) w.dispose();
+    this.views.clear();
+    this.stack.clearAim();
+    this.stack.release();
+  }
+
+  /** Call once a frame. */
+  update(): void {
+    for (const w of this.windows) w.update();
+  }
+
+  intersect(origin: THREE.Vector3, direction: THREE.Vector3, holding = false): number | null {
+    return this.stack.intersect(origin, direction, holding);
+  }
+
+  aim(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
+    return this.stack.aim(origin, direction);
+  }
+
+  clearAim(): void {
+    this.stack.clearAim();
+  }
+
+  press(): boolean {
+    return this.stack.press();
+  }
+
+  release(): void {
+    this.stack.release();
+  }
+
+  scroll(dy: number): void {
+    this.stack.scroll(dy);
+  }
+
+  dispose(): void {
+    this.clear();
     this.group.removeFromParent();
   }
 }
