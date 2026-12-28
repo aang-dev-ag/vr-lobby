@@ -28,6 +28,8 @@ export interface PanelCallbacks {
   onAutoApprove(wish: AutoApproveWish): void;
   /** The panel's own close button. */
   onClose(): void;
+  /** Go on in that conversation of the agent, or (null) in a new one. */
+  onOpenSession(id: string | null): void;
 }
 
 /** An `agent_reply` frame. */
@@ -91,6 +93,8 @@ export class PanelModel {
   private answered: string | null = null;
   private confirmed: string | null = null;
   private restarting = false;
+  private sessions: { items: ReadonlyArray<{ id: string; title: string }>; current: string | null } | null = null;
+  private sessionsOpen = false;
 
   private replyTurn = -1;
   private reply = '';
@@ -225,6 +229,22 @@ export class PanelModel {
     if (agent?.permission?.id !== this.answered) this.answered = null;
     // A question that came or went moves every button.
     if (askKey(agent) !== askKey(before)) this.dropPress();
+    this.touch(true);
+  }
+
+  /** The agent's conversations to choose from, newest first; null when it has none to offer. */
+  setSessions(sessions: { items: ReadonlyArray<{ id: string; title: string }>; current: string | null } | null): void {
+    this.sessions = sessions;
+    if (!sessions) this.sessionsOpen = false;
+    this.dropPress();
+    this.touch(true);
+  }
+
+  /** Opens or closes the list of conversations, as the button under the agent's name does. */
+  showSessions(open: boolean): void {
+    if (this.sessionsOpen === (open && this.sessions !== null)) return;
+    this.sessionsOpen = open && this.sessions !== null;
+    this.dropPress();
     this.touch(true);
   }
 
@@ -366,6 +386,7 @@ export class PanelModel {
         restarting: this.restarting,
         scrollY: this.scrollY,
         noClose: this.noClose,
+        ...(this.sessions ? { sessions: { ...this.sessions, open: this.sessionsOpen } } : {}),
       },
       this.measure,
     );
@@ -439,6 +460,13 @@ export class PanelModel {
         return cb.onChangeAction?.(hit.target);
       case 'close':
         return cb.onClose?.();
+      case 'sessions':
+        return this.showSessions(true);
+      case 'sessions:close':
+        return this.showSessions(false);
+      case 'session:new':
+        this.showSessions(false);
+        return cb.onOpenSession?.(null);
       case 'auto-approve':
         return cb.onAutoApprove?.({ on: this.hostedAgent?.auto_approve !== true });
       case 'confirm:on':
@@ -451,6 +479,10 @@ export class PanelModel {
         return cb.onAutoApprove?.(button.wish);
       }
       default: {
+        if (hit.target.startsWith('session:')) {
+          this.showSessions(false);
+          return cb.onOpenSession?.(hit.target.slice('session:'.length));
+        }
         const id = this.hostedAgent?.permission?.id;
         // One answer to a question: a second press before the bridge reacts is not another.
         if (id === undefined || id === this.answered) return;

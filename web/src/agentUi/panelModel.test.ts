@@ -27,6 +27,7 @@ function setup(panel: unknown = COUNTER_PANEL, state: unknown = COUNTER_STATE) {
     onChangeAction: vi.fn<PanelCallbacks['onChangeAction']>(),
     onAutoApprove: vi.fn<PanelCallbacks['onAutoApprove']>(),
     onClose: vi.fn<PanelCallbacks['onClose']>(),
+    onOpenSession: vi.fn<PanelCallbacks['onOpenSession']>(),
   };
   const clock = { ms: 0 };
   const model = new PanelModel(measure, calls, { now: () => clock.ms });
@@ -180,6 +181,43 @@ describe('PanelModel', () => {
     model.applyUi({ revision: 7, state: { ...COUNTER_STATE, 'score.count': 99 } });
     model.pointerUp();
     expect(calls.onInput).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists the conversations under the agent\'s name, and opens the one that is pressed', () => {
+    const { model, calls, click, shown } = setup();
+    const keys = () => model.layout().hits.map((h) => h.key);
+    model.setAgent(readAgent({ name: 'A', status: 'idle' }));
+    expect(keys()).not.toContain('host:sessions');
+    model.setSessions({ items: [{ id: 's1', title: 'Red ball' }, { id: 's2', title: '' }], current: 's1' });
+    expect(shown('Red ball ▾')).toBe(true);
+    expect(model.layout().modal).toBe(false);
+    click('host:sessions');
+    expect(model.layout().modal).toBe(true);
+    expect(shown('● Red ball')).toBe(true);
+    expect(shown('Untitled conversation')).toBe(true);
+    // The one that is open is not a button.
+    expect(keys()).not.toContain('host:session:s1');
+    click('host:session:s2');
+    expect(calls.onOpenSession).toHaveBeenLastCalledWith('s2');
+    expect(model.layout().modal).toBe(false);
+    click('host:sessions');
+    click('host:session:new');
+    expect(calls.onOpenSession).toHaveBeenLastCalledWith(null);
+    click('host:sessions');
+    click('host:sessions:close');
+    expect(model.layout().modal).toBe(false);
+    expect(calls.onOpenSession).toHaveBeenCalledTimes(2);
+    // While it works the list can be read, not used; a question takes its place.
+    model.setAgent(readAgent({ name: 'A', status: 'working' }));
+    click('host:sessions');
+    expect(keys().filter((k) => k.startsWith('host:session'))).toEqual(['host:sessions', 'host:sessions:close']);
+    model.setAgent(readAgent(PERMISSION_AGENT));
+    expect(keys()).not.toContain('host:sessions');
+    expect(keys()).toContain('host:permission:allow');
+    model.setSessions(null);
+    model.setAgent(readAgent({ name: 'A', status: 'idle' }));
+    expect(model.layout().modal).toBe(false);
+    expect(shown('A')).toBe(true);
   });
 
   it('switches auto-approve on only through the question, whose buttons are guarded, and off at once', () => {

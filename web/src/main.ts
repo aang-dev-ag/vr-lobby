@@ -1331,6 +1331,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     onAutoApprove: (wish: AutoApproveWish) => {
       aiSwitchPressed = aiLink.setAutoApprove(wish) && wish.on && wish.id === undefined;
     },
+    onOpenSession: (id: string | null) => void aiLink.openSession(id),
   };
   const aiHostedSection = new HostedSection($('ai-hosted'), aiHosted);
   const aiPanel = new AgentPanel({
@@ -1544,7 +1545,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         aiPanel.model.agentReply(reply);
         if (aiReply.add(reply) && !handedOver) aiHostedSection.renderReply(aiReply);
       },
-      onSessions: () => {
+      onSessions: (all) => {
+        aiPanel.model.setSessions(all?.can ? { items: all.sessions.map((s) => ({ id: s.id, title: s.title })), current: all.current } : null);
         renderAiSessions();
         renderAiChat();
       },

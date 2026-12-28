@@ -66,7 +66,7 @@ export type DrawCmd =
   | { op: 'slider'; x: number; y: number; w: number; h: number; frac: number; clip: boolean }
   | { op: 'dot'; x: number; y: number; r: number; color: Color; clip: boolean };
 
-export type HostTarget = 'stop' | 'restart' | 'keep' | 'undo' | 'close' | 'auto-approve' | `confirm:${'on' | 'on-waiting' | 'cancel'}` | 'permission:cancel' | `permission:${string}`;
+export type HostTarget = 'stop' | 'restart' | 'keep' | 'undo' | 'close' | 'auto-approve' | `confirm:${'on' | 'on-waiting' | 'cancel'}` | 'permission:cancel' | `permission:${string}` | 'sessions' | 'sessions:close' | 'session:new' | `session:${string}`;
 
 export type NodeTarget =
   | { widget: string; node: string; control: 'button' }
@@ -102,6 +102,11 @@ export interface LayoutInput {
   scrollY: number;
   /** Leaves the close button out, where the surroundings have one of their own. */
   noClose?: boolean;
+  /**
+   * The agent's conversations to choose from, newest first; absent when it has none to offer. The agent's name then is a
+   * button that opens the list (`open`), and the title of the open one stands beside it. Titles are the agent's words.
+   */
+  sessions?: { items: ReadonlyArray<{ id: string; title: string }>; current: string | null; open: boolean };
 }
 
 export interface PanelLayout {
@@ -670,9 +675,39 @@ interface ModalPlan {
   title: string[];
   detail: string[];
   /** Option ids in the order of their buttons; the last cell is the cancel button. */
-  cells: Array<{ target: HostTarget; key: string; label: string; primary: boolean }>;
+  cells: Array<{ target: HostTarget; key: string; label: string; primary: boolean; enabled?: boolean }>;
   rows: number;
   height: number;
+  /** One button a row, for a list to choose from. */
+  wide?: boolean;
+}
+
+/** So many conversations fit on the panel in VR; the page's list has them all. */
+export const MAX_SESSION_ROWS = 6;
+
+/** The list of conversations, which the player called up: as tall as it has rows. */
+function planSessions(agent: HostedAgent | null, sessions: NonNullable<LayoutInput['sessions']>, measure: Measure): ModalPlan {
+  const innerW = PANEL_WIDTH - 2 * 16 - 2 * MODAL_MARGIN - 2 * MODAL_PAD;
+  // Changing it starts the agent again, which would end what it is doing.
+  const idle = agent?.status === 'idle';
+  const cells: ModalPlan['cells'] = [];
+  for (const s of sessions.items.slice(0, MAX_SESSION_ROWS)) {
+    const here = s.id === sessions.current;
+    cells.push({
+      target: `session:${s.id}`,
+      key: `host:session:${s.id}`,
+      label: fitText(`${here ? '● ' : ''}${s.title || 'Untitled conversation'}`, BUTTON, innerW - 24, measure),
+      primary: here,
+      enabled: idle && !here,
+    });
+  }
+  const fresh = sessions.current === null;
+  cells.push({ target: 'session:new', key: 'host:session:new', label: fresh ? '● New conversation' : '+ New conversation', primary: fresh, enabled: idle && !fresh });
+  cells.push({ target: 'sessions:close', key: 'host:sessions:close', label: 'Close', primary: false });
+  const title = wrapEnds(idle ? 'Which conversation do you want to be in?' : 'Your agent is busy. You can change the conversation when it is ready.', MODAL_TITLE, innerW, MODAL_TITLE_LINES, measure);
+  const rows = cells.length;
+  const height = 2 * MODAL_MARGIN + 2 * MODAL_PAD + LABEL.line + 8 + title.length * MODAL_TITLE.line + 20 + rows * BUTTON_H + (rows - 1) * MODAL_GAP;
+  return { heading: `${agent?.name ?? 'Your agent'} · conversations`.toUpperCase(), title, detail: [], cells, rows, height, wide: true };
 }
 
 /**
@@ -747,7 +782,8 @@ function hostButton(
 export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
   const { panel, agent, change } = input;
   const W = PANEL_WIDTH;
-  const modal = planModal(agent, measure);
+  // A question goes before the list: it waits for an answer.
+  const modal = planModal(agent, measure) ?? (input.sessions?.open ? planSessions(agent, input.sessions, measure) : null);
   const p: Pass = {
     measure,
     state: input.state,
@@ -888,9 +924,21 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
   p.commands.push({ op: 'dot', x: PAD + 10, y: 50, r: 10, color: word.color, clip: false });
   const nameX = PAD + 34;
   const wordW = measure(word.text, SMALL);
-  const name = fitText(agent?.name ?? 'Your agent', NAME, Math.max(80, right - nameX - wordW - 32), measure);
-  textCmd(p, name, NAME, 'ink', nameX, 50, 'left', false);
-  textCmd(p, word.text, SMALL, word.color, nameX + measure(name, NAME) + 20, 52, 'left', false);
+  const nameW = Math.max(80, right - nameX - wordW - 32);
+  // With conversations to choose from, the name says which one is open and is the button that lists them.
+  const chooser = agent !== null && input.sessions !== undefined && !agent.confirm && agent.status !== 'waiting-permission';
+  const open = chooser ? (input.sessions?.items.find((s) => s.id === input.sessions?.current)?.title || (input.sessions?.current === null ? 'New conversation' : 'Untitled conversation')) : '';
+  // In smaller letters than a name, so that enough of a title fits beside the switch; whose agent it is stands over the list.
+  const nameFont = chooser ? SMALL_BOLD : NAME;
+  const name = fitText(chooser ? `${open} ▾` : (agent?.name ?? 'Your agent'), nameFont, chooser ? nameW - 16 : nameW, measure);
+  if (chooser) {
+    const rect = { x: nameX - 12, y: 18, w: measure(name, nameFont) + 24, h: MIN_HIT };
+    const hit = p.hits.length;
+    p.hits.push({ key: 'host:sessions', rect, kind: 'host', target: input.sessions?.open ? 'sessions:close' : 'sessions' });
+    p.commands.push({ op: 'rect', ...rect, r: 18, fill: 'card', stroke: 'none', clip: false, hit });
+  }
+  textCmd(p, name, nameFont, 'ink', nameX, 50, 'left', false);
+  textCmd(p, word.text, SMALL, word.color, nameX + measure(name, nameFont) + 20, 52, 'left', false);
   const marker = 'only you see this';
   const markerW = measure(marker, SMALL);
   textCmd(p, marker, SMALL, 'muted', W - PAD, 108, 'right', false);
@@ -947,17 +995,19 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
       my += SMALL.line;
     }
     my += 20;
-    const cellW = (innerW - MODAL_GAP) / 2;
+    const cols = modal.wide ? 1 : 2;
+    const cellW = (innerW - (cols - 1) * MODAL_GAP) / cols;
     for (let i = 0; i < modal.cells.length; i++) {
       const cell = modal.cells[i];
       // An odd one out, which is the cancel button, takes the whole row.
-      const alone = i === modal.cells.length - 1 && i % 2 === 0;
-      hostButton(p, cell.target, cell.label, cell.primary ? 'primary' : 'button', {
-        x: x + (i % 2) * (cellW + MODAL_GAP),
-        y: my + Math.floor(i / 2) * (BUTTON_H + MODAL_GAP),
+      const alone = i === modal.cells.length - 1 && i % cols === 0;
+      // One that cannot be pressed now is the one that is open, or all of them while the agent works.
+      hostButton(p, cell.target, cell.label, cell.primary ? 'primary' : cell.enabled === false ? 'card' : 'button', {
+        x: x + (i % cols) * (cellW + MODAL_GAP),
+        y: my + Math.floor(i / cols) * (BUTTON_H + MODAL_GAP),
         w: alone ? innerW : cellW,
         h: BUTTON_H,
-      }, true, cell.key);
+      }, cell.enabled !== false, cell.key);
     }
   }
 
@@ -978,7 +1028,7 @@ export function hitTest(layout: PanelLayout, x: number, y: number): number {
   for (let i = 0; i < hits.length; i++) {
     const hit = hits[i];
     if (hit.kind !== 'host' || !inside(hit.rect, x, y)) continue;
-    if (!layout.modal || /^(permission:|confirm:|auto-approve$)/.test(hit.target)) return i;
+    if (!layout.modal || /^(permission:|confirm:|session:|sessions$|sessions:close$|auto-approve$)/.test(hit.target)) return i;
   }
   if (layout.modal || !inside(layout.content, x, y)) return -1;
   for (let i = 0; i < hits.length; i++) {
