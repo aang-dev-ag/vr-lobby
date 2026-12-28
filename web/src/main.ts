@@ -2527,7 +2527,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     chatPanel.update();
     friendChats.update();
     // Only the windows whose button says "shared", and only while they show here.
-    if (peer && remotePeerId !== localPeerId) chatShare.tick(performance.now(), chatPanel.sharedNow(), localPeerId, localDisplayName, (m) => peer?.sendControl(m));
+    if (peer && remotePeerId !== localPeerId) {
+      chatShare.tick(performance.now(), chatPanel.sharedNow(), localPeerId, localDisplayName, (m) => peer?.sendControl(m));
+      // Scrolling the other player's window scrolls it for them as well.
+      for (const { key, up } of friendChats.takeScrolls(performance.now())) peer.sendControl({ type: 'chat_scroll', peer_id: localPeerId, owner: remotePeerId, key, up });
+    }
     captionPanel.update(worldMs, aiPanel.obstacle);
     if (talkShown !== 'idle' || talkIndicator.group.visible) {
       const { pos, forward } = lobbyScene.getListenerPose();
@@ -2713,6 +2717,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         break;
       case 'chat_window':
         if (msg.peer_id !== localPeerId) friendChats.apply(msg, remoteDisplayName);
+        break;
+      case 'chat_scroll':
+        if (msg.owner === localPeerId && msg.peer_id !== localPeerId) chatPanel.applyScroll(msg.key, msg.up);
         break;
       case 'screen_limits':
         peer?.setScreenLimits({ maxPixels: msg.max_pixels, maxFps: msg.max_fps });

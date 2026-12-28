@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ChatMessage } from './agentChat.ts';
+import { PanelStack } from '../scene/panelStack.ts';
 import { ChatShareSender } from './chatShare.ts';
 import { ChatWindows, FriendChatWindows, type ChatWindowView } from './chatWindow.ts';
 
@@ -52,23 +53,26 @@ if (friend) {
   camera.position.set(0, 1.9, 0.9);
 }
 
+/** What the mouse points at: the player's own windows, and the other player's view of them. */
+const panels = new PanelStack(() => (friend ? [windows, friend] : [windows]));
 const caster = new THREE.Raycaster();
 const ray = (e: { clientX: number; clientY: number }): THREE.Ray => {
   caster.setFromCamera(new THREE.Vector2((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2), camera);
   return caster.ray;
 };
 const canvas = renderer.domElement;
-canvas.addEventListener('pointermove', (e) => void windows.aim(ray(e).origin, ray(e).direction));
+canvas.addEventListener('pointermove', (e) => void panels.aim(ray(e).origin, ray(e).direction));
 canvas.addEventListener('pointerdown', (e) => {
-  windows.aim(ray(e).origin, ray(e).direction);
-  windows.press();
+  panels.aim(ray(e).origin, ray(e).direction);
+  panels.press();
 });
-canvas.addEventListener('pointerup', () => windows.release());
-canvas.addEventListener('wheel', (e) => windows.scroll(e.deltaY));
+canvas.addEventListener('pointerup', () => panels.release());
+canvas.addEventListener('wheel', (e) => panels.scroll(e.deltaY));
 renderer.setAnimationLoop(() => {
   windows.update();
   if (friend) {
     sender.tick(performance.now(), windows.sharedNow(), 0, 'Abe', (m) => friend.apply(m, 'Abe'));
+    for (const { key, up } of friend.takeScrolls(performance.now())) windows.applyScroll(key, up);
     friend.update();
   }
   renderer.render(scene, camera);

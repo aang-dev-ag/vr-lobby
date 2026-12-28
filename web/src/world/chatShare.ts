@@ -12,6 +12,10 @@ export interface SharedWindow {
   pos: [number, number, number];
   yaw: number;
   chat: readonly ChatMessage[];
+  /** Its width in letters' heights and its rows of text. */
+  size: [number, number];
+  /** Rows scrolled up from the newest line. */
+  up: number;
 }
 
 /**
@@ -40,10 +44,10 @@ const TURNED_RAD = 0.005;
 
 /**
  * Tells the other player of the windows that are shared: each once in full, again when what is said in it changes,
- * its place as it is moved (at most 10 times a second), and that it is gone when it is no longer shared or shown.
+ * its place, size and how far it is scrolled as those change (at most 10 times a second), and that it is gone when it is no longer shared or shown.
  */
 export class ChatShareSender {
-  private readonly sent = new Map<string, { chat: readonly ChatMessage[]; title: string; you: string; pos: [number, number, number]; yaw: number; at: number }>();
+  private readonly sent = new Map<string, { chat: readonly ChatMessage[]; title: string; you: string; pos: [number, number, number]; yaw: number; size: [number, number]; up: number; at: number }>();
 
   /** The other player is new, or gone: they know of none. */
   reset(): void {
@@ -59,11 +63,13 @@ export class ChatShareSender {
     for (const w of windows) {
       const was = this.sent.get(w.key);
       const said = !was || was.chat !== w.chat || was.title !== w.title || was.you !== you;
-      const moved = !was || Math.hypot(w.pos[0] - was.pos[0], w.pos[1] - was.pos[1], w.pos[2] - was.pos[2]) > MOVED_M || Math.abs(w.yaw - was.yaw) > TURNED_RAD;
+      const moved = !was || Math.hypot(w.pos[0] - was.pos[0], w.pos[1] - was.pos[1], w.pos[2] - was.pos[2]) > MOVED_M || Math.abs(w.yaw - was.yaw) > TURNED_RAD ||
+        w.size[0] !== was.size[0] || w.size[1] !== was.size[1] || Math.abs(w.up - was.up) > 0.01;
       if (!said && !(moved && nowMs - was.at >= MOVE_INTERVAL_MS)) continue;
-      this.sent.set(w.key, { chat: w.chat, title: w.title, you, pos: w.pos, yaw: w.yaw, at: nowMs });
+      this.sent.set(w.key, { chat: w.chat, title: w.title, you, pos: w.pos, yaw: w.yaw, size: w.size, up: w.up, at: nowMs });
       send({
         type: 'chat_window', peer_id: peerId, key: w.key, open: true, title: w.title.slice(0, CHAT_WINDOW_MAX_NAME), pos: w.pos, yaw: w.yaw,
+        size: w.size, up: Math.round(w.up * 100) / 100,
         ...(said ? { lines: sharedLines(w.chat, you) } : {}),
       });
     }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { GraphicsProfile } from '../scene/graphicsProfile.ts';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
 import { PanelStack } from '../scene/panelStack.ts';
-import type { ChatWindowLine, ControlMessage } from '../protocol/packets.ts';
+import { CHAT_WINDOW_COLS, CHAT_WINDOW_ROWS, type ChatWindowLine, type ControlMessage } from '../protocol/packets.ts';
 import { chatRows, type ChatMessage, type ChatRow } from './agentChat.ts';
 import type { SharedWindow } from './chatShare.ts';
 import { wrapLabel } from './worldView.ts';
@@ -37,10 +37,19 @@ export interface ChatWindowView {
   owner?: string;
   /** What is said in another player's window, as they sent it; `chat` is empty then. */
   lines?: readonly ChatWindowLine[];
+  /** Of another player's window: as wide and as tall as they made it, and scrolled as far up as theirs is. */
+  size?: readonly [number, number];
+  up?: number;
+}
+
+/** A size a window can have, nearest to the one asked for. */
+export function windowSize(cols: number, rows: number): [number, number] {
+  const within = (n: number, [lo, hi]: readonly [number, number]): number => Math.min(hi, Math.max(lo, Math.round(Number.isFinite(n) ? n : lo)));
+  return [within(cols, CHAT_WINDOW_COLS), within(rows, CHAT_WINDOW_ROWS)];
 }
 
 /** The part of a window at `u`,`v` (0..1 from its top left). */
-export type WindowPart = 'close' | 'share' | 'bar' | 'body';
+export type WindowPart = 'close' | 'share' | 'bar' | 'body' | 'resize';
 
 /**
  * `headerFrac`: how much of the height the bar at the top takes; `closeFrac`: how much of the width its close button;
@@ -64,7 +73,13 @@ interface WindowCallbacks {
   onSelect(key: string): void;
   onClose(key: string): void;
   onShare(key: string): void;
+  /** The reader scrolled it. */
+  onScroll?(key: string, up: number): void;
 }
+
+/** For so long after the reader scrolled, what the other player's window does is not followed: they are still at it. */
+const OWN_SCROLL_MS = 500;
+const GRIP_EM = 1.9;
 
 const SHARE_EM = 5.4;
 
@@ -77,6 +92,12 @@ class ChatWindow implements ScenePanel {
   private readonly em: number;
   private readonly canvas: HTMLCanvasElement | null;
   private readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
+  /** How wide the text is, in letters' heights, and how many rows of it show. */
+  private cols = WIDTH_EM;
+  private shownRows = WINDOW_ROWS;
+  /** Held by the grip in its corner. */
+  private sizing = false;
+  private scrolledAt = -Infinity;
   private texture: THREE.CanvasTexture | null = null;
   private view: ChatWindowView;
   private rows: ChatRow[] = [];
@@ -102,21 +123,72 @@ class ChatWindow implements ScenePanel {
     this.em = profile?.id === 'steam-frame' ? 34 : 44;
     this.canvas = typeof document === 'undefined' ? null : document.createElement('canvas');
     if (!this.canvas) return;
-    const { em } = this;
-    this.canvas.width = Math.ceil(em * (WIDTH_EM + 2));
-    this.canvas.height = Math.ceil(em * (HEADER_EM + WINDOW_ROWS * LINE_EM + FOOT_EM));
-    this.texture = new THREE.CanvasTexture(this.canvas);
-    this.texture.colorSpace = THREE.SRGBColorSpace;
     this.mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
       // Seen through whatever stands in between, like the captions: it is there to be read.
-      new THREE.MeshBasicMaterial({ map: this.texture, transparent: true, depthTest: false, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false }),
     );
     this.mesh.renderOrder = 19;
-    const metres = TEXT_HEIGHT_M / em;
-    this.mesh.scale.set(this.canvas.width * metres, this.canvas.height * metres, 1);
     this.group.add(this.mesh);
+    if (view.size) [this.cols, this.shownRows] = windowSize(view.size[0], view.size[1]);
+    this.fit();
     this.layout();
+    if (view.up !== undefined) this.setScroll(view.up);
+  }
+
+  /** Makes the picture and the plane it is on as large as the window is. */
+  private fit(): void {
+    const { canvas, em, mesh } = this;
+    if (!canvas || !mesh) return;
+    canvas.width = Math.ceil(em * (this.cols + 2));
+    canvas.height = Math.ceil(em * (HEADER_EM + this.shownRows * LINE_EM + FOOT_EM));
+    // A texture keeps the size it first had.
+    this.texture?.dispose();
+    this.texture = new THREE.CanvasTexture(canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    mesh.material.map = this.texture;
+    mesh.material.needsUpdate = true;
+    const metres = TEXT_HEIGHT_M / em;
+    mesh.scale.set(canvas.width * metres, canvas.height * metres, 1);
+    this.dirty = true;
+  }
+
+  get size(): [number, number] {
+    return [this.cols, this.shownRows];
+  }
+
+  /**
+   * @param anchored  Its top left corner stays where it is, as when it is pulled by the grip; otherwise its middle.
+   * @returns Whether that changed it.
+   */
+  resize(cols: number, rows: number, anchored = false): boolean {
+    [cols, rows] = windowSize(cols, rows);
+    if (!this.mesh || (cols === this.cols && rows === this.shownRows)) return false;
+    const w = this.mesh.scale.x;
+    const h = this.mesh.scale.y;
+    this.cols = cols;
+    this.shownRows = rows;
+    this.fit();
+    if (anchored) {
+      const right = this.tmpA.set(1, 0, 0).applyQuaternion(this.group.quaternion);
+      this.group.position.addScaledVector(right, (this.mesh.scale.x - w) / 2);
+      this.group.position.y -= (this.mesh.scale.y - h) / 2;
+    }
+    this.layout();
+    this.up = scrolledUp(this.up, 0, this.rows.length, this.shownRows);
+    return true;
+  }
+
+  /** Rows scrolled up from the newest line. */
+  get scrollUp(): number {
+    return this.up;
+  }
+
+  setScroll(up: number): void {
+    const next = scrolledUp(up, 0, this.rows.length, this.shownRows);
+    if (next === this.up) return;
+    this.up = next;
+    this.dirty = true;
   }
 
   get key(): string {
@@ -137,7 +209,10 @@ class ChatWindow implements ScenePanel {
 
   /** The part under the pointer. Another player's window has no buttons and is not taken by its bar. */
   private partAt(): WindowPart {
-    return this.view.owner !== undefined ? 'body' : windowPart(this.hitU, this.hitV, this.headerFrac, this.closeFrac, this.shareFrac);
+    if (this.view.owner !== undefined || !this.canvas) return 'body';
+    const grip = this.em * GRIP_EM;
+    if (this.hitU >= 1 - grip / this.canvas.width && this.hitV >= 1 - grip / this.canvas.height) return 'resize';
+    return windowPart(this.hitU, this.hitV, this.headerFrac, this.closeFrac, this.shareFrac);
   }
 
   /** Where it stands: in the frame of the group's parent, turned by `yaw` about the vertical. */
@@ -174,8 +249,12 @@ class ChatWindow implements ScenePanel {
   set(view: ChatWindowView): void {
     const before = this.view;
     this.view = view;
-    if (view.chat !== before.chat || view.lines !== before.lines) this.layout();
+    if (view.size && this.resize(view.size[0], view.size[1])) {
+      // Laid out anew already.
+    } else if (view.chat !== before.chat || view.lines !== before.lines) this.layout();
     else if (view.title !== before.title || view.mark !== before.mark || view.selected !== before.selected || view.shared !== before.shared || view.owner !== before.owner) this.dirty = true;
+    // Where the other player has theirs, unless the reader is scrolling this one themself.
+    if (view.up !== undefined && view.up !== before.up && performance.now() - this.scrolledAt > OWN_SCROLL_MS) this.setScroll(view.up);
   }
 
   private layout(): void {
@@ -183,13 +262,13 @@ class ChatWindow implements ScenePanel {
     if (!ctx) return;
     ctx.font = `500 ${this.em}px ${FAMILY}`;
     const before = this.rows.length;
-    const wrap = (text: string): string[] => wrapLabel(text, (s) => ctx.measureText(s).width, this.em * WIDTH_EM);
+    const wrap = (text: string): string[] => wrapLabel(text, (s) => ctx.measureText(s).width, this.em * this.cols);
     const { lines } = this.view;
     this.rows = lines
       ? lines.flatMap((l) => [{ kind: 'who' as const, text: l.who, agent: l.agent, failed: false }, ...wrap(l.text).map((text) => ({ kind: 'text' as const, text, agent: l.agent, failed: false }))])
       : chatRows(this.view.chat, wrap);
     // A reader who scrolled up stays where they were; one at the end follows what is new.
-    if (this.up > 0) this.up = scrolledUp(this.up + (this.rows.length - before), 0, this.rows.length, WINDOW_ROWS);
+    if (this.up > 0) this.up = scrolledUp(this.up + (this.rows.length - before), 0, this.rows.length, this.shownRows);
     this.dirty = true;
   }
 
@@ -201,6 +280,7 @@ class ChatWindow implements ScenePanel {
   intersect(origin: THREE.Vector3, direction: THREE.Vector3, holding = false): number | null {
     if (!this.mesh || !this.group.visible) return null;
     if (holding && this.drag) return this.drag.dist;
+    if (holding && this.sizing) return this.lastDist;
     this.mesh.updateWorldMatrix(true, false);
     const m = this.mesh.matrixWorld;
     const right = this.tmpA.setFromMatrixColumn(m, 0);
@@ -228,6 +308,16 @@ class ChatWindow implements ScenePanel {
       this.group.position.y -= this.drag.y;
       return this.drag.dist;
     }
+    if (this.sizing && this.mesh) {
+      // The corner goes where the pointer is, also beyond the edge; the corner opposite stays.
+      this.sizing = false;
+      this.intersect(origin, direction);
+      this.sizing = true;
+      const wide = (this.hitU * this.mesh.scale.x) / TEXT_HEIGHT_M;
+      const tall = (this.hitV * this.mesh.scale.y) / TEXT_HEIGHT_M;
+      this.resize(wide - 2, (tall - HEADER_EM - FOOT_EM) / LINE_EM, true);
+      return this.lastDist;
+    }
     const dist = this.intersect(origin, direction);
     if (dist !== null) this.lastDist = dist;
     const over = dist === null ? null : this.partAt();
@@ -244,6 +334,7 @@ class ChatWindow implements ScenePanel {
   press(): boolean {
     if (this.over === null || !this.mesh) return false;
     this.pressed = this.over;
+    if (this.over === 'resize') this.sizing = true;
     if (this.over === 'bar') {
       this.drag = { dist: this.lastDist, x: (this.hitU - 0.5) * this.mesh.scale.x, y: (0.5 - this.hitV) * this.mesh.scale.y };
     }
@@ -256,8 +347,9 @@ class ChatWindow implements ScenePanel {
     const moved = this.drag !== null;
     this.pressed = null;
     this.drag = null;
+    this.sizing = false;
     this.dirty = true;
-    if (this.view.owner !== undefined) return;
+    if (this.view.owner !== undefined || was === 'resize') return;
     if (was === 'close' && this.over === 'close') this.callbacks.onClose(this.key);
     else if (was === 'share') {
       if (this.over === 'share') this.callbacks.onShare(this.key);
@@ -268,10 +360,12 @@ class ChatWindow implements ScenePanel {
 
   /** `dy` in panel pixels, positive towards the end. */
   scroll(dy: number): void {
-    const next = scrolledUp(this.up, dy / (this.em * LINE_EM), this.rows.length, WINDOW_ROWS);
+    const next = scrolledUp(this.up, dy / (this.em * LINE_EM), this.rows.length, this.shownRows);
     if (next === this.up) return;
     this.up = next;
     this.dirty = true;
+    this.scrolledAt = performance.now();
+    this.callbacks.onScroll?.(this.key, next);
   }
 
   dispose(): void {
@@ -291,6 +385,7 @@ class ChatWindow implements ScenePanel {
     const lineHeight = em * LINE_EM;
     const left = em;
     const top = em * HEADER_EM;
+    const WINDOW_ROWS = this.shownRows;
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = 'rgba(9, 18, 32, 0.96)';
     ctx.beginPath();
@@ -384,6 +479,19 @@ class ChatWindow implements ScenePanel {
       ctx.roundRect(W - em * 0.45, top + at, em * 0.18, bar, em * 0.09);
       ctx.fill();
     }
+    // The grip in the corner: pulled, it makes the window larger or smaller.
+    if (!theirs) {
+      const hot = this.over === 'resize' || this.sizing;
+      ctx.strokeStyle = hot ? '#38bdf8' : 'rgba(186, 212, 238, 0.6)';
+      ctx.lineWidth = em * (hot ? 0.14 : 0.09);
+      ctx.lineCap = 'round';
+      for (const d of [0.45, 0.85, 1.25]) {
+        ctx.beginPath();
+        ctx.moveTo(W - em * 0.3, H - em * (0.3 + d));
+        ctx.lineTo(W - em * (0.3 + d), H - em * 0.3);
+        ctx.stroke();
+      }
+    }
     texture.needsUpdate = true;
   }
 }
@@ -401,6 +509,8 @@ export class ChatWindows implements ScenePanel {
   private readonly away = new Set<string>();
   /** Those the player shows to the other player. None, until they press the button of one. */
   private readonly sharedKeys = new Set<string>();
+  /** As large as the player made each; a window that comes back is that large again. */
+  private readonly sizes = new Map<string, [number, number]>();
   private views: readonly ChatWindowView[] = [];
   private head = new THREE.Vector3();
   private forward = new THREE.Vector3(0, 0, -1);
@@ -427,7 +537,7 @@ export class ChatWindows implements ScenePanel {
     this.shown = true;
     this.group.visible = true;
     this.away.clear();
-    for (const w of this.windows.splice(0)) w.dispose();
+    for (const w of this.windows.splice(0)) this.drop(w);
     this.sync();
   }
 
@@ -449,7 +559,7 @@ export class ChatWindows implements ScenePanel {
       const w = this.windows[i];
       if (this.views.some((v) => v.key === w.key) && !this.away.has(w.key)) continue;
       this.windows.splice(i, 1);
-      w.dispose();
+      this.drop(w);
     }
     for (const view of this.views) {
       if (this.away.has(view.key)) continue;
@@ -474,16 +584,28 @@ export class ChatWindows implements ScenePanel {
           }
         },
       });
+      const size = this.sizes.get(view.key);
+      if (size) made.resize(size[0], size[1]);
       made.place(this.head, this.forward, PLACES[(this.first + this.windows.length) % PLACES.length]);
       this.windows.push(made);
       this.group.add(made.group);
     }
   }
 
+  private drop(w: ChatWindow): void {
+    this.sizes.set(w.key, w.size);
+    w.dispose();
+  }
+
+  /** The other player scrolled their view of a window that is shared with them: this one goes along. */
+  applyScroll(key: string, up: number): void {
+    if (this.shown && this.sharedKeys.has(key)) this.windows.find((w) => w.key === key)?.setScroll(up);
+  }
+
   /** The windows the other player is to see now: those that are shared and show here. A window that is put away is not seen by anyone. */
   sharedNow(): SharedWindow[] {
     if (!this.shown) return [];
-    return this.windows.filter((w) => this.sharedKeys.has(w.key)).map((w) => ({ key: w.key, title: w.title, chat: w.chat, ...w.pose() }));
+    return this.windows.filter((w) => this.sharedKeys.has(w.key)).map((w) => ({ key: w.key, title: w.title, chat: w.chat, size: w.size, up: w.scrollUp, ...w.pose() }));
   }
 
   /**
@@ -543,6 +665,9 @@ export class FriendChatWindows implements ScenePanel {
   private readonly windows: ChatWindow[] = [];
   private readonly stack = new PanelStack(() => this.windows);
   private readonly views = new Map<string, ChatWindowView>();
+  /** Scrolled here, and not yet told to their owner. */
+  private readonly scrolled = new Map<string, number>();
+  private toldAt = -Infinity;
 
   constructor(private readonly profile: Pick<GraphicsProfile, 'id'> | undefined) {
     this.group.name = 'friend-chats';
@@ -564,6 +689,8 @@ export class FriendChatWindows implements ScenePanel {
     const view: ChatWindowView = {
       key: message.key, title: message.title ?? '', mark: '', selected: false, chat: before?.chat ?? [], owner,
       lines: message.lines ?? before?.lines ?? [],
+      ...(message.size ?? before?.size ? { size: message.size ?? before?.size } : {}),
+      ...(message.up ?? before?.up) !== undefined ? { up: message.up ?? before?.up } : {},
     };
     this.views.set(message.key, view);
     let w = this.windows[at];
@@ -571,15 +698,30 @@ export class FriendChatWindows implements ScenePanel {
     else {
       if (this.windows.length >= PLACES.length) return; // No more than the player themself can open.
 
-      w = new ChatWindow(view, this.profile, { onSelect: () => undefined, onClose: () => undefined, onShare: () => undefined });
+      w = new ChatWindow(view, this.profile, {
+        onSelect: () => undefined,
+        onClose: () => undefined,
+        onShare: () => undefined,
+        onScroll: (key, up) => this.scrolled.set(key, up),
+      });
       this.windows.push(w);
       this.group.add(w.group);
     }
     w.setPose(message.pos, message.yaw);
   }
 
+  /** What the reader scrolled since this was last asked, for the windows' owner: at most 10 times a second. */
+  takeScrolls(nowMs: number): Array<{ key: string; up: number }> {
+    if (this.scrolled.size === 0 || nowMs - this.toldAt < 100) return [];
+    this.toldAt = nowMs;
+    const out = [...this.scrolled].map(([key, up]) => ({ key, up: Math.round(up * 100) / 100 }));
+    this.scrolled.clear();
+    return out;
+  }
+
   /** The other player has gone. */
   clear(): void {
+    this.scrolled.clear();
     for (const w of this.windows.splice(0)) w.dispose();
     this.views.clear();
     this.stack.clearAim();

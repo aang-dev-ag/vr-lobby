@@ -179,7 +179,8 @@
         { "$ref": "#/$defs/ControlGameArt" },
         { "$ref": "#/$defs/ControlCartridge" },
         { "$ref": "#/$defs/ControlRoomTool" },
-        { "$ref": "#/$defs/ControlChatWindow" }
+        { "$ref": "#/$defs/ControlChatWindow" },
+        { "$ref": "#/$defs/ControlChatScroll" }
       ]
     },
     "ControlPeerInfo": {
@@ -346,6 +347,8 @@
         "title": { "type": "string", "maxLength": 80 },
         "pos": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": -1000, "maximum": 1000 } },
         "yaw": { "type": "number", "minimum": -1000, "maximum": 1000 },
+        "size": { "type": "array", "description": "Width in letters' heights (16 to 48) and rows of text (6 to 30).", "minItems": 2, "maxItems": 2, "items": { "type": "integer", "minimum": 6, "maximum": 48 } },
+        "up": { "type": "number", "minimum": 0, "maximum": 100000 },
         "lines": {
           "type": "array",
           "maxItems": 40,
@@ -360,6 +363,19 @@
             }
           }
         }
+      }
+    },
+    "ControlChatScroll": {
+      "type": "object",
+      "description": "A player scrolled a shared conversation window that is another player's (owner): the owner scrolls theirs to match, and says so in its next chat_window.",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "owner", "key", "up"],
+      "properties": {
+        "type": { "const": "chat_scroll" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "owner": { "$ref": "#/$defs/PeerId" },
+        "key": { "type": "string", "pattern": "^(c[0-9]{1,9})?$" },
+        "up": { "type": "number", "minimum": 0, "maximum": 100000 }
       }
     },
     "AvatarPacket": {

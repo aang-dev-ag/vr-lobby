@@ -197,6 +197,20 @@ export type ControlMessage =
       yaw?: number;
       /** Oldest first; left out when only the place changed. */
       lines?: ChatWindowLine[];
+      /** How wide it is, in letters' heights of text, and how many rows of text it shows. */
+      size?: [number, number];
+      /** How many rows it is scrolled up from its newest line. */
+      up?: number;
+    }
+  | {
+      /** Someone scrolled a shared conversation window that is another player's: its owner scrolls theirs to match. */
+      type: 'chat_scroll';
+      /** Who scrolled. */
+      peer_id: number;
+      /** Whose window it is. */
+      owner: number;
+      key: string;
+      up: number;
     };
 
 /** One thing said in a shared conversation window: by an agent or by its owner, in `who`'s name. */
@@ -212,6 +226,21 @@ export const CHAT_WINDOW_MAX_NAME = 80;
 /** Of all the lines of one message together. */
 export const CHAT_WINDOW_MAX_CHARS = 24_000;
 export const CHAT_WINDOW_KEY = /^(c\d{1,9})?$/;
+/** The least and the most a window can be sized to: its width in letters' heights, and its rows of text. */
+export const CHAT_WINDOW_COLS = [16, 48] as const;
+export const CHAT_WINDOW_ROWS = [6, 30] as const;
+export const CHAT_WINDOW_MAX_UP = 100_000;
+
+function isScrolledUp(n: unknown): boolean {
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= CHAT_WINDOW_MAX_UP;
+}
+
+function isWindowSize(v: unknown): boolean {
+  return (
+    Array.isArray(v) && v.length === 2 && v.every((n) => Number.isInteger(n)) &&
+    v[0] >= CHAT_WINDOW_COLS[0] && v[0] <= CHAT_WINDOW_COLS[1] && v[1] >= CHAT_WINDOW_ROWS[0] && v[1] <= CHAT_WINDOW_ROWS[1]
+  );
+}
 
 function isChatWindow(v: Record<string, unknown>): boolean {
   if (!isPeerId(v.peer_id) || typeof v.key !== 'string' || !CHAT_WINDOW_KEY.test(v.key) || typeof v.open !== 'boolean') return false;
@@ -219,6 +248,7 @@ function isChatWindow(v: Record<string, unknown>): boolean {
   const near = (n: unknown): boolean => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1000;
   if (typeof v.title !== 'string' || v.title.length > CHAT_WINDOW_MAX_NAME) return false;
   if (!Array.isArray(v.pos) || v.pos.length !== 3 || !v.pos.every(near) || !near(v.yaw)) return false;
+  if ((v.size !== undefined && !isWindowSize(v.size)) || (v.up !== undefined && !isScrolledUp(v.up))) return false;
   if (v.lines === undefined) return true;
   if (!Array.isArray(v.lines) || v.lines.length > CHAT_WINDOW_MAX_LINES) return false;
   let chars = 0;
@@ -582,6 +612,8 @@ export function isControlMessage(value: unknown): value is ControlMessage {
       return isPeerId(v.peer_id) && v.tool === 'game_table' && typeof v.on === 'boolean';
     case 'chat_window':
       return isChatWindow(v);
+    case 'chat_scroll':
+      return isPeerId(v.peer_id) && isPeerId(v.owner) && typeof v.key === 'string' && CHAT_WINDOW_KEY.test(v.key) && isScrolledUp(v.up);
     default:
       return false;
   }
