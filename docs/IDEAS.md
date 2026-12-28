@@ -28,7 +28,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | ID | Priority | Title | Status | Primary Scope | Linked Plan / Doc |
 |---|---|---|---|---|---|
 | `IDEA-01` | `TBD` | Full native Moonlight/Sunshine/Apollo integration (video, input control, multi-device cross-share & native permissions) | `Idea` | `sidecars/moonlight/`, `frame/`, `bridge/`, `web/`, `protocol/` | [sidecars/moonlight/README.md](../sidecars/moonlight/README.md), [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md) |
-| `IDEA-02` | `TBD` | Rust lobby bridge rewrite as a user-space tray app & cross-machine video stream forwarder | `Planned` | `bridge/`, `tools/lobby-bridge/`, `tools/desktop-agent/`, `frame/`, `web/` | [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md) |
+| `IDEA-02` | `TBD` | Clean-sheet Rust lobby bridge v2 (user-space tray app, unified remote endpoint, streaming STT & video forwarder) | `Planned` | `bridge/`, `tools/lobby-bridge/`, `tools/desktop-agent/`, `sidecars/moonlight/`, `frame/`, `web/` | [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md), [2026-12-28-idea02-windows-probes.md](probes/2026-12-28-idea02-windows-probes.md) |
 | `IDEA-03` | `TBD` | Game engine, multiplayer netcode & physics architecture review / redesign (Bevy, Fyrox, Lightyear, GGRS + Matchbox) | `Idea` | `frame/`, `web/`, `protocol/world.md` | [WORLD-PHYSICS.md](WORLD-PHYSICS.md) |
 | `IDEA-04` | `TBD` | Full architecture review, hygiene & maintenance plan (defences against code sprawl & anti-patterns) | `Idea` | Whole repo (`web/`, `frame/`, `tools/`, `sidecars/`, `protocol/`, `.github/`, `docs/`) | [agent-world.md](../agents/memory/agent-world.md) |
 | `IDEA-05` | `TBD` | Finish Rust binaries auto-release & auto-update (Steam Frame & Windows) | `In Progress` | `frame/crates/update/`, `.github/workflows/release-frame.yml`, future `bridge/` & `sidecars/moonlight/` releases | [release-frame.yml](../.github/workflows/release-frame.yml) |
@@ -48,7 +48,10 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-19` | `TBD` | Stronger OS-level agent sandboxing & cloud/WSL2 runners via `strands-agents/box` (T3 Code + Claude sub) | `Idea` | `tools/lobby-bridge/` / `bridge/`, remote Linux/WSL2 runners, `IDEA-06`, `IDEA-07` | [strands-agents/box](https://github.com/strands-agents/box/blob/main/docs/cli/how-box-works.md), [isolation.js](../tools/lobby-bridge/src/acp/isolation.js) |
 | `IDEA-20` | `TBD` | Provision dedicated high-spec machine as sandboxed agent runner, CI runner & shared compute host | `Idea` | Infrastructure (external host), `IDEA-15`, `IDEA-19`, `IDEA-02` | [runner-up](https://github.com/kunchenguid/runner-up), [strands-agents/box](https://github.com/strands-agents/box) |
 | `IDEA-21` | `Contingent` | Agent-managed Tailscale IaC backbone (personal accounts, shared machines/services, ACL grants) | `Idea` | External private infra repo, `IDEA-20`, `IDEA-19`, `IDEA-02`, `IDEA-01` | Private infra repo (TBD); pairs with `IDEA-20` |
-| `IDEA-22` | `TBD` | Puppets and embodied agents: heads in the room that agents and scripts move, a body per conversation, hands, games playable by agents, agent against agent | `In Progress` *(all four steps built; not yet tried in a headset)* | `web/src/world/`, `tools/lobby-bridge/`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
+| `IDEA-22` | `TBD` | Standard, agent-friendly framework for spawned VR objects & windows (composable primitives, 2D content surfaces) | `Idea` | `web/`, `frame/`, `protocol/`, `tools/lobby-bridge/` / `bridge/` | [agent-ui.md](../protocol/agent-ui.md), [thesysdev/openui](https://github.com/thesysdev/openui) |
+| `IDEA-23` | `TBD` | See a private, shared ideas repo inside the lobby (agent-edited, no screen share) | `Idea` | `tools/lobby-bridge/` / `bridge/`, `web/`, `protocol/` | [lobby-bridge README](../tools/lobby-bridge/README.md), [chatWindow.ts](../web/src/world/chatWindow.ts) |
+| `IDEA-24` | `TBD` | Puppets / NPCs as small robots: own neural network for movement, LLM for high-level actions | `Idea` | `web/`, `protocol/world.md`, `tools/lobby-bridge/` / `bridge/`, `IDEA-03` | [WORLD-PHYSICS.md](WORLD-PHYSICS.md), [AGENT-WORLD.md](AGENT-WORLD.md) |
+| `IDEA-25` | `TBD` | Puppets and embodied agents: heads in the room that agents and scripts move, a body per conversation, hands, games playable by agents, agent against agent | `In Progress` *(all four steps built; not yet tried in a headset)* | `web/src/world/`, `tools/lobby-bridge/`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 
 ---
 
@@ -77,28 +80,26 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 
 ### `IDEA-02` — Rust Rewrite of Lobby Bridge as a User-Space Tray App & Cross-Machine Video Stream Forwarder
 
-- **Status:** `Planned` *(base migration plan exists; user-space tray app + video-forwarder extensions need probing & plan delta)*
-- **Scope:** `bridge/` (new workspace), `tools/lobby-bridge/`, `tools/desktop-agent/`, `frame/`, `web/`
-- **Proposed Goal:** Replace the Node.js bridge ([tools/lobby-bridge/README.md](../tools/lobby-bridge/README.md)) with a single, self-contained cross-platform Rust binary (`vr-lobby-bridge`) that runs in **user space** as an always-on background app with a **system tray icon** on Windows (auto-started at user logon, plus `launchd` / `systemd --user` on macOS/Linux) — with a tray menu including a direct **"Open Config File"** button that opens the bridge config in the user's default text editor — and extend it to act as a **video stream forwarder** ingesting screen shares from other machines (e.g., Moonlight/Sunshine/Apollo streams) and delivering them to local/remote VR clients — including browser WebXR clients that cannot speak raw Moonlight UDP/ENet directly.
+- **Status:** `Planned` *(clean-sheet v2 backbone plan ready for M0 — zero Node backwards compatibility; research & Windows 11 probes complete)*
+- **Scope:** `bridge/` (new workspace), `tools/lobby-bridge/` (retired in M7), `tools/desktop-agent/` (bridge launcher retired in M7), `sidecars/moonlight/`, `frame/`, `web/`
+- **Proposed Goal:** Replace the experimental Node.js bridge ([tools/lobby-bridge/README.md](../tools/lobby-bridge/README.md)) and its ad-hoc relays with a **clean-sheet, standards-based Rust v2 backbone** (`vr-lobby-bridge`, plus Windows GUI launcher `vr-lobby-bridge-tray.exe`) serving two first-class roles from **one binary**: (1) a **user-space always-on VR Node with system tray** on Windows/Linux/Steam Frame (with **Open Config File**, **Reload Config**, self-update, and cross-machine video stream forwarding via out-of-process `vr-lobby-moonlight`), and (2) a **unified Remote Endpoint** (`vr-lobby-bridge endpoint`) on a MacBook, Linux workstation, or dedicated compute host (`IDEA-20`) forwarding local ACP agents, streaming STT, and optional video over one port with zero hardcoded DHCP IPs. **No backwards compatibility with Node wire formats, `acp-relay`, `stt-relay`, `config.json`, or `VRLobbyHelper` `bridge.json` is kept.**
 - **Current State & Links:**
-  - Full base architecture and M0–M6 migration plan: [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md) (defines `bridge/` workspace with shared pure-Rust `vr-lobby-agent-ui` and `vr-lobby-bridge-proto` crates, Tokio + `axum` + `rmcp` + `agent-client-protocol`, Windows Job Objects, `acp-relay`, `stt-relay`, and helper v8 migration).
-  - Node bridge features added *after* `RUST-LOBBY-BRIDGE-PLAN.md` was written (`727998c` → `9c3dd6c`): multi-slot concurrent ACP conversations ([hosted.js](../tools/lobby-bridge/src/hosted.js)), per-conversation workspaces/panels, Claude Desktop handoff ([desktop.js](../tools/lobby-bridge/src/acp/desktop.js)), OpenCode config/env isolation ([isolation.js](../tools/lobby-bridge/src/acp/isolation.js)), and unified `config.json` ([config.js](../tools/lobby-bridge/src/config.js)).
-- **Research Notes & Constraints:**
-  - **Why user-space daemon + tray icon wins on Windows (decision settled):** Running in the interactive user session (started at logon via `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, Startup shortcut, or per-user logon Scheduled Task — zero admin/UAC required) completely avoids **Session 0 Isolation**: the bridge natively inherits `%USERPROFILE%`, `%APPDATA%`, `%LOCALAPPDATA%`, `PATH`, SSH keys, Windows Credential Manager / DPAPI user secrets, interactive desktop access (`claude --desktop --resume`), and unprivileged self-updates (`IDEA-05`).
-  - **System tray UX & crate reuse (`IDEA-18`):** Build the tray with mature cross-platform Rust crates (e.g., `tray-icon` + `muda` + `open` / Win32 `ShellExecuteW`, plus `craft-settings` / `craft-atomic` candidates for config storage) and single-instance locking so launching twice focuses/signals the running tray instead of conflicting on port `47810`. Planned tray menu items:
-    - **Status line** (running / paired / active ACP / error indicator reflected in icon badge)
-    - **Open Config File** (seeds a commented default `config.toml` if missing, then opens it in the user's default text editor)
-    - **Reload Config** (validates & reloads safe fields, surfacing schema errors in a native notification; optional file-watcher auto-reload)
-    - **Copy Pairing Link / Open Logs**
-    - **Check for Updates** (`IDEA-05`)
-    - **Start at Login** toggle (manages user-scoped autostart entry)
-    - **Restart / Quit** (cleanly terminates hosted ACP Job Objects and active video-forwarder streams)
-  - **Video stream forwarding to browser WebXR (`web/`):** Ingesting zero-transcode H.264 Annex-B frames (from `vr-lobby-moonlight` or a LAN/Tailnet peer) inside `vr-lobby-bridge` and forwarding them to Chrome over loopback WebRTC (`str0m`) or WebCodecs-over-WS lets Windows WebXR users view and re-share streams from secondary machines (laptops, Linux/Mac workstations, consoles) without `getDisplayMedia()` or CPU re-encoding.
-  - **Plan delta required:** Reconcile [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md) with post-`727998c` Node bridge features before starting M0 so nothing regresses.
+  - Clean-sheet v2 architecture and M0–M7 build plan: [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md) (generated `/v2/page` schema, `yamux` + `AcpHttpServer`, pure-MCP `ui_*` authoring, Deepgram `/v1/listen` streaming STT, unified `endpoint` mode, Windows tray, `vr-lobby-updater`, video forwarder, and 12-item review of retired experimental conflicts).
+  - Windows 11 probe evidence (2026-12-28): [2026-12-28-idea02-windows-probes.md](probes/2026-12-28-idea02-windows-probes.md).
+- **Research & Probe Outcomes (2026-12-28):**
+  1. **ACP Ecosystem & Remote Transport (settled):** No off-the-shelf Rust remote ACP relay exists that supports multi-agent serving + reverse MCP tunneling for today's agents (`sacp` is deprecated/merged; `craft-agent` is non-ACP; `agent-client-protocol-polyfill` enforces stateless MCP `2026-07-28`, rejecting older MCP versions with `-32022` and stdio-only agents like `pi-acp`, with a `1 MiB` cap). Adopt official **`agent-client-protocol 5.10.0`** + **`agent-client-protocol-http 5.10.0`** (`/agents/{id}/acp`) + **`rmcp 3.17.0`** + **`yamux 0.14.1`** over WS (`/bridge`: Stream 0 = ACP `ByteStreams`, Reverse Streams 1..N = MCP HTTP/TCP). Move Agent UI authoring to **pure-MCP `ui_*` tools**, eliminating `syncTree`, `pathMap`, `fs.watch`, `sync_flush`, and remote disk write auto-approvals.
+  2. **Streaming STT Standards & Crates (settled):** Adopt **Deepgram Streaming WS (`/v1/listen`)** as the canonical streaming wire protocol (raw 16 kHz binary PCM16, replaceable `is_final: false` partials, `Finalize` PTT semantics, browser subprotocol auth), completely decoupled from `/v2/page` for `IDEA-12` live dictation/editing. Support 4 standard upstream adapters (`deepgram`, `openai-realtime` w/ `ga`/`beta`/`vllm` + 16→24 kHz resample, `openai-batch` w/ transparent 30 s buffering, and `wyoming 0.2.1`) plus `cmd` fallback; keep ML runtimes out of core `vr-lobby-bridge` (optional standalone `vr-lobby-stt` sidecar via `parakeet-rs` / `sherpa-onnx 2.0.4`).
+  3. **MacBook ↔ Windows Endpoint Audit (settled):** Replaces two separate Node `launchd` services running out of a dev git tree (hardcoded DHCP IPs, plaintext tokens in configs/plists/logs, brittle raw `OPENCODE_CONFIG_CONTENT` overrides) with **one `vr-lobby-bridge endpoint` binary, one `config.toml`, one port (`47820`), one `launchd`/`systemd --user` service** using mDNS/Bonjour (`_vr-lobby-endpoint._tcp.local.`) + MagicDNS + OS Keychain (`keyring 4.2.0`) + never-log-tokens + first-class `[[agents.extra_mcp]]` merging (supporting local T3 Code MCP, `IDEA-07`) + optional macOS menu-bar tray.
+  4. **Windows 11 Tray, OS, `vr-lobby-moonlight` & Video Probes:** All passed — see [2026-12-28-idea02-windows-probes.md](probes/2026-12-28-idea02-windows-probes.md):
+     - Pure Win32 `tray-icon 0.29` + `muda 0.22` (no `winit`), sibling `vr-lobby-bridge-tray.exe` (`windows_subsystem = "windows"`), `CreateMutexW`, `HKCU\Run`, `AssocQueryStringW` (→ `notepad.exe` fallback), Job Objects (`16 ms` graceful / `4 ms` crash reap), locked-`.exe` self-update (`vr-lobby-updater`), CredMan/DPAPI zero-UAC, and Windows `std::fs::hard_link` fix for OpenCode `auth.json` (`symlink_file` fails with `ERROR_PRIVILEGE_NOT_HELD (1314)` when Developer Mode is off).
+     - `sidecars/moonlight/` compiles on `x86_64-pc-windows-msvc` once `tokio::net::UnixStream` is gated on `cfg(unix)` (`libc` scoped to Unix) and queried live Apollo `7.1.431.-1`; add Windows Named Pipe IPC.
+     - `str0m 0.26` ICE-Lite loopback WebRTC decoded `1080p60` Baseline & High Profile (`0.42–0.49 ms`, `0` drops; `2×` streams `0.68–0.77 ms`, `0` drops; `1/1` PLI recovery; `playoutDelayHint = 0` cut 2× JB `60 → 34–36 ms`). Multi-slice H.264 requires `first_mb_in_slice == 0` AU grouping; untuned browser re-share costs `12–13 ms/frame` encode (`480×270`/`640×360`). WebCodecs WS fallback decoded `120/120` HW frames (`0.41–0.44 ms`, `13–15 ms` first frame).
 - **Probes & Planning Questions:**
-  1. Prototype the Windows user-space tray shell (`tray-icon` + `muda`, single-instance guard, user-scoped Start-at-Login toggle, "Open Config File" seeding/opening in default editor, and clean Job Object shutdown on Quit/logoff) on Windows 11.
-  2. Prototype `vr-lobby-moonlight` → `vr-lobby-bridge` (`str0m` local WebRTC vs. WebCodecs WS) → Chrome `web/` latency, keyframe/PLI handling, and multi-stream fan-out.
-  3. Update [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md) to add the user-space tray app & static config (`IDEA-06`), unprivileged Windows self-update (`IDEA-05`), video-forwarding architecture, and recent Node bridge features.
+  1. ~~Prototype Windows 11 tray shell, OS integration, Job Objects, self-update, secrets, and `auth.json` links.~~ **Done (2026-12-28).**
+  2. ~~Prototype `vr-lobby-moonlight` Windows build + `str0m` vs. WebCodecs WS in Chrome `159`.~~ **Done (2026-12-28).**
+  3. ~~Research existing Rust ACP bridge/proxy crates, standard streaming STT protocols/crates, and live MacBook ↔ Windows endpoint topology.~~ **Done (2026-12-28).**
+  4. ~~Redesign [RUST-LOBBY-BRIDGE-PLAN.md](RUST-LOBBY-BRIDGE-PLAN.md) as clean-sheet v2 backbone (M0–M7, zero Node compat).~~ **Done (2026-12-28).**
+  5. **Remaining before M7 cutover:** decide permanent `examples/` path (`D16`: `bridge/examples/` vs. `protocol/examples/`) and verify live `vr-lobby-moonlight.exe` → Named Pipe → `vr-lobby-bridge` → Chrome `web/` WebXR playback in M6.
 
 ---
 
@@ -293,7 +294,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   - Current VR Agent Panel ([ACP-AGENT-UI.md](ACP-AGENT-UI.md)) is private to one player and strictly JSON widgets (no HTML/CSS/JS).
 - **Research Notes & Constraints:**
   - **How `lavish-axi` works:** Local-first AXI CLI (`npx -y lavish-axi <page.html>`, skill install `npx skills add kunchenguid/lavish-axi --skill lavish`) serving standalone HTML inside a sandboxed iframe with an injected review SDK (click-to-annotate elements, text-range highlights, Mermaid → Excalidraw whiteboards, structured TOON feedback polling, WS hot-reload, optional Tailscale binding — note non-loopback binding has no login; `LAVISH_AXI_TELEMETRY=0` disables anonymous telemetry).
-  - **Critical WebXR / Native VR HTML rendering constraint:** Neither WebXR/Three.js nor native Vulkan can render a live HTML `<iframe>` directly into a 3D WebGL/Vulkan texture (browsers block reading iframe/`foreignObject` pixels into WebGL, and WebXR DOM Overlay is handheld-AR only). Three concrete paths to evaluate:
+  - **Critical WebXR / Native VR HTML rendering constraint:** Neither WebXR/Three.js nor native Vulkan can render a live HTML `<iframe>` directly into a 3D WebGL/Vulkan texture (browsers block reading iframe/`foreignObject` pixels into WebGL, and WebXR DOM Overlay is handheld-AR only). `IDEA-22`'s research (2026-12-28) found that Chrome 157 ships [HTML-in-Canvas](https://www.infoq.com/news/2026/12/chrome-html-in-canvas/), which draws live DOM into canvas and WebGL. It excludes cross-origin content, its use in WebXR is unverified, and it does not help native Vulkan, so probe it before relying on the paths below for `web/`. `IDEA-22` also lists existing VR window and agent-authored UI frameworks relevant to this board. Three concrete paths to evaluate:
     1. **Offscreen Chromium/CDP Compositor Stream (Recommended):** Bridge/companion renders the live `lavish-axi` page in a headless Chromium viewport, streams crisp H.264/WebRTC (or dirty-rect PNG/WebP tiles for static boards) onto a shared 3D VR quad for **both** players, and forwards VR laser pointers, clicks, text selections, scroll, and STT input (`IDEA-12`) back via CDP / Lavish SDK. Works identically on `web/` and `frame/` while preserving the invariant that untrusted HTML/JS never executes inside VR clients.
     2. **Moonlight/Apollo Virtual Display (`IDEA-01` + `IDEA-02`):** Display `lavish-axi` on a dedicated virtual screen pinned in the room with cross-player input & dual laser dots (fast MVP once `IDEA-01` lands).
     3. **Sanitized Canvas Fallback:** Static card/markdown renderer on `Canvas2D`/`tiny-skia` (loses full Lavish interactivity/whiteboards; fallback only).
@@ -555,6 +556,69 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   1. Verify exact cross-tailnet sharing automation boundaries on personal Tailscale Free/Personal plans (how many shared nodes/users, whether share-invite creation can be API/Terraform-driven vs. one-time link accept, and whether per-service `tsnet` / Docker `tailscaled` sidecars fit cleanly within device/share limits).
   2. Prototype a minimal private OpenTofu + `policy.hujson` GitOps repo with scoped OAuth credentials, declarative `grants` + negative security `tests`, and PR `tofu plan` validation so an agent can safely propose ACL edits without direct apply privileges.
   3. Define a standard service-tagging convention (`tag:vr-host`, `tag:vr-sandbox`, `tag:vr-stt`, `tag:vr-ci`, `tag:vr-board`) for `IDEA-20` workloads.
+
+---
+
+### `IDEA-22` — Standard, Agent-Friendly Framework for Spawned VR Objects & Windows
+
+- **Priority:** `TBD`
+- **Status:** `Idea`
+- **Scope:** `web/`, `frame/`, `protocol/`, `tools/lobby-bridge/` / `bridge/`, `IDEA-01`, `IDEA-08`, `IDEA-10`
+- **Proposed Goal:** Give everything spawned in VR one standard framework of reusable, composable primitives that agents can easily build with. The first example is standard window handling: a window that can be spawned and resized, with any 2D content pushed into it, such as a screen share, an HTML page renderer or a Markdown renderer (something like [`thesysdev/openui`](https://github.com/thesysdev/openui)).
+- **Current State & Links:** Pieces exist separately: resizable, shareable conversation windows ([chatWindow.ts](../web/src/world/chatWindow.ts)), the agent-written JSON panel ([agent-ui.md](../protocol/agent-ui.md)) and Agent World objects ([world.md](../protocol/world.md)).
+- **Research Notes & Constraints** *(quick look, 2026-12-28; nothing found that covers the whole idea)*:
+  - **VR windows:** [`realitycollective/WebXR-UIExtensions`](https://github.com/realitycollective/WebXR-UIExtensions) (MIT) is the closest match: movable, resizable, snappable windows with adapters for plain Three.js, Meta IWSDK and Google XR Blocks. It looks very early (47 commits, 0 stars), and no Markdown, HTML, video or screen-share surfaces are stated.
+  - **XR toolkits:** [Meta Immersive Web SDK](https://github.com/meta/immersive-web-sdk) (MIT, Three.js, spatial panels in UIKitML) and [Google XR Blocks](https://github.com/google/xrblocks) (Apache-2.0, flex-layout spatial cards).
+  - **Agent-authored UI, not XR:** [`thesysdev/openui`](https://github.com/thesysdev/openui) (MIT; streaming UI language with a framework-independent parser, `@openuidev/lang-core`, and DOM and native-app renderers), [A2UI](https://github.com/a2ui-project/a2ui) (Apache-2.0; UI as data drawn from a component catalog) and [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (HTML in a sandboxed iframe).
+  - **HTML content:** Chrome 157 ships [HTML-in-Canvas](https://www.infoq.com/news/2026/12/chrome-html-in-canvas/), which draws live DOM into canvas and WebGL. It excludes cross-origin content, and WebXR use is unverified. This may change the rendering constraint recorded in `IDEA-10`.
+- **Probes & Planning Questions:** Not scoped yet.
+
+---
+
+### `IDEA-23` — See a Private, Shared Ideas Repository Inside the Lobby
+
+- **Priority:** `TBD`
+- **Status:** `Idea`
+- **Scope:** `tools/lobby-bridge/` / `bridge/`, `web/`, `protocol/`, `IDEA-02`, `IDEA-10`, `IDEA-22`
+- **Proposed Goal:** The two players keep private ideas in a separate private Git repository and want to read them together in VR without sharing a screen. The repository stays private, and each player's agent is how it is edited.
+- **Decided (2026-12-28):** each player may keep a local clone, synced with their already signed-in GitHub CLI. The lobby page never talks to GitHub or holds a token.
+- **Current State & Links:**
+  - `--acp-project <dir>` already gives the hosted agent a folder beside its workspace: it reads there without asking, and asks before every change and command ([lobby-bridge README](../tools/lobby-bridge/README.md)).
+  - A conversation window can already be shown to the other player, with shared scrolling ([chatWindow.ts](../web/src/world/chatWindow.ts), [chatShare.ts](../web/src/world/chatShare.ts)).
+- **Research Notes & Constraints** *(quick look, 2026-12-28; nothing below has been tried)*:
+  - **Nothing private may enter this repository** or its Pages deploy, which are public: no content, snapshots or test fixtures from the private one.
+  - **Try first, no code:** each player clones the private repository (`gh repo clone`), runs `gh auth setup-git` once so that plain `git pull` and `git push` use that sign-in, starts their bridge with `--acp-project <clone>`, asks the agent to pull and list the ideas, and shows that conversation window to the other. What is shown goes to the other player over the peer connection.
+  - **An isolated OpenCode agent does not see that sign-in:** the bridge gives it its own `HOME` ([isolation.js](../tools/lobby-bridge/src/acp/isolation.js)), so it cannot pull or push without extra setup.
+  - **Likely next step, a read-only ideas board:** the bridge reads the Markdown from the local clone, pulls now and then, and sends it to its own player's page, which draws a scrollable window. No agent turn is needed to look, and since each player loads their own copy, the lobby protocol need not carry the content. Edits still go through the agent.
+  - **The agent panel is a poor fit for a long list:** v1 has no list or scrolling and caps a widget at 2 000 characters ([agent-ui.md](../protocol/agent-ui.md)).
+  - **Both routes need a bridge** that the player's page can reach, with the clone on the bridge's computer.
+- **Probes & Planning Questions:**
+  1. Run the no-code route with both players: is the list readable in the headset, and is asking the agent quick enough?
+  2. Can each player run a bridge wherever they actually use the lobby? If not, showing one player's window to the other is the fallback.
+  3. If a board is worth building: one player's window shown to both (shared scroll, possibly pointing at an item), or each their own copy?
+  4. Which window primitive should it use (`IDEA-22`, `IDEA-10`)?
+
+---
+
+### `IDEA-24` — Puppets / NPCs as Small Robots with Their Own Neural Networks, Directed by LLMs
+
+- **Priority:** `TBD`
+- **Status:** `Idea`
+- **Scope:** `web/`, `protocol/world.md`, `tools/lobby-bridge/` / `bridge/`, `IDEA-03`
+- **Proposed Goal:** Puppets or NPCs in the room that behave like small robots: each has its own neural network that moves its body, and an LLM chooses its high-level actions ("go to the table", "wave", "pick up the ball").
+- **Current State & Links:**
+  - Agents can already build in the room and run scripts there ([AGENT-WORLD.md](AGENT-WORLD.md), [guide](AGENT-WORLD-GUIDE.md)).
+  - A script moves only `kinematic` bodies and things without a body ([WORLD-PHYSICS.md](WORLD-PHYSICS.md)). We found no joints or motors in the world model, so a physically simulated, self-balancing puppet would need engine and protocol work. Rapier, one of our engines, has joints of its own.
+- **Research Notes & Constraints** *(quick look, 2026-12-28; search results only, nothing tried, licenses not checked)*:
+  - **The split is well established:** an LLM plans slowly and a small trained policy acts every few frames. [UniHSI](https://github.com/OpenRobotLab/UniHSI) (LLM planner over one physics-based humanoid controller) and [CLoSD](https://arxiv.org/html/2410.03441v1) (a diffusion planner, not an LLM, steering an RL physics controller from text) are close examples.
+  - **Small policies can run in the browser:** [mjswan](https://pypi.org/project/mjswan/) and [muwanx](https://pypi.org/project/muwanx/) run MuJoCo (WebAssembly) with ONNX policy inference and three.js. They use a different physics engine from ours, and a policy trained under one simulator may behave differently in another.
+  - **The hard part is training the body,** not the LLM link: each body shape generally needs its own trained policy (offline, on a GPU), unless a general one is used.
+  - **One side should run each brain,** as with rule sets today, and the other sees poses. The LLM is too slow for frame-by-frame control.
+  - **Frame budget:** inference and extra bodies must fit beside rendering on the headset.
+- **Probes & Planning Questions:**
+  1. What is the network for: balance and walking in real physics, or also choosing small behaviors? And how does it connect to other work on puppets?
+  2. Cheapest first step, no network: a `kinematic` puppet with a few scripted actions (walk to, look at, wave) that the agent calls. Is that already fun?
+  3. If it is, spike one jointed puppet in Rapier with a tiny policy (standing, then walking): is it stable at our step rate, and what does it cost per puppet on the headset?
 
 ---
 

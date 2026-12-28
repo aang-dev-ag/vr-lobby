@@ -460,6 +460,56 @@ test('a conversation is put away and brought back; it is not listed meanwhile, a
   assert.ok(!ids(again.last('sessions').sessions).includes(second));
 });
 
+test('the bridge does not start in a conversation that was put away, but in a new one', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'acp-bridge-'));
+  temps.push(base);
+  const flags = `--http --sessions "${join(base, 'sessions.json')}"`;
+  const { bridge, dir } = await hosting({ flags });
+  const page = await openPage(bridge);
+  await page.idle();
+  await page.turn('say:one');
+  await until(() => page.last('sessions')?.current, 'the first in the list');
+  const first = page.last('sessions').current;
+  const ids = (/** @type {any[]} */ list) => list.map((s) => s.id);
+  const remembered = () => readdirSync(dir).filter((name) => /^\.session.*\.json$/.test(name));
+  const [file] = remembered();
+  assert.ok(file, 'the first is remembered for the next start');
+  const before = readFileSync(join(dir, file), 'utf8');
+  // Another one, which stays: it is listed after the start and can be opened and talked to.
+  page.send({ event: 'session_open' });
+  await until(() => page.last('sessions').front === 'c2' && page.status() === 'idle', 'a new one');
+  await page.turn('say:two');
+  await until(() => page.last('sessions').current && page.last('sessions').current !== first, 'the second in the list');
+  const second = page.last('sessions').current;
+  page.send({ event: 'session_open', session: first });
+  await until(() => page.last('sessions').current === first, 'the first in front again');
+  assert.equal(remembered().length, 1);
+  page.send({ event: 'session_archive', session: first });
+  await until(() => ids(page.last('sessions').archived).includes(first), 'the first put away');
+  assert.deepEqual(remembered(), []);
+  await bridge.close();
+
+  const starts = async () => {
+    const { bridge: next } = await hosting({ flags, workspaceDir: dir });
+    const again = await openPage(next);
+    await again.idle();
+    await until(() => again.last('sessions')?.can, 'its list');
+    const told = again.last('sessions');
+    assert.equal(told.current, null);
+    assert.ok(!told.open.some((/** @type {any} */ o) => o.id === first));
+    assert.deepEqual(ids(told.archived), [first]);
+    assert.deepEqual(ids(told.sessions), [second]);
+    again.send({ event: 'session_open', session: second });
+    await until(() => again.last('sessions').current === second && again.status() === 'idle', 'the second open');
+    await again.turn('say:more');
+    await next.close();
+  };
+  await starts();
+  // Nor where it is still remembered, as a bridge from before this left it.
+  writeFileSync(join(dir, file), before);
+  await starts();
+});
+
 test('a conversation is handed to the desktop app, takes nothing meanwhile, and comes back with what was said there', async () => {
   const base = mkdtempSync(join(tmpdir(), 'acp-bridge-'));
   temps.push(base);
