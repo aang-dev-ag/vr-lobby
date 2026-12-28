@@ -8,9 +8,11 @@ import { WorldError, type WorldEntity, type WorldEvent, type WorldStore } from '
 import { buildWorkerSource } from './scriptSource.ts';
 import { asScalar, parseVars } from './tableRules.ts';
 import {
+  PUPPET_OPS,
   RULES_LOG_LINE_CHARS,
   RULES_MAX_ERRORS_IN_A_ROW,
   RULES_WATCHDOG_MS,
+  type PuppetOp,
   type Sandbox,
   type SandboxFactory,
   type Vars,
@@ -31,9 +33,8 @@ const MAX_POSES = 512;
 /** The script has let go of a body after this many batches in which it did not move it. */
 const DRIVING_BATCHES = 2;
 
-/** What a script does with puppets (world/actors.ts): `world.puppet.spawn`, `.move`, `.look`, `.pose`, `.remove`, and its hands' `.grab`, `.release`, `.throw`, `.reach` and `.catch`. */
-export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach', 'puppet_catch', 'puppet_sense'] as const;
-export type PuppetOp = (typeof PUPPET_OPS)[number];
+/** What a script does with puppets (world/actors.ts); defined in types.ts to avoid a circular import. */
+export { PUPPET_OPS, type PuppetOp };
 /** `world.wake`: prompts the agent whose body a puppet is. */
 export const WAKE_OP = 'wake';
 export const WAKE_MAX_CHARS = 1000;

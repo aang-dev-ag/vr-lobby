@@ -1,0 +1,169 @@
+#!/bin/sh
+set -eu
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+remote_name="${1:-origin}"
+
+is_zero_oid() {
+  case "${1:-}" in
+    ""|*[!0]*) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+append_changed() {
+  if [ -n "${1:-}" ]; then
+    if [ -n "$changed_files" ]; then
+      changed_files="${changed_files}
+${1}"
+    else
+      changed_files="$1"
+    fi
+  fi
+}
+
+saw_stdin=0
+has_non_delete_push=0
+pushing_main=0
+check_all=0
+changed_files=""
+
+if [ ! -t 0 ]; then
+  while IFS=' ' read -r local_ref local_sha remote_ref remote_sha _extra || [ -n "${local_ref:-}" ]; do
+    [ -n "${local_ref:-}" ] || continue
+    saw_stdin=1
+    if is_zero_oid "${local_sha:-}"; then
+      continue
+    fi
+    has_non_delete_push=1
+    if [ "${remote_ref:-}" = "refs/heads/main" ]; then
+      pushing_main=1
+    fi
+
+    ref_changed=""
+    if ! is_zero_oid "${remote_sha:-}" \
+      && git cat-file -e "${remote_sha}^{commit}" 2>/dev/null \
+      && git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+      ref_changed=$(git diff --name-only "$remote_sha" "$local_sha")
+    else
+      main_ref=""
+      if git rev-parse --verify --quiet "refs/remotes/${remote_name}/main" >/dev/null 2>&1; then
+        main_ref="refs/remotes/${remote_name}/main"
+      elif git rev-parse --verify --quiet "refs/remotes/origin/main" >/dev/null 2>&1; then
+        main_ref="refs/remotes/origin/main"
+      fi
+
+      if [ -n "$main_ref" ]; then
+        mb=$(git merge-base "$local_sha" "$main_ref" 2>/dev/null || true)
+        if [ -n "$mb" ]; then
+          ref_changed=$(git diff --name-only "$mb" "$local_sha")
+        else
+          check_all=1
+        fi
+      else
+        check_all=1
+      fi
+    fi
+
+    append_changed "$ref_changed"
+  done
+fi
+
+if [ "$saw_stdin" -eq 1 ] && [ "$has_non_delete_push" -eq 0 ]; then
+  exit 0
+fi
+
+if [ "$saw_stdin" -eq 0 ]; then
+  head_ref=$(git symbolic-ref -q HEAD 2>/dev/null || true)
+  if [ "$head_ref" = "refs/heads/main" ]; then
+    pushing_main=1
+  fi
+
+  base=""
+  if git rev-parse --verify --quiet '@{upstream}' >/dev/null 2>&1; then
+    base=$(git merge-base HEAD '@{upstream}' 2>/dev/null || true)
+  elif git rev-parse --verify --quiet 'origin/main' >/dev/null 2>&1; then
+    base=$(git merge-base HEAD 'origin/main' 2>/dev/null || true)
+  fi
+
+  if [ -n "$base" ]; then
+    append_changed "$(git diff --name-only "$base"...HEAD)"
+  else
+    check_all=1
+  fi
+fi
+
+node scripts/check-hygiene.mjs
+
+check_web=0
+check_node_bridge=0
+check_node_bridge_direct=0
+check_rust_bridge=0
+
+if [ "$check_all" -eq 1 ]; then
+  check_web=1
+  check_node_bridge=1
+  check_node_bridge_direct=0
+  check_rust_bridge=1
+else
+  if printf '%s\n' "$changed_files" | grep -qE '^(web|protocol)/'; then
+    check_web=1
+  fi
+  if printf '%s\n' "$changed_files" | grep -qE '^tools/lobby-bridge/'; then
+    check_node_bridge=1
+    check_node_bridge_direct=1
+  elif printf '%s\n' "$changed_files" | grep -qE '^protocol/'; then
+    check_node_bridge=1
+  fi
+  if printf '%s\n' "$changed_files" | grep -qE '^(bridge|protocol|frame/crates/proto)/'; then
+    check_rust_bridge=1
+  fi
+fi
+
+if [ "$check_web" -eq 1 ]; then
+  if [ ! -d web/node_modules ]; then
+    echo "pre-push: web/node_modules is missing; run \`(cd web && pnpm install --frozen-lockfile)\` (or add \`--offline\` if cached) first." >&2
+    exit 1
+  fi
+  echo "pre-push: running web test, typecheck, lint, check:deps, and build..."
+  (cd web && pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps && pnpm build)
+fi
+
+if [ "$check_node_bridge" -eq 1 ] && [ -f tools/lobby-bridge/package.json ]; then
+  if [ -d tools/lobby-bridge/node_modules ]; then
+    echo "pre-push: running tools/lobby-bridge test and typecheck..."
+    (cd tools/lobby-bridge && npm test && npm run typecheck)
+  elif [ "$check_node_bridge_direct" -eq 1 ]; then
+    echo "pre-push: tools/lobby-bridge/node_modules is missing; run \`(cd tools/lobby-bridge && npm ci --ignore-scripts)\` first." >&2
+    exit 1
+  else
+    echo "pre-push: skipping tools/lobby-bridge checks (only protocol/ changed and tools/lobby-bridge/node_modules is not installed)."
+  fi
+fi
+
+if [ "$check_rust_bridge" -eq 1 ] && [ -f bridge/Cargo.toml ]; then
+  if ! command -v cargo >/dev/null 2>&1; then
+    echo "pre-push: cargo not found — skipping Rust fmt/clippy/tests (bridge-ci.yml will still verify on GitHub)."
+  else
+    echo "pre-push: checking Rust bridge formatting..."
+    (cd bridge && cargo fmt -p vr-lobby-agent-ui -p vr-lobby-bridge-proto -p vr-lobby-bridge -p vr-lobby-updater --check)
+
+    if [ "$pushing_main" -eq 1 ] || [ "${PRE_PUSH_FULL:-0}" = "1" ]; then
+      echo "pre-push: running Rust bridge guardrails, clippy, tests, and schema check..."
+      node scripts/check-rust-bridge.mjs --cargo
+      (
+        cd bridge
+        cargo clippy --locked --all-targets -- -D warnings
+        cargo test --locked
+        cargo run --locked -p vr-lobby-bridge-proto --bin export_schema -- --check
+        if command -v cargo-deny >/dev/null 2>&1; then
+          cargo deny check
+        fi
+      )
+    else
+      echo "pre-push: non-main push — skipping slow Rust clippy/test/schema checks (they run on pushes to main, with PRE_PUSH_FULL=1, and in CI)."
+    fi
+  fi
+fi

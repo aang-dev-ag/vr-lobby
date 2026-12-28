@@ -377,8 +377,8 @@ export class DesktopAgentClient {
             ok: msg.ok === true,
             running: msg.running === true,
             started: msg.started === true,
-            url: String(msg.url ?? ''),
-            token: String(msg.token ?? ''),
+            url: typeof msg.url === 'string' ? msg.url : '',
+            token: typeof msg.token === 'string' ? msg.token : '',
             message: String(msg.message ?? ''),
           });
         } else if (msg.t === 'error') {

@@ -40,7 +40,13 @@ Details for peers: [protocol/README.md](protocol/README.md#versioning).
 - Hosted agent and its panel (the bridge runs an agent over ACP; the agent writes its own VR panel as JSON): design and
   status [docs/ACP-AGENT-UI.md](docs/ACP-AGENT-UI.md), contract [protocol/agent-ui.md](protocol/agent-ui.md)
 
-Before pushing changes to `web/`: `pnpm test && pnpm typecheck && pnpm build` (run in `web/`).
+## Setup (fresh clone, worktree, or cloud environment)
+
+- Enable Git hooks once per clone or cloud session: `./scripts/install-hooks.sh` (sets `core.hooksPath=.githooks`, shared across local worktrees via `.git/config`; Claude Code / Claude Cloud runs it automatically on `SessionStart` via `.claude/settings.json`).
+- Install dependencies in a fresh worktree or cloud container before checking/editing: `(cd web && pnpm install --frozen-lockfile)` (add `--offline` if cached) for `web/`, and `(cd tools/lobby-bridge && npm ci --ignore-scripts)` for `tools/lobby-bridge/`.
+
+Before pushing changes to `main`: run `node scripts/check-hygiene.mjs` from the repo root.
+Before pushing changes to `web/`: `pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps && pnpm build` (run in `web/`).
 Before pushing changes to `tools/lobby-bridge/`: `npm test && npm run typecheck` (run there), and `pnpm test` in
 `web/` if you touched its examples, its limits or the guide, which are tested from there.
 After changing the script sandbox (`web/src/world/rules/`): `node scripts/check-rules-sandbox.mjs` in `web/` (needs Playwright), which is not part

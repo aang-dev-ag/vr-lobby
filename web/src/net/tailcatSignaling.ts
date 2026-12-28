@@ -231,7 +231,7 @@ export class TailcatSignaling implements SignalingTransport {
   readonly role: SignalingRole;
 
   private readonly derpMapURL: string;
-  private readonly inviteAddr?: string;
+  private readonly inviteAddr: string | undefined;
   private readonly verbose: boolean;
   private _inviteUrl = '';
   private listener: TailcatListenerHandle | null = null;

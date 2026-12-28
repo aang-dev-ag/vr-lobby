@@ -1,0 +1,65 @@
+#!/bin/sh
+set -eu
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "$repo_root"
+
+node scripts/check-hygiene.mjs
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+run_web=0
+run_bridge_fmt=0
+
+if printf '%s\n' "$staged" | grep -q '^web/'; then
+  run_web=1
+fi
+if [ -f bridge/Cargo.toml ] && printf '%s\n' "$staged" | grep -q '^bridge/' && command -v cargo >/dev/null 2>&1; then
+  run_bridge_fmt=1
+fi
+
+if [ "$run_web" -eq 0 ] && [ "$run_bridge_fmt" -eq 0 ]; then
+  exit 0
+fi
+
+if [ "$run_web" -eq 1 ] && [ ! -d web/node_modules ]; then
+  echo "pre-commit: web/node_modules is missing; run \`(cd web && pnpm install --frozen-lockfile)\` (or add \`--offline\` if cached) first." >&2
+  exit 1
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+pids=""
+
+if [ "$run_web" -eq 1 ]; then
+  echo "pre-commit: running web lint, typecheck, and boundary checks in parallel..."
+  (cd web && pnpm lint) >"$tmp/lint.log" 2>&1 &
+  pid_lint=$!
+  (cd web && pnpm typecheck) >"$tmp/typecheck.log" 2>&1 &
+  pid_tsc=$!
+  (cd web && pnpm check:deps) >"$tmp/deps.log" 2>&1 &
+  pid_deps=$!
+  pids="$pid_lint:lint $pid_tsc:typecheck $pid_deps:check_deps"
+fi
+
+if [ "$run_bridge_fmt" -eq 1 ]; then
+  echo "pre-commit: checking Rust bridge formatting (scoped packages only)..."
+  (cd bridge && cargo fmt -p vr-lobby-agent-ui -p vr-lobby-bridge-proto -p vr-lobby-bridge -p vr-lobby-updater --check) >"$tmp/bridge_fmt.log" 2>&1 &
+  pid_bfmt=$!
+  pids="$pids $pid_bfmt:bridge_fmt"
+fi
+
+fail=0
+for entry in $pids; do
+  pid=${entry%%:*}
+  name=${entry#*:}
+  if ! wait "$pid"; then
+    echo "--- $name failed ---" >&2
+    cat "$tmp/$name.log" >&2
+    fail=1
+  fi
+done
+
+if [ "$fail" -ne 0 ]; then
+  exit 1
+fi
+echo "pre-commit: checks passed"

@@ -326,7 +326,7 @@ function measureScene(json: Obj, accessors: readonly Obj[]): Omit<GlbInfo, 'text
     const matrix = multiply(parent, localMatrix(node));
     push(node.children, matrix);
     if (node.mesh === undefined) continue;
-    if (!isCount(node.mesh) || node.mesh >= meshes.length) bad(`is broken: it refers to mesh ${String(node.mesh)}, which does not exist`);
+    if (!isCount(node.mesh) || node.mesh >= meshes.length) bad(`is broken: it refers to mesh ${JSON.stringify(node.mesh)}, which does not exist`);
     const mesh = meshes[node.mesh];
     triangles += mesh.triangles;
     parts += mesh.parts;

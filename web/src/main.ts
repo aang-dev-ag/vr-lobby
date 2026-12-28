@@ -2821,8 +2821,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         deltaRotQuat: head.quaternion,
         eyeGaze: [encodeEyeGazeDeg(localFace.eyeGazeDeg[0]), encodeEyeGazeDeg(localFace.eyeGazeDeg[1])],
         blinkFlags: packBlinkFlags(localFace.leftBlink, localFace.rightBlink, localFace.openness),
-        arkit52: localFace.hasFace ? localFace.arkit52 : undefined,
-        hands: hasHands ? wireHands : undefined,
+        ...(localFace.hasFace ? { arkit52: localFace.arkit52 } : {}),
+        ...(hasHands ? { hands: wireHands } : {}),
       });
     }
 
@@ -3219,7 +3219,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       displayName: localDisplayName,
       signaling: transport,
       iceServers: buildIceServers(),
-      adopt,
+      ...(adopt !== undefined ? { adopt } : {}),
       callbacks: {
         onStatus: (s) => setStatus(s),
         onConnectionState: (st) => {

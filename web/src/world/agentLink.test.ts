@@ -581,7 +581,7 @@ describe('ops that take a while', () => {
   });
 
   it('do not answer on another connection, where the id means something else', async () => {
-    let finish = (_: unknown): void => {};
+    let finish: (value: unknown) => void = () => {};
     const { op, link, socket } = connected({ asyncOps: { asset_put: () => new Promise((resolve) => (finish = resolve)) } });
     op('asset_put');
     link.disconnect();
@@ -617,7 +617,7 @@ describe('rule set ops', () => {
     FakeSocket.all = [];
     const { store } = fakeStore();
     const link = createAgentLink({
-      store, rules, getPlayers: () => null, listEngines: () => [], onSay: () => undefined, onStatus: () => undefined, WebSocket: FakeSocket,
+      store, ...(rules !== undefined ? { rules } : {}), getPlayers: () => null, listEngines: () => [], onSay: () => undefined, onStatus: () => undefined, WebSocket: FakeSocket,
     });
     link.connect(URL_, 't');
     const socket = FakeSocket.all[0];
@@ -712,7 +712,9 @@ describe('a hosted agent', () => {
   it('is gone with the connection, and all of it before any callback', () => {
     const seen: unknown[] = [];
     let ready = false;
-    const look = (): void => void (ready && seen.push([link.state, link.agentList.length, link.hostedAgent, link.agentChange]));
+    const look = (): void => {
+      if (ready) seen.push([link.state, link.agentList.length, link.hostedAgent, link.agentChange]);
+    };
     const { link, onHostedAgent, onAgentChange, onUi } = hosted({ onStatus: () => look(), onAgents: look });
     last().receive({ event: 'agents', count: 1, agents: [{ id: 'acp', name: 'Claude Code', listening: true }] });
     last().receive({ event: 'agent', agent: AGENT });

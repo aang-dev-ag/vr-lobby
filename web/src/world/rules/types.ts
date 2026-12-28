@@ -8,7 +8,10 @@
  */
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { WorldScriptMessage, WorldStore } from '../types.ts';
-import type { PuppetOp } from './scriptSet.ts';
+
+/** What a script does with puppets (world/actors.ts): `world.puppet.spawn`, `.move`, `.look`, `.pose`, `.remove`, and its hands' `.grab`, `.release`, `.throw`, `.reach` and `.catch`. */
+export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach', 'puppet_catch', 'puppet_sense'] as const;
+export type PuppetOp = (typeof PUPPET_OPS)[number];
 
 export const RULES_MAX_SETS = 8;
 export const RULES_MAX_RULES = 64;

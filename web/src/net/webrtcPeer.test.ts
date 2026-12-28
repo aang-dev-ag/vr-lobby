@@ -67,7 +67,7 @@ function makePeer(role: 'host' | 'guest', adopt?: PeerHandoff) {
     onAssetsDrained: vi.fn(),
   } satisfies WebRTCPeerCallbacks;
   const signaling = { send: async () => {} } as unknown as SignalingTransport;
-  const peer = new WebRTCPeer({ role, peerId: role === 'host' ? 0 : 1, displayName: 'P', signaling, callbacks, adopt });
+  const peer = new WebRTCPeer({ role, peerId: role === 'host' ? 0 : 1, displayName: 'P', signaling, callbacks, ...(adopt !== undefined ? { adopt } : {}) });
   return { peer, callbacks };
 }
 

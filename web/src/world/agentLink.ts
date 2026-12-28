@@ -85,6 +85,18 @@ export interface PageOps {
   speak: { args: { audio_b64: string; mime: string; agent?: AgentRef; convo?: string }; result: { seconds: number; from: 'body' | 'nowhere'; waiting: number } };
   /** `view` defaults to `player`, `width` (256 to 1024, 4:3) to 768. Shared screens are blank in it. */
   screenshot: { args: { view?: CaptureView; width?: number }; result: Screenshot };
+  // Puppets (main.ts `puppetOps`, passed via `asyncOps`; docs/EMBODIED-AGENTS.md).
+  puppet_list: { args: { convo?: string }; result: { puppets: unknown[]; yours: string | null } };
+  puppet_spawn: { args: { id?: string; name?: string; pos: Vec3Tuple; look_at?: Vec3Tuple }; result: { puppet: unknown } };
+  puppet_move: { args: { id?: string; pos: Vec3Tuple; speed?: number; convo?: string }; result: { id: string; pos: Vec3Tuple; arrived: boolean; eta_s?: number } };
+  puppet_look: { args: { id?: string; at?: Vec3Tuple; entity?: string; player?: 'mine' | 'friend'; convo?: string }; result: { puppet: unknown } };
+  puppet_remove: { args: { id: string }; result: { removed: string } };
+  puppet_grab: { args: { id?: string; entity: string; hand?: 'left' | 'right'; convo?: string }; result: { id: string; hand: 'left' | 'right'; holding: string } };
+  puppet_release: { args: { id?: string; hand?: 'left' | 'right'; at?: Vec3Tuple; convo?: string }; result: { id: string; hand: 'left' | 'right'; holding: null; released: string } };
+  puppet_throw: { args: { id?: string; hand?: 'left' | 'right'; at?: Vec3Tuple; entity?: string; player?: 'mine' | 'friend'; speed?: number; convo?: string }; result: { id: string; hand: 'left' | 'right'; holding: null; released: string; velocity: Vec3Tuple; reaches: boolean } };
+  puppet_reach: { args: { id?: string; hand?: 'left' | 'right'; at: Vec3Tuple | null; convo?: string }; result: { puppet: unknown } };
+  puppet_catch: { args: { id?: string; entities?: string[]; tag?: string; hand?: 'left' | 'right'; move?: boolean; speed?: number; stop?: boolean; convo?: string }; result: { id: string; catches: object | null } };
+  puppet_sense: { args: { id?: string; radius?: number; tag?: string; max?: number; convo?: string }; result: object };
   // Rule sets (world/rules/).
   /** Answers once a script runs, or has failed to. */
   /** With `save` the set is also kept in this browser as a game the player can start from the wrist menu. */
@@ -134,6 +146,7 @@ export type BridgeMessage =
   | { event: 'agent'; agent: HostedAgent }
   | ({ event: 'agent_reply' } & AgentReply)
   | { event: 'agent_change'; change: Change | null }
+  | { event: 'sessions'; sessions: unknown[]; current: string | null; can: boolean; open?: unknown[]; front?: string; archived?: unknown[] }
   | ({ event: 'ui' } & UiFrame);
 
 /** A piece of what the hosted agent says in `turn`; with `done`, the whole answer, in place of the pieces. */

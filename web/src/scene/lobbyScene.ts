@@ -273,8 +273,8 @@ export function readThumbstick(axes: ReadonlyArray<number> | undefined): { x: nu
  * trigger, whose pinch / select events are used as they are.
  */
 export function readTrigger(source: {
-  profiles?: ReadonlyArray<string>;
-  gamepad?: { buttons: ReadonlyArray<{ value: number }> } | null;
+  profiles?: ReadonlyArray<string> | undefined;
+  gamepad?: { buttons: ReadonlyArray<{ value: number }> } | null | undefined;
 }): number | null {
   // `source.hand` cannot tell them apart: SteamVR also gives held controllers a hand skeleton.
   if (source.profiles?.some((p) => p.includes('hand'))) return null;

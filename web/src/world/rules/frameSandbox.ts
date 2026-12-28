@@ -44,7 +44,7 @@ export function createFrameSandbox(source: string, events: SandboxEvents): Sandb
 
 function describeFailure(data: unknown): string {
   const { failed, line } = (data ?? {}) as { failed?: unknown; line?: unknown };
-  const text = String(failed ?? 'unknown').replace(/^Uncaught /, '').slice(0, 300);
+  const text = (typeof failed === 'string' ? failed : failed instanceof Error ? failed.message : 'unknown').replace(/^Uncaught /, '').slice(0, 300);
   const at = typeof line === 'number' ? line - LINES_BEFORE_SCRIPT : 0;
   return at > 0 ? `${text} (line ${at})` : text;
 }

@@ -1,0 +1,132 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc"],
+  "jsPlugins": ["./scripts/oxlint-vr-lobby.mjs"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "vr-lobby/no-tools-import": "error",
+    "vr-lobby/no-frame-import": "error",
+    "vr-lobby/no-static-three-examples": "error",
+    "vr-lobby/no-uncommented-empty-catch": "error",
+    "vr-lobby/no-focused-or-skipped-test": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-explicit-any": "error",
+    "eslint/max-lines": ["error", { "max": 1000, "skipBlankLines": true, "skipComments": true }],
+    "eslint/max-depth": ["error", { "max": 4 }],
+    "eslint/complexity": ["error", { "max": 35 }],
+    "unicorn/no-useless-spread": "off",
+    "typescript/no-misused-spread": "off",
+    "unicorn/no-new-array": "off"
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "**/*.testhelper.ts"],
+      "rules": {
+        "typescript/no-explicit-any": "off"
+      }
+    },
+    {
+      "files": ["src/agentUi/types.ts"],
+      "rules": {
+        "eslint/no-control-regex": "off",
+        "eslint/complexity": ["error", { "max": 47 }]
+      }
+    },
+    {
+      "files": ["src/world/rules/tableRules.test.ts"],
+      "rules": {
+        "unicorn/no-thenable": "off"
+      }
+    },
+    {
+      "files": ["src/world/rules/fakeSandbox.testhelper.ts"],
+      "rules": {
+        "typescript/no-implied-eval": "off"
+      }
+    },
+    {
+      "files": ["src/main.ts"],
+      "rules": {
+        "eslint/max-lines": ["error", { "max": 3621, "skipBlankLines": true, "skipComments": true }],
+        "eslint/complexity": ["error", { "max": 99 }]
+      }
+    },
+    {
+      "files": ["src/scene/lobbyScene.ts"],
+      "rules": {
+        "eslint/max-lines": ["error", { "max": 1557, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["src/world/physics/simpleBackend.ts"],
+      "rules": {
+        "eslint/max-lines": ["error", { "max": 1146, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["src/agentUi/layout.ts"],
+      "rules": {
+        "eslint/max-lines": ["error", { "max": 1078, "skipBlankLines": true, "skipComments": true }],
+        "eslint/max-depth": ["error", { "max": 5 }],
+        "eslint/complexity": ["error", { "max": 107 }]
+      }
+    },
+    {
+      "files": ["src/world/rules/workerShim.js"],
+      "rules": {
+        "eslint/max-depth": ["error", { "max": 5 }]
+      }
+    },
+    {
+      "files": ["src/agentUi/panelModel.ts"],
+      "rules": {
+        "eslint/complexity": ["error", { "max": 69 }]
+      }
+    },
+    {
+      "files": ["src/world/chatWindow.ts"],
+      "rules": {
+        "eslint/complexity": ["error", { "max": 62 }]
+      }
+    },
+    {
+      "files": ["src/protocol/packets.ts"],
+      "rules": {
+        "eslint/complexity": ["error", { "max": 61 }]
+      }
+    },
+    {
+      "files": ["src/world/worldStore.ts"],
+      "rules": {
+        "eslint/complexity": ["error", { "max": 50 }]
+      }
+    },
+    {
+      "files": ["src/world/messages.ts"],
+      "rules": {
+        "eslint/complexity": ["error", { "max": 38 }]
+      }
+    },
+    {
+      "files": ["src/world/actors.ts"],
+      "rules": {
+        "eslint/complexity": ["error", { "max": 41 }]
+      }
+    },
+    {
+      "files": ["src/net/webrtcPeer.ts"],
+      "rules": {
+        "eslint/complexity": ["error", { "max": 38 }]
+      }
+    },
+    {
+      "files": ["src/world/agentLink.ts"],
+      "rules": {
+        "eslint/complexity": ["error", { "max": 38 }]
+      }
+    }
+  ]
+}

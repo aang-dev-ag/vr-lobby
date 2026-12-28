@@ -77,7 +77,7 @@ describe('protocol v1 test vectors', () => {
         deltaRotQuat: vec.decoded.delta_rot_quat as QuatTuple,
         eyeGaze: vec.decoded.eye_gaze as [number, number],
         blinkFlags: vec.decoded.blink_flags,
-        arkit52: vec.decoded.arkit52 ? Uint8Array.from(vec.decoded.arkit52) : undefined,
+        ...(vec.decoded.arkit52 ? { arkit52: Uint8Array.from(vec.decoded.arkit52) } : {}),
       });
       expect(encoded.byteLength, vec.name).toBe(vec.expected_length);
       expect(bytesToHex(encoded), vec.name).toBe(vec.hex);
@@ -161,12 +161,14 @@ describe('protocol v1 test vectors', () => {
         h && {
           wristPosMm: h.wrist_pos_mm as [number, number, number],
           wristRotQuat: h.wrist_rot_quat as QuatTuple,
-          joints: h.joints ? Int8Array.from(h.joints) : undefined,
+          ...(h.joints ? { joints: Int8Array.from(h.joints) } : {}),
         };
       const hands = vec.decoded.hands as {
         left?: { wrist_pos_mm: number[]; wrist_rot_quat: number[]; joints?: number[] };
         right?: { wrist_pos_mm: number[]; wrist_rot_quat: number[]; joints?: number[] };
       };
+      const left = toHand(hands.left);
+      const right = toHand(hands.right);
       const encoded = encodeAvatarPacket({
         peerId: vec.decoded.peer_id,
         flags: vec.decoded.flags,
@@ -176,7 +178,7 @@ describe('protocol v1 test vectors', () => {
         deltaRotQuat: vec.decoded.delta_rot_quat as QuatTuple,
         eyeGaze: vec.decoded.eye_gaze as [number, number],
         blinkFlags: vec.decoded.blink_flags,
-        hands: { left: toHand(hands.left), right: toHand(hands.right) },
+        hands: { ...(left ? { left } : {}), ...(right ? { right } : {}) },
       });
       expect(encoded.byteLength, vec.name).toBe(vec.expected_length);
       expect(bytesToHex(encoded), vec.name).toBe(vec.hex);

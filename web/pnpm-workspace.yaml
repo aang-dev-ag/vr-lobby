@@ -1,0 +1,7 @@
+# Supply-chain guardrails for pnpm 12+:
+# - Wait 3 days (4,320 minutes) before resolving newly published npm releases.
+# - Block exotic/non-registry transitive dependencies.
+# - Deny dependency lifecycle/build scripts unless explicitly allowlisted below.
+minimumReleaseAge: 4320
+blockExoticSubdeps: true
+allowBuilds: {}
