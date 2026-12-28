@@ -370,7 +370,7 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `world_set_physics` | `set_physics` | `{"engine":"simple","gravity":[0,-9.81,0]}` |
 | `world_events` | `GET events` | `{}`, or `{"max":100}` |
 | `lobby_next_request` | `GET next_request` | `{}`, or `{"timeout_s":50}` |
-| `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Only your player sees it, under your name, and can read it back later |
+| `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Only your player sees it, under your name, and can read it back later. If the player gave the bridge [a voice](../tools/lobby-bridge/README.md#a-voice-for-agents), it is also spoken, from where your body stands |
 | `lobby_set_name` | none | `{"name":"Builder"}`, at most 24 characters: what your player calls you |
 | `lobby_screenshot` | `screenshot` | `{}`, or `{"view":"overview","width":1024}`: [look at the room](#looking-at-the-room) |
 | `puppet_list` | none | `{}`: the [puppets](#puppets-and-a-body-in-the-room), and which is your body |

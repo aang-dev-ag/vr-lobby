@@ -49,8 +49,10 @@ const printable = (text) => text.replace(/[^\P{C}\n\t]/gu, '').trim().slice(-MAX
  * no shell: `$`, `|`, `;`, `*` and the like are ordinary characters, and so is a backslash, as Windows
  * paths need, except for `\"` inside double quotes.
  * @param {string} text
+ * @param {string} [flag]  The option it was given by, for what is said when it makes no sense.
+ * @param {string} [file]  What `{file}` stands for.
  */
-export function parseCommand(text) {
+export function parseCommand(text, flag = '--stt-cmd', file = 'the name of the recording') {
   /** @type {string[]} */
   const argv = [];
   /** @type {string | null} */
@@ -72,11 +74,11 @@ export function parseCommand(text) {
       word = (word ?? '') + c;
     }
   }
-  if (quote) throw new Error(`--stt-cmd has a ${quote} that is never closed`);
+  if (quote) throw new Error(`${flag} has a ${quote} that is never closed`);
   if (word !== null) argv.push(word);
-  if (!argv[0]) throw new Error('--stt-cmd is empty');
-  if (argv[0].includes('{file}')) throw new Error('--stt-cmd has to start with the program, not with {file}');
-  if (!argv.some((arg) => arg.includes('{file}'))) throw new Error('--stt-cmd needs {file} where the name of the recording belongs');
+  if (!argv[0]) throw new Error(`${flag} is empty`);
+  if (argv[0].includes('{file}')) throw new Error(`${flag} has to start with the program, not with {file}`);
+  if (!argv.some((arg) => arg.includes('{file}'))) throw new Error(`${flag} needs {file} where ${file} belongs`);
   return argv;
 }
 

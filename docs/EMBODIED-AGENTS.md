@@ -1,6 +1,6 @@
 # Embodied agents and puppets — design
 
-*Started 2026-12-28. Steps 1 to 3 are built; step 4 is a plan.*
+*Started 2026-12-28. Steps 1 to 4 are built.*
 
 A **puppet** is a head, a tapering body and two hands in the room that both players see. It is moved by an agent
 through tools, or by a script every tick; it picks things up, carries and throws them; and a picture can be taken from
@@ -22,7 +22,7 @@ It builds on what exists: the agent world ([AGENT-WORLD.md](AGENT-WORLD.md)), th
 | 1.5 | Puppets apart from conversations: agents spawn and move any number of them, scripts steer them every tick, a conversation may be attached to one | Built 2026-12-28 |
 | 2 | Hands: grab, carry, put down, throw, hold out, and catching what is thrown to it; `grab` and `release` events say which puppet did it. A collar in the colour of the player a puppet belongs to | Built 2026-12-28 |
 | 3 | Wake-ups: a rule script prompts the agent whose body a puppet is, a few times a minute at most. A game with seats that a puppet can play, as a worked example. Agent against agent on one player's page | Built 2026-12-28 |
-| 4 | Senses for scripts, named skills, a spoken voice | Planned |
+| 4 | Senses (`puppet_sense`): what is around a puppet, how it moves, what flies towards it. Skills: scripts kept by name, two built in. A voice: what an agent says is spoken from where its body is, by a program or server the player names | Built 2026-12-28 |
 
 How steps 1 to 3 were checked: unit tests in `web/` and the bridge; `web/scripts/check-rules-sandbox.mjs` after the
 script API changed; and runs in headless Chromium (software rendering, flat page, one player) against the real bridge
@@ -41,7 +41,9 @@ calls in all and none refused; the other side was a fixed order of moves, so thi
 move from, not how well it plays. Senses (step 4): a script that only asks `world.puppet.sense` each tick moved a
 keeper along a line to where a thrown box would pass, twice out of two clean throws, in a test browser that drew 13
 frames a second; the box was then caught once. Skills: the built-in `follow`, loaded by name through the real
-bridge, brought a puppet from 3.5 m away to 1.00 m from the player's head and facing it. A wake for a
+bridge, brought a puppet from 3.5 m away to 1.00 m from the player's head and facing it. Voice: with a stand-in program
+that writes a tone, what an agent said reached the page as sound and was played to its end, with and without a body,
+in a browser without loudspeakers; no real voice was tried and nobody listened to where it comes from. A wake for a
 conversation of the hosted agent that is not in front is covered by the bridge's tests with its mock agent. **Not** checked:
 how a friend's puppets look (their colour and their hands rest on unit tests of what is sent), in a headset, the `body` button of a window in VR, pointing
 at a body while talking, two players (what the friend sees rests on unit tests alone), a hosted (ACP) agent with
@@ -209,6 +211,12 @@ them. `follow` and `keeper` come with the bridge, written only with `world.puppe
 them and not the page, because they belong to the player's agents and not to a room; and not the hosted agent's
 workspace, because agents that connect by themselves have none.
 
+**A voice comes from the body.** With `--tts-cmd` or `--tts-url` on the bridge, what an agent says is turned into
+sound there and played by the page from the head of that agent's body, so that the player hears where it stands and
+turns to it ([`speak.js`](../tools/lobby-bridge/src/speak.js), [`agentVoice.ts`](../web/src/world/agentVoice.ts)).
+The bridge has no voice of its own, as it has no speech recognition of its own: the player names the program or the
+server. An agent without a body is heard in no place.
+
 What the fast side still lacks: touch. A puppet's hand passes through things (§7), so nothing is felt.
 
 ## 6. Research: real-time agents in a world
@@ -237,6 +245,8 @@ queue of intents) can come at any time.
 | Question | Proposal |
 |---|---|
 | May the friend talk to my agent? | Not by default. Later: lending, by handing over an object, ended by taking it back |
+| Does the friend hear my agent's voice? | No: the sound is played on my page only. To be heard by both it would have to go to the friend as sound, with a switch, like sharing a conversation window |
+| Can I silence a voice? | Not yet from the room: `AgentVoice.stop` exists and nothing calls it. The Stop of the hosted agent should, and a wrist switch |
 | Does the friend read what my agent says? | Only in a window I share. A bubble over the head that the friend sees too would need a new message, and a switch |
 | May the friend remove my puppets? | Not yet: only my agents, my scripts and my `Clear world` do. A message for it would be small |
 | Two controllers at once? | The last command counts. If that proves confusing: a puppet a script steers refuses tool calls until the script lets go |
@@ -258,9 +268,12 @@ that wants a button makes a sensor and lets a puppet put a hand or a thing in it
 **Step 3: games.** Built as wake-ups and a worked example (§5, §7). Left for later: a seats API, agent against agent
 across players, and showing on a body how often it was woken.
 
-**Step 4: senses, skills, voice.** Per-tick senses for scripts. Scripts kept by name in the agent's workspace, so that
-"follow me" or "goalkeeper" is loaded, not rewritten. A voice from where a body's head is, pluggable like speech
-recognition (`--tts-cmd`, `--tts-url`).
+**Step 4: senses, skills, voice.** Built (§5). Left for later: touch, a way to silence a voice from the room, and
+the friend hearing it.
+
+**After that**, in the order they seem worth it: a real hosted agent with several conversations and bodies, in a
+headset; hands that are bodies, so that puppets push and press; agent against agent across the two players; a seats
+API when a second game wants one.
 
 ## 9. Where the code is
 
@@ -274,6 +287,7 @@ recognition (`--tts-cmd`, `--tts-url`).
 | The view `puppet` | [`web/src/scene/sceneCapture.ts`](../web/src/scene/sceneCapture.ts) |
 | Messages | [`web/src/world/messages.ts`](../web/src/world/messages.ts), `WorldMsgActor` in [`protocol/schema.json`](../protocol/schema.json) |
 | Wake-ups | `wakeAgent` in `web/src/main.ts`, `sendWake` in [`agentLink.ts`](../web/src/world/agentLink.ts), `readWake` in [`protocol.js`](../tools/lobby-bridge/src/protocol.js), `ask` in `bridge.js` and `hosted.js` |
+| Voice | [`speak.js`](../tools/lobby-bridge/src/speak.js) and `voice` in `bridge.js`; [`agentVoice.ts`](../web/src/world/agentVoice.ts) and `speakOp` in `web/src/main.ts` |
 | Senses | [`senses.ts`](../web/src/world/senses.ts), `sensePuppet` in `web/src/main.ts` |
 | Skills | [`skills.js`](../tools/lobby-bridge/src/skills.js) and the `skill_*` tools in [`rulesTools.js`](../tools/lobby-bridge/src/rulesTools.js); built-in ones in [`skills/`](../tools/lobby-bridge/skills), run by `web/src/world/examples.test.ts` |
 | Script calls | `PUPPET_OPS` in [`scriptSet.ts`](../web/src/world/rules/scriptSet.ts), `world.puppet` in [`workerShim.js`](../web/src/world/rules/workerShim.js) |

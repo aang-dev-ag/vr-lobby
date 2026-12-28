@@ -47,6 +47,11 @@ the code unless it says otherwise.
 - **A built-in skill is tested from `web/`** (`examples.test.ts` runs `tools/lobby-bridge/skills/*.js` in the script
   sandbox with a made-up puppet), and its two header lines (`// about:`, `// vars:`) are read by `skills.js` and by
   that test. Run `pnpm test` in `web/` after touching one.
+- **`node --test` runs every `.js` under `test/`, fixtures too.** A fixture that waits on standard input hangs the
+  whole run (cost six minutes on 2026-12-28): `fake-tts.js` exits when started without arguments.
+- **The voice has not been heard.** `speak.js` and `agentVoice.ts` were tested with a tone from `fake-tts.js` in a
+  headless browser. A real voice (Piper, or a `/v1/audio/speech` server) and where it seems to come from in a
+  headset are untried.
 - **Speeds of things exist only in `senses.ts`**: entities carry none, in the store or in a script's copy. Senses keep
   them for 3 s after a question (`SENSE_TRACK_MS`), so the first answer waits two frames.
 - **Example 9's script is in three places** that a test compares: the `.json`, its quote in the guide, and the `js`

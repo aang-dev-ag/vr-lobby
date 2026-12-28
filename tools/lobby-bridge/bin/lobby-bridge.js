@@ -14,6 +14,7 @@ import { MAX_PROJECTS, loadBridgeConfig } from '../src/config.js';
 import { HELPER_VERSION, bridgeArgs, checkDirectory, installedHelperVersion, removeLink, writeLink } from '../src/helperLink.js';
 import { DEFAULT_PORT, MAX_AGENT_NAME_CHARS, MCP_PATH, pairingFragment } from '../src/protocol.js';
 import { DEFAULT_PAGES, defaultConfigDir, loadToken, parsePage, tokenFile } from '../src/security.js';
+import { createSpeaker } from '../src/speak.js';
 import { createTranscriber, loadSpeechModule } from '../src/transcribe.js';
 
 const agentNames = loadCatalog().map((a) => a.name).join(', ');
@@ -81,6 +82,18 @@ Speech, for talking to your agent. Without one of these three, the page says tha
 
   A key for --stt-url goes in the environment variable LOBBY_STT_KEY (sent as a bearer token); a
   --stt-module is given it too.
+
+  A voice for agents: what one says is also spoken, from where its body is in the room.
+  --tts-cmd "<command>"  Program on this computer that reads the words from its standard input and
+                         writes the sound to {file}, as WAV, MP3 or Ogg. For Piper:
+                         "piper --model /path/to/voice.onnx --output_file {file}"
+                         It is run directly, not by a shell; put quotes around names with spaces.
+  --tts-url <address>    Server that takes {"input": "...", "response_format": "wav"} and answers with
+                         the sound: any OpenAI-compatible /v1/audio/speech. The words go there.
+  --tts-model <name>     Sent along to --tts-url as "model"
+  --tts-voice <name>     Sent along to --tts-url as "voice"
+
+  A key for --tts-url goes in the environment variable LOBBY_TTS_KEY (sent as a bearer token).
 `;
 
 // Standard output belongs to MCP in --stdio mode, so everything for people goes to stderr.
@@ -127,6 +140,10 @@ async function main() {
       'stt-url': { type: 'string' },
       'stt-module': { type: 'string' },
       'stt-model': { type: 'string' },
+      'tts-cmd': { type: 'string' },
+      'tts-url': { type: 'string' },
+      'tts-model': { type: 'string' },
+      'tts-voice': { type: 'string' },
       'acp-agent': { type: 'string' },
       'acp-name': { type: 'string' },
       'acp-workspace': { type: 'string' },
@@ -192,6 +209,12 @@ async function main() {
   const sttModule = values['stt-module'] ?? fileConfig.stt?.module;
   const sttModel = values['stt-model'] ?? fileConfig.stt?.model;
   const sttKey = process.env.LOBBY_STT_KEY || fileConfig.stt?.key || undefined;
+  const tts = {
+    cmd: values['tts-cmd'] ?? fileConfig.tts?.cmd,
+    url: values['tts-url'] ?? fileConfig.tts?.url,
+    model: values['tts-model'] ?? fileConfig.tts?.model,
+    voice: values['tts-voice'] ?? fileConfig.tts?.voice,
+  };
   if (values['link-helper']) return link();
   const token = loadToken(configDir, values['new-token']);
 
@@ -199,6 +222,7 @@ async function main() {
   async function link() {
     const module = sttModule === undefined ? undefined : await loadSpeechModule(sttModule);
     await createTranscriber({ cmd: sttCmd, url: sttUrl, module, model: sttModel }).close();
+    await createSpeaker(tts).close();
     if (hosted) {
       checkDirectory(workspaceDir, '--acp-workspace');
       try {
@@ -241,6 +265,8 @@ async function main() {
     key: sttKey,
     log,
   });
+
+  const speaker = createSpeaker({ ...tts, key: process.env.LOBBY_TTS_KEY || fileConfig.tts?.key || undefined, log });
 
   /** @type {import('../src/hosted.js').AcpOptions | undefined} */
   let acp;
@@ -289,7 +315,7 @@ async function main() {
       isolationRoot,
     };
   }
-  const bridge = await startBridge({ port, origins: pages.map((p) => p.origin), token, log, transcriber, acp, skillsDir: join(configDir, 'skills') }).catch((err) => {
+  const bridge = await startBridge({ port, origins: pages.map((p) => p.origin), token, log, transcriber, speaker, acp, skillsDir: join(configDir, 'skills') }).catch((err) => {
     if (err.code !== 'EADDRINUSE') throw err;
     throw new Error(
       `Port ${port} is taken, probably by a bridge that is already running. Agents can share that one at ` +
@@ -310,6 +336,7 @@ async function main() {
     if (values['acp-allow-auto-mode']) log('--acp-allow-auto-mode: the agent stays in whatever permission mode it starts in. It may decide for itself what it does on this computer, without asking you.');
   }
   if (transcriber.about) log(transcriber.about);
+  if (speaker.about) log(speaker.about);
   // Not into a file: the token is in it, and the helper gives it to the page itself.
   if (values['from-helper'] === undefined) pairing();
 

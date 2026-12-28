@@ -114,6 +114,7 @@ import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, chatOf, currentSe
 import { ChatShareSender } from './world/chatShare.ts';
 import { ChatWindows, FriendChatWindows, type ChatWindowView } from './world/chatWindow.ts';
 import { Actors, HAND_REACH_M, shoulders, type PuppetSpec } from './world/actors.ts';
+import { AgentVoice, VOICE_MAX_BYTES } from './world/agentVoice.ts';
 import { facing, radiusOf, Senses, sight, type Holder, type SensedThing, type SenseQuestion, type Sight } from './world/senses.ts';
 import { ActorView } from './world/actorView.ts';
 import { PanelStack } from './scene/panelStack.ts';
@@ -1442,6 +1443,33 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return bodies.get(convo) ?? bodies.get('');
   }
 
+  /** What agents say, aloud: the bridge makes the sound, and it comes from the agent's body (world/agentVoice.ts). */
+  const agentVoice = new AgentVoice({
+    context: () => voiceEngine.audioContext,
+    headOf: (convo) => {
+      const body = bodyOf({ convo });
+      const actor = body === undefined ? null : actors.get(body);
+      return actor ? { x: actor.pos[0], y: actor.pos[1], z: actor.pos[2] } : null;
+    },
+    hrtf: lobbyScene.graphics.id !== 'steam-frame',
+  });
+
+  /** The bridge sends the sound of what an agent just said. */
+  async function speakOp(args: Record<string, unknown>): Promise<unknown> {
+    const b64 = typeof args.audio_b64 === 'string' ? args.audio_b64 : '';
+    // Four characters hold three bytes.
+    if (!b64 || b64.length > Math.ceil(VOICE_MAX_BYTES / 3) * 4 + 4) throw new WorldError('invalid', `audio_b64 has to be 1 to ${VOICE_MAX_BYTES} bytes of sound`);
+    let bytes: Uint8Array;
+    try {
+      bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    } catch {
+      throw new WorldError('invalid', 'audio_b64 is not base64');
+    }
+    // The player may not have touched the page yet: the sound waits in a context that is not running.
+    void voiceEngine.ensureContext().catch(() => undefined);
+    return agentVoice.speak(typeof args.convo === 'string' ? args.convo : '', bytes);
+  }
+
   /** The puppet an op is about: the one it names, or else its agent's own body. */
   function puppetOf(args: Record<string, unknown>, named: unknown = args.id): string {
     if (typeof named === 'string') return named;
@@ -1856,7 +1884,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       store: world.store,
       getPlayers: describePlayers,
       listEngines: listPhysicsEngines,
-      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...puppetOps },
+      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...puppetOps, speak: speakOp },
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: showCaption,
       takeScreenshot,
@@ -2869,6 +2897,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     rulesHost.update(worldMs);
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
+    agentVoice.update();
     // The first frames of a session move the player to their seat.
     if (aiAskToShow !== null && lobbyScene.inVR && lobbyScene.xrFramesRendered > 5) {
       aiAskToShow = null;
@@ -4053,6 +4082,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       chat: { messages: aiLink.chat, panel: chatPanel.visible },
       /** Agents with a body, and the means to give the conversation that is talked to one, for automated tests. */
       actors: { shown: actors.shown(), bodies: Object.fromEntries(bodies), toggle: () => toggleBody(frontKey()) },
+      voice: { speaking: agentVoice.speaking, context: voiceEngine.audioContext?.state ?? null },
       hosted: { agent: aiLink.hostedAgent, change: aiLink.agentChange, panel: aiPanel.visible, unread: aiPanelNews.unread },
       helperBridge: { stage: aiBridge.stage, fromHelper: aiBridge.fromHelper, needed: aiBridge.needed },
       ids: Array.from(world.store.entities(), (e) => e.id),

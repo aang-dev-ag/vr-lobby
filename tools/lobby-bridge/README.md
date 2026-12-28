@@ -50,6 +50,9 @@ Leave out `--origin` when you use the local dev server (`pnpm dev` or `pnpm prev
 | `--stt-url <address>` | Server that does the same |
 | `--stt-module <file>` | JavaScript file of yours that does the same in any other way. Only one of the three |
 | `--stt-model <name>` | Sent along to `--stt-url`, for servers that need it, and given to `--stt-module` |
+| `--tts-cmd "<command>"` | Program that speaks what an agent says: the words on its standard input, the sound into `{file}` ([a voice](#a-voice-for-agents)) |
+| `--tts-url <address>` | Server that does the same. Only one of the two |
+| `--tts-model <name>`, `--tts-voice <name>` | Sent along to `--tts-url` |
 | `--link-helper` | Windows: remember this command in the lobby helper, and exit. [Start it from the lobby page](#start-it-from-the-lobby-page) |
 | `--unlink-helper` | Forget it again |
 | `--helper-dir <dir>` | With those two: the helper's folder, if it is not `%LOCALAPPDATA%\VRLobbyHelper` |
@@ -332,6 +335,29 @@ step by step: [guide](../../docs/AGENT-WORLD-GUIDE.md#set-up-transcription).
 
 The recording is a 16 kHz mono 16-bit WAV of at most 30 s. For `--stt-cmd` it is a temporary file that only your user can
 read, and it is deleted afterwards, also after a failure and when the bridge stops.
+
+### A voice for agents
+
+With `--tts-cmd` or `--tts-url`, what an agent says to you (`lobby_say`, and the hosted agent's answers) is also
+spoken. The page plays it from where the agent's [body](../../docs/EMBODIED-AGENTS.md) has its head, so that you hear
+where it stands; an agent without a body is heard in no particular place. Without either option nothing changes: what
+agents say is written, as before. The bridge contains no voice.
+
+| | `--tts-cmd` | `--tts-url` |
+|---|---|---|
+| What happens | The program is started for each thing said, reads the words from standard input and writes the sound to `{file}` | `{"input": "...", "response_format": "wav"}` is posted as JSON, with `model` and `voice` if given, and the answer is the sound: any OpenAI-compatible `/v1/audio/speech` |
+| Where the words go | To that program | To that server |
+| How it is called | Directly, without a shell, as `--stt-cmd` | With `LOBBY_TTS_KEY` from the environment as a bearer token, if set. Redirects are refused |
+| Example | `--tts-cmd "piper --model /path/to/voice.onnx --output_file {file}"` | `--tts-url http://127.0.0.1:8880/v1/audio/speech --tts-voice amy` |
+
+The sound may be WAV, MP3 or Ogg, of at most 4 MiB; anything else is not played, and the bridge's window says why. At
+most 600 characters are spoken, without markup, code blocks and web addresses. Things said are spoken one after the
+other; if more than three wait, the oldest of them is left unsaid, though still written. The tool does not wait for
+the voice. Only you hear it: nothing of it is sent to your friend. In `config.json`: `"tts": { "cmd": … }` or
+`{ "url": …, "model": …, "voice": …, "keyEnv": "LOBBY_TTS_KEY" }`.
+
+Tested on 2026-12-28 with a stand-in program that writes a tone, in a browser without loudspeakers: the page took the
+sound, played it and finished. **Not yet tried with a real voice, and nobody has listened to where it comes from.**
 
 ### Another protocol: `--stt-module`
 
@@ -626,6 +652,7 @@ page holds at most 8 MiB.
 | `asset_put` | `{ data_b64, mime? }` | `{ hash, size, mime, kind, model? \| image? \| sound? }`. A `mime` that does not fit the contents is refused |
 | `asset_list` | `{}` | `{ assets, total_bytes, limits }`. Each asset: `{ hash, state, used_by, size?, mime?, kind?, received?, problem? }` and its details. `state`: `ready`, `waiting`, `loading`, `missing`, `failed` or `broken` |
 | `play_sound` | `{ id, stop? }` | `{}` |
+| `speak` | `{ audio_b64, mime, agent, convo? }`: the sound of what that agent just said, sent after its `say` when the bridge has [a voice](#a-voice-for-agents) | `{ seconds, from, waiting }`; `from` is `body` or `nowhere` |
 | `screenshot` | `{ view?, width? }` | `{ mime, data_b64, width, height, view }` |
 | `rules_load` | `{ name, rules? \| script?, vars?, shared?, save?: { title, tag?, assets? } }` | `{ name, kind, state, reason?, vars, log, shared?, friend_copy? }`, once a script runs or has failed to: up to about 3 s |
 | `rules_unload` | `{ name, forget? }` | `{ unloaded: name }` |

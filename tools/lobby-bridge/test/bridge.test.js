@@ -13,6 +13,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { WebSocket } from 'ws';
 import { startBridge } from '../src/bridge.js';
 import { CLOSE_BAD_TOKEN, CLOSE_REPLACED } from '../src/protocol.js';
+import { createSpeaker } from '../src/speak.js';
 
 const ORIGIN = 'http://localhost:5173';
 const TOKEN = 'test-token';
@@ -607,4 +608,23 @@ test('skills are kept by name, and rules_load starts one', async () => {
   assert.equal((await call(client, 'skill_save', { name: 'x', about: 'two\nlines', script: 'x' })).isError, true);
   assert.equal((await call(client, 'skill_save', { name: 'x', about: 'x', script: 'x', vars: { 'not a name': 1 } })).isError, true);
   assert.deepEqual((await list()).map((s) => s.name), ['circle', 'follow', 'keeper']);
+});
+
+test('with a voice, what an agent says is also sent to the page as sound', async () => {
+  await bridge.close();
+  const fake = fileURLToPath(new URL('./fixtures/fake-tts.js', import.meta.url));
+  const speaker = createSpeaker({ cmd: `${JSON.stringify(process.execPath).replaceAll('\\\\', '\\')} "${fake}" {file}` });
+  bridge = await startBridge({ port: 0, origins: [ORIGIN], token: TOKEN, requestTimeoutMs: 2000, speaker, skillsDir });
+  const page = await fakePage((op) => ({ ok: true, result: op === 'speak' ? { seconds: 0.2, from: 'body' } : {} }));
+  const { client } = await agent();
+  await call(client, 'lobby_set_name', { name: 'Builder' });
+  // The tool does not wait for the voice: the words are on the page at once.
+  assert.equal((await call(client, 'lobby_say', { text: 'All **done**' })).isError, false);
+  await until(() => page.frames.some((f) => f.op === 'speak'));
+  const ops = page.frames.filter((f) => f.op === 'say' || f.op === 'speak');
+  assert.deepEqual(ops.map((f) => f.op), ['say', 'speak']);
+  assert.equal(ops[1].args.mime, 'audio/wav');
+  assert.equal(ops[1].args.agent.name, 'Builder');
+  // Two words: the markup was not read out.
+  assert.equal(Buffer.from(ops[1].args.audio_b64, 'base64').length, 44 + 2 * 800 * 2);
 });
