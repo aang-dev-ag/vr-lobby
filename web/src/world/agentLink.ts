@@ -253,7 +253,8 @@ export interface AgentLinkOptions {
   /** Throws a `WorldError` when a spec or patch refers to an asset the room does not have. */
   requireAssets?: (change: unknown) => void;
   /** Takes a picture of the room for the agent. Without it the page does not know the op. */
-  takeScreenshot?: (view: CaptureView, width: number) => Promise<Screenshot>;
+  /** `who`: the op's arguments, which say whose body the view `self` is from. */
+  takeScreenshot?: (view: CaptureView, width: number, who: Record<string, unknown>) => Promise<Screenshot>;
   /** What the bridge made of the last `sendSpeech`. */
   onTranscript?: (result: Transcript) => void;
   /** Rule sets; without it the page does not know their ops. */
@@ -528,7 +529,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     shooting = true;
     lastShotMs = Date.now();
     try {
-      return await opts.takeScreenshot!(view as CaptureView, width);
+      return await opts.takeScreenshot!(view as CaptureView, width, args);
     } finally {
       shooting = false;
     }

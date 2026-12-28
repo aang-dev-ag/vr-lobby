@@ -41,6 +41,8 @@ agent or its own rules; everything else arrives as a message.
 | `world_script` | `name`, `load` (`1..4294967295`), `part` (`0..parts-1`), `parts` (`1..64`), `text` | One part of a shared rule script for the receiver to run a copy of (§8). Optional |
 | `world_script_end` | `name` | The sender no longer runs that shared script: end the copy (§8) |
 | `world_talk` | `on` (`true` or `false`) | The sender's player began, or stopped, speaking to their agent: play the chime that player hears. Optional; changes nothing in the world |
+| `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`) | The sender has this agent's body in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
+| `world_actor_gone` | `id` | The sender no longer has it. Optional |
 
 `rev` (`1..4294967295`) says when a change was made; §5 says which change stands when two cross. The
 `nid` in `world_update` and `world_own` says which entity is meant when an `id` has been used again.
@@ -71,7 +73,9 @@ One of each, as sent:
   { "type": "world_asset_none", "hash": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d" },
   { "type": "world_script", "name": "toss", "load": 71003, "part": 0, "parts": 1, "text": "{\"script\":\"world.log(world.home)\",\"vars\":{\"score\":0}}" },
   { "type": "world_script_end", "name": "toss" },
-  { "type": "world_talk", "on": true }
+  { "type": "world_talk", "on": true },
+  { "type": "world_actor", "id": "c1", "name": "Builder", "pos": [0.4, 1.4, 1.1], "rot": [0, 0, 0, 1], "state": "idle" },
+  { "type": "world_actor_gone", "id": "c1" }
 ]
 ```
 
@@ -476,6 +480,7 @@ and still share a world. This is all that the other side gets to see of them:
 | Speech to the agent | Nothing on these channels. On `control`, `voice_state` with `muted` while the player speaks to the agent ([README.md](README.md)); the voice track is silent meanwhile | The recording and the text |
 | Screenshots | Nothing. The other side is not told | The picture |
 | Requests and captions | Nothing | Their text |
+| Agents with a body | `world_actor` and `world_actor_gone` (below): where each stands and looks, its name and what it does | What it says, what it sees, and which conversation it is |
 
 A client that wants rule sets of its own needs only the messages above. It must run them on one side, because the two
 worlds are never equal at the same moment, and should send `rules` so that the other player knows.
@@ -507,6 +512,25 @@ them drops them as unknown types, and the script then runs at its home alone.
   neither replaces the other.
 - What a copy may do is the receiver's to decide. The web client runs it in the same sandbox and under the same limits as
   a script of its own agent, and lets its player stop it.
+
+### Agents with a body
+
+A player can give an agent a body in the room ([docs/EMBODIED-AGENTS.md](../docs/EMBODIED-AGENTS.md)). It is not an
+entity and has no `nid`, owner or `rev`: each side has its own, changes them alone, and tells the other side. Both
+messages are optional: a client that does not know them drops them as unknown types and shows no bodies.
+
+- `world_actor` gives one body whole: `id` (same pattern as an entity's, unique among the sender's bodies), `name`,
+  `pos` (its eyes, room frame, each within ±30), `rot` (a unit quaternion as for an entity; it looks along its -Z) and
+  `state`. A receiver that has a body of that `id` from this sender replaces it; otherwise it adds one. The ids of the
+  two sides are spaces of their own, and neither is the space of entities.
+- A side has at most **8**. A receiver that holds 8 of the sender's drops a `world_actor` with a new `id`.
+- The sender sends one when a body appears and when anything of it changes, at most 10 a second for one body while it
+  moves, except that a change of `state` goes at once. A receiver should ease what it shows towards the last `pos` and
+  `rot`, as nothing says how fast the body moves.
+- `world_actor_gone` removes the body of that `id`; one for an `id` the receiver does not have is ignored.
+- The sender sends every body again whenever a peer's `world_hello` has arrived on a new channel. A receiver drops all
+  of the sender's bodies when the channel closes.
+- A message that is out of range is dropped whole, as every other. The name is text: a receiver must not interpret it.
 
 ## 9. Writing another client
 

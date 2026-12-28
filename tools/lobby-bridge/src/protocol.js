@@ -25,7 +25,13 @@
  * @property {{ args: { mime?: string, data_b64: string }, result: AssetInfo }} asset_put  Checks an asset and keeps it.
  * @property {{ args: {}, result: { assets: unknown[], total_bytes: number, limits: unknown } }} asset_list
  * @property {{ args: { id: string, stop?: boolean }, result: {} }} play_sound  Starts or stops an entity's sound, on both sides.
- * @property {{ args: { view?: 'player' | 'overview' | 'top', width?: number }, result: Screenshot }} screenshot
+ * @property {{ args: { view?: 'player' | 'overview' | 'top' | 'self', width?: number, convo?: string }, result: Screenshot }} screenshot
+ *   `self`: from the eyes of the caller's body. `convo`, here and below: the hosted agent's open conversation the call is of; without
+ *   it, the body of the page's one window for everything.
+ * @property {{ args: { convo?: string }, result: { body: SelfBody | null } }} self_get  The caller's body in the room, if the player gave it one.
+ * @property {{ args: { pos: Vec3, speed?: number, convo?: string }, result: { pos: Vec3, arrived: boolean, eta_s?: number } }} self_move
+ *   Answers when it is there, or was sent elsewhere, or after 12 s on the way: give the request 15 s.
+ * @property {{ args: { at?: Vec3, entity?: string, player?: 'mine' | 'friend', convo?: string }, result: { body: SelfBody } }} self_look
  * @property {{ args: { name: string, rules?: unknown, script?: string, vars?: unknown, shared?: boolean, save?: { title: string, tag?: string, assets?: string[] } }, result: RuleSetInfo }} rules_load
  *   Answers once a script runs, or has failed to: up to about 3 s.
  * @property {{ args: { name: string, forget?: boolean }, result: { unloaded: string } }} rules_unload
@@ -41,6 +47,12 @@
  * @property {{ triangles: number, textures: number, bounds: { min: Vec3, max: Vec3 } | null }} [model]
  * @property {{ width: number, height: number }} [image]
  * @property {{ seconds: number }} [sound]
+ *
+ * @typedef {object} SelfBody  An agent's body in the room: docs/EMBODIED-AGENTS.md.
+ * @property {string} name
+ * @property {Vec3} pos  Of its eyes.
+ * @property {Quat} rot  It looks along -Z of this.
+ * @property {'idle' | 'working' | 'asking' | 'looking'} state
  *
  * @typedef {object} Screenshot  The room, with the shared screens blank.
  * @property {string} mime  `image/jpeg`

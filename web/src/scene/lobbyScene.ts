@@ -749,7 +749,7 @@ export class LobbyScene {
    * Draws the room, without what is on the shared screens, right after a frame. One at a time. When no
    * frames come (a hidden tab, a headset that was taken off) it draws by itself.
    */
-  captureRoom(request: Pick<CaptureRequest, 'view' | 'width' | 'hide' | 'faceLabels' | 'plain'>): Promise<Capture> {
+  captureRoom({ eye, ...request }: Pick<CaptureRequest, 'view' | 'width' | 'hide' | 'faceLabels' | 'plain'> & { eye?: { pos: readonly number[]; rot: readonly number[] } }): Promise<Capture> {
     const draw = (): Promise<Capture> => {
       const { pos } = this.getListenerPose();
       this.sceneCapture ??= new SceneCapture();
@@ -758,6 +758,7 @@ export class LobbyScene {
         // The menu on the wrist is turned to the player; from elsewhere it is in the way.
         hide: request.view === 'player' ? request.hide : [...request.hide, this.wristMenu.object],
         head: { position: pos.clone(), quaternion: this.xrRig.quaternion.clone().multiply(this.headLocalQuat) },
+        ...(eye ? { eye: { position: new THREE.Vector3().fromArray(eye.pos), quaternion: new THREE.Quaternion().fromArray(eye.rot) } } : {}),
         blankScreens: () => {
           const undo = [this.localScreen, this.remoteScreen].map((screen) => screen.blankForCapture());
           return () => undo.forEach((fn) => fn());

@@ -281,6 +281,8 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
         return result;
       },
       callerGone: () => caller.getStore(),
+      // Each open conversation of the hosted agent can have a body of its own; every other agent shares the one of the page's lone window.
+      who: () => (isHosted && slot ? { convo: slot } : {}),
     });
     server.server.oninitialized = () => {
       const client = server.server.getClientVersion()?.name;

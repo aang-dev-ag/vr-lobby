@@ -449,7 +449,8 @@ describe('screenshots', () => {
     expect(op('screenshot')).toBeUndefined();
     await flush();
     expect(socket.sent).toEqual([{ id: 7, ok: true, result: shot }]);
-    expect(takeScreenshot).toHaveBeenCalledWith('player', 768);
+    // With the op's arguments, which say whose body the view `self` is from.
+    expect(takeScreenshot).toHaveBeenCalledWith('player', 768, {});
   });
 
   it.each([{ view: 'desktop' }, { width: 255 }, { width: 1025 }, { width: 300.5 }, { width: '512' }])('refuses %j', async (args) => {

@@ -113,6 +113,8 @@ import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
 import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, chatOf, currentSessionName, nextTarget, sessionName, sessionStateWord, talkTargetName, type AgentRef, type SessionInfo } from './world/agentChat.ts';
 import { ChatShareSender } from './world/chatShare.ts';
 import { ChatWindows, FriendChatWindows, type ChatWindowView } from './world/chatWindow.ts';
+import { Actors, lookRotation, type ActorKey } from './world/actors.ts';
+import { ActorView } from './world/actorView.ts';
 import { PanelStack } from './scene/panelStack.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
@@ -365,6 +367,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const btnAiSend = $<HTMLButtonElement>('btn-ai-send');
   const aiWorldLine = $<HTMLSpanElement>('ai-world');
   const btnAiClear = $<HTMLButtonElement>('btn-ai-clear');
+  const btnAiBody = $<HTMLButtonElement>('btn-ai-body');
   const aiCaption = $<HTMLDivElement>('ai-caption');
   const btnAiTalk = $<HTMLButtonElement>('btn-ai-talk');
   const aiTalkStatus = $<HTMLSpanElement>('ai-talk-status');
@@ -1287,9 +1290,122 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     // The Claude desktop app goes on with it; the bridge says what came of that, and when it is back.
     onDesktop: (key) => void aiLink.desktopConvo(key),
+    onEmbody: (key) => toggleActor(key),
     onAllClosed: () => undefined,
   });
   lobbyScene.scene.add(chatPanel.group);
+
+  // --- Agents with a body in the room (world/actors.ts, docs/EMBODIED-AGENTS.md) ---
+
+  const actors = new Actors({
+    // Like everything of the world: only to a friend who has said hello.
+    send: (message) => {
+      if (peerEngines(world.store) !== null) peer?.sendWorld(message);
+    },
+    onChange: () => renderAiChat(),
+  });
+  /** Pressing a body says "this one", as pressing its window does, and brings the window back beside it. */
+  const actorView = new ActorView((key) => {
+    selectConvo(key);
+    if (!chatPanel.visible) toggleChatPanel();
+    chatPanel.setAway(key, false);
+  });
+  lobbyScene.scene.add(actorView.group);
+  cleanups.push(() => {
+    actors.dispose();
+    actorView.dispose();
+  });
+
+  /** The conversation the player talks to: the one whose window says so. */
+  function frontKey(): ActorKey {
+    const all = aiLink.sessions;
+    return all?.can && all.front !== null && all.open.length > 0 ? all.front : '';
+  }
+
+  function selectConvo(key: ActorKey): void {
+    if (key && key !== aiLink.sessions?.front) aiLink.frontConvo(key);
+  }
+
+  /** Gives the conversation's agent a body where its window stands, or in front of the player; or takes it away. */
+  function toggleActor(key: ActorKey): void {
+    if (actors.remove(key)) return;
+    const view = chatViews().find((v) => v.key === key);
+    if (!view) return;
+    const { pos, forward } = lobbyScene.getListenerPose();
+    const at = chatPanel.poseOf(key);
+    const flat = Math.hypot(forward.x, forward.z) || 1;
+    // No window: a good step ahead, at the height of the player's eyes.
+    const place: [number, number, number] = at ? at.pos : [pos.x + (forward.x / flat) * 1.2, pos.y, pos.z + (forward.z / flat) * 1.2];
+    try {
+      actors.add(key, actorName(view), place, lookRotation([pos.x - place[0], 0, pos.z - place[2]]) ?? [0, 0, 0, 1]);
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    // The body stands in for the window, which comes back when it is pressed.
+    chatPanel.setAway(key, true);
+  }
+
+  function actorName(view: ChatWindowView): string {
+    if (view.key !== '') return aiLink.sessions?.open.find((o) => o.key === view.key)?.title || 'New conversation';
+    // The one window is for every agent: the one that is talked to, or the only one there is.
+    const list = aiLink.agentList;
+    return aiTarget?.name ?? (list.length === 1 ? list[0].name : 'Agent');
+  }
+
+  /** The body of the conversation an agent's call is about, if it has one. `convo`: as the bridge names it; a lone window stands for all. */
+  function actorOf(args: Record<string, unknown>): ActorKey {
+    const convo = typeof args.convo === 'string' && /^c\d{1,9}$/.test(args.convo) ? args.convo : '';
+    return actors.has(convo) || !actors.has('') ? convo : '';
+  }
+
+  /** Names and states follow the conversations; a body whose conversation is closed goes with it. Once a frame. */
+  function syncActors(): void {
+    // While the bridge is away for a moment nothing is known of the conversations: the bodies wait.
+    if (aiLink.state !== 'connected' && aiLink.state !== 'off') return;
+    const views = chatViews();
+    for (const key of actors.keys()) {
+      const view = views.find((v) => v.key === key);
+      if (!view || aiLink.state === 'off') {
+        actors.remove(key);
+        continue;
+      }
+      actors.rename(key, actorName(view));
+      const state = aiLink.sessions?.open.find((o) => o.key === key)?.state;
+      actors.setState(key, state === 'working' || state === 'starting' ? 'working' : state === 'asking' ? 'asking' : 'idle');
+    }
+  }
+
+  /** What an agent does with its body, by the name of the op (tools/lobby-bridge/src/protocol.js). */
+  const actorOps: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
+    self_get: async (args) => ({ body: describeActor(actorOf(args)) }),
+    self_move: async (args) => {
+      const key = actorOf(args);
+      const moved = await actors.moveTo(key, args.pos, args.speed ?? undefined);
+      return { ...moved, pos: agentPose(moved.pos, []).pos };
+    },
+    self_look: async (args) => {
+      const key = actorOf(args);
+      let at: unknown = args.at;
+      if (typeof args.entity === 'string') {
+        const entity = world.store.get(args.entity);
+        if (!entity) throw new WorldError('not_found', `there is no entity "${args.entity}"`);
+        at = entity.pos;
+      } else if (args.player === 'mine' || args.player === 'friend') {
+        const players = describePlayers() as { local: { head: AgentPose }; remote: { head: AgentPose } | null };
+        const head = args.player === 'mine' ? players.local.head : players.remote?.head;
+        if (!head) throw new WorldError('unavailable', 'the friend is not in the room');
+        at = head.pos;
+      }
+      actors.lookAt(key, at);
+      return { body: describeActor(key) };
+    },
+  };
+
+  function describeActor(key: ActorKey): unknown {
+    const actor = actors.get(key);
+    return actor && { name: actor.name, ...agentPose(actor.pos, actor.rot), state: actor.state };
+  }
   /** The conversation windows the other player chose to show, where they put them; and the telling of ours. */
   const friendChats = new FriendChatWindows(lobbyScene.graphics);
   lobbyScene.scene.add(friendChats.group);
@@ -1373,7 +1489,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   aiPanel.model.setClosable(false);
   lobbyScene.scene.add(aiPanel.group);
   // The agent's panel and the conversations' windows share the one pointer the scene gives to a panel.
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats]);
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView]);
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
 
@@ -1555,7 +1671,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       store: world.store,
       getPlayers: describePlayers,
       listEngines: listPhysicsEngines,
-      asyncOps: createAssetOps(world.store, world.media.assets),
+      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...actorOps },
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: showCaption,
       takeScreenshot,
@@ -1856,12 +1972,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function chatViews(): ChatWindowView[] {
     const all = aiLink.sessions;
     const chat = aiLink.chat;
-    if (!all?.can || all.front === null || all.open.length === 0) return [{ key: '', title: aiTalkingTo(), mark: '', selected: true, chat }];
+    if (!all?.can || all.front === null || all.open.length === 0) return [{ key: '', title: aiTalkingTo(), mark: '', selected: true, chat, embodied: actors.has('') }];
     return all.open.map((o) => {
       const doing = o.state === 'ready' ? '' : sessionStateWord(o.state);
       const selected = o.key === all.front;
       const name = o.title || 'New conversation';
-      return { key: o.key, title: selected && doing ? `${name} · ${doing}` : name, mark: doing, selected, chat: chatOf(chat, o.key, all.front), canDesktop: o.canDesktop, desktop: o.state === 'desktop' };
+      return { key: o.key, title: selected && doing ? `${name} · ${doing}` : name, mark: doing, selected, chat: chatOf(chat, o.key, all.front), canDesktop: o.canDesktop, desktop: o.state === 'desktop', embodied: actors.has(o.key) };
     });
   }
 
@@ -1878,6 +1994,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (handedOver) return;
     const chat = aiLink.chat;
     chatPanel.set(chatViews());
+    btnAiBody.textContent = actors.has(frontKey()) ? 'Take its body away' : 'Give it a body';
+    btnAiBody.disabled = aiLink.state !== 'connected';
     // Follows the newest line unless the player has scrolled up to read.
     const atEnd = aiChat.scrollHeight - aiChat.scrollTop - aiChat.clientHeight < 24;
     // On the page there is one list: of the conversation that is talked to, where there are several.
@@ -1969,6 +2087,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
             hands: { left: remoteHand(remoteHandsArg.left), right: remoteHand(remoteHandsArg.right) },
           }
         : null,
+      // Agents with a body, of both players: where their eyes are and where they look.
+      agents: actors.shown().map(({ actor, key }) => ({
+        name: actor.name,
+        peer_id: key === undefined ? remotePeerId : localPeerId,
+        head: agentPose(actor.pos, actor.rot),
+        state: actor.state,
+      })),
     };
   }
 
@@ -1984,6 +2109,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
    * that conversation before their eyes.
    */
   function showCaption(said: string, agent?: AgentRef, about?: { convo: string; reply: boolean }): void {
+    // An agent with a body says it from there. In VR that is enough; on the page it is written down as well.
+    if (agent && actorView.say(actorOf(about ?? {}), said, performance.now()) && lobbyScene.inVR) return;
     let text = agent ? `${agent.name}: ${said}` : said;
     if (about?.reply) {
       const all = aiLink.sessions;
@@ -2062,6 +2189,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     openMic: openTalkMic,
     record: async (track) => recordClip(track, await voiceEngine.ensureContext()),
     context: () => {
+      // Spoken while pointing at a body: it is for that one.
+      if (actorView.aimedKey !== null) selectConvo(actorView.aimedKey);
       const id = pointedAt(performance.now());
       const head = localHeadInRoom();
       return {
@@ -2221,13 +2350,25 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   /** A picture of the room for the agent. What is on the shared screens is never in it. */
-  async function takeScreenshot(view: CaptureView, width: number): Promise<Screenshot> {
+  async function takeScreenshot(view: CaptureView, width: number, who: Record<string, unknown> = {}): Promise<Screenshot> {
+    const key = actorOf(who);
+    const self = view === 'self' ? actors.get(key) : null;
+    if (view === 'self' && !self) {
+      throw new WorldError('unavailable', 'you have no body in the room to see from: use another view, or ask the player to give you one with the Body button of your conversation');
+    }
+    // Its eyes light up, for both players to see that it looks.
+    if (self) actors.looked(key, performance.now());
+    const own = self ? actorView.objectOf(key) : null;
     const shot = await lobbyScene.captureRoom({
       view,
       width,
-      // Put there for the player to read, and in front of everything else.
-      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talkIndicator.group],
-      faceLabels: (eye) => world.view.update(0, eye),
+      ...(self ? { eye: { pos: self.pos, rot: self.rot } } : {}),
+      // Put there for the player to read, and in front of everything else; and the head the picture is taken from.
+      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talkIndicator.group, ...(own ? [own] : [])],
+      faceLabels: (eye) => {
+        world.view.update(0, eye);
+        actorView.update(actors.shown(), eye, performance.now());
+      },
       // What the player points at is lit up for the player, not for the agent.
       plain: () => world.view.withoutHighlights(),
     }).catch((err: unknown) => {
@@ -2279,6 +2420,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (ev.key === 'Enter' && !ev.isComposing) sendAiRequest();
   };
   btnAiSend.onclick = sendAiRequest;
+  btnAiBody.onclick = () => toggleActor(frontKey());
   btnAiClear.onclick = () => {
     const count = world.store.size;
     const what = count === 1 ? 'the one object' : `all ${count} objects`;
@@ -2541,6 +2683,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiPanel.update(worldMs);
     chatPanel.update();
     friendChats.update();
+    syncActors();
+    actors.update(dtSec, worldMs);
+    actorView.update(actors.shown(), listener.pos, worldMs);
     // Only the windows whose button says "shared", and only while they show here.
     if (peer && remotePeerId !== localPeerId) {
       chatShare.tick(performance.now(), chatPanel.sharedNow(), localPeerId, localDisplayName, (m) => peer?.sendControl(m));
@@ -2669,6 +2814,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     dropTimer = 0;
     peerGreeted = false;
     friendChats.clear();
+    actors.peerClosed();
     chatShare.reset();
     peer?.close();
     peer = null;
@@ -2844,15 +2990,23 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           remoteJitter.pushPacket(pkt, recvMs);
         },
         onWorldOpen: () => world.store.peerOpened(),
-        onWorldClose: () => world.store.peerClosed(),
+        onWorldClose: () => {
+          world.store.peerClosed();
+          actors.peerClosed();
+        },
         onWorldMessage: (msg) => {
           const talk = msg as { type?: unknown; on?: unknown } | null;
+          if (actors.handleMessage(msg)) return;
           if (talk?.type === 'world_talk') {
             // The friend began or stopped speaking to their agent: their chime, from where their voice
             // comes from. Before their voice is here it has no place, and plays a little softer.
             const out = voiceEngine.peerOutput(`peer-${remotePeerId}`);
             if (typeof talk.on === 'boolean') playEarcon(voiceEngine.audioContext, talk.on ? 'start' : 'stop', out, out ? 1 : 0.6);
-          } else if (!world.media.assets.handleMessage(msg) && !rulesHost.handleMessage(msg)) world.store.handleMessage(msg);
+          } else if (!world.media.assets.handleMessage(msg) && !rulesHost.handleMessage(msg)) {
+            world.store.handleMessage(msg);
+            // A friend who is new, or back, hears of every body again.
+            if (talk?.type === 'world_hello') actors.peerJoined();
+          }
         },
         onAssetsOpen: () => world.media.assets.channelOpened(),
         onAssetsClose: () => world.media.assets.channelClosed(),
@@ -2867,6 +3021,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function resetPeer(): void {
     if (!signaling) return;
     friendChats.clear();
+    actors.peerClosed();
     chatShare.reset();
     window.clearTimeout(dropTimer);
     dropTimer = 0;
@@ -3704,6 +3859,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       engineState: engineStatus.state,
       link: { state: aiLink.state, agents: aiLink.agents, list: aiLink.agentList, target: aiTarget },
       chat: { messages: aiLink.chat, panel: chatPanel.visible },
+      /** Agents with a body, and the means to give the conversation that is talked to one, for automated tests. */
+      actors: { shown: actors.shown(), toggle: () => toggleActor(frontKey()) },
       hosted: { agent: aiLink.hostedAgent, change: aiLink.agentChange, panel: aiPanel.visible, unread: aiPanelNews.unread },
       helperBridge: { stage: aiBridge.stage, fromHelper: aiBridge.fromHelper, needed: aiBridge.needed },
       ids: Array.from(world.store.entities(), (e) => e.id),

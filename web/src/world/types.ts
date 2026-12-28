@@ -162,6 +162,36 @@ export type WorldScriptMessage =
  */
 export type WorldTalkMessage = { type: 'world_talk'; on: boolean };
 
+/** How many actors one side may have in the room. A receiver keeps no more of the sender's. */
+export const WORLD_MAX_ACTORS = 8;
+export const WORLD_MAX_ACTOR_NAME_CHARS = 80;
+/** `idle`: waiting. `working`: its agent is in a turn. `asking`: it waits for its player's answer. `looking`: it takes a picture now. */
+export const WORLD_ACTOR_STATES = ['idle', 'working', 'asking', 'looking'] as const;
+export type WorldActorState = (typeof WORLD_ACTOR_STATES)[number];
+
+/**
+ * An agent with a head in the room (docs/EMBODIED-AGENTS.md). Not an entity and not a peer: it belongs to
+ * the side that sent it, which alone moves it, so no two changes ever cross.
+ */
+export interface WorldActor {
+  /** Unique among its side's actors. */
+  id: string;
+  /** Shown over its head. Text, never HTML. */
+  name: string;
+  /** Its eyes, in the room frame. */
+  pos: Vec3Tuple;
+  /** Where it looks: -Z of this rotation. */
+  rot: QuatTuple;
+  state: WorldActorState;
+}
+
+/**
+ * On the `world` channel, at any time after the hello. Change nothing in the world. `world_actor`: the
+ * sender has this actor, or it moved, was renamed or does something else now; whole each time.
+ * `world_actor_gone`: it has it no longer.
+ */
+export type WorldActorMessage = ({ type: 'world_actor' } & WorldActor) | { type: 'world_actor_gone'; id: string };
+
 export type ShapeKind = 'box' | 'sphere' | 'cylinder' | 'capsule' | 'cone' | 'torus';
 
 /**
@@ -341,7 +371,8 @@ export type WorldMessage =
   | { type: 'world_engines'; engines: string[] }
   | WorldAssetMessage
   | WorldScriptMessage
-  | WorldTalkMessage;
+  | WorldTalkMessage
+  | WorldActorMessage;
 
 /** One body in a `world-state` packet. */
 export interface BodyState {

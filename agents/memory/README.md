@@ -9,6 +9,7 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 | [steam-frame-visuals.md](steam-frame-visuals.md) | Touching rendering in `web/`, or writing the native renderer (M2) |
 | [screen-share-cost.md](screen-share-cost.md) | A shared screen slows the viewer down, or touching video quality |
 | [agent-world.md](agent-world.md) | Touching `web/src/world/`, `tools/lobby-bridge/`, their docs, or anything named "agent" in `main.ts` |
+| [embodied-agents.md](embodied-agents.md) | Touching `web/src/world/actors.ts`, `actorView.ts`, the `self_*` tools, or anything about agents' bodies |
 | [testing-web-rendering.md](testing-web-rendering.md) | Checking a visual or WebXR change without a headset |
 
 ## Rules

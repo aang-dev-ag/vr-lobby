@@ -295,6 +295,34 @@ describe('talking to an agent', () => {
   });
 });
 
+describe('agents with a body', () => {
+  const actor = { type: 'world_actor', id: 'c1', name: 'Builder', pos: [0, 1.4, 1], rot: [0, 0, 0, 1], state: 'idle' };
+
+  it('have a message that is whole each time, and one for when they go', () => {
+    expect(parseWorldMessage({ ...actor, extra: 1 })).toEqual(actor);
+    expect(parseWorldMessage({ type: 'world_actor_gone', id: 'c1' })).toEqual({ type: 'world_actor_gone', id: 'c1' });
+  });
+
+  it.each([
+    { id: 'C 1' },
+    { name: '' },
+    { name: 'x'.repeat(types.WORLD_MAX_ACTOR_NAME_CHARS + 1) },
+    { pos: [0, 31, 0] },
+    { rot: [0, 0, 0, 2] },
+    { state: 'dancing' },
+    { state: undefined },
+  ])('refuses %j', (bad) => {
+    expect(isWorldMessage({ ...actor, ...bad })).toBe(false);
+  });
+
+  it('are described alike by the schema', () => {
+    const d = schema.$defs;
+    expect(d.WorldMsgActor.properties.name.maxLength).toBe(types.WORLD_MAX_ACTOR_NAME_CHARS);
+    expect(d.WorldMsgActor.properties.state.enum).toEqual([...types.WORLD_ACTOR_STATES]);
+    expect(isWorldMessage({ type: 'world_actor_gone' })).toBe(false);
+  });
+});
+
 describe('protocol/schema.json', () => {
   it('carries the same world constants', () => {
     expect(schema['x-constants'].world).toEqual({

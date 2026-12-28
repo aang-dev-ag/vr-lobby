@@ -163,7 +163,8 @@ test('every tool is there, and each world tool sends its op', async () => {
   const { client } = await agent();
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [
-    'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'lobby_set_name', 'rules_list', 'rules_load', 'rules_unload', 'world_assets', 'world_clear',
+    'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'lobby_set_name', 'rules_list', 'rules_load', 'rules_unload', 'self_get', 'self_look_at',
+    'self_move_to', 'world_assets', 'world_clear',
     'world_events', 'world_get', 'world_play_sound', 'world_remove', 'world_set_physics', 'world_spawn', 'world_update',
     'world_upload_asset',
   ]);
@@ -181,6 +182,27 @@ test('every tool is there, and each world tool sends its op', async () => {
     ['get', {}],
     ['set_physics', { physics }],
     ['say', { text: 'done', agent: { id: 'a1', name: 'Agent 1' } }],
+  ]);
+});
+
+test('an agent moves its body, turns its head, and is told when it asks for too much', async () => {
+  const page = await fakePage((op) => ({ ok: true, result: op === 'self_move' ? { pos: [1, 1.4, 1], arrived: true } : { body: null } }));
+  const { client } = await agent();
+  assert.deepEqual(JSON.parse((await call(client, 'self_get')).text), { body: null });
+  assert.deepEqual(JSON.parse((await call(client, 'self_move_to', { pos: [1, 1.4, 1] })).text), { pos: [1, 1.4, 1], arrived: true });
+  await call(client, 'self_look_at', { entity: 'ball' });
+  await call(client, 'self_look_at', { player: 'friend' });
+  // One thing at a time, and nothing the page would have to guess at.
+  const both = await call(client, 'self_look_at', { entity: 'ball', player: 'mine' });
+  assert.equal(both.isError, true);
+  assert.match(both.text, /^invalid: give exactly one/);
+  assert.equal((await call(client, 'self_look_at', {})).isError, true);
+  assert.equal((await call(client, 'self_move_to', { pos: [1, 1.4, 1], speed: 9 })).isError, true);
+  assert.deepEqual(page.frames.filter((f) => f.op).map((f) => [f.op, f.args]), [
+    ['self_get', {}],
+    ['self_move', { pos: [1, 1.4, 1], speed: 1 }],
+    ['self_look', { entity: 'ball' }],
+    ['self_look', { player: 'friend' }],
   ]);
 });
 

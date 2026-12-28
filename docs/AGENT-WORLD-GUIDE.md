@@ -373,6 +373,9 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Only your player sees it, under your name, and can read it back later |
 | `lobby_set_name` | none | `{"name":"Builder"}`, at most 24 characters: what your player calls you |
 | `lobby_screenshot` | `screenshot` | `{}`, or `{"view":"overview","width":1024}`: [look at the room](#looking-at-the-room) |
+| `self_get` | none | `{}`: your [body in the room](#a-body-in-the-room), or `null` |
+| `self_move_to` | none | `{"pos":[0.8,1.3,0.4]}`, or with `"speed":1.5` |
+| `self_look_at` | none | `{"entity":"ball"}`, `{"player":"mine"}` or `{"at":[0,1,1]}` |
 | `world_upload_asset` | `POST asset`, the file as the body | `{"path":"/home/me/chair.glb"}`: [bring in files](#models-pictures-and-sounds) |
 | `world_assets` | `GET assets`, or `asset_list` | `{}` |
 | `world_play_sound` | `play_sound` | `{"id":"bell"}`, or `{"id":"bell","stop":true}` |
@@ -493,6 +496,7 @@ do not show that a sign faces the wrong way, or that a house stands in the groun
 | `player` (default) | Your player's eyes, where they are now | What they see, and whether a label can be read |
 | `overview` | Behind and above the seats, looking towards −Z | The whole play area |
 | `top` | 6.5 m up, straight down, with −Z at the top | Positions and gaps |
+| `self` | The eyes of your [body in the room](#a-body-in-the-room) | What something looks like from where you went. `unavailable` without a body |
 
 `width` is 256 to 1024 pixels (default 768); the height is three quarters of it. At most three pictures a second, or the
 call gives `limit`.
@@ -510,6 +514,22 @@ To save it as a file:
 SHOT='{"view":"overview","width":1024}'
 api screenshot "$SHOT" | node -e 'process.stdin.toArray().then((c) => process.stdout.write(Buffer.from(JSON.parse(Buffer.concat(c)).result.data_b64, "base64")))' > room.jpg
 ```
+
+### A body in the room
+
+Your player can give you a body: a head that floats in the room, which they and their friend both see. In VR they
+press `body` on your conversation's window, on the page `Give it a body`. You cannot give yourself one; `self_get` says
+whether you have it, and the other tools answer `unavailable` until then, so ask your player if you need it.
+
+- `self_move_to` glides it to where its eyes should be and answers when it is there. It passes through things. Keep
+  about a metre from a player, and out of the line between the players and their screens (near z = −0.4).
+- `self_look_at` turns its head. The players read from it what you attend to, so look at what you talk about.
+- `lobby_screenshot` with `view: "self"` shows the room from its eyes. Its eyes light up for a moment, which both
+  players see.
+- What you say with `lobby_say` appears over its head, for your player.
+- `world_get` lists every body under `players.agents`, the friend's agents' too.
+
+It has no hands yet, and nothing collides with it. Design and plan: [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md).
 
 ### Models, pictures and sounds
 

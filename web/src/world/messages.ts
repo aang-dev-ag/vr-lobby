@@ -7,7 +7,10 @@ import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import {
   WORLD_ASSET_PATTERN,
   WORLD_ASSET_TYPES,
+  WORLD_ACTOR_STATES,
   WORLD_BOUNDS_M,
+  WORLD_MAX_ACTOR_NAME_CHARS,
+  type WorldActorState,
   WORLD_COLOR_PATTERN,
   WORLD_ENGINE_PATTERN,
   WORLD_ID_PATTERN,
@@ -540,6 +543,23 @@ function parseMessageBody(m: Obj): WorldMessage {
     case 'world_talk':
       if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
       return { type: 'world_talk', on: m.on as boolean };
+    case 'world_actor': {
+      const { name, state } = m;
+      if (typeof name !== 'string' || name.length === 0 || [...name].length > WORLD_MAX_ACTOR_NAME_CHARS) {
+        fail('name', `must be text of 1 to ${WORLD_MAX_ACTOR_NAME_CHARS} characters`);
+      }
+      if (!WORLD_ACTOR_STATES.includes(state as WorldActorState)) fail('state', `must be one of ${WORLD_ACTOR_STATES.join(', ')}, got ${show(state)}`);
+      return {
+        type: 'world_actor',
+        id: parseId(m.id, 'id'),
+        name: name as string,
+        pos: parseVec3(m.pos, 'pos', WORLD_BOUNDS_M),
+        rot: parseQuat(m.rot, 'rot'),
+        state: state as WorldActorState,
+      };
+    }
+    case 'world_actor_gone':
+      return { type: 'world_actor_gone', id: parseId(m.id, 'id') };
     default:
       return fail('type', `unknown world message ${show(m.type)}`);
   }

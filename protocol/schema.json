@@ -484,7 +484,9 @@
         { "$ref": "#/$defs/WorldMsgAssetNone" },
         { "$ref": "#/$defs/WorldMsgScript" },
         { "$ref": "#/$defs/WorldMsgScriptEnd" },
-        { "$ref": "#/$defs/WorldMsgTalk" }
+        { "$ref": "#/$defs/WorldMsgTalk" },
+        { "$ref": "#/$defs/WorldMsgActor" },
+        { "$ref": "#/$defs/WorldMsgActorGone" }
       ]
     },
     "WorldMsgHello": {
@@ -636,6 +638,26 @@
       "additionalProperties": false,
       "required": ["type", "on"],
       "properties": { "type": { "const": "world_talk" }, "on": { "type": "boolean" } }
+    },
+    "WorldMsgActor": {
+      "description": "The sender has this actor, an agent with a head in the room, or it changed; whole each time. At most 8 a side.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "name", "pos", "rot", "state"],
+      "properties": {
+        "type": { "const": "world_actor" },
+        "id": { "$ref": "#/$defs/WorldId" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "pos": { "$ref": "#/$defs/WorldPosition" },
+        "rot": { "$ref": "#/$defs/WorldRotation" },
+        "state": { "enum": ["idle", "working", "asking", "looking"] }
+      }
+    },
+    "WorldMsgActorGone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": { "type": { "const": "world_actor_gone" }, "id": { "$ref": "#/$defs/WorldId" } }
     },
     "WorldAssetHash": {
       "type": "string",
