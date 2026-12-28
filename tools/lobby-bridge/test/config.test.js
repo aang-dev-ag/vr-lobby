@@ -50,6 +50,7 @@ test('loads full bridge config with stdio, relay, ws, http providers and env sec
   assert.equal(cfg.providers[0].transport, 'stdio');
   assert.equal(cfg.providers[0].name, 'OpenCode');
   assert.equal(cfg.providers[0].askMode, 'build');
+  assert.equal(cfg.providers[0].isolate, 'opencode');
   assert.equal(cfg.providers[0].model, 'm1');
   assert.equal(cfg.providers[0].effort, 'high');
   assert.deepEqual(cfg.providers[0].models, ['m1', 'm2']);

@@ -230,7 +230,8 @@ test('the catalog says how to keep the real agents asking', () => {
   assert.deepEqual(of('codex').autoModes, ['agent', 'agent-full-access']);
   // OpenCode's one mode that can build allows everything unless it is configured to ask.
   assert.equal(of('opencode').askMode, 'build');
-  const { askEnv } = resolveAgent('opencode');
+  const { askEnv, isolate } = resolveAgent('opencode');
+  assert.equal(isolate, 'opencode');
   assert.equal(JSON.parse(/** @type {any} */ (askEnv).OPENCODE_PERMISSION)['*'], 'ask');
   assert.equal(JSON.parse(/** @type {any} */ (askEnv).OPENCODE_CONFIG_CONTENT).agent.build.permission['*'], 'ask');
   assert.ok(!('askMode' in resolveAgent('my-agent --acp')));

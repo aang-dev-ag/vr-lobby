@@ -135,6 +135,14 @@ The commands are the published ones. One with a date under `verified` was starte
 then works for your account was not tried. Any other command is taken as it is: split into words (quotes work), started directly
 and not by a shell. Install the agent and sign in to it in a terminal first. It does not get the environment variables whose
 names begin with `LOBBY_`. OpenCode works without signing in, too: it then sends what you ask to free models its maker offers.
+**OpenCode is isolated**: the bridge starts it in a dedicated directory (`<config-dir>/opencode-isolated`, or beside the
+workspace for `acp-relay`) used as `HOME`, `XDG_*` and `OPENCODE_CONFIG_DIR`, passes only `PATH`/locale (and Windows system
+paths) from the parent environment, disables project config and Claude-Code discovery, and strips everything else including
+API keys and `OPENCODE_*` variables; the only env it gets is the bridge's catalog/env settings. It therefore sees no user
+`~/.config/opencode`, no global skills or MCP servers. On macOS the one shared item is OpenCode's `auth.json`: the bridge
+symlinks `<isolated XDG_DATA_HOME>/opencode/auth.json` to the user's real `~/.local/share/opencode/auth.json` when that file
+exists (if it does not exist yet, no link is made and the next launch links it once it appears). Without it OpenCode uses
+free hosted models unless a provider `env` supplies a key.
 
 **Its name** in the lobby is `--acp-name`, else the catalog's; for a command of your own, the name the agent introduces itself
 with, or that of its program (of `node x.js`: `x`).
@@ -231,7 +239,9 @@ mode named so is up to the agent. What the bridge knows of each, on 2026-12-27:
 | Copilot, Cursor | Not known. If their modes are not recognised, the bridge says so and does not use them | | |
 
 For OpenCode from the catalog the bridge sets `OPENCODE_PERMISSION` and `OPENCODE_CONFIG_CONTENT`, so that everything but its to-do list is
-asked about. That goes before your own OpenCode settings, also where those forbid something: you are asked instead. An agent
+asked about, and runs it in an isolated environment (bridge-owned `HOME`/`XDG_*`/`OPENCODE_CONFIG_DIR`, minimal allowlisted
+process env, project and Claude-Code config discovery disabled) so its own user config, skills, MCP servers and credentials
+are not loaded. That goes before your own OpenCode settings, also where those forbid something: you are asked instead. An agent
 that names no modes is left as it is; the bridge's own rules above still apply to what it asks.
 
 **Auto-approve.** A switch for you, in the agent's part of the AI Agent drawer and at the top of its panel, also in VR. **While it is on,

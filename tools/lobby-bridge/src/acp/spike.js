@@ -36,6 +36,7 @@ async function main() {
 
   const agent = resolveAgent(agentArg);
   const cwd = mkdtempSync(join(tmpdir(), 'lobby-acp-spike-'));
+  const isolationRoot = agent.isolate ? join(cwd, '.vr-lobby-opencode-isolated') : undefined;
   mkdirSync(join(cwd, 'ui', 'widgets'), { recursive: true });
   writeFileSync(join(cwd, 'AGENTS.md'), '# Spike workspace\n\nEdit only files under `ui/`.\n');
   out(`workspace  ${cwd}`);
@@ -53,6 +54,7 @@ async function main() {
     askMode: agent.askMode,
     autoModes: agent.autoModes,
     env: agent.askEnv,
+    ...(agent.isolate ? { isolate: agent.isolate, isolationRoot } : {}),
     cwd,
     uiDir: join(cwd, 'ui'),
     readOnlyPaths: ['AGENTS.md'],

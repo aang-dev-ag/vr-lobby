@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { after, afterEach, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
-import { startAcpRelay } from '../src/acp/relay.js';
+import { normalizeRelayAgent, startAcpRelay } from '../src/acp/relay.js';
 import { startBridge } from '../src/bridge.js';
 
 const ORIGIN = 'http://localhost:5173';
@@ -69,6 +69,12 @@ async function openPage(bridge) {
     },
   };
 }
+
+test('relay profiles isolate OpenCode by catalog id or launch command, others stay as they are', () => {
+  assert.equal(normalizeRelayAgent({ id: 'opencode', command: 'opencode acp' }).isolate, 'opencode');
+  assert.equal(normalizeRelayAgent({ id: 'custom-oc', command: 'npx -y opencode-ai acp' }).isolate, 'opencode');
+  assert.equal(normalizeRelayAgent({ id: 'pi', command: 'pi-acp' }).isolate, undefined);
+});
 
 test('acp-relay requires bearer token and lists agents on /info', async () => {
   const base = mkdtempSync(join(tmpdir(), 'relay-info-'));

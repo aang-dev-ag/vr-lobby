@@ -35,6 +35,7 @@ import { parsePage } from './security.js';
  * @property {string} [effort]         Default ACP effort/thought level id.
  * @property {string[]} [models]       Optional curated model filter/order for VR.
  * @property {Record<string, string>} [env]  Extra env vars for `stdio`.
+ * @property {import('./acp/isolation.js').IsolationKind} [isolate]  Isolate this agent from user config/env (`opencode`).
  *
  * @typedef {object} SttConfig
  * @property {string} [cmd]
@@ -211,6 +212,7 @@ export function normalizeProvider(raw, index = 0, { env = process.env, catalog =
     if (resolved.installHint) provider.installHint = resolved.installHint;
     if (resolved.askMode) provider.askMode = resolved.askMode;
     if (resolved.autoModes) provider.autoModes = resolved.autoModes;
+    if (resolved.isolate) provider.isolate = resolved.isolate;
     const extraEnv = readStringMap(raw.env, `${where}.env`);
     const mergedEnv = { ...(allowAutoMode ? {} : resolved.askEnv), ...(extraEnv ?? {}) };
     if (Object.keys(mergedEnv).length > 0) provider.env = mergedEnv;

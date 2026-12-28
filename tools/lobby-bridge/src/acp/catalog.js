@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { splitCommandLine } from './argv.js';
+import { detectIsolation } from './isolation.js';
 import { nameOfCommand } from './naming.js';
 import { cleanLine } from './text.js';
 
@@ -15,6 +16,7 @@ import { cleanLine } from './text.js';
  * @property {string} [askMode]  Id of its mode in which it asks the player for permission, where `modes.js` does not know it by itself.
  * @property {string[]} [autoModes]  Ids of modes in which it decides itself, where their ids do not say so.
  * @property {Record<string, string>} [askEnv]  Environment variables that make it ask in that mode. Not given with `--acp-allow-auto-mode`.
+ * @property {import('./isolation.js').IsolationKind} [isolate]  Run it in a bridge-owned isolated environment (no user config/skills/MCP/env).
  * @property {string} [verified]  The day the command was last started from here and answered `initialize`. No more than that: whether it works for an account was not tried.
  *
  * @typedef {object} ResolvedAgent
@@ -25,6 +27,7 @@ import { cleanLine } from './text.js';
  * @property {string} [askMode]
  * @property {string[]} [autoModes]
  * @property {Record<string, string>} [askEnv]
+ * @property {import('./isolation.js').IsolationKind} [isolate]
  * @property {boolean} catalog  Whether it came from the catalog.
  */
 
@@ -43,6 +46,11 @@ function readModes(a) {
     ...(autoModes.length ? { autoModes } : {}),
     ...(askEnv.length ? { askEnv: /** @type {Record<string, string>} */ (Object.fromEntries(askEnv)) } : {}),
   };
+}
+
+/** What an entry says about environment isolation; unknown values are left out. @param {any} a @returns {{ isolate?: 'opencode' }} */
+function readIsolation(a) {
+  return a.isolate === 'opencode' ? { isolate: 'opencode' } : {};
 }
 
 /**
@@ -69,6 +77,7 @@ export function loadCatalog(file = CATALOG_URL) {
       launchCommand: a.launchCommand,
       installHint: cleanLine(a.installHint, 240),
       ...readModes(a),
+      ...readIsolation(a),
       ...(typeof a.verified === 'string' && /^\d{4}-\d\d-\d\d$/.test(a.verified) ? { verified: a.verified } : {}),
     });
   }
@@ -86,7 +95,7 @@ export function resolveAgent(value, catalog = loadCatalog()) {
   const wanted = typeof value === 'string' ? value.trim() : '';
   const known = catalog.find((a) => a.name === wanted.toLowerCase());
   if (known) {
-    return { name: known.name, label: known.label, command: known.launchCommand, ...(known.installHint ? { installHint: known.installHint } : {}), ...readModes(known), catalog: true };
+    return { name: known.name, label: known.label, command: known.launchCommand, ...(known.installHint ? { installHint: known.installHint } : {}), ...readModes(known), ...(known.isolate ? { isolate: known.isolate } : {}), catalog: true };
   }
   const names = catalog.map((a) => a.name).join(', ');
   let argv;
@@ -96,5 +105,6 @@ export function resolveAgent(value, catalog = loadCatalog()) {
     throw new Error(`${err instanceof Error ? err.message : String(err)} Give a launch command, or one of: ${names}.`);
   }
   const label = nameOfCommand(argv);
-  return { name: label.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 32) || 'agent', label, command: wanted, catalog: false };
+  const isolate = detectIsolation(argv);
+  return { name: label.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 32) || 'agent', label, command: wanted, ...(isolate ? { isolate } : {}), catalog: false };
 }

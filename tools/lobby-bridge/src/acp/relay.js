@@ -1,11 +1,12 @@
 import { createServer } from 'node:http';
 import { mkdirSync, rmSync, watch } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { isLoopbackHost, tokenMatches } from '../security.js';
 import { splitCommandLine } from './argv.js';
 import { loadCatalog } from './catalog.js';
+import { detectIsolation } from './isolation.js';
 import { MCP_SERVER_NAME, QUERY_ENV } from './mcpStdio.js';
 import { rewriteAgentToClient, rewriteClientToAgent } from './pathMap.js';
 import { applySyncTree, diffSyncTree, scanSyncTree } from './syncTree.js';
@@ -34,6 +35,7 @@ import { createStdioTransport } from './transport.js';
  * @property {string[]} [autoModes]
  * @property {string} [workspace]
  * @property {string} [installHint]
+ * @property {import('./isolation.js').IsolationKind} [isolate]
  */
 
 const LOCAL_SHIM = fileURLToPath(new URL('../../bin/lobby-bridge-mcp-stdio.js', import.meta.url));
@@ -52,7 +54,8 @@ export function normalizeRelayAgent(raw, index = 0, catalog = loadCatalog()) {
   const catalogEntry = catalog.find((c) => c.name === catalogKey);
   const command = typeof a.command === 'string' && a.command.trim() ? a.command.trim() : catalogEntry?.launchCommand;
   if (!command) throw new Error(`agents.${a.id} requires "command" (or a known catalog id).`);
-  splitCommandLine(command);
+  const commandArgv = splitCommandLine(command);
+  const isolate = catalogEntry?.isolate ?? detectIsolation(commandArgv);
   /** @type {Record<string, string>} */
   const env = { ...(a.allowAutoMode === true ? {} : catalogEntry?.askEnv) };
   if (a.env && typeof a.env === 'object' && !Array.isArray(a.env)) {
@@ -76,6 +79,7 @@ export function normalizeRelayAgent(raw, index = 0, catalog = loadCatalog()) {
     ...(autoModes?.length ? { autoModes } : {}),
     ...(workspace ? { workspace } : {}),
     ...(catalogEntry?.installHint ? { installHint: catalogEntry.installHint } : {}),
+    ...(isolate ? { isolate } : {}),
   };
 }
 
@@ -107,16 +111,18 @@ function extractMcpQuery(server) {
  * @param {number} opts.port  0 picks a free port.
  * @param {string} [opts.key]  Bearer token; required unless `host` is loopback.
  * @param {string} opts.workspaceDir  Default workspace directory shared by profiles without their own.
+ * @param {string} [opts.isolationRoot]  Bridge-owned directory for isolated agent HOME/config/XDG data.
  * @param {RelayAgentProfile[]} opts.agents
  * @param {(line: string) => void} [opts.log]
  */
-export async function startAcpRelay({ host, port, key, workspaceDir, agents, log = () => {} }) {
+export async function startAcpRelay({ host, port, key, workspaceDir, isolationRoot, agents, log = () => {} }) {
   if (!key && !isLoopbackHost(host)) {
     throw new Error(`Listening on ${host} lets other machines start agents. Set LOBBY_ACP_KEY or "token" in the relay config.`);
   }
   if (!agents.length) throw new Error('acp-relay needs at least one agent profile.');
   const profiles = new Map(agents.map((a) => [a.id, a]));
   const baseWorkspace = resolve(workspaceDir);
+  const agentIsolationRoot = resolve(isolationRoot ?? join(dirname(baseWorkspace), '.vr-lobby-opencode-isolated'));
   mkdirSync(join(baseWorkspace, 'ui', 'widgets'), { recursive: true });
 
   /** @type {Set<() => Promise<void>>} */
@@ -358,6 +364,7 @@ export async function startAcpRelay({ host, port, key, workspaceDir, agents, log
           command: profile.command,
           cwd: relayCwd,
           env: profile.env,
+          ...(profile.isolate ? { isolate: profile.isolate, isolationRoot: agentIsolationRoot } : {}),
           installHint: profile.installHint,
           name: profile.label,
           log,

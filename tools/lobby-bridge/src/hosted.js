@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { splitCommandLine } from './acp/argv.js';
 import { MAX_SESSIONS_ASKED, MAX_SESSIONS_LISTED, createAcpHost } from './acp/host.js';
@@ -104,6 +104,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
   /** @type {import('./acp/desktop.js').Desktop | null} */
   const desktop = givenDesktop === undefined ? createDesktop() : givenDesktop;
   const dir = resolve(workspaceDir);
+  const isolationRoot = resolve(options.isolationRoot ?? join(dirname(dir), '.vr-lobby-opencode-isolated'));
   const multiProvider = Array.isArray(configuredProviders);
 
   /** @type {NormalizedProvider[]} */
@@ -128,6 +129,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
         ...(legacyHostOptions.askMode ? { askMode: legacyHostOptions.askMode } : {}),
         ...(legacyHostOptions.autoModes ? { autoModes: legacyHostOptions.autoModes } : {}),
         ...(legacyHostOptions.env ? { env: legacyHostOptions.env } : {}),
+        ...(legacyHostOptions.isolate ? { isolate: legacyHostOptions.isolate } : {}),
       }];
 
   const providersById = new Map(providerList.map((p) => [p.id, p]));
@@ -445,6 +447,8 @@ export function createHosted({ options, log, page, record, say, changed, disconn
           autoModes: p.autoModes,
           allowAutoMode: p.allowAutoMode,
           env: p.env,
+          isolate: p.isolate,
+          isolationRoot,
           counters,
           session: {
             load: () => wanted,

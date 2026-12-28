@@ -103,6 +103,8 @@ import { FsError, createWorkspaceFs } from './workspaceFs.js';
  * @property {number} [cancelGraceMs]  An agent that has not ended its turn this long after a cancel is shut down (default 10 s).
  * @property {number} [killGraceMs]  Between asking the process to end and killing it (default 2 s).
  * @property {string[]} [stripEnv]  Variables the agent must not inherit. `LOBBY_*` never are.
+ * @property {import('./isolation.js').IsolationKind} [isolate]  Isolate the agent from user config/env (`opencode`).
+ * @property {string} [isolationRoot]  Bridge-owned directory for the isolated HOME/config/XDG data.
  * @property {Record<string, string>} [env]  Variables to add.
  */
 
@@ -817,6 +819,7 @@ export function createAcpHost(opts) {
             cwd,
             env: opts.env,
             stripEnv: opts.stripEnv,
+            ...(opts.isolate ? { isolate: opts.isolate, isolationRoot: opts.isolationRoot } : {}),
             installHint,
             killGraceMs,
             name,

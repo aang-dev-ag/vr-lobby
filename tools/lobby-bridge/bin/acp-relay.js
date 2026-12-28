@@ -85,7 +85,9 @@ async function main() {
     throw new Error('No agents configured. Pass --config <file> with "agents" or repeat --agent <id=command>.');
   }
 
-  const relay = await startAcpRelay({ host, port, key, workspaceDir, agents, log });
+  const relay = await startAcpRelay({
+    host, port, key, workspaceDir, isolationRoot: join(defaultConfigDir(), 'opencode-isolated'), agents, log,
+  });
   log(`ACP relay listening on ws://${host}:${relay.port}/acp (agents: ${agents.map((a) => a.id).join(', ')})`);
 
   let stopping = false;

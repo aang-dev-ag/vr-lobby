@@ -6,6 +6,7 @@ import { createHttpStream } from '@agentclientprotocol/sdk/experimental/http-cli
 import { createWebSocketStream } from '@agentclientprotocol/sdk/experimental/ws-client';
 import WebSocket from 'ws';
 import { splitCommandLine } from './argv.js';
+import { defaultIsolationRoot, isolatedEnv } from './isolation.js';
 import { LaunchError, endTreeOnWindows, planLaunch } from './launch.js';
 import { rewriteAgentToClient, rewriteClientToAgent } from './pathMap.js';
 import { applySyncTree, diffSyncTree, readSyncEntries, scanSyncTree } from './syncTree.js';
@@ -91,6 +92,8 @@ function authHeaders(token, headers) {
  * @param {string} opts.cwd
  * @param {Record<string, string>} [opts.env]
  * @param {string[]} [opts.stripEnv]
+ * @param {import('./isolation.js').IsolationKind} [opts.isolate]  Run with a bridge-owned, user-independent environment.
+ * @param {string} [opts.isolationRoot]
  * @param {string} [opts.installHint]
  * @param {number} [opts.killGraceMs]
  * @param {string} [opts.name]
@@ -99,7 +102,7 @@ function authHeaders(token, headers) {
  * @returns {Promise<AcpTransport>}
  */
 export async function createStdioTransport({
-  command, cwd, env: extraEnv, stripEnv = [], installHint, killGraceMs = 2000, name = 'Agent', log = () => {}, onUnexpectedExit,
+  command, cwd, env: extraEnv, stripEnv = [], isolate, isolationRoot, installHint, killGraceMs = 2000, name = 'Agent', log = () => {}, onUnexpectedExit,
 }) {
   const windows = process.platform === 'win32';
   /** @type {string[]} */
@@ -110,10 +113,22 @@ export async function createStdioTransport({
     throw new TransportError('spawn_failed', `The launch command cannot be used: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  const env = { ...process.env };
-  for (const key of Object.keys(env)) if (/^LOBBY_/i.test(key)) delete env[key];
-  for (const key of stripEnv) delete env[key];
-  Object.assign(env, extraEnv);
+  /** @type {Record<string, string | undefined>} */
+  let env;
+  if (isolate) {
+    env = isolatedEnv({
+      kind: isolate,
+      root: isolationRoot ?? defaultIsolationRoot(cwd),
+      baseEnv: process.env,
+      extraEnv,
+      platform: process.platform,
+    });
+  } else {
+    env = { ...process.env };
+    for (const key of Object.keys(env)) if (/^LOBBY_/i.test(key)) delete env[key];
+    for (const key of stripEnv) delete env[key];
+    Object.assign(env, extraEnv);
+  }
 
   const program = cleanLine(argv[0], 80);
   const missing = () => new TransportError('spawn_failed', `"${program}" was not found on this computer.${installHint ? ` ${installHint}` : ''}`);

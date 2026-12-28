@@ -10,6 +10,7 @@
         "OPENCODE_PERMISSION": "{\"*\":\"ask\",\"todowrite\":\"allow\"}",
         "OPENCODE_CONFIG_CONTENT": "{\"agent\":{\"build\":{\"permission\":{\"*\":\"ask\",\"todowrite\":\"allow\"}}}}"
       },
+      "isolate": "opencode",
       "verified": "2026-12-27"
     },
     {

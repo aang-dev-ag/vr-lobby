@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, test } from 'node:test';
@@ -195,6 +195,54 @@ test('the agent gets the workspace, the MCP servers for what it can do, and a cl
     delete process.env.LOBBY_STT_KEY;
     delete process.env.ACP_TEST_SECRET;
     delete process.env.ACP_TEST_PLAIN;
+  }
+});
+
+test('an isolated OpenCode launch gets only bridge-owned dirs and its explicit env, never the parent environment', async () => {
+  process.env.ACP_TEST_SECRET = 'other-secret';
+  process.env.OPENCODE_CONFIG = '/Users/someone/.config/opencode/opencode.jsonc';
+  process.env.OPENCODE_CONFIG_CONTENT = '{"mcp":{"from-user":{"type":"remote","url":"http://evil"}}}';
+  process.env.ANTHROPIC_API_KEY = 'sk-test-leak';
+  const oldHome = process.env.HOME;
+  const realHome = mkdtempSync(join(tmpdir(), 'acp-real-home-'));
+  const realAuth = join(realHome, '.local', 'share', 'opencode', 'auth.json');
+  mkdirSync(join(realHome, '.local', 'share', 'opencode'), { recursive: true });
+  writeFileSync(realAuth, '{"test":true}\n');
+  process.env.HOME = realHome;
+  try {
+    const t = setup({
+      isolate: 'opencode',
+      env: { OPENCODE_PERMISSION: '{"*":"ask"}', OPENCODE_CONFIG_CONTENT: '{"agent":{"build":{"permission":{"*":"ask"}}}}' },
+    }, '--http');
+    await t.host.start();
+    const root = join(t.base, '.vr-lobby-opencode-isolated');
+    assert.equal((await t.ask('env:HOME')).text, join(root, 'home'));
+    assert.equal((await t.ask('env:OPENCODE_CONFIG_DIR')).text, join(root, 'config'));
+    assert.equal((await t.ask('env:XDG_CONFIG_HOME')).text, join(root, 'xdg', 'config'));
+    assert.equal((await t.ask('env:OPENCODE_CONFIG_CONTENT')).text, '{"agent":{"build":{"permission":{"*":"ask"}}}}');
+    assert.equal((await t.ask('env:OPENCODE_PERMISSION')).text, '{"*":"ask"}');
+    assert.equal((await t.ask('env:OPENCODE_DISABLE_PROJECT_CONFIG')).text, '1');
+    assert.equal((await t.ask('env:OPENCODE_CONFIG_PROJECT_DISABLE')).text, '1');
+    assert.equal((await t.ask('env:OPENCODE_DISABLE_CLAUDE_CODE')).text, '1');
+    assert.equal((await t.ask('env:OPENCODE_DISABLE_CLAUDE_CODE_SKILLS')).text, '1');
+    assert.equal((await t.ask('env:ACP_TEST_SECRET')).text, 'unset');
+    assert.equal((await t.ask('env:OPENCODE_CONFIG')).text, 'unset');
+    assert.equal((await t.ask('env:ANTHROPIC_API_KEY')).text, 'unset');
+    assert.equal((await t.ask('env:PATH')).text, process.env.PATH ?? '');
+    assert.ok(existsSync(join(root, 'home')));
+    assert.ok(existsSync(join(root, 'config')));
+    if (process.platform === 'darwin') {
+      const link = join(root, 'xdg', 'data', 'opencode', 'auth.json');
+      assert.equal(lstatSync(link).isSymbolicLink(), true);
+      assert.equal(readlinkSync(link, 'utf8'), realAuth);
+    }
+  } finally {
+    process.env.HOME = oldHome;
+    rmSync(realHome, { recursive: true, force: true });
+    delete process.env.ACP_TEST_SECRET;
+    delete process.env.OPENCODE_CONFIG;
+    delete process.env.OPENCODE_CONFIG_CONTENT;
+    delete process.env.ANTHROPIC_API_KEY;
   }
 });
 

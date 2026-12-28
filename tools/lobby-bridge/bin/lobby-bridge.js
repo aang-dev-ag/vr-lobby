@@ -176,6 +176,7 @@ async function main() {
     if (isAutoMode(mode, hosted?.autoModes)) throw new Error(`--acp-mode is for a mode in which the agent asks you; in "${cleanLine(mode, 40)}" it decides for itself. If you want that, use --acp-allow-auto-mode.`);
   }
   const workspaceDir = resolve(values['acp-workspace'] ?? fileConfig.workspace ?? join(configDir, 'agent'));
+  const isolationRoot = join(configDir, 'opencode-isolated');
   const sttCmd = values['stt-cmd'] ?? fileConfig.stt?.cmd;
   const sttUrl = values['stt-url'] ?? fileConfig.stt?.url;
   const sttModule = values['stt-module'] ?? fileConfig.stt?.module;
@@ -253,10 +254,11 @@ async function main() {
         autoModes: hosted.autoModes,
         allowAutoMode: values['acp-allow-auto-mode'],
         env: values['acp-allow-auto-mode'] ? undefined : hosted.askEnv,
+        isolate: hosted.isolate,
       });
       defaultProvider = cliId;
     }
-    acp = { workspaceDir, providers, defaultProvider, mcp: fileConfig.mcp };
+    acp = { workspaceDir, providers, defaultProvider, mcp: fileConfig.mcp, isolationRoot };
   } else if (hosted) {
     acp = {
       command: hosted.command,
@@ -272,6 +274,8 @@ async function main() {
       allowAutoMode: values['acp-allow-auto-mode'],
       // Some agents have to be told to ask in that mode.
       env: values['acp-allow-auto-mode'] ? undefined : hosted.askEnv,
+      isolate: hosted.isolate,
+      isolationRoot,
     };
   }
   const bridge = await startBridge({ port, origins: pages.map((p) => p.origin), token, log, transcriber, acp }).catch((err) => {
