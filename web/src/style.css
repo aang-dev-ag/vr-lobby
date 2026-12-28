@@ -453,11 +453,24 @@ button.danger {
 
 .ai-hosted-head,
 .ai-hosted-change,
-.ai-ask-options {
+.ai-ask-options,
+.ai-hosted-selectors {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.ai-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted, #94a3b8);
+}
+
+.ai-selector select {
+  max-width: 240px;
 }
 
 .ai-hosted-head .status,

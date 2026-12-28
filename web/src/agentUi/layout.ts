@@ -10,6 +10,7 @@ import {
   type PanelDoc,
   type PanelNode,
   type PanelState,
+  type ProvidersState,
   type Scalar,
   type Tone,
 } from './types.ts';
@@ -66,7 +67,27 @@ export type DrawCmd =
   | { op: 'slider'; x: number; y: number; w: number; h: number; frac: number; clip: boolean }
   | { op: 'dot'; x: number; y: number; r: number; color: Color; clip: boolean };
 
-export type HostTarget = 'stop' | 'restart' | 'keep' | 'undo' | 'close' | 'auto-approve' | `confirm:${'on' | 'on-waiting' | 'cancel'}` | 'permission:cancel' | `permission:${string}` | 'sessions' | 'sessions:close' | 'session:new' | `session:${string}`;
+export type PickerKind = 'provider' | 'model' | 'effort';
+
+export type HostTarget =
+  | 'stop'
+  | 'restart'
+  | 'keep'
+  | 'undo'
+  | 'close'
+  | 'auto-approve'
+  | `confirm:${'on' | 'on-waiting' | 'cancel'}`
+  | 'permission:cancel'
+  | `permission:${string}`
+  | 'sessions'
+  | 'sessions:close'
+  | 'session:new'
+  | `session:${string}`
+  | `pick:${PickerKind}`
+  | 'picker:prev'
+  | 'picker:next'
+  | 'picker:close'
+  | `select:${PickerKind}:${string}`;
 
 export type NodeTarget =
   | { widget: string; node: string; control: 'button' }
@@ -99,6 +120,10 @@ export interface LayoutInput {
   status?: { text: string; dim: boolean; tail: boolean };
   /** The player pressed Restart and the bridge has not answered yet. */
   restarting?: boolean;
+  /** Configured ACP providers for the host config strip and picker overlay. */
+  providers?: ProvidersState;
+  /** Currently open host-owned selector overlay (never overrides a permission/auto-approve modal). */
+  picker?: { kind: PickerKind; page: number } | null;
   scrollY: number;
   /** Leaves the close button out, where the surroundings have one of their own. */
   noClose?: boolean;
@@ -132,6 +157,9 @@ export const MIN_HIT = 64;
 /** The smallest running text. */
 export const MIN_TEXT = 28;
 export const HEADER_H = 140;
+/** Optional host-owned selector bar below the header when providers/model/effort are exposed. */
+export const CONFIG_BAR_H = 78;
+export const PICKER_ROWS = 6;
 /** At most this much of the content shows; the rest scrolls. */
 export const MAX_VIEWPORT_H = 1100;
 const MIN_VIEWPORT_H = 160;
@@ -778,12 +806,89 @@ function hostButton(
   textCmd(p, fitText(label, BUTTON, rect.w - 24, p.measure), BUTTON, 'ink', rect.x + rect.w / 2, rect.y + rect.h / 2, 'center', false);
 }
 
+interface PickerItem {
+  value: string;
+  label: string;
+  selected: boolean;
+}
+
+function selectorPills(providers: ProvidersState | undefined, agent: HostedAgent | null): Array<{ kind: PickerKind; label: string; enabled: boolean }> {
+  const pills: Array<{ kind: PickerKind; label: string; enabled: boolean }> = [];
+  const list = providers?.providers ?? [];
+  if (list.length > 1) {
+    const active = list.find((p) => p.id === providers?.active)?.name ?? agent?.name ?? 'select';
+    pills.push({ kind: 'provider', label: `ACP: ${active}`, enabled: true });
+  }
+  const idle = agent?.status === 'idle';
+  if (agent?.model && agent.model.options.length > 0) {
+    const cur = agent.model.options.find((o) => o.value === agent.model!.current)?.name ?? agent.model.current;
+    pills.push({ kind: 'model', label: `Model: ${cur}`, enabled: idle });
+  }
+  if (agent?.effort && agent.effort.options.length > 0) {
+    const cur = agent.effort.options.find((o) => o.value === agent.effort!.current)?.name ?? agent.effort.current;
+    pills.push({ kind: 'effort', label: `Effort: ${cur}`, enabled: idle });
+  }
+  return pills;
+}
+
+function pickerItems(kind: PickerKind, providers: ProvidersState | undefined, agent: HostedAgent | null): PickerItem[] {
+  if (kind === 'provider') {
+    return (providers?.providers ?? []).map((p) => ({
+      value: p.id,
+      label: p.name,
+      selected: p.id === providers?.active,
+    }));
+  }
+  const sel = kind === 'model' ? agent?.model : agent?.effort;
+  if (!sel) return [];
+  return sel.options.map((o) => ({
+    value: o.value,
+    label: o.name,
+    selected: o.value === sel.current,
+  }));
+}
+
+interface PickerPlan {
+  kind: PickerKind;
+  heading: string;
+  items: PickerItem[];
+  page: number;
+  pages: number;
+  height: number;
+}
+
+function planPicker(picker: { kind: PickerKind; page: number } | null | undefined, providers: ProvidersState | undefined, agent: HostedAgent | null): PickerPlan | null {
+  if (!picker) return null;
+  const items = pickerItems(picker.kind, providers, agent);
+  if (items.length === 0) return null;
+  const pages = Math.max(1, Math.ceil(items.length / PICKER_ROWS));
+  const page = Math.min(pages - 1, Math.max(0, picker.page));
+  const shown = Math.min(PICKER_ROWS, items.length - page * PICKER_ROWS);
+  const rows = Math.max(1, shown);
+  const height =
+    2 * MODAL_MARGIN +
+    2 * MODAL_PAD +
+    LABEL.line +
+    12 +
+    rows * BUTTON_H +
+    (rows - 1) * MODAL_GAP +
+    16 +
+    BUTTON_H;
+  const heading = picker.kind === 'provider' ? 'SELECT ACP PROVIDER' : picker.kind === 'model' ? 'SELECT MODEL' : 'SELECT EFFORT';
+  return { kind: picker.kind, heading, items, page, pages, height };
+}
+
 /** The whole panel: frame and content. Deterministic; the same input gives the same lists. */
 export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
   const { panel, agent, change } = input;
   const W = PANEL_WIDTH;
+  const pills = selectorPills(input.providers, agent);
+  const headerH = pills.length > 0 ? HEADER_H + CONFIG_BAR_H : HEADER_H;
+  const permissionModal = planModal(agent, measure);
   // A question goes before the list: it waits for an answer.
-  const modal = planModal(agent, measure) ?? (input.sessions?.open ? planSessions(agent, input.sessions, measure) : null);
+  const modal = permissionModal ?? (input.sessions?.open ? planSessions(agent, input.sessions, measure) : null);
+  const pickerModal = modal ? null : planPicker(input.picker, input.providers, agent);
+  const overlay = modal !== null || pickerModal !== null;
   const p: Pass = {
     measure,
     state: input.state,
@@ -848,10 +953,11 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
 
   let viewportH = Math.max(MIN_VIEWPORT_H, Math.min(contentHeight, MAX_VIEWPORT_H));
   if (modal) viewportH = Math.max(viewportH, modal.height - changeH - footerH);
+  else if (pickerModal) viewportH = Math.max(viewportH, pickerModal.height - changeH - footerH);
   const maxScrollY = Math.max(0, contentHeight - viewportH);
   const scrollY = Math.min(maxScrollY, Math.max(0, Number.isFinite(input.scrollY) ? input.scrollY : 0));
-  const content: Rect = { x: contentX, y: HEADER_H, w: contentW, h: viewportH };
-  const height = HEADER_H + viewportH + changeH + footerH + BOTTOM_H;
+  const content: Rect = { x: contentX, y: headerH, w: contentW, h: viewportH };
+  const height = headerH + viewportH + changeH + footerH + BOTTOM_H;
   p.top = content.y;
   p.bottom = content.y + content.h;
 
@@ -953,6 +1059,25 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
     textCmd(p, fitText(panel.title, SMALL, lineW, measure), SMALL, 'muted', PAD, 108, 'left', false);
   }
   p.commands.push({ op: 'rect', x: PAD, y: HEADER_H - 3, w: W - 2 * PAD, h: 2, r: 0, fill: 'line', stroke: 'none', clip: false, hit: -1 });
+  if (pills.length > 0) {
+    const gap = 12;
+    const pillW = (W - 2 * PAD - gap * (pills.length - 1)) / pills.length;
+    const py = HEADER_H + (CONFIG_BAR_H - MIN_HIT) / 2;
+    for (let i = 0; i < pills.length; i++) {
+      const pill = pills[i];
+      const active = pickerModal?.kind === pill.kind;
+      const rect = { x: PAD + i * (pillW + gap), y: py, w: pillW, h: MIN_HIT };
+      hostButton(
+        p,
+        `pick:${pill.kind}`,
+        pill.label,
+        active ? 'primary' : pill.enabled ? 'button' : 'card',
+        rect,
+        !modal && pill.enabled,
+      );
+    }
+    p.commands.push({ op: 'rect', x: PAD, y: headerH - 3, w: W - 2 * PAD, h: 2, r: 0, fill: 'line', stroke: 'none', clip: false, hit: -1 });
+  }
 
   // Keep or undo what the agent changed in its last turn.
   let y = content.y + viewportH;
@@ -962,9 +1087,9 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
     const keepX = W - PAD - 150;
     const undoX = keepX - 12 - 150;
     textCmd(p, fitText(change.label, BODY, undoX - PAD - 24, measure), BODY, 'ink', PAD, y + CHANGE_H / 2 + 1, 'left', false);
-    // Under the permission question they show, but are not to be pressed until it is answered.
-    hostButton(p, 'undo', 'Undo', 'button', { x: undoX, y: by, w: 150, h: HOST_BUTTON_H }, !modal);
-    hostButton(p, 'keep', 'Keep', 'primary', { x: keepX, y: by, w: 150, h: HOST_BUTTON_H }, !modal);
+    // Under the permission/picker question they show, but are not to be pressed until it is answered.
+    hostButton(p, 'undo', 'Undo', 'button', { x: undoX, y: by, w: 150, h: HOST_BUTTON_H }, !overlay);
+    hostButton(p, 'keep', 'Keep', 'primary', { x: keepX, y: by, w: 150, h: HOST_BUTTON_H }, !overlay);
     y += CHANGE_H;
   }
   if (footer.length > 0) {
@@ -976,7 +1101,7 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
 
   // The question lies over everything below the header.
   if (modal) {
-    const area: Rect = { x: 16, y: HEADER_H, w: W - 32, h: height - HEADER_H - BOTTOM_H };
+    const area: Rect = { x: 16, y: headerH, w: W - 32, h: height - headerH - BOTTOM_H };
     p.commands.push({ op: 'rect', ...area, r: 0, fill: 'scrim', stroke: 'none', clip: false, hit: -1 });
     const box: Rect = { x: area.x + MODAL_MARGIN, y: area.y + MODAL_MARGIN, w: area.w - 2 * MODAL_MARGIN, h: modal.height - 2 * MODAL_MARGIN };
     p.commands.push({ op: 'rect', ...box, r: 24, fill: 'modal', stroke: 'warn', clip: false, hit: -1 });
@@ -1009,9 +1134,44 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
         h: BUTTON_H,
       }, cell.enabled !== false, cell.key);
     }
+  } else if (pickerModal) {
+    const area: Rect = { x: 16, y: headerH, w: W - 32, h: height - headerH - BOTTOM_H };
+    p.commands.push({ op: 'rect', ...area, r: 0, fill: 'scrim', stroke: 'none', clip: false, hit: -1 });
+    const box: Rect = { x: area.x + MODAL_MARGIN, y: area.y + MODAL_MARGIN, w: area.w - 2 * MODAL_MARGIN, h: pickerModal.height - 2 * MODAL_MARGIN };
+    p.commands.push({ op: 'rect', ...box, r: 24, fill: 'modal', stroke: 'accent', clip: false, hit: -1 });
+    const x = box.x + MODAL_PAD;
+    const innerW = box.w - 2 * MODAL_PAD;
+    let my = box.y + MODAL_PAD;
+    textCmd(p, pickerModal.heading, LABEL, 'accent', x, my + LABEL.line / 2, 'left', false);
+    if (pickerModal.pages > 1) {
+      textCmd(p, `${pickerModal.page + 1} / ${pickerModal.pages}`, LABEL, 'muted', x + innerW, my + LABEL.line / 2, 'right', false);
+    }
+    my += LABEL.line + 12;
+    const slice = pickerModal.items.slice(pickerModal.page * PICKER_ROWS, (pickerModal.page + 1) * PICKER_ROWS);
+    for (const item of slice) {
+      hostButton(
+        p,
+        `select:${pickerModal.kind}:${item.value}`,
+        item.selected ? `✓ ${item.label}` : item.label,
+        item.selected ? 'primary' : 'button',
+        { x, y: my, w: innerW, h: BUTTON_H },
+        true,
+        `host:select:${pickerModal.kind}:${item.value}`,
+      );
+      my += BUTTON_H + MODAL_GAP;
+    }
+    my += 4;
+    const btnW = pickerModal.pages > 1 ? (innerW - 2 * MODAL_GAP) / 3 : innerW;
+    if (pickerModal.pages > 1) {
+      hostButton(p, 'picker:prev', '◀ Prev', 'button', { x, y: my, w: btnW, h: BUTTON_H }, pickerModal.page > 0);
+      hostButton(p, 'picker:close', 'Close', 'card', { x: x + btnW + MODAL_GAP, y: my, w: btnW, h: BUTTON_H }, true);
+      hostButton(p, 'picker:next', 'Next ▶', 'button', { x: x + 2 * (btnW + MODAL_GAP), y: my, w: btnW, h: BUTTON_H }, pickerModal.page < pickerModal.pages - 1);
+    } else {
+      hostButton(p, 'picker:close', 'Close', 'card', { x, y: my, w: btnW, h: BUTTON_H }, true);
+    }
   }
 
-  return { width: W, height, content, contentHeight, scrollY, maxScrollY, modal: modal !== null, statusWhole, commands: p.commands, hits: p.hits };
+  return { width: W, height, content, contentHeight, scrollY, maxScrollY, modal: overlay, statusWhole, commands: p.commands, hits: p.hits };
 }
 
 function inside(r: Rect, x: number, y: number): boolean {
@@ -1028,7 +1188,7 @@ export function hitTest(layout: PanelLayout, x: number, y: number): number {
   for (let i = 0; i < hits.length; i++) {
     const hit = hits[i];
     if (hit.kind !== 'host' || !inside(hit.rect, x, y)) continue;
-    if (!layout.modal || /^(permission:|confirm:|session:|sessions$|sessions:close$|auto-approve$)/.test(hit.target)) return i;
+    if (!layout.modal || /^(permission:|confirm:|session:|sessions$|sessions:close$|auto-approve$|picker:|select:|pick:)/.test(hit.target)) return i;
   }
   if (layout.modal || !inside(layout.content, x, y)) return -1;
   for (let i = 0; i < hits.length; i++) {

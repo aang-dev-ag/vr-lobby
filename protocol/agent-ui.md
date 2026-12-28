@@ -141,6 +141,7 @@ Bridge → page:
 
 | Frame | Meaning |
 |---|---|
+| `{ "event": "providers", "active": "id" \| null, "providers": [{ "id": "…", "name": "…", "transport": "stdio" \| "relay" \| "ws" \| "http" }] }` | Only when providers are configured via `config.json`. Sent before `agent` on connect and whenever the active provider changes. |
 | `{ "event": "agent", "agent": HostedAgent }` | After connecting and at every change. |
 | `{ "event": "agent_reply", "turn": n, "text": "…", "done": false }` | A piece of the agent's answer in turn `n`, to append. With `"thought": true` it is thinking aloud: show dimly, do not keep. |
 | `{ "event": "agent_reply", "turn": n, "text": "…", "done": true, "stop": "end_turn" }` | The turn is over. `text` is the whole answer (≤ 8 000 characters), replacing the pieces. `stop`: ACP's stop reason, or `error`. |
@@ -151,12 +152,16 @@ Bridge → page:
 
 ```text
 HostedAgent = { name: string, status: 'starting' | 'idle' | 'working' | 'waiting-permission' | 'error' | 'stopped',
+                provider_id?: string,         // id from `providers`, when configured via config.json
                 activity?: string,            // one line: what it is doing (a tool's title), ≤ 120 characters
                 error?: { code: string, message: string },
                 permission?: Permission,      // present while status is 'waiting-permission'
                 mode?: string,                // the agent's own permission mode, as it calls it, ≤ 40 characters
+                model?: ConfigSelector,       // selectable ACP models, when exposed by the agent
+                effort?: ConfigSelector,      // selectable ACP effort/thought levels, when exposed by the agent
                 auto_approve?: true,          // only while the player's switch is on
                 confirm?: { id: string, kind: 'auto_approve' } }   // the player is to confirm that it goes on
+ConfigSelector = { current: string, options: Array<{ value: string, name: string }> }
 Permission  = { id: string, title: string, kind: string, detail: string[],   // ≤ 8 lines of ≤ 200 characters
                 options: Array<{ id: string, name: string, kind: 'allow_once' | 'allow_always' | 'reject_once' | 'reject_always' }> }
 Change      = { label: string,                // "Added the timer widget"
@@ -184,6 +189,8 @@ Page → bridge:
 | `{ "event": "change_action", "action": "keep" \| "undo" }` | |
 | `{ "event": "agent_auto_approve", "on": true \| false, "id": "…", "permission_id": "…" }` | The player's auto-approve switch, see below. `id` and `permission_id` only to confirm. Always answered with `agent`. |
 | `{ "event": "agent_restart" }` | Start the agent again. Honoured only while its status is `error` or `stopped`. Every one is answered with at least one `agent` frame, also when it is refused or fails at once with the status it had. |
+| `{ "event": "provider_select", "id": "…" }` | Switch the active configured ACP provider. Shares `ui/` and `state.json`, keeps separate `.session.<id>.json` and chat history (sends `chat_history` for the new provider, then `providers` and `agent`). |
+| `{ "event": "agent_config", "kind": "model" \| "effort", "value": "…" }` | Change the active session's ACP model or effort/thought level while idle. Answered with an updated `agent` frame. |
 
 While an agent is hosted it is in the `agents` list with id `acp`; a `request` or `speech` without `to`, or to
 `acp`, becomes a turn of it rather than waiting for `lobby_next_request`. Its answers are chat messages from that

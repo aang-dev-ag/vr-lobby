@@ -93,7 +93,9 @@
  *   Without `panel` the state alone changed.
  * @typedef {{ event: 'sessions', sessions: import('./acp/host.js').SessionInfo[], current: string | null, can: boolean }} SessionsEvent
  *   The agent's conversations in its workspace, after the three above and whenever they may have changed.
- * @typedef {AgentEvent | AgentReplyEvent | AgentChangeEvent | UiEvent | SessionsEvent} HostedEvent
+ * @typedef {{ id: string, name: string, transport: 'stdio' | 'relay' | 'ws' | 'http' }} ProviderInfo
+ * @typedef {{ event: 'providers', active: string | null, providers: ProviderInfo[] }} ProvidersEvent
+ * @typedef {AgentEvent | AgentReplyEvent | AgentChangeEvent | UiEvent | SessionsEvent | ProvidersEvent} HostedEvent
  *
  * Page → bridge:
  * @typedef {{ code: string, message: string }} OpError
@@ -120,6 +122,8 @@
  * @typedef {{ event: 'session_open', session?: string }} SessionOpenEvent
  *   The conversation of the hosted agent to go on with: the `id` of one in the last `sessions`, or without `session` a new one. The
  *   agent is started again for it, which ends a running turn. Always answered with `sessions`.
+ * @typedef {{ event: 'provider_select', id: string }} ProviderSelectEvent
+ * @typedef {{ event: 'agent_config', kind: 'model' | 'effort', value: string }} AgentConfigEvent
  *
  * Bridge → page, for the hosted agent: `{ event: 'sessions', sessions: [{ id, title, changed_ms }], current: id | null, can: boolean }`.
  * Its conversations in the workspace, newest first, at most 9, and the one that is open (null: a new one that has nothing in it yet).
@@ -312,4 +316,19 @@ export function readSessionOpen(raw) {
 /** @param {unknown} raw  A `change_action` event. @returns {'keep' | 'undo' | null} */
 export function readChangeAction(raw) {
   return isObject(raw) && (raw.action === 'keep' || raw.action === 'undo') ? raw.action : null;
+}
+
+const PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+/** @param {unknown} raw  A `provider_select` event. @returns {string | null} */
+export function readProviderSelect(raw) {
+  return isObject(raw) && typeof raw.id === 'string' && PROVIDER_ID_RE.test(raw.id) ? raw.id : null;
+}
+
+/** @param {unknown} raw  An `agent_config` event. @returns {{ kind: 'model' | 'effort', value: string } | null} */
+export function readAgentConfig(raw) {
+  if (!isObject(raw)) return null;
+  if (raw.kind !== 'model' && raw.kind !== 'effort') return null;
+  if (typeof raw.value !== 'string' || !raw.value || raw.value.length > 160) return null;
+  return { kind: raw.kind, value: raw.value };
 }

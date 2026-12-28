@@ -1,13 +1,12 @@
-import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { Readable, Writable } from 'node:stream';
-import { RequestError, client, methods, ndJsonStream } from '@agentclientprotocol/sdk';
+import { RequestError, client, methods } from '@agentclientprotocol/sdk';
 import { splitCommandLine } from './argv.js';
-import { LaunchError, endTreeOnWindows, planLaunch } from './launch.js';
 import { MAX_MODE_CHARS, SessionModes, askingMode, classifyMode, currentMode, modeIds, modeLabel, modeProblem } from './modes.js';
 import { nameOfAgent, nameOfCommand } from './naming.js';
+import { SessionOptions } from './options.js';
 import { decidePermission } from './permissions.js';
 import { cleanLine, cleanText, clip } from './text.js';
+import { TransportError, createStdioTransport } from './transport.js';
 import { FsError, createWorkspaceFs } from './workspaceFs.js';
 
 /**
@@ -37,6 +36,9 @@ import { FsError, createWorkspaceFs } from './workspaceFs.js';
  * @property {HostError} [error]  With status `error`: why it stopped. With `idle`: why the last turn failed.
  * @property {Permission} [permission]  While status is `waiting-permission`.
  * @property {string} [mode]  The agent's own permission mode, as it calls it, at most 40 characters. Absent when it has none.
+ * @property {string} [provider_id]  Id of the configured provider, when hosted via `providers`.
+ * @property {import('./options.js').ConfigView} [model]  Selectable ACP model options, when the agent exposes them.
+ * @property {import('./options.js').ConfigView} [effort]  Selectable ACP effort/thought level options, when the agent exposes them.
  * @property {true} [auto_approve]  The player has switched auto-approve on: what the agent asks is allowed without asking them.
  * @property {{ id: string, kind: 'auto_approve' }} [confirm]  The player is to confirm that auto-approve goes on.
  *
@@ -53,7 +55,13 @@ import { FsError, createWorkspaceFs } from './workspaceFs.js';
  * @typedef {{ ok: true, turn: number } | { ok: false, code: 'busy' | 'not_ready' | 'invalid', message: string }} PromptResult
  *
  * @typedef {object} AcpHostOptions
- * @property {string} command  The launch command line. Split here and started without a shell.
+ * @property {string} [command]  The launch command line (for default `stdio` transport). Split here and started without a shell.
+ * @property {(hooks: { onUnexpectedExit: () => void }) => Promise<import('./transport.js').AcpTransport>} [transport]
+ *   Custom transport factory (for `relay`, `ws`, `http`). When omitted, uses `createStdioTransport` with `command`.
+ * @property {string} [providerId]  Optional configured provider id exposed on `HostedAgent.provider_id`.
+ * @property {string} [defaultModel]  Optional ACP model id to apply after opening a session.
+ * @property {string} [defaultEffort]  Optional ACP effort/thought level id to apply after opening a session.
+ * @property {string[]} [modelFilter]  Optional curated model ids to show (and order) on `HostedAgent.model`.
  * @property {string} [name]  What the player calls it. Without it, how the agent introduces itself.
  * @property {string} [knownAs]  Without `name`: what it is called until it has introduced itself (default: after the command).
  * @property {{ turn: number, question: number, confirm?: number }} [counters]  Counted up here. Give the same object to the host that takes
@@ -105,7 +113,6 @@ const MAX_PROMPT_CHARS = 32_000;
 export const MAX_SESSIONS_LISTED = 9;
 const LIST_TIMEOUT_MS = 10_000;
 /** @typedef {{ id: string, title: string, changed_ms: number }} SessionInfo  One of the agent's sessions; `changed_ms` is 0 when it did not say. */
-const STDERR_BYTES = 8 * 1024;
 /** JSON-RPC: ACP's "authentication required". */
 const AUTH_REQUIRED = -32000;
 const REQUEST_CANCELLED = -32800;
@@ -126,9 +133,6 @@ export class AcpHostError extends Error {
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** @param {unknown} err @returns {string} */
-const errorCode = (err) => (isObject(err) && typeof err.code === 'string' ? err.code : '');
 
 /**
  * What an agent's failure is to the player. A provider's answer can be pages of JSON: one bounded
@@ -161,23 +165,25 @@ function fsRequestError(err) {
  */
 export function createAcpHost(opts) {
   const {
-    command, cwd, uiDir, readOnlyPaths, autoAllowEdits = true, ownTools, logPermissions = false, firstPrompt, installHint, log = () => {},
+    command = '', cwd, uiDir, readOnlyPaths, autoAllowEdits = true, ownTools, logPermissions = false, firstPrompt, installHint, log = () => {},
     idleTimeoutMs = 5 * 60_000, permissionTimeoutMs = 5 * 60_000, noPageTimeoutMs = 30_000, startTimeoutMs = 120_000,
     cancelGraceMs = 10_000, killGraceMs = 2000, loadTimeoutMs = 30_000, counters = { turn: 0, question: 0 },
     allowAutoMode = false, modeTimeoutMs = 10_000, autoApproveNoPageMs = 30_000, confirmTimeoutMs = 60_000,
+    providerId, defaultModel, defaultEffort, modelFilter,
   } = opts;
   /** @type {import('./modes.js').ModeRules} */
   const modeRules = { mode: opts.mode, askMode: opts.askMode, autoModes: opts.autoModes };
-  const windows = process.platform === 'win32';
 
   /** @type {string[] | null} */
   let argv = null;
   /** @type {string | undefined} */
   let argvError;
-  try {
-    argv = splitCommandLine(command);
-  } catch (err) {
-    argvError = err instanceof Error ? err.message : String(err);
+  if (!opts.transport) {
+    try {
+      argv = splitCommandLine(command);
+    } catch (err) {
+      argvError = err instanceof Error ? err.message : String(err);
+    }
   }
   const givenName = cleanLine(opts.name ?? '', 60);
   let name = givenName || cleanLine(opts.knownAs ?? '', 60) || nameOfCommand(argv);
@@ -209,13 +215,19 @@ export function createAcpHost(opts) {
   const view = () => {
     const head = questions[0];
     const error = failure ?? (status === 'idle' ? turnError : undefined);
+    const active = Boolean(sessionId && !failure && !closing);
+    const model = active ? options.view('model', modelFilter) : undefined;
+    const effort = active ? options.view('effort') : undefined;
     return {
       name,
       status,
+      ...(providerId ? { provider_id: providerId } : {}),
       ...(activity && (status === 'working' || status === 'waiting-permission') ? { activity } : {}),
       ...(error ? { error: { ...error } } : {}),
       ...(status === 'waiting-permission' && head ? { permission: structuredClone(head.permission) } : {}),
-      ...(sessionId && !failure && !closing && modes.selectors[0] ? { mode: clip(modeLabel(modes.selectors[0]), MAX_MODE_CHARS) } : {}),
+      ...(active && modes.selectors[0] ? { mode: clip(modeLabel(modes.selectors[0]), MAX_MODE_CHARS) } : {}),
+      ...(model ? { model } : {}),
+      ...(effort ? { effort } : {}),
       ...(autoApprove ? { auto_approve: /** @type {const} */ (true) } : {}),
       ...(confirm ? { confirm: { id: confirm.id, kind: /** @type {const} */ ('auto_approve') } } : {}),
     };
@@ -228,16 +240,13 @@ export function createAcpHost(opts) {
     tell(opts.onStatus, now);
   };
 
-  // --- The process.
+  // --- The transport (child process or remote endpoint).
 
-  /** @type {import('node:child_process').ChildProcessWithoutNullStreams | null} */
-  let child = null;
-  /** Resolves when the process is gone. @type {Promise<void>} */
+  /** @type {import('./transport.js').AcpTransport | null} */
+  let transport = null;
+  /** Resolves when the underlying process or socket is gone. @type {Promise<void>} */
   let exited = Promise.resolve();
   let hasExited = true;
-  /** @type {string | undefined} */
-  let exitNote;
-  let stderrTail = Buffer.alloc(0);
   let started = false;
   let closing = false;
   /** @type {Promise<void> | null} */
@@ -256,70 +265,15 @@ export function createAcpHost(opts) {
   /** The agent can say which sessions it has (`sessionCapabilities.list`). */
   let canList = false;
 
-  const stderrLine = () => {
-    const lines = stderrTail.toString('utf8').split('\n').map((l) => cleanLine(l, 200)).filter(Boolean);
-    // The last few lines: a stack trace ends with the least telling one.
-    return clip(lines.slice(-3).join(' | '), 240);
-  };
-
-  /** Ends the process and everything it started. @param {NodeJS.Signals} signal @param {boolean} [now]  The bridge is exiting. */
-  const signalChild = (signal, now = false) => {
-    if (!child || child.pid === undefined || !groupLives()) return;
-    if (windows) return endTreeOnWindows(child.pid, () => void (hasExited || child?.kill()), now);
-    try {
-      // It leads its own process group (see spawn), so that an `npx` wrapper takes its agent along. The
-      // group outlives its leader for as long as anything in it runs.
-      process.kill(-child.pid, signal);
-    } catch {
-      try {
-        if (!hasExited) child.kill(signal);
-      } catch {
-        // Gone already.
-      }
-    }
-  };
-  /** The group was seen to be empty. Its number may be another's from then on, so it is not used again. */
-  let groupGone = false;
-  /** Whether the program, or on POSIX anything it started and left behind, still runs. */
-  const groupLives = () => {
-    if (!hasExited) return true;
-    if (groupGone || windows || child?.pid === undefined) return false;
-    try {
-      process.kill(-child.pid, 0);
-      return true;
-    } catch (err) {
-      groupGone = errorCode(err) !== 'EPERM';
-      return !groupGone;
-    }
-  };
-  const lastResort = () => signalChild('SIGKILL', true);
-
-  /** @param {number} ms  At most. */
-  const untilGroupGone = async (ms) => {
-    const deadline = Date.now() + ms;
-    while (groupLives() && Date.now() < deadline) {
-      await Promise.race([hasExited ? undefined : exited, new Promise((resolve) => setTimeout(resolve, 20))].filter(Boolean));
-    }
-  };
-
   /** @type {Promise<void> | null} */
   let ending = null;
-  /** Asks the process and all it started to end, insists after a while, and waits until they are gone. */
+  /** Closes the ACP connection and underlying transport. */
   const endChild = () => {
-    // On Windows what the program started is only found while the program itself runs, so nothing may make it leave before.
-    if (windows && !ending) signalChild('SIGTERM');
     connection?.close();
     ending ??= (async () => {
-      if (!child) return;
-      child.stdin.destroy();
-      if (!windows) signalChild('SIGTERM');
-      await untilGroupGone(killGraceMs);
-      signalChild('SIGKILL');
-      await exited;
-      // Killed is not yet gone; and where nobody collects orphans, their entries stay for good.
-      await untilGroupGone(500);
-      groupGone = true;
-      process.off('exit', lastResort);
+      if (!transport) return;
+      await transport.close();
+      hasExited = true;
     })();
     return ending;
   };
@@ -347,7 +301,10 @@ export function createAcpHost(opts) {
   const files = createWorkspaceFs({
     root: cwd,
     readOnlyPaths,
-    onFileWritten: (path) => tell(opts.onFileWritten, path),
+    onFileWritten: (path) => {
+      tell(opts.onFileWritten, path);
+      void transport?.syncPush?.();
+    },
     // Outside a turn nothing would record the change, so there would be no Undo; after Stop the player wants no more of it.
     mayWrite: () => active !== null && active.sent && !active.done && !active.cancelled && !closing && !failure,
   });
@@ -592,6 +549,7 @@ export function createAcpHost(opts) {
   // --- The agent's permission mode: one that asks, whatever the agent makes of it (see modes.js).
 
   const modes = new SessionModes();
+  const options = new SessionOptions();
   /** `session/new` or `session/load` is under way; its answer is looked at as a whole, in `boot`. */
   let opening = false;
   /** The agent is being put into an asking mode. @type {Promise<void> | null} */
@@ -680,6 +638,7 @@ export function createAcpHost(opts) {
     if (!isObject(params) || params.sessionId !== sessionId || !isObject(params.update)) return;
     // Turn or no turn.
     if (modes.absorb(params.update)) modesChanged();
+    if (options.absorb(params.update) && !opening) publish();
     if (!turn || turn.done || !turn.sent) return;
     alive();
     const update = params.update;
@@ -745,8 +704,9 @@ export function createAcpHost(opts) {
 
   /** @returns {HostError} */
   const exitError = () => {
-    const last = stderrLine();
-    return { code: 'exited', message: clip(`${name} ended unexpectedly (${exitNote ?? 'connection closed'}).${last ? ` Its last words: ${last}` : ''}`, MAX_ERROR_CHARS) };
+    const why = transport?.lastError() || '(connection closed).';
+    const formatted = why.startsWith('(') ? why : `(${why}).`;
+    return { code: 'exited', message: clip(`${name} ended unexpectedly ${formatted}`, MAX_ERROR_CHARS) };
   };
 
   /** The connection closed under us. Which is usually the process ending, reported a moment later. */
@@ -756,69 +716,95 @@ export function createAcpHost(opts) {
     fail(exitError());
   };
 
+  /** @param {'model' | 'effort'} kind @param {string} value @returns {Promise<{ ok: true } | { ok: false, message: string }>} */
+  const applyOption = async (kind, value) => {
+    const sel = options.selector(kind);
+    if (!sel || sel.available.length === 0) return { ok: false, message: `${name} does not expose a ${kind} selector.` };
+    if (!sel.available.some((o) => o.value === value)) return { ok: false, message: `"${cleanLine(value, 60)}" is not an available ${kind}.` };
+    if (sel.current === value) return { ok: true };
+    const conn = connection;
+    const id = sessionId;
+    if (!conn || !id) return { ok: false, message: `${name} is not ready.` };
+    /** @type {NodeJS.Timeout | undefined} */
+    let clock;
+    try {
+      /** @type {Promise<unknown>} */
+      const req = sel.configId === null
+        ? conn.agent.request(/** @type {any} */ ('session/set_model'), { sessionId: id, modelId: value })
+        : conn.agent.request(methods.agent.session.setConfigOption, { sessionId: id, configId: sel.configId, value });
+      req.catch(() => {});
+      const answer = await Promise.race([req, new Promise((_, reject) => {
+        clock = setTimeout(() => reject(new Error('no answer in time')), modeTimeoutMs);
+      })]);
+      if (isObject(answer)) {
+        if (modes.absorb(answer)) modesChanged();
+        options.absorb(answer);
+      }
+      if (sel.configId === null && options.selector('model')?.current !== value) {
+        options.absorb({ models: { currentModelId: value, availableModels: sel.available.map((o) => ({ modelId: o.value, name: o.name })) } });
+      }
+      publish();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, message: clip(`Could not change ${kind}: ${cleanLine(err instanceof Error ? err.message : String(err), 120)}`, 200) };
+    } finally {
+      clearTimeout(clock);
+    }
+  };
+
+  /** Applies configured default model/effort after opening a session, without failing startup if unavailable. */
+  const applyDefaults = async () => {
+    if (defaultModel && options.selector('model')) {
+      if (options.hasOption('model', defaultModel)) {
+        const res = await applyOption('model', defaultModel);
+        if (!res.ok) log(`ACP host: ${name}: ${res.message}`);
+      } else {
+        log(`ACP host: ${name}: default model "${cleanLine(defaultModel, 60)}" is not offered.`);
+      }
+    }
+    if (defaultEffort && options.selector('effort')) {
+      if (options.hasOption('effort', defaultEffort)) {
+        const res = await applyOption('effort', defaultEffort);
+        if (!res.ok) log(`ACP host: ${name}: ${res.message}`);
+      } else {
+        log(`ACP host: ${name}: default effort "${cleanLine(defaultEffort, 60)}" is not offered.`);
+      }
+    }
+  };
+
   /** @returns {Promise<void>} */
   const boot = async () => {
-    if (!argv) throw new AcpHostError('spawn_failed', `The launch command cannot be used: ${argvError}`);
-    const env = { ...process.env };
-    for (const key of Object.keys(env)) if (/^LOBBY_/i.test(key)) delete env[key];
-    for (const key of opts.stripEnv ?? []) delete env[key];
-    Object.assign(env, opts.env);
-
-    const program = cleanLine(argv[0], 80);
-    const missing = () => new AcpHostError('spawn_failed', `"${program}" was not found on this computer.${installHint ? ` ${installHint}` : ''}`);
-    /** @type {import('./launch.js').Launch} */
-    let launch;
+    if (!opts.transport && !argv) throw new AcpHostError('spawn_failed', `The launch command cannot be used: ${argvError}`);
+    const onUnexpectedExit = () => {
+      if (!closing && !failure && connection) fail(exitError());
+    };
+    /** @type {import('./transport.js').AcpTransport} */
+    let opened;
     try {
-      launch = planLaunch(argv, { platform: process.platform, env, cwd });
+      opened = opts.transport
+        ? await opts.transport({ onUnexpectedExit })
+        : await createStdioTransport({
+            command,
+            cwd,
+            env: opts.env,
+            stripEnv: opts.stripEnv,
+            installHint,
+            killGraceMs,
+            name,
+            log,
+            onUnexpectedExit,
+          });
     } catch (err) {
-      if (!(err instanceof LaunchError)) throw err;
-      throw err.code === 'not_found' ? missing() : new AcpHostError('spawn_failed', err.message);
+      if (err instanceof TransportError) throw new AcpHostError(err.code, err.message);
+      throw err;
     }
-    const proc = spawn(launch.file, launch.args, {
-      cwd,
-      env,
-      shell: false,
-      windowsVerbatimArguments: launch.windowsVerbatimArguments ?? false,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-      // Its own process group: ending the group ends what the program started, too.
-      detached: !windows,
-    });
-    child = proc;
+    transport = opened;
     hasExited = false;
-    exited = new Promise((resolve) => {
-      const gone = () => {
-        if (hasExited) return;
-        hasExited = true;
-        resolve();
-      };
-      proc.once('exit', (code, signal) => {
-        exitNote = signal ? `signal ${signal}` : `exit code ${code}`;
-        gone();
-        if (!closing && !failure && connection) fail(exitError());
-      });
-      proc.once('error', gone);
+    exited = opened.closed.then(() => {
+      hasExited = true;
     });
-    process.once('exit', lastResort);
-    proc.stdin.on('error', () => {}); // The agent closing its end is reported by its exit.
-    proc.stderr.on('data', (/** @type {Buffer} */ chunk) => {
-      stderrTail = Buffer.concat([stderrTail, chunk]);
-      if (stderrTail.length > STDERR_BYTES) stderrTail = stderrTail.subarray(stderrTail.length - STDERR_BYTES);
-    });
-
-    await new Promise((resolve, reject) => {
-      proc.once('spawn', resolve);
-      proc.once('error', (err) => {
-        reject(errorCode(err) === 'ENOENT' ? missing() : new AcpHostError('spawn_failed', `"${program}" could not be started (${errorCode(err) || 'error'}).`));
-      });
-    });
-    proc.on('error', (err) => log(`ACP host: ${name}: ${err.message}`));
     if (closing) throw new AcpHostError('stopped', 'The agent was stopped.');
 
-    const wire = ndJsonStream(
-      /** @type {WritableStream<Uint8Array>} */ (Writable.toWeb(proc.stdin)),
-      /** @type {ReadableStream<Uint8Array>} */ (/** @type {unknown} */ (Readable.toWeb(proc.stdout))),
-    );
     // Updates are taken here, before the SDK sees them: it checks them against the schema it was
     // built with and complains on the console about a variant it does not know. They are
     // notifications, so nothing waits for an answer.
@@ -837,6 +823,7 @@ export function createAcpHost(opts) {
         if ('result' in message && isObject(message.result)) {
           if (opening && typeof message.result.sessionId === 'string' && message.result.sessionId) sessionId = message.result.sessionId;
           if (modes.absorb(message.result)) modesChanged();
+          if (options.absorb(message.result) && !opening) publish();
         }
         controller.enqueue(message);
       },
@@ -871,7 +858,7 @@ export function createAcpHost(opts) {
           throw err instanceof FsError ? fsRequestError(err) : err;
         }
       });
-    const conn = app.connect({ writable: wire.writable, readable: wire.readable.pipeThrough(updates) });
+    const conn = app.connect({ writable: opened.writable, readable: opened.readable.pipeThrough(updates) });
     connection = conn;
     void conn.closed.then(connectionLost, connectionLost);
 
@@ -894,9 +881,14 @@ export function createAcpHost(opts) {
     const sessionCapabilities = /** @type {Record<string, unknown>} */ (capabilities).sessionCapabilities;
     canList = canLoad && isObject(sessionCapabilities) && isObject(sessionCapabilities.list);
     const previous = canLoad ? opts.session?.load() : null;
-    if (previous && (await loadSession(conn, previous, mcpServers))) return keepAsking();
+    if (previous && (await loadSession(conn, previous, mcpServers))) {
+      await keepAsking();
+      await applyDefaults();
+      return;
+    }
 
     modes.clear();
+    options.clear();
     opening = true;
     const session = await conn.agent.request(methods.agent.session.new, { cwd, mcpServers }).catch((err) => {
       // Not signed in, say: then the old session may still open next time.
@@ -908,9 +900,13 @@ export function createAcpHost(opts) {
     }
     sessionId = session.sessionId;
     // An answer to a `session/load` that was given up may have come in between.
-    if (previous) modes.absorb(session);
+    if (previous) {
+      modes.absorb(session);
+      options.absorb(session);
+    }
     toRemember = canLoad;
     await keepAsking();
+    await applyDefaults();
   };
 
   /** A session is open: before anything is asked of the agent, it has to be in a mode in which it asks. */
@@ -946,6 +942,7 @@ export function createAcpHost(opts) {
     opts.session?.save(null);
     loading = true;
     modes.clear();
+    options.clear();
     opening = true;
     sessionId = previous;
     /** @type {NodeJS.Timeout | undefined} */
@@ -1003,7 +1000,7 @@ export function createAcpHost(opts) {
           if (!(err instanceof AcpHostError) && !(err instanceof RequestError)) {
             await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 300).unref())]);
           }
-          const gone = hasExited && child && !(err instanceof AcpHostError);
+          const gone = hasExited && transport && !(err instanceof AcpHostError);
           fail(gone ? exitError() : describeFailure(err, installHint));
         }
         const e = /** @type {HostError} */ (/** @type {unknown} */ (failure));
@@ -1213,14 +1210,30 @@ export function createAcpHost(opts) {
       return diedLoading;
     },
 
+    /** Changes the session's model or effort option while idle. @param {'model' | 'effort'} kind @param {string} value */
+    async setConfig(kind, value) {
+      if (status !== 'idle' || active) return { ok: false, message: `${name} is not idle.` };
+      return applyOption(kind, value);
+    },
+
+    /** Pulls latest remote `ui/` edits into the local workspace (relay transport only). */
+    async syncFlush() {
+      await transport?.syncFlush?.();
+    },
+
+    /** Pushes local `ui/` edits back to remote workspace (relay transport only). */
+    async syncPush() {
+      await transport?.syncPush?.();
+    },
+
     /** The agent's process id, while it runs. @returns {number | undefined} */
     get pid() {
-      return child && !hasExited ? child.pid : undefined;
+      return transport?.pid?.();
     },
 
     /** The end of what the agent wrote to stderr, for the player's own eyes: it is not sent to the friend. */
     get stderr() {
-      return cleanText(stderrTail.toString('utf8'), STDERR_BYTES);
+      return transport ? cleanText(transport.lastError(), 4000) : '';
     },
 
     /**

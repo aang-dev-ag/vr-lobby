@@ -549,4 +549,43 @@ describe('PanelModel', () => {
     model.setClosable(true);
     expect(closes()).toBe(true);
   });
+
+  it('opens a host-owned provider/model/effort picker and fires callbacks', () => {
+    const selected: string[] = [];
+    const configs: Array<[string, string]> = [];
+    const model = new PanelModel(measure, {
+      onSelectProvider: (id) => selected.push(id),
+      onSetConfig: (kind, value) => configs.push([kind, value]),
+    });
+    model.setProviders({
+      active: 'oc',
+      providers: [
+        { id: 'oc', name: 'OpenCode', transport: 'relay' },
+        { id: 'pi', name: 'Pi', transport: 'relay' },
+      ],
+    });
+    model.setAgent({
+      name: 'OpenCode',
+      status: 'idle',
+      provider_id: 'oc',
+      model: { current: 'm1', options: [{ value: 'm1', name: 'M1' }, { value: 'm2', name: 'M2' }] },
+      effort: { current: 'low', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
+    });
+    const click = (key: string): void => {
+      const l = model.layout();
+      const hit = l.hits.find((h) => h.key === key)!;
+      expect(hit).toBeTruthy();
+      model.pointerDown((hit.rect.x + 10) / l.width, (hit.rect.y + 10) / l.height);
+      model.pointerUp();
+    };
+    click('host:pick:provider');
+    click('host:select:provider:pi');
+    expect(selected).toEqual(['pi']);
+
+    click('host:pick:model');
+    click('host:select:model:m2');
+    click('host:pick:effort');
+    click('host:select:effort:high');
+    expect(configs).toEqual([['model', 'm2'], ['effort', 'high']]);
+  });
 });

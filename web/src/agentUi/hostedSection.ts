@@ -1,6 +1,6 @@
 import { AskGuard } from './askGuard.ts';
 import { askKey, autoApproveAsk, canAutoApprove, canRestart, canStop, hostedStatusText, type AutoApproveWish, type LiveReply } from './hostedView.ts';
-import type { Change, HostedAgent } from './types.ts';
+import type { AgentConfigSelector, Change, HostedAgent, ProvidersState } from './types.ts';
 
 export interface HostedSectionCallbacks {
   onStop(): void;
@@ -8,6 +8,8 @@ export interface HostedSectionCallbacks {
   onPermission(id: string, optionId: string | undefined): void;
   onChangeAction(action: 'keep' | 'undo'): void;
   onAutoApprove(wish: AutoApproveWish): void;
+  onSelectProvider(id: string): void;
+  onSetConfig(kind: 'model' | 'effort', value: string): void;
 }
 
 /**
@@ -18,6 +20,7 @@ export class HostedSection {
   private readonly part: (name: string) => HTMLElement;
   private asked: string | null = null;
   private autoApprove = false;
+  private readonly optionKeys = new Map<string, string>();
 
   constructor(
     private readonly root: HTMLElement,
@@ -34,11 +37,24 @@ export class HostedSection {
     this.part('auto').onclick = () => callbacks.onAutoApprove({ on: !this.autoApprove });
     this.part('keep').onclick = () => callbacks.onChangeAction('keep');
     this.part('undo').onclick = () => callbacks.onChangeAction('undo');
+    (this.part('provider') as HTMLSelectElement).onchange = (ev) => {
+      const id = (ev.target as HTMLSelectElement).value;
+      if (id) callbacks.onSelectProvider(id);
+    };
+    (this.part('model') as HTMLSelectElement).onchange = (ev) => {
+      const value = (ev.target as HTMLSelectElement).value;
+      if (value) callbacks.onSetConfig('model', value);
+    };
+    (this.part('effort') as HTMLSelectElement).onchange = (ev) => {
+      const value = (ev.target as HTMLSelectElement).value;
+      if (value) callbacks.onSetConfig('effort', value);
+    };
   }
 
   /** `restarting`: the player pressed Restart and the bridge has not answered yet. */
-  render(agent: HostedAgent | null, change: Change | null, restarting = false): void {
-    this.root.classList.toggle('hidden', agent === null);
+  render(agent: HostedAgent | null, change: Change | null, restarting = false, providers?: ProvidersState): void {
+    const hasProviders = Boolean(providers && providers.providers.length > 0);
+    this.root.classList.toggle('hidden', agent === null && !hasProviders);
     this.part('name').textContent = agent?.name ?? '';
     this.part('status').textContent = agent ? hostedStatusText(agent) : '';
     this.root.dataset.status = agent?.status ?? '';
@@ -49,11 +65,44 @@ export class HostedSection {
     this.part('auto').classList.toggle('hidden', !agent || !canAutoApprove(agent));
     this.part('auto').textContent = this.autoApprove ? 'Turn auto-approve off' : 'Auto-approve…';
     this.part('auto-on').classList.toggle('hidden', !this.autoApprove);
+    this.renderSelectors(agent, providers);
     this.show('mode', agent?.mode ? `Its permission mode: ${agent.mode}` : '');
     this.show('error', agent?.error ? agent.error.message || agent.error.code : '');
     this.show('change-label', change?.label ?? '');
     this.part('change').classList.toggle('hidden', change === null);
     this.renderAsk(agent);
+  }
+
+  private renderSelect(key: string, wrapName: string, selectName: string, current: string, options: ReadonlyArray<{ value: string; name: string }>, disabled: boolean): boolean {
+    const show = options.length > 0;
+    this.part(wrapName).classList.toggle('hidden', !show);
+    if (!show) return false;
+    const sel = this.part(selectName) as HTMLSelectElement;
+    const sig = JSON.stringify(options);
+    if (this.optionKeys.get(key) !== sig) {
+      this.optionKeys.set(key, sig);
+      sel.replaceChildren(...options.map((o) => new Option(o.name, o.value)));
+    }
+    if (sel.value !== current) sel.value = current;
+    sel.disabled = disabled;
+    return true;
+  }
+
+  private renderSelectors(agent: HostedAgent | null, providers: ProvidersState | undefined): void {
+    const showProvider = this.renderSelect(
+      'provider',
+      'provider-wrap',
+      'provider',
+      providers?.active ?? '',
+      (providers?.providers ?? []).map((p) => ({ value: p.id, name: p.name })),
+      false,
+    );
+    const idle = agent?.status === 'idle';
+    const model: AgentConfigSelector | undefined = agent?.model;
+    const effort: AgentConfigSelector | undefined = agent?.effort;
+    const showModel = this.renderSelect('model', 'model-wrap', 'model', model?.current ?? '', model?.options ?? [], !idle);
+    const showEffort = this.renderSelect('effort', 'effort-wrap', 'effort', effort?.current ?? '', effort?.options ?? [], !idle);
+    this.part('selectors').classList.toggle('hidden', !(showProvider || showModel || showEffort));
   }
 
   renderReply(live: Pick<LiveReply, 'text' | 'thought'>): void {

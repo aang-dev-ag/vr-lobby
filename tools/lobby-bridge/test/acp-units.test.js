@@ -71,7 +71,7 @@ test('text from an agent loses what could disguise it', () => {
 
 test('the catalog loads, and --acp-agent takes a name or a command', () => {
   const catalog = loadCatalog();
-  assert.deepEqual(catalog.map((a) => a.name), ['opencode', 'claude', 'codex', 'pi', 'cursor', 'copilot', 'qwen']);
+  assert.deepEqual(catalog.map((a) => a.name), ['opencode', 'claude', 'codex', 'pi', 'cursor', 'copilot', 'qwen', 'antigravity']);
   for (const a of catalog) {
     assert.ok(a.label && a.installHint, a.name);
     assert.ok(splitCommandLine(a.launchCommand).length >= 1);

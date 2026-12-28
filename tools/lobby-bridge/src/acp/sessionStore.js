@@ -16,12 +16,14 @@ const MAX_FILE_BYTES = 4096;
 /**
  * @param {object} opts
  * @param {string} opts.dir  The workspace.
- * @param {string} opts.command  The launch command: another agent's session is not this one's. Only a hash is written, as a key may stand in it.
+ * @param {string} opts.command  The launch command or endpoint key: another agent's session is not this one's. Only a hash is written.
+ * @param {string} [opts.providerId]  Optional provider id: isolates sessions into `.session.<providerId>.json`.
  * @param {(line: string) => void} [opts.log]
  * @returns {SessionStore}
  */
-export function createSessionStore({ dir, command, log = () => {} }) {
-  const file = join(dir, SESSION_FILE);
+export function createSessionStore({ dir, command, providerId, log = () => {} }) {
+  const safeId = typeof providerId === 'string' && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(providerId) ? providerId : null;
+  const file = join(dir, safeId ? `.session.${safeId}.json` : SESSION_FILE);
   const agent = createHash('sha256').update(`${command}\n${dir}`).digest('hex');
   return {
     load() {

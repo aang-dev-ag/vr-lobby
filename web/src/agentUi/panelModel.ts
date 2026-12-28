@@ -1,6 +1,17 @@
 import { AskGuard } from './askGuard.ts';
 import { askKey, autoApproveAsk, type AutoApproveWish } from './hostedView.ts';
-import { CANCEL_KEY, hitTest, layoutPanel, sliderValue, type HitRegion, type Measure, type NodeTarget, type PanelLayout } from './layout.ts';
+import {
+  CANCEL_KEY,
+  PICKER_ROWS,
+  hitTest,
+  layoutPanel,
+  sliderValue,
+  type HitRegion,
+  type Measure,
+  type NodeTarget,
+  type PanelLayout,
+  type PickerKind,
+} from './layout.ts';
 import {
   cleanText,
   readErrors,
@@ -10,6 +21,7 @@ import {
   type HostedAgent,
   type PanelDoc,
   type PanelState,
+  type ProvidersState,
   type Scalar,
 } from './types.ts';
 
@@ -26,6 +38,10 @@ export interface PanelCallbacks {
   onChangeAction(action: 'keep' | 'undo'): void;
   /** The switch, or the answer to the host's question before it goes on. */
   onAutoApprove(wish: AutoApproveWish): void;
+  /** Switch active configured ACP provider. */
+  onSelectProvider?(id: string): void;
+  /** Change the active session's model or effort/thought level. */
+  onSetConfig?(kind: 'model' | 'effort', value: string): void;
   /** The panel's own close button. */
   onClose(): void;
   /** Go on in that conversation of the agent, or (null) in a new one. */
@@ -79,6 +95,8 @@ export class PanelModel {
   private state: PanelState = {};
   private errors: readonly string[] = [];
   private hostedAgent: HostedAgent | null = null;
+  private providers: ProvidersState = { active: null, providers: [] };
+  private picker: { kind: PickerKind; page: number } | null = null;
   private pendingChange: Change | null = null;
 
   /** Values the player just set that the bridge has not confirmed yet, and the slider being dragged. */
@@ -215,6 +233,12 @@ export class PanelModel {
     this.touch(true);
   }
 
+  setProviders(providers: ProvidersState): void {
+    this.providers = providers;
+    if (this.picker?.kind === 'provider' && providers.providers.length === 0) this.picker = null;
+    this.touch(true);
+  }
+
   setAgent(agent: HostedAgent | null): void {
     const before = this.hostedAgent;
     this.hostedAgent = agent;
@@ -222,13 +246,17 @@ export class PanelModel {
     if (!agent) {
       this.line = undefined;
       this.reply = this.thought = '';
+      if (this.picker && this.picker.kind !== 'provider') this.picker = null;
     } else if (agent.status === 'working' && agent.activity && agent.activity !== before?.activity) {
       this.line = { text: agent.activity, dim: false, tail: false };
     }
     this.askGuard.ask(askKey(agent));
     if (agent?.permission?.id !== this.answered) this.answered = null;
     // A question that came or went moves every button.
-    if (askKey(agent) !== askKey(before)) this.dropPress();
+    if (askKey(agent) !== askKey(before)) {
+      if (askKey(agent) !== null) this.picker = null;
+      this.dropPress();
+    }
     this.touch(true);
   }
 
@@ -242,8 +270,10 @@ export class PanelModel {
 
   /** Opens or closes the list of conversations, as the button under the agent's name does. */
   showSessions(open: boolean): void {
-    if (this.sessionsOpen === (open && this.sessions !== null)) return;
-    this.sessionsOpen = open && this.sessions !== null;
+    const next = open && this.sessions !== null;
+    if (this.sessionsOpen === next) return;
+    this.sessionsOpen = next;
+    if (next) this.picker = null;
     this.dropPress();
     this.touch(true);
   }
@@ -384,6 +414,8 @@ export class PanelModel {
         errors: this.errors,
         status: this.line,
         restarting: this.restarting,
+        providers: this.providers,
+        picker: this.picker,
         scrollY: this.scrollY,
         noClose: this.noClose,
         ...(this.sessions ? { sessions: { ...this.sessions, open: this.sessionsOpen } } : {}),
@@ -467,6 +499,15 @@ export class PanelModel {
       case 'session:new':
         this.showSessions(false);
         return cb.onOpenSession?.(null);
+      case 'picker:close':
+        this.picker = null;
+        return this.touch(true);
+      case 'picker:prev':
+        if (this.picker) this.picker = { ...this.picker, page: Math.max(0, this.picker.page - 1) };
+        return this.touch(true);
+      case 'picker:next':
+        if (this.picker) this.picker = { ...this.picker, page: this.picker.page + 1 };
+        return this.touch(true);
       case 'auto-approve':
         return cb.onAutoApprove?.({ on: this.hostedAgent?.auto_approve !== true });
       case 'confirm:on':
@@ -482,6 +523,31 @@ export class PanelModel {
         if (hit.target.startsWith('session:')) {
           this.showSessions(false);
           return cb.onOpenSession?.(hit.target.slice('session:'.length));
+        }
+        if (hit.target.startsWith('pick:')) {
+          const kind = hit.target.slice('pick:'.length) as PickerKind;
+          if (this.picker?.kind === kind) {
+            this.picker = null;
+          } else {
+            this.sessionsOpen = false;
+            const idx = kind === 'provider'
+              ? this.providers.providers.findIndex((p) => p.id === this.providers.active)
+              : kind === 'model'
+                ? (this.hostedAgent?.model?.options.findIndex((o) => o.value === this.hostedAgent?.model?.current) ?? -1)
+                : (this.hostedAgent?.effort?.options.findIndex((o) => o.value === this.hostedAgent?.effort?.current) ?? -1);
+            this.picker = { kind, page: idx >= 0 ? Math.floor(idx / PICKER_ROWS) : 0 };
+          }
+          return this.touch(true);
+        }
+        if (hit.target.startsWith('select:')) {
+          const rest = hit.target.slice('select:'.length);
+          const colon = rest.indexOf(':');
+          const kind = rest.slice(0, colon) as PickerKind;
+          const value = rest.slice(colon + 1);
+          this.picker = null;
+          this.touch(true);
+          if (kind === 'provider') return cb.onSelectProvider?.(value);
+          return cb.onSetConfig?.(kind, value);
         }
         const id = this.hostedAgent?.permission?.id;
         // One answer to a question: a second press before the bridge reacts is not another.
