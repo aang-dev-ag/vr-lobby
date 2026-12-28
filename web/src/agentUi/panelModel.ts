@@ -11,6 +11,7 @@ import {
   type NodeTarget,
   type PanelLayout,
   type PickerKind,
+  type SessionsMode,
 } from './layout.ts';
 import {
   cleanText,
@@ -46,6 +47,8 @@ export interface PanelCallbacks {
   onClose(): void;
   /** Go on in that conversation of the agent, or (null) in a new one. */
   onOpenSession(id: string | null): void;
+  /** Puts a conversation away (true), or back in the list. */
+  onArchiveSession(id: string, archived: boolean): void;
 }
 
 /** An `agent_reply` frame. */
@@ -111,8 +114,9 @@ export class PanelModel {
   private answered: string | null = null;
   private confirmed: string | null = null;
   private restarting = false;
-  private sessions: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null } | null = null;
+  private sessions: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null; archived?: ReadonlyArray<{ id: string; title: string; mark?: string }> } | null = null;
   private sessionsOpen = false;
+  private sessionsMode: SessionsMode = 'pick';
 
   private replyTurn = -1;
   private reply = '';
@@ -261,9 +265,11 @@ export class PanelModel {
   }
 
   /** The agent's conversations to choose from, newest first; null when it has none to offer. */
-  setSessions(sessions: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null } | null): void {
+  setSessions(sessions: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null; archived?: ReadonlyArray<{ id: string; title: string; mark?: string }> } | null): void {
     this.sessions = sessions;
     if (!sessions) this.sessionsOpen = false;
+    // With nothing left to put away or bring back, the list is the one to choose from again.
+    if (!sessions || (this.sessionsMode === 'restore' ? !sessions.archived?.length : !sessions.items.length)) this.sessionsMode = 'pick';
     this.dropPress();
     this.touch(true);
   }
@@ -273,6 +279,7 @@ export class PanelModel {
     const next = open && this.sessions !== null;
     if (this.sessionsOpen === next) return;
     this.sessionsOpen = next;
+    this.sessionsMode = 'pick';
     if (next) this.picker = null;
     this.dropPress();
     this.touch(true);
@@ -418,7 +425,7 @@ export class PanelModel {
         picker: this.picker,
         scrollY: this.scrollY,
         noClose: this.noClose,
-        ...(this.sessions ? { sessions: { ...this.sessions, open: this.sessionsOpen } } : {}),
+        ...(this.sessions ? { sessions: { ...this.sessions, open: this.sessionsOpen, mode: this.sessionsMode } } : {}),
       },
       this.measure,
     );
@@ -496,6 +503,11 @@ export class PanelModel {
         return this.showSessions(true);
       case 'sessions:close':
         return this.showSessions(false);
+      case 'sessions:pick':
+      case 'sessions:archive':
+      case 'sessions:restore':
+        this.sessionsMode = hit.target.slice('sessions:'.length) as SessionsMode;
+        return this.touch(true);
       case 'session:new':
         this.showSessions(false);
         return cb.onOpenSession?.(null);
@@ -520,6 +532,8 @@ export class PanelModel {
         return cb.onAutoApprove?.(button.wish);
       }
       default: {
+        if (hit.target.startsWith('archive:')) return cb.onArchiveSession?.(hit.target.slice('archive:'.length), true);
+        if (hit.target.startsWith('restore:')) return cb.onArchiveSession?.(hit.target.slice('restore:'.length), false);
         if (hit.target.startsWith('session:')) {
           this.showSessions(false);
           return cb.onOpenSession?.(hit.target.slice('session:'.length));

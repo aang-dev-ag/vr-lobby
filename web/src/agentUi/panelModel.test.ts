@@ -28,6 +28,7 @@ function setup(panel: unknown = COUNTER_PANEL, state: unknown = COUNTER_STATE) {
     onAutoApprove: vi.fn<PanelCallbacks['onAutoApprove']>(),
     onClose: vi.fn<PanelCallbacks['onClose']>(),
     onOpenSession: vi.fn<PanelCallbacks['onOpenSession']>(),
+    onArchiveSession: vi.fn<PanelCallbacks['onArchiveSession']>(),
   };
   const clock = { ms: 0 };
   const model = new PanelModel(measure, calls, { now: () => clock.ms });
@@ -207,6 +208,31 @@ describe('PanelModel', () => {
     click('host:sessions:close');
     expect(model.layout().modal).toBe(false);
     expect(calls.onOpenSession).toHaveBeenCalledTimes(2);
+    // Beside the title: a new one without the list. Not while the one that is open is new already.
+    click('host:session:plus');
+    expect(calls.onOpenSession).toHaveBeenCalledTimes(3);
+    expect(calls.onOpenSession).toHaveBeenLastCalledWith(null);
+    model.setSessions({ items: [{ id: 's1', title: 'Red ball' }], current: null });
+    expect(keys()).not.toContain('host:session:plus');
+    // Putting one away, and bringing it back: the list stays up, and a press does that instead of opening it.
+    model.setSessions({ items: [{ id: 's1', title: 'Red ball' }, { id: 's2', title: 'Blue' }], current: 's1', archived: [{ id: 's3', title: 'Old one' }] });
+    click('host:sessions');
+    expect(shown('Archived (1)…')).toBe(true);
+    click('host:sessions:archive');
+    expect(keys()).not.toContain('host:session:s2');
+    click('host:archive:s2');
+    expect(calls.onArchiveSession).toHaveBeenLastCalledWith('s2', true);
+    expect(model.layout().modal).toBe(true);
+    click('host:sessions:pick');
+    click('host:sessions:restore');
+    expect(shown('Old one')).toBe(true);
+    click('host:restore:s3');
+    expect(calls.onArchiveSession).toHaveBeenLastCalledWith('s3', false);
+    // With none left to bring back it is the list to choose from again.
+    model.setSessions({ items: [{ id: 's1', title: 'Red ball' }, { id: 's3', title: 'Old one' }], current: 's1', archived: [] });
+    expect(keys()).toContain('host:session:s3');
+    click('host:sessions:close');
+    expect(calls.onOpenSession).toHaveBeenCalledTimes(3);
     // While it works the player can go to another one, and sees what each is doing; a question takes the list's place.
     model.setAgent(readAgent({ name: 'A', status: 'working' }));
     model.setSessions({ items: [{ id: 's1', title: 'Red ball', mark: 'working' }, { id: 's2', title: 'Blue', mark: 'asks you' }], current: 's1' });

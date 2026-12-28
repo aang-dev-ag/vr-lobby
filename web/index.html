@@ -92,6 +92,9 @@
             <div class="ai-session-row hidden" id="ai-session-row">
               <label for="ai-session" class="ai-target-label">Conversation</label>
               <select id="ai-session" title="Which conversation of your agent you are in. Choosing another, or a new one, starts the agent again in it; it remembers what was said there. In VR say: list conversations, conversation 2, new conversation."></select>
+              <button id="ai-session-new" title="Starts a new conversation with your agent. The one you leave is kept, and goes on with what it is doing.">+ New</button>
+              <button id="ai-session-archive" title="Puts the conversation you are in away: it is kept, but no longer listed. You can bring it back.">Archive</button>
+              <select id="ai-session-archived" class="hidden" title="Conversations you have put away. Choose one to bring it back into the list."></select>
             </div>
             <div data-part="auto-on" class="ai-auto-on hidden" role="status">auto-approve ON: your agent runs commands and changes files without asking you</div>
             <div data-part="selectors" class="ai-hosted-selectors hidden">

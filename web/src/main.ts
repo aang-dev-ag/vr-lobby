@@ -355,6 +355,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const aiTargetSelect = $<HTMLSelectElement>('ai-target');
   const aiSessionSelect = $<HTMLSelectElement>('ai-session');
   const aiSessionRow = $('ai-session-row');
+  const aiSessionNew = $<HTMLButtonElement>('ai-session-new');
+  const aiSessionArchive = $<HTMLButtonElement>('ai-session-archive');
+  const aiSessionArchived = $<HTMLSelectElement>('ai-session-archived');
   const aiChat = $<HTMLDivElement>('ai-chat');
   const btnAiPanel = $<HTMLButtonElement>('btn-ai-panel');
   const btnAiSend = $<HTMLButtonElement>('btn-ai-send');
@@ -1342,6 +1345,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       aiSwitchPressed = aiLink.setAutoApprove(wish) && wish.on && wish.id === undefined;
     },
     onOpenSession: (id: string | null) => void aiLink.openSession(id),
+    onArchiveSession: (id: string, archived: boolean) => void aiLink.archiveSession(id, archived),
     onSelectProvider: (id: string) => {
       aiReply.clear();
       aiHostedSection.renderReply(aiReply);
@@ -1567,7 +1571,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         if (aiReply.add(reply) && !handedOver) aiHostedSection.renderReply(aiReply);
       },
       onSessions: (all) => {
-        aiPanel.model.setSessions(all?.can ? { items: all.sessions.map((s) => ({ id: s.id, title: s.title, mark: sessionStateWord(s.state) })), current: all.current } : null);
+        aiPanel.model.setSessions(all?.can ? { items: all.sessions.map((s) => ({ id: s.id, title: s.title, mark: sessionStateWord(s.state) })), current: all.current, archived: all.archived.map((s) => ({ id: s.id, title: s.title })) } : null);
         renderAiSessions();
         renderAiChat();
       },
@@ -1762,7 +1766,24 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiSessionSelect.value = all.current ?? SESSION_NEW;
     // Each open conversation has an agent of its own: the one that is left goes on with what it is doing.
     aiSessionSelect.disabled = false;
+    aiSessionNew.disabled = all.current === null;
+    aiSessionArchive.disabled = all.current === null;
+    aiSessionArchived.classList.toggle('hidden', all.archived.length === 0);
+    aiSessionArchived.replaceChildren(new Option(`Archived (${all.archived.length})…`, ''), ...all.archived.map((s) => new Option(`Restore: ${sessionName(s)}${when(s.changedMs)}`, s.id)));
+    aiSessionArchived.value = '';
   }
+
+  aiSessionNew.onclick = () => void aiLink.openSession(null);
+  // The one that is open: the bridge starts a new one in its place.
+  aiSessionArchive.onclick = () => {
+    const open = aiLink.sessions?.current;
+    if (open) aiLink.archiveSession(open, true);
+  };
+  aiSessionArchived.onchange = () => {
+    const chosen = aiSessionArchived.value;
+    if (chosen) aiLink.archiveSession(chosen, false);
+    aiSessionArchived.value = '';
+  };
 
   aiSessionSelect.onchange = () => {
     const chosen = aiSessionSelect.value;

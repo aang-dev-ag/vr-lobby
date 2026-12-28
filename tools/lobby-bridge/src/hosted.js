@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { splitCommandLine } from './acp/argv.js';
-import { MAX_SESSIONS_LISTED, createAcpHost } from './acp/host.js';
+import { MAX_SESSIONS_ASKED, MAX_SESSIONS_LISTED, createAcpHost } from './acp/host.js';
 import { MCP_SERVER_NAME, mcpServersFor } from './acp/mcpStdio.js';
 import { nameOfCommand } from './acp/naming.js';
 import { createSessionStore } from './acp/sessionStore.js';
@@ -12,7 +12,7 @@ import { createHttpTransport, createRelayTransport, createWsTransport } from './
 import { PageError } from './pageLink.js';
 import {
   HOSTED_AGENT_ID, MAX_AGENT_NAME_CHARS, MAX_REQUEST_CHARS, MAX_SAY_CHARS, isObject,
-  readAgentConfig, readAutoApprove, readChangeAction, readPermissionAnswer, readProviderSelect, readSessionOpen, readUiInput,
+  readAgentConfig, readAutoApprove, readChangeAction, readPermissionAnswer, readProviderSelect, readSessionArchive, readSessionOpen, readUiInput,
 } from './protocol.js';
 import { tokenMatches } from './security.js';
 import { createUiHost } from './ui/index.js';
@@ -55,6 +55,9 @@ export const MAX_OPEN = 4;
 export const CONVERSATIONS_DIR = 'conversations';
 /** So many of those folders, the newest, are looked into for conversations to go back to. */
 const MAX_FOLDERS = 12;
+/** In the workspace: the ids of the conversations the player has put away. They are not deleted, only not listed. */
+export const ARCHIVE_FILE = '.archived.json';
+const MAX_ARCHIVED = 500;
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 /**
  * The bridge's own tools that the hosted agent uses without the player being asked: they change the room and the
@@ -625,14 +628,14 @@ export function createHosted({ options, log, page, record, say, changed, disconn
   /** The rows as they are now: the agent's list, with what each open one is doing, and those it does not list yet. */
   const rows = () => {
     /** @type {import('./protocol.js').SessionRow[]} */
-    const out = (known ?? []).map((s) => {
+    const out = (known ?? []).filter((s) => !archived.has(s.id)).map((s) => {
       const slot = slots.find((x) => x.id() === s.id);
       return slot ? { ...s, state: stateOf(slot) } : s;
     });
     // A new one is not among the agent's sessions before its first answer. In front it is "a new conversation"; behind, it needs a row to come back by.
     for (const slot of slots) {
       const id = slot.id();
-      if (slot === front || id === null || out.some((s) => s.id === id)) continue;
+      if (slot === front || id === null || archived.has(id) || out.some((s) => s.id === id)) continue;
       out.unshift({ id, title: 'New conversation', changed_ms: Date.now(), state: stateOf(slot) });
     }
     return out.slice(0, MAX_SESSIONS_LISTED);
@@ -647,7 +650,43 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       event: 'sessions', sessions: listed, current: listed.some((s) => s.id === open) ? open : null, can: known !== null,
       open: slots.map((s) => ({ key: s.key, id: s.id(), title: known?.find((k) => k.id === s.id())?.title ?? '', state: stateOf(s) ?? 'ready' })),
       front: front.key,
+      archived: (known ?? []).filter((s) => archived.has(s.id)).slice(0, MAX_SESSIONS_LISTED),
     });
+  };
+
+  /** The conversations the player has put away, oldest first. @type {Set<string>} */
+  const archived = new Set();
+  const archiveFile = join(dir, ARCHIVE_FILE);
+  try {
+    const read = JSON.parse(readFileSync(archiveFile, 'utf8'));
+    for (const id of Array.isArray(read) ? read.slice(-MAX_ARCHIVED) : []) if (typeof id === 'string' && id && id.length <= 512) archived.add(id);
+  } catch {
+    // None yet, or not readable: nothing is put away.
+  }
+
+  /**
+   * Puts a conversation away, or back. One that is open is closed for it; the one the player is in makes way for a new one.
+   * @param {string} id @param {boolean} away
+   */
+  const archive = async (id, away) => {
+    if (closed || !(known ?? []).some((s) => s.id === id) || archived.has(id) === away) return sendSessions();
+    const slot = away ? slots.find((s) => s.id() === id) : undefined;
+    if (slot && (slot.waiting.length || ['working', 'waiting-permission', 'starting'].includes(slot.status().status))) {
+      note(`${titleOf(slot)} is still at work. Stop it, or wait for it, before you archive it.`);
+      return sendSessions();
+    }
+    if (away) archived.add(id);
+    else archived.delete(id);
+    while (archived.size > MAX_ARCHIVED) archived.delete(archived.values().next().value ?? '');
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(archiveFile, JSON.stringify([...archived]));
+    } catch (err) {
+      log(`The archive could not be written: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (slot === front) await openSession(null);
+    if (slot) void slot.close();
+    sendSessions();
   };
 
   /** Where each conversation the agent listed lives. @type {Map<string, string>} */
@@ -669,21 +708,21 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     // While the one in front is started there is nothing to say: the list follows as soon as it is up.
     if (front.launching) return listed;
     const asked = front.host ?? slots.find((s) => s.host)?.host ?? null;
-    let sessions = asked ? await asked.sessions(dir) : null;
+    let sessions = asked ? await asked.sessions(dir, MAX_SESSIONS_ASKED) : null;
     if (asked && sessions) {
       for (const s of sessions) whereOf.set(s.id, dir);
       // Those that were started as new ones each have a folder. One that is open may have changed; the others are as they were.
       for (const folder of folders()) {
         let theirs = slots.some((s) => s.dir === folder) ? undefined : inFolder.get(folder);
         if (!theirs) {
-          theirs = (await asked.sessions(folder)) ?? [];
+          theirs = (await asked.sessions(folder, MAX_SESSIONS_ASKED)) ?? [];
           inFolder.set(folder, theirs);
         }
         for (const s of theirs) whereOf.set(s.id, folder);
         sessions.push(...theirs);
       }
       const seen = new Set();
-      sessions = sessions.filter((s) => !seen.has(s.id) && seen.add(s.id)).sort((a, b) => b.changed_ms - a.changed_ms).slice(0, MAX_SESSIONS_LISTED);
+      sessions = sessions.filter((s) => !seen.has(s.id) && seen.add(s.id)).sort((a, b) => b.changed_ms - a.changed_ms).slice(0, MAX_SESSIONS_ASKED);
     }
     if (closed) return listed;
     // One that is being started again cannot say; what the others had said still holds.
@@ -950,6 +989,10 @@ export function createHosted({ options, log, page, record, say, changed, disconn
         if (open) bring(open);
         else if (wish && 'session' in wish) void openSession(wish.session).then((ok) => (ok ? undefined : tellSessions()));
         else void tellSessions();
+      } else if (msg.event === 'session_archive') {
+        const wish = readSessionArchive(msg);
+        if (wish) void archive(wish.session, wish.archived);
+        else sendSessions();
       } else if (msg.event === 'agent_cancel') {
         host?.cancel();
       } else if (msg.event === 'agent_restart') {

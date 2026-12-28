@@ -269,7 +269,7 @@ test('the player chooses the conversation: a new one, or an earlier one, from th
   await page.idle();
   await until(() => page.last('sessions')?.can, 'the list of conversations');
   const { open: [only], ...frame } = page.last('sessions');
-  assert.deepEqual(frame, { event: 'sessions', sessions: [], current: null, can: true, front: 'c1' });
+  assert.deepEqual(frame, { event: 'sessions', sessions: [], current: null, can: true, front: 'c1', archived: [] });
   assert.deepEqual([only.key, only.title, only.state], ['c1', '', 'ready']);
 
   await page.turn('say:first topic');
@@ -396,6 +396,58 @@ test('a new conversation has a folder and a panel of its own; the page shows tha
   assert.equal(folders().length, 2);
   page.send({ event: 'session_open', key: 'c2' });
   await until(() => folders().length === 1, 'the empty folder gone');
+});
+
+test('a conversation is put away and brought back; it is not listed meanwhile, and the bridge remembers', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'acp-bridge-'));
+  temps.push(base);
+  const flags = `--http --sessions "${join(base, 'sessions.json')}"`;
+  const { bridge, dir } = await hosting({ flags });
+  const page = await openPage(bridge);
+  await page.idle();
+  await page.turn('say:one');
+  await until(() => page.last('sessions')?.current, 'the first in the list');
+  const first = page.last('sessions').current;
+  page.send({ event: 'session_open' });
+  await until(() => page.last('sessions').front === 'c2' && page.status() === 'idle', 'a new one');
+  await page.turn('say:two');
+  await until(() => page.last('sessions').current && page.last('sessions').current !== first, 'the second in the list');
+  const second = page.last('sessions').current;
+  const ids = (/** @type {any[]} */ list) => list.map((s) => s.id);
+
+  // One that is open behind is closed and leaves the list.
+  page.send({ event: 'session_archive', session: first });
+  await until(() => ids(page.last('sessions').archived).includes(first), 'the first put away');
+  assert.deepEqual(ids(page.last('sessions').sessions), [second]);
+  await until(() => !page.last('sessions').open.some((/** @type {any} */ o) => o.key === 'c1'), 'its process gone');
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, '.archived.json'), 'utf8')), [first]);
+  // It cannot be opened while it is away, and one nobody knows is not put away.
+  page.send({ event: 'session_open', session: first });
+  page.send({ event: 'session_archive', session: 'nobody' });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(page.last('sessions').front, 'c2');
+  assert.deepEqual(ids(page.last('sessions').archived), [first]);
+
+  // The one the player is in makes way for a new one.
+  page.send({ event: 'session_archive', session: second });
+  await until(() => page.last('sessions').front === 'c3' && ids(page.last('sessions').archived).length === 2, 'the second put away');
+  assert.deepEqual(page.last('sessions').sessions, []);
+  assert.equal(page.last('sessions').current, null);
+
+  // Back again, and it opens with what was said in it.
+  page.send({ event: 'session_archive', session: first, archived: false });
+  await until(() => ids(page.last('sessions').sessions).includes(first), 'the first back');
+  assert.deepEqual(ids(page.last('sessions').archived), [second]);
+  page.send({ event: 'session_open', session: first });
+  await until(() => page.last('sessions').current === first && page.status() === 'idle', 'the first open again');
+
+  // The next bridge in this workspace knows what was put away.
+  await bridge.close();
+  const { bridge: next } = await hosting({ flags, workspaceDir: dir });
+  const again = await openPage(next);
+  await until(() => again.last('sessions')?.can, 'its list');
+  assert.deepEqual(ids(again.last('sessions').archived), [second]);
+  assert.ok(!ids(again.last('sessions').sessions).includes(second));
 });
 
 test('a widget the agent writes is on the panel while it still works; its button runs; Undo and Keep', async () => {

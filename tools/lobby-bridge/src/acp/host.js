@@ -113,6 +113,8 @@ const MAX_ACTIVITY_CHARS = 120;
 const MAX_PROMPT_CHARS = 32_000;
 /** So many of the agent's sessions are offered to the player. */
 export const MAX_SESSIONS_LISTED = 9;
+/** So many, the newest, are asked for at most: those the player archived are among them and are not listed. */
+export const MAX_SESSIONS_ASKED = 60;
 const LIST_TIMEOUT_MS = 10_000;
 /** So many lines of an earlier session are kept when it is opened again. */
 export const MAX_PAST_LINES = 200;
@@ -1195,9 +1197,10 @@ export function createAcpHost(opts) {
     /**
      * The agent's sessions in this workspace, newest first, at most `MAX_SESSIONS_LISTED`. Titles are the agent's words.
      * @param {string} [dir]  Of another working directory than its own.
+     * @param {number} [most]
      * @returns {Promise<SessionInfo[] | null>}  Null when it cannot say: not running, or not an agent that lists them.
      */
-    async sessions(dir = cwd) {
+    async sessions(dir = cwd, most = MAX_SESSIONS_LISTED) {
       const conn = connection;
       if (!conn || !canList || closing || failure || hasExited || conn.signal.aborted) return null;
       /** @type {NodeJS.Timeout | undefined} */
@@ -1217,7 +1220,7 @@ export function createAcpHost(opts) {
           const changed = typeof s.updatedAt === 'string' ? Date.parse(s.updatedAt) : NaN;
           out.push({ id: s.sessionId, title: cleanLine(typeof s.title === 'string' ? s.title : '', 80), changed_ms: Number.isFinite(changed) ? changed : 0 });
         }
-        return out.sort((a, b) => b.changed_ms - a.changed_ms).slice(0, MAX_SESSIONS_LISTED);
+        return out.sort((a, b) => b.changed_ms - a.changed_ms).slice(0, most);
       } catch (err) {
         log(`ACP host: ${name} did not list its sessions: ${cleanLine(err instanceof Error ? err.message : String(err), 200)}`);
         return null;

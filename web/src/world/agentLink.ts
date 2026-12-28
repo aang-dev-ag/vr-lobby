@@ -204,6 +204,7 @@ export type PageMessage =
   | { event: 'change_action'; action: 'keep' | 'undo' }
   /** The hosted agent's conversation to go on with: one of `sessions`, or without `session` a new one. It is started again for it. */
   | { event: 'session_open'; session?: string; key?: string }
+  | { event: 'session_archive'; session: string; archived: boolean }
   | { event: 'session_browse' }
   /** `on: true` alone brings up a `confirm`; with its `id` it switches auto-approve on. */
   | { event: 'agent_auto_approve'; on: boolean; id?: string; permission_id?: string }
@@ -319,6 +320,8 @@ export interface AgentLink {
   openSession(id: string | null): boolean;
   /** Talks to one that is open already, by its key. It goes on with what it is doing. */
   frontConvo(key: string): boolean;
+  /** Puts a conversation away (true): it is kept but no longer listed. False brings it back. */
+  archiveSession(id: string, archived: boolean): boolean;
   // What the player does with it. Each is false unless connected: none is kept for later.
   sendUiInput(input: UiInput): boolean;
   /** Stops the hosted agent's turn. */
@@ -751,6 +754,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     },
     openSession: (id) => sendNow({ event: 'session_open', ...(id !== null ? { session: id } : {}) }),
     frontConvo: (key) => sendNow({ event: 'session_open', key }),
+    archiveSession: (id, archived) => sendNow({ event: 'session_archive', session: id, archived }),
 
     connect(url, token) {
       if (disposed) return;

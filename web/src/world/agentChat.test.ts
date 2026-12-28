@@ -85,10 +85,13 @@ describe('agent chat', () => {
       sessions: [{ id: 's1', title: ' Red  ball\n spawn ', changed_ms: 5 }, { id: 's2', state: 'working' }, { id: '' }, 'x', { id: 's3', title: 7, changed_ms: 'now', state: 'dancing' }],
       current: 's2',
       can: true,
+      archived: [{ id: 'a1', title: 'Put away', changed_ms: 2 }, { id: 's1' }, 5],
     });
     expect(all).toEqual({
       open: [],
       front: null,
+      // One that is listed is not also put away.
+      archived: [{ id: 'a1', title: 'Put away', changedMs: 2 }],
       sessions: [{ id: 's1', title: 'Red ball spawn', changedMs: 5 }, { id: 's2', title: '', changedMs: 0, state: 'working' }, { id: 's3', title: '', changedMs: 0 }],
       current: 's2',
       can: true,

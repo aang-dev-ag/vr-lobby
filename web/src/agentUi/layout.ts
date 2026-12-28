@@ -83,6 +83,9 @@ export type HostTarget =
   | 'sessions:close'
   | 'session:new'
   | `session:${string}`
+  | `sessions:${SessionsMode}`
+  | `archive:${string}`
+  | `restore:${string}`
   | `pick:${PickerKind}`
   | 'picker:prev'
   | 'picker:next'
@@ -131,7 +134,7 @@ export interface LayoutInput {
    * The agent's conversations to choose from, newest first; absent when it has none to offer. The agent's name then is a
    * button that opens the list (`open`), and the title of the open one stands beside it. Titles are the agent's words.
    */
-  sessions?: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null; open: boolean };
+  sessions?: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null; open: boolean; archived?: ReadonlyArray<{ id: string; title: string; mark?: string }>; mode?: SessionsMode };
 }
 
 export interface PanelLayout {
@@ -712,11 +715,29 @@ interface ModalPlan {
 
 /** So many conversations fit on the panel in VR; the page's list has them all. */
 export const MAX_SESSION_ROWS = 6;
+/** What a press on a row of the list does: opens it, puts it away, or brings one that was put away back. */
+export type SessionsMode = 'pick' | 'archive' | 'restore';
 
 /** The list of conversations, which the player called up: as tall as it has rows. */
 function planSessions(agent: HostedAgent | null, sessions: NonNullable<LayoutInput['sessions']>, measure: Measure): ModalPlan {
   const innerW = PANEL_WIDTH - 2 * 16 - 2 * MODAL_MARGIN - 2 * MODAL_PAD;
   const cells: ModalPlan['cells'] = [];
+  const mode = sessions.mode ?? 'pick';
+  const away = sessions.archived ?? [];
+  if (mode !== 'pick') {
+    // The same rows, but a press puts one away or brings it back; the list stays up for the next.
+    const restore = mode === 'restore';
+    const verb = restore ? 'restore' : 'archive';
+    for (const s of (restore ? away : sessions.items).slice(0, MAX_SESSION_ROWS)) {
+      cells.push({ target: `${verb}:${s.id}`, key: `host:${verb}:${s.id}`, label: fitText(s.title || 'Untitled conversation', BUTTON, innerW - 24, measure), primary: false });
+    }
+    cells.push({ target: 'sessions:pick', key: 'host:sessions:pick', label: '‹ Back', primary: true });
+    const ask = restore ? 'Which conversation do you want back in your list?' : 'Which conversation do you want to put away? It is kept, and you can bring it back.';
+    const title = wrapEnds(ask, MODAL_TITLE, innerW, MODAL_TITLE_LINES, measure);
+    const rows = cells.length;
+    const height = 2 * MODAL_MARGIN + 2 * MODAL_PAD + LABEL.line + 8 + title.length * MODAL_TITLE.line + 20 + rows * BUTTON_H + (rows - 1) * MODAL_GAP;
+    return { heading: `${agent?.name ?? 'Your agent'} · ${restore ? 'archived' : 'archive'}`.toUpperCase(), title, detail: [], cells, rows, height, wide: true };
+  }
   for (const s of sessions.items.slice(0, MAX_SESSION_ROWS)) {
     const here = s.id === sessions.current;
     cells.push({
@@ -730,6 +751,8 @@ function planSessions(agent: HostedAgent | null, sessions: NonNullable<LayoutInp
   }
   const fresh = sessions.current === null;
   cells.push({ target: 'session:new', key: 'host:session:new', label: fresh ? '● New conversation' : '+ New conversation', primary: fresh, enabled: !fresh });
+  if (sessions.items.length > 0) cells.push({ target: 'sessions:archive', key: 'host:sessions:archive', label: 'Archive a conversation…', primary: false });
+  if (away.length > 0) cells.push({ target: 'sessions:restore', key: 'host:sessions:restore', label: `Archived (${away.length})…`, primary: false });
   cells.push({ target: 'sessions:close', key: 'host:sessions:close', label: 'Close', primary: false });
   const title = wrapEnds('Which conversation do you want to talk to?', MODAL_TITLE, innerW, MODAL_TITLE_LINES, measure);
   const rows = cells.length;
@@ -1029,7 +1052,10 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
   p.commands.push({ op: 'dot', x: PAD + 10, y: 50, r: 10, color: word.color, clip: false });
   const nameX = PAD + 34;
   const wordW = measure(word.text, SMALL);
-  const nameW = Math.max(80, right - nameX - wordW - 32);
+  // Beside the title: a new conversation without going through the list.
+  const plus = '+';
+  const plusW = input.sessions !== undefined && agent !== null ? MIN_HIT + 12 : 0;
+  const nameW = Math.max(80, right - nameX - wordW - 32 - plusW);
   // With conversations to choose from, the name says which one is open and is the button that lists them.
   const chooser = agent !== null && input.sessions !== undefined && !agent.confirm && agent.status !== 'waiting-permission';
   const open = chooser ? (input.sessions?.items.find((s) => s.id === input.sessions?.current)?.title || (input.sessions?.current === null ? 'New conversation' : 'Untitled conversation')) : '';
@@ -1043,7 +1069,19 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
     p.commands.push({ op: 'rect', ...rect, r: 18, fill: 'card', stroke: 'none', clip: false, hit });
   }
   textCmd(p, name, nameFont, 'ink', nameX, 50, 'left', false);
-  textCmd(p, word.text, SMALL, word.color, nameX + measure(name, nameFont) + 20, 52, 'left', false);
+  let wordX = nameX + measure(name, nameFont) + 24;
+  if (chooser) {
+    const fresh = input.sessions?.current === null;
+    const rect = { x: wordX, y: 18, w: plusW - 12, h: MIN_HIT };
+    if (!fresh) {
+      const hit = p.hits.length;
+      p.hits.push({ key: 'host:session:plus', rect, kind: 'host', target: 'session:new' });
+      p.commands.push({ op: 'rect', ...rect, r: 18, fill: 'card', stroke: 'none', clip: false, hit });
+    }
+    textCmd(p, plus, NAME, fresh ? 'muted' : 'ink', rect.x + rect.w / 2, 50, 'center', false);
+    wordX += plusW + 8;
+  }
+  textCmd(p, word.text, SMALL, word.color, wordX, 52, 'left', false);
   const marker = 'only you see this';
   const markerW = measure(marker, SMALL);
   textCmd(p, marker, SMALL, 'muted', W - PAD, 108, 'right', false);
@@ -1187,7 +1225,7 @@ export function hitTest(layout: PanelLayout, x: number, y: number): number {
   for (let i = 0; i < hits.length; i++) {
     const hit = hits[i];
     if (hit.kind !== 'host' || !inside(hit.rect, x, y)) continue;
-    if (!layout.modal || /^(permission:|confirm:|session:|sessions$|sessions:close$|auto-approve$|picker:|select:|pick:)/.test(hit.target)) return i;
+    if (!layout.modal || /^(permission:|confirm:|session:|sessions$|sessions:|archive:|restore:|auto-approve$|picker:|select:|pick:)/.test(hit.target)) return i;
   }
   if (layout.modal || !inside(layout.content, x, y)) return -1;
   for (let i = 0; i < hits.length; i++) {

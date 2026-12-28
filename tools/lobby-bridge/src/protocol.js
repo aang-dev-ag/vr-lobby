@@ -97,7 +97,7 @@
  *   A conversation of the hosted agent. With `state` it is open, with a process of its own: what that is doing.
  * @typedef {{ key: string, id: string | null, title: string, state: NonNullable<SessionRow['state']> }} OpenConvo
  *   A conversation that has an agent process: `key` names it while it is open, in `convo` of the chat's lines and in `session_open`.
- * @typedef {{ event: 'sessions', sessions: SessionRow[], current: string | null, can: boolean, open: OpenConvo[], front: string }} SessionsEvent
+ * @typedef {{ event: 'sessions', sessions: SessionRow[], current: string | null, can: boolean, open: OpenConvo[], front: string, archived?: SessionRow[] }} SessionsEvent
  *   The agent's conversations in its workspace, after the three above and whenever they may have changed.
  * @typedef {{ id: string, name: string, transport: 'stdio' | 'relay' | 'ws' | 'http' }} ProviderInfo
  * @typedef {{ event: 'providers', active: string | null, providers: ProviderInfo[] }} ProvidersEvent
@@ -323,6 +323,15 @@ export function readSessionOpen(raw) {
   if (raw.key !== undefined) return typeof raw.key === 'string' && /^c\d{1,9}$/.test(raw.key) ? { key: raw.key } : null;
   if (raw.session === undefined) return { session: null };
   return typeof raw.session === 'string' && raw.session && raw.session.length <= 512 ? { session: raw.session } : null;
+}
+
+/**
+ * @param {unknown} raw  A `session_archive` event: puts a conversation away, or (`archived: false`) back in the list.
+ * @returns {{ session: string, archived: boolean } | null}
+ */
+export function readSessionArchive(raw) {
+  if (!isObject(raw) || typeof raw.session !== 'string' || !raw.session || raw.session.length > 512) return null;
+  return { session: raw.session, archived: raw.archived !== false };
 }
 
 /** @param {unknown} raw  A `change_action` event. @returns {'keep' | 'undo' | null} */

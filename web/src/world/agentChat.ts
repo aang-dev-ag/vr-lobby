@@ -191,19 +191,25 @@ export interface AgentSessions {
   open: OpenConvo[];
   /** The key of the one the player talks to; null from a bridge that does not say. */
   front: string | null;
+  /** Those the player has put away: kept, but not in `sessions`. */
+  archived: SessionInfo[];
 }
 
 /** A `sessions` event of the bridge. What is not usable in it is left out. */
 export function readSessions(raw: Record<string, unknown>): AgentSessions {
-  const sessions: SessionInfo[] = [];
-  for (const item of Array.isArray(raw.sessions) ? raw.sessions : []) {
-    if (sessions.length >= MAX_SESSIONS) break;
-    if (!isObject(item) || typeof item.id !== 'string' || !item.id || item.id.length > 512) continue;
-    const title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SESSION_TITLE_CHARS) : '';
-    const changed = typeof item.changed_ms === 'number' && Number.isFinite(item.changed_ms) ? item.changed_ms : 0;
-    const state = typeof item.state === 'string' && SESSION_STATES.includes(item.state) ? (item.state as SessionState) : undefined;
-    sessions.push({ id: item.id, title, changedMs: changed, ...(state ? { state } : {}) });
-  }
+  const rowsOf = (list: unknown): SessionInfo[] => {
+    const out: SessionInfo[] = [];
+    for (const item of Array.isArray(list) ? list : []) {
+      if (out.length >= MAX_SESSIONS) break;
+      if (!isObject(item) || typeof item.id !== 'string' || !item.id || item.id.length > 512) continue;
+      const title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SESSION_TITLE_CHARS) : '';
+      const changed = typeof item.changed_ms === 'number' && Number.isFinite(item.changed_ms) ? item.changed_ms : 0;
+      const state = typeof item.state === 'string' && SESSION_STATES.includes(item.state) ? (item.state as SessionState) : undefined;
+      out.push({ id: item.id, title, changedMs: changed, ...(state ? { state } : {}) });
+    }
+    return out;
+  };
+  const sessions = rowsOf(raw.sessions);
   const current = typeof raw.current === 'string' && sessions.some((s) => s.id === raw.current) ? raw.current : null;
   const open: OpenConvo[] = [];
   for (const item of Array.isArray(raw.open) ? raw.open : []) {
@@ -214,7 +220,7 @@ export function readSessions(raw: Record<string, unknown>): AgentSessions {
     open.push({ key: item.key, id: typeof item.id === 'string' && item.id.length <= 512 ? item.id : null, title, state });
   }
   const front = typeof raw.front === 'string' && open.some((o) => o.key === raw.front) ? raw.front : null;
-  return { sessions, current, can: raw.can === true, open, front };
+  return { sessions, current, can: raw.can === true, open, front, archived: rowsOf(raw.archived).filter((a) => !sessions.some((s) => s.id === a.id)) };
 }
 
 /** What to call a conversation. */
