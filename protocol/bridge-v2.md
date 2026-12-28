@@ -95,7 +95,7 @@ that the op may still be carried out.
 | `acp.request { request }` | something the player typed or said |
 | `acp.cancel`, `acp.restart`, `acp.permission_answer`, `acp.auto_approve`, `acp.session_browse`, `acp.session_open`, `acp.session_archive`, `acp.session_desktop`, `acp.provider_select`, `acp.config` | the hosted agent, [agent-ui.md §7](agent-ui.md) |
 | `ui.input`, `ui.change_action` | the panel, [agent-ui.md](agent-ui.md) |
-| `video.start`, `video.stop`, `video.answer`, `video.keyframe` | §6 |
+| `video.start`, `video.stop`, `video.answer`, `video.keyframe`, `video.pointer` | §6 |
 
 `request` is `{ text, peer_id, at_ms, pointing_at?, head?, to?, source? }`. `text` is at most
 100 000 characters. `to` is the id of one agent; without it, whichever asks first, and with a hosted
@@ -126,7 +126,7 @@ connection, and drops what it had received for it. The words are then sent to th
 ## 6. Forwarded video
 
 The sources of `[[video.sources]]` are listed in `video.sources` as `{ id, label, width, height,
-fps, state }`, with `state` one of `idle`, `starting`, `live`, `error`.
+fps, state, pointer }`, with `state` one of `idle`, `starting`, `live`, `error`.
 
 1. The client sends `video.start { source_id }`.
 2. The bridge sends `video.offer { source_id, sdp }`; the client answers `video.answer`. The bridge
@@ -135,6 +135,14 @@ fps, state }`, with `state` one of `idle`, `starting`, `live`, `error`.
    watch.
 3. `video.state { source_id, state, detail? }` follows the stream. `video.keyframe` asks for a
    keyframe, `video.stop` ends it.
+4. While `pointer` is true, `video.pointer { source_id, action, u, v, button?, dy? }` moves the
+   mouse of the computer that is shown: `action` is `move`, `down`, `up` or `scroll`; `u` and `v`
+   are 0 to 1 from the picture's top left; `button` is `left` (the default), `right` or `middle`;
+   `dy` is in notches of the wheel, up positive. It is taken only from the page that watches the
+   source. `pointer` becomes true when the stream is live, unless the source has `control = false`
+   or the host does not let the bridge use its mouse (Apollo gives each paired device its own
+   permissions). The bridge lets go of held buttons when the page stops watching. There is no
+   keyboard.
 
 A client that would rather decode itself (WebCodecs) opens `/v2/video/ws?source=<id>` instead: a
 text frame `{"type":"config","codec":…}`, then one binary frame per picture: its time in

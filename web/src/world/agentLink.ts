@@ -44,6 +44,7 @@ import {
 } from './types';
 import type { SavedGameInfo } from './rules/savedGames';
 import type { RuleSetInfo, RulesHost, RulesLoadArgs } from './rules/types';
+import type { AgentInput } from '../screen/desktopAgent.ts';
 
 /**
  * The page's end of the lobby bridge (bridge/), the local program through which the player's own AI
@@ -277,6 +278,8 @@ export interface AgentLink {
   /** Shows a screen the bridge forwards, in place of the one that is shown. */
   startVideo(sourceId: string): boolean;
   stopVideo(): void;
+  /** The player's pointer on the picture of the source that plays. False when none does. */
+  videoPointer(input: AgentInput): boolean;
   /** The agent the bridge hosts; null unless `connected`, and with a bridge that hosts none. */
   readonly hostedAgent: HostedAgent | null;
   /** Configured ACP providers exposed by the bridge; empty unless `connected`. */
@@ -797,6 +800,10 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     },
     startVideo: (sourceId) => state === 'connected' && video.start(sourceId),
     stopVideo: () => video.stop(),
+    videoPointer: (input) => {
+      const id = video.state.wanted;
+      return id !== null && sendNow({ type: 'video.pointer', source_id: id, ...input });
+    },
 
     connect(url, token) {
       if (disposed) return;

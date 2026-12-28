@@ -112,6 +112,8 @@ pub fn typescript() -> String {
         ProviderTransport,
         ProviderInfo,
         StreamState,
+        PointerAction,
+        PointerButton,
         VideoSource,
         BridgeMessage,
         ListenControl,

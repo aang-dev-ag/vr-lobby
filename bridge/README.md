@@ -203,12 +203,20 @@ someone watches and ends when nobody does. Put it beside `vr-lobby-bridge` or on
 id = "laptop"
 host = "<computer>.local"
 # label = "Laptop", width = 1920, height = 1080, fps = 60, bitrate_kbps = 20000, app = "Desktop"
+# control = false   # show the picture only: the page cannot use that computer's mouse
 ```
 
 ```sh
 vr-lobby-bridge video pair laptop   # enter the PIN it shows in the host's web page
 vr-lobby-bridge video apps laptop
 ```
+
+The picture is `width` by `height`, whatever the computer's own screen is: give its native size
+for a picture that is not scaled, and more `bitrate_kbps` with it.
+
+Clicking, dragging and scrolling on the forwarded screen in the room move that computer's mouse.
+An Apollo host has to allow this for the paired device (Mouse Input, among the device's
+permissions in Apollo's web page); Sunshine allows it by default. There is no keyboard.
 
 Pictures reach the page over WebRTC on `127.0.0.1`, so only a browser on the node's computer can
 watch; `/v2/video/ws?source=<id>` is the fallback for WebCodecs. There is no sound yet. Passing the
@@ -236,9 +244,8 @@ picture on to friends and to a headset is not done.
 
 ## Not there yet
 
-No release has been made. Nothing has been run on a headset. Video has not been tried with a real
-Sunshine or Apollo host, and the sidecar's named pipe has not run on Windows.
-Endpoint mode has been tested on one computer only, not between a Mac and a Windows PC. The tray
-has been started on macOS but its menu has not been clicked through, and it has not run on Windows
-or a Linux desktop. `service install`, start at login and an update from a real release have not
-been run on a real system.
+Only test releases have been made, and an update from one to the next has not been done. Nothing
+has been run on a headset. Video and the mouse have been tried with Apollo on Windows, not with
+Sunshine. Endpoint mode has been tested between a Mac and a Windows PC. The tray menu has been
+used on Windows; it has not been clicked through on macOS or run on a Linux desktop.
+`service install` and start at login have been run on Windows only.

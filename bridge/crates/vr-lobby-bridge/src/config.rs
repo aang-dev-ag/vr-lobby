@@ -195,6 +195,10 @@ fn d60() -> u32 {
 fn d20000() -> u32 {
     20_000
 }
+fn yes() -> bool {
+    true
+}
+
 fn desktop() -> String {
     "Desktop".into()
 }
@@ -217,6 +221,9 @@ pub struct VideoSourceSection {
     pub bitrate_kbps: u32,
     #[serde(default = "desktop")]
     pub app: String,
+    /// Whether the player's clicks on the picture reach that computer; false: to be seen only.
+    #[serde(default = "yes")]
+    pub control: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]

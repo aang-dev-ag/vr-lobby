@@ -13,8 +13,8 @@ use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use vr_lobby_proto::ipc::{
-    DaemonToSidecar, SidecarToDaemon, decode_sidecar_to_daemon, encode_daemon_to_sidecar,
-    read_ipc_frame_async,
+    DaemonToSidecar, PointerInput, SidecarToDaemon, decode_sidecar_to_daemon,
+    encode_daemon_to_sidecar, read_ipc_frame_async,
 };
 
 use crate::config::VideoSourceSection;
@@ -155,6 +155,8 @@ pub enum Said {
         width: u32,
         height: u32,
         fps: u32,
+        /// Whether the host takes our mouse.
+        pointer: bool,
     },
     Video {
         pts_us: u64,
@@ -346,6 +348,7 @@ pub async fn run(
     identities: &Path,
     source: &VideoSourceSection,
     mut keyframes: mpsc::Receiver<()>,
+    mut pointer: mpsc::UnboundedReceiver<PointerInput>,
     stop: CancellationToken,
     mut said: impl FnMut(Said),
 ) -> Result<()> {
@@ -384,9 +387,9 @@ pub async fn run(
     let result = loop {
         tokio::select! {
             frame = frames.recv() => match frame {
-                Some(SidecarToDaemon::StreamStarted { width, height, fps, .. }) => {
+                Some(SidecarToDaemon::StreamStarted { width, height, fps, pointer, .. }) => {
                     started = true;
-                    said(Said::Started { width, height, fps });
+                    said(Said::Started { width, height, fps, pointer });
                 }
                 Some(SidecarToDaemon::VideoAccessUnit { pts_us, keyframe, data }) => {
                     said(Said::Video { pts_us, keyframe, data });
@@ -406,6 +409,11 @@ pub async fn run(
                 while keyframes.try_recv().is_ok() {}
                 if started && let Err(error) = tell(&mut to, DaemonToSidecar::RequestKeyframe).await {
                     tracing::debug!(%error, "no keyframe can be asked for");
+                }
+            }
+            Some(input) = pointer.recv() => {
+                if started && let Err(error) = tell(&mut to, DaemonToSidecar::Pointer(input)).await {
+                    tracing::debug!(%error, "the pointer cannot be sent");
                 }
             }
             () = stop.cancelled() => {
@@ -445,6 +453,7 @@ mod tests {
             fps: 60,
             bitrate_kbps: 20000,
             app: "--quit-app-on-exit".into(),
+            control: true,
         };
         let command = stream_command(
             Path::new("sidecar"),

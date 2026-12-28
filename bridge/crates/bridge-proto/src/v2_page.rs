@@ -208,6 +208,21 @@ pub enum PageMessage {
     VideoAnswer { source_id: String, sdp: String },
     #[serde(rename = "video.keyframe")]
     VideoKeyframe { source_id: String },
+    /// The player's pointer on the picture: `u` and `v` are 0 to 1 from its top left, `dy` is
+    /// in notches of the wheel, up positive.
+    #[serde(rename = "video.pointer")]
+    VideoPointer {
+        source_id: String,
+        action: crate::video::PointerAction,
+        u: f64,
+        v: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        button: Option<crate::video::PointerButton>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        dy: Option<f64>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

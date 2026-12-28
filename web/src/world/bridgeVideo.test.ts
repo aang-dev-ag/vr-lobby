@@ -23,7 +23,7 @@ class FakePeer {
   }
 }
 
-const SOURCES = { type: 'video.sources', sources: [{ id: 'mac', label: 'MacBook', width: 1920, height: 1080, fps: 60, state: 'idle' }] };
+const SOURCES = { type: 'video.sources', sources: [{ id: 'mac', label: 'MacBook', width: 1920, height: 1080, fps: 60, state: 'idle', pointer: false }] };
 
 function setup() {
   const sent: PageMessage[] = [];
@@ -97,7 +97,7 @@ describe('a forwarded screen', () => {
     video.frame({ type: 'video.offer', source_id: 7 });
     video.frame({ type: 'video.state', source_id: 'mac', state: 'melting' });
     video.frame({ type: 'video.sources', sources: [null, { id: '' }, { id: 'a', width: -1 }] });
-    expect(video.state.sources).toEqual([{ id: 'a', label: 'a', width: 0, height: 0, fps: 0, state: 'idle' }]);
+    expect(video.state.sources).toEqual([{ id: 'a', label: 'a', width: 0, height: 0, fps: 0, state: 'idle', pointer: false }]);
     expect(peers).toHaveLength(0);
   });
 

@@ -897,9 +897,18 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
   }
 
-  /** Our own shared screen can be driven (a window of this PC is shared and the local agent is connected). */
+  /**
+   * Our own screen can be driven: a window of this PC is shared and the local agent is connected, or the
+   * bridge forwards a screen whose computer takes its mouse.
+   */
   function localScreenControllable(): boolean {
-    return screenHandle !== null && !screenHandle.forwarded && agent.ready;
+    if (screenHandle === null) return false;
+    return screenHandle.forwarded ? forwardedControllable() : agent.ready;
+  }
+
+  function forwardedControllable(): boolean {
+    const { sources, wanted } = aiLink.video;
+    return sources.some((s) => s.id === wanted && s.pointer);
   }
 
   function sendScreenState(): void {
@@ -921,7 +930,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // Say on the screens themselves whether clicking works, and what is missing if it doesn't.
     if (!screenHandle) {
       lobbyScene.localScreen.setControlHint(null);
-    } else if (screenHandle.forwarded) {
+    } else if (screenHandle.forwarded && !forwardedControllable()) {
       lobbyScene.localScreen.setControlHint('View only — this screen comes from your lobby bridge');
     } else if (localScreenControllable()) {
       lobbyScene.localScreen.setControlHint('Click enabled — only you can control your screen', true);
@@ -950,9 +959,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     );
   }
 
-  /** Sends one input event to the local desktop agent — only for the screen this player shares. */
+  /**
+   * Sends one input event, only for the screen this player shares: to the local desktop agent, or to the
+   * bridge when the screen is one it forwards.
+   */
   function routeScreenInput(hit: ScreenHit, input: Omit<AgentInput, 'u' | 'v'>): void {
-    if (hit.screen === 'local' && localScreenControllable()) agent.send({ ...input, u: hit.u, v: hit.v });
+    if (hit.screen !== 'local' || !localScreenControllable()) return;
+    const event = { ...input, u: hit.u, v: hit.v };
+    if (screenHandle?.forwarded) aiLink.videoPointer(event);
+    else agent.send(event);
   }
 
   let pointerHit: ScreenHit | null = null;
@@ -3086,6 +3101,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       setShareLabel();
     } else if (!picture && screenHandle?.forwarded) {
       onLocalShareStopped();
+    } else if (screenHandle?.forwarded) {
+      // Whether it can be clicked arrives in the list, which may come after the picture.
+      refreshControl();
     }
     if (video.problem) setStatus(`Screen from your bridge: ${video.problem}`);
     renderAiVideo(video);

@@ -856,7 +856,8 @@ fn dispatch(app: &App, text: &str) {
         message @ (PageMessage::VideoStart { .. }
         | PageMessage::VideoStop { .. }
         | PageMessage::VideoAnswer { .. }
-        | PageMessage::VideoKeyframe { .. }) => {
+        | PageMessage::VideoKeyframe { .. }
+        | PageMessage::VideoPointer { .. }) => {
             let Some(video) = app.video.clone() else {
                 return unusable(hub, "unavailable", "this bridge forwards no video");
             };
@@ -874,6 +875,14 @@ fn dispatch(app: &App, text: &str) {
                 PageMessage::VideoStop { source_id } => video.page_stop(&source_id),
                 PageMessage::VideoAnswer { source_id, sdp } => video.page_answer(&source_id, sdp),
                 PageMessage::VideoKeyframe { source_id } => video.keyframe(&source_id),
+                PageMessage::VideoPointer {
+                    source_id,
+                    action,
+                    u,
+                    v,
+                    button,
+                    dy,
+                } => video.page_pointer(&source_id, action, (u, v), button, dy),
                 _ => Ok(()),
             };
             if let Err(error) = done {

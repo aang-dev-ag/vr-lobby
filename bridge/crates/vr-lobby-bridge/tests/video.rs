@@ -34,6 +34,7 @@ fn source(id: &str, host: &str) -> VideoSourceSection {
         fps: 30,
         bitrate_kbps: 20000,
         app: "Desktop".into(),
+        control: true,
     }
 }
 
@@ -236,6 +237,25 @@ async fn a_page_watches_a_source_over_webrtc() {
     assert_eq!(video.state("desk"), "live");
     let next = browser.picture().await;
     assert!(!next.is_empty());
+
+    // Once it is live the list says it can be clicked, and what the page does reaches the host.
+    let listed = page.frame("video.sources").await;
+    assert_eq!(listed["sources"][0]["pointer"], true);
+    for message in [
+        json!({ "type": "video.pointer", "source_id": "desk", "action": "down", "u": 0.5, "v": 0.0, "button": "right" }),
+        json!({ "type": "video.pointer", "source_id": "desk", "action": "scroll", "u": 1.0, "v": 1.0, "dy": -1.0 }),
+    ] {
+        page.out.send(message).unwrap();
+    }
+    video
+        .logged(
+            "pointer Button { x: 32768, y: 0, button: Right, down: true }",
+            1,
+        )
+        .await;
+    video
+        .logged("pointer Wheel { x: 65535, y: 65535, amount: -120 }", 1)
+        .await;
 
     let asked = video.log().matches("keyframe").count();
     browser.ask_keyframe();

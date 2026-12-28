@@ -75,6 +75,7 @@ async fn stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
         height: 360,
         fps,
         label: "mock".into(),
+        pointer: true,
     })?)
     .await?;
     let pictures = pictures();
@@ -99,6 +100,7 @@ async fn stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
                     // The first picture is one.
                     at = 0;
                 }
+                Some(DaemonToSidecar::Pointer(input)) => log.note(&format!("pointer {input:?}")),
                 Some(DaemonToSidecar::Shutdown) => {
                     log.note("shutdown");
                     to.write_all(&encode(&SidecarToDaemon::StreamStopped)?).await?;

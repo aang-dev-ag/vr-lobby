@@ -15,7 +15,8 @@ use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use vr_lobby_bridge_proto::v2_page::BridgeMessage;
-use vr_lobby_bridge_proto::video::{StreamState, VideoSource};
+use vr_lobby_bridge_proto::video::{PointerAction, PointerButton, StreamState, VideoSource};
+use vr_lobby_proto::ipc::{self, PointerInput};
 
 use crate::config::{SourceKind, VideoSourceSection};
 use crate::hub::Hub;
@@ -44,6 +45,7 @@ struct Stream {
     serial: u64,
     units: broadcast::Sender<Arc<AccessUnit>>,
     keyframes: mpsc::Sender<()>,
+    pointer: mpsc::UnboundedSender<PointerInput>,
     stop: CancellationToken,
     task: JoinHandle<()>,
 }
@@ -54,6 +56,8 @@ struct Source {
     detail: Option<String>,
     /// What the running stream is, when it has said.
     size: Option<(u32, u32, u32)>,
+    /// Whether the running stream's host takes our mouse.
+    takes_mouse: bool,
     stream: Option<Stream>,
     /// Kept running with nobody watching, because it was started by hand.
     pinned: bool,
@@ -70,6 +74,7 @@ impl Source {
             state: StreamState::Idle,
             detail: None,
             size: None,
+            takes_mouse: false,
             stream: None,
             pinned: false,
             sockets: 0,
@@ -87,6 +92,20 @@ impl Source {
             height,
             fps,
             state: self.state,
+            pointer: self.controllable(),
+        }
+    }
+
+    fn controllable(&self) -> bool {
+        self.config.control && self.takes_mouse
+    }
+
+    /// The page stops watching: nothing it held stays down.
+    fn drop_peer(&mut self) {
+        if self.peer.take().is_some()
+            && let Some(stream) = &self.stream
+        {
+            let _ = stream.pointer.send(PointerInput::Release);
         }
     }
 
@@ -101,6 +120,7 @@ impl Source {
         self.state = StreamState::Idle;
         self.detail = None;
         self.size = None;
+        self.takes_mouse = false;
         Some(stream.task)
     }
 }
@@ -232,6 +252,7 @@ impl Forwarder {
         }
         let (units, first) = broadcast::channel(BEHIND);
         let (keyframes, asked) = mpsc::channel(1);
+        let (pointer, moved) = mpsc::unbounded_channel();
         let stop = CancellationToken::new();
         let task = tokio::spawn({
             let me = self.me.clone();
@@ -244,24 +265,30 @@ impl Forwarder {
             );
             async move {
                 let mut parameters = Parameters::default();
-                let result = sidecar::run(&program, &identities, &config, asked, stop, |said| {
-                    match said {
-                        sidecar::Said::Started { width, height, fps } => {
-                            if let Some(me) = me.upgrade() {
-                                me.started(&id, serial, (width, height, fps));
+                let result =
+                    sidecar::run(&program, &identities, &config, asked, moved, stop, |said| {
+                        match said {
+                            sidecar::Said::Started {
+                                width,
+                                height,
+                                fps,
+                                pointer,
+                            } => {
+                                if let Some(me) = me.upgrade() {
+                                    me.started(&id, serial, (width, height, fps), pointer);
+                                }
+                            }
+                            sidecar::Said::Video {
+                                pts_us,
+                                keyframe,
+                                data,
+                            } => {
+                                // Nobody listening is no error.
+                                let _ = units.send(parameters.take(pts_us, keyframe, data));
                             }
                         }
-                        sidecar::Said::Video {
-                            pts_us,
-                            keyframe,
-                            data,
-                        } => {
-                            // Nobody listening is no error.
-                            let _ = units.send(parameters.take(pts_us, keyframe, data));
-                        }
-                    }
-                })
-                .await;
+                    })
+                    .await;
                 if let Some(me) = me.upgrade() {
                     me.ended(&id, serial, result.err().map(|e| format!("{e:#}")));
                 }
@@ -271,6 +298,7 @@ impl Forwarder {
             serial,
             units,
             keyframes: keyframes.clone(),
+            pointer,
             stop,
             task,
         });
@@ -283,14 +311,24 @@ impl Forwarder {
         })
     }
 
-    fn started(&self, id: &str, serial: u64, size: (u32, u32, u32)) {
+    fn started(&self, id: &str, serial: u64, size: (u32, u32, u32), takes_mouse: bool) {
         let mut inner = self.lock();
         if let Some(source) = inner.sources.get_mut(id)
             && source.stream.as_ref().is_some_and(|s| s.serial == serial)
         {
             source.state = StreamState::Live;
             source.size = Some(size);
+            source.takes_mouse = takes_mouse;
+            if source.config.control && !takes_mouse {
+                tracing::info!(
+                    "video source {id}: its host does not let the bridge use the mouse (Apollo: the device's permissions)"
+                );
+            }
             self.say_state(id, source);
+            // Whether it can be clicked is in the list.
+            let sources = inner.sources.values().map(Source::described).collect();
+            drop(inner);
+            self.notify(&BridgeMessage::VideoSources { sources });
         }
     }
 
@@ -303,6 +341,7 @@ impl Forwarder {
             source.peer = None;
             source.pinned = false;
             source.size = None;
+            source.takes_mouse = false;
             if let Some(why) = &why {
                 tracing::warn!("video source {id}: {why}");
             }
@@ -363,7 +402,7 @@ impl Forwarder {
                     if let Some(source) = inner.sources.get_mut(&id)
                         && source.peer.as_ref().is_some_and(|p| p.0 == serial)
                     {
-                        source.peer = None;
+                        source.drop_peer();
                         me.release(&id, &mut inner);
                     }
                 }
@@ -410,8 +449,31 @@ impl Forwarder {
 
     pub fn page_stop(&self, id: &str) -> Result<()> {
         let mut inner = self.lock();
-        Self::source(&mut inner, id)?.peer = None;
+        Self::source(&mut inner, id)?.drop_peer();
         self.release(id, &mut inner);
+        Ok(())
+    }
+
+    /// The page's pointer on the picture it watches.
+    pub fn page_pointer(
+        &self,
+        id: &str,
+        action: PointerAction,
+        (u, v): (f64, f64),
+        button: Option<PointerButton>,
+        dy: Option<f64>,
+    ) -> Result<()> {
+        let mut inner = self.lock();
+        let source = Self::source(&mut inner, id)?;
+        // A source to be seen only, or one that is just ending: nothing to complain about.
+        let (true, true, Some(stream)) =
+            (source.controllable(), source.peer.is_some(), &source.stream)
+        else {
+            return Ok(());
+        };
+        if let Some(input) = pointer_input(action, u, v, button, dy) {
+            let _ = stream.pointer.send(input);
+        }
         Ok(())
     }
 
@@ -421,8 +483,9 @@ impl Forwarder {
         let ids: Vec<String> = inner.sources.keys().cloned().collect();
         for id in ids {
             if let Some(source) = inner.sources.get_mut(&id)
-                && source.peer.take().is_some()
+                && source.peer.is_some()
             {
+                source.drop_peer();
                 self.release(&id, &mut inner);
             }
         }
@@ -460,6 +523,43 @@ impl Forwarder {
     }
 }
 
+/// Nothing for what is no place on the picture, or a wheel that did not turn.
+fn pointer_input(
+    action: PointerAction,
+    u: f64,
+    v: f64,
+    button: Option<PointerButton>,
+    dy: Option<f64>,
+) -> Option<PointerInput> {
+    let across = |at: f64| {
+        at.is_finite()
+            .then(|| (at.clamp(0.0, 1.0) * f64::from(u16::MAX)).round() as u16)
+    };
+    let (x, y) = (across(u)?, across(v)?);
+    let button = match button.unwrap_or(PointerButton::Left) {
+        PointerButton::Left => ipc::PointerButton::Left,
+        PointerButton::Right => ipc::PointerButton::Right,
+        PointerButton::Middle => ipc::PointerButton::Middle,
+    };
+    Some(match action {
+        PointerAction::Move => PointerInput::Move { x, y },
+        PointerAction::Down | PointerAction::Up => PointerInput::Button {
+            x,
+            y,
+            button,
+            down: action == PointerAction::Down,
+        },
+        PointerAction::Scroll => {
+            // Ten notches in one message is already more than a wheel turns at once.
+            let amount = (dy?.clamp(-10.0, 10.0) * 120.0).round() as i16;
+            if amount == 0 {
+                return None;
+            }
+            PointerInput::Wheel { x, y, amount }
+        }
+    })
+}
+
 pub struct Watching {
     forwarder: Weak<Forwarder>,
     id: String,
@@ -474,5 +574,29 @@ impl Drop for Watching {
                 forwarder.release(&self.id, &mut inner);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pointer_stays_on_the_picture() {
+        let at = |u, v| pointer_input(PointerAction::Move, u, v, None, None);
+        assert_eq!(at(0.0, 1.0), Some(PointerInput::Move { x: 0, y: u16::MAX }));
+        assert_eq!(at(-3.0, 7.0), at(0.0, 1.0));
+        assert_eq!(at(f64::NAN, 0.5), None);
+        let wheel = |dy| pointer_input(PointerAction::Scroll, 0.0, 0.0, None, dy);
+        assert_eq!(wheel(Some(0.001)), None);
+        assert_eq!(wheel(None), None);
+        assert_eq!(
+            wheel(Some(-1e9)),
+            Some(PointerInput::Wheel {
+                x: 0,
+                y: 0,
+                amount: -1200
+            })
+        );
     }
 }

@@ -21,4 +21,24 @@ pub struct VideoSource {
     pub height: u32,
     pub fps: u32,
     pub state: StreamState,
+    /// Whether `video.pointer` moves the mouse of the computer that is shown.
+    pub pointer: bool,
+}
+
+/// What `video.pointer` does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PointerAction {
+    Move,
+    Down,
+    Up,
+    Scroll,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PointerButton {
+    Left,
+    Right,
+    Middle,
 }
