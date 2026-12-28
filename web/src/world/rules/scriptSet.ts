@@ -8,9 +8,11 @@ import { WorldError, type WorldEntity, type WorldEvent, type WorldStore } from '
 import { buildWorkerSource } from './scriptSource.ts';
 import { asScalar, parseVars } from './tableRules.ts';
 import {
+  PUPPET_OPS,
   RULES_LOG_LINE_CHARS,
   RULES_MAX_ERRORS_IN_A_ROW,
   RULES_WATCHDOG_MS,
+  type PuppetOp,
   type Sandbox,
   type SandboxFactory,
   type Vars,
@@ -31,7 +33,12 @@ const MAX_POSES = 512;
 /** The script has let go of a body after this many batches in which it did not move it. */
 const DRIVING_BATCHES = 2;
 
-export const SCRIPT_OPS = ['spawn', 'update', 'remove', 'physics', 'say', 'emit', 'play', 'stop'] as const;
+/** What a script does with puppets (world/actors.ts); defined in types.ts to avoid a circular import. */
+export { PUPPET_OPS, type PuppetOp };
+/** `world.wake`: prompts the agent whose body a puppet is. */
+export const WAKE_OP = 'wake';
+export const WAKE_MAX_CHARS = 1000;
+export const SCRIPT_OPS = ['spawn', 'update', 'remove', 'physics', 'say', 'emit', 'play', 'stop', WAKE_OP, ...PUPPET_OPS] as const;
 export type ScriptOp = (typeof SCRIPT_OPS)[number];
 
 export interface ScriptSetOptions {
@@ -307,14 +314,25 @@ export class ScriptSet {
       const [id, op, args] = entry as unknown[];
       try {
         if (!SCRIPT_OPS.includes(op as ScriptOp) || !isObject(args)) throw new WorldError('invalid', `unknown call ${String(op)}`);
-        results.push([id, true, opts.act(op as ScriptOp, args)]);
+        const result = opts.act(op as ScriptOp, args);
+        if (result instanceof Promise) {
+          // What takes time (a puppet's hand going somewhere) is answered when it is done, if the set still runs.
+          const late = (ok: boolean, value: unknown): void => {
+            if (this.state !== 'closed') this.post({ t: 'results', results: [[id, ok, value]] });
+          };
+          result.then((value) => late(true, value), (err: unknown) => late(false, failure(err)));
+        } else results.push([id, true, result]);
       } catch (err) {
-        const code = err instanceof WorldError ? err.code : 'internal';
-        results.push([id, false, { code, message: err instanceof Error ? err.message : String(err) }]);
+        results.push([id, false, failure(err)]);
       }
       // A call may have ended the set, or this is what the player did about it.
       if ((this.state as string) === 'closed') return;
     }
-    this.post({ t: 'results', results });
+    if (results.length > 0) this.post({ t: 'results', results });
   }
 }
+
+const failure = (err: unknown): { code: string; message: string } => ({
+  code: err instanceof WorldError ? err.code : 'internal',
+  message: err instanceof Error ? err.message : String(err),
+});

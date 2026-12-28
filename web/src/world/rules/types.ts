@@ -9,6 +9,10 @@
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { WorldScriptMessage, WorldStore } from '../types.ts';
 
+/** What a script does with puppets (world/actors.ts): `world.puppet.spawn`, `.move`, `.look`, `.pose`, `.remove`, and its hands' `.grab`, `.release`, `.throw`, `.reach` and `.catch`. */
+export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach', 'puppet_catch', 'puppet_sense'] as const;
+export type PuppetOp = (typeof PUPPET_OPS)[number];
+
 export const RULES_MAX_SETS = 8;
 export const RULES_MAX_RULES = 64;
 export const RULES_MAX_VARS = 64;
@@ -99,6 +103,13 @@ export interface RulesHostOptions {
   drive: (id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>) => boolean;
   /** The same as the agent's `world_get` gives under `players`. */
   players: () => unknown;
+  /** Carries out what a script asks of a puppet (world/actors.ts). Throws a `WorldError`. Without it, scripts have no puppets. */
+  puppet?: (op: PuppetOp, args: Record<string, unknown>) => unknown;
+  /**
+   * A rule set of this page's own asks the agent whose body `puppet` is to take a turn, with `text` as what it is told.
+   * Throws a `WorldError` when that cannot be, or is too often. Without it, scripts wake nobody.
+   */
+  wake?: (rules: string, puppet: string, text: string) => unknown;
   say: (text: string) => void;
   createSandbox: SandboxFactory;
   /** As for the agent's own calls: throws a `WorldError` when a spec or patch refers to an asset the room does not have. */

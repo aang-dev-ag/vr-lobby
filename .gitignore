@@ -34,3 +34,6 @@ artifacts/
 web/public/tailcat/*.wasm*
 web/public/tailcat/tailcat.js
 web/public/tailcat/*.d.ts
+
+# Local Claude Code overrides (keep .claude/settings.json tracked)
+.claude/settings.local.json

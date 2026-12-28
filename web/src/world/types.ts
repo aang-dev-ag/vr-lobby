@@ -162,6 +162,58 @@ export type WorldScriptMessage =
  */
 export type WorldTalkMessage = { type: 'world_talk'; on: boolean };
 
+/** How many puppets one side may have in the room. A receiver keeps no more of the sender's. */
+export const WORLD_MAX_ACTORS = 32;
+export const WORLD_MAX_ACTOR_NAME_CHARS = 80;
+/** `idle`: waiting. `working`: its agent is in a turn. `asking`: it waits for its player's answer. `looking`: it takes a picture now. */
+export const WORLD_ACTOR_STATES = ['idle', 'working', 'asking', 'looking'] as const;
+export type WorldActorState = (typeof WORLD_ACTOR_STATES)[number];
+
+/**
+ * A puppet: a head in the room that an agent or a script moves (docs/EMBODIED-AGENTS.md). Not an entity and not
+ * a peer: it belongs to the side that sent it, which alone moves it, so no two changes ever cross.
+ */
+export interface WorldActor {
+  /** Unique among its side's actors. */
+  id: string;
+  /** Shown over its head. Text, never HTML. */
+  name: string;
+  /** Its eyes, in the room frame. */
+  pos: Vec3Tuple;
+  /** Where it looks: -Z of this rotation. */
+  rot: QuatTuple;
+  state: WorldActorState;
+  /** It is the body of one of its side's agents; without it, a puppet that is nobody's body. */
+  agent?: true;
+  /** Its left and right hand, in the room frame, while either is away from its side. Without it: both by its sides. */
+  hands?: [Vec3Tuple, Vec3Tuple];
+}
+
+/**
+ * On the `world` channel, at any time after the hello. Change nothing in the world. `world_actor`: the
+ * sender has this actor, or it moved, was renamed or does something else now; whole each time.
+ * `world_actor_gone`: it has it no longer.
+ */
+export type WorldActorMessage = ({ type: 'world_actor' } & WorldActor) | { type: 'world_actor_gone'; id: string };
+
+/** A puppet's voice, sent to the friend, is at most this much sound. More is heard only by its own player. */
+export const WORLD_VOICE_MAX_BYTES = 2 * 1024 * 1024;
+/** The bytes of sound in one `world_voice`, before base64. */
+export const WORLD_VOICE_PART_BYTES = 9000;
+export const WORLD_VOICE_MAX_PARTS = Math.ceil(WORLD_VOICE_MAX_BYTES / WORLD_VOICE_PART_BYTES);
+/** The characters of base64 one part holds at most. */
+export const WORLD_VOICE_PART_CHARS = Math.ceil(WORLD_VOICE_PART_BYTES / 3) * 4;
+
+/**
+ * On the `world` channel, at any time after the hello. Change nothing in the world.
+ * `world_voice_hears`: whether the sender's player listens to puppets' voices; until it says `on`, send it none.
+ * `world_voice`: a piece of the sound of what the sender's puppet `actor` just said, as base64; `say` numbers the
+ * things said, and the `parts` of one come in order.
+ */
+export type WorldVoiceMessage =
+  | { type: 'world_voice_hears'; on: boolean }
+  | { type: 'world_voice'; actor: string; say: number; part: number; parts: number; data: string };
+
 export type ShapeKind = 'box' | 'sphere' | 'cylinder' | 'capsule' | 'cone' | 'torus';
 
 /**
@@ -341,7 +393,9 @@ export type WorldMessage =
   | { type: 'world_engines'; engines: string[] }
   | WorldAssetMessage
   | WorldScriptMessage
-  | WorldTalkMessage;
+  | WorldTalkMessage
+  | WorldActorMessage
+  | WorldVoiceMessage;
 
 /** One body in a `world-state` packet. */
 export interface BodyState {

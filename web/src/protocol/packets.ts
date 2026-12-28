@@ -517,8 +517,10 @@ export function isSignalingMessage(value: unknown): value is SignalingMessage {
   const v = value as Record<string, unknown>;
   switch (v.type) {
     case 'hello':
+      // A newer peer is accepted: it is the side that speaks our version (protocol/README.md).
       return (
-        v.version === PROTOCOL_VERSION &&
+        Number.isInteger(v.version) &&
+        (v.version as number) >= 1 &&
         typeof v.peer_id === 'number' &&
         typeof v.display_name === 'string' &&
         (v.platform === 'web' || v.platform === 'steam-frame')

@@ -295,6 +295,68 @@ describe('talking to an agent', () => {
   });
 });
 
+describe('agents with a body', () => {
+  const actor = { type: 'world_actor', id: 'c1', name: 'Builder', pos: [0, 1.4, 1], rot: [0, 0, 0, 1], state: 'idle' };
+
+  it('have a message that is whole each time, and one for when they go', () => {
+    expect(parseWorldMessage({ ...actor, extra: 1 })).toEqual(actor);
+    expect(parseWorldMessage({ type: 'world_actor_gone', id: 'c1' })).toEqual({ type: 'world_actor_gone', id: 'c1' });
+    expect(parseWorldMessage({ ...actor, agent: true })).toEqual({ ...actor, agent: true });
+    const hands = [[0.1, 1, 0], [-0.1, 1, 0]];
+    expect(parseWorldMessage({ ...actor, hands })).toEqual({ ...actor, hands });
+  });
+
+  it.each([
+    { id: 'C 1' },
+    { name: '' },
+    { name: 'x'.repeat(types.WORLD_MAX_ACTOR_NAME_CHARS + 1) },
+    { pos: [0, 31, 0] },
+    { rot: [0, 0, 0, 2] },
+    { state: 'dancing' },
+    { state: undefined },
+    { agent: false },
+    { hands: [[0, 1, 0]] },
+    { hands: [[0, 1, 0], [0, 99, 0]] },
+  ])('refuses %j', (bad) => {
+    expect(isWorldMessage({ ...actor, ...bad })).toBe(false);
+  });
+
+  it('have a voice that comes in parts of base64, and a message for whether the other listens', () => {
+    const part = { type: 'world_voice', actor: 'c1', say: 4, part: 0, parts: 2, data: 'UklGRg==' };
+    expect(parseWorldMessage({ ...part, extra: 1 })).toEqual(part);
+    expect(parseWorldMessage({ type: 'world_voice_hears', on: false })).toEqual({ type: 'world_voice_hears', on: false });
+    expect(isWorldMessage({ ...part, data: 'A'.repeat(types.WORLD_VOICE_PART_CHARS) })).toBe(true);
+    for (const bad of [
+      { ...part, part: 2 },
+      { ...part, parts: types.WORLD_VOICE_MAX_PARTS + 1 },
+      { ...part, parts: 0 },
+      { ...part, say: -1 },
+      { ...part, actor: 'Not An Id' },
+      { ...part, data: '' },
+      { ...part, data: 'not base64!' },
+      { ...part, data: 'A'.repeat(types.WORLD_VOICE_PART_CHARS + 4) },
+      { type: 'world_voice_hears', on: 1 },
+      { type: 'world_voice_hears' },
+    ]) {
+      expect(isWorldMessage(bad), JSON.stringify(bad).slice(0, 80)).toBe(false);
+    }
+    // A part of the largest size fits a message.
+    const full = { ...part, say: 4294967295, part: types.WORLD_VOICE_MAX_PARTS - 1, parts: types.WORLD_VOICE_MAX_PARTS, actor: 'a'.repeat(48), data: 'A'.repeat(types.WORLD_VOICE_PART_CHARS) };
+    expect(JSON.stringify(full).length).toBeLessThanOrEqual(types.WORLD_MAX_MESSAGE_BYTES);
+    const d = schema.$defs;
+    expect(d.WorldMsgVoice.properties.parts.maximum).toBe(types.WORLD_VOICE_MAX_PARTS);
+    expect(d.WorldMsgVoice.properties.part.maximum).toBe(types.WORLD_VOICE_MAX_PARTS - 1);
+    expect(d.WorldMsgVoice.properties.data.maxLength).toBe(types.WORLD_VOICE_PART_CHARS);
+  });
+
+  it('are described alike by the schema', () => {
+    const d = schema.$defs;
+    expect(d.WorldMsgActor.properties.name.maxLength).toBe(types.WORLD_MAX_ACTOR_NAME_CHARS);
+    expect(d.WorldMsgActor.properties.state.enum).toEqual([...types.WORLD_ACTOR_STATES]);
+    expect(isWorldMessage({ type: 'world_actor_gone' })).toBe(false);
+  });
+});
+
 describe('protocol/schema.json', () => {
   it('carries the same world constants', () => {
     expect(schema['x-constants'].world).toEqual({

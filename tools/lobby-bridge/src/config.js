@@ -44,6 +44,14 @@ import { parsePage } from './security.js';
  * @property {string} [model]
  * @property {string} [key]
  *
+ * @typedef {object} TtsConfig
+ * @property {string} [cmd]
+ * @property {string} [url]
+ * @property {string} [model]
+ * @property {string} [voice]
+ * @property {string[]} [voices]  The voices a puppet can be given.
+ * @property {string} [key]
+ *
  * @typedef {object} McpConfig
  * @property {string} [bind]
  * @property {number} [port]
@@ -56,6 +64,7 @@ import { parsePage } from './security.js';
  * @property {string} [workspace]
  * @property {string[]} [projects]  Folders the hosted agent may work in beside its workspace, absolute.
  * @property {SttConfig} [stt]
+ * @property {TtsConfig} [tts]  The agents' voice (speak.js).
  * @property {McpConfig} [mcp]
  * @property {string | null} defaultProvider
  * @property {NormalizedProvider[]} providers
@@ -340,6 +349,27 @@ export function loadBridgeConfig({ explicitPath, configDir, env = process.env, c
     const key = readSecret(stt.key, stt.keyEnv, env, 'config.stt.key');
     if (key) out.key = key;
     config.stt = out;
+  }
+
+  if (raw.tts !== undefined) {
+    if (!isObject(raw.tts)) throw new Error('config.tts must be an object.');
+    const tts = raw.tts;
+    /** @type {TtsConfig} */
+    const out = {};
+    for (const field of /** @type {const} */ (['cmd', 'url', 'model', 'voice'])) {
+      if (tts[field] === undefined) continue;
+      if (typeof tts[field] !== 'string' || !tts[field].trim()) throw new Error(`config.tts.${field} must be a non-empty string.`);
+      out[field] = tts[field].trim();
+    }
+    if (tts.voices !== undefined) {
+      if (!Array.isArray(tts.voices) || tts.voices.length === 0 || tts.voices.some((v) => typeof v !== 'string' || !v.trim())) {
+        throw new Error('config.tts.voices must be a list of names.');
+      }
+      out.voices = tts.voices.map((v) => v.trim());
+    }
+    const key = readSecret(tts.key, tts.keyEnv, env, 'config.tts.key');
+    if (key) out.key = key;
+    config.tts = out;
   }
 
   if (raw.mcp !== undefined) {

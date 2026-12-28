@@ -51,6 +51,29 @@ pub struct Head {
     pub rot: [f64; 4],
 }
 
+/// A rule set asking an agent to take a turn (`world.wake`): the text is not the player's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct PageWake {
+    pub text: String,
+    /// The name of the rule set.
+    pub rules: String,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub peer_id: i64,
+    /// `Date.now()` on the page.
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub at_ms: i64,
+    /// The `key` of the hosted agent's open conversation it is for, in front or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub convo: Option<String>,
+    /// The id of the one agent it is for, as in [`PageRequest::to`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub to: Option<String>,
+}
+
 /// Something the player typed or said.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 pub struct PageRequest {
@@ -132,6 +155,8 @@ pub enum PageMessage {
     },
     #[serde(rename = "acp.request")]
     Request { request: PageRequest },
+    #[serde(rename = "acp.wake")]
+    Wake { wake: PageWake },
     /// Stop the turn of the hosted agent in front.
     #[serde(rename = "acp.cancel")]
     Cancel,
@@ -293,6 +318,11 @@ pub struct ChatMessage {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub undelivered: bool,
+    /// Marked `from: "player"`, yet not the player's: the rule set of this name woke the agent
+    /// with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub rules: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

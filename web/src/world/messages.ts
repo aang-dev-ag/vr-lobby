@@ -7,7 +7,12 @@ import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import {
   WORLD_ASSET_PATTERN,
   WORLD_ASSET_TYPES,
+  WORLD_ACTOR_STATES,
   WORLD_BOUNDS_M,
+  WORLD_MAX_ACTOR_NAME_CHARS,
+  WORLD_VOICE_MAX_PARTS,
+  WORLD_VOICE_PART_CHARS,
+  type WorldActorState,
   WORLD_COLOR_PATTERN,
   WORLD_ENGINE_PATTERN,
   WORLD_ID_PATTERN,
@@ -540,6 +545,47 @@ function parseMessageBody(m: Obj): WorldMessage {
     case 'world_talk':
       if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
       return { type: 'world_talk', on: m.on as boolean };
+    case 'world_actor': {
+      const { name, state } = m;
+      if (typeof name !== 'string' || name.length === 0 || [...name].length > WORLD_MAX_ACTOR_NAME_CHARS) {
+        fail('name', `must be text of 1 to ${WORLD_MAX_ACTOR_NAME_CHARS} characters`);
+      }
+      if (!WORLD_ACTOR_STATES.includes(state as WorldActorState)) fail('state', `must be one of ${WORLD_ACTOR_STATES.join(', ')}, got ${show(state)}`);
+      return {
+        type: 'world_actor',
+        id: parseId(m.id, 'id'),
+        name: name as string,
+        pos: parseVec3(m.pos, 'pos', WORLD_BOUNDS_M),
+        rot: parseQuat(m.rot, 'rot'),
+        state: state as WorldActorState,
+        ...(m.agent === undefined ? {} : { agent: m.agent === true ? (true as const) : fail('agent', 'must be true where it is given') }),
+        ...(m.hands === undefined
+          ? {}
+          : Array.isArray(m.hands) && m.hands.length === 2
+            ? { hands: [parseVec3(m.hands[0], 'hands[0]', WORLD_BOUNDS_M), parseVec3(m.hands[1], 'hands[1]', WORLD_BOUNDS_M)] as [Vec3Tuple, Vec3Tuple] }
+            : fail('hands', 'must be the positions of the left and the right hand')),
+      };
+    }
+    case 'world_actor_gone':
+      return { type: 'world_actor_gone', id: parseId(m.id, 'id') };
+    case 'world_voice_hears':
+      if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
+      return { type: 'world_voice_hears', on: m.on as boolean };
+    case 'world_voice': {
+      const parts = parseInteger(m.parts, 'parts', 1, WORLD_VOICE_MAX_PARTS);
+      const { data } = m;
+      if (typeof data !== 'string' || data.length === 0 || data.length > WORLD_VOICE_PART_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+        fail('data', `must be 1 to ${WORLD_VOICE_PART_CHARS} characters of base64`);
+      }
+      return {
+        type: 'world_voice',
+        actor: parseId(m.actor, 'actor'),
+        say: parseInteger(m.say, 'say', 0, 0xffffffff),
+        part: parseInteger(m.part, 'part', 0, parts - 1),
+        parts,
+        data: data as string,
+      };
+    }
     default:
       return fail('type', `unknown world message ${show(m.type)}`);
   }

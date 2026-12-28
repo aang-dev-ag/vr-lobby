@@ -48,11 +48,16 @@ Leave out `--origin` when you use the local dev server (`pnpm dev` or `pnpm prev
 | `--stdio` | Speak MCP on stdin/stdout, for agents that start the bridge themselves. The HTTP endpoint is there too |
 | `--pair` | Print the pairing link and exit (goes to stderr, like all messages) |
 | `--new-token` | Make a new pairing token; pages paired before have to be paired again |
-| `--config-dir <dir>` | Where the token is kept, in a file named `token` ([default](#safety)) |
+| `--config-dir <dir>` | Where the token is kept, in a file named `token` ([default](#safety)), and agents' behaviors, in `behaviors/` |
 | `--stt-cmd "<command>"` | Program that writes down what you say to your agent. `{file}` stands for the recording ([speech](#speech)) |
 | `--stt-url <address>` | Server that does the same |
 | `--stt-module <file>` | JavaScript file of yours that does the same in any other way. Only one of the three |
 | `--stt-model <name>` | Sent along to `--stt-url`, for servers that need it, and given to `--stt-module` |
+| `--tts-cmd "<command>"` | Program that speaks what an agent says: the words on its standard input, the sound into `{file}` ([a voice](#a-voice-for-agents)) |
+| `--tts-url <address>` | Server that does the same. Only one of the two |
+| `--tts-model <name>` | Sent along to `--tts-url` |
+| `--tts-voice <name>` | The voice: sent along to `--tts-url`, or put where `--tts-cmd` has `{voice}` |
+| `--tts-voices <a,b,c>` | The voices a puppet can be given [of its own](#a-voice-for-agents) |
 | `--link-helper` | Windows: remember this command in the lobby helper, and exit. [Start it from the lobby page](#start-it-from-the-lobby-page) |
 | `--unlink-helper` | Forget it again |
 | `--helper-dir <dir>` | With those two: the helper's folder, if it is not `%LOCALAPPDATA%\VRLobbyHelper` |
@@ -336,6 +341,56 @@ step by step: [guide](../../docs/AGENT-WORLD-GUIDE.md#set-up-transcription).
 The recording is a 16 kHz mono 16-bit WAV of at most 30 s. For `--stt-cmd` it is a temporary file that only your user can
 read, and it is deleted afterwards, also after a failure and when the bridge stops.
 
+### A voice for agents
+
+With `--tts-cmd` or `--tts-url`, what an agent says to you (`lobby_say`, and the hosted agent's answers) is also
+spoken. The page plays it from where the agent's [body](../../docs/EMBODIED-AGENTS.md) has its head, so that you hear
+where it stands; an agent without a body is heard in no particular place. Without either option nothing changes: what
+agents say is written, as before. The bridge contains no voice.
+
+| | `--tts-cmd` | `--tts-url` |
+|---|---|---|
+| What happens | The program is started for each thing said, reads the words from standard input and writes the sound to `{file}` | `{"input": "...", "response_format": "wav"}` is posted as JSON, with `model` and `voice` if given, and the answer is the sound: any OpenAI-compatible `/v1/audio/speech` |
+| Where the words go | To that program | To that server |
+| How it is called | Directly, without a shell, as `--stt-cmd` | With `LOBBY_TTS_KEY` from the environment as a bearer token, if set. Redirects are refused |
+| Example | `--tts-cmd "piper --model /path/to/voice.onnx --output_file {file}"` | `--tts-url http://127.0.0.1:8880/v1/audio/speech --tts-voice amy` |
+
+The sound may be WAV, MP3 or Ogg, of at most 4 MiB; anything else is not played, and the bridge's window says why. At
+most 600 characters are spoken, without markup, code blocks and web addresses. Things said are spoken one after the
+other; if more than three wait, the oldest of them is left unsaid, though still written. The tool does not wait for
+the voice. In `config.json`: `"tts": { "cmd": … }` or
+`{ "url": …, "model": …, "voice": …, "voices": ["amy", "joe"], "keyEnv": "LOBBY_TTS_KEY" }`.
+
+**A puppet can have a voice of its own.** An agent chooses it with `puppet_voice`, for its own body or another puppet
+of yours ("give yourself the voice joe"); the agent whose body that puppet is then speaks in it, and without one in
+`--tts-voice`. It needs a voice program that can speak in more than one voice:
+
+| | What makes it possible | Example |
+|---|---|---|
+| `--tts-url` | Always: the name is sent as `voice` | `--tts-url http://127.0.0.1:8880/v1/audio/speech --tts-voice amy --tts-voices joe,kim` |
+| `--tts-cmd` | `{voice}` in the command, where the name is put, and `--tts-voice` for those without one | `--tts-cmd "piper --model /path/to/voices/{voice}.onnx --output_file {file}" --tts-voice amy --tts-voices joe,kim` |
+
+`--tts-voices` lists the names an agent may choose from, and tells agents what they are; `--tts-voice` is always
+among them. Without the list any name an agent gives is tried, and one your program does not know fails when it is
+spoken (the bridge's window says so, and the words are still written). A name is 1 to 64 letters, digits, `-` and
+`_`, so that it cannot point anywhere else on your disk. Without `{voice}` in a `--tts-cmd` there is one voice and no
+`puppet_voice` tool. The bridge remembers a puppet's voice while it runs and the puppet is in the room: it is not
+stored, and the page and your friend's bridge know nothing of it. Your friend hears the voice you chose.
+
+**Voices are muted until you turn them on**: `Agent Voices` on the lobby page, or `Voices` on the wrist menu in VR.
+The page remembers your choice. The switch is for every puppet's voice, your agents' and your friend's alike.
+
+**Your friend can hear a puppet of yours, too.** What an agent says through its body is sent to your friend's page,
+which plays it from that puppet's head, if your friend has turned voices on; until then nothing is sent to them.
+Only a body's voice goes: what an agent without a body says stays with you. At most 2 MiB of sound is passed on
+(about 45 s of 22 kHz WAV); what is longer, only you hear. The words themselves are not sent, only the sound.
+
+Tested on 2026-12-28 with a stand-in program that writes a tone, in a browser without loudspeakers: the page took the
+sound, played it and finished; muted, it played nothing; muting stopped it in the middle. With a stand-in that sounds
+different for each voice, a body spoke in the voice `puppet_voice` gave it and another body in the usual one. Passing it to the friend is
+tested between two made-up pages in unit tests only. **Not yet tried with a real voice, with two players, or in a
+headset, and nobody has listened to where it comes from.**
+
 ### Another protocol: `--stt-module`
 
 For a recogniser that is neither a command on this computer nor a server of the kind above, write the few lines that
@@ -488,13 +543,26 @@ If the page cannot connect, look at the bridge's output: it names the origin of 
 | `lobby_next_request` | Waits for the next thing you type or say to this agent, or to any agent (`timeout_s`, default 60, at most 300) |
 | `lobby_say` | Shows you a caption under the agent's name (at most 500 characters), and adds it to the conversation |
 | `lobby_set_name` | Names the session (`name`, at most 24 characters), for the list you choose from and in front of what it says. Until then it is `Agent 1`, `Agent 2`, … in the order they joined |
-| `lobby_screenshot` | Gives the agent a JPEG of the room, as image content (`view`: `player`, `overview` or `top`; `width` 256–1024, default 768). Shared screens are blank |
+| `lobby_screenshot` | Gives the agent a JPEG of the room, as image content (`view`: `player`, `overview`, `top`, or `puppet` from the eyes of a puppet, named with `puppet` or else the agent's own body; `width` 256–1024, default 768). Shared screens are blank |
+| `puppet_list` | The player's [puppets](../../docs/EMBODIED-AGENTS.md), heads in the room that both players see, and which of them is the agent's own body (`yours`), if the player gave it one |
+| `puppet_spawn` | Makes a puppet at `pos`, with an `id`, a `name` and a point to `look_at` if wanted. At most 32 |
+| `puppet_move_to` | Glides a puppet to `pos` at `speed` (0.1–3 m/s, default 1). Answers on arrival, or after 12 s on the way with `arrived: false` and `eta_s`. Without `id`: the agent's own body |
+| `puppet_look_at` | Turns a puppet's head to exactly one of `at` (a point), `entity` (an id) and `player` (`mine` or `friend`) |
+| `puppet_remove` | Takes a puppet away. An agent's body is the player's to take away |
+| `puppet_grab` | Takes a grabbable `entity` into one of a puppet's two hands, going to it first if it is out of reach. Answers when the hand has it |
+| `puppet_release` | Lets go of what a hand holds, or puts it down `at` a point |
+| `puppet_throw` | Throws what a hand holds to come down at one of `at`, `entity` and `player`; the page works out the arc. `speed` up to 10 m/s |
+| `puppet_reach` | Holds a hand out to a point, with what it holds; `at: null` takes it back |
+| `puppet_catch` | A standing order: the puppet catches by itself what of the `entities` or the `tag` flies within reach of a free hand; with `move` it goes to where one comes down. `stop: true` ends it |
+| `puppet_sense` | What a puppet perceives within `radius` metres: things (nearest first, at most `max`, only those with `tag` if given), players and puppets, each with `dist` and `bearing`; a thing also with `in_reach`, `held_by`, its speed, and where it comes nearest while it flies. Reads only |
+| `puppet_voice` | Gives a puppet a voice of its own, or with `voice: null` the usual one back: the agent whose body it is speaks in it. Only where the player's [voice program](#a-voice-for-agents) has more than one voice |
 | `world_upload_asset` | Brings in a model, picture or sound, from a `path` on this computer or as `data_b64` with `mime`, and returns its hash |
 | `world_assets` | Lists the room's assets, what uses them, and whether they are here |
 | `world_play_sound` | Starts an entity's sound on both sides, or stops it (`id`, `stop`) |
 | `rules_load` | Loads a rule set into the page, as a table (`rules`) or a `script`, with `vars`. Its description holds the whole language. With `shared` a script also runs, as a copy, in the friend's page. With `save` the set is also kept in the player's browser as a game on their wrist menu |
 | `rules_unload` | Ends one (`name`); with `forget` also deletes the saved game of that name |
 | `rules_list` | Lists them with state, variables and log (a shared script also with `friend_copy`), the names of the friend's, and the saved games |
+| `behavior_list`, `behavior_save`, `behavior_remove` | Rule scripts kept by name in `behaviors/` of the config directory, one `.js` file each, for every agent of this player: `rules_load` starts one with `behavior` in place of `script`. `follow` and `keeper` come with the bridge ([guide](../../docs/AGENT-WORLD-GUIDE.md#behaviors-scripts-kept-by-name)) |
 | `ui_check` | Only for the agent the bridge [hosts](#host-an-agent-acp), not for others that connect: checks the panel's files now and returns `{ ok, errors, warnings, widgets, node_count, limits, refused_actions }`. Needs no page |
 | `ui_screenshot` | Likewise: a picture of the panel as the player sees it (`width` 256–1024, default 768), with its state in words. At most 2 a second; `unavailable` without a page |
 
@@ -617,6 +685,7 @@ page holds at most 8 MiB.
 | `asset_put` | `{ data_b64, mime? }` | `{ hash, size, mime, kind, model? \| image? \| sound? }`. A `mime` that does not fit the contents is refused |
 | `asset_list` | `{}` | `{ assets, total_bytes, limits }`. Each asset: `{ hash, state, used_by, size?, mime?, kind?, received?, problem? }` and its details. `state`: `ready`, `waiting`, `loading`, `missing`, `failed` or `broken` |
 | `play_sound` | `{ id, stop? }` | `{}` |
+| `speak` | `{ audio_b64, mime, agent, convo? }`: the sound of what that agent just said, sent after its `say` when the bridge has [a voice](#a-voice-for-agents) | `{ seconds, from, waiting, shared }`, or `{ muted: true, shared }` while the player has voices muted; `from` is `body` or `nowhere`, `shared` whether it went to the friend |
 | `screenshot` | `{ view?, width? }` | `{ mime, data_b64, width, height, view }` |
 | `rules_load` | `{ name, rules? \| script?, vars?, shared?, save?: { title, tag?, assets? } }` | `{ name, kind, state, reason?, vars, log, shared?, friend_copy? }`, once a script runs or has failed to: up to about 3 s |
 | `rules_unload` | `{ name, forget? }` | `{ unloaded: name }` |

@@ -828,6 +828,7 @@ fn dispatch(app: &App, text: &str) {
             error,
         } => hub.page.resolve(id, ok, result, error),
         PageMessage::Request { request } => hub.player_request(request),
+        PageMessage::Wake { wake } => hub.wake(wake),
         PageMessage::WorldNotice { change } => hub.world_notice(change),
         PageMessage::UiInput {
             revision,

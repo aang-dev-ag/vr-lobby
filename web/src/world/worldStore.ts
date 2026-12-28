@@ -420,6 +420,10 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
     if (message.type === 'world_script' || message.type === 'world_script_end') return;
     // The page plays the friend's chime (main.ts) before the store sees it.
     if (message.type === 'world_talk') return;
+    // Agents' bodies are kept beside the world (actors.ts); the page hands them there.
+    if (message.type === 'world_actor' || message.type === 'world_actor_gone') return;
+    // Puppets' voices are played by the page (voiceShare.ts).
+    if (message.type === 'world_voice' || message.type === 'world_voice_hears') return;
     if (link.joining) {
       if (message.type === 'world_spawn') {
         link.joining.spawns.push(message);

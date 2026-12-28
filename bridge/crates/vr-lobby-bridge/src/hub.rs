@@ -12,7 +12,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use vr_lobby_agent_ui::{utf16_len, utf16_prefix};
 use vr_lobby_bridge_proto::v2_page::{
-    AgentInfo, AgentRef, BridgeMessage, ChatFrom, ChatMessage, PageMessage, PageRequest,
+    AgentInfo, AgentRef, BridgeMessage, ChatFrom, ChatMessage, PageMessage, PageRequest, PageWake,
     RequestSource,
 };
 use vr_lobby_bridge_proto::{HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_REQUEST_CHARS, MAX_SAY_CHARS};
@@ -40,8 +40,9 @@ pub fn now_ms() -> i64 {
 
 /// The agent the bridge hosts, as the rest of the bridge reaches it. None of these waits for it.
 pub trait HostedControl: Send + Sync {
-    /// What the player typed or said to it, or a command for the lobby itself.
-    fn ask(&self, request: PageRequest);
+    /// What the player typed or said to it, a command for the lobby itself, or what a rule set
+    /// woke it with.
+    fn ask(&self, request: PageRequest, wake: Option<Wake>);
     /// A frame of the page that is about the hosted agent.
     fn frame(&self, message: PageMessage);
     /// A page has connected.
@@ -50,6 +51,14 @@ pub trait HostedControl: Send + Sync {
     fn page_gone(&self);
     /// It used `lobby_say` in the conversation `convo`: its answer needs no notice of its own.
     fn spoke(&self, convo: &str);
+}
+
+/// Why a request is not the player's: a rule set woke the agent with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wake {
+    pub rules: String,
+    /// The `key` of the hosted agent's open conversation it is for; else the one in front.
+    pub convo: Option<String>,
 }
 
 /// The chat line of a request that no agent has taken yet.
@@ -61,6 +70,8 @@ pub struct Line {
 
 struct Queued {
     request: PageRequest,
+    /// The rule set that woke the agent with it.
+    rules: Option<String>,
     to: Option<String>,
     line: Option<Line>,
 }
@@ -126,6 +137,7 @@ pub(crate) struct NewLine {
     pub past: bool,
     pub undelivered: bool,
     pub convo: Option<String>,
+    pub rules: Option<String>,
 }
 
 impl Default for Hub {
@@ -170,8 +182,18 @@ fn sanitize_request(mut request: PageRequest) -> Option<PageRequest> {
     Some(request)
 }
 
+/// A rule set's name, as the page's rules have them.
+fn is_rules_name(name: &str) -> bool {
+    name.len() <= 48
+        && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
 /// What `lobby_next_request` hands the agent.
-fn for_agent(request: &PageRequest) -> Value {
+fn for_agent(queued: &Queued) -> Value {
+    let request = &queued.request;
     let mut out =
         json!({ "text": request.text, "peer_id": request.peer_id, "at_ms": request.at_ms });
     if let Some(pointing_at) = &request.pointing_at {
@@ -182,6 +204,9 @@ fn for_agent(request: &PageRequest) -> Value {
     }
     if request.source == Some(RequestSource::Voice) {
         out["spoken"] = json!(true);
+    }
+    if let Some(rules) = &queued.rules {
+        out["rules"] = json!(rules);
     }
     out
 }
@@ -226,6 +251,7 @@ impl Hub {
             past: line.past,
             convo: line.convo,
             undelivered: line.undelivered,
+            rules: line.rules,
         };
         let bucket = state.bucket.clone();
         let chat = state.chats.entry(bucket.clone()).or_default();
@@ -313,8 +339,36 @@ impl Hub {
 
     // --- Player requests ---
 
+    /// A rule set asks an agent to take a turn: like a request, and marked as not the player's.
+    pub fn wake(&self, wake: PageWake) {
+        if !is_rules_name(&wake.rules) {
+            return;
+        }
+        // Only the key of an open conversation is taken for one.
+        let convo = wake.convo.filter(|c| {
+            c.strip_prefix('c').is_some_and(|n| {
+                !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit())
+            })
+        });
+        let request = PageRequest {
+            text: wake.text,
+            peer_id: wake.peer_id,
+            at_ms: wake.at_ms,
+            pointing_at: None,
+            head: None,
+            to: wake.to,
+            source: None,
+        };
+        let rules = wake.rules;
+        self.deliver(request, Some(Wake { rules, convo }));
+    }
+
     /// What the player typed or said: into the conversation, and on to the agent it is for.
     pub fn player_request(&self, request: PageRequest) {
+        self.deliver(request, None);
+    }
+
+    fn deliver(&self, request: PageRequest, wake: Option<Wake>) {
         let Some(request) = sanitize_request(request) else {
             return;
         };
@@ -323,9 +377,10 @@ impl Hub {
             let command = request.source == Some(RequestSource::Voice)
                 && host_commands::read(&request.text).is_some();
             if command || request.to.as_deref().is_none_or(|to| to == HOSTED_AGENT_ID) {
-                return control.ask(request);
+                return control.ask(request, wake);
             }
         }
+        let rules = wake.map(|w| w.rules);
         let mut state = self.lock();
         let to = request.to.clone();
         let target = to.as_deref().map(|to| Self::agent_ref(&state, to));
@@ -344,6 +399,7 @@ impl Hub {
                 }),
                 spoken: request.source == Some(RequestSource::Voice),
                 undelivered,
+                rules: rules.clone(),
                 ..NewLine::default()
             },
         );
@@ -352,6 +408,7 @@ impl Hub {
         }
         let queued = Queued {
             request,
+            rules,
             to: to.clone(),
             line: Some(line.clone()),
         };
@@ -387,7 +444,7 @@ impl Hub {
             if let Some(queued) = state.requests.take(Some(agent)) {
                 drop(state);
                 self.taken(agent, &queued);
-                return Some(for_agent(&queued.request));
+                return Some(for_agent(&queued));
             }
             state.requests.wait(Some(agent.to_owned()))
         };
@@ -409,7 +466,7 @@ impl Hub {
         }
         let out = delivered.map(|queued| {
             self.taken(agent, &queued);
-            for_agent(&queued.request)
+            for_agent(&queued)
         });
         drop(guard);
         out

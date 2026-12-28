@@ -1,4 +1,6 @@
 import * as z from 'zod';
+import { PageError } from './pageLink.js';
+import { MAX_ABOUT_CHARS, MAX_BEHAVIOR_CHARS, BEHAVIOR_NAME } from './behaviors.js';
 
 /**
  * The MCP tools for rule sets. Their descriptions are the whole reference an agent is sure to see,
@@ -56,7 +58,7 @@ Example 2, a countdown that starts when the button is picked up:
 
 SCRIPT: plain JavaScript (at most 64 KiB, await works at the top level) in a sandbox without network, storage, DOM, eval or imports; it has Math, timers and the object world:
 world.on(event, fn) with fn({name, id, other, peer_id, data}); "start" gives {resumed}: true when the page has just updated itself and the script starts over with its vars; "tick" gives {dt, time} in seconds, at most 30 times a second. Returns a function that removes the handler.
-world.get(id), world.entities(tag?): copies of entities as they are now, at once. world.players(): {local, remote} as in world_get, remote may be null. world.physics, world.peerId. world.shared and world.home: see SHARED SCRIPTS; false and true in a script that is not shared.
+world.get(id), world.entities(tag?): copies of entities as they are now, at once. world.players(): {local, remote} as in world_get, remote may be null. world.puppets(): the puppets of both players, as in world_get under players.puppets. await world.puppet.sense(id, {radius, tag, max}): what that puppet perceives, as the tool puppet_sense; ask it every tick to steer a puppet by what is near it and what flies towards it. world.puppet.spawn({id, name, pos, look_at}), .move(id, pos, speed) (sets it gliding and answers at once), .look(id, [x, y, z]), .pose(id, pos, rot?) (puts it there now, for steering it every tick) and .remove(id): heads in the room that the script moves, each a call like world.spawn. A puppet has two hands ('left', 'right'): world.puppet.grab(id, entityId, hand?) takes a grabbable entity, going to it first, and its promise is kept when the hand has it; .release(id, {hand, at}) lets go, put down at a point if at is given; .throw(id, [x, y, z], {hand, speed}) throws it to come down there; .reach(id, [x, y, z] or null, hand?) holds a hand out, for steering it every tick with what it holds. world.wake(puppetId, text) asks the agent whose body that puppet is to take a turn: the text reaches it as a prompt marked as from this rule set, for 'your turn' in a game with what it needs to know to move; at most 6 a minute for one agent, and not from the friend's copy of a shared script. world.puppet.catch(id, {entities, tag, hand, move, speed}) is a standing order: the puppet then catches by itself what of those flies within reach of a free hand, and with move: true goes to where it comes down if it gets there in time; catch(id, null) ends it. world.on('grab') and world.on('release') say which puppet did it in event.data.puppet, and a catch has event.data.caught. world.physics, world.peerId. world.shared and world.home: see SHARED SCRIPTS; false and true in a script that is not shared.
 await world.spawn(spec) and world.update(id, patch) give the entity, world.setPhysics(config) the physics, world.remove(id) true. They reject with an error that has code and message.
 world.setPose(id, [x,y,z], [x,y,z,w]?): moves a body of type "kinematic", or an entity without a body, smoothly; call it on each tick for motion of your own. It does not count towards the 200 calls. Ignored while a player holds the thing, and for dynamic and fixed bodies (use update with linvel).
 world.say(text), world.emit(name, {id, other, data}?), world.play(id), world.stop(id).
@@ -78,8 +80,10 @@ Returns {name, kind, state, vars, log}, and for a shared script {shared, friend_
  * @param {object} deps
  * @param {import('./pageLink.js').PageLink} deps.page
  * @param {(run: () => Promise<unknown>) => Promise<any>} deps.reply  Turns the page's refusals into tool errors.
+ * @param {import('./behaviors.js').Behaviors} deps.behaviors  The scripts kept by name.
  */
-export function registerRulesTools(server, { page, reply }) {
+export function registerRulesTools(server, { page, reply, behaviors }) {
+  const behaviorName = z.string().regex(BEHAVIOR_NAME);
   server.registerTool(
     'rules_load',
     {
@@ -88,7 +92,8 @@ export function registerRulesTools(server, { page, reply }) {
       inputSchema: z.strictObject({
         name: setName.describe('Your name for the set: lower-case letters, digits, - and _.'),
         rules: z.array(rule).min(1).max(64).optional().describe('A table of rules. Leave out if you give a script.'),
-        script: z.string().max(65_536).optional().describe('JavaScript. Leave out if you give rules.'),
+        script: z.string().max(65_536).optional().describe('JavaScript. Leave out if you give rules or a behavior.'),
+        behavior: behaviorName.optional().describe('The name of a behavior from behavior_list, in place of a script: its script is loaded, with its variables where you give none.'),
         vars: z
           .record(z.string(), scalar)
           .optional()
@@ -108,7 +113,63 @@ export function registerRulesTools(server, { page, reply }) {
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    (args) => reply(() => page.request('rules_load', args)),
+    (args) =>
+      reply(async () => {
+        const { behavior, ...rest } = args;
+        if (behavior === undefined) return page.request('rules_load', rest);
+        if (rest.rules !== undefined || rest.script !== undefined) throw new PageError('invalid', 'give a behavior, a script or rules, not several');
+        const { script, vars } = behaviors.get(behavior);
+        return page.request('rules_load', { ...rest, script, vars: { ...vars, ...rest.vars } });
+      }),
+  );
+
+  server.registerTool(
+    'behavior_list',
+    {
+      title: 'The behaviors kept by name',
+      description:
+        'Behaviors are rule scripts kept by name on the player\'s computer, so that you load one instead of writing it again: ' +
+        'rules_load {"name":"tail","behavior":"follow","vars":{"puppet":"p1"}}. Look here before you write a script that moves a ' +
+        'puppet: there may be one already. Returns { behaviors }, each with name, about (what it does and what its variables ' +
+        'mean), vars (the variables it takes and their defaults) and built_in. With "name": that one, with its script, to ' +
+        'read it or to improve it and save it again.',
+      inputSchema: z.strictObject({ name: behaviorName.optional().describe('Only this one, with its script.') }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    (args) => reply(async () => (args.name === undefined ? { behaviors: behaviors.list() } : { behavior: behaviors.get(args.name) })),
+  );
+
+  server.registerTool(
+    'behavior_save',
+    {
+      title: 'Keep a script as a behavior',
+      description:
+        'Keeps a script under a name, for you and for every other agent of this player, also after a restart. Save one ' +
+        'once it has worked in the room and is worth using again, and write it so that it takes what differs from time to ' +
+        'time (which puppet, which tag, how fast) from world.vars. A behavior of that name is replaced; one that comes with ' +
+        'the bridge is left as it is and yours is used instead. Returns { name, about, vars, built_in }.',
+      inputSchema: z.strictObject({
+        name: behaviorName.describe('Lower-case letters, digits, - and _.'),
+        about: z.string().min(1).max(MAX_ABOUT_CHARS).describe('One line: what it does, and what each variable means. This is all another agent reads before it loads it.'),
+        script: z.string().min(1).max(MAX_BEHAVIOR_CHARS).describe('The script, as for rules_load.'),
+        vars: z.record(z.string(), scalar).optional().describe('The variables it takes, with their defaults, such as {"puppet":"","speed":1.5}.'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    (args) => reply(async () => behaviors.save(args)),
+  );
+
+  server.registerTool(
+    'behavior_remove',
+    {
+      title: 'Forget a behavior',
+      description:
+        'Deletes a saved behavior. Rule sets that were loaded from it run on. One that comes with the bridge cannot be removed; ' +
+        'if yours had taken its place, the built-in one is used again. Returns { removed, built_in_again }.',
+      inputSchema: z.strictObject({ name: behaviorName }),
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    },
+    (args) => reply(async () => behaviors.remove(args.name)),
   );
 
   server.registerTool(

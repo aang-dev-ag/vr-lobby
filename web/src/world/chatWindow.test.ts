@@ -14,6 +14,10 @@ describe('chat windows', () => {
     expect(windowPart(0.75, 0.05, 0.1, 0.1, 0.1)).toBe('bar');
     expect(windowPart(0.75, 0.05, 0.1, 0.1, 0.1, 0.1)).toBe('desktop');
     expect(windowPart(0.65, 0.05, 0.1, 0.1, 0.1, 0.1)).toBe('bar');
+    // Left of those, the one that gives the agent a body.
+    expect(windowPart(0.65, 0.05, 0.1, 0.1, 0.1, 0.1, 0.1)).toBe('embody');
+    expect(windowPart(0.75, 0.05, 0.1, 0.1, 0.1, 0, 0.1)).toBe('embody');
+    expect(windowPart(0.55, 0.05, 0.1, 0.1, 0.1, 0.1, 0.1)).toBe('bar');
   });
 
   it('scrolls up from the end, and no further than there is to read', () => {

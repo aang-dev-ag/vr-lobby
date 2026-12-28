@@ -49,6 +49,9 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-20` | `TBD` | Provision dedicated high-spec machine as sandboxed agent runner, CI runner & shared compute host | `Idea` | Infrastructure (external host), `IDEA-15`, `IDEA-19`, `IDEA-02` | [runner-up](https://github.com/kunchenguid/runner-up), [strands-agents/box](https://github.com/strands-agents/box) |
 | `IDEA-21` | `Contingent` | Agent-managed Tailscale IaC backbone (personal accounts, shared machines/services, ACL grants) | `Idea` | External private infra repo, `IDEA-20`, `IDEA-19`, `IDEA-02`, `IDEA-01` | Private infra repo (TBD); pairs with `IDEA-20` |
 | `IDEA-22` | `TBD` | Standard, agent-friendly framework for spawned VR objects & windows (composable primitives, 2D content surfaces) | `Idea` | `web/`, `frame/`, `protocol/`, `tools/lobby-bridge/` / `bridge/` | [agent-ui.md](../protocol/agent-ui.md), [thesysdev/openui](https://github.com/thesysdev/openui) |
+| `IDEA-23` | `TBD` | See a private, shared ideas repo inside the lobby (agent-edited, no screen share) | `Idea` | `tools/lobby-bridge/` / `bridge/`, `web/`, `protocol/` | [lobby-bridge README](../tools/lobby-bridge/README.md), [chatWindow.ts](../web/src/world/chatWindow.ts) |
+| `IDEA-24` | `TBD` | Puppets / NPCs as small robots: own neural network for movement, LLM for high-level actions | `Idea` | `web/`, `protocol/world.md`, `tools/lobby-bridge/` / `bridge/`, `IDEA-03` | [WORLD-PHYSICS.md](WORLD-PHYSICS.md), [AGENT-WORLD.md](AGENT-WORLD.md) |
+| `IDEA-25` | `TBD` | Puppets and embodied agents: heads in the room that agents and scripts move, a body per conversation, hands, games playable by agents, agent against agent | `In Progress` *(all four steps built; not yet tried in a headset)* | `web/src/world/`, `tools/lobby-bridge/`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 
 ---
 
@@ -569,6 +572,53 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   - **Agent-authored UI, not XR:** [`thesysdev/openui`](https://github.com/thesysdev/openui) (MIT; streaming UI language with a framework-independent parser, `@openuidev/lang-core`, and DOM and native-app renderers), [A2UI](https://github.com/a2ui-project/a2ui) (Apache-2.0; UI as data drawn from a component catalog) and [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (HTML in a sandboxed iframe).
   - **HTML content:** Chrome 157 ships [HTML-in-Canvas](https://www.infoq.com/news/2026/12/chrome-html-in-canvas/), which draws live DOM into canvas and WebGL. It excludes cross-origin content, and WebXR use is unverified. This may change the rendering constraint recorded in `IDEA-10`.
 - **Probes & Planning Questions:** Not scoped yet.
+
+---
+
+### `IDEA-23` — See a Private, Shared Ideas Repository Inside the Lobby
+
+- **Priority:** `TBD`
+- **Status:** `Idea`
+- **Scope:** `tools/lobby-bridge/` / `bridge/`, `web/`, `protocol/`, `IDEA-02`, `IDEA-10`, `IDEA-22`
+- **Proposed Goal:** The two players keep private ideas in a separate private Git repository and want to read them together in VR without sharing a screen. The repository stays private, and each player's agent is how it is edited.
+- **Decided (2026-12-28):** each player may keep a local clone, synced with their already signed-in GitHub CLI. The lobby page never talks to GitHub or holds a token.
+- **Current State & Links:**
+  - `--acp-project <dir>` already gives the hosted agent a folder beside its workspace: it reads there without asking, and asks before every change and command ([lobby-bridge README](../tools/lobby-bridge/README.md)).
+  - A conversation window can already be shown to the other player, with shared scrolling ([chatWindow.ts](../web/src/world/chatWindow.ts), [chatShare.ts](../web/src/world/chatShare.ts)).
+- **Research Notes & Constraints** *(quick look, 2026-12-28; nothing below has been tried)*:
+  - **Nothing private may enter this repository** or its Pages deploy, which are public: no content, snapshots or test fixtures from the private one.
+  - **Try first, no code:** each player clones the private repository (`gh repo clone`), runs `gh auth setup-git` once so that plain `git pull` and `git push` use that sign-in, starts their bridge with `--acp-project <clone>`, asks the agent to pull and list the ideas, and shows that conversation window to the other. What is shown goes to the other player over the peer connection.
+  - **An isolated OpenCode agent does not see that sign-in:** the bridge gives it its own `HOME` ([isolation.js](../tools/lobby-bridge/src/acp/isolation.js)), so it cannot pull or push without extra setup.
+  - **Likely next step, a read-only ideas board:** the bridge reads the Markdown from the local clone, pulls now and then, and sends it to its own player's page, which draws a scrollable window. No agent turn is needed to look, and since each player loads their own copy, the lobby protocol need not carry the content. Edits still go through the agent.
+  - **The agent panel is a poor fit for a long list:** v1 has no list or scrolling and caps a widget at 2 000 characters ([agent-ui.md](../protocol/agent-ui.md)).
+  - **Both routes need a bridge** that the player's page can reach, with the clone on the bridge's computer.
+- **Probes & Planning Questions:**
+  1. Run the no-code route with both players: is the list readable in the headset, and is asking the agent quick enough?
+  2. Can each player run a bridge wherever they actually use the lobby? If not, showing one player's window to the other is the fallback.
+  3. If a board is worth building: one player's window shown to both (shared scroll, possibly pointing at an item), or each their own copy?
+  4. Which window primitive should it use (`IDEA-22`, `IDEA-10`)?
+
+---
+
+### `IDEA-24` — Puppets / NPCs as Small Robots with Their Own Neural Networks, Directed by LLMs
+
+- **Priority:** `TBD`
+- **Status:** `Idea`
+- **Scope:** `web/`, `protocol/world.md`, `tools/lobby-bridge/` / `bridge/`, `IDEA-03`
+- **Proposed Goal:** Puppets or NPCs in the room that behave like small robots: each has its own neural network that moves its body, and an LLM chooses its high-level actions ("go to the table", "wave", "pick up the ball").
+- **Current State & Links:**
+  - Agents can already build in the room and run scripts there ([AGENT-WORLD.md](AGENT-WORLD.md), [guide](AGENT-WORLD-GUIDE.md)).
+  - A script moves only `kinematic` bodies and things without a body ([WORLD-PHYSICS.md](WORLD-PHYSICS.md)). We found no joints or motors in the world model, so a physically simulated, self-balancing puppet would need engine and protocol work. Rapier, one of our engines, has joints of its own.
+- **Research Notes & Constraints** *(quick look, 2026-12-28; search results only, nothing tried, licenses not checked)*:
+  - **The split is well established:** an LLM plans slowly and a small trained policy acts every few frames. [UniHSI](https://github.com/OpenRobotLab/UniHSI) (LLM planner over one physics-based humanoid controller) and [CLoSD](https://arxiv.org/html/2410.03441v1) (a diffusion planner, not an LLM, steering an RL physics controller from text) are close examples.
+  - **Small policies can run in the browser:** [mjswan](https://pypi.org/project/mjswan/) and [muwanx](https://pypi.org/project/muwanx/) run MuJoCo (WebAssembly) with ONNX policy inference and three.js. They use a different physics engine from ours, and a policy trained under one simulator may behave differently in another.
+  - **The hard part is training the body,** not the LLM link: each body shape generally needs its own trained policy (offline, on a GPU), unless a general one is used.
+  - **One side should run each brain,** as with rule sets today, and the other sees poses. The LLM is too slow for frame-by-frame control.
+  - **Frame budget:** inference and extra bodies must fit beside rendering on the headset.
+- **Probes & Planning Questions:**
+  1. What is the network for: balance and walking in real physics, or also choosing small behaviors? And how does it connect to other work on puppets?
+  2. Cheapest first step, no network: a `kinematic` puppet with a few scripted actions (walk to, look at, wave) that the agent calls. Is that already fun?
+  3. If it is, spike one jointed puppet in Rapier with a tiny policy (standing, then walking): is it stable at our step rate, and what does it cost per puppet on the headset?
 
 ---
 

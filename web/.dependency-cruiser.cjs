@@ -1,0 +1,71 @@
+/** @type {import('dependency-cruiser').IConfiguration} */
+module.exports = {
+  forbidden: [
+    {
+      name: 'no-circular-value',
+      severity: 'error',
+      comment: 'Avoid runtime circular imports between modules.',
+      from: { path: '^src/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
+      to: { circular: true, dependencyTypesNot: ['type-only'] },
+    },
+    {
+      name: 'no-web-to-tools-or-frame',
+      severity: 'error',
+      comment: 'Production web/src code must not import from tools/, frame/, or sidecars/.',
+      from: { path: '^src/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
+      to: { path: '(?:^|/)(?:tools|frame|sidecars)/' },
+    },
+    {
+      name: 'protocol-is-leaf',
+      severity: 'error',
+      comment: 'src/protocol/ is a leaf module and must not depend on sibling subsystems.',
+      from: { path: '^src/protocol/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
+      to: { path: '^src/', pathNot: '^src/protocol/' },
+    },
+    {
+      name: 'avatar-behind-contract',
+      severity: 'error',
+      comment: 'src/avatar/ stays behind FaceDriver/AvatarRenderer (may use protocol/ and xr/hands.ts only).',
+      from: { path: '^src/avatar/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
+      to: { path: '^src/', pathNot: '^src/(?:avatar/|protocol/|xr/hands\\.ts$)' },
+    },
+    {
+      name: 'net-core-boundary',
+      severity: 'error',
+      comment: 'src/net/ must not gain new dependencies on optional feature modules (ratcheted for IDEA-08).',
+      from: { path: '^src/net/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
+      to: {
+        path: '^src/',
+        pathNot: [
+          '^src/net/',
+          '^src/protocol/',
+          // Existing ratcheted imports in webrtcPeer.ts (do not add new ones; shrink during IDEA-08):
+          '^src/screen/shareQuality\\.ts$',
+          '^src/world/(?:messages|stateCodec|types)\\.ts$',
+          '^src/world/assets/assetTransfer\\.ts$',
+        ],
+      },
+    },
+    {
+      name: 'scene-no-feature-leak',
+      severity: 'error',
+      comment: 'src/scene/ owns rendering/XR shell and must not import world/, games/, agentUi/, net/, audio/, live/, or main.ts.',
+      from: { path: '^src/scene/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
+      to: { path: '^src/(?:world|games|agentUi|net|audio|live)/|^src/main\\.ts$' },
+    },
+    {
+      name: 'xr-no-feature-leak',
+      severity: 'error',
+      comment: 'src/xr/ must not import world/, games/, agentUi/, net/, audio/, screen/, live/, or main.ts.',
+      from: { path: '^src/xr/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
+      to: { path: '^src/(?:world|games|agentUi|net|audio|screen|live)/|^src/main\\.ts$' },
+    },
+  ],
+  options: {
+    doNotFollow: { path: ['node_modules', '^\\.\\./'] },
+    tsPreCompilationDeps: true,
+    tsConfig: { fileName: 'tsconfig.json' },
+    combinedDependencies: true,
+    exoticRequireStrings: [],
+  },
+};

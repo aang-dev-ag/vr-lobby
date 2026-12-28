@@ -25,7 +25,26 @@
  * @property {{ args: { mime?: string, data_b64: string }, result: AssetInfo }} asset_put  Checks an asset and keeps it.
  * @property {{ args: {}, result: { assets: unknown[], total_bytes: number, limits: unknown } }} asset_list
  * @property {{ args: { id: string, stop?: boolean }, result: {} }} play_sound  Starts or stops an entity's sound, on both sides.
- * @property {{ args: { view?: 'player' | 'overview' | 'top', width?: number }, result: Screenshot }} screenshot
+ * @property {{ args: { view?: 'player' | 'overview' | 'top' | 'puppet', width?: number, puppet?: string, convo?: string }, result: Screenshot }} screenshot
+ *   `puppet`: from the eyes of the puppet named, or else of the caller's own body. `convo`, here and below: the hosted agent's
+ *   open conversation the call is of, which says whose body that is; without it, the body of the page's one window for everything.
+ * @property {{ args: { convo?: string }, result: { puppets: Puppet[], yours: string | null } }} puppet_list  This player's puppets, and the caller's own body.
+ * @property {{ args: { id?: string, name?: string, pos: Vec3, look_at?: Vec3 }, result: { puppet: Puppet } }} puppet_spawn
+ * @property {{ args: { id?: string, pos: Vec3, speed?: number, convo?: string }, result: { id: string, pos: Vec3, arrived: boolean, eta_s?: number } }} puppet_move
+ *   Answers when it is there, or was sent elsewhere, or after 12 s on the way: give the request 15 s.
+ * @property {{ args: { id?: string, at?: Vec3, entity?: string, player?: 'mine' | 'friend', convo?: string }, result: { puppet: Puppet } }} puppet_look
+ * @property {{ args: { id: string }, result: { removed: string } }} puppet_remove  Not an agent's body.
+ * @property {{ args: { id?: string, entity: string, hand?: 'left' | 'right', convo?: string }, result: { id: string, hand: 'left' | 'right', holding: string } }} puppet_grab
+ *   Answers when the hand has it, which may take 12 s when the puppet has to go there: give the request 15 s. So for `puppet_release` with `at`.
+ * @property {{ args: { id?: string, hand?: 'left' | 'right', at?: Vec3, convo?: string }, result: { id: string, hand: 'left' | 'right', holding: null, released: string } }} puppet_release
+ * @property {{ args: { id?: string, hand?: 'left' | 'right', at?: Vec3, entity?: string, player?: 'mine' | 'friend', speed?: number, convo?: string }, result: { id: string, hand: 'left' | 'right', holding: null, released: string, velocity: Vec3, reaches: boolean } }} puppet_throw
+ * @property {{ args: { id?: string, hand?: 'left' | 'right', at: Vec3 | null, convo?: string }, result: { puppet: Puppet } }} puppet_reach
+ * @property {{ args: { id?: string, entities?: string[], tag?: string, hand?: 'left' | 'right', move?: boolean, speed?: number, stop?: boolean, convo?: string }, result: { id: string, catches: object | null } }} puppet_catch
+ *   A standing order: what the puppet catches by itself from now on. `stop: true` ends it.
+ * @property {{ args: { audio_b64: string, mime: string, agent: AgentRef, convo?: string }, result: { seconds: number, from: 'body' | 'nowhere' } }} speak
+ *   The sound of what an agent just said (speak.js): played from its body's head, if it has a body.
+ * @property {{ args: { id?: string, radius?: number, tag?: string, max?: number, convo?: string }, result: object }} puppet_sense
+ *   What the puppet perceives: things, players and puppets, each with `dist` and `bearing` (web/src/world/senses.ts).
  * @property {{ args: { name: string, rules?: unknown, script?: string, vars?: unknown, shared?: boolean, save?: { title: string, tag?: string, assets?: string[] } }, result: RuleSetInfo }} rules_load
  *   Answers once a script runs, or has failed to: up to about 3 s.
  * @property {{ args: { name: string, forget?: boolean }, result: { unloaded: string } }} rules_unload
@@ -41,6 +60,16 @@
  * @property {{ triangles: number, textures: number, bounds: { min: Vec3, max: Vec3 } | null }} [model]
  * @property {{ width: number, height: number }} [image]
  * @property {{ seconds: number }} [sound]
+ *
+ * @typedef {object} Puppet  A head in the room that agents and scripts move: docs/EMBODIED-AGENTS.md.
+ * @property {string} id
+ * @property {string} name
+ * @property {Vec3} pos  Of its eyes.
+ * @property {Quat} rot  It looks along -Z of this.
+ * @property {'idle' | 'working' | 'asking' | 'looking'} state
+ * @property {true} [agent]  It is an agent's body.
+ * @property {{ left?: string, right?: string }} [holding]  The entities in its hands, where one is full.
+ * @property {object} [catches]  What it catches by itself, as `puppet_catch` set it.
  *
  * @typedef {object} Screenshot  The room, with the shared screens blank.
  * @property {string} mime  `image/jpeg`
@@ -109,6 +138,9 @@
  *   `code`: a `WorldError` code (`invalid`, `exists`, `not_found`, `limit`), `unknown_op` or `internal`.
  * @typedef {{ id: number, ok: true, result: unknown } | { id: number, ok: false, error: OpError }} OpReply
  * @typedef {{ event: 'request', request: PlayerRequest }} RequestEvent
+ * @typedef {{ event: 'wake', wake: PlayerRequest & { rules: string, convo?: string, to?: string } }} WakeEvent
+ *   A rule set asks an agent to take a turn (`world.wake`). `convo`: the hosted agent's open conversation it is for.
+ *   The page sends at most 6 a minute for one conversation.
  * @typedef {{ event: 'world', change: WorldNotice }} WorldNoticeEvent
  * @typedef {{ event: 'speech', audio_b64: string, peer_id: number, at_ms: number, pointing_at?: string,
  *   head?: { pos: Vec3, rot: Quat } }} SpeechEvent
@@ -143,6 +175,7 @@
  * @property {string} [pointing_at]  Id of the entity the player was pointing at.
  * @property {{ pos: Vec3, rot: Quat }} [head]
  * @property {true} [spoken]  Written down from speech by the bridge, so words may be misheard.
+ * @property {string} [rules]  Not from the player: the rule set of this name, a script that runs in the room, woke the agent with this text.
  *
  * From the page, a `request` and a `speech` may also carry `to`: the `id` of the one agent it is for.
  * Without it, the request goes to whichever agent asks first; if the bridge hosts an agent, always to that one
@@ -166,6 +199,7 @@
  * @property {string} text
  * @property {AgentRef} [agent]  From an agent: who said it. From the player: whom it was for; absent when for any agent.
  * @property {true} [spoken]  From the player, by voice.
+ * @property {string} [rules]  Marked `from: 'player'`, yet not the player's: a rule set of this name woke the agent with it.
  * @property {true} [panel]  From the player, by pressing a button on the hosted agent's panel: the text is the button's.
  * @property {string} [host]  From the player, by voice: a command for the lobby itself, which no agent gets. What came of it, in a few words.
  * @property {AgentRef} [taken_by]  From the player: the agent that received it. Absent while it waits, also for the hosted agent to be started again.
@@ -255,6 +289,20 @@ export function readPlayerRequest(raw) {
     request.head = { pos: /** @type {Vec3} */ (raw.head.pos), rot: /** @type {Quat} */ (raw.head.rot) };
   }
   return request;
+}
+
+/**
+ * What a rule set wakes an agent with: a request that says which rule set it is from.
+ * @param {unknown} raw  The `wake` of a `wake` event.
+ * @returns {{ request: PlayerRequest, convo?: string } | null}
+ */
+export function readWake(raw) {
+  const request = readPlayerRequest(raw);
+  if (!request || !isObject(raw) || typeof raw.rules !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(raw.rules)) return null;
+  delete request.pointing_at;
+  delete request.head;
+  request.rules = raw.rules;
+  return { request, ...(typeof raw.convo === 'string' && /^c\d{1,9}$/.test(raw.convo) ? { convo: raw.convo } : {}) };
 }
 
 /**

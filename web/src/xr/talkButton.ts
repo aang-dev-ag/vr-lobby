@@ -9,8 +9,8 @@ const TALK_BUTTON = 4;
 export function readTalkButton(
   source:
     | {
-        profiles?: ReadonlyArray<string>;
-        gamepad?: { buttons: ReadonlyArray<{ pressed: boolean }> } | null;
+        profiles?: ReadonlyArray<string> | undefined;
+        gamepad?: { buttons: ReadonlyArray<{ pressed: boolean }> } | null | undefined;
       }
     | null
     | undefined,

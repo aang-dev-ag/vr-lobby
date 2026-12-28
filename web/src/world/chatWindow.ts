@@ -37,6 +37,8 @@ export interface ChatWindowView {
   canDesktop?: boolean;
   /** The desktop app has it: nothing can be asked in it here until that lets it go. */
   desktop?: boolean;
+  /** Its agent has a body in the room (actors.ts): the bar's button takes it away again. */
+  embodied?: boolean;
   /** Another player's window, shown here because they share it: their name. It is read, not talked to or moved. */
   owner?: string;
   /** What is said in another player's window, as they sent it; `chat` is empty then. */
@@ -53,18 +55,20 @@ export function windowSize(cols: number, rows: number): [number, number] {
 }
 
 /** The part of a window at `u`,`v` (0..1 from its top left). */
-export type WindowPart = 'close' | 'share' | 'desktop' | 'bar' | 'body' | 'resize';
+export type WindowPart = 'close' | 'share' | 'desktop' | 'embody' | 'bar' | 'body' | 'resize';
 
 /**
  * `headerFrac`: how much of the height the bar at the top takes; `closeFrac`: how much of the width its close button;
  * `shareFrac`: the button left of that, which shows the window to the other player or hides it from them;
- * `desktopFrac`: the one left of that, which hands the conversation to the Claude desktop app.
+ * `desktopFrac`: the one left of that, which hands the conversation to the Claude desktop app;
+ * `embodyFrac`: the one left of those, which gives its agent a body in the room.
  */
-export function windowPart(u: number, v: number, headerFrac: number, closeFrac: number, shareFrac = 0, desktopFrac = 0): WindowPart {
+export function windowPart(u: number, v: number, headerFrac: number, closeFrac: number, shareFrac = 0, desktopFrac = 0, embodyFrac = 0): WindowPart {
   if (v >= headerFrac) return 'body';
   if (u >= 1 - closeFrac) return 'close';
   if (u >= 1 - closeFrac - shareFrac) return 'share';
-  return u >= 1 - closeFrac - shareFrac - desktopFrac ? 'desktop' : 'bar';
+  if (u >= 1 - closeFrac - shareFrac - desktopFrac) return 'desktop';
+  return u >= 1 - closeFrac - shareFrac - desktopFrac - embodyFrac ? 'embody' : 'bar';
 }
 
 /**
@@ -80,6 +84,7 @@ interface WindowCallbacks {
   onClose(key: string): void;
   onShare(key: string): void;
   onDesktop(key: string): void;
+  onEmbody(key: string): void;
   /** The reader scrolled it. */
   onScroll?(key: string, up: number): void;
 }
@@ -90,6 +95,7 @@ const GRIP_EM = 1.9;
 
 const SHARE_EM = 5.4;
 const DESKTOP_EM = 5.6;
+const EMBODY_EM = 4.2;
 
 /**
  * One conversation as a window in the room: every message whole, scrolled with the stick while pointing at it,
@@ -231,12 +237,16 @@ class ChatWindow implements ScenePanel {
     return this.canvas && this.view.canDesktop ? (this.em * DESKTOP_EM) / this.canvas.width : 0;
   }
 
+  private get embodyFrac(): number {
+    return this.canvas ? (this.em * EMBODY_EM) / this.canvas.width : 0;
+  }
+
   /** The part under the pointer. Another player's window has no buttons and is not taken by its bar. */
   private partAt(): WindowPart {
     if (this.view.owner !== undefined || !this.canvas) return 'body';
     const grip = this.em * GRIP_EM;
     if (this.hitU >= 1 - grip / this.canvas.width && this.hitV >= 1 - grip / this.canvas.height) return 'resize';
-    return windowPart(this.hitU, this.hitV, this.headerFrac, this.closeFrac, this.shareFrac, this.desktopFrac);
+    return windowPart(this.hitU, this.hitV, this.headerFrac, this.closeFrac, this.shareFrac, this.desktopFrac, this.embodyFrac);
   }
 
   /** Where it stands: in the frame of the group's parent, turned by `yaw` about the vertical. */
@@ -276,7 +286,7 @@ class ChatWindow implements ScenePanel {
     if (view.size && this.resize(view.size[0], view.size[1])) {
       // Laid out anew already.
     } else if (view.chat !== before.chat || view.lines !== before.lines) this.layout();
-    else if (view.title !== before.title || view.mark !== before.mark || view.selected !== before.selected || view.shared !== before.shared || view.owner !== before.owner || view.desktop !== before.desktop || view.canDesktop !== before.canDesktop) this.dirty = true;
+    else if (view.title !== before.title || view.mark !== before.mark || view.selected !== before.selected || view.shared !== before.shared || view.owner !== before.owner || view.desktop !== before.desktop || view.canDesktop !== before.canDesktop || view.embodied !== before.embodied) this.dirty = true;
     // Where the other player has theirs, unless the reader is scrolling this one themself. Also when more lines came: it may not have reached that far before.
     if (view.up !== undefined && (view.up !== before.up || view.lines !== before.lines) && performance.now() - this.scrolledAt > OWN_SCROLL_MS) this.setScroll(view.up);
   }
@@ -392,6 +402,8 @@ class ChatWindow implements ScenePanel {
       if (this.over === 'share') this.callbacks.onShare(this.key);
     } else if (was === 'desktop') {
       if (this.over === 'desktop') this.callbacks.onDesktop(this.key);
+    } else if (was === 'embody') {
+      if (this.over === 'embody') this.callbacks.onEmbody(this.key);
     }
     // Taking it by the bar says "this one" as well as pressing it does.
     else if (was !== null && (moved || this.over === was)) this.callbacks.onSelect(this.key);
@@ -448,7 +460,7 @@ class ChatWindow implements ScenePanel {
     ctx.textBaseline = 'middle';
     // Another player's window has no buttons: it says whose it is.
     const desktopW = !theirs && view.canDesktop ? em * DESKTOP_EM : 0;
-    const closeW = theirs ? em : em * 2.6 + em * SHARE_EM + desktopW;
+    const closeW = theirs ? em : em * 2.6 + em * SHARE_EM + desktopW + em * EMBODY_EM;
     ctx.textAlign = 'center';
     if (!theirs) {
       ctx.font = `600 ${em}px ${FAMILY}`;
@@ -473,10 +485,19 @@ class ChatWindow implements ScenePanel {
         ctx.fillStyle = view.desktop ? '#c4b5fd' : 'rgba(206, 226, 246, 0.9)';
         ctx.fillText(view.desktop ? '● desktop' : 'to desktop', deskX + desktopW / 2, em * 1.28);
       }
+      // Its agent as a figure in the room, which both players see.
+      const bodyW = em * EMBODY_EM;
+      const bodyX = shareX - desktopW - bodyW;
+      ctx.fillStyle = view.embodied ? 'rgba(127, 227, 255, 0.24)' : this.over === 'embody' ? 'rgba(56, 189, 248, 0.2)' : 'rgba(186, 212, 238, 0.1)';
+      ctx.beginPath();
+      ctx.roundRect(bodyX + em * 0.2, em * 0.45, bodyW - em * 0.4, em * 1.6, em * 0.8);
+      ctx.fill();
+      ctx.fillStyle = view.embodied ? '#7fe3ff' : 'rgba(206, 226, 246, 0.9)';
+      ctx.fillText(view.embodied ? '● body' : 'body', bodyX + bodyW / 2, em * 1.28);
     }
     ctx.textAlign = 'right';
     ctx.font = `600 ${em * 0.7}px ${FAMILY}`;
-    const tag = theirs ? `shared by ${view.owner}` : view.selected ? 'talking to this' : this.over === 'body' ? 'press to talk to this' : this.over === 'share' ? (view.shared ? 'press to hide it from others' : 'press to show it to others') : this.over === 'desktop' ? (view.desktop ? 'archive it there to have it back' : 'press to open it in the Claude app') : view.mark;
+    const tag = theirs ? `shared by ${view.owner}` : view.selected ? 'talking to this' : this.over === 'body' ? 'press to talk to this' : this.over === 'share' ? (view.shared ? 'press to hide it from others' : 'press to show it to others') : this.over === 'embody' ? (view.embodied ? 'press to take its body away' : 'press to give it a body') : this.over === 'desktop' ? (view.desktop ? 'archive it there to have it back' : 'press to open it in the Claude app') : view.mark;
     ctx.fillStyle = theirs ? '#c4b5fd' : view.selected ? '#38bdf8' : view.mark === 'asks you' && this.over !== 'body' ? '#fbbf24' : 'rgba(186, 212, 238, 0.75)';
     const tagW = tag ? ctx.measureText(tag).width + em * 0.8 : 0;
     if (tag) ctx.fillText(tag, W - closeW, em * 1.28);
@@ -569,7 +590,7 @@ export class ChatWindows implements ScenePanel {
 
   constructor(
     private readonly profile: Pick<GraphicsProfile, 'id'> | undefined,
-    private readonly callbacks: { onSelect(key: string): void; onAllClosed(): void; onDesktop?(key: string): void },
+    private readonly callbacks: { onSelect(key: string): void; onAllClosed(): void; onDesktop?(key: string): void; onEmbody?(key: string): void },
   ) {
     this.group.name = 'agent-chats';
     this.group.visible = false;
@@ -626,6 +647,7 @@ export class ChatWindows implements ScenePanel {
           this.sync();
         },
         onDesktop: (key) => this.callbacks.onDesktop?.(key),
+        onEmbody: (key) => this.callbacks.onEmbody?.(key),
         onClose: (key) => {
           this.away.add(key);
           this.sync();
@@ -646,6 +668,18 @@ export class ChatWindows implements ScenePanel {
   private drop(w: ChatWindow): void {
     this.sizes.set(w.key, w.size);
     w.dispose();
+  }
+
+  /** Where the window of a conversation stands, if it shows. */
+  poseOf(key: string): { pos: [number, number, number]; yaw: number } | null {
+    return (this.shown ? this.windows.find((w) => w.key === key)?.pose() : undefined) ?? null;
+  }
+
+  /** Puts one window away, as its own button does, or brings it back. */
+  setAway(key: string, away: boolean): void {
+    if (away ? this.away.has(key) : !this.away.delete(key)) return;
+    if (away) this.away.add(key);
+    if (this.shown) this.sync();
   }
 
   /** The other player scrolled their view of a window that is shared with them: this one goes along. */
@@ -737,11 +771,13 @@ export class FriendChatWindows implements ScenePanel {
       return;
     }
     const before = this.views.get(message.key);
+    const size = message.size ?? before?.size;
+    const up = message.up ?? before?.up;
     const view: ChatWindowView = {
       key: message.key, title: message.title ?? '', mark: '', selected: false, chat: before?.chat ?? [], owner,
       lines: message.lines ? mergeLines(before?.lines ?? [], message.lines, message.older === true) : before?.lines ?? [],
-      ...(message.size ?? before?.size ? { size: message.size ?? before?.size } : {}),
-      ...(message.up ?? before?.up) !== undefined ? { up: message.up ?? before?.up } : {},
+      ...(size !== undefined ? { size } : {}),
+      ...(up !== undefined ? { up } : {}),
     };
     this.views.set(message.key, view);
     let w = this.windows[at];
@@ -754,6 +790,7 @@ export class FriendChatWindows implements ScenePanel {
         onClose: () => undefined,
         onShare: () => undefined,
         onDesktop: () => undefined,
+        onEmbody: () => undefined,
         onScroll: (key, up) => this.scrolled.set(key, up),
       });
       this.windows.push(w);

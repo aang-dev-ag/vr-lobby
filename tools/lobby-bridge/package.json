@@ -16,6 +16,7 @@
   "files": [
     "bin",
     "src",
+    "behaviors",
     "agents.json",
     "README.md",
     "REMOTE-SPEECH.md"

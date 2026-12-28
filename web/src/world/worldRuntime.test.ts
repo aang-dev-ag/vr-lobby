@@ -8,7 +8,7 @@ import { PoseBuffer, createWorldRuntime, type WorldRuntime, type WorldRuntimeSta
 
 const FRAME_MS = 1000 / 72;
 const EARTH: PhysicsConfig = { engine: 'simple', gravity: [0, -9.81, 0] };
-const BALL: EntitySpec = { shape: { kind: 'sphere', size: [0.1] }, body: { type: 'dynamic' } };
+const BALL = { shape: { kind: 'sphere', size: [0.1] }, body: { type: 'dynamic' } } satisfies EntitySpec;
 
 interface Side {
   store: FakeStore;
@@ -68,12 +68,12 @@ function run(seconds: number, sides: Side[], each?: () => void): void {
 }
 
 /** Two sides whose messages and state packets reach each other at once. */
-function makePair(engines: [string[]?, string[]?] = []): [Side, Side] {
+function makePair(engines: readonly (string[] | undefined)[] = []): [Side, Side] {
   const sides: Side[] = [];
   const inbox: Array<() => void> = [];
   let delivering = false;
   const wire = (from: number) => ({
-    engines: engines[from],
+    ...(engines[from] !== undefined ? { engines: engines[from] } : {}),
     peerEngines: engines[1 - from] ?? ['none', 'simple', 'rapier'],
     send: (m: unknown) => {
       inbox.push(() => sides[1 - from].store.handleMessage(m));

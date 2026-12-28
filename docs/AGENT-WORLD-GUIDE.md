@@ -328,15 +328,30 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `world_set_physics` | `set_physics` | `{"engine":"simple","gravity":[0,-9.81,0]}` |
 | `world_events` | none | `{}`, or `{"max":100}` |
 | `lobby_next_request` | none | `{}`, or `{"timeout_s":50}` |
-| `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Only your player sees it, under your name, and can read it back later |
+| `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Only your player sees it, under your name, and can read it back later. If the player gave the bridge [a voice](../bridge/README.md#a-voice-for-agents), it is also spoken, from where your body stands, for both players if they turned voices on |
 | `lobby_set_name` | none | `{"name":"Builder"}`, at most 24 characters: what your player calls you |
 | `lobby_screenshot` | `screenshot` | `{}`, or `{"view":"overview","width":1024}`: [look at the room](#looking-at-the-room) |
+| `puppet_list` | none | `{}`: the [puppets](#puppets-and-a-body-in-the-room), and which is your body |
+| `puppet_spawn` | none | `{"pos":[0,1.2,-0.3]}`, or with `"id":"scout"`, `"name":"Scout"`, `"look_at":[0,0.9,0.6]` |
+| `puppet_move_to` | none | `{"pos":[0.8,1.3,0.4]}` for your own body, or with `"id":"scout"`, `"speed":1.5` |
+| `puppet_look_at` | none | `{"entity":"ball"}`, `{"player":"mine"}` or `{"at":[0,1,1]}`, with an `"id"` for another than your body |
+| `puppet_remove` | none | `{"id":"scout"}` |
+| `puppet_grab` | none | `{"entity":"ball"}`, or with `"id":"scout"`, `"hand":"left"` |
+| `puppet_release` | none | `{}` to let go, `{"at":[0.4,0.8,0.9]}` to put it down there |
+| `puppet_throw` | none | `{"at":[2,0,-1]}`, `{"entity":"goal"}` or `{"player":"mine"}`, with `"speed":6` for a flatter arc |
+| `puppet_reach` | none | `{"at":[0,1.2,0.5]}`; `{"at":null}` takes the hand back |
+| `puppet_catch` | none | `{"tag":"ball"}` or `{"entities":["b1","b2"],"move":true,"speed":2}`; `{"stop":true}` ends it |
+| `puppet_sense` | none | `{}` for your body, or `{"id":"scout","radius":6,"tag":"ball"}`: what is around it, how far, to which side, and how it moves |
+| `puppet_voice` | none | `{"voice":"joe"}` for your body, or `{"id":"scout","voice":null}`: the voice it speaks in. Only there if the player's voice program has more than one voice; the tool's description names them |
 | `world_upload_asset` | `asset_put` in examples; `POST /v2/asset` | `{"path":"/home/me/chair.glb"}`: [bring in files](#models-pictures-and-sounds) |
 | `world_assets` | `asset_list` | `{}` |
 | `world_play_sound` | `play_sound` | `{"id":"bell"}`, or `{"id":"bell","stop":true}` |
 | `rules_load` | `rules_load` | `{"name":"game","rules":[…]}` or `{"name":"game","script":"…"}`: [rules](#rules-that-run-in-the-room) |
 | `rules_unload` | `rules_unload` | `{"name":"game"}` |
 | `rules_list` | `rules_list` | `{}` |
+| `behavior_list` | none | `{}`, or `{"name":"follow"}` for that one with its script: [behaviors](#behaviors-scripts-kept-by-name) |
+| `behavior_save` | none | `{"name":"circle","about":"A puppet walks in a circle. vars: puppet, radius.","script":"…","vars":{"puppet":"","radius":1}}` |
+| `behavior_remove` | none | `{"name":"circle"}` |
 
 The op is the name in [example files](#worked-examples) and in [plain HTTP](#plain-http). There the arguments of two
 ops are wrapped: `spawn` takes `{"spec": …}` and `set_physics` takes
@@ -447,6 +462,7 @@ do not show that a sign faces the wrong way, or that a house stands in the groun
 | `player` (default) | Your player's eyes, where they are now | What they see, and whether a label can be read |
 | `overview` | Behind and above the seats, looking towards −Z | The whole play area |
 | `top` | 6.5 m up, straight down, with −Z at the top | Positions and gaps |
+| `puppet` | The eyes of a [puppet](#puppets-and-a-body-in-the-room): the one named in `puppet`, or else your own body | What something looks like from close by, or from the other side |
 
 `width` is 256 to 1024 pixels (default 768); the height is three quarters of it. At most three pictures a second, or the
 call gives `limit`.
@@ -464,6 +480,37 @@ To save it as a file:
 SHOT='{"view":"overview","width":1024}'
 api screenshot "$SHOT" | node -e 'process.stdin.toArray().then((c) => process.stdout.write(Buffer.from(JSON.parse(Buffer.concat(c)).result.data_b64, "base64")))' > room.jpg
 ```
+
+### Puppets and a body in the room
+
+A puppet is a small head that floats in the room. Both players see it. You make one with `puppet_spawn`, send it
+somewhere with `puppet_move_to`, turn its head with `puppet_look_at`, and see from its eyes with `lobby_screenshot` and
+`view: "puppet"`. Use one to look at something from close by or from behind, to point something out to the players, or
+as a character in what you build.
+
+- It is not an entity: nothing collides with it or with its hands. `world_update` does not reach it.
+- It has two hands. `puppet_grab` takes a `grabbable` entity into one, going to it first; the thing then goes where
+  the puppet goes. `puppet_release` lets go, or puts it down at a point; `puppet_throw` throws it at a point, an entity
+  or a player, and works out the arc; `puppet_reach` holds a hand out, to point at something or to offer what it holds.
+  `puppet_catch` is a standing order: from then on the puppet catches by itself what of the things you named flies
+  within reach of a free hand, since you would be too slow; with `move` it also goes to where one comes down. Look at
+  `puppet_list` for what it holds.
+  `puppet_sense` tells what is around a puppet without a picture: each thing, player and puppet with how far it is
+  and how many degrees to the side, whether a hand reaches it, how fast it moves, and where it comes nearest if it flies.
+  Rule sets hear `grab` and `release` as for a player, with the puppet in `data.puppet`, and `data.caught` on a catch. A player can take a thing out
+  of a puppet's hand; a puppet cannot take one out of a player's.
+- It passes through things. Keep about a metre from a player, and out of the line between the players and their
+  screens (near z = −0.4).
+- Players read from a head what is attended to, and the eyes light up for a moment when a picture is taken from them.
+- Puppets stay until they are removed, also after you leave: `puppet_remove` those you are done with. `world_get`
+  lists the puppets of both players under `players.puppets`.
+- For a puppet that has to react by itself, steer it from a [script](#rules-that-run-in-the-room) with `world.puppet`:
+  a call from you takes seconds, a script runs every tick.
+
+Your player can make one puppet **your body**: in VR they press `body` on your conversation's window, on the page
+`Give it a body`. `puppet_list` names it under `yours`. The puppet tools mean it when you give no `id`; what you say with
+`lobby_say` appears over its head; and your player talks to you by pointing at it. You cannot make yourself a body or
+remove it. Design and plan: [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md).
 
 ### Models, pictures and sounds
 
@@ -593,6 +640,30 @@ the game and put back before it starts. There is room for 6 games with titles of
 characters of storage together; saving under a name again replaces that game. `rules_list` gives them as `saved` (name,
 title, running), and `rules_unload` with `"forget": true` deletes one, loaded or not. Do either only when the player asks.
 
+#### Behaviors: scripts kept by name
+
+A script that proved itself is worth keeping, so that the next agent, or the same one tomorrow, loads it instead of
+writing it again. `behavior_save` keeps a script under a name with one line that says what it does and which variables
+it takes; `behavior_list` shows what there is; and `rules_load` starts one with `"behavior"` in place of `"script"`:
+
+```
+rules_load {"name":"tail","behavior":"follow","vars":{"puppet":"p1","distance":1}}
+```
+
+The behavior's own variables are its defaults, and those you give go over them. Write a behavior so that everything that
+differs from one use to the next (which puppet, which tag, how fast) comes from `world.vars`. Two come with the bridge:
+
+| Behavior | What it does | Variables |
+|---|---|---|
+| `follow` | A puppet follows a player, stops a little way off and looks at them | `puppet`, `player` (`mine` or `friend`), `distance`, `speed` |
+| `keeper` | A puppet guards the line across where it stands: it steps sideways to where a thing will pass and catches it. `saves` counts | `puppet`, `tag`, `width`, `speed` |
+
+Behaviors are files on the player's computer (`behaviors/` in the bridge's config directory, one `.js` each), shared by all
+the player's agents and kept through restarts; a player can read and edit them. A saved behavior with the name of a
+built-in one is used in its place. A behavior is not a [saved game](#rules-that-run-in-the-room): that is a button on the player's wrist
+menu, kept in the browser; a behavior is for agents, and nothing runs until one loads it. Nor is it a skill of the
+agent's own program: a behavior is a script that runs in the room.
+
 **Limits per set:** 200 calls a second; more are dropped and logged. Rules that trigger each other through `emit` stop after
 8 rounds in a frame. There can be 8 sets; one that is no longer running makes room for a new one.
 
@@ -602,7 +673,7 @@ title, running), and `rules_unload` with `"forget": true` deletes one, loaded or
 |---|---|---|---|---|
 | `contact` | One body | The other | | Two bodies begin to touch |
 | `enter`, `leave` | The sensor | What went in or out | | |
-| `grab`, `release` | The thing | | The player | |
+| `grab`, `release` | The thing | | The player | By a [puppet](#puppets-and-a-body-in-the-room): `data.puppet`, its id among that player's |
 | `play`, `stop` | The entity | | | Its sound was started or stopped |
 | `start` | | | | Once, after loading |
 | `timer` | | | | Tables only: every `every_s` seconds |
@@ -697,6 +768,12 @@ wants to hear, and stays alive. Everything goes through one object, `world`:
 | `world.get(id)` | A copy of the entity as it is now, or `undefined` |
 | `world.entities(tag?)` | A list of copies: all, or those with the tag |
 | `world.players()` | `{ local, remote }` as in `world_get`, or `null` when it is not known yet; `remote` is `null` without a friend. Kept fresh every tick after the first call |
+| `world.wake(puppet, text)` | Asks the agent whose body that puppet is to take a turn: `text` reaches it as a prompt, marked as from this rule set. For "your turn", with what it needs to know to move. At most 6 a minute for one agent; refused for a puppet that is nobody's body, and in the friend's copy of a shared script. [Example 9](#9-noughts-and-crosses-that-a-puppet-can-play) |
+| `world.puppets()` | The [puppets](#puppets-and-a-body-in-the-room) of both players, as `world_get` gives them under `players.puppets`; empty until `world.players()` has an answer, so call that once at the start |
+| `world.puppet.catch(id, { entities, tag, hand, move, speed })` | A standing order, as the tool `puppet_catch`: the page catches for the puppet, every frame. `null` ends it |
+| `world.puppet.sense(id, { radius, tag, max })` | What the puppet perceives, as the tool `puppet_sense`: `{ things, more, players, puppets, pos, facing, holding }`. Each has `dist` and `bearing` (degrees: 0 ahead, 90 to its right, -90 to its left). A thing has `in_reach`, `held_by`, `vel` and `speed` while it moves, and `nearest: { in_s, at, dist, in_reach }` while it flies. Ask every tick to steer by it; the first answer takes two frames |
+| `world.puppet.grab(id, entity, hand)`, `.release(id, { hand, at })`, `.throw(id, at, { hand, speed })`, `.reach(id, at, hand)` | A puppet's hands, as the tools `puppet_grab`, `puppet_release`, `puppet_throw` and `puppet_reach`. `grab`, and `release` with `at`, keep their promise when the hand has got there, which takes time; do not start another every tick meanwhile |
+| `world.puppet.spawn(spec)`, `.move(id, pos, speed)`, `.look(id, at)`, `.pose(id, pos, rot)`, `.remove(id)` | Makes and steers puppets. `move` sets one gliding and answers at once; `pose` puts it somewhere now, for steering it every tick. Each is a call, of which a set has 200 a second |
 | `world.physics` | A copy of the physics settings |
 | `world.peerId` | Your player: 0 or 1. In the friend's copy of a shared script, the friend |
 | `world.shared` | `true` in both copies of a [shared script](#shared-scripts), otherwise `false` |
@@ -1184,3 +1261,114 @@ world.on('release', ({ id }) => held.delete(id));
 
 Take a planet out of its orbit and put it down elsewhere: it goes on from there, because the script reads where it is
 on every tick. The API: [the script](#the-script).
+
+### 9. Noughts and crosses that a puppet can play
+
+```json
+{
+  "title": "Noughts and crosses that a puppet can play",
+  "steps": [
+    {"op": "spawn", "args": {"spec": {"id": "oxo-board", "pos": [0, 0.9, 1.2], "shape": {"kind": "box", "size": [0.44, 0.02, 0.44]}, "material": {"color": "#2f3b4a"}, "tags": ["oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-line-1", "pos": [-0.07, 0.912, 1.2], "shape": {"kind": "box", "size": [0.008, 0.005, 0.42]}, "tags": ["oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-line-2", "pos": [0.07, 0.912, 1.2], "shape": {"kind": "box", "size": [0.008, 0.005, 0.42]}, "tags": ["oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-line-3", "pos": [0, 0.912, 1.13], "shape": {"kind": "box", "size": [0.42, 0.005, 0.008]}, "tags": ["oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-line-4", "pos": [0, 0.912, 1.27], "shape": {"kind": "box", "size": [0.42, 0.005, 0.008]}, "tags": ["oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-sign", "pos": [0, 1.25, 0.95], "label": {"text": "Noughts and crosses", "size": 0.045}, "tags": ["oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x1", "pos": [-0.34, 0.93, 1.0], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x2", "pos": [-0.34, 0.93, 1.1], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x3", "pos": [-0.34, 0.93, 1.2], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x4", "pos": [-0.34, 0.93, 1.3], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x5", "pos": [-0.34, 0.93, 1.4], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-o1", "pos": [0.34, 0.93, 1.05], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-o2", "pos": [0.34, 0.93, 1.15], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-o3", "pos": [0.34, 0.93, 1.25], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-o4", "pos": [0.34, 0.93, 1.35], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "rules_load", "args": {"name": "oxo", "vars": {"x": "player", "o": "player", "turn": "x", "moves": 0, "over": false}, "script": "// Noughts and crosses for players and puppets. A seat (world.vars.x, world.vars.o) is 'player', or the\n// id of a puppet that is an agent's body: that agent is woken when it is its turn.\nconst C = world.get('oxo-board').pos;\nconst CELL = 0.14;\nconst LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];\nconst board = Array(9).fill('');\nconst homes = new Map(world.entities('oxo').map((p) => [p.id, p.pos]));\nconst sideOf = (id) => (id.startsWith('oxo-x') ? 'x' : 'o');\nconst round = (pos) => pos.map((n) => Math.round(n * 100) / 100);\nconst square = (i) => round([C[0] + ((i % 3) - 1) * CELL, C[1] + 0.03, C[2] + (Math.floor(i / 3) - 1) * CELL]);\nconst name = (i) => 'abc'[i % 3] + (Math.floor(i / 3) + 1);\nconst put = (id, pos) => world.update(id, { pos, rot: [0, 0, 0, 1] });\nconst sign = (text) => world.update('oxo-sign', { label: { text, size: 0.045 } });\n\nfunction reset() {\n  board.fill('');\n  for (const [id, pos] of homes) put(id, pos);\n  Object.assign(world.vars, { turn: 'x', moves: 0, over: false });\n  next();\n}\n\n/** Says whose turn it is, and wakes the agent if that seat is a puppet. */\nfunction next() {\n  const side = world.vars.turn;\n  const seat = world.vars[side];\n  const mark = side.toUpperCase();\n  sign(seat === 'player' ? `${mark} to move` : `${mark} to move: ${seat}`);\n  if (seat === 'player') return;\n  const rows = [0, 1, 2].map((r) => [0, 1, 2].map((c) => (board[r * 3 + c] ? sideOf(board[r * 3 + c]).toUpperCase() : '.')).join(' '));\n  const free = board.flatMap((b, i) => (b ? [] : [`${name(i)} [${square(i)}]`]));\n  const piece = [...homes.keys()].find((id) => sideOf(id) === side && !board.includes(id));\n  world\n    .wake(seat, `Noughts and crosses: your turn as ${mark}, with the puppet \"${seat}\". Rows 1 to 3, columns a to c:\\n${rows.join('\\n')}\\n` +\n      `Free: ${free.join(', ')}.\\nTake the piece with puppet_grab {\"entity\":\"${piece}\"} and put it down with puppet_release {\"at\":[x,y,z]} ` +\n      'at the coordinates of a free square. Then stop: you are woken again when it is your turn.')\n    .catch((err) => world.log(`${seat} was not woken: ${err.message}`));\n}\n\nworld.on('release', ({ id, data }) => {\n  if (!homes.has(id)) return;\n  const side = sideOf(id);\n  const who = data?.puppet ?? 'player';\n  const back = (why) => {\n    const at = board.indexOf(id);\n    put(id, at < 0 ? homes.get(id) : square(at));\n    if (why) world.say(why);\n  };\n  if (world.vars.over) return reset();\n  if (board.includes(id)) return back('A piece that is on the board stays there.');\n  if (side !== world.vars.turn) return back(`It is ${world.vars.turn.toUpperCase()}'s turn.`);\n  if (who !== world.vars[side]) return back(`${side.toUpperCase()} is played by ${world.vars[side]}.`);\n  const { pos } = world.get(id);\n  const i = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((n) => !board[n] && Math.hypot(pos[0] - square(n)[0], pos[2] - square(n)[2]) < CELL * 0.6);\n  if (i === undefined) return back('Put it on a free square of the board.');\n  board[i] = id;\n  put(id, square(i));\n  world.vars.moves++;\n  const won = LINES.some((line) => line.every((n) => board[n] && sideOf(board[n]) === side));\n  if (won || world.vars.moves === 9) {\n    world.vars.over = true;\n    sign(won ? `${side.toUpperCase()} wins. Move a piece to play again` : 'A draw. Move a piece to play again');\n    return;\n  }\n  world.vars.turn = side === 'x' ? 'o' : 'x';\n  next();\n});\n\nnext();\n"}}
+  ]
+}
+```
+
+A game with seats: `vars.x` and `vars.o` say who plays each side. `"player"` is either player's hand; anything else is
+the id of a [puppet](#puppets-and-a-body-in-the-room). The script knows who moved from the `release` event, which has
+`data.puppet` when a puppet let go, and puts a piece back when it was not that seat's turn.
+
+When the seat to move is a puppet, the script calls `world.wake`: the agent whose body that puppet is gets a prompt
+with the board, the free squares and their coordinates, and what to do. That agent needs no loop and no polling. It
+moves the piece with `puppet_grab` and `puppet_release`, as a player would with a hand, and is woken again after the
+other side has moved. With both seats on puppets that are bodies, two agents play each other. To let your own body
+play O, look up its id with `puppet_list` and load the set with `"o"` set to it. The script:
+
+```js
+// Noughts and crosses for players and puppets. A seat (world.vars.x, world.vars.o) is 'player', or the
+// id of a puppet that is an agent's body: that agent is woken when it is its turn.
+const C = world.get('oxo-board').pos;
+const CELL = 0.14;
+const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+const board = Array(9).fill('');
+const homes = new Map(world.entities('oxo').map((p) => [p.id, p.pos]));
+const sideOf = (id) => (id.startsWith('oxo-x') ? 'x' : 'o');
+const round = (pos) => pos.map((n) => Math.round(n * 100) / 100);
+const square = (i) => round([C[0] + ((i % 3) - 1) * CELL, C[1] + 0.03, C[2] + (Math.floor(i / 3) - 1) * CELL]);
+const name = (i) => 'abc'[i % 3] + (Math.floor(i / 3) + 1);
+const put = (id, pos) => world.update(id, { pos, rot: [0, 0, 0, 1] });
+const sign = (text) => world.update('oxo-sign', { label: { text, size: 0.045 } });
+
+function reset() {
+  board.fill('');
+  for (const [id, pos] of homes) put(id, pos);
+  Object.assign(world.vars, { turn: 'x', moves: 0, over: false });
+  next();
+}
+
+/** Says whose turn it is, and wakes the agent if that seat is a puppet. */
+function next() {
+  const side = world.vars.turn;
+  const seat = world.vars[side];
+  const mark = side.toUpperCase();
+  sign(seat === 'player' ? `${mark} to move` : `${mark} to move: ${seat}`);
+  if (seat === 'player') return;
+  const rows = [0, 1, 2].map((r) => [0, 1, 2].map((c) => (board[r * 3 + c] ? sideOf(board[r * 3 + c]).toUpperCase() : '.')).join(' '));
+  const free = board.flatMap((b, i) => (b ? [] : [`${name(i)} [${square(i)}]`]));
+  const piece = [...homes.keys()].find((id) => sideOf(id) === side && !board.includes(id));
+  world
+    .wake(seat, `Noughts and crosses: your turn as ${mark}, with the puppet "${seat}". Rows 1 to 3, columns a to c:\n${rows.join('\n')}\n` +
+      `Free: ${free.join(', ')}.\nTake the piece with puppet_grab {"entity":"${piece}"} and put it down with puppet_release {"at":[x,y,z]} ` +
+      'at the coordinates of a free square. Then stop: you are woken again when it is your turn.')
+    .catch((err) => world.log(`${seat} was not woken: ${err.message}`));
+}
+
+world.on('release', ({ id, data }) => {
+  if (!homes.has(id)) return;
+  const side = sideOf(id);
+  const who = data?.puppet ?? 'player';
+  const back = (why) => {
+    const at = board.indexOf(id);
+    put(id, at < 0 ? homes.get(id) : square(at));
+    if (why) world.say(why);
+  };
+  if (world.vars.over) return reset();
+  if (board.includes(id)) return back('A piece that is on the board stays there.');
+  if (side !== world.vars.turn) return back(`It is ${world.vars.turn.toUpperCase()}'s turn.`);
+  if (who !== world.vars[side]) return back(`${side.toUpperCase()} is played by ${world.vars[side]}.`);
+  const { pos } = world.get(id);
+  const i = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((n) => !board[n] && Math.hypot(pos[0] - square(n)[0], pos[2] - square(n)[2]) < CELL * 0.6);
+  if (i === undefined) return back('Put it on a free square of the board.');
+  board[i] = id;
+  put(id, square(i));
+  world.vars.moves++;
+  const won = LINES.some((line) => line.every((n) => board[n] && sideOf(board[n]) === side));
+  if (won || world.vars.moves === 9) {
+    world.vars.over = true;
+    sign(won ? `${side.toUpperCase()} wins. Move a piece to play again` : 'A draw. Move a piece to play again');
+    return;
+  }
+  world.vars.turn = side === 'x' ? 'o' : 'x';
+  next();
+});
+
+next();
+```
+
+`world.wake` reaches only a puppet that the player made an agent's body, at most six times a minute for one agent, and
+never from the friend's copy of a shared script. What it sends is marked for the agent as coming from the rule set and
+not from the player.

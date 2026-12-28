@@ -85,6 +85,7 @@ pub fn typescript() -> String {
         RequestSource,
         Head,
         PageRequest,
+        PageWake,
         ConfigKind,
         ChangeAction,
         PageMessage,

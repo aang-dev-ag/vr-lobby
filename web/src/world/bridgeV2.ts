@@ -31,6 +31,27 @@ pointing_at?: string, head?: Head,
  */
 to?: string, source?: RequestSource, };
 
+/**
+ * A rule set asking an agent to take a turn (`world.wake`): the text is not the player's.
+ */
+export type PageWake = { text: string, 
+/**
+ * The name of the rule set.
+ */
+rules: string, peer_id: number, 
+/**
+ * `Date.now()` on the page.
+ */
+at_ms: number, 
+/**
+ * The `key` of the hosted agent's open conversation it is for, in front or not.
+ */
+convo?: string, 
+/**
+ * The id of the one agent it is for, as in [`PageRequest::to`].
+ */
+to?: string, };
+
 export type ConfigKind = "model" | "effort";
 
 export type ChangeAction = "keep" | "undo";
@@ -38,7 +59,7 @@ export type ChangeAction = "keep" | "undo";
 /**
  * Client → bridge.
  */
-export type PageMessage = { "type": "sys.hello", protocol_version: number, client_kind: ClientKind, capabilities: Array<string>, client_version?: string, } | { "type": "sys.result", id: number, ok: boolean, result?: unknown, error?: OpError, } | { "type": "world.notice", change: unknown, } | { "type": "acp.request", request: PageRequest, } | { "type": "acp.cancel" } | { "type": "acp.restart" } | { "type": "acp.permission_answer", id: string, option_id?: string, } | { "type": "acp.auto_approve", on: boolean, id?: string, permission_id?: string, } | { "type": "acp.session_browse" } | { "type": "acp.session_open", session?: string, key?: string, } | { "type": "acp.session_archive", session: string, archived: boolean, } | { "type": "acp.session_desktop", key?: string, } | { "type": "acp.provider_select", id: string, } | { "type": "acp.config", kind: ConfigKind, value: string, } | { "type": "ui.input", revision: number, widget: string, node: string, value?: number | boolean, } | { "type": "ui.change_action", action: ChangeAction, } | { "type": "video.start", source_id: string, } | { "type": "video.stop", source_id: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.pointer", source_id: string, action: PointerAction, u: number, v: number, button?: PointerButton, dy?: number, };
+export type PageMessage = { "type": "sys.hello", protocol_version: number, client_kind: ClientKind, capabilities: Array<string>, client_version?: string, } | { "type": "sys.result", id: number, ok: boolean, result?: unknown, error?: OpError, } | { "type": "world.notice", change: unknown, } | { "type": "acp.request", request: PageRequest, } | { "type": "acp.wake", wake: PageWake, } | { "type": "acp.cancel" } | { "type": "acp.restart" } | { "type": "acp.permission_answer", id: string, option_id?: string, } | { "type": "acp.auto_approve", on: boolean, id?: string, permission_id?: string, } | { "type": "acp.session_browse" } | { "type": "acp.session_open", session?: string, key?: string, } | { "type": "acp.session_archive", session: string, archived: boolean, } | { "type": "acp.session_desktop", key?: string, } | { "type": "acp.provider_select", id: string, } | { "type": "acp.config", kind: ConfigKind, value: string, } | { "type": "ui.input", revision: number, widget: string, node: string, value?: number | boolean, } | { "type": "ui.change_action", action: ChangeAction, } | { "type": "video.start", source_id: string, } | { "type": "video.stop", source_id: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.pointer", source_id: string, action: PointerAction, u: number, v: number, button?: PointerButton, dy?: number, };
 
 export type AgentRef = { id: string, name: string, };
 
@@ -85,7 +106,12 @@ convo?: string,
 /**
  * No agent will get it.
  */
-undelivered?: boolean, };
+undelivered?: boolean, 
+/**
+ * Marked `from: "player"`, yet not the player's: the rule set of this name woke the agent
+ * with it.
+ */
+rules?: string, };
 
 export type AgentStatus = "starting" | "idle" | "working" | "waiting-permission" | "error" | "stopped";
 

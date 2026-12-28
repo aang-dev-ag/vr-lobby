@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { WebSocketServer } from 'ws';
 import {
-  API_OPS, API_PATH, CLOSE_BAD_TOKEN, HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_SAY_CHARS, MCP_PATH, PAGE_PATH, isObject, readAddressee,
+  API_OPS, API_PATH, CLOSE_BAD_TOKEN, HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_SAY_CHARS, MCP_PATH, PAGE_PATH, isObject, readAddressee, readWake,
   readPlayerRequest,
 } from './protocol.js';
 import { readHostCommand } from './hostCommands.js';
@@ -13,6 +13,8 @@ import { MAX_ASSET_BYTES, putAsset, readAssetBody } from './assets.js';
 import { NO_PAGE_MESSAGE, PageError, PageLink } from './pageLink.js';
 import { EventRing, RequestQueue } from './queues.js';
 import { isLoopbackHost, tokenMatches } from './security.js';
+import { createBehaviors } from './behaviors.js';
+import { createSpeaker } from './speak.js';
 import { createMcpServer } from './tools.js';
 import { SpeechError, createTranscriber } from './transcribe.js';
 
@@ -82,10 +84,13 @@ async function readJsonBody(req) {
  * @param {(line: string) => void} [opts.log]
  * @param {number} [opts.requestTimeoutMs]
  * @param {import('./transcribe.js').Transcriber} [opts.transcriber]  Without it, speech is refused with how to set it up.
+ * @param {import('./speak.js').Speaker} [opts.speaker]  The agents' voice. Without it, what they say is only written.
+ * @param {string} [opts.behaviorsDir]  Where agents' behaviors are kept (behaviors.js). Without it only those that come with the bridge exist.
  * @param {import('./hosted.js').AcpOptions} [opts.acp]  An agent to host over ACP, with a panel of its own. A failure to
  *   start it is its status, not the bridge's.
  */
-export async function startBridge({ port, origins, token, log = () => {}, requestTimeoutMs, transcriber = createTranscriber(), acp }) {
+export async function startBridge({ port, origins, token, log = () => {}, requestTimeoutMs, transcriber = createTranscriber(), speaker = createSpeaker(), acp, behaviorsDir }) {
+  const behaviors = createBehaviors({ dir: behaviorsDir });
   const allowed = new Set(origins);
 
   // --- The conversation: what the player asked, whom, who took it, and what the agents said.
@@ -162,12 +167,15 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   /** @type {EventRing<unknown>} */
   const events = new EventRing();
 
-  /** What the player typed or said: into the conversation, and on to the agent it is for. @param {PlayerRequest} request @param {string} [to] */
-  const ask = (request, to) => {
+  /**
+   * What the player typed or said, or what a rule set woke an agent with: into the conversation, and on to the agent it is for.
+   * @param {PlayerRequest} request @param {string} [to] @param {string} [forConvo]  The hosted agent's open conversation a wake is for.
+   */
+  const ask = (request, to, forConvo) => {
     if (hosted && (to === undefined || to === HOSTED_AGENT_ID)) {
       // A turn of the hosted agent: at once, or when it is done with what it is doing.
-      const convo = hosted.frontKey;
-      const outcome = hosted.ask(request);
+      const convo = forConvo ?? hosted.frontKey;
+      const outcome = hosted.ask(request, forConvo);
       // The agent is busy, or has to be started again first: the line waits, and changes when that is over.
       const later = outcome instanceof Promise;
       const now = /** @type {Partial<ChatMessage>} */ (later ? {} : outcome);
@@ -175,6 +183,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
         from: 'player',
         text: request.text,
         ...(request.spoken ? { spoken: /** @type {const} */ (true) } : {}),
+        ...(request.rules ? { rules: request.rules } : {}),
         // Refused: the page has to know by whom, to say why.
         ...(to === undefined && !now.undelivered ? {} : { agent: ref(hosted.agent) }),
         convo,
@@ -191,6 +200,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       from: 'player',
       text: request.text,
       ...(request.spoken ? { spoken: /** @type {const} */ (true) } : {}),
+      ...(request.rules ? { rules: request.rules } : {}),
       ...(to === undefined ? {} : { agent: target ? ref(target) : { id: to, name: 'an agent that has left' } }),
       // Better lost in plain sight than done by an agent the player did not choose.
       ...(to !== undefined && !target ? { undelivered: /** @type {const} */ (true) } : {}),
@@ -200,9 +210,57 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
     if (!requests.push(request, to)) log('No agent is taking requests: dropped the oldest one.');
   };
 
+  /** The voice of a puppet that has one of its own, by the puppet's id. Kept here, not by the page. @type {Map<string, string>} */
+  const puppetVoices = new Map();
+  /** @type {import('./tools.js').PuppetVoices} */
+  const voices = {
+    get perPuppet() {
+      return speaker.perPuppet;
+    },
+    names: speaker.voices,
+    usual: speaker.voice,
+    refuses: (name) => speaker.refuses(name),
+    of: (id) => puppetVoices.get(id) ?? null,
+    set(id, name) {
+      if (name === null) puppetVoices.delete(id);
+      else puppetVoices.set(id, name);
+    },
+    keep(ids) {
+      for (const id of [...puppetVoices.keys()]) if (!ids.includes(id)) puppetVoices.delete(id);
+    },
+  };
+
+  /**
+   * Says it aloud as well, if there is a voice: the page plays the sound from where that agent's body is.
+   * Not waited for: the words are on the page already.
+   * @param {unknown} text @param {{ id: string, name: string }} who @param {unknown} [convo]
+   */
+  const voice = (text, who, convo) => {
+    if (!speaker.available) return;
+    // The speaker's body may have a voice of its own. Which puppet that is, only the page knows.
+    const own =
+      puppetVoices.size === 0 || !page.connected
+        ? Promise.resolve(null)
+        : page.request('puppet_list', typeof convo === 'string' ? { convo } : {}).then(
+            (list) => {
+              const { puppets, yours } = /** @type {{ puppets?: Array<{ id: string }>, yours?: string | null }} */ (list);
+              if (Array.isArray(puppets)) voices.keep(puppets.map((p) => p.id));
+              return (typeof yours === 'string' && puppetVoices.get(yours)) || null;
+            },
+            () => null,
+          );
+    void own.then((as) => speaker.speak(text, as)).then((sound) => {
+      if (!sound || !page.connected) return;
+      page
+        .request('speak', /** @type {any} */ ({ audio_b64: sound.audio.toString('base64'), mime: sound.mime, agent: who, ...(typeof convo === 'string' ? { convo } : {}) }))
+        .catch((err) => log(`The page could not play what was said: ${err.message}`));
+    });
+  };
+
   /** What an agent tells the player: shown by the page, then kept in the conversation. @param {Agent} agent @param {Record<string, unknown>} args */
   const say = async (agent, args) => {
     const result = await page.request('say', /** @type {any} */ ({ ...args, agent: ref(agent) }));
+    voice(args.text, ref(agent), args.convo);
     record({ from: 'agent', text: String(args.text).trim().slice(0, MAX_SAY_CHARS), agent: ref(agent), ...(typeof args.convo === 'string' ? { convo: args.convo } : {}) });
     return result;
   };
@@ -211,6 +269,10 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
     if (msg.event === 'request') {
       const request = readPlayerRequest(msg.request);
       if (request) ask(request, readAddressee(msg.request));
+    } else if (msg.event === 'wake') {
+      // A rule set in the room asks an agent to take a turn: like a request, and marked as not the player's.
+      const wake = readWake(msg.wake);
+      if (wake) ask(wake.request, readAddressee(msg.wake), wake.convo);
     } else if (msg.event === 'world') {
       events.push(msg.change);
     } else if (msg.event === 'speech') {
@@ -227,6 +289,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
     page,
     record,
     say,
+    voice,
     changed: () => announceAgents(),
     disconnect: (slot) => dropHostedSessions(slot),
     onProviderSwitch(nextId) {
@@ -271,7 +334,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   const newServer = (agent, slot) => {
     const isHosted = agent === hosted?.agent;
     const server = createMcpServer({
-      page, requests, events, agent, renamed: () => announceAgents(), hosted: isHosted,
+      page, requests, events, agent, renamed: () => announceAgents(), hosted: isHosted, behaviors, voices: speaker.perPuppet ? voices : undefined,
       // The panel is the player's own, and `/mcp` is open to every program on this computer.
       panel: isHosted ? hosted?.panelOf(slot) : undefined,
       async say(args) {
@@ -281,6 +344,8 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
         return result;
       },
       callerGone: () => caller.getStore(),
+      // Which puppet is the caller's own body: each open conversation of the hosted agent can have one; every other agent shares that of the page's lone window.
+      who: () => (isHosted && slot ? { convo: slot } : {}),
     });
     server.server.oninitialized = () => {
       const client = server.server.getClientVersion()?.name;
@@ -574,6 +639,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       clearInterval(recount);
       await hosted?.close();
       await transcriber.close();
+      await speaker.close();
       for (const server of [...directAgents.keys()]) await server.close();
       for (const s of [...sessions.values()]) await s.transport.close();
       for (const ws of wss.clients) ws.terminate();

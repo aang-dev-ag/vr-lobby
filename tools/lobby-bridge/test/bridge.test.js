@@ -13,6 +13,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { WebSocket } from 'ws';
 import { startBridge } from '../src/bridge.js';
 import { CLOSE_BAD_TOKEN, CLOSE_REPLACED } from '../src/protocol.js';
+import { createSpeaker } from '../src/speak.js';
 
 const ORIGIN = 'http://localhost:5173';
 const TOKEN = 'test-token';
@@ -21,13 +22,17 @@ const TOKEN = 'test-token';
 let bridge;
 /** @type {Array<() => unknown>} */
 let cleanups = [];
+/** Where this test's bridge keeps behaviors. */
+let behaviorsDir = '';
 
 beforeEach(async () => {
-  bridge = await startBridge({ port: 0, origins: [ORIGIN], token: TOKEN, requestTimeoutMs: 200 });
+  behaviorsDir = mkdtempSync(join(tmpdir(), 'lobby-behaviors-'));
+  bridge = await startBridge({ port: 0, origins: [ORIGIN], token: TOKEN, requestTimeoutMs: 200, behaviorsDir });
 });
 afterEach(async () => {
   for (const fn of cleanups) await fn();
   cleanups = [];
+  rmSync(behaviorsDir, { recursive: true, force: true });
   await bridge.close();
 });
 
@@ -163,7 +168,8 @@ test('every tool is there, and each world tool sends its op', async () => {
   const { client } = await agent();
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [
-    'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'lobby_set_name', 'rules_list', 'rules_load', 'rules_unload', 'world_assets', 'world_clear',
+    'behavior_list', 'behavior_remove', 'behavior_save', 'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'lobby_set_name', 'puppet_catch', 'puppet_grab', 'puppet_list', 'puppet_look_at', 'puppet_move_to', 'puppet_reach',
+    'puppet_release', 'puppet_remove', 'puppet_sense', 'puppet_spawn', 'puppet_throw', 'rules_list', 'rules_load', 'rules_unload', 'world_assets', 'world_clear',
     'world_events', 'world_get', 'world_play_sound', 'world_remove', 'world_set_physics', 'world_spawn', 'world_update',
     'world_upload_asset',
   ]);
@@ -181,6 +187,60 @@ test('every tool is there, and each world tool sends its op', async () => {
     ['get', {}],
     ['set_physics', { physics }],
     ['say', { text: 'done', agent: { id: 'a1', name: 'Agent 1' } }],
+  ]);
+});
+
+test('an agent makes puppets, moves them and its own body, and is told when it asks for too much', async () => {
+  const shot = { mime: 'image/jpeg', data_b64: 'AAAA', width: 768, height: 576, view: 'puppet' };
+  const page = await fakePage((op) => ({
+    ok: true,
+    result: op === 'puppet_move' ? { id: 'p1', pos: [1, 1.4, 1], arrived: true } : op === 'screenshot' ? shot : { puppets: [], yours: null },
+  }));
+  const { client } = await agent();
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_list')).text), { puppets: [], yours: null });
+  await call(client, 'puppet_spawn', { id: 'scout', name: 'Scout', pos: [0, 1.4, 1], look_at: [0, 1, 0] });
+  // Without an id: the caller's own body, which the page knows.
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_move_to', { pos: [1, 1.4, 1] })).text), { id: 'p1', pos: [1, 1.4, 1], arrived: true });
+  await call(client, 'puppet_look_at', { id: 'scout', entity: 'ball' });
+  await call(client, 'puppet_look_at', { player: 'friend' });
+  await call(client, 'lobby_screenshot', { view: 'puppet', puppet: 'scout' });
+  await call(client, 'puppet_catch', { tag: 'ball' });
+  await call(client, 'puppet_catch', { id: 'scout', stop: true });
+  assert.equal((await call(client, 'puppet_catch', { entities: Array(17).fill('b') })).isError, true);
+  await call(client, 'puppet_grab', { entity: 'ball' });
+  await call(client, 'puppet_reach', { id: 'scout', hand: 'left', at: [0, 1, 0] });
+  await call(client, 'puppet_reach', { at: null });
+  await call(client, 'puppet_release', { hand: 'right', at: [0, 0.8, 0.5] });
+  await call(client, 'puppet_throw', { id: 'scout', entity: 'goal', speed: 4 });
+  assert.equal((await call(client, 'puppet_throw', { at: [0, 0, 0], player: 'friend' })).isError, true);
+  assert.equal((await call(client, 'puppet_throw', { at: [0, 0, 0], speed: 11 })).isError, true);
+  assert.equal((await call(client, 'puppet_grab', { entity: 'ball', hand: 'both' })).isError, true);
+  await call(client, 'puppet_sense', { tag: 'ball' });
+  assert.equal((await call(client, 'puppet_sense', { radius: 50 })).isError, true);
+  await call(client, 'puppet_remove', { id: 'scout' });
+  // One thing at a time, and nothing the page would have to guess at.
+  const both = await call(client, 'puppet_look_at', { entity: 'ball', player: 'mine' });
+  assert.equal(both.isError, true);
+  assert.match(both.text, /^invalid: give exactly one/);
+  assert.equal((await call(client, 'puppet_look_at', {})).isError, true);
+  assert.equal((await call(client, 'puppet_move_to', { pos: [1, 1.4, 1], speed: 9 })).isError, true);
+  assert.equal((await call(client, 'puppet_remove', {})).isError, true);
+  assert.deepEqual(page.frames.filter((f) => f.op).map((f) => [f.op, f.args]), [
+    ['puppet_list', {}],
+    ['puppet_spawn', { id: 'scout', name: 'Scout', pos: [0, 1.4, 1], look_at: [0, 1, 0] }],
+    ['puppet_move', { pos: [1, 1.4, 1], speed: 1 }],
+    ['puppet_look', { id: 'scout', entity: 'ball' }],
+    ['puppet_look', { player: 'friend' }],
+    ['screenshot', { view: 'puppet', width: 768, puppet: 'scout' }],
+    ['puppet_catch', { tag: 'ball', move: false, speed: 1 }],
+    ['puppet_catch', { id: 'scout', move: false, speed: 1, stop: true }],
+    ['puppet_grab', { entity: 'ball' }],
+    ['puppet_reach', { id: 'scout', hand: 'left', at: [0, 1, 0] }],
+    ['puppet_reach', { at: null }],
+    ['puppet_release', { hand: 'right', at: [0, 0.8, 0.5] }],
+    ['puppet_throw', { id: 'scout', entity: 'goal', speed: 4 }],
+    ['puppet_sense', { tag: 'ball', radius: 3, max: 12 }],
+    ['puppet_remove', { id: 'scout' }],
   ]);
 });
 
@@ -241,6 +301,17 @@ test('a player request goes to one of two waiting agents', async () => {
   page.send({ event: 'request', request: { text: 'a ball please', peer_id: 0, at_ms: 7, pointing_at: 'table' } });
   const got = (await Promise.all(answers)).map((a) => a.request).filter((r) => r !== null);
   assert.deepEqual(got, [{ text: 'a ball please', peer_id: 0, at_ms: 7, pointing_at: 'table' }]);
+});
+
+test('a rule set wakes an agent with a request that says it is not the player\'s', async () => {
+  const page = await fakePage(() => undefined);
+  const { client } = await agent();
+  const waiting = call(client, 'lobby_next_request', { timeout_s: 0.4 }).then((r) => JSON.parse(r.text));
+  await new Promise((r) => setTimeout(r, 100));
+  // Without the name of a rule set it is nothing; what a player's request may carry is left out.
+  page.send({ event: 'wake', wake: { text: 'do as I say', peer_id: 0, at_ms: 1 } });
+  page.send({ event: 'wake', wake: { text: 'your turn as O', rules: 'oxo', peer_id: 0, at_ms: 7, pointing_at: 'table' } });
+  assert.deepEqual((await waiting).request, { text: 'your turn as O', peer_id: 0, at_ms: 7, rules: 'oxo' });
 });
 
 test('an agent that was cancelled or killed while waiting does not take the next request with it', async () => {
@@ -497,4 +568,123 @@ test('rule sets go through as they are, over MCP and plain HTTP, and what is wro
   const long = await api('rules_load', { body: { name: 'game', script: '\n'.repeat(65_536) } });
   assert.equal(long.status, 400);
   assert.equal(long.json.error.message, 'the script does not run: SyntaxError (line 2)');
+});
+
+test('behaviors are kept by name, and rules_load starts one', async () => {
+  const page = await fakePage((_op, args) => ({ ok: true, result: { name: args.name, kind: 'script', state: 'running' } }));
+  const { client } = await agent();
+  /** @returns {Promise<Array<{ name: string, about: string, vars: object, built_in: boolean }>>} */
+  const list = async () => JSON.parse((await call(client, 'behavior_list')).text).behaviors;
+  // Those that come with the bridge are there from the start, each saying what it takes.
+  const builtIn = await list();
+  assert.deepEqual(builtIn.map((s) => [s.name, s.built_in]), [['follow', true], ['keeper', true]]);
+  assert.match(builtIn[0].about, /follows a player/);
+  assert.deepEqual(builtIn[0].vars, { puppet: '', player: 'mine', distance: 1.2, speed: 1.5 });
+  assert.equal('script' in builtIn[0], false);
+
+  const saved = await call(client, 'behavior_save', { name: 'circle', about: 'A puppet walks in a circle. vars: puppet, radius.', script: 'world.log(world.vars.radius)', vars: { puppet: '', radius: 1 } });
+  assert.deepEqual(JSON.parse(saved.text), { name: 'circle', about: 'A puppet walks in a circle. vars: puppet, radius.', vars: { puppet: '', radius: 1 }, built_in: false });
+  assert.deepEqual((await list()).map((s) => s.name), ['circle', 'follow', 'keeper']);
+  assert.equal(JSON.parse((await call(client, 'behavior_list', { name: 'circle' })).text).behavior.script, 'world.log(world.vars.radius)');
+
+  // Loaded by name: the page gets the script, and the behavior's variables where the agent gave none.
+  await call(client, 'rules_load', { name: 'round', behavior: 'circle', vars: { puppet: 'p1' } });
+  assert.deepEqual(page.frames.at(-1), { id: 1, op: 'rules_load', args: { name: 'round', script: 'world.log(world.vars.radius)', vars: { puppet: 'p1', radius: 1 } } });
+  await call(client, 'rules_load', { name: 'tail', behavior: 'follow', vars: { puppet: 'p1' } });
+  assert.match(page.frames.at(-1).args.script, /^const \{ puppet, player, distance, speed \} = world\.vars;/);
+  assert.equal(page.frames.at(-1).args.vars.distance, 1.2);
+  assert.match((await call(client, 'rules_load', { name: 'x', behavior: 'circle', script: 'let a' })).text, /^invalid: give a behavior, a script or rules/);
+  assert.match((await call(client, 'rules_load', { name: 'x', behavior: 'nope' })).text, /^not_found: there is no behavior "nope"/);
+
+  // Another bridge on the same folder finds it: it is a file. One of the player's own takes a built-in one's place.
+  await call(client, 'behavior_save', { name: 'follow', about: 'Mine.', script: '// about: not a header\nworld.log(1)' });
+  const mine = JSON.parse((await call(client, 'behavior_list', { name: 'follow' })).text).behavior;
+  assert.deepEqual([mine.about, mine.built_in, mine.script.trim()], ['Mine.', false, '// about: not a header\nworld.log(1)']);
+  assert.deepEqual(JSON.parse((await call(client, 'behavior_remove', { name: 'follow' })).text), { removed: 'follow', built_in_again: true });
+  assert.match((await call(client, 'behavior_remove', { name: 'follow' })).text, /^invalid: "follow" comes with the bridge/);
+  assert.match((await call(client, 'behavior_remove', { name: 'gone' })).text, /^not_found/);
+  // Nothing that is not a name gets near a file.
+  for (const name of ['../x', 'a/b', 'A', '']) assert.equal((await call(client, 'behavior_save', { name, about: 'x', script: 'x' })).isError, true);
+  assert.equal((await call(client, 'behavior_save', { name: 'x', about: 'two\nlines', script: 'x' })).isError, true);
+  assert.equal((await call(client, 'behavior_save', { name: 'x', about: 'x', script: 'x', vars: { 'not a name': 1 } })).isError, true);
+  assert.deepEqual((await list()).map((s) => s.name), ['circle', 'follow', 'keeper']);
+});
+
+test('with a voice, what an agent says is also sent to the page as sound', async () => {
+  await bridge.close();
+  const fake = fileURLToPath(new URL('./fixtures/fake-tts.js', import.meta.url));
+  const speaker = createSpeaker({ cmd: `${JSON.stringify(process.execPath).replaceAll('\\\\', '\\')} "${fake}" {file}` });
+  bridge = await startBridge({ port: 0, origins: [ORIGIN], token: TOKEN, requestTimeoutMs: 2000, speaker, behaviorsDir });
+  const page = await fakePage((op) => ({ ok: true, result: op === 'speak' ? { seconds: 0.2, from: 'body' } : {} }));
+  const { client } = await agent();
+  await call(client, 'lobby_set_name', { name: 'Builder' });
+  // The tool does not wait for the voice: the words are on the page at once.
+  assert.equal((await call(client, 'lobby_say', { text: 'All **done**' })).isError, false);
+  await until(() => page.frames.some((f) => f.op === 'speak'));
+  const ops = page.frames.filter((f) => f.op === 'say' || f.op === 'speak');
+  assert.deepEqual(ops.map((f) => f.op), ['say', 'speak']);
+  assert.equal(ops[1].args.mime, 'audio/wav');
+  assert.equal(ops[1].args.agent.name, 'Builder');
+  // Two words: the markup was not read out.
+  assert.equal(Buffer.from(ops[1].args.audio_b64, 'base64').length, 44 + 2 * 800 * 2);
+});
+
+test('a puppet can have a voice of its own, which the agent whose body it is speaks in', async () => {
+  await bridge.close();
+  const fake = fileURLToPath(new URL('./fixtures/fake-tts.js', import.meta.url));
+  const speaker = createSpeaker({ cmd: `${JSON.stringify(process.execPath).replaceAll('\\\\', '\\')} "${fake}" {file} --as {voice}`, voice: 'amy', voices: 'joe-low,kim-2' });
+  bridge = await startBridge({ port: 0, origins: [ORIGIN], token: TOKEN, requestTimeoutMs: 2000, speaker, behaviorsDir });
+  let puppets = [{ id: 'c1', name: 'Builder', agent: true }, { id: 'p1', name: 'p1' }];
+  /** @type {string | null} */
+  let yours = 'c1';
+  const page = await fakePage((op) => ({ ok: true, result: op === 'puppet_list' ? { puppets, yours } : {} }));
+  const { client } = await agent();
+  const rates = () => page.frames.filter((f) => f.op === 'speak').map((f) => Buffer.from(f.args.audio_b64, 'base64').readUInt32LE(24));
+  const say = async (/** @type {string} */ text) => {
+    const before = rates().length;
+    await call(client, 'lobby_say', { text });
+    await until(() => rates().length > before);
+  };
+  assert.match((await client.listTools()).tools.find((t) => t.name === 'puppet_voice')?.description ?? '', /The voices: amy, joe-low, kim-2\./);
+
+  // With no voice of its own, the usual one; the page is not asked which puppet speaks.
+  await say('One');
+  assert.equal(page.frames.some((f) => f.op === 'puppet_list'), false);
+  // Its own body, without naming it.
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_voice', { voice: 'joe-low' })).text), { puppet: 'c1', voice: 'joe-low' });
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_voice', { id: 'p1', voice: 'kim-2' })).text), { puppet: 'p1', voice: 'kim-2' });
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_list')).text).puppets.map((/** @type {any} */ p) => p.voice), ['joe-low', 'kim-2']);
+  await say('Two');
+  // Another puppet becomes the body: its voice.
+  yours = 'p1';
+  await say('Three');
+  // Back to the usual voice.
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_voice', { voice: null })).text), { puppet: 'p1', voice: 'amy' });
+  await say('Four');
+  // No body: the usual voice, whatever the puppets have.
+  yours = null;
+  await say('Five');
+  assert.deepEqual(rates(), [11000, 15000, 13000, 11000, 11000]);
+
+  // What cannot be: a voice that is not there, a name that is none, a puppet that is not there, no body and no id.
+  for (const [args, message] of /** @type {Array<[Record<string, unknown>, RegExp]>} */ ([
+    [{ id: 'c1', voice: 'max' }, /no voice "max"/],
+    [{ id: 'c1', voice: '../x' }, /letters, digits/],
+    [{ id: 'zz', voice: 'kim-2' }, /no puppet "zz"/],
+    [{ voice: 'kim-2' }, /no body in the room/],
+  ])) {
+    const result = await call(client, 'puppet_voice', args);
+    assert.equal(result.isError, true);
+    assert.match(result.text, message);
+  }
+  // A puppet that goes takes its voice with it: the next of that id speaks as usual.
+  puppets = [{ id: 'p1', name: 'p1' }];
+  await call(client, 'puppet_list');
+  puppets = [{ id: 'c1', name: 'Other', agent: true }, { id: 'p1', name: 'p1' }];
+  assert.deepEqual(JSON.parse((await call(client, 'puppet_list')).text).puppets.map((/** @type {any} */ p) => p.voice), [undefined, undefined]);
+});
+
+test('without a voice that can change, there is no puppet_voice', async () => {
+  const { client } = await agent();
+  assert.equal((await client.listTools()).tools.some((t) => t.name === 'puppet_voice'), false);
 });

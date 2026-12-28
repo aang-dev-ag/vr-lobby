@@ -9,6 +9,23 @@ the code and git history do not show.
 - **Stabilize the web client (`web/`) first.** The native Rust Steam Frame client (`frame/`) is on the back burner until `web/` is solid.
 - Do **not** proactively port features to `frame/`, enforce `frame/` parity, or block `web/` changes on `frame/` unless explicitly asked.
 
+## Guardrail: versioned protocols, one version back
+
+Everything ships continuously from `main` (the page to GitHub Pages, the Steam Frame client as a GitHub Release),
+with no stable channel, so the two ends of a connection are often on different builds. **A protocol at version N
+must keep working with version N-1, and that compatibility is handled in code.** This covers every protocol between
+programs that update separately: peer to peer, page to lobby bridge, page to desktop helper.
+
+- A protocol has its own version number. Build and release numbers say nothing about compatibility.
+- A change that N-1 code would reject or misread needs a new number. Check what the old code does with it; do not
+  assume it ignores what it does not know.
+- Each end states its version first (peers: `hello.version` in signaling) and the connection runs at the lower one,
+  so the newer end does all the adapting. The first message must stay readable by N-1: only add fields to it.
+- A peer older than N-1 is refused, with a message that says to update.
+- Test N against N-1. Support for N-2 can go when N arrives.
+
+Details for peers: [protocol/README.md](protocol/README.md#versioning).
+
 - What to build and the guardrails: [REQUIREMENTS.md](REQUIREMENTS.md)
 - Platform traps and dated history: [NOTES.md](NOTES.md)
 - Design and milestones: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
@@ -18,13 +35,23 @@ the code and git history do not show.
   [docs/WORLD-PHYSICS.md](docs/WORLD-PHYSICS.md), wire format [protocol/world.md](protocol/world.md), bridge
   [bridge/README.md](bridge/README.md) and its protocol with the page [protocol/bridge-v2.md](protocol/bridge-v2.md)
   (the older Node bridge in `tools/lobby-bridge/` is no longer spoken to by the page)
+- Puppets and embodied agents (heads in the room that agents and scripts move and see from; one can be an agent's body; steps towards agents
+  that play games): design, status and research [docs/EMBODIED-AGENTS.md](docs/EMBODIED-AGENTS.md), wire format
+  [protocol/world.md §8](protocol/world.md#puppets)
 - Hosted agent and its panel (the bridge runs an agent over ACP; the agent writes its own VR panel as JSON): design and
   status [docs/ACP-AGENT-UI.md](docs/ACP-AGENT-UI.md), contract [protocol/agent-ui.md](protocol/agent-ui.md)
 
-Before pushing changes to `web/`: `pnpm test && pnpm typecheck && pnpm build` (run in `web/`).
+## Setup (fresh clone, worktree, or cloud environment)
+
+- Enable Git hooks once per clone or cloud session: `./scripts/install-hooks.sh` (sets `core.hooksPath=.githooks`, shared across local worktrees via `.git/config`; Claude Code / Claude Cloud runs it automatically on `SessionStart` via `.claude/settings.json`).
+- Install dependencies in a fresh worktree or cloud container before checking/editing: `(cd web && pnpm install --frozen-lockfile)` (add `--offline` if cached) for `web/`, and `(cd tools/lobby-bridge && npm ci --ignore-scripts)` for `tools/lobby-bridge/`.
+
+Before pushing changes to `main`: run `node scripts/check-hygiene.mjs` from the repo root.
+Before pushing changes to `web/`: `pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps && pnpm build` (run in `web/`).
 Before pushing changes to `bridge/`: `cargo clippy --all-targets -- -D warnings && cargo test && cargo deny check` (run
-there; format as [its README](bridge/README.md#build-and-test) says), and `pnpm test` in `web/` if you touched its
-protocol types, its limits, the examples or the guide, which are tested from there.
+there; format as [its README](bridge/README.md#build-and-test) says), `node scripts/check-rust-bridge.mjs` from the repo
+root, and `pnpm test` in `web/` if you touched its protocol types, its limits, the examples or the guide, which are
+tested from there.
 Before pushing changes to `tools/lobby-bridge/`: `npm test && npm run typecheck` (run there).
 After changing the script sandbox (`web/src/world/rules/`): `node scripts/check-rules-sandbox.mjs` in `web/` (needs Playwright), which is not part
 of `pnpm test`.

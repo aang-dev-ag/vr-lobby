@@ -13,6 +13,7 @@ Small scenes and games for the [agent world](../../docs/AGENT-WORLD.md), as data
 | [`06-assets.json`](06-assets.json) | A model, a texture and a sound from the files in [`assets/`](assets/generate.js) |
 | [`07-goal-rules.json`](07-goal-rules.json) | A goal whose rules, loaded into the page, keep the score and put the ball back |
 | [`08-orbit-script.json`](08-orbit-script.json) | A script that moves planets without a physics engine and reacts to a grab |
+| [`09-oxo-puppets.json`](09-oxo-puppets.json) | Noughts and crosses with seats: a side can be a puppet, whose agent the script wakes when it is its turn |
 | [`assets/generate.js`](assets/generate.js) | Makes `house.glb`, `planks.png` and `chime.wav` (they are committed, as 06 names them by hash) |
 
 ## Running one
@@ -25,7 +26,7 @@ vr-lobby-bridge run-example protocol/examples/01-ball.json protocol/examples/02-
 
 It joins the bridge as an agent does, over `/mcp`; `--url` names another bridge's. A step that is
 refused ends the run with the error. Running an example twice gives `exists`: clear the world first.
-That does not end the rule sets of 07 and 08; loading them again replaces them.
+That does not end the rule sets of 07, 08 and 09; loading them again replaces them.
 
 ## Format
 

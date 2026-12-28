@@ -459,6 +459,86 @@ describe('scripts, with their real program and no sandbox', () => {
     expect((await ask())[0]).toBeCloseTo(2, 1);
   });
 
+  it('move puppets, and are told why when that cannot be done', async () => {
+    const asked: Array<[string, Record<string, unknown>]> = [];
+    const host = makeHost({
+      players: () => ({ local: { peer_id: 0 }, remote: null, puppets: [{ id: 'scout', peer_id: 0 }] }),
+      puppet: (op, args) => {
+        asked.push([op, args]);
+        if (op === 'puppet_remove') throw new WorldError('not_found', 'there is no puppet "ghost"');
+        return op === 'puppet_spawn' ? { id: args.id } : true;
+      },
+    });
+    await load(host, `
+      const made = await world.puppet.spawn({ id: 'scout', pos: [0, 1.4, 1] });
+      world.puppet.move(made.id, [1, 1.4, 1], 2);
+      world.puppet.look('scout', [0, 1, 0]);
+      world.puppet.pose('scout', [2, 1, 2]);
+      world.puppet.remove('ghost').catch((err) => world.log('refused', err.message));
+      world.on('tick', () => world.log('sees', world.puppets().map((p) => p.id).join()));`);
+    await live(host, 0.3);
+    expect(asked).toEqual([
+      ['puppet_spawn', { id: 'scout', pos: [0, 1.4, 1] }],
+      ['puppet_move', { id: 'scout', pos: [1, 1.4, 1], speed: 2 }],
+      ['puppet_look', { id: 'scout', at: [0, 1, 0] }],
+      ['puppet_pose', { id: 'scout', pos: [2, 1, 2] }],
+      ['puppet_remove', { id: 'ghost' }],
+    ]);
+    expect(info(host).log.join('\n')).toMatch(/refused.*no puppet "ghost"/);
+    expect(info(host).log.at(-1)).toMatch(/sees scout/);
+  });
+
+  it('wait for a hand that takes its time, and do not take a puppet for an entity', async () => {
+    let got: (value: unknown) => void = () => undefined;
+    const host = makeHost({
+      puppet: (op, args) => {
+        if (op === 'puppet_grab') return new Promise((resolve) => (got = resolve));
+        if (op === 'puppet_release') return Promise.reject(new WorldError('unavailable', 'its hands are empty'));
+        return { id: args.id, pos: [0, 1, 0] };
+      },
+    });
+    await load(host, `
+      await world.puppet.spawn({ id: 'ann', pos: [0, 1, 0] });
+      world.log('entities', world.entities().length);
+      world.puppet.release('ann').catch((err) => world.log('refused', err.code));
+      world.puppet.grab('ann', 'ball', 'left').then((r) => world.log('has', r.holding));
+      world.on('tick', () => world.vars.ticks = (world.vars.ticks ?? 0) + 1);`);
+    await live(host, 0.3);
+    const log = () => info(host).log.join('\n');
+    expect(log()).toMatch(/entities 0/);
+    expect(log()).toMatch(/refused unavailable/);
+    // The script went on meanwhile.
+    expect(log()).not.toMatch(/has/);
+    expect(info(host).vars.ticks).toBeGreaterThan(3);
+    got({ hand: 'left', holding: 'ball' });
+    await live(host, 0.1);
+    expect(log()).toMatch(/has ball/);
+  });
+
+  it('ask what a puppet perceives, and act on it', async () => {
+    const asked: unknown[] = [];
+    const host = makeHost({
+      puppet: (op, args) => {
+        asked.push([op, args]);
+        // What it perceives has ids and positions, as entities have: they are not kept as entities.
+        return op === 'puppet_sense' ? Promise.resolve({ id: args.id, things: [{ id: 'ball', pos: [1, 1, 0], dist: 1.2, bearing: 90, nearest: { at: [0.5, 1.2, 0], in_s: 0.4 } }], more: 0 }) : true;
+      },
+    });
+    await load(host, `
+      const seen = await world.puppet.sense('keeper', { tag: 'ball', radius: 6 });
+      const [ball] = seen.things;
+      world.log('ball', ball.bearing, 'entities', world.entities().length);
+      if (ball.nearest) world.puppet.move('keeper', [ball.nearest.at[0], 1.4, 0]);
+      await world.puppet.sense('keeper');`);
+    await live(host, 0.1);
+    expect(info(host).log.join('\n')).toMatch(/ball 90 entities 0/);
+    expect(asked).toEqual([
+      ['puppet_sense', { id: 'keeper', question: { tag: 'ball', radius: 6 } }],
+      ['puppet_move', { id: 'keeper', pos: [0.5, 1.4, 0] }],
+      ['puppet_sense', { id: 'keeper', question: {} }],
+    ]);
+  });
+
   it('do not fall back when the worker is slow, nor undo a call that moved the thing', async () => {
     store.spawn({ id: 'moon', pos: [0, 1, 0] });
     // Answers arrive several frames late, as on a busy machine.
@@ -590,7 +670,10 @@ describe('the script protocol, with the test as the script', () => {
     // Two batches unanswered: the rest has to wait.
     expect(box.received).toHaveLength(3);
     expect(box.received[1].events).toEqual([{ name: 'start', resumed: false }]);
-    for (let i = 0; i < 1100; i++) store.emit({ name: 'x' }), i % 400 === 0 && frames(host, 0.01);
+    for (let i = 0; i < 1100; i++) {
+      store.emit({ name: 'x' });
+      if (i % 400 === 0) frames(host, 0.01);
+    }
     box.say({ t: 'done', n: 2 });
     frames(host, 0.1);
     expect(box.received).toHaveLength(5);

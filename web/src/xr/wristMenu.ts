@@ -72,6 +72,7 @@ export type MenuTarget =
   | 'load_games'
   | 'update_helper'
   | 'talk_to_agent'
+  | 'agent_voices'
   | 'agent_target'
   | 'agent_chat'
   | 'agent_panel'
@@ -104,6 +105,8 @@ export interface MenuState {
   helperStatus: string;
   talkLabel: string;
   talkStatus: string;
+  /** Puppets' voices are heard. Off until the player turns them on. */
+  voices: boolean;
   /** Which agent the player talks to; pressing it moves on to the next. */
   agentTarget: string;
   /** Opens and closes the conversation in the room. */
@@ -149,7 +152,10 @@ const MAIN_INNER_W = MAIN_W_PX - 2 * MARGIN_PX;
 const TABLE_RECT: Rect = { x: MARGIN_PX, y: CONTROL_TOP_PX, w: TABLE_W_PX, h: CONTROL_H_PX };
 const LOAD_RECT: Rect = { x: MARGIN_PX + TABLE_W_PX + GAP_PX, y: CONTROL_TOP_PX, w: MAIN_INNER_W - TABLE_W_PX - GAP_PX, h: CONTROL_H_PX };
 const HELPER_RECT: Rect = { x: MARGIN_PX, y: CONTROL_TOP_PX + CONTROL_H_PX + GAP_PX, w: MAIN_INNER_W, h: HELPER_H_PX };
-const TALK_RECT: Rect = { x: MARGIN_PX, y: HELPER_RECT.y + HELPER_H_PX + GAP_PX, w: MAIN_INNER_W, h: TALK_H_PX };
+/** The switch for puppets' voices, at the right of the talk button's row. */
+const VOICES_W_PX = 250;
+const TALK_RECT: Rect = { x: MARGIN_PX, y: HELPER_RECT.y + HELPER_H_PX + GAP_PX, w: MAIN_INNER_W - VOICES_W_PX - GAP_PX, h: TALK_H_PX };
+const VOICES_RECT: Rect = { ...TALK_RECT, x: TALK_RECT.x + TALK_RECT.w + GAP_PX, w: VOICES_W_PX };
 const DRAWER_BUTTON_W = (MAIN_INNER_W - GAP_PX) / 2;
 const AGENT_W_PX = (MAIN_INNER_W - GAP_PX) * 0.6;
 const AGENT_RECT: Rect = { x: MARGIN_PX, y: TALK_RECT.y + TALK_H_PX + GAP_PX, w: AGENT_W_PX, h: AGENT_H_PX };
@@ -249,6 +255,7 @@ const MAIN_TARGETS: readonly Target[] = [
   { target: 'load_games', rect: LOAD_RECT },
   { target: 'update_helper', rect: HELPER_RECT },
   { target: 'talk_to_agent', rect: TALK_RECT },
+  { target: 'agent_voices', rect: VOICES_RECT },
   { target: 'agent_target', rect: AGENT_RECT },
   { target: 'agent_chat', rect: CHAT_RECT },
   { target: 'drawer:games', rect: GAMES_BUTTON_RECT },
@@ -391,6 +398,7 @@ export class WristMenu {
     helperStatus: '',
     talkLabel: 'Talk to agent',
     talkStatus: '',
+    voices: false,
     agentTarget: 'To: any agent',
     chatLabel: 'Conversation',
     panelLabel: null,
@@ -827,7 +835,7 @@ export class WristMenu {
 
   /** The game table switch, the button that loads this player's games onto it, the helper's, the agent's, and the two that open the drawers. */
   private drawControls(ctx: CanvasRenderingContext2D): void {
-    const { gameTable, gamesLabel, gamesStatus, helperLabel, helperStatus, talkLabel, talkStatus, agentTarget, chatLabel, panelLabel, panelUnread, savedGames } = this.state;
+    const { gameTable, gamesLabel, gamesStatus, helperLabel, helperStatus, talkLabel, talkStatus, voices, agentTarget, chatLabel, panelLabel, panelUnread, savedGames } = this.state;
     const box = (r: Rect, target: MenuTarget, fill: string): void => {
       const hovered = this.hovered === target;
       ctx.beginPath();
@@ -872,8 +880,11 @@ export class WristMenu {
     text(helperStatus, rest, 50, '27px', 'rgba(206, 226, 246, 0.95)');
 
     box(TALK_RECT, 'talk_to_agent', '#152438');
-    text(talkLabel, { ...TALK_RECT, w: half }, 50, '600 32px', '#eaf3fc');
-    text(talkStatus, { ...rest, y: TALK_RECT.y }, 50, '27px', 'rgba(206, 226, 246, 0.95)');
+    const talkHalf = TALK_RECT.w * 0.42;
+    text(talkLabel, { ...TALK_RECT, w: talkHalf }, 50, '600 32px', '#eaf3fc');
+    text(talkStatus, { ...TALK_RECT, x: TALK_RECT.x + talkHalf, w: TALK_RECT.w - talkHalf }, 50, '27px', 'rgba(206, 226, 246, 0.95)');
+    box(VOICES_RECT, 'agent_voices', voices ? '#0c4a6e' : '#152438');
+    text(voices ? 'Voices: on' : 'Voices: muted', VOICES_RECT, 50, '600 30px', voices ? '#eaf3fc' : 'rgba(186, 212, 238, 0.95)');
 
     const agentRect = panelLabel === null ? AGENT_RECT : NARROW_AGENT_RECT;
     const chatRect = panelLabel === null ? CHAT_RECT : NARROW_CHAT_RECT;

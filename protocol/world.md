@@ -41,6 +41,10 @@ agent or its own rules; everything else arrives as a message.
 | `world_script` | `name`, `load` (`1..4294967295`), `part` (`0..parts-1`), `parts` (`1..64`), `text` | One part of a shared rule script for the receiver to run a copy of (§8). Optional |
 | `world_script_end` | `name` | The sender no longer runs that shared script: end the copy (§8) |
 | `world_talk` | `on` (`true` or `false`) | The sender's player began, or stopped, speaking to their agent: play the chime that player hears. Optional; changes nothing in the world |
+| `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`), optionally `agent` (`true`) and `hands` (two positions) | The sender has this puppet in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
+| `world_actor_gone` | `id` | The sender no longer has it. Optional |
+| `world_voice_hears` | `on` (`true` or `false`) | Whether the sender's player listens to puppets' voices (§8). Optional |
+| `world_voice` | `actor`, `say` (`0..4294967295`), `part` (`0..parts-1`), `parts` (`1..234`), `data` (base64, at most 12000 characters) | One part of the sound of what the sender's puppet `actor` just said (§8). Optional |
 
 `rev` (`1..4294967295`) says when a change was made; §5 says which change stands when two cross. The
 `nid` in `world_update` and `world_own` says which entity is meant when an `id` has been used again.
@@ -71,7 +75,11 @@ One of each, as sent:
   { "type": "world_asset_none", "hash": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d" },
   { "type": "world_script", "name": "toss", "load": 71003, "part": 0, "parts": 1, "text": "{\"script\":\"world.log(world.home)\",\"vars\":{\"score\":0}}" },
   { "type": "world_script_end", "name": "toss" },
-  { "type": "world_talk", "on": true }
+  { "type": "world_talk", "on": true },
+  { "type": "world_actor", "id": "c1", "name": "Builder", "pos": [0.4, 1.4, 1.1], "rot": [0, 0, 0, 1], "state": "idle" },
+  { "type": "world_actor_gone", "id": "c1" },
+  { "type": "world_voice_hears", "on": true },
+  { "type": "world_voice", "actor": "c1", "say": 4, "part": 0, "parts": 1, "data": "UklGRiQAAABXQVZF" }
 ]
 ```
 
@@ -345,8 +353,8 @@ below have a fixed meaning; a rule set can use any other name (§8).
 |---|---|---|---|---|
 | `contact` | Two bodies begin to touch; not again until they have been apart | The dynamic one | What it met | |
 | `enter`, `leave` | A body begins or ceases to overlap a `sensor` | The sensor | The body | |
-| `grab` | A player picked something up | The entity | | `peer_id` |
-| `release` | They let go of it | The entity | | `peer_id`; `data` `{ vx, vy, vz }`, the speed of the throw in m/s |
+| `grab` | A player, or one of their puppets (§8), picked something up | The entity | | `peer_id`; for a puppet `data` `{ puppet }`, its id among that player's, and `caught: true` when it took the thing out of the air |
+| `release` | They let go of it | The entity | | `peer_id`; `data` `{ vx, vy, vz }`, the speed of the throw in m/s, and for a puppet `puppet` |
 | `play`, `stop` | Somebody starts the entity's `sound` from its beginning, or stops it | The entity | | `play` after a join: `data` `{ at_s }`, see below |
 | `rules` | A rule set started or stopped on the sender's side | | | `data` `{ name, on }`: its name (same pattern as `id`) and whether it runs now |
 | `rules-copy` | The sender's copy of the receiver's shared script runs, or stopped there by itself or by its player (§8) | | | `data` `{ name, load, on }`, and with `on: false` a `reason` of up to 200 characters |
@@ -476,6 +484,7 @@ and still share a world. This is all that the other side gets to see of them:
 | Speech to the agent | Nothing on these channels. On `control`, `voice_state` with `muted` while the player speaks to the agent ([README.md](README.md)); the voice track is silent meanwhile | The recording and the text |
 | Screenshots | Nothing. The other side is not told | The picture |
 | Requests and captions | Nothing | Their text |
+| Puppets | `world_actor` and `world_actor_gone` (below): where each is and looks, its name, what it does, and whether it is an agent's body | What moves it, what a body's agent says, what is seen from it, and which conversation a body is of |
 
 A client that wants rule sets of its own needs only the messages above. It must run them on one side, because the two
 worlds are never equal at the same moment, and should send `rules` so that the other player knows.
@@ -507,6 +516,47 @@ them drops them as unknown types, and the script then runs at its home alone.
   neither replaces the other.
 - What a copy may do is the receiver's to decide. The web client runs it in the same sandbox and under the same limits as
   a script of its own agent, and lets its player stop it.
+
+### Puppets
+
+A puppet is a head in the room that a side's agents and scripts move, and that a player can make the body of one of
+their agents ([docs/EMBODIED-AGENTS.md](../docs/EMBODIED-AGENTS.md)). It is not an entity and has no `nid`, owner or
+`rev`: each side has its own, changes them alone, and tells the other side. Both messages are optional: a client that
+does not know them drops them as unknown types and shows no puppets.
+
+- `world_actor` gives one puppet whole: `id` (same pattern as an entity's, unique among the sender's puppets), `name`,
+  `pos` (its eyes, room frame, each within ±30), `rot` (a unit quaternion as for an entity; it looks along its -Z),
+  `state`, `agent: true` if it is the body of one of the sender's agents (absent otherwise; any other value is out
+  of range), and `hands`, the positions of its left and its right hand in the room frame (each within ±30), while
+  either is away from its side. Without `hands` a receiver draws them where it likes by the puppet's sides. What a
+  hand holds is not said here: the entity is claimed and moved like one in a player's hand (§5), and the `grab` and
+  `release` events name the puppet. A receiver that has a puppet of that `id` from this sender replaces it; otherwise it adds one. The ids of
+  the two sides are spaces of their own, and neither is the space of entities.
+- A side has at most **32**. A receiver that holds 32 of the sender's drops a `world_actor` with a new `id`.
+- The sender sends one when a puppet appears and when anything of it changes, at most 10 a second for one puppet while
+  it moves, except that a change of `state` goes at once. A receiver should ease what it shows towards the last `pos`
+  and `rot`, as nothing says how fast the puppet moves.
+- `world_actor_gone` removes the puppet of that `id`; one for an `id` the receiver does not have is ignored.
+- The sender sends every puppet again whenever a peer's `world_hello` has arrived on a new channel. A receiver drops
+  all of the sender's puppets when the channel closes.
+
+A puppet may have a **voice**: the sound of what the agent whose body it is just said, made on that player's computer.
+Both players can hear it, each from where the puppet's head is, and each only if they have turned voices on.
+
+- `world_voice_hears` says whether the sender's player listens. A side sends it when a peer's `world_hello` has
+  arrived and whenever the player changes it. Until a side has said `on: true` it is sent no `world_voice`, and after
+  `on: false` what was on its way may stop in the middle. A page starts with voices muted.
+- `world_voice` carries the sound in parts of at most 9000 bytes, as base64 in `data`. `say` numbers the things said
+  by the sender; the parts of one come in order, `part` from 0 to `parts - 1`, and nothing else of that sender's voices
+  comes between them. The whole is a WAV, MP3 or Ogg file of at most 2 MiB (2097152 bytes); a receiver decides by the
+  bytes, not by a name. A sender shares no more than that: what is longer is heard by its own player only.
+- A receiver plays a voice once its last part is here, from the head of the sender's puppet `actor`, or in no place
+  if it has no such puppet. It plays nothing of a voice with a part missing, out of order or malformed, or whose next
+  part does not come within 10 seconds, and nothing while its player has voices muted.
+- A sender spreads the parts over frames (the page: two a frame), so that a voice does not hold up the world behind
+  it on the same channel. Nothing is acknowledged or sent again.
+- Only the voice of a puppet is sent. What an agent without a body says stays with its own player.
+- A message that is out of range is dropped whole, as every other. The name is text: a receiver must not interpret it.
 
 ## 9. Writing another client
 

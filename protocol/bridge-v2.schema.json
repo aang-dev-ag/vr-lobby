@@ -121,6 +121,22 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "acp.wake"
+            },
+            "wake": {
+              "$ref": "#/$defs/PageWake"
+            }
+          },
+          "required": [
+            "type",
+            "wake"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "acp.cancel"
             }
           },
@@ -590,6 +606,48 @@
           "description": "Written down from speech: words may be misheard, and the whole text may be a command for\nthe lobby itself."
         }
       ]
+    },
+    "PageWake": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "rules": {
+          "type": "string",
+          "description": "The name of the rule set."
+        },
+        "peer_id": {
+          "type": "integer",
+          "format": "int64",
+          "default": 0
+        },
+        "at_ms": {
+          "type": "integer",
+          "format": "int64",
+          "description": "`Date.now()` on the page.",
+          "default": 0
+        },
+        "convo": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The `key` of the hosted agent's open conversation it is for, in front or not."
+        },
+        "to": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The id of the one agent it is for, as in [`PageRequest::to`]."
+        }
+      },
+      "required": [
+        "text",
+        "rules"
+      ],
+      "description": "A rule set asking an agent to take a turn (`world.wake`): the text is not the player's."
     },
     "ConfigKind": {
       "type": "string",
@@ -1133,6 +1191,13 @@
         "undelivered": {
           "type": "boolean",
           "description": "No agent will get it."
+        },
+        "rules": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Marked `from: \"player\"`, yet not the player's: the rule set of this name woke the agent\nwith it."
         }
       },
       "required": [

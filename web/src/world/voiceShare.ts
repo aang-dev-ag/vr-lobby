@@ -1,0 +1,146 @@
+/**
+ * A puppet's voice, for both players: the sound the bridge made of what an agent said goes to the
+ * friend in pieces over the `world` channel, and the friend's page plays it from that puppet's head
+ * (protocol/world.md §8, docs/EMBODIED-AGENTS.md §5).
+ *
+ * Nobody is sent a voice they would not hear: each page says whether its player listens
+ * (`world_voice_hears`), and voices are muted until the player turns them on.
+ *
+ * The pieces go a few a frame, so that a voice does not hold up the world behind it. The channel
+ * drops a message it cannot take; a voice with a piece missing is not played.
+ */
+import { parseWorldMessage } from './messages.ts';
+import { WORLD_VOICE_MAX_BYTES, WORLD_VOICE_PART_BYTES, type WorldVoiceMessage } from './types.ts';
+
+/** How many pieces leave in one frame: about a megabyte a second at 60 frames. */
+export const VOICE_PARTS_A_FRAME = 2;
+/** So many voices may wait to be sent. One more, and the oldest that waits is not sent. */
+export const VOICE_SEND_WAITING = 3;
+/** A voice whose next piece does not come within this is given up. */
+export const VOICE_PART_TIMEOUT_MS = 10_000;
+
+export interface VoiceShareOptions {
+  send: (message: WorldVoiceMessage) => void;
+  /** This player listens to puppets' voices. */
+  hears: () => boolean;
+  /** A voice of the friend's puppet `actor` is here, whole. */
+  play: (actor: string, bytes: Uint8Array) => void;
+  now?: () => number;
+}
+
+const toBase64 = (bytes: Uint8Array): string => {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+};
+
+export class VoiceShare {
+  private friendHears = false;
+  private open = false;
+  private said = 0;
+  private readonly outgoing: Array<{ actor: string; say: number; bytes: Uint8Array; part: number; parts: number }> = [];
+  private incoming: { actor: string; say: number; parts: number; pieces: Uint8Array[]; bytes: number; atMs: number } | null = null;
+  private readonly now: () => number;
+
+  constructor(private readonly opts: VoiceShareOptions) {
+    this.now = opts.now ?? (() => performance.now());
+  }
+
+  /** The friend said hello: tell them whether this player listens. */
+  peerJoined(): void {
+    this.open = true;
+    this.opts.send({ type: 'world_voice_hears', on: this.opts.hears() });
+  }
+
+  peerClosed(): void {
+    this.open = false;
+    this.friendHears = false;
+    this.outgoing.length = 0;
+    this.incoming = null;
+  }
+
+  /** The player muted or unmuted voices. */
+  hearsChanged(): void {
+    if (!this.opts.hears()) this.incoming = null;
+    if (this.open) this.opts.send({ type: 'world_voice_hears', on: this.opts.hears() });
+  }
+
+  /** Whether the friend would hear a voice now. */
+  get friendListens(): boolean {
+    return this.open && this.friendHears;
+  }
+
+  /**
+   * Sends what this side's puppet `actor` said. False when it is not sent: the friend is not there or does
+   * not listen, or it is more sound than is shared.
+   */
+  share(actor: string, bytes: Uint8Array): boolean {
+    if (!this.friendListens || bytes.length === 0 || bytes.length > WORLD_VOICE_MAX_BYTES) return false;
+    // What is being sent is finished; of what waits behind it, the oldest gives way.
+    if (this.outgoing.length > VOICE_SEND_WAITING) this.outgoing.splice(1, 1);
+    this.outgoing.push({ actor, say: (this.said = (this.said + 1) >>> 0), bytes, part: 0, parts: Math.ceil(bytes.length / WORLD_VOICE_PART_BYTES) });
+    return true;
+  }
+
+  /** Once a frame. */
+  update(): void {
+    for (let sent = 0; sent < VOICE_PARTS_A_FRAME && this.outgoing.length > 0; sent++) {
+      const voice = this.outgoing[0];
+      const from = voice.part * WORLD_VOICE_PART_BYTES;
+      this.opts.send({ type: 'world_voice', actor: voice.actor, say: voice.say, part: voice.part, parts: voice.parts, data: toBase64(voice.bytes.subarray(from, from + WORLD_VOICE_PART_BYTES)) });
+      if (++voice.part >= voice.parts) this.outgoing.shift();
+    }
+    if (this.incoming && this.now() - this.incoming.atMs > VOICE_PART_TIMEOUT_MS) this.incoming = null;
+  }
+
+  /** True when the message was about voices and is dealt with. */
+  handleMessage(message: unknown): boolean {
+    const type = (message as { type?: unknown } | null)?.type;
+    if (type !== 'world_voice' && type !== 'world_voice_hears') return false;
+    let m: WorldVoiceMessage;
+    try {
+      m = parseWorldMessage(message) as WorldVoiceMessage;
+    } catch {
+      // A piece that makes no sense spoils the voice it belongs to.
+      if (type === 'world_voice') this.incoming = null;
+      return true;
+    }
+    if (m.type === 'world_voice_hears') {
+      this.friendHears = m.on;
+      if (!m.on) this.outgoing.length = 0;
+      return true;
+    }
+    // Not listening: nothing is kept. The friend was told, and what was under way when it was is let pass.
+    if (!this.opts.hears()) return true;
+    if (m.part === 0) this.incoming = { actor: m.actor, say: m.say, parts: m.parts, pieces: [], bytes: 0, atMs: this.now() };
+    const voice = this.incoming;
+    if (!voice || voice.say !== m.say || voice.actor !== m.actor || voice.parts !== m.parts || voice.pieces.length !== m.part) {
+      this.incoming = null;
+      return true;
+    }
+    let piece: Uint8Array;
+    try {
+      piece = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
+    } catch {
+      this.incoming = null;
+      return true;
+    }
+    voice.bytes += piece.length;
+    if (piece.length === 0 || piece.length > WORLD_VOICE_PART_BYTES || voice.bytes > WORLD_VOICE_MAX_BYTES) {
+      this.incoming = null;
+      return true;
+    }
+    voice.pieces.push(piece);
+    voice.atMs = this.now();
+    if (voice.pieces.length < voice.parts) return true;
+    this.incoming = null;
+    const whole = new Uint8Array(voice.bytes);
+    let at = 0;
+    for (const p of voice.pieces) {
+      whole.set(p, at);
+      at += p.length;
+    }
+    this.opts.play(voice.actor, whole);
+    return true;
+  }
+}

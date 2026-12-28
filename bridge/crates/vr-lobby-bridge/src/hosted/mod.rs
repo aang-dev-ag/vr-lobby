@@ -58,7 +58,7 @@ use crate::acp::transport::{Launch, TransportError, start};
 use crate::config::{Config, ProviderSection};
 use crate::config_store::{create_private_dir, write_atomic};
 use crate::host_commands::{self, HostCommand};
-use crate::hub::{HostedControl, Hub, Line, NewLine, now_ms};
+use crate::hub::{HostedControl, Hub, Line, NewLine, Wake, now_ms};
 use crate::mcp::stdio_proxy;
 use crate::paths::Paths;
 use crate::secrets::SecretRef;
@@ -570,9 +570,9 @@ impl Hosted {
 }
 
 impl HostedControl for Hosted {
-    fn ask(&self, request: PageRequest) {
+    fn ask(&self, request: PageRequest, wake: Option<Wake>) {
         let mut state = self.lock();
-        self.request(&mut state, request);
+        self.request(&mut state, request, wake);
     }
 
     fn frame(&self, message: PageMessage) {

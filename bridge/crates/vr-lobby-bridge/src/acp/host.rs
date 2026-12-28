@@ -24,6 +24,7 @@ use vr_lobby_bridge_proto::v2_page::{
     AgentStatus, ChatFrom, ConfigKind, Confirm, ConfirmKind, HostError, HostedAgent, Permission,
 };
 
+use super::failure::{describe, error};
 use super::modes::ModeClass;
 use super::modes::{
     MAX_MODE_CHARS, ModeRules, Selector, SessionModes, asking_mode, classify_mode, current_mode,
@@ -47,7 +48,6 @@ pub const MAX_PROMPT_CHARS: usize = 128_000;
 /// So many lines of an earlier session are kept when it is opened again.
 pub const MAX_PAST_LINES: usize = 200;
 /// JSON-RPC: ACP's "authentication required".
-const AUTH_REQUIRED: i32 = -32000;
 const REQUEST_CANCELLED: i32 = -32800;
 /// An agent that leaves its mode more often than this within a minute is not kept.
 const MAX_MODE_REVERTS: usize = 5;
@@ -341,57 +341,6 @@ impl From<RpcFailure> for BootError {
     fn from(e: RpcFailure) -> Self {
         Self::Rpc(e)
     }
-}
-
-fn error(code: &str, message: &str) -> HostError {
-    HostError {
-        code: code.into(),
-        message: clean_text(message, MAX_ERROR_CHARS),
-    }
-}
-
-/// What an agent's failure is to the player. A provider's answer can be pages of JSON: one bounded
-/// line of it is kept.
-fn describe(failure: &RpcFailure, hint: Option<&str>) -> HostError {
-    let RpcFailure::Agent {
-        code,
-        message,
-        data,
-    } = failure
-    else {
-        return error("internal", &clean_line(&failure.to_string(), 240));
-    };
-    if *code == AUTH_REQUIRED {
-        let how =
-            hint.unwrap_or("Sign in with the agent's own program in a terminal, then try again.");
-        return error(
-            "auth_required",
-            &clip(
-                &format!("The agent is not signed in. {how}"),
-                MAX_ERROR_CHARS,
-            ),
-        );
-    }
-    let mut said = clean_line(message, 240);
-    if let Some(data) = data {
-        let detail = data["details"]
-            .as_str()
-            .or_else(|| data["message"].as_str());
-        let more = clean_line(detail.unwrap_or_default(), 240);
-        if !more.is_empty() && more != said {
-            said = clip(&format!("{said}: {more}"), 300);
-        }
-    }
-    if said.is_empty() {
-        said = format!("code {code}");
-    }
-    error(
-        "agent_error",
-        &clip(
-            &format!("The agent reported an error: {said}"),
-            MAX_ERROR_CHARS,
-        ),
-    )
 }
 
 /// The first place where the agent keeps a mode that does not ask.

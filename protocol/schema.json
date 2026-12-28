@@ -484,7 +484,11 @@
         { "$ref": "#/$defs/WorldMsgAssetNone" },
         { "$ref": "#/$defs/WorldMsgScript" },
         { "$ref": "#/$defs/WorldMsgScriptEnd" },
-        { "$ref": "#/$defs/WorldMsgTalk" }
+        { "$ref": "#/$defs/WorldMsgTalk" },
+        { "$ref": "#/$defs/WorldMsgActor" },
+        { "$ref": "#/$defs/WorldMsgActorGone" },
+        { "$ref": "#/$defs/WorldMsgVoiceHears" },
+        { "$ref": "#/$defs/WorldMsgVoice" }
       ]
     },
     "WorldMsgHello": {
@@ -636,6 +640,55 @@
       "additionalProperties": false,
       "required": ["type", "on"],
       "properties": { "type": { "const": "world_talk" }, "on": { "type": "boolean" } }
+    },
+    "WorldMsgActor": {
+      "description": "The sender has this puppet, a head in the room that an agent or a script moves, or it changed; whole each time. At most 32 a side.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "name", "pos", "rot", "state"],
+      "properties": {
+        "type": { "const": "world_actor" },
+        "id": { "$ref": "#/$defs/WorldId" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "pos": { "$ref": "#/$defs/WorldPosition" },
+        "rot": { "$ref": "#/$defs/WorldRotation" },
+        "state": { "enum": ["idle", "working", "asking", "looking"] },
+        "agent": { "const": true, "description": "It is the body of one of the sender's agents." },
+        "hands": {
+          "description": "Its left and right hand, room frame, while either is away from its side.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/WorldPosition" }
+        }
+      }
+    },
+    "WorldMsgActorGone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": { "type": { "const": "world_actor_gone" }, "id": { "$ref": "#/$defs/WorldId" } }
+    },
+    "WorldMsgVoiceHears": {
+      "description": "Whether the sender's player listens to puppets' voices. Until it says on, send that side no world_voice.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "on"],
+      "properties": { "type": { "const": "world_voice_hears" }, "on": { "type": "boolean" } }
+    },
+    "WorldMsgVoice": {
+      "description": "One part of the sound (WAV, MP3 or Ogg) of what the sender's puppet just said, for the receiver to play from that puppet's head. The parts of one thing said come in order; at most 2 MiB in all.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "actor", "say", "part", "parts", "data"],
+      "properties": {
+        "type": { "const": "world_voice" },
+        "actor": { "$ref": "#/$defs/WorldId" },
+        "say": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "part": { "type": "integer", "minimum": 0, "maximum": 233 },
+        "parts": { "type": "integer", "minimum": 1, "maximum": 234 },
+        "data": { "type": "string", "minLength": 1, "maxLength": 12000, "pattern": "^[A-Za-z0-9+/]+={0,2}$" }
+      }
     },
     "WorldAssetHash": {
       "type": "string",

@@ -83,8 +83,22 @@ export interface PageOps {
   asset_put: { args: { mime?: string; data_b64: string }; result: AssetInfo };
   asset_list: { args: Record<string, never>; result: AssetListing };
   play_sound: { args: { id: string; stop?: boolean }; result: Record<string, never> };
+  /** The sound of what an agent just said, made by the bridge: played from its body's head (world/agentVoice.ts). */
+  speak: { args: { audio_b64: string; mime: string; agent?: AgentRef; convo?: string }; result: { seconds: number; from: 'body' | 'nowhere'; waiting: number } };
   /** `view` defaults to `player`, `width` (256 to 1024, 4:3) to 768. Shared screens are blank in it. */
   screenshot: { args: { view?: CaptureView; width?: number }; result: Screenshot };
+  // Puppets (main.ts `puppetOps`, passed via `asyncOps`; docs/EMBODIED-AGENTS.md).
+  puppet_list: { args: { convo?: string }; result: { puppets: unknown[]; yours: string | null } };
+  puppet_spawn: { args: { id?: string; name?: string; pos: Vec3Tuple; look_at?: Vec3Tuple }; result: { puppet: unknown } };
+  puppet_move: { args: { id?: string; pos: Vec3Tuple; speed?: number; convo?: string }; result: { id: string; pos: Vec3Tuple; arrived: boolean; eta_s?: number } };
+  puppet_look: { args: { id?: string; at?: Vec3Tuple; entity?: string; player?: 'mine' | 'friend'; convo?: string }; result: { puppet: unknown } };
+  puppet_remove: { args: { id: string }; result: { removed: string } };
+  puppet_grab: { args: { id?: string; entity: string; hand?: 'left' | 'right'; convo?: string }; result: { id: string; hand: 'left' | 'right'; holding: string } };
+  puppet_release: { args: { id?: string; hand?: 'left' | 'right'; at?: Vec3Tuple; convo?: string }; result: { id: string; hand: 'left' | 'right'; holding: null; released: string } };
+  puppet_throw: { args: { id?: string; hand?: 'left' | 'right'; at?: Vec3Tuple; entity?: string; player?: 'mine' | 'friend'; speed?: number; convo?: string }; result: { id: string; hand: 'left' | 'right'; holding: null; released: string; velocity: Vec3Tuple; reaches: boolean } };
+  puppet_reach: { args: { id?: string; hand?: 'left' | 'right'; at: Vec3Tuple | null; convo?: string }; result: { puppet: unknown } };
+  puppet_catch: { args: { id?: string; entities?: string[]; tag?: string; hand?: 'left' | 'right'; move?: boolean; speed?: number; stop?: boolean; convo?: string }; result: { id: string; catches: object | null } };
+  puppet_sense: { args: { id?: string; radius?: number; tag?: string; max?: number; convo?: string }; result: object };
   // Rule sets (world/rules/).
   /** Answers once a script runs, or has failed to. */
   /** With `save` the set is also kept in this browser as a game the player can start from the wrist menu. */
@@ -212,7 +226,8 @@ export interface AgentLinkOptions {
   /** Throws a `WorldError` when a spec or patch refers to an asset the room does not have. */
   requireAssets?: (change: unknown) => void;
   /** Takes a picture of the room for the agent. Without it the page does not know the op. */
-  takeScreenshot?: (view: CaptureView, width: number) => Promise<Screenshot>;
+  /** `who`: the op's arguments, which say which puppet the view `puppet` is from. */
+  takeScreenshot?: (view: CaptureView, width: number, who: Record<string, unknown>) => Promise<Screenshot>;
   /** The screens the bridge can forward, and the one that is shown. */
   onVideo?: (video: BridgeVideoState) => void;
   /** Rule sets; without it the page does not know their ops. */
@@ -280,6 +295,11 @@ export interface AgentLink {
   stopVideo(): void;
   /** The player's pointer on the picture of the source that plays. False when none does. */
   videoPointer(input: AgentInput): boolean;
+  /**
+   * A rule set in the room asks an agent to take a turn. `convo`: the hosted agent's open conversation it is for;
+   * `to`: the one agent. False when the link is not up: a wake does not wait.
+   */
+  sendWake(text: string, wake: { rules: string; convo?: string; to?: string }): boolean;
   /** The agent the bridge hosts; null unless `connected`, and with a bridge that hosts none. */
   readonly hostedAgent: HostedAgent | null;
   /** Configured ACP providers exposed by the bridge; empty unless `connected`. */
@@ -515,7 +535,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     shooting = true;
     lastShotMs = Date.now();
     try {
-      return await opts.takeScreenshot!(view as CaptureView, width);
+      return await opts.takeScreenshot!(view as CaptureView, width, args);
     } finally {
       shooting = false;
     }
@@ -839,6 +859,16 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
         if (waiting.length >= MAX_WAITING_REQUESTS) return false;
         waiting.push(request);
       }
+      return true;
+    },
+
+    sendWake(text, { rules, convo, to }) {
+      const trimmed = text.trim().slice(0, MAX_REQUEST_CHARS);
+      if (!trimmed || state !== 'connected' || ws?.readyState !== OPEN) return false;
+      send({
+        type: 'acp.wake',
+        wake: { text: trimmed, rules, peer_id: store.localPeerId, at_ms: Date.now(), ...(convo !== undefined ? { convo } : {}), ...(to !== undefined ? { to } : {}) },
+      });
       return true;
     },
 

@@ -24,6 +24,15 @@ const examples = import.meta.glob<{ title: string; steps: Step[] }>('../../../pr
   import: 'default',
 });
 
+/** The behaviors that come with the bridge: scripts under a header of comment lines (tools/lobby-bridge/src/behaviors.js). */
+const behaviors = import.meta.glob<string>('../../../tools/lobby-bridge/behaviors/*.js', { eager: true, import: 'default', query: '?raw' });
+const behavior = (name: string): { script: string; vars: Record<string, string | number | boolean> } => {
+  const text = behaviors[`../../../tools/lobby-bridge/behaviors/${name}.js`];
+  const [about, vars, ...script] = text.split('\n');
+  expect(about).toMatch(/^\/\/ about: \S/);
+  return { script: script.join('\n'), vars: JSON.parse(vars.replace(/^\/\/ vars: /, '')) };
+};
+
 /** The files `asset_put` steps name, as `data:` addresses. */
 const files = import.meta.glob<string>('../../../protocol/examples/assets/*.{glb,png,wav}', {
   eager: true,
@@ -139,7 +148,7 @@ describe('the examples with rule sets', () => {
   const FRAME_MS = 1000 / 72;
 
   /** The room after an example, with a clock of its own and scripts run without their sandbox. */
-  async function room(file: string) {
+  async function room(file: string, more: Partial<Parameters<typeof createRulesHost>[0]> = {}) {
     const store = makeStore();
     const said: string[] = [];
     let now = 0;
@@ -151,6 +160,7 @@ describe('the examples with rule sets', () => {
       createSandbox: createInlineSandbox,
       peerReady: () => false,
       now: () => now,
+      ...more,
     });
     const name = names.find((n) => n.endsWith(file))!;
     for (const step of examples[name].steps) {
@@ -215,9 +225,136 @@ describe('the examples with rule sets', () => {
     host.dispose();
   });
 
+  it('09: a player and a puppet take turns, the puppet\'s agent is woken, and three in a row win', async () => {
+    const woken: Array<[string, string, string]> = [];
+    const { store, host, said, frames } = await room('09-oxo-puppets.json', { wake: (rules, puppet, text) => void woken.push([rules, puppet, text]) });
+    const sign = () => store.get('oxo-sign')!.label!.text;
+    const at = (col: number, row: number) => [(col - 1) * 0.14, 0.95, 1.2 + (row - 1) * 0.14] as [number, number, number];
+    /** Somebody puts a piece somewhere and lets go. */
+    const move = async (id: string, pos: [number, number, number], puppet?: string) => {
+      store.update(id, { pos });
+      store.emit({ name: 'release', id, peer_id: 0, ...(puppet ? { data: { puppet } } : {}) });
+      await frames(3);
+    };
+    // The agent says which puppet plays O, as it would after puppet_list.
+    await host.load({ ...examples[names.find((n) => n.endsWith('09-oxo-puppets.json'))!].steps.at(-1)!.args, vars: { x: 'player', o: 'p1', turn: 'x', moves: 0, over: false } });
+    await frames(2);
+    expect(sign()).toBe('X to move');
+    expect(woken).toEqual([]);
+    const home = [...store.get('oxo-o1')!.pos];
+    // Not O's turn, and not the player's piece to move.
+    await move('oxo-o1', at(1, 1), 'p1');
+    expect(store.get('oxo-o1')!.pos).toEqual(home);
+    expect(said.at(-1)).toMatch(/X's turn/);
+    await move('oxo-x1', at(0, 0));
+    expect(store.get('oxo-x1')!.pos).toEqual([-0.14, 0.93, 1.06]);
+    expect(sign()).toBe('O to move: p1');
+    expect(woken).toHaveLength(1);
+    expect(woken[0].slice(0, 2)).toEqual(['oxo', 'p1']);
+    expect(woken[0][2]).toMatch(/your turn as O[^]*X \. \.\n\. \. \.\n\. \. \.[^]*b2 \[0,0\.93,1\.2\][^]*"entity":"oxo-o1"/);
+    expect(woken[0][2].length).toBeLessThan(700);
+    // The player may not move for the puppet, nor onto a square that is taken, nor a piece that lies already.
+    await move('oxo-o1', at(1, 1));
+    expect(said.at(-1)).toMatch(/O is played by p1/);
+    await move('oxo-o1', at(0, 0), 'p1');
+    expect(said.at(-1)).toMatch(/free square/);
+    await move('oxo-o1', at(1, 1), 'p1');
+    await move('oxo-x1', at(2, 2));
+    expect(store.get('oxo-x1')!.pos).toEqual([-0.14, 0.93, 1.06]);
+    await move('oxo-x2', at(1, 0));
+    await move('oxo-o2', at(2, 2), 'p1');
+    await move('oxo-x3', at(2, 0));
+    expect(sign()).toBe('X wins. Move a piece to play again');
+    expect(woken).toHaveLength(2);
+    expect(host.list()[0]).toMatchObject({ state: 'running', vars: { over: true, moves: 5 }, log: [] });
+    // Any move after that sets the pieces up again.
+    await move('oxo-o3', at(1, 2), 'p1');
+    expect(store.get('oxo-o1')!.pos).toEqual(home);
+    expect(sign()).toBe('X to move');
+    host.dispose();
+  });
+
+  /** Runs a behavior with a puppet that perceives what the test says, and notes what the script has it do. */
+  async function withBehavior(name: string, vars: Record<string, string | number | boolean>, sense: () => object) {
+    const did: Array<[string, Record<string, unknown>]> = [];
+    const store = makeStore();
+    let now = 0;
+    const host = createRulesHost({
+      store,
+      drive: () => true,
+      players: () => null,
+      say: () => undefined,
+      createSandbox: createInlineSandbox,
+      peerReady: () => false,
+      now: () => now,
+      puppet: (op, args) => (op === 'puppet_sense' ? Promise.resolve(sense()) : (did.push([op, args]), true)),
+    });
+    const { script, vars: defaults } = behavior(name);
+    const loading = host.load({ name, script, vars: { ...defaults, ...vars } });
+    const frames = async (count: number): Promise<void> => {
+      for (let i = 0; i < count; i++) {
+        host.update((now += FRAME_MS));
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    };
+    return { store, host, did, frames, loading };
+  }
+
+  it('the behavior "follow" goes after a player, stops short of them and turns to them', async () => {
+    let player = { player: 'mine', pos: [3, 1.6, 0], dist: 3, bearing: 0 };
+    const { host, did, frames, loading } = await withBehavior('follow', { puppet: 'p1' }, () => ({ pos: [0, 1.4, 0], facing: [1, 0], things: [], players: [player], puppets: [] }));
+    await loading;
+    await frames(6);
+    // 1.2 m short of the player, at its own height.
+    expect(did.at(-1)).toMatchObject(['puppet_move', { id: 'p1', speed: 1.5 }]);
+    expect((did.at(-1)![1].pos as number[]).map((n) => Math.round(n * 100) / 100)).toEqual([1.8, 1.4, 0]);
+    did.length = 0;
+    player = { player: 'mine', pos: [1.1, 1.6, 0.4], dist: 1.2, bearing: 40 };
+    await frames(6);
+    expect(did.every(([op]) => op === 'puppet_look')).toBe(true);
+    expect(did.at(-1)).toEqual(['puppet_look', { id: 'p1', at: [1.1, 1.6, 0.4] }]);
+    // Facing them, and near: it stands still.
+    did.length = 0;
+    player = { ...player, bearing: 3 };
+    await frames(6);
+    expect(did).toEqual([]);
+    expect(host.list()[0]).toMatchObject({ state: 'running', log: [] });
+    host.dispose();
+    // Without a puppet it says what it needs.
+    const none = await withBehavior('follow', {}, () => ({}));
+    await expect(none.loading).rejects.toThrow(/vars\.puppet/);
+    none.host.dispose();
+  });
+
+  it('the behavior "keeper" steps along its line to where a thing will pass, and counts what it catches', async () => {
+    let things: object[] = [];
+    // It faces +Z: its right is -X.
+    const { store, host, did, frames, loading } = await withBehavior('keeper', { puppet: 'k', width: 1 }, () => ({ pos: [0, 1.4, 0.5], facing: [0, 1], things, players: [], puppets: [] }));
+    await loading;
+    expect(did).toEqual([['puppet_catch', { id: 'k', order: { tag: 'ball' } }]]);
+    await frames(4);
+    expect(did).toHaveLength(1);
+    things = [{ id: 'ball', nearest: { at: [0.6, 1.2, 0.9], in_s: 0.4 } }];
+    await frames(4);
+    // To the side of where the ball will pass, not towards it.
+    expect(did.at(-1)![0]).toBe('puppet_move');
+    expect((did.at(-1)![1].pos as number[]).map((n) => Math.round(n * 100) / 100)).toEqual([0.6, 1.4, 0.5]);
+    things = [{ id: 'ball', nearest: { at: [-4, 1.2, 0.5], in_s: 0.4 } }];
+    await frames(4);
+    // No further than it may go.
+    expect((did.at(-1)![1].pos as number[]).map((n) => Math.round(n * 100) / 100)).toEqual([-1, 1.4, 0.5]);
+    store.emit({ name: 'grab', id: 'ball', peer_id: 0, data: { puppet: 'k', caught: true } });
+    store.emit({ name: 'grab', id: 'ball', peer_id: 0, data: { puppet: 'other', caught: true } });
+    await frames(3);
+    expect(host.list()[0]).toMatchObject({ state: 'running', vars: { saves: 1 }, log: [] });
+    host.dispose();
+  });
+
   it('are quoted readably in the guide', () => {
-    const { script } = examples[names.find((n) => n.endsWith('08-orbit-script.json'))!].steps.at(-1)!.args as { script: string };
-    expect(guide).toContain(`\`\`\`js\n${script}\`\`\``);
+    for (const file of ['08-orbit-script.json', '09-oxo-puppets.json']) {
+      const { script } = examples[names.find((n) => n.endsWith(file))!].steps.at(-1)!.args as { script: string };
+      expect(guide).toContain(`\`\`\`js\n${script}\`\`\``);
+    }
   });
 
   it('those in the description of the MCP tool load', async () => {

@@ -91,7 +91,7 @@ export class AgentPanel {
     this.ctx = this.flatCanvas?.getContext('2d') ?? null;
     // Text is measured on a canvas of its own, so that measuring never disturbs the picture.
     const ruler = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
-    this.model = new PanelModel(ruler ? canvasMeasure(ruler) : roughMeasure, callbacks, { noClose: options.noClose });
+    this.model = new PanelModel(ruler ? canvasMeasure(ruler) : roughMeasure, callbacks, options.noClose !== undefined ? { noClose: options.noClose } : {});
     this.mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
       // A thing in the room, like the conversations' windows: what stands in front of it hides it, and it hides

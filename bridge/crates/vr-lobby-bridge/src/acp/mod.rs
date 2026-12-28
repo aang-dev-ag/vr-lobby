@@ -3,6 +3,7 @@
 pub mod argv;
 pub mod catalog;
 pub mod desktop;
+mod failure;
 pub mod host;
 pub mod isolation;
 pub mod launch;
