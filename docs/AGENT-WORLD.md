@@ -372,9 +372,12 @@ was gone after eight seconds: the player could neither choose nor read back.
 Typing is hard in a headset, so a player can hold a control and speak. The page records, the bridge has the recording
 written down, and the text becomes a request like a typed one, marked `spoken: true` because words may be misheard.
 
-- **The friend does not hear it.** While the control is held, the voice track to the friend is silent, and their page
-  is told that the player is muted. The recording is made from a copy of the microphone track, so it also works for a
-  player who has muted themselves. The voice comes back on release, before anything is sent.
+- **The friend hears it too** (since 2026-12-27; before, the voice track to the friend was silent while the control
+  was held, which the players found odd in a shared room). The recording is made from a copy of the microphone track,
+  so it also works for a player who has muted themselves, and the friend does not hear that player.
+- **A chime says when to speak.** Two rising notes once the recorder runs, two falling ones when it stops. It is not
+  mixed into the voice track: the speaker's page plays it and sends `world_talk`, at which the friend's page plays it
+  too, from the speaker's mouth and with the falloff of their voice. A friend whose page is older, or has no world, hears none.
 - **Transcription is pluggable, and nothing is built in.** `--stt-cmd` runs a program on this computer; `--stt-url`
   posts the recording to a server; `--stt-module` hands it to a JavaScript file of the player's own, for any other
   protocol. `stt-relay` puts a program on another machine behind the address `--stt-url` takes. A model in the page would have cost every visitor a large download, and a fixed

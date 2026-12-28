@@ -110,7 +110,7 @@ import { createWorldAssets, touchesAssets, type WorldAssets } from './world/asse
 import { WorldSounds, type WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
 import { CaptureRefused, type CaptureView } from './scene/captureTypes.ts';
 import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
-import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, nextTarget, type AgentRef } from './world/agentChat.ts';
+import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, nextTarget, talkTargetName, type AgentRef } from './world/agentChat.ts';
 import { ChatPanel } from './world/chatPanel.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
@@ -1704,7 +1704,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** In words, for the wrist menu and the panel in VR. */
   function aiTargetText(): string {
-    return aiTarget ? aiTarget.name : 'any agent';
+    return talkTargetName(aiLink.agentList, aiTarget);
   }
 
   function setAiTarget(next: AgentRef | null): void {
@@ -1721,13 +1721,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (still) {
         aiTarget = { id: still.id, name: still.name };
       } else {
-        const text = `${aiTarget.name} has left. You are talking to any agent again`;
+        const text = `${aiTarget.name} has left. You are talking to ${talkTargetName(agents, null)} again`;
         aiTarget = null;
         setStatus(text);
         showCaption(`${text}.`);
       }
     }
-    const options = [new Option(agents.length > 1 ? 'Any agent (whichever asks first)' : 'Any agent', '')];
+    // The hosted agent takes whatever is not for another one, so the first choice is that agent, by name.
+    const hostedName = agents.find((a) => a.id === HOSTED_AGENT_ID)?.name;
+    const options = [new Option(hostedName ? `${hostedName} (unless you choose another)` : agents.length > 1 ? 'Any agent (whichever asks first)' : 'Any agent', '')];
     for (const a of agents) options.push(new Option(`${agentLabel(a)} · ${agentActivity(a, aiLink.hostedAgent?.status)}`, a.id));
     // Chosen before the bridge went away: kept, so that it holds when the bridge is back.
     if (aiTarget && !agents.some((a) => a.id === aiTarget!.id)) options.push(new Option(aiTarget.name, aiTarget.id));
@@ -1921,7 +1923,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     openMic: openTalkMic,
     record: async (track) => recordClip(track, await voiceEngine.ensureContext()),
-    onHold: applyVoice,
     context: () => {
       const id = pointedAt(performance.now());
       const head = localHeadInRoom();
@@ -1955,11 +1956,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function talkText(state: TalkState): string {
     switch (state) {
       case 'idle':
-        return 'Your friend does not hear what you say to your agent.';
+        return 'Your friend hears what you say to your agent too.';
       case 'starting':
         return 'Starting the microphone…';
       case 'listening':
-        return agentTalk.heldBy === 'menu' ? 'Listening… stop on your wrist menu' : 'Listening… let go to send';
+        return `${aiTargetText()} is listening… ${agentTalk.heldBy === 'menu' ? 'stop on your wrist menu' : 'let go to send'}`;
       case 'waiting':
         return 'Writing down what you said…';
     }
@@ -1967,8 +1968,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   function renderTalk(state: TalkState, note?: TalkNote): void {
     if (handedOver) return;
-    if (state === 'listening' && talkShown !== 'listening') playEarcon(voiceEngine.audioContext, 'start');
-    else if (state !== 'listening' && talkShown === 'listening') playEarcon(voiceEngine.audioContext, 'stop');
+    const chime = state === 'listening' ? talkShown !== 'listening' : talkShown === 'listening';
+    if (chime) {
+      playEarcon(voiceEngine.audioContext, state === 'listening' ? 'start' : 'stop');
+      // The friend hears it too, a little softer. A friend without a world, or with an older page, does not.
+      peer?.sendWorld({ type: 'world_talk', on: state === 'listening' });
+    }
     talkShown = state;
     btnAiTalk.classList.toggle('listening', agentTalk.holding);
     btnAiTalk.textContent = agentTalk.holding ? 'Listening…' : 'Hold to talk';
@@ -1988,7 +1993,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       panelUnread: aiPanelNews.unread,
     };
     if (!aiOn) return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Off: turn your agent on on the page' };
-    if (agentTalk.holding) return { ...rest, talkLabel: 'Stop and send', talkStatus: 'Listening… your friend does not hear you' };
+    if (agentTalk.holding) return { ...rest, talkLabel: 'Stop and send', talkStatus: 'Listening… press again to send' };
     if (agentTalk.state === 'waiting') return { ...rest, talkLabel: 'Talk to agent', talkStatus: talkText('waiting') };
     return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Press, speak, then press again' };
   }
@@ -2404,9 +2409,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return servers;
   }
 
-  /** Our voice is being sent: not muted by the player, paused for a game, or meant for the agent. */
+  /** Our voice is being sent: not muted by the player, nor paused for a game. Talking to the agent leaves it on. */
   function voiceOn(): boolean {
-    return !micMuted && !gameVoice.paused && !agentTalk.holding;
+    return !micMuted && !gameVoice.paused;
   }
 
   function sendVoiceState(): void {
@@ -2662,7 +2667,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         onWorldOpen: () => world.store.peerOpened(),
         onWorldClose: () => world.store.peerClosed(),
         onWorldMessage: (msg) => {
-          if (!world.media.assets.handleMessage(msg) && !rulesHost.handleMessage(msg)) world.store.handleMessage(msg);
+          const talk = msg as { type?: unknown; on?: unknown } | null;
+          if (talk?.type === 'world_talk') {
+            // The friend began or stopped speaking to their agent: their chime, from where their voice
+            // comes from. Before their voice is here it has no place, and plays a little softer.
+            const out = voiceEngine.peerOutput(`peer-${remotePeerId}`);
+            if (typeof talk.on === 'boolean') playEarcon(voiceEngine.audioContext, talk.on ? 'start' : 'stop', out, out ? 1 : 0.6);
+          } else if (!world.media.assets.handleMessage(msg) && !rulesHost.handleMessage(msg)) world.store.handleMessage(msg);
         },
         onAssetsOpen: () => world.media.assets.channelOpened(),
         onAssetsClose: () => world.media.assets.channelClosed(),

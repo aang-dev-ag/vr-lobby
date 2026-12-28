@@ -6,7 +6,8 @@
 // It starts the agent in a new temporary workspace with an empty ui/, sends the prompt, prints every
 // status, reply and file written, and stops the agent. A permission the host would put to the player
 // is printed and answered "reject once", or "allow once" with --allow. With --mcp-port the agent is
-// given the tools of a bridge that runs on that port. --keep leaves the workspace behind.
+// given the tools of a bridge that runs on that port. --keep leaves the workspace behind. --raw prints every
+// permission request as the agent sent it.
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -27,6 +28,7 @@ async function main() {
       keep: { type: 'boolean', default: false },
       'cancel-after': { type: 'string' },
       'mcp-port': { type: 'string' },
+      raw: { type: 'boolean', default: false },
     },
   });
   const [agentArg, prompt] = positionals;
@@ -54,6 +56,7 @@ async function main() {
     cwd,
     uiDir: join(cwd, 'ui'),
     readOnlyPaths: ['AGENTS.md'],
+    logPermissions: values.raw,
     mcpServers: values['mcp-port']
       ? mcpServersFor({ port: Number(values['mcp-port']), bridgeBin: fileURLToPath(new URL('../../bin/lobby-bridge-mcp-stdio.js', import.meta.url)) })
       : [],

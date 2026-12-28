@@ -57,6 +57,7 @@ Leave out `--origin` when you use the local dev server (`pnpm dev` or `pnpm prev
 | `--acp-name <name>` | What you call it, at most 24 characters. Otherwise the catalog's name, or the one it introduces itself with |
 | `--acp-workspace <dir>` | Its working directory, with the panel's files. Default: `agent` in the config directory |
 | `--acp-ask-edits` | Ask you about its edits of the panel as well |
+| `--acp-ask-tools` | Ask you about its use of the room's tools as well |
 | `--acp-mode <id>` | The mode of the agent's own in which it asks you, if the bridge does not know it ([permission modes](#host-an-agent-acp)) |
 | `--acp-allow-auto-mode` | Leave the agent in whatever mode it starts in. **It may then decide for itself, and you are not asked** |
 | `--help` | Print the options |
@@ -153,7 +154,7 @@ the bridge and delete that file. Another `--acp-agent` does not get it.
 
 **Requests.** The agent is in the player's list with the id `acp`. A request without `to`, or to `acp`, is a prompt for
 it, also while another agent waits in `lobby_next_request`; one addressed to another agent goes to that one as before.
-It does one thing at a time: while it is busy a request is refused and marked `undelivered`, never queued. Its answer is a
+It does one thing at a time: while it is busy what you type or say waits (at most 20 requests) and is given to it in order, each as soon as the turn before is over. Stop ends the running turn, not those that wait. Its answer is a
 line of the conversation, and a caption (the first 500 characters) unless it called `lobby_say` in that turn.
 
 **Its tools.** The bridge hands it its own `/mcp`, directly if the agent can use MCP over HTTP, otherwise through
@@ -180,8 +181,10 @@ was started runs on. Files it could not save before the turn (over 64 KiB, or be
 dotfiles it leaves alone, and it says so when it could not put something back. The next prompt keeps a change you did not answer.
 
 **Permissions.** Reading in the workspace and edits in `ui/` are allowed without asking (`--acp-ask-edits` asks for edits
-as well), if the bridge understands all of what the agent sent with the question; one unknown field, and you are asked. About everything else the agent asks permission for, commands above all, the page asks you; that may include
-its first use of the room's tools. Without a page the question waits 30 s, with one 5 minutes; then the answer is no.
+as well), if the bridge understands all of what the agent sent with the question; one unknown field, and you are asked. So are the room's own tools (`world_*`, `rules_*`, `lobby_*`, `ui_*`), where the bridge can tell that a question is about one:
+so far from the Claude adapter alone, which asks about every one of them (seen 2026-12-27; a countdown took 33 questions). `world_upload_asset` is
+still asked about, as it can read a file of yours and show it to your friend; `--acp-ask-tools` asks about all of them. About everything else the agent asks permission for, commands above all, the page asks you; with other agents that may include
+their use of the room's tools. Without a page the question waits 30 s, with one 5 minutes; then the answer is no.
 It is never yes by itself. The question shows first what would run; what does not fit in 8 lines is named in the last one. **This is not a sandbox.** An agent asks because it chooses to: it is a program with your
 rights on this computer, and what it does with its own tools without asking, the bridge neither sees nor stops.
 
@@ -498,7 +501,7 @@ page holds at most 8 MiB.
 | `spoken` | `true` on what the player said rather than typed |
 | `host` | The player said a command for the lobby itself ([auto-approve](#host-an-agent-acp)): what came of it. No agent gets it |
 | `taken_by` | `{ id, name }` of the agent that received the player's request. Absent while it waits |
-| `undelivered` | `true` when no agent will get it: the agent it was for has left, 50 newer ones were waiting, or the hosted agent was busy or could not be started |
+| `undelivered` | `true` when no agent will get it: the agent it was for has left, 50 newer ones were waiting, or the hosted agent could not be started or had 20 waiting already |
 | `panel` | `true` when the player pressed a button of the hosted agent's panel that asks it something; `text` is the button's |
 
 - `{ "id": 7, "op": "spawn", "args": { … } }`: do something. The page answers each one with

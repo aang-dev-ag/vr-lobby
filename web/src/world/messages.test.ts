@@ -286,6 +286,15 @@ describe('shared scripts', () => {
   });
 });
 
+describe('talking to an agent', () => {
+  it('has a message of its own', () => {
+    expect(parseWorldMessage({ type: 'world_talk', on: true, extra: 1 })).toEqual({ type: 'world_talk', on: true });
+    expect(parseWorldMessage({ type: 'world_talk', on: false })).toEqual({ type: 'world_talk', on: false });
+    expect(isWorldMessage({ type: 'world_talk' })).toBe(false);
+    expect(isWorldMessage({ type: 'world_talk', on: 1 })).toBe(false);
+  });
+});
+
 describe('protocol/schema.json', () => {
   it('carries the same world constants', () => {
     expect(schema['x-constants'].world).toEqual({

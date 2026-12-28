@@ -139,6 +139,17 @@ export function agentActivity(agent: AgentInfo, hosted?: string): string {
 }
 
 /**
+ * Who gets what the player says next, by name. Without a choice that is the agent the bridge hosts, which takes
+ * every request that is not for another one, or the only agent there is; with several and no hosted one, whichever
+ * asks first.
+ */
+export function talkTargetName(agents: readonly AgentInfo[], target: AgentRef | null): string {
+  if (target) return target.name;
+  const hosted = agents.find((a) => a.id === HOSTED_AGENT_ID);
+  return hosted?.name ?? (agents.length === 1 ? agents[0].name : 'any agent');
+}
+
+/**
  * The choice after `current` when stepping through "any agent" (null) and then each agent, as a
  * single button in VR does. A choice that is no longer in the list steps to "any agent".
  */
@@ -168,7 +179,7 @@ export function chatLine(message: ChatMessage): ChatLine {
   const said = message.panel ? 'from your panel · ' : message.spoken ? 'spoken · ' : '';
   if (message.host) return { who: 'You → lobby', text: message.text, status: `${said}${message.host}`, failed: false };
   if (message.undelivered) {
-    const why = agent?.id === HOSTED_AGENT_ID ? `${agent.name} was busy or not running` : agent ? `${agent.name} is gone` : 'too many were waiting';
+    const why = agent?.id === HOSTED_AGENT_ID ? `${agent.name} is not running, or too many were waiting` : agent ? `${agent.name} is gone` : 'too many were waiting';
     return { who, text: message.text, status: `${said}not delivered: ${why}`, failed: true };
   }
   if (!taker) return { who, text: message.text, status: `${said}waiting to be picked up`, failed: false };

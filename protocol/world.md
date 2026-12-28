@@ -40,6 +40,7 @@ agent or its own rules; everything else arrives as a message.
 | `world_asset_none` | `hash` | I do not have it (§7) |
 | `world_script` | `name`, `load` (`1..4294967295`), `part` (`0..parts-1`), `parts` (`1..64`), `text` | One part of a shared rule script for the receiver to run a copy of (§8). Optional |
 | `world_script_end` | `name` | The sender no longer runs that shared script: end the copy (§8) |
+| `world_talk` | `on` (`true` or `false`) | The sender's player began, or stopped, speaking to their agent: play the chime that player hears. Optional; changes nothing in the world |
 
 `rev` (`1..4294967295`) says when a change was made; §5 says which change stands when two cross. The
 `nid` in `world_update` and `world_own` says which entity is meant when an `id` has been used again.
@@ -69,7 +70,8 @@ One of each, as sent:
   { "type": "world_asset_meta", "hash": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d", "size": 2984, "mime": "model/gltf-binary" },
   { "type": "world_asset_none", "hash": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d" },
   { "type": "world_script", "name": "toss", "load": 71003, "part": 0, "parts": 1, "text": "{\"script\":\"world.log(world.home)\",\"vars\":{\"score\":0}}" },
-  { "type": "world_script_end", "name": "toss" }
+  { "type": "world_script_end", "name": "toss" },
+  { "type": "world_talk", "on": true }
 ]
 ```
 

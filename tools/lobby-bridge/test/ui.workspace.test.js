@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { LIMITS } from '../src/ui/schema.js';
-import { MAX_WIDGET_FILES, createUiWorkspace } from '../src/ui/workspace.js';
+import { MAX_WIDGET_FILES, createUiWorkspace, seedWorkspace, writeFileAtomic } from '../src/ui/workspace.js';
 
 /** @param {string} text */
 const label = (text) => JSON.stringify({ root: { type: 'label', text } });
@@ -68,6 +68,23 @@ test('start seeds the workspace, anew every time, and deletes nothing', (t) => {
   assert.equal(readFileSync(join(dir, 'recipes', 'mine.md'), 'utf8'), 'my recipe');
   assert.equal(readFileSync(join(dir, 'notes.txt'), 'utf8'), 'my notes');
   assert.equal(readdirSync(dir).some((n) => n.endsWith('.tmp')), false);
+});
+
+test('a read-only file is written over, and seeding twice has nothing to complain of', (t) => {
+  // Windows refuses a rename over a read-only file; the seeded files are read-only.
+  const dir = mkdtempSync(join(tmpdir(), 'ui-workspace-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'host.md');
+  writeFileAtomic(file, 'one', 0o444);
+  writeFileAtomic(file, 'two', 0o444);
+  assert.equal(readFileSync(file, 'utf8'), 'two');
+  assert.equal(lstatSync(file).mode & 0o222, 0);
+  assert.equal(readdirSync(dir).some((n) => n.endsWith('.tmp')), false);
+
+  const workspace = join(dir, 'agent');
+  assert.deepEqual(seedWorkspace(workspace), []);
+  assert.deepEqual(seedWorkspace(workspace), []);
+  assert.equal(lstatSync(join(workspace, 'AGENTS.md')).mode & 0o222, 0);
 });
 
 test('seeding writes through no link', (t) => {

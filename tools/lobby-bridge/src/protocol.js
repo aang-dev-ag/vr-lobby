@@ -148,7 +148,7 @@
  * @property {true} [panel]  From the player, by pressing a button on the hosted agent's panel: the text is the button's.
  * @property {string} [host]  From the player, by voice: a command for the lobby itself, which no agent gets. What came of it, in a few words.
  * @property {AgentRef} [taken_by]  From the player: the agent that received it. Absent while it waits, also for the hosted agent to be started again.
- * @property {true} [undelivered]  From the player: no agent will get it. The agent it was for has left, or too many were waiting; the hosted agent was busy or not running.
+ * @property {true} [undelivered]  From the player: no agent will get it. The agent it was for has left, or too many were waiting; the hosted agent was not running, or too many waited for it.
  *
  * @typedef {{ source: 'agent' | 'local' | 'friend' } & (
  *   | { kind: 'spawn', entity: unknown }

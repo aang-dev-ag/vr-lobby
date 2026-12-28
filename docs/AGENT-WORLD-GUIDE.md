@@ -133,17 +133,18 @@ First [set up transcription](#set-up-transcription), once. Then hold a control, 
 | **A** or **X**, the lower button on either controller | In VR | Hold it |
 | **Talk to agent** on the wrist menu | In VR, for tracked hands | Press once to start; it then reads **Stop and send**: press again |
 
-A short tone tells you, and only you, that it listens, and another that it stopped. In VR a strip shows it as well.
+A chime of two rising notes tells you that it listens, and two falling ones that it stopped. Your friend hears both
+chimes too, from where you are, fainter the further away they stand. In VR a strip shows it as well.
 What was understood appears as *You said: …* and goes to the agent like a typed request.
 
-**Your friend hears nothing of it.** While you hold the control your voice does not go to them, and they see you as
-muted. It comes back when you let go. It also works while you are muted, and you stay muted afterwards.
+**Your friend hears it too**, as they hear everything else you say. To speak to your agent alone, mute your
+microphone first: talking to the agent works while you are muted, and you stay muted afterwards.
 
-You can speak for 30 seconds at once. Wait for *Listening…* before you begin.
+You can speak for 30 seconds at once. Wait for the chime, or for *Listening…*, before you begin.
 
 | It says | Meaning |
 |---|---|
-| Your friend does not hear what you say to your agent. | Ready |
+| Your friend hears what you say to your agent too. | Ready |
 | Starting the microphone… | Not listening yet |
 | Listening… let go to send / Listening… stop on your wrist menu | Speak now |
 | Writing down what you said… | The bridge is having it transcribed |
@@ -165,7 +166,7 @@ You can speak for 30 seconds at once. Wait for *Listening…* before you begin.
 | Your microphone was disconnected. … / Your microphone stopped, so nothing was sent. | Connect it and reload the page |
 | Your words could not be sent: … | The page failed to prepare the recording; the rest of the line says how |
 
-On the wrist menu, *Off: turn your agent on on the page*, *Listening… your friend does not hear you* and
+On the wrist menu, *Off: turn your agent on on the page*, *Listening… press again to send* and
 *Press, speak, then press again* mean what they say.
 
 #### Set up transcription

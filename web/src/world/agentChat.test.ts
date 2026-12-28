@@ -10,6 +10,7 @@ import {
   readAgents,
   readChatHistory,
   readChatMessage,
+  talkTargetName,
   type AgentInfo,
   type ChatMessage,
 } from './agentChat.ts';
@@ -66,6 +67,15 @@ describe('agent chat', () => {
     expect(mergeChat(full, player(999))).toHaveLength(MAX_CHAT_MESSAGES);
   });
 
+  it('names who gets the next request: the choice, else the hosted agent, else the only one', () => {
+    const hosted = { id: 'acp', name: 'Claude Code', listening: true };
+    expect(talkTargetName(agents, builder)).toBe('Builder');
+    expect(talkTargetName([...agents, hosted], null)).toBe('Claude Code');
+    expect(talkTargetName([agents[0]], null)).toBe('Agent 1');
+    expect(talkTargetName(agents, null)).toBe('any agent');
+    expect(talkTargetName([], null)).toBe('any agent');
+  });
+
   it('steps through any agent and then each one, and back to any when the choice has left', () => {
     expect(nextTarget(agents, null)).toBe('a1');
     expect(nextTarget(agents, 'a1')).toBe('a2');
@@ -98,7 +108,7 @@ describe('agent chat', () => {
       status: 'not delivered: Builder is gone', failed: true,
     });
     // The hosted agent takes one request at a time and is still there when it refuses one.
-    expect(chatLine(player(1, { agent: { id: 'acp', name: 'Mock' }, undelivered: true })).status).toBe('not delivered: Mock was busy or not running');
+    expect(chatLine(player(1, { agent: { id: 'acp', name: 'Mock' }, undelivered: true })).status).toBe('not delivered: Mock is not running, or too many were waiting');
     expect(chatLine(player(1, { spoken: true, host: 'auto-approve is off' }))).toMatchObject({ who: 'You → lobby', status: 'spoken · auto-approve is off', failed: false });
     expect(chatLine(player(1, { undelivered: true })).status).toBe('not delivered: too many were waiting');
     expect(chatLine({ id: 2, at_ms: 0, from: 'agent', text: 'Done.', agent: builder })).toEqual({

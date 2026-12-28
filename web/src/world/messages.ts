@@ -537,6 +537,9 @@ function parseMessageBody(m: Obj): WorldMessage {
     }
     case 'world_script_end':
       return { type: 'world_script_end', name: parseId(m.name, 'name') };
+    case 'world_talk':
+      if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
+      return { type: 'world_talk', on: m.on as boolean };
     default:
       return fail('type', `unknown world message ${show(m.type)}`);
   }

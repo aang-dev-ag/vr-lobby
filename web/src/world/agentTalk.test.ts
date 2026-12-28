@@ -5,19 +5,11 @@ import { AgentTalk, TRANSCRIPT_TIMEOUT_MS, type AgentTalkOptions, type TalkNote 
 
 const speech = (sec: number): Float32Array => Float32Array.from({ length: CLIP_RATE * sec }, (_, i) => 0.3 * Math.sin(i / 5));
 
-/**
- * The page around it, as main.ts wires it: the outgoing track follows the player's mute, a game's
- * voice chat and the hold, and nothing else ever sets it.
- */
 function setup(over: Partial<AgentTalkOptions<string>> = {}) {
-  const voice = { muted: false, paused: false, sending: true };
   const recorders: Array<ClipRecorder & { cancelled: boolean; samples: Float32Array }> = [];
   const notes: TalkNote[] = [];
   const states: string[] = [];
   const send = vi.fn(async (_wav: Uint8Array, _context: string) => true);
-  const apply = (): void => {
-    voice.sending = !voice.muted && !voice.paused && !talk.holding;
-  };
   const talk: AgentTalk<string> = new AgentTalk<string>({
     unavailable: () => null,
     openMic: async () => ({}) as MediaStreamTrack,
@@ -32,7 +24,6 @@ function setup(over: Partial<AgentTalkOptions<string>> = {}) {
       recorders.push(recorder);
       return recorder;
     },
-    onHold: apply,
     context: () => 'ball',
     send,
     onChange: (state, note) => {
@@ -41,7 +32,7 @@ function setup(over: Partial<AgentTalkOptions<string>> = {}) {
     },
     ...over,
   });
-  return { talk, voice, apply, recorders, notes, states, send };
+  return { talk, recorders, notes, states, send };
 }
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -50,14 +41,14 @@ beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
 describe('AgentTalk', () => {
-  it('cuts the voice from the friend at the press, sends on release and shows the transcript', async () => {
-    const { talk, voice, states, notes, send } = setup();
+  it('holds from the press, sends on release and shows the transcript', async () => {
+    const { talk, states, notes, send } = setup();
     const pressed = talk.press('key');
-    expect(voice.sending).toBe(false); // before the recorder is even there
+    expect(talk.holding).toBe(true); // before the recorder is even there
     await pressed;
     expect(talk.state).toBe('listening');
     talk.release('key');
-    expect(voice.sending).toBe(true);
+    expect(talk.holding).toBe(false);
     await settle();
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0].length).toBe(44 + CLIP_RATE * 2);
@@ -68,37 +59,7 @@ describe('AgentTalk', () => {
     expect(notes).toEqual([{ kind: 'heard', text: 'a red ball' }]);
   });
 
-  it.each([
-    [false, false],
-    [true, false],
-    [false, true],
-    [true, true],
-  ])('leaves muted=%s, paused for a game=%s as it was, and works in it', async (muted, paused) => {
-    const { talk, voice, apply, send } = setup();
-    Object.assign(voice, { muted, paused });
-    apply();
-    const before = { ...voice };
-    await talk.press('key');
-    expect(voice).toEqual({ ...before, sending: false });
-    talk.release('key');
-    expect(voice).toEqual(before);
-    await settle();
-    expect(send).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps a mute that the player sets while holding', async () => {
-    const { talk, voice, apply } = setup();
-    await talk.press('key');
-    voice.muted = true;
-    apply();
-    talk.release('key');
-    expect(voice.sending).toBe(false);
-    voice.muted = false;
-    apply();
-    expect(voice.sending).toBe(true);
-  });
-
-  it('gives the voice back on every other way out, and sends nothing', async () => {
+  it('lets go on every other way out, and sends nothing', async () => {
     const outs: Array<[string, (c: ReturnType<typeof setup>) => void]> = [
       ['cancelled (tab hidden, VR ended)', ({ talk }) => talk.cancel({ kind: 'problem', text: 'x' })],
       ['microphone lost', ({ recorders }) => recorders[0].onEnded?.()],
@@ -109,7 +70,7 @@ describe('AgentTalk', () => {
       const ctx = setup();
       await ctx.talk.press('key');
       out(ctx);
-      expect(ctx.voice.sending, name).toBe(true);
+      expect(ctx.talk.holding, name).toBe(false);
       expect(ctx.recorders[0].cancelled, name).toBe(true);
       ctx.talk.release('key');
       await settle();
@@ -118,32 +79,32 @@ describe('AgentTalk', () => {
     }
   });
 
-  it('says why when there is no microphone or no recorder, and gives the voice back', async () => {
+  it('says why when there is no microphone or no recorder, and lets go', async () => {
     const no = async (): Promise<never> => {
       throw new Error('No microphone');
     };
     for (const over of [{ openMic: no }, { record: no }]) {
-      const { talk, voice, notes } = setup(over);
+      const { talk, notes } = setup(over);
       await talk.press('key');
-      expect(voice.sending).toBe(true);
+      expect(talk.holding).toBe(false);
       expect(talk.state).toBe('idle');
       expect(notes).toEqual([{ kind: 'problem', text: 'No microphone' }]);
     }
   });
 
-  it('does not touch the voice when the agent cannot be reached', async () => {
-    const { talk, voice, notes, recorders } = setup({ unavailable: () => 'off' });
+  it('does not start when the agent cannot be reached', async () => {
+    const { talk, notes, recorders } = setup({ unavailable: () => 'off' });
     await talk.press('key');
-    expect(voice.sending).toBe(true);
+    expect(talk.holding).toBe(false);
     expect(recorders).toHaveLength(0);
     expect(notes).toEqual([{ kind: 'problem', text: 'off' }]);
   });
 
   it('stops a recorder that turns up after the button was let go', async () => {
-    const { talk, voice, recorders, notes, send } = setup();
+    const { talk, recorders, notes, send } = setup();
     const pressed = talk.press('key');
     talk.release('key');
-    expect(voice.sending).toBe(true);
+    expect(talk.holding).toBe(false);
     await pressed;
     await settle();
     expect(recorders.every((r) => r.cancelled)).toBe(true);
@@ -152,12 +113,12 @@ describe('AgentTalk', () => {
   });
 
   it('stops and sends at 30 s, and ignores the release that follows', async () => {
-    const { talk, voice, send } = setup();
+    const { talk, send } = setup();
     await talk.press('key');
     await vi.advanceTimersByTimeAsync(29_999);
-    expect(voice.sending).toBe(false);
+    expect(talk.holding).toBe(true);
     await vi.advanceTimersByTimeAsync(1);
-    expect(voice.sending).toBe(true);
+    expect(talk.holding).toBe(false);
     talk.release('key');
     await settle();
     expect(send).toHaveBeenCalledTimes(1);

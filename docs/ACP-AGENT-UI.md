@@ -16,7 +16,7 @@ Where this document and [protocol/agent-ui.md](../protocol/agent-ui.md) differ, 
 
 Decisions taken since:
 
-- **A busy agent refuses.** No queue and no spare slot: the request is marked `undelivered`, and Stop is at hand (§6.3).
+- **A busy agent makes requests wait.** What the player types or says meanwhile is kept (at most 20) and becomes a turn of its own, in order, when the agent is idle; Stop ends the running turn only (§6.3). Until 2026-12-27 such a request was refused and marked `undelivered`, which lost spoken commands. A `prompt` button of the panel is still refused while busy.
 - **A new prompt keeps a pending change.** Prompts are never blocked by one. Undo restores files, not state (§7.6).
 - **`action` objects stay in the panel document** the client gets; it ignores them and sends node ids. The bridge runs only what its own copy declares.
 - **The panel is private** to its player, and so is `ui_screenshot`: an MCP tool, not an op of `/api/`.
@@ -208,7 +208,7 @@ Key ownership decisions:
 
 ### 6.3 Prompt routing and updates
 
-- **Player → agent:** a `/page` request event (typed or transcribed speech) carries `text`, `peer_id`, `at_ms`, optional `pointing_at`, optional `head`, optional `spoken`. If the ACP session is idle, send `session/prompt` with `[{type: 'text', text}]` (optionally include the pointing target/head in a short context block if the agent supports it; v1 text is baseline and the agent can call `world_get`). If a turn is already running, reject with a visible "agent is busy" status and leave Cancel available (baby-menu's one-turn-at-a-time rule) — or keep one queued slot; decide in M0. *(Decided: refuse, no queue.)*
+- **Player → agent:** a `/page` request event (typed or transcribed speech) carries `text`, `peer_id`, `at_ms`, optional `pointing_at`, optional `head`, optional `spoken`. If the ACP session is idle, send `session/prompt` with `[{type: 'text', text}]` (optionally include the pointing target/head in a short context block if the agent supports it; v1 text is baseline and the agent can call `world_get`). If a turn is already running, reject with a visible "agent is busy" status and leave Cancel available (baby-menu's one-turn-at-a-time rule) — or keep one queued slot; decide in M0. *(Decided at first: refuse, no queue. Changed 2026-12-27: up to 20 requests wait and become turns in order; see the decisions at the top.)*
 - **Cancel:** a host Stop control sends `session/cancel` and marks pending tool calls cancelled locally; the agent must answer the prompt with `stopReason: 'cancelled'`. Also resolve pending permissions with `cancelled`.
 - **Update mapping** (host-owned UI, never agent-drawn):
 

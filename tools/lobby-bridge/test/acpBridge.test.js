@@ -200,7 +200,7 @@ test('a long answer is cut in the conversation and in the caption', async () => 
   assert.equal(page.frames.find((f) => f.op === 'say').args.text.length, 500);
 });
 
-test('while the agent is busy a request is refused, not queued, and Stop ends the turn', async () => {
+test('while the agent is busy requests wait their turn, in order, and Stop ends only the turn', async () => {
   const { bridge } = await hosting();
   const page = await openPage(bridge);
   await page.idle();
@@ -209,15 +209,36 @@ test('while the agent is busy a request is refused, not queued, and Stop ends th
   assert.equal(page.status(), 'working');
   assert.equal(page.last('agents').agents[0].listening, false);
   page.ask('say:me too');
-  await until(() => page.chat().length === 2, 'the refused request');
-  assert.deepEqual(page.chat()[1], { from: 'player', text: 'say:me too', agent: ACP, undelivered: true });
+  page.ask('say:and me', { to: 'acp' });
+  await until(() => page.chat().length === 3, 'the waiting requests');
+  assert.deepEqual(page.chat().slice(1), [{ from: 'player', text: 'say:me too' }, { from: 'player', text: 'say:and me', agent: ACP }]);
   page.send({ event: 'agent_cancel' });
+  await until(() => page.of('agent_reply').some((f) => f.done && f.turn === 3), 'the turns of those that waited');
   await page.idle();
   const done = page.of('agent_reply').filter((f) => f.done);
-  assert.deepEqual(done, [{ event: 'agent_reply', turn: 1, text: 'started', done: true, stop: 'cancelled' }]);
+  assert.deepEqual(done.map((f) => [f.turn, f.text, f.stop]), [[1, 'started', 'cancelled'], [2, 'me too', 'end_turn'], [3, 'and me', 'end_turn']]);
+  assert.deepEqual(page.chat().slice(1, 3), [
+    { from: 'player', text: 'say:me too', taken_by: ACP },
+    { from: 'player', text: 'say:and me', agent: ACP, taken_by: ACP },
+  ]);
   // Kept, but not read out after a Stop.
-  assert.deepEqual(page.chat()[2], { from: 'agent', text: 'started', agent: ACP });
-  assert.ok(!page.frames.some((f) => f.op === 'say'));
+  assert.deepEqual(page.chat()[3], { from: 'agent', text: 'started', agent: ACP });
+  await until(() => page.frames.filter((f) => f.op === 'say').length === 2, 'the captions');
+  assert.deepEqual(page.frames.filter((f) => f.op === 'say').map((f) => f.args.text), ['me too', 'and me']);
+});
+
+test('no more than 20 requests wait, and those that do are given up when the bridge closes', async () => {
+  const { bridge } = await hosting();
+  const page = await openPage(bridge);
+  await page.idle();
+  page.ask('hang');
+  await until(() => page.status() === 'working', 'the turn');
+  for (let n = 1; n <= 21; n++) page.ask(`say:${n}`);
+  await until(() => page.chat().length === 22, 'all the requests');
+  assert.deepEqual(page.chat().at(-1), { from: 'player', text: 'say:21', agent: ACP, undelivered: true });
+  assert.ok(page.chat().slice(1, 21).every((m) => !m.undelivered && !m.taken_by));
+  void bridge.close();
+  await until(() => page.chat().slice(1).every((m) => m.undelivered) || page.ws.readyState !== WebSocket.OPEN, 'the end');
 });
 
 test('a widget the agent writes is on the panel while it still works; its button runs; Undo and Keep', async () => {
@@ -610,12 +631,13 @@ test('a request to an agent whose process is gone starts it again and is its fir
   page.ask('echo');
   await until(() => page.chat().length > lines, 'the line of the request');
   assert.deepEqual(page.chat()[lines], { from: 'player', text: 'echo' }, 'neither taken nor given up yet');
-  page.ask('say:me too'); // While it starts it is not ready for anybody.
-  await until(() => page.of('agent_reply').some((f) => f.done && f.turn === 3), 'the answer');
+  page.ask('say:me too'); // While it starts this one waits behind the first.
+  await until(() => page.of('agent_reply').some((f) => f.done && f.turn === 4), 'the answers');
   await page.idle();
-  assert.match(page.last('agent_reply').text, /^You are hosted in a VR lobby[^]*The player's first request:\n\necho$/);
+  assert.match(page.of('agent_reply').find((f) => f.done && f.turn === 3).text, /^You are hosted in a VR lobby[^]*The player's first request:\n\necho$/);
+  assert.equal(page.last('agent_reply').text, 'me too');
   assert.deepEqual(page.chat()[lines], { from: 'player', text: 'echo', taken_by: ACP });
-  assert.deepEqual(page.chat()[lines + 1], { from: 'player', text: 'say:me too', agent: ACP, undelivered: true });
+  assert.deepEqual(page.chat()[lines + 1], { from: 'player', text: 'say:me too', taken_by: ACP });
 });
 
 test('a restart that fails twice in a minute is not tried again by a request, only by Restart', async () => {
@@ -725,7 +747,7 @@ test('an agent without a given name is listed under the one it introduces itself
   assert.deepEqual(page.chat().map((m) => (m.agent ?? m.taken_by).name), ['Mock Turtle', 'Mock Turtle']);
 });
 
-test('what the player says is a turn of the hosted agent; while it is busy it is refused', async () => {
+test('what the player says is a turn of the hosted agent; while it is busy it waits its turn',async () => {
   /** @type {string[]} */
   const said = ['echo', 'say:not now', 'say:awake again'];
   const transcriber = createTranscriber({ module: { path: 'fake', transcribe: () => /** @type {string} */ (said.shift()) } });
@@ -760,9 +782,11 @@ test('what the player says is a turn of the hosted agent; while it is busy it is
   speak({ to: 'acp' });
   await until(() => page.of('transcript').length === 2, 'the second transcript');
   assert.deepEqual(page.last('transcript'), { event: 'transcript', text: 'say:not now' }, 'it was understood');
-  assert.deepEqual(page.chat().at(-1), { from: 'player', text: 'say:not now', spoken: true, agent: ACP, undelivered: true });
+  assert.deepEqual(page.chat().at(-1), { from: 'player', text: 'say:not now', spoken: true, agent: ACP }, 'it waits');
   page.send({ event: 'agent_cancel' });
+  await until(() => page.last('agent_reply').done && page.last('agent_reply').text === 'not now', 'its turn');
   await page.idle();
+  assert.deepEqual(page.chat().find((m) => m.text === 'say:not now'), { from: 'player', text: 'say:not now', spoken: true, agent: ACP, taken_by: ACP });
 
   // Speech wakes an agent that is gone, like typing.
   page.ask('crash');
