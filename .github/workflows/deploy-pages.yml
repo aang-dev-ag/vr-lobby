@@ -1,5 +1,6 @@
 # Builds the static vr-lobby web client (including the pinned tailcat-rs WASM
-# bundle) and publishes web/dist/ to GitHub Pages on every push to main.
+# bundle) and publishes web/dist/ to GitHub Pages on pushes to main that touch
+# something the build or its tests read.
 #
 # Repository setup: Settings -> Pages -> Build and deployment -> Source:
 # GitHub Actions. The Pages URL is https://<owner>.github.io/vr-lobby/.
@@ -9,6 +10,21 @@ name: Deploy static site to GitHub Pages
 on:
   push:
     branches: [main]
+    # Skip pushes that cannot change the result (ideas, notes, the native client).
+    # Later patterns win. Anything not excluded here triggers, so a new input
+    # directory is built by default. If web/ starts to read an excluded file,
+    # add it back below.
+    paths:
+      - "**"
+      - "!**/*.md"
+      - "!docs/**"
+      - "!agents/**"
+      - "!frame/**"
+      - "!sidecars/**"
+      - "web/**"
+      # Checked against the code by web tests.
+      - "docs/AGENT-WORLD-GUIDE.md"
+      - "docs/WORLD-PHYSICS.md"
   workflow_dispatch:
 
 permissions:
