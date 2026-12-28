@@ -228,9 +228,8 @@ impl Controller {
                 self.failure = Some(format!("{error:#}"));
             }
         }
-        if self.role_now() == Role::Node {
-            self.browse();
-        }
+        // The network is searched only when asked from the menu: listening on it makes Windows
+        // ask whether to let the program through its firewall, which a node does not need.
         let wanted = self.config().is_some_and(|c| c.tray.check_updates_on_start);
         if wanted {
             self.look_for_updates(false);

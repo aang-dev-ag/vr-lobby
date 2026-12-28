@@ -93,13 +93,13 @@ fn menu(view: &View) -> Result<(Menu, MenuItem)> {
     if view.node {
         let endpoints = Submenu::new("Endpoints", true);
         if view.endpoints.is_empty() {
-            endpoints.append(&item("none", "None heard", false))?;
+            endpoints.append(&item("none", "None found yet", false))?;
         }
         for (i, endpoint) in view.endpoints.iter().enumerate() {
             endpoints.append(&item(&format!("found:{i}"), endpoint, true))?;
         }
         endpoints.append(&PredefinedMenuItem::separator())?;
-        endpoints.append(&item("find-endpoints", "Look Again", true))?;
+        endpoints.append(&item("find-endpoints", "Look on This Network", true))?;
         menu.append(&endpoints)?;
     }
     if !view.video.is_empty() {
