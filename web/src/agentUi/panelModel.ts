@@ -114,7 +114,7 @@ export class PanelModel {
   private answered: string | null = null;
   private confirmed: string | null = null;
   private restarting = false;
-  private sessions: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null; archived?: ReadonlyArray<{ id: string; title: string; mark?: string }> } | null = null;
+  private sessions: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null; archived?: ReadonlyArray<{ id: string; title: string; mark?: string }>; canArchive?: boolean } | null = null;
   private sessionsOpen = false;
   private sessionsMode: SessionsMode = 'pick';
 
@@ -265,11 +265,11 @@ export class PanelModel {
   }
 
   /** The agent's conversations to choose from, newest first; null when it has none to offer. */
-  setSessions(sessions: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null; archived?: ReadonlyArray<{ id: string; title: string; mark?: string }> } | null): void {
+  setSessions(sessions: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null; archived?: ReadonlyArray<{ id: string; title: string; mark?: string }>; canArchive?: boolean } | null): void {
     this.sessions = sessions;
     if (!sessions) this.sessionsOpen = false;
     // With nothing left to put away or bring back, the list is the one to choose from again.
-    if (!sessions || (this.sessionsMode === 'restore' ? !sessions.archived?.length : !sessions.items.length)) this.sessionsMode = 'pick';
+    if (!sessions || sessions.canArchive === false || (this.sessionsMode === 'restore' ? !sessions.archived?.length : !sessions.items.length)) this.sessionsMode = 'pick';
     this.dropPress();
     this.touch(true);
   }
@@ -506,6 +506,7 @@ export class PanelModel {
       case 'sessions:pick':
       case 'sessions:archive':
       case 'sessions:restore':
+        if (this.sessions?.canArchive === false) return;
         this.sessionsMode = hit.target.slice('sessions:'.length) as SessionsMode;
         return this.touch(true);
       case 'session:new':

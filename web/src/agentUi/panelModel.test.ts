@@ -233,6 +233,14 @@ describe('PanelModel', () => {
     expect(keys()).toContain('host:session:s3');
     click('host:sessions:close');
     expect(calls.onOpenSession).toHaveBeenCalledTimes(3);
+    // A bridge from before archiving would not answer: the list says what to do, and the button does nothing.
+    model.setSessions({ items: [{ id: 's1', title: 'Red ball' }, { id: 's2', title: 'Blue' }], current: 's1', canArchive: false });
+    click('host:sessions');
+    expect(shown('To archive, restart the lobby bridge')).toBe(true);
+    expect(shown('Archive a conversation…')).toBe(false);
+    expect(keys()).not.toContain('host:sessions:archive');
+    expect(keys()).toContain('host:session:s2');
+    click('host:sessions:close');
     // While it works the player can go to another one, and sees what each is doing; a question takes the list's place.
     model.setAgent(readAgent({ name: 'A', status: 'working' }));
     model.setSessions({ items: [{ id: 's1', title: 'Red ball', mark: 'working' }, { id: 's2', title: 'Blue', mark: 'asks you' }], current: 's1' });

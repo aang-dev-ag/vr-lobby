@@ -134,7 +134,7 @@ export interface LayoutInput {
    * The agent's conversations to choose from, newest first; absent when it has none to offer. The agent's name then is a
    * button that opens the list (`open`), and the title of the open one stands beside it. Titles are the agent's words.
    */
-  sessions?: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null; open: boolean; archived?: ReadonlyArray<{ id: string; title: string; mark?: string }>; mode?: SessionsMode };
+  sessions?: { items: ReadonlyArray<{ id: string; title: string; mark?: string }>; current: string | null; open: boolean; archived?: ReadonlyArray<{ id: string; title: string; mark?: string }>; mode?: SessionsMode; canArchive?: boolean };
 }
 
 export interface PanelLayout {
@@ -751,7 +751,9 @@ function planSessions(agent: HostedAgent | null, sessions: NonNullable<LayoutInp
   }
   const fresh = sessions.current === null;
   cells.push({ target: 'session:new', key: 'host:session:new', label: fresh ? '● New conversation' : '+ New conversation', primary: fresh, enabled: !fresh });
-  if (sessions.items.length > 0) cells.push({ target: 'sessions:archive', key: 'host:sessions:archive', label: 'Archive a conversation…', primary: false });
+  // A bridge from before archiving does not answer: said here, not found out by pressing.
+  if (sessions.canArchive === false) cells.push({ target: 'sessions:archive', key: 'host:sessions:archive', label: 'To archive, restart the lobby bridge', primary: false, enabled: false });
+  else if (sessions.items.length > 0) cells.push({ target: 'sessions:archive', key: 'host:sessions:archive', label: 'Archive a conversation…', primary: false });
   if (away.length > 0) cells.push({ target: 'sessions:restore', key: 'host:sessions:restore', label: `Archived (${away.length})…`, primary: false });
   cells.push({ target: 'sessions:close', key: 'host:sessions:close', label: 'Close', primary: false });
   const title = wrapEnds('Which conversation do you want to talk to?', MODAL_TITLE, innerW, MODAL_TITLE_LINES, measure);

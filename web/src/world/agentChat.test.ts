@@ -90,6 +90,7 @@ describe('agent chat', () => {
     expect(all).toEqual({
       open: [],
       front: null,
+      canArchive: true,
       // One that is listed is not also put away.
       archived: [{ id: 'a1', title: 'Put away', changedMs: 2 }],
       sessions: [{ id: 's1', title: 'Red ball spawn', changedMs: 5 }, { id: 's2', title: '', changedMs: 0, state: 'working' }, { id: 's3', title: '', changedMs: 0 }],

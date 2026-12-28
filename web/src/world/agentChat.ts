@@ -193,6 +193,8 @@ export interface AgentSessions {
   front: string | null;
   /** Those the player has put away: kept, but not in `sessions`. */
   archived: SessionInfo[];
+  /** False from a bridge that is older than archiving: it would not answer. */
+  canArchive: boolean;
 }
 
 /** A `sessions` event of the bridge. What is not usable in it is left out. */
@@ -220,7 +222,7 @@ export function readSessions(raw: Record<string, unknown>): AgentSessions {
     open.push({ key: item.key, id: typeof item.id === 'string' && item.id.length <= 512 ? item.id : null, title, state });
   }
   const front = typeof raw.front === 'string' && open.some((o) => o.key === raw.front) ? raw.front : null;
-  return { sessions, current, can: raw.can === true, open, front, archived: rowsOf(raw.archived).filter((a) => !sessions.some((s) => s.id === a.id)) };
+  return { sessions, current, can: raw.can === true, open, front, archived: rowsOf(raw.archived).filter((a) => !sessions.some((s) => s.id === a.id)), canArchive: Array.isArray(raw.archived) };
 }
 
 /** What to call a conversation. */

@@ -1576,7 +1576,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         if (aiReply.add(reply) && !handedOver) aiHostedSection.renderReply(aiReply);
       },
       onSessions: (all) => {
-        aiPanel.model.setSessions(all?.can ? { items: all.sessions.map((s) => ({ id: s.id, title: s.title, mark: sessionStateWord(s.state) })), current: all.current, archived: all.archived.map((s) => ({ id: s.id, title: s.title })) } : null);
+        aiPanel.model.setSessions(all?.can ? { items: all.sessions.map((s) => ({ id: s.id, title: s.title, mark: sessionStateWord(s.state) })), current: all.current, archived: all.archived.map((s) => ({ id: s.id, title: s.title })), canArchive: all.canArchive } : null);
         renderAiSessions();
         renderAiChat();
       },
@@ -1772,7 +1772,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // Each open conversation has an agent of its own: the one that is left goes on with what it is doing.
     aiSessionSelect.disabled = false;
     aiSessionNew.disabled = all.current === null;
-    aiSessionArchive.disabled = all.current === null;
+    aiSessionArchive.disabled = all.current === null || !all.canArchive;
+    aiSessionArchive.title = all.canArchive
+      ? 'Puts the conversation you are in away: it is kept, but no longer listed. You can bring it back.'
+      : 'The lobby bridge on this PC is from before archiving. Restart it to archive conversations.';
     aiSessionArchived.classList.toggle('hidden', all.archived.length === 0);
     aiSessionArchived.replaceChildren(new Option(`Archived (${all.archived.length})…`, ''), ...all.archived.map((s) => new Option(`Restore: ${sessionName(s)}${when(s.changedMs)}`, s.id)));
     aiSessionArchived.value = '';
