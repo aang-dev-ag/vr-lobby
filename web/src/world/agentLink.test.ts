@@ -314,6 +314,20 @@ describe('ops', () => {
     expect((socket.sent[1] as { request: object }).request).not.toHaveProperty('to');
   });
 
+  it('passes on what a rule set wakes an agent with, and only while it is connected', () => {
+    const { link, socket } = connected();
+    socket.sent = [];
+    expect(link.sendWake(' your turn ', { rules: 'oxo', convo: 'c2' })).toBe(true);
+    expect(link.sendWake('your turn', { rules: 'oxo', to: 'a1' })).toBe(true);
+    expect(link.sendWake('  ', { rules: 'oxo' })).toBe(false);
+    expect(socket.sent).toMatchObject([
+      { event: 'wake', wake: { text: 'your turn', rules: 'oxo', convo: 'c2', peer_id: 0 } },
+      { event: 'wake', wake: { text: 'your turn', rules: 'oxo', to: 'a1' } },
+    ]);
+    link.disconnect();
+    expect(link.sendWake('your turn', { rules: 'oxo' })).toBe(false);
+  });
+
   it('passes a WorldError on word for word', () => {
     const { op, store } = connected();
     store.spawn({ id: 'ball' });

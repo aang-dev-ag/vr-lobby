@@ -13,6 +13,7 @@ Small scenes and games for the [agent world](../../../docs/AGENT-WORLD.md), as d
 | [`06-assets.json`](06-assets.json) | A model, a texture and a sound from the files in [`assets/`](assets/generate.js) |
 | [`07-goal-rules.json`](07-goal-rules.json) | A goal whose rules, loaded into the page, keep the score and put the ball back |
 | [`08-orbit-script.json`](08-orbit-script.json) | A script that moves planets without a physics engine and reacts to a grab |
+| [`09-oxo-puppets.json`](09-oxo-puppets.json) | Noughts and crosses with seats: a side can be a puppet, whose agent the script wakes when it is its turn |
 | [`keep-score.js`](keep-score.js) | Reads events and counts goals for `02-goal.json` |
 | [`run-example.js`](run-example.js) | Carries out the steps of a `.json` file |
 | [`client.js`](client.js) | The two scripts' calls to the bridge: `api`, `upload` and `wait`. A start for a script of your own |
@@ -33,7 +34,7 @@ bridge's configuration folder. If the bridge runs with another `--port` or `--co
 
 An `asset_put` step uploads its file; the runner sends the file itself, not base64 in JSON. A step that is refused ends the
 run with the error. Running an example twice gives `exists`: clear the world first. That does not end the rule
-sets of 07 and 08; loading them again replaces them.
+sets of 07, 08 and 09; loading them again replaces them.
 
 ## Format
 

@@ -783,6 +783,7 @@ wants to hear, and stays alive. Everything goes through one object, `world`:
 | `world.get(id)` | A copy of the entity as it is now, or `undefined` |
 | `world.entities(tag?)` | A list of copies: all, or those with the tag |
 | `world.players()` | `{ local, remote }` as in `world_get`, or `null` when it is not known yet; `remote` is `null` without a friend. Kept fresh every tick after the first call |
+| `world.wake(puppet, text)` | Asks the agent whose body that puppet is to take a turn: `text` reaches it as a prompt, marked as from this rule set. For "your turn", with what it needs to know to move. At most 6 a minute for one agent; refused for a puppet that is nobody's body, and in the friend's copy of a shared script. [Example 9](#9-noughts-and-crosses-that-a-puppet-can-play) |
 | `world.puppets()` | The [puppets](#puppets-and-a-body-in-the-room) of both players, as `world_get` gives them under `players.puppets`; empty until `world.players()` has an answer, so call that once at the start |
 | `world.puppet.catch(id, { entities, tag, hand, move, speed })` | A standing order, as the tool `puppet_catch`: the page catches for the puppet, every frame. `null` ends it |
 | `world.puppet.grab(id, entity, hand)`, `.release(id, { hand, at })`, `.throw(id, at, { hand, speed })`, `.reach(id, at, hand)` | A puppet's hands, as the tools `puppet_grab`, `puppet_release`, `puppet_throw` and `puppet_reach`. `grab`, and `release` with `at`, keep their promise when the hand has got there, which takes time; do not start another every tick meanwhile |
@@ -1284,3 +1285,114 @@ world.on('release', ({ id }) => held.delete(id));
 
 Take a planet out of its orbit and put it down elsewhere: it goes on from there, because the script reads where it is
 on every tick. The API: [the script](#the-script).
+
+### 9. Noughts and crosses that a puppet can play
+
+```json
+{
+  "title": "Noughts and crosses that a puppet can play",
+  "steps": [
+    {"op": "spawn", "args": {"spec": {"id": "oxo-board", "pos": [0, 0.9, 1.2], "shape": {"kind": "box", "size": [0.44, 0.02, 0.44]}, "material": {"color": "#2f3b4a"}, "tags": ["oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-line-1", "pos": [-0.07, 0.912, 1.2], "shape": {"kind": "box", "size": [0.008, 0.005, 0.42]}, "tags": ["oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-line-2", "pos": [0.07, 0.912, 1.2], "shape": {"kind": "box", "size": [0.008, 0.005, 0.42]}, "tags": ["oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-line-3", "pos": [0, 0.912, 1.13], "shape": {"kind": "box", "size": [0.42, 0.005, 0.008]}, "tags": ["oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-line-4", "pos": [0, 0.912, 1.27], "shape": {"kind": "box", "size": [0.42, 0.005, 0.008]}, "tags": ["oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-sign", "pos": [0, 1.25, 0.95], "label": {"text": "Noughts and crosses", "size": 0.045}, "tags": ["oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x1", "pos": [-0.34, 0.93, 1.0], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x2", "pos": [-0.34, 0.93, 1.1], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x3", "pos": [-0.34, 0.93, 1.2], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x4", "pos": [-0.34, 0.93, 1.3], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x5", "pos": [-0.34, 0.93, 1.4], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-o1", "pos": [0.34, 0.93, 1.05], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-o2", "pos": [0.34, 0.93, 1.15], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-o3", "pos": [0.34, 0.93, 1.25], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-o4", "pos": [0.34, 0.93, 1.35], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
+    {"op": "rules_load", "args": {"name": "oxo", "vars": {"x": "player", "o": "player", "turn": "x", "moves": 0, "over": false}, "script": "// Noughts and crosses for players and puppets. A seat (world.vars.x, world.vars.o) is 'player', or the\n// id of a puppet that is an agent's body: that agent is woken when it is its turn.\nconst C = world.get('oxo-board').pos;\nconst CELL = 0.14;\nconst LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];\nconst board = Array(9).fill('');\nconst homes = new Map(world.entities('oxo').map((p) => [p.id, p.pos]));\nconst sideOf = (id) => (id.startsWith('oxo-x') ? 'x' : 'o');\nconst round = (pos) => pos.map((n) => Math.round(n * 100) / 100);\nconst square = (i) => round([C[0] + ((i % 3) - 1) * CELL, C[1] + 0.03, C[2] + (Math.floor(i / 3) - 1) * CELL]);\nconst name = (i) => 'abc'[i % 3] + (Math.floor(i / 3) + 1);\nconst put = (id, pos) => world.update(id, { pos, rot: [0, 0, 0, 1] });\nconst sign = (text) => world.update('oxo-sign', { label: { text, size: 0.045 } });\n\nfunction reset() {\n  board.fill('');\n  for (const [id, pos] of homes) put(id, pos);\n  Object.assign(world.vars, { turn: 'x', moves: 0, over: false });\n  next();\n}\n\n/** Says whose turn it is, and wakes the agent if that seat is a puppet. */\nfunction next() {\n  const side = world.vars.turn;\n  const seat = world.vars[side];\n  const mark = side.toUpperCase();\n  sign(seat === 'player' ? `${mark} to move` : `${mark} to move: ${seat}`);\n  if (seat === 'player') return;\n  const rows = [0, 1, 2].map((r) => [0, 1, 2].map((c) => (board[r * 3 + c] ? sideOf(board[r * 3 + c]).toUpperCase() : '.')).join(' '));\n  const free = board.flatMap((b, i) => (b ? [] : [`${name(i)} [${square(i)}]`]));\n  const piece = [...homes.keys()].find((id) => sideOf(id) === side && !board.includes(id));\n  world\n    .wake(seat, `Noughts and crosses: your turn as ${mark}, with the puppet \"${seat}\". Rows 1 to 3, columns a to c:\\n${rows.join('\\n')}\\n` +\n      `Free: ${free.join(', ')}.\\nTake the piece with puppet_grab {\"entity\":\"${piece}\"} and put it down with puppet_release {\"at\":[x,y,z]} ` +\n      'at the coordinates of a free square. Then stop: you are woken again when it is your turn.')\n    .catch((err) => world.log(`${seat} was not woken: ${err.message}`));\n}\n\nworld.on('release', ({ id, data }) => {\n  if (!homes.has(id)) return;\n  const side = sideOf(id);\n  const who = data?.puppet ?? 'player';\n  const back = (why) => {\n    const at = board.indexOf(id);\n    put(id, at < 0 ? homes.get(id) : square(at));\n    if (why) world.say(why);\n  };\n  if (world.vars.over) return reset();\n  if (board.includes(id)) return back('A piece that is on the board stays there.');\n  if (side !== world.vars.turn) return back(`It is ${world.vars.turn.toUpperCase()}'s turn.`);\n  if (who !== world.vars[side]) return back(`${side.toUpperCase()} is played by ${world.vars[side]}.`);\n  const { pos } = world.get(id);\n  const i = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((n) => !board[n] && Math.hypot(pos[0] - square(n)[0], pos[2] - square(n)[2]) < CELL * 0.6);\n  if (i === undefined) return back('Put it on a free square of the board.');\n  board[i] = id;\n  put(id, square(i));\n  world.vars.moves++;\n  const won = LINES.some((line) => line.every((n) => board[n] && sideOf(board[n]) === side));\n  if (won || world.vars.moves === 9) {\n    world.vars.over = true;\n    sign(won ? `${side.toUpperCase()} wins. Move a piece to play again` : 'A draw. Move a piece to play again');\n    return;\n  }\n  world.vars.turn = side === 'x' ? 'o' : 'x';\n  next();\n});\n\nnext();\n"}}
+  ]
+}
+```
+
+A game with seats: `vars.x` and `vars.o` say who plays each side. `"player"` is either player's hand; anything else is
+the id of a [puppet](#puppets-and-a-body-in-the-room). The script knows who moved from the `release` event, which has
+`data.puppet` when a puppet let go, and puts a piece back when it was not that seat's turn.
+
+When the seat to move is a puppet, the script calls `world.wake`: the agent whose body that puppet is gets a prompt
+with the board, the free squares and their coordinates, and what to do. That agent needs no loop and no polling. It
+moves the piece with `puppet_grab` and `puppet_release`, as a player would with a hand, and is woken again after the
+other side has moved. With both seats on puppets that are bodies, two agents play each other. To let your own body
+play O, look up its id with `puppet_list` and load the set with `"o"` set to it. The script:
+
+```js
+// Noughts and crosses for players and puppets. A seat (world.vars.x, world.vars.o) is 'player', or the
+// id of a puppet that is an agent's body: that agent is woken when it is its turn.
+const C = world.get('oxo-board').pos;
+const CELL = 0.14;
+const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+const board = Array(9).fill('');
+const homes = new Map(world.entities('oxo').map((p) => [p.id, p.pos]));
+const sideOf = (id) => (id.startsWith('oxo-x') ? 'x' : 'o');
+const round = (pos) => pos.map((n) => Math.round(n * 100) / 100);
+const square = (i) => round([C[0] + ((i % 3) - 1) * CELL, C[1] + 0.03, C[2] + (Math.floor(i / 3) - 1) * CELL]);
+const name = (i) => 'abc'[i % 3] + (Math.floor(i / 3) + 1);
+const put = (id, pos) => world.update(id, { pos, rot: [0, 0, 0, 1] });
+const sign = (text) => world.update('oxo-sign', { label: { text, size: 0.045 } });
+
+function reset() {
+  board.fill('');
+  for (const [id, pos] of homes) put(id, pos);
+  Object.assign(world.vars, { turn: 'x', moves: 0, over: false });
+  next();
+}
+
+/** Says whose turn it is, and wakes the agent if that seat is a puppet. */
+function next() {
+  const side = world.vars.turn;
+  const seat = world.vars[side];
+  const mark = side.toUpperCase();
+  sign(seat === 'player' ? `${mark} to move` : `${mark} to move: ${seat}`);
+  if (seat === 'player') return;
+  const rows = [0, 1, 2].map((r) => [0, 1, 2].map((c) => (board[r * 3 + c] ? sideOf(board[r * 3 + c]).toUpperCase() : '.')).join(' '));
+  const free = board.flatMap((b, i) => (b ? [] : [`${name(i)} [${square(i)}]`]));
+  const piece = [...homes.keys()].find((id) => sideOf(id) === side && !board.includes(id));
+  world
+    .wake(seat, `Noughts and crosses: your turn as ${mark}, with the puppet "${seat}". Rows 1 to 3, columns a to c:\n${rows.join('\n')}\n` +
+      `Free: ${free.join(', ')}.\nTake the piece with puppet_grab {"entity":"${piece}"} and put it down with puppet_release {"at":[x,y,z]} ` +
+      'at the coordinates of a free square. Then stop: you are woken again when it is your turn.')
+    .catch((err) => world.log(`${seat} was not woken: ${err.message}`));
+}
+
+world.on('release', ({ id, data }) => {
+  if (!homes.has(id)) return;
+  const side = sideOf(id);
+  const who = data?.puppet ?? 'player';
+  const back = (why) => {
+    const at = board.indexOf(id);
+    put(id, at < 0 ? homes.get(id) : square(at));
+    if (why) world.say(why);
+  };
+  if (world.vars.over) return reset();
+  if (board.includes(id)) return back('A piece that is on the board stays there.');
+  if (side !== world.vars.turn) return back(`It is ${world.vars.turn.toUpperCase()}'s turn.`);
+  if (who !== world.vars[side]) return back(`${side.toUpperCase()} is played by ${world.vars[side]}.`);
+  const { pos } = world.get(id);
+  const i = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((n) => !board[n] && Math.hypot(pos[0] - square(n)[0], pos[2] - square(n)[2]) < CELL * 0.6);
+  if (i === undefined) return back('Put it on a free square of the board.');
+  board[i] = id;
+  put(id, square(i));
+  world.vars.moves++;
+  const won = LINES.some((line) => line.every((n) => board[n] && sideOf(board[n]) === side));
+  if (won || world.vars.moves === 9) {
+    world.vars.over = true;
+    sign(won ? `${side.toUpperCase()} wins. Move a piece to play again` : 'A draw. Move a piece to play again');
+    return;
+  }
+  world.vars.turn = side === 'x' ? 'o' : 'x';
+  next();
+});
+
+next();
+```
+
+`world.wake` reaches only a puppet that the player made an agent's body, at most six times a minute for one agent, and
+never from the friend's copy of a shared script. What it sends is marked for the agent as coming from the rule set and
+not from the player.

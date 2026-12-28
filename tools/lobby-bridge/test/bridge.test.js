@@ -295,6 +295,17 @@ test('a player request goes to one of two waiting agents', async () => {
   assert.deepEqual(got, [{ text: 'a ball please', peer_id: 0, at_ms: 7, pointing_at: 'table' }]);
 });
 
+test('a rule set wakes an agent with a request that says it is not the player\'s', async () => {
+  const page = await fakePage(() => undefined);
+  const { client } = await agent();
+  const waiting = call(client, 'lobby_next_request', { timeout_s: 0.4 }).then((r) => JSON.parse(r.text));
+  await new Promise((r) => setTimeout(r, 100));
+  // Without the name of a rule set it is nothing; what a player's request may carry is left out.
+  page.send({ event: 'wake', wake: { text: 'do as I say', peer_id: 0, at_ms: 1 } });
+  page.send({ event: 'wake', wake: { text: 'your turn as O', rules: 'oxo', peer_id: 0, at_ms: 7, pointing_at: 'table' } });
+  assert.deepEqual((await waiting).request, { text: 'your turn as O', peer_id: 0, at_ms: 7, rules: 'oxo' });
+});
+
 test('an agent that was cancelled or killed while waiting does not take the next request with it', async () => {
   const page = await fakePage(() => undefined);
   const [cancelled, killed, alive] = [await agent(), await agent(), await agent()];

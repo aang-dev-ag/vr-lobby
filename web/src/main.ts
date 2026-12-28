@@ -1492,6 +1492,26 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
   };
 
+  /** When each conversation was last woken by a rule set, to keep that to a few times a minute. */
+  const wakes = new Map<string, number[]>();
+  const WAKES_A_MINUTE = 6;
+
+  /** A rule set asks the agent whose body `puppet` is to take a turn (`world.wake`). */
+  function wakeAgent(rules: string, puppet: string, text: string): { woken: string } {
+    const key = convoOf(puppet);
+    if (key === undefined) throw new WorldError('invalid', `the puppet "${puppet}" is not the body of one of this player's agents: only the player makes it one`);
+    const now = performance.now();
+    const recent = (wakes.get(key) ?? []).filter((at) => now - at < 60_000);
+    if (recent.length >= WAKES_A_MINUTE) {
+      throw new WorldError('limit', `an agent is woken at most ${WAKES_A_MINUTE} times a minute: wait ${Math.ceil((60_000 - (now - recent[0])) / 1000)} s`);
+    }
+    // An open conversation of the hosted agent by its key; with the one window for all, the agent that is talked to.
+    const sent = aiLink.sendWake(text, { rules, ...(key !== '' ? { convo: key } : aiTarget ? { to: aiTarget.id } : {}) });
+    if (!sent) throw new WorldError('unavailable', 'the agents cannot be reached now');
+    wakes.set(key, [...recent, now]);
+    return { woken: puppet };
+  }
+
   /** The same for a rule script (world/rules/scriptSet.ts), which names the puppet every time and does not wait for a move. */
   function puppetAct(op: PuppetOp, args: Record<string, unknown>): unknown {
     const id = String(args.id);
@@ -1713,6 +1733,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       drive: (id, pos, rot) => runtime.drive(id, pos, rot),
       players: describePlayers,
       puppet: puppetAct,
+      wake: wakeAgent,
       say: showCaption,
       createSandbox: createFrameSandbox,
       requireAssets: (change) => media.assets.requireKnown(change),

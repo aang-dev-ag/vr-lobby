@@ -20,7 +20,7 @@ import {
   type WorldEvent,
   type WorldScriptMessage,
 } from '../types.ts';
-import { PUPPET_OPS, ScriptSet, WATCH_INTERVAL_MS, type PuppetOp } from './scriptSet.ts';
+import { PUPPET_OPS, ScriptSet, WAKE_MAX_CHARS, WAKE_OP, WATCH_INTERVAL_MS, type PuppetOp } from './scriptSet.ts';
 import { packScript, unpackScript } from './sharedScript.ts';
 import { SAY_MAX_CHARS, checkEmit, checkSetName, matchEvent, parseRules, parseVars, runRule, type Rule, type RuleEvent, type RuleOp } from './tableRules.ts';
 import {
@@ -512,6 +512,15 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         drive: options.drive,
         act: (op, args) => {
           if (!spend(set)) throw new WorldError('limit', LIMIT_MESSAGE);
+          if (op === WAKE_OP) {
+            // The friend's script runs here as a copy: it must not get to put words to this player's agents.
+            if (!set.home) throw new WorldError('unavailable', 'a copy of the friend\'s script cannot wake this player\'s agents: wake them from the page the script is at home on');
+            if (!options.wake) throw new WorldError('unavailable', 'this page wakes no agents');
+            const text = typeof args.text === 'string' ? args.text.trim() : '';
+            if (!text || text.length > WAKE_MAX_CHARS) throw new WorldError('invalid', `wake: the text must be 1 to ${WAKE_MAX_CHARS} characters`);
+            if (typeof args.puppet !== 'string') throw new WorldError('invalid', 'wake: name the puppet that is the agent\'s body');
+            return options.wake(set.name, args.puppet, text);
+          }
           if ((PUPPET_OPS as readonly string[]).includes(op)) {
             if (!options.puppet) throw new WorldError('unavailable', 'this page has no puppets');
             return options.puppet(op as PuppetOp, args);

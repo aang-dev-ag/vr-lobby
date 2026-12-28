@@ -166,6 +166,8 @@ describe('agent chat', () => {
       who: 'You → Builder', status: 'spoken · received',
     });
     expect(chatLine(player(1, { agent: builder, taken_by: builder, panel: true })).status).toBe('from your panel · received');
+    // What a game told an agent is not put in the player's mouth.
+    expect(chatLine(player(1, { agent: builder, taken_by: builder, rules: 'oxo' })).who).toBe('Game “oxo” → Builder');
     expect(chatLine(player(1, { agent: builder, undelivered: true }))).toMatchObject({
       status: 'not delivered: Builder is gone', failed: true,
     });

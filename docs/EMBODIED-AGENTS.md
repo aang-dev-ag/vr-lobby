@@ -1,6 +1,6 @@
 # Embodied agents and puppets — design
 
-*Started 2026-12-28. Steps 1, 1.5 and 2 are built; the rest is a plan.*
+*Started 2026-12-28. Steps 1 to 3 are built; step 4 is a plan.*
 
 A **puppet** is a head, a tapering body and two hands in the room that both players see. It is moved by an agent
 through tools, or by a script every tick; it picks things up, carries and throws them; and a picture can be taken from
@@ -21,17 +21,22 @@ It builds on what exists: the agent world ([AGENT-WORLD.md](AGENT-WORLD.md)), th
 | 1 | A body per conversation, seen by both players; move, look, see from its eyes; say things over its head; point at it to talk to it | Built 2026-12-28 |
 | 1.5 | Puppets apart from conversations: agents spawn and move any number of them, scripts steer them every tick, a conversation may be attached to one | Built 2026-12-28 |
 | 2 | Hands: grab, carry, put down, throw, hold out, and catching what is thrown to it; `grab` and `release` events say which puppet did it. A collar in the colour of the player a puppet belongs to | Built 2026-12-28 |
-| 3 | Seats in rule sets, wake-ups, one saved game playable by puppets, agent against agent with a cap | Planned |
+| 3 | Wake-ups: a rule script prompts the agent whose body a puppet is, a few times a minute at most. A game with seats that a puppet can play, as a worked example. Agent against agent on one player's page | Built 2026-12-28 |
 | 4 | Senses for scripts, named skills, a spoken voice | Planned |
 
-How steps 1 to 2 were checked: unit tests in `web/` and the bridge; `web/scripts/check-rules-sandbox.mjs` after the
+How steps 1 to 3 were checked: unit tests in `web/` and the bridge; `web/scripts/check-rules-sandbox.mjs` after the
 script API changed; and runs in headless Chromium (software rendering, flat page, one player) against the real bridge
 with an MCP client, which spawned a puppet and took a picture from it, moved and turned its own body, and loaded a
 script that steered two puppets by itself. For step 2: an agent's body took a box from the floor, carried it, put it
 down at a point, took it again and threw it at a point 3.2 m away, where it first touched the floor about 0.1 m short;
 and a script had two puppets throw a box to each other six times in 14 seconds, with nobody prompting. Catching: two
 puppets 4.8 m apart, each told to catch the ball, threw it to each other by tool calls and caught it seven times out of
-seven. **Not** checked:
+seven. Step 3: a whole game of noughts and crosses ([example 9](AGENT-WORLD-GUIDE.md#9-noughts-and-crosses-that-a-puppet-can-play))
+in which one puppet was moved by tool calls and the other was an agent's body; the script woke that agent for each of
+its turns, the wake arrived through `lobby_next_request` marked with the rule set's name, and the moves it named were
+made with `puppet_grab` and `puppet_release`. The agent in these runs was a test client that did what the wake said:
+**no language model has played yet**, so whether one plays well from that prompt is not known. A wake for a
+conversation of the hosted agent that is not in front is covered by the bridge's tests with its mock agent. **Not** checked:
 how a friend's puppets look (their colour and their hands rest on unit tests of what is sent), in a headset, the `body` button of a window in VR, pointing
 at a body while talking, two players (what the friend sees rests on unit tests alone), a hosted (ACP) agent with
 several conversations, and a live update.
@@ -172,9 +177,20 @@ those arrive a little late, and are missed more often. Whether they are was not 
 
 What the fast side still lacks:
 
-1. **Wake-ups (step 3).** A script tells a conversation "your turn" or "I lost the ball", which becomes a prompt. The
-   agent no longer has to poll, and two agents can play each other without a player prompting them.
-2. **Senses (step 4).** What is near a puppet, what flies towards it, what it touches, given to the script each tick
+**Wake-ups are how the fast side calls the slow one.** A script calls `world.wake(puppet, text)`, and the agent whose
+body that puppet is gets `text` as a prompt: "your turn", with what it needs to know to move. The agent no longer has
+to poll, and two agents play each other without a player prompting them. Rules of it:
+
+- Only a puppet that the player made a body can be woken; the script names the puppet, not the conversation.
+- At most 6 a minute for one conversation (`WAKES_A_MINUTE` in `main.ts`): a game that runs away costs that, not more.
+  The player stops it by stopping the rule set, as any other.
+- The agent is told that this is not the player: the hosted agent in the context line of its prompt, an agent that
+  pulls by `rules` in what `lobby_next_request` returns. In the conversation the line reads `Game “name” → agent`.
+- The friend's copy of a shared script cannot wake this player's agents: it would let the friend put words to them.
+
+What the fast side still lacks:
+
+1. **Senses (step 4).** What is near a puppet, what flies towards it, what it touches, given to the script each tick
    so that it need not work them out from positions.
 
 ## 6. Research: real-time agents in a world
@@ -209,9 +225,10 @@ queue of intents) can come at any time.
 | One body for all agents that connect by themselves? | Give each MCP session a body once the page shows a window per agent |
 | Does a puppet collide? | No, and neither do its hands yet. Hands that are kinematic bodies would push things and enter sensors, which bats and buttons need; the head should stay a ghost so that it cannot knock a game over by passing through it |
 | Should catching fail sometimes? | No: it catches whatever it can reach. A game that wants fumbles lets go again in its script |
-| Does an agent hear of a catch? | Not until it looks (`puppet_list`). With the wake-ups of step 3 a script can tell it |
-| How does a game name who acted? | Step 3: a seat holds a player or a puppet; events carry `puppet` beside `peer_id` |
-| Who pays for agent against agent? | A cap on wake-ups per minute per conversation, shown on the body, and a stop on the wrist menu |
+| Does an agent hear of a catch? | Not until it looks (`puppet_list`), unless a script tells it: `world.on('grab')` with `data.caught`, then `world.wake` |
+| How does a game name who acted, and who sits where? | By convention, without an API: a seat is a variable of the rule set that holds `player` or a puppet's id, and `grab` and `release` carry `data.puppet`. Example 9 does it in a dozen lines. A `world.seats()` with a way for the player to sit a puppet down would come when a second game needs the same lines |
+| Agent against agent across the two players? | Not yet: each page wakes only its own agents, and a shared script's copy may not. It needs the home copy to ask the other page, and that player's consent |
+| Who pays for agent against agent? | Six wake-ups a minute for a conversation, and stopping the rule set stops it. Not shown on the body yet, beyond its eyes while the agent works |
 | Do puppets survive a reload or a live update? | Not yet. The handoff for a live update should carry them and the attachments; a reload should not |
 | A shared script's copy on the friend's page | Its `world.puppet` makes puppets of the friend's side. The script divides the work with `world.home`, as for everything else |
 
@@ -220,9 +237,8 @@ queue of intents) can come at any time.
 **Step 2: hands.** Built, as §2 and §4 say. Left out: pressing, as the world has nothing that is pressed; a game
 that wants a button makes a sensor and lets a puppet put a hand or a thing in it, once hands are bodies (§7).
 
-**Step 3: games.** Rule scripts get seats: `world.seats()`, each held by a player or a puppet, and events that name
-who acted. `world.wake(conversation, text)` prompts an agent, limited per minute. One saved game is rewritten for seats
-and played by a player against a puppet, then by two puppets whose agents are woken in turn. The cap and the stop of §7.
+**Step 3: games.** Built as wake-ups and a worked example (§5, §7). Left for later: a seats API, agent against agent
+across players, and showing on a body how often it was woken.
 
 **Step 4: senses, skills, voice.** Per-tick senses for scripts. Scripts kept by name in the agent's workspace, so that
 "follow me" or "goalkeeper" is loaded, not rewritten. A voice from where a body's head is, pluggable like speech
@@ -239,6 +255,7 @@ recognition (`--tts-cmd`, `--tts-url`).
 | Attachment (`bodies`), which puppet a call means, the ops, talk, captions, the picture from a puppet | `web/src/main.ts`, from "Puppets, and the agents whose body one is" |
 | The view `puppet` | [`web/src/scene/sceneCapture.ts`](../web/src/scene/sceneCapture.ts) |
 | Messages | [`web/src/world/messages.ts`](../web/src/world/messages.ts), `WorldMsgActor` in [`protocol/schema.json`](../protocol/schema.json) |
+| Wake-ups | `wakeAgent` in `web/src/main.ts`, `sendWake` in [`agentLink.ts`](../web/src/world/agentLink.ts), `readWake` in [`protocol.js`](../tools/lobby-bridge/src/protocol.js), `ask` in `bridge.js` and `hosted.js` |
 | Script calls | `PUPPET_OPS` in [`scriptSet.ts`](../web/src/world/rules/scriptSet.ts), `world.puppet` in [`workerShim.js`](../web/src/world/rules/workerShim.js) |
 | Tools | [`tools/lobby-bridge/src/tools.js`](../tools/lobby-bridge/src/tools.js), from "Puppets" |
 

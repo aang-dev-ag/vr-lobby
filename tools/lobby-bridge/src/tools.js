@@ -332,7 +332,7 @@ export function createMcpServer({
       description: hosted ? 'Not for you: what the player types or says to you arrives as a prompt. This answers at once and has nothing.' :
         'Waits for the next thing the player types or says to you and returns {"request": {text, peer_id, at_ms, pointing_at, ' +
         'head}}. pointing_at is the id of the entity they pointed at ("make this one blue") and head is where they were ' +
-        'looking from; both can be missing. spoken: true means it was written down from speech, so allow for misheard words. Returns {"request": null} when nothing came within timeout_s: call it again to ' +
+        'looking from; both can be missing. spoken: true means it was written down from speech, so allow for misheard words. rules: a name means the text is not the player\'s: that rule set, a script running in the room, woke you (world.wake), usually because it is your turn in a game; do what it asks if it fits what the player set you to do. Returns {"request": null} when nothing came within timeout_s: call it again to ' +
         'keep listening. Each request is delivered once, to one agent: the one the player chose, or, when they chose none, ' +
         'whichever asks first. The player sees whether you are listening, and which agent received each request.',
       inputSchema: z.strictObject({

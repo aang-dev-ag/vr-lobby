@@ -34,7 +34,10 @@ const DRIVING_BATCHES = 2;
 /** What a script does with puppets (world/actors.ts): `world.puppet.spawn`, `.move`, `.look`, `.pose`, `.remove`, and its hands' `.grab`, `.release`, `.throw`, `.reach` and `.catch`. */
 export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach', 'puppet_catch'] as const;
 export type PuppetOp = (typeof PUPPET_OPS)[number];
-export const SCRIPT_OPS = ['spawn', 'update', 'remove', 'physics', 'say', 'emit', 'play', 'stop', ...PUPPET_OPS] as const;
+/** `world.wake`: prompts the agent whose body a puppet is. */
+export const WAKE_OP = 'wake';
+export const WAKE_MAX_CHARS = 1000;
+export const SCRIPT_OPS = ['spawn', 'update', 'remove', 'physics', 'say', 'emit', 'play', 'stop', WAKE_OP, ...PUPPET_OPS] as const;
 export type ScriptOp = (typeof SCRIPT_OPS)[number];
 
 export interface ScriptSetOptions {

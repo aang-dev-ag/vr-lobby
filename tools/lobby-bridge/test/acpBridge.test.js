@@ -320,6 +320,15 @@ test('the player chooses the conversation: a new one, or an earlier one, from th
   ]);
   assert.deepEqual(page.last('sessions').open.map((/** @type {any} */ o) => [o.key, o.id, o.title]), [['c1', first.id, 'say:first topic'], ['c2', second.id, 'echo']]);
   assert.equal(page.last('sessions').front, 'c1');
+  // A rule set in the room wakes the one that is not in front, and its agent is told that this is not the player.
+  page.send({ event: 'wake', wake: { text: 'echo', rules: 'oxo', convo: 'c2', peer_id: 0, at_ms: 1 } });
+  const woken = () => page.chat(true).filter((m) => m.convo === 'c2').slice(-2);
+  await until(() => woken()[1]?.from === 'agent' && woken()[1].text.startsWith('echo\n\n(From the lobby: This is not from the player. The rule set "oxo"'), 'the answer to the wake');
+  assert.equal(woken()[0].rules, 'oxo');
+  assert.equal(page.last('sessions').front, 'c1');
+  // One for a conversation that is not open reaches nobody.
+  page.send({ event: 'wake', wake: { text: 'echo', rules: 'oxo', convo: 'c7', peer_id: 0, at_ms: 1 } });
+  await until(() => page.chat(true).at(-1)?.undelivered === true, 'the wake for nobody');
   page.send({ event: 'session_open', key: 'c2' });
   await until(() => page.last('sessions').front === 'c2', 'the second by its key');
   assert.equal(page.last('sessions').current, second.id);

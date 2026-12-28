@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { WebSocketServer } from 'ws';
 import {
-  API_OPS, API_PATH, CLOSE_BAD_TOKEN, HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_SAY_CHARS, MCP_PATH, PAGE_PATH, isObject, readAddressee,
+  API_OPS, API_PATH, CLOSE_BAD_TOKEN, HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_SAY_CHARS, MCP_PATH, PAGE_PATH, isObject, readAddressee, readWake,
   readPlayerRequest,
 } from './protocol.js';
 import { readHostCommand } from './hostCommands.js';
@@ -162,12 +162,15 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
   /** @type {EventRing<unknown>} */
   const events = new EventRing();
 
-  /** What the player typed or said: into the conversation, and on to the agent it is for. @param {PlayerRequest} request @param {string} [to] */
-  const ask = (request, to) => {
+  /**
+   * What the player typed or said, or what a rule set woke an agent with: into the conversation, and on to the agent it is for.
+   * @param {PlayerRequest} request @param {string} [to] @param {string} [forConvo]  The hosted agent's open conversation a wake is for.
+   */
+  const ask = (request, to, forConvo) => {
     if (hosted && (to === undefined || to === HOSTED_AGENT_ID)) {
       // A turn of the hosted agent: at once, or when it is done with what it is doing.
-      const convo = hosted.frontKey;
-      const outcome = hosted.ask(request);
+      const convo = forConvo ?? hosted.frontKey;
+      const outcome = hosted.ask(request, forConvo);
       // The agent is busy, or has to be started again first: the line waits, and changes when that is over.
       const later = outcome instanceof Promise;
       const now = /** @type {Partial<ChatMessage>} */ (later ? {} : outcome);
@@ -175,6 +178,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
         from: 'player',
         text: request.text,
         ...(request.spoken ? { spoken: /** @type {const} */ (true) } : {}),
+        ...(request.rules ? { rules: request.rules } : {}),
         // Refused: the page has to know by whom, to say why.
         ...(to === undefined && !now.undelivered ? {} : { agent: ref(hosted.agent) }),
         convo,
@@ -191,6 +195,7 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
       from: 'player',
       text: request.text,
       ...(request.spoken ? { spoken: /** @type {const} */ (true) } : {}),
+      ...(request.rules ? { rules: request.rules } : {}),
       ...(to === undefined ? {} : { agent: target ? ref(target) : { id: to, name: 'an agent that has left' } }),
       // Better lost in plain sight than done by an agent the player did not choose.
       ...(to !== undefined && !target ? { undelivered: /** @type {const} */ (true) } : {}),
@@ -211,6 +216,10 @@ export async function startBridge({ port, origins, token, log = () => {}, reques
     if (msg.event === 'request') {
       const request = readPlayerRequest(msg.request);
       if (request) ask(request, readAddressee(msg.request));
+    } else if (msg.event === 'wake') {
+      // A rule set in the room asks an agent to take a turn: like a request, and marked as not the player's.
+      const wake = readWake(msg.wake);
+      if (wake) ask(wake.request, readAddressee(msg.wake), wake.convo);
     } else if (msg.event === 'world') {
       events.push(msg.change);
     } else if (msg.event === 'speech') {

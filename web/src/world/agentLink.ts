@@ -213,7 +213,9 @@ export type PageMessage =
   /** Switch active configured ACP provider. */
   | { event: 'provider_select'; id: string }
   /** Change the active session's model or effort/thought level. */
-  | { event: 'agent_config'; kind: 'model' | 'effort'; value: string };
+  | { event: 'agent_config'; kind: 'model' | 'effort'; value: string }
+  /** A rule set in the room asks an agent to take a turn. */
+  | { event: 'wake'; wake: PlayerRequest & { rules: string; convo?: string; to?: string } };
 
 // --- Client.
 
@@ -311,6 +313,11 @@ export interface AgentLink {
    * request. False unless connected: a recording is not kept waiting.
    */
   sendSpeech(audioB64: string, context?: RequestContext): boolean;
+  /**
+   * A rule set in the room asks an agent to take a turn. `convo`: the hosted agent's open conversation it is for;
+   * `to`: the one agent. False when the link is not up: a wake does not wait.
+   */
+  sendWake(text: string, wake: { rules: string; convo?: string; to?: string }): boolean;
   /** The agent the bridge hosts; null unless `connected`, and with a bridge that hosts none. */
   readonly hostedAgent: HostedAgent | null;
   /** Configured ACP providers exposed by the bridge; empty unless `connected`. */
@@ -809,6 +816,16 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
         ...(to !== undefined ? { to } : {}),
         ...(pointing_at !== undefined ? { pointing_at } : {}),
         ...(head ? { head } : {}),
+      });
+      return true;
+    },
+
+    sendWake(text, { rules, convo, to }) {
+      const trimmed = text.trim().slice(0, MAX_REQUEST_CHARS);
+      if (!trimmed || state !== 'connected' || ws?.readyState !== OPEN) return false;
+      send({
+        event: 'wake',
+        wake: { text: trimmed, rules, peer_id: store.localPeerId, at_ms: Date.now(), ...(convo !== undefined ? { convo } : {}), ...(to !== undefined ? { to } : {}) },
       });
       return true;
     },

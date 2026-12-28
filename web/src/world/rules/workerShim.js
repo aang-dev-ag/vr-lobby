@@ -186,6 +186,11 @@
       }
       return structuredClone(players.value);
     },
+    /**
+     * Asks the agent whose body the puppet is to take a turn: `text` is what it is told, as from this rule set and
+     * not from the player. A few times a minute at most. The promise is kept when it was sent, not when the agent is done.
+     */
+    wake: (puppet, text) => call('wake', { puppet, text }),
     /** The puppets of both players, as in world.players().puppets; empty until the first answer has come. */
     puppets() {
       return this.players()?.puppets ?? [];

@@ -134,6 +134,9 @@
  *   `code`: a `WorldError` code (`invalid`, `exists`, `not_found`, `limit`), `unknown_op` or `internal`.
  * @typedef {{ id: number, ok: true, result: unknown } | { id: number, ok: false, error: OpError }} OpReply
  * @typedef {{ event: 'request', request: PlayerRequest }} RequestEvent
+ * @typedef {{ event: 'wake', wake: PlayerRequest & { rules: string, convo?: string, to?: string } }} WakeEvent
+ *   A rule set asks an agent to take a turn (`world.wake`). `convo`: the hosted agent's open conversation it is for.
+ *   The page sends at most 6 a minute for one conversation.
  * @typedef {{ event: 'world', change: WorldNotice }} WorldNoticeEvent
  * @typedef {{ event: 'speech', audio_b64: string, peer_id: number, at_ms: number, pointing_at?: string,
  *   head?: { pos: Vec3, rot: Quat } }} SpeechEvent
@@ -168,6 +171,7 @@
  * @property {string} [pointing_at]  Id of the entity the player was pointing at.
  * @property {{ pos: Vec3, rot: Quat }} [head]
  * @property {true} [spoken]  Written down from speech by the bridge, so words may be misheard.
+ * @property {string} [rules]  Not from the player: the rule set of this name, a script that runs in the room, woke the agent with this text.
  *
  * From the page, a `request` and a `speech` may also carry `to`: the `id` of the one agent it is for.
  * Without it, the request goes to whichever agent asks first; if the bridge hosts an agent, always to that one
@@ -191,6 +195,7 @@
  * @property {string} text
  * @property {AgentRef} [agent]  From an agent: who said it. From the player: whom it was for; absent when for any agent.
  * @property {true} [spoken]  From the player, by voice.
+ * @property {string} [rules]  Marked `from: 'player'`, yet not the player's: a rule set of this name woke the agent with it.
  * @property {true} [panel]  From the player, by pressing a button on the hosted agent's panel: the text is the button's.
  * @property {string} [host]  From the player, by voice: a command for the lobby itself, which no agent gets. What came of it, in a few words.
  * @property {AgentRef} [taken_by]  From the player: the agent that received it. Absent while it waits, also for the hosted agent to be started again.
@@ -280,6 +285,20 @@ export function readPlayerRequest(raw) {
     request.head = { pos: /** @type {Vec3} */ (raw.head.pos), rot: /** @type {Quat} */ (raw.head.rot) };
   }
   return request;
+}
+
+/**
+ * What a rule set wakes an agent with: a request that says which rule set it is from.
+ * @param {unknown} raw  The `wake` of a `wake` event.
+ * @returns {{ request: PlayerRequest, convo?: string } | null}
+ */
+export function readWake(raw) {
+  const request = readPlayerRequest(raw);
+  if (!request || !isObject(raw) || typeof raw.rules !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(raw.rules)) return null;
+  delete request.pointing_at;
+  delete request.head;
+  request.rules = raw.rules;
+  return { request, ...(typeof raw.convo === 'string' && /^c\d{1,9}$/.test(raw.convo) ? { convo: raw.convo } : {}) };
 }
 
 /**

@@ -35,6 +35,13 @@ the code unless it says otherwise.
 - **To film the room** the agents' screenshot is no use (3 a second, and it takes several frames). What worked on
   2026-12-28: Playwright's `page.clock` to step the page a frame at a time, `page.screenshot` after each, the page's
   panels hidden by a style, and for the camera a line in `lobbyScene.ts` before `renderer.render`, not committed.
+- **`world.wake` puts a script's words to an agent**, so it is fenced: only a set at home (`set.home` in
+  `rulesHost.ts`; the friend's copy of a shared script is refused), only a puppet that is a body, six a minute for a
+  conversation (`wakeAgent` in `main.ts`), and marked as not the player's all the way (`rules` on the request, on the
+  chat line, and in the hosted agent's context line). Keep all four when touching it. No language model has been woken
+  yet: on 2026-12-28 the agent was a test client that did what the wake said.
+- **Example 9's script is in three places** that a test compares: the `.json`, its quote in the guide, and the `js`
+  block under it. Change the script in one string and write it to all three.
 - **A script's call may now answer late.** `ScriptSet` posts a `results` message of its own when `act` returns a
   promise (`puppet_grab`, `puppet_release`). And the shim keeps the entity a result describes only for calls that are
   not `puppet_*`: a puppet has `id` and `pos` too, and once sat in a script's `world.entities()` as a ghost.

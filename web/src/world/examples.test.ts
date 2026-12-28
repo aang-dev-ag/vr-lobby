@@ -139,7 +139,7 @@ describe('the examples with rule sets', () => {
   const FRAME_MS = 1000 / 72;
 
   /** The room after an example, with a clock of its own and scripts run without their sandbox. */
-  async function room(file: string) {
+  async function room(file: string, more: Partial<Parameters<typeof createRulesHost>[0]> = {}) {
     const store = makeStore();
     const said: string[] = [];
     let now = 0;
@@ -151,6 +151,7 @@ describe('the examples with rule sets', () => {
       createSandbox: createInlineSandbox,
       peerReady: () => false,
       now: () => now,
+      ...more,
     });
     const name = names.find((n) => n.endsWith(file))!;
     for (const step of examples[name].steps) {
@@ -215,9 +216,60 @@ describe('the examples with rule sets', () => {
     host.dispose();
   });
 
+  it('09: a player and a puppet take turns, the puppet\'s agent is woken, and three in a row win', async () => {
+    const woken: Array<[string, string, string]> = [];
+    const { store, host, said, frames } = await room('09-oxo-puppets.json', { wake: (rules, puppet, text) => void woken.push([rules, puppet, text]) });
+    const sign = () => store.get('oxo-sign')!.label!.text;
+    const at = (col: number, row: number) => [(col - 1) * 0.14, 0.95, 1.2 + (row - 1) * 0.14] as [number, number, number];
+    /** Somebody puts a piece somewhere and lets go. */
+    const move = async (id: string, pos: [number, number, number], puppet?: string) => {
+      store.update(id, { pos });
+      store.emit({ name: 'release', id, peer_id: 0, ...(puppet ? { data: { puppet } } : {}) });
+      await frames(3);
+    };
+    // The agent says which puppet plays O, as it would after puppet_list.
+    await host.load({ ...examples[names.find((n) => n.endsWith('09-oxo-puppets.json'))!].steps.at(-1)!.args, vars: { x: 'player', o: 'p1', turn: 'x', moves: 0, over: false } });
+    await frames(2);
+    expect(sign()).toBe('X to move');
+    expect(woken).toEqual([]);
+    const home = [...store.get('oxo-o1')!.pos];
+    // Not O's turn, and not the player's piece to move.
+    await move('oxo-o1', at(1, 1), 'p1');
+    expect(store.get('oxo-o1')!.pos).toEqual(home);
+    expect(said.at(-1)).toMatch(/X's turn/);
+    await move('oxo-x1', at(0, 0));
+    expect(store.get('oxo-x1')!.pos).toEqual([-0.14, 0.93, 1.06]);
+    expect(sign()).toBe('O to move: p1');
+    expect(woken).toHaveLength(1);
+    expect(woken[0].slice(0, 2)).toEqual(['oxo', 'p1']);
+    expect(woken[0][2]).toMatch(/your turn as O[^]*X \. \.\n\. \. \.\n\. \. \.[^]*b2 \[0,0\.93,1\.2\][^]*"entity":"oxo-o1"/);
+    expect(woken[0][2].length).toBeLessThan(700);
+    // The player may not move for the puppet, nor onto a square that is taken, nor a piece that lies already.
+    await move('oxo-o1', at(1, 1));
+    expect(said.at(-1)).toMatch(/O is played by p1/);
+    await move('oxo-o1', at(0, 0), 'p1');
+    expect(said.at(-1)).toMatch(/free square/);
+    await move('oxo-o1', at(1, 1), 'p1');
+    await move('oxo-x1', at(2, 2));
+    expect(store.get('oxo-x1')!.pos).toEqual([-0.14, 0.93, 1.06]);
+    await move('oxo-x2', at(1, 0));
+    await move('oxo-o2', at(2, 2), 'p1');
+    await move('oxo-x3', at(2, 0));
+    expect(sign()).toBe('X wins. Move a piece to play again');
+    expect(woken).toHaveLength(2);
+    expect(host.list()[0]).toMatchObject({ state: 'running', vars: { over: true, moves: 5 }, log: [] });
+    // Any move after that sets the pieces up again.
+    await move('oxo-o3', at(1, 2), 'p1');
+    expect(store.get('oxo-o1')!.pos).toEqual(home);
+    expect(sign()).toBe('X to move');
+    host.dispose();
+  });
+
   it('are quoted readably in the guide', () => {
-    const { script } = examples[names.find((n) => n.endsWith('08-orbit-script.json'))!].steps.at(-1)!.args as { script: string };
-    expect(guide).toContain(`\`\`\`js\n${script}\`\`\``);
+    for (const file of ['08-orbit-script.json', '09-oxo-puppets.json']) {
+      const { script } = examples[names.find((n) => n.endsWith(file))!].steps.at(-1)!.args as { script: string };
+      expect(guide).toContain(`\`\`\`js\n${script}\`\`\``);
+    }
   });
 
   it('those in the description of the MCP tool load', async () => {
