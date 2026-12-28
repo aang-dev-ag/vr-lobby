@@ -1,0 +1,198 @@
+//! The 17 room tools.
+
+use std::time::Duration;
+
+use rmcp::model::{CallToolResult, ContentBlock, ProgressNotificationParam};
+use serde_json::{Value, json};
+
+use super::{Call, CallerGone, ToolOutcome, json_result};
+use crate::assets;
+use crate::page_link::{OP_TIMEOUT, PageError};
+
+const PROGRESS_EVERY: Duration = Duration::from_secs(10);
+const DEFAULT_WAIT_S: f64 = 60.0;
+
+fn view_text(view: &str) -> &str {
+    match view {
+        "player" => "from your player's eyes",
+        "overview" => "from behind and above the seats, looking towards -Z",
+        "top" => "straight down, with -Z at the top",
+        other => other,
+    }
+}
+
+impl Call<'_> {
+    fn need_page(&self) -> Result<(), PageError> {
+        if self.hub.page.connected() {
+            Ok(())
+        } else {
+            Err(PageError::no_page())
+        }
+    }
+
+    /// Has the page carry out `op` and answers with what it answers.
+    async fn page(&self, op: &str, args: Value) -> ToolOutcome {
+        let result = self.hub.page.request(op, args, OP_TIMEOUT).await?;
+        Ok(json_result(&result))
+    }
+
+    /// `lobby_next_request`. Losing the caller, in any way, loses no request.
+    async fn next_request(&self) -> ToolOutcome {
+        if self.panel.is_some() {
+            return Ok(json_result(&json!({
+                "request": null,
+                "message": "The lobby hosts you, so there is nothing to wait for here: every request of the player arrives as a prompt. Finish what you were asked, answer, and end your turn. Do not call this again.",
+            })));
+        }
+        if !self.hub.has_requests() {
+            self.need_page()?;
+        }
+        let seconds = self
+            .args
+            .get("timeout_s")
+            .and_then(Value::as_f64)
+            .unwrap_or(DEFAULT_WAIT_S);
+        let gone = self
+            .parts()
+            .and_then(|p| p.extensions.get::<CallerGone>())
+            .map(|g| g.0.clone())
+            .unwrap_or_default();
+        // Clients that ask for progress take it as a sign of life and do not time the call out.
+        let token = self.context.meta.get_progress_token();
+        let progress = async {
+            let Some(token) = token else {
+                return std::future::pending::<()>().await;
+            };
+            let mut tick = 0u32;
+            loop {
+                tokio::time::sleep(PROGRESS_EVERY).await;
+                tick = tick.saturating_add(1);
+                let note = ProgressNotificationParam::new(token.clone(), tick.into())
+                    .with_message("waiting for the player");
+                let _ = self.context.peer.notify_progress(note).await;
+            }
+        };
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let waiting = self.hub.next_request(
+            self.agent,
+            Duration::from_secs_f64(seconds.clamp(0.0, 300.0)),
+            cancel,
+        );
+        let request = tokio::select! {
+            biased;
+            () = self.context.ct.cancelled() => None,
+            () = gone.cancelled() => None,
+            request = waiting => request,
+            () = progress => None,
+        };
+        Ok(json_result(&json!({ "request": request })))
+    }
+
+    async fn upload(&self) -> ToolOutcome {
+        let (path, data) = (self.str("path"), self.str("data_b64"));
+        if path.is_some() == data.is_some() {
+            return Err(PageError::invalid(
+                "give either path or data_b64, and not both",
+            ));
+        }
+        if path.is_some() && self.is_remote() {
+            return Err(PageError::invalid(
+                "path is not taken from an agent on another computer: send the file itself in data_b64, with mime",
+            ));
+        }
+        self.need_page()?;
+        let result = if let Some(data) = data {
+            let mime = self.str("mime").ok_or_else(|| {
+                let all: Vec<&str> = assets::ASSET_TYPES.iter().map(|(m, _)| *m).collect();
+                PageError::invalid(format!("data_b64 needs mime, one of {}", all.join(", ")))
+            })?;
+            assets::put(&self.hub.page, Some(mime), data.to_owned()).await?
+        } else {
+            let path = path.unwrap_or_default().to_owned();
+            let (mime, bytes) = tokio::task::spawn_blocking(move || assets::read_file(&path))
+                .await
+                .map_err(|e| PageError::new("internal", e.to_string()))??;
+            assets::put(&self.hub.page, Some(mime), assets::encode(&bytes)).await?
+        };
+        Ok(json_result(&result))
+    }
+
+    async fn screenshot(&self) -> ToolOutcome {
+        let args = json!({
+            "view": self.str("view").unwrap_or("player"),
+            "width": self.args.get("width").and_then(Value::as_u64).unwrap_or(768),
+        });
+        let shot = self
+            .hub
+            .page
+            .request("screenshot", args, OP_TIMEOUT)
+            .await?;
+        let (Some(data), Some(mime)) = (shot["data_b64"].as_str(), shot["mime"].as_str()) else {
+            return Err(PageError::new(
+                "internal",
+                "The page answered with something that is not a picture.",
+            ));
+        };
+        let view = shot["view"].as_str().unwrap_or_default();
+        let text = format!(
+            "The room {}, {} x {}. Left out: what is on the shared screens (blank panels), captions, and your own player, except for their hands in VR.",
+            view_text(view),
+            shot["width"],
+            shot["height"],
+        );
+        Ok(CallToolResult::success(vec![
+            ContentBlock::image(data, mime),
+            ContentBlock::text(text),
+        ]))
+    }
+}
+
+pub(super) async fn call(name: &str, call: &Call<'_>) -> ToolOutcome {
+    let args = || Value::Object(call.args.clone());
+    match name {
+        "world_spawn" => call.page("spawn", json!({ "spec": args() })).await,
+        "world_update" => call.page("update", args()).await,
+        "world_remove" => call.page("remove", args()).await,
+        "world_clear" => call.page("clear", json!({})).await,
+        "world_get" => call.page("get", json!({})).await,
+        "world_set_physics" => call.page("set_physics", json!({ "physics": args() })).await,
+        "world_events" => {
+            if !call.hub.has_events() {
+                call.need_page()?;
+            }
+            let max = call.args.get("max").and_then(Value::as_u64).unwrap_or(100);
+            let drained = call.hub.drain_events(max as usize);
+            Ok(json_result(&json!(drained)))
+        }
+        "lobby_next_request" => call.next_request().await,
+        "lobby_say" => {
+            let convo = call.panel.map(|p| p.convo.clone());
+            if let (Some(convo), Some(control)) = (&convo, call.hub.control()) {
+                control.spoke(convo);
+            }
+            let result = call
+                .hub
+                .say(call.agent, call.str("text").unwrap_or_default(), convo)
+                .await?;
+            Ok(json_result(&result))
+        }
+        "lobby_set_name" => {
+            let name = call.str("name").unwrap_or_default().trim();
+            if name.is_empty() || name.chars().any(char::is_control) {
+                return Err(PageError::invalid(
+                    "name has no control characters and is not empty",
+                ));
+            }
+            call.hub.rename(call.agent, name);
+            Ok(json_result(&json!({ "id": call.agent, "name": name })))
+        }
+        "world_upload_asset" => call.upload().await,
+        "world_assets" => call.page("asset_list", json!({})).await,
+        "world_play_sound" => call.page("play_sound", args()).await,
+        "lobby_screenshot" => call.screenshot().await,
+        "rules_load" => call.page("rules_load", args()).await,
+        "rules_unload" => call.page("rules_unload", args()).await,
+        "rules_list" => call.page("rules_list", json!({})).await,
+        other => Err(PageError::new("unknown_op", format!("no tool {other}"))),
+    }
+}

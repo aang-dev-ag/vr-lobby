@@ -1,0 +1,166 @@
+# Builds vr-lobby-bridge for the systems it runs on and publishes it as a GitHub Release.
+#
+# Triggered by tags like `bridge-v0.1.0`. The release carries, per target,
+# vr-lobby-bridge-<target>.tar.gz (.zip for Windows), SHA256SUMS and SHA256SUMS.sig.
+# `vr-lobby-bridge update` installs only what is signed, so the release is refused without the
+# key pair: secrets.VR_LOBBY_RELEASE_SIGNING_KEY (Ed25519, PEM) and vars.VR_LOBBY_RELEASE_PUBKEY
+# (the same key's 32 public bytes, hex or base64), which is built into the program.
+
+name: Release lobby bridge
+
+on:
+  push:
+    tags:
+      - "bridge-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-bridge-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
+          - { target: aarch64-apple-darwin, os: macos-14 }
+          - { target: x86_64-apple-darwin, os: macos-14 }
+          # The older Ubuntu, so that the programs run with an older glibc too.
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+      # aws-lc-sys builds its Windows assembly without NASM being installed.
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+      VR_LOBBY_RELEASE_PUBKEY: ${{ vars.VR_LOBBY_RELEASE_PUBKEY }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Derive the version from the tag
+        run: |
+          version="${GITHUB_REF_NAME#bridge-v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-].+)?$ ]]; then
+            echo "Tag ${GITHUB_REF_NAME} is not bridge-v<semver>" >&2
+            exit 1
+          fi
+          if [[ -z "${VR_LOBBY_RELEASE_PUBKEY}" ]]; then
+            echo "vars.VR_LOBBY_RELEASE_PUBKEY is not set" >&2
+            exit 1
+          fi
+          echo "VR_LOBBY_BRIDGE_VERSION=${version}" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build the bridge
+        working-directory: bridge
+        run: cargo build --release --locked --target "$TARGET" -p vr-lobby-bridge --bins
+
+      - name: Build the Moonlight sidecar (GPL-3.0, a program of its own)
+        working-directory: sidecars/moonlight
+        run: cargo build --release --locked --target "$TARGET"
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          exe=""
+          files=(vr-lobby-bridge)
+          if [[ "$TARGET" == *windows* ]]; then
+            exe=".exe"
+            files+=(vr-lobby-bridge-tray)
+          fi
+          stage="$(mktemp -d)"
+          names=()
+          for file in "${files[@]}"; do
+            cp "bridge/target/$TARGET/release/$file$exe" "$stage/"
+            names+=("$file$exe")
+          done
+          cp "sidecars/moonlight/target/$TARGET/release/vr-lobby-moonlight$exe" "$stage/"
+          # The notice and the full text of the license, which has to go with the program.
+          cat sidecars/moonlight/LICENSE sidecars/moonlight/COPYING > "$stage/LICENSE.moonlight"
+          names+=("vr-lobby-moonlight$exe" LICENSE.moonlight)
+
+          said="$("$stage/vr-lobby-bridge$exe" --version || true)"
+          # An Intel program on an Apple Silicon runner starts only with Rosetta.
+          if [[ "$TARGET" != x86_64-apple-darwin && "$said" != *" $VR_LOBBY_BRIDGE_VERSION" ]]; then
+            echo "the program says \"$said\", not $VR_LOBBY_BRIDGE_VERSION" >&2
+            exit 1
+          fi
+
+          mkdir -p dist
+          if [[ "$TARGET" == *windows* ]]; then
+            (cd "$stage" && 7z a -tzip "$GITHUB_WORKSPACE/dist/vr-lobby-bridge-$TARGET.zip" "${names[@]}")
+          else
+            tar -C "$stage" -czf "dist/vr-lobby-bridge-$TARGET.tar.gz" "${names[@]}"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Sign SHA256SUMS and check the signature against the public key
+        env:
+          VR_LOBBY_RELEASE_SIGNING_KEY: ${{ secrets.VR_LOBBY_RELEASE_SIGNING_KEY }}
+          VR_LOBBY_RELEASE_PUBKEY: ${{ vars.VR_LOBBY_RELEASE_PUBKEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${VR_LOBBY_RELEASE_SIGNING_KEY}" ]]; then
+            echo "secrets.VR_LOBBY_RELEASE_SIGNING_KEY is not set" >&2
+            exit 1
+          fi
+          (cd dist && sha256sum vr-lobby-bridge-* > SHA256SUMS && cat SHA256SUMS)
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$VR_LOBBY_RELEASE_SIGNING_KEY" > "$work/key.pem"
+          openssl pkeyutl -sign -rawin -inkey "$work/key.pem" -in dist/SHA256SUMS -out "$work/sig"
+
+          # The programs carry the public key: a signature they cannot check must not go out.
+          if [[ "$VR_LOBBY_RELEASE_PUBKEY" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            printf '%s' "$VR_LOBBY_RELEASE_PUBKEY" | xxd -r -p > "$work/raw"
+          else
+            printf '%s' "$VR_LOBBY_RELEASE_PUBKEY" | base64 -d > "$work/raw"
+          fi
+          { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; cat "$work/raw"; } > "$work/pub.der"
+          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$work/pub.der" \
+            -in dist/SHA256SUMS -sigfile "$work/sig"
+
+          base64 -w 0 "$work/sig" > dist/SHA256SUMS.sig
+          printf '\n' >> dist/SHA256SUMS.sig
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#bridge-v}"
+          # Not "latest": that stays with whatever else this repository releases.
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --latest=false \
+            --title "Lobby bridge ${version}" \
+            --notes "vr-lobby-moonlight, in each archive, is GPL-3.0-or-later (LICENSE.moonlight); its source is sidecars/moonlight at this tag." \
+            --generate-notes

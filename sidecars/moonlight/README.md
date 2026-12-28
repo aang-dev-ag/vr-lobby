@@ -3,7 +3,8 @@
 Standalone Moonlight/Sunshine receiver sidecar for `vr-lobby` on Steam Frame.
 It runs out-of-process from the MIT-licensed `frame/` workspace and streams
 zero-transcode H.264 Annex-B access units to `vr-lobby-daemon` over a local
-Unix domain socket (`--moonlight-sock`).
+Unix domain socket (`--moonlight-sock`). `vr-lobby-bridge` starts it too, to forward video to the
+lobby in a browser; on Windows it connects to the named pipe given with `--daemon-sock`.
 
 Desktop audio is intentionally omitted in this version pending the design in
 [docs/SCREEN-AUDIO-ARCHITECTURE.md](../../docs/SCREEN-AUDIO-ARCHITECTURE.md).

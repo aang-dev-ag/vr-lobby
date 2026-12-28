@@ -1,0 +1,627 @@
+//! `/v2/page`: JSON text frames between the bridge and the one lobby client. Every frame has a
+//! `type` of the form `domain.name`.
+//!
+//! The client sends `sys.hello` first; the bridge answers `sys.welcome` and then
+//! `acp.agents`, `acp.chat_history`, and for a hosted agent `acp.providers`, `acp.agent`,
+//! `ui.change`, `ui.panel` and `acp.sessions`.
+//!
+//! World data (entities, patches, physics, notices) is described by `protocol/world.md`; the
+//! bridge passes it through without looking inside.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use ts_rs::TS;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientKind {
+    Web,
+    Frame,
+}
+
+/// What one side can do, in `sys.hello` and `sys.welcome`. Unknown names are ignored.
+pub mod capability {
+    pub const VIDEO_WEBRTC: &str = "video_webrtc";
+    pub const VIDEO_WEBCODECS: &str = "video_webcodecs";
+    pub const STREAMING_STT: &str = "streaming_stt";
+    pub const MCP_UI_TOOLS: &str = "mcp_ui_tools";
+    /// The bridge hosts an agent over ACP.
+    pub const HOSTED_AGENT: &str = "hosted_agent";
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct OpError {
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum RequestSource {
+    Typed,
+    /// Written down from speech: words may be misheard, and the whole text may be a command for
+    /// the lobby itself.
+    Voice,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Head {
+    pub pos: [f64; 3],
+    pub rot: [f64; 4],
+}
+
+/// Something the player typed or said.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct PageRequest {
+    pub text: String,
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub peer_id: i64,
+    /// `Date.now()` on the page.
+    #[serde(default)]
+    #[ts(type = "number")]
+    pub at_ms: i64,
+    /// Id of the entity the player was pointing at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pointing_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub head: Option<Head>,
+    /// The id of the one agent this is for. Without it, whichever agent asks first; with a hosted
+    /// agent, always that one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub source: Option<RequestSource>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfigKind {
+    Model,
+    Effort,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeAction {
+    Keep,
+    Undo,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Client → bridge.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(tag = "type")]
+pub enum PageMessage {
+    #[serde(rename = "sys.hello")]
+    Hello {
+        protocol_version: u32,
+        client_kind: ClientKind,
+        #[serde(default)]
+        capabilities: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        client_version: Option<String>,
+    },
+    /// The answer to a `sys.op`.
+    #[serde(rename = "sys.result")]
+    Result {
+        #[ts(type = "number")]
+        id: u64,
+        ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "unknown")]
+        result: Option<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        error: Option<OpError>,
+    },
+    /// Something that happened in the world (`protocol/world.md`).
+    #[serde(rename = "world.notice")]
+    WorldNotice {
+        #[ts(type = "unknown")]
+        change: Value,
+    },
+    #[serde(rename = "acp.request")]
+    Request { request: PageRequest },
+    /// Stop the turn of the hosted agent in front.
+    #[serde(rename = "acp.cancel")]
+    Cancel,
+    /// Honoured while the hosted agent's status is `error` or `stopped`.
+    #[serde(rename = "acp.restart")]
+    Restart,
+    /// Without `option_id`: the question was dismissed.
+    #[serde(rename = "acp.permission_answer")]
+    PermissionAnswer {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        option_id: Option<String>,
+    },
+    /// The player's switch. `on: true` alone brings up a `confirm`; with its `id` it switches on.
+    #[serde(rename = "acp.auto_approve")]
+    AutoApprove {
+        on: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        permission_id: Option<String>,
+    },
+    #[serde(rename = "acp.session_browse")]
+    SessionBrowse,
+    /// With `key`, one that is open; with `session`, one of the last list; with neither, a new one.
+    #[serde(rename = "acp.session_open")]
+    SessionOpen {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        session: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        key: Option<String>,
+    },
+    #[serde(rename = "acp.session_archive")]
+    SessionArchive {
+        session: String,
+        #[serde(default = "yes")]
+        archived: bool,
+    },
+    #[serde(rename = "acp.session_desktop")]
+    SessionDesktop {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        key: Option<String>,
+    },
+    #[serde(rename = "acp.provider_select")]
+    ProviderSelect { id: String },
+    /// Change the open session's model or effort while the agent is idle.
+    #[serde(rename = "acp.config")]
+    Config { kind: ConfigKind, value: String },
+    /// A press (no `value`), a toggle (boolean) or a slider let go (number) on the agent's panel.
+    #[serde(rename = "ui.input")]
+    UiInput {
+        #[ts(type = "number")]
+        revision: u64,
+        widget: String,
+        node: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, type = "number | boolean")]
+        value: Option<Value>,
+    },
+    #[serde(rename = "ui.change_action")]
+    ChangeAction { action: ChangeAction },
+    #[serde(rename = "video.start")]
+    VideoStart { source_id: String },
+    #[serde(rename = "video.stop")]
+    VideoStop { source_id: String },
+    /// The client's answer to `video.offer`.
+    #[serde(rename = "video.answer")]
+    VideoAnswer { source_id: String, sdp: String },
+    #[serde(rename = "video.keyframe")]
+    VideoKeyframe { source_id: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct AgentRef {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct AgentInfo {
+    pub id: String,
+    pub name: String,
+    /// The program, as it introduced itself over MCP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub client: Option<String>,
+    /// Waiting in `lobby_next_request` now. The hosted agent: idle.
+    pub listening: bool,
+    /// Not heard from for a minute. After five it leaves the list.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub silent: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatFrom {
+    Player,
+    Agent,
+}
+
+/// One line of the conversation between the player and their agents.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct ChatMessage {
+    #[ts(type = "number")]
+    pub id: u64,
+    #[ts(type = "number")]
+    pub at_ms: i64,
+    pub from: ChatFrom,
+    pub text: String,
+    /// From an agent: who said it. From the player: whom it was for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agent: Option<AgentRef>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub spoken: bool,
+    /// From the player, by pressing a button on the hosted agent's panel.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub panel: bool,
+    /// A voice command for the lobby itself, which no agent gets: what came of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub taken_by: Option<AgentRef>,
+    /// Said before this conversation was opened, told again from the agent's record.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub past: bool,
+    /// The `key` of the hosted agent's open conversation this belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub convo: Option<String>,
+    /// No agent will get it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub undelivered: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentStatus {
+    Starting,
+    Idle,
+    Working,
+    WaitingPermission,
+    Error,
+    Stopped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct HostError {
+    /// `spawn_failed`, `exited`, `auth_required`, `protocol`, `timeout`, `agent_error`, `mode`,
+    /// `workspace`, `internal`.
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionKind {
+    AllowOnce,
+    AllowAlways,
+    RejectOnce,
+    RejectAlways,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct PermissionOption {
+    pub id: String,
+    pub name: String,
+    pub kind: PermissionKind,
+}
+
+/// A question to the player. Every string is plain text, already stripped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Permission {
+    pub id: String,
+    pub title: String,
+    /// ACP's tool kind: `execute`, `edit`, `delete`, …
+    pub kind: String,
+    /// At most 8 lines of 200 characters: what would run, on which files.
+    pub detail: Vec<String>,
+    pub options: Vec<PermissionOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct ConfigChoice {
+    pub value: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct ConfigSelector {
+    pub current: String,
+    pub options: Vec<ConfigChoice>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfirmKind {
+    AutoApprove,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Confirm {
+    pub id: String,
+    pub kind: ConfirmKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct HostedAgent {
+    pub name: String,
+    pub status: AgentStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub provider_id: Option<String>,
+    /// One line: what it is doing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub activity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub error: Option<HostError>,
+    /// Present while `status` is `waiting-permission`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub permission: Option<Permission>,
+    /// The agent's own permission mode, as it calls it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub model: Option<ConfigSelector>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub effort: Option<ConfigSelector>,
+    /// Only while the player's switch is on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub auto_approve: bool,
+    /// The player is to confirm that auto-approve goes on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub confirm: Option<Confirm>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeKind {
+    Added,
+    Updated,
+    Removed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeWhat {
+    Widget,
+    Layout,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct ChangeEntry {
+    pub kind: ChangeKind,
+    pub what: ChangeWhat,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub id: Option<String>,
+}
+
+/// What the hosted agent's last turns changed on its panel, to keep or undo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Change {
+    /// "Added the timer widget".
+    pub label: String,
+    pub changes: Vec<ChangeEntry>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ConvoState {
+    Working,
+    Asking,
+    Starting,
+    Ready,
+    Error,
+    /// The Claude desktop app has it; it has no process here.
+    Desktop,
+}
+
+/// A conversation of the hosted agent. With `state` it is open, with a process of its own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct SessionRow {
+    pub id: String,
+    pub title: String,
+    /// 0 when the agent did not say.
+    #[ts(type = "number")]
+    pub changed_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub state: Option<ConvoState>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct OpenConvo {
+    /// Names the conversation while it is open, in `convo` of chat lines.
+    pub key: String,
+    pub id: Option<String>,
+    pub title: String,
+    pub state: ConvoState,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub can_desktop: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderTransport {
+    /// A program the bridge starts.
+    Stdio,
+    /// Through a `vr-lobby-bridge endpoint`.
+    Endpoint,
+    /// A server that speaks ACP over HTTP or WebSocket.
+    Remote,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct ProviderInfo {
+    pub id: String,
+    pub name: String,
+    pub transport: ProviderTransport,
+}
+
+/// Bridge → client.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(tag = "type")]
+pub enum BridgeMessage {
+    #[serde(rename = "sys.welcome")]
+    Welcome {
+        protocol_version: u32,
+        server_version: String,
+        capabilities: Vec<String>,
+    },
+    /// A frame that could not be used.
+    #[serde(rename = "sys.error")]
+    Error { code: String, message: String },
+    /// An op for the page to carry out and answer with `sys.result`: `spawn`, `update`,
+    /// `remove`, `clear`, `get`, `set_physics`, `room_caption`, `asset_put`, `asset_list`,
+    /// `play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`, `ui_screenshot`.
+    #[serde(rename = "sys.op")]
+    Op {
+        #[ts(type = "number")]
+        id: u64,
+        op: String,
+        #[ts(type = "Record<string, unknown>")]
+        args: Value,
+    },
+    /// The agent sessions: after `sys.welcome`, and whenever the list or a `listening` changes.
+    #[serde(rename = "acp.agents")]
+    Agents {
+        #[ts(type = "number")]
+        count: usize,
+        agents: Vec<AgentInfo>,
+    },
+    #[serde(rename = "acp.chat_history")]
+    ChatHistory { messages: Vec<ChatMessage> },
+    /// A new line, or one that changed (same `id`).
+    #[serde(rename = "acp.convo_message")]
+    ConvoMessage { message: ChatMessage },
+    /// A turn of the hosted agent ended with an answer, which is in the chat's lines.
+    #[serde(rename = "acp.convo_reply")]
+    ConvoReply {
+        convo: String,
+        agent: AgentRef,
+        text: String,
+    },
+    #[serde(rename = "acp.providers")]
+    Providers {
+        active: Option<String>,
+        providers: Vec<ProviderInfo>,
+    },
+    #[serde(rename = "acp.agent")]
+    Agent { agent: HostedAgent },
+    /// A piece of the answer in `turn`; with `done`, the whole of it.
+    #[serde(rename = "acp.reply")]
+    Reply {
+        #[ts(type = "number")]
+        turn: u64,
+        text: String,
+        done: bool,
+        /// Thinking aloud: show dimly, do not keep.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<bool>")]
+        thought: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        stop: Option<String>,
+    },
+    #[serde(rename = "acp.sessions")]
+    Sessions {
+        sessions: Vec<SessionRow>,
+        current: Option<String>,
+        can: bool,
+        open: Vec<OpenConvo>,
+        front: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        archived: Option<Vec<SessionRow>>,
+    },
+    #[serde(rename = "ui.change")]
+    UiChange { change: Option<Change> },
+    /// The panel and its state. Without `panel` the state alone changed.
+    #[serde(rename = "ui.panel")]
+    UiPanel {
+        #[ts(type = "number")]
+        revision: u64,
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "present"
+        )]
+        #[ts(optional, type = "unknown")]
+        panel: Option<Value>,
+        #[ts(type = "Record<string, number | string | boolean>")]
+        state: Value,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        errors: Option<Vec<String>>,
+    },
+    #[serde(rename = "video.sources")]
+    VideoSources {
+        sources: Vec<crate::video::VideoSource>,
+    },
+    #[serde(rename = "video.offer")]
+    VideoOffer { source_id: String, sdp: String },
+    #[serde(rename = "video.state")]
+    VideoState {
+        source_id: String,
+        state: crate::video::StreamState,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        detail: Option<String>,
+    },
+}
+
+/// A `panel` that is there stays `Some`, also when it is `null` (there is no panel).
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_panel_frame_tells_null_from_absent() {
+        let none = json!({ "type": "ui.panel", "revision": 1, "panel": null, "state": {} });
+        let state = json!({ "type": "ui.panel", "revision": 1, "state": {} });
+        for frame in [none, state] {
+            let read: BridgeMessage = serde_json::from_value(frame.clone()).unwrap();
+            assert_eq!(serde_json::to_value(read).unwrap(), frame);
+        }
+    }
+
+    #[test]
+    fn frames_are_named_by_domain() {
+        let hello = json!({ "type": "sys.hello", "protocol_version": 2, "client_kind": "web" });
+        assert!(serde_json::from_value::<PageMessage>(hello).is_ok());
+        let cancel = serde_json::to_value(PageMessage::Cancel).unwrap();
+        assert_eq!(cancel, json!({ "type": "acp.cancel" }));
+        let archive = json!({ "type": "acp.session_archive", "session": "s" });
+        assert_eq!(
+            serde_json::from_value::<PageMessage>(archive).unwrap(),
+            PageMessage::SessionArchive {
+                session: "s".into(),
+                archived: true
+            }
+        );
+    }
+}

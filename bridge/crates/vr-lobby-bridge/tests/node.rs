@@ -1,0 +1,501 @@
+//! M1: the VR node as its page, agents and scripts see it.
+
+mod common;
+
+use std::path::Path;
+
+use common::*;
+use serde_json::{Value, json};
+use vr_lobby_bridge::ui::Panels;
+use vr_lobby_bridge_proto::v2_page::ChangeAction;
+
+#[tokio::test]
+async fn the_page_handshake_and_its_refusals() {
+    let node = start().await;
+    for (token, origin) in [(TOKEN, None), (TOKEN, Some("https://evil.example"))] {
+        let refused = connect_page(&node, token, origin).await.unwrap_err();
+        assert!(refused.contains("403"), "{refused}");
+    }
+    let mut wrong = connect_page(&node, "wrong", Some(ORIGIN)).await.unwrap();
+    assert_eq!(next(&mut wrong).await["closed"], 4401);
+    let mut old = connect_page(&node, TOKEN, Some(ORIGIN)).await.unwrap();
+    send(
+        &mut old,
+        json!({ "type": "sys.hello", "protocol_version": 1, "client_kind": "web" }),
+    )
+    .await;
+    assert_eq!(next(&mut old).await["closed"], 4400);
+
+    let mut first = connect_page(&node, TOKEN, Some(ORIGIN)).await.unwrap();
+    send(&mut first, hello()).await;
+    let welcome = next(&mut first).await;
+    assert_eq!(welcome["type"], "sys.welcome");
+    assert_eq!(welcome["protocol_version"], 2);
+    assert_eq!(welcome["capabilities"], json!(["mcp_ui_tools"]));
+    assert_eq!(
+        next(&mut first).await,
+        json!({ "type": "acp.agents", "count": 0, "agents": [] })
+    );
+    assert_eq!(next(&mut first).await["type"], "acp.chat_history");
+
+    send(&mut first, json!({ "type": "acp.restart" })).await;
+    assert_eq!(next(&mut first).await["code"], "unavailable");
+
+    let _second = FakePage::connect(&node).await;
+    assert_eq!(next(&mut first).await["closed"], 4409);
+    node.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_agent_builds_listens_and_speaks() {
+    let node = start().await;
+    let mut page = FakePage::connect(&node).await;
+    let client = mcp_client(&mcp_url(&node)).await;
+
+    let tools = client.list_all_tools().await.unwrap();
+    assert_eq!(tools.len(), 17);
+    let joined = page.frame("acp.agents").await;
+    let joined = if joined["count"] == 0 {
+        page.frame("acp.agents").await
+    } else {
+        joined
+    };
+    assert_eq!(joined["agents"][0]["name"], "Agent 1");
+    assert_eq!(joined["agents"][0]["client"], "run-example");
+
+    let spec = json!({ "id": "ball", "pos": [0, 1, 1] });
+    assert_eq!(
+        ok(&client, "world_spawn", spec.clone()).await,
+        json!({ "entity": spec })
+    );
+    assert_eq!(
+        page.ops.lock().unwrap()[0],
+        ("spawn".into(), json!({ "spec": spec }))
+    );
+
+    let bad = call(&client, "world_spawn", json!({ "colour": "red" })).await;
+    assert_eq!(bad.is_error, Some(true));
+    assert!(
+        text(&bad).contains("Invalid arguments for tool world_spawn"),
+        "{}",
+        text(&bad)
+    );
+    let missing = call(&client, "world_remove", json!({ "id": "missing" })).await;
+    assert_eq!(text(&missing), "not_found: no entity of that id");
+
+    let shot = call(&client, "lobby_screenshot", json!({ "view": "top" })).await;
+    assert!(shot.content[0].as_image().is_some());
+    assert!(text(&shot).contains("straight down"));
+
+    ok(&client, "lobby_set_name", json!({ "name": "Builder" })).await;
+    ok(&client, "lobby_say", json!({ "text": " done " })).await;
+    let (op, args) = page.ops.lock().unwrap().last().unwrap().clone();
+    assert_eq!(op, "room_caption");
+    assert_eq!(
+        args,
+        json!({ "text": "done", "agent": { "id": "a1", "name": "Builder" } })
+    );
+    assert_eq!(
+        page.frame("acp.convo_message").await["message"]["from"],
+        "agent"
+    );
+
+    // Waiting first, then the request.
+    let waiting = tokio::spawn({
+        let peer = client.peer().clone();
+        async move {
+            let params = rmcp::model::CallToolRequestParams::new("lobby_next_request")
+                .with_arguments(json!({ "timeout_s": 30 }).as_object().unwrap().clone());
+            peer.call_tool(params).await.unwrap()
+        }
+    });
+    until(|| node.hub.list_agents()[0].listening).await;
+    page.request("make it blue");
+    let got: Value = serde_json::from_str(&text(&waiting.await.unwrap())).unwrap();
+    assert_eq!(got["request"]["text"], "make it blue");
+    let taken = loop {
+        let line = page.frame("acp.convo_message").await;
+        if line["message"]["taken_by"].is_object() {
+            break line;
+        }
+    };
+    assert_eq!(taken["message"]["taken_by"]["name"], "Builder");
+
+    // The request first, then the call.
+    page.request("and bigger");
+    until(|| node.hub.has_requests()).await;
+    let got = ok(&client, "lobby_next_request", json!({ "timeout_s": 0 })).await;
+    assert_eq!(got["request"]["text"], "and bigger");
+
+    page.out
+        .send(json!({ "type": "world.notice", "change": { "kind": "reset", "source": "local" } }))
+        .unwrap();
+    until(|| node.hub.has_events()).await;
+    let events = ok(&client, "world_events", json!({})).await;
+    assert_eq!(events["events"][0]["kind"], "reset");
+    assert_eq!(events["dropped"], 0);
+
+    client.cancel().await.unwrap();
+    until(|| node.hub.list_agents().is_empty()).await;
+    node.shutdown().await;
+}
+
+/// An MCP session by hand, so that its connections can be cut.
+struct Raw {
+    http: reqwest::Client,
+    url: String,
+    session: String,
+}
+
+impl Raw {
+    async fn open(url: &str) -> Self {
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let initialize = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": { "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "raw", "version": "0" } },
+        });
+        let response = Self::post(&http, url, None, &initialize).await;
+        assert!(response.status().is_success());
+        let session = response.headers()["mcp-session-id"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        response.text().await.unwrap();
+        let raw = Self {
+            http,
+            url: url.to_owned(),
+            session,
+        };
+        let note = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+        Self::post(&raw.http, url, Some(&raw.session), &note).await;
+        raw
+    }
+
+    async fn post(
+        http: &reqwest::Client,
+        url: &str,
+        session: Option<&str>,
+        body: &Value,
+    ) -> reqwest::Response {
+        let mut request = http
+            .post(url)
+            .header("Accept", "application/json, text/event-stream")
+            .header("Content-Type", "application/json")
+            .body(body.to_string());
+        if let Some(session) = session {
+            request = request.header("mcp-session-id", session);
+        }
+        request.send().await.unwrap()
+    }
+
+    async fn call(&self, tool: &str, args: Value, meta: Value) -> reqwest::Response {
+        let body = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": tool, "arguments": args, "_meta": meta } });
+        Self::post(&self.http, &self.url, Some(&self.session), &body).await
+    }
+}
+
+#[tokio::test]
+async fn a_hung_up_caller_loses_no_request() {
+    let node = start().await;
+    let page = FakePage::connect(&node).await;
+    let raw = Raw::open(&mcp_url(&node)).await;
+
+    let waiting = raw
+        .call("lobby_next_request", json!({ "timeout_s": 300 }), json!({}))
+        .await;
+    until(|| node.hub.list_agents()[0].listening).await;
+    drop(waiting);
+    until(|| !node.hub.list_agents()[0].listening).await;
+
+    page.request("for whoever is still there");
+    until(|| node.hub.has_requests()).await;
+    let answer = raw
+        .call("lobby_next_request", json!({ "timeout_s": 5 }), json!({}))
+        .await
+        .text()
+        .await
+        .unwrap();
+    assert!(answer.contains("for whoever is still there"), "{answer}");
+    node.shutdown().await;
+}
+
+#[tokio::test]
+async fn only_programs_on_this_computer_reach_mcp_and_the_api() {
+    let node = start().await;
+    let http = reqwest::Client::builder().no_proxy().build().unwrap();
+    let base = format!("http://127.0.0.1:{}", node.addr.port());
+    for path in ["/mcp", "/v2/world/op/get", "/v2/asset"] {
+        let from_a_page = http
+            .post(format!("{base}{path}"))
+            .header("Origin", ORIGIN)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(from_a_page.status(), 403, "{path}");
+        let rebound = http
+            .post(format!("{base}{path}"))
+            .header("Host", "evil.example")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(rebound.status(), 403, "{path}");
+    }
+    assert_eq!(
+        http.get(format!("{base}/anything"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+
+    let post = |path: &str, token: &str, body: Vec<u8>| {
+        http.post(format!("{base}{path}"))
+            .bearer_auth(token)
+            .body(body)
+            .send()
+    };
+    let refused = post("/v2/world/op/get", "wrong", vec![]).await.unwrap();
+    assert_eq!(refused.status(), 401);
+    let no_page = post("/v2/world/op/get", TOKEN, vec![]).await.unwrap();
+    assert_eq!(no_page.status(), 503);
+
+    let mut page = FakePage::connect(&node).await;
+    let got: Value = post("/v2/world/op/get", TOKEN, vec![])
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(got["result"]["local_peer_id"], 0);
+    let unknown = post("/v2/world/op/ui_screenshot", TOKEN, vec![])
+        .await
+        .unwrap();
+    assert_eq!(unknown.status(), 404);
+    let said = post(
+        "/v2/world/op/say",
+        TOKEN,
+        br#"{"text":"from a script"}"#.to_vec(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(said.status(), 200);
+    assert_eq!(
+        page.frame("acp.convo_message").await["message"]["agent"]["id"],
+        "api"
+    );
+    let uploaded: Value = post("/v2/asset", TOKEN, PNG.to_vec())
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(uploaded["result"]["size"], 1);
+    let empty = post("/v2/asset", TOKEN, vec![]).await.unwrap();
+    assert_eq!(empty.status(), 400);
+    node.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_thirty_third_session_closes_the_longest_idle() {
+    let node = start().await;
+    let url = mcp_url(&node);
+    let first = Raw::open(&url).await;
+    let mut others = Vec::new();
+    for _ in 0..31 {
+        others.push(Raw::open(&url).await);
+    }
+    assert_eq!(node.hub.list_agents().len(), 32);
+    others.push(Raw::open(&url).await);
+    let agents = node.hub.list_agents();
+    assert_eq!(agents.len(), 32);
+    assert!(!agents.iter().any(|a| a.id == "a1"), "the first is gone");
+    let gone = first.call("world_get", json!({}), json!({})).await;
+    assert_eq!(gone.status(), 404);
+    node.shutdown().await;
+}
+
+fn widget() -> Value {
+    json!({
+        "title": "kitchen timer",
+        "defaults": { "score": 0 },
+        "root": { "type": "column", "children": [
+            { "type": "value", "bind": "score" },
+            { "type": "button", "id": "more", "label": "more", "action": { "kind": "state.add", "key": "score", "value": 1 } },
+            { "type": "button", "id": "start", "label": "start", "action": { "kind": "timer.start", "key": "timer", "seconds": 2 } },
+            { "type": "button", "id": "say", "label": "say", "action": { "kind": "world.invoke", "op": "say", "args": { "text": "pressed" } } },
+        ] },
+    })
+}
+
+#[tokio::test]
+async fn the_hosted_agent_writes_a_panel_and_the_player_uses_it() {
+    let node = start().await;
+    let mut page = FakePage::connect(&node).await;
+    let dir = tempfile::tempdir().unwrap();
+    node.hub
+        .set_hosted(Some(vr_lobby_bridge_proto::v2_page::AgentInfo {
+            id: "acp".into(),
+            name: "Claude".into(),
+            client: None,
+            listening: true,
+            silent: false,
+        }));
+    let panel = Panels::register(&node.hub, "secret-nonce", "c1", dir.path().join("c1"));
+    Panels::bring(&node.hub, Some(panel.clone()));
+    assert_eq!(page.frame("ui.panel").await["panel"], Value::Null);
+
+    let outsider = mcp_client(&mcp_url(&node)).await;
+    let refused = outsider
+        .call_tool(rmcp::model::CallToolRequestParams::new("ui_get_panel"))
+        .await;
+    assert!(refused.is_err(), "ui_* is for the hosted agent");
+
+    let agent = mcp_client(&format!("{}?acp=secret-nonce", mcp_url(&node))).await;
+    let tools: Vec<String> = agent
+        .list_all_tools()
+        .await
+        .unwrap()
+        .iter()
+        .map(|t| t.name.to_string())
+        .collect();
+    assert_eq!(tools.len(), 24);
+    assert!(text(&call(&agent, "ui_get_guide", json!({})).await).contains("ui_put_widget"));
+    assert!(
+        text(&call(&agent, "ui_get_recipe", json!({ "name": "counter" })).await)
+            .contains("Counter")
+    );
+    let waited = ok(&agent, "lobby_next_request", json!({})).await;
+    assert_eq!(waited["request"], Value::Null);
+    assert_eq!(
+        node.hub.list_agents().len(),
+        2,
+        "the hosted agent is listed once"
+    );
+
+    panel.begin_turn();
+    let bad = call(
+        &agent,
+        "ui_put_widget",
+        json!({ "id": "timer", "doc": { "root": { "type": "nope" } } }),
+    )
+    .await;
+    assert_eq!(bad.is_error, Some(true));
+    assert!(text(&bad).contains("widgets/timer.json"), "{}", text(&bad));
+    ok(
+        &agent,
+        "ui_put_widget",
+        json!({ "id": "timer", "doc": widget() }),
+    )
+    .await;
+    let frame = page.frame("ui.panel").await;
+    assert_eq!(frame["panel"]["widgets"][0]["id"], "timer");
+    assert_eq!(frame["state"]["score"], 0);
+    ok(
+        &agent,
+        "ui_put_layout",
+        json!({ "doc": { "title": "mine", "rows": [["timer"]] } }),
+    )
+    .await;
+    let report = ok(&agent, "ui_get_panel", json!({})).await;
+    assert_eq!(report["ok"], true);
+    assert_eq!(report["panel"]["title"], "mine");
+    assert_eq!(report["widgets"][0]["nodes"], 5);
+    assert_eq!(report["limits"]["widgets"], 8);
+    let change = panel.end_turn().unwrap();
+    assert_eq!(change.label, "Added the timer widget, added the layout");
+    assert_eq!(
+        page.frame("ui.change").await["change"]["label"],
+        change.label.as_str()
+    );
+
+    let revision = panel.revision();
+    let press = |node: &str, revision: u64| json!({ "type": "ui.input", "revision": revision, "widget": "timer", "node": node });
+    page.out.send(press("more", revision)).unwrap();
+    until(|| panel.check()["state"]["score"] == 1).await;
+    page.out.send(press("say", revision)).unwrap();
+    until(|| page.op_names().contains(&"room_caption".to_owned())).await;
+    let (_, args) = page.ops.lock().unwrap().last().unwrap().clone();
+    assert_eq!(args["agent"]["name"], "Claude");
+    assert_eq!(args["convo"], "c1");
+    page.out.send(press("start", revision)).unwrap();
+    until(|| panel.check()["state"]["timer.done"] == true).await;
+    // A press on a panel that has changed since is answered with the panel.
+    while page.frames.try_recv().is_ok() {}
+    page.out.send(press("more", revision - 1)).unwrap();
+    // The timer may still have a change of state on the way.
+    while !page.frame("ui.panel").await["panel"].is_object() {}
+    assert_eq!(panel.check()["state"]["score"], 1);
+
+    let shot = call(&agent, "ui_screenshot", json!({})).await;
+    assert!(shot.content[0].as_image().is_some(), "{}", text(&shot));
+    assert!(text(&shot).contains("Widgets: timer. No errors."));
+    let soon = call(&agent, "ui_screenshot", json!({})).await;
+    assert!(text(&soon).contains("At most 2 pictures"));
+
+    // Undo takes back what the turn did; the state stays.
+    page.out
+        .send(json!({ "type": "ui.change_action", "action": "undo" }))
+        .unwrap();
+    until(|| panel.check()["widgets"] == json!([])).await;
+    assert_eq!(page.frame("ui.change").await["change"], Value::Null);
+    assert!(panel.change_action(ChangeAction::Keep).is_err());
+
+    panel.begin_turn();
+    ok(
+        &agent,
+        "ui_put_widget",
+        json!({ "id": "timer", "doc": widget() }),
+    )
+    .await;
+    ok(&agent, "ui_delete_widget", json!({ "id": "timer" })).await;
+    assert_eq!(panel.end_turn(), None);
+    assert!(
+        call(&agent, "ui_delete_widget", json!({ "id": "timer" }))
+            .await
+            .is_error
+            == Some(true)
+    );
+    ok(
+        &agent,
+        "ui_put_widget",
+        json!({ "id": "timer", "doc": widget() }),
+    )
+    .await;
+
+    // Kept across a restart.
+    node.hub.panels.unregister("secret-nonce");
+    Panels::bring(&node.hub, None);
+    drop((panel, agent));
+    let again = Panels::register(&node.hub, "next", "c1", dir.path().join("c1"));
+    until(|| again.check()["widgets"][0]["id"] == "timer").await;
+    assert_eq!(again.check()["state"]["score"], 1);
+    outsider.cancel().await.unwrap();
+    node.shutdown().await;
+}
+
+#[tokio::test]
+async fn every_example_runs() {
+    let node = start().await;
+    let page = FakePage::connect(&node).await;
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../protocol/examples");
+    let mut files: Vec<_> = std::fs::read_dir(&examples)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect();
+    files.sort();
+    assert_eq!(files.len(), 8);
+    let client = mcp_client(&mcp_url(&node)).await;
+    for file in &files {
+        vr_lobby_bridge::run_example::run(&client, file)
+            .await
+            .unwrap_or_else(|e| panic!("{}: {e:#}", file.display()));
+    }
+    let ops = page.op_names();
+    for op in ["spawn", "set_physics", "asset_put", "rules_load"] {
+        assert!(ops.contains(&op.to_owned()), "{op}");
+    }
+    client.cancel().await.unwrap();
+    node.shutdown().await;
+}

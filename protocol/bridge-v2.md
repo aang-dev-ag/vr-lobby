@@ -1,0 +1,159 @@
+# vr-lobby-bridge protocol v2
+
+What goes between a lobby client and [`vr-lobby-bridge`](../bridge/README.md). Normative for behaviour;
+the shape of every frame is generated from the Rust types in
+[`bridge/crates/bridge-proto`](../bridge/crates/bridge-proto/src) into
+[`bridge-v2.schema.json`](bridge-v2.schema.json) and [`web/src/world/bridgeV2.ts`](../web/src/world/bridgeV2.ts).
+There is no compatibility with the Node bridge's protocol (`tools/lobby-bridge/`).
+
+Nothing here goes to the friend. World data (entities, patches, physics, assets, rule sets) is
+described by [world.md](world.md) and the panel an agent writes by [agent-ui.md](agent-ui.md); the
+bridge passes world data through without looking inside.
+
+## 1. Addresses
+
+A VR node listens on `127.0.0.1:47810`.
+
+| Address | For | What |
+|---|---|---|
+| `WS /v2/page` | the lobby client | JSON text frames, §3 |
+| `WS /v1/listen` | the lobby client | speech to text, §5 |
+| `WS /v2/video/ws?source=<id>` | the lobby client | pictures to decode itself, §6 |
+| `/mcp` | agents on this computer | MCP (streamable HTTP) |
+| `POST /v1/audio/transcriptions` | programs | OpenAI-style upload, `{ "text": … }` back |
+| `POST /v2/world/op/{op}`, `POST /v2/asset` | scripts | one world op, one asset |
+| `GET /v2/video`, `POST /v2/video/{id}/{start\|stop}` | the command line | the video sources |
+
+## 2. Who may connect
+
+The pairing token is 32 random bytes in base64url. `vr-lobby-bridge pair` prints it in a link,
+`<lobby page>#agent=<ws address of /v2/page with ?token=>`; a client takes the token out of the
+address before it connects.
+
+- A WebSocket sends it as the subprotocols `token, <token>` (the server answers with `token`), or
+  in an `Authorization: Bearer <token>` header. `?token=` is read too, for clients that can do
+  neither.
+- A browser must have an `Origin` the node is configured with and a loopback `Host`. A client
+  without an `Origin` needs `node.allow_native_client`, and is refused with HTTP 401 before the
+  upgrade when its token is wrong.
+- A page with a wrong token is let through the handshake and closed with 4401, because a browser
+  cannot see why a handshake failed.
+- `/mcp`, `/v2/world` and `/v2/asset` refuse any request with an `Origin` or a `Host` other than
+  loopback. `/v2/world` and `/v2/asset` also need the token.
+
+| Close code | Meaning | The client then |
+|---|---|---|
+| 4400 | no `sys.hello` of protocol 2 within 10 s | stops: it is the wrong program |
+| 4401 | wrong token | asks to be paired again |
+| 4409 | another lobby client connected | stops, or the two would take turns for ever |
+| any other | | connects again, waiting longer each time |
+
+## 3. `/v2/page`
+
+Every frame is a JSON object with a `type` of the form `domain.name`. A frame is at most 8 MiB. One
+client is connected at a time; a new one replaces it.
+
+The client sends `sys.hello { protocol_version: 2, client_kind: "web" | "frame", capabilities,
+client_version? }` first. The bridge answers `sys.welcome { protocol_version, server_version,
+capabilities }`, then `acp.agents`, `acp.chat_history`, the hosted agent's frames if it has one
+(`acp.providers`, `acp.agent`, `ui.change`, `ui.panel`, `acp.sessions`) and, if there is a video
+source, `video.sources`.
+
+Capabilities of the bridge: `mcp_ui_tools`, `streaming_stt` (speech is set up), `hosted_agent`,
+`video_webrtc`, `video_webcodecs` (there is a video source). Unknown names are ignored.
+
+A frame the bridge cannot use is answered with `sys.error { code, message }`; the connection stays.
+
+### Bridge → client
+
+| `type` | What |
+|---|---|
+| `sys.welcome`, `sys.error` | above |
+| `sys.op { id, op, args }` | do something and answer with `sys.result` of the same `id` |
+| `acp.agents { count, agents }` | the agent sessions, and whenever one changes |
+| `acp.chat_history { messages }` | the conversation so far |
+| `acp.convo_message { message }` | a new line, or one that changed (same `id`) |
+| `acp.convo_reply { convo, agent, text }` | a turn of the hosted agent ended with an answer, which is in the chat |
+| `acp.providers`, `acp.agent`, `acp.reply`, `acp.sessions` | the hosted agent, [agent-ui.md §7](agent-ui.md) |
+| `ui.change`, `ui.panel` | its panel, [agent-ui.md](agent-ui.md) |
+| `video.sources`, `video.offer`, `video.state` | §6 |
+
+`op` is one of `spawn`, `update`, `remove`, `clear`, `get`, `set_physics`, `room_caption`,
+`asset_put`, `asset_list`, `play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`,
+`ui_screenshot`. `room_caption { text, agent, convo? }` shows words to both players.
+
+The client has 5 s to answer an op, 30 s for `asset_put`. An agent is told `timeout` after that, and
+that the op may still be carried out.
+
+### Client → bridge
+
+| `type` | What |
+|---|---|
+| `sys.hello` | above |
+| `sys.result { id, ok, result?, error? }` | the answer to a `sys.op`; `error` is `{ code, message }` |
+| `world.notice { change }` | something that happened in the world, [world.md](world.md) |
+| `acp.request { request }` | something the player typed or said |
+| `acp.cancel`, `acp.restart`, `acp.permission_answer`, `acp.auto_approve`, `acp.session_browse`, `acp.session_open`, `acp.session_archive`, `acp.session_desktop`, `acp.provider_select`, `acp.config` | the hosted agent, [agent-ui.md §7](agent-ui.md) |
+| `ui.input`, `ui.change_action` | the panel, [agent-ui.md](agent-ui.md) |
+| `video.start`, `video.stop`, `video.answer`, `video.keyframe` | §6 |
+
+`request` is `{ text, peer_id, at_ms, pointing_at?, head?, to?, source? }`. `text` is at most
+100 000 characters. `to` is the id of one agent; without it, whichever asks first, and with a hosted
+agent always that one (`acp`). `source` is `typed` or `voice`: a spoken one may be misheard, and may
+as a whole be a command for the lobby itself ([agent-ui.md](agent-ui.md)).
+
+## 4. Constants
+
+In `x-constants` of the schema and as constants of `bridgeV2.ts`: the paths, the close codes,
+`max_request_chars` 100 000, `max_say_chars` 500, `max_chat_messages` 1000.
+
+## 5. `/v1/listen`: speech
+
+Deepgram's streaming protocol. The client sends PCM16 little-endian mono at 16 kHz in binary frames
+of at most 1 MiB, and `{"type":"Finalize"}` when push-to-talk is let go (`CloseStream` and
+`KeepAlive` are taken too). The query may carry `language`; `encoding`, `sample_rate` and `channels`
+are refused if they say anything else than the above.
+
+The bridge sends `Results { is_final, speech_final, from_finalize, channel: { alternatives:
+[{ transcript }] } }`: final results are joined, a partial replaces the partial before it, and the
+one with `from_finalize` is the last of a recording. Or `Error { code, message }`.
+
+A recording has **no length limit**. The client keeps what it recorded until the result marked
+`from_finalize` arrives: after an `Error` or a lost link it sends the whole recording again on a new
+connection, and drops what it had received for it. The words are then sent to the agent as an
+`acp.request` with `source: "voice"`.
+
+## 6. Forwarded video
+
+The sources of `[[video.sources]]` are listed in `video.sources` as `{ id, label, width, height,
+fps, state }`, with `state` one of `idle`, `starting`, `live`, `error`.
+
+1. The client sends `video.start { source_id }`.
+2. The bridge sends `video.offer { source_id, sdp }`; the client answers `video.answer`. The bridge
+   is an ICE-lite peer on a loopback UDP port with one H.264 track, so only a browser on the node's
+   computer can watch.
+3. `video.state { source_id, state, detail? }` follows the stream. `video.keyframe` asks for a
+   keyframe, `video.stop` ends it.
+
+A client that would rather decode itself (WebCodecs) opens `/v2/video/ws?source=<id>` instead: a
+text frame `{"type":"config","codec":…}`, then one binary frame per picture: its time in
+microseconds (u64, big endian), a byte that is 1 for a keyframe, and the picture in Annex B form.
+The client sends the text `keyframe` to ask for one.
+
+There is no sound, and the picture is not passed on to friends by the bridge (the web client
+re-shares it like any shared screen).
+
+## 7. An endpoint
+
+`vr-lobby-bridge endpoint` (port 47820) runs agents and speech for a node on another computer. The
+node opens every connection, with `Authorization: Bearer <token>`; no request with an `Origin` is
+taken.
+
+| Address | What |
+|---|---|
+| `GET /info` | name, version, `protocol_version`, the agents, the speech backend |
+| `WS /bridge?agent=<id>[&auto=1]` | starts that agent and carries it: a [yamux](https://github.com/hashicorp/yamux) stream over the WebSocket. The first stream, opened by the node, is ACP, one message a line; every stream the endpoint opens after it is one connection of the agent to the node's `/mcp` |
+| `/agents/{id}/acp` | ACP over HTTP or WebSocket, for other clients |
+| `WS /v1/listen`, `POST /v1/audio/transcriptions` | §5 |
+
+It is advertised over mDNS as `_vr-lobby._tcp.local.`.

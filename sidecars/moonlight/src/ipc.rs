@@ -1,4 +1,5 @@
-//! Local Unix domain socket IPC wire format matching `frame/crates/proto/src/ipc.rs`.
+//! Local IPC wire format matching `frame/crates/proto/src/ipc.rs`: over a Unix domain socket, or a
+//! named pipe on Windows.
 //!
 //! Frame format: `len: u32 BE` (`1 + payload.len()`) | `tag: u8` | `payload`.
 
@@ -17,6 +18,13 @@ const TAG_SIDECAR_STREAM_STOPPED: u8 = 0x03;
 const TAG_DAEMON_SIDECAR_REQ_KF: u8 = 0x81;
 const TAG_DAEMON_SIDECAR_SHUTDOWN: u8 = 0x82;
 
+/// `vr-lobby-bridge` names the pipe it made; this is only the fallback.
+#[cfg(windows)]
+pub fn default_moonlight_sock_path() -> PathBuf {
+    PathBuf::from(r"\\.\pipe\vr-lobby-moonlight")
+}
+
+#[cfg(not(windows))]
 pub fn default_moonlight_sock_path() -> PathBuf {
     if let Ok(dir) = std::env::var("XDG_RUNTIME_DIR")
         && !dir.is_empty()
@@ -32,9 +40,34 @@ fn current_uid() -> u32 {
     unsafe { libc::getuid() }
 }
 
-#[cfg(not(unix))]
+#[cfg(all(not(unix), not(windows)))]
 fn current_uid() -> u32 {
     0
+}
+
+/// Connects to the program that listens: a Unix socket, or a named pipe on Windows.
+#[cfg(unix)]
+pub async fn connect(path: &std::path::Path) -> std::io::Result<tokio::net::UnixStream> {
+    tokio::net::UnixStream::connect(path).await
+}
+
+#[cfg(windows)]
+pub async fn connect(
+    path: &std::path::Path,
+) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    use tokio::net::windows::named_pipe::ClientOptions;
+    /// The pipe exists but its one instance is taken.
+    const ERROR_PIPE_BUSY: i32 = 231;
+    let mut tries = 0;
+    loop {
+        match ClientOptions::new().open(path) {
+            Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY) && tries < 50 => {
+                tries += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            outcome => return outcome,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

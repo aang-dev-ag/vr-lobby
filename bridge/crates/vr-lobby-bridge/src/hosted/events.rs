@@ -1,0 +1,209 @@
+//! What a host says: its status, its answers, and what was said before.
+
+use super::*;
+
+impl Hosted {
+    pub(super) fn on_event(&self, key: &str, generation: u64, event: HostEvent) {
+        let mut state = self.lock();
+        let Some(slot) = state.slot_mut(key) else {
+            return;
+        };
+        match event {
+            HostEvent::Status(agent) => {
+                let failing = slot.launching.is_some() && agent.status == AgentStatus::Error;
+                if slot.generation != generation
+                    || slot.between
+                    || slot.desktop.is_some()
+                    || failing
+                {
+                    return;
+                }
+                self.tell_status(&mut state, key, agent);
+            }
+            HostEvent::Reply(reply) => self.on_reply(&mut state, key, reply),
+            HostEvent::Past(past) => self.on_past(&mut state, key, past),
+        }
+    }
+
+    pub(super) fn tell_status(&self, state: &mut State, key: &str, agent: HostedAgent) {
+        // It may have introduced itself.
+        let name = clip(&agent.name, MAX_AGENT_NAME_CHARS);
+        if !name.is_empty() {
+            state.name = name;
+        }
+        let front = key == state.front;
+        let status = agent.status;
+        if front {
+            self.hub.page.notify(&BridgeMessage::Agent { agent });
+        }
+        self.list_self(state);
+        let Some(slot) = state.slot_mut(key) else {
+            return;
+        };
+        let was = slot.seen.replace(status);
+        if was != Some(status) {
+            // One that the player is not looking at does not come to the front by itself: a
+            // word, and its mark in the list.
+            if !front && let Some(slot) = state.slot(key) {
+                if status == AgentStatus::WaitingPermission {
+                    let title = Self::title_of(state, slot);
+                    self.note(
+                        state,
+                        format!("{title} asks for permission. Switch to it to answer."),
+                    );
+                } else if status == AgentStatus::Error && was.is_some() {
+                    let title = Self::title_of(state, slot);
+                    self.note(state, format!("{title} has stopped with an error."));
+                }
+            }
+            self.send_sessions(state);
+        }
+        if state.slot(key).is_some_and(|s| !s.waiting.is_empty()) {
+            self.drain(state, key);
+        }
+    }
+
+    pub(super) fn on_reply(&self, state: &mut State, key: &str, reply: Reply) {
+        let front = key == state.front;
+        if front {
+            self.hub.page.notify(&BridgeMessage::Reply {
+                turn: reply.turn,
+                text: reply.text.clone(),
+                done: reply.done,
+                thought: reply.thought,
+                stop: reply.stop.clone(),
+            });
+        }
+        let Some(slot) = state.slot_mut(key) else {
+            return;
+        };
+        slot.active_at = Instant::now();
+        if !reply.done {
+            return;
+        }
+        slot.last_reply = Some(reply.clone());
+        let spoke = slot.spoke;
+        self.record_panel(state, key);
+        // A new conversation is among the agent's sessions, and has its title, once it has an
+        // answer in it.
+        let me = self.me.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if let Some(hosted) = me.upgrade() {
+                hosted.tell_sessions().await;
+            }
+        });
+        let text = utf16_prefix(reply.text.trim(), MAX_REQUEST_CHARS);
+        if text.is_empty() {
+            return;
+        }
+        let agent = self.reference(state);
+        self.hub.add_line(
+            ChatFrom::Agent,
+            NewLine {
+                text: text.to_owned(),
+                agent: Some(agent.clone()),
+                convo: Some(key.to_owned()),
+                ..NewLine::default()
+            },
+        );
+        // Nobody wants to hear the rest of what they stopped, and an error is on the panel.
+        let stopped = matches!(reply.stop.as_deref(), Some("cancelled" | "error"));
+        if spoke || state.closed || !self.connected() || stopped {
+            return;
+        }
+        self.hub.page.notify(&BridgeMessage::ConvoReply {
+            convo: key.to_owned(),
+            agent,
+            text: clip(text, MAX_SAY_CHARS),
+        });
+    }
+
+    pub(super) fn on_past(&self, state: &mut State, key: &str, past: Vec<PastLine>) {
+        let agent = self.reference(state);
+        let Some(slot) = state.slot_mut(key) else {
+            return;
+        };
+        // Once: a process that is started again opens the same session, and tells the same.
+        if slot.past_told {
+            return;
+        }
+        slot.past_told = true;
+        let words = |line: &PastLine| {
+            let text = match line.from {
+                ChatFrom::Player => own_words(&line.text),
+                ChatFrom::Agent => &line.text,
+            };
+            utf16_prefix(text.trim(), MAX_REQUEST_CHARS).to_owned()
+        };
+        let mut from = 0;
+        if slot.returning {
+            // Back from the desktop app: the conversation's lines have all that was said before
+            // it went. What is new follows the player's last request here and its answer; where
+            // nothing was asked here, the lines told before.
+            slot.returning = false;
+            let asked = slot.last_asked.as_ref().and_then(|last| {
+                past.iter()
+                    .rposition(|l| l.from == ChatFrom::Player && &words(l) == last)
+            });
+            from = match asked {
+                Some(asked) => {
+                    let mut from = asked + 1;
+                    while past.get(from).is_some_and(|l| l.from == ChatFrom::Agent) {
+                        from += 1;
+                    }
+                    from
+                }
+                None => slot.past_count.min(past.len()),
+            };
+        }
+        slot.past_count = past.len();
+        slot.last_asked = None;
+        for line in past.iter().skip(from) {
+            let text = words(line);
+            if text.is_empty() {
+                continue;
+            }
+            let (taken_by, by) = match line.from {
+                ChatFrom::Player => (Some(agent.clone()), None),
+                ChatFrom::Agent => (None, Some(agent.clone())),
+            };
+            self.hub.add_line(
+                line.from,
+                NewLine {
+                    text,
+                    agent: by,
+                    taken_by,
+                    past: true,
+                    convo: Some(key.to_owned()),
+                    ..NewLine::default()
+                },
+            );
+        }
+    }
+
+    /// Writes down which panel belongs to the conversation, so that it has it again.
+    pub(super) fn record_panel(&self, state: &mut State, key: &str) {
+        let Some(slot) = state.slot(key) else { return };
+        // A conversation with a folder of its own is found by the folder.
+        if slot.dir != self.setup.workspace {
+            return;
+        }
+        let Some(id) = slot.id() else { return };
+        let name = slot.panel_name.clone();
+        if state.panel_names.get(&id) == Some(&name) {
+            return;
+        }
+        state.panel_names.insert(id, name);
+        while state.panel_names.len() > MAX_PANEL_NAMES {
+            state.panel_names.shift_remove_index(0);
+        }
+        let written = create_private_dir(&self.setup.panels_dir).and_then(|()| {
+            let text = serde_json::to_vec(&state.panel_names)?;
+            write_atomic(&self.setup.panels_dir.join(PANEL_INDEX), &text)
+        });
+        if let Err(error) = written {
+            tracing::warn!(%error, "the list of panels could not be written");
+        }
+    }
+}

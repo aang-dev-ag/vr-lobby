@@ -1,14 +1,14 @@
 //! Standalone GPL-3.0-or-later Moonlight/Sunshine receiver sidecar for `vr-lobby`.
 //!
 //! Connects to a Sunshine/Apollo host over Moonlight protocol, requests H.264 Annex-B
-//! video, and streams it over a local Unix socket to `vr-lobby-daemon` for zero-transcode
-//! dual-screen viewing and WebRTC forwarding.
+//! video, and streams it over a local Unix socket (a named pipe on Windows) to `vr-lobby-daemon`
+//! or `vr-lobby-bridge`, for viewing and WebRTC forwarding without transcoding.
 
 mod h264;
 mod identity;
 mod ipc;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -28,7 +28,6 @@ use moonlight_common::types::http::pair::PairPin;
 use moonlight_common::types::http::{DEFAULT_HTTP_PORT, DEFAULT_UNIQUE_ID};
 use moonlight_common::types::video::{ColorRange, ColorSpace, VideoCapabilities, VideoFormats};
 use tokio::io::AsyncWriteExt;
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
@@ -177,16 +176,16 @@ fn select_app<'a>(apps: &'a [App], query: &str, is_default: bool) -> Result<&'a 
 }
 
 async fn connect_daemon_ipc(
-    sock_path: &PathBuf,
+    sock_path: &Path,
 ) -> Result<(
     mpsc::Sender<Vec<u8>>,
     mpsc::Receiver<DaemonToSidecar>,
     tokio::task::JoinHandle<()>,
     tokio::task::JoinHandle<()>,
 )> {
-    let stream = UnixStream::connect(sock_path).await.with_context(|| {
+    let stream = ipc::connect(sock_path).await.with_context(|| {
         format!(
-            "connecting to vr-lobby-daemon moonlight socket at {} (is vr-lobby-daemon running?)",
+            "connecting to the moonlight socket at {} (is what listens there running?)",
             sock_path.display()
         )
     })?;

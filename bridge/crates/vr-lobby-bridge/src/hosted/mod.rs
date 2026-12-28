@@ -1,0 +1,637 @@
+//! The agent the bridge hosts itself: one provider at a time, with a process and a panel for each
+//! conversation that is open. The player talks to one of them, the one in front; the others go on
+//! working, and only their state is shown.
+//!
+//! One lock guards it all. It may be held around calls into a [`Host`], the [`Hub`] and a panel,
+//! none of which calls back into this module while doing what is asked: what a host has to say
+//! arrives through a channel, and is taken up by one task.
+
+mod choose;
+mod events;
+mod handoff;
+mod player;
+mod provider;
+mod slots;
+mod view;
+
+pub use provider::{HostedSetup, setup, test_provider};
+use provider::{
+    connector, first_prompt, mcp_servers, mode_rules, own_words, projects_of, provider_key,
+    transport_of,
+};
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::Duration;
+
+use futures_util::future::{BoxFuture, join_all};
+use indexmap::{IndexMap, IndexSet};
+use sha2::{Digest, Sha256};
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+use vr_lobby_agent_ui::utf16_prefix;
+use vr_lobby_bridge_proto::v2_page::{
+    AgentInfo, AgentRef, AgentStatus, BridgeMessage, ChatFrom, ConvoState, HostError, HostedAgent,
+    OpenConvo, PageMessage, PageRequest, ProviderInfo, ProviderTransport, RequestSource,
+    SessionRow,
+};
+use vr_lobby_bridge_proto::{
+    HOSTED_AGENT_ID, MAX_AGENT_NAME_CHARS, MAX_REQUEST_CHARS, MAX_SAY_CHARS, MCP_PATH,
+};
+
+use crate::acp::argv::split_command_line;
+use crate::acp::catalog::{Isolation, resolve_agent};
+use crate::acp::desktop::{ClaudeDesktop, Desktop};
+use crate::acp::host::{
+    AutoApproveAsked, Connect, Counters, Host, HostConfig, HostEvent, McpServers, PastLine,
+    PromptRefusal, Reply, SessionInfo, Timeouts,
+};
+use crate::acp::isolation::{inherited, opencode_env, plain_env};
+use crate::acp::modes::ModeRules;
+use crate::acp::permissions::OwnTools;
+use crate::acp::session_store::{SessionMemory, SessionStore};
+use crate::acp::transport::{Launch, TransportError, start};
+use crate::config::{Config, ProviderSection};
+use crate::config_store::{create_private_dir, write_atomic};
+use crate::host_commands::{self, HostCommand};
+use crate::hub::{HostedControl, Hub, Line, NewLine, now_ms};
+use crate::mcp::stdio_proxy;
+use crate::paths::Paths;
+use crate::secrets::SecretRef;
+use crate::security;
+use crate::text::clip;
+use crate::ui::{AgentControl, Panel, Panels};
+
+/// So many conversations have an agent process of their own at once. One more takes the place of
+/// one that is idle.
+pub const MAX_OPEN: usize = 4;
+/// So many requests of the player wait for a busy agent; one more is not delivered.
+const MAX_WAITING: usize = 20;
+/// Two failed restarts within this long, and a request no longer starts the agent by itself.
+const RESTART_WINDOW: Duration = Duration::from_secs(60);
+/// Below the workspace: a folder for each conversation started as a new one.
+pub const CONVERSATIONS_DIR: &str = "conversations";
+/// So many of those folders, the newest, are looked into for conversations to go back to.
+const MAX_FOLDERS: usize = 12;
+/// In the workspace: the ids of the conversations the player has put away.
+pub const ARCHIVE_FILE: &str = ".archived.json";
+const MAX_ARCHIVED: usize = 500;
+const MAX_SESSIONS_LISTED: usize = 9;
+const MAX_SESSIONS_ASKED: usize = 60;
+/// So many conversations are remembered with the name of their panel.
+const MAX_PANEL_NAMES: usize = 500;
+const PANEL_INDEX: &str = "index.json";
+const DESKTOP_POLL: Duration = Duration::from_secs(3);
+
+/// The bridge's own tools that the hosted agent uses without the player being asked: they change
+/// the room and the panel, which is what the agent is there for, and the page checks every
+/// argument. Not among them is `world_upload_asset`, which with a `path` reads a file of the
+/// player's and can show it to their friend. A new tool is asked about until it is listed here.
+pub const UNASKED_ROOM_TOOLS: &[&str] = &[
+    "world_spawn",
+    "world_update",
+    "world_remove",
+    "world_clear",
+    "world_get",
+    "world_set_physics",
+    "world_events",
+    "world_assets",
+    "world_play_sound",
+    "lobby_next_request",
+    "lobby_say",
+    "lobby_screenshot",
+    "rules_load",
+    "rules_unload",
+    "rules_list",
+    "ui_get_guide",
+    "ui_list_recipes",
+    "ui_get_recipe",
+    "ui_get_panel",
+    "ui_put_widget",
+    "ui_delete_widget",
+    "ui_put_layout",
+    "ui_screenshot",
+];
+
+/// The session a conversation's next process opens, and whether the next start of the bridge is to
+/// go on with it.
+struct Memory {
+    wanted: Mutex<Option<String>>,
+    remember: AtomicBool,
+    store: SessionStore,
+}
+
+impl Memory {
+    fn wanted(&self) -> MutexGuard<'_, Option<String>> {
+        self.wanted.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+impl SessionMemory for Memory {
+    fn load(&self) -> Option<String> {
+        self.wanted().clone()
+    }
+
+    fn save(&self, session_id: Option<&str>) {
+        *self.wanted() = session_id.map(str::to_owned);
+        if self.remember.load(Ordering::Relaxed) {
+            self.store.save(session_id);
+        }
+    }
+}
+
+struct Waiting {
+    text: String,
+    context: Option<String>,
+    line: Line,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AtDesktop {
+    Opening,
+    Open,
+}
+
+type Launched = watch::Receiver<Option<bool>>;
+
+/// One conversation that is open.
+struct Slot {
+    key: String,
+    /// The agent's working directory: the workspace, or a folder of the conversation's own.
+    dir: PathBuf,
+    /// The folder was made for it just now.
+    made: bool,
+    /// The session it was opened with; `None` for a new one.
+    opened: Option<String>,
+    provider: usize,
+    memory: Arc<Memory>,
+    host: Option<Host>,
+    /// Which of its processes: what an earlier one still says about its status does not count.
+    generation: u64,
+    /// Tells this process's own MCP sessions from those of others.
+    nonce: Option<String>,
+    panel: Arc<Panel>,
+    panel_name: String,
+    /// Something was asked in it since it was opened.
+    prompted: bool,
+    /// What was said in it before it was opened is in the conversation's lines.
+    past_told: bool,
+    /// It comes back from the desktop app: only what was said there is new.
+    returning: bool,
+    /// The agent used `lobby_say` in this turn.
+    spoke: bool,
+    last_asked: Option<String>,
+    /// How many earlier lines the agent told of when it was last opened.
+    past_count: usize,
+    used_at: Instant,
+    /// When a turn last ran in it.
+    active_at: Instant,
+    last_reply: Option<Reply>,
+    waiting: VecDeque<Waiting>,
+    /// Between one process and the next: to the page the agent is starting.
+    between: bool,
+    launching: Option<Launched>,
+    only_when_told: bool,
+    restart_failed_at: Option<Instant>,
+    /// Its status when it was last looked at.
+    seen: Option<AgentStatus>,
+    /// Its process was given up while it sat in the background; it comes back when it is chosen.
+    parked: bool,
+    desktop: Option<AtDesktop>,
+    /// The desktop app was seen to have a process for it since it was handed over.
+    held: bool,
+}
+
+impl Slot {
+    /// The agent's id of this conversation, as far as it is known.
+    fn id(&self) -> Option<String> {
+        self.host
+            .as_ref()
+            .and_then(Host::session_id)
+            .or_else(|| self.memory.wanted().clone())
+            .or_else(|| self.opened.clone())
+    }
+
+    fn is_new(&self) -> bool {
+        self.opened.is_none()
+    }
+
+    /// Not yet anything to come back to.
+    fn untouched(&self) -> bool {
+        self.is_new() && !self.prompted && self.waiting.is_empty()
+    }
+}
+
+struct State {
+    active: usize,
+    switches: u64,
+    /// What the hosted agent is listed as.
+    name: String,
+    slots: Vec<Slot>,
+    front: String,
+    slot_serial: u64,
+    /// The model and effort last chosen, per provider, for as long as the bridge runs.
+    overrides: HashMap<String, (Option<String>, Option<String>)>,
+    /// The agent's own list of conversations, as it last gave it; `None` when it could not.
+    known: Option<Vec<SessionInfo>>,
+    /// The rows the page was last told of: only one of them can be opened.
+    listed: Vec<SessionRow>,
+    /// Those the player last heard listed: the numbers they say count in this.
+    spoken: Vec<SessionRow>,
+    /// The page was last told that there are conversations to choose from.
+    offered: bool,
+    archived: IndexSet<String>,
+    /// Where each conversation the agent listed lives.
+    where_of: HashMap<String, PathBuf>,
+    in_folder: HashMap<PathBuf, Vec<SessionInfo>>,
+    /// Session id to the name of its panel's folder.
+    panel_names: IndexMap<String, String>,
+    /// Conversations the desktop app was found to know.
+    on_desktop: HashSet<String>,
+    /// Why the workspace cannot be used.
+    failure: Option<HostError>,
+    closed: bool,
+}
+
+impl State {
+    fn slot(&self, key: &str) -> Option<&Slot> {
+        self.slots.iter().find(|s| s.key == key)
+    }
+
+    fn slot_mut(&mut self, key: &str) -> Option<&mut Slot> {
+        self.slots.iter_mut().find(|s| s.key == key)
+    }
+
+    fn front_slot(&self) -> Option<&Slot> {
+        self.slot(&self.front)
+    }
+}
+
+type Event = (String, u64, HostEvent);
+
+pub struct Hosted {
+    hub: Arc<Hub>,
+    setup: Arc<HostedSetup>,
+    me: Weak<Hosted>,
+    state: Mutex<State>,
+    events: mpsc::UnboundedSender<Event>,
+    /// One listing of the agent's conversations at a time.
+    listing: tokio::sync::Mutex<()>,
+    counters: Arc<Counters>,
+    stop: CancellationToken,
+}
+
+/// What a press on a panel reaches; weak, as the panels belong to the hub the agent holds.
+struct FromPanel(Weak<Hosted>);
+
+impl AgentControl for FromPanel {
+    fn prompt(&self, convo: &str, text: &str) -> Result<(), String> {
+        let hosted = self.0.upgrade().ok_or("the agent is not running")?;
+        let mut state = hosted.lock();
+        hosted
+            .prompt_slot(&mut state, convo, text, None)
+            .map_err(|(_, why)| why)?;
+        // Only what was sent: a button pressed again and again while the agent works would fill
+        // the conversation.
+        let agent = hosted.reference(&state);
+        hosted.hub.add_line(
+            ChatFrom::Player,
+            NewLine {
+                text: text.to_owned(),
+                panel: true,
+                agent: Some(agent.clone()),
+                taken_by: Some(agent),
+                convo: Some(convo.to_owned()),
+                ..NewLine::default()
+            },
+        );
+        Ok(())
+    }
+
+    fn cancel(&self, convo: &str) {
+        if let Some(hosted) = self.0.upgrade()
+            && let Some(host) = hosted.lock().slot(convo).and_then(|s| s.host.clone())
+        {
+            host.cancel();
+        }
+    }
+}
+
+fn bare(
+    name: &str,
+    status: AgentStatus,
+    provider_id: &str,
+    error: Option<HostError>,
+) -> HostedAgent {
+    HostedAgent {
+        name: name.to_owned(),
+        status,
+        provider_id: Some(provider_id.to_owned()),
+        activity: None,
+        error,
+        permission: None,
+        mode: None,
+        model: None,
+        effort: None,
+        auto_approve: false,
+        confirm: None,
+    }
+}
+
+fn busy(status: AgentStatus) -> bool {
+    matches!(
+        status,
+        AgentStatus::Working | AgentStatus::WaitingPermission | AgentStatus::Starting
+    )
+}
+
+/// An id as the page's entities have it (`web/src/world/types.ts`).
+fn is_entity_id(id: &str) -> bool {
+    let mut chars = id.chars();
+    id.len() <= 48
+        && chars
+            .next()
+            .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+fn stamp() -> String {
+    let now = time::OffsetDateTime::now_utc();
+    format!(
+        "{:04}{:02}{:02}{:02}{:02}{:02}",
+        now.year(),
+        u8::from(now.month()),
+        now.day(),
+        now.hour(),
+        now.minute(),
+        now.second()
+    )
+}
+
+fn suffix() -> String {
+    let mut bytes = [0u8; 3];
+    if getrandom::fill(&mut bytes).is_err() {
+        bytes = (now_ms() as u32).to_le_bytes()[..3]
+            .try_into()
+            .unwrap_or_default();
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(file: &Path) -> Option<T> {
+    let info = std::fs::symlink_metadata(file).ok()?;
+    if !info.is_file() || info.len() > 1024 * 1024 {
+        return None;
+    }
+    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+
+impl Hosted {
+    /// Sets the hosted agent up and starts it. The caller keeps it: the hub holds it weakly.
+    pub fn start(hub: Arc<Hub>, setup: HostedSetup) -> Arc<Self> {
+        let setup = Arc::new(setup);
+        let active = setup
+            .default_provider
+            .as_ref()
+            .and_then(|id| setup.providers.iter().position(|p| &p.id == id))
+            .unwrap_or(0);
+        let archived: Vec<String> =
+            read_json(&setup.workspace.join(ARCHIVE_FILE)).unwrap_or_default();
+        let skip = archived.len().saturating_sub(MAX_ARCHIVED);
+        let panel_names: IndexMap<String, String> =
+            read_json(&setup.panels_dir.join(PANEL_INDEX)).unwrap_or_default();
+        let state = State {
+            active,
+            switches: 0,
+            name: setup.providers[active].display_name(),
+            slots: Vec::new(),
+            front: String::new(),
+            slot_serial: 0,
+            overrides: HashMap::new(),
+            known: None,
+            listed: Vec::new(),
+            spoken: Vec::new(),
+            offered: false,
+            archived: archived
+                .into_iter()
+                .skip(skip)
+                .filter(|id| !id.is_empty() && id.len() <= 512)
+                .collect(),
+            where_of: HashMap::new(),
+            in_folder: HashMap::new(),
+            panel_names,
+            on_desktop: HashSet::new(),
+            failure: None,
+            closed: false,
+        };
+        let (events, mut arriving) = mpsc::unbounded_channel::<Event>();
+        let stop = CancellationToken::new();
+        let hosted = Arc::new_cyclic(|me| Self {
+            hub,
+            setup,
+            me: me.clone(),
+            state: Mutex::new(state),
+            events,
+            listing: tokio::sync::Mutex::new(()),
+            counters: Arc::new(Counters::default()),
+            stop,
+        });
+        let control: Weak<dyn HostedControl> = hosted.me.clone();
+        hosted.hub.set_control(Some(control));
+        hosted
+            .hub
+            .panels
+            .set_agent(Some(Arc::new(FromPanel(hosted.me.clone()))));
+        hosted.hub.switch_bucket(&hosted.setup.providers[active].id);
+        let weak = hosted.me.clone();
+        tokio::spawn(async move {
+            while let Some((key, generation, event)) = arriving.recv().await {
+                let Some(hosted) = weak.upgrade() else {
+                    break;
+                };
+                hosted.on_event(&key, generation, event);
+            }
+        });
+        hosted.clone().watch();
+        {
+            let mut state = hosted.lock();
+            hosted.open_first(&mut state);
+        }
+        hosted
+    }
+
+    /// Parks what has sat idle, and looks at what the desktop app has open.
+    fn watch(self: Arc<Self>) {
+        let weak = self.me.clone();
+        let stop = self.stop.clone();
+        if let Some(after) = self.setup.idle_after {
+            let every = (after / 4).clamp(Duration::from_millis(20), Duration::from_secs(60));
+            let (weak, stop) = (weak.clone(), stop.clone());
+            tokio::spawn(async move {
+                loop {
+                    tokio::select! {
+                        () = stop.cancelled() => return,
+                        () = tokio::time::sleep(every) => {}
+                    }
+                    let Some(hosted) = weak.upgrade() else {
+                        return;
+                    };
+                    hosted.park_idle(after);
+                }
+            });
+        }
+        if self.setup.desktop.is_some() {
+            tokio::spawn(async move {
+                loop {
+                    tokio::select! {
+                        () = stop.cancelled() => return,
+                        () = tokio::time::sleep(DESKTOP_POLL) => {}
+                    }
+                    let Some(hosted) = weak.upgrade() else {
+                        return;
+                    };
+                    hosted.watch_desktop();
+                }
+            });
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn provider<'a>(&'a self, slot: &Slot) -> &'a ProviderSection {
+        &self.setup.providers[slot.provider]
+    }
+
+    fn reference(&self, state: &State) -> AgentRef {
+        AgentRef {
+            id: HOSTED_AGENT_ID.into(),
+            name: state.name.clone(),
+        }
+    }
+
+    fn connected(&self) -> bool {
+        self.hub.page.connected()
+    }
+
+    /// Stops every turn and process of the agent. Resolves once the processes are gone.
+    pub async fn close(&self) {
+        let closing: Vec<JoinHandle<()>> = {
+            let mut state = self.lock();
+            state.closed = true;
+            let keys: Vec<String> = state.slots.iter().map(|s| s.key.clone()).collect();
+            keys.iter()
+                .filter_map(|key| {
+                    // Kept, also when nothing was said: the next start makes its own.
+                    self.close_slot(&mut state, key)
+                })
+                .collect()
+        };
+        self.stop.cancel();
+        join_all(closing).await;
+    }
+
+    /// [`close`](Self::close), and takes the agent off the hub, for a node that keeps running:
+    /// another may be started on the same hub afterwards.
+    pub async fn retire(&self) {
+        self.close().await;
+        self.hub.set_control(None);
+        self.hub.panels.set_agent(None);
+        Panels::bring(&self.hub, None);
+        self.hub.set_hosted(None);
+        self.hub.page.notify(&BridgeMessage::Providers {
+            active: None,
+            providers: Vec::new(),
+        });
+    }
+
+    /// How many conversations work now, and whether one waits for the player.
+    pub fn activity(&self) -> (usize, bool) {
+        let state = self.lock();
+        let statuses = state.slots.iter().map(|s| self.status_of(&state, s));
+        statuses.fold((0, false), |(working, waiting), status| match status {
+            AgentStatus::Working => (working + 1, waiting),
+            AgentStatus::WaitingPermission => (working, true),
+            _ => (working, waiting),
+        })
+    }
+
+    /// Tells a page that was connected before this agent was started about it.
+    pub fn greet_connected(&self) {
+        if self.connected() {
+            HostedControl::greet(self);
+        }
+    }
+}
+
+impl HostedControl for Hosted {
+    fn ask(&self, request: PageRequest) {
+        let mut state = self.lock();
+        self.request(&mut state, request);
+    }
+
+    fn frame(&self, message: PageMessage) {
+        let mut state = self.lock();
+        self.receive(&mut state, message);
+    }
+
+    fn greet(&self) {
+        let mut state = self.lock();
+        for slot in &state.slots {
+            if let Some(host) = &slot.host {
+                host.page_connected(true);
+            }
+        }
+        self.notify_providers(&state);
+        self.notify_front_agent(&state);
+        let panel = state.front_slot().map(|s| s.panel.clone());
+        Panels::bring(&self.hub, panel);
+        if state.offered {
+            self.send_sessions(&mut state);
+        }
+        drop(state);
+        self.browse();
+    }
+
+    fn page_gone(&self) {
+        let connected = self.connected();
+        for slot in &self.lock().slots {
+            if let Some(host) = &slot.host {
+                host.page_connected(connected);
+            }
+        }
+    }
+
+    fn spoke(&self, convo: &str) {
+        if let Some(slot) = self.lock().slot_mut(convo) {
+            slot.spoke = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_bridge_put_around_the_players_words_comes_off() {
+        let projects = [PathBuf::from("/a/project")];
+        for dirs in [&projects[..], &[]] {
+            let sent = format!(
+                "{}\n\nturn the lamp on\n\n(From the lobby: The player was pointing at the entity \"lamp\".)",
+                first_prompt(dirs)
+            );
+            assert_eq!(own_words(&sent), "turn the lamp on");
+        }
+        assert_eq!(own_words("just (this)"), "just (this)");
+        assert_eq!(
+            own_words("a\n\n(From the lobby: x)\nand more"),
+            "a\n\n(From the lobby: x)\nand more"
+        );
+    }
+}

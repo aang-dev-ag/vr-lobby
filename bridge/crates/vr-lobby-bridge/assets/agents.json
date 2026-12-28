@@ -1,0 +1,68 @@
+{
+  "agents": [
+    {
+      "name": "opencode",
+      "label": "OpenCode",
+      "launchCommand": "npx -y opencode-ai acp",
+      "installHint": "Needs Node.js with npx. Sign in once in a terminal: npx -y opencode-ai auth login. Without that it uses free models of its maker.",
+      "askMode": "build",
+      "askEnv": {
+        "OPENCODE_PERMISSION": "{\"*\":\"ask\",\"todowrite\":\"allow\"}",
+        "OPENCODE_CONFIG_CONTENT": "{\"agent\":{\"build\":{\"permission\":{\"*\":\"ask\",\"todowrite\":\"allow\"}}}}"
+      },
+      "isolate": "opencode",
+      "verified": "2026-12-27"
+    },
+    {
+      "name": "claude",
+      "label": "Claude Code",
+      "launchCommand": "npx -y @agentclientprotocol/claude-agent-acp",
+      "installHint": "Needs Node.js 22 or newer with npx, and Claude Code signed in: run \"claude\" once in a terminal and log in.",
+      "askMode": "default",
+      "verified": "2026-12-27"
+    },
+    {
+      "name": "codex",
+      "label": "Codex",
+      "launchCommand": "npx -y @agentclientprotocol/codex-acp",
+      "installHint": "Needs Node.js with npx, and Codex signed in: run \"codex login\" once in a terminal.",
+      "askMode": "read-only",
+      "autoModes": ["agent", "agent-full-access"],
+      "verified": "2026-12-27"
+    },
+    {
+      "name": "pi",
+      "label": "Pi",
+      "launchCommand": "npx -y pi-acp",
+      "installHint": "Needs Node.js with npx and the pi coding agent (npm install -g @earendil-works/pi-coding-agent), signed in by running: pi",
+      "verified": "2026-12-27"
+    },
+    {
+      "name": "cursor",
+      "label": "Cursor",
+      "launchCommand": "cursor-agent acp",
+      "installHint": "Install the Cursor CLI (cursor-agent) and sign in with: cursor-agent login"
+    },
+    {
+      "name": "copilot",
+      "label": "GitHub Copilot",
+      "launchCommand": "copilot --acp --stdio",
+      "installHint": "Install the GitHub Copilot CLI (npm install -g @github/copilot) and sign in by running: copilot"
+    },
+    {
+      "name": "qwen",
+      "label": "Qwen Code",
+      "launchCommand": "qwen --acp",
+      "installHint": "Install Qwen Code (npm install -g @qwen-code/qwen-code) and sign in by running: qwen",
+      "askMode": "default"
+    },
+    {
+      "name": "antigravity",
+      "label": "Antigravity",
+      "launchCommand": "antigravity acp",
+      "installHint": "Install the Antigravity ACP server binary and sign in once before starting.",
+      "askMode": "default",
+      "autoModes": ["auto", "accept-edits"]
+    }
+  ]
+}
