@@ -26,7 +26,7 @@ function setup(stored?: string) {
     }),
     store: { entities: () => entities.values() as Iterable<WorldEntity>, remove: (id) => entities.delete(id) },
     assets: {
-      put: async (bytes, mime) => void puts.push({ mime, bytes: [...bytes] }),
+      put: async (bytes, mime) => void puts.push({ ...(mime !== undefined ? { mime } : {}), bytes: [...bytes] }),
       read: async (hash) => room.get(hash)?.bytes ?? null,
       meta: (hash) => room.get(hash) ?? null,
     },

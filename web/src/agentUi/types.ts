@@ -669,7 +669,7 @@ function pad2(n: number): string {
 }
 
 /** A state value as the panel shows it, by §3 `format`. The bridge has the same function; the vectors compare them. */
-export function formatValue(value: unknown, format: Format | string = 'text'): string {
+export function formatValue(value: unknown, format: Format | (string & {}) = 'text'): string {
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return NO_VALUE;
     // `+ 0` turns a negative zero into zero.

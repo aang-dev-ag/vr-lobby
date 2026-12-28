@@ -10,11 +10,11 @@ it says otherwise, a point was read from the code.
   | Defined in | Repeated in | Compared by |
   |---|---|---|
   | Asset limits, `web/src/world/types.ts` | `tools/lobby-bridge/src/assets.js`, some in `tools.js` | `assets/assetOps.test.ts` |
-  | Limits of entities and physics, `types.ts` | `tools/lobby-bridge/src/tools.js` | Nothing |
+  | Limits of entities and physics, `types.ts` | `tools/lobby-bridge/src/tools.js` | `bridgeParity.test.ts` |
   | All of `types.ts` that is on the wire | `protocol/schema.json` | `messages.test.ts` |
   | Limits of rule sets, `web/src/world/rules/types.ts` | `tools/lobby-bridge/src/rulesTools.js`, in the schema and in prose | Only that its four examples load, by `examples.test.ts` |
-  | Page protocol, `tools/lobby-bridge/src/protocol.js` | `web/src/world/agentLink.ts`; agents and chat messages in `web/src/world/agentChat.ts` | Nothing |
-  | Frames of the hosted agent, `protocol/agent-ui.md` §7 | `protocol.js` and the types it names in the bridge; `agentLink.ts` in `web/` | Nothing |
+  | Page protocol, `tools/lobby-bridge/src/protocol.js` | `web/src/world/agentLink.ts`; agents and chat messages in `web/src/world/agentChat.ts` | `bridgeParity.test.ts` |
+  | Frames of the hosted agent, `protocol/agent-ui.md` §7 | `protocol.js` and the types it names in the bridge; `agentLink.ts` in `web/` | `bridgeParity.test.ts` |
   | Panel format, its limits and `formatValue`, `tools/lobby-bridge/src/ui/schema.js` | `web/src/agentUi/types.ts` | `protocol/agent-ui-vectors.json`, loaded by the tests of both |
 - **Before changing `worldStore.ts`**, know that `random changes on both sides` in `worldStore.test.ts` (seeded) is what
   guards that both sides end up equal. Run `pnpm exec vitest run src/world` in `web/`. A changed rule has to change

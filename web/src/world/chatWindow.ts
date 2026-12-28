@@ -771,11 +771,13 @@ export class FriendChatWindows implements ScenePanel {
       return;
     }
     const before = this.views.get(message.key);
+    const size = message.size ?? before?.size;
+    const up = message.up ?? before?.up;
     const view: ChatWindowView = {
       key: message.key, title: message.title ?? '', mark: '', selected: false, chat: before?.chat ?? [], owner,
       lines: message.lines ? mergeLines(before?.lines ?? [], message.lines, message.older === true) : before?.lines ?? [],
-      ...(message.size ?? before?.size ? { size: message.size ?? before?.size } : {}),
-      ...(message.up ?? before?.up) !== undefined ? { up: message.up ?? before?.up } : {},
+      ...(size !== undefined ? { size } : {}),
+      ...(up !== undefined ? { up } : {}),
     };
     this.views.set(message.key, view);
     let w = this.windows[at];

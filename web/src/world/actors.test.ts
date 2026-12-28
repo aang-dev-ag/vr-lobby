@@ -409,7 +409,7 @@ describe('catching', () => {
     }
     expect(fly(r, 'ball', ...lob())).toBe(false);
     // One hand free again: straight up, and it leaves its own throw alone on the way.
-    r.a.release('p', 'right');
+    await r.a.release('p', 'right');
     r.a.setCatch('p', { entities: ['a2'], hand: 'right' });
     run([r.a], 1);
     r.a.throwAt('p', [0, 3, -0.3], 'left');

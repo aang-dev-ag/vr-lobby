@@ -368,8 +368,13 @@ export function matchEvent(when: When, e: RuleEvent): RuleEvent | null {
   if (when.event !== e.event.name) return null;
   if (fits(when, e)) return e;
   if (when.event !== 'contact') return null;
-  const { id, other } = e.event;
-  const turned: RuleEvent = { event: { ...e.event, id: other, other: id }, tags: e.otherTags, otherTags: e.tags };
+  const { id, other, ...rest } = e.event;
+  const swapped: WorldEvent = {
+    ...rest,
+    ...(other !== undefined ? { id: other } : {}),
+    ...(id !== undefined ? { other: id } : {}),
+  };
+  const turned: RuleEvent = { event: swapped, tags: e.otherTags, otherTags: e.tags };
   return fits(when, turned) ? turned : null;
 }
 

@@ -9,7 +9,7 @@ const found = import.meta.glob<Record<string, unknown>>('../../../protocol/agent
 const vectors = Object.values(found)[0];
 
 /** Every panel document anywhere in the vectors: an object of version 1 with widgets. */
-function panelsIn(value: unknown, out: Array<{ panel: unknown; state: unknown }>, state: unknown = undefined, depth = 0): void {
+function panelsIn(value: unknown, out: Array<{ panel: unknown; state: unknown }>, state?: unknown, depth = 0): void {
   if (typeof value !== 'object' || value === null || depth > 8) return;
   if (Array.isArray(value)) {
     for (const item of value) panelsIn(item, out, state, depth + 1);

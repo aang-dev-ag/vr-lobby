@@ -18,7 +18,7 @@ function makePacket(seq: number, xMm: number, yawRad = 0, withFace = false): Ava
     deltaRotQuat: [0, Math.sin(yawRad / 2), 0, Math.cos(yawRad / 2)],
     eyeGaze: [0, 0],
     blinkFlags: 63 << 2,
-    arkit52,
+    ...(arkit52 ? { arkit52 } : {}),
   };
 }
 

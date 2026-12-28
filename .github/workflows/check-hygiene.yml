@@ -1,0 +1,34 @@
+# Runs the zero-dependency repo hygiene and tsconfig integrity check on every
+# push to main (including docs/agents/scripts pushes skipped by deploy-pages).
+
+name: Check repo hygiene
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-hygiene
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Run hygiene self-test and scan
+        run: |
+          node scripts/check-hygiene.mjs --self-test
+          node scripts/check-rust-bridge.mjs --self-test
+          node scripts/check-hygiene.mjs

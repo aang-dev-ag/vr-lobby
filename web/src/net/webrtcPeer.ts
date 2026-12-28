@@ -853,7 +853,7 @@ export class WebRTCPeer {
           const local = stats.get(report.localCandidateId as string) as Record<string, unknown> | undefined;
           const remote = stats.get(report.remoteCandidateId as string) as Record<string, unknown> | undefined;
           if (local && remote) {
-            base.candidatePair = `${String(local.candidateType ?? '?')}→${String(remote.candidateType ?? '?')}`;
+            base.candidatePair = `${typeof local.candidateType === 'string' ? local.candidateType : '?'}→${typeof remote.candidateType === 'string' ? remote.candidateType : '?'}`;
           }
         }
         if (report.type === 'inbound-rtp' && report.kind === 'audio') {

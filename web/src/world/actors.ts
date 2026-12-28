@@ -562,7 +562,10 @@ export class Actors {
 
   /** One frame of catching: finds the thing that can be met soonest, and sends a hand, or the puppet, to meet it. */
   private watch(o: Own, dtSec: number): void {
-    for (const [id, left] of o.letGo) left > dtSec ? o.letGo.set(id, left - dtSec) : o.letGo.delete(id);
+    for (const [id, left] of o.letGo) {
+      if (left > dtSec) o.letGo.set(id, left - dtSec);
+      else o.letGo.delete(id);
+    }
     const world = this.opts.world;
     const order = o.catches;
     for (const name of HANDS) {

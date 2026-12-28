@@ -670,7 +670,10 @@ describe('the script protocol, with the test as the script', () => {
     // Two batches unanswered: the rest has to wait.
     expect(box.received).toHaveLength(3);
     expect(box.received[1].events).toEqual([{ name: 'start', resumed: false }]);
-    for (let i = 0; i < 1100; i++) store.emit({ name: 'x' }), i % 400 === 0 && frames(host, 0.01);
+    for (let i = 0; i < 1100; i++) {
+      store.emit({ name: 'x' });
+      if (i % 400 === 0) frames(host, 0.01);
+    }
     box.say({ t: 'done', n: 2 });
     frames(host, 0.1);
     expect(box.received).toHaveLength(5);

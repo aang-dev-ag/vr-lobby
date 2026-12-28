@@ -419,7 +419,7 @@ export class PanelModel {
         agent: this.hostedAgent,
         change: this.pendingChange,
         errors: this.errors,
-        status: this.line,
+        ...(this.line !== undefined ? { status: this.line } : {}),
         restarting: this.restarting,
         providers: this.providers,
         picker: this.picker,

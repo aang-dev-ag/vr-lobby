@@ -966,7 +966,7 @@ export function layoutPanel(input: LayoutInput, measure: Measure): PanelLayout {
         if (!widget) continue;
         const size = measureNode(p, widget.root, cardW - 2 * CARD_PAD, 'column');
         h = Math.max(h, 2 * CARD_PAD + (widget.title ? CARD_TITLE_H : 0) + size.h);
-        cards.push({ id: widget.id, title: widget.title, root: widget.root, x: contentX + padding + i * (cardW + gap), w: cardW });
+        cards.push({ id: widget.id, ...(widget.title !== undefined ? { title: widget.title } : {}), root: widget.root, x: contentX + padding + i * (cardW + gap), w: cardW });
       }
       if (cards.length === 0) continue;
       contentHeight += h + (rows.length > 0 ? gap : 0);

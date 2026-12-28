@@ -251,6 +251,8 @@ test('check reads the files now and reports what is shown', (t) => {
 test('the watcher sees writes, temp-file renames, removals and a directory made anew', async (t) => {
   const { dir, workspace, write, seen, until } = setup(t, { watch: true, pollMs: 0, debounceMs: 20 });
   workspace.start();
+  // On macOS, libuv starts the FSEvents stream asynchronously on a background thread; give it a moment to arm.
+  await new Promise((r) => setTimeout(r, process.platform === 'darwin' ? 120 : 25));
   write('widgets/a.json', label('one'));
   await until(() => seen.some((s) => s.ids.join() === 'a'));
   assert.equal(workspace.current().revision, 2);
@@ -275,8 +277,8 @@ test('the watcher sees writes, temp-file renames, removals and a directory made 
   rmSync(join(dir, 'ui/widgets'), { recursive: true });
   await until(() => workspace.current().panel === null);
   mkdirSync(join(dir, 'ui/widgets'));
-  await until(() => seen.length > 0);
-  await new Promise((r) => setTimeout(r, 60));
+  // Wait for `ui/`'s watcher + debounce to re-watch `ui/widgets` and for macOS FSEvents to arm.
+  await new Promise((r) => setTimeout(r, process.platform === 'darwin' ? 200 : 80));
   write('widgets/c.json', label('c'));
   await until(() => workspace.current().panel?.widgets[0]?.id === 'c');
 

@@ -788,13 +788,13 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
           set.loadedMs = now() - saved.age_ms;
           set.poses = new Map(saved.poses.map(([id, pos, rot]) => [id, [pos, rot]]));
           set.rules = saved.rules;
-          set.source = saved.script;
+          if (saved.script !== undefined) set.source = saved.script;
           set.shared = saved.shared === true && saved.kind === 'script';
           const table = saved.kind === 'table' && saved.state === 'running' ? parseRules(saved.rules, set.firstVars) : [];
           install(set);
           if (saved.state !== 'running') {
             set.state = saved.state;
-            set.reason = saved.reason;
+            if (saved.reason !== undefined) set.reason = saved.reason;
           } else if (saved.kind === 'table') {
             begin(set, table, true);
           } else {
