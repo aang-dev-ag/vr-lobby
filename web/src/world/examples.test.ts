@@ -3,7 +3,7 @@ import guide from '../../../docs/AGENT-WORLD-GUIDE.md?raw';
 import { hashAsset } from './assets/chunkCodec.ts';
 import { inspectAsset } from './assets/inspect.ts';
 import { assetRefs } from './assets/worldAssets.ts';
-import rulesTools from '../../../tools/lobby-bridge/src/rulesTools.js?raw';
+import bridgeTools from '../../../bridge/crates/vr-lobby-bridge/assets/tools.json';
 import { validateEntitySpec, validatePatch, validatePhysicsConfig } from './messages.ts';
 import { listPhysicsEngines } from './physics/registry.ts';
 import { createInlineSandbox } from './rules/fakeSandbox.testhelper.ts';
@@ -19,19 +19,19 @@ interface Step {
   args: Record<string, unknown>;
   wait_s?: number;
 }
-const examples = import.meta.glob<{ title: string; steps: Step[] }>('../../../tools/lobby-bridge/examples/*.json', {
+const examples = import.meta.glob<{ title: string; steps: Step[] }>('../../../protocol/examples/*.json', {
   eager: true,
   import: 'default',
 });
 
 /** The files `asset_put` steps name, as `data:` addresses. */
-const files = import.meta.glob<string>('../../../tools/lobby-bridge/examples/assets/*.{glb,png,wav}', {
+const files = import.meta.glob<string>('../../../protocol/examples/assets/*.{glb,png,wav}', {
   eager: true,
   import: 'default',
   query: '?inline',
 });
 const fileBytes = (file: string): Uint8Array => {
-  const url = files[`../../../tools/lobby-bridge/examples/${file}`];
+  const url = files[`../../../protocol/examples/${file}`];
   expect(url, file).toMatch(/^data:.*;base64,/);
   return Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0));
 };
@@ -83,7 +83,7 @@ function carryOut(store: WorldStore, { op, args }: Step): void {
 
 const names = Object.keys(examples).sort();
 
-describe('tools/lobby-bridge/examples', () => {
+describe('protocol/examples', () => {
   it('are there', () => expect(names.length).toBeGreaterThan(0));
 
   it.each(names)('%s works in an empty room', (name) => {
@@ -221,8 +221,8 @@ describe('the examples with rule sets', () => {
   });
 
   it('those in the description of the MCP tool load', async () => {
-    // Read from its source, where a backslash stands twice.
-    const quoted = [...rulesTools.matchAll(/^\{"name":.*\}$/gm)].map(([line]) => JSON.parse(line.replaceAll('\\\\', '\\')) as Step['args']);
+    const description = bridgeTools.room.find((t) => t.name === 'rules_load')?.description ?? '';
+    const quoted = [...description.matchAll(/^\{"name":.*\}$/gm)].map(([line]) => JSON.parse(line) as Step['args']);
     expect(quoted).toHaveLength(4);
     const store = makeStore();
     for (const id of ['goal', 'score', 'ball', 'button', 'clock', 'lift', 'counter']) store.spawn({ id });

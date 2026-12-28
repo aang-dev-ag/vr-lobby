@@ -70,7 +70,6 @@ import {
   DEFAULT_AGENT_URL,
   AGENT_LATEST_VERSION,
   HELPER_INSTALLER_FILE,
-  HELPER_START_TIMEOUT_MS,
   installerDownloadName,
   installerVersion,
   DesktopAgentClient,
@@ -90,6 +89,7 @@ import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
 import type { AgentMenuConfig, MenuState, MenuTarget } from './xr/wristMenu.ts';
 import {
   createAgentLink,
+  isCurrentPairing,
   loadAgentPairing,
   parseAgentFragment,
   parseAgentPairing,
@@ -102,7 +102,6 @@ import {
   type Screenshot,
   type UiScreenshot,
 } from './world/agentLink.ts';
-import { HelperBridge, LINK_HINT, helperBridgeText } from './world/helperBridge.ts';
 import { createAssetCache, indexedDbStorage, type AssetMeta } from './world/assets/assetCache.ts';
 import { createAssetOps } from './world/assets/assetOps.ts';
 import { AssetVisuals } from './world/assets/assetVisuals.ts';
@@ -117,6 +116,7 @@ import { PanelStack } from './scene/panelStack.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
 import { LiveReply, PanelNews, askKey, canRestart, type AutoApproveWish } from './agentUi/hostedView.ts';
+import type { BridgeVideoState } from './world/bridgeVideo.ts';
 import { blobToBase64 } from './world/base64.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
@@ -188,8 +188,6 @@ export interface AppHandoff {
       on: boolean;
       pairing: AgentPairing | null;
       target?: AgentRef | null;
-      /** The helper started the bridge (absent from builds that predate that). */
-      fromHelper?: boolean;
       /** The hosted agent's panel was open in the room. */
       panel?: PanelPlace | null;
     };
@@ -229,10 +227,6 @@ const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 const BACKDROP_KEY = 'vr-lobby.backdrop';
 /** The player turned their AI agent on. The pairing itself is kept by world/agentLink.ts. */
 const AI_AGENT_ON_KEY = 'vr-lobby.ai.on';
-/** The bridge of that pairing was started by the helper, and is there only as long as the helper is. */
-const AI_FROM_HELPER_KEY = 'vr-lobby.ai.fromHelper';
-/** Windows takes about 2 s to refuse a connection to a port nobody listens on (from memory, not measured). */
-const AI_LINK_SETTLE_MS = 3000;
 /** A request is about what the mouse rested on at most this long before the player went to type it. */
 const AI_POINTED_WITHIN_MS = 10_000;
 
@@ -350,8 +344,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const aiDrawer = $<HTMLDivElement>('ai-drawer');
   const btnAiToggle = $<HTMLButtonElement>('btn-ai-toggle');
   const aiStatus = $<HTMLSpanElement>('ai-status');
-  const btnAiHelper = $<HTMLButtonElement>('btn-ai-helper');
   const aiPairingInput = $<HTMLInputElement>('ai-pairing');
+  const aiVideo = $<HTMLElement>('ai-video');
+  const aiVideoList = $<HTMLElement>('ai-video-list');
   const aiRequestInput = $<HTMLInputElement>('ai-request');
   const aiTargetSelect = $<HTMLSelectElement>('ai-target');
   const aiSessionSelect = $<HTMLSelectElement>('ai-session');
@@ -564,7 +559,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       const wasReady = agentWasReady;
       agentWasReady = ready;
       if (ready && !wasReady) onAgentConnected();
-      else if (!ready && wasReady) aiBridge.helperLost();
       // Without the helper nobody would notice the game closing: do not stay silent for good.
       if (!ready && gameVoice.active && gameVoiceTimer === 0) {
         gameVoiceTimer = window.setTimeout(() => updateGameVoice([]), GAME_VOICE_GRACE_MS);
@@ -620,7 +614,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       // On success the helper is restarting: its next hello settles the update.
       if (!result.ok && helperBusy) endHelperUpdate(`Update failed: ${result.message || 'unknown reason'}`);
     },
-    (answer) => aiBridge.answered(answer),
   );
 
   /** The helper is being looked for or updated; keeps the connection open meanwhile. */
@@ -712,8 +705,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   function onAgentConnected(): void {
     // First: when an update has just ended, this is what the helper is kept for.
-    resumeAiAfterUpdate();
-    aiBridge.helperConnected();
     void continueHelperUpdate();
     if (!gamesWanted) return;
     if (agent.shelfOutdated) {
@@ -906,9 +897,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
   }
 
-  /** Our own shared screen can be driven (we are sharing and the local agent is connected). */
+  /** Our own shared screen can be driven (a window of this PC is shared and the local agent is connected). */
   function localScreenControllable(): boolean {
-    return screenHandle !== null && agent.ready;
+    return screenHandle !== null && !screenHandle.forwarded && agent.ready;
   }
 
   function sendScreenState(): void {
@@ -930,6 +921,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // Say on the screens themselves whether clicking works, and what is missing if it doesn't.
     if (!screenHandle) {
       lobbyScene.localScreen.setControlHint(null);
+    } else if (screenHandle.forwarded) {
+      lobbyScene.localScreen.setControlHint('View only — this screen comes from your lobby bridge');
     } else if (localScreenControllable()) {
       lobbyScene.localScreen.setControlHint('Click enabled — only you can control your screen', true);
     } else if (agent.state === 'ready') {
@@ -952,7 +945,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   function syncAgentTarget(): void {
     agent.setTarget(
-      screenHandle ? describeCaptureTarget(screenHandle.track.label, screenHandle.track.getSettings()) : null,
+      // A forwarded screen is not a window of this PC: the mouse must not be moved for it.
+      screenHandle && !screenHandle.forwarded ? describeCaptureTarget(screenHandle.track.label, screenHandle.track.getSettings()) : null,
     );
   }
 
@@ -1268,7 +1262,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   // --- The player's own AI agent, through the lobby bridge. Not the desktop helper (`agent`). ---
 
-  let aiPairing: AgentPairing | null = handoff?.state.aiAgent?.pairing ?? loadAgentPairing(aiStorage());
+  const handedPairing = handoff?.state.aiAgent?.pairing;
+  // A pairing handed over by a build that spoke to the older bridge is of no use.
+  let aiPairing: AgentPairing | null = handedPairing && isCurrentPairing(handedPairing) ? handedPairing : loadAgentPairing(aiStorage());
   let aiOn = handoff?.state.aiAgent?.on ?? readStored(AI_AGENT_ON_KEY) === '1';
   /** Another tab took the bridge over; it says so only by closing the connection. */
   let aiReplaced = false;
@@ -1294,35 +1290,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const friendChats = new FriendChatWindows(lobbyScene.graphics);
   lobbyScene.scene.add(friendChats.group);
   const chatShare = new ChatShareSender();
-
-  /** The helper was too old to start the bridge: turn the agent on once it has been updated. */
-  let aiAfterUpdate = false;
-  /** Has the desktop helper start the player's bridge, if they have linked one to it. */
-  const aiBridge = new HelperBridge({
-    isOn: () => aiOn,
-    optedIn: () => getHelperPlan().connect,
-    linkState: () => aiLink.state,
-    helper: agent,
-    fromHelper: handoff?.state.aiAgent?.fromHelper ?? readStored(AI_FROM_HELPER_KEY) === '1',
-    saveFromHelper: (fromHelper) => writeStored(AI_FROM_HELPER_KEY, fromHelper ? '1' : '0'),
-    onPair: (pairing) => {
-      aiPairing = pairing;
-      saveAgentPairing(aiStorage(), pairing);
-      syncAiLink();
-    },
-    onRefused: (stage) => {
-      // Without a pairing there is nothing to go on trying: the player decides again.
-      if (!aiPairing) {
-        aiAfterUpdate = stage === 'old';
-        aiOn = false;
-        writeStored(AI_AGENT_ON_KEY, '0');
-      }
-      syncAgentConnection();
-      renderAiAgent();
-    },
-    onChange: () => renderAiAgent(),
-  });
-  cleanups.push(() => aiBridge.reset());
 
   // --- The agent the bridge itself hosts, and the panel it wrote for this player (protocol/agent-ui.md) ---
 
@@ -1559,7 +1526,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: showCaption,
       takeScreenshot,
-      onTranscript: (result) => agentTalk.transcript(result),
+      onVideo: onBridgeVideo,
       rules: {
         load: (args) => savedGames.load(args),
         unload: (name) => rulesHost.unload(name),
@@ -1596,17 +1563,19 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       takeUiScreenshot,
       onChat: renderAiChat,
       onStatus: (state) => {
-        if (state !== 'connected') agentTalk.linkLost();
+        // What was said while the bridge was away goes out now.
+        if (state === 'connected') agentTalk.retry();
+        // Still named here: the link forgets it after this.
+        else if (state === 'connecting' || state === 'unreachable') aiVideoResume = aiLink.video.wanted ?? aiVideoResume;
+        else aiVideoResume = null;
+        if (state === 'unauthorized') agentTalk.abandon({ kind: 'problem', text: 'The bridge refused the pairing, so what you said was not sent.' });
         if (aiClosing) return;
         if (state === 'off' && aiOn) {
           // Stays on for the next visit: that is what the player chose, here or in the other tab.
           aiOn = false;
           aiReplaced = true;
-          aiBridge.reset();
+          agentTalk.abandon({ kind: 'problem', text: 'Another tab has your agent now, so what you said here was not sent.' });
         }
-        aiBridge.linkChanged(state);
-        // Whether the helper is needed depends on whether the bridge can be reached without it.
-        if (state !== 'connecting') syncAgentConnection();
         renderAiAgent();
       },
     });
@@ -1630,60 +1599,16 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function setAiOn(on: boolean): void {
-    // Stops the bridge only if the helper started it.
-    if (!on) agent.requestBridge(false);
     aiOn = on;
     aiReplaced = false;
-    aiAfterUpdate = false;
-    aiBridge.reset();
     // What it said before may have asked for just this.
     if (statusText.textContent?.startsWith('Paired with your lobby bridge')) setStatus(on ? 'Paired with your lobby bridge' : 'Your agent is off');
     writeStored(AI_AGENT_ON_KEY, on ? '1' : '0');
+    if (!on) agentTalk.abandon({ kind: 'problem', text: 'Your agent is off, so what you said was not sent.' });
     syncAiLink();
-    if (on) void startAiHelper();
-    else syncAgentConnection();
   }
 
-  /**
-   * Starts the helper for the agent's bridge if it is needed for that. Call from a click or key press:
-   * the browser opens the helper's link only then.
-   */
-  async function startAiHelper(): Promise<void> {
-    if (!aiOn || !getHelperPlan().connect) return;
-    // A bridge the player started by hand answers by itself; give it the time to.
-    const deadline = Date.now() + AI_LINK_SETTLE_MS;
-    while (!aiBridge.fromHelper && aiLink.state === 'connecting' && Date.now() < deadline) {
-      await new Promise((resolve) => window.setTimeout(resolve, 50));
-    }
-    if (handedOver || !aiBridge.needed) return;
-    if (agent.state !== 'ready') {
-      aiBridge.starting(HELPER_START_TIMEOUT_MS);
-      if (getHelperPlan().launchIfStopped) await startHelperIfMissing();
-      if (handedOver) return;
-    }
-    syncAgentConnection();
-    // Already connected: no new connection event will ask for the bridge.
-    if (agent.state === 'ready' && aiBridge.stage !== 'asked') aiBridge.helperConnected();
-  }
-
-  /** The agent was on at the last visit or before a live update: carry on, without starting anything. */
-  function resumeAiHelper(): void {
-    if (!aiBridge.needed) return;
-    aiBridge.helperLost();
-    syncAgentConnection();
-  }
-
-  function resumeAiAfterUpdate(): void {
-    if (!aiAfterUpdate || !agent.bridgeReady) return;
-    aiAfterUpdate = false;
-    aiOn = true;
-    writeStored(AI_AGENT_ON_KEY, '1');
-  }
-
-  /** `pairing` comes from the player, not from the helper. */
   function setAiPairing(pairing: AgentPairing): void {
-    // The link of the very bridge that the helper runs changes nothing about who runs it.
-    if (pairing.url !== aiPairing?.url || pairing.token !== aiPairing.token) aiBridge.pairedByHand();
     aiPairing = pairing;
     saveAgentPairing(aiStorage(), pairing);
     if (aiOn) syncAiLink();
@@ -1692,18 +1617,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   function aiStatusText(state: AgentLinkState): string {
     if (aiReplaced) return 'Off here: another lobby tab is using your agent. Turn it on to use it in this one.';
-    const { stage, message } = aiBridge;
-    const helperText = state === 'connected' ? null : helperBridgeText(stage, message);
-    // With a pairing the player entered, the state of that is what matters; the helper is only an offer.
-    const offer = aiPairing && !aiBridge.fromHelper && (stage === 'waiting' || stage === 'unlinked' || stage === 'old');
-    if (helperText && !offer) return helperText;
-    if (!aiPairing) {
-      return getHelperPlan().connect
-        ? 'Not paired. Turn the agent on, and the helper starts your lobby bridge if you have linked the two (lobby-bridge --link-helper, ' +
-            'see the guide). Or start the bridge yourself and open the link it prints, or paste it here.'
-        : 'Not paired. Start the lobby bridge on this PC and open the link it prints, or paste it here.';
-    }
-    return aiLinkText(state) + (offer && stage === 'unlinked' ? ` ${LINK_HINT}` : '');
+    if (!aiPairing) return 'Not paired. Start the lobby bridge on this PC and open the pairing link it gives, or paste it here.';
+    return aiLinkText(state);
   }
 
   function aiLinkText(state: AgentLinkState): string {
@@ -1714,19 +1629,18 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         return 'Connecting to the bridge on this PC… If your browser asks for local network access, allow it.';
       case 'connected': {
         const n = aiLink.agents;
-        const bridge = aiBridge.fromHelper ? 'the bridge that the helper started' : 'the bridge';
-        if (n === 0) return `Connected to ${bridge}, but no agent has joined it yet. Add the bridge to your agent as an MCP server.`;
+        if (n === 0) return 'Connected to the bridge, but no agent has joined it yet. Add the bridge to your agent as an MCP server.';
         const names = aiLink.agentList.map((a) => `${a.name} (${agentActivity(a, aiLink.hostedAgent?.status)})`).join(', ');
         // Nobody would take a request.
         const next = n === 1 && aiLink.hostedAgent && canRestart(aiLink.hostedAgent) ? 'Restart it below.' : 'Ask for something below.';
         return `Connected with ${n} agent${n === 1 ? '' : 's'}${names ? `: ${names}` : ''}. ${next}`;
       }
       case 'unauthorized':
-        return 'Wrong pairing token. Paste the link or token the bridge prints now; the page then connects by itself.';
+        return 'Wrong pairing token. Paste the link or token the bridge gives now; the page then connects by itself.';
       case 'unreachable':
         return (
-          'Bridge not reachable, still trying. Check that it is running on this PC with --origin ' +
-          `${window.location.origin}, and that your browser may use the local network.`
+          'Bridge not reachable. Check that an up-to-date bridge is running on this PC, that it lists ' +
+          `${window.location.origin} in node.origins, and that your browser may use the local network.`
         );
     }
   }
@@ -1737,7 +1651,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     btnAiToggle.textContent = aiOn ? 'Turn agent off' : 'Turn agent on';
     btnAiToggle.classList.toggle('primary', !aiOn);
     aiStatus.textContent = aiStatusText(aiLink.state);
-    btnAiHelper.classList.toggle('hidden', aiBridge.stage !== 'old' || aiLink.state === 'connected');
     renderAiAgents();
     renderAiChat();
   }
@@ -2057,10 +1970,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const agentTalk: AgentTalk<RequestContext> = new AgentTalk<RequestContext>({
     unavailable: () => {
       if (!aiOn) return 'Your AI agent is off. Turn it on under "AI Agent" on the page to talk to it.';
-      return aiLink.state === 'connected' ? null : 'Your agent cannot hear you: the lobby bridge is not connected.';
+      if (aiLink.state !== 'connected') return 'Your agent cannot hear you: the lobby bridge is not connected.';
+      return aiLink.canListen ? null : 'Your agent cannot hear you: speech is not set up in the lobby bridge ([stt] in its configuration).';
     },
     openMic: openTalkMic,
-    record: async (track) => recordClip(track, await voiceEngine.ensureContext()),
+    record: async (track, onSamples) => recordClip(track, await voiceEngine.ensureContext(), { onSamples }),
+    listen: (onText) => aiLink.listen(onText),
     context: () => {
       const id = pointedAt(performance.now());
       const head = localHeadInRoom();
@@ -2070,7 +1985,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         head: { pos: head.pos as [number, number, number], rot: head.rot as [number, number, number, number] },
       };
     },
-    send: async (wav, context) => aiLink.sendSpeech(await blobToBase64(new Blob([wav])), context),
+    send: (text, context) => aiLink.sendRequest(text, { ...context, source: 'voice' }),
     onChange: renderTalk,
   });
   const talkIndicator = new TalkIndicator();
@@ -2115,9 +2030,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     talkShown = state;
     btnAiTalk.classList.toggle('listening', agentTalk.holding);
     btnAiTalk.textContent = agentTalk.holding ? 'Listening…' : 'Hold to talk';
-    const text = note?.kind === 'heard' ? `You said: ${note.text}` : note?.text;
+    const text = note?.kind === 'heard' ? `You said: ${note.text}` : note?.kind === 'partial' ? `Hearing: ${note.text}` : note?.text;
     aiTalkStatus.textContent = text ?? talkText(state);
-    if (text && note?.kind !== 'hint') showCaption(text);
+    if (text && note?.kind !== 'hint' && note?.kind !== 'partial') showCaption(text);
   }
 
   /** The wrist menu's agent button and Agent config drawer. */
@@ -2253,11 +2168,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       setStatus('Pair your agent first: paste the link the lobby bridge prints');
       aiPairingInput.focus();
     }
-  };
-  btnAiHelper.onclick = () => {
-    // Its progress is shown there.
-    controlDrawer.classList.remove('hidden');
-    void updateHelper();
   };
   aiPairingInput.onchange = () => {
     const text = aiPairingInput.value.trim();
@@ -2978,7 +2888,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     refreshShelf();
     // Joining is a click or key press, which is what the browser needs to start the helper.
     if (gamesWanted) void startHelperIfMissing();
-    else void startAiHelper();
 
     await ensureLocalMic();
 
@@ -3118,10 +3027,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   btnShare.onclick = async () => {
     if (screenHandle) {
+      const { forwarded } = screenHandle;
       screenHandle.stop();
-      onLocalShareStopped();
+      // A forwarded screen is taken down by the answer to its `stop`.
+      if (!forwarded) onLocalShareStopped();
       return;
     }
+    // One that was asked for and has no picture yet must not replace the window that is picked now.
+    aiVideoResume = null;
+    aiLink.stopVideo();
     sharePicking = true;
     try {
       if (!navigator.mediaDevices?.getDisplayMedia) {
@@ -3152,6 +3066,54 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       sharePicking = false;
     }
   };
+
+  // --- A screen the lobby bridge forwards (world/bridgeVideo.ts): it takes the place of a shared window. ---
+
+  /** The one that was shown when the bridge went away: asked for again when it is back. */
+  let aiVideoResume: string | null = null;
+
+  function onBridgeVideo(video: BridgeVideoState): void {
+    const { picture } = video;
+    if (picture && screenHandle?.track !== picture.track) {
+      if (screenHandle && !screenHandle.forwarded) screenHandle.stop();
+      const { stream, track, source } = picture;
+      screenHandle = { stream, track, width: source.width, height: source.height, label: source.label, stop: () => aiLink.stopVideo(), forwarded: true };
+      lobbyScene.localScreen.setStream(stream, source.label);
+      void peer?.setScreenShareTrack(track);
+      syncAgentConnection();
+      refreshControl();
+      sendScreenState();
+      setShareLabel();
+    } else if (!picture && screenHandle?.forwarded) {
+      onLocalShareStopped();
+    }
+    if (video.problem) setStatus(`Screen from your bridge: ${video.problem}`);
+    renderAiVideo(video);
+    if (aiVideoResume !== null && video.sources.some((s) => s.id === aiVideoResume)) {
+      const id = aiVideoResume;
+      aiVideoResume = null;
+      aiLink.startVideo(id);
+    }
+  }
+
+  function renderAiVideo(video: BridgeVideoState): void {
+    if (handedOver) return;
+    aiVideo.classList.toggle('hidden', video.sources.length === 0);
+    aiVideoList.replaceChildren(
+      ...video.sources.map((source) => {
+        const shown = video.wanted === source.id;
+        const button = document.createElement('button');
+        button.textContent = shown ? `${video.picture ? 'Hide' : 'Starting'} ${source.label}` : `Show ${source.label}`;
+        button.classList.toggle('active', shown);
+        button.onclick = () => {
+          aiVideoResume = null;
+          if (shown) aiLink.stopVideo();
+          else aiLink.startVideo(source.id);
+        };
+        return button;
+      }),
+    );
+  }
 
   btnLayout.onclick = () => {
     layout = layout === 'co-watch' ? 'conversational' : 'co-watch';
@@ -3210,16 +3172,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /**
    * The helper is only needed, and only connected, while sharing (opted in / manual token), using
-   * the game shelf, updating it, waiting for a game with voice chat to be closed, or while the AI agent's
-   * bridge has to come from it.
+   * the game shelf, updating it, or waiting for a game with voice chat to be closed.
    */
   function helperNeeded(): boolean {
     return (
-      (screenHandle !== null && getHelperPlan().connect) ||
+      (screenHandle !== null && !screenHandle.forwarded && getHelperPlan().connect) ||
       gamesWanted ||
       helperWanted ||
-      gameVoice.active ||
-      aiBridge.needed
+      gameVoice.active
     );
   }
 
@@ -3227,9 +3187,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (helperNeeded()) {
       if (!agent.enabled) agent.connect(agentUrlInput.value, agentTokenInput.value);
     } else if (agent.enabled) {
-      // Nothing is in use any more: the helper is no longer needed, so let it exit now. Unless another
-      // tab has taken the agent over: the bridge that one uses would end with the helper.
-      agent.disconnect(!aiReplaced);
+      // Nothing is in use any more: the helper is no longer needed, so let it exit now.
+      agent.disconnect(true);
     }
     syncAgentTarget();
   }
@@ -3447,7 +3406,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         },
         autoJoinPending,
         world: worldHandoff,
-        aiAgent: { on: aiOn, pairing: aiPairing, target: aiTarget, fromHelper: aiBridge.fromHelper, panel: aiPanelPlace },
+        aiAgent: { on: aiOn, pairing: aiPairing, target: aiTarget, panel: aiPanelPlace },
         worldAssets,
         rules,
       },
@@ -3466,6 +3425,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function busyForUpdate(): boolean {
     return (
       lobbyScene.isInteracting ||
+      // Its connection to the bridge is this build's own.
+      screenHandle?.forwarded === true ||
       gameDesk.focus?.held === true ||
       isHoldingWorldObject() ||
       agentTalk.state !== 'idle' ||
@@ -3612,7 +3573,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
     takeAiPairingFromAddress();
     syncAiLink();
-    resumeAiHelper();
 
     if (h.scene?.xrSession) {
       try {
@@ -3705,7 +3665,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       link: { state: aiLink.state, agents: aiLink.agents, list: aiLink.agentList, target: aiTarget },
       chat: { messages: aiLink.chat, panel: chatPanel.visible },
       hosted: { agent: aiLink.hostedAgent, change: aiLink.agentChange, panel: aiPanel.visible, unread: aiPanelNews.unread },
-      helperBridge: { stage: aiBridge.stage, fromHelper: aiBridge.fromHelper, needed: aiBridge.needed },
+      video: { sources: aiLink.video.sources.map((s) => s.id), wanted: aiLink.video.wanted, shown: screenHandle?.forwarded === true },
       ids: Array.from(world.store.entities(), (e) => e.id),
       caption: captionPanel.visible,
       assets: {
@@ -3765,7 +3725,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
     // Joining as the guest has made a new link and connected it already.
     if (aiLink.state === 'off') syncAiLink();
-    resumeAiHelper();
   }
 
   // Live telemetry HUD (1 Hz).

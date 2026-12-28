@@ -1,4 +1,4 @@
-import { CLIP_MAX_SEC, CLIP_MIN_SEC, CLIP_RATE, encodeWav, isSilent } from '../audio/clip.ts';
+import { CLIP_MIN_SEC, CLIP_RATE, isSilent } from '../audio/clip.ts';
 import type { ClipRecorder } from '../audio/clipRecorder.ts';
 
 /**
@@ -7,49 +7,71 @@ import type { ClipRecorder } from '../audio/clipRecorder.ts';
  */
 export type TalkState = 'idle' | 'starting' | 'listening' | 'waiting';
 
-/** `heard`: the transcript. `problem`: the player has to know. `hint`: only for whoever looks. */
+/** `partial`: what was heard so far. `heard`: the transcript. `problem`: the player has to know. `hint`: only for whoever looks. */
 export interface TalkNote {
-  kind: 'heard' | 'problem' | 'hint';
+  kind: 'partial' | 'heard' | 'problem' | 'hint';
   text: string;
 }
 
-/** Bridge → page after `speech`. */
-export type Transcript = { text: string } | { error: { code: string; message: string } };
+/** A recording that the bridge writes down while it is spoken (audio/listenStream.ts). */
+export interface TalkStream {
+  push(samples: Float32Array): void;
+  /** The whole text. After a rejection the recording is still there, and this tries again. */
+  finish(): Promise<string>;
+  cancel(): void;
+}
 
 export interface AgentTalkOptions<Context> {
   /** Why the agent cannot be spoken to now, in words for the player; null when it can. */
   unavailable: () => string | null;
   /** The page's microphone, asked for if there is none yet. Rejects in words for the player. */
   openMic: () => Promise<MediaStreamTrack>;
-  record: (track: MediaStreamTrack) => Promise<ClipRecorder>;
+  /** `onSamples` gets the recording as it comes. */
+  record: (track: MediaStreamTrack, onSamples: (samples: Float32Array) => void) => Promise<ClipRecorder>;
+  /** A new recording for the bridge; null when it cannot write one down. */
+  listen: (onText: (text: string) => void) => TalkStream | null;
   /** What "this" means: read when the player starts to speak. */
   context: () => Context;
-  /** False when the bridge has gone meanwhile. */
-  send: (wav: Uint8Array<ArrayBuffer>, context: Context) => Promise<boolean>;
+  /** The text to the agent. False when there is no agent to give it to. */
+  send: (text: string, context: Context) => boolean;
   onChange: (state: TalkState, note?: TalkNote) => void;
 }
 
-/** The bridge gives a transcriber a minute; a bridge from before speech never answers. */
-export const TRANSCRIPT_TIMEOUT_MS = 90_000;
+/** Recordings that could not be written down yet; the oldest goes when there are more. */
+export const MAX_KEPT = 5;
+/** Failures that another try cannot cure. */
+const HOPELESS = ['bad_token', 'stt_not_configured'];
+
+interface Utterance<Context> {
+  stream: TalkStream;
+  context: Context;
+}
 
 const words = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /**
- * Push-to-talk to the player's own agent. While a control is held, the microphone is recorded, and
- * the friend goes on hearing the player; letting go sends the recording to the bridge. Knows nothing of buttons,
- * audio nodes or the network, and does nothing at all until the first press.
+ * Push-to-talk to the player's own agent. While a control is held, the microphone is recorded and
+ * streamed to the bridge, and the friend goes on hearing the player; letting go sends the text to the
+ * agent. There is no limit on how long one holds. What could not be written down is kept and tried
+ * again. Knows nothing of buttons, audio nodes or the network, and does nothing until the first press.
  */
 export class AgentTalk<Context> {
   /** The control that is being held; its release is the only one that counts. */
   private holder: string | null = null;
   private recorder: ClipRecorder | null = null;
-  private context: Context | null = null;
+  private current: Utterance<Context> | null = null;
   /** Tells a hold apart from the one before it, across the waits in `press`. */
   private hold = 0;
-  private limitTimer: ReturnType<typeof setTimeout> | undefined;
-  private transcriptTimer: ReturnType<typeof setTimeout> | undefined;
   /** Recordings on their way, or at the bridge. */
   private waiting = 0;
+  /** Those the bridge could not write down yet, oldest first. */
+  private kept: Utterance<Context>[] = [];
+  /** Streams that are being written down now. */
+  private readonly written = new Set<TalkStream>();
+  /** Keeps the texts in the order they were spoken in. */
+  private order: Promise<void> = Promise.resolve();
+  /** Raised by `abandon`: what was under way before is not sent. */
+  private generation = 0;
   private disposed = false;
 
   constructor(private readonly opts: AgentTalkOptions<Context>) {}
@@ -68,6 +90,11 @@ export class AgentTalk<Context> {
     return this.waiting > 0 ? 'waiting' : 'idle';
   }
 
+  /** How many recordings wait to be tried again. */
+  get keptCount(): number {
+    return this.kept.length;
+  }
+
   async press(source: string): Promise<void> {
     if (this.disposed || this.holder !== null) return;
     const reason = this.opts.unavailable();
@@ -77,21 +104,31 @@ export class AgentTalk<Context> {
     this.holder = source;
     this.report();
     let recorder: ClipRecorder;
+    let stream: TalkStream | null = null;
+    let context: Context;
     try {
-      this.context = this.opts.context();
+      context = this.opts.context();
       const mic = await this.opts.openMic();
       if (hold !== this.hold) return;
-      recorder = await this.opts.record(mic);
+      stream = this.opts.listen((text) => {
+        if (hold === this.hold && text) this.report({ kind: 'partial', text });
+      });
+      if (!stream) throw new Error('The lobby bridge cannot write down speech: set up [stt] in its configuration.');
+      const to = stream;
+      recorder = await this.opts.record(mic, (samples) => to.push(samples));
     } catch (err) {
+      stream?.cancel();
       if (hold === this.hold) this.cancel({ kind: 'problem', text: words(err) });
       return;
     }
-    if (hold !== this.hold) return recorder.cancel();
+    if (hold !== this.hold) {
+      recorder.cancel();
+      stream.cancel();
+      return;
+    }
     this.recorder = recorder;
+    this.current = { stream, context };
     recorder.onEnded = () => this.cancel({ kind: 'problem', text: 'Your microphone stopped, so nothing was sent.' });
-    this.limitTimer = setTimeout(() => {
-      void this.finish({ kind: 'hint', text: `That is the longest at once (${CLIP_MAX_SEC} s), so it was sent.` });
-    }, CLIP_MAX_SEC * 1000);
     this.report();
   }
 
@@ -108,82 +145,119 @@ export class AgentTalk<Context> {
   /** Stops and throws the recording away. Does nothing when no control is held. */
   cancel(note?: TalkNote): void {
     if (this.holder === null) return;
-    const { recorder } = this;
+    const { recorder, current } = this;
     this.letGo();
     recorder?.cancel();
+    current?.stream.cancel();
     this.report(note);
   }
 
-  private async finish(note?: TalkNote): Promise<void> {
-    const { recorder, context } = this;
+  private async finish(): Promise<void> {
+    const { recorder, current } = this;
     this.letGo();
-    if (!recorder) return this.report({ kind: 'hint', text: 'Hold it a moment longer, and speak once it is listening.' });
+    if (!recorder || !current) return this.report({ kind: 'hint', text: 'Hold it a moment longer, and speak once it is listening.' });
     this.waiting++;
-    this.report(note);
-    let problem: TalkNote | null;
+    this.report();
+    const generation = this.generation;
+    let samples: Float32Array;
     try {
-      problem = await this.deliver(await recorder.stop(), context as Context);
+      samples = await recorder.stop();
     } catch (err) {
-      problem = { kind: 'problem', text: `Your words could not be sent: ${words(err)}` };
+      current.stream.cancel();
+      return this.settle(generation, { kind: 'problem', text: `Your words could not be sent: ${words(err)}` });
     }
-    if (this.disposed) return;
-    if (problem) return this.settle(problem);
-    if (this.waiting === 0) return; // answered already
-    clearTimeout(this.transcriptTimer);
-    this.transcriptTimer = setTimeout(
-      () => this.lost('The lobby bridge did not say what it heard. If this keeps happening, update and restart it.'),
-      TRANSCRIPT_TIMEOUT_MS,
+    if (generation !== this.generation) return current.stream.cancel();
+    const nothing: TalkNote | null =
+      samples.length < CLIP_MIN_SEC * CLIP_RATE
+        ? { kind: 'hint', text: 'That was too short. Hold it while you speak.' }
+        : isSilent(samples)
+          ? { kind: 'problem', text: 'I heard nothing. Is your microphone on?' }
+          : null;
+    if (nothing) {
+      current.stream.cancel();
+      return this.settle(generation, nothing);
+    }
+    this.deliver(current);
+  }
+
+  /** Writes one down and sends it, after those spoken before it. */
+  private deliver(utterance: Utterance<Context>): void {
+    const generation = this.generation;
+    // Written down side by side, sent one after the other.
+    this.written.add(utterance.stream);
+    const written = utterance.stream.finish().then(
+      (text) => ({ text }),
+      (error: unknown) => ({ error }),
     );
+    this.order = this.order.then(async () => {
+      const result = await written;
+      this.written.delete(utterance.stream);
+      if (generation !== this.generation) return utterance.stream.cancel();
+      if ('text' in result) {
+        const text = result.text.trim();
+        if (!text) return this.settle(generation, { kind: 'problem', text: 'I heard nothing that could be written down.' });
+        if (!this.opts.send(text, utterance.context)) {
+          return this.settle(generation, { kind: 'problem', text: 'Not sent: your AI agent is off.' });
+        }
+        this.settle(generation, { kind: 'heard', text });
+        // The bridge writes down speech again: now is the time for what it could not.
+        this.retry();
+        return;
+      }
+      const code = (result.error as { code?: unknown } | null)?.code;
+      if (typeof code === 'string' && HOPELESS.includes(code)) {
+        utterance.stream.cancel();
+        return this.settle(generation, { kind: 'problem', text: words(result.error) });
+      }
+      this.kept.push(utterance);
+      while (this.kept.length > MAX_KEPT) this.kept.shift()?.stream.cancel();
+      this.settle(generation, {
+        kind: 'problem',
+        text: `${words(result.error)} What you said is kept, and goes out when this works again.`,
+      });
+    });
   }
 
-  /** Null once it is with the bridge, else why it is not. */
-  private async deliver(samples: Float32Array, context: Context): Promise<TalkNote | null> {
-    if (this.disposed) return null;
-    if (samples.length < CLIP_MIN_SEC * CLIP_RATE) {
-      return { kind: 'hint', text: 'That was too short. Hold it while you speak.' };
-    }
-    if (isSilent(samples)) return { kind: 'problem', text: 'I heard nothing. Is your microphone on?' };
-    if (await this.opts.send(encodeWav(samples), context)) return null;
-    return { kind: 'problem', text: 'Not sent: the lobby bridge is not connected.' };
+  /** Tries what is kept again: call when the bridge is back. */
+  retry(): void {
+    const again = this.kept;
+    if (this.disposed || again.length === 0) return;
+    this.kept = [];
+    this.waiting += again.length;
+    this.report();
+    for (const utterance of again) this.deliver(utterance);
   }
 
-  /** The bridge answered. One that comes late is shown all the same. */
-  transcript(result: Transcript): void {
-    this.settle('text' in result ? { kind: 'heard', text: result.text } : { kind: 'problem', text: result.error.message });
-  }
-
-  /** The bridge is gone, and with it whatever it had not answered yet. */
-  linkLost(): void {
-    this.cancel({ kind: 'problem', text: 'The lobby bridge went away, so nothing was sent.' });
-    this.lost('The lobby bridge went away before it said what it heard. Say it again.');
+  /** The agent is off: whatever is under way or kept is thrown away. */
+  abandon(note?: TalkNote): void {
+    this.cancel();
+    const lost = this.waiting + this.kept.length;
+    this.generation++;
+    this.order = Promise.resolve();
+    for (const stream of this.written) stream.cancel();
+    this.written.clear();
+    for (const { stream } of this.kept) stream.cancel();
+    this.kept = [];
+    this.waiting = 0;
+    if (lost > 0) this.report(note);
   }
 
   dispose(): void {
-    this.cancel();
+    this.abandon();
     this.disposed = true;
-    this.waiting = 0;
-    clearTimeout(this.transcriptTimer);
   }
 
-  private lost(text: string): void {
-    if (this.waiting === 0) return;
-    this.waiting = 1;
-    this.settle({ kind: 'problem', text });
-  }
-
-  private settle(note: TalkNote): void {
-    if (this.disposed) return;
+  private settle(generation: number, note: TalkNote): void {
+    if (this.disposed || generation !== this.generation) return;
     this.waiting = Math.max(0, this.waiting - 1);
-    if (this.waiting === 0) clearTimeout(this.transcriptTimer);
     this.report(note);
   }
 
   private letGo(): void {
-    clearTimeout(this.limitTimer);
     this.hold++;
     this.holder = null;
     this.recorder = null;
-    this.context = null;
+    this.current = null;
   }
 
   private report(note?: TalkNote): void {

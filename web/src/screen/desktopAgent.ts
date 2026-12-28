@@ -35,25 +35,6 @@ export const AGENT_LATEST_VERSION = 7;
 /** First helper version that can keep programs other than Steam games. */
 export const AGENT_PROGRAMS_VERSION = 5;
 
-/** First helper version that can start the lobby bridge of the player's AI agent. */
-export const AGENT_BRIDGE_VERSION = 7;
-
-/** The helper's answer to `requestBridge`. */
-export interface AgentBridgeAnswer {
-  /** What was asked for. */
-  on: boolean;
-  /** With `on`: `url` and `token` can be used. Otherwise `message` says why not. */
-  ok: boolean;
-  /** Something answers on the bridge's port. False after a dry run of the helper. */
-  running: boolean;
-  /** The helper itself started the bridge that runs, so it ends with the helper. */
-  started: boolean;
-  /** The bridge's address for pages, and its pairing token. Unvalidated. */
-  url: string;
-  token: string;
-  message: string;
-}
-
 /** Game-shelf replies from the helper. */
 export type AgentShelfMessage =
   /**
@@ -138,13 +119,11 @@ export class DesktopAgentClient {
   private detail = '';
   private version = 0;
   private selfUpdate = false;
-  private linked = false;
 
   constructor(
     private readonly onState: (state: AgentState, detail: string) => void,
     private readonly onShelf: (msg: AgentShelfMessage) => void = () => {},
     private readonly onUpdated: (result: AgentUpdateResult) => void = () => {},
-    private readonly onBridge: (answer: AgentBridgeAnswer) => void = () => {},
   ) {}
 
   /** The helper is connected and new enough for the game shelf. */
@@ -162,16 +141,6 @@ export class DesktopAgentClient {
     return this.shelfReady && this.version >= AGENT_PROGRAMS_VERSION;
   }
 
-  /** The helper is connected and can start a lobby bridge, if one is linked. */
-  get bridgeReady(): boolean {
-    return this._state === 'ready' && this.version >= AGENT_BRIDGE_VERSION && this.ws?.readyState === WebSocket.OPEN;
-  }
-
-  /** A lobby bridge was linked to the helper on this PC when the helper answered. */
-  get bridgeLinked(): boolean {
-    return this._state === 'ready' && this.linked;
-  }
-
   /** The helper is connected but this page comes with a newer one. */
   get outdated(): boolean {
     return this._state === 'ready' && this.version < AGENT_LATEST_VERSION;
@@ -186,16 +155,6 @@ export class DesktopAgentClient {
   requestUpdate(): boolean {
     if (!this.canUpdate || this.ws?.readyState !== WebSocket.OPEN) return false;
     this.ws.send(JSON.stringify({ t: 'update' }));
-    return true;
-  }
-
-  /**
-   * Asks the helper to start the lobby bridge the player has linked on this PC, or to stop it if the
-   * helper started it; answered through `onBridge`. The page cannot say what is to be started.
-   */
-  requestBridge(on: boolean): boolean {
-    if (!this.bridgeReady) return false;
-    this.ws!.send(JSON.stringify({ t: 'bridge', on }));
     return true;
   }
 
@@ -257,7 +216,7 @@ export class DesktopAgentClient {
 
   /**
    * Closes the connection. With `quit`, first tells an on-demand helper that the session is
-   * over (no screen shared, game shelf off, no bridge in use) so it exits now instead of waiting out its idle
+   * over (no screen shared, game shelf off) so it exits now instead of waiting out its idle
    * timeout.
    */
   disconnect(quit = false): void {
@@ -333,17 +292,10 @@ export class DesktopAgentClient {
           id?: unknown;
           data?: unknown;
           ok?: unknown;
-          bridge?: unknown;
-          on?: unknown;
-          running?: unknown;
-          started?: unknown;
-          url?: unknown;
-          token?: unknown;
         };
         if (msg.t === 'hello') {
           this.version = typeof msg.version === 'number' ? msg.version : 1;
           this.selfUpdate = msg.canUpdate === true;
-          this.linked = msg.bridge === true;
           this.setState('ready', '');
           this.sendTarget();
         } else if (msg.t === 'library') {
@@ -371,16 +323,6 @@ export class DesktopAgentClient {
           this.onShelf({ t: 'voice', games: msg.games });
         } else if (msg.t === 'updated') {
           this.onUpdated({ ok: msg.ok === true, message: String(msg.message ?? '') });
-        } else if (msg.t === 'bridge') {
-          this.onBridge({
-            on: msg.on === true,
-            ok: msg.ok === true,
-            running: msg.running === true,
-            started: msg.started === true,
-            url: String(msg.url ?? ''),
-            token: String(msg.token ?? ''),
-            message: String(msg.message ?? ''),
-          });
         } else if (msg.t === 'error') {
           this.detail = String(msg.message ?? 'agent error');
           this.onState(this._state, this.detail);

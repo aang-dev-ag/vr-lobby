@@ -1,13 +1,10 @@
 /**
- * What the player says to their agent, as the bridge takes it: 16 kHz mono PCM16 WAV of at most 30 s.
- * Free of the DOM. The bridge checks the same numbers (tools/lobby-bridge/src/transcribe.js).
+ * What the player says to their agent, as the bridge takes it: 16 kHz mono. Free of the DOM.
  */
 export const CLIP_RATE = 16_000;
-export const CLIP_MAX_SEC = 30;
 /** Shorter than this is a slip of the finger. */
 export const CLIP_MIN_SEC = 0.25;
 
-const HEADER_BYTES = 44;
 /** RMS (0..1, about -50 dB) that a tenth of a second has to reach for the clip to hold any speech. */
 const SILENCE_RMS = 0.003;
 const ZERO_CROSSINGS = 16;
@@ -92,32 +89,6 @@ export class StreamResampler {
     this.kernels.set(phase, kernel);
     return kernel;
   }
-}
-
-/** Mono PCM16 WAV with the plain 44-byte header. */
-export function encodeWav(samples: Float32Array, rate = CLIP_RATE): Uint8Array<ArrayBuffer> {
-  const out = new Uint8Array(HEADER_BYTES + samples.length * 2);
-  const view = new DataView(out.buffer);
-  const tag = (at: number, text: string): void => {
-    for (let i = 0; i < text.length; i++) out[at + i] = text.charCodeAt(i);
-  };
-  tag(0, 'RIFF');
-  view.setUint32(4, out.length - 8, true);
-  tag(8, 'WAVEfmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); // PCM
-  view.setUint16(22, 1, true); // mono
-  view.setUint32(24, rate, true);
-  view.setUint32(28, rate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  tag(36, 'data');
-  view.setUint32(40, samples.length * 2, true);
-  for (let i = 0; i < samples.length; i++) {
-    const s = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(HEADER_BYTES + i * 2, Math.round(s * 32767), true);
-  }
-  return out;
 }
 
 /** Nothing in it is loud enough to be speech: a muted headset microphone, or nobody spoke. */

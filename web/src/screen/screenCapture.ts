@@ -5,6 +5,8 @@ export interface ScreenShareHandle {
   height: number;
   label: string;
   stop: () => void;
+  /** It comes from the lobby bridge, not from a window of this PC: it cannot be clicked. */
+  forwarded?: boolean;
 }
 
 interface MaybeCaptureController {

@@ -2,7 +2,7 @@
  * The agent panel as the bridge sends it: `protocol/agent-ui.md` (normative). The bridge checks a
  * document strictly before it sends it; the readers here check again, tolerantly, so that a bad frame
  * can never make the page throw or allocate without bound. The same limits exist in
- * `tools/lobby-bridge/src/ui/`; `protocol/agent-ui-vectors.json` compares the two.
+ * `bridge/crates/agent-ui/`; `protocol/agent-ui-vectors.json` compares the two.
  */
 
 export const PANEL_VERSION = 1;
