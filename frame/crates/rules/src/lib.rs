@@ -1,4 +1,4 @@
-//! Agent World table rule sets, sandboxed QuickJS runtime, `RulesHost`, and `lobby-bridge` client.
+//! Agent World table rule sets, sandboxed QuickJS runtime, `RulesHost`, and lobby bridge client.
 
 pub mod bridge;
 pub mod host;
@@ -10,16 +10,16 @@ pub mod types;
 pub use tokio::sync::oneshot;
 
 pub use bridge::{
-    build_target_url, classify_close, encode_base64, encode_speech_wav_16k_mono_i16,
-    is_speech_silent, next_backoff_ms, parse_agent_fragment, parse_agent_pairing,
-    parse_bridge_address, spawn_agent_link, strip_agent_fragment, AgentLinkClient,
-    AgentLinkCommand, AgentLinkEvent, AgentLinkState, AgentPairing, BridgeMessage, BridgeOp,
-    CaptureView, CloseAction, NoticeSource, OpError, PageMessage, PlayerHead, PlayerRequest,
-    RoomView, Screenshot, StreamResampler, TranscriptResult, WorldNotice, WorldNoticeKind,
-    CAPTURE_DEFAULT_WIDTH, CAPTURE_MAX_WIDTH, CAPTURE_MIN_WIDTH, CLIP_MAX_SEC, CLIP_MIN_SEC,
-    CLIP_RATE, CLOSE_BAD_TOKEN, CLOSE_REPLACED, DEFAULT_BRIDGE_URL, MAX_BUFFERED_BYTES,
-    MAX_REQUEST_CHARS, MAX_SAY_CHARS, MAX_SPEECH_B64_CHARS, MAX_WAITING_REQUESTS, MAX_WAV_BYTES,
-    RETRY_MAX_MS, RETRY_MIN_MS, SCREENSHOT_INTERVAL_MS, SILENCE_RMS, WAV_HEADER_BYTES,
+    classify_close, encode_base64, is_speech_silent, listen_url, next_backoff_ms, page_url,
+    parse_agent_fragment, parse_agent_pairing, parse_bridge_address, spawn_agent_link,
+    speech_pcm16_16k, strip_agent_fragment, AgentLinkClient, AgentLinkCommand, AgentLinkEvent,
+    AgentLinkState, AgentPairing, BridgeMessage, BridgeOp, CaptureView, CloseAction, NoticeSource,
+    OpError, PageMessage, PlayerHead, PlayerRequest, RequestSource, RoomView, Screenshot,
+    StreamResampler, TranscriptResult, WorldNotice, WorldNoticeKind, CAPTURE_DEFAULT_WIDTH,
+    CAPTURE_MAX_WIDTH, CAPTURE_MIN_WIDTH, CLIP_MIN_SEC, CLIP_RATE, CLOSE_BAD_TOKEN,
+    CLOSE_PROTOCOL, CLOSE_REPLACED, DEFAULT_BRIDGE_URL, MAX_BUFFERED_BYTES, MAX_REQUEST_CHARS,
+    MAX_SAY_CHARS, MAX_WAITING_REQUESTS, RETRY_MAX_MS, RETRY_MIN_MS, SCREENSHOT_INTERVAL_MS,
+    SILENCE_RMS,
 };
 pub use host::{LoadOutcome, RulesHost, RulesWorldBridge, WorldChange, WATCH_INTERVAL_MS};
 pub use sandbox::{

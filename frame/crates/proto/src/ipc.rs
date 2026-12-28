@@ -1201,7 +1201,7 @@ mod tests {
             XrToDaemon::BridgeWorldNotice(r#"{"kind":"reset"}"#.into()),
             XrToDaemon::BridgeConfig {
                 enabled: true,
-                url: Some("ws://127.0.0.1:47810/page".into()),
+                url: Some("ws://127.0.0.1:47810/v2/page".into()),
                 token: Some("tok".into()),
                 allow_tailnet: false,
             },

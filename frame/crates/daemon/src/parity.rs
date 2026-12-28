@@ -16,12 +16,11 @@ use vr_lobby_games::{
 };
 use vr_lobby_proto::world::{WorldAssetMime, WorldEntity, WORLD_ASSET_MAX_BYTES};
 use vr_lobby_rules::{
-    encode_base64, encode_speech_wav_16k_mono_i16, is_speech_silent, parse_agent_pairing,
-    parse_bridge_address, AgentLinkState, OpError, CLIP_MAX_SEC, CLIP_MIN_SEC, DEFAULT_BRIDGE_URL,
+    is_speech_silent, parse_agent_pairing, speech_pcm16_16k,
+    parse_bridge_address, AgentLinkState, OpError, CLIP_MIN_SEC, DEFAULT_BRIDGE_URL,
 };
 
 pub const MIC_SAMPLE_RATE: u32 = 48_000;
-const MAX_SPEECH_SAMPLES: usize = CLIP_MAX_SEC * (MIC_SAMPLE_RATE as usize);
 const MIN_SPEECH_SAMPLES: usize = (CLIP_MIN_SEC * (MIC_SAMPLE_RATE as f64)) as usize;
 
 /// Collects every asset hash referenced by entities currently in `WorldStore` so LRU eviction
@@ -63,7 +62,7 @@ pub fn agent_link_state_str(state: AgentLinkState) -> &'static str {
     }
 }
 
-/// Converts an `AssetError` into the `OpError` wire shape expected by `tools/lobby-bridge`.
+/// Converts an `AssetError` into the `OpError` wire shape expected by the bridge.
 pub fn asset_err_to_op(err: AssetError) -> OpError {
     let code = match err.code {
         vr_lobby_assets::AssetErrorCode::Invalid => "invalid",
@@ -73,7 +72,7 @@ pub fn asset_err_to_op(err: AssetError) -> OpError {
     OpError::new(code, err.message)
 }
 
-/// Builds the `AssetInfo` JSON object matching `tools/lobby-bridge/src/protocol.js`.
+/// Builds the `AssetInfo` JSON object matching the bridge's protocol.
 pub fn asset_info_json(meta: &AssetMeta) -> Value {
     let kind = match mime_kind(meta.mime) {
         vr_lobby_assets::WorldAssetKind::Model => "model",
@@ -97,7 +96,7 @@ pub fn asset_info_json(meta: &AssetMeta) -> Value {
     Value::Object(obj)
 }
 
-/// Builds the `asset_list` reply JSON matching `tools/lobby-bridge/src/protocol.js`.
+/// Builds the `asset_list` reply JSON matching the bridge's protocol.
 pub fn asset_list_json(cache: &AssetCache) -> Value {
     let assets: Vec<Value> = cache.metas().map(asset_info_json).collect();
     json!({
@@ -344,7 +343,8 @@ impl SoundDecodeQueue {
     }
 }
 
-/// In-memory 48 kHz mono push-to-talk clip buffer sent to `lobby-bridge` as 16 kHz WAV base64.
+/// In-memory 48 kHz mono push-to-talk recording, sent to the lobby bridge as 16 kHz PCM. There is no
+/// limit on how long the player may speak.
 pub struct SpeechCapture {
     pub samples_48k: Vec<f32>,
     pub pointing_at: Option<String>,
@@ -363,23 +363,18 @@ impl SpeechCapture {
     }
 
     pub fn push(&mut self, frame: &[f32]) {
-        let remaining = MAX_SPEECH_SAMPLES.saturating_sub(self.samples_48k.len());
-        if remaining == 0 {
-            return;
-        }
-        let take = frame.len().min(remaining);
-        self.samples_48k.extend_from_slice(&frame[..take]);
+        self.samples_48k.extend_from_slice(frame);
     }
 
-    pub fn finalize_b64(&self) -> Option<String> {
+    /// The recording as `/v1/listen` takes it; `None` when there is nothing to write down.
+    pub fn finalize_pcm(&self) -> Option<Vec<i16>> {
         if self.samples_48k.len() < MIN_SPEECH_SAMPLES {
             return None;
         }
         if is_speech_silent(&self.samples_48k, MIC_SAMPLE_RATE) {
             return None;
         }
-        let wav = encode_speech_wav_16k_mono_i16(&self.samples_48k, MIC_SAMPLE_RATE).ok()?;
-        Some(encode_base64(&wav))
+        speech_pcm16_16k(&self.samples_48k, MIC_SAMPLE_RATE).ok()
     }
 }
 
@@ -387,6 +382,7 @@ impl SpeechCapture {
 mod tests {
     use super::*;
     use vr_lobby_proto::world::{WorldModel, WorldSound};
+    use vr_lobby_rules::encode_base64;
 
     fn dummy_png() -> Vec<u8> {
         let mut buf = Vec::new();
@@ -473,18 +469,18 @@ mod tests {
     fn speech_capture_rejects_short_or_silent_and_encodes_tone() {
         let mut cap = SpeechCapture::new(Some("ball".into()), [0.0; 3], [0.0, 0.0, 0.0, 1.0]);
         cap.push(&vec![0.2f32; 1000]);
-        assert!(cap.finalize_b64().is_none());
+        assert!(cap.finalize_pcm().is_none());
 
         let silent = vec![0.0f32; MIC_SAMPLE_RATE as usize];
         cap.samples_48k = silent;
-        assert!(cap.finalize_b64().is_none());
+        assert!(cap.finalize_pcm().is_none());
 
         let tone: Vec<f32> = (0..MIC_SAMPLE_RATE as usize)
             .map(|i| 0.25 * (i as f32 * 440.0 * std::f32::consts::TAU / MIC_SAMPLE_RATE as f32).sin())
             .collect();
         cap.samples_48k = tone;
-        let b64 = cap.finalize_b64().expect("tone should encode");
-        assert!(!b64.is_empty());
+        let pcm = cap.finalize_pcm().expect("tone should encode");
+        assert_eq!(pcm.len(), 16_000);
     }
 
     #[test]
@@ -493,15 +489,18 @@ mod tests {
             resolve_bridge_target(None, Some("tok123"), false),
             Some((DEFAULT_BRIDGE_URL.to_string(), "tok123".to_string()))
         );
-        assert!(resolve_bridge_target(Some("ws://100.64.0.10:8787/page"), Some("tok"), false).is_none());
+        assert!(resolve_bridge_target(Some("ws://100.64.0.10:8787/v2/page"), Some("tok"), false).is_none());
+        let remote = Some(("ws://100.64.0.10:8787/v2/page".to_string(), "tok".to_string()));
         assert_eq!(
-            resolve_bridge_target(Some("ws://100.64.0.10:8787/page"), Some("tok"), true),
-            Some(("ws://100.64.0.10:8787/page".to_string(), "tok".to_string()))
+            resolve_bridge_target(Some("ws://100.64.0.10:8787/v2/page"), Some("tok"), true),
+            remote
         );
         assert_eq!(
             resolve_bridge_target(Some("ws://100.64.0.10:8787"), Some("tok"), true),
-            Some(("ws://100.64.0.10:8787/".to_string(), "tok".to_string()))
+            remote
         );
+        // The address of the older bridge leads nowhere now.
+        assert!(resolve_bridge_target(Some("ws://100.64.0.10:8787/page"), Some("tok"), true).is_none());
     }
 
     #[test]

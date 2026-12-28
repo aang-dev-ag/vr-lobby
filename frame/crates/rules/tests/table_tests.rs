@@ -1,4 +1,4 @@
-//! Mirrors `web/src/world/rules/tableRules.test.ts` plus `tools/lobby-bridge/examples/07-goal-rules.json`.
+//! Mirrors `web/src/world/rules/tableRules.test.ts` plus `protocol/examples/07-goal-rules.json`.
 
 use serde_json::{json, Value};
 use vr_lobby_proto::WorldEvent;
@@ -506,7 +506,7 @@ fn running_conditions_order_templates_and_errors() {
 
 #[test]
 fn parses_and_runs_example_07_goal_rules() {
-    let raw = include_str!("../../../../tools/lobby-bridge/examples/07-goal-rules.json");
+    let raw = include_str!("../../../../protocol/examples/07-goal-rules.json");
     let doc: Value = serde_json::from_str(raw).unwrap();
     let load_step = doc["steps"]
         .as_array()

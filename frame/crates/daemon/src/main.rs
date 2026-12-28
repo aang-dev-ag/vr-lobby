@@ -1,5 +1,5 @@
 //! `vr-lobby-daemon`: persistent background networking, spatial voice, asset transfer,
-//! SteamOS game library scanner/launcher, `lobby-bridge` agent link, and PipeWire per-game
+//! SteamOS game library scanner/launcher, lobby bridge agent link, and PipeWire per-game
 //! voice handoff daemon for Valve Steam Frame.
 //!
 //! Survives `vr-lobby-xr` exiting when a VR game launches so lobby voice stays alive for games
@@ -487,7 +487,7 @@ async fn main() -> Result<()> {
     let mut asset_transfer = AssetTransfer::new(0);
     let mut world_assets_open = false;
 
-    // Start background `lobby-bridge` WebSocket link client.
+    // Start the background lobby bridge link.
     let (agent_link, mut agent_ev_rx) = spawn_agent_link();
     let mut bridge_state = "off".to_string();
     let mut bridge_agents = 0usize;
@@ -1368,9 +1368,9 @@ async fn main() -> Result<()> {
                             if world_connected {
                                 webrtc.send_world(WorldMessage::WorldTalk { on: false }).await;
                             }
-                            if let Some(audio_b64) = cap.finalize_b64() {
+                            if let Some(pcm) = cap.finalize_pcm() {
                                 let _ = agent_link.send_speech(
-                                    audio_b64,
+                                    pcm,
                                     role.peer_id(),
                                     now_ms,
                                     cap.pointing_at,

@@ -1,7 +1,8 @@
-//! `lobby-bridge` WebSocket client (`AgentLink`), pairing parser, and 16 kHz mono PCM16 WAV encoder.
+//! The lobby bridge client (`AgentLink`): `/v2/page` for the room and the agent, `/v1/listen` for
+//! speech, the pairing parser, and the 16 kHz resampler. The protocol is `protocol/bridge-v2.md`; its
+//! constants come from `vr-lobby-bridge-proto`, the bridge's own types.
 //!
-//! Matches `web/src/world/agentLink.ts`, `tools/lobby-bridge/src/protocol.js`, and
-//! `web/src/audio/clip.ts`.
+//! The bridge refuses a client without an `Origin` unless its `node.allow_native_client` is on.
 
 use std::collections::VecDeque;
 use std::f64::consts::PI;
@@ -14,22 +15,26 @@ use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::{header::SEC_WEBSOCKET_PROTOCOL, HeaderValue};
 use tokio_tungstenite::tungstenite::Message;
+use vr_lobby_bridge_proto::stt::{ListenControl, ListenEvent};
+use vr_lobby_bridge_proto::{LISTEN_PATH, PAGE_PATH, PROTOCOL_VERSION};
 use vr_lobby_proto::{WorldEntity, WorldEvent, WorldPhysics};
 
 use crate::types::RuleError;
 
-// --- Protocol constants (`tools/lobby-bridge/src/protocol.js` & `web/src/world/agentLink.ts`) ---
+// --- Protocol constants ---
 
-pub const DEFAULT_BRIDGE_URL: &str = "ws://127.0.0.1:47810/page";
+pub const DEFAULT_BRIDGE_URL: &str = "ws://127.0.0.1:47810/v2/page";
+/// Close code: the bridge speaks another protocol. Do not reconnect automatically.
+pub const CLOSE_PROTOCOL: u16 = vr_lobby_bridge_proto::CLOSE_PROTOCOL;
 /// Close code: invalid pairing token. Do not reconnect automatically.
-pub const CLOSE_BAD_TOKEN: u16 = 4401;
+pub const CLOSE_BAD_TOKEN: u16 = vr_lobby_bridge_proto::CLOSE_BAD_TOKEN;
 /// Close code: replaced by another page/client. Do not reconnect automatically.
-pub const CLOSE_REPLACED: u16 = 4409;
-pub const MAX_REQUEST_CHARS: usize = 4000;
-pub const MAX_SAY_CHARS: usize = 500;
-/// Base64 length of a 30 s 16 kHz mono PCM16 WAV clip.
-pub const MAX_SPEECH_B64_CHARS: usize = 1_280_060;
+pub const CLOSE_REPLACED: u16 = vr_lobby_bridge_proto::CLOSE_REPLACED;
+pub const MAX_REQUEST_CHARS: usize = vr_lobby_bridge_proto::MAX_REQUEST_CHARS;
+pub const MAX_SAY_CHARS: usize = vr_lobby_bridge_proto::MAX_SAY_CHARS;
 /// Minimum interval between room screenshots (ms).
 pub const SCREENSHOT_INTERVAL_MS: u64 = 330;
 
@@ -45,14 +50,15 @@ pub const CAPTURE_MIN_WIDTH: u32 = 256;
 pub const CAPTURE_MAX_WIDTH: u32 = 1024;
 pub const CAPTURE_DEFAULT_WIDTH: u32 = 768;
 
-// --- Speech WAV constants (`web/src/audio/clip.ts` & `tools/lobby-bridge/src/transcribe.js`) ---
+// --- Speech constants (`web/src/audio/clip.ts`) ---
 
-pub const CLIP_RATE: u32 = 16_000;
-pub const CLIP_MAX_SEC: usize = 30;
+pub const CLIP_RATE: u32 = vr_lobby_bridge_proto::stt::SAMPLE_RATE;
 pub const CLIP_MIN_SEC: f64 = 0.25;
-pub const WAV_HEADER_BYTES: usize = 44;
-pub const MAX_WAV_BYTES: usize = WAV_HEADER_BYTES + (CLIP_RATE as usize) * 2 * CLIP_MAX_SEC;
 pub const SILENCE_RMS: f32 = 0.003;
+/// Tries to have a recording written down before the player is told.
+const LISTEN_ATTEMPTS: u32 = 6;
+/// The bridge waits for a busy speech server for this long and the length of the recording.
+const LISTEN_RESULT: Duration = Duration::from_secs(300);
 
 const ZERO_CROSSINGS: usize = 16;
 const PHASES: usize = 512;
@@ -60,7 +66,7 @@ const ROLL_OFF: f64 = 0.92;
 
 // --- Protocol types ---
 
-/// All 14 ops defined in the `lobby-bridge` page protocol.
+/// The ops of `sys.op` that the native client carries out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BridgeOp {
@@ -70,7 +76,7 @@ pub enum BridgeOp {
     Clear,
     Get,
     SetPhysics,
-    Say,
+    RoomCaption,
     AssetPut,
     AssetList,
     PlaySound,
@@ -88,7 +94,7 @@ impl BridgeOp {
         Self::Clear,
         Self::Get,
         Self::SetPhysics,
-        Self::Say,
+        Self::RoomCaption,
         Self::AssetPut,
         Self::AssetList,
         Self::PlaySound,
@@ -106,7 +112,7 @@ impl BridgeOp {
             "clear" => Some(Self::Clear),
             "get" => Some(Self::Get),
             "set_physics" => Some(Self::SetPhysics),
-            "say" => Some(Self::Say),
+            "room_caption" => Some(Self::RoomCaption),
             "asset_put" => Some(Self::AssetPut),
             "asset_list" => Some(Self::AssetList),
             "play_sound" => Some(Self::PlaySound),
@@ -126,7 +132,7 @@ impl BridgeOp {
             Self::Clear => "clear",
             Self::Get => "get",
             Self::SetPhysics => "set_physics",
-            Self::Say => "say",
+            Self::RoomCaption => "room_caption",
             Self::AssetPut => "asset_put",
             Self::AssetList => "asset_list",
             Self::PlaySound => "play_sound",
@@ -201,6 +207,8 @@ pub struct PlayerHead {
     pub rot: [f32; 4],
 }
 
+pub use vr_lobby_bridge_proto::v2_page::RequestSource;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlayerRequest {
     pub text: String,
@@ -210,8 +218,9 @@ pub struct PlayerRequest {
     pub pointing_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub head: Option<PlayerHead>,
+    /// `Voice`: written down from speech.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spoken: Option<bool>,
+    pub source: Option<RequestSource>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,6 +248,7 @@ pub struct WorldNotice {
     pub kind: WorldNoticeKind,
 }
 
+/// What was made of a recording.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum TranscriptResult {
@@ -246,7 +256,7 @@ pub enum TranscriptResult {
     Error { error: OpError },
 }
 
-/// Bridge → client frame.
+/// Bridge → client frame, of those the native client acts on.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BridgeMessage {
     OpRequest {
@@ -257,7 +267,6 @@ pub enum BridgeMessage {
     Agents {
         count: u32,
     },
-    Transcript(TranscriptResult),
 }
 
 impl BridgeMessage {
@@ -271,47 +280,23 @@ impl BridgeMessage {
     pub fn from_json_str(text: &str) -> Option<Self> {
         let val: Value = serde_json::from_str(text).ok()?;
         let obj = val.as_object()?;
-        if let Some(event) = obj.get("event").and_then(|v| v.as_str()) {
-            match event {
-                "agents" => {
-                    let count = obj.get("count").and_then(|v| v.as_u64())? as u32;
-                    return Some(Self::Agents { count });
-                }
-                "transcript" => {
-                    if let Some(t) = obj.get("text").and_then(|v| v.as_str()) {
-                        let clipped: String = t.chars().take(MAX_REQUEST_CHARS).collect();
-                        return Some(Self::Transcript(TranscriptResult::Text { text: clipped }));
-                    }
-                    if let Some(err) = obj.get("error").and_then(|v| v.as_object()) {
-                        let code = err
-                            .get("code")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("internal")
-                            .to_string();
-                        let message: String = err
-                            .get("message")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .chars()
-                            .take(MAX_SAY_CHARS)
-                            .collect();
-                        return Some(Self::Transcript(TranscriptResult::Error {
-                            error: OpError { code, message },
-                        }));
-                    }
-                    return None;
-                }
-                _ => return None,
+        match obj.get("type").and_then(Value::as_str)? {
+            "acp.agents" => {
+                let count = obj.get("count").and_then(Value::as_u64)? as u32;
+                Some(Self::Agents { count })
             }
+            "sys.op" => {
+                let id = obj.get("id").and_then(Value::as_u64)?;
+                let op = obj.get("op").and_then(Value::as_str)?.to_string();
+                let args = obj
+                    .get("args")
+                    .filter(|v| v.is_object())
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                Some(Self::OpRequest { id, op, args })
+            }
+            _ => None,
         }
-        let id = obj.get("id").and_then(|v| v.as_u64())?;
-        let op = obj.get("op").and_then(|v| v.as_str())?.to_string();
-        let args = obj
-            .get("args")
-            .filter(|v| v.is_object())
-            .cloned()
-            .unwrap_or_else(|| json!({}));
-        Some(Self::OpRequest { id, op, args })
     }
 }
 
@@ -329,13 +314,6 @@ pub enum PageMessage {
     Request {
         request: PlayerRequest,
     },
-    Speech {
-        audio_b64: String,
-        peer_id: u8,
-        at_ms: u64,
-        pointing_at: Option<String>,
-        head: Option<PlayerHead>,
-    },
     World {
         change: WorldNotice,
     },
@@ -345,46 +323,39 @@ impl PageMessage {
     pub fn to_json_string(&self) -> Result<String> {
         let val = match self {
             Self::OpOk { id, result } => json!({
+                "type": "sys.result",
                 "id": id,
                 "ok": true,
                 "result": result,
             }),
             Self::OpErr { id, error } => json!({
+                "type": "sys.result",
                 "id": id,
                 "ok": false,
                 "error": error,
             }),
             Self::Request { request } => json!({
-                "event": "request",
+                "type": "acp.request",
                 "request": request,
             }),
-            Self::Speech {
-                audio_b64,
-                peer_id,
-                at_ms,
-                pointing_at,
-                head,
-            } => {
-                let mut obj = serde_json::Map::new();
-                obj.insert("event".into(), json!("speech"));
-                obj.insert("audio_b64".into(), json!(audio_b64));
-                obj.insert("peer_id".into(), json!(peer_id));
-                obj.insert("at_ms".into(), json!(at_ms));
-                if let Some(p) = pointing_at {
-                    obj.insert("pointing_at".into(), json!(p));
-                }
-                if let Some(h) = head {
-                    obj.insert("head".into(), serde_json::to_value(h)?);
-                }
-                Value::Object(obj)
-            }
             Self::World { change } => json!({
-                "event": "world",
+                "type": "world.notice",
                 "change": change,
             }),
         };
         Ok(serde_json::to_string(&val)?)
     }
+}
+
+/// The first frame of every connection.
+fn hello() -> String {
+    json!({
+        "type": "sys.hello",
+        "protocol_version": PROTOCOL_VERSION,
+        "client_kind": "frame",
+        "capabilities": ["streaming_stt"],
+    })
+    .to_string()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -438,28 +409,6 @@ fn hex_digit(b: u8) -> Option<u8> {
         b'a'..=b'f' => Some(b - b'a' + 10),
         b'A'..=b'F' => Some(b - b'A' + 10),
         _ => None,
-    }
-}
-
-fn percent_encode_query_value(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    for b in input.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push('%');
-            out.push(hex_upper(b >> 4));
-            out.push(hex_upper(b & 0x0f));
-        }
-    }
-    out
-}
-
-fn hex_upper(n: u8) -> char {
-    match n {
-        0..=9 => (b'0' + n) as char,
-        10..=15 => (b'A' + (n - 10)) as char,
-        _ => unreachable!(),
     }
 }
 
@@ -540,7 +489,7 @@ fn find_query_param(query: &str, name: &str) -> Option<String> {
     None
 }
 
-/// Parses `ws://127.0.0.1:47810/page?token=...`.
+/// Parses `ws://127.0.0.1:47810/v2/page?token=...`.
 ///
 /// When `allow_tailnet` is `false`, only loopback hosts (`127.0.0.1`, `localhost`, `[::1]`) and
 /// `ws://` are accepted. When `allow_tailnet` is `true`, Tailscale CGNAT IPv4 (`100.64.0.0/10`),
@@ -574,6 +523,12 @@ pub fn parse_bridge_address(text: &str, allow_tailnet: bool) -> Option<AgentPair
     if token.is_empty() {
         return None;
     }
+    // An address without a path means the bridge's page socket; any other path is of an older bridge.
+    let path = match path {
+        "/" => PAGE_PATH,
+        PAGE_PATH => path,
+        _ => return None,
+    };
     let canonical_host = if host.eq_ignore_ascii_case("localhost") {
         "localhost".to_string()
     } else {
@@ -634,28 +589,26 @@ pub fn parse_agent_pairing(text: &str, allow_tailnet: bool) -> Option<AgentPairi
     }
 }
 
-/// Builds the full WebSocket target URL with the `token` query parameter appended/replaced.
-pub fn build_target_url(url: &str, token: &str) -> String {
+/// The address the page socket is opened at. The token is not in it: it goes as a subprotocol.
+pub fn page_url(url: &str) -> String {
     let base = url.trim();
     let base = if base.is_empty() {
         DEFAULT_BRIDGE_URL
     } else {
         base
     };
-    let without_hash = base.split('#').next().unwrap_or(base);
-    let encoded = percent_encode_query_value(token.trim());
-    if let Some((before_q, query)) = without_hash.split_once('?') {
-        let mut kept: Vec<&str> = query
-            .split('&')
-            .filter(|part| !part.is_empty() && !part.starts_with("token=") && *part != "token")
-            .collect();
-        let tok_pair = format!("token={encoded}");
-        let mut new_q = kept.drain(..).map(str::to_string).collect::<Vec<_>>();
-        new_q.push(tok_pair);
-        format!("{before_q}?{}", new_q.join("&"))
-    } else {
-        format!("{without_hash}?token={encoded}")
+    let base = base.split(['#', '?']).next().unwrap_or(base);
+    match base.split_once("://") {
+        Some((_, rest)) if rest.trim_end_matches('/').contains('/') => base.to_string(),
+        _ => format!("{}{PAGE_PATH}", base.trim_end_matches('/')),
     }
+}
+
+/// The listen socket of the bridge whose page socket is at `url`.
+pub fn listen_url(url: &str) -> String {
+    let page = page_url(url);
+    let base = page.strip_suffix(PAGE_PATH).unwrap_or(&page);
+    format!("{base}{LISTEN_PATH}")
 }
 
 // --- Reconnect policy helpers ---
@@ -673,6 +626,7 @@ pub fn next_backoff_ms(current_ms: u64) -> u64 {
 pub fn classify_close(code: Option<u16>, was_connected: bool) -> CloseAction {
     match code {
         Some(CLOSE_BAD_TOKEN) => CloseAction::Stop(AgentLinkState::Unauthorized),
+        Some(CLOSE_PROTOCOL) => CloseAction::Stop(AgentLinkState::Unreachable),
         Some(CLOSE_REPLACED) => CloseAction::Stop(AgentLinkState::Off),
         _ => CloseAction::Retry(if was_connected {
             AgentLinkState::Connecting
@@ -705,9 +659,9 @@ pub enum AgentLinkCommand {
     SendRequest {
         request: PlayerRequest,
     },
-    /// Sent only while connected; never queued.
+    /// A recording (16 kHz mono) to be written down and sent as a spoken request.
     SendSpeech {
-        audio_b64: String,
+        pcm: Vec<i16>,
         peer_id: u8,
         at_ms: u64,
         pointing_at: Option<String>,
@@ -772,20 +726,22 @@ impl AgentLinkClient {
             .is_ok()
     }
 
+    /// False when there is nothing in it. The text, or why there is none, comes as
+    /// [`AgentLinkEvent::Transcript`].
     pub fn send_speech(
         &self,
-        audio_b64: String,
+        pcm: Vec<i16>,
         peer_id: u8,
         at_ms: u64,
         pointing_at: Option<String>,
         head: Option<PlayerHead>,
     ) -> bool {
-        if audio_b64.is_empty() || audio_b64.len() > MAX_SPEECH_B64_CHARS {
+        if pcm.is_empty() {
             return false;
         }
         self.cmd_tx
             .try_send(AgentLinkCommand::SendSpeech {
-                audio_b64,
+                pcm,
                 peer_id,
                 at_ms,
                 pointing_at,
@@ -820,11 +776,14 @@ pub fn spawn_agent_link() -> (AgentLinkClient, mpsc::Receiver<AgentLinkEvent>) {
     let (cmd_tx, cmd_rx) = mpsc::channel(256);
     let (ev_tx, ev_rx) = mpsc::channel(256);
     let buffered_bytes = Arc::new(AtomicUsize::new(0));
+    let (speech_tx, speech_rx) = mpsc::unbounded_channel();
+    // A weak sender, so the speech task does not keep the link alive by itself.
+    tokio::spawn(run_speech_task(speech_rx, ev_tx.clone(), cmd_tx.downgrade()));
     let client = AgentLinkClient {
         cmd_tx,
         buffered_bytes: Arc::clone(&buffered_bytes),
     };
-    tokio::spawn(run_link_task(cmd_rx, ev_tx, buffered_bytes));
+    tokio::spawn(run_link_task(cmd_rx, ev_tx, buffered_bytes, speech_tx));
     (client, ev_rx)
 }
 
@@ -866,14 +825,154 @@ fn queue_outgoing(
     true
 }
 
+/// A socket to the bridge, with the token as a subprotocol.
+async fn open(
+    url: &str,
+    token: &str,
+) -> Result<
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+> {
+    let mut request = url.into_client_request()?;
+    let protocols = HeaderValue::from_str(&format!("token, {token}"))?;
+    request.headers_mut().insert(SEC_WEBSOCKET_PROTOCOL, protocols);
+    let (stream, _response) = tokio_tungstenite::connect_async(request).await?;
+    Ok(stream)
+}
+
+/// A recording on its way to being a request.
+struct Speech {
+    url: String,
+    token: String,
+    pcm: Vec<i16>,
+    request: PlayerRequest,
+}
+
+/// Writes recordings down one after another, so that they reach the agent in the order spoken.
+async fn run_speech_task(
+    mut jobs: mpsc::UnboundedReceiver<Speech>,
+    events: mpsc::Sender<AgentLinkEvent>,
+    commands: mpsc::WeakSender<AgentLinkCommand>,
+) {
+    while let Some(job) = jobs.recv().await {
+        let result = match transcribe(&job.url, &job.token, &job.pcm).await {
+            Ok(text) if text.is_empty() => TranscriptResult::Error {
+                error: OpError::new("nothing_heard", "I heard nothing that could be written down."),
+            },
+            Ok(text) => {
+                // Queued by the link while the bridge is away.
+                if let Some(commands) = commands.upgrade() {
+                    let request = PlayerRequest {
+                        text: text.clone(),
+                        ..job.request
+                    };
+                    let _ = commands
+                        .send(AgentLinkCommand::SendRequest { request })
+                        .await;
+                }
+                TranscriptResult::Text { text }
+            }
+            Err(error) => TranscriptResult::Error { error },
+        };
+        if events.send(AgentLinkEvent::Transcript(result)).await.is_err() {
+            break;
+        }
+    }
+}
+
+/// The text of a recording. It is sent again from the start after a failure, so none of it is lost
+/// to a bridge that restarts.
+async fn transcribe(url: &str, token: &str, pcm: &[i16]) -> std::result::Result<String, OpError> {
+    let length = Duration::from_secs(pcm.len() as u64 / u64::from(CLIP_RATE));
+    let mut wait = Duration::from_millis(500);
+    let mut attempt = 1;
+    loop {
+        let heard = tokio::time::timeout(LISTEN_RESULT + length, listen_once(url, token, pcm))
+            .await
+            .unwrap_or_else(|_| Err(OpError::new("stt_timeout", "The bridge did not answer.")));
+        match heard {
+            Err(error)
+                if attempt < LISTEN_ATTEMPTS
+                    && !matches!(error.code.as_str(), "stt_not_configured" | "bad_token") =>
+            {
+                log::debug!("speech was not written down, trying again: {}", error.message);
+                tokio::time::sleep(wait).await;
+                wait = (wait * 2).min(Duration::from_secs(4));
+                attempt += 1;
+            }
+            other => return other,
+        }
+    }
+}
+
+async fn listen_once(url: &str, token: &str, pcm: &[i16]) -> std::result::Result<String, OpError> {
+    let lost = |_| OpError::new("unreachable", "The link to the bridge was lost.");
+    let mut socket = open(url, token)
+        .await
+        .map_err(|_| OpError::new("unreachable", "The bridge cannot be reached."))?;
+    // A second of sound a frame.
+    for piece in pcm.chunks(CLIP_RATE as usize) {
+        let bytes: Vec<u8> = piece.iter().flat_map(|s| s.to_le_bytes()).collect();
+        socket
+            .send(Message::Binary(bytes.into()))
+            .await
+            .map_err(lost)?;
+    }
+    let finalize = serde_json::to_string(&ListenControl::Finalize)
+        .map_err(|e| OpError::new("internal", e.to_string()))?;
+    socket
+        .send(Message::Text(finalize.into()))
+        .await
+        .map_err(lost)?;
+    let mut finals: Vec<String> = Vec::new();
+    while let Some(message) = socket.next().await {
+        match message {
+            Ok(Message::Text(text)) => match serde_json::from_str::<ListenEvent>(&text) {
+                Ok(ListenEvent::Results {
+                    is_final,
+                    from_finalize,
+                    channel,
+                    ..
+                }) => {
+                    if is_final {
+                        if let Some(best) = channel.alternatives.into_iter().next() {
+                            if !best.transcript.is_empty() {
+                                finals.push(best.transcript);
+                            }
+                        }
+                    }
+                    if from_finalize {
+                        let _ = socket.close(None).await;
+                        return Ok(finals.join(" ").trim().to_string());
+                    }
+                }
+                Ok(ListenEvent::Error { code, message }) => {
+                    return Err(OpError::new(code, message))
+                }
+                Err(_) => {}
+            },
+            Ok(Message::Close(frame)) => {
+                if frame.is_some_and(|f| u16::from(f.code) == CLOSE_BAD_TOKEN) {
+                    return Err(OpError::new("bad_token", "The pairing token is wrong."));
+                }
+                break;
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    Err(OpError::new("unreachable", "The link to the bridge was lost."))
+}
+
 async fn run_link_task(
     mut cmd_rx: mpsc::Receiver<AgentLinkCommand>,
     ev_tx: mpsc::Sender<AgentLinkEvent>,
     buffered_bytes: Arc<AtomicUsize>,
+    speech_tx: mpsc::UnboundedSender<Speech>,
 ) {
     let mut state = AgentLinkState::Off;
     let mut agents = 0u32;
-    let mut target: Option<String> = None;
+    // The page socket's address and the token.
+    let mut target: Option<(String, String)> = None;
     let mut wanted = false;
     let mut retry_ms = RETRY_MIN_MS;
     let mut waiting: VecDeque<PlayerRequest> = VecDeque::new();
@@ -883,7 +982,7 @@ async fn run_link_task(
         if !wanted {
             match cmd_rx.recv().await {
                 Some(AgentLinkCommand::Connect { url, token }) => {
-                    target = Some(build_target_url(&url, &token));
+                    target = Some((page_url(&url), token.trim().to_string()));
                     wanted = true;
                     retry_ms = RETRY_MIN_MS;
                     emit_status(&ev_tx, &mut state, &mut agents, AgentLinkState::Connecting, 0)
@@ -901,18 +1000,17 @@ async fn run_link_task(
             continue;
         }
 
-        let Some(url) = target.clone() else {
+        let Some((url, token)) = target.clone() else {
             wanted = false;
             continue;
         };
 
         conn_id += 1;
         let active_conn = conn_id;
-        let ws_stream = match tokio_tungstenite::connect_async(&url).await {
-            Ok((stream, _resp)) => stream,
+        let ws_stream = match open(&url, &token).await {
+            Ok(stream) => stream,
             Err(err) => {
-                let safe_url = url.split('?').next().unwrap_or(&url);
-                log::debug!("agent link connect failed ({safe_url}): {err}");
+                log::debug!("agent link connect failed ({url}): {err}");
                 let next_state = if state == AgentLinkState::Connected {
                     AgentLinkState::Connecting
                 } else {
@@ -929,6 +1027,7 @@ async fn run_link_task(
                     &mut wanted,
                     &mut retry_ms,
                     &mut waiting,
+                    &speech_tx,
                 )
                 .await
                 {
@@ -953,6 +1052,8 @@ async fn run_link_task(
             }
             let _ = sink.close().await;
         });
+
+        let _ = queue_outgoing(&out_tx, &buffered_bytes, hello(), false);
 
         let mut close_code: Option<u16> = None;
         let mut reconnect_now = false;
@@ -980,9 +1081,6 @@ async fn run_link_task(
                                                 let _ = queue_outgoing(&out_tx, &buffered_bytes, payload, false);
                                             }
                                         }
-                                    }
-                                    BridgeMessage::Transcript(t) => {
-                                        let _ = ev_tx.send(AgentLinkEvent::Transcript(t)).await;
                                     }
                                     BridgeMessage::OpRequest { id, op, args } => {
                                         let _ = ev_tx
@@ -1012,7 +1110,7 @@ async fn run_link_task(
                 cmd = cmd_rx.recv() => {
                     match cmd {
                         Some(AgentLinkCommand::Connect { url: next_url, token }) => {
-                            target = Some(build_target_url(&next_url, &token));
+                            target = Some((page_url(&next_url), token.trim().to_string()));
                             wanted = true;
                             retry_ms = RETRY_MIN_MS;
                             emit_status(&ev_tx, &mut state, &mut agents, AgentLinkState::Connecting, 0).await;
@@ -1056,22 +1154,8 @@ async fn run_link_task(
                                 waiting.push_back(req);
                             }
                         }
-                        Some(AgentLinkCommand::SendSpeech { audio_b64, peer_id, at_ms, pointing_at, head }) => {
-                            if state == AgentLinkState::Connected
-                                && !audio_b64.is_empty()
-                                && audio_b64.len() <= MAX_SPEECH_B64_CHARS
-                            {
-                                let msg = PageMessage::Speech {
-                                    audio_b64,
-                                    peer_id,
-                                    at_ms,
-                                    pointing_at,
-                                    head,
-                                };
-                                if let Ok(payload) = msg.to_json_string() {
-                                    let _ = queue_outgoing(&out_tx, &buffered_bytes, payload, false);
-                                }
-                            }
+                        Some(AgentLinkCommand::SendSpeech { pcm, peer_id, at_ms, pointing_at, head }) => {
+                            queue_speech(&speech_tx, &target, pcm, peer_id, at_ms, pointing_at, head);
                         }
                         Some(AgentLinkCommand::SendWorldNotice { change }) => {
                             if state == AgentLinkState::Connected {
@@ -1115,6 +1199,7 @@ async fn run_link_task(
                     &mut wanted,
                     &mut retry_ms,
                     &mut waiting,
+                    &speech_tx,
                 )
                 .await
                 {
@@ -1125,6 +1210,34 @@ async fn run_link_task(
     }
 }
 
+fn queue_speech(
+    speech: &mpsc::UnboundedSender<Speech>,
+    target: &Option<(String, String)>,
+    pcm: Vec<i16>,
+    peer_id: u8,
+    at_ms: u64,
+    pointing_at: Option<String>,
+    head: Option<PlayerHead>,
+) {
+    let Some((url, token)) = target else {
+        return;
+    };
+    let request = PlayerRequest {
+        text: String::new(),
+        peer_id,
+        at_ms,
+        pointing_at,
+        head,
+        source: Some(RequestSource::Voice),
+    };
+    let _ = speech.send(Speech {
+        url: listen_url(url),
+        token: token.clone(),
+        pcm,
+        request,
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn wait_retry_or_cmd(
     delay_ms: u64,
@@ -1132,10 +1245,11 @@ async fn wait_retry_or_cmd(
     ev_tx: &mpsc::Sender<AgentLinkEvent>,
     state: &mut AgentLinkState,
     agents: &mut u32,
-    target: &mut Option<String>,
+    target: &mut Option<(String, String)>,
     wanted: &mut bool,
     retry_ms: &mut u64,
     waiting: &mut VecDeque<PlayerRequest>,
+    speech_tx: &mpsc::UnboundedSender<Speech>,
 ) -> bool {
     let sleep = tokio::time::sleep(Duration::from_millis(delay_ms));
     tokio::pin!(sleep);
@@ -1145,7 +1259,7 @@ async fn wait_retry_or_cmd(
             _ = &mut sleep => return false,
             cmd = cmd_rx.recv() => match cmd {
                 Some(AgentLinkCommand::Connect { url, token }) => {
-                    *target = Some(build_target_url(&url, &token));
+                    *target = Some((page_url(&url), token.trim().to_string()));
                     *wanted = true;
                     *retry_ms = RETRY_MIN_MS;
                     emit_status(ev_tx, state, agents, AgentLinkState::Connecting, 0).await;
@@ -1163,6 +1277,9 @@ async fn wait_retry_or_cmd(
                         waiting.push_back(PlayerRequest { text: trimmed, ..request });
                     }
                 }
+                Some(AgentLinkCommand::SendSpeech { pcm, peer_id, at_ms, pointing_at, head }) => {
+                    queue_speech(speech_tx, target, pcm, peer_id, at_ms, pointing_at, head);
+                }
                 Some(AgentLinkCommand::Shutdown) | None => {
                     *wanted = false;
                     return true;
@@ -1173,7 +1290,7 @@ async fn wait_retry_or_cmd(
     }
 }
 
-// --- Speech WAV encoder (`web/src/audio/clip.ts`) ---
+// --- Speech (`web/src/audio/clip.ts`) ---
 
 /// Windowed-sinc resampler matching `StreamResampler` in `web/src/audio/clip.ts`.
 pub struct StreamResampler {
@@ -1296,16 +1413,15 @@ pub fn is_speech_silent(samples: &[f32], rate: u32) -> bool {
     true
 }
 
-/// Encodes mono `f32` audio (at `src_rate` Hz) as a 16 kHz mono 16-bit PCM WAV with the plain
-/// 44-byte RIFF/WAVE header accepted by `tools/lobby-bridge` (max 30 s).
-pub fn encode_speech_wav_16k_mono_i16(samples: &[f32], src_rate: u32) -> Result<Vec<u8>> {
+/// Mono `f32` audio (at `src_rate` Hz) as the 16 kHz PCM16 that `/v1/listen` takes, of any length.
+pub fn speech_pcm16_16k(samples: &[f32], src_rate: u32) -> Result<Vec<i16>> {
     if src_rate == 0 {
         bail!("source sample rate must be non-zero");
     }
     if samples.is_empty() {
         bail!("speech clip is empty");
     }
-    let pcm_samples: Vec<f32> = if src_rate == CLIP_RATE {
+    let resampled: Vec<f32> = if src_rate == CLIP_RATE {
         samples.to_vec()
     } else {
         let mut resampler = StreamResampler::new(src_rate, CLIP_RATE)?;
@@ -1313,45 +1429,20 @@ pub fn encode_speech_wav_16k_mono_i16(samples: &[f32], src_rate: u32) -> Result<
         out.extend(resampler.flush());
         out
     };
-    let max_samples = (CLIP_RATE as usize) * CLIP_MAX_SEC;
-    if pcm_samples.is_empty() {
-        bail!("speech clip is empty after resampling");
-    }
-    if pcm_samples.len() > max_samples {
-        bail!(
-            "speech clip exceeds {CLIP_MAX_SEC} s limit ({} > {max_samples} samples at {CLIP_RATE} Hz)",
-            pcm_samples.len()
-        );
-    }
-
-    let data_bytes = pcm_samples.len() * 2;
-    let total_bytes = WAV_HEADER_BYTES + data_bytes;
-    let mut out = Vec::with_capacity(total_bytes);
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&((total_bytes - 8) as u32).to_le_bytes());
-    out.extend_from_slice(b"WAVEfmt ");
-    out.extend_from_slice(&16u32.to_le_bytes()); // PCM fmt chunk size
-    out.extend_from_slice(&1u16.to_le_bytes()); // PCM format
-    out.extend_from_slice(&1u16.to_le_bytes()); // mono
-    out.extend_from_slice(&CLIP_RATE.to_le_bytes());
-    out.extend_from_slice(&(CLIP_RATE * 2).to_le_bytes()); // byte rate
-    out.extend_from_slice(&2u16.to_le_bytes()); // block align
-    out.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&(data_bytes as u32).to_le_bytes());
-    for sample in pcm_samples {
-        let s = if sample.is_finite() {
-            sample.clamp(-1.0, 1.0)
-        } else {
-            0.0
-        };
-        let q = (s * 32_767.0).round() as i16;
-        out.extend_from_slice(&q.to_le_bytes());
-    }
-    Ok(out)
+    Ok(resampled
+        .into_iter()
+        .map(|sample| {
+            let s = if sample.is_finite() {
+                sample.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+            (s * 32_767.0).round() as i16
+        })
+        .collect())
 }
 
-/// Standard base64 encoder (RFC 4648) for `speech` audio payloads without extra crate deps.
+/// Standard base64 encoder (RFC 4648), for asset and picture payloads without extra crate deps.
 pub fn encode_base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

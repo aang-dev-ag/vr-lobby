@@ -1,21 +1,24 @@
-//! Protocol, pairing, reconnect, mock WS bridge, and speech WAV encoder tests.
+//! Protocol, pairing, reconnect, mock bridge and speech tests.
 
 use std::f32::consts::PI;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::WebSocketStream;
 use vr_lobby_rules::{
-    classify_close, encode_base64, encode_speech_wav_16k_mono_i16, is_speech_silent,
-    next_backoff_ms, parse_agent_fragment, parse_agent_pairing, parse_bridge_address,
-    spawn_agent_link, strip_agent_fragment, AgentLinkEvent, AgentLinkState, BridgeMessage,
-    BridgeOp, CloseAction, NoticeSource, OpError, PageMessage, PlayerRequest, TranscriptResult,
-    WorldNotice, WorldNoticeKind, CLIP_MAX_SEC, CLIP_RATE, CLOSE_BAD_TOKEN, CLOSE_REPLACED,
-    DEFAULT_BRIDGE_URL, MAX_WAV_BYTES, RETRY_MAX_MS, RETRY_MIN_MS, WAV_HEADER_BYTES,
+    classify_close, encode_base64, is_speech_silent, listen_url, next_backoff_ms, page_url,
+    parse_agent_fragment, parse_agent_pairing, parse_bridge_address, spawn_agent_link,
+    speech_pcm16_16k, strip_agent_fragment, AgentLinkEvent, AgentLinkState, BridgeMessage,
+    BridgeOp, CloseAction, NoticeSource, OpError, PageMessage, PlayerRequest, RequestSource,
+    TranscriptResult, WorldNotice, WorldNoticeKind, CLIP_RATE, CLOSE_BAD_TOKEN, CLOSE_REPLACED,
+    DEFAULT_BRIDGE_URL, RETRY_MAX_MS, RETRY_MIN_MS,
 };
 
 #[test]
@@ -31,32 +34,15 @@ fn all_14_ops_round_trip() {
 
 #[test]
 fn bridge_and_page_message_wire_shapes() {
-    let agents = BridgeMessage::from_json_str(r#"{"event":"agents","count":2}"#).unwrap();
+    let agents = BridgeMessage::from_json_str(r#"{"type":"acp.agents","count":2,"agents":[]}"#).unwrap();
     assert_eq!(agents, BridgeMessage::Agents { count: 2 });
+    let other = BridgeMessage::from_json_str(r#"{"type":"sys.welcome","protocol_version":2}"#);
+    assert_eq!(other, None);
 
-    let tr = BridgeMessage::from_json_str(r#"{"event":"transcript","text":"make a ball"}"#).unwrap();
-    assert_eq!(
-        tr,
-        BridgeMessage::Transcript(TranscriptResult::Text {
-            text: "make a ball".into()
-        })
-    );
-
-    let tr_err = BridgeMessage::from_json_str(
-        r#"{"event":"transcript","error":{"code":"stt_empty","message":"nothing heard"}}"#,
+    let req = BridgeMessage::from_json_str(
+        r#"{"type":"sys.op","id":7,"op":"rules_load","args":{"name":"hi"}}"#,
     )
     .unwrap();
-    assert_eq!(
-        tr_err,
-        BridgeMessage::Transcript(TranscriptResult::Error {
-            error: OpError {
-                code: "stt_empty".into(),
-                message: "nothing heard".into(),
-            }
-        })
-    );
-
-    let req = BridgeMessage::from_json_str(r#"{"id":7,"op":"rules_load","args":{"name":"hi"}}"#).unwrap();
     assert_eq!(req.parsed_op(), Some(BridgeOp::RulesLoad));
 
     let ok_json: Value = serde_json::from_str(
@@ -68,7 +54,10 @@ fn bridge_and_page_message_wire_shapes() {
         .unwrap(),
     )
     .unwrap();
-    assert_eq!(ok_json, json!({"id": 7, "ok": true, "result": {"removed": 3}}));
+    assert_eq!(
+        ok_json,
+        json!({"type": "sys.result", "id": 7, "ok": true, "result": {"removed": 3}})
+    );
 
     let err_json: Value = serde_json::from_str(
         &(PageMessage::OpErr {
@@ -95,8 +84,43 @@ fn bridge_and_page_message_wire_shapes() {
     .unwrap();
     assert_eq!(
         notice_json,
-        json!({"event": "world", "change": {"source": "local", "kind": "remove", "id": "ball"}})
+        json!({"type": "world.notice", "change": {"source": "local", "kind": "remove", "id": "ball"}})
     );
+}
+
+#[test]
+fn what_the_client_sends_is_what_the_bridge_reads() {
+    use vr_lobby_bridge_proto::v2_page::PageMessage as Wire;
+    let sent = [
+        PageMessage::OpOk {
+            id: 1,
+            result: json!({}),
+        },
+        PageMessage::OpErr {
+            id: 2,
+            error: OpError::new("invalid", "no"),
+        },
+        PageMessage::Request {
+            request: PlayerRequest {
+                text: "a ball".into(),
+                peer_id: 1,
+                at_ms: 5,
+                pointing_at: Some("box".into()),
+                head: None,
+                source: Some(RequestSource::Voice),
+            },
+        },
+        PageMessage::World {
+            change: WorldNotice {
+                source: NoticeSource::Friend,
+                kind: WorldNoticeKind::Reset,
+            },
+        },
+    ];
+    for message in sent {
+        let text = message.to_json_string().unwrap();
+        serde_json::from_str::<Wire>(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
+    }
 }
 
 #[test]
@@ -105,29 +129,36 @@ fn pairing_parser_loopback_and_tailnet_opt_in() {
     assert_eq!(tok.len(), 32);
 
     // Loopback allowed by default.
-    let p = parse_bridge_address(&format!("ws://127.0.0.1:47810/page?token={tok}"), false).unwrap();
-    assert_eq!(p.url, "ws://127.0.0.1:47810/page");
+    let p = parse_bridge_address(&format!("ws://127.0.0.1:47810/v2/page?token={tok}"), false).unwrap();
+    assert_eq!(p.url, "ws://127.0.0.1:47810/v2/page");
+    // An address without a path is the bridge's page socket; the older bridge's path is not.
+    let bare = parse_bridge_address(&format!("ws://127.0.0.1:47810?token={tok}"), false).unwrap();
+    assert_eq!(bare.url, DEFAULT_BRIDGE_URL);
+    assert!(parse_bridge_address(&format!("ws://127.0.0.1:47810/page?token={tok}"), false).is_none());
+    assert_eq!(page_url("ws://127.0.0.1:47810/?token=x"), DEFAULT_BRIDGE_URL);
+    assert_eq!(page_url(""), DEFAULT_BRIDGE_URL);
+    assert_eq!(listen_url(DEFAULT_BRIDGE_URL), "ws://127.0.0.1:47810/v1/listen");
     assert_eq!(p.token, tok);
-    assert!(parse_bridge_address(&format!("ws://localhost:47810/page?token={tok}"), false).is_some());
-    assert!(parse_bridge_address(&format!("ws://[::1]:47810/page?token={tok}"), false).is_some());
+    assert!(parse_bridge_address(&format!("ws://localhost:47810/v2/page?token={tok}"), false).is_some());
+    assert!(parse_bridge_address(&format!("ws://[::1]:47810/v2/page?token={tok}"), false).is_some());
 
     // Non-loopback and wss rejected unless opt-in tailnet is enabled.
-    assert!(parse_bridge_address(&format!("ws://100.80.1.2:47810/page?token={tok}"), false).is_none());
-    assert!(parse_bridge_address(&format!("ws://frame.tail1234.ts.net:47810/page?token={tok}"), false).is_none());
-    assert!(parse_bridge_address(&format!("wss://frame.tail1234.ts.net:47810/page?token={tok}"), false).is_none());
+    assert!(parse_bridge_address(&format!("ws://100.80.1.2:47810/v2/page?token={tok}"), false).is_none());
+    assert!(parse_bridge_address(&format!("ws://frame.tail1234.ts.net:47810/v2/page?token={tok}"), false).is_none());
+    assert!(parse_bridge_address(&format!("wss://frame.tail1234.ts.net:47810/v2/page?token={tok}"), false).is_none());
 
     // Explicit opt-in tailnet accepts Tailscale IPv4/IPv6/MagicDNS, still rejects public internet.
-    assert!(parse_bridge_address(&format!("ws://100.80.1.2:47810/page?token={tok}"), true).is_some());
-    assert!(parse_bridge_address(&format!("ws://[fd7a:115c:a1e0::1]:47810/page?token={tok}"), true).is_some());
-    assert!(parse_bridge_address(&format!("ws://frame.tail1234.ts.net:47810/page?token={tok}"), true).is_some());
-    assert!(parse_bridge_address(&format!("wss://frame.tail1234.ts.net/page?token={tok}"), true).is_some());
-    assert!(parse_bridge_address(&format!("ws://evil.example.com:47810/page?token={tok}"), true).is_none());
-    assert!(parse_bridge_address(&format!("ws://100.63.0.1:47810/page?token={tok}"), true).is_none());
-    assert!(parse_bridge_address("ws://127.0.0.1:47810/page", true).is_none());
-    assert!(parse_bridge_address("ws://user:pass@127.0.0.1:47810/page?token=abc", true).is_none());
+    assert!(parse_bridge_address(&format!("ws://100.80.1.2:47810/v2/page?token={tok}"), true).is_some());
+    assert!(parse_bridge_address(&format!("ws://[fd7a:115c:a1e0::1]:47810/v2/page?token={tok}"), true).is_some());
+    assert!(parse_bridge_address(&format!("ws://frame.tail1234.ts.net:47810/v2/page?token={tok}"), true).is_some());
+    assert!(parse_bridge_address(&format!("wss://frame.tail1234.ts.net/v2/page?token={tok}"), true).is_some());
+    assert!(parse_bridge_address(&format!("ws://evil.example.com:47810/v2/page?token={tok}"), true).is_none());
+    assert!(parse_bridge_address(&format!("ws://100.63.0.1:47810/v2/page?token={tok}"), true).is_none());
+    assert!(parse_bridge_address("ws://127.0.0.1:47810/v2/page", true).is_none());
+    assert!(parse_bridge_address("ws://user:pass@127.0.0.1:47810/v2/page?token=abc", true).is_none());
 
     // Fragment & full link & bare token.
-    let hash = format!("#invite=xyz&agent=ws%3A%2F%2F127.0.0.1%3A47810%2Fpage%3Ftoken%3D{tok}");
+    let hash = format!("#invite=xyz&agent=ws%3A%2F%2F127.0.0.1%3A47810%2Fv2%2Fpage%3Ftoken%3D{tok}");
     let fp = parse_agent_fragment(&hash, false).unwrap();
     assert_eq!(fp.url, DEFAULT_BRIDGE_URL);
     assert_eq!(fp.token, tok);
@@ -164,61 +195,91 @@ fn reconnect_backoff_and_close_classification() {
     );
 }
 
+/// Takes a connection the way the bridge does: it names the `token` subprotocol.
+async fn accept(listener: &TcpListener) -> (WebSocketStream<TcpStream>, String, String) {
+    let (tcp, _) = listener.accept().await.unwrap();
+    let mut seen = (String::new(), String::new());
+    #[allow(clippy::result_large_err)]
+    let callback = |request: &Request, mut response: Response| {
+        seen.0 = request.uri().to_string();
+        seen.1 = request
+            .headers()
+            .get("Sec-WebSocket-Protocol")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        response
+            .headers_mut()
+            .insert("Sec-WebSocket-Protocol", HeaderValue::from_static("token"));
+        Ok(response)
+    };
+    let socket = tokio_tungstenite::accept_hdr_async(tcp, callback)
+        .await
+        .unwrap();
+    (socket, seen.0, seen.1)
+}
+
+async fn text(socket: &mut WebSocketStream<TcpStream>) -> Value {
+    let frame = socket.next().await.unwrap().unwrap();
+    serde_json::from_str(frame.to_text().unwrap()).unwrap()
+}
+
+async fn send(socket: &mut WebSocketStream<TcpStream>, value: Value) {
+    socket
+        .send(Message::Text(value.to_string().into()))
+        .await
+        .unwrap();
+}
+
+async fn end(socket: &mut WebSocketStream<TcpStream>, code: u16) {
+    socket
+        .send(Message::Close(Some(CloseFrame {
+            code: CloseCode::from(code),
+            reason: "bye".into(),
+        })))
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn ws_client_connects_exchanges_ops_and_handles_close_codes() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let url = format!("ws://{addr}/page");
+    let url = format!("ws://{addr}/v2/page");
 
     let server = tokio::spawn(async move {
-        // Conn 1: normal handshake, agents, queued request, op -> reply, transcript, then 4401.
-        let (tcp, _) = listener.accept().await.unwrap();
-        let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
-        ws.send(Message::Text(r#"{"event":"agents","count":1}"#.into()))
-            .await
-            .unwrap();
-        let req_frame = ws.next().await.unwrap().unwrap();
-        let req_val: Value = serde_json::from_str(req_frame.to_text().unwrap()).unwrap();
-        assert_eq!(req_val["event"], "request");
-        assert_eq!(req_val["request"]["text"], "hello agent");
+        // Conn 1: hello, agents, queued request, op -> reply, then 4401.
+        let (mut ws, path, protocols) = accept(&listener).await;
+        // The token is not in the address.
+        assert_eq!((path.as_str(), protocols.as_str()), ("/v2/page", "token, tok123"));
+        let hello = text(&mut ws).await;
+        assert_eq!(hello["type"], "sys.hello");
+        assert_eq!(hello["protocol_version"], 2);
+        assert_eq!(hello["client_kind"], "frame");
+        send(&mut ws, json!({"type": "acp.agents", "count": 1, "agents": []})).await;
+        let request = text(&mut ws).await;
+        assert_eq!(request["type"], "acp.request");
+        assert_eq!(request["request"]["text"], "hello agent");
+        send(
+            &mut ws,
+            json!({"type": "sys.op", "id": 42, "op": "room_caption", "args": {"text": "hi"}}),
+        )
+        .await;
+        assert_eq!(
+            text(&mut ws).await,
+            json!({"type": "sys.result", "id": 42, "ok": true, "result": {}})
+        );
+        end(&mut ws, CLOSE_BAD_TOKEN).await;
 
-        ws.send(Message::Text(
-            r#"{"id":42,"op":"say","args":{"text":"hi"}}"#.into(),
-        ))
-        .await
-        .unwrap();
-        let reply_frame = ws.next().await.unwrap().unwrap();
-        let reply_val: Value = serde_json::from_str(reply_frame.to_text().unwrap()).unwrap();
-        assert_eq!(reply_val, json!({"id": 42, "ok": true, "result": {}}));
-
-        ws.send(Message::Text(
-            r#"{"event":"transcript","text":"spawn a red ball"}"#.into(),
-        ))
-        .await
-        .unwrap();
-        ws.send(Message::Close(Some(CloseFrame {
-            code: CloseCode::from(CLOSE_BAD_TOKEN),
-            reason: "bad token".into(),
-        })))
-        .await
-        .unwrap();
-
-        // Conn 2: verify 4409 stops with Off.
-        let (tcp2, _) = listener.accept().await.unwrap();
-        let mut ws2 = tokio_tungstenite::accept_async(tcp2).await.unwrap();
-        ws2.send(Message::Text(r#"{"event":"agents","count":0}"#.into()))
-            .await
-            .unwrap();
-        ws2.send(Message::Close(Some(CloseFrame {
-            code: CloseCode::from(CLOSE_REPLACED),
-            reason: "replaced".into(),
-        })))
-        .await
-        .unwrap();
+        // Conn 2: 4409 stops with Off.
+        let (mut ws2, _, _) = accept(&listener).await;
+        text(&mut ws2).await;
+        send(&mut ws2, json!({"type": "acp.agents", "count": 0, "agents": []})).await;
+        end(&mut ws2, CLOSE_REPLACED).await;
     });
 
     let (client, mut events) = spawn_agent_link();
-    // Connect first (`wanted = true`), then queue a request while connecting (matches `agentLink.ts`).
+    // Connect first, then queue a request while connecting (matches `agentLink.ts`).
     client.connect(&url, "tok123");
     assert!(client.send_request(PlayerRequest {
         text: "hello agent".into(),
@@ -226,15 +287,13 @@ async fn ws_client_connects_exchanges_ops_and_handles_close_codes() {
         at_ms: 123,
         pointing_at: None,
         head: None,
-        spoken: None,
+        source: None,
     }));
 
     let mut saw_connected = false;
-    let mut saw_transcript = false;
     let mut saw_unauth = false;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while tokio::time::Instant::now() < deadline && !saw_unauth {
-        let ev = tokio::time::timeout(Duration::from_secs(2), events.recv())
+    while !saw_unauth {
+        let ev = tokio::time::timeout(Duration::from_secs(5), events.recv())
             .await
             .unwrap()
             .unwrap();
@@ -244,7 +303,7 @@ async fn ws_client_connects_exchanges_ops_and_handles_close_codes() {
                 agents: 1,
             } => saw_connected = true,
             AgentLinkEvent::OpRequest { conn_id, id: 42, op, .. } => {
-                assert_eq!(op, "say");
+                assert_eq!(op, "room_caption");
                 client.send_reply(
                     conn_id,
                     PageMessage::OpOk {
@@ -253,10 +312,6 @@ async fn ws_client_connects_exchanges_ops_and_handles_close_codes() {
                     },
                 );
             }
-            AgentLinkEvent::Transcript(TranscriptResult::Text { text }) => {
-                assert_eq!(text, "spawn a red ball");
-                saw_transcript = true;
-            }
             AgentLinkEvent::Status {
                 state: AgentLinkState::Unauthorized,
                 agents: 0,
@@ -264,13 +319,12 @@ async fn ws_client_connects_exchanges_ops_and_handles_close_codes() {
             _ => {}
         }
     }
-    assert!(saw_connected && saw_transcript && saw_unauth);
+    assert!(saw_connected);
 
     // Connect again to confirm 4409 -> Off.
     client.connect(&url, "tok456");
-    let mut saw_off = false;
-    while tokio::time::Instant::now() < deadline && !saw_off {
-        let ev = tokio::time::timeout(Duration::from_secs(2), events.recv())
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(5), events.recv())
             .await
             .unwrap()
             .unwrap();
@@ -279,58 +333,119 @@ async fn ws_client_connects_exchanges_ops_and_handles_close_codes() {
             agents: 0,
         } = ev
         {
-            saw_off = true;
+            break;
         }
     }
-    assert!(saw_off);
     client.shutdown();
     server.await.unwrap();
 }
 
+/// What the stand-in listen socket was sent: the bytes of sound, up to `Finalize`.
+async fn recording(socket: &mut WebSocketStream<TcpStream>) -> usize {
+    let mut bytes = 0;
+    loop {
+        match socket.next().await.unwrap().unwrap() {
+            Message::Binary(piece) => bytes += piece.len(),
+            Message::Text(frame) => {
+                assert_eq!(frame.as_str(), r#"{"type":"Finalize"}"#);
+                return bytes;
+            }
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn speech_is_written_down_and_sent_as_a_spoken_request() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (mut page, _, _) = accept(&listener).await;
+        text(&mut page).await;
+        send(&mut page, json!({"type": "acp.agents", "count": 1, "agents": []})).await;
+
+        // The first try fails: the whole recording is sent again.
+        for fail in [true, false] {
+            let (mut listen, path, protocols) = accept(&listener).await;
+            assert_eq!((path.as_str(), protocols.as_str()), ("/v1/listen", "token, tok"));
+            // Longer than the 30 s the older bridge stopped at.
+            assert_eq!(recording(&mut listen).await, 40 * 16_000 * 2);
+            if fail {
+                send(&mut listen, json!({"type": "Error", "code": "stt_failed", "message": "busy"})).await;
+                continue;
+            }
+            for (text, from_finalize) in [("a red", false), ("ball", true)] {
+                send(
+                    &mut listen,
+                    json!({"type": "Results", "is_final": true, "from_finalize": from_finalize,
+                           "channel": {"alternatives": [{"transcript": text}]}}),
+                )
+                .await;
+            }
+        }
+
+        let request = text(&mut page).await;
+        assert_eq!(request["type"], "acp.request");
+        assert_eq!(request["request"]["text"], "a red ball");
+        assert_eq!(request["request"]["source"], "voice");
+        assert_eq!(request["request"]["pointing_at"], "box");
+    });
+
+    let (client, mut events) = spawn_agent_link();
+    client.connect(format!("ws://{addr}/v2/page"), "tok");
+    let next = |events: &mut tokio::sync::mpsc::Receiver<AgentLinkEvent>| {
+        let event = events.try_recv();
+        event.ok()
+    };
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let mut sent = false;
+    let mut heard = None;
+    while heard.is_none() {
+        assert!(tokio::time::Instant::now() < deadline, "no transcript");
+        match next(&mut events) {
+            Some(AgentLinkEvent::Status {
+                state: AgentLinkState::Connected,
+                ..
+            }) if !sent => {
+                sent = true;
+                let pcm = vec![1000i16; 40 * 16_000];
+                assert!(client.send_speech(pcm, 0, 1, Some("box".into()), None));
+            }
+            Some(AgentLinkEvent::Transcript(result)) => heard = Some(result),
+            _ => tokio::time::sleep(Duration::from_millis(5)).await,
+        }
+    }
+    assert_eq!(
+        heard,
+        Some(TranscriptResult::Text {
+            text: "a red ball".into()
+        })
+    );
+    assert!(!client.send_speech(Vec::new(), 0, 1, None, None));
+    server.await.unwrap();
+    client.shutdown();
+}
+
 #[test]
-fn speech_wav_encoder_matches_bridge_header_and_resamples() {
-    // 1 s 440 Hz sine wave at 48 kHz -> 16 kHz mono 16-bit PCM WAV.
+fn speech_is_resampled_to_what_the_listen_socket_takes() {
+    // 1 s 440 Hz sine wave at 48 kHz.
     let src_rate = 48_000u32;
     let samples: Vec<f32> = (0..src_rate)
         .map(|i| 0.5 * (2.0 * PI * 440.0 * i as f32 / src_rate as f32).sin())
         .collect();
     assert!(!is_speech_silent(&samples, src_rate));
     assert!(is_speech_silent(&vec![0.0; 16_000], CLIP_RATE));
-
-    let wav = encode_speech_wav_16k_mono_i16(&samples, src_rate).unwrap();
-    let data_len = wav.len() - WAV_HEADER_BYTES;
-    assert!(data_len > 0 && data_len % 2 == 0);
-    assert!(wav.len() <= MAX_WAV_BYTES);
-    // Exact header checks from `tools/lobby-bridge/src/transcribe.js`.
-    assert_eq!(&wav[0..4], b"RIFF");
-    assert_eq!(u32::from_le_bytes(wav[4..8].try_into().unwrap()) as usize, wav.len() - 8);
-    assert_eq!(&wav[8..16], b"WAVEfmt ");
-    assert_eq!(u32::from_le_bytes(wav[16..20].try_into().unwrap()), 16);
-    assert_eq!(u16::from_le_bytes(wav[20..22].try_into().unwrap()), 1); // PCM
-    assert_eq!(u16::from_le_bytes(wav[22..24].try_into().unwrap()), 1); // mono
-    assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()), CLIP_RATE);
-    assert_eq!(u32::from_le_bytes(wav[28..32].try_into().unwrap()), CLIP_RATE * 2);
-    assert_eq!(u16::from_le_bytes(wav[32..34].try_into().unwrap()), 2);
-    assert_eq!(u16::from_le_bytes(wav[34..36].try_into().unwrap()), 16);
-    assert_eq!(&wav[36..40], b"data");
-    assert_eq!(u32::from_le_bytes(wav[40..44].try_into().unwrap()) as usize, data_len);
-
-    // Output length should be very close to 1 s at 16 kHz (~32_000 bytes PCM).
-    let out_samples = data_len / 2;
-    assert!((15_900..=16_100).contains(&out_samples), "out_samples={out_samples}");
+    let pcm = speech_pcm16_16k(&samples, src_rate).unwrap();
+    assert!((15_900..=16_100).contains(&pcm.len()), "samples={}", pcm.len());
 
     // Clamping & NaN handling at native 16 kHz.
-    let direct = encode_speech_wav_16k_mono_i16(&[2.0, -2.0, f32::NAN, 0.0], CLIP_RATE).unwrap();
-    assert_eq!(direct.len(), WAV_HEADER_BYTES + 8);
-    assert_eq!(i16::from_le_bytes(direct[44..46].try_into().unwrap()), 32_767);
-    assert_eq!(i16::from_le_bytes(direct[46..48].try_into().unwrap()), -32_767);
-    assert_eq!(i16::from_le_bytes(direct[48..50].try_into().unwrap()), 0);
-    assert_eq!(i16::from_le_bytes(direct[50..52].try_into().unwrap()), 0);
+    let direct = speech_pcm16_16k(&[2.0, -2.0, f32::NAN, 0.0], CLIP_RATE).unwrap();
+    assert_eq!(direct, [32_767, -32_767, 0, 0]);
 
-    // Reject empty and > 30 s.
-    assert!(encode_speech_wav_16k_mono_i16(&[], CLIP_RATE).is_err());
-    let too_long = vec![0.0_f32; (CLIP_RATE as usize) * CLIP_MAX_SEC + 1];
-    assert!(encode_speech_wav_16k_mono_i16(&too_long, CLIP_RATE).is_err());
+    // Only an empty one is refused: there is no length limit.
+    assert!(speech_pcm16_16k(&[], CLIP_RATE).is_err());
+    let long = vec![0.0_f32; CLIP_RATE as usize * 120];
+    assert_eq!(speech_pcm16_16k(&long, CLIP_RATE).unwrap().len(), long.len());
 
     // Base64 smoke check (RFC 4648 vectors).
     assert_eq!(encode_base64(b""), "");
