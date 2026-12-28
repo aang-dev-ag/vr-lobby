@@ -488,6 +488,33 @@ describe('scripts, with their real program and no sandbox', () => {
     expect(info(host).log.at(-1)).toMatch(/sees scout/);
   });
 
+  it('wait for a hand that takes its time, and do not take a puppet for an entity', async () => {
+    let got: (value: unknown) => void = () => undefined;
+    const host = makeHost({
+      puppet: (op, args) => {
+        if (op === 'puppet_grab') return new Promise((resolve) => (got = resolve));
+        if (op === 'puppet_release') return Promise.reject(new WorldError('unavailable', 'its hands are empty'));
+        return { id: args.id, pos: [0, 1, 0] };
+      },
+    });
+    await load(host, `
+      await world.puppet.spawn({ id: 'ann', pos: [0, 1, 0] });
+      world.log('entities', world.entities().length);
+      world.puppet.release('ann').catch((err) => world.log('refused', err.code));
+      world.puppet.grab('ann', 'ball', 'left').then((r) => world.log('has', r.holding));
+      world.on('tick', () => world.vars.ticks = (world.vars.ticks ?? 0) + 1);`);
+    await live(host, 0.3);
+    const log = () => info(host).log.join('\n');
+    expect(log()).toMatch(/entities 0/);
+    expect(log()).toMatch(/refused unavailable/);
+    // The script went on meanwhile.
+    expect(log()).not.toMatch(/has/);
+    expect(info(host).vars.ticks).toBeGreaterThan(3);
+    got({ hand: 'left', holding: 'ball' });
+    await live(host, 0.1);
+    expect(log()).toMatch(/has ball/);
+  });
+
   it('do not fall back when the worker is slow, nor undo a call that moved the thing', async () => {
     store.spawn({ id: 'moon', pos: [0, 1, 0] });
     // Answers arrive several frames late, as on a busy machine.

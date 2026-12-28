@@ -41,7 +41,7 @@ agent or its own rules; everything else arrives as a message.
 | `world_script` | `name`, `load` (`1..4294967295`), `part` (`0..parts-1`), `parts` (`1..64`), `text` | One part of a shared rule script for the receiver to run a copy of (§8). Optional |
 | `world_script_end` | `name` | The sender no longer runs that shared script: end the copy (§8) |
 | `world_talk` | `on` (`true` or `false`) | The sender's player began, or stopped, speaking to their agent: play the chime that player hears. Optional; changes nothing in the world |
-| `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`), optionally `agent` (`true`) | The sender has this puppet in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
+| `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`), optionally `agent` (`true`) and `hands` (two positions) | The sender has this puppet in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
 | `world_actor_gone` | `id` | The sender no longer has it. Optional |
 
 `rev` (`1..4294967295`) says when a change was made; §5 says which change stands when two cross. The
@@ -349,8 +349,8 @@ below have a fixed meaning; a rule set can use any other name (§8).
 |---|---|---|---|---|
 | `contact` | Two bodies begin to touch; not again until they have been apart | The dynamic one | What it met | |
 | `enter`, `leave` | A body begins or ceases to overlap a `sensor` | The sensor | The body | |
-| `grab` | A player picked something up | The entity | | `peer_id` |
-| `release` | They let go of it | The entity | | `peer_id`; `data` `{ vx, vy, vz }`, the speed of the throw in m/s |
+| `grab` | A player, or one of their puppets (§8), picked something up | The entity | | `peer_id`; for a puppet `data` `{ puppet }`, its id among that player's |
+| `release` | They let go of it | The entity | | `peer_id`; `data` `{ vx, vy, vz }`, the speed of the throw in m/s, and for a puppet `puppet` |
 | `play`, `stop` | Somebody starts the entity's `sound` from its beginning, or stops it | The entity | | `play` after a join: `data` `{ at_s }`, see below |
 | `rules` | A rule set started or stopped on the sender's side | | | `data` `{ name, on }`: its name (same pattern as `id`) and whether it runs now |
 | `rules-copy` | The sender's copy of the receiver's shared script runs, or stopped there by itself or by its player (§8) | | | `data` `{ name, load, on }`, and with `on: false` a `reason` of up to 200 characters |
@@ -522,8 +522,11 @@ does not know them drops them as unknown types and shows no puppets.
 
 - `world_actor` gives one puppet whole: `id` (same pattern as an entity's, unique among the sender's puppets), `name`,
   `pos` (its eyes, room frame, each within ±30), `rot` (a unit quaternion as for an entity; it looks along its -Z),
-  `state`, and `agent: true` if it is the body of one of the sender's agents (absent otherwise; any other value is out
-  of range). A receiver that has a puppet of that `id` from this sender replaces it; otherwise it adds one. The ids of
+  `state`, `agent: true` if it is the body of one of the sender's agents (absent otherwise; any other value is out
+  of range), and `hands`, the positions of its left and its right hand in the room frame (each within ±30), while
+  either is away from its side. Without `hands` a receiver draws them where it likes by the puppet's sides. What a
+  hand holds is not said here: the entity is claimed and moved like one in a player's hand (§5), and the `grab` and
+  `release` events name the puppet. A receiver that has a puppet of that `id` from this sender replaces it; otherwise it adds one. The ids of
   the two sides are spaces of their own, and neither is the space of entities.
 - A side has at most **32**. A receiver that holds 32 of the sender's drops a `world_actor` with a new `id`.
 - The sender sends one when a puppet appears and when anything of it changes, at most 10 a second for one puppet while

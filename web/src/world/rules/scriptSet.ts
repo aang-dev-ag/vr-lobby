@@ -31,8 +31,8 @@ const MAX_POSES = 512;
 /** The script has let go of a body after this many batches in which it did not move it. */
 const DRIVING_BATCHES = 2;
 
-/** What a script does with puppets (world/actors.ts): `world.puppet.spawn`, `.move`, `.look`, `.pose` and `.remove`. */
-export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove'] as const;
+/** What a script does with puppets (world/actors.ts): `world.puppet.spawn`, `.move`, `.look`, `.pose`, `.remove`, and its hands' `.grab`, `.release`, `.throw` and `.reach`. */
+export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach'] as const;
 export type PuppetOp = (typeof PUPPET_OPS)[number];
 export const SCRIPT_OPS = ['spawn', 'update', 'remove', 'physics', 'say', 'emit', 'play', 'stop', ...PUPPET_OPS] as const;
 export type ScriptOp = (typeof SCRIPT_OPS)[number];
@@ -310,14 +310,25 @@ export class ScriptSet {
       const [id, op, args] = entry as unknown[];
       try {
         if (!SCRIPT_OPS.includes(op as ScriptOp) || !isObject(args)) throw new WorldError('invalid', `unknown call ${String(op)}`);
-        results.push([id, true, opts.act(op as ScriptOp, args)]);
+        const result = opts.act(op as ScriptOp, args);
+        if (result instanceof Promise) {
+          // What takes time (a puppet's hand going somewhere) is answered when it is done, if the set still runs.
+          const late = (ok: boolean, value: unknown): void => {
+            if (this.state !== 'closed') this.post({ t: 'results', results: [[id, ok, value]] });
+          };
+          result.then((value) => late(true, value), (err: unknown) => late(false, failure(err)));
+        } else results.push([id, true, result]);
       } catch (err) {
-        const code = err instanceof WorldError ? err.code : 'internal';
-        results.push([id, false, { code, message: err instanceof Error ? err.message : String(err) }]);
+        results.push([id, false, failure(err)]);
       }
       // A call may have ended the set, or this is what the player did about it.
       if ((this.state as string) === 'closed') return;
     }
-    this.post({ t: 'results', results });
+    if (results.length > 0) this.post({ t: 'results', results });
   }
 }
+
+const failure = (err: unknown): { code: string; message: string } => ({
+  code: err instanceof WorldError ? err.code : 'internal',
+  message: err instanceof Error ? err.message : String(err),
+});

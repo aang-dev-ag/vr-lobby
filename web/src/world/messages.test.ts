@@ -302,6 +302,8 @@ describe('agents with a body', () => {
     expect(parseWorldMessage({ ...actor, extra: 1 })).toEqual(actor);
     expect(parseWorldMessage({ type: 'world_actor_gone', id: 'c1' })).toEqual({ type: 'world_actor_gone', id: 'c1' });
     expect(parseWorldMessage({ ...actor, agent: true })).toEqual({ ...actor, agent: true });
+    const hands = [[0.1, 1, 0], [-0.1, 1, 0]];
+    expect(parseWorldMessage({ ...actor, hands })).toEqual({ ...actor, hands });
   });
 
   it.each([
@@ -313,6 +315,8 @@ describe('agents with a body', () => {
     { state: 'dancing' },
     { state: undefined },
     { agent: false },
+    { hands: [[0, 1, 0]] },
+    { hands: [[0, 1, 0], [0, 99, 0]] },
   ])('refuses %j', (bad) => {
     expect(isWorldMessage({ ...actor, ...bad })).toBe(false);
   });

@@ -48,7 +48,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-19` | `TBD` | Stronger OS-level agent sandboxing & cloud/WSL2 runners via `strands-agents/box` (T3 Code + Claude sub) | `Idea` | `tools/lobby-bridge/` / `bridge/`, remote Linux/WSL2 runners, `IDEA-06`, `IDEA-07` | [strands-agents/box](https://github.com/strands-agents/box/blob/main/docs/cli/how-box-works.md), [isolation.js](../tools/lobby-bridge/src/acp/isolation.js) |
 | `IDEA-20` | `TBD` | Provision dedicated high-spec machine as sandboxed agent runner, CI runner & shared compute host | `Idea` | Infrastructure (external host), `IDEA-15`, `IDEA-19`, `IDEA-02` | [runner-up](https://github.com/kunchenguid/runner-up), [strands-agents/box](https://github.com/strands-agents/box) |
 | `IDEA-21` | `Contingent` | Agent-managed Tailscale IaC backbone (personal accounts, shared machines/services, ACL grants) | `Idea` | External private infra repo, `IDEA-20`, `IDEA-19`, `IDEA-02`, `IDEA-01` | Private infra repo (TBD); pairs with `IDEA-20` |
-| `IDEA-22` | `TBD` | Puppets and embodied agents: heads in the room that agents and scripts move, a body per conversation, hands, games playable by agents, agent against agent | `In Progress` *(steps 1 and 1.5 built)* | `web/src/world/`, `tools/lobby-bridge/`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
+| `IDEA-22` | `TBD` | Puppets and embodied agents: heads in the room that agents and scripts move, a body per conversation, hands, games playable by agents, agent against agent | `In Progress` *(steps 1, 1.5 and 2 built)* | `web/src/world/`, `tools/lobby-bridge/`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 
 ---
 

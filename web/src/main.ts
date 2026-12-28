@@ -1184,7 +1184,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         }
       },
     });
-    const interact = new WorldInteract({ store, runtime, view });
+    const interact = new WorldInteract({ store, runtime, view, onGrab: (id) => actors.taken(id) });
     store.subscribe(onWorldChange);
     return { store, view, runtime, interact, media };
   }
@@ -1307,6 +1307,20 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       renderAiChat();
       renderAiWorld();
     },
+    // Hands take things as a player's do (world/worldInteract.ts): the same claim, the same events, with the puppet named.
+    world: {
+      thing: (id) => {
+        const entity = world.store.get(id);
+        return entity ? { pos: entity.pos, rot: entity.rot, grabbable: entity.grabbable === true, inPlayersHand: world.interact.holdsEntity(id) } : null;
+      },
+      grab: (id) => world.runtime.grab(id),
+      moveHeld: (id, pos, rot) => world.runtime.moveHeld(id, pos, rot),
+      release: (id, linvel, angvel) => world.runtime.release(id, linvel, angvel),
+      isHeld: (id) => world.runtime.isHeld(id),
+      emit: (name, id, puppet, v) =>
+        world.store.emit({ name, id, peer_id: localPeerId, data: { puppet, ...(v ? { vx: v[0], vy: v[1], vz: v[2] } : {}) } }, true),
+      gravity: () => Math.max(0, -world.store.physics.gravity[1]),
+    },
   });
   /** The puppet that is a conversation's body: the key of its window to the puppet's id. A puppet knows nothing of this. */
   const bodies = new Map<string, string>();
@@ -1405,7 +1419,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function describePuppet(actor: WorldActor): Record<string, unknown> {
-    return { id: actor.id, name: actor.name, ...agentPose(actor.pos, actor.rot), state: actor.state, ...(actor.agent ? { agent: true } : {}) };
+    const holding = actors.holding(actor.id);
+    return {
+      id: actor.id,
+      name: actor.name,
+      ...agentPose(actor.pos, actor.rot),
+      state: actor.state,
+      ...(actor.agent ? { agent: true } : {}),
+      ...(Object.keys(holding).length > 0 ? { holding } : {}),
+    };
   }
 
   /** Where a puppet is to look: a point, an entity, or a player's head. */
@@ -1450,6 +1472,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     puppet_look: async (args) => ({ puppet: describePuppet(actors.lookAt(puppetOf(args), lookTarget(args))) }),
     puppet_remove: async (args) => removePuppet(args.id),
+    puppet_grab: async (args) => ({ id: puppetOf(args), ...(await actors.grab(puppetOf(args), args.entity, args.hand)) }),
+    puppet_release: async (args) => ({ id: puppetOf(args), ...(await actors.release(puppetOf(args), args.hand, args.at)) }),
+    puppet_throw: async (args) => {
+      const id = puppetOf(args);
+      const thrown = actors.throwAt(id, lookTarget(args), args.hand, args.speed ?? undefined);
+      return { id, ...thrown, velocity: agentPose(thrown.velocity, []).pos };
+    },
+    puppet_reach: async (args) => ({ puppet: describePuppet(actors.reach(puppetOf(args), args.at, args.hand)) }),
   };
 
   /** The same for a rule script (world/rules/scriptSet.ts), which names the puppet every time and does not wait for a move. */
@@ -1467,6 +1497,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         return describePuppet(actors.setPose(id, args.pos, args.rot ?? undefined));
       case 'puppet_remove':
         return removePuppet(args.id).removed;
+      case 'puppet_grab':
+        return actors.grab(id, args.entity, args.hand);
+      case 'puppet_release':
+        return actors.release(id, args.hand, args.at);
+      case 'puppet_throw':
+        return actors.throwAt(id, args.at, args.hand, args.speed ?? undefined);
+      case 'puppet_reach':
+        return describePuppet(actors.reach(id, args.at, args.hand));
     }
   }
   /** The conversation windows the other player chose to show, where they put them; and the telling of ours. */
@@ -2159,6 +2197,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         head: agentPose(actor.pos, actor.rot),
         state: actor.state,
         ...(actor.agent ? { agent: true } : {}),
+        ...(own && Object.keys(actors.holding(actor.id)).length > 0 ? { holding: actors.holding(actor.id) } : {}),
       })),
     };
   }
@@ -2424,13 +2463,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (from !== null && !self) throw new WorldError('not_found', `there is no puppet "${from}" of this player's to see from`);
     // Its eyes light up, for both players to see that something looks out of them.
     if (from !== null) actors.looked(from, performance.now());
-    const own = from === null ? null : actorView.objectOf(from);
+    const own = from === null ? [] : actorView.objectsOf(from);
     const shot = await lobbyScene.captureRoom({
       view,
       width,
       ...(self ? { eye: { pos: self.pos, rot: self.rot } } : {}),
       // Put there for the player to read, and in front of everything else; and the head the picture is taken from.
-      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talkIndicator.group, ...(own ? [own] : [])],
+      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talkIndicator.group, ...own],
       faceLabels: (eye) => {
         world.view.update(0, eye);
         actorView.update(actors.shown(), eye, performance.now());
@@ -2739,6 +2778,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // The clock that arriving body states are stamped with, which a headset's frame time may not be.
     const worldMs = performance.now();
     world.interact.update(dtSec, worldMs);
+    // Puppets' hands move what they hold, as the player's just did: before the step.
+    syncBodies();
+    actors.update(dtSec, worldMs);
     world.runtime.step(dtSec, worldMs);
     rulesHost.update(worldMs);
     world.view.update(dtSec, listener.pos);
@@ -2751,8 +2793,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiPanel.update(worldMs);
     chatPanel.update();
     friendChats.update();
-    syncBodies();
-    actors.update(dtSec, worldMs);
     actorView.update(actors.shown(), listener.pos, worldMs);
     // Only the windows whose button says "shared", and only while they show here.
     if (peer && remotePeerId !== localPeerId) {

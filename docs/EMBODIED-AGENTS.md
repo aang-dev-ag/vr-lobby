@@ -1,9 +1,10 @@
 # Embodied agents and puppets — design
 
-*Started 2026-12-28. Steps 1 and 1.5 are built; the rest is a plan.*
+*Started 2026-12-28. Steps 1, 1.5 and 2 are built; the rest is a plan.*
 
-A **puppet** is a head and a tapering body in the room that both players see. It is moved by an agent through tools,
-or by a script every tick, and a picture can be taken from its eyes. A puppet knows nothing of who moves it.
+A **puppet** is a head, a tapering body and two hands in the room that both players see. It is moved by an agent
+through tools, or by a script every tick; it picks things up, carries and throws them; and a picture can be taken from
+its eyes. A puppet knows nothing of who moves it.
 
 A player can make one puppet the **body** of an agent's conversation. Then it is spoken to like a person in the room
 (point at it, hold the talk control, speak), what the agent says appears over its head, and its eyes show what the
@@ -19,19 +20,23 @@ It builds on what exists: the agent world ([AGENT-WORLD.md](AGENT-WORLD.md)), th
 |---|---|---|
 | 1 | A body per conversation, seen by both players; move, look, see from its eyes; say things over its head; point at it to talk to it | Built 2026-12-28 |
 | 1.5 | Puppets apart from conversations: agents spawn and move any number of them, scripts steer them every tick, a conversation may be attached to one | Built 2026-12-28 |
-| 2 | Hands: grab, carry, throw, press; events say which puppet did it | Planned |
+| 2 | Hands: grab, carry, put down, throw, hold out; `grab` and `release` events say which puppet did it. A collar in the colour of the player a puppet belongs to | Built 2026-12-28 |
 | 3 | Seats in rule sets, wake-ups, one saved game playable by puppets, agent against agent with a cap | Planned |
 | 4 | Senses for scripts, named skills, a spoken voice | Planned |
 
-How steps 1 and 1.5 were checked: unit tests in `web/` and the bridge; `web/scripts/check-rules-sandbox.mjs` after the
+How steps 1 to 2 were checked: unit tests in `web/` and the bridge; `web/scripts/check-rules-sandbox.mjs` after the
 script API changed; and runs in headless Chromium (software rendering, flat page, one player) against the real bridge
 with an MCP client, which spawned a puppet and took a picture from it, moved and turned its own body, and loaded a
-script that steered two puppets by itself. **Not** checked: in a headset, the `body` button of a window in VR, pointing
+script that steered two puppets by itself. For step 2: an agent's body took a box from the floor, carried it, put it
+down at a point, took it again and threw it at a point 3.2 m away, where it first touched the floor about 0.1 m short;
+and a script had two puppets throw a box to each other six times in 14 seconds, with nobody prompting. **Not** checked:
+how a friend's puppets look (their colour and their hands rest on unit tests of what is sent), in a headset, the `body` button of a window in VR, pointing
 at a body while talking, two players (what the friend sees rests on unit tests alone), a hosted (ACP) agent with
 several conversations, and a live update.
 
 Not in `frame/`, on purpose ([AGENTS.md](../AGENTS.md)): the native client drops the two messages as unknown types, and
-its copy of a shared script has no `world.puppet`.
+its copy of a shared script has no `world.puppet`. It does see what a puppet holds move, and hears the `grab` and
+`release` events, as those are the world's own.
 
 ## 1. Principles
 
@@ -44,8 +49,13 @@ its copy of a shared script has no `world.puppet`.
 - **Only the player attaches.** An agent cannot make a puppet its body, nor take its body away. `puppet_list` tells it
   which one is its own.
 - **Only its owner talks to a body.** The friend sees it, and sees what it attends to. Lending is a later decision (§7).
-- **It looks like a machine.** Nobody should take a puppet for a player. A body is full size and light, tinted by whose
-  it is; a puppet that is nobody's body is smaller and grey.
+- **It looks like a machine.** Nobody should take a puppet for a player. A body is full size and light; a puppet that
+  is nobody's body is smaller and grey.
+- **Whose it is shows.** A collar and the lid of the body, and the name, are in the colour of its player: blue for
+  one's own, violet for the friend's.
+- **Hands are a player's hands.** A puppet takes things by the same claim and with the same `grab` and `release` events
+  as a player, so rule sets need no special case; the event names the puppet. A player's hand wins: they can take a
+  thing out of a puppet's hand, and a puppet cannot take one out of theirs.
 - **What is attended to is visible.** A head turns to what it looks at; the eyes light up for a moment when a picture
   is taken from them, on both sides.
 - **Private things stay private.** What an agent says appears over its body's head for its owner only. Shared screens
@@ -67,13 +77,16 @@ keeps the store's convergence untouched.
 | `rot` | Where it looks: -Z of this rotation |
 | `state` | `idle`; for a body also `working` (its agent is in a turn) and `asking` (it waits for its player's answer); `looking` while a picture is taken from its eyes |
 | `agent` | `true` on a body |
+| `hands` | Where its left and right hand are, while either is away from its side |
 
 At most **32** a side: a limit against runaway scripts, not a design number. Wire format: `world_actor` and
 `world_actor_gone` on the `world` channel, [protocol/world.md §8](../protocol/world.md#puppets). The owner sends the
 whole puppet on every change, at most ten times a second while it moves; the other side eases what it shows towards
 what it last heard.
 
-A puppet has **no collider** yet: it passes through things and things through it. Step 2 gives it hands that do touch.
+A puppet has **no collider**: it passes through things and things through it, and so do its hands. A hand takes hold
+of a thing only when it is told to (`puppet_grab`). It reaches 0.7 m from the shoulders, which are 0.2 m below the
+eyes, and goes at 1.6 m/s. What it holds is held as a player holds it: not simulated until it is let go of.
 
 ## 3. For the player
 
@@ -98,6 +111,10 @@ A puppet has **no collider** yet: it passes through things and things through it
 | `puppet_move_to` | Glides one to `pos` at `speed` (0.1–3 m/s, default 1), turned the way it goes. Answers on arrival, after 12 s on the way (`arrived: false`, `eta_s`), or when sent elsewhere meanwhile |
 | `puppet_look_at` | Turns a head to exactly one of `at` (a point), `entity` (an id), `player` (`mine` or `friend`) |
 | `puppet_remove` | Takes one away. Not a body |
+| `puppet_grab` | Takes a grabbable `entity` into a `hand`: goes to it if it is out of reach, holds the hand out, takes it. Answers when it has it, or says why not |
+| `puppet_release` | Lets go where the hand is; with `at`, puts the thing down there, going there first |
+| `puppet_throw` | Throws what a hand holds to come down at exactly one of `at`, `entity`, `player`. The page works out the arc; `speed` up to 10 m/s. `reaches: false` when that is not enough |
+| `puppet_reach` | Holds a hand out to a point, with what it holds; `at: null` takes it back |
 | `lobby_screenshot` with `view: "puppet"` | The room from a puppet's eyes (`puppet`: its id). That puppet is left out; its eyes light up |
 | `world_get` | `players.puppets` lists the puppets of both players, with `peer_id` |
 
@@ -117,6 +134,10 @@ In a rule script ([AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md#rules-that-run-in-
 | `world.puppet.look(id, at)` | Turns its head to a point |
 | `world.puppet.pose(id, pos, rot)` | Puts it there now, for steering it every tick |
 | `world.puppet.remove(id)` | Takes it away |
+| `world.puppet.grab(id, entity, hand)` | As `puppet_grab`; the promise is kept when the hand has it |
+| `world.puppet.release(id, { hand, at })` | As `puppet_release` |
+| `world.puppet.throw(id, at, { hand, speed })` | As `puppet_throw`, at a point |
+| `world.puppet.reach(id, at, hand)` | Holds a hand out, for steering it every tick with what it holds |
 
 Each counts against the 200 calls a second of a rule set, so a script steers about six puppets at 30 Hz with `pose`;
 with `move` it needs a call only when the goal changes.
@@ -135,10 +156,9 @@ turn.
 
 What the fast side still lacks:
 
-1. **Hands (step 2)**, so that a puppet can do more than be somewhere.
-2. **Wake-ups (step 3).** A script tells a conversation "your turn" or "I lost the ball", which becomes a prompt. The
+1. **Wake-ups (step 3).** A script tells a conversation "your turn" or "I lost the ball", which becomes a prompt. The
    agent no longer has to poll, and two agents can play each other without a player prompting them.
-3. **Senses (step 4).** What is near a puppet, what flies towards it, what it touches, given to the script each tick
+2. **Senses (step 4).** What is near a puppet, what flies towards it, what it touches, given to the script each tick
    so that it need not work them out from positions.
 
 ## 6. Research: real-time agents in a world
@@ -171,7 +191,8 @@ queue of intents) can come at any time.
 | May the friend remove my puppets? | Not yet: only my agents, my scripts and my `Clear world` do. A message for it would be small |
 | Two controllers at once? | The last command counts. If that proves confusing: a puppet a script steers refuses tool calls until the script lets go |
 | One body for all agents that connect by themselves? | Give each MCP session a body once the page shows a window per agent |
-| Does a puppet collide? | No. With hands (step 2) the hands do; the head stays a ghost so that it cannot knock a game over by passing through it |
+| Does a puppet collide? | No, and neither do its hands yet. Hands that are kinematic bodies would push things and enter sensors, which bats and buttons need; the head should stay a ghost so that it cannot knock a game over by passing through it |
+| Can a puppet catch? | Only what lies still enough to go to. Catching in the air needs the senses of step 4, and a `grab` that takes what passes within reach |
 | How does a game name who acted? | Step 3: a seat holds a player or a puppet; events carry `puppet` beside `peer_id` |
 | Who pays for agent against agent? | A cap on wake-ups per minute per conversation, shown on the body, and a stop on the wrist menu |
 | Do puppets survive a reload or a live update? | Not yet. The handoff for a live update should carry them and the attachments; a reload should not |
@@ -179,11 +200,8 @@ queue of intents) can come at any time.
 
 ## 8. Plan
 
-**Step 2: hands.** Two hands per puppet, drawn and replicated with it. For agents `puppet_grab` (an entity within reach,
-or it moves there first), `puppet_release`, `puppet_throw` (at a point or an entity; the page solves the arc),
-`puppet_press`; the same for scripts under `world.puppet`. They go through the same claim and `grab`/`release` events
-as a player's hand, with the puppet named in the event, so that rule sets need no special case. Reach, carry speed and
-throw speed are limited like a player's.
+**Step 2: hands.** Built, as §2 and §4 say. Left out: pressing, as the world has nothing that is pressed; a game
+that wants a button makes a sensor and lets a puppet put a hand or a thing in it, once hands are bodies (§7).
 
 **Step 3: games.** Rule scripts get seats: `world.seats()`, each held by a player or a puppet, and events that name
 who acted. `world.wake(conversation, text)` prompts an agent, limited per minute. One saved game is rewritten for seats
@@ -197,7 +215,8 @@ recognition (`--tts-cmd`, `--tts-url`).
 
 | Part | File |
 |---|---|
-| Puppets of both sides, motion, what is sent | [`web/src/world/actors.ts`](../web/src/world/actors.ts), tests beside it |
+| Puppets of both sides, motion, hands, the arc of a throw, what is sent | [`web/src/world/actors.ts`](../web/src/world/actors.ts), tests beside it |
+| What hands take hold of (`world` of `Actors`), and the player's hand winning (`onGrab`) | `web/src/main.ts`, [`worldInteract.ts`](../web/src/world/worldInteract.ts) |
 | Drawing, names, what is said, the pointer | [`web/src/world/actorView.ts`](../web/src/world/actorView.ts) |
 | The `body` button | [`web/src/world/chatWindow.ts`](../web/src/world/chatWindow.ts) |
 | Attachment (`bodies`), which puppet a call means, the ops, talk, captions, the picture from a puppet | `web/src/main.ts`, from "Puppets, and the agents whose body one is" |

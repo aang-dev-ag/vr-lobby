@@ -378,6 +378,10 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `puppet_move_to` | none | `{"pos":[0.8,1.3,0.4]}` for your own body, or with `"id":"scout"`, `"speed":1.5` |
 | `puppet_look_at` | none | `{"entity":"ball"}`, `{"player":"mine"}` or `{"at":[0,1,1]}`, with an `"id"` for another than your body |
 | `puppet_remove` | none | `{"id":"scout"}` |
+| `puppet_grab` | none | `{"entity":"ball"}`, or with `"id":"scout"`, `"hand":"left"` |
+| `puppet_release` | none | `{}` to let go, `{"at":[0.4,0.8,0.9]}` to put it down there |
+| `puppet_throw` | none | `{"at":[2,0,-1]}`, `{"entity":"goal"}` or `{"player":"mine"}`, with `"speed":6` for a flatter arc |
+| `puppet_reach` | none | `{"at":[0,1.2,0.5]}`; `{"at":null}` takes the hand back |
 | `world_upload_asset` | `POST asset`, the file as the body | `{"path":"/home/me/chair.glb"}`: [bring in files](#models-pictures-and-sounds) |
 | `world_assets` | `GET assets`, or `asset_list` | `{}` |
 | `world_play_sound` | `play_sound` | `{"id":"bell"}`, or `{"id":"bell","stop":true}` |
@@ -524,7 +528,12 @@ somewhere with `puppet_move_to`, turn its head with `puppet_look_at`, and see fr
 `view: "puppet"`. Use one to look at something from close by or from behind, to point something out to the players, or
 as a character in what you build.
 
-- It is not an entity: nothing collides with it, and it has no hands yet. `world_update` does not reach it.
+- It is not an entity: nothing collides with it or with its hands. `world_update` does not reach it.
+- It has two hands. `puppet_grab` takes a `grabbable` entity into one, going to it first; the thing then goes where
+  the puppet goes. `puppet_release` lets go, or puts it down at a point; `puppet_throw` throws it at a point, an entity
+  or a player, and works out the arc; `puppet_reach` holds a hand out, to point at something or to offer what it holds.
+  Rule sets hear `grab` and `release` as for a player, with the puppet in `data.puppet`. A player can take a thing out
+  of a puppet's hand; a puppet cannot take one out of a player's.
 - It passes through things. Keep about a metre from a player, and out of the line between the players and their
   screens (near z = −0.4).
 - Players read from a head what is attended to, and the eyes light up for a moment when a picture is taken from them.
@@ -675,7 +684,7 @@ title, running), and `rules_unload` with `"forget": true` deletes one, loaded or
 |---|---|---|---|---|
 | `contact` | One body | The other | | Two bodies begin to touch |
 | `enter`, `leave` | The sensor | What went in or out | | |
-| `grab`, `release` | The thing | | The player | |
+| `grab`, `release` | The thing | | The player | By a [puppet](#puppets-and-a-body-in-the-room): `data.puppet`, its id among that player's |
 | `play`, `stop` | The entity | | | Its sound was started or stopped |
 | `start` | | | | Once, after loading |
 | `timer` | | | | Tables only: every `every_s` seconds |
@@ -770,7 +779,8 @@ wants to hear, and stays alive. Everything goes through one object, `world`:
 | `world.get(id)` | A copy of the entity as it is now, or `undefined` |
 | `world.entities(tag?)` | A list of copies: all, or those with the tag |
 | `world.players()` | `{ local, remote }` as in `world_get`, or `null` when it is not known yet; `remote` is `null` without a friend. Kept fresh every tick after the first call |
-| `world.puppets()` | The [puppets](#puppets-and-a-body-in-the-room) of both players, as `world_get` gives them under `players.puppets`; empty until `world.players()` has an answer |
+| `world.puppets()` | The [puppets](#puppets-and-a-body-in-the-room) of both players, as `world_get` gives them under `players.puppets`; empty until `world.players()` has an answer, so call that once at the start |
+| `world.puppet.grab(id, entity, hand)`, `.release(id, { hand, at })`, `.throw(id, at, { hand, speed })`, `.reach(id, at, hand)` | A puppet's hands, as the tools `puppet_grab`, `puppet_release`, `puppet_throw` and `puppet_reach`. `grab`, and `release` with `at`, keep their promise when the hand has got there, which takes time; do not start another every tick meanwhile |
 | `world.puppet.spawn(spec)`, `.move(id, pos, speed)`, `.look(id, at)`, `.pose(id, pos, rot)`, `.remove(id)` | Makes and steers puppets. `move` sets one gliding and answers at once; `pose` puts it somewhere now, for steering it every tick. Each is a call, of which a set has 200 a second |
 | `world.physics` | A copy of the physics settings |
 | `world.peerId` | Your player: 0 or 1. In the friend's copy of a shared script, the friend |

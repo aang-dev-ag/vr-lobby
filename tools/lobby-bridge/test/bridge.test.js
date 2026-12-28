@@ -163,8 +163,8 @@ test('every tool is there, and each world tool sends its op', async () => {
   const { client } = await agent();
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [
-    'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'lobby_set_name', 'puppet_list', 'puppet_look_at', 'puppet_move_to', 'puppet_remove',
-    'puppet_spawn', 'rules_list', 'rules_load', 'rules_unload', 'world_assets', 'world_clear',
+    'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'lobby_set_name', 'puppet_grab', 'puppet_list', 'puppet_look_at', 'puppet_move_to', 'puppet_reach',
+    'puppet_release', 'puppet_remove', 'puppet_spawn', 'puppet_throw', 'rules_list', 'rules_load', 'rules_unload', 'world_assets', 'world_clear',
     'world_events', 'world_get', 'world_play_sound', 'world_remove', 'world_set_physics', 'world_spawn', 'world_update',
     'world_upload_asset',
   ]);
@@ -199,6 +199,14 @@ test('an agent makes puppets, moves them and its own body, and is told when it a
   await call(client, 'puppet_look_at', { id: 'scout', entity: 'ball' });
   await call(client, 'puppet_look_at', { player: 'friend' });
   await call(client, 'lobby_screenshot', { view: 'puppet', puppet: 'scout' });
+  await call(client, 'puppet_grab', { entity: 'ball' });
+  await call(client, 'puppet_reach', { id: 'scout', hand: 'left', at: [0, 1, 0] });
+  await call(client, 'puppet_reach', { at: null });
+  await call(client, 'puppet_release', { hand: 'right', at: [0, 0.8, 0.5] });
+  await call(client, 'puppet_throw', { id: 'scout', entity: 'goal', speed: 4 });
+  assert.equal((await call(client, 'puppet_throw', { at: [0, 0, 0], player: 'friend' })).isError, true);
+  assert.equal((await call(client, 'puppet_throw', { at: [0, 0, 0], speed: 11 })).isError, true);
+  assert.equal((await call(client, 'puppet_grab', { entity: 'ball', hand: 'both' })).isError, true);
   await call(client, 'puppet_remove', { id: 'scout' });
   // One thing at a time, and nothing the page would have to guess at.
   const both = await call(client, 'puppet_look_at', { entity: 'ball', player: 'mine' });
@@ -214,6 +222,11 @@ test('an agent makes puppets, moves them and its own body, and is told when it a
     ['puppet_look', { id: 'scout', entity: 'ball' }],
     ['puppet_look', { player: 'friend' }],
     ['screenshot', { view: 'puppet', width: 768, puppet: 'scout' }],
+    ['puppet_grab', { entity: 'ball' }],
+    ['puppet_reach', { id: 'scout', hand: 'left', at: [0, 1, 0] }],
+    ['puppet_reach', { at: null }],
+    ['puppet_release', { hand: 'right', at: [0, 0.8, 0.5] }],
+    ['puppet_throw', { id: 'scout', entity: 'goal', speed: 4 }],
     ['puppet_remove', { id: 'scout' }],
   ]);
 });

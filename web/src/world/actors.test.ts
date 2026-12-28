@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ACTOR_LOOK_MS, ACTOR_MOVE_WAIT_MS, Actors, angleBetween, lookRotation, slerp } from './actors.ts';
+import { ACTOR_LOOK_MS, ACTOR_MOVE_WAIT_MS, Actors, HAND_REACH_M, angleBetween, handRest, handsOf, lookRotation, slerp, throwVelocity, type HandWorld } from './actors.ts';
+import type { Vec3Tuple } from '../protocol/packets.ts';
 import { WORLD_MAX_ACTORS, WorldError, type WorldActorMessage } from './types.ts';
 
 /** Two sides, each of which gets what the other sends at once. */
@@ -188,5 +189,177 @@ describe('Actors', () => {
     expect(b.shown()).toEqual([]);
     for (let i = 0; i < WORLD_MAX_ACTORS + 3; i++) b.handleMessage({ type: 'world_actor', id: `c${i}`, name: 'x', pos: [0, 1, 0], rot: [0, 0, 0, 1], state: 'idle' });
     expect(b.shown()).toHaveLength(WORLD_MAX_ACTORS);
+  });
+});
+
+/** A room of things that hands can take, with what was done to them. */
+function room(things: Record<string, { pos: Vec3Tuple; grabbable?: boolean; inPlayersHand?: boolean }>) {
+  const held = new Set<string>();
+  const log: unknown[] = [];
+  const world: HandWorld = {
+    thing: (id) => (things[id] ? { rot: [0, 0, 0, 1], grabbable: true, inPlayersHand: false, ...things[id] } : null),
+    grab: (id) => (id === 'friends' ? false : (held.add(id), true)),
+    moveHeld: (id, pos) => void (things[id].pos = [...pos]),
+    release: (id, linvel) => {
+      held.delete(id);
+      log.push(['released', id, linvel.map((v) => Math.round(v * 100) / 100)]);
+    },
+    isHeld: (id) => held.has(id),
+    emit: (name, id, puppet) => void log.push([name, id, puppet]),
+    gravity: () => 9.81,
+  };
+  const sent: WorldActorMessage[] = [];
+  const b: Actors = new Actors({ send: () => undefined });
+  const a = new Actors({ world, send: (m) => (sent.push(m), void b.handleMessage(JSON.parse(JSON.stringify(m)))) });
+  return { a, b, things, held, log, sent };
+}
+
+describe('hands', () => {
+  it('are by its sides, level whatever way the head nods, and not told of while they are', () => {
+    const { a, b, sent } = room({});
+    a.spawn({ id: 'p', pos: [0, 1.4, 0], look_at: [0, 0, -5] });
+    a.lookAt('p', [0, 0, -0.2]);
+    run([a, b], 1);
+    const [left, right] = handsOf(a.get('p')!);
+    expect(left).toEqual(handRest([0, 1.4, 0], [0, 0, 0, 1], 'left'));
+    expect(right[0]).toBeCloseTo(-left[0], 5);
+    expect(right[1]).toBeCloseTo(left[1], 5);
+    expect(sent.every((m) => !('hands' in m))).toBe(true);
+  });
+
+  it('take a thing within reach, carry it along, and put it down somewhere', async () => {
+    const { a, b, things, held, log } = room({ cube: { pos: [0.2, 1.1, -0.3] } });
+    a.spawn({ id: 'p', pos: [0, 1.4, 0] });
+    const grabbing = a.grab('p', 'cube');
+    run([a, b], 1);
+    expect(await grabbing).toEqual({ hand: 'right', holding: 'cube' });
+    expect(held.has('cube')).toBe(true);
+    expect(a.holding('p')).toEqual({ right: 'cube' });
+    // The other side sees the hand held out.
+    expect(b.shown()[0].actor.hands).toBeDefined();
+    void a.moveTo('p', [3, 1.4, 0], 2);
+    run([a, b], 2);
+    expect(things.cube.pos[0]).toBeGreaterThan(2.8);
+    // Out of reach: it goes there, then lets go without a push.
+    const putting = a.release('p', undefined, [5, 0.8, 1]);
+    run([a, b], 4);
+    expect(await putting).toEqual({ hand: 'right', holding: null, released: 'cube' });
+    expect(things.cube.pos[0]).toBeCloseTo(5, 1);
+    expect(things.cube.pos[1]).toBeCloseTo(0.8, 1);
+    expect(log).toEqual([['grab', 'cube', 'p'], ['released', 'cube', [0, 0, 0]], ['release', 'cube', 'p']]);
+    // And the hand goes back, after which nothing more is said of hands.
+    run([a, b], 1);
+    expect(a.get('p')!.hands).toBeUndefined();
+    expect(b.shown()[0].actor.hands).toBeUndefined();
+  });
+
+  it('go to a thing that is out of reach, and take the second with the other hand', async () => {
+    const { a, held } = room({ far: { pos: [2, 0.5, 2] }, near: { pos: [2.1, 0.5, 2] }, third: { pos: [2, 0.6, 2.1] } });
+    a.spawn({ id: 'p', pos: [0, 1.4, 0] });
+    const first = a.grab('p', 'far');
+    run([a], 5);
+    expect(await first).toEqual({ hand: 'right', holding: 'far' });
+    const second = a.grab('p', 'near');
+    run([a], 2);
+    expect(await second).toEqual({ hand: 'left', holding: 'near' });
+    expect([...held].sort()).toEqual(['far', 'near']);
+    expect(() => a.grab('p', 'third')).toThrow(/both its hands are full/);
+    expect(() => a.grab('p', 'third', 'left')).toThrow(/left hand holds "near"/);
+  });
+
+  it('refuse what cannot be taken, and say why', async () => {
+    const { a } = room({ wall: { pos: [0, 1, 0], grabbable: false }, mine: { pos: [0, 1, 0], inPlayersHand: true }, friends: { pos: [0.1, 1.2, -0.2] } });
+    a.spawn({ id: 'p', pos: [0, 1.4, 0] });
+    expect(() => a.grab('p', 'ghost')).toThrow(/no entity/);
+    expect(() => a.grab('p', 'wall')).toThrow(/not grabbable/);
+    expect(() => a.grab('p', 'mine')).toThrow(/the player holds/);
+    expect(() => a.grab('p', 'friends', 'both')).toThrow(/"left" or "right"/);
+    expect(() => a.release('p')).toThrow(/hands are empty/);
+    expect(() => a.throwAt('p', [0, 0, 0], 'left')).toThrow(/left hand is empty/);
+    const taking = a.grab('p', 'friends');
+    run([a], 1);
+    await expect(taking).rejects.toThrow(/the friend has it/);
+    // Sent elsewhere on the way: the grab is off.
+    const { a: c } = room({ far: { pos: [9, 1, 9] } });
+    c.spawn({ id: 'p', pos: [0, 1.4, 0] });
+    const off = c.grab('p', 'far');
+    run([c], 0.5);
+    void c.moveTo('p', [0, 1.4, 0]);
+    await expect(off).rejects.toThrow(/sent elsewhere/);
+  });
+
+  it('let go when the player takes the thing, or when it is no longer held', async () => {
+    const { a, held, log } = room({ cube: { pos: [0.1, 1.2, -0.2] }, ball: { pos: [-0.1, 1.2, -0.2] } });
+    a.spawn({ id: 'p', pos: [0, 1.4, 0] });
+    const both = [a.grab('p', 'cube', 'right')];
+    run([a], 1);
+    both.push(a.grab('p', 'ball', 'left'));
+    run([a], 1);
+    await Promise.all(both);
+    a.taken('cube');
+    held.delete('ball'); // The friend took it.
+    run([a], 0.1);
+    expect(a.holding('p')).toEqual({});
+    // Neither was let go of by the puppet: nothing is said of a release.
+    expect(log.filter((l) => (l as string[])[0] !== 'grab')).toEqual([]);
+  });
+
+  it('throw for the thing to come down where it is told', async () => {
+    const { a, log } = room({ ball: { pos: [0.1, 1.2, -0.2] } });
+    a.spawn({ id: 'p', pos: [0, 1.4, 0] });
+    const grabbing = a.grab('p', 'ball');
+    run([a], 1);
+    await grabbing;
+    run([a], 1);
+    const thrown = a.throwAt('p', [0, 0.5, -4]);
+    expect(thrown).toMatchObject({ hand: 'right', released: 'ball', reaches: true });
+    expect(log.at(-1)).toEqual(['release', 'ball', 'p']);
+    expect(a.holding('p')).toEqual({});
+    expect(() => a.throwAt('p', [0, 0, 0])).toThrow(/empty/);
+  });
+
+  it('reach as far as they can, and are dropped from when the puppet goes', async () => {
+    const { a, held, things } = room({ cube: { pos: [0.1, 1.2, -0.2] } });
+    a.spawn({ id: 'p', pos: [0, 1.4, 0] });
+    const grabbing = a.grab('p', 'cube', 'left');
+    run([a], 1);
+    await grabbing;
+    a.reach('p', [0, 1.2, -9], 'left');
+    run([a], 2);
+    expect(Math.hypot(things.cube.pos[0], things.cube.pos[1] - 1.2, things.cube.pos[2])).toBeCloseTo(HAND_REACH_M, 2);
+    a.reach('p', null, 'left');
+    run([a], 2);
+    expect(things.cube.pos[2]).toBeGreaterThan(-0.3);
+    a.remove('p');
+    expect(held.size).toBe(0);
+  });
+});
+
+describe('throwVelocity', () => {
+  /** Where something let go of at `from` with `v` is when it is back at the height `y`. */
+  const lands = (from: Vec3Tuple, v: Vec3Tuple, y: number, g = 9.81): Vec3Tuple => {
+    const t = (v[1] + Math.sqrt(v[1] * v[1] + 2 * g * (from[1] - y))) / g;
+    return [from[0] + v[0] * t, y, from[2] + v[2] * t];
+  };
+
+  it('comes down on the target, at the speed asked for or the least that does', () => {
+    const from: Vec3Tuple = [0, 1.2, 0];
+    for (const [to, speed] of [[[3, 0, 0], undefined], [[0, 0.8, -2], 6], [[-1, 1.2, 1], undefined], [[2, 2, 2], 8]] as Array<[Vec3Tuple, number | undefined]>) {
+      const { velocity, reaches } = throwVelocity(from, to, 9.81, speed, 10);
+      expect(reaches).toBe(true);
+      const at = lands(from, velocity, to[1]);
+      expect(at[0]).toBeCloseTo(to[0], 1);
+      expect(at[2]).toBeCloseTo(to[2], 1);
+      if (speed) expect(Math.hypot(...velocity)).toBeCloseTo(speed, 5);
+    }
+  });
+
+  it('throws as far as it can at what is too far, and straight where nothing pulls', () => {
+    const far = throwVelocity([0, 1, 0], [30, 1, 0], 9.81, undefined, 10);
+    expect(far.reaches).toBe(false);
+    expect(Math.hypot(...far.velocity)).toBeCloseTo(10, 5);
+    expect(far.velocity[1]).toBeCloseTo(far.velocity[0], 5);
+    expect(throwVelocity([0, 1, 0], [0, 1, -3], 0, 3, 10)).toEqual({ velocity: [0, 0, -3], reaches: true });
+    expect(throwVelocity([0, 1, 0], [0, 3, 0], 9.81, undefined, 10).velocity[1]).toBeGreaterThan(6.2);
   });
 });

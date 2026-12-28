@@ -557,6 +557,11 @@ function parseMessageBody(m: Obj): WorldMessage {
         rot: parseQuat(m.rot, 'rot'),
         state: state as WorldActorState,
         ...(m.agent === undefined ? {} : { agent: m.agent === true ? (true as const) : fail('agent', 'must be true where it is given') }),
+        ...(m.hands === undefined
+          ? {}
+          : Array.isArray(m.hands) && m.hands.length === 2
+            ? { hands: [parseVec3(m.hands[0], 'hands[0]', WORLD_BOUNDS_M), parseVec3(m.hands[1], 'hands[1]', WORLD_BOUNDS_M)] as [Vec3Tuple, Vec3Tuple] }
+            : fail('hands', 'must be the positions of the left and the right hand')),
       };
     }
     case 'world_actor_gone':

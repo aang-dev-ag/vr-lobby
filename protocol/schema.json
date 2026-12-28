@@ -651,7 +651,14 @@
         "pos": { "$ref": "#/$defs/WorldPosition" },
         "rot": { "$ref": "#/$defs/WorldRotation" },
         "state": { "enum": ["idle", "working", "asking", "looking"] },
-        "agent": { "const": true, "description": "It is the body of one of the sender's agents." }
+        "agent": { "const": true, "description": "It is the body of one of the sender's agents." },
+        "hands": {
+          "description": "Its left and right hand, room frame, while either is away from its side.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/WorldPosition" }
+        }
       }
     },
     "WorldMsgActorGone": {

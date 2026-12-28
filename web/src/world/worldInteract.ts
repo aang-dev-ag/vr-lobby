@@ -129,6 +129,8 @@ export interface WorldInteractOptions {
   store: Pick<WorldStore, 'get' | 'entities' | 'emit' | 'localPeerId'>;
   runtime: Pick<WorldRuntime, 'grab' | 'moveHeld' | 'release' | 'isHeld'>;
   view: Pick<WorldView, 'pick' | 'objectFor' | 'setHighlighted'>;
+  /** The player took this into a hand: whatever else held it on this side (a puppet) no longer does. */
+  onGrab?: (id: string) => void;
 }
 
 /**
@@ -143,6 +145,7 @@ export class WorldInteract implements SceneInteractable {
   private readonly store: WorldInteractOptions['store'];
   private readonly runtime: WorldInteractOptions['runtime'];
   private readonly view: WorldInteractOptions['view'];
+  private readonly onGrab: WorldInteractOptions['onGrab'];
 
   /** Grabbable entity each source's ray is on. */
   private readonly aims = new Map<Source, string>();
@@ -167,7 +170,8 @@ export class WorldInteract implements SceneInteractable {
   private readonly linvel: Vec3Tuple = [0, 0, 0];
   private readonly angvel: Vec3Tuple = [0, 0, 0];
 
-  constructor({ store, runtime, view }: WorldInteractOptions) {
+  constructor({ store, runtime, view, onGrab }: WorldInteractOptions) {
+    this.onGrab = onGrab;
     this.store = store;
     this.runtime = runtime;
     this.view = view;
@@ -176,6 +180,12 @@ export class WorldInteract implements SceneInteractable {
 
   isHolding(source: Source): boolean {
     return this.holds.has(source);
+  }
+
+  /** Whether the player has this entity in a hand, or on the mouse. */
+  holdsEntity(id: string): boolean {
+    for (const hold of this.holds.values()) if (hold.id === id) return true;
+    return false;
   }
 
   /** Entity a source is holding, else reaching for, else pointing at; for "make this bigger". */
@@ -257,6 +267,7 @@ export class WorldInteract implements SceneInteractable {
     // From one hand to the other: it changes hands without being let go of.
     for (const [other, hold] of this.holds) if (hold.id === entity.id) this.holds.delete(other);
     if (!this.runtime.grab(entity.id)) return false;
+    this.onGrab?.(entity.id);
 
     const hold: Hold = {
       id: entity.id,

@@ -21,15 +21,27 @@ the code unless it says otherwise.
 - **Limits and names exist twice**: `WORLD_MAX_ACTORS`, the name length and the states in `web/src/world/types.ts` and
   `protocol/schema.json` (compared by `messages.test.ts`); speed, the 32 and the view `puppet` in `actors.ts` /
   `captureTypes.ts` and `tools/lobby-bridge/src/tools.js` (compared by nothing).
-- **`puppet_move` may take 12 s**; the bridge gives that op 15 s where the default is 5. A longer wait in `actors.ts`
-  needs a longer one in `tools.js`.
+- **`puppet_move`, `puppet_grab` and `puppet_release` may take 12 s**; the bridge gives those ops 15 s where the
+  default is 5. A longer wait in `actors.ts` needs a longer one in `tools.js`.
+- **Hands hold things as a player does**: `Actors` is given `world` (in `main.ts`), which ends in `WorldRuntime.grab`,
+  `moveHeld` and `release`. So `actors.update` runs **before** `world.runtime.step` in the frame, beside
+  `world.interact.update`. The runtime knows one holder a side: who of player and puppets has a thing is kept apart by
+  `WorldInteract.onGrab` (the player took it: `actors.taken`) and `holdsEntity` (a puppet may not take it).
+- **A script's call may now answer late.** `ScriptSet` posts a `results` message of its own when `act` returns a
+  promise (`puppet_grab`, `puppet_release`). And the shim keeps the entity a result describes only for calls that are
+  not `puppet_*`: a puppet has `id` and `pos` too, and once sat in a script's `world.entities()` as a ghost.
+- **Balls roll for a long time** on the floor of the `simple` engine: a script that waits for one to lie still waits
+  long. Seen on 2026-12-28 in the headless run; boxes come to rest.
 - **`world.puppet` is in the worker's shim**, so after changing it run `web/scripts/check-rules-sandbox.mjs` (held on
   2026-12-28). A script's puppet calls count against its 200 calls a second.
 - **Checked on 2026-12-28:** unit tests, the sandbox check, and runs in headless Chromium (software rendering, flat
   page, one player) against the real bridge with an MCP client: `puppet_spawn` and a picture from that puppet; a body
   given by the page's button, then `puppet_list`, `puppet_move_to` and `puppet_look_at` without an id; `puppet_remove`
   of a body refused; a script that spawned two puppets and steered one with `pose` every tick and one with `move`; all
-  four in an `overview` picture, the body larger and lighter than the others. **Not checked:** a headset, the `body`
+  four in an `overview` picture, the body larger and lighter than the others. Hands: `puppet_grab` from the floor,
+  carried, `puppet_release` with `at`, `puppet_throw` at a point 3.2 m off (first on the floor about 0.1 m short), and
+  a script with which two puppets threw a box to each other six times in 14 s. **Not checked:** how the friend's
+  puppets look (colour, hands), a headset, the `body`
   button of a window in VR, pointing at a body while talking, two players (the friend's view rests on unit tests of
   `Actors` alone), a hosted agent with several conversations, a live update (puppets are not in the handoff and are lost).
 - In a picture that is not from a puppet's eyes, names and speech plates are turned to the camera by calling

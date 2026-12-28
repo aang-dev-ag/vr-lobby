@@ -1,14 +1,20 @@
 import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
+import { handsOf } from './actors.ts';
 import type { WorldActor, WorldActorState } from './types.ts';
 import { wrapLabel } from './worldView.ts';
 
 /**
  * Draws the puppets (actors.ts): a head with a visor and two lit eyes, a body that tapers off below it, the name
  * above. Made to look like a machine, so that nobody takes one for a player. One that is an agent's body is
- * full size and light; one that is nobody's body is smaller and grey. The eyes say what it does: still when idle,
- * pulsing while its agent works, another colour while that asks, bright when a picture is taken from them.
+ * full size and light; one that is nobody's body is smaller and grey. A collar and the top of the body are in the
+ * colour of the player it belongs to, as its name is. Two hands float by its sides, or where they are held out.
+ * The eyes say what it does: still when idle, pulsing while its agent works, another colour while that asks, bright
+ * when a picture is taken from them.
  */
+
+/** Whose it is: this player's in the colour of their pointer, the friend's in that of their avatar. */
+const OWNER = { own: { hex: 0x4cc9f0, css: '#9fe3ff' }, their: { hex: 0xa78bfa, css: '#d6c8ff' } } as const;
 
 const HEAD_M = 0.1;
 /** Around the eyes, what a ray has to meet to point at one. */
@@ -31,6 +37,7 @@ interface Figure {
   name: string;
   namePlate: Plate | null;
   said: (Plate & { untilMs: number }) | null;
+  hands: THREE.Mesh[];
   /** The puppet's id among its side's, and whether that side is this player's. */
   id: string;
   own: boolean;
@@ -43,7 +50,13 @@ export class ActorView implements ScenePanel {
   private readonly head = new THREE.SphereGeometry(HEAD_M, 20, 14);
   private readonly visor = new THREE.SphereGeometry(HEAD_M * 1.02, 20, 8, 0, Math.PI * 2, Math.PI * 0.36, Math.PI * 0.2);
   private readonly eye = new THREE.SphereGeometry(HEAD_M * 0.16, 10, 8);
-  private readonly body = new THREE.ConeGeometry(HEAD_M * 1.25, 0.42, 16, 1, true);
+  /** Closed: from above one looks onto it, not into it. */
+  private readonly body = new THREE.ConeGeometry(HEAD_M * 1.25, 0.42, 16, 1, false);
+  private readonly top = new THREE.CircleGeometry(HEAD_M * 1.25, 24);
+  private readonly collar = new THREE.TorusGeometry(HEAD_M * 1.25, HEAD_M * 0.14, 8, 28);
+  private readonly hand = new THREE.SphereGeometry(HEAD_M * 0.38, 12, 10);
+  private readonly mine = new THREE.MeshBasicMaterial({ color: OWNER.own.hex });
+  private readonly friends = new THREE.MeshBasicMaterial({ color: OWNER.their.hex });
   private readonly plate = new THREE.PlaneGeometry(1, 1);
   private readonly dark = new THREE.MeshStandardMaterial({ color: 0x10161f, roughness: 0.35, metalness: 0.2 });
   private readonly sphere = new THREE.Sphere(new THREE.Vector3(), HIT_M);
@@ -74,6 +87,7 @@ export class ActorView implements ScenePanel {
       figure.eyes.color.setHex(EYES[actor.state]).multiplyScalar(pulse);
       figure.shell.emissive.setHex(own && actor.id === this.aimed ? 0x1c3a52 : 0x000000);
       if (figure.name !== actor.name) this.rename(figure, actor.name);
+      handsOf(actor).forEach((at, i) => figure.hands[i].position.fromArray(at));
       let y = actor.pos[1] + NAME_GAP_M;
       for (const plate of [figure.namePlate, figure.said]) {
         if (!plate) continue;
@@ -133,15 +147,16 @@ export class ActorView implements ScenePanel {
   }
 
   /** This player's puppet as drawn, to leave out of the picture taken from its eyes. */
-  objectOf(id: string): THREE.Object3D | null {
-    return this.figures.get(`own:${id}`)?.group ?? null;
+  objectsOf(id: string): THREE.Object3D[] {
+    const figure = this.figures.get(`own:${id}`);
+    return figure ? [figure.group, ...figure.hands] : [];
   }
 
   dispose(): void {
     for (const figure of this.figures.values()) this.drop(figure);
     this.figures.clear();
-    for (const g of [this.head, this.visor, this.eye, this.body, this.plate]) g.dispose();
-    this.dark.dispose();
+    for (const g of [this.head, this.visor, this.eye, this.body, this.top, this.collar, this.hand, this.plate]) g.dispose();
+    for (const m of [this.dark, this.mine, this.friends]) m.dispose();
     this.group.removeFromParent();
   }
 
@@ -162,8 +177,8 @@ export class ActorView implements ScenePanel {
   private make(id: string, actor: WorldActor, own: boolean): Figure {
     const group = new THREE.Group();
     const agent = actor.agent === true;
-    // The other player's are a little warmer, to tell whose is whose; a puppet that is nobody's body is grey and smaller.
-    const shell = new THREE.MeshStandardMaterial({ color: !agent ? 0x8d97a3 : own ? 0xd5e4f2 : 0xe9dcc8, roughness: 0.5, metalness: 0.1 });
+    // A puppet that is nobody's body is grey and smaller.
+    const shell = new THREE.MeshStandardMaterial({ color: agent ? 0xdfe6ee : 0x8d97a3, roughness: 0.5, metalness: 0.1 });
     if (!agent) group.scale.setScalar(0.75);
     const eyes = new THREE.MeshBasicMaterial({ color: EYES.idle });
     group.add(new THREE.Mesh(this.head, shell), new THREE.Mesh(this.visor, this.dark));
@@ -177,7 +192,21 @@ export class ActorView implements ScenePanel {
     body.rotation.x = Math.PI;
     body.position.y = -HEAD_M - 0.25;
     group.add(body);
-    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, id: actor.id, own, agent };
+    // Whose it is, to be seen from every side and from above: a ring round the top of the body, and its lid.
+    const owner = own ? this.mine : this.friends;
+    for (const geometry of [this.top, this.collar]) {
+      const mark = new THREE.Mesh(geometry, owner);
+      mark.rotation.x = -Math.PI / 2;
+      mark.position.y = body.position.y + 0.21 + (geometry === this.top ? 0.001 : 0);
+      group.add(mark);
+    }
+    // Hands are where they are in the room, not where the head turns them.
+    const hands = [0, 1].map(() => new THREE.Mesh(this.hand, shell));
+    for (const hand of hands) {
+      if (!agent) hand.scale.setScalar(0.75);
+      this.group.add(hand);
+    }
+    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, hands, id: actor.id, own, agent };
     this.figures.set(id, figure);
     this.group.add(group);
     return figure;
@@ -186,7 +215,7 @@ export class ActorView implements ScenePanel {
   private rename(figure: Figure, name: string): void {
     figure.name = name;
     if (figure.namePlate) this.discard(figure.namePlate);
-    figure.namePlate = makePlate(this.plate, name, 0.04, !figure.agent ? '#c9d2dc' : figure.own ? '#d9f1ff' : '#ffe9c4', 16);
+    figure.namePlate = makePlate(this.plate, name, 0.04, OWNER[figure.own ? 'own' : 'their'].css, 16);
     if (figure.namePlate) this.group.add(figure.namePlate.mesh);
   }
 
@@ -203,6 +232,7 @@ export class ActorView implements ScenePanel {
 
   private drop(figure: Figure): void {
     figure.group.removeFromParent();
+    for (const hand of figure.hands) hand.removeFromParent();
     figure.eyes.dispose();
     figure.shell.dispose();
     if (figure.namePlate) this.discard(figure.namePlate);

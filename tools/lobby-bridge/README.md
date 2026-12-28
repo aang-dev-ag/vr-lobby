@@ -491,6 +491,10 @@ If the page cannot connect, look at the bridge's output: it names the origin of 
 | `puppet_move_to` | Glides a puppet to `pos` at `speed` (0.1–3 m/s, default 1). Answers on arrival, or after 12 s on the way with `arrived: false` and `eta_s`. Without `id`: the agent's own body |
 | `puppet_look_at` | Turns a puppet's head to exactly one of `at` (a point), `entity` (an id) and `player` (`mine` or `friend`) |
 | `puppet_remove` | Takes a puppet away. An agent's body is the player's to take away |
+| `puppet_grab` | Takes a grabbable `entity` into one of a puppet's two hands, going to it first if it is out of reach. Answers when the hand has it |
+| `puppet_release` | Lets go of what a hand holds, or puts it down `at` a point |
+| `puppet_throw` | Throws what a hand holds to come down at one of `at`, `entity` and `player`; the page works out the arc. `speed` up to 10 m/s |
+| `puppet_reach` | Holds a hand out to a point, with what it holds; `at: null` takes it back |
 | `world_upload_asset` | Brings in a model, picture or sound, from a `path` on this computer or as `data_b64` with `mime`, and returns its hash |
 | `world_assets` | Lists the room's assets, what uses them, and whether they are here |
 | `world_play_sound` | Starts an entity's sound on both sides, or stops it (`id`, `stop`) |
