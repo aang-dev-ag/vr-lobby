@@ -10,7 +10,7 @@ use subtle::ConstantTimeEq;
 
 use crate::config_store::write_atomic;
 use crate::paths::Paths;
-use crate::secrets::Secret;
+use crate::secrets::{Secret, cleaned};
 
 /// The dev servers of `web/`, allowed beside what the configuration names.
 pub const DEFAULT_PAGES: [&str; 4] = [
@@ -119,7 +119,7 @@ pub fn load_token(paths: &Paths, renew: bool) -> io::Result<Secret> {
     let file = paths.token();
     if !renew {
         match std::fs::read_to_string(&file) {
-            Ok(text) if is_token(text.trim()) => {
+            Ok(text) if is_token(cleaned(&text)) => {
                 // Windows has no such mode bits; there the profile folder's permissions apply.
                 #[cfg(unix)]
                 {
@@ -128,7 +128,7 @@ pub fn load_token(paths: &Paths, renew: bool) -> io::Result<Secret> {
                         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))?;
                     }
                 }
-                return Ok(Secret::new(text.trim()));
+                return Ok(Secret::new(cleaned(&text)));
             }
             Ok(_) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}

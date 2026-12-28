@@ -19,7 +19,7 @@ use crate::hub::Reach;
 use crate::mcp::{McpSession, stdio_proxy};
 use crate::paths::{Paths, default_config_dir};
 use crate::run_example;
-use crate::secrets::{KeyStore, OsKeyStore, Secret};
+use crate::secrets::{self, KeyStore, OsKeyStore, Secret};
 use crate::security;
 #[cfg(not(windows))]
 use crate::service;
@@ -821,7 +821,7 @@ fn secret(command: SecretCommand) -> Result<()> {
                     .read_to_string(&mut value)?;
                 value
             };
-            let value = value.trim();
+            let value = secrets::cleaned(&value);
             if value.is_empty() {
                 bail!("nothing was given");
             }

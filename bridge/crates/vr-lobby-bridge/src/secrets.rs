@@ -127,11 +127,17 @@ pub fn resolve(
             std::fs::read_to_string(&file).map_err(|e| format!("cannot read {}: {e}", file.display()))?
         }
     };
-    let value = value.trim();
+    let value = cleaned(&value);
     if value.is_empty() {
         return Err("the secret is empty".into());
     }
     Ok(Secret(value.into()))
+}
+
+/// A secret as it was typed, piped or saved. Windows PowerShell and Notepad put a byte order
+/// mark in front, which is not white space.
+pub fn cleaned(value: &str) -> &str {
+    value.trim_start_matches('\u{feff}').trim()
 }
 
 #[cfg(test)]
@@ -151,6 +157,12 @@ pub(crate) mod tests {
             self.0.lock().unwrap().insert(name.into(), secret.clone());
             Ok(())
         }
+    }
+
+    #[test]
+    fn a_byte_order_mark_and_line_ends_are_not_part_of_a_secret() {
+        assert_eq!(cleaned("\u{feff}abc\r\n"), "abc");
+        assert_eq!(cleaned(" abc "), "abc");
     }
 
     #[test]
