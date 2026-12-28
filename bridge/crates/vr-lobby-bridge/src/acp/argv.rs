@@ -6,6 +6,8 @@
 //! - `"…"` takes everything as it is, except that `\"` is a quote and `\\` a backslash.
 //! - Outside quotes a backslash escapes a blank, a quote or a backslash. Before anything else it
 //!   is an ordinary character, so that `C:\Tools\agent.exe` stays whole.
+//! - An argument that starts with exactly two backslashes keeps both, quoted or not: it is a
+//!   Windows network path, `\\nas\tools\agent.exe`.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ArgvError {
@@ -32,6 +34,10 @@ pub fn split_command_line(line: &str) -> Result<Vec<String>, ArgvError> {
                 }
             }
             Some(_) => match c {
+                '\\' if word.is_empty() && starts_network_path(&chars) => {
+                    word.push(c);
+                    word.extend(chars.next());
+                }
                 '"' => quote = None,
                 '\\' if matches!(chars.peek(), Some('"' | '\\')) => word.extend(chars.next()),
                 _ => word.push(c),
@@ -39,6 +45,11 @@ pub fn split_command_line(line: &str) -> Result<Vec<String>, ArgvError> {
             None => match c {
                 '"' | '\'' => {
                     quote = Some(c);
+                    in_word = true;
+                }
+                '\\' if word.is_empty() && starts_network_path(&chars) => {
+                    word.push(c);
+                    word.extend(chars.next());
                     in_word = true;
                 }
                 '\\' if chars
@@ -73,6 +84,12 @@ pub fn split_command_line(line: &str) -> Result<Vec<String>, ArgvError> {
     Ok(argv)
 }
 
+/// After a first backslash: one more, and then something else.
+fn starts_network_path(rest: &std::iter::Peekable<std::str::Chars<'_>>) -> bool {
+    let mut ahead = rest.clone();
+    ahead.next() == Some('\\') && ahead.next().is_some_and(|c| c != '\\')
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,6 +110,16 @@ mod tests {
             split(r#"a "q\"uo\\te" $HOME *"#),
             ["a", r#"q"uo\te"#, "$HOME", "*"]
         );
+        assert_eq!(
+            split(r#""\\nas\tools\a.exe" \\nas\x "--in=\\y" "\\?\C:\a.json""#),
+            [
+                r"\\nas\tools\a.exe",
+                r"\\nas\x",
+                r"--in=\y",
+                r"\\?\C:\a.json"
+            ]
+        );
+        assert_eq!(split(r#"a "\\\\nas\x""#), ["a", r"\\nas\x"]);
         assert_eq!(split_command_line("a 'b"), Err(ArgvError::Unclosed('\'')));
         assert_eq!(split_command_line("   "), Err(ArgvError::Empty));
         assert_eq!(split_command_line("'' x"), Err(ArgvError::Empty));

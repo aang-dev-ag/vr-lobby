@@ -839,7 +839,12 @@ mod tests {
 
     fn rig() -> Rig {
         let dir = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(dir.path()).unwrap();
+        // The paths in the form the bridge gives an agent: on Windows not the `\\?\` one.
+        let root = if cfg!(windows) {
+            dir.path().to_owned()
+        } else {
+            std::fs::canonicalize(dir.path()).unwrap()
+        };
         let (cwd, outside, project) = (root.join("ws"), root.join("out"), root.join("proj"));
         for d in [&cwd, &outside, &project] {
             std::fs::create_dir(d).unwrap();
