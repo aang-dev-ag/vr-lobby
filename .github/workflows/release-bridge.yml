@@ -157,8 +157,11 @@ jobs:
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#bridge-v}"
+          extra=()
+          # 0.2.0-rc.1: for trying a release out.
+          if [[ "$version" == *-* ]]; then extra+=(--prerelease); fi
           # Not "latest": that stays with whatever else this repository releases.
-          gh release create "$GITHUB_REF_NAME" dist/* \
+          gh release create "$GITHUB_REF_NAME" dist/* "${extra[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --latest=false \
             --title "Lobby bridge ${version}" \
