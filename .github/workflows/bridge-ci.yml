@@ -1,17 +1,16 @@
-# The lobby bridge (bridge/) on the three systems it runs on, and the license gate.
+# The lobby bridge (bridge/) on the three systems it runs on, and the license gate. On a pull
+# request, and called by the release (release-bridge.yml) before it publishes.
 name: Bridge CI
 
 on:
-  push:
-    branches: [main]
-    paths: &paths
+  workflow_call:
+  pull_request:
+    paths:
       - "bridge/**"
       - "frame/crates/proto/**"
       - "protocol/**"
       - "web/src/world/bridgeV2.ts"
       - ".github/workflows/bridge-ci.yml"
-  pull_request:
-    paths: *paths
 
 permissions:
   contents: read
@@ -31,6 +30,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bridge
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # Not --all: that would reformat frame/, whose proto crate is a path dependency.
       - run: cargo fmt -p vr-lobby-agent-ui -p vr-lobby-bridge-proto -p vr-lobby-bridge -p vr-lobby-updater --check
       - run: cargo clippy --locked --all-targets -- -D warnings

@@ -1,6 +1,9 @@
 # Builds vr-lobby-bridge for the systems it runs on and publishes it as a GitHub Release.
 #
-# Triggered by tags like `bridge-v0.1.0`. The release carries, per target,
+# Every push to main that changes what the bridge is built from is release 0.2.<run number>,
+# tagged bridge-v0.2.<run number>. A tag bridge-v<semver> pushed by hand releases that version
+# from any branch, to try one out (0.2.0-rc.1 is marked as a pre-release). Nothing is published
+# unless Bridge CI passes. The release carries, per target,
 # vr-lobby-bridge-<target>.tar.gz (.zip for Windows), SHA256SUMS and SHA256SUMS.sig.
 # `vr-lobby-bridge update` installs only what is signed, so the release is refused without the
 # key pair: secrets.VR_LOBBY_RELEASE_SIGNING_KEY (Ed25519, PEM) and vars.VR_LOBBY_RELEASE_PUBKEY
@@ -10,17 +13,34 @@ name: Release lobby bridge
 
 on:
   push:
+    branches: [main]
     tags:
       - "bridge-v*"
+    # For main; a pushed tag is built whatever it changed.
+    paths:
+      - "bridge/**"
+      - "sidecars/moonlight/**"
+      - "frame/crates/proto/**"
+      - "protocol/**"
+      - "web/src/world/bridgeV2.ts"
+      - ".github/workflows/bridge-ci.yml"
+      - ".github/workflows/release-bridge.yml"
+      - "!**/*.md"
+      # Compiled into the program.
+      - "bridge/crates/vr-lobby-bridge/assets/**"
 
 permissions:
   contents: read
 
 concurrency:
+  # One at a time per branch or tag, so releases appear in order.
   group: release-bridge-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
+  test:
+    uses: ./.github/workflows/bridge-ci.yml
+
   build:
     strategy:
       fail-fast: false
@@ -47,9 +67,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Derive the version from the tag
+      - name: Set the release version
         run: |
-          version="${GITHUB_REF_NAME#bridge-v}"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version="${GITHUB_REF_NAME#bridge-v}"
+          else
+            version="0.2.${GITHUB_RUN_NUMBER}"
+          fi
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-].+)?$ ]]; then
             echo "Tag ${GITHUB_REF_NAME} is not bridge-v<semver>" >&2
             exit 1
@@ -64,6 +88,23 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      # Saved on main only: what a tag's run saves, no other run can read.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            bridge
+            sidecars/moonlight
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # Microsoft's CRT and SDK: a quarter of an hour to fetch.
+      - name: Restore the Windows SDK
+        id: xwin
+        if: matrix.build == 'xwin build'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cargo-xwin
+          key: xwin-0.25.0-x86_64
+
       - name: Install cargo-xwin
         if: matrix.build == 'xwin build'
         run: |
@@ -77,6 +118,7 @@ jobs:
             "https://github.com/rust-cross/cargo-xwin/releases/download/v0.25.0/$name"
           echo "0f09f9df77889309550cf868f38172b3adc103f6509078c1130c145fc3016a85  $RUNNER_TEMP/$name" | sha256sum -c -
           tar -C "$HOME/.cargo/bin" -xzf "$RUNNER_TEMP/$name"
+          echo "XWIN_CACHE_DIR=$HOME/.cache/cargo-xwin" >> "$GITHUB_ENV"
 
       - name: Build the bridge
         working-directory: bridge
@@ -85,6 +127,13 @@ jobs:
       - name: Build the Moonlight sidecar (GPL-3.0, a program of its own)
         working-directory: sidecars/moonlight
         run: cargo $BUILD --release --locked --target "$TARGET"
+
+      - name: Save the Windows SDK
+        if: matrix.build == 'xwin build' && github.ref == 'refs/heads/main' && steps.xwin.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cargo-xwin
+          key: ${{ steps.xwin.outputs.cache-primary-key }}
 
       - name: Package
         run: |
@@ -132,7 +181,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -177,12 +226,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#bridge-v}"
-          extra=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            version="${GITHUB_REF_NAME#bridge-v}"
+            release=(--verify-tag)
+          else
+            version="0.2.${GITHUB_RUN_NUMBER}"
+            release=(--target "$GITHUB_SHA")
+          fi
           # 0.2.0-rc.1: for trying a release out.
-          if [[ "$version" == *-* ]]; then extra+=(--prerelease); fi
+          if [[ "$version" == *-* ]]; then release+=(--prerelease); fi
           # Not "latest": that stays with whatever else this repository releases.
-          gh release create "$GITHUB_REF_NAME" dist/* "${extra[@]}" \
+          gh release create "bridge-v$version" dist/* "${release[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --latest=false \
             --title "Lobby bridge ${version}" \
