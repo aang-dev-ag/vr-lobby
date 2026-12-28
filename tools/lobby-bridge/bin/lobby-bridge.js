@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -10,7 +10,7 @@ import { checkLaunch } from '../src/acp/launch.js';
 import { isAutoMode } from '../src/acp/modes.js';
 import { cleanLine } from '../src/acp/text.js';
 import { startBridge } from '../src/bridge.js';
-import { loadBridgeConfig } from '../src/config.js';
+import { MAX_PROJECTS, loadBridgeConfig } from '../src/config.js';
 import { HELPER_VERSION, bridgeArgs, checkDirectory, installedHelperVersion, removeLink, writeLink } from '../src/helperLink.js';
 import { DEFAULT_PORT, MAX_AGENT_NAME_CHARS, MCP_PATH, pairingFragment } from '../src/protocol.js';
 import { DEFAULT_PAGES, defaultConfigDir, loadToken, parsePage, tokenFile } from '../src/security.js';
@@ -42,6 +42,9 @@ Hosting an agent (ACP), which can then build you a panel as well. What you ask i
                          this computer; the lobby asks you about what it asks permission for, no more.
   --acp-name <name>      What you call it, at most ${MAX_AGENT_NAME_CHARS} characters. Otherwise the catalog's name for it, or its own
   --acp-workspace <dir>  Its working directory, with the panel's files (default: "agent" in the config directory)
+  --acp-project <dir>    A folder of yours that the agent may work in beside its workspace, in every conversation: it
+                         reads there without asking, and asks you about each change. Up to 4, each with its own
+                         --acp-project. Also "projects" in config.json
   --acp-ask-edits        Ask you about its edits of the panel, too. They can be undone, so usually it does not
   --acp-ask-tools        Ask you about its use of the room's tools, too (world_*, rules_*, lobby_*, ui_*)
   --acp-mode <id>        The agent's own permission mode to keep it in, for an agent the bridge does not know. The bridge
@@ -127,6 +130,7 @@ async function main() {
       'acp-agent': { type: 'string' },
       'acp-name': { type: 'string' },
       'acp-workspace': { type: 'string' },
+      'acp-project': { type: 'string', multiple: true },
       'acp-ask-edits': { type: 'boolean', default: false },
       'acp-ask-tools': { type: 'boolean', default: false },
       'acp-mode': { type: 'string' },
@@ -157,9 +161,9 @@ async function main() {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`--port needs a number from 1 to 65535, got "${values.port}"`);
   const pages = values.origin ? values.origin.map(parsePage) : (fileConfig.pages ?? DEFAULT_PAGES.map(parsePage));
   if (values['acp-agent'] === undefined) {
-    const needy = /** @type {const} */ (['acp-name', 'acp-workspace', 'acp-ask-edits', 'acp-ask-tools', 'acp-mode', 'acp-allow-auto-mode']);
+    const needy = /** @type {const} */ (['acp-name', 'acp-workspace', 'acp-project', 'acp-ask-edits', 'acp-ask-tools', 'acp-mode', 'acp-allow-auto-mode']);
     const given = needy.find((o) => values[o] !== undefined && values[o] !== false);
-    if (given && !(given === 'acp-workspace' && fileConfig.providers.length > 0)) {
+    if (given && !((given === 'acp-workspace' || given === 'acp-project') && fileConfig.providers.length > 0)) {
       throw new Error(`--${given} needs --acp-agent. So do ${needy.filter((o) => o !== given).map((o) => `--${o}`).join(', ')}.`);
     }
   }
@@ -177,6 +181,12 @@ async function main() {
   }
   const workspaceDir = resolve(values['acp-workspace'] ?? fileConfig.workspace ?? join(configDir, 'agent'));
   const isolationRoot = join(configDir, 'opencode-isolated');
+  // Named on the command line, they stand in place of those of the config file.
+  const projectDirs = [...new Set((values['acp-project']?.length ? values['acp-project'] : fileConfig.projects ?? []).map((dir) => resolve(dir)))];
+  if (projectDirs.length > MAX_PROJECTS) throw new Error(`At most ${MAX_PROJECTS} folders can be given with --acp-project.`);
+  for (const dir of projectDirs) {
+    if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`--acp-project: ${dir} is not a folder on this computer.`);
+  }
   const sttCmd = values['stt-cmd'] ?? fileConfig.stt?.cmd;
   const sttUrl = values['stt-url'] ?? fileConfig.stt?.url;
   const sttModule = values['stt-module'] ?? fileConfig.stt?.module;
@@ -258,7 +268,7 @@ async function main() {
       });
       defaultProvider = cliId;
     }
-    acp = { workspaceDir, providers, defaultProvider, mcp: fileConfig.mcp, isolationRoot };
+    acp = { workspaceDir, providers, defaultProvider, mcp: fileConfig.mcp, isolationRoot, projectDirs };
   } else if (hosted) {
     acp = {
       command: hosted.command,
@@ -266,6 +276,7 @@ async function main() {
       name: givenName ?? (hosted.catalog ? hosted.label : undefined),
       installHint: hosted.installHint,
       workspaceDir,
+      projectDirs,
       autoAllowEdits: !values['acp-ask-edits'],
       askRoomTools: values['acp-ask-tools'],
       mode,

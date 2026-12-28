@@ -72,6 +72,8 @@ import { FsError, createWorkspaceFs } from './workspaceFs.js';
  * @property {McpServer[] | ((capabilities: AgentCapabilities) => McpServer[])} [mcpServers]  For `session/new`.
  * @property {string} [uiDir]  The tree whose edits are allowed without asking, absolute (`<workspace>/ui`).
  * @property {string[]} [readOnlyPaths]  Host-managed paths in `cwd` that `fs/write_text_file` refuses.
+ * @property {string[]} [projectDirs]  Folders of the player's, absolute, that the agent works in beside its workspace: given to an
+ *   agent that takes `additionalDirectories`, and read without asking. A change in one is asked like any outside `uiDir`.
  * @property {boolean} [autoAllowEdits]  False: ask the player about every edit (default true).
  * @property {{ server: string, allow: readonly string[] }} [ownTools]  The MCP server among `mcpServers` that is the host's own, and
  *   those of its tools the player is not asked about (`permissions.js`). Without it every tool of it is asked about.
@@ -174,7 +176,7 @@ function fsRequestError(err) {
  */
 export function createAcpHost(opts) {
   const {
-    command = '', cwd, uiDir, readOnlyPaths, autoAllowEdits = true, ownTools, logPermissions = false, firstPrompt, installHint, log = () => {},
+    command = '', cwd, uiDir, readOnlyPaths, projectDirs = [], autoAllowEdits = true, ownTools, logPermissions = false, firstPrompt, installHint, log = () => {},
     idleTimeoutMs = 5 * 60_000, permissionTimeoutMs = 5 * 60_000, noPageTimeoutMs = 30_000, startTimeoutMs = 120_000,
     cancelGraceMs = 10_000, killGraceMs = 2000, loadTimeoutMs = 30_000, counters = { turn: 0, question: 0 },
     allowAutoMode = false, modeTimeoutMs = 10_000, autoApproveNoPageMs = 30_000, confirmTimeoutMs = 60_000,
@@ -271,6 +273,8 @@ export function createAcpHost(opts) {
   /** `session/load` is under way. What the agent sends meanwhile is the past: no turn runs, so `onUpdate` drops it. */
   let loading = false;
   let diedLoading = false;
+  /** For `session/new` and `session/load`: the player's folders, if the agent takes them. @type {{ additionalDirectories?: string[] }} */
+  let extraDirs = {};
   /** The agent can say which sessions it has (`sessionCapabilities.list`). */
   let canList = false;
 
@@ -479,7 +483,7 @@ export function createAcpHost(opts) {
   const onPermission = async (params, signal) => {
     alive();
     if (logPermissions) log(`ACP host: permission request: ${clip(JSON.stringify(params) ?? '', 4000)}`);
-    const decision = await decidePermission(params, { cwd, uiDir, autoAllowEdits, ownTools });
+    const decision = await decidePermission(params, { cwd, uiDir, autoAllowEdits, ownTools, readDirs: projectDirs });
     const cancelled = { outcome: { outcome: /** @type {const} */ ('cancelled') } };
     if (!active || active.done || active.cancelled || closing || failure || signal.aborted) return cancelled;
     if ('auto' in decision) return { outcome: { outcome: /** @type {const} */ ('selected'), optionId: decision.auto } };
@@ -912,6 +916,9 @@ export function createAcpHost(opts) {
     const canLoad = capabilities.loadSession === true && opts.session !== undefined;
     const sessionCapabilities = /** @type {Record<string, unknown>} */ (capabilities).sessionCapabilities;
     canList = canLoad && isObject(sessionCapabilities) && isObject(sessionCapabilities.list);
+    // Only an agent that says it takes them is given the player's folders; another one asks for each file there.
+    extraDirs = projectDirs.length && isObject(sessionCapabilities) && isObject(sessionCapabilities.additionalDirectories) ? { additionalDirectories: projectDirs } : {};
+    if (projectDirs.length && !('additionalDirectories' in extraDirs)) log(`ACP host: ${name} takes no folders beside its workspace; it will ask for each file of ${projectDirs.join(', ')}.`);
     const previous = canLoad ? opts.session?.load() : null;
     if (previous && (await loadSession(conn, previous, mcpServers))) {
       await keepAsking();
@@ -922,7 +929,7 @@ export function createAcpHost(opts) {
     modes.clear();
     options.clear();
     opening = true;
-    const session = await conn.agent.request(methods.agent.session.new, { cwd, mcpServers }).catch((err) => {
+    const session = await conn.agent.request(methods.agent.session.new, { cwd, mcpServers, ...extraDirs }).catch((err) => {
       // Not signed in, say: then the old session may still open next time.
       if (previous && err instanceof RequestError) opts.session?.save(previous);
       throw err;
@@ -985,7 +992,7 @@ export function createAcpHost(opts) {
       const late = new Promise((_, reject) => {
         clock = setTimeout(() => reject(new Error('no answer in time')), loadTimeoutMs);
       });
-      const answer = conn.agent.request(methods.agent.session.load, { sessionId: previous, cwd, mcpServers });
+      const answer = conn.agent.request(methods.agent.session.load, { sessionId: previous, cwd, mcpServers, ...extraDirs });
       answer.catch(() => {}); // After the time is up nobody waits for it.
       await Promise.race([answer, late]);
     } catch (err) {

@@ -310,9 +310,10 @@ function ownToolOf(toolCall, server) {
  * @param {boolean} [policy.autoAllowEdits]  False: ask for every edit.
  * @param {{ server: string, allow: readonly string[] }} [policy.ownTools]  The bridge's own MCP server, as the agent was
  *   given it, and those of its tools that need no question. The bridge checks their arguments itself.
+ * @param {string[]} [policy.readDirs]  Folders of the player's, absolute: reads and searches inside them need no question either.
  * @returns {Promise<Decision>}
  */
-export async function decidePermission(params, { cwd, uiDir, autoAllowEdits = true, ownTools }) {
+export async function decidePermission(params, { cwd, uiDir, autoAllowEdits = true, ownTools, readDirs = [] }) {
   const request = isObject(params) ? params : {};
   const toolCall = isObject(request.toolCall) ? request.toolCall : {};
   const kind = typeof toolCall.kind === 'string' ? toolCall.kind : 'other';
@@ -352,13 +353,18 @@ export async function decidePermission(params, { cwd, uiDir, autoAllowEdits = tr
     }
   }
 
-  const root = kind === 'read' || kind === 'search' ? cwd : kind === 'edit' && autoAllowEdits ? uiDir : undefined;
+  const reading = kind === 'read' || kind === 'search';
+  const root = reading ? cwd : kind === 'edit' && autoAllowEdits ? uiDir : undefined;
+  // The player's project folders are read like the workspace. A change in one of them is always asked.
+  const roots = root ? [root, ...(reading ? readDirs : [])] : [];
   const once = offered.find((o) => o.kind === 'allow_once');
   if (once && ownTool !== undefined && ownTools?.allow.includes(ownTool)) return { auto: once.optionId };
   if (root && once && understood) {
     let inside = true;
     for (const p of paths) {
-      if (!isPlainPath(p, cwd) || !(await locateInside(root, p, cwd))) {
+      let found = false;
+      if (isPlainPath(p, cwd)) for (const dir of roots) if ((found = (await locateInside(dir, p, cwd)) !== null)) break;
+      if (!found) {
         inside = false;
         break;
       }

@@ -57,6 +57,7 @@ Leave out `--origin` when you use the local dev server (`pnpm dev` or `pnpm prev
 | `--acp-agent <agent>` | [Host an agent](#host-an-agent-acp): a name from the catalog, or the command that starts one |
 | `--acp-name <name>` | What you call it, at most 24 characters. Otherwise the catalog's name, or the one it introduces itself with |
 | `--acp-workspace <dir>` | Its working directory, with the panel's files. Default: `agent` in the config directory |
+| `--acp-project <dir>` | A folder of yours the agent may work in beside its workspace. Up to 4, each with its own `--acp-project`. Also `projects` in `config.json` |
 | `--acp-ask-edits` | Ask you about its edits of the panel as well |
 | `--acp-ask-tools` | Ask you about its use of the room's tools as well |
 | `--acp-mode <id>` | The mode of the agent's own in which it asks you, if the bridge does not know it ([permission modes](#host-an-agent-acp)) |
@@ -197,6 +198,14 @@ address, which the go-between gets in an environment variable (`LOBBY_MCP_QUERY`
 
 **The workspace** (`--acp-workspace`) is the agent's working directory. Use one bridge per workspace.
 
+**Project folders** (`--acp-project <dir>`, or `"projects": ["<dir>"]` in `config.json`) are folders of yours that every
+conversation may work in as well: the lobby's own source, say, so that you can have the room changed from inside it. The
+agent stays in its workspace, where its panel is, and is given the folders beside it (`additionalDirectories` of
+`session/new` and `session/load`, for an agent that says it takes them; another one asks for each file). It reads and
+searches there without asking. Every change there, and every command, is put to you in the lobby first; auto-approve
+answers them like any other question. A new conversation is told of the folders in its first prompt; one that was open
+before gets the access, but is told nothing. Folders named on the command line stand in place of those of the config file.
+
 | Path | What |
 |---|---|
 | `AGENTS.md`, `recipes/` | How to build a panel, with examples. Written anew at every start |
@@ -270,6 +279,7 @@ defined here; they never send shell commands to the bridge.
   "port": 47810,
   "origins": ["https://<owner>.github.io/vr-lobby/"],
   "workspace": "/path/to/agent-workspace",
+  "projects": ["/path/to/your/project"],
   "stt": { "url": "http://<stt-host>:8090/inference", "keyEnv": "LOBBY_STT_KEY" },
   "defaultProvider": "remote-opencode",
   "providers": [

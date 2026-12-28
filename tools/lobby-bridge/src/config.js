@@ -54,6 +54,7 @@ import { parsePage } from './security.js';
  * @property {number} [port]
  * @property {Array<{ origin: string, page: string }>} [pages]
  * @property {string} [workspace]
+ * @property {string[]} [projects]  Folders the hosted agent may work in beside its workspace, absolute.
  * @property {SttConfig} [stt]
  * @property {McpConfig} [mcp]
  * @property {string | null} defaultProvider
@@ -61,6 +62,8 @@ import { parsePage } from './security.js';
  */
 
 export const CONFIG_FILE = 'config.json';
+/** So many folders of the player's can be given to the hosted agent beside its workspace. */
+export const MAX_PROJECTS = 4;
 export const MAX_PROVIDERS = 32;
 export const PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const MAX_CONFIG_BYTES = 256 * 1024;
@@ -315,6 +318,13 @@ export function loadBridgeConfig({ explicitPath, configDir, env = process.env, c
   if (raw.workspace !== undefined) {
     if (!isNonEmptyString(raw.workspace)) throw new Error('config.workspace must be a non-empty path.');
     config.workspace = resolve(raw.workspace.trim());
+  }
+
+  if (raw.projects !== undefined) {
+    if (!Array.isArray(raw.projects) || raw.projects.length > MAX_PROJECTS || raw.projects.some((p) => !isNonEmptyString(p))) {
+      throw new Error(`config.projects must be an array of at most ${MAX_PROJECTS} folder paths.`);
+    }
+    config.projects = raw.projects.map((p) => resolve(/** @type {string} */ (p).trim()));
   }
 
   if (raw.stt !== undefined) {

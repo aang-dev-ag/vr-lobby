@@ -39,6 +39,8 @@ import { createUiHost } from './ui/index.js';
  * @property {import('./acp/desktop.js').Desktop | null} [desktop]  The Claude desktop app, to which a conversation can be handed
  *   (`acp/desktop.js`); null for none. Left out: the one of this computer.
  * @property {number} [desktopPollMs]  How often it is asked which conversations the app has open.
+ * @property {string[]} [projectDirs]  Folders of the player's that every conversation may read, and change when they agree
+ *   (`--acp-project`, `projects` in `config.json`), absolute.
  *
  * @typedef {HostedOptions & Omit<import('./acp/host.js').AcpHostOptions,
  *   'cwd' | 'uiDir' | 'readOnlyPaths' | 'mcpServers' | 'firstPrompt' | 'log' | 'onStatus' | 'onReply' | 'onUpdate' | 'onFileWritten' |
@@ -79,7 +81,18 @@ export const UNASKED_ROOM_TOOLS = Object.freeze([
 ]);
 
 /** What the player said, without what the bridge put around it. @param {string} text */
-const ownWords = (text) => (text.startsWith(FIRST_PROMPT) ? text.slice(FIRST_PROMPT.length) : text).replace(/\n\n\(From the lobby: [^\n]*\)\s*$/, '');
+const ownWords = (text) => {
+  // The introduction may name the player's folders, so it is known by how it begins and ends.
+  const end = text.startsWith(FIRST_PROMPT.slice(0, 60)) ? text.indexOf(FIRST_PROMPT_END) : -1;
+  return (end < 0 ? text : text.slice(end + FIRST_PROMPT_END.length)).replace(/\n\n\(From the lobby: [^\n]*\)\s*$/, '');
+};
+const FIRST_PROMPT_END = "The player's first request:";
+
+/** The introduction, with the folders the player gave the agent beside its workspace. @param {string[]} dirs */
+const firstPromptFor = (dirs) => (dirs.length === 0 ? FIRST_PROMPT : FIRST_PROMPT.replace(FIRST_PROMPT_END, () =>
+  `Your player has also given you ${dirs.length === 1 ? 'a project folder of theirs' : 'project folders of theirs'}: ${dirs.join(', ')}. You may read there freely. ` +
+  `Apart from ui/ it is the only place you may change, when your player asks for it, and each change is put to them first. ` +
+  `Before you change anything there, read the CLAUDE.md or AGENTS.md nearest to it.\n${FIRST_PROMPT_END}`));
 
 const FIRST_PROMPT = `You are hosted in a VR lobby: a small room two people share. You help one of them, your player. This directory is your workspace. Read its AGENTS.md before you do anything else; it says how to build your player a panel by writing files under ui/, and which rules hold. Edit nothing outside ui/. Before you write a widget, read the recipe in recipes/ that is nearest to it. After every edit call ui_check, then ui_screenshot, before you say that it is done.
 You change the room itself with the tools of the MCP server vr-lobby (world_*, rules_*, lobby_*). What your player types or says arrives as a prompt like this one, so do not call lobby_next_request. Your answer is shown to them in a headset: keep it to a sentence or two.
@@ -100,7 +113,7 @@ const providerKey = (p) => (p.transport === 'stdio' ? p.command ?? '' : `${p.tra
  * @param {(providerId: string | null) => void} [deps.onProviderSwitch]  Swaps per-provider chat history in `bridge.js`.
  */
 export function createHosted({ options, log, page, record, say, changed, disconnect, onProviderSwitch }) {
-  const { workspaceDir, askRoomTools = false, providers: configuredProviders, defaultProvider, mcp, desktop: givenDesktop, desktopPollMs = DESKTOP_POLL_MS, ...legacyHostOptions } = options;
+  const { workspaceDir, askRoomTools = false, providers: configuredProviders, defaultProvider, mcp, desktop: givenDesktop, desktopPollMs = DESKTOP_POLL_MS, projectDirs = [], ...legacyHostOptions } = options;
   /** @type {import('./acp/desktop.js').Desktop | null} */
   const desktop = givenDesktop === undefined ? createDesktop() : givenDesktop;
   const dir = resolve(workspaceDir);
@@ -460,6 +473,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
           cwd: where,
           uiDir: join(where, 'ui'),
           readOnlyPaths: ['AGENTS.md', 'recipes'],
+          projectDirs,
           mcpServers: mcpServersFor({
             port,
             bridgeBin: SHIM,
@@ -468,7 +482,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
             bearer: usePublicMcp ? remoteBearer : undefined,
           }),
           ownTools: p.askRoomTools ? undefined : { server: MCP_SERVER_NAME, allow: UNASKED_ROOM_TOOLS },
-          firstPrompt: FIRST_PROMPT,
+          firstPrompt: firstPromptFor(projectDirs),
           log,
           onStatus: (now) => {
             if (between || host !== mine || me.gone || (launching && !closed && now.status === 'error')) return;

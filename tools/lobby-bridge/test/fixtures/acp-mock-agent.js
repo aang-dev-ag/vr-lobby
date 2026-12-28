@@ -33,6 +33,7 @@
 //
 // Arguments: --protocol <n> (the version it claims), --http (says it can use MCP over HTTP),
 // --auth (session/new fails with "authentication required"), --silent (never answers initialize),
+// --dirs (says it takes folders beside the workspace; `session` then answers with those it was given),
 // --stubborn (ignores SIGTERM), --noise (prints a line that is not JSON before anything else),
 // --title <text> and --package <name> (how it introduces itself), --fail-while <file> (exits with code 4 at once
 // while there is such a file), --sessions <file> (keeps its sessions there and can load them; the prompts and answers of
@@ -61,6 +62,7 @@ const { values: flags } = parseArgs({
     package: { type: 'string', default: 'acp-mock-agent' },
     'fail-while': { type: 'string' },
     sessions: { type: 'string' },
+    dirs: { type: 'boolean', default: false },
     load: { type: 'string' },
     modes: { type: 'string' },
     'mode-option': { type: 'boolean', default: false },
@@ -85,7 +87,7 @@ const OPTIONS = [
   { optionId: 'no', name: 'Reject', kind: /** @type {const} */ ('reject_once') },
 ];
 
-/** @type {Map<string, { cwd: string, mcpServers: unknown, cancelled: (() => void)[], isCancelled: boolean, mode: string, model: string, effort: string, mcp?: Promise<Client> }>} */
+/** @type {Map<string, { cwd: string, mcpServers: unknown, dirs?: string[], cancelled: (() => void)[], isCancelled: boolean, mode: string, model: string, effort: string, mcp?: Promise<Client> }>} */
 const sessions = new Map();
 let serial = 0;
 /** What was said in each session that is kept. @type {Record<string, Array<{ prompt: string, answer: string }>>} */
@@ -171,14 +173,14 @@ agent({ name: 'acp-mock-agent' })
     return {
       protocolVersion: Number(flags.protocol),
       agentInfo: { name: flags.package, version: '1.0.0', ...(flags.title ? { title: flags.title } : {}) },
-      agentCapabilities: { loadSession: Boolean(flags.sessions), ...(flags.sessions ? { sessionCapabilities: { list: {} } } : {}), mcpCapabilities: { http: flags.http, sse: false } },
+      agentCapabilities: { loadSession: Boolean(flags.sessions), ...(flags.sessions || flags.dirs ? { sessionCapabilities: { ...(flags.sessions ? { list: {} } : {}), ...(flags.dirs ? { additionalDirectories: {} } : {}) } } : {}), mcpCapabilities: { http: flags.http, sse: false } },
       authMethods: [],
     };
   })
   .onRequest(methods.agent.session.new, ({ params }) => {
     if (flags.auth) throw RequestError.authRequired();
     const sessionId = `mock-${flags.sessions ? `${process.pid}-` : ''}${++serial}`;
-    const state = { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false, mode: modeIds[0], model: modelIds[0], effort: effortIds[0] };
+    const state = { cwd: params.cwd, mcpServers: params.mcpServers, dirs: params.additionalDirectories, cancelled: [], isCancelled: false, mode: modeIds[0], model: modelIds[0], effort: effortIds[0] };
     sessions.set(sessionId, state);
     if (homesFile) {
       syncHomes();
@@ -207,7 +209,7 @@ agent({ name: 'acp-mock-agent' })
       await replay({ sessionUpdate: 'tool_call', toolCallId: 'old', title: 'an old tool call', kind: 'edit', status: 'completed' });
       await replay({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: answer } });
     }
-    const state = { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false, mode: modeIds[0], model: modelIds[0], effort: effortIds[0] };
+    const state = { cwd: params.cwd, mcpServers: params.mcpServers, dirs: params.additionalDirectories, cancelled: [], isCancelled: false, mode: modeIds[0], model: modelIds[0], effort: effortIds[0] };
     sessions.set(sessionId, state);
     return modeState(state);
   })
@@ -396,7 +398,7 @@ agent({ name: 'acp-mock-agent' })
           await say(prompt);
           break;
         case 'session':
-          await say(JSON.stringify({ cwd: session.cwd, mcpServers: session.mcpServers }));
+          await say(JSON.stringify({ cwd: session.cwd, mcpServers: session.mcpServers, ...(session.dirs ? { dirs: session.dirs } : {}) }));
           break;
         case 'env':
           await say(process.env[arg] ?? 'unset');
