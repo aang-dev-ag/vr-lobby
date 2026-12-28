@@ -32,7 +32,7 @@ const MAX_POSES = 512;
 const DRIVING_BATCHES = 2;
 
 /** What a script does with puppets (world/actors.ts): `world.puppet.spawn`, `.move`, `.look`, `.pose`, `.remove`, and its hands' `.grab`, `.release`, `.throw`, `.reach` and `.catch`. */
-export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach', 'puppet_catch'] as const;
+export const PUPPET_OPS = ['puppet_spawn', 'puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach', 'puppet_catch', 'puppet_sense'] as const;
 export type PuppetOp = (typeof PUPPET_OPS)[number];
 /** `world.wake`: prompts the agent whose body a puppet is. */
 export const WAKE_OP = 'wake';

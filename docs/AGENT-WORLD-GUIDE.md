@@ -383,6 +383,7 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `puppet_throw` | none | `{"at":[2,0,-1]}`, `{"entity":"goal"}` or `{"player":"mine"}`, with `"speed":6` for a flatter arc |
 | `puppet_reach` | none | `{"at":[0,1.2,0.5]}`; `{"at":null}` takes the hand back |
 | `puppet_catch` | none | `{"tag":"ball"}` or `{"entities":["b1","b2"],"move":true,"speed":2}`; `{"stop":true}` ends it |
+| `puppet_sense` | none | `{}` for your body, or `{"id":"scout","radius":6,"tag":"ball"}`: what is around it, how far, to which side, and how it moves |
 | `world_upload_asset` | `POST asset`, the file as the body | `{"path":"/home/me/chair.glb"}`: [bring in files](#models-pictures-and-sounds) |
 | `world_assets` | `GET assets`, or `asset_list` | `{}` |
 | `world_play_sound` | `play_sound` | `{"id":"bell"}`, or `{"id":"bell","stop":true}` |
@@ -536,6 +537,8 @@ as a character in what you build.
   `puppet_catch` is a standing order: from then on the puppet catches by itself what of the things you named flies
   within reach of a free hand, since you would be too slow; with `move` it also goes to where one comes down. Look at
   `puppet_list` for what it holds.
+  `puppet_sense` tells what is around a puppet without a picture: each thing, player and puppet with how far it is
+  and how many degrees to the side, whether a hand reaches it, how fast it moves, and where it comes nearest if it flies.
   Rule sets hear `grab` and `release` as for a player, with the puppet in `data.puppet`, and `data.caught` on a catch. A player can take a thing out
   of a puppet's hand; a puppet cannot take one out of a player's.
 - It passes through things. Keep about a metre from a player, and out of the line between the players and their
@@ -786,6 +789,7 @@ wants to hear, and stays alive. Everything goes through one object, `world`:
 | `world.wake(puppet, text)` | Asks the agent whose body that puppet is to take a turn: `text` reaches it as a prompt, marked as from this rule set. For "your turn", with what it needs to know to move. At most 6 a minute for one agent; refused for a puppet that is nobody's body, and in the friend's copy of a shared script. [Example 9](#9-noughts-and-crosses-that-a-puppet-can-play) |
 | `world.puppets()` | The [puppets](#puppets-and-a-body-in-the-room) of both players, as `world_get` gives them under `players.puppets`; empty until `world.players()` has an answer, so call that once at the start |
 | `world.puppet.catch(id, { entities, tag, hand, move, speed })` | A standing order, as the tool `puppet_catch`: the page catches for the puppet, every frame. `null` ends it |
+| `world.puppet.sense(id, { radius, tag, max })` | What the puppet perceives, as the tool `puppet_sense`: `{ things, more, players, puppets, pos, facing, holding }`. Each has `dist` and `bearing` (degrees: 0 ahead, 90 to its right, -90 to its left). A thing has `in_reach`, `held_by`, `vel` and `speed` while it moves, and `nearest: { in_s, at, dist, in_reach }` while it flies. Ask every tick to steer by it; the first answer takes two frames |
 | `world.puppet.grab(id, entity, hand)`, `.release(id, { hand, at })`, `.throw(id, at, { hand, speed })`, `.reach(id, at, hand)` | A puppet's hands, as the tools `puppet_grab`, `puppet_release`, `puppet_throw` and `puppet_reach`. `grab`, and `release` with `at`, keep their promise when the hand has got there, which takes time; do not start another every tick meanwhile |
 | `world.puppet.spawn(spec)`, `.move(id, pos, speed)`, `.look(id, at)`, `.pose(id, pos, rot)`, `.remove(id)` | Makes and steers puppets. `move` sets one gliding and answers at once; `pose` puts it somewhere now, for steering it every tick. Each is a call, of which a set has 200 a second |
 | `world.physics` | A copy of the physics settings |

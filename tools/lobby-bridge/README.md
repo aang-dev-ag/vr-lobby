@@ -496,6 +496,7 @@ If the page cannot connect, look at the bridge's output: it names the origin of 
 | `puppet_throw` | Throws what a hand holds to come down at one of `at`, `entity` and `player`; the page works out the arc. `speed` up to 10 m/s |
 | `puppet_reach` | Holds a hand out to a point, with what it holds; `at: null` takes it back |
 | `puppet_catch` | A standing order: the puppet catches by itself what of the `entities` or the `tag` flies within reach of a free hand; with `move` it goes to where one comes down. `stop: true` ends it |
+| `puppet_sense` | What a puppet perceives within `radius` metres: things (nearest first, at most `max`, only those with `tag` if given), players and puppets, each with `dist` and `bearing`; a thing also with `in_reach`, `held_by`, its speed, and where it comes nearest while it flies. Reads only |
 | `world_upload_asset` | Brings in a model, picture or sound, from a `path` on this computer or as `data_b64` with `mime`, and returns its hash |
 | `world_assets` | Lists the room's assets, what uses them, and whether they are here |
 | `world_play_sound` | Starts an entity's sound on both sides, or stops it (`id`, `stop`) |

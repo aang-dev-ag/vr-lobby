@@ -34,8 +34,13 @@ puppets 4.8 m apart, each told to catch the ball, threw it to each other by tool
 seven. Step 3: a whole game of noughts and crosses ([example 9](AGENT-WORLD-GUIDE.md#9-noughts-and-crosses-that-a-puppet-can-play))
 in which one puppet was moved by tool calls and the other was an agent's body; the script woke that agent for each of
 its turns, the wake arrived through `lobby_next_request` marked with the rule set's name, and the moves it named were
-made with `puppet_grab` and `puppet_release`. The agent in these runs was a test client that did what the wake said:
-**no language model has played yet**, so whether one plays well from that prompt is not known. A wake for a
+made with `puppet_grab` and `puppet_release`. First with a test client that did what the wake said; then with a
+language model: Claude Code, started with the bridge as its only MCP server and told once that it plays O with its
+body and that the game says when. It won in three moves of its own, each 6 to 8 seconds after the wake, with 15 tool
+calls in all and none refused; the other side was a fixed order of moves, so this shows that the prompt is enough to
+move from, not how well it plays. Senses (step 4): a script that only asks `world.puppet.sense` each tick moved a
+keeper along a line to where a thrown box would pass, twice out of two clean throws, in a test browser that drew 13
+frames a second; the box was then caught once. A wake for a
 conversation of the hosted agent that is not in front is covered by the bridge's tests with its mock agent. **Not** checked:
 how a friend's puppets look (their colour and their hands rest on unit tests of what is sent), in a headset, the `body` button of a window in VR, pointing
 at a body while talking, two players (what the friend sees rests on unit tests alone), a hosted (ACP) agent with
@@ -123,6 +128,7 @@ eyes, and goes at 1.6 m/s. What it holds is held as a player holds it: not simul
 | `puppet_throw` | Throws what a hand holds to come down at exactly one of `at`, `entity`, `player`. The page works out the arc; `speed` up to 10 m/s. `reaches: false` when that is not enough |
 | `puppet_reach` | Holds a hand out to a point, with what it holds; `at: null` takes it back |
 | `puppet_catch` | A standing order: which `entities`, or which `tag`, it catches by itself; `move: true` lets it go to where one comes down, at up to `speed`. `stop: true` ends it |
+| `puppet_sense` | What it perceives within `radius`: things, players and puppets with `dist` and `bearing`, speeds, and where a flying thing comes nearest. Reads only |
 | `lobby_screenshot` with `view: "puppet"` | The room from a puppet's eyes (`puppet`: its id). That puppet is left out; its eyes light up |
 | `world_get` | `players.puppets` lists the puppets of both players, with `peer_id` |
 
@@ -147,6 +153,7 @@ In a rule script ([AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md#rules-that-run-in-
 | `world.puppet.throw(id, at, { hand, speed })` | As `puppet_throw`, at a point |
 | `world.puppet.reach(id, at, hand)` | Holds a hand out, for steering it every tick with what it holds |
 | `world.puppet.catch(id, { entities, tag, hand, move, speed })` | As `puppet_catch`; `null` ends it |
+| `world.puppet.sense(id, { radius, tag, max })` | As `puppet_sense` |
 
 Each counts against the 200 calls a second of a rule set, so a script steers about six puppets at 30 Hz with `pose`;
 with `move` it needs a call only when the goal changes.
@@ -175,8 +182,6 @@ in the last 0.6 s. A bounce is not foreseen: after one the arc is worked out ane
 for a ricochet. How fast a thing goes is taken from where it was a frame ago, so that the friend's throws count too;
 those arrive a little late, and are missed more often. Whether they are was not measured.
 
-What the fast side still lacks:
-
 **Wake-ups are how the fast side calls the slow one.** A script calls `world.wake(puppet, text)`, and the agent whose
 body that puppet is gets `text` as a prompt: "your turn", with what it needs to know to move. The agent no longer has
 to poll, and two agents play each other without a player prompting them. Rules of it:
@@ -188,10 +193,14 @@ to poll, and two agents play each other without a player prompting them. Rules o
   pulls by `rules` in what `lobby_next_request` returns. In the conversation the line reads `Game “name” → agent`.
 - The friend's copy of a shared script cannot wake this player's agents: it would let the friend put words to them.
 
-What the fast side still lacks:
+**Senses are what the fast side perceives.** `world.puppet.sense(id)`, and the tool `puppet_sense`, answer with the
+things, players and puppets around a puppet: for each how far (`dist`) and how far to the side of where it faces
+(`bearing`), whether a hand reaches it, in whose hand it is, how it moves, and for a thing that flies where and when
+it comes nearest. A script could work most of this out from positions; it could not know speeds, which the worker's
+copy of an entity does not have, and it should not have to. The page keeps speeds only for three seconds after the
+last question, so that a world with no curious puppet pays nothing ([`senses.ts`](../web/src/world/senses.ts)).
 
-1. **Senses (step 4).** What is near a puppet, what flies towards it, what it touches, given to the script each tick
-   so that it need not work them out from positions.
+What the fast side still lacks: touch. A puppet's hand passes through things (§7), so nothing is felt.
 
 ## 6. Research: real-time agents in a world
 

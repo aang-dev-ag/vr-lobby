@@ -515,6 +515,30 @@ describe('scripts, with their real program and no sandbox', () => {
     expect(log()).toMatch(/has ball/);
   });
 
+  it('ask what a puppet perceives, and act on it', async () => {
+    const asked: unknown[] = [];
+    const host = makeHost({
+      puppet: (op, args) => {
+        asked.push([op, args]);
+        // What it perceives has ids and positions, as entities have: they are not kept as entities.
+        return op === 'puppet_sense' ? Promise.resolve({ id: args.id, things: [{ id: 'ball', pos: [1, 1, 0], dist: 1.2, bearing: 90, nearest: { at: [0.5, 1.2, 0], in_s: 0.4 } }], more: 0 }) : true;
+      },
+    });
+    await load(host, `
+      const seen = await world.puppet.sense('keeper', { tag: 'ball', radius: 6 });
+      const [ball] = seen.things;
+      world.log('ball', ball.bearing, 'entities', world.entities().length);
+      if (ball.nearest) world.puppet.move('keeper', [ball.nearest.at[0], 1.4, 0]);
+      await world.puppet.sense('keeper');`);
+    await live(host, 0.1);
+    expect(info(host).log.join('\n')).toMatch(/ball 90 entities 0/);
+    expect(asked).toEqual([
+      ['puppet_sense', { id: 'keeper', question: { tag: 'ball', radius: 6 } }],
+      ['puppet_move', { id: 'keeper', pos: [0.5, 1.4, 0] }],
+      ['puppet_sense', { id: 'keeper', question: {} }],
+    ]);
+  });
+
   it('do not fall back when the worker is slow, nor undo a call that moved the thing', async () => {
     store.spawn({ id: 'moon', pos: [0, 1, 0] });
     // Answers arrive several frames late, as on a busy machine.

@@ -717,6 +717,30 @@ export function createMcpServer({
     (args) => reply(() => page.request('puppet_catch', /** @type {any} */ ({ ...args, ...who() }))),
   );
 
+  server.registerTool(
+    'puppet_sense',
+    {
+      title: 'What a puppet perceives',
+      description:
+        'What is around a puppet, from where it stands: cheaper and more exact than a picture, and it knows how things move. ' +
+        'Returns { id, pos, rot, facing, holding?, things, more, players, puppets }. Each of things, players and puppets has pos, ' +
+        'dist (metres from its eyes) and bearing (degrees to the side of where it faces: 0 ahead, 90 to its right, -90 to its ' +
+        'left, 180 behind). A thing also has in_reach (a hand gets to it from here: puppet_grab would not have to walk), ' +
+        'grabbable, tags, held_by ({ player: "mine" | "friend" } or { puppet: id }), and while it moves vel and speed in metres a ' +
+        'second. One that flies has nearest: { in_s, at, dist, in_reach }, where and when it comes closest to the puppet. ' +
+        'things are the nearest first, without what the puppet holds; more counts those left out. facing is [x, z] on the floor. ' +
+        'Takes a moment longer the first time, while it learns the speeds. In a rule script: world.puppet.sense(id, { radius, tag, max }).',
+      inputSchema: z.strictObject({
+        id: puppetId,
+        radius: z.number().min(0.1).max(20).default(3).describe('How far it perceives, in metres from its eyes.'),
+        tag: id.optional().describe('Only things with this tag.'),
+        max: z.number().int().min(1).max(32).default(12).describe('At most this many things.'),
+      }),
+      annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+    },
+    (args) => reply(() => page.request('puppet_sense', /** @type {any} */ ({ ...args, ...who() }))),
+  );
+
   registerRulesTools(server, { page, reply });
   if (panel) registerPanelTools(server, panel);
 

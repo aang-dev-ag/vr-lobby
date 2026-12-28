@@ -38,8 +38,14 @@ the code unless it says otherwise.
 - **`world.wake` puts a script's words to an agent**, so it is fenced: only a set at home (`set.home` in
   `rulesHost.ts`; the friend's copy of a shared script is refused), only a puppet that is a body, six a minute for a
   conversation (`wakeAgent` in `main.ts`), and marked as not the player's all the way (`rules` on the request, on the
-  chat line, and in the hosted agent's context line). Keep all four when touching it. No language model has been woken
-  yet: on 2026-12-28 the agent was a test client that did what the wake said.
+  chat line, and in the hosted agent's context line). Keep all four when touching it. On 2026-12-28 a language model
+  (`claude -p` with `--mcp-config` pointing at the bridge and `--strict-mcp-config`) played example 9 from the wakes
+  alone: that is how to test an agent here without the hosted (ACP) path.
+- **The headless test browser draws about 13 frames a second** (measured 2026-12-28). What the page does per frame
+  (catching) works there; what a script does per tick gets a third of its chances, so a script that misses there may
+  be fine on a real machine. Step the clock (`page.clock`) for anything that has to be exact.
+- **Speeds of things exist only in `senses.ts`**: entities carry none, in the store or in a script's copy. Senses keep
+  them for 3 s after a question (`SENSE_TRACK_MS`), so the first answer waits two frames.
 - **Example 9's script is in three places** that a test compares: the `.json`, its quote in the guide, and the `js`
   block under it. Change the script in one string and write it to all three.
 - **A script's call may now answer late.** `ScriptSet` posts a `results` message of its own when `act` returns a

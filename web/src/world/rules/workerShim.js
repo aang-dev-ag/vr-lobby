@@ -214,6 +214,8 @@
       reach: (id, at, hand) => call('puppet_reach', { id, at: at ?? null, hand }),
       /** From now on it catches these by itself: { entities, tag, hand, move, speed }. null: nothing any more. */
       catch: (id, order) => call('puppet_catch', { id, order: order ?? null }),
+      /** What it perceives: { things, players, puppets }, each with dist and bearing. question: { radius, tag, max }. */
+      sense: (id, question) => call('puppet_sense', { id, question: question ?? {} }),
     }),
     spawn: (spec) => call('spawn', { spec }),
     update: (id, patch) => call('update', { id, patch }),

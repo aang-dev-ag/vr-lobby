@@ -113,7 +113,8 @@ import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
 import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, chatOf, currentSessionName, nextTarget, sessionName, sessionStateWord, talkTargetName, type AgentRef, type SessionInfo } from './world/agentChat.ts';
 import { ChatShareSender } from './world/chatShare.ts';
 import { ChatWindows, FriendChatWindows, type ChatWindowView } from './world/chatWindow.ts';
-import { Actors, type PuppetSpec } from './world/actors.ts';
+import { Actors, HAND_REACH_M, shoulders, type PuppetSpec } from './world/actors.ts';
+import { facing, radiusOf, Senses, sight, type Holder, type SensedThing, type SenseQuestion, type Sight } from './world/senses.ts';
 import { ActorView } from './world/actorView.ts';
 import { PanelStack } from './scene/panelStack.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
@@ -1327,6 +1328,52 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       gravity: () => Math.max(0, -world.store.physics.gravity[1]),
     },
   });
+  /** What puppets perceive (world/senses.ts). */
+  const senses = new Senses();
+  function* sensedThings(): Generator<SensedThing> {
+    const inPuppetsHand = new Map<string, string>();
+    for (const { id } of actors.list()) for (const entity of Object.values(actors.holding(id))) inPuppetsHand.set(entity, id);
+    for (const e of world.store.entities()) {
+      const puppet = inPuppetsHand.get(e.id);
+      const held_by: Holder | undefined =
+        puppet !== undefined ? { puppet } : world.interact.holdsEntity(e.id) ? { player: 'mine' } : world.runtime.isPeerHeld(e.id) ? { player: 'friend' } : undefined;
+      yield { id: e.id, pos: e.pos, ...(e.tags ? { tags: e.tags } : {}), grabbable: e.grabbable === true, dynamic: e.body?.type === 'dynamic', ...(held_by ? { held_by } : {}) };
+    }
+  }
+
+  /** What a puppet of this side perceives: things, players and puppets, each with how far and how far to the side. */
+  async function sensePuppet(id: string, question: SenseQuestion): Promise<Record<string, unknown>> {
+    if (!actors.has(id)) throw new WorldError('not_found', `there is no puppet "${id}" of this player's`);
+    const radius = radiusOf(question);
+    await senses.ready();
+    const actor = actors.get(id);
+    if (!actor) throw new WorldError('not_found', `the puppet "${id}" was removed`);
+    const holding = actors.holding(id);
+    const face = facing(actor.rot);
+    const players = describePlayers() as { local: { name: string; head: AgentPose }; remote: { name: string; head: AgentPose } | null };
+    const from = (pos: readonly number[]): Sight => sight(actor.pos, face, pos);
+    return {
+      id,
+      ...agentPose(actor.pos, actor.rot),
+      facing: agentPose(face, []).pos,
+      ...(Object.keys(holding).length > 0 ? { holding } : {}),
+      ...senses.things(
+        { pos: actor.pos, rot: actor.rot, shoulders: shoulders(actor.pos), reach: HAND_REACH_M, holding: Object.values(holding), things: sensedThings(), gravity: Math.max(0, -world.store.physics.gravity[1]) },
+        question,
+      ),
+      players: [
+        { player: 'mine', name: players.local.name, pos: players.local.head.pos, ...from(players.local.head.pos) },
+        ...(players.remote ? [{ player: 'friend', name: players.remote.name, pos: players.remote.head.pos, ...from(players.remote.head.pos) }] : []),
+      ],
+      puppets: actors
+        .shown()
+        .filter(({ actor: other, own }) => !(own && other.id === id))
+        .map(({ actor: other, own }) => ({ id: other.id, name: other.name, owner: own ? 'mine' : 'friend', pos: agentPose(other.pos, []).pos, ...(other.agent ? { agent: true } : {}), ...from(other.pos) }))
+        .filter((other) => other.dist <= radius)
+        .sort((a, b) => a.dist - b.dist),
+    };
+  }
+
   /** The puppet that is a conversation's body: the key of its window to the puppet's id. A puppet knows nothing of this. */
   const bodies = new Map<string, string>();
   const convoOf = (puppet: string): string | undefined => [...bodies].find(([, id]) => id === puppet)?.[0];
@@ -1486,6 +1533,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       return { id, ...thrown, velocity: agentPose(thrown.velocity, []).pos };
     },
     puppet_reach: async (args) => ({ puppet: describePuppet(actors.reach(puppetOf(args), args.at, args.hand)) }),
+    puppet_sense: async (args) => sensePuppet(puppetOf(args), args),
     puppet_catch: async (args) => {
       const id = puppetOf(args);
       return { id, catches: actors.setCatch(id, args.stop === true ? null : args) };
@@ -1537,6 +1585,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         return describePuppet(actors.reach(id, args.at, args.hand));
       case 'puppet_catch':
         return actors.setCatch(id, args.order === null ? null : (args.order as Record<string, unknown>));
+      case 'puppet_sense':
+        return sensePuppet(id, (args.question ?? {}) as SenseQuestion);
     }
   }
   /** The conversation windows the other player chose to show, where they put them; and the telling of ours. */
@@ -2815,6 +2865,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     syncBodies();
     actors.update(dtSec, worldMs);
     world.runtime.step(dtSec, worldMs);
+    senses.track(sensedThings(), dtSec, worldMs);
     rulesHost.update(worldMs);
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();

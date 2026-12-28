@@ -41,6 +41,8 @@
  * @property {{ args: { id?: string, hand?: 'left' | 'right', at: Vec3 | null, convo?: string }, result: { puppet: Puppet } }} puppet_reach
  * @property {{ args: { id?: string, entities?: string[], tag?: string, hand?: 'left' | 'right', move?: boolean, speed?: number, stop?: boolean, convo?: string }, result: { id: string, catches: object | null } }} puppet_catch
  *   A standing order: what the puppet catches by itself from now on. `stop: true` ends it.
+ * @property {{ args: { id?: string, radius?: number, tag?: string, max?: number, convo?: string }, result: object }} puppet_sense
+ *   What the puppet perceives: things, players and puppets, each with `dist` and `bearing` (web/src/world/senses.ts).
  * @property {{ args: { name: string, rules?: unknown, script?: string, vars?: unknown, shared?: boolean, save?: { title: string, tag?: string, assets?: string[] } }, result: RuleSetInfo }} rules_load
  *   Answers once a script runs, or has failed to: up to about 3 s.
  * @property {{ args: { name: string, forget?: boolean }, result: { unloaded: string } }} rules_unload

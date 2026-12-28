@@ -164,7 +164,7 @@ test('every tool is there, and each world tool sends its op', async () => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map((t) => t.name).sort(), [
     'lobby_next_request', 'lobby_say', 'lobby_screenshot', 'lobby_set_name', 'puppet_catch', 'puppet_grab', 'puppet_list', 'puppet_look_at', 'puppet_move_to', 'puppet_reach',
-    'puppet_release', 'puppet_remove', 'puppet_spawn', 'puppet_throw', 'rules_list', 'rules_load', 'rules_unload', 'world_assets', 'world_clear',
+    'puppet_release', 'puppet_remove', 'puppet_sense', 'puppet_spawn', 'puppet_throw', 'rules_list', 'rules_load', 'rules_unload', 'world_assets', 'world_clear',
     'world_events', 'world_get', 'world_play_sound', 'world_remove', 'world_set_physics', 'world_spawn', 'world_update',
     'world_upload_asset',
   ]);
@@ -210,6 +210,8 @@ test('an agent makes puppets, moves them and its own body, and is told when it a
   assert.equal((await call(client, 'puppet_throw', { at: [0, 0, 0], player: 'friend' })).isError, true);
   assert.equal((await call(client, 'puppet_throw', { at: [0, 0, 0], speed: 11 })).isError, true);
   assert.equal((await call(client, 'puppet_grab', { entity: 'ball', hand: 'both' })).isError, true);
+  await call(client, 'puppet_sense', { tag: 'ball' });
+  assert.equal((await call(client, 'puppet_sense', { radius: 50 })).isError, true);
   await call(client, 'puppet_remove', { id: 'scout' });
   // One thing at a time, and nothing the page would have to guess at.
   const both = await call(client, 'puppet_look_at', { entity: 'ball', player: 'mine' });
@@ -232,6 +234,7 @@ test('an agent makes puppets, moves them and its own body, and is told when it a
     ['puppet_reach', { at: null }],
     ['puppet_release', { hand: 'right', at: [0, 0.8, 0.5] }],
     ['puppet_throw', { id: 'scout', entity: 'goal', speed: 4 }],
+    ['puppet_sense', { tag: 'ball', radius: 3, max: 12 }],
     ['puppet_remove', { id: 'scout' }],
   ]);
 });

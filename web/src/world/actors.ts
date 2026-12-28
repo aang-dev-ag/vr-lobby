@@ -902,7 +902,7 @@ export class Actors {
 }
 
 const mix = (a: Vec3Tuple, b: Vec3Tuple, t: number): Vec3Tuple => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const shoulders = (pos: Vec3Tuple): Vec3Tuple => [pos[0], pos[1] - SHOULDER_DROP_M, pos[2]];
+export const shoulders = (pos: Vec3Tuple): Vec3Tuple => [pos[0], pos[1] - SHOULDER_DROP_M, pos[2]];
 
 function handName(hand: unknown): HandName | undefined {
   if (hand === undefined || hand === null) return undefined;
