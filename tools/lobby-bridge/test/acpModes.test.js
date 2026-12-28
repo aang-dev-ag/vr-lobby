@@ -239,5 +239,11 @@ test('the catalog says how to keep the real agents asking', () => {
 test('a spoken command for the lobby is the whole of what was said, in one of a few forms', () => {
   for (const text of ['Auto-approve on.', 'turn on auto approve', 'Enable auto approval!', 'autoapprove on', ' AUTO  APPROVE, ON ']) assert.deepEqual(readHostCommand(text), { kind: 'auto_approve', on: true }, text);
   for (const text of ['auto approve off', 'Turn off auto-approval.', 'disable autoapprove']) assert.deepEqual(readHostCommand(text), { kind: 'auto_approve', on: false }, text);
+  for (const text of ['New conversation.', 'start a new session', 'new chat', 'Open a new conversation']) assert.deepEqual(readHostCommand(text), { kind: 'session_new' }, text);
+  for (const text of ['List conversations', 'sessions', 'Show me my sessions.', 'which conversation?', 'what sessions do I have']) assert.deepEqual(readHostCommand(text), { kind: 'session_list' }, text);
+  assert.deepEqual(readHostCommand('Conversation two.'), { kind: 'session_open', number: 2 });
+  assert.deepEqual(readHostCommand('switch to session 9'), { kind: 'session_open', number: 9 });
+  assert.deepEqual(readHostCommand('open conversation number three'), { kind: 'session_open', number: 3 });
+  for (const text of ['conversation 10', 'session zero', 'new conversation about cats', 'make the session list bigger', 'start a new game', 'conversation']) assert.equal(readHostCommand(text), null, text);
   for (const text of ['', 'please turn on auto approve', 'auto approve on and build a timer', 'auto approve', 'turn on the lights', 'auto approve on off', 'auto prove on']) assert.equal(readHostCommand(text), null, text);
 });

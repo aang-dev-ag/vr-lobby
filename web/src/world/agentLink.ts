@@ -22,6 +22,8 @@ import {
   readAgents,
   readChatHistory,
   readChatMessage,
+  readSessions,
+  type AgentSessions,
   type AgentInfo,
   type AgentRef,
   type ChatMessage,
@@ -197,6 +199,9 @@ export type PageMessage =
   /** Without `option_id`: the question was dismissed. */
   | { event: 'permission_answer'; id: string; option_id?: string }
   | { event: 'change_action'; action: 'keep' | 'undo' }
+  /** The hosted agent's conversation to go on with: one of `sessions`, or without `session` a new one. It is started again for it. */
+  | { event: 'session_open'; session?: string }
+  | { event: 'session_browse' }
   /** `on: true` alone brings up a `confirm`; with its `id` it switches auto-approve on. */
   | { event: 'agent_auto_approve'; on: boolean; id?: string; permission_id?: string };
 
@@ -253,6 +258,8 @@ export interface AgentLinkOptions {
   onHostedAgent?: (agent: HostedAgent | null) => void;
   /** What it is saying right now. The finished answer also comes as a chat message. Show it as text, never as HTML. */
   onAgentReply?: (reply: AgentReply) => void;
+  /** Its conversations to choose from, and the one that is open; null when the bridge is gone. Titles are text, never HTML. */
+  onSessions?: (sessions: AgentSessions | null) => void;
   /** What it changed in its workspace and the player has yet to keep or undo, or null. */
   onAgentChange?: (change: Change | null) => void;
   /** Its panel. When the bridge goes away, one with `panel: null` and no state. */
@@ -294,6 +301,10 @@ export interface AgentLink {
   readonly hostedAgent: HostedAgent | null;
   /** Its change that waits for keep or undo. */
   readonly agentChange: Change | null;
+  /** Its conversations, as the bridge last said; null before it has. */
+  readonly sessions: AgentSessions | null;
+  /** Goes on in that conversation of the hosted agent, or (null) in a new one. Ends a turn that runs. */
+  openSession(id: string | null): boolean;
   // What the player does with it. Each is false unless connected: none is kept for later.
   sendUiInput(input: UiInput): boolean;
   /** Stops the hosted agent's turn. */
@@ -339,6 +350,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
   let agentChange: Change | null = null;
   /** A panel or its state arrived on this connection, so there is something to clear. */
   let uiShown = false;
+  let sessions: AgentSessions | null = null;
 
   const setStatus = (next: AgentLinkState, count = 0, list: AgentInfo[] = []): void => {
     const changed = next !== state || count !== agents;
@@ -348,6 +360,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     const agentGone = gone && hostedAgent !== null;
     const changeGone = gone && agentChange !== null;
     const uiGone = gone && uiShown;
+    const sessionsGone = gone && sessions !== null;
     // All of it before any callback: what one of them reads has to fit together.
     state = next;
     agents = count;
@@ -356,11 +369,13 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       hostedAgent = null;
       agentChange = null;
       uiShown = false;
+      sessions = null;
     }
     if (changed) opts.onStatus(state, agents);
     if (listChanged) opts.onAgents?.(agentList);
     if (agentGone) opts.onHostedAgent?.(null);
     if (changeGone) opts.onAgentChange?.(null);
+    if (sessionsGone) opts.onSessions?.(null);
     if (uiGone) opts.onUi?.({ revision: 0, panel: null, state: {}, errors: [] });
   };
 
@@ -582,6 +597,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     } else if (msg.event === 'agent_change') {
       agentChange = readChange(msg.change);
       opts.onAgentChange?.(agentChange);
+    } else if (msg.event === 'sessions') {
+      sessions = readSessions(msg);
+      opts.onSessions?.(sessions);
     } else if (msg.event === 'agent_reply') {
       if (typeof msg.turn !== 'number' || !Number.isFinite(msg.turn)) return;
       opts.onAgentReply?.({
@@ -698,6 +716,10 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     get agentChange() {
       return agentChange;
     },
+    get sessions() {
+      return sessions;
+    },
+    openSession: (id) => sendNow({ event: 'session_open', ...(id !== null ? { session: id } : {}) }),
 
     connect(url, token) {
       if (disposed) return;

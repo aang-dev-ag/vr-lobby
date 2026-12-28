@@ -171,3 +171,5 @@ it says otherwise, a point was read from the code.
   speech model, browsers other than Chromium, models from real authoring tools, frame times of the engines outside one
   Node run and the cost of a screenshot on a real GPU. A headless Chromium run on 2026-12-27 (two tabs, software
   rendering, real bridge, emulated VR for one grab) passed; `docs/AGENT-WORLD.md` §13 lists what it covered.
+
+- **Hosted Claude agent on Windows, 2026-12-27** (bridge started from Node with a scripted page, not a headset): `--acp-agent claude` starts through `npx` and `cmd.exe`, three requests sent at once ran in order, the room's tools asked nothing, a shell command asked once and not at all with auto-approve on. `session/list` answers `{ sessionId, cwd, title, updatedAt }` for the workspace; switching conversations (`session_open`, or by voice) restarts the agent with the chosen id in `.session.json` and each kept its own memory. The page's chooser and the voice commands were not tried in a browser or headset.

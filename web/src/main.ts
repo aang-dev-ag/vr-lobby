@@ -110,7 +110,7 @@ import { createWorldAssets, touchesAssets, type WorldAssets } from './world/asse
 import { WorldSounds, type WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
 import { CaptureRefused, type CaptureView } from './scene/captureTypes.ts';
 import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
-import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, nextTarget, talkTargetName, type AgentRef } from './world/agentChat.ts';
+import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, currentSessionName, nextTarget, sessionName, talkTargetName, type AgentRef } from './world/agentChat.ts';
 import { ChatPanel } from './world/chatPanel.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
@@ -352,6 +352,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const aiPairingInput = $<HTMLInputElement>('ai-pairing');
   const aiRequestInput = $<HTMLInputElement>('ai-request');
   const aiTargetSelect = $<HTMLSelectElement>('ai-target');
+  const aiSessionSelect = $<HTMLSelectElement>('ai-session');
+  const aiSessionRow = $('ai-session-row');
   const aiChat = $<HTMLDivElement>('ai-chat');
   const btnAiPanel = $<HTMLButtonElement>('btn-ai-panel');
   const btnAiSend = $<HTMLButtonElement>('btn-ai-send');
@@ -1425,6 +1427,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     renderAiHosted();
     // Whether it runs is also said where the agents are listed, and that list need not change with it.
     if (agent && agent.status !== aiHostedStatus) renderAiAgent();
+    if (agent?.status !== aiHostedStatus) renderAiSessions();
     aiHostedStatus = agent?.status ?? null;
     // The one thing that opens by itself: a question that waits for the answer.
     if (isNew) {
@@ -1540,6 +1543,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       onAgentReply: (reply) => {
         aiPanel.model.agentReply(reply);
         if (aiReply.add(reply) && !handedOver) aiHostedSection.renderReply(aiReply);
+      },
+      onSessions: () => {
+        renderAiSessions();
+        renderAiChat();
       },
       onAgentChange: (change) => {
         aiPanel.model.setChange(change);
@@ -1707,6 +1714,40 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return talkTargetName(aiLink.agentList, aiTarget);
   }
 
+  /** Who the player talks to and, for the hosted agent, in which of its conversations. */
+  function aiTalkingTo(): string {
+    const session = !aiTarget || aiTarget.id === HOSTED_AGENT_ID ? currentSessionName(aiLink.sessions) : null;
+    return `Conversation · talking to ${aiTargetText()}${aiLink.hostedAgent && session ? ` · ${session}` : ''}`;
+  }
+
+  const SESSION_NEW = ':new';
+
+  /** The hosted agent's conversations to choose from. Their titles are the agent's words: put in as text. */
+  function renderAiSessions(): void {
+    if (handedOver) return;
+    const all = aiLink.sessions;
+    const agent = aiLink.hostedAgent;
+    const shown = agent !== null && all !== null && all.can;
+    aiSessionRow.classList.toggle('hidden', !shown);
+    if (!shown) return;
+    const when = (ms: number): string => (ms > 0 ? ` · ${new Date(ms).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}` : '');
+    const options = all.sessions.map((s) => new Option(`${sessionName(s)}${when(s.changedMs)}`, s.id));
+    // Open and still empty: it is in the agent's list only once something was said in it.
+    options.unshift(new Option(all.current === null ? 'New conversation (nothing in it yet)' : 'Start a new conversation', SESSION_NEW));
+    aiSessionSelect.replaceChildren(...options);
+    aiSessionSelect.value = all.current ?? SESSION_NEW;
+    // Changing it starts the agent again, which would end what it is doing: Stop first.
+    aiSessionSelect.disabled = agent.status !== 'idle';
+  }
+
+  aiSessionSelect.onchange = () => {
+    const chosen = aiSessionSelect.value;
+    const current = aiLink.sessions?.current ?? SESSION_NEW;
+    if (chosen === current) return;
+    if (aiLink.openSession(chosen === SESSION_NEW ? null : chosen)) aiSessionSelect.disabled = true;
+    else renderAiSessions();
+  };
+
   function setAiTarget(next: AgentRef | null): void {
     aiTarget = next;
     renderAiAgents();
@@ -1736,7 +1777,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiTargetSelect.replaceChildren(...options);
     aiTargetSelect.value = aiTarget?.id ?? '';
     aiTargetSelect.disabled = agents.length === 0 && !aiTarget;
-    chatPanel.set(aiLink.chat, `Conversation · talking to ${aiTargetText()}`);
+    chatPanel.set(aiLink.chat, aiTalkingTo());
   }
 
   /** The wrist menu's button: any agent, then each one in turn. */
@@ -1758,7 +1799,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function renderAiChat(): void {
     if (handedOver) return;
     const chat = aiLink.chat;
-    chatPanel.set(chat, `Conversation · talking to ${aiTargetText()}`);
+    chatPanel.set(chat, aiTalkingTo());
     // Follows the newest line unless the player has scrolled up to read.
     const atEnd = aiChat.scrollHeight - aiChat.scrollTop - aiChat.clientHeight < 24;
     const rows = chat.map((message) => {

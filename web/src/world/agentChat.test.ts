@@ -4,12 +4,14 @@ import {
   agentActivity,
   agentLabel,
   chatLine,
+  currentSessionName,
   layoutChat,
   mergeChat,
   nextTarget,
   readAgents,
   readChatHistory,
   readChatMessage,
+  readSessions,
   talkTargetName,
   type AgentInfo,
   type ChatMessage,
@@ -74,6 +76,27 @@ describe('agent chat', () => {
     expect(talkTargetName([agents[0]], null)).toBe('Agent 1');
     expect(talkTargetName(agents, null)).toBe('any agent');
     expect(talkTargetName([], null)).toBe('any agent');
+  });
+
+  it('reads the hosted agent\'s conversations, and names the one that is open', () => {
+    const all = readSessions({
+      sessions: [{ id: 's1', title: ' Red  ball\n spawn ', changed_ms: 5 }, { id: 's2' }, { id: '' }, 'x', { id: 's3', title: 7, changed_ms: 'now' }],
+      current: 's2',
+      can: true,
+    });
+    expect(all).toEqual({
+      sessions: [{ id: 's1', title: 'Red ball spawn', changedMs: 5 }, { id: 's2', title: '', changedMs: 0 }, { id: 's3', title: '', changedMs: 0 }],
+      current: 's2',
+      can: true,
+    });
+    expect(currentSessionName(all)).toBe('Untitled conversation');
+    expect(currentSessionName({ ...all, current: 's1' })).toBe('Red ball spawn');
+    // One that is not in the list is a new one, with nothing in it yet.
+    expect(readSessions({ sessions: [{ id: 's1' }], current: 'gone', can: true }).current).toBeNull();
+    expect(currentSessionName(readSessions({ sessions: [], current: null, can: true }))).toBe('New conversation');
+    expect(currentSessionName(readSessions({ sessions: 'no' }))).toBeNull();
+    expect(currentSessionName(null)).toBeNull();
+    expect(readSessions({ sessions: Array.from({ length: 20 }, (_, i) => ({ id: `s${i}` })), can: true }).sessions).toHaveLength(9);
   });
 
   it('steps through any agent and then each one, and back to any when the choice has left', () => {

@@ -129,7 +129,7 @@ agent({ name: 'acp-mock-agent' })
     return {
       protocolVersion: Number(flags.protocol),
       agentInfo: { name: flags.package, version: '1.0.0', ...(flags.title ? { title: flags.title } : {}) },
-      agentCapabilities: { loadSession: Boolean(flags.sessions), mcpCapabilities: { http: flags.http, sse: false } },
+      agentCapabilities: { loadSession: Boolean(flags.sessions), ...(flags.sessions ? { sessionCapabilities: { list: {} } } : {}), mcpCapabilities: { http: flags.http, sse: false } },
       authMethods: [],
     };
   })
@@ -139,6 +139,12 @@ agent({ name: 'acp-mock-agent' })
     sessions.set(sessionId, { cwd: params.cwd, mcpServers: params.mcpServers, cancelled: [], isCancelled: false, mode: modeIds[0] });
     return { sessionId, ...modeState(modeIds[0]) };
   })
+  // Those it has kept, titled with their first prompt; a later one is newer.
+  .onRequest(methods.agent.session.list, ({ params }) => ({
+    sessions: Object.keys(kept).map((sessionId, i) => ({
+      sessionId, cwd: String(params.cwd ?? ''), title: String(kept[sessionId][0]?.prompt ?? '').split('\n').at(-1), updatedAt: new Date(1_700_000_000_000 + i * 1000).toISOString(),
+    })),
+  }))
   .onRequest(methods.agent.session.load, async ({ params, client }) => {
     const { sessionId } = params;
     if (flags.auth) throw RequestError.authRequired();

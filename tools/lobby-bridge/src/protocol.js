@@ -91,7 +91,9 @@
  * @typedef {{ event: 'agent_change', change: import('./ui/changes.js').Change | null }} AgentChangeEvent
  * @typedef {{ event: 'ui' } & (import('./ui/index.js').UiFullFrame | import('./ui/index.js').UiStateFrame)} UiEvent
  *   Without `panel` the state alone changed.
- * @typedef {AgentEvent | AgentReplyEvent | AgentChangeEvent | UiEvent} HostedEvent
+ * @typedef {{ event: 'sessions', sessions: import('./acp/host.js').SessionInfo[], current: string | null, can: boolean }} SessionsEvent
+ *   The agent's conversations in its workspace, after the three above and whenever they may have changed.
+ * @typedef {AgentEvent | AgentReplyEvent | AgentChangeEvent | UiEvent | SessionsEvent} HostedEvent
  *
  * Page → bridge:
  * @typedef {{ code: string, message: string }} OpError
@@ -114,6 +116,14 @@
  *   The player's switch: the bridge answers what the agent asks in their place. Off at once with `on: false`. With `on: true` alone
  *   the bridge answers with a `confirm` in `agent`, and only `on: true` with its `id` switches it on. `permission_id`: the
  *   question the player saw waiting and wants allowed with it.
+ * @typedef {{ event: 'session_browse' }} SessionBrowseEvent  Asks for `sessions` once more.
+ * @typedef {{ event: 'session_open', session?: string }} SessionOpenEvent
+ *   The conversation of the hosted agent to go on with: the `id` of one in the last `sessions`, or without `session` a new one. The
+ *   agent is started again for it, which ends a running turn. Always answered with `sessions`.
+ *
+ * Bridge → page, for the hosted agent: `{ event: 'sessions', sessions: [{ id, title, changed_ms }], current: id | null, can: boolean }`.
+ * Its conversations in the workspace, newest first, at most 9, and the one that is open (null: a new one that has nothing in it yet).
+ * `can: false`: this agent cannot list or load them, and `sessions` is empty. Titles are the agent's own words.
  *
  * @typedef {object} PlayerRequest  Something the player typed or said to the agent.
  * @property {string} text
@@ -290,6 +300,13 @@ export function readAutoApprove(raw) {
     read[key] = v;
   }
   return read;
+}
+
+/** @param {unknown} raw  A `session_open` event. @returns {{ session: string | null } | null}  `session: null`: a new one. */
+export function readSessionOpen(raw) {
+  if (!isObject(raw)) return null;
+  if (raw.session === undefined) return { session: null };
+  return typeof raw.session === 'string' && raw.session && raw.session.length <= 512 ? { session: raw.session } : null;
 }
 
 /** @param {unknown} raw  A `change_action` event. @returns {'keep' | 'undo' | null} */

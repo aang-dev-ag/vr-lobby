@@ -101,6 +101,10 @@ const MAX_ERROR_CHARS = 400;
 const MAX_REPLY_CHARS = 8000;
 const MAX_ACTIVITY_CHARS = 120;
 const MAX_PROMPT_CHARS = 32_000;
+/** So many of the agent's sessions are offered to the player. */
+export const MAX_SESSIONS_LISTED = 9;
+const LIST_TIMEOUT_MS = 10_000;
+/** @typedef {{ id: string, title: string, changed_ms: number }} SessionInfo  One of the agent's sessions; `changed_ms` is 0 when it did not say. */
 const STDERR_BYTES = 8 * 1024;
 /** JSON-RPC: ACP's "authentication required". */
 const AUTH_REQUIRED = -32000;
@@ -249,6 +253,8 @@ export function createAcpHost(opts) {
   /** `session/load` is under way. What the agent sends meanwhile is the past: no turn runs, so `onUpdate` drops it. */
   let loading = false;
   let diedLoading = false;
+  /** The agent can say which sessions it has (`sessionCapabilities.list`). */
+  let canList = false;
 
   const stderrLine = () => {
     const lines = stderrTail.toString('utf8').split('\n').map((l) => cleanLine(l, 200)).filter(Boolean);
@@ -885,6 +891,8 @@ export function createAcpHost(opts) {
     const capabilities = /** @type {AgentCapabilities} */ (isObject(hello.agentCapabilities) ? hello.agentCapabilities : {});
     const mcpServers = typeof opts.mcpServers === 'function' ? opts.mcpServers(capabilities) : (opts.mcpServers ?? []);
     const canLoad = capabilities.loadSession === true && opts.session !== undefined;
+    const sessionCapabilities = /** @type {Record<string, unknown>} */ (capabilities).sessionCapabilities;
+    canList = canLoad && isObject(sessionCapabilities) && isObject(sessionCapabilities.list);
     const previous = canLoad ? opts.session?.load() : null;
     if (previous && (await loadSession(conn, previous, mcpServers))) return keepAsking();
 
@@ -1155,6 +1163,44 @@ export function createAcpHost(opts) {
     /** @returns {HostedAgent}  A copy. */
     get status() {
       return view();
+    },
+
+    /**
+     * The agent's sessions in this workspace, newest first, at most `MAX_SESSIONS_LISTED`. Titles are the agent's words.
+     * @returns {Promise<SessionInfo[] | null>}  Null when it cannot say: not running, or not an agent that lists them.
+     */
+    async sessions() {
+      const conn = connection;
+      if (!conn || !canList || closing || failure || hasExited || conn.signal.aborted) return null;
+      /** @type {NodeJS.Timeout | undefined} */
+      let clock;
+      try {
+        const answer = conn.agent.request(methods.agent.session.list, { cwd });
+        answer.catch(() => {});
+        const late = new Promise((_, reject) => {
+          clock = setTimeout(() => reject(new Error('no answer in time')), LIST_TIMEOUT_MS);
+        });
+        const result = await Promise.race([answer, late]);
+        const list = isObject(result) && Array.isArray(result.sessions) ? result.sessions : [];
+        /** @type {SessionInfo[]} */
+        const out = [];
+        for (const s of list) {
+          if (!isObject(s) || typeof s.sessionId !== 'string' || !s.sessionId || s.sessionId.length > 512) continue;
+          const changed = typeof s.updatedAt === 'string' ? Date.parse(s.updatedAt) : NaN;
+          out.push({ id: s.sessionId, title: cleanLine(typeof s.title === 'string' ? s.title : '', 80), changed_ms: Number.isFinite(changed) ? changed : 0 });
+        }
+        return out.sort((a, b) => b.changed_ms - a.changed_ms).slice(0, MAX_SESSIONS_LISTED);
+      } catch (err) {
+        log(`ACP host: ${name} did not list its sessions: ${cleanLine(err instanceof Error ? err.message : String(err), 200)}`);
+        return null;
+      } finally {
+        clearTimeout(clock);
+      }
+    },
+
+    /** The session that is open; null before there is one and while an earlier one is loaded. @returns {string | null} */
+    get sessionId() {
+      return loading || opening ? null : sessionId;
     },
 
     /** A turn is running, or being wrapped up. */

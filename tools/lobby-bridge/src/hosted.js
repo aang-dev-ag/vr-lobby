@@ -10,7 +10,7 @@ import { createSessionStore } from './acp/sessionStore.js';
 import { cleanLine, clip } from './acp/text.js';
 import { PageError } from './pageLink.js';
 import {
-  HOSTED_AGENT_ID, MAX_AGENT_NAME_CHARS, MAX_REQUEST_CHARS, MAX_SAY_CHARS, isObject, readAutoApprove, readChangeAction, readPermissionAnswer, readUiInput,
+  HOSTED_AGENT_ID, MAX_AGENT_NAME_CHARS, MAX_REQUEST_CHARS, MAX_SAY_CHARS, isObject, readAutoApprove, readChangeAction, readPermissionAnswer, readSessionOpen, readUiInput,
 } from './protocol.js';
 import { tokenMatches } from './security.js';
 import { createUiHost } from './ui/index.js';
@@ -173,6 +173,8 @@ export function createHosted({ options, log, page, record, say, changed, disconn
   const onReply = (reply) => {
     page.notify({ event: 'agent_reply', ...reply });
     if (!reply.done) return;
+    // A new conversation is among the agent's sessions, and has its title, once it has an answer in it.
+    setTimeout(() => void tellSessions(), 500).unref();
     const text = clip(reply.text.trim(), MAX_REQUEST_CHARS);
     if (!text) return;
     record({ from: 'agent', text, agent: ref() });
@@ -264,9 +266,67 @@ export function createHosted({ options, log, page, record, say, changed, disconn
     })().then((ok) => {
       launching = null;
       if (!ok && !closed) tellStatus(status());
+      if (!closed) void tellSessions();
       return ok;
     });
     return launching;
+  };
+
+  /** The conversations the page was last told of: only one of them can be opened. @type {import('./acp/host.js').SessionInfo[]} */
+  let listed = [];
+  /** Those the player last heard listed: the numbers they say count in this. @type {import('./acp/host.js').SessionInfo[]} */
+  let spoken = [];
+  let switching = false;
+  /** The page was last told that there are conversations to choose from. */
+  let offered = false;
+
+  /** Tells the page which conversations the agent has here, and which is open. @returns {Promise<import('./acp/host.js').SessionInfo[]>} */
+  const tellSessions = async () => {
+    // While it is started again there is nothing to say: the list follows as soon as it is up.
+    if (between || launching) return listed;
+    const mine = host;
+    const sessions = mine ? await mine.sessions() : null;
+    if (closed || host !== mine) return listed;
+    listed = sessions ?? [];
+    // An agent that is not running has none to offer, which the page knows from its status: said once, not at every turn of events.
+    if (sessions === null && !offered) return listed;
+    offered = sessions !== null;
+    const open = mine?.sessionId ?? null;
+    page.notify({ event: 'sessions', sessions: listed, current: listed.some((s) => s.id === open) ? open : null, can: sessions !== null });
+    return listed;
+  };
+
+  /**
+   * Goes on in another conversation of the agent, or (null) in a new one. The agent is started again for it, which ends
+   * a turn that runs; what waits for it is asked in the conversation that opens.
+   * @param {string | null} id  One the page was told of. @returns {Promise<boolean>}  Whether the agent is ready in it.
+   */
+  const openSession = async (id) => {
+    if (closed || switching || (id !== null && !listed.some((s) => s.id === id))) return false;
+    switching = true;
+    try {
+      if (launching) await launching;
+      // Only once the old process is gone: a turn that ends late would write its own session down again.
+      await tearDown();
+      if (closed) return false;
+      session.save(id);
+      spoken = [];
+      log(id === null ? `${agent.name} starts a new conversation.` : `${agent.name} goes on with another conversation.`);
+      const ok = await launch();
+      if (ok) {
+        restartFailedAt = -Infinity;
+        onlyWhenTold = false;
+      }
+      return ok;
+    } finally {
+      switching = false;
+    }
+  };
+
+  /** A word from the lobby itself to the player, as a caption and a line of the conversation. @param {string} text */
+  const note = (text) => {
+    if (closed) return;
+    say({ id: 'lobby', name: 'Lobby' }, { text: clip(text, MAX_SAY_CHARS) }).catch((err) => log(`The lobby's answer could not be shown: ${err instanceof Error ? err.message : String(err)}`));
   };
 
   /** Its process is gone, or never came up, and nothing is being done about it. */
@@ -345,8 +405,33 @@ export function createHosted({ options, log, page, record, say, changed, disconn
      * @param {import('./hostCommands.js').HostCommand} command
      * @returns {string}  What came of it, for the conversation.
      */
-    command({ on }) {
-      if (!on) {
+    command(command) {
+      if (command.kind === 'session_new') {
+        void openSession(null).then((ok) => note(ok ? 'A new conversation has started.' : 'A new conversation could not be started.'));
+        return 'starting a new conversation';
+      }
+      if (command.kind === 'session_list') {
+        void tellSessions().then((list) => {
+          spoken = list;
+          if (list.length === 0) return note('There are no earlier conversations to go back to.');
+          const open = host?.sessionId;
+          const lines = list.map((s, i) => `${i + 1}. ${clip(s.title || 'Untitled', 40)}${s.id === open ? ' (open now)' : ''}`);
+          return note(`Conversations: ${lines.join(' · ')}. Say "conversation" and its number, or "new conversation".`);
+        });
+        return 'listing your conversations';
+      }
+      if (command.kind === 'session_open') {
+        const { number } = command;
+        void (async () => {
+          const list = spoken.length ? spoken : await tellSessions();
+          const chosen = list[number - 1];
+          if (!chosen) return note(`There is no conversation ${number}. Say "list conversations" to hear them.`);
+          const ok = await openSession(chosen.id);
+          return note(ok ? `Now in: ${clip(chosen.title || 'Untitled', 60)}.` : 'That conversation could not be opened.');
+        })();
+        return `opening conversation ${number}`;
+      }
+      if (!command.on) {
         host?.autoApproveOff();
         return 'auto-approve is off';
       }
@@ -362,6 +447,7 @@ export function createHosted({ options, log, page, record, say, changed, disconn
       page.notify({ event: 'agent', agent: status() });
       page.notify({ event: 'agent_change', change });
       page.notify({ event: 'ui', ...frame });
+      void tellSessions();
     },
 
     /** A page has gone, perhaps for another one. */
@@ -380,6 +466,13 @@ export function createHosted({ options, log, page, record, say, changed, disconn
           const { revision, state } = ui.snapshotForPage().ui;
           page.notify({ event: 'ui', revision, state });
         });
+      } else if (msg.event === 'session_browse') {
+        void tellSessions();
+      } else if (msg.event === 'session_open') {
+        const wish = readSessionOpen(msg);
+        // Whatever became of it, the page is not left showing a choice that was not taken.
+        if (wish) void openSession(wish.session).then((ok) => (ok ? undefined : tellSessions()));
+        else void tellSessions();
       } else if (msg.event === 'agent_cancel') {
         host?.cancel();
       } else if (msg.event === 'agent_restart') {

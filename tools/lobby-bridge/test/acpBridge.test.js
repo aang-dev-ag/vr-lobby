@@ -241,6 +241,77 @@ test('no more than 20 requests wait, and those that do are given up when the bri
   await until(() => page.chat().slice(1).every((m) => m.undelivered) || page.ws.readyState !== WebSocket.OPEN, 'the end');
 });
 
+/** A second of silence, as the page records it. */
+function silence() {
+  const wav = Buffer.alloc(44 + 3200);
+  wav.write('RIFF', 0, 'latin1');
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8, 'latin1');
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16_000, 24);
+  wav.writeUInt32LE(32_000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36, 'latin1');
+  wav.writeUInt32LE(3200, 40);
+  return wav.toString('base64');
+}
+
+test('the player chooses the conversation: a new one, or an earlier one, from the page or by voice', async () => {
+  const base = mkdtempSync(join(tmpdir(), 'acp-bridge-'));
+  temps.push(base);
+  const said = ['List conversations.', 'Conversation one', 'conversation 7'];
+  const transcriber = createTranscriber({ module: { path: 'fake', transcribe: () => /** @type {string} */ (said.shift()) } });
+  const { bridge } = await hosting({ flags: `--http --sessions "${join(base, 'sessions.json')}"`, transcriber });
+  const page = await openPage(bridge);
+  await page.idle();
+  await until(() => page.last('sessions')?.can, 'the list of conversations');
+  assert.deepEqual(page.last('sessions'), { event: 'sessions', sessions: [], current: null, can: true });
+
+  await page.turn('say:first topic');
+  await until(() => page.last('sessions').sessions.length === 1, 'the first conversation in the list');
+  const [first] = page.last('sessions').sessions;
+  assert.equal(first.title, 'say:first topic');
+  assert.equal(page.last('sessions').current, first.id);
+
+  // A new one: the agent is started again, and is told the rules again.
+  page.send({ event: 'session_open' });
+  await until(() => page.last('sessions').current === null && page.status() === 'idle', 'the new conversation');
+  assert.match((await page.turn('echo')).text, /The player's first request:\n\necho$/);
+  await until(() => page.last('sessions').sessions.length === 2, 'both in the list');
+  const [second] = page.last('sessions').sessions;
+  assert.deepEqual([second.title, page.last('sessions').current, page.last('sessions').sessions[1].id], ['echo', second.id, first.id]);
+
+  // Back to the first, which knows the rules already.
+  page.send({ event: 'session_open', session: first.id });
+  await until(() => page.last('sessions').current === first.id && page.status() === 'idle', 'the first conversation again');
+  assert.equal((await page.turn('echo')).text, 'echo');
+
+  // One the page was never told of is not opened.
+  const told = page.of('sessions').length;
+  page.send({ event: 'session_open', session: 'mock-0-0' });
+  await until(() => page.of('sessions').length > told, 'the list again');
+  assert.equal(page.last('sessions').current, first.id);
+  assert.equal(page.status(), 'idle');
+
+  // By voice: the list is said with numbers, and a number opens that one.
+  const speak = () => page.send({ event: 'speech', audio_b64: silence(), peer_id: 1, at_ms: 7 });
+  const lobby = () => page.chat().filter((m) => m.agent?.id === 'lobby').map((m) => m.text);
+  speak();
+  await until(() => lobby().length === 1, 'the list in words');
+  assert.equal(lobby()[0], 'Conversations: 1. echo · 2. say:first topic (open now). Say "conversation" and its number, or "new conversation".');
+  assert.deepEqual(page.chat().find((m) => m.host), { from: 'player', text: 'List conversations.', spoken: true, host: 'listing your conversations' });
+  speak();
+  await until(() => lobby().length === 2, 'the switch');
+  assert.equal(lobby()[1], 'Now in: echo.');
+  await until(() => page.last('sessions').current === second.id && page.status() === 'idle', 'the second conversation again');
+  speak();
+  await until(() => lobby().length === 3, 'the refusal');
+  assert.match(lobby()[2], /^There is no conversation 7\./);
+});
+
 test('a widget the agent writes is on the panel while it still works; its button runs; Undo and Keep', async () => {
   const { bridge, dir } = await hosting();
   const page = await openPage(bridge);
@@ -717,7 +788,9 @@ test('the conversation of the agent goes on after a restart of the bridge, and i
   assert.equal((await again.turn('echo')).text, 'echo', 'no introduction');
   assert.ok(second.logs.some((l) => l.includes('goes on with its last session')));
   await until(() => again.frames.some((f) => f.op === 'say'), 'the caption');
-  assert.ok(!JSON.stringify(again.frames).includes('old answer'));
+  // Its title, the agent's own, is among its conversations; what was said in it is not.
+  assert.ok(!JSON.stringify(again.frames.filter((f) => f.event !== 'sessions')).includes('old answer'));
+  assert.equal(again.last('sessions').sessions[0].title, 'say:an old answer');
   assert.deepEqual(again.chat().map((m) => m.text), ['echo', 'echo']);
 
   // An agent that dies of its last session gets one more start, with a fresh one, and the page sees no error.

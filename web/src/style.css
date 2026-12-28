@@ -402,6 +402,16 @@ button.danger {
   max-width: 45%;
 }
 
+.ai-session-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.ai-session-row select {
+  flex: 1;
+  min-width: 0;
+}
 .ai-target-label {
   flex: none;
   font-size: 13px;

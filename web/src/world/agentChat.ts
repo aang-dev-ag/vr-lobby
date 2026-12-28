@@ -138,6 +138,54 @@ export function agentActivity(agent: AgentInfo, hosted?: string): string {
   return agent.listening ? 'listening' : agent.silent ? 'silent for a while' : 'busy';
 }
 
+// --- The conversations of the hosted agent (bridge: `sessions`), to choose which one to go on with.
+
+export const MAX_SESSIONS = 9;
+const MAX_SESSION_TITLE_CHARS = 80;
+
+/** One conversation the hosted agent has kept. `title` is the agent's own word for it: text, never HTML. */
+export interface SessionInfo {
+  id: string;
+  title: string;
+  /** When it last changed; 0 when the agent did not say. */
+  changedMs: number;
+}
+
+export interface AgentSessions {
+  /** Newest first. */
+  sessions: SessionInfo[];
+  /** The one that is open; null for a new one with nothing in it yet. */
+  current: string | null;
+  /** False: this agent cannot list or reopen them, or is not running. */
+  can: boolean;
+}
+
+/** A `sessions` event of the bridge. What is not usable in it is left out. */
+export function readSessions(raw: Record<string, unknown>): AgentSessions {
+  const sessions: SessionInfo[] = [];
+  for (const item of Array.isArray(raw.sessions) ? raw.sessions : []) {
+    if (sessions.length >= MAX_SESSIONS) break;
+    if (!isObject(item) || typeof item.id !== 'string' || !item.id || item.id.length > 512) continue;
+    const title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SESSION_TITLE_CHARS) : '';
+    const changed = typeof item.changed_ms === 'number' && Number.isFinite(item.changed_ms) ? item.changed_ms : 0;
+    sessions.push({ id: item.id, title, changedMs: changed });
+  }
+  const current = typeof raw.current === 'string' && sessions.some((s) => s.id === raw.current) ? raw.current : null;
+  return { sessions, current, can: raw.can === true };
+}
+
+/** What to call a conversation. */
+export function sessionName(session: SessionInfo): string {
+  return session.title || 'Untitled conversation';
+}
+
+/** The conversation that is open, in words; null when there is none to speak of. */
+export function currentSessionName(all: AgentSessions | null): string | null {
+  if (!all?.can) return null;
+  const open = all.sessions.find((s) => s.id === all.current);
+  return open ? sessionName(open) : 'New conversation';
+}
+
 /**
  * Who gets what the player says next, by name. Without a choice that is the agent the bridge hosts, which takes
  * every request that is not for another one, or the only agent there is; with several and no hosted one, whichever

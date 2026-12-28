@@ -152,6 +152,8 @@ workspace, and the conversation goes on after a restart of the agent or the brid
 with the bridge all the same. If the session cannot be opened, a fresh one is, after one attempt. For a fresh one on purpose, stop
 the bridge and delete that file. Another `--acp-agent` does not get it.
 
+**Conversations.** With an agent that can list its sessions (seen with the Claude adapter on 2026-12-27; an agent that cannot simply has no chooser), you choose which conversation you are in. On the page, the *Conversation* list under the agent's name shows up to 9, newest first, by the titles the agent gave them, and *Start a new conversation*. In VR, say it, as the whole of what you say: **"list conversations"** (the lobby answers with numbers), **"conversation 2"**, **"new conversation"** ("session" and "chat" work too). Choosing starts the agent again in that conversation, which takes a few seconds and ends a turn that runs; it remembers what was said there and nothing of the others. The page's list is only usable while the agent is idle. The open conversation is named in the header of the conversation in VR.
+
 **Requests.** The agent is in the player's list with the id `acp`. A request without `to`, or to `acp`, is a prompt for
 it, also while another agent waits in `lobby_next_request`; one addressed to another agent goes to that one as before.
 It does one thing at a time: while it is busy what you type or say waits (at most 20 requests) and is given to it in order, each as soon as the turn before is over. Stop ends the running turn, not those that wait. Its answer is a
@@ -574,6 +576,8 @@ For the hosted agent; a bridge without one ignores them, and so does one that ho
 | `agent_restart` | | Starts the agent again if its status is `error` or `stopped`. Always answered with `agent` |
 | `agent_auto_approve` | `on`, `id?`, `permission_id?` | The auto-approve switch. `on: true` alone brings up `confirm` in `agent`; with the `id` of that it goes on. Always answered with `agent` |
 | `permission_answer` | `id`, `option_id?` | Answers the permission in `agent`; without `option_id`, as cancelled. Both ids have at most 64 characters. If the answer cannot be used, `agent` is sent again, with a new `permission.id` if the question is still open |
+| `session_open` | `session?`: an `id` from `sessions` | Go on in that conversation of the hosted agent, or without `session` in a new one. The agent is started again for it. An id that was not in the last `sessions` is not opened; `sessions` is sent again |
+| `session_browse` | | Asks for `sessions` again |
 | `change_action` | `action`: `keep` or `undo` | For the pending change. When it cannot be done, `agent_change` is sent again |
 
 **Refusals.** A wrong origin, host or path fails the handshake (403, 404), which a page cannot tell from a
