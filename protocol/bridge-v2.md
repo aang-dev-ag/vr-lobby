@@ -80,9 +80,15 @@ A frame the bridge cannot use is answered with `sys.error { code, message }`; th
 
 `op` is one of `spawn`, `update`, `remove`, `clear`, `get`, `set_physics`, `room_caption`,
 `asset_put`, `asset_list`, `play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`,
-`ui_screenshot`. `room_caption { text, agent, convo? }` shows words to both players.
+`ui_screenshot`, `speak`, and the puppet ops `puppet_list`, `puppet_spawn`, `puppet_move`, `puppet_look`,
+`puppet_remove`, `puppet_grab`, `puppet_release`, `puppet_throw`, `puppet_reach`, `puppet_catch` and
+`puppet_sense`. `room_caption { text, agent, convo? }` shows words to both players. `speak { audio_b64, mime, agent,
+convo? }` plays what an agent just said from where its body is. The puppet ops move heads in the room
+([world.md §8](world.md#puppets)); `convo` in their arguments, and in `screenshot`'s, names the hosted agent's
+conversation whose body is meant where no puppet is named.
 
-The client has 5 s to answer an op, 30 s for `asset_put`. An agent is told `timeout` after that, and
+The client has 5 s to answer an op, 30 s for `asset_put` and 15 s for `puppet_move`,
+`puppet_grab` and `puppet_release`, which answer when the puppet has got there. An agent is told `timeout` after that, and
 that the op may still be carried out.
 
 ### Client → bridge
@@ -93,6 +99,7 @@ that the op may still be carried out.
 | `sys.result { id, ok, result?, error? }` | the answer to a `sys.op`; `error` is `{ code, message }` |
 | `world.notice { change }` | something that happened in the world, [world.md](world.md) |
 | `acp.request { request }` | something the player typed or said |
+| `acp.wake { wake }` | a rule set asks an agent to take a turn (`world.wake`): `{ text, rules, peer_id, at_ms, convo?, to? }`. The agent is told it is not the player's; the chat line and `lobby_next_request` carry `rules` |
 | `acp.cancel`, `acp.restart`, `acp.permission_answer`, `acp.auto_approve`, `acp.session_browse`, `acp.session_open`, `acp.session_archive`, `acp.session_desktop`, `acp.provider_select`, `acp.config` | the hosted agent, [agent-ui.md §7](agent-ui.md) |
 | `ui.input`, `ui.change_action` | the panel, [agent-ui.md](agent-ui.md) |
 | `video.start`, `video.stop`, `video.answer`, `video.keyframe`, `video.pointer` | §6 |
