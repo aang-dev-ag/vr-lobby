@@ -48,6 +48,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-19` | `TBD` | Stronger OS-level agent sandboxing & cloud/WSL2 runners via `strands-agents/box` (T3 Code + Claude sub) | `Idea` | `tools/lobby-bridge/` / `bridge/`, remote Linux/WSL2 runners, `IDEA-06`, `IDEA-07` | [strands-agents/box](https://github.com/strands-agents/box/blob/main/docs/cli/how-box-works.md), [isolation.js](../tools/lobby-bridge/src/acp/isolation.js) |
 | `IDEA-20` | `TBD` | Provision dedicated high-spec machine as sandboxed agent runner, CI runner & shared compute host | `Idea` | Infrastructure (external host), `IDEA-15`, `IDEA-19`, `IDEA-02` | [runner-up](https://github.com/kunchenguid/runner-up), [strands-agents/box](https://github.com/strands-agents/box) |
 | `IDEA-21` | `Contingent` | Agent-managed Tailscale IaC backbone (personal accounts, shared machines/services, ACL grants) | `Idea` | External private infra repo, `IDEA-20`, `IDEA-19`, `IDEA-02`, `IDEA-01` | Private infra repo (TBD); pairs with `IDEA-20` |
+| `IDEA-22` | `TBD` | Standard, agent-friendly framework for spawned VR objects & windows (composable primitives, 2D content surfaces) | `Idea` | `web/`, `frame/`, `protocol/`, `tools/lobby-bridge/` / `bridge/` | [agent-ui.md](../protocol/agent-ui.md), [thesysdev/openui](https://github.com/thesysdev/openui) |
 
 ---
 
@@ -290,7 +291,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   - Current VR Agent Panel ([ACP-AGENT-UI.md](ACP-AGENT-UI.md)) is private to one player and strictly JSON widgets (no HTML/CSS/JS).
 - **Research Notes & Constraints:**
   - **How `lavish-axi` works:** Local-first AXI CLI (`npx -y lavish-axi <page.html>`, skill install `npx skills add kunchenguid/lavish-axi --skill lavish`) serving standalone HTML inside a sandboxed iframe with an injected review SDK (click-to-annotate elements, text-range highlights, Mermaid → Excalidraw whiteboards, structured TOON feedback polling, WS hot-reload, optional Tailscale binding — note non-loopback binding has no login; `LAVISH_AXI_TELEMETRY=0` disables anonymous telemetry).
-  - **Critical WebXR / Native VR HTML rendering constraint:** Neither WebXR/Three.js nor native Vulkan can render a live HTML `<iframe>` directly into a 3D WebGL/Vulkan texture (browsers block reading iframe/`foreignObject` pixels into WebGL, and WebXR DOM Overlay is handheld-AR only). Three concrete paths to evaluate:
+  - **Critical WebXR / Native VR HTML rendering constraint:** Neither WebXR/Three.js nor native Vulkan can render a live HTML `<iframe>` directly into a 3D WebGL/Vulkan texture (browsers block reading iframe/`foreignObject` pixels into WebGL, and WebXR DOM Overlay is handheld-AR only). `IDEA-22`'s research (2026-12-28) found that Chrome 157 ships [HTML-in-Canvas](https://www.infoq.com/news/2026/12/chrome-html-in-canvas/), which draws live DOM into canvas and WebGL. It excludes cross-origin content, its use in WebXR is unverified, and it does not help native Vulkan, so probe it before relying on the paths below for `web/`. `IDEA-22` also lists existing VR window and agent-authored UI frameworks relevant to this board. Three concrete paths to evaluate:
     1. **Offscreen Chromium/CDP Compositor Stream (Recommended):** Bridge/companion renders the live `lavish-axi` page in a headless Chromium viewport, streams crisp H.264/WebRTC (or dirty-rect PNG/WebP tiles for static boards) onto a shared 3D VR quad for **both** players, and forwards VR laser pointers, clicks, text selections, scroll, and STT input (`IDEA-12`) back via CDP / Lavish SDK. Works identically on `web/` and `frame/` while preserving the invariant that untrusted HTML/JS never executes inside VR clients.
     2. **Moonlight/Apollo Virtual Display (`IDEA-01` + `IDEA-02`):** Display `lavish-axi` on a dedicated virtual screen pinned in the room with cross-player input & dual laser dots (fast MVP once `IDEA-01` lands).
     3. **Sanitized Canvas Fallback:** Static card/markdown renderer on `Canvas2D`/`tiny-skia` (loses full Lavish interactivity/whiteboards; fallback only).
@@ -552,6 +553,22 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   1. Verify exact cross-tailnet sharing automation boundaries on personal Tailscale Free/Personal plans (how many shared nodes/users, whether share-invite creation can be API/Terraform-driven vs. one-time link accept, and whether per-service `tsnet` / Docker `tailscaled` sidecars fit cleanly within device/share limits).
   2. Prototype a minimal private OpenTofu + `policy.hujson` GitOps repo with scoped OAuth credentials, declarative `grants` + negative security `tests`, and PR `tofu plan` validation so an agent can safely propose ACL edits without direct apply privileges.
   3. Define a standard service-tagging convention (`tag:vr-host`, `tag:vr-sandbox`, `tag:vr-stt`, `tag:vr-ci`, `tag:vr-board`) for `IDEA-20` workloads.
+
+---
+
+### `IDEA-22` — Standard, Agent-Friendly Framework for Spawned VR Objects & Windows
+
+- **Priority:** `TBD`
+- **Status:** `Idea`
+- **Scope:** `web/`, `frame/`, `protocol/`, `tools/lobby-bridge/` / `bridge/`, `IDEA-01`, `IDEA-08`, `IDEA-10`
+- **Proposed Goal:** Give everything spawned in VR one standard framework of reusable, composable primitives that agents can easily build with. The first example is standard window handling: a window that can be spawned and resized, with any 2D content pushed into it, such as a screen share, an HTML page renderer or a Markdown renderer (something like [`thesysdev/openui`](https://github.com/thesysdev/openui)).
+- **Current State & Links:** Pieces exist separately: resizable, shareable conversation windows ([chatWindow.ts](../web/src/world/chatWindow.ts)), the agent-written JSON panel ([agent-ui.md](../protocol/agent-ui.md)) and Agent World objects ([world.md](../protocol/world.md)).
+- **Research Notes & Constraints** *(quick look, 2026-12-28; nothing found that covers the whole idea)*:
+  - **VR windows:** [`realitycollective/WebXR-UIExtensions`](https://github.com/realitycollective/WebXR-UIExtensions) (MIT) is the closest match: movable, resizable, snappable windows with adapters for plain Three.js, Meta IWSDK and Google XR Blocks. It looks very early (47 commits, 0 stars), and no Markdown, HTML, video or screen-share surfaces are stated.
+  - **XR toolkits:** [Meta Immersive Web SDK](https://github.com/meta/immersive-web-sdk) (MIT, Three.js, spatial panels in UIKitML) and [Google XR Blocks](https://github.com/google/xrblocks) (Apache-2.0, flex-layout spatial cards).
+  - **Agent-authored UI, not XR:** [`thesysdev/openui`](https://github.com/thesysdev/openui) (MIT; streaming UI language with a framework-independent parser, `@openuidev/lang-core`, and DOM and native-app renderers), [A2UI](https://github.com/a2ui-project/a2ui) (Apache-2.0; UI as data drawn from a component catalog) and [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) (HTML in a sandboxed iframe).
+  - **HTML content:** Chrome 157 ships [HTML-in-Canvas](https://www.infoq.com/news/2026/12/chrome-html-in-canvas/), which draws live DOM into canvas and WebGL. It excludes cross-origin content, and WebXR use is unverified. This may change the rendering constraint recorded in `IDEA-10`.
+- **Probes & Planning Questions:** Not scoped yet.
 
 ---
 
