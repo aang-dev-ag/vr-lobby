@@ -334,8 +334,8 @@ describe('ops', () => {
     expect(link.sendWake('your turn', { rules: 'oxo', to: 'a1' })).toBe(true);
     expect(link.sendWake('  ', { rules: 'oxo' })).toBe(false);
     expect(socket.sent).toMatchObject([
-      { event: 'wake', wake: { text: 'your turn', rules: 'oxo', convo: 'c2', peer_id: 0 } },
-      { event: 'wake', wake: { text: 'your turn', rules: 'oxo', to: 'a1' } },
+      { type: 'acp.wake', wake: { text: 'your turn', rules: 'oxo', convo: 'c2', peer_id: 0 } },
+      { type: 'acp.wake', wake: { text: 'your turn', rules: 'oxo', to: 'a1' } },
     ]);
     link.disconnect();
     expect(link.sendWake('your turn', { rules: 'oxo' })).toBe(false);

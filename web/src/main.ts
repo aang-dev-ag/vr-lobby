@@ -1591,7 +1591,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     ...(args.look_at === undefined ? {} : { look_at: args.look_at }),
   });
 
-  /** What an agent does with puppets, by the name of the op (tools/lobby-bridge/src/protocol.js). */
+  /** What an agent does with puppets, by the name of the op (world/agentLink.ts `PageOps`). */
   const puppetOps: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
     puppet_list: async (args) => ({ puppets: actors.list().map(describePuppet), yours: bodyOf(args) ?? null }),
     puppet_spawn: async (args) => ({ puppet: describePuppet(actors.spawn(puppetSpec(args))) }),

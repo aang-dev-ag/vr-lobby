@@ -1,7 +1,7 @@
 import { ListenStream, type ListenOptions } from '../audio/listenStream.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets';
 import { createBridgeVideo, type BridgeVideoState } from './bridgeVideo.ts';
-import { BRIDGE_LISTEN_PATH, BRIDGE_PAGE_PATH, BRIDGE_PROTOCOL_VERSION, type PageMessage } from './bridgeV2.ts';
+import { BRIDGE_LISTEN_PATH, BRIDGE_PAGE_PATH, BRIDGE_PROTOCOL_VERSION, type BridgeMessage, type PageMessage } from './bridgeV2.ts';
 import type { AssetInfo, AssetListing } from './assets/worldAssets';
 import {
   CAPTURE_DEFAULT_WIDTH,
@@ -597,6 +597,74 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     reply(id, result);
   };
 
+  /** What the page does with each frame of the bridge, by its `type`. `video.*` are bridgeVideo.ts's. */
+  const frames: Partial<Record<BridgeMessage['type'], (msg: Record<string, unknown>) => void>> = {
+    'sys.welcome': (msg) => {
+      capabilities = Array.isArray(msg.capabilities) ? msg.capabilities.filter((c): c is string => typeof c === 'string') : [];
+    },
+    'sys.error': (msg) => console.warn(`[vr-lobby] the bridge could not use a message: ${cleanText(msg.message, 300)}`),
+    'sys.op': (msg) => {
+      if (typeof msg.id === 'number') answer(msg.id, msg.op, isObject(msg.args) ? msg.args : {});
+    },
+    'acp.agents': (msg) => {
+      if (typeof msg.count !== 'number') return;
+      retryMs = RETRY_MIN_MS;
+      setStatus('connected', msg.count, readAgents(msg.agents));
+      const requests = waiting;
+      waiting = [];
+      for (const request of requests) send({ type: 'acp.request', request });
+    },
+    'acp.chat_history': (msg) => {
+      chat = readChatHistory(msg.messages);
+      opts.onChat?.(chat);
+    },
+    'acp.convo_message': (msg) => {
+      const message = readChatMessage(msg.message);
+      if (!message) return;
+      chat = mergeChat(chat, message);
+      opts.onChat?.(chat);
+    },
+    'acp.convo_reply': (msg) => {
+      // The answer itself is a line of the conversation; this only says that it is there.
+      const who = readAgentRef(msg.agent) ?? undefined;
+      const text = cleanText(msg.text, MAX_SAY_CHARS, true);
+      if (typeof msg.convo === 'string' && CONVO_KEY.test(msg.convo) && text) opts.onSay(text, who, { convo: msg.convo, reply: true });
+    },
+    'acp.providers': (msg) => {
+      providers = readProviders(msg);
+      opts.onProviders?.(providers);
+    },
+    'acp.agent': (msg) => {
+      hostedAgent = readAgent(msg.agent);
+      opts.onHostedAgent?.(hostedAgent);
+    },
+    'acp.sessions': (msg) => {
+      sessions = readSessions(msg);
+      opts.onSessions?.(sessions);
+    },
+    'acp.reply': (msg) => {
+      if (typeof msg.turn !== 'number' || !Number.isFinite(msg.turn)) return;
+      opts.onAgentReply?.({
+        turn: msg.turn,
+        text: cleanText(msg.text, MAX_REPLY_CHARS, true),
+        done: msg.done === true,
+        ...(msg.thought === true ? { thought: true as const } : {}),
+        ...(typeof msg.stop === 'string' ? { stop: cleanText(msg.stop, 40) } : {}),
+      });
+    },
+    'ui.change': (msg) => {
+      agentChange = readChange(msg.change);
+      opts.onAgentChange?.(agentChange);
+    },
+    'ui.panel': (msg) => {
+      if (typeof msg.revision !== 'number' || !Number.isFinite(msg.revision)) return;
+      uiShown = true;
+      const { revision, panel, state: values, errors } = msg;
+      // Whether there is a `panel` at all says what kind of frame it is.
+      opts.onUi?.({ revision, ...('panel' in msg ? { panel, errors } : {}), state: values });
+    },
+  };
+
   const receive = (data: unknown): void => {
     if (typeof data !== 'string') return;
     let msg: unknown;
@@ -606,80 +674,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       return;
     }
     if (!isObject(msg) || typeof msg.type !== 'string') return;
-    switch (msg.type) {
-      case 'sys.welcome':
-        capabilities = Array.isArray(msg.capabilities) ? msg.capabilities.filter((c): c is string => typeof c === 'string') : [];
-        return;
-      case 'sys.error':
-        console.warn(`[vr-lobby] the bridge could not use a message: ${cleanText(msg.message, 300)}`);
-        return;
-      case 'sys.op':
-        if (typeof msg.id === 'number') answer(msg.id, msg.op, isObject(msg.args) ? msg.args : {});
-        return;
-      case 'acp.agents': {
-        if (typeof msg.count !== 'number') return;
-        retryMs = RETRY_MIN_MS;
-        setStatus('connected', msg.count, readAgents(msg.agents));
-        const requests = waiting;
-        waiting = [];
-        for (const request of requests) send({ type: 'acp.request', request });
-        return;
-      }
-      case 'acp.chat_history':
-        chat = readChatHistory(msg.messages);
-        opts.onChat?.(chat);
-        return;
-      case 'acp.convo_message': {
-        const message = readChatMessage(msg.message);
-        if (!message) return;
-        chat = mergeChat(chat, message);
-        opts.onChat?.(chat);
-        return;
-      }
-      case 'acp.convo_reply': {
-        // The answer itself is a line of the conversation; this only says that it is there.
-        const who = readAgentRef(msg.agent) ?? undefined;
-        const text = cleanText(msg.text, MAX_SAY_CHARS, true);
-        if (typeof msg.convo === 'string' && CONVO_KEY.test(msg.convo) && text) opts.onSay(text, who, { convo: msg.convo, reply: true });
-        return;
-      }
-      case 'acp.providers':
-        providers = readProviders(msg);
-        opts.onProviders?.(providers);
-        return;
-      case 'acp.agent':
-        hostedAgent = readAgent(msg.agent);
-        opts.onHostedAgent?.(hostedAgent);
-        return;
-      case 'acp.sessions':
-        sessions = readSessions(msg);
-        opts.onSessions?.(sessions);
-        return;
-      case 'acp.reply':
-        if (typeof msg.turn !== 'number' || !Number.isFinite(msg.turn)) return;
-        opts.onAgentReply?.({
-          turn: msg.turn,
-          text: cleanText(msg.text, MAX_REPLY_CHARS, true),
-          done: msg.done === true,
-          ...(msg.thought === true ? { thought: true as const } : {}),
-          ...(typeof msg.stop === 'string' ? { stop: cleanText(msg.stop, 40) } : {}),
-        });
-        return;
-      case 'ui.change':
-        agentChange = readChange(msg.change);
-        opts.onAgentChange?.(agentChange);
-        return;
-      case 'ui.panel': {
-        if (typeof msg.revision !== 'number' || !Number.isFinite(msg.revision)) return;
-        uiShown = true;
-        const { revision, panel, state: values, errors } = msg;
-        // Whether there is a `panel` at all says what kind of frame it is.
-        opts.onUi?.({ revision, ...('panel' in msg ? { panel, errors } : {}), state: values });
-        return;
-      }
-      default:
-        if (msg.type.startsWith('video.')) video.frame(msg);
-    }
+    if (msg.type.startsWith('video.')) video.frame(msg);
+    // Its own keys only: a `type` such as `constructor` names no frame.
+    else if (Object.hasOwn(frames, msg.type)) frames[msg.type as BridgeMessage['type']]!(msg);
   };
 
   /** Ends the current socket and any retry, without reporting. */
