@@ -171,7 +171,13 @@ fn download(options: &Options, asset: &ReleaseAsset, to: &Path, limit: u64) -> R
     check_url(asset.download_url(), options.api_base_url.as_deref())?;
     let file = fs::File::create(to)?;
     let mut download = self_update::Download::from_url(asset.download_url());
+    // GitHub answers an asset's API address with a description of it, unless the file itself
+    // is asked for.
     download
+        .request_header(
+            self_update::http::header::ACCEPT,
+            "application/octet-stream",
+        )
         .show_download_progress(false)
         .timeout(options.timeout)
         .max_download_size(limit);

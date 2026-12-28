@@ -74,7 +74,8 @@ a status notifier area.
 A release is tagged `bridge-v<version>` and has one archive per system, `SHA256SUMS` and an Ed25519
 signature of it. `update` installs only what is signed with the key the program was built with
 (`VR_LOBBY_RELEASE_PUBKEY`), so a program built from source updates nothing. The files are swapped
-by renaming and put back if the new program does not start.
+by renaming and put back if the new program does not start. The copy that the service and start at
+login run is brought up to date with them.
 
 ## The hosted agent
 

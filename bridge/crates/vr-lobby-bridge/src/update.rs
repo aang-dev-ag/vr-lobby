@@ -74,9 +74,17 @@ pub fn check() -> Result<Check> {
     vr_lobby_updater::check(&options()?)
 }
 
-/// Installs a newer release over this program. Blocks.
+/// Installs a newer release over this program, and over the copy that starts at login. Blocks.
 pub fn install() -> Result<Outcome> {
-    vr_lobby_updater::install(&options()?)
+    let options = options()?;
+    let outcome = vr_lobby_updater::install(&options)?;
+    if matches!(outcome, Outcome::Installed { .. })
+        && let Err(why) = crate::autostart::refresh(&options.install_dir)
+    {
+        tracing::warn!("the copy that starts at login was not updated: {why:#}");
+        eprintln!("the copy that starts at login was not updated: {why:#}");
+    }
+    Ok(outcome)
 }
 
 /// Removes what an earlier update moved aside. A program that was still running then may still be

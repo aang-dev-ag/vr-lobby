@@ -76,6 +76,7 @@ impl Release {
             ("/sums".to_owned(), sums),
             ("/sig".to_owned(), signature),
         ]);
+        let described = format!(r#"{{"url":"{base}","name":"{}"}}"#, "x".repeat(1600)).into_bytes();
         std::thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 let mut request = [0; 8192];
@@ -83,7 +84,14 @@ impl Release {
                 let request = String::from_utf8_lossy(&request[..read]);
                 let path = request.split_whitespace().nth(1).unwrap_or("/");
                 let path = path.split('?').next().unwrap_or("/");
+                // As GitHub does: an asset's address describes the asset, unless the file
+                // itself is asked for.
+                let wants_file = request
+                    .to_ascii_lowercase()
+                    .contains("accept: application/octet-stream");
+                let is_asset = !path.starts_with("/repos/");
                 let (status, body) = match routes.get(path) {
+                    Some(_) if is_asset && !wants_file => ("200 OK", described.as_slice()),
                     Some(body) => ("200 OK", body.as_slice()),
                     None => ("404 Not Found", &b""[..]),
                 };

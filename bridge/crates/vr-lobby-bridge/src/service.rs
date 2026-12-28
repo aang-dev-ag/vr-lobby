@@ -149,25 +149,60 @@ fn domain() -> String {
     String::new()
 }
 
-/// Puts this program at `to`, replacing what is there in one step.
+/// The copy that the service and, outside Windows, the start at login run.
+fn settled_program() -> Result<PathBuf> {
+    Ok(home()?.join(".local/bin/vr-lobby-bridge"))
+}
+
+/// Puts this program at `to`, with what ships beside it.
 pub(crate) fn copy_program(to: &Path) -> Result<()> {
-    let from = std::env::current_exe()?;
-    if std::fs::canonicalize(&from).ok() == std::fs::canonicalize(to).ok() {
+    copy_from(&std::env::current_exe()?, to)
+}
+
+/// Replaces each file in one step: one of them may be running.
+fn copy_from(program: &Path, to: &Path) -> Result<()> {
+    if std::fs::canonicalize(program).ok() == std::fs::canonicalize(to).ok() {
         return Ok(());
     }
-    if let Some(dir) = to.parent() {
-        std::fs::create_dir_all(dir)?;
+    let (Some(from_dir), Some(to_dir)) = (program.parent(), to.parent()) else {
+        bail!("{} cannot be copied to {}", program.display(), to.display());
+    };
+    std::fs::create_dir_all(to_dir)?;
+    let place = |from: &Path, to: &Path| -> Result<()> {
+        let mut staged = to.as_os_str().to_owned();
+        staged.push(".new");
+        let staged = PathBuf::from(staged);
+        std::fs::copy(from, &staged)
+            .with_context(|| format!("cannot write {}", staged.display()))?;
+        std::fs::rename(&staged, to).with_context(|| format!("cannot write {}", to.display()))
+    };
+    place(program, to)?;
+    let sidecar = crate::update::program_name("vr-lobby-moonlight");
+    for name in [sidecar.as_str(), "LICENSE.moonlight"] {
+        let source = from_dir.join(name);
+        if source.is_file() {
+            place(&source, &to_dir.join(name))?;
+        }
     }
-    let staged = to.with_extension("new");
-    std::fs::copy(&from, &staged).with_context(|| format!("cannot write {}", staged.display()))?;
-    std::fs::rename(&staged, to).with_context(|| format!("cannot write {}", to.display()))?;
+    Ok(())
+}
+
+/// After an update of the programs in `from`: brings the copy that runs at login up to date.
+pub(crate) fn refresh_copy(from: &Path) -> Result<()> {
+    let to = settled_program()?;
+    if to.is_file() && (service_file()?.exists() || crate::autostart::is_enabled()) {
+        copy_from(
+            &from.join(crate::update::program_name("vr-lobby-bridge")),
+            &to,
+        )?;
+    }
     Ok(())
 }
 
 /// Installs and starts the service that runs `command` (`serve` or `endpoint`).
 pub fn install(paths: &Paths, command: &str) -> Result<String> {
     let file = service_file()?;
-    let program = home()?.join(".local/bin/vr-lobby-bridge");
+    let program = settled_program()?;
     copy_program(&program)?;
     let mut args = vec![command.to_owned()];
     if default_config_dir().as_deref() != Some(paths.dir.as_path()) {
@@ -284,6 +319,27 @@ mod tests {
         assert!(text.contains("<string>/home/a b/.local/bin/vr-lobby-bridge</string>"));
         assert!(text.contains("<string>endpoint</string>"));
         assert!(text.contains("/opt/&lt;x&gt;&amp;:/usr/bin/100%"));
+    }
+
+    #[test]
+    fn a_copy_takes_what_ships_beside_the_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+        std::fs::create_dir(&from).unwrap();
+        let sidecar = crate::update::program_name("vr-lobby-moonlight");
+        for name in ["bridge", sidecar.as_str(), "LICENSE.moonlight", "other"] {
+            std::fs::write(from.join(name), name).unwrap();
+        }
+        copy_from(&from.join("bridge"), &to.join("bridge")).unwrap();
+        let mut found: Vec<String> = std::fs::read_dir(&to)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        found.sort();
+        assert_eq!(found, ["LICENSE.moonlight", "bridge", sidecar.as_str()]);
+        std::fs::write(from.join("bridge"), "newer").unwrap();
+        copy_from(&from.join("bridge"), &to.join("bridge")).unwrap();
+        assert_eq!(std::fs::read(to.join("bridge")).unwrap(), b"newer");
     }
 
     #[cfg(target_os = "macos")]

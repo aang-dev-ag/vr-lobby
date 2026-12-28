@@ -79,6 +79,11 @@ mod system {
         }
         Ok(())
     }
+
+    /// After an update of the programs in `from`.
+    pub fn refresh(from: &Path) -> Result<()> {
+        crate::service::refresh_copy(from)
+    }
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -124,6 +129,11 @@ mod system {
             std::fs::remove_file(file()?)?;
         }
         Ok(())
+    }
+
+    /// After an update of the programs in `from`.
+    pub fn refresh(from: &Path) -> Result<()> {
+        crate::service::refresh_copy(from)
     }
 }
 
@@ -171,11 +181,10 @@ mod system {
         found == ERROR_SUCCESS
     }
 
-    /// Copies the programs to the install folder, unless they are run from there.
-    fn settle(to: &Path) -> Result<()> {
-        let from = crate::update::install_dir()?;
+    /// Copies the programs in `from` to the install folder, unless that is where they are.
+    fn settle(from: &Path, to: &Path) -> Result<()> {
         std::fs::create_dir_all(to)?;
-        if std::fs::canonicalize(to).ok() == Some(from.clone()) {
+        if std::fs::canonicalize(to).ok() == std::fs::canonicalize(from).ok() {
             return Ok(());
         }
         let names = FILES
@@ -198,7 +207,7 @@ mod system {
 
     pub fn enable(paths: &Paths, role: Option<Role>) -> Result<()> {
         let dir = install_dir()?;
-        settle(&dir)?;
+        settle(&crate::update::install_dir()?, &dir)?;
         let program = dir.join(program_name("vr-lobby-bridge-tray"));
         let command = command_line(&program, &arguments(paths, role)?);
         let (key, value, data) = (wide(KEY), wide(VALUE), wide(command));
@@ -230,6 +239,14 @@ mod system {
         Ok(())
     }
 
+    /// After an update of the programs in `from`: brings the copy that starts at login up to date.
+    pub fn refresh(from: &Path) -> Result<()> {
+        if is_enabled() {
+            settle(from, &install_dir()?)?;
+        }
+        Ok(())
+    }
+
     /// The installed tray.
     pub fn installed_tray() -> Result<PathBuf> {
         Ok(install_dir()?.join(program_name("vr-lobby-bridge-tray")))
@@ -238,7 +255,7 @@ mod system {
 
 #[cfg(windows)]
 pub use system::installed_tray;
-pub use system::{disable, enable, is_enabled};
+pub use system::{disable, enable, is_enabled, refresh};
 
 /// A Windows command line that `CommandLineToArgvW` splits back into these: backslashes before a
 /// quote are doubled.
