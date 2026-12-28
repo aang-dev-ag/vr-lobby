@@ -6,6 +6,11 @@ included.** What has been checked, and how, is in §13.*
 
 *This is outside the v1 milestones in [ARCHITECTURE.md](ARCHITECTURE.md) and changes none of them.*
 
+*Since 2026-12-28 the bridge is [`bridge/`](../bridge/README.md), in Rust, and page and bridge speak
+[protocol v2](../protocol/bridge-v2.md). The Node bridge this document was written with (`tools/lobby-bridge/`) is kept
+until the new one has been run on real hardware; the page no longer speaks to it. What §13 says was checked, was
+checked with the Node bridge.*
+
 This document holds the design: what the parts are, the rules, and why. Everything else has its own place:
 
 | For | Read |
@@ -13,7 +18,7 @@ This document holds the design: what the parts are, the rules, and why. Everythi
 | Using it, as a player or as an agent; worked examples | [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md) |
 | The engines, hot swap, adding an engine | [WORLD-PHYSICS.md](WORLD-PHYSICS.md) |
 | The wire format between the two players: messages, fields, limits, rules | [protocol/world.md](../protocol/world.md) |
-| The bridge: options, MCP tools, plain HTTP, bridge–page protocol | [tools/lobby-bridge/README.md](../tools/lobby-bridge/README.md) |
+| The bridge: options and commands; the bridge–page protocol | [bridge/README.md](../bridge/README.md), [protocol/bridge-v2.md](../protocol/bridge-v2.md) |
 
 ## 1. What this is
 
@@ -24,7 +29,7 @@ players are in it. A game is assembled live, as data, and never needs a commit o
 | Part | Lives in | Job |
 |---|---|---|
 | **World** | `web/src/world/`, `protocol/world.md` | A replicated set of entities, with pluggable physics, models, pictures and sounds, on three data channels |
-| **Lobby bridge** | `tools/lobby-bridge/` | A local program: MCP server and plain HTTP towards the agent, WebSocket towards the player's own page |
+| **Lobby bridge** | `bridge/` | A local program: MCP server and plain HTTP towards the agent, WebSocket towards the player's own page |
 | **Rule sets** | `web/src/world/rules/` | Rules and scripts of an agent that run in its player's page |
 | **Page controls** | `web/index.html`, `web/src/main.ts` | Turn the agent on, type or speak requests, show its answers, stop its rules |
 
@@ -316,15 +321,15 @@ headset's included, have not been tested.
 
 ## 9. The bridge
 
-A Node program on the player's PC. It exists because a web page cannot be called from outside and an MCP
+A program on the player's PC. It exists because a web page cannot be called from outside and an MCP
 client cannot reach into one. It holds **no world state**: every call is passed to the page, which applies it
 through the same `WorldStore` calls a scene interaction uses. One validator therefore has the final say.
 
 | Side | Form | Authoritative description |
 |---|---|---|
-| Agent | MCP over Streamable HTTP (`/mcp`) or stdio | [Tools](../tools/lobby-bridge/README.md#tools) |
-| Script | Plain HTTP (`/api/<op>`) | [Plain HTTP](../tools/lobby-bridge/README.md#plain-http-without-mcp) |
-| Page | WebSocket (`/page`) | [Page protocol](../tools/lobby-bridge/README.md#page-protocol); definitions in `src/protocol.js` |
+| Agent | MCP over Streamable HTTP (`/mcp`) or stdio | [Tools](AGENT-WORLD-GUIDE.md#tools); definitions in `bridge/crates/vr-lobby-bridge/assets/tools.json` |
+| Script | Plain HTTP (`/v2/world/op/{op}`, `/v2/asset`) | [Plain HTTP](AGENT-WORLD-GUIDE.md#plain-http) |
+| Page | WebSocket (`/v2/page`) | [protocol/bridge-v2.md](../protocol/bridge-v2.md); definitions in `bridge/crates/bridge-proto` |
 
 - The three share one vocabulary: MCP tools and HTTP ops map one to one onto the page's ops, with the same
   arguments and results. The exceptions (an argument that is wrapped, uploads, the bridge's own queues) are listed in
@@ -340,16 +345,9 @@ through the same `WorldStore` calls a scene interaction uses. One validator ther
 - One page at a time: a second one replaces the first, which must not reconnect by itself, or the two would
   fight for ever.
 
-**Started by the helper.** On Windows the player can link the bridge to the [desktop helper](../tools/desktop-agent/README.md#the-lobby-bridge-of-your-ai-agent)
-once, on the PC (`lobby-bridge --link-helper`). Turning the agent on then has the helper start the bridge, without a window,
-and hand the page its address and token, so nothing has to be copied. The helper is kept while such a bridge is in use, and the
-bridge ends with it: the helper holds the other end of the bridge's standard input, which closes however the helper ends.
-A pairing entered by hand comes first, and a bridge started by hand is never stopped. The decisions of the page are in
-`web/src/world/helperBridge.ts`. *Built on 2026-12-27. Its start, quoting, stop and refusals were run on one Windows 11 PC with Windows PowerShell 5.1 on 2026-12-27, by [the checklist](../tools/desktop-agent/TESTING-bridge.md) on ports and in a folder of its own (reported from there). Not run with PowerShell 7, and not yet as an installed helper with a real lobby page in a browser.*
-
 **Requests.** What a player types or says goes to their own agent only, with their `peer_id`, the time, and, if known,
 what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. The bridge cannot start a
-turn of an agent that connects like this. It can of one it hosts itself over ACP (`--acp-agent`), which gets requests as
+turn of an agent that connects like this. It can of one it hosts itself over ACP (`[[providers]]`), which gets requests as
 prompts and can build its player a private panel: [ACP-AGENT-UI.md](ACP-AGENT-UI.md).
 
 **Several agents, and the conversation.** A player may have more than one agent session in the room, such as one that
@@ -378,19 +376,17 @@ written down, and the text becomes a request like a typed one, marked `spoken: t
 - **A chime says when to speak.** Two rising notes once the recorder runs, two falling ones when it stops. It is not
   mixed into the voice track: the speaker's page plays it and sends `world_talk`, at which the friend's page plays it
   too, from the speaker's mouth and with the falloff of their voice. A friend whose page is older, or has no world, hears none.
-- **Transcription is pluggable, and nothing is built in.** `--stt-cmd` runs a program on this computer; `--stt-url`
-  posts the recording to a server; `--stt-module` hands it to a JavaScript file of the player's own, for any other
-  protocol. `stt-relay` puts a program on another machine behind the address `--stt-url` takes. A model in the page would have cost every visitor a large download, and a fixed
-  service would have sent voices to a third party by default. With none of these options the page says that speech is not set
-  up.
-- **Audio stays on the PC with `--stt-cmd`**, as long as the program does not send it on, and with a `--stt-url` on this computer. With any other address the voice
-  goes there, which the bridge says when it starts.
-- The recording is 16 kHz mono WAV of at most 30 s. For `--stt-cmd` it is a temporary file that only the user can read
-  and that is deleted afterwards. Neither page nor bridge keeps it otherwise.
+- **Transcription is pluggable, and nothing is built in.** `[stt]` in the bridge's configuration names a program on this
+  computer or a server that speaks one of a few common protocols ([bridge README](../bridge/README.md#speech)). A model
+  in the page would have cost every visitor a large download, and a fixed service would have sent voices to a third
+  party by default. Without `[stt]` the page says that speech is not set up.
+- **Audio stays on the PC** with a program or a server there, as long as it does not send it on.
+- The sound is sent while the player speaks, as 16 kHz mono PCM16 (`/v1/listen`), with no length limit. The page keeps a
+  recording until it has been written down, and sends it again after a failure.
 - **Four controls** for four situations: a button on the page, the V key, a face button on a VR controller, and an item
   in the wrist menu for tracked hands, which have no button to hold.
 
-The messages are in the [bridge README](../tools/lobby-bridge/README.md#page-protocol), the controls in the
+The messages are in [protocol/bridge-v2.md](../protocol/bridge-v2.md), the controls in the
 [guide](AGENT-WORLD-GUIDE.md#5-talk-instead-of-typing).
 
 ## 11. Screenshots
@@ -441,7 +437,7 @@ pictures, sounds and WebAssembly, or an agent that shows something unwelcome.
 | 3b | Named agent sessions, requests to one of them, the conversation kept and shown | Built |
 | 4 | Assets: models, textures, sounds, by hash, sent peer-to-peer in chunks, cached | Built |
 | 5 | Rule sets: tables, and sandboxed scripts that can also move things | Built |
-| 6 | Save and load a whole game as one bundle | Not started. A game can be kept as a list of steps, as in the [examples](../tools/lobby-bridge/examples/README.md), which an agent or a script plays back |
+| 6 | Save and load a whole game as one bundle | Not started. A game can be kept as a list of steps, as in the [examples](../protocol/examples/README.md), which an agent or a script plays back |
 
 **What was checked.** Unit tests cover all phases, under vitest and Node. The rest was done on 2026-12-27 in headless
 Chromium with software rendering, with two tabs joined by the page's two-tab test path and the real bridge driven over

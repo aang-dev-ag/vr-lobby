@@ -9,17 +9,16 @@ it says otherwise, a point was read from the code.
 
   | Defined in | Repeated in | Compared by |
   |---|---|---|
-  | Asset limits, `web/src/world/types.ts` | `tools/lobby-bridge/src/assets.js`, some in `tools.js` | `assets/assetOps.test.ts` |
-  | Limits of entities and physics, `types.ts` | `tools/lobby-bridge/src/tools.js` | Nothing |
+  | Asset limits, `web/src/world/types.ts` | `bridge/crates/vr-lobby-bridge/src/assets.rs`, some in `assets/tools.json` | `assets/assetOps.test.ts` covers the page's side only |
+  | Limits of entities and physics, `types.ts` | `bridge/crates/vr-lobby-bridge/assets/tools.json` | Nothing |
   | All of `types.ts` that is on the wire | `protocol/schema.json` | `messages.test.ts` |
-  | Limits of rule sets, `web/src/world/rules/types.ts` | `tools/lobby-bridge/src/rulesTools.js`, in the schema and in prose | Only that its four examples load, by `examples.test.ts` |
-  | Page protocol, `tools/lobby-bridge/src/protocol.js` | `web/src/world/agentLink.ts`; agents and chat messages in `web/src/world/agentChat.ts` | Nothing |
-  | Frames of the hosted agent, `protocol/agent-ui.md` §7 | `protocol.js` and the types it names in the bridge; `agentLink.ts` in `web/` | Nothing |
-  | Panel format, its limits and `formatValue`, `tools/lobby-bridge/src/ui/schema.js` | `web/src/agentUi/types.ts` | `protocol/agent-ui-vectors.json`, loaded by the tests of both |
+  | Limits of rule sets, `web/src/world/rules/types.ts` | `assets/tools.json`, in the schema and in prose | Only that its four examples load, by `examples.test.ts` |
+  | Page protocol, `bridge/crates/bridge-proto` | `web/src/world/bridgeV2.ts` (generated: `export_schema`), `agentLink.ts`, `agentChat.ts` | `export_schema --check` in Bridge CI, `tsc` |
+  | Panel format, its limits and `formatValue`, `bridge/crates/agent-ui` | `web/src/agentUi/types.ts` | `protocol/agent-ui-vectors.json`, loaded by the tests of both |
 - **Before changing `worldStore.ts`**, know that `random changes on both sides` in `worldStore.test.ts` (seeded) is what
   guards that both sides end up equal. Run `pnpm exec vitest run src/world` in `web/`. A changed rule has to change
   `protocol/world.md` §4–§5 as well: it is normative.
-- **The docs are tested.** `examples.test.ts` compares the guide with `tools/lobby-bridge/examples/` and runs both;
+- **The docs are tested.** `examples.test.ts` compares the guide with `protocol/examples/` and runs both;
   `exampleBackend.test.ts` compares its code with `docs/WORLD-PHYSICS.md`. An edit to one side alone fails `pnpm test`.
   In the guide, a `json` block with an `op` and a line of the form `api <op> '…'` are carried out too; an op the test does
   not know (`screenshot`, `asset_list`) must be written in another form.

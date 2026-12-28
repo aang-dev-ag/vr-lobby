@@ -6,6 +6,9 @@ See [schema.json](schema.json) for the JSON Schema (Draft 2020-12) covering all 
 
 The agent world (shared objects and physics that the players' AI agents build) has three data channels of its own, `world`, `world-state` and `world-assets`: see [world.md](world.md). They are an addition; nothing below depends on them.
 
+What a lobby client and the local lobby bridge say to each other is not part of this contract and
+never reaches the other player: see [bridge-v2.md](bridge-v2.md).
+
 ## 1. Signaling Channel (Tailcat `BrowserConn` Port `100`)
 
 Every message carried over the E2E-encrypted Tailcat stream (TCP port `100`) uses **4-byte big-endian unsigned length framing**:

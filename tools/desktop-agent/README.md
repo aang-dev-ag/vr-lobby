@@ -170,6 +170,10 @@ game is closed. It never opens the microphone itself.
 
 ## The lobby bridge of your AI agent
 
+> **No longer used by the lobby page (2026-12-28).** The page speaks only to [`bridge/`](../../bridge/README.md),
+> which keeps itself running. The helper's part below is kept, with the Node bridge, until the new one has been run on
+> real hardware.
+
 > **Built on 2026-12-27.** Its start, quoting, stop and refusals were run on one Windows 11 PC with Windows PowerShell 5.1 on 2026-12-27, by [the checklist](TESTING-bridge.md) on ports and in a folder of its own (reported from there). Not run with PowerShell 7, and not yet as an installed helper with a real lobby page in a browser.
 > The page and the bridge were tested with a stand-in for the helper.
 

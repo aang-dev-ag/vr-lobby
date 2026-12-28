@@ -20,7 +20,7 @@ The Node.js bridge in `tools/lobby-bridge/` (including its custom `/page` v1 JSO
    - Owns authoritative `UiState` / `UiRuntime` / per-turn Keep/Undo snapshots, runs local stdio ACP agents **or** dials outbound to one or more remote `endpoint` hosts, and supervises out-of-process `vr-lobby-moonlight`.
 2. **Remote Endpoint (`vr-lobby-bridge endpoint`, plus `service install` and optional macOS menu-bar tray):**
    - Runs on a **MacBook, Linux workstation, or dedicated compute host (`IDEA-20`)** as **one binary, one `config.toml`, one port (`47820`), and one `launchd` / `systemd --user` service** installed outside any git checkout (`~/.local/bin/vr-lobby-bridge`).
-   - Forwards local ACP agents, streaming/batch STT, and optional future video streams to the VR Node (and Steam Frame) with **zero hardcoded DHCP IPs** (mDNS/Bonjour `_vr-lobby-endpoint._tcp.local.` + Tailscale MagicDNS + optional `rustls` TLS).
+   - Forwards local ACP agents, streaming/batch STT, and optional future video streams to the VR Node (and Steam Frame) with **zero hardcoded DHCP IPs** (mDNS/Bonjour `_vr-lobby._tcp.local.` + Tailscale MagicDNS + optional `rustls` TLS).
 
 ### Reuse Standards & Crates Before Inventing (`IDEA-18`)
 - **ACP & Remote Multiplexing:** Adopt official **`agent-client-protocol 5.10.0`** (`process`, `stdio`) + **`agent-client-protocol-http 5.10.0`** (`client`, `server`) + **`rmcp 3.17.0`** + **`yamux 0.14.1`**.
@@ -62,7 +62,7 @@ Reviewing `tools/lobby-bridge/`, the MacBook ↔ Windows live setup, and `web/` 
 | **7** | **17 bespoke REST `/api/*` routes duplicating MCP** | Replace with a single generic `POST /v2/world/op/{op}` + `POST /v2/asset` (plus `vr-lobby-bridge run-example <file.json>` driving `/mcp` directly). |
 | **8** | **Brittle raw `OPENCODE_CONFIG_CONTENT` overrides** + **Windows `symlink_file` `ERROR_PRIVILEGE_NOT_HELD (1314)`** (silently failing when Developer Mode is off) | First-class **`[[agents.extra_mcp]]` merging** inside `isolation.rs` (attaches local endpoint MCP servers like a local T3 Code MCP server cleanly alongside bridge-enforced `permission: {"*": "ask"}`), Windows **`std::fs::hard_link`** auth sharing (Probe 1 A7 verified unprivileged live sync, atomic copy cross-volume fallback), and clean `launchd` `PATH` / binary discovery. |
 | **9** | **Plaintext secrets in JSON configs, `launchd` plists, and startup logs** | Mandatory OS Keychain / Windows Credential Manager (`keyring 4.2.0`) or `0600` `secret_file` / env refs, plus a hard **never-log-tokens** invariant. |
-| **10** | **Hardcoded DHCP LAN IPs scattered across configs & plists** | Bind `0.0.0.0` / named interface (`en0`) / auto Tailnet IP with **mDNS/Bonjour (`_vr-lobby-endpoint._tcp.local.`)** + Tailscale MagicDNS + optional `rustls` TLS. |
+| **10** | **Hardcoded DHCP LAN IPs scattered across configs & plists** | Bind `0.0.0.0` / named interface (`en0`) / auto Tailnet IP with **mDNS/Bonjour (`_vr-lobby._tcp.local.`)** + Tailscale MagicDNS + optional `rustls` TLS. |
 | **11** | **Unbounded multi-slot ACP memory** (`MAX_OPEN = 4`, never idle-evicted) | Configurable **slot idle TTL** (`slot_idle_timeout_min = 30`) that parks idle background ACP processes to session storage while preserving history & UI panel, resuming transparently on next turn. |
 | **12** | **Undocumented Claude Desktop handoff** (`~/.claude/sessions/<pid>.json` + `cmd /c start`) | Isolated opt-in adapter behind `[features].claude_desktop_handoff = false`, cleanly detachable as `IDEA-07` matures. |
 
@@ -126,7 +126,7 @@ bridge/
         config_store.rs              # Thin atomic-write + toml_edit adapter seam (IDEA-18)
         secrets.rs                   # keyring 4.2 (CredMan/Keychain/Secret Service) + DPAPI + 0600 secret_file + env
         security.rs                  # pairing token, constant-time compare, Host/Origin/TLS/Bearer guards
-        discovery.rs                 # mDNS/Bonjour (_vr-lobby-endpoint._tcp.local.) advertise + browse
+        discovery.rs                 # mDNS/Bonjour (_vr-lobby._tcp.local.) advertise + browse
         service.rs                   # `service install|uninstall|status|restart` (launchd, systemd --user, HKCU\Run)
         hub.rs                       # BridgeHub actor: sessions, external agents, chat(200), RequestQueue(50), EventRing(500)
         page_link.rs                 # /v2/page WS actor (hello/welcome handshake, domain routing, 4401/4409)
@@ -199,7 +199,7 @@ bridge/
 | WebRTC Video | **`str0m 0.26.0`** (`rust-crypto`) | MIT OR Apache-2.0 | Matches `frame/crates/net`; ICE-Lite loopback verified with Chrome `159` (Probe 3). |
 | HTTP / WS / TLS | `axum 0.8.9`, `hyper 1`, `tower-http`, `tokio-tungstenite`, `reqwest` (`rustls-tls`), `tokio-rustls` | MIT / Apache-2.0 | Pure-Rust TLS everywhere; zero OpenSSL. |
 | System Tray & Menu | **`tray-icon 0.29.0`** + **`muda 0.22.3`** (+ `open 5.4.5` non-Win) | MIT OR Apache-2.0 | Pure-Win32 hidden `HWND` loop verified in Probe 1 A1 — **zero `winit`**. |
-| Discovery | `mdns-sd` | MIT OR Apache-2.0 | Pure-Rust mDNS/Bonjour (`_vr-lobby-endpoint._tcp.local.`) eliminating hardcoded DHCP IPs. |
+| Discovery | `mdns-sd` | MIT OR Apache-2.0 | Pure-Rust mDNS/Bonjour (`_vr-lobby._tcp.local.`) eliminating hardcoded DHCP IPs. |
 | Config & Schema Gen | `toml_edit 0.25`, `serde 1`, `serde_json 1`, `indexmap 2`, `schemars` (+ `ts-rs` or JSON-Schema→TS) | MIT / Apache-2.0 | Comment-preserving `config.toml`; single-source-of-truth v2 protocol schema & TS bindings. |
 | Secrets | **`keyring 4.2.0`** | MIT OR Apache-2.0 | Windows Credential Manager, macOS Keychain, Linux Secret Service (Probe 1 A8 verified zero-UAC CredMan/DPAPI). |
 | OS / Update / CLI | `windows-sys 0.59+` (incl. `Win32_Graphics_Gdi`), `libc 0.2`, `self_update 1.4.0`, `ed25519-dalek`, `sha2`, `subtle`, `clap 4`, `tracing` | MIT / Apache-2.0 | `vr-lobby-updater` shared with `frame/crates/update`. |
@@ -259,7 +259,7 @@ Replaces separate Node `acp-relay` + `stt-relay` scripts running out of a dev ch
 
 - **Zero-hardcoded-IP networking & discovery:**
   - Binds `0.0.0.0` (with mandatory Bearer auth), a named interface (e.g., `en0`), or auto-detected Tailnet IP — never requiring a static DHCP IPv4 address.
-  - Advertises **`_vr-lobby-endpoint._tcp.local.`** via mDNS/Bonjour on LAN (`mdns-sd`) and supports **Tailscale MagicDNS** (`<node>.<tailnet>.ts.net`) over WAN, with optional `rustls` TLS (`wss://` / `https://`).
+  - Advertises **`_vr-lobby._tcp.local.`** (a DNS-SD service name has at most 15 bytes, so not `-endpoint`) via mDNS/Bonjour on LAN (`mdns-sd`) and supports **Tailscale MagicDNS** (`<node>.<tailnet>.ts.net`) over WAN, with optional `rustls` TLS (`wss://` / `https://`).
   - VR Nodes can discover nearby LAN endpoints automatically in config/tray or connect by `<endpoint-host>.local:47820` / MagicDNS name.
 - **Single-port route map (`:47820`):**
   - `GET /info` (authenticated) — advertises bridge version, configured ACP agent profiles, STT protocol/model capabilities, and optional video capabilities in one health probe.
@@ -348,7 +348,7 @@ role = "endpoint"
 
 [endpoint]
 bind = "interface:en0:47820"           # or "0.0.0.0:47820" / "tailscale:47820"
-mdns = true                            # advertises _vr-lobby-endpoint._tcp.local.
+mdns = true                            # advertises _vr-lobby._tcp.local.
 secret_ref = "keyring:endpoint_token"  # mandatory for non-loopback binds
 # tls_cert = ""
 # tls_key = ""
@@ -572,7 +572,7 @@ Instead of chasing 1-to-1 parity with retired Node files, verify every v2 contra
 | **D13** | Self-update | **Settled:** Shared `vr-lobby-updater` crate w/ Windows `.old` swap + rollback | Probe 1 A6 verified unprivileged NTFS self-update. |
 | **D14** | Idle ACP slot policy & Claude Desktop handoff | **Settled:** `slot_idle_timeout_min = 30` idle parking; `desktop.rs` behind `[features].claude_desktop_handoff = false` | Prevents unbounded RAM across 4 slots and keeps undocumented Claude Desktop hook opt-in. |
 | **D15** | REST `/api/*` replacement | **Settled:** Single `POST /v2/world/op/{op}` + `POST /v2/asset` + `run-example` CLI | Removes 17 duplicated hand-maintained REST routes. |
-| **D16** | Permanent `examples/` path | **Open (M7):** `bridge/examples/` vs. `protocol/examples/` | Decide before M7 cutover commit. |
+| **D16** | Permanent `examples/` path | **Settled:** `protocol/examples/` | Data that `web/`, `frame/` and `bridge/` all test against. |
 
 ### 10.3 Key Risks & Mitigations
 

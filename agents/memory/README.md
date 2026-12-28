@@ -8,8 +8,10 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 | [project-state.md](project-state.md) | Starting any task: what exists, what does not, what is unverified |
 | [steam-frame-visuals.md](steam-frame-visuals.md) | Touching rendering in `web/`, or writing the native renderer (M2) |
 | [screen-share-cost.md](screen-share-cost.md) | A shared screen slows the viewer down, or touching video quality |
-| [agent-world.md](agent-world.md) | Touching `web/src/world/`, `tools/lobby-bridge/`, their docs, or anything named "agent" in `main.ts` |
+| [agent-world.md](agent-world.md) | Touching `web/src/world/`, the lobby bridge, their docs, or anything named "agent" in `main.ts` |
 | [testing-web-rendering.md](testing-web-rendering.md) | Checking a visual or WebXR change without a headset |
+| [fluidvoice-local-api.md](fluidvoice-local-api.md) | Speech to text with a FluidVoice app, or `--stt-url` / `stt-relay.js` |
+| [rust-bridge.md](rust-bridge.md) | Building, linting or changing `bridge/`, or the page's or `frame/`'s side of its protocol |
 
 ## Rules
 

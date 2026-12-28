@@ -3,7 +3,7 @@
 Normative. Design and reasons: [docs/ACP-AGENT-UI.md](../docs/ACP-AGENT-UI.md). Test vectors:
 [agent-ui-vectors.json](agent-ui-vectors.json), loaded by the bridge's tests and by `web/`'s.
 
-The agent edits JSON files in its workspace. The bridge (`tools/lobby-bridge/src/ui/`) checks them, composes one
+The agent edits JSON files in its workspace. The bridge (`bridge/crates/agent-ui/`) checks them, composes one
 **panel document** and sends it to the player's own client, which draws it (`web/src/agentUi/`). Nothing here is sent
 to the friend. The document is data: no scripts, no HTML, no URLs, no expressions.
 
@@ -134,25 +134,25 @@ A refusal says which file and path, what is wrong and what is allowed.
 
 ## 7. Bridge ⇄ page frames
 
-Added to the page protocol (`tools/lobby-bridge/src/protocol.js`, repeated in `web/src/world/agentLink.ts`). The
-bridge sends these only when it hosts an agent over ACP (`--acp-agent`); a page must work without ever seeing one.
+Part of [protocol v2](bridge-v2.md). The bridge sends the `acp.*` frames about one hosted agent only when it hosts
+an agent over ACP (`[[providers]]` in `config.toml`); a page must work without ever seeing one.
 
 Bridge → page:
 
 | Frame | Meaning |
 |---|---|
-| `{ "event": "providers", "active": "id" \| null, "providers": [{ "id": "…", "name": "…", "transport": "stdio" \| "relay" \| "ws" \| "http" }] }` | Only when providers are configured via `config.json`. Sent before `agent` on connect and whenever the active provider changes. |
-| `{ "event": "agent", "agent": HostedAgent }` | After connecting and at every change. |
-| `{ "event": "agent_reply", "turn": n, "text": "…", "done": false }` | A piece of the agent's answer in turn `n`, to append. With `"thought": true` it is thinking aloud: show dimly, do not keep. |
-| `{ "event": "agent_reply", "turn": n, "text": "…", "done": true, "stop": "end_turn" }` | The turn is over. `text` is the whole answer (≤ 8 000 characters), replacing the pieces. `stop`: ACP's stop reason, or `error`. |
-| `{ "event": "agent_change", "change": Change \| null }` | The pending change of the workspace, or none. After connecting and at every change. |
-| `{ "event": "ui", "revision": n, "panel": PanelDoc \| null, "state": {…}, "errors": ["…"] }` | After connecting and when the document changes. |
-| `{ "event": "ui", "revision": n, "state": {…} }` | State alone changed: no `panel` property. |
-| `{ "id": n, "op": "ui_screenshot", "args": { "width": 256–1024 } }` | Answered like any op with `{ mime, data_b64, width, height }`: the panel as the player sees it, chrome included. `unavailable` if the client cannot. |
+| `{ "type": "acp.providers", "active": "id" \| null, "providers": [{ "id": "…", "name": "…", "transport": "stdio" \| "endpoint" \| "remote" }] }` | Only with an agent hosted. Sent before `acp.agent` on connect and whenever the active provider changes. |
+| `{ "type": "acp.agent", "agent": HostedAgent }` | After connecting and at every change. |
+| `{ "type": "acp.reply", "turn": n, "text": "…", "done": false }` | A piece of the agent's answer in turn `n`, to append. With `"thought": true` it is thinking aloud: show dimly, do not keep. |
+| `{ "type": "acp.reply", "turn": n, "text": "…", "done": true, "stop": "end_turn" }` | The turn is over. `text` is the whole answer (≤ 8 000 characters), replacing the pieces. `stop`: ACP's stop reason, or `error`. |
+| `{ "type": "ui.change", "change": Change \| null }` | The pending change of the workspace, or none. After connecting and at every change. |
+| `{ "type": "ui.panel", "revision": n, "panel": PanelDoc \| null, "state": {…}, "errors": ["…"] }` | After connecting and when the document changes. |
+| `{ "type": "ui.panel", "revision": n, "state": {…} }` | State alone changed: no `panel` property. |
+| `{ "type": "sys.op", "id": n, "op": "ui_screenshot", "args": { "width": 256–1024 } }` | Answered like any op with `{ mime, data_b64, width, height }`: the panel as the player sees it, chrome included. `unavailable` if the client cannot. |
 
 ```text
 HostedAgent = { name: string, status: 'starting' | 'idle' | 'working' | 'waiting-permission' | 'error' | 'stopped',
-                provider_id?: string,         // id from `providers`, when configured via config.json
+                provider_id?: string,         // id from `acp.providers`
                 activity?: string,            // one line: what it is doing (a tool's title), ≤ 120 characters
                 error?: { code: string, message: string },
                 permission?: Permission,      // present while status is 'waiting-permission'
@@ -177,73 +177,73 @@ the directory it runs in, and the rest. What does not fit is named in the last l
 the agent gave no details, that says so.
 
 The agent looks at the panel with the MCP tools `ui_check` and `ui_screenshot`. Only the hosted agent's own MCP session has
-them, no other program that connects to `/mcp`, and `/api/` has no such op.
+them, no other program that connects to `/mcp`, and `/v2/world` has no such op.
 
 Page → bridge:
 
 | Frame | Meaning |
 |---|---|
-| `{ "event": "ui_input", "revision": n, "widget": id, "node": id, "value": … }` | A press (no `value`), a toggle (boolean) or a slider release (number). With a stale `revision` nothing is done and the bridge sends `ui` again. An input that is refused for another reason (a value the control does not take, too many a second) is answered with `ui` without `panel`: show the state in it, not the value the player tried. |
-| `{ "event": "agent_cancel" }` | Stop the turn. |
-| `{ "event": "permission_answer", "id": "…", "option_id": "…" }` | Without `option_id`: cancelled. |
-| `{ "event": "change_action", "action": "keep" \| "undo" }` | |
-| `{ "event": "agent_auto_approve", "on": true \| false, "id": "…", "permission_id": "…" }` | The player's auto-approve switch, see below. `id` and `permission_id` only to confirm. Always answered with `agent`. |
-| `{ "event": "agent_restart" }` | Start the agent again. Honoured only while its status is `error` or `stopped`. Every one is answered with at least one `agent` frame, also when it is refused or fails at once with the status it had. |
-| `{ "event": "provider_select", "id": "…" }` | Switch the active configured ACP provider. Shares `ui/` and `state.json`, keeps separate `.session.<id>.json` and chat history (sends `chat_history` for the new provider, then `providers` and `agent`). |
-| `{ "event": "agent_config", "kind": "model" \| "effort", "value": "…" }` | Change the active session's ACP model or effort/thought level while idle. Answered with an updated `agent` frame. |
+| `{ "type": "ui.input", "revision": n, "widget": id, "node": id, "value": … }` | A press (no `value`), a toggle (boolean) or a slider release (number). With a stale `revision` nothing is done and the bridge sends `ui.panel` again. An input that is refused for another reason (a value the control does not take, too many a second) is answered with `ui.panel` without `panel`: show the state in it, not the value the player tried. |
+| `{ "type": "acp.cancel" }` | Stop the turn. |
+| `{ "type": "acp.permission_answer", "id": "…", "option_id": "…" }` | Without `option_id`: cancelled. |
+| `{ "type": "ui.change_action", "action": "keep" \| "undo" }` | |
+| `{ "type": "acp.auto_approve", "on": true \| false, "id": "…", "permission_id": "…" }` | The player's auto-approve switch, see below. `id` and `permission_id` only to confirm. Always answered with `acp.agent`. |
+| `{ "type": "acp.restart" }` | Start the agent again. Honoured only while its status is `error` or `stopped`. Every one is answered with at least one `acp.agent` frame, also when it is refused or fails at once with the status it had. |
+| `{ "type": "acp.provider_select", "id": "…" }` | Switch the active configured ACP provider. Shares `ui/` and `state.json`, keeps separate `.session.<id>.json` and chat history (sends `acp.chat_history` for the new provider, then `acp.providers` and `acp.agent`). |
+| `{ "type": "acp.config", "kind": "model" \| "effort", "value": "…" }` | Change the active session's ACP model or effort/thought level while idle. Answered with an updated `acp.agent` frame. |
 
-While an agent is hosted it is in the `agents` list with id `acp`; a `request` or `speech` without `to`, or to
+While an agent is hosted it is in the `acp.agents` list with id `acp`; an `acp.request` without `to`, or to
 `acp`, becomes a turn of it rather than waiting for `lobby_next_request`. Its answers are chat messages from that
 agent. While it is busy or starting a new request waits: its chat line has neither `taken_by` nor `undelivered`, and
 comes again (same `id`) with `taken_by` when its own turn starts. Those that wait become turns one by one, oldest first,
-each as soon as the turn before it is over; `agent_cancel` ends the running turn only. At most 20 wait: one more is
+each as soon as the turn before it is over; `acp.cancel` ends the running turn only. At most 20 wait: one more is
 `undelivered` at once, and so are all of them when the agent cannot be started again. A `prompt` action is refused
 while the agent is busy and never waits. One that was
 accepted is a chat line of the player with `"panel": true`; a refused one is only in `ui_check`'s `refused_actions`.
 
-If an answer becomes a caption (the op `say`), its `agent_reply` with `done` is sent before that op.
+The `acp.reply` with `done` of a turn is sent before its `acp.convo_reply`.
 
-An agent whose process is gone (status `error` or `stopped`) comes back only by something the player does: `agent_restart`, or
-a `request` or `speech` for it, which starts it again and becomes the first prompt. The chat line of that request has
+An agent whose process is gone (status `error` or `stopped`) comes back only by something the player does: `acp.restart`, or
+an `acp.request` for it, which starts it again and becomes the first prompt. The chat line of that request has
 neither `taken_by` nor `undelivered` until the agent is ready, and then comes again (same `id`) with one of them; if the
-start failed, `agent` says why. When two starts in a row have failed within a minute, a request no longer starts it and
-is `undelivered` at once, until an `agent_restart`. While it starts, other requests wait behind that one. A `prompt` action does not
+start failed, `acp.agent` says why. When two starts in a row have failed within a minute, a request no longer starts it and
+is `undelivered` at once, until an `acp.restart`. While it starts, other requests wait behind that one. A `prompt` action does not
 start it. The panel, its state and a pending change stay as they are; turn numbers and permission ids go on counting.
 
-**Conversations.** If the agent can list its sessions (`sessionCapabilities.list`) and load one, the bridge sends `{ "event": "sessions", "sessions": [{ "id", "title", "changed_ms" }], "current": id | null, "can": true }` after the frames above, once the agent is up, and after every turn: its conversations in the workspace, newest first, at most 9, and the one that is open (`null`: a new one with nothing in it yet). Titles are the agent's words: text, never markup. `can: false` with an empty list is sent once when an agent that had some stops being able to. A row of an open conversation also has `state`: `working`, `asking` (a permission question waits), `starting`, `ready` or `error`. `{ "event": "session_open", "session"?: id }` puts that one in front, or without `session` a new one: a conversation that is not open yet gets an agent process of its own (at most 4 at once), and the one that was in front goes on with its turn. `agent`, `agent_reply`, `permission_answer`, `agent_cancel`, `agent_restart`, `agent_auto_approve` and requests are about the one in front; after a change of front the bridge sends `agent` with its status and `agent_reply` (`done`) with its last answer, which may be empty. A new one that is not in front and has no answer yet is a row titled "New conversation". `sessions` also has `open`: `[{ "key", "id" | null, "title", "state" }]`, the conversations that have a process, in the order they were opened, and `front`, the `key` of the one the player talks to. A `key` (`c1`, `c2`, …) names a conversation for as long as it is open: every line of `chat` and `chat_history` that is of one carries it as `convo`, and `{ "event": "session_open", "key": key }` puts that one in front. Only an `id` of the last `sessions` is opened; any other is answered with `sessions` again. `{ "event": "session_browse" }` asks for the list. Spoken, as the whole of a `speech`: "new conversation", "list conversations" and "conversation <1-9>" (also "session", "chat") do the same and are not requests; the bridge answers with the op `say` from `{ "id": "lobby", "name": "Lobby" }`.
+**Conversations.** If the agent can list its sessions (`sessionCapabilities.list`) and load one, the bridge sends `{ "type": "acp.sessions", "sessions": [{ "id", "title", "changed_ms" }], "current": id | null, "can": true }` after the frames above, once the agent is up, and after every turn: its conversations in the workspace, newest first, at most 9, and the one that is open (`null`: a new one with nothing in it yet). Titles are the agent's words: text, never markup. `can: false` with an empty list is sent once when an agent that had some stops being able to. A row of an open conversation also has `state`: `working`, `asking` (a permission question waits), `starting`, `ready` or `error`. `{ "type": "acp.session_open", "session"?: id }` puts that one in front, or without `session` a new one: a conversation that is not open yet gets an agent process of its own (at most 4 at once), and the one that was in front goes on with its turn. `acp.agent`, `acp.reply`, `acp.permission_answer`, `acp.cancel`, `acp.restart`, `acp.auto_approve` and requests are about the one in front; after a change of front the bridge sends `acp.agent` with its status and `acp.reply` (`done`) with its last answer, which may be empty. A new one that is not in front and has no answer yet is a row titled "New conversation". `acp.sessions` also has `open`: `[{ "key", "id" | null, "title", "state" }]`, the conversations that have a process, in the order they were opened, and `front`, the `key` of the one the player talks to. A `key` (`c1`, `c2`, …) names a conversation for as long as it is open: every line of `acp.convo_message` and `acp.chat_history` that is of one carries it as `convo`, and `{ "type": "acp.session_open", "key": key }` puts that one in front. Only an `id` of the last `acp.sessions` is opened; any other is answered with `acp.sessions` again. `{ "type": "acp.session_browse" }` asks for the list. Spoken, as the whole of a request with `source: "voice"`: "new conversation", "list conversations" and "conversation <1-9>" (also "session", "chat") do the same and are not requests; the bridge answers with the op `room_caption` from `{ "id": "lobby", "name": "Lobby" }`.
 
 On the panel, the title of the open conversation takes the place of the agent's name and is a button; it opens a list of at most 6 with *New conversation* and *Close*, drawn as the questions are and under them when one is up. Its buttons act only while the agent is `idle`.
 
-After a change of front the bridge also sends `agent_change` and a full `ui` of that conversation's panel: one started as a new conversation has a workspace folder, and so a panel, of its own (`conversations/<name>/` below the workspace), and `ui`, `ui_input`, `agent_change` and `change_action` are always about the panel of the one in front. The answer of a turn is sent as the op `say` with `convo` (its conversation's key) and `reply: true`; a page that knows them shows a notice in place of the words, which are in `chat`. A `say` of the agent's own (`lobby_say`, a panel's action) has `convo` without `reply`. Lines of `chat` with `past: true` were said before the conversation was opened and are told from the agent's record while it loads (at most 200).
+After a change of front the bridge also sends `ui.change` and a full `ui.panel` of that conversation's panel: one started as a new conversation has a workspace folder, and so a panel, of its own (`conversations/<name>/` below the workspace), and `ui.panel`, `ui.input`, `ui.change` and `ui.change_action` are always about the panel of the one in front. The answer of a turn is sent as `acp.convo_reply` with `convo` (its conversation's key), not as an op: the page shows a notice in place of the words, which are in the chat. A caption of the agent's own (`lobby_say`, a panel's action) is the op `room_caption`, with `convo`. Lines of the chat with `past: true` were said before the conversation was opened and are told from the agent's record while it loads (at most 200).
 
-The page sends `{ event: 'session_archive', session, archived }` to put a listed conversation away (`archived` true, the default) or bring it back. `sessions` then leaves it out of `sessions` and lists it in `archived` (same rows, at most 9), and it cannot be opened until it is back. One that is open is closed for it, unless it is at work, in which case nothing changes; if it was in front, a new one takes its place.
+The page sends `{ type: 'acp.session_archive', session, archived }` to put a listed conversation away (`archived` true, the default) or bring it back. `acp.sessions` then leaves it out of `sessions` and lists it in `archived` (same rows, at most 9), and it cannot be opened until it is back. One that is open is closed for it, unless it is at work, in which case nothing changes; if it was in front, a new one takes its place.
 
-The page sends `{ event: 'session_desktop', key? }` to hand an open conversation to the Claude desktop app (`key` as in `open`; without it, the one in front). A row of `open` with `can_desktop: true` can be handed over: it is a conversation of Claude Code that is on this computer. From then on the row's `state` is `desktop`, the conversation has no agent process, its `agent` status is `stopped`, and a request to it is marked `undelivered` while the app has a process for it; `agent_restart` starts it only once the app has none. When the app lets it go, the agent is started again, and what was said in the app follows as lines with `past: true`. A bridge without this never sends `can_desktop`.
+The page sends `{ type: 'acp.session_desktop', key? }` to hand an open conversation to the Claude desktop app (`key` as in `open`; without it, the one in front). A row of `open` with `can_desktop: true` can be handed over: it is a conversation of Claude Code that is on this computer. From then on the row's `state` is `desktop`, the conversation has no agent process, its `acp.agent` status is `stopped`, and a request to it is marked `undelivered` while the app has a process for it; `acp.restart` starts it only once the app has none. When the app lets it go, the agent is started again, and what was said in the app follows as lines with `past: true`.
 
 **Auto-approve.** While it is on, the bridge answers every permission request it would ask the player about with the agent's
 `allow_once` option, never `allow_always`; without such an option it asks as usual. `activity` is then `approved: <title>`.
 
-- Only the host's own controls send `agent_auto_approve`: no action of a panel, no op and no tool reaches it. A client draws
+- Only the host's own controls send `acp.auto_approve`: no action of a panel, no op and no tool reaches it. A client draws
   the switch, the confirmation and a lasting sign that it is on in its host chrome, where a panel can neither cover nor imitate them.
-- `on: true` without `id` switches nothing on: `agent` gets a `confirm`. The client asks "The agent will run commands and change
+- `on: true` without `id` switches nothing on: `acp.agent` gets a `confirm`. The client asks "The agent will run commands and change
   files without asking you. Turn on?", with the same guard against early presses as for a permission. Yes is `on: true` with the `id` of
   the `confirm`; any other `id` does nothing. `on: false` is Cancel, and switches off at once.
 - A `permission` that waits meanwhile stays to be answered by hand, unless the yes has its id as `permission_id`: then it is
   allowed once. The client offers that as a button of its own and shows that question with it.
 - A `confirm` goes away after a minute, when the page disconnects, and with the agent. Its `id` is never used twice in a run of the bridge.
-- `speech` whose whole text is one of the commands (`tools/lobby-bridge/src/hostCommands.js`) is not a request, whatever its `to`. Off
+- A spoken request (`source: "voice"`) whose whole text is one of the commands (`bridge/crates/vr-lobby-bridge/src/host_commands.rs`) is not passed to an agent, whatever its `to`. Off
   is at once; on raises the `confirm`, which a client brings before the player like a permission. The chat line is the player's, `spoken`,
-  with `"host": "<what came of it>"` and neither `taken_by` nor `undelivered`. A typed `request` is never a command.
+  with `"host": "<what came of it>"` and neither `taken_by` nor `undelivered`. A typed request is never a command.
 - It is off when the bridge starts, when the agent ends or is restarted, and after 30 s without a page.
 
 **Modes.** The bridge keeps the agent in a permission mode in which it asks. When it cannot, `status` is `error` with the code `mode`, and requests are
 `undelivered`.
 
-The agent's `name` can change once while it starts, when it introduces itself, in `agent` and in `agents`.
+The agent's `name` can change once while it starts, when it introduces itself, in `acp.agent` and in `acp.agents`.
 
-On connecting, `agent`, `agent_change` and `ui` come in this order, after `agents` and `chat_history`.
+On connecting, `acp.providers`, `acp.agent`, `ui.change`, `ui.panel` and `acp.sessions` come in this order, after `acp.agents` and `acp.chat_history`.
 
 A permission's `id` and the ids of its options have at most 64 characters. A client may take a question as answered
 after one press, until the `id` changes: when an answer to the open question cannot be used (an unknown or malformed
 `option_id`), the bridge asks the same question again under a new `id`. An answer to any other question, and a
-`change_action` that cannot be carried out, is answered with the current `agent` or `agent_change`.
+`ui.change_action` that cannot be carried out, is answered with the current `acp.agent` or `ui.change`.
