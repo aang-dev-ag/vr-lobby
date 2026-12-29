@@ -171,7 +171,6 @@ export interface SpeakerOptions extends SpeechCallbacks {
   transport: MinimalTransport;
   dsp: SpeechDsp;
   prefs: () => MinimalBridgePrefs;
-  puppetOf?: (agent: AgentRef, convo?: string) => Promise<string | null>;
 }
 
 export interface Speaker {
@@ -189,20 +188,11 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
   /** The sound the page has last: the next of the same answer is made shortly before it ends. */
   let playing: { answer: number; until: number; lead: number } | null = null;
 
-  const voiceOf = async (about: About): Promise<string | undefined> => {
-    const prefs = options.prefs();
-    const puppet = about.agent && options.puppetOf && Object.keys(prefs.puppet_voices).length
-      ? await options.puppetOf(about.agent, about.convo).catch(() => null)
-      : null;
-    return (puppet ? prefs.puppet_voices[puppet] : undefined) ?? prefs.tts?.voice;
-  };
-
   /** How many seconds the page was given to play; null when nothing came of it. */
   const say = async (said: Said, mine: number): Promise<number | null> => {
     const prefs = options.prefs().tts;
     if (!prefs || options.transport.state !== 'connected') return null;
-    const voice = await voiceOf(said.about);
-    const sound = await synthesize({ transport: options.transport, dsp: options.dsp, prefs, text: said.words, voice });
+    const sound = await synthesize({ transport: options.transport, dsp: options.dsp, prefs, text: said.words, voice: prefs.voice });
     if (mine !== generation) return null;
     const played = await options.play({ ...sound, ...said.about });
     const seconds = played?.seconds;

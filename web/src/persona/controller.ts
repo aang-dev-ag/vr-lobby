@@ -7,8 +7,10 @@
 import * as THREE from 'three';
 import { UiWindows } from '../ui/windows.ts';
 import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../world/bridgeV2.ts';
+import { MAX_OWN_CHARACTER, readInstructions, writeInstructions, type Instructions } from './character.ts';
 import type { FieldInput } from './field.ts';
 import type { PersonKey } from './identity.ts';
+import type { InstanceState, StartFrame, StartWish, StopFrame } from './instances.ts';
 import { createPersonaPeer, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import { PersonaStore, type Storage } from './store.ts';
 import { block, line, MAX_INSTRUCTIONS, MAX_NAME, MAX_SAY, readEntry, readOffers, readPersona, type PeerMessage } from './types.ts';
@@ -74,6 +76,7 @@ export function createPersonas(opts: PersonaOptions) {
     theirs: null,
     personas: store.list(),
     running: [],
+    putAway: null,
     approvals: [],
     friendRunning: [],
     granted: [],
@@ -126,7 +129,8 @@ export function createPersonas(opts: PersonaOptions) {
     if (!friend) return;
     peer?.send({
       t: 'state',
-      running: [...model.running],
+      // Each persona once: the other player talks to a persona, and an older page knows no instances.
+      running: model.running.filter((r, i) => model.running.findIndex((x) => x.id === r.id) === i),
       granted: model.approvals.filter((g) => g.peer === friend.key).map((g) => ({ id: g.persona_id, rev: g.rev })),
     });
   };
@@ -145,20 +149,39 @@ export function createPersonas(opts: PersonaOptions) {
     const screen = model.screen;
     const persona = screen.at === 'edit' ? store.get(screen.id) : null;
     if (field.id === 'say') model.say = line(block(field.value, MAX_SAY).replace(/\n/g, ' '), MAX_SAY);
-    else if (persona) {
-      const next =
-        field.id === 'name'
-          ? { ...persona, name: line(field.value, MAX_NAME) || persona.name }
-          : { ...persona, instructions: block(field.value, MAX_INSTRUCTIONS) };
-      if (next.name !== persona.name || next.instructions !== persona.instructions) save(next);
+    else if (persona && field.id === 'name') {
+      const name = line(field.value, MAX_NAME) || persona.name;
+      if (name !== persona.name) save({ ...persona, name });
+    } else if (persona) {
+      const typed = block(field.value, MAX_INSTRUCTIONS);
+      rewrite(persona, field.id === 'character' ? { own: typed } : { task: typed });
     }
     if (!silent) render();
+  };
+
+  /** Changes a part of the instructions: the character or what it is there to do. */
+  const rewrite = (persona: Persona, part: Partial<Instructions>): void => {
+    const instructions = writeInstructions({ ...readInstructions(persona.instructions), ...part });
+    if (instructions === persona.instructions) return;
+    // Never cut short: the owner approves what they read.
+    if (instructions.length > MAX_INSTRUCTIONS) return note('Its character and instructions are too long together. Shorten one of them.');
+    save({ ...persona, instructions });
   };
 
   const save = (persona: Persona): void => {
     // Stored first: with no friend there is nobody to send to, and `peer?.` skips its arguments too.
     const stored = store.put(persona);
     peer?.send({ t: 'def', persona: stored });
+  };
+
+  /** How much the field of a part of the instructions takes: what the other part leaves of the whole. */
+  const roomFor = (id: 'character' | 'instructions'): number => {
+    const persona = model.screen.at === 'edit' ? store.get(model.screen.id) : null;
+    const parts = readInstructions(persona?.instructions ?? '');
+    // One letter of the part itself, so that what goes around it is counted too.
+    const around = writeInstructions({ ...parts, [id === 'character' ? 'own' : 'task']: 'x' }).length - 1;
+    const room = Math.max(0, MAX_INSTRUCTIONS - around);
+    return id === 'character' ? Math.min(MAX_OWN_CHARACTER, room) : room;
   };
 
   /** Keeps the last few lines of each persona. */
@@ -201,8 +224,21 @@ export function createPersonas(opts: PersonaOptions) {
       actions.open({ at: 'edit', id: persona.id });
     },
     edit(persona) {
+      const before = store.get(persona.id);
       commitField();
-      save(persona);
+      const now = store.get(persona.id);
+      // `persona` was made from what was on screen, before the open field was written down: what that wrote stays.
+      const typed =
+        before && now ? { ...(now.name !== before.name ? { name: now.name } : {}), ...(now.instructions !== before.instructions ? { instructions: now.instructions } : {}) } : {};
+      save({ ...persona, ...typed });
+      render();
+    },
+    trait(id, preset, on) {
+      commitField();
+      const persona = store.get(id);
+      if (!persona) return;
+      const { presets } = readInstructions(persona.instructions);
+      rewrite(persona, { presets: on ? [...presets, preset] : presets.filter((p) => p !== preset) });
       render();
     },
     remove(id) {
@@ -231,7 +267,7 @@ export function createPersonas(opts: PersonaOptions) {
           ? [0, value.length]
           : [value.length, value.length];
       model.field = { id, value, selection: initSel };
-      const max = id === 'name' ? MAX_NAME : id === 'say' ? MAX_SAY : MAX_INSTRUCTIONS;
+      const max = id === 'name' ? MAX_NAME : id === 'say' ? MAX_SAY : roomFor(id);
       opts.field.open({
         value,
         max,
@@ -262,14 +298,17 @@ export function createPersonas(opts: PersonaOptions) {
     doneField() {
       commitField();
     },
-    start(persona) {
+    start(persona, wish: StartWish = {}) {
       commitField();
       model.notice = '';
-      const latest = store.get(persona.id) ?? persona;
-      if (!opts.sendBridge({ type: 'persona.start', persona: latest })) note('Your lobby bridge is not connected.');
+      // One that was put away comes back as it was; else the persona as it is now.
+      const latest = wish.instance !== undefined ? persona : (store.get(persona.id) ?? persona);
+      const frame: StartFrame = { type: 'persona.start', persona: latest, ...wish };
+      if (!opts.sendBridge(frame)) note('Your lobby bridge is not connected.');
     },
-    stop(id) {
-      opts.sendBridge({ type: 'persona.stop', persona_id: id });
+    stop(id, instance) {
+      const frame: StopFrame = { type: 'persona.stop', persona_id: id, ...(instance !== undefined ? { instance } : {}) };
+      opts.sendBridge(frame);
     },
     allowFriend(persona) {
       commitField();
@@ -437,6 +476,7 @@ export function createPersonas(opts: PersonaOptions) {
       else {
         model.mine = null;
         model.running = [];
+        model.putAway = null;
         model.approvals = [];
         prompt = null;
         prompts.close(PROMPT);
@@ -454,6 +494,7 @@ export function createPersonas(opts: PersonaOptions) {
           break;
         case 'persona.state':
           model.running = message.running;
+          model.putAway = (message as InstanceState).put_away ?? null;
           model.approvals = message.approvals;
           tellFriendState();
           break;

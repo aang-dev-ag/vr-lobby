@@ -161,8 +161,20 @@ friend asked leaves you with whom you were.
 
 - Changing the model or provider of the usual agent leaves the personas as they are. A persona's own model and settings are
   not changed from its conversation.
-- A persona keeps its conversation from one start to the next until it is changed, but its chat lines are listed with the usual agent's
-  current provider, so changing that hides earlier ones from the chat window.
+- A persona keeps its conversation from one start to the next until it is changed. On the legacy bridge its chat lines
+  are listed with the usual agent's current provider, so changing that hides earlier ones from the chat window.
+- On the Minimal Bridge a persona has **instances** ([AGENT-LAYERS.md](AGENT-LAYERS.md)), each a conversation of its own
+  with its chat lines, panel, pictures and place in the room. **Start it** brings back the one put away last, or makes
+  one; **Start a new one** adds another, called "Scout 2" and so on. **Put … away** takes one out of the room, and it
+  is listed under **Put away** to be brought back as it was spawned, also after the persona was changed. What the other
+  player says to a persona goes to the instance that has stood longest.
+- At most 8 agents stand in the room, personas and conversations of your agents together. A blank or idle conversation
+  of an agent makes way by itself; a persona stays until you put it away.
+
+**Character** is how a persona talks and behaves: ready-made traits and words of one's own, above its instructions in
+the window. It has no field of its own: it is the first paragraph of `instructions`
+([character.ts](../web/src/persona/character.ts)), so bridges, the other player and the approval question need not know
+of it. Both bridges take it.
 
 ## 8. Built in three stages
 

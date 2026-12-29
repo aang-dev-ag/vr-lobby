@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PageOps } from '../../world/agentLink.ts';
-import type { MinimalBridgePrefs, TextToSpeechPrefs } from '../contracts.ts';
+import type { TextToSpeechPrefs } from '../contracts.ts';
 import { fromBase64, toBase64, wrapWav } from './bytes.ts';
 import { createSpeechDsp } from './dsp.ts';
 import { fakeTransport, prefs } from './fakeTransport.testhelper.ts';
@@ -10,9 +10,9 @@ import { WyomingDecoder, encodeWyoming } from './wyoming.ts';
 const WAV = toBase64(wrapWav(22_050, 2, 1, new Uint8Array([1, 2, 3, 4])));
 const AGENT = { id: 'a', name: 'Ada' };
 
-function speaker(transport: SpeakerOptions['transport'], tts: TextToSpeechPrefs, more: Partial<MinimalBridgePrefs> = {}) {
+function speaker(transport: SpeakerOptions['transport'], tts: TextToSpeechPrefs) {
   const played: Array<PageOps['speak']['args']> = [];
-  const settings = prefs({ tts, ...more });
+  const settings = prefs({ tts });
   const made = createSpeaker({
     transport,
     dsp: createSpeechDsp(() => null),
@@ -21,7 +21,6 @@ function speaker(transport: SpeakerOptions['transport'], tts: TextToSpeechPrefs,
       played.push(args);
       return Promise.resolve({ seconds: 0, from: 'body', waiting: 0 });
     },
-    puppetOf: () => Promise.resolve('puppet-1'),
   });
   return { ...made, played };
 }
@@ -33,13 +32,13 @@ const sentBody = (frame: unknown): Record<string, unknown> =>
 afterEach(() => vi.restoreAllMocks());
 
 describe('text to speech', () => {
-  it('says an answer sentence by sentence through an OpenAI server, in the voice of the puppet', async () => {
+  it('says an answer sentence by sentence through an OpenAI server, in the chosen voice', async () => {
     const fake = fakeTransport({ request: () => ({ ok: true, status: 200, body_b64: WAV }) });
-    const voices = speaker(fake.transport, openai, { puppet_voices: { 'puppet-1': 'nova' } });
+    const voices = speaker(fake.transport, openai);
     await voices.speak('**One.** Two.', { agent: AGENT, convo: 'c1' });
     expect(fake.requests.map(sentBody)).toEqual([
-      { input: 'One.', response_format: 'wav', model: 'tts', voice: 'nova' },
-      { input: 'Two.', response_format: 'wav', model: 'tts', voice: 'nova' },
+      { input: 'One.', response_format: 'wav', model: 'tts', voice: 'usual' },
+      { input: 'Two.', response_format: 'wav', model: 'tts', voice: 'usual' },
     ]);
     expect(voices.played).toEqual([
       { audio_b64: WAV, mime: 'audio/wav', agent: AGENT, convo: 'c1' },

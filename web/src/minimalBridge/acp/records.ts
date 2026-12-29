@@ -1,7 +1,9 @@
 /**
  * What the page keeps of each conversation (the `sessions` store): enough to list it, to open it again,
- * and, while its process lives, to go on with it after the page was loaded again.
+ * and, while its process lives, to go on with it after the page was loaded again. Each is an instance
+ * (docs/AGENT-LAYERS.md): of the persona it names, or else of the plain persona of its agent.
  */
+import type { Persona } from '../../world/bridgeV2.ts';
 import type { MinimalStorage, StoredSession } from '../contracts.ts';
 import type { LiveState } from './session.ts';
 
@@ -17,8 +19,12 @@ export interface AcpRecord extends StoredSession {
   paused?: boolean;
   interrupted?: boolean;
   front?: boolean;
-  /** The key it was open under, so that the lines of its conversation stay its own. */
+  /** Its own for good: its lines, panel, pictures and place are filed under it. */
   key?: string;
+  /** The persona it is an instance of, and as which version; without one, the plain persona of `source`. */
+  persona?: { id: string; version: string; recipe?: Persona };
+  /** Its number among its persona's instances: "Scout 2". */
+  nth?: number;
   waiting?: Waiting[];
   live?: LiveState;
 }
@@ -46,9 +52,44 @@ export class Records {
     return this.all.get(id);
   }
 
-  /** Those of one agent, the last changed first. */
+  /** The conversations of one agent's plain persona, the last changed first. */
   of(source: string): AcpRecord[] {
-    return [...this.all.values()].filter((r) => r.source === source).sort((a, b) => b.updated_ms - a.updated_ms);
+    return this.plain().filter((r) => r.source === source);
+  }
+
+  /** The conversations of the plain persona of every agent. */
+  plain(): AcpRecord[] {
+    return this.newestFirst((r) => !r.persona);
+  }
+
+  /** The instances of every persona that was set up. */
+  personas(): AcpRecord[] {
+    return this.newestFirst((r) => r.persona !== undefined);
+  }
+
+  /** The instances of a persona that was set up, the last changed first. */
+  ofPersona(id: string): AcpRecord[] {
+    return this.newestFirst((r) => r.persona?.id === id);
+  }
+
+  /**
+   * The highest number of a conversation's key. Pages before this one numbered from 1 each time: of
+   * records with the same key, only the last changed keeps it.
+   */
+  claimKeys(): number {
+    const claimed = new Set<string>();
+    let highest = 0;
+    for (const record of this.newestFirst((r) => r.key !== undefined)) {
+      const { key = '', ...rest } = record;
+      highest = Math.max(highest, Number(key.slice(1)) || 0);
+      if (claimed.has(key)) this.put(rest);
+      else claimed.add(key);
+    }
+    return highest;
+  }
+
+  private newestFirst(which: (record: AcpRecord) => boolean): AcpRecord[] {
+    return [...this.all.values()].filter(which).sort((a, b) => b.updated_ms - a.updated_ms);
   }
 
   /** `now`: written at once, for what must not be done twice after a reload. */

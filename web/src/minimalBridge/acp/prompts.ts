@@ -4,6 +4,7 @@
  * tells what was said before.
  */
 import type { McpIngressManifest } from '../wire.ts';
+import { HOSTED_TURN, PANEL, REUSE } from '../mcp/instructions.ts';
 import { ROOM_SERVER } from './permissions.ts';
 
 /** How the introduction begins, whatever the rest says: [`ownWords`] knows it by this. */
@@ -12,10 +13,9 @@ const OPENING = 'You are hosted in a VR lobby: a small room two people share.';
 export const FIRST_PROMPT_END = "The player's first request:";
 
 const FIRST_PROMPT = `You help one of them, your player. This directory is your workspace.
-You change the room itself with the tools of the MCP server ${ROOM_SERVER} (world_*, rules_*, lobby_*), and you build your player a panel in VR with its ui_* tools: call ui_recipes with name "guide" before you first do.
-Always build from the lobby's reusable components (docs/UI-COMPONENTS.md in the lobby's code): a window (window_show; window_help lists the parts, which are those of web/src/ui/) for anything to read, watch or press, and world_build for usual objects (the prototypes of web/src/world/prototypes/). Never draw a one-off element or shape a one-off object where a part exists. Make your own only where there is no part, make it usable again, and tell your player which part was missing.
-What your player types or says arrives as a prompt like this one, so do not call lobby_next_request. Your answer is shown to them in a headset: keep it to a sentence or two.
-On each request, first, without thinking it over, call lobby_say with a quick reaction of a few words, such as "Let me look into that.", so that they know you heard. Never include links or URLs in lobby_say; put clickable links in your written answer instead. Then do the work, and give the result in your answer, not through lobby_say.`;
+You change the room itself with the tools of the MCP server ${ROOM_SERVER} (world_*, rules_*, lobby_*). ${PANEL}
+${REUSE}
+${HOSTED_TURN}`;
 
 /** The introduction of the hosted agent. */
 export function firstPrompt(): string {

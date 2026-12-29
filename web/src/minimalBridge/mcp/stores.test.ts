@@ -32,6 +32,26 @@ describe('chat', () => {
     expect(again.history()).toMatchObject([{ text: 'two', convo: 'c2', undelivered: true }]);
     expect(again.history()[0]).not.toHaveProperty('bucket');
   });
+
+  it("keeps a persona's lines its own, whichever provider is in front", async () => {
+    const storage = memoryStorage();
+    const chat = await openChatStore({ storage });
+    chat.switchBucket('claude');
+    chat.add({ from: 'player', text: 'mine', convo: 'c1' });
+    chat.keep(['c2']);
+    chat.add({ from: 'agent', text: 'theirs', convo: 'c2' });
+    chat.switchBucket('codex');
+    expect(chat.history().map((m) => m.text)).toEqual(['theirs']);
+    await chat.flush();
+    const again = await openChatStore({ storage });
+    expect(again.has('c2')).toBe(true);
+    expect(again.has('c3')).toBe(false);
+    again.switchBucket('claude');
+    // Not shown until it stands again.
+    expect(again.history().map((m) => m.text)).toEqual(['mine']);
+    again.keep(['c2']);
+    expect(again.history().map((m) => m.text)).toEqual(['mine', 'theirs']);
+  });
 });
 
 describe('pictures', () => {

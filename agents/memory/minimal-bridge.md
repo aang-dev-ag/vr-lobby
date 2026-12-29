@@ -16,7 +16,8 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - The page's pairing parser (`parseBridgeAddress` in `world/agentLink.ts`) accepts only the legacy `/v2/page` path on
   loopback and drops the query, so a Minimal Bridge's pairing link is not taken yet.
 - Not carried over from the legacy bridge: answers are spoken when the turn ends, not sentence by sentence as they are
-  written; puppets have no voice setting; personas are offered no MCP tools (the manifest does not say which endpoint
+  written; there is no `puppet_voice`, on purpose ([AGENT-LAYERS.md](../../docs/AGENT-LAYERS.md): a voice is a persona's or
+  the player's); personas are offered no MCP tools (the manifest does not say which endpoint
   speaks MCP).
 
 ## Page
@@ -57,6 +58,12 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - A video socket frame starts with a 9-byte header (protocol §7); do not feed it to a decoder whole.
 - The panel's guide is `ui_recipes` with `name: "guide"`. There is no `ui_get_guide` or `ui_put_widget`, and prompts
   must not name them.
+- A conversation's key (`c<n>`) is never given twice (`prefs.conversations`): chat lines, the panel, pictures and the
+  body's place are filed under it, and a reopened conversation keeps it. Records with `persona` are persona instances:
+  `Records.of` leaves them out, so they are not listed or opened as the agent's own.
+- `persona.*` frames between the page and its own persona host carry instance fields the legacy protocol lacks
+  (`web/src/persona/instances.ts`); the types in `world/bridgeV2.ts` are generated from Rust and stay as they are.
+  `put_away` in `persona.state` is how the window knows of instances: send a legacy bridge none of those fields.
 - The `prefs` store is one record with several writers. Change it only with `updatePrefs` (`storage.ts`), which reads,
   changes and writes in turn; writing a cached copy back loses the others' fields.
 - `federation.dispose()` removes the remotes only: whoever made the primary transport disposes it.

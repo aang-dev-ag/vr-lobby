@@ -16,23 +16,7 @@ export const PUPPET_TOOLS: readonly RoomTool[] = [
     description: 'Returns { puppets, yours }. puppets: those of your player, each with id, name, pos (its eyes, metres), rot (a quaternion; it looks along its -Z), state, holding (what is in its left and right hand, where one is full) and, on an agent\'s body, agent: true. yours: the id of your own body, which the room makes for you when you join and takes away when you leave; null only for a moment after joining, or where there are too many puppets. What you say shows over its head and is heard from there, and the player talks to you by facing it. The friend\'s puppets are in world_get, under players.puppets.',
     annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-    run: { builtin: 'puppet_list' },
-  },
-  {
-    name: 'puppet_voice',
-    title: 'Give a puppet a voice of its own',
-    description: 'Chooses the voice in which an agent speaks through this puppet: what the agent whose body it is says aloud (lobby_say, or the answer of a hosted agent) is then spoken in it, for both players, from the puppet\'s head. Only a body speaks, so the voice of another puppet waits until it is one. voice: null gives it back the usual voice. The voice is kept while the lobby page is open and the puppet is in the room. Returns { puppet, voice }; puppet_list shows it as voice.',
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    inputSchema: {
-      type: 'object',
-      properties: {
-        id: id('Id of the puppet, from puppet_spawn or puppet_list. Without it, your own body, if the player gave you one.'),
-        voice: { anyOf: [{ type: 'string', minLength: 1, maxLength: 64 }, { type: 'null' }], description: 'The name of the voice, or null for the usual one.' },
-      },
-      required: ['voice'],
-      additionalProperties: false,
-    },
-    run: { builtin: 'puppet_voice' },
+    run: { page: 'puppet_list', caller: 'body' },
   },
   {
     name: 'puppet_spawn',

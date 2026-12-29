@@ -46,8 +46,6 @@ export type Builtin =
   | 'world_upload_asset'
   | 'lobby_screenshot'
   | 'lobby_get_picture'
-  | 'puppet_list'
-  | 'puppet_voice'
   | 'rules_load'
   | 'behavior_list'
   | 'behavior_save'

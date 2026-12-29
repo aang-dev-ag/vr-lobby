@@ -111,7 +111,7 @@ export async function openMinimalStorage(dbName: string = MINIMAL_DB_NAME): Prom
 /** The one record of the `prefs` store. */
 const PREFS_RECORD = 'prefs';
 
-export const defaultPrefs = (): MinimalBridgePrefs => ({ version: 1, video: {}, puppet_voices: {}, auto_approve: false, lend: false, remotes: [] });
+export const defaultPrefs = (): MinimalBridgePrefs => ({ version: 1, video: {}, auto_approve: false, lend: false, remotes: [] });
 
 /** The last change of each storage, so that two writers do not undo each other. */
 const prefsChains = new WeakMap<object, Promise<unknown>>();

@@ -1,20 +1,19 @@
 /**
  * Personas for the Minimal Bridge (docs/PERSONAS.md, docs/MINIMAL-BRIDGE-PLAN.md §4.3 W6). The bridge
  * only forwards, so this page does what `bridge/crates/vr-lobby-bridge/src/persona/` did: it keeps the
- * owner's approvals, refuses whatever they have not allowed, holds up to four personas on the stage and
+ * owner's approvals, refuses whatever they have not allowed, stands instances of personas on the stage and
  * relays what one player's persona borrows from the other.
  *
  * It speaks the legacy `persona.*` frames with `persona/controller.ts`, so the panel, the peer messages
  * and the approval windows stay as they are. What it cannot do by itself (run an agent, make a voice,
  * call a tool) is handed in as `PersonaStage` and `PersonaLender`.
  */
+import type { PutAway, StartFrame, StartWish, StateMessage, StopFrame } from '../persona/instances.ts';
 import { line, MAX_INSTRUCTIONS, MAX_NAME } from '../persona/types.ts';
 import type { BridgeMessage, Grant, LendCall, Lent, Offers, PageMessage, Persona, Person, Prompt, ToolGroup, ToolOffer } from '../world/bridgeV2.ts';
 import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from './contracts.ts';
 import { PREFS_KEY } from './videoAdapter.ts';
 
-/** So many personas stand in the room at once, each with an agent conversation of its own. */
-export const MAX_RUNNING = 4;
 /** The person key of the owner themself, in an approval. */
 export const SELF = 'self';
 export const BORROW_TIMEOUT_MS = 90_000;
@@ -111,13 +110,21 @@ export interface RunningRecipe {
   digest: string;
 }
 
-/** The hosted agent's conversations (W3). */
+/** The hosted agent's conversations (W3). Each instance of a persona has one. */
 export interface PersonaStage {
-  /** Opens a conversation for it and gives its `key`. With `front`, the player is taken to it. */
-  start(running: RunningRecipe, front: boolean): Promise<string>;
-  stop(personaId: string): void;
+  /**
+   * Stands up an instance and gives the `key` of its conversation. With `front`, the player is taken to it.
+   * Rejects when it cannot, or when there is no room for one more.
+   */
+  start(running: RunningRecipe, front: boolean, wish: StartWish): Promise<string>;
+  /** Puts it away. */
+  stop(convo: string): void;
   /** The friend's words, typed: never a voice command of this lobby. */
-  say(personaId: string, text: string, from: string): void;
+  say(convo: string, text: string, from: string): void;
+  /** What the one in the room is called. */
+  nameOf?(convo: string): string | undefined;
+  /** The instances that can be brought back; without it, the page hears nothing of instances. */
+  putAway?(): PutAway[];
 }
 
 /** What this player's computer makes and calls, for its own personas and the friend's (W2, W5). */
@@ -159,8 +166,11 @@ interface Approval extends StoredApproval {
   peer_name?: string;
 }
 
-type Waits = { kind: 'persona'; persona: Persona; digest: string; peer: Person } | { kind: 'call'; answer: (allow: boolean) => void };
+type Waits =
+  | { kind: 'persona'; persona: Persona; digest: string; peer: Person; wish: StartWish }
+  | { kind: 'call'; answer: (allow: boolean) => void };
 
+/** One instance on the stage. */
 interface Running extends RunningRecipe {
   convo?: string;
 }
@@ -244,10 +254,21 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
 
   // --- Telling the page.
 
-  const tellState = (): void =>
-    emit({
+  /** What the page was last told could be brought back. */
+  let toldPutAway = '';
+
+  const tellState = (): void => {
+    const putAway = opts.stage?.putAway?.();
+    toldPutAway = JSON.stringify(putAway ?? []);
+    const state: StateMessage = {
       type: 'persona.state',
-      running: running.map((r) => ({ id: r.persona.id, name: r.persona.name, rev: r.persona.rev, ...(r.convo !== undefined ? { convo: r.convo } : {}) })),
+      running: running.map((r) => ({
+        id: r.persona.id,
+        name: (r.convo === undefined ? undefined : opts.stage?.nameOf?.(r.convo)) ?? r.persona.name,
+        rev: r.persona.rev,
+        ...(r.convo !== undefined ? { convo: r.convo } : {}),
+      })),
+      ...(putAway ? { put_away: putAway } : {}),
       approvals: [...grants.values()].map(
         (g): Grant => ({
           persona_id: g.persona_id,
@@ -259,55 +280,57 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
           session: g.session,
         }),
       ),
-    });
+    };
+    emit(state);
+  };
   const tellPrompt = (): void => emit({ type: 'persona.prompt', prompt: prompts[0]?.prompt ?? null });
   const tellOffers = (): void => emit({ type: 'persona.offers', offers: offered() });
 
   // --- The stage.
 
-  const takeOff = (id: string): void => {
-    const at = running.findIndex((r) => r.persona.id === id);
+  /** One that is still coming up is put away as soon as it is up (`place`). */
+  const takeOff = (entry: Running): void => {
+    const at = running.indexOf(entry);
     if (at < 0) return;
     running.splice(at, 1);
-    opts.stage?.stop(id);
+    if (entry.convo !== undefined) opts.stage?.stop(entry.convo);
   };
 
   const stopUnallowed = (): void => {
-    for (const r of [...running]) if (!allowedHere(r.persona.id, r.digest)) takeOff(r.persona.id);
+    for (const r of [...running]) if (!allowedHere(r.persona.id, r.digest)) takeOff(r);
   };
 
-  const place = async (entry: Running, front: boolean, stage: PersonaStage): Promise<void> => {
+  const place = async (entry: Running, front: boolean, wish: StartWish, stage: PersonaStage): Promise<void> => {
     try {
-      const convo = await stage.start({ persona: entry.persona, digest: entry.digest }, front);
-      if (!running.includes(entry)) return;
-      entry.convo = convo;
+      const convo = await stage.start({ persona: entry.persona, digest: entry.digest }, front, wish);
+      if (!running.includes(entry)) stage.stop(convo);
+      // Brought back twice over: it stands once.
+      else if (running.some((r) => r.convo === convo)) running.splice(running.indexOf(entry), 1);
+      else entry.convo = convo;
     } catch (err) {
       if (!running.includes(entry)) return;
-      takeOff(entry.persona.id);
+      takeOff(entry);
       notice(`Not started: ${reason(err)}.`);
     }
     tellState();
   };
 
-  const start = async (persona: Persona, front: boolean): Promise<void> => {
+  const start = async (persona: Persona, front: boolean, wish: StartWish = {}): Promise<void> => {
     const why = checkPersona(persona);
     if (why !== null) return notice(`Not started: ${why}.`);
     const digest = await personaDigest(persona);
     if (!ours(persona.agent.owner)) return notice("Its agent is the other player's: their lobby starts it.");
-    if (running.some((r) => r.persona.id === persona.id && r.digest === digest)) return;
-    if (!allowedHere(persona.id, digest)) return ask(persona, false);
+    // Asked for no instance in particular, one of this version that stands already will do.
+    const there = wish.instance !== undefined ? running.some((r) => r.convo === wish.instance) : !wish.fresh && running.some((r) => r.persona.id === persona.id && r.digest === digest);
+    if (there) return;
+    if (!allowedHere(persona.id, digest)) return ask(persona, false, wish);
     const offer = offered().agents.find((a) => a.id === persona.agent.offer);
     const model = persona.agent.model;
     if (!offer || (model !== undefined && !offer.models.includes(model))) return notice('Not started: that agent or model is not offered.');
     if (!opts.stage) return notice('Not started: this bridge hosts no agent.');
-    // An earlier version of it makes way.
-    if (running.filter((r) => r.persona.id !== persona.id).length >= MAX_RUNNING) {
-      return notice(`Not started: ${MAX_RUNNING} personas stand in the room already. Stop one first.`);
-    }
-    takeOff(persona.id);
     const entry: Running = { persona, digest };
     running.push(entry);
-    void place(entry, front, opts.stage);
+    void place(entry, front, wish, opts.stage);
     tellState();
   };
 
@@ -364,7 +387,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     for (const { waits } of prompts.splice(0)) if (waits.kind === 'call') waits.answer(false);
   };
 
-  async function ask(persona: Persona, forFriend: boolean): Promise<void> {
+  async function ask(persona: Persona, forFriend: boolean, wish: StartWish = {}): Promise<void> {
     try {
       const why = checkPersona(persona);
       if (why !== null) throw new Error(why);
@@ -375,10 +398,10 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       if (!usesOurs(persona)) throw new Error('it uses nothing of yours');
       if (forFriend && !ours(persona.agent.owner) && !(await lending())) throw new Error('you do not lend to their personas');
       if (allows(persona.id, digest, peer.key)) {
-        if (ours(persona.agent.owner)) await start(persona, !forFriend);
+        if (ours(persona.agent.owner)) await start(persona, !forFriend, wish);
       } else if (!prompts.some(({ waits }) => waits.kind === 'persona' && waits.peer.key === peer.key && waits.digest === digest)) {
         // Asked once, however often the button is pressed.
-        pushPrompt(describe(persona, peer), { kind: 'persona', persona, digest, peer });
+        pushPrompt(describe(persona, peer), { kind: 'persona', persona, digest, peer, wish });
       }
     } catch (err) {
       notice(`Not asked: ${reason(err)}.`);
@@ -397,7 +420,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     if (waits.kind === 'call') waits.answer(allow);
     else if (allow) {
       await grant(waits.persona, waits.digest, waits.peer, session);
-      if (ours(waits.persona.agent.owner)) await start(waits.persona, waits.peer.key === SELF);
+      if (ours(waits.persona.agent.owner)) await start(waits.persona, waits.peer.key === SELF, waits.wish);
     }
     tellState();
     tellPrompt();
@@ -421,11 +444,13 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   const say = (id: string, raw: string): void => {
     const text = raw.trim().slice(0, MAX_SAY_TEXT);
     if (text === '') return;
-    const found = running.find((r) => r.persona.id === id);
-    if (!found || !friend || !allows(id, found.digest, friend.key)) {
+    // The other player names the persona: the instance that has stood longest hears them.
+    const key = friend?.key;
+    const found = key === undefined ? undefined : running.find((r) => r.persona.id === id && allows(id, r.digest, key));
+    if (!found || !friend) {
       return notice('What the other player said to the persona was not passed on: you have not allowed them.');
     }
-    opts.stage?.say(id, text, line(friend.name, 40));
+    if (found.convo !== undefined) opts.stage?.say(found.convo, text, line(friend.name, 40));
   };
 
   // --- What the friend's persona borrows from here.
@@ -543,11 +568,15 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
         tellState();
         return stored(() => opts.storage.delete('approvals', key));
       }
-      case 'persona.start':
-        return start(frame.persona, true);
-      case 'persona.stop':
-        takeOff(frame.persona_id);
+      case 'persona.start': {
+        const { fresh, instance } = frame as StartFrame;
+        return start(frame.persona, true, { ...(fresh ? { fresh } : {}), ...(instance !== undefined ? { instance } : {}) });
+      }
+      case 'persona.stop': {
+        const { persona_id: id, instance } = frame as StopFrame;
+        for (const r of running.filter((r) => r.persona.id === id && (instance === undefined || r.convo === instance))) takeOff(r);
         return tellState();
+      }
       case 'persona.say':
         return say(frame.persona_id, frame.text);
       case 'persona.lend':
@@ -586,7 +615,11 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       return true;
     },
 
-    refresh: tellOffers,
+    refresh() {
+      tellOffers();
+      // The conversations may have been read only now. Told only then: this is asked for often.
+      if (JSON.stringify(opts.stage?.putAway?.() ?? []) !== toldPutAway) tellState();
+    },
 
     of(convo) {
       const found = of(convo);
@@ -640,7 +673,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       if (disposed) return;
       dropPrompts();
       for (const [req, done] of borrows) done({ req, ok: false, error: 'the bridge is gone' });
-      for (const r of [...running]) takeOff(r.persona.id);
+      for (const r of [...running]) takeOff(r);
       endSession();
       emit({ type: 'persona.prompt', prompt: null });
       disposed = true;

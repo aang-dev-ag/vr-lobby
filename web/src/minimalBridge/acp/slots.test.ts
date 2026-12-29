@@ -4,7 +4,7 @@ import type { AgentSessions } from '../../world/agentChat.ts';
 import type { AgentReply } from '../../world/agentLink.ts';
 import type { MinimalStorage } from '../contracts.ts';
 import { FakeBridge, memoryStorage, type FakeAgent } from './fake.testhelper.ts';
-import { createAcpHost, MAX_OPEN, MAX_WAITING, type AcpHostOptions, type MinimalAcpHost } from './slots.ts';
+import { createAcpHost, MAX_INSTANCES, MAX_WAITING, type AcpHostOptions, type MinimalAcpHost } from './slots.ts';
 
 const hosts: MinimalAcpHost[] = [];
 afterEach(() => {
@@ -132,23 +132,23 @@ describe('a turn', () => {
 });
 
 describe('conversations', () => {
-  it('runs several at once, and keeps no more than four', async () => {
+  it('runs several at once, and keeps no more than the room takes', async () => {
     const p = await opened();
     const busy: FakeAgent[] = [await ask(p, 'job 0')];
-    for (let i = 1; i < MAX_OPEN; i++) {
+    for (let i = 1; i < MAX_INSTANCES; i++) {
       expect(p.host.openSession(null)).toBe(true);
       await ready(p);
       busy.push(await ask(p, `job ${i}`));
     }
-    expect(p.seen.sessions?.open).toHaveLength(MAX_OPEN);
-    expect(p.seen.sessions?.open.map((o) => o.state)).toEqual(Array(MAX_OPEN).fill('working'));
+    expect(p.seen.sessions?.open).toHaveLength(MAX_INSTANCES);
+    expect(p.seen.sessions?.open.map((o) => o.state)).toEqual(Array(MAX_INSTANCES).fill('working'));
     expect(p.host.openSession(null)).toBe(false);
-    expect(p.said.at(-1)).toContain('open and busy');
+    expect(p.said.at(-1)).toContain('stand in the room already');
     // One that finishes makes room, and is still listed.
     await answer(p, busy[0] as FakeAgent);
     expect(p.host.openSession(null)).toBe(true);
     await ready(p);
-    expect(p.seen.sessions?.open).toHaveLength(MAX_OPEN);
+    expect(p.seen.sessions?.open).toHaveLength(MAX_INSTANCES);
     expect(p.seen.sessions?.sessions.map((s) => s.title)).toContain('job 0');
   });
 
@@ -283,12 +283,189 @@ describe('a page that is loaded again', () => {
   it('switches to another agent', async () => {
     const p = await opened();
     await answer(p, await ask(p, 'with claude'));
+    const claude = p.seen.sessions?.front ?? '';
     expect(p.host.selectProvider('codex')).toBe(true);
     await ready(p);
     expect(p.host.providers.active).toBe('codex');
-    expect(p.bridge.agents).toHaveLength(1);
     expect(p.seen.sessions?.sessions).toEqual([]);
     expect(p.host.selectProvider('nobody')).toBe(false);
     await prompted(await ask(p, 'hello'));
+    // The other one stays in the room, and whom the player turns to says which agent is in use.
+    expect(p.bridge.agents).toHaveLength(2);
+    expect(p.seen.sessions?.open).toHaveLength(2);
+    expect(p.host.frontConvo(claude)).toBe(true);
+    expect(p.host.providers.active).toBe('claude');
+    expect(p.seen.sessions?.sessions.map((s) => s.title)).toEqual(['with claude']);
+    expect(p.host.selectProvider('codex')).toBe(true);
+    expect(p.bridge.agents).toHaveLength(2);
+    expect(p.seen.sessions?.front).not.toBe(claude);
+  });
+
+  it('takes up the conversations of every agent that stood in the room', async () => {
+    const bridge = new FakeBridge();
+    const storage = memoryStorage();
+    const first = await opened(bridge, storage);
+    await answer(first, await ask(first, 'with claude'));
+    first.host.selectProvider('codex');
+    await ready(first);
+    await prompted(await ask(first, 'with codex'));
+    first.host.dispose();
+    const second = page(bridge, storage);
+    await second.host.attach();
+    await wait(() => expect(second.seen.sessions?.open).toHaveLength(2));
+    expect(second.host.providers.active).toBe('codex');
+    expect(bridge.agents).toHaveLength(2);
+  });
+});
+
+const scout = (version = 'v1') => ({ id: 'scout', version, name: 'Scout', instructions: 'Be brief.', autoApprove: false });
+
+describe('the id of a conversation', () => {
+  const front = (p: Page): string => p.seen.sessions?.front ?? '';
+
+  it('is never given to another, also after the page was loaded again', async () => {
+    const bridge = new FakeBridge();
+    const storage = memoryStorage();
+    const first = await opened(bridge, storage);
+    await answer(first, await ask(first, 'keep me'));
+    first.host.openSession(null);
+    await ready(first);
+    expect(front(first)).toBe('c2');
+    first.host.dispose();
+    // Loaded again much later: the processes are gone.
+    bridge.exit('h1');
+    bridge.exit('h2');
+    const second = await opened(bridge, storage);
+    expect(front(second)).toBe('c1');
+    second.host.openSession(null);
+    await ready(second);
+    // What was filed under `c2` (a panel, lines, a place) is not the new one's.
+    expect(front(second)).toBe('c3');
+  });
+
+  it('stays its own when it is opened again', async () => {
+    const p = await opened();
+    await answer(p, await ask(p, 'keep me'));
+    const id = p.seen.sessions?.current ?? '';
+    p.host.archiveSession(id, true);
+    await ready(p);
+    p.host.archiveSession(id, false);
+    expect(p.host.openSession(id)).toBe(true);
+    await ready(p);
+    expect(front(p)).toBe('c1');
+  });
+});
+
+describe('names', () => {
+  const names = (p: Page): Array<string | undefined> | undefined => p.seen.sessions?.open.map((o) => o.name);
+
+  it('numbers the instances in the room, whatever their conversations are called', async () => {
+    const p = await opened();
+    const agent = await ask(p, 'fix the lamp');
+    agent.update({ sessionUpdate: 'session_info_update', title: 'Fixing the lamp' });
+    await wait(() => expect(p.seen.sessions?.open[0]?.title).toBe('Fixing the lamp'));
+    p.host.openSession(null);
+    await ready(p);
+    expect(names(p)).toEqual(['Fake', 'Fake 2']);
+    expect(p.host.agentOf('c2')?.name).toBe('Fake 2');
+  });
+});
+
+describe('a persona', () => {
+  const sessionsOpened = (agent: FakeAgent): unknown[] => agent.received.filter((m) => m.method === 'session/load' || m.method === 'session/new').map((m) => m.method);
+
+  it('comes back to its conversation, which is not among the agent\'s own', async () => {
+    const p = await opened();
+    const convo = await p.host.openPersona('claude', scout(), true);
+    await answer(p, await ask(p, 'remember this'));
+    const row = p.seen.sessions?.open.find((o) => o.key === convo);
+    expect(row).toMatchObject({ persona: true, name: 'Scout', home: `instance:${convo}` });
+    expect(p.seen.sessions?.sessions.map((s) => s.id)).not.toContain(row?.id);
+    p.host.closePersona(convo);
+    expect(await p.host.openPersona('claude', scout(), true)).toBe(convo);
+    expect(sessionsOpened(p.bridge.agent)).toEqual(['session/load']);
+    expect(p.seen.sessions?.open.find((o) => o.key === convo)?.id).toBe(row?.id);
+    // It was introduced before.
+    expect((await ask(p, 'and now')).prompt?.text).toBe('and now');
+  });
+
+  it('starts another once it was changed', async () => {
+    const p = await opened();
+    const before = await p.host.openPersona('claude', scout(), true);
+    await answer(p, await ask(p, 'old ways'));
+    p.host.closePersona(before);
+    const after = await p.host.openPersona('claude', scout('v2'), true);
+    expect(after).not.toBe(before);
+    expect(sessionsOpened(p.bridge.agent)).toEqual(['session/new']);
+  });
+
+  it('is not the conversation a loaded page starts with, and goes on with its running turn when it stands again', async () => {
+    const bridge = new FakeBridge();
+    const storage = memoryStorage();
+    const first = await opened(bridge, storage);
+    const convo = await first.host.openPersona('claude', scout(), true);
+    const agent = await ask(first, 'long work');
+    first.host.dispose();
+    const second = await opened(bridge, storage);
+    expect(second.seen.sessions?.front).not.toBe(convo);
+    expect(second.seen.sessions?.sessions).toEqual([]);
+    const running = bridge.agents.length;
+    expect(await second.host.openPersona('claude', scout(), false)).toBe(convo);
+    expect(bridge.agents).toHaveLength(running);
+    agent.chunk('Finished.');
+    agent.finish();
+    await wait(() => expect(second.said).toContain('Finished.'));
+  });
+
+  it('has as many instances as are asked for, each with a name and a conversation of its own', async () => {
+    const p = await opened();
+    const first = await p.host.openPersona('claude', scout(), true);
+    await answer(p, await ask(p, 'the north door'));
+    const second = await p.host.openPersona('claude', scout(), true, { fresh: true });
+    await answer(p, await ask(p, 'the south door'), 'Also done.');
+    const third = await p.host.openPersona('claude', scout('v2'), true, { fresh: true });
+    expect(p.seen.sessions?.open.filter((o) => o.persona).map((o) => o.name)).toEqual(['Scout', 'Scout 2', 'Scout 3']);
+    p.host.closePersona(first);
+    p.host.closePersona(second);
+    p.host.closePersona(third);
+    // The third was never asked anything: nothing to bring back.
+    expect(p.host.putAway()).toEqual([]);
+    expect(await p.host.openPersona('claude', scout(), true, { instance: first })).toBe(first);
+    expect(await p.host.openPersona('claude', scout(), true, { instance: first })).toBe(first);
+    await expect(p.host.openPersona('claude', scout('v2'), true, { instance: second })).rejects.toThrow('cannot be brought back');
+    expect(await p.host.openPersona('claude', scout(), true)).toBe(second);
+    expect(p.seen.sessions?.open.filter((o) => o.persona).map((o) => o.name)).toEqual(['Scout', 'Scout 2']);
+  });
+
+  it('offers what is put away with what it was made of', async () => {
+    const p = await opened();
+    const recipe = { id: 'scout', rev: 3, name: 'Scout', instructions: 'Be brief.', agent: { owner: 'me', offer: 'claude' }, room_tools: [], mcp: [] };
+    const convo = await p.host.openPersona('claude', { ...scout(), recipe }, true);
+    await answer(p, await ask(p, 'the north door'));
+    expect(p.host.putAway()).toEqual([]);
+    p.host.closePersona(convo);
+    expect(p.host.putAway()).toEqual([{ instance: convo, persona: recipe, name: 'Scout', title: 'the north door' }]);
+  });
+
+  it('is parked like any idle one, and is not put away to make room', async () => {
+    const p = await opened(undefined, undefined, { idleParkMs: 20 });
+    const convo = await p.host.openPersona('claude', scout(), false);
+    await wait(() => expect(p.bridge.agents).toHaveLength(1));
+    // The room has the agent's own conversation and this one already.
+    for (let i = 2; i < MAX_INSTANCES; i++) await p.host.openPersona('claude', scout(), false, { fresh: true });
+    await expect(p.host.openPersona('claude', scout(), false, { fresh: true })).rejects.toThrow('no room');
+    expect(p.seen.sessions?.open.map((o) => o.key)).toContain(convo);
+  });
+
+  it('keeps its name, whatever title its agent gives the conversation', async () => {
+    const p = await opened();
+    const convo = await p.host.openPersona('claude', scout(), true);
+    const name = (): string | undefined => p.seen.sessions?.open.find((o) => o.key === convo)?.name;
+    await wait(() => expect(name()).toBe('Scout'));
+    const agent = await ask(p, 'the lamp is broken');
+    agent.update({ sessionUpdate: 'session_info_update', title: 'Fixing the lamp' });
+    await wait(() => expect(p.seen.sessions?.open.find((o) => o.key === convo)?.title).toBe('Fixing the lamp'));
+    expect(name()).toBe('Scout');
+    expect(p.host.agentOf(convo)?.name).toBe('Scout');
   });
 });

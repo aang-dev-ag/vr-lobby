@@ -65,5 +65,5 @@ export function fakeTransport(options: { request?: (frame: Frame) => Record<stri
 }
 
 export function prefs(part: Partial<MinimalBridgePrefs> = {}): MinimalBridgePrefs {
-  return { version: 1, video: {}, puppet_voices: {}, auto_approve: false, lend: false, remotes: [], ...part };
+  return { version: 1, video: {}, auto_approve: false, lend: false, remotes: [], ...part };
 }

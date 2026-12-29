@@ -1,7 +1,9 @@
 /**
  * The conversation between the player and their agents, which the legacy bridge kept in memory: here
  * it is in IndexedDB (the `chat` store), so it is still there after a reload. There is one for each
- * provider of the hosted agent (`bucket`), each of at most `MAX_CHAT_MESSAGES` lines.
+ * provider of the hosted agent (`bucket`), for what is of no conversation, and one for each conversation
+ * of its own (`keep`), each of at most `MAX_CHAT_MESSAGES` lines. All of them together hold at most
+ * `MAX_STORED_LINES`: the oldest go first.
  */
 import { MAX_CHAT_MESSAGES, readChatMessage, type ChatMessage } from '../../world/agentChat.ts';
 import type { MinimalStorage } from '../contracts.ts';
@@ -12,7 +14,7 @@ export type NewChatLine = Omit<ChatMessage, 'id' | 'at_ms'>;
 type Kept = ChatMessage & { bucket?: string };
 
 export interface ChatStore {
-  /** Of the bucket in front, oldest first. */
+  /** Of the bucket in front and of the kept conversations, oldest first. */
   history(): readonly ChatMessage[];
   /** Gives the id of the line. Without `convo` it is of the conversation in front. */
   add(line: NewChatLine): number;
@@ -22,6 +24,10 @@ export interface ChatStore {
   switchBucket(bucket: string): void;
   /** The hosted agent's conversation in front; `''` when there is none. */
   setFront(key: string): void;
+  /** The conversations that are open: their lines are their own, not a provider's. */
+  keep(convos: readonly string[]): void;
+  /** Whether there is a line of this conversation. */
+  has(convo: string): boolean;
   /** Settles when all that was changed is written. */
   flush(): Promise<void>;
 }
@@ -37,13 +43,17 @@ export interface ChatStoreOptions {
   onError?: (error: unknown) => void;
 }
 
+export const MAX_STORED_LINES = 5 * MAX_CHAT_MESSAGES;
 const keyOf = (id: number): string => String(id).padStart(12, '0');
+/** The bucket of a conversation that has its own. No provider's id has a colon. */
+const own = (convo: string): string => `instance:${convo}`;
 
 export async function openChatStore(options: ChatStoreOptions): Promise<ChatStore> {
   const { storage, now = Date.now } = options;
   const buckets = new Map<string, ChatMessage[]>();
   let bucket = '';
   let front = '';
+  let kept: readonly string[] = [];
   let serial = 0;
   let writing: Promise<void> = Promise.resolve();
 
@@ -65,7 +75,10 @@ export async function openChatStore(options: ChatStoreOptions): Promise<ChatStor
     }
   };
 
-  for (const stored of (await storage.list('chat')) as Kept[]) {
+  const everything = (await storage.list('chat')) as Kept[];
+  // In the order of their ids, which is the order of their keys.
+  for (const gone of everything.splice(0, Math.max(0, everything.length - MAX_STORED_LINES))) write(() => storage.delete('chat', keyOf(gone.id)));
+  for (const stored of everything) {
     const message = readChatMessage(stored);
     if (!message) continue;
     serial = Math.max(serial, message.id);
@@ -76,14 +89,19 @@ export async function openChatStore(options: ChatStoreOptions): Promise<ChatStor
     trim(lines);
   }
 
+  const history = (): ChatMessage[] => [bucket, ...kept.map(own)].flatMap(linesOf).sort((a, b) => a.id - b.id);
+  const shown = (name: string): boolean => name === bucket || kept.some((convo) => own(convo) === name);
+
   return {
-    history: () => [...linesOf(bucket)],
+    history,
     add(line) {
       const convo = line.convo ?? (front || undefined);
       const message: ChatMessage = { ...line, ...(convo !== undefined ? { convo } : {}), id: ++serial, at_ms: now() };
-      const lines = linesOf(bucket);
+      // A line that was one of the conversation's before it was opened again stays where it is.
+      const name = convo !== undefined && (kept.includes(convo) || buckets.has(own(convo))) ? own(convo) : bucket;
+      const lines = linesOf(name);
       lines.push(message);
-      put(bucket, message);
+      put(name, message);
       trim(lines);
       options.onMessage?.(message);
       return message.id;
@@ -95,17 +113,23 @@ export async function openChatStore(options: ChatStoreOptions): Promise<ChatStor
         const message = change(lines[at]);
         lines[at] = message;
         put(name, message);
-        if (name === bucket) options.onMessage?.(message);
+        if (shown(name)) options.onMessage?.(message);
         return;
       }
     },
     switchBucket(name) {
       bucket = name;
-      options.onHistory?.([...linesOf(bucket)]);
+      options.onHistory?.(history());
     },
     setFront(key) {
       front = key;
     },
+    keep(convos) {
+      if (convos.join() === kept.join()) return;
+      kept = [...convos];
+      options.onHistory?.(history());
+    },
+    has: (convo) => [...buckets.values()].some((lines) => lines.some((m) => m.convo === convo)),
     flush: () => writing,
   };
 }

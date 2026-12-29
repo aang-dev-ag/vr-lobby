@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BridgeMessage, LendCall, PageMessage, Persona } from '../world/bridgeV2.ts';
+import type { StartFrame, StartWish, StopFrame } from '../persona/instances.ts';
 import type { MinimalBridgePrefs, MinimalStorage } from './contracts.ts';
-import { checkPersona, createPersonaHost, hasRoomTool, MAX_RUNNING, personaDigest, type PersonaHostOptions } from './personas.ts';
+import { checkPersona, createPersonaHost, hasRoomTool, personaDigest, type PersonaHostOptions } from './personas.ts';
 
 const ME = 'me-key';
 const ANN = { key: 'ann-key-123', name: 'Ann' };
@@ -31,7 +32,7 @@ const offers = () => ({
 
 function memory(lend: boolean) {
   const data = new Map<string, unknown>();
-  data.set('prefs/prefs', { version: 1, video: {}, puppet_voices: {}, auto_approve: false, lend, remotes: [] } satisfies MinimalBridgePrefs);
+  data.set('prefs/prefs', { version: 1, video: {}, auto_approve: false, lend, remotes: [] } satisfies MinimalBridgePrefs);
   const storage: MinimalStorage = {
     get: async (store, key) => data.get(`${store}/${key}`) as never,
     put: async (store, key, value) => void data.set(`${store}/${key}`, value),
@@ -47,7 +48,18 @@ type Of<T extends BridgeMessage['type']> = Extract<BridgeMessage, { type: T }>;
 function setup({ lend = true, mem = memory(lend), over = {} as Partial<PersonaHostOptions> } = {}) {
   const frames: BridgeMessage[] = [];
   const bridge = vi.fn();
-  const stage = { start: vi.fn(async (r: { persona: Persona }) => `convo-${r.persona.id}`), stop: vi.fn(), say: vi.fn() };
+  const opened = new Map<string, number>();
+  const stage = {
+    // The first instance of a persona is `convo-<id>`, the next `convo-<id>-2`.
+    start: vi.fn(async (r: { persona: Persona }, _front: boolean, wish: StartWish) => {
+      if (wish.instance !== undefined) return wish.instance;
+      const nth = (opened.get(r.persona.id) ?? 0) + 1;
+      opened.set(r.persona.id, nth);
+      return `convo-${r.persona.id}${nth > 1 ? `-${nth}` : ''}`;
+    }),
+    stop: vi.fn(),
+    say: vi.fn(),
+  };
   const lender = {
     speak: vi.fn(async () => ({ audio_b64: 'AAAA', mime: 'audio/wav' })),
     tool: vi.fn(async () => 'done'),
@@ -129,11 +141,11 @@ describe('the frames of the page', () => {
     expect(t.stage.start).not.toHaveBeenCalled();
     expect(t.last('persona.prompt')!.prompt).toMatchObject({ kind: 'persona', detail: 'Ask us riddles.' });
     await t.allow();
-    expect(t.stage.start).toHaveBeenCalledWith(expect.objectContaining({ persona: persona() }), true);
+    expect(t.stage.start).toHaveBeenCalledWith(expect.objectContaining({ persona: persona() }), true, {});
     expect(t.last('persona.state')!.running).toEqual([{ id: 'abcd1234', name: 'Quizmaster', rev: 1, convo: 'convo-abcd1234' }]);
     expect(t.last('persona.prompt')!.prompt).toBeNull();
     await t.send({ type: 'persona.stop', persona_id: 'abcd1234' });
-    expect(t.stage.stop).toHaveBeenCalledWith('abcd1234');
+    expect(t.stage.stop).toHaveBeenCalledWith('convo-abcd1234');
     expect(t.last('persona.state')!.running).toEqual([]);
   });
 
@@ -174,15 +186,38 @@ describe('the frames of the page', () => {
     expect(t.last('persona.state')).toMatchObject({ running: [], approvals: [] });
   });
 
-  it('holds no more than four at once', async () => {
+  it('stands as many instances as are asked for, and stops them one by one', async () => {
     const t = setup();
     await t.send({ type: 'persona.people', self: ME });
-    for (let i = 0; i <= MAX_RUNNING; i++) {
-      await t.send({ type: 'persona.start', persona: persona({ id: `p${i}` }) });
-      await t.allow();
-    }
-    expect(t.last('persona.state')!.running.map((r) => r.id)).toEqual(['p0', 'p1', 'p2', 'p3']);
-    expect(t.last('persona.notice')!.text).toContain('Stop one first');
+    const start: StartFrame = { type: 'persona.start', persona: persona() };
+    await t.send(start);
+    await t.allow();
+    // Asked again for none in particular: it stands.
+    await t.send(start);
+    expect(t.stage.start).toHaveBeenCalledTimes(1);
+    const also = (wish: StartWish): StartFrame => ({ ...start, ...wish });
+    await t.send(also({ fresh: true }));
+    expect(t.stage.start).toHaveBeenLastCalledWith(expect.anything(), true, { fresh: true });
+    await t.send(also({ instance: 'c9' }));
+    await t.send(also({ instance: 'c9' }));
+    const standing = (): Array<string | undefined> => t.last('persona.state')!.running.map((r) => r.convo);
+    expect(standing()).toEqual(['convo-abcd1234', 'convo-abcd1234-2', 'c9']);
+    const stop: StopFrame = { type: 'persona.stop', persona_id: 'abcd1234', instance: 'convo-abcd1234-2' };
+    await t.send(stop);
+    expect(t.stage.stop).toHaveBeenLastCalledWith('convo-abcd1234-2');
+    expect(standing()).toEqual(['convo-abcd1234', 'c9']);
+    await t.send({ type: 'persona.stop', persona_id: 'abcd1234' });
+    expect(standing()).toEqual([]);
+  });
+
+  it('says why one more cannot stand', async () => {
+    const t = setup();
+    t.stage.start.mockRejectedValueOnce(new Error('there is no room for one more'));
+    await t.send({ type: 'persona.people', self: ME });
+    await t.send({ type: 'persona.start', persona: persona() });
+    await t.allow();
+    expect(t.last('persona.notice')!.text).toContain('no room');
+    expect(t.last('persona.state')!.running).toEqual([]);
   });
 
   it('passes the friend’s words on only when they are allowed', async () => {
@@ -196,7 +231,7 @@ describe('the frames of the page', () => {
     await t.send({ type: 'persona.ask', persona: persona(), for_friend: true });
     await t.allow();
     await t.send({ type: 'persona.say', persona_id: 'abcd1234', text: ' hi ' });
-    expect(t.stage.say).toHaveBeenCalledWith('abcd1234', 'hi', 'Ann');
+    expect(t.stage.say).toHaveBeenCalledWith('convo-abcd1234', 'hi', 'Ann');
   });
 });
 
@@ -281,7 +316,7 @@ describe('what a running persona borrows', () => {
     const pending = expect(t.host.speak('convo-abcd1234', 'Hi')).rejects.toThrow('gone');
     t.host.dispose();
     await pending;
-    expect(t.stage.stop).toHaveBeenCalledWith('abcd1234');
+    expect(t.stage.stop).toHaveBeenCalledWith('convo-abcd1234');
     expect(t.bridge).toHaveBeenLastCalledWith(false);
     expect(t.host.sendPersona({ type: 'persona.stop', persona_id: 'abcd1234' })).toBe(false);
   });

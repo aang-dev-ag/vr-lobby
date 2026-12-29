@@ -125,3 +125,11 @@ describe('a question', () => {
     expect(decision.ask.view.detail).toEqual(['The agent gave no details of what it would do.']);
   });
 });
+
+describe('the tools that are not asked about', () => {
+  it('are all tools there are, the panel ones among them', () => {
+    const known = new Set([...ROOM_TOOLS, ...UI_TOOLS].map((t) => t.name));
+    expect(UNASKED_ROOM_TOOLS.filter((name) => !known.has(name))).toEqual([]);
+    expect(UI_TOOLS.map((t) => t.name).filter((name) => !UNASKED_ROOM_TOOLS.includes(name))).toEqual([]);
+  });
+});

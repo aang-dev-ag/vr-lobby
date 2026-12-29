@@ -56,6 +56,14 @@ describe('JSON-RPC', () => {
     room.dispose();
   });
 
+  it('says who asks for the puppets, so that the page knows which body is theirs', async () => {
+    const room = await setup();
+    room.replies.puppet_list = { puppets: [], yours: 'p1' };
+    expect(jsonOf(await room.call('puppet_list'))).toEqual({ puppets: [], yours: 'p1' });
+    expect(room.ops).toEqual([{ op: 'puppet_list', args: { by: 'a1' } }]);
+    room.dispose();
+  });
+
   it('runs page ops with the arguments the tool says', async () => {
     const room = await setup();
     room.replies.spawn = { entity: { id: 'box-1' } };

@@ -25,7 +25,7 @@ describe('the tool schemas', () => {
   it('name every tool once', () => {
     const names = ROOM_TOOLS.map((t) => t.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(names).toHaveLength(39);
+    expect(names).toHaveLength(38);
   });
 
   it('are checked', () => {

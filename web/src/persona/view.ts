@@ -4,9 +4,11 @@
  */
 import { Badge, Button, Card, Divider, Item, Label, Row, Text, Title, Toggle, Window, Field, type UiContent, type UiElement } from '../ui/elements.ts';
 import type { Grant, Offers, Persona, Prompt, RunningPersona } from '../world/bridgeV2.ts';
+import { CHARACTER_PRESETS, readInstructions } from './character.ts';
+import type { PutAway, StartWish } from './instances.ts';
 
 export type Screen = { at: 'list' } | { at: 'edit'; id: string } | { at: 'approvals' };
-export type FieldId = 'name' | 'instructions' | 'say';
+export type FieldId = 'name' | 'character' | 'instructions' | 'say';
 
 export interface PanelModel {
   screen: Screen;
@@ -18,8 +20,10 @@ export interface PanelModel {
   mine: Offers | null;
   theirs: Offers | null;
   personas: readonly Persona[];
-  /** The personas the own bridge runs, each with a body in the room. */
+  /** The personas the own bridge runs, each with a body in the room; several where it knows of instances. */
   running: readonly RunningPersona[];
+  /** The instances that can be brought back; null where the bridge runs each persona once. */
+  putAway: readonly PutAway[] | null;
   approvals: readonly Grant[];
   friendRunning: readonly RunningPersona[];
   /** What the other player's bridge lets this player use. */
@@ -35,12 +39,15 @@ export interface PanelActions {
   open(screen: Screen): void;
   create(): void;
   edit(persona: Persona): void;
+  /** Gives a persona a ready-made trait, or takes it away. */
+  trait(id: string, preset: string, on: boolean): void;
   remove(id: string): void;
   field(id: FieldId, value: string, selection?: readonly [number, number]): void;
   clearField(id: FieldId): void;
   doneField(): void;
-  start(persona: Persona): void;
-  stop(id: string): void;
+  start(persona: Persona, wish?: StartWish): void;
+  /** Puts away one instance by the key of its conversation, or all of the persona's. */
+  stop(id: string, instance?: string): void;
   /** Lets the other player talk to it, or use what of ours it uses. */
   allowFriend(persona: Persona): void;
   /** Asks the other player for what of theirs it uses. */
@@ -83,8 +90,9 @@ function summary(m: PanelModel, p: Persona): string {
 
 function status(m: PanelModel, p: Persona): UiElement[] {
   const out: UiElement[] = [];
-  const here = m.running.find((r) => r.id === p.id);
-  if (here) out.push(Badge(here.rev === p.rev ? 'Running here' : 'An earlier version runs here', 'good'));
+  const here = m.running.filter((r) => r.id === p.id);
+  const earlier = here.every((r) => r.rev !== p.rev) ? 'An earlier version runs here' : 'Running here';
+  if (here.length > 0) out.push(Badge(here.length > 1 ? `${here.length} in the room` : earlier, 'good'));
   if (m.friendRunning.some((r) => r.id === p.id)) out.push(Badge(`Running at ${m.friend?.name ?? 'your friend'}'s`, 'good'));
   return out;
 }
@@ -120,6 +128,39 @@ function voiceChoices(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   return out;
 }
 
+const STANDS = 'It stands in the room. Face it, or its window, to talk to it.';
+
+/** Where the bridge runs a persona once. */
+function single(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
+  const here = m.running.find((r) => r.id === p.id);
+  return [
+    ...(here?.rev !== p.rev ? [Button('Start it', () => a.start(p), 'primary')] : []),
+    ...(here ? [Button('Stop it', () => a.stop(p.id)), Text(STANDS, 'muted')] : []),
+  ];
+}
+
+/** Where it has instances: those in the room, those put away, and one more. */
+function instances(m: PanelModel, a: PanelActions, p: Persona, putAway: readonly PutAway[]): UiElement[] {
+  const here = m.running.filter((r) => r.id === p.id);
+  const away = putAway.filter((x) => x.persona.id === p.id);
+  const out: UiElement[] = [];
+  if (here.length === 0) out.push(Button('Start it', () => a.start(p), 'primary'));
+  // With none here and none put away, starting it is already a new one.
+  if (here.length > 0 || away.length > 0) out.push(Button('Start a new one', () => a.start(p, { fresh: true })));
+  for (const r of here) {
+    const version = r.rev === p.rev ? '' : ' (an earlier version)';
+    out.push(Button(`Put ${r.name} away${version}`, () => a.stop(p.id, r.convo)));
+  }
+  if (here.length > 0) out.push(Text(STANDS, 'muted'));
+  if (away.length > 0) {
+    out.push(Card('Put away', away.map((x) => {
+      const version = x.persona.rev === p.rev ? '' : 'an earlier version · ';
+      return Item(`Bring back ${x.name}`, `${version}${x.title}`, () => a.start(x.persona, { instance: x.instance }));
+    })));
+  }
+  return out;
+}
+
 /** Starting it, asking for it and talking to it. */
 function running(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   const out: UiElement[] = [];
@@ -128,9 +169,7 @@ function running(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   const borrowsTheirs = m.friend !== null && mineRuns && (p.voice?.owner === m.friend.key || p.mcp.some((x) => x.owner === m.friend!.key));
   const lendsMine = theirsRuns && (p.voice?.owner === m.me || p.mcp.some((x) => x.owner === m.me));
   if (mineRuns) {
-    const here = m.running.find((r) => r.id === p.id);
-    if (here?.rev !== p.rev) out.push(Button('Start it', () => a.start(p), 'primary'));
-    if (here) out.push(Button('Stop it', () => a.stop(p.id)), Text('It stands in the room. Face it, or its window, to talk to it.', 'muted'));
+    out.push(...(m.putAway === null ? single(m, a, p) : instances(m, a, p, m.putAway)));
     if (m.friend) out.push(Button(`Let ${m.friend.name} talk to it`, () => a.allowFriend(p)));
     if (borrowsTheirs) out.push(Button(`Ask ${m.friend!.name} for what is theirs`, () => a.askFriend(p)));
   } else if (theirsRuns) {
@@ -151,7 +190,16 @@ function running(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
 function edit(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   const agents = offered(m, 'agents');
   const agent = agents.find((o) => o.owner === p.agent.owner && o.offer.id === p.agent.offer);
-  const out: UiElement[] = [...status(m, p), field(m, a, 'name', 'Name', p.name), field(m, a, 'instructions', 'Instructions', p.instructions)];
+  const said = readInstructions(p.instructions);
+  const out: UiElement[] = [
+    ...status(m, p),
+    field(m, a, 'name', 'Name', p.name),
+    Card('Character', [
+      ...CHARACTER_PRESETS.map((c) => Toggle(c.label, said.presets.includes(c.id), (on) => a.trait(p.id, c.id, on))),
+      field(m, a, 'character', 'In your own words', said.own),
+    ]),
+    field(m, a, 'instructions', 'Instructions', said.task),
+  ];
 
   out.push(Card('Agent and machine', [
     ...agents.map((o) => chosen(o === agent, o.offer.name, o.whose, () => a.edit({ ...p, agent: { owner: o.owner, offer: o.offer.id } }))),

@@ -1,5 +1,7 @@
-/** One open conversation, and how it looks to the page. */
+/** One open conversation, an instance in the room (docs/AGENT-LAYERS.md), and how it looks to the page. */
 import type { HostedAgent } from '../../agentUi/types.ts';
+import { instanceName } from '../../persona/instances.ts';
+import type { Persona } from '../../world/bridgeV2.ts';
 import type { AgentRef, OpenConvo, SessionState } from '../../world/agentChat.ts';
 import type { AgentReply } from '../../world/agentLink.ts';
 import type { ExecChannel } from './client.ts';
@@ -9,17 +11,25 @@ import type { AcpSession } from './session.ts';
 /** The id of the hosted agent among the room's agents (`HOSTED_AGENT_ID` of world/agentChat.ts). */
 export const HOSTED_ID = 'acp';
 
-/** A conversation of a persona: it runs while the persona stands in the room, and is not kept. */
+/** A conversation of a persona: it runs while the persona stands in the room, and is kept for the next time. */
 export interface PersonaTalk {
+  id: string;
+  /** The digest of the persona as it is: a changed one starts a new conversation. */
+  version: string;
   name: string;
   instructions: string;
   model?: string | undefined;
   autoApprove: boolean;
+  /** The persona itself, kept with the instance so that it comes back as it was spawned. */
+  recipe?: Persona | undefined;
 }
 
 export interface Slot {
+  /** Without one, it is an instance of the plain persona of its agent. */
   persona?: PersonaTalk;
   key: string;
+  /** Which of its persona's instances in the room it is. */
+  nth: number;
   source: string;
   /** The agent's process, or null between processes and while it is parked. */
   session: AcpSession | null;
@@ -55,6 +65,7 @@ export function newSlot(key: string, source: string, acpId: string | null): Slot
   const now = Date.now();
   return {
     key,
+    nth: 1,
     source,
     session: null,
     channel: null,
@@ -80,7 +91,9 @@ export function newSlot(key: string, source: string, acpId: string | null): Slot
 }
 
 /** Not yet anything to come back to. */
-export const isUntouched = (s: Slot): boolean => !s.persona && s.fresh && !s.prompted && s.waiting.length === 0;
+export const isUntouched = (s: Slot): boolean => s.fresh && !s.prompted && s.waiting.length === 0;
+/** A blank conversation of an agent goes again when the player turns elsewhere; a persona was stood up. */
+export const isBlank = (s: Slot): boolean => !s.persona && isUntouched(s);
 
 export function viewOf(slot: Slot): HostedAgent {
   const name = slot.session?.view().name ?? slot.source;
@@ -111,16 +124,25 @@ export function stateOf(slot: Slot): SessionState {
   return status === 'idle' ? 'ready' : 'error';
 }
 
+/** The persona it is an instance of. */
+export const personaOf = (s: Pick<Slot, 'persona' | 'source'>): string => s.persona?.id ?? `plain:${s.source}`;
+
+/** What it is called: by its persona, never by what its agent makes of the conversation. */
+export const nameOf = (s: Slot): string => instanceName(s.persona?.name ?? viewOf(s).name, s.nth);
+
 export function openConvo(slot: Slot, title: string): OpenConvo {
   return {
     key: slot.key,
     id: slot.acpId,
+    name: nameOf(slot),
     title,
     state: stateOf(slot),
     // Handing a conversation to a desktop app is gone for good.
     canDesktop: false,
+    home: `instance:${slot.key}`,
+    ...(slot.persona ? { persona: true } : {}),
     ...(slot.paused ? { paused: true as const } : {}),
   };
 }
 
-export const agentRef = (slot: Slot): AgentRef => ({ id: HOSTED_ID, name: slot.persona?.name ?? viewOf(slot).name });
+export const agentRef = (slot: Slot): AgentRef => ({ id: HOSTED_ID, name: nameOf(slot) });

@@ -175,12 +175,12 @@ export interface MinimalBridgePrefs {
   video: Record<string, VideoStreamPrefs>;
   stt?: SpeechToTextPrefs;
   tts?: TextToSpeechPrefs;
-  /** Voice by puppet. */
-  puppet_voices: Record<string, string>;
   /** The executable or endpoint of the hosted agent. */
   agent?: string;
   model?: string;
   effort?: string;
+  /** The number of the last conversation: none is given twice. */
+  conversations?: number;
   auto_approve: boolean;
   /** Whether personas of the friend may be offered what this bridge has. */
   lend: boolean;

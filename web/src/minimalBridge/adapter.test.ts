@@ -398,7 +398,6 @@ describe('the agents and voices of a second bridge', () => {
   const chosen: MinimalBridgePrefs = {
     version: 1,
     video: {},
-    puppet_voices: {},
     auto_approve: false,
     lend: false,
     agent: 'mac-bridge/pi',

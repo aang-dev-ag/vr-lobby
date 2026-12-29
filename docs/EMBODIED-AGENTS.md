@@ -389,7 +389,8 @@ behind the player is still noticed. It rises in about 0.15 s and falls in about 
 its own head; nothing is sent. A voice without a body is not changed, nor is the players' own voice chat. The angles
 and the floor are not yet tuned on a headset.
 
-A puppet can have a voice of its own (`puppet_voice`), if the player's voice program has more than one. The bridge
+Under Minimal Bridge there is no `puppet_voice`: a voice is a persona's or the player's ([AGENT-LAYERS.md](AGENT-LAYERS.md)).
+With the legacy bridge, a puppet can have a voice of its own (`puppet_voice`), if the player's voice program has more than one. The bridge
 keeps which puppet has which voice, since it makes the sound; the page knows nothing of it, and asks nothing new of
 an older page. When an agent speaks, the bridge asks the page which puppet is its body (`puppet_list`) and speaks in
 that puppet's voice. So the voice belongs to the puppet, not the agent: an agent that gets another body speaks in

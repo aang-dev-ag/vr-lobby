@@ -4,7 +4,6 @@
  */
 import { ListenStream, type ListenSocket } from '../../audio/listenStream.ts';
 import type { ListenEvent } from '../../world/bridgeV2.ts';
-import type { AgentRef } from '../../world/agentChat.ts';
 import type { Manifest } from '../wire.ts';
 import type { MinimalBridgePrefs, MinimalTransport, SpeechCallbacks, SpeechHost, SpeechToTextPrefs } from '../contracts.ts';
 import { createSpeechDsp, type SpeechDsp } from './dsp.ts';
@@ -16,8 +15,6 @@ export interface SpeechHostOptions extends SpeechCallbacks {
   transport: MinimalTransport;
   /** Read anew each time, so that a change applies to the next thing said or heard. */
   prefs: () => MinimalBridgePrefs;
-  /** The puppet that is the body of an agent, which may have a voice of its own. */
-  puppetOf?: (agent: AgentRef, convo?: string) => Promise<string | null>;
   dsp?: SpeechDsp;
   timing?: Partial<SttTiming>;
 }
@@ -116,7 +113,6 @@ export function createSpeechHost(options: SpeechHostOptions): SpeechHost {
     dsp,
     prefs: options.prefs,
     play: options.play,
-    ...(options.puppetOf ? { puppetOf: options.puppetOf } : {}),
   });
   const recordings = new Set<ListenStream>();
   const canListen = (): boolean => options.transport.state === 'connected' && sttAvailable(options.transport.manifest, options.prefs().stt);

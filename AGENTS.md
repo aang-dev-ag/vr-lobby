@@ -148,6 +148,8 @@ is not the player it is from, add `Player: <name>`. Trailers go in the last para
   that play games): design, status and research [docs/EMBODIED-AGENTS.md](docs/EMBODIED-AGENTS.md), wire format
   [protocol/world.md §8](protocol/world.md#puppets)
 - Personas (custom agents the players set up together in VR, with the owner's approval): [docs/PERSONAS.md](docs/PERSONAS.md)
+- Agents, personas, instances and puppets: the agreed layers they are being brought to, and in which order:
+  [docs/AGENT-LAYERS.md](docs/AGENT-LAYERS.md)
 - Hosted agent and its panel (the bridge runs an agent over ACP; the agent writes its own VR panel as JSON): design and
   status [docs/ACP-AGENT-UI.md](docs/ACP-AGENT-UI.md), contract [protocol/agent-ui.md](protocol/agent-ui.md)
 

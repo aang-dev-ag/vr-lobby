@@ -181,6 +181,8 @@ const CONVO_KEY = /^c\d{1,9}$/;
 /** A conversation that has an agent of its own at work or waiting: the player can talk to it without a wait. */
 export interface OpenConvo {
   key: string;
+  /** What the one in the room is called, where that is not the conversation's title. */
+  name?: string;
   /** The agent's id of it, once it has one. */
   id: string | null;
   title: string;
@@ -189,6 +191,8 @@ export interface OpenConvo {
   canDesktop: boolean;
   /** A persona's: it is not among the agent's own conversations. */
   persona?: boolean;
+  /** What it is known by after a reload, where its key is its own for good; else it goes by `id`. */
+  home?: string;
   /** The player stopped this conversation; queued prompts and wakes wait until it is resumed. */
   paused?: true;
 }
@@ -223,7 +227,7 @@ export function withPersonas(all: AgentSessions): AgentSessions {
   const front = personas.find((o) => o.key === all.front);
   return {
     ...all,
-    sessions: [...personas.map((o) => ({ id: PERSONA_CHOICE + o.key, title: `Persona: ${o.title}`, changedMs: 0 })), ...all.sessions],
+    sessions: [...personas.map((o) => ({ id: PERSONA_CHOICE + o.key, title: `Persona: ${o.name ?? o.title}`, changedMs: 0 })), ...all.sessions],
     ...(front ? { current: PERSONA_CHOICE + front.key, canArchive: false } : {}),
   };
 }

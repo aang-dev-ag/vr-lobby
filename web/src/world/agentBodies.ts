@@ -62,7 +62,8 @@ export function talkables(agents: readonly AgentInfo[], sessions: AgentSessions 
     }
     for (const o of sessions.open) {
       const state = o.state === 'working' || o.state === 'starting' ? 'working' : o.state === 'asking' ? 'asking' : 'idle';
-      list.push({ key: o.key, name: o.title || agent.name, state, convo: o.key, ...(o.id !== null ? { home: `convo:${o.id}` } : {}) });
+      const home = o.home ?? (o.id !== null ? `convo:${o.id}` : undefined);
+      list.push({ key: o.key, name: o.name ?? (o.title || agent.name), state, convo: o.key, ...(home !== undefined ? { home } : {}) });
     }
   }
   return list;

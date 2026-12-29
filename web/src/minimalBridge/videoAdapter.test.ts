@@ -57,7 +57,7 @@ function setup(video: Record<string, VideoStreamPrefs> = {}) {
       return true;
     },
   };
-  const storage = { get: async () => ({ version: 1, video, puppet_voices: {}, auto_approve: false, lend: false, remotes: [] }) } as unknown as MinimalStorage;
+  const storage = { get: async () => ({ version: 1, video, auto_approve: false, lend: false, remotes: [] }) } as unknown as MinimalStorage;
   const host = createMinimalVideoHost({
     transport,
     storage,

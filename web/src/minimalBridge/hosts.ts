@@ -84,12 +84,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     return (await speak({ ...args, ...(agent ? { by: agent.id } : {}) })) as { seconds: number; from: 'body' | 'nowhere'; waiting: number };
   };
 
-  const puppetOf = async (agent: AgentRef, convo?: string): Promise<string | null> => {
-    const list = (await ops.run('puppet_list', { by: agent.id, ...(convo !== undefined ? { convo } : {}) })) as { yours?: unknown };
-    return typeof list.yours === 'string' ? list.yours : null;
-  };
-
-  const speech = createSpeechHost({ transport: federated, prefs, play, puppetOf, dsp });
+  const speech = createSpeechHost({ transport: federated, prefs, play, dsp });
 
   /** In the persona's own voice where it has one, else in the usual one. */
   const aloud = (text: string, agent: AgentRef, convo?: string): void => {
@@ -196,6 +191,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         options.onHostedChange();
       },
       onSessions: (sessions) => {
+        // Each one in the room has its own lines, whichever agent is in use (docs/AGENT-LAYERS.md).
+        if (sessions) chat.keep(sessions.open.map((o) => o.key));
         const next = sessions?.front ?? null;
         if (next !== front) {
           front = next;
@@ -215,6 +212,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       } else agentUi.endTurn(convo);
     },
     onPast: (convo, lines) => {
+      // What the lobby heard itself is here already.
+      if (chat.has(convo)) return;
       for (const line of lines) chat.add({ from: line.from, text: line.text, convo, past: true, ...(line.from === 'agent' ? { agent: hostedRef(convo) } : {}) });
     },
   });

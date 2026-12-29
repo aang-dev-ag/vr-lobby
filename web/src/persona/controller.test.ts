@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { fieldTarget, type FieldElement } from '../audio/dictation.ts';
 import type { UiContent, UiElement } from '../ui/elements.ts';
 import type { PageMessage, Prompt } from '../world/bridgeV2.ts';
+import type { StateMessage } from './instances.ts';
+import { CHARACTER_OPENING } from './character.ts';
 import { ARM_MS, createPersonas } from './controller.ts';
 import type { FieldInput, FieldOpenOptions } from './field.ts';
 
@@ -33,6 +35,9 @@ const press = (window: string, label: string): void => {
   button?.press?.();
 };
 const fieldOf = (label: string) => fields((shown.get('personas')!.content as UiContent).children).find((f) => f.label === label)!;
+const toggles = (elements: readonly UiElement[]): Array<Extract<UiElement, { type: 'Toggle' }>> =>
+  elements.flatMap((e) => (e.type === 'Toggle' ? [e] : 'children' in e ? toggles(e.children as UiElement[]) : []));
+const toggle = (label: string) => toggles((shown.get('personas')!.content as UiContent).children).find((t) => t.label === label)!;
 
 function fakeField(): { input: FieldInput; element: () => (FieldElement & { isConnected: boolean }) | null } {
   let active: (FieldElement & { isConnected: boolean }) | null = null;
@@ -189,6 +194,30 @@ describe('the persona windows', () => {
     expect(t.personas.store.list()[0]!.name).toBe('Mira');
   });
 
+  it('writes the character before the instructions, and loses nothing typed when a choice is pressed meanwhile', async () => {
+    const t = await page();
+    t.personas.open();
+    press('personas', 'New persona');
+    const instructions = (): string => t.personas.store.list()[0]!.instructions;
+
+    fieldOf('Instructions').press!();
+    fieldTarget(t.field.element()!, 'instructions').insert('Keep the score.');
+    // Pressed with the field still open.
+    toggle('Snarky').set!(true);
+    expect(instructions()).toBe(`${CHARACTER_OPENING}You are snarky: dry and teasing, never cruel.\n\nKeep the score.`);
+    expect(toggle('Snarky').on).toBe(true);
+    expect(fieldOf('Instructions').value).toBe('Keep the score.');
+
+    fieldOf('In your own words').press!();
+    fieldTarget(t.field.element()!, 'character').insert('You love puns.');
+    toggle('Auto-approve').set!(true);
+    expect(instructions()).toBe(`${CHARACTER_OPENING}You are snarky: dry and teasing, never cruel. You love puns.\n\nKeep the score.`);
+    expect(fieldOf('In your own words').value).toBe('You love puns.');
+
+    toggle('Snarky').set!(false);
+    expect(instructions()).toBe(`${CHARACTER_OPENING}You love puns.\n\nKeep the score.`);
+  });
+
   it('takes a yes only from its own button, and only once it has been on screen a moment', async () => {
     const t = await page();
     const answers = (): PageMessage[] => t.sent.filter((f) => f.type === 'persona.answer');
@@ -226,5 +255,36 @@ describe('several personas at once', () => {
     t.personas.actions.open({ at: 'edit', id: second!.id });
     press('personas', 'Stop it');
     expect(t.sent.filter((f) => f.type === 'persona.stop')).toEqual([{ type: 'persona.stop', persona_id: second!.id }]);
+  });
+
+  it('starts more of one, puts each away and brings one back, where the bridge knows instances', async () => {
+    const t = await page();
+    t.personas.open();
+    press('personas', 'New persona');
+    const [made] = t.personas.store.list();
+    const { id, name, rev } = made!;
+    const before = { ...made!, rev: rev - 1 };
+    const state: StateMessage = {
+      type: 'persona.state',
+      running: [
+        { id, name, rev, convo: 'c1' },
+        { id, name: `${name} 2`, rev, convo: 'c2' },
+      ],
+      put_away: [{ instance: 'c7', persona: before, name: `${name} 3`, title: 'the north door' }],
+      approvals: [],
+    };
+    t.personas.frame(state);
+    t.personas.actions.open({ at: 'edit', id });
+    press('personas', 'Start a new one');
+    press('personas', `Put ${name} 2 away`);
+    const content = shown.get('personas')!.content as UiContent;
+    const kept = content.children.flatMap((e) => (e.type === 'Card' ? e.children : [])).find((e) => e.type === 'Item' && e.title === `Bring back ${name} 3`);
+    (kept as Extract<UiElement, { type: 'Item' }>).press!();
+    expect(t.sent.filter((f) => f.type === 'persona.start' || f.type === 'persona.stop')).toEqual([
+      { type: 'persona.start', persona: made, fresh: true },
+      { type: 'persona.stop', persona_id: id, instance: 'c2' },
+      // As it was made, not as the persona is now.
+      { type: 'persona.start', persona: before, instance: 'c7' },
+    ]);
   });
 });

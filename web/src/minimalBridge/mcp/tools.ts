@@ -65,23 +65,11 @@ export interface RoomPage {
   run(op: string, args: Record<string, unknown>): Promise<unknown>;
 }
 
-/** Voices of their own for puppets, where the speech in use has several. */
-export interface PuppetVoices {
-  /** What there is to choose from, to add to the tool's description; null where there is no choice. */
-  choice(): string | null;
-  /** Why it cannot be used, or null. */
-  refuses(voice: string): string | null;
-  usual(): string | undefined;
-  get(puppet: string): string | undefined;
-  set(puppet: string, voice: string | null): void;
-}
-
 export interface RoomToolsOptions {
   page: RoomPage;
   hub: LobbyHub;
   behaviors: BehaviorStore;
   pictures: PictureStore;
-  voices?: PuppetVoices;
   /** A file of the bridge's computer, where its `file_read` is on. */
   readFile?: (session: McpSession, path: string) => Promise<Uint8Array>;
   /** Says it in a voice, where there is one. */
@@ -121,7 +109,7 @@ function within<T>(run: Promise<T>, ms: number, signal: AbortSignal): Promise<T>
 }
 
 export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
-  const { hub, pictures, behaviors, voices } = options;
+  const { hub, pictures, behaviors } = options;
   const byName = new Map(ROOM_TOOLS.map((tool) => [tool.name, tool]));
 
   const op = (call: Call, name: string, args: Record<string, unknown>, ms = OP_TIMEOUT_MS): Promise<unknown> => {
@@ -131,15 +119,10 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
 
   const offered = (session: McpSession): McpToolDefinition[] => {
     const hosted = hub.isHosted(session);
-    const choice = voices?.choice() ?? null;
-    return ROOM_TOOLS.filter((t) => (choice !== null || t.name !== 'puppet_voice') && !(hosted && t.name === 'lobby_set_name')).map(
-      ({ run: _run, ...tool }) => {
-        const own = hosted ? HOSTED_DESCRIPTIONS[tool.name] : undefined;
-        if (own) return { ...tool, description: own };
-        if (tool.name === 'puppet_voice') return { ...tool, description: tool.description + choice };
-        return tool;
-      },
-    );
+    return ROOM_TOOLS.filter((t) => !(hosted && t.name === 'lobby_set_name')).map(({ run: _run, ...tool }) => {
+      const own = hosted ? HOSTED_DESCRIPTIONS[tool.name] : undefined;
+      return own ? { ...tool, description: own } : tool;
+    });
   };
 
   const runPage = async (call: Call, run: PageRun): Promise<McpToolResult> => {
@@ -302,40 +285,6 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     return { content: [{ type: 'text', text: JSON.stringify(summary) }, { type: 'image', data, mimeType: found.summary.mime }] };
   };
 
-  const puppets = async (call: Call): Promise<Record<string, unknown>> => {
-    const list = await op(call, 'puppet_list', call.caller.convo !== undefined ? { convo: call.caller.convo } : {});
-    return isObject(list) ? list : {};
-  };
-  const puppetsIn = (list: Record<string, unknown>): Record<string, unknown>[] =>
-    Array.isArray(list.puppets) ? list.puppets.filter(isObject) : [];
-
-  const puppetList = async (call: Call): Promise<McpToolResult> => {
-    const list = await puppets(call);
-    if (!voices || voices.choice() === null) return json(list);
-    const all = puppetsIn(list).map((puppet) => {
-      const voice = voices.get(String(puppet.id));
-      return voice !== undefined ? { ...puppet, voice } : puppet;
-    });
-    return json({ ...list, puppets: all });
-  };
-
-  const puppetVoice = async (call: Call): Promise<McpToolResult> => {
-    if (!voices) throw new WorldError('unavailable', 'the lobby has no voice');
-    const voice = str(call.args.voice);
-    const why = voice === undefined ? null : voices.refuses(voice);
-    if (why !== null) throw invalid(why);
-    const list = await puppets(call);
-    const puppet = str(call.args.id) ?? str(list.yours);
-    if (puppet === undefined) {
-      throw new WorldError('unavailable', 'you have no body in the room, and named no puppet: give the id of one (puppet_list)');
-    }
-    if (!puppetsIn(list).some((p) => p.id === puppet)) {
-      throw new WorldError('not_found', `your player has no puppet "${puppet}": see puppet_list`);
-    }
-    voices.set(puppet, voice ?? null);
-    return json({ puppet, voice: voice ?? voices.usual() ?? null });
-  };
-
   /** `rules_load`, where a behavior's name stands for its script and first variables. */
   const loadRules = async (call: Call): Promise<McpToolResult> => {
     const { behavior, ...args } = call.args;
@@ -354,8 +303,6 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     world_upload_asset: upload,
     lobby_screenshot: screenshot,
     lobby_get_picture: getPicture,
-    puppet_list: puppetList,
-    puppet_voice: puppetVoice,
     rules_load: loadRules,
     behavior_list: async (call) => {
       const name = str(call.args.name);
