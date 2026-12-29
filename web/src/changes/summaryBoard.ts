@@ -1,16 +1,15 @@
 /**
- * The "New VR features summary" board, standing beside the What's new board and rendered through
- * the reusable `MarkdownBoard` component. Loaded lazily from `deferredBoard.ts`.
+ * The "New VR features summary" board, standing beside the What's new board: a `StandingBoard` with a
+ * Markdown document on it. Loaded lazily from `deferredBoard.ts`.
  */
-import { MarkdownBoard } from '../ui/markdownBoard.ts';
+import { Markdown } from '../ui/elements.ts';
+import { StandingBoard } from '../ui/standingBoard.ts';
 import type { Measure } from '../ui/text.ts';
-import { SUMMARY_BOARD_POSITION, SUMMARY_BOARD_WIDTH_M, SUMMARY_BOARD_YAW_RAD } from './summaryBounds.ts';
+import { SUMMARY_BOARD_POSITION, SUMMARY_BOARD_YAW_RAD } from './boardBounds.ts';
 
 export const SUMMARY_TITLE = 'New VR features summary';
 
-export const SUMMARY_MARKDOWN = `# New VR features summary
-
-### 🖥️ Full Multi-Screen VR Workspace + Voice Typing
+export const SUMMARY_MARKDOWN = `### 🖥️ Full Multi-Screen VR Workspace + Voice Typing
 - **Up to 16 movable screens:** Open multiple screens at once, drag them by the **bottom bar**, push/pull depth with the stick, resize from the corner, and tilt them with **▲ / ▼** (and toggle **Private / Shared** per screen).
 - **Moonlight & mouse from your wrist:** Open the **Screens** page of your wrist menu to switch streams and toggle mouse control (trigger/pinch clicks, grip right-clicks, stick scrolls).
 - **Voice keyboard:** Aim at any shared screen and hold push-to-talk to dictate straight into your PC, with live captions and a mic meter floating neatly below your view.
@@ -43,14 +42,14 @@ export const SUMMARY_MARKDOWN = `# New VR features summary
 
 *(Quick heads-up: update your lobby bridge before jumping in so all the new agent windows, vision snapshots, and streaming voices light up!)*`;
 
-export function createSummaryBoard(measure?: Measure): MarkdownBoard {
-  return new MarkdownBoard({
+export function createSummaryBoard(measure?: Measure): StandingBoard {
+  const board = new StandingBoard({
     name: 'summary-board',
     title: SUMMARY_TITLE,
-    markdown: SUMMARY_MARKDOWN,
     position: SUMMARY_BOARD_POSITION,
     yaw: SUMMARY_BOARD_YAW_RAD,
-    widthM: SUMMARY_BOARD_WIDTH_M,
     ...(measure ? { measure } : {}),
   });
+  board.show([Markdown(SUMMARY_MARKDOWN)]);
+  return board;
 }

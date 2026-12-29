@@ -10,6 +10,8 @@ export const MONO_FONT_FAMILY = 'ui-monospace, Menlo, "Cascadia Mono", Consolas,
 
 export const WINDOW_PX = 1024;
 export const WINDOW_M = 0.75;
+/** A board that stands on the floor (standingBoard.ts). */
+export const BOARD_M = { width: 0.96, height: 1.08 } as const;
 
 export const PALETTE = {
   ink: '#eaf3fc',

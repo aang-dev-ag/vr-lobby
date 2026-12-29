@@ -10,7 +10,6 @@ const NOT_ELEMENTS = ['scene/backdrops.ts', 'scene/sceneCapture.ts', 'screen/vir
 /** From before the library. This list only gets shorter: take a file off it when it has moved. */
 const TO_BE_MOVED = [
   'agentUi/agentPanel.ts',
-  'changes/board.ts',
   'world/chatWindow.ts',
   'xr/wristMenu.ts',
 ];

@@ -52,3 +52,7 @@ deltas are enforced, wall-clock FPS is NOT comparable to real GPUs):
 - Do not write flatscreen DOM while `inVR` is true.
 - Reuse scratch buffers/matrices in per-frame XR loops and avoid steady-state shader compiles.
 - Dispose every texture and geometry created dynamically (`0` leaks across steady-state frames).
+
+`bundle.indexGzipBytes` counts only `index-*.js`, not the chunks it imports statically (about 180 KiB more, mostly
+`three`). Removing a lazy module's import can move such a chunk into `index` with no more downloaded: compare the
+static imports before and after. Seen 2026-12-29, when `worldView` moved in (+2 KiB) and the total fell.

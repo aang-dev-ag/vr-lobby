@@ -2971,7 +2971,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiPanel.update(worldMs);
     aiPullHandle.update();
     pinned.update(worldMs);
-    changes.board?.update(!lobbyScene.inVR || lobbyScene.xrFramesRendered > 5, worldMs);
+    changes.update(!lobbyScene.inVR || lobbyScene.xrFramesRendered > 5, worldMs);
     agentWindows.update();
     friendChats.update();
     actorView.update(actors.shown(), listener.pos, worldMs);

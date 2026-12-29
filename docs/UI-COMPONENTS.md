@@ -25,9 +25,12 @@ same ones in OpenUI Lang (`window_show`; [windowLibrary.ts](../web/src/ui/openui
 
 A short thing in view that follows the head is a `HudPanel` ([hud.ts](../web/src/ui/hud.ts)): it draws the box, follows,
 fades, and keeps clear of the others. Captions, the talk strip and short messages ([notices.ts](../web/src/ui/notices.ts))
-are each one; a new one gets its place in `HUD_SLOTS`, never one of its own. A long document that stands on the floor for both
-players to scroll and move is a `MarkdownBoard` ([markdownBoard.ts](../web/src/ui/markdownBoard.ts)), used by the game's
-own code only.
+are each one; a new one gets its place in `HUD_SLOTS`, never one of its own.
+
+Something long that stands on the floor for both players to walk up to, scroll and move is a `StandingBoard`
+([standingBoard.ts](../web/src/ui/standingBoard.ts)): give `show` the elements and any buttons of its own; it adds the
+page number and Up, Down and Top. All boards are one size (`BOARD_M`). The What's new board and the features summary are
+each one. For the lobby's own code.
 
 ```ts
 ui.Window('Build', [ui.Status('running', 'cargo test'), ui.Markdown(summary), ui.Button('Stop', stop)]);
@@ -106,7 +109,6 @@ For what draws its own content. All colours and fonts come from [theme.ts](../we
 |---|---|
 | Conversation window | `Transcript` in a window with `chips`, `tag`, `edge`; `stickToEnd`, `fixedHeight`, `resizable: 'reflow'`, `sharing`, `onSelect`; `beside` and `goAlong`. A row is `TRANSCRIPT_ROW_PX` (scroll in rows: `scrollFromEnd / TRANSCRIPT_ROW_PX`; the message at the top: `topMark`). The friend's: no `onClose`, `movable: false`, `resizable: false`, `shareable: false`, `edge: 'other'`, `setPose` |
 | Agent panel | A window with `subtitle`, `bar` (auto-approve), `chips` (selectors), `footer` (Keep and Undo, errors), `dialog` (permission question, pickers) |
-| Board | A window with no `onClose`, `movable: false`, `resizable: false`, `shareable: false`, `fixedHeight`, `dragScroll`, `tag` (the page), `footer` (buttons); `standAt` |
 | Wrist menu | `FlatPanel` for the pulled copies, `paint.ts` for every widget |
 ### Objects: things in the room
 
@@ -116,8 +118,8 @@ agents `world_build` ([sceneLibrary.ts](../web/src/world/prototypes/sceneLibrary
 
 ### Not components yet
 
-The conversation windows, the agent panel, the wrist menu and the
-What's new board draw themselves. They are not a pattern to copy. When you change one substantially, move it onto
+The conversation windows, the agent panel and the wrist menu draw
+themselves. They are not a pattern to copy. When you change one substantially, move it onto
 the library if that is within your task, and otherwise say that it was not moved.
 [reuse.test.ts](../web/src/ui/reuse.test.ts) holds the list, which only gets shorter.
 

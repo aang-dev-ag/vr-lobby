@@ -1,11 +1,11 @@
 /** The arranger and what stands in this room for it to move. Fetched after the page has started (room.ts). */
 import * as THREE from 'three';
-import { BOARD_BOUNDS, type ChangeBoard } from '../changes/board.ts';
-import { SUMMARY_BOARD_BOUNDS, SUMMARY_PLACEMENT_KEY } from '../changes/summaryBounds.ts';
+import type { ChangeBoard } from '../changes/board.ts';
+import { BOARD_BOUNDS, SUMMARY_BOARD_BOUNDS, SUMMARY_PLACEMENT_KEY } from '../changes/boardBounds.ts';
 import { DESK_BOUNDS, DESK_PIVOT, type GameDesk } from '../games/gameDesk.ts';
 import type { ControlMessage, PlacementItem } from '../protocol/packets.ts';
 import type { LobbyScene } from '../scene/lobbyScene.ts';
-import type { MarkdownBoard } from '../ui/markdownBoard.ts';
+import type { StandingBoard } from '../ui/standingBoard.ts';
 import { Arranger } from './arranger.ts';
 import { furniture, isArrangeable, worldMovable, type Movable, type WorldMovableDeps } from './movables.ts';
 import type { PlacementBook } from './placements.ts';
@@ -20,7 +20,7 @@ export interface RoomPlacementOptions {
   /** Null until it has arrived (changes/deferredBoard.ts). */
   board: () => ChangeBoard | null;
   /** Null until it has arrived (changes/deferredBoard.ts). */
-  summaryBoard?: () => MarkdownBoard | null;
+  summaryBoard?: () => StandingBoard | null;
   localPeerId: () => number;
   world: () => Pick<WorldMovableDeps, 'store' | 'runtime' | 'view'>;
   onGrab: (id: string) => void;

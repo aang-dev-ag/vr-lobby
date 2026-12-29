@@ -4,14 +4,14 @@
  */
 import type * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
-import type { MarkdownBoard } from '../ui/markdownBoard.ts';
+import type { StandingBoard } from '../ui/standingBoard.ts';
 import type { ChangeBoard, BoardOptions } from './board.ts';
 
 export class DeferredChangeBoard {
   /** Null until it has arrived. */
   board: ChangeBoard | null = null;
   /** Null until it has arrived. */
-  summaryBoard: MarkdownBoard | null = null;
+  summaryBoard: StandingBoard | null = null;
   private disposed = false;
 
   constructor(updated: boolean, scene: THREE.Scene, options: BoardOptions, arrived?: () => void) {
@@ -31,6 +31,13 @@ export class DeferredChangeBoard {
         arrived?.();
       })
       .catch((err: unknown) => console.warn('[vr-lobby] Could not load the summary board:', err));
+  }
+
+  /** Once a frame. `ready`: the player is where they will hear and see an announcement. */
+  update(ready: boolean, nowMs: number): void {
+    this.board?.announce(ready, nowMs);
+    this.board?.update();
+    this.summaryBoard?.update();
   }
 
   panels(): ScenePanel[] {

@@ -1,66 +1,76 @@
-import { Raycaster, Vector3 } from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { BOARD_POSITION, ChangeBoard, SEEN_KEY } from './board.ts';
+import { Vector3 } from 'three';
+import { roughMeasure } from '../ui/fonts.ts';
+import { BOARD_M } from '../ui/theme.ts';
+import { ChangeBoard, SEEN_KEY } from './board.ts';
+import { BOARD_POSITION } from './boardBounds.ts';
 import type { Change } from './log.ts';
 
-// Enough of a canvas for the board: nothing is drawn here.
+/** What was last drawn. */
+const drawn: string[] = [];
+
+// Enough of a canvas for the board: only its words are kept.
 beforeAll(() => {
-  const ctx = new Proxy({ measureText: (s: string) => ({ width: s.length * 16 }) } as Record<string, unknown>, {
-    get: (target, name) => target[name as string] ?? (() => undefined),
-    set: () => true,
-  });
+  const ctx = new Proxy(
+    { clearRect: () => (drawn.length = 0), fillText: (s: string) => drawn.push(s) } as Record<string, unknown>,
+    { get: (target, name) => target[name as string] ?? (() => undefined), set: () => true },
+  );
   vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) });
 });
 
-const changes: Change[] = [2, 1].map((n) => ({ id: `c${n}`, at: '2026-12-29T00:00:00Z', who: 'Sam', title: `Change ${n}`, tryIt: '' }));
+const changes: Change[] = [2, 1].map((n) => ({ id: `c${n}`, at: '2026-12-29T00:00:00Z', who: 'Sam', title: `Change ${n}`, tryIt: `look at ${n}` }));
 
 function store(seen?: string) {
   const items = new Map(seen ? [[SEEN_KEY, seen]] : []);
   return { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v) };
 }
 
-/** A ray from a step in front of the board at a place on it, in its pixels of 1024. */
-function ray(board: ChangeBoard, x: number, y: number) {
-  const sheet = board.group.children.at(-1)!;
-  sheet.updateWorldMatrix(true, false);
-  const at = sheet.localToWorld(new Vector3((x / 1024 - 0.5) * 0.9, (0.5 - y / 1024) * 0.9, 0));
-  const from = sheet.localToWorld(new Vector3((x / 1024 - 0.5) * 0.9, (0.5 - y / 1024) * 0.9, 1));
-  return [from, at.sub(from).normalize()] as const;
+const make = (storage = store(), list = changes) => new ChangeBoard(false, { changes: list, storage, measure: roughMeasure });
+
+/** Presses the fourth button of the footer, from a step in front of the board. */
+function markRead(board: ChangeBoard): void {
+  const x = (875 / 1024 - 0.5) * BOARD_M.width;
+  const y = BOARD_POSITION[1] + (0.5 - 1070 / 1152) * BOARD_M.height;
+  board.group.updateWorldMatrix(true, false);
+  const at = board.group.localToWorld(new Vector3(x, y, 0));
+  const from = board.group.localToWorld(new Vector3(x, y, 1));
+  board.aim(from, at.sub(from).normalize());
+  board.press();
+  board.release();
 }
 
-describe('the board of changes', () => {
-  it('stands in the room from the start, and meets a ray that points at it', () => {
-    const board = new ChangeBoard(false, { changes, storage: store() });
-    expect(board.group.visible).toBe(true);
-    expect(board.group.position.toArray()).toEqual([BOARD_POSITION[0], 0, BOARD_POSITION[2]]);
-    expect(board.intersect(...ray(board, 512, 512))).toBeCloseTo(1, 5);
-    expect(board.intersect(...ray(board, 1200, 512))).toBeNull();
-  });
+const words = (board: ChangeBoard): string => {
+  board.update();
+  return drawn.join('\n');
+};
 
-  it('is solid from behind, and takes no pointing there', () => {
-    const board = new ChangeBoard(false, { changes, storage: store() });
-    board.group.updateMatrixWorld(true);
-    const [from, towards] = ray(board, 512, 512);
-    const behind = from.clone().addScaledVector(towards, 2);
-    const back = towards.clone().negate();
-    expect(new Raycaster(behind, back).intersectObject(board.group)).not.toHaveLength(0);
-    expect(board.intersect(behind, back)).toBeNull();
+describe('the board of changes', () => {
+  it('lists the changes with what to try and who they are from', () => {
+    const text = words(make());
+    expect(text).toContain('What’s new');
+    expect(text).toContain('Change 2');
+    expect(text).toContain('Try: look at 1');
+    expect(text).toContain('Sam · ');
+    expect(text).not.toContain('New · ');
   });
 
   it('remembers where the news starts on a first visit', () => {
     const storage = store();
-    new ChangeBoard(false, { changes, storage });
+    make(storage);
     expect(storage.getItem(SEEN_KEY)).toBe('c2');
   });
 
   it('keeps changes marked as new until the player says they read them', () => {
     const storage = store('c1');
-    const board = new ChangeBoard(true, { changes, storage });
+    const board = make(storage);
+    expect(words(board).match(/New · /g)).toHaveLength(1);
     expect(storage.getItem(SEEN_KEY)).toBe('c1');
-    board.aim(...ray(board, 850, 940));
-    expect(board.press()).toBe(true);
+    markRead(board);
     expect(storage.getItem(SEEN_KEY)).toBe('c2');
-    board.aim(...ray(board, 850, 940));
-    expect(board.press()).toBe(false);
+    expect(words(board)).not.toContain('New · ');
+  });
+
+  it('says so when a build carries no changes', () => {
+    expect(words(make(store(), []))).toContain('This build does not say what changed.');
   });
 });

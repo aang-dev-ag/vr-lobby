@@ -415,7 +415,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     if (size === this.standSize) return;
     this.standSize = size;
     this.stand?.dispose();
-    this.stand = makeStand(this.widthM, this.heightM, this.group.position.y);
+    this.stand = makeStand(this.widthM, this.heightM, this.group.position.y, SPACE.panelRadius * this.mpp);
     this.group.add(this.stand.group);
   }
 

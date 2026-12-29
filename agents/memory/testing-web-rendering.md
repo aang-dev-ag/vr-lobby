@@ -46,3 +46,5 @@
 - A second page in the same context also pairs with the stand-in bridge (stored pairing) and then gets the ops, so
   windows "vanish" from the first page's view. Give the guest `page.routeWebSocket(…, (ws) => ws.close())`. Playwright's
   `route.fulfill` adds a CORS header by itself; to test a refusal, send one for another origin. Seen 2026-12-29.
+- With `fake-webxr.js` the local-floor point `[0, 1.6, 0]` is put on the player's seat (seat 0: `[-0.62, 1.5, 1.95]`, turned -0.14 rad), so
+  convert room positions before posing `__xr.head` or a controller at something in the room. Seen 2026-12-29.
