@@ -10,7 +10,7 @@ import type { DiagTab, DiagView } from '../../diag/diagnostics.ts';
 import type { ComfortSettings } from '../comfort.ts';
 
 /** The pages with a tab, in the order of the tabs. */
-export const TAB_PAGES = ['play', 'screens', 'room', 'agent', 'settings'] as const;
+export const TAB_PAGES = ['play', 'screens', 'room', 'agent', 'bridge', 'settings'] as const;
 /** `status` (connection and performance) has no tab: it is opened from the line at the top. */
 export type MenuPage = (typeof TAB_PAGES)[number] | 'status';
 
@@ -23,11 +23,13 @@ export const VIEW_TITLES: Readonly<Record<MenuView, string>> = {
   screens: 'Screens',
   room: 'Room',
   agent: 'Agent',
+  bridge: 'Bridge',
   settings: 'Settings',
   status: 'Connection & performance',
 };
 
 export type SettingsTab = 'moving' | 'comfort' | 'sound';
+export type BridgeTab = 'status' | 'configure';
 export type SettingsTarget = `setting:${string}:${string}` | 'comfort_recenter' | 'comfort_reset';
 export type TryExample = 'table' | 'bowling' | 'window' | 'clear';
 export type AgentConfigKind = 'provider' | 'model' | 'effort';
@@ -37,6 +39,11 @@ export type MenuNavTarget =
   | `tab:${MenuPage}`
   | `settings_tab:${SettingsTab}`
   | `diag_tab:${DiagTab}`
+  | `bridge_tab:${BridgeTab}`
+  | `bridge_pick:${string}`
+  | 'bridge_back'
+  | 'bridge_page:prev'
+  | 'bridge_page:next'
   | `agent_pick:${AgentConfigKind}`
   | 'agent_back'
   | 'pick_page:prev'
@@ -56,7 +63,6 @@ export type MenuTarget =
   // Play
   | 'game_table'
   | 'load_games'
-  | 'update_helper'
   | `saved_game:${number}`
   | `try:${TryExample}`
   // Screens
@@ -76,6 +82,11 @@ export type MenuTarget =
   | `provider:${string}`
   | `model:${string}`
   | `effort:${string}`
+  // Bridge
+  | 'update_helper'
+  | 'bridge_reload'
+  /** `<key>=<value>`, as the bridge offered them. */
+  | `bridge_set:${string}`
   // Status
   | 'diag_report'
   | 'diag_audio'
@@ -113,6 +124,20 @@ export interface AgentState {
   count: number;
 }
 
+/** A setting of the lobby bridge, and the options it may be changed to. */
+export interface BridgeChoice {
+  key: string;
+  label: string;
+  value: string;
+  options: ReadonlyArray<{ value: string; name: string }>;
+}
+
+/** What the menu has of the player's lobby bridge: its configuration, or (`note`) why there is none. */
+export interface BridgeMenu {
+  note: string;
+  config: { facts: ReadonlyArray<{ label: string; value: string }>; settings: readonly BridgeChoice[]; problem: string } | null;
+}
+
 /** What the menu shows; the app keeps it up to date. */
 export interface MenuState {
   /** `paused`: a game on this PC has taken the microphone over. */
@@ -124,6 +149,7 @@ export interface MenuState {
   gamesStatus: string;
   helperLabel: string;
   helperStatus: string;
+  bridge: BridgeMenu;
   talkLabel: string;
   talkStatus: string;
   /** The talk control is held: the player is being listened to. */

@@ -6,7 +6,9 @@ import { paintPanel } from '../ui/paint.ts';
 import { PALETTE } from '../ui/theme.ts';
 import { DEFAULT_COMFORT } from './comfort.ts';
 import type { HandPose, Handedness } from './hands.ts';
-import { INITIAL_UI, MENU_H, MENU_W, PICKS_PER_PAGE, SCREENS_PER_PAGE, layoutMenu, pageCount, picksOf, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
+import { navigateBridge } from './menu/bridgePage.ts';
+import { MENU_H, MENU_W, pageCount } from './menu/cells.ts';
+import { INITIAL_UI, PICKS_PER_PAGE, SCREENS_PER_PAGE, layoutMenu, picksOf, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
 import type { AgentConfigKind, MenuPage, MenuState, MenuTarget, MenuView, SettingsTab } from './menu/types.ts';
 import { paintWidgets, radiusOf, widgetKey, type Painters, type Widget } from './menu/widgets.ts';
 
@@ -44,6 +46,7 @@ const EMPTY_STATE: MenuState = {
   gamesStatus: '',
   helperLabel: 'Update helper',
   helperStatus: '',
+  bridge: { note: '', config: null },
   talkLabel: 'Talk to agent',
   talkStatus: '',
   talking: false,
@@ -303,6 +306,7 @@ export class WristMenu {
     this.face.clearAim();
     // It opens again on the same page, but not in the middle of a list.
     this.ui.pick = null;
+    this.ui.bridgePick = null;
     this.laid = null;
     this.face.group.visible = false;
     this.dwell.left = this.dwell.right = 0;
@@ -374,6 +378,8 @@ export class WristMenu {
     if (kind === 'tab') {
       ui.page = value as MenuPage;
       ui.pick = null;
+      ui.bridgePick = null;
+      ui.bridgePage = 0;
       this.loadDiag('menu');
     } else if (kind === 'settings_tab') {
       ui.settingsTab = value as SettingsTab;
@@ -393,7 +399,7 @@ export class WristMenu {
       const last = pageCount(this.state.screen.sources.length, SCREENS_PER_PAGE) - 1;
       ui.screenPage = Math.min(last, Math.max(0, ui.screenPage + (value === 'next' ? 1 : -1)));
     } else {
-      return false;
+      return navigateBridge(target, ui, this.state);
     }
     return true;
   }

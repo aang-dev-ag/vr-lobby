@@ -61,7 +61,8 @@ source, `video.sources`.
 
 Capabilities of the bridge: `mcp_ui_tools`, `streaming_stt` (speech is set up), `hosted_agent`,
 `video_webrtc`, `video_webcodecs` (there is a video source), `request_picture` (a request may carry a picture),
-`personas` (the `persona.*` frames).
+`personas` (the `persona.*` frames),
+`settings` (the page may see and change the configuration).
 Unknown names are ignored.
 
 A frame the bridge cannot use is answered with `sys.error { code, message }`; the connection stays.
@@ -72,6 +73,7 @@ A frame the bridge cannot use is answered with `sys.error { code, message }`; th
 |---|---|
 | `sys.welcome`, `sys.error` | above |
 | `sys.op { id, op, args }` | do something and answer with `sys.result` of the same `id` |
+| `sys.settings { facts, settings, problem? }` | the configuration, [§3.1](#31-settings) |
 | `acp.agents { count, agents }` | the agent sessions, and whenever one changes |
 | `acp.chat_history { messages }` | the conversation so far |
 | `acp.convo_message { message }` | a new line, or one that changed (same `id`) |
@@ -110,6 +112,7 @@ that the op may still be carried out.
 |---|---|
 | `sys.hello` | above |
 | `sys.result { id, ok, result?, error? }` | the answer to a `sys.op`; `error` is `{ code, message }` |
+| `sys.settings_get`, `sys.settings_set { key, value }`, `sys.reload` | the configuration, [§3.1](#31-settings) |
 | `world.notice { change }` | something that happened in the world, [world.md](world.md) |
 | `acp.request { request }` | something the player typed or said |
 | `acp.wake { wake }` | a rule set asks an agent to take a turn (`world.wake`): `{ text, rules, peer_id, at_ms, convo?, to? }`. The agent is told it is not the player's; the chat line and `lobby_next_request` carry `rules` |
@@ -131,6 +134,21 @@ The client sends it only to a bridge that says `request_picture`, since one
 from before would drop it unsaid, so the protocol keeps its number. The hosted agent gets it as an
 image of its prompt, another one as an image beside the result of `lobby_next_request`. The chat line
 of such a request has `picture: true`. A command for the lobby uses no picture.
+
+### 3.1 Settings
+
+A bridge with the capability `settings` answers `sys.settings_get` with
+`sys.settings { facts: [{ label, value }], settings: [{ key, label, value, options: [{ value, name }] }], problem? }`.
+A client that did not ask is sent one only after a change or reload, and a page from before ignores it, so the protocol
+keeps its number; a bridge from before is never asked. The bridge words everything, so a client shows settings added
+later.
+
+`sys.settings_set` writes one of the offered values to `config.toml` and reads it again; any other key or value is
+refused. `sys.reload` reads the file again. Both are answered with `sys.settings`, with `problem` where the file or the
+change was not taken. A configured agent, and the voice of `[tts]`, can be offered to personas or taken back; each
+persona still needs its owner's approval ([PERSONAS.md](../docs/PERSONAS.md)). Commands, addresses, secrets, folders,
+origins, offered MCP servers, whether a screen's mouse may be used and auto-approve cannot be changed this way, and no
+address, host name or folder is shown.
 
 ## 4. Constants
 

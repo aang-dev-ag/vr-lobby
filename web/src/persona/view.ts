@@ -146,7 +146,7 @@ function edit(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
 
   out.push(Card('Agent and machine', [
     ...agents.map((o) => chosen(o === agent, o.offer.name, o.whose, () => a.edit({ ...p, agent: { owner: o.owner, offer: o.offer.id } }))),
-    ...(agents.length === 0 ? [Text('Nobody offers an agent yet: add [[offers.agents]] to a bridge’s config.toml.', 'muted')] : []),
+    ...(agents.length === 0 ? [Text('Nobody offers an agent yet: lend one under Bridge ▸ Configure on the wrist menu.', 'muted')] : []),
   ]));
   if (agent && agent.offer.models.length > 0) {
     const { model: _, ...usual } = p.agent;

@@ -111,6 +111,14 @@ command = "claude"     # opencode | claude | codex | pi | cursor | copilot | qwe
 or `url` (a server that speaks ACP over HTTP or WebSocket; only one on this computer can reach the
 room's tools). `node.projects` names up to four folders an agent started here may also work in.
 
+## Settings from the lobby
+
+The wrist menu's **Bridge** tab shows what the node runs with and changes a few things in `config.toml`: which of its
+agents, and whether its voice, are lent to personas (`[offers]`), the usual
+voice (of `tts.voices`), the language spoken, words while speaking, each screen's resolution, frame rate and bitrate,
+and whether the tray looks for updates and takes edits at once. It can also have the file read again
+([protocol](../protocol/bridge-v2.md#31-settings)).
+
 ## Changing what is built in
 
 Files in `overrides/` in the config directory (`vr-lobby-bridge config path` shows where) take the

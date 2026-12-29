@@ -115,6 +115,7 @@ import {
   type Screenshot,
   type UiScreenshot,
 } from './world/agentLink.ts';
+import { bridgeMenu } from './world/bridgeSettings.ts';
 import { createAssetCache, indexedDbStorage, type AssetMeta } from './world/assets/assetCache.ts';
 import { createAssetOps } from './world/assets/assetOps.ts';
 import type { WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
@@ -752,7 +753,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     void continueHelperUpdate();
     if (!gamesWanted) return;
     if (agent.shelfOutdated) {
-      setStatus('Game shelf needs the newer helper — press Game Shelf: update helper, or Update helper on your wrist');
+      setStatus('Game shelf needs the newer helper — press Game Shelf: update helper, or Update helper under Bridge on your wrist');
       return;
     }
     coverRequested.clear();
@@ -1077,6 +1078,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     game_table: () => toggleGameTable(),
     load_games: () => void loadGames(),
     update_helper: () => void updateHelper(),
+    bridge_set: (change) => {
+      const at = change.indexOf('=');
+      aiLink.setBridgeSetting(change.slice(0, at), change.slice(at + 1));
+    },
+    bridge_reload: () => aiLink.reloadBridge(),
     saved_game: (slot) => toggleSavedGame(Number(slot)),
     try: (example) => roomUi.example(example as Example),
     mouse_control: () => forwarded.toggleMouse(),
@@ -2797,6 +2803,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       voices: voicesOn,
       ...gamesMenuText(),
       ...helperMenuText(),
+      bridge: bridgeMenu(aiOn ? aiLink : null),
       ...talkMenuText(),
       savedGames: savedGamesMenu(),
       screen: forwarded.menu(),

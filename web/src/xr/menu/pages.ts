@@ -2,6 +2,8 @@
 import type { DiagTab } from '../../diag/diagnostics.ts';
 import { BACKDROPS } from '../../scene/backdrops.ts';
 import type { ComfortSettings } from '../comfort.ts';
+import { bridgePage, type BridgeUi } from './bridgePage.ts';
+import { BODY_BOTTOM, BODY_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_H, PAGE_Y, TITLE_H, button, cell, clampPage, heading, note, pageCount, pager, pickList, row } from './cells.ts';
 import {
   TAB_PAGES,
   VIEW_TITLES,
@@ -12,25 +14,13 @@ import {
   type MenuView,
   type SettingsTab,
 } from './types.ts';
-import type { ButtonWidget, IconName, Rect, Widget } from './widgets.ts';
+import type { IconName, Rect, Widget } from './widgets.ts';
 
-/** The menu's canvas. */
-export const MENU_W = 960;
-export const MENU_H = 1188;
-const PAD = 24;
-const GAP = 12;
-const INNER_W = MENU_W - 2 * PAD;
 
 const HEADER_Y = 16;
 const HEADER_H = 72;
 const TABS_Y = 100;
 const TABS_H = 104;
-const PAGE_Y = 216;
-const PAGE_H = 828;
-const TITLE_H = 56;
-/** Where a page's own content starts, under its title. */
-const BODY_Y = PAGE_Y + TITLE_H + GAP;
-const BODY_BOTTOM = PAGE_Y + PAGE_H;
 const DOCK_Y = 1056;
 const DOCK_H = 112;
 
@@ -39,7 +29,9 @@ export const GAME_SLOTS = 6;
 export const SCREENS_PER_PAGE = 5;
 export const PICKS_PER_PAGE = 6;
 
-const TAB_ICONS: Readonly<Record<(typeof TAB_PAGES)[number], IconName>> = { play: 'play', screens: 'screens', room: 'room', agent: 'agent', settings: 'settings' };
+export { MENU_H, MENU_W, pageCount };
+
+const TAB_ICONS: Readonly<Record<(typeof TAB_PAGES)[number], IconName>> = { play: 'play', screens: 'screens', room: 'room', agent: 'agent', bridge: 'bridge', settings: 'settings' };
 
 const DIAG_TABS: ReadonlyArray<{ id: DiagTab; label: string }> = [
   { id: 'overview', label: 'Overview' },
@@ -56,7 +48,7 @@ const DIAG_ACTIONS: ReadonlyArray<{ target: MenuTarget; label: string }> = [
 ];
 
 /** What the menu itself keeps: which page it shows and where it is within it. */
-export interface MenuUi {
+export interface MenuUi extends BridgeUi {
   page: MenuPage;
   settingsTab: SettingsTab;
   diagTab: DiagTab;
@@ -66,7 +58,7 @@ export interface MenuUi {
   screenPage: number;
 }
 
-export const INITIAL_UI: Readonly<MenuUi> = { page: 'play', settingsTab: 'moving', diagTab: 'overview', pick: null, pickPage: 0, screenPage: 0 };
+export const INITIAL_UI: Readonly<MenuUi> = { page: 'play', settingsTab: 'moving', diagTab: 'overview', pick: null, pickPage: 0, screenPage: 0, bridgeTab: 'status', bridgePick: null, bridgePage: 0 };
 
 export interface LayoutOptions {
   /** Worn on the wrist: what can be pulled off has a grip. */
@@ -80,55 +72,22 @@ export function viewRect(view: MenuView): Rect {
   return view === 'menu' ? { x: 0, y: 0, w: MENU_W, h: MENU_H } : { x: 0, y: PAGE_Y - 8, w: MENU_W, h: PAGE_H + 16 };
 }
 
-/** The `i`th of `count` cells side by side. */
-function cell(i: number, count: number, y: number, h: number, x = PAD, w = INNER_W): Rect {
-  const each = (w - GAP * (count - 1)) / count;
-  return { x: x + i * (each + GAP), y, w: each, h };
-}
-
-const row = (y: number, h: number): Rect => ({ x: PAD, y, w: INNER_W, h });
-
-const button = (rect: Rect, target: MenuTarget | null, label: string, more: Partial<Omit<ButtonWidget, 'kind' | 'rect' | 'label'>> = {}): ButtonWidget => ({
-  kind: 'button',
-  rect,
-  label,
-  ...(target ? { target } : {}),
-  ...more,
-});
-
-const heading = (y: number, text: string): Widget => ({ kind: 'text', style: 'heading', text, rect: row(y, 30) });
-const note = (y: number, text: string): Widget => ({ kind: 'text', style: 'note', text, rect: row(y, 34) });
-
-function pager(out: Widget[], y: number, page: number, pages: number, prev: MenuTarget, next: MenuTarget): void {
-  if (pages < 2) return;
-  if (page > 0) out.push(button({ x: PAD, y, w: 200, h: 64 }, prev, '◀ Prev', { center: true }));
-  out.push({ kind: 'text', style: 'note', text: `${page + 1} / ${pages}`, rect: { x: PAD + 212, y: y + 15, w: INNER_W - 424, h: 34 } });
-  if (page < pages - 1) out.push(button({ x: MENU_W - PAD - 200, y, w: 200, h: 64 }, next, 'Next ▶', { center: true }));
-}
-
-export function pageCount(items: number, each: number): number {
-  return Math.max(1, Math.ceil(items / each));
-}
-
-const clampPage = (wanted: number, items: number, each: number): number => Math.min(pageCount(items, each) - 1, Math.max(0, wanted));
-
 function playPage(state: MenuState): Widget[] {
   const y = BODY_Y;
   const out: Widget[] = [
     { kind: 'toggle', rect: row(y, 88), target: 'game_table', label: 'Game table', status: state.gameTable ? 'In the room for both of you' : 'Put away for both of you', on: state.gameTable },
     button(row(y + 100, 96), 'load_games', state.gamesLabel, { status: state.gamesStatus, tone: 'main' }),
-    button(row(y + 208, 80), 'update_helper', state.helperLabel, { status: state.helperStatus }),
-    heading(y + 300, 'Games your agent saved'),
+    heading(y + 208, 'Games your agent saved'),
   ];
   const saved = state.savedGames.slice(0, GAME_SLOTS);
-  if (saved.length === 0) out.push(note(y + 408, 'None yet: ask your agent to save one'));
+  if (saved.length === 0) out.push(note(y + 316, 'None yet: ask your agent to save one'));
   saved.forEach((game, i) => {
-    const r = cell(i % 3, 3, y + 338 + Math.floor(i / 3) * 90, 80);
+    const r = cell(i % 3, 3, y + 246 + Math.floor(i / 3) * 90, 80);
     out.push(button(r, `saved_game:${i}`, game.title, { status: game.running ? 'Running: press to stop' : 'Press to start', tone: game.running ? 'on' : 'plain', center: true }));
   });
-  out.push(heading(y + 524, 'Try without an agent'));
+  out.push(heading(y + 432, 'Try without an agent'));
   const tries = [['table', 'Table, ball & tower'], ['bowling', 'Bowling'], ['window', 'Example window'], ['clear', 'Remove the examples']] as const;
-  tries.forEach(([id, label], i) => out.push(button(cell(i % 2, 2, y + 562 + Math.floor(i / 2) * 94, 84), `try:${id}`, label, { center: true })));
+  tries.forEach(([id, label], i) => out.push(button(cell(i % 2, 2, y + 470 + Math.floor(i / 2) * 94, 84), `try:${id}`, label, { center: true })));
   return out;
 }
 
@@ -206,25 +165,21 @@ export function picksOf(state: MenuState, kind: AgentConfigKind): Picks | null {
   };
 }
 
-function pickList(state: MenuState, ui: MenuUi, kind: AgentConfigKind, picks: Picks): Widget[] {
-  const y = BODY_Y;
+function agentPicks(state: MenuState, ui: MenuUi, kind: AgentConfigKind, picks: Picks): Widget[] {
   const busy = kind !== 'provider' && state.agentConfig?.busy === true;
-  const out: Widget[] = [
-    button({ x: PAD, y, w: 220, h: 72 }, 'agent_back', '‹ Back', { center: true }),
-    { kind: 'text', style: 'label', text: busy ? 'Wait until your agent is done' : `Choose: ${picks.title.toLowerCase()}`, rect: { x: PAD + 248, y: y + 20, w: INNER_W - 248, h: 32 } },
-  ];
-  const page = clampPage(ui.pickPage, picks.options.length, PICKS_PER_PAGE);
-  picks.options.slice(page * PICKS_PER_PAGE, (page + 1) * PICKS_PER_PAGE).forEach((option, i) => {
-    const target: MenuTarget = `${kind}:${option.value}`;
-    out.push(button(row(y + 88 + i * 92, 82), busy ? null : target, option.name, { tone: option.selected ? 'on' : 'plain', dim: busy && !option.selected }));
+  return pickList({
+    title: busy ? 'Wait until your agent is done' : `Choose: ${picks.title.toLowerCase()}`,
+    back: 'agent_back',
+    options: picks.options.map((o) => ({ name: o.name, selected: o.selected, target: busy ? null : (`${kind}:${o.value}` as const), dim: busy && !o.selected })),
+    page: ui.pickPage,
+    perPage: PICKS_PER_PAGE,
+    turn: 'pick_page',
   });
-  pager(out, y + 88 + PICKS_PER_PAGE * 92, page, pageCount(picks.options.length, PICKS_PER_PAGE), 'pick_page:prev', 'pick_page:next');
-  return out;
 }
 
 function agentPage(state: MenuState, ui: MenuUi): Widget[] {
   const picks = ui.pick ? picksOf(state, ui.pick) : null;
-  if (ui.pick && picks) return pickList(state, ui, ui.pick, picks);
+  if (ui.pick && picks) return agentPicks(state, ui, ui.pick, picks);
   const y = BODY_Y;
   const hasNew = state.newLabel !== null;
   const out: Widget[] = [
@@ -325,6 +280,7 @@ function pageHint(page: MenuPage, state: MenuState): string {
   if (page === 'screens') return state.screen.sources.length ? 'from your lobby bridge' : '';
   if (page === 'room') return 'the place and the two of you';
   if (page === 'agent') return 'yours alone';
+  if (page === 'bridge') return 'the program on your PC';
   if (page === 'settings') return 'only for you, kept here';
   const { level, problems } = state.diagnostics;
   return level === 'ok' ? 'all good' : `${problems.length} to check`;
@@ -335,6 +291,7 @@ function pageBody(page: MenuPage, ui: MenuUi, state: MenuState, backdrop: string
   if (page === 'screens') return screensPage(state, ui);
   if (page === 'room') return roomPage(state, backdrop);
   if (page === 'agent') return agentPage(state, ui);
+  if (page === 'bridge') return bridgePage(state, ui);
   if (page === 'settings') return settingsPage(state, ui);
   return statusPage(state, ui, options);
 }

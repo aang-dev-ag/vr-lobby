@@ -741,6 +741,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
             Some(capability::MCP_UI_TOOLS),
             Some(capability::REQUEST_PICTURE),
             Some(capability::PERSONAS),
+            Some(capability::SETTINGS),
             app.stt.is_some().then_some(capability::STREAMING_STT),
             hub.control().is_some().then_some(capability::HOSTED_AGENT),
             video.then_some(capability::VIDEO_WEBRTC),
@@ -852,6 +853,9 @@ fn dispatch(app: &App, text: &str) {
         | PageMessage::PersonaLend { .. }
         | PageMessage::PersonaBorrowed { .. }) => Personas::frame(hub, frame),
         PageMessage::Wake { wake } => hub.wake(wake),
+        PageMessage::SettingsGet => hub.settings.show(&hub.page, None),
+        PageMessage::SettingsSet { key, value } => hub.settings.set(&hub.page, &key, &value),
+        PageMessage::Reload => hub.settings.reload(),
         PageMessage::WorldNotice { change } => hub.world_notice(change),
         PageMessage::UiInput {
             revision,

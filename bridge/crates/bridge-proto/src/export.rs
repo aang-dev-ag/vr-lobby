@@ -7,6 +7,7 @@ use ts_rs::{Config, TS};
 
 use crate::discovery::*;
 use crate::persona::*;
+use crate::settings::{BridgeFact, BridgeSetting, SettingOption};
 use crate::stt::*;
 use crate::v2_page::*;
 use crate::video::*;
@@ -107,6 +108,9 @@ pub fn typescript() -> String {
         Lent,
         ConfigKind,
         ChangeAction,
+        BridgeFact,
+        SettingOption,
+        BridgeSetting,
         PageMessage,
         AgentRef,
         AgentInfo,

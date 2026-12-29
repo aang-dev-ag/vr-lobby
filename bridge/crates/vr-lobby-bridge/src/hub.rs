@@ -23,6 +23,7 @@ use crate::overrides;
 use crate::page_link::{OP_TIMEOUT, PageError, PageLink};
 use crate::persona::Personas;
 use crate::queues::{Drained, EventRing, MAX_EVENTS, MAX_QUEUED_REQUESTS, Pushed, RequestQueue};
+use crate::settings;
 use crate::ui::Panels;
 use crate::voice::{self, Voices};
 
@@ -135,6 +136,7 @@ pub struct Hub {
     pub panels: Panels,
     pub voices: Voices,
     pub personas: Personas,
+    pub settings: settings::Keeper,
     state: Mutex<State>,
     /// Never called while `state` is locked.
     control: Mutex<Option<Weak<dyn HostedControl>>>,
@@ -166,6 +168,7 @@ impl Default for Hub {
             panels: Panels::default(),
             voices: Voices::default(),
             personas: Personas::default(),
+            settings: settings::Keeper::default(),
             state: Mutex::new(State {
                 chats: BTreeMap::new(),
                 bucket: String::new(),

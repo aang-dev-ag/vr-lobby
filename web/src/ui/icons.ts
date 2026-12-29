@@ -1,7 +1,7 @@
 /** The signs on tabs, stroked in a 48 px square about a middle point. */
 import type { Ctx2D } from './paint.ts';
 
-export type IconName = 'play' | 'screens' | 'room' | 'agent' | 'settings';
+export type IconName = 'play' | 'screens' | 'room' | 'agent' | 'bridge' | 'settings';
 
 export function paintIcon(ctx: Ctx2D, name: IconName, x: number, y: number, color: string): void {
   ctx.strokeStyle = color;
@@ -28,6 +28,12 @@ export function paintIcon(ctx: Ctx2D, name: IconName, x: number, y: number, colo
     line([[0, -10], [0, -19]]);
     line([[-9, 3], [-9, 7]]);
     line([[9, 3], [9, 7]]);
+  } else if (name === 'bridge') {
+    // A deck on an arch, over two piers.
+    line([[-26, -6], [26, -6]]);
+    line([[-18, -6], [-18, 16]]);
+    line([[18, -6], [18, 16]]);
+    line([[-18, 16], [-10, 4], [0, 0], [10, 4], [18, 16]]);
   } else {
     // Three sliders.
     [-13, 0, 13].forEach((dy, i) => {

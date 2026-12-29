@@ -34,6 +34,8 @@ pub mod capability {
     pub const REQUEST_PICTURE: &str = "request_picture";
     /// The `persona.*` frames. Neither end sends them to one that did not say this.
     pub const PERSONAS: &str = "personas";
+    /// The bridge answers `sys.settings_get`. A page asks only one that says so.
+    pub const SETTINGS: &str = "settings";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
@@ -215,6 +217,16 @@ pub enum PageMessage {
         #[ts(type = "unknown")]
         change: Value,
     },
+    /// Asks for `sys.settings`. Sent only to a bridge that has [`capability::SETTINGS`], as are
+    /// the two below.
+    #[serde(rename = "sys.settings_get")]
+    SettingsGet,
+    /// Changes one setting to one of the options it was offered with, in `config.toml`.
+    #[serde(rename = "sys.settings_set")]
+    SettingsSet { key: String, value: String },
+    /// Reads `config.toml` again.
+    #[serde(rename = "sys.reload")]
+    Reload,
     #[serde(rename = "acp.request")]
     Request { request: PageRequest },
     #[serde(rename = "acp.wake")]
@@ -664,6 +676,16 @@ pub enum BridgeMessage {
     /// A frame that could not be used.
     #[serde(rename = "sys.error")]
     Error { code: String, message: String },
+    /// The configuration, after `sys.settings_get` and after each change or reload.
+    #[serde(rename = "sys.settings")]
+    Settings {
+        facts: Vec<crate::settings::BridgeFact>,
+        settings: Vec<crate::settings::BridgeSetting>,
+        /// Why `config.toml`, or the last change to it, was not taken.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        problem: Option<String>,
+    },
     /// An op for the page to carry out and answer with `sys.result`: `spawn`, `update`,
     /// `remove`, `clear`, `get`, `set_physics`, `room_caption`, `asset_put`, `asset_list`,
     /// `play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`, `window_help`,

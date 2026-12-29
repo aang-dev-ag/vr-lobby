@@ -605,12 +605,23 @@ impl Controller {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             show(self.view());
+            let asked = self.service.as_ref().map(Service::reload_asked);
+            let asked = async {
+                match asked {
+                    Some(asked) => asked.notified().await,
+                    None => std::future::pending().await,
+                }
+            };
             let flow = tokio::select! {
                 command = inbox.recv() => match command {
                     Some(command) => self.handle(command).await,
                     None => Flow::Exit,
                 },
                 _ = tick.tick() => self.tick(&instance).await,
+                () = asked => {
+                    self.reload(false).await;
+                    Flow::Continue
+                }
                 () = crate::cli::stop_signal() => self.handle(Command::Quit).await,
             };
             if flow == Flow::Exit {

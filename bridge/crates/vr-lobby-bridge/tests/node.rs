@@ -33,7 +33,7 @@ async fn the_page_handshake_and_its_refusals() {
     assert_eq!(welcome["protocol_version"], 2);
     assert_eq!(
         welcome["capabilities"],
-        json!(["mcp_ui_tools", "request_picture", "personas"])
+        json!(["mcp_ui_tools", "request_picture", "personas", "settings"])
     );
     assert_eq!(
         next(&mut first).await,

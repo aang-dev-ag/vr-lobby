@@ -8,6 +8,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
 use rmcp::ServiceExt;
+use tokio::sync::Notify;
 use vr_lobby_bridge_proto::MCP_PATH;
 
 use crate::app::{Overrides, Service};
@@ -634,7 +635,8 @@ async fn serve(
     origins: Vec<String>,
 ) -> Result<()> {
     let overrides = Overrides { bind, origins };
-    let service = Service::start(paths, Some(Role::Node), overrides).await?;
+    let mut service = Service::start(paths, Some(Role::Node), overrides).await?;
+    let reload_asked = service.reload_asked();
     tracing::info!("pair a lobby page with `vr-lobby-bridge pair`");
     if stdio {
         let hub = service.hub().ok_or_else(|| anyhow!("no VR node runs"))?;
@@ -643,16 +645,34 @@ async fn serve(
             .await
             .context("the agent on stdin did not start an MCP session")?;
         // The agent that started the bridge is gone when its end of the pipe closes.
-        tokio::select! {
-            _ = agent.waiting() => {}
-            () = stop_signal() => {}
-        }
+        let ended = async {
+            tokio::select! {
+                _ = agent.waiting() => {}
+                () = stop_signal() => {}
+            }
+        };
+        reload_until(&mut service, &reload_asked, ended).await;
     } else {
-        stop_signal().await;
+        reload_until(&mut service, &reload_asked, stop_signal()).await;
     }
     tracing::info!("stopping");
     service.stop().await;
     Ok(())
+}
+
+/// Runs until `ended`, reading the configuration again whenever the page asks for it.
+async fn reload_until(service: &mut Service, asked: &Notify, ended: impl Future<Output = ()>) {
+    tokio::pin!(ended);
+    loop {
+        tokio::select! {
+            () = &mut ended => return,
+            () = asked.notified() => {
+                if let Err(error) = service.reload().await {
+                    tracing::warn!("config.toml was not taken: {error:#}");
+                }
+            }
+        }
+    }
 }
 
 async fn endpoint_mode(paths: Paths, bind: Option<String>) -> Result<()> {

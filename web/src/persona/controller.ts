@@ -176,7 +176,7 @@ export function createPersonas(opts: PersonaOptions) {
       const other = model.theirs?.agents[0];
       const agent =
         own && model.me ? { owner: model.me, offer: own.id } : other && model.friend ? { owner: model.friend.key, offer: other.id } : null;
-      if (!agent) return note('Nobody offers an agent yet: add [[offers.agents]] to a bridge’s config.toml.');
+      if (!agent) return note('Nobody offers an agent yet: lend one under Bridge ▸ Configure on the wrist menu.');
       const persona: Persona = {
         id: newId(),
         rev: 0,

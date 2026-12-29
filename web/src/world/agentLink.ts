@@ -1,5 +1,6 @@
 import { ListenStream, type ListenOptions } from '../audio/listenStream.ts';
 import { readTrace, type TracePiece } from './agentTrace.ts';
+import { readBridgeConfig, type BridgeConfig } from './bridgeSettings.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets';
 import { createBridgeVideo, type BridgeVideoState } from './bridgeVideo.ts';
 import { BRIDGE_LISTEN_PATH, BRIDGE_PAGE_PATH, BRIDGE_PROTOCOL_VERSION, type BridgeMessage, type PageMessage, type Picture } from './bridgeV2.ts';
@@ -348,6 +349,14 @@ export interface AgentLink {
   answerPermission(id: string, optionId?: string): boolean;
   resolveChange(action: 'keep' | 'undo'): boolean;
   setAutoApprove(wish: AutoApproveWish): boolean;
+  /** The bridge can tell its configuration; false unless `connected`, and with an older bridge. */
+  readonly hasSettings: boolean;
+  /** Its configuration; null until it has said. */
+  readonly bridgeConfig: BridgeConfig | null;
+  /** Changes one of the offered settings in the bridge's config.toml. */
+  setBridgeSetting(key: string, value: string): boolean;
+  /** Has the bridge read its config.toml again. */
+  reloadBridge(): boolean;
   dispose(): void;
 }
 
@@ -390,6 +399,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
   /** A panel or its state arrived on this connection, so there is something to clear. */
   let uiShown = false;
   let sessions: AgentSessions | null = null;
+  let bridgeConfig: BridgeConfig | null = null;
 
   const setStatus = (next: AgentLinkState, count = 0, list: AgentInfo[] = []): void => {
     const changed = next !== state || count !== agents;
@@ -414,6 +424,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       agentChange = null;
       uiShown = false;
       sessions = null;
+      bridgeConfig = null;
     }
     if (changed) opts.onStatus(state, agents);
     if (listChanged) opts.onAgents?.(agentList);
@@ -624,6 +635,10 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
   const frames: Partial<Record<BridgeMessage['type'], (msg: Record<string, unknown>) => void>> = {
     'sys.welcome': (msg) => {
       capabilities = Array.isArray(msg.capabilities) ? msg.capabilities.filter((c): c is string => typeof c === 'string') : [];
+      if (capabilities.includes('settings')) send({ type: 'sys.settings_get' });
+    },
+    'sys.settings': (msg) => {
+      bridgeConfig = readBridgeConfig(msg);
     },
     'sys.error': (msg) => console.warn(`[vr-lobby] the bridge could not use a message: ${cleanText(msg.message, 300)}`),
     'sys.op': (msg) => {
@@ -915,6 +930,16 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     resolveChange: (action) => sendNow({ type: 'ui.change_action', action }),
     setAutoApprove: ({ on, id, permissionId }) =>
       sendNow({ type: 'acp.auto_approve', on, ...(id !== undefined ? { id } : {}), ...(permissionId !== undefined ? { permission_id: permissionId } : {}) }),
+
+    get hasSettings() {
+      return state === 'connected' && capabilities.includes('settings');
+    },
+    get bridgeConfig() {
+      return bridgeConfig;
+    },
+    // Only a bridge that says `settings` sends the configuration these are pressed from.
+    setBridgeSetting: (key, value) => bridgeConfig !== null && sendNow({ type: 'sys.settings_set', key, value }),
+    reloadBridge: () => bridgeConfig !== null && sendNow({ type: 'sys.reload' }),
 
     dispose() {
       disposed = true;

@@ -21,6 +21,9 @@ ever leaves the owner's computer: only ids, names, model and voice names and too
 
 ### Declaring offers
 
+An agent of `[[providers]]` and the voice of `[tts]` can be lent from the wrist menu, **Bridge ▸ Configure**, which
+writes the entries below. An entry with its own `models` or `voices`, and every `[[offers.mcp]]`, is edited in the file.
+
 ```toml
 [[offers.agents]]
 id = "oc-mac"

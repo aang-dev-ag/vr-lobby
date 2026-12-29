@@ -13,6 +13,7 @@ export function menuState(more: Partial<MenuState> = {}): MenuState {
     gamesStatus: '',
     helperLabel: 'Helper',
     helperStatus: '',
+    bridge: { note: 'Turn your agent on', config: null },
     talkLabel: 'Talk',
     talkStatus: '',
     talking: false,
@@ -39,6 +40,19 @@ export function fullMenuState(): MenuState {
     friend: { connected: true, name: 'A friend with quite a long name indeed' },
     dictation: { canUndo: true },
     newLabel: 'New agent',
+    bridge: {
+      note: '',
+      config: {
+        problem: 'config.toml was not taken',
+        facts: Array.from({ length: 14 }, (_, i) => ({ label: `Fact ${i}`, value: 'value' })),
+        settings: Array.from({ length: 9 }, (_, i) => ({
+          key: `k${i}`,
+          label: `Setting ${i}`,
+          value: 'v0',
+          options: Array.from({ length: 9 }, (_, j) => ({ value: `v${j}`, name: `Value ${j}` })),
+        })),
+      },
+    },
     savedGames: Array.from({ length: 6 }, (_, i) => ({ title: `Game ${i}`, running: i === 1 })),
     agentConfig: {
       providers: [{ id: 'p1', name: 'One', active: true }, { id: 'p2', name: 'Two', active: false }],

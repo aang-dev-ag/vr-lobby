@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
 use sha2::{Digest, Sha256};
+use tokio::sync::Notify;
 use tokio_rustls::TlsAcceptor;
 use vr_lobby_bridge_proto::MCP_PATH;
 use vr_lobby_bridge_proto::video::StreamState;
@@ -195,7 +196,12 @@ struct NodeRun {
     listen: Listen,
 }
 
-async fn start_node(paths: &Paths, config: &Config, overrides: &Overrides) -> Result<NodeRun> {
+async fn start_node(
+    paths: &Paths,
+    config: &Config,
+    overrides: &Overrides,
+    reload_asked: &Arc<Notify>,
+) -> Result<NodeRun> {
     let NodePlan {
         listen,
         options,
@@ -206,6 +212,7 @@ async fn start_node(paths: &Paths, config: &Config, overrides: &Overrides) -> Re
     hub.behaviors.keep_in(paths.dir.join("behaviors"));
     hub.overrides.keep_in(paths.overrides());
     hub.voices.set_speaker(speaker);
+    hub.settings.keep_in(paths.clone(), reload_asked.clone());
     let node = http::start(hub, options).await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::AddrInUse {
             anyhow!(
@@ -410,9 +417,10 @@ impl Run {
         paths: &Paths,
         config: &Config,
         overrides: &Overrides,
+        reload_asked: &Arc<Notify>,
     ) -> Result<Self> {
         Ok(match role {
-            Role::Node => Self::Node(start_node(paths, config, overrides).await?),
+            Role::Node => Self::Node(start_node(paths, config, overrides, reload_asked).await?),
             Role::Endpoint => Self::Endpoint(start_endpoint(paths, config, overrides).await?),
         })
     }
@@ -441,19 +449,29 @@ pub struct Service {
     config: Config,
     /// None when a restart failed and the old settings could not be brought back.
     run: Option<Run>,
+    /// The page asked for the configuration to be read again: whoever holds this calls
+    /// [`Service::reload`].
+    reload_asked: Arc<Notify>,
 }
 
 impl Service {
     pub async fn start(paths: Paths, role: Option<Role>, overrides: Overrides) -> Result<Self> {
         let config = Config::load(&paths)?;
-        let run = Run::start(role.unwrap_or(config.role), &paths, &config, &overrides).await?;
+        let reload_asked = Arc::new(Notify::new());
+        let role_now = role.unwrap_or(config.role);
+        let run = Run::start(role_now, &paths, &config, &overrides, &reload_asked).await?;
         Ok(Self {
             paths,
             role,
             overrides,
             config,
             run: Some(run),
+            reload_asked,
         })
+    }
+
+    pub fn reload_asked(&self) -> Arc<Notify> {
+        self.reload_asked.clone()
     }
 
     pub fn role(&self) -> Role {
@@ -568,6 +586,15 @@ impl Service {
     /// Reads the configuration again. What cannot be taken is refused as a whole, and the bridge
     /// runs on as it was.
     pub async fn reload(&mut self) -> Result<Reloaded> {
+        let reloaded = self.take_config().await;
+        if let Some(hub) = self.hub() {
+            let problem = reloaded.as_ref().err().map(|e| format!("{e:#}"));
+            hub.settings.show(&hub.page, problem);
+        }
+        reloaded
+    }
+
+    async fn take_config(&mut self) -> Result<Reloaded> {
         let new = Config::load(&self.paths)?;
         let role = self.role.unwrap_or(new.role);
         enum Planned {
@@ -618,14 +645,22 @@ impl Service {
         if let Some(run) = self.run.take() {
             run.stop().await;
         }
-        match Run::start(role, &self.paths, &new, &self.overrides).await {
+        match Run::start(role, &self.paths, &new, &self.overrides, &self.reload_asked).await {
             Ok(run) => {
                 self.run = Some(run);
                 self.config = new;
                 Ok(Reloaded::Restarted)
             }
             Err(error) => {
-                match Run::start(old_role, &self.paths, &self.config, &self.overrides).await {
+                match Run::start(
+                    old_role,
+                    &self.paths,
+                    &self.config,
+                    &self.overrides,
+                    &self.reload_asked,
+                )
+                .await
+                {
                     Ok(run) => self.run = Some(run),
                     Err(again) => {
                         tracing::error!(error = %again, "the settings from before cannot be started either");

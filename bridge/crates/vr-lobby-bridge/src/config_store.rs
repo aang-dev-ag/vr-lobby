@@ -128,6 +128,83 @@ pub fn set_auto_approve(text: &str, on: bool) -> Result<String, String> {
     Ok(doc.to_string())
 }
 
+/// Sets `key` in the table `[section]`, or takes it out for `None`.
+pub fn set_in_section(
+    text: &str,
+    section: &str,
+    key: &str,
+    to: Option<toml_edit::Value>,
+) -> Result<String, String> {
+    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let table = doc
+        .entry(section)
+        .or_insert_with(|| Item::Table(Table::new()))
+        .as_table_like_mut()
+        .ok_or_else(|| format!("`{section}` must be a table"))?;
+    match to {
+        Some(to) => {
+            table.insert(key, Item::Value(to));
+        }
+        None => {
+            table.remove(key);
+        }
+    }
+    Ok(doc.to_string())
+}
+
+/// Sets whole numbers of the `[[video.sources]]` table of `id`.
+pub fn set_video_source(text: &str, id: &str, numbers: &[(&str, i64)]) -> Result<String, String> {
+    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let source = doc
+        .get_mut("video")
+        .and_then(|v| v.get_mut("sources"))
+        .and_then(Item::as_array_of_tables_mut)
+        .and_then(|list| list.iter_mut().find(|t| id_of(t) == Some(id)))
+        .ok_or_else(|| format!("there is no [[video.sources]] \"{id}\""))?;
+    for (key, number) in numbers {
+        source[*key] = value(*number);
+    }
+    Ok(doc.to_string())
+}
+
+fn offers<'a>(doc: &'a mut DocumentMut, kind: &str) -> Result<&'a mut ArrayOfTables, String> {
+    let wrong = || format!("offers must be written as [[offers.{kind}]] tables");
+    doc.entry("offers")
+        .or_insert_with(|| {
+            let mut table = Table::new();
+            table.set_implicit(true);
+            Item::Table(table)
+        })
+        .as_table_mut()
+        .ok_or_else(wrong)?
+        .entry(kind)
+        .or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()))
+        .as_array_of_tables_mut()
+        .ok_or_else(wrong)
+}
+
+/// Adds a `[[offers.<kind>]]` table of these strings.
+pub fn add_offer(text: &str, kind: &str, fields: &[(&str, &str)]) -> Result<String, String> {
+    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    let mut table = Table::new();
+    for (key, v) in fields {
+        table[*key] = value(*v);
+    }
+    offers(&mut doc, kind)?.push(table);
+    Ok(doc.to_string())
+}
+
+/// Takes out the `[[offers.<kind>]]` tables that `gone` picks.
+pub fn remove_offers(
+    text: &str,
+    kind: &str,
+    gone: impl Fn(&Table) -> bool,
+) -> Result<String, String> {
+    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    offers(&mut doc, kind)?.retain(|table| !gone(table));
+    Ok(doc.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

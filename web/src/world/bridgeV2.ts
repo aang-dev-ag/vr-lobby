@@ -168,9 +168,25 @@ export type ConfigKind = "model" | "effort";
 export type ChangeAction = "keep" | "undo";
 
 /**
+ * Something to read.
+ */
+export type BridgeFact = { label: string, value: string, };
+
+export type SettingOption = { value: string, name: string, };
+
+/**
+ * Something the player may change, to one of its `options`.
+ */
+export type BridgeSetting = { key: string, label: string, 
+/**
+ * The `value` of the option in effect.
+ */
+value: string, options: Array<SettingOption>, };
+
+/**
  * Client → bridge.
  */
-export type PageMessage = { "type": "persona.people", self: string, peer?: Person, } | { "type": "persona.ask", persona: Persona, for_friend: boolean, } | { "type": "persona.answer", id: number, allow: boolean, session: boolean, } | { "type": "persona.revoke", persona_id: string, digest: string, peer: string, } | { "type": "persona.start", persona: Persona, } | { "type": "persona.stop", persona_id: string, } | { "type": "persona.say", persona_id: string, text: string, } | { "type": "persona.lend", req: string, persona: Persona, call: LendCall, } | { "type": "persona.borrowed", lent: Lent, } | { "type": "sys.hello", protocol_version: number, client_kind: ClientKind, capabilities: Array<string>, client_version?: string, } | { "type": "sys.result", id: number, ok: boolean, result?: unknown, error?: OpError, } | { "type": "world.notice", change: unknown, } | { "type": "acp.request", request: PageRequest, } | { "type": "acp.wake", wake: PageWake, } | { "type": "acp.cancel" } | { "type": "acp.restart" } | { "type": "acp.permission_answer", id: string, option_id?: string, } | { "type": "acp.auto_approve", on: boolean, id?: string, permission_id?: string, } | { "type": "acp.session_browse" } | { "type": "acp.session_open", session?: string, key?: string, } | { "type": "acp.session_archive", session: string, archived: boolean, } | { "type": "acp.session_desktop", key?: string, } | { "type": "acp.provider_select", id: string, } | { "type": "acp.config", kind: ConfigKind, value: string, } | { "type": "ui.input", revision: number, widget: string, node: string, value?: number | boolean, } | { "type": "ui.change_action", action: ChangeAction, } | { "type": "video.start", source_id: string, } | { "type": "video.stop", source_id: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.pointer", source_id: string, action: PointerAction, u: number, v: number, button?: PointerButton, dy?: number, } | { "type": "video.keyboard", source_id: string, action: KeyboardAction, text?: string, count?: number, };
+export type PageMessage = { "type": "persona.people", self: string, peer?: Person, } | { "type": "persona.ask", persona: Persona, for_friend: boolean, } | { "type": "persona.answer", id: number, allow: boolean, session: boolean, } | { "type": "persona.revoke", persona_id: string, digest: string, peer: string, } | { "type": "persona.start", persona: Persona, } | { "type": "persona.stop", persona_id: string, } | { "type": "persona.say", persona_id: string, text: string, } | { "type": "persona.lend", req: string, persona: Persona, call: LendCall, } | { "type": "persona.borrowed", lent: Lent, } | { "type": "sys.hello", protocol_version: number, client_kind: ClientKind, capabilities: Array<string>, client_version?: string, } | { "type": "sys.result", id: number, ok: boolean, result?: unknown, error?: OpError, } | { "type": "world.notice", change: unknown, } | { "type": "sys.settings_get" } | { "type": "sys.settings_set", key: string, value: string, } | { "type": "sys.reload" } | { "type": "acp.request", request: PageRequest, } | { "type": "acp.wake", wake: PageWake, } | { "type": "acp.cancel" } | { "type": "acp.restart" } | { "type": "acp.permission_answer", id: string, option_id?: string, } | { "type": "acp.auto_approve", on: boolean, id?: string, permission_id?: string, } | { "type": "acp.session_browse" } | { "type": "acp.session_open", session?: string, key?: string, } | { "type": "acp.session_archive", session: string, archived: boolean, } | { "type": "acp.session_desktop", key?: string, } | { "type": "acp.provider_select", id: string, } | { "type": "acp.config", kind: ConfigKind, value: string, } | { "type": "ui.input", revision: number, widget: string, node: string, value?: number | boolean, } | { "type": "ui.change_action", action: ChangeAction, } | { "type": "video.start", source_id: string, } | { "type": "video.stop", source_id: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.pointer", source_id: string, action: PointerAction, u: number, v: number, button?: PointerButton, dy?: number, } | { "type": "video.keyboard", source_id: string, action: KeyboardAction, text?: string, count?: number, };
 
 export type AgentRef = { id: string, name: string, };
 
@@ -360,7 +376,11 @@ keyboard: boolean, };
 /**
  * Bridge → client.
  */
-export type BridgeMessage = { "type": "persona.offers", offers: Offers, } | { "type": "persona.state", running: Array<RunningPersona>, approvals: Array<Grant>, } | { "type": "persona.prompt", prompt: Prompt | null, } | { "type": "persona.borrow", req: string, persona: Persona, call: LendCall, } | { "type": "persona.lent", lent: Lent, } | { "type": "persona.notice", text: string, } | { "type": "sys.welcome", protocol_version: number, server_version: string, capabilities: Array<string>, } | { "type": "sys.error", code: string, message: string, } | { "type": "sys.op", id: number, op: string, args: Record<string, unknown>, } | { "type": "acp.agents", count: number, agents: Array<AgentInfo>, } | { "type": "acp.chat_history", messages: Array<ChatMessage>, } | { "type": "acp.convo_message", message: ChatMessage, } | { "type": "acp.convo_reply", convo: string, agent: AgentRef, text: string, } | { "type": "acp.providers", active: string | null, providers: Array<ProviderInfo>, } | { "type": "acp.agent", agent: HostedAgent, } | { "type": "acp.reply", turn: number, text: string, done: boolean, 
+export type BridgeMessage = { "type": "persona.offers", offers: Offers, } | { "type": "persona.state", running: Array<RunningPersona>, approvals: Array<Grant>, } | { "type": "persona.prompt", prompt: Prompt | null, } | { "type": "persona.borrow", req: string, persona: Persona, call: LendCall, } | { "type": "persona.lent", lent: Lent, } | { "type": "persona.notice", text: string, } | { "type": "sys.welcome", protocol_version: number, server_version: string, capabilities: Array<string>, } | { "type": "sys.error", code: string, message: string, } | { "type": "sys.settings", facts: Array<BridgeFact>, settings: Array<BridgeSetting>, 
+/**
+ * Why `config.toml`, or the last change to it, was not taken.
+ */
+problem?: string, } | { "type": "sys.op", id: number, op: string, args: Record<string, unknown>, } | { "type": "acp.agents", count: number, agents: Array<AgentInfo>, } | { "type": "acp.chat_history", messages: Array<ChatMessage>, } | { "type": "acp.convo_message", message: ChatMessage, } | { "type": "acp.convo_reply", convo: string, agent: AgentRef, text: string, } | { "type": "acp.providers", active: string | null, providers: Array<ProviderInfo>, } | { "type": "acp.agent", agent: HostedAgent, } | { "type": "acp.reply", turn: number, text: string, done: boolean, 
 /**
  * Thinking aloud: show dimly, do not keep.
  */

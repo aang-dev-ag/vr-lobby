@@ -36,6 +36,10 @@ function everyLayout(): Array<{ name: string; view: MenuView; widgets: Widget[] 
     { screenPage: 1 },
     { settingsTab: 'comfort' },
     { settingsTab: 'sound' },
+    { bridgeTab: 'configure' },
+    { bridgeTab: 'configure', bridgePage: 1 },
+    { bridgeTab: 'configure', bridgePick: 'k0' },
+    { bridgePage: 1 },
     { diagTab: 'fix' },
   ];
   for (const inside of insides) {
@@ -82,7 +86,7 @@ describe('wrist menu layout', () => {
   it('has the tabs, the status line, the mic and the talk button on every page', () => {
     for (const page of [...TAB_PAGES, 'status'] as const) {
       const found = targets(layout('menu', menuState(), { page }));
-      for (const target of ['tab:play', 'tab:screens', 'tab:room', 'tab:agent', 'tab:settings', 'tab:status', 'mic', 'talk_to_agent', 'pull:menu', `pull:${page}`] as const) {
+      for (const target of ['tab:play', 'tab:screens', 'tab:room', 'tab:agent', 'tab:bridge', 'tab:settings', 'tab:status', 'mic', 'talk_to_agent', 'pull:menu', `pull:${page}`] as const) {
         expect(found, page).toContain(target);
       }
     }

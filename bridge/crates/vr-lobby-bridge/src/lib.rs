@@ -27,6 +27,7 @@ pub mod run_example;
 pub mod secrets;
 pub mod security;
 pub mod service;
+pub mod settings;
 pub mod stt;
 pub mod swap;
 pub mod text;

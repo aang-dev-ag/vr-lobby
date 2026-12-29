@@ -299,6 +299,53 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "sys.settings_get"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "Asks for `sys.settings`. Sent only to a bridge that has [`capability::SETTINGS`], as are\nthe two below."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "sys.settings_set"
+            },
+            "key": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "key",
+            "value"
+          ],
+          "description": "Changes one setting to one of the options it was offered with, in `config.toml`."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "sys.reload"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "Reads `config.toml` again."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "acp.request"
             },
             "request": {
@@ -1370,6 +1417,40 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "sys.settings"
+            },
+            "facts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BridgeFact"
+              }
+            },
+            "settings": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BridgeSetting"
+              }
+            },
+            "problem": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Why `config.toml`, or the last change to it, was not taken."
+            }
+          },
+          "required": [
+            "type",
+            "facts",
+            "settings"
+          ],
+          "description": "The configuration, after `sys.settings_get` and after each change or reload."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "sys.op"
             },
             "id": {
@@ -2017,6 +2098,65 @@
           "const": "call",
           "description": "Allow one call of a borrowed tool."
         }
+      ]
+    },
+    "BridgeFact": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ],
+      "description": "Something to read."
+    },
+    "BridgeSetting": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "description": "The `value` of the option in effect."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SettingOption"
+          }
+        }
+      },
+      "required": [
+        "key",
+        "label",
+        "value",
+        "options"
+      ],
+      "description": "Something the player may change, to one of its `options`."
+    },
+    "SettingOption": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "name"
       ]
     },
     "AgentInfo": {
