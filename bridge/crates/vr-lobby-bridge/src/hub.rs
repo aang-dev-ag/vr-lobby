@@ -19,6 +19,7 @@ use vr_lobby_bridge_proto::{HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_REQUEST_CHAR
 
 use crate::behaviors::Behaviors;
 use crate::host_commands;
+use crate::overrides;
 use crate::page_link::{OP_TIMEOUT, PageError, PageLink};
 use crate::queues::{Drained, EventRing, MAX_EVENTS, MAX_QUEUED_REQUESTS, Pushed, RequestQueue};
 use crate::ui::Panels;
@@ -125,6 +126,7 @@ struct State {
 pub struct Hub {
     pub page: PageLink,
     pub behaviors: Behaviors,
+    pub overrides: overrides::Files,
     pub panels: Panels,
     pub voices: Voices,
     state: Mutex<State>,
@@ -154,6 +156,7 @@ impl Default for Hub {
             control: Mutex::new(None),
             page: PageLink::default(),
             behaviors: Behaviors::default(),
+            overrides: overrides::Files::default(),
             panels: Panels::default(),
             voices: Voices::default(),
             state: Mutex::new(State {

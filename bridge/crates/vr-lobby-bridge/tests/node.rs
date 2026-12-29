@@ -521,3 +521,24 @@ async fn every_example_runs() {
     client.cancel().await.unwrap();
     node.shutdown().await;
 }
+
+#[tokio::test]
+async fn the_owners_files_change_what_agents_are_told_without_a_restart() {
+    let node = start().await;
+    let dir = tempfile::tempdir().unwrap();
+    node.hub.overrides.keep_in(dir.path().to_owned());
+    let client = mcp_client(&mcp_url(&node)).await;
+    let describe = async || {
+        let tools = client.list_all_tools().await.unwrap();
+        let tool = tools.into_iter().find(|t| t.name == "world_spawn");
+        tool.and_then(|t| t.description).unwrap().into_owned()
+    };
+    let built_in = describe().await;
+
+    let file = dir.path().join("tools.toml");
+    std::fs::write(&file, "[descriptions]\nworld_spawn = \"Make a thing.\"\n").unwrap();
+    assert_eq!(describe().await, "Make a thing.");
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(describe().await, built_in);
+    node.shutdown().await;
+}

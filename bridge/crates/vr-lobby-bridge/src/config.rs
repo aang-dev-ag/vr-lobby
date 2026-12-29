@@ -10,7 +10,7 @@ use serde::Deserialize;
 use vr_lobby_bridge_proto::{DEFAULT_ENDPOINT_PORT, DEFAULT_NODE_PORT, MAX_AGENT_NAME_CHARS};
 
 use crate::acp::argv::split_command_line;
-use crate::acp::catalog::{Isolation, catalog_agent, resolve_agent};
+use crate::acp::catalog::{Isolation, catalog_agent, load_overrides, resolve_agent};
 use crate::acp::modes::is_auto_mode;
 use crate::endpoint::resolver::parse_bind;
 use crate::paths::Paths;
@@ -390,6 +390,8 @@ pub(crate) fn short(key: &str, value: &Option<String>, max: usize) -> Result<(),
 impl Config {
     /// Reads `config.toml` of `paths`; without the file, the defaults.
     pub fn load(paths: &Paths) -> Result<Self, ConfigError> {
+        // Before the configuration is checked, which may name an agent of the owner's catalog.
+        load_overrides(&paths.overrides().join(crate::overrides::AGENTS_FILE));
         let file = paths.config();
         let text = match std::fs::read_to_string(&file) {
             Ok(text) => text,

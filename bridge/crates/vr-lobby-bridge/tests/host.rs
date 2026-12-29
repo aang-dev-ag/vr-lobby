@@ -104,7 +104,7 @@ impl Rig {
                 allow_auto_mode: setup.allow_auto_mode,
                 own_tools: Some(OwnTools {
                     server: "vr-lobby",
-                    allow: &["world_spawn"],
+                    allow: ["world_spawn".to_owned()].into(),
                 }),
                 first_prompt: setup.first_prompt,
                 install_hint: Some("Sign in to the mock.".into()),

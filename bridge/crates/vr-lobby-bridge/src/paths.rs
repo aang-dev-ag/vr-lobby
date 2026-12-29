@@ -49,6 +49,11 @@ impl Paths {
         self.dir.join("config.toml")
     }
 
+    /// The owner's own versions of what is built in ([`crate::overrides`]).
+    pub fn overrides(&self) -> PathBuf {
+        self.dir.join(crate::overrides::DIR)
+    }
+
     pub fn token(&self) -> PathBuf {
         self.dir.join("token")
     }

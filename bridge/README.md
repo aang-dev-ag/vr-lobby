@@ -81,6 +81,7 @@ A reload takes what it can without closing connections. A new address, token or 
 connecting again; a changed provider ends the hosted agent's conversations' processes and starts it
 anew. A configuration that cannot be taken is refused as a whole and the one before stays.
 `tray.auto_reload_config = true` reloads when the file is saved.
+A change to providers other than the one in use leaves the open conversations running.
 
 There is one tray per configuration directory, and it and `serve` cannot both listen on the same
 port: with the tray, do not also run the node as a service. On Linux the tray needs a desktop with
@@ -109,6 +110,47 @@ command = "claude"     # opencode | claude | codex | pi | cursor | copilot | qwe
 `command` (started here), `endpoint` with `agent` and `secret_ref` (started by an endpoint, below),
 or `url` (a server that speaks ACP over HTTP or WebSocket; only one on this computer can reach the
 room's tools). `node.projects` names up to four folders an agent started here may also work in.
+
+## Changing what is built in
+
+Files in `overrides/` in the config directory (`vr-lobby-bridge config path` shows where) take the
+place of what is compiled into the bridge. Without them everything is as built.
+
+| File | What it changes |
+|---|---|
+| `prompt.md` | What a hosted agent is told first. Its opening sentence stays, and so does the note about your project folders. |
+| `guide.md` | The panel guide (`ui_get_guide`). |
+| `recipes/<name>.md` | Replaces the recipe of that name, or adds one. `recipes/README.md` replaces the list. |
+| `tools.toml` | Tool descriptions, the server's instructions, and which room tools a hosted agent asks about. |
+| `agents.json` | The agent catalog: an entry of a known name changes the fields it gives, another name adds an agent. |
+
+```toml
+# tools.toml
+ask = ["world_clear"]          # ask me before these
+unasked = ["puppet_move_to"]   # and not before these
+
+[instructions]
+hosted = """..."""             # or pulling, for agents that connect by themselves
+
+[descriptions]
+world_spawn = """..."""
+```
+
+```json
+{ "agents": [
+  { "name": "codex", "launchCommand": "npx -y @agentclientprotocol/codex-acp@2.18.0" },
+  { "name": "mine", "label": "Mine", "launchCommand": "mine --acp", "installHint": "Install mine." }
+] }
+```
+
+The texts apply to the next conversation or tool listing, without a restart. `agents.json` is read
+with `config.toml`, so reload after changing it. `vr-lobby-bridge config check` lists the files in
+use and says what is wrong with any of them. A file that cannot be used is logged and left out,
+with one exception: with a broken `tools.toml` the hosted agent asks before every room tool, as the
+file may have said to ask about one.
+
+These files say among other things what an agent may do without asking. Keep the folder out of
+`node.projects`.
 
 ## Puppets and saved behaviors
 

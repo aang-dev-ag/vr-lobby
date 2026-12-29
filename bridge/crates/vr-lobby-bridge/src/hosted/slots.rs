@@ -3,8 +3,7 @@
 use super::*;
 
 impl Hosted {
-    pub(super) fn store(&self, provider: usize) -> SessionStore {
-        let provider = &self.setup.providers[provider];
+    pub(super) fn store(&self, provider: &ProviderSection) -> SessionStore {
         SessionStore::new(
             &self.setup.workspace,
             &provider_key(provider),
@@ -15,7 +14,7 @@ impl Hosted {
     /// The conversation a start goes on with: the one the player was last in, unless it was put
     /// away since.
     pub(super) fn to_resume(&self, state: &State) -> Option<String> {
-        self.store(state.active)
+        self.store(&state.providers[state.active])
             .load()
             .filter(|id| !state.archived.contains(id))
     }
@@ -39,8 +38,8 @@ impl Hosted {
     /// player chooses it.
     fn reopen(&self, state: &mut State) {
         let conversations = self.setup.workspace.join(CONVERSATIONS_DIR);
-        let projects = projects_of(&self.setup.providers[state.active], &self.setup);
-        for (id, dir) in self.store(state.active).load_open() {
+        let projects = projects_of(&state.providers[state.active], &self.setup);
+        for (id, dir) in self.store(&state.providers[state.active]).load_open() {
             let allowed = dir == self.setup.workspace
                 || projects.contains(&dir)
                 || (dir.parent() == Some(conversations.as_path())
@@ -72,7 +71,7 @@ impl Hosted {
             .filter(|s| !s.untouched())
             .filter_map(|s| Some((s.id()?, s.dir.clone())))
             .collect();
-        self.store(state.active).save_open(&open);
+        self.store(&state.providers[state.active]).save_open(&open);
     }
 
     pub(super) fn make_slot(
@@ -101,7 +100,7 @@ impl Hosted {
         let memory = Arc::new(Memory {
             wanted: Mutex::new(opened.clone()),
             remember: AtomicBool::new(false),
-            store: self.store(state.active),
+            store: self.store(&state.providers[state.active]),
         });
         let now = Instant::now();
         state.slots.push(Slot {
@@ -149,7 +148,7 @@ impl Hosted {
             }
         };
         let slot = state.slot(key)?;
-        let provider = self.provider(slot).clone();
+        let provider = state.providers[slot.provider].clone();
         let chosen = state
             .overrides
             .get(&provider.id)
@@ -172,11 +171,14 @@ impl Hosted {
             model_filter: provider.models.clone().unwrap_or_default(),
             modes: mode_rules(&provider),
             allow_auto_mode: provider.allow_auto_mode,
-            own_tools: (!provider.ask_tools).then_some(OwnTools {
+            own_tools: (!provider.ask_tools).then(|| OwnTools {
                 server: "vr-lobby",
-                allow: UNASKED_ROOM_TOOLS,
+                allow: self.hub.overrides.unasked(UNASKED_ROOM_TOOLS).into(),
             }),
-            first_prompt: Some(first_prompt(projects_of(&provider, &self.setup))),
+            first_prompt: Some(first_prompt(
+                projects_of(&provider, &self.setup),
+                self.hub.overrides.prompt().as_deref(),
+            )),
             install_hint: resolved.and_then(|r| r.install_hint),
             session: Some(slot.memory.clone()),
             mcp_servers: mcp_servers(self.setup.mcp_port, self.setup.shim.clone(), nonce.clone()),
@@ -276,7 +278,7 @@ impl Hosted {
             return None;
         }
         if key == state.front {
-            state.name = self.setup.providers[state.active].display_name();
+            state.name = state.providers[state.active].display_name();
         }
         self.new_host(&mut state, key)
     }

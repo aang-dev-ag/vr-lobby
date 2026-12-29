@@ -17,6 +17,7 @@ use crate::endpoint::discovery;
 use crate::hosted;
 use crate::hub::Reach;
 use crate::mcp::{McpSession, stdio_proxy};
+use crate::overrides;
 use crate::paths::{Paths, default_config_dir};
 use crate::run_example;
 use crate::secrets::{self, KeyStore, OsKeyStore, Secret};
@@ -695,7 +696,14 @@ fn config(paths: &Paths, command: ConfigCommand) -> Result<()> {
             println!("{}", paths.config().display());
         }
         ConfigCommand::Check => {
+            let (used, wrong) = overrides::check(&paths.overrides(), crate::mcp::is_tool);
+            if !wrong.is_empty() {
+                bail!("{}", wrong.join("\n"));
+            }
             let config = Config::load(paths)?;
+            for file in used {
+                println!("in use: {file}");
+            }
             println!(
                 "ok: {} providers, {} agents, {}",
                 config.providers.len(),

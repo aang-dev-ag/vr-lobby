@@ -754,3 +754,22 @@ async fn a_rule_set_wakes_the_conversation_it_names_and_says_that_it_is_not_the_
     );
     world.end().await;
 }
+
+#[tokio::test]
+async fn a_change_to_another_provider_leaves_the_conversation() {
+    let rig = Rig::new();
+    let mut world = rig.start("").await;
+    assert_eq!(world.ask("say:one").await, "one");
+    let a = ("a", rig.command("a", ""));
+    let added = rig.setup(world.node.addr.port(), &[("b", rig.command("b", "")), a]);
+    assert!(world.hosted.update_providers(&added.providers));
+    let listed = world.page.frame("acp.providers").await;
+    assert_eq!(listed["active"], "a");
+    assert_eq!(listed["providers"].as_array().unwrap().len(), 2);
+    assert_eq!(world.ask("say:two").await, "two");
+
+    // The one in use is changed: only a new start can take that.
+    let changed = rig.setup(world.node.addr.port(), &[("a", rig.command("a", "--http"))]);
+    assert!(!world.hosted.update_providers(&changed.providers));
+    world.end().await;
+}

@@ -16,6 +16,7 @@ pub mod hub;
 pub mod instance;
 pub mod logging;
 pub mod mcp;
+pub mod overrides;
 pub mod page_link;
 pub mod paths;
 pub mod platform;

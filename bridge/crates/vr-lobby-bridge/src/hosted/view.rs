@@ -4,7 +4,7 @@ use super::*;
 
 impl Hosted {
     pub(super) fn view(&self, state: &State, slot: &Slot) -> HostedAgent {
-        let id = &self.provider(slot).id;
+        let id = &state.providers[slot.provider].id;
         if slot.desktop.is_some() {
             return bare(&state.name, AgentStatus::Stopped, id, None);
         }
@@ -52,9 +52,8 @@ impl Hosted {
 
     pub(super) fn notify_providers(&self, state: &State) {
         self.hub.page.notify(&BridgeMessage::Providers {
-            active: Some(self.setup.providers[state.active].id.clone()),
-            providers: self
-                .setup
+            active: Some(state.providers[state.active].id.clone()),
+            providers: state
                 .providers
                 .iter()
                 .map(|p| ProviderInfo {

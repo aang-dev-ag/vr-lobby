@@ -3,6 +3,7 @@
 //! agent's own connection with the `ui_*` tools of its panel.
 
 mod defs;
+pub use defs::exists as is_tool;
 mod puppets;
 mod room;
 pub mod sessions;
@@ -150,7 +151,10 @@ impl McpSession {
 
 impl ServerHandler for McpSession {
     fn get_info(&self) -> ServerConfig {
-        let instructions = defs::instructions(self.hosted().is_some());
+        let hosted = self.hosted().is_some();
+        let own = self.hub.overrides.tools().instructions;
+        let instructions = if hosted { own.hosted } else { own.pulling }
+            .unwrap_or_else(|| defs::instructions(hosted).to_owned());
         InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("vr-lobby", crate::VERSION))
             .with_instructions(instructions)
@@ -181,10 +185,14 @@ impl ServerHandler for McpSession {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         self.bind(&context.extensions);
-        Ok(ListToolsResult::with_all_items(defs::tools(
-            self.hosted().is_some(),
-            self.hub.voices.choice().as_deref(),
-        )))
+        let mut tools = defs::tools(self.hosted().is_some(), self.hub.voices.choice().as_deref());
+        let own = self.hub.overrides.tools().descriptions;
+        for tool in &mut tools {
+            if let Some(description) = own.get(tool.name.as_ref()) {
+                tool.description = Some(description.clone().into());
+            }
+        }
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
     async fn call_tool(

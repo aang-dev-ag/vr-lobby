@@ -170,8 +170,12 @@ async fn node_plan(paths: &Paths, config: &Config, overrides: &Overrides) -> Res
 /// What of the configuration the hosted agent is made from: it is started anew only when this
 /// changes, as that ends its conversations' processes.
 fn hosted_inputs(config: &Config) -> impl PartialEq + '_ {
+    // Which variables hold secrets: no agent may be given them.
+    let mut secrets = config.secret_env_names();
+    secrets.sort_unstable();
     (
-        &config.providers,
+        secrets,
+        config.providers.is_empty(),
         &config.default_provider,
         &config.node.projects,
         &config.node.workspace,
@@ -203,6 +207,7 @@ async fn start_node(paths: &Paths, config: &Config, overrides: &Overrides) -> Re
     let bind = options.bind;
     let hub = Arc::new(Hub::default());
     hub.behaviors.keep_in(paths.dir.join("behaviors"));
+    hub.overrides.keep_in(paths.overrides());
     hub.voices.set_speaker(speaker);
     let node = http::start(hub, options).await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::AddrInUse {
@@ -239,7 +244,14 @@ async fn reload_node(
     new: &Config,
     plan: NodePlan,
 ) -> Result<Reloaded> {
-    let changed_hosted = hosted_inputs(old) != hosted_inputs(new);
+    let mut changed_hosted = hosted_inputs(old) != hosted_inputs(new);
+    // A change to providers that are not in use leaves the conversations be.
+    if !changed_hosted && old.providers != new.providers {
+        changed_hosted = !run
+            .hosted
+            .as_ref()
+            .is_some_and(|hosted| hosted.update_providers(&new.providers));
+    }
     // Before anything is changed, as it can fail.
     let setup = if changed_hosted {
         hosted::setup(new, paths, run.node.addr.port()).context("the hosted agent")?

@@ -345,7 +345,10 @@ impl Hosted {
                 let Some(host) = host else {
                     return self.notify_front_agent(state);
                 };
-                let Some(provider) = state.front_slot().map(|s| self.provider(s).id.clone()) else {
+                let Some(provider) = state
+                    .front_slot()
+                    .map(|s| state.providers[s.provider].id.clone())
+                else {
                     return;
                 };
                 let me = self.me.clone();

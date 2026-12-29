@@ -110,7 +110,7 @@ impl Agents {
             (None, command) => {
                 let command = command
                     .as_deref()
-                    .or(known.map(|k| k.launch_command.as_str()))
+                    .or(known.as_ref().map(|k| k.launch_command.as_str()))
                     .ok_or_else(|| TransportError::spawn("the agent has no command"))?;
                 split_command_line(command).map_err(|e| TransportError::spawn(e.to_string()))?
             }
@@ -124,7 +124,7 @@ impl Agents {
         create_private_dir(&cwd)
             .map_err(|e| TransportError::spawn(format!("its workspace could not be made: {e}")))?;
         let mut add = IndexMap::new();
-        if !allow_auto && let Some(known) = known {
+        if !allow_auto && let Some(known) = &known {
             add.extend(known.ask_env.clone());
         }
         add.extend(agent.env.clone());
@@ -161,7 +161,7 @@ impl Agents {
             argv: &argv,
             cwd: &cwd,
             env: &env,
-            install_hint: known.map(|k| k.install_hint.as_str()),
+            install_hint: known.as_ref().map(|k| k.install_hint.as_str()),
             kill_grace: KILL_GRACE,
         })?;
         Ok(Started {

@@ -259,7 +259,7 @@ impl Hosted {
         if away {
             state.archived.insert(id.to_owned());
             // The next start of the bridge does not go on with one that was put away.
-            let store = self.store(state.active);
+            let store = self.store(&state.providers[state.active]);
             if store.load().as_deref() == Some(id) {
                 store.save(None);
             }
@@ -288,7 +288,7 @@ impl Hosted {
     /// Goes over to another of the configured providers. Every conversation that is open belongs
     /// to the one that is left, and is closed; the conversation the new one was last in opens.
     pub(super) fn select_provider(&self, state: &mut State, id: &str) {
-        let Some(next) = self.setup.providers.iter().position(|p| p.id == id) else {
+        let Some(next) = state.providers.iter().position(|p| p.id == id) else {
             return self.notify_providers(state);
         };
         if state.closed {
@@ -301,7 +301,8 @@ impl Hosted {
         }
         state.switches += 1;
         let switch = state.switches;
-        let left = self.setup.providers[state.active].id.clone();
+        let left = state.providers[state.active].id.clone();
+        let id = id.to_owned();
         self.hub.page.notify(&BridgeMessage::Agent {
             agent: bare(&state.name, AgentStatus::Starting, &left, None),
         });
@@ -319,8 +320,10 @@ impl Hosted {
             if switch != state.switches || state.closed {
                 return;
             }
-            state.active = next;
-            state.name = me.setup.providers[next].display_name();
+            // By its id again: a reload may have changed the list meanwhile.
+            let next = state.providers.iter().position(|p| p.id == id);
+            state.active = next.unwrap_or(state.active);
+            state.name = state.providers[state.active].display_name();
             state.failure = None;
             state.known = None;
             state.listed.clear();
@@ -338,7 +341,7 @@ impl Hosted {
                     archived: None,
                 });
             }
-            me.hub.switch_bucket(&me.setup.providers[next].id);
+            me.hub.switch_bucket(&state.providers[state.active].id);
             me.notify_providers(&state);
             me.open_first(&mut state);
         });

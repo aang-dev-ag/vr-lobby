@@ -14,7 +14,7 @@ mod provider;
 mod slots;
 mod view;
 
-pub use provider::{HostedSetup, setup, test_provider};
+pub use provider::{FIRST_PROMPT_END, HostedSetup, setup, test_provider};
 use provider::{
     connector, first_prompt, mcp_servers, mode_rules, own_words, projects_of, provider_key,
     transport_of,
@@ -241,6 +241,8 @@ impl Slot {
 }
 
 struct State {
+    /// Those of the configuration as it is now; a reload may change them while the agent runs.
+    providers: Vec<ProviderSection>,
     active: usize,
     switches: u64,
     /// What the hosted agent is listed as.
@@ -419,6 +421,7 @@ impl Hosted {
         let panel_names: IndexMap<String, String> =
             read_json(&setup.panels_dir.join(PANEL_INDEX)).unwrap_or_default();
         let state = State {
+            providers: setup.providers.clone(),
             active,
             switches: 0,
             name: setup.providers[active].display_name(),
@@ -518,8 +521,21 @@ impl Hosted {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn provider<'a>(&'a self, slot: &Slot) -> &'a ProviderSection {
-        &self.setup.providers[slot.provider]
+    /// Takes a changed list of providers without disturbing the conversations. `false`: the one
+    /// in use was changed or removed, so the agent has to be started anew.
+    pub fn update_providers(&self, providers: &[ProviderSection]) -> bool {
+        let mut state = self.lock();
+        let used = &state.providers[state.active];
+        let Some(at) = providers.iter().position(|p| p == used) else {
+            return false;
+        };
+        for slot in &mut state.slots {
+            slot.provider = at;
+        }
+        state.active = at;
+        state.providers = providers.to_vec();
+        self.notify_providers(&state);
+        true
     }
 
     fn reference(&self, state: &State) -> AgentRef {
@@ -646,10 +662,10 @@ mod tests {
     #[test]
     fn what_the_bridge_put_around_the_players_words_comes_off() {
         let projects = [PathBuf::from("/a/project")];
-        for dirs in [&projects[..], &[]] {
+        for (dirs, own) in [(&projects[..], None), (&[], Some("Speak like a pirate."))] {
             let sent = format!(
                 "{}\n\nturn the lamp on\n\n(From the lobby: The player was pointing at the entity \"lamp\".)",
-                first_prompt(dirs)
+                first_prompt(dirs, own)
             );
             assert_eq!(own_words(&sent), "turn the lamp on");
         }

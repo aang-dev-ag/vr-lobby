@@ -5,13 +5,21 @@ use super::*;
 use crate::acp::remote::{EndpointTarget, reach_endpoint, reach_url};
 use crate::acp::transport::{KILL_GRACE, McpReach};
 
-pub(super) const FIRST_PROMPT: &str = "You are hosted in a VR lobby: a small room two people share. You help one of them, your player. This directory is your workspace.\nYou change the room itself with the tools of the MCP server vr-lobby (world_*, rules_*, lobby_*), and you build your player a panel in VR with its ui_* tools: call ui_get_guide before you first do. Always build from the lobby's reusable parts: a window (window_show; window_help lists the parts) for anything to read, watch or press, and world_build for usual objects. Make your own only where there is no part, make it usable again, and tell your player which part was missing. What your player types or says arrives as a prompt like this one, so do not call lobby_next_request. Your answer is shown to them in a headset: keep it to a sentence or two.\nOn each request, first, without thinking it over, call lobby_say with a quick reaction of a few words, such as \"Let me look into that.\", so that they know you heard. Then do the work, and give the result in your answer, not through lobby_say.\n";
+/// How the introduction begins, whatever the rest says: [`own_words`] knows it by this.
+const OPENING: &str = "You are hosted in a VR lobby: a small room two people share.";
 
-pub(super) const FIRST_PROMPT_END: &str = "The player's first request:";
+const FIRST_PROMPT: &str = "You help one of them, your player. This directory is your workspace.\nYou change the room itself with the tools of the MCP server vr-lobby (world_*, rules_*, lobby_*), and you build your player a panel in VR with its ui_* tools: call ui_get_guide before you first do. Always build from the lobby's reusable parts: a window (window_show; window_help lists the parts) for anything to read, watch or press, and world_build for usual objects. Make your own only where there is no part, make it usable again, and tell your player which part was missing. What your player types or says arrives as a prompt like this one, so do not call lobby_next_request. Your answer is shown to them in a headset: keep it to a sentence or two.\nOn each request, first, without thinking it over, call lobby_say with a quick reaction of a few words, such as \"Let me look into that.\", so that they know you heard. Then do the work, and give the result in your answer, not through lobby_say.\n";
 
-/// The introduction, with the folders the player gave the agent beside its workspace.
-pub(super) fn first_prompt(projects: &[PathBuf]) -> String {
-    let mut out = FIRST_PROMPT.to_owned();
+pub const FIRST_PROMPT_END: &str = "The player's first request:";
+
+/// The introduction, with the folders the player gave the agent beside its workspace. `own` is the
+/// owner's `overrides/prompt.md`.
+pub(super) fn first_prompt(projects: &[PathBuf], own: Option<&str>) -> String {
+    // With the end mark inside it, what the player says could not be told from it.
+    let body = own
+        .filter(|text| !text.contains(FIRST_PROMPT_END))
+        .unwrap_or(FIRST_PROMPT);
+    let mut out = format!("{OPENING} {}\n", body.trim());
     if !projects.is_empty() {
         let what = if projects.len() == 1 {
             "a project folder of theirs"
@@ -31,7 +39,7 @@ pub(super) fn first_prompt(projects: &[PathBuf]) -> String {
 /// What the player said, without what the bridge put around it.
 pub(super) fn own_words(text: &str) -> &str {
     // The introduction may name the player's folders, so it is known by how it begins and ends.
-    let begins = utf16_prefix(FIRST_PROMPT, 60);
+    let begins = utf16_prefix(OPENING, 60);
     let mut said = text;
     if text.starts_with(begins)
         && let Some(end) = text.find(FIRST_PROMPT_END)

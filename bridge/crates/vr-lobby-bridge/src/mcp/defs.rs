@@ -80,6 +80,11 @@ pub fn instructions(hosted: bool) -> &'static str {
     }
 }
 
+/// Whether any agent is offered a tool of this name.
+pub fn exists(name: &str) -> bool {
+    DEFS.validators.contains_key(name)
+}
+
 /// `voices`: what there is to say of the voices a puppet can be given, where it can be given one.
 pub fn tools(hosted: bool, voices: Option<&str>) -> Vec<Tool> {
     let mut list = if hosted {

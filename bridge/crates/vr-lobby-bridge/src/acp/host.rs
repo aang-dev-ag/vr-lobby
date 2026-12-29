@@ -1229,7 +1229,7 @@ impl Inner {
             &Policy {
                 cwd: &cwd,
                 read_dirs: &self.config.project_dirs,
-                own_tools: self.config.own_tools,
+                own_tools: self.config.own_tools.as_ref(),
                 remote_disk,
             },
         );
