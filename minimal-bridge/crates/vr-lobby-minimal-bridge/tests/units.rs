@@ -11,6 +11,7 @@ use axum::extract::ws::WebSocket;
 use futures_util::future::BoxFuture;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use vr_lobby_minimal_bridge::config;
 use vr_lobby_minimal_bridge::contracts::{
     MAX_STREAM_TICKETS, Secret, SecretRef, StreamRegistry, StreamTarget,
 };
@@ -279,4 +280,41 @@ fn windows_program_lookup_uses_startable_pathext_and_ignores_relative_dirs() {
     );
     assert!(find_program_in("npx", &[PathBuf::from(".")], true, pathext, exists).is_err());
     assert!(find_program_in("npx.js", &search, true, ".JS", exists).is_err());
+}
+
+#[test]
+fn config_resolves_env_paths_and_rejects_bad_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg_path = dir.path().join("config.toml");
+    let good = r#"
+schema_version = 1
+[server]
+bind = "127.0.0.1:47815"
+origins = ["https://example.com"]
+[[features.executables]]
+id = "sandboxed"
+kind = "stdio-lines"
+command = "echo"
+clean_env = true
+env_paths = { REL = "iso/home", TILDE = "~/iso-home" }
+"#;
+    std::fs::write(&cfg_path, good).unwrap();
+    let loaded = config::load(&cfg_path).unwrap();
+    let exe = &loaded.features.executables[0];
+    assert!(exe.clean_env);
+    let rel = &exe.env_paths["REL"];
+    assert_eq!(
+        rel,
+        &std::path::absolute(dir.path()).unwrap().join("iso/home")
+    );
+    assert!(!rel.to_string_lossy().starts_with(r"\\?\"));
+    let tilde = &exe.env_paths["TILDE"];
+    assert!(tilde.is_absolute());
+    assert!(tilde.ends_with("iso-home"));
+
+    for bad_key in [r#""""#, r#""A=B""#] {
+        let bad = good.replace("REL", bad_key);
+        std::fs::write(&cfg_path, bad).unwrap();
+        assert!(config::load(&cfg_path).is_err(), "{bad_key}");
+    }
 }

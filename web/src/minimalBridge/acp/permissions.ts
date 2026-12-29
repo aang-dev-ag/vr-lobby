@@ -20,6 +20,7 @@ import {
   type PermissionOptionKind,
 } from '../../agentUi/types.ts';
 import { isObject, type Json } from './client.ts';
+import { SANDBOX_CLAUDE_TOOLS } from './sandbox.ts';
 
 /** A command longer than this is not shown whole: about three lines. */
 const LONG_VALUE = 520;
@@ -145,6 +146,28 @@ const PLACE_KEYS = new Set(['cwd', 'workdir', 'workingdirectory']);
 
 const plainKey = (key: string): string => key.toLowerCase().replace(/[_-]/g, '');
 
+interface ClaudeMeta {
+  toolName?: string;
+  mcpServer?: { name?: string; source?: string };
+}
+
+function claudeMeta(toolCall: Json): ClaudeMeta | null {
+  const raw = isObject(toolCall._meta) && isObject(toolCall._meta.claudeCode) ? toolCall._meta.claudeCode : null;
+  if (!raw) return null;
+  const server = isObject(raw.mcpServer) ? raw.mcpServer : null;
+  return {
+    ...(typeof raw.toolName === 'string' ? { toolName: raw.toolName } : {}),
+    ...(server
+      ? {
+          mcpServer: {
+            ...(typeof server.name === 'string' ? { name: server.name } : {}),
+            ...(typeof server.source === 'string' ? { source: server.source } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
 /**
  * Finds the tool of the room's MCP server that a call is for, in what the Claude adapter says of it:
  * `_meta.claudeCode = { toolName: 'mcp__<server>__<tool>', mcpServer: { name, source: 'dynamic' } }`.
@@ -152,10 +175,9 @@ const plainKey = (key: string): string => key.toLowerCase().replace(/[_-]/g, '')
  * of the same name from the player's settings has another source. Every other agent: the player is asked.
  */
 export function roomTool(toolCall: Json): string | null {
-  const meta = isObject(toolCall._meta) && isObject(toolCall._meta.claudeCode) ? toolCall._meta.claudeCode : null;
-  if (!meta || typeof meta.toolName !== 'string') return null;
-  const server = isObject(meta.mcpServer) ? meta.mcpServer : {};
-  if (server.name !== ROOM_SERVER || server.source !== 'dynamic') return null;
+  const meta = claudeMeta(toolCall);
+  if (!meta || meta.toolName === undefined) return null;
+  if (meta.mcpServer?.name !== ROOM_SERVER || meta.mcpServer.source !== 'dynamic') return null;
   const prefix = `mcp__${ROOM_SERVER}__`;
   // Where the call names its tool a second time, the two have to agree.
   if (!meta.toolName.startsWith(prefix) || (toolCall.name !== undefined && toolCall.name !== meta.toolName)) return null;
@@ -249,33 +271,46 @@ function pathsIn(value: unknown, isPath: boolean, depth: number, found: string[]
 }
 
 /** The paths of a call, and whether everything about where it works was understood. */
-function pathsOf(toolCall: Json): { paths: string[]; understood: boolean } {
+function pathsOf(toolCall: Json): { paths: string[]; understood: boolean; malformed: boolean; hasDiff: boolean } {
   const paths: string[] = [];
   let understood = isHarmless(toolCall.rawInput);
+  let malformed = false;
+  let hasDiff = false;
   const locations = toolCall.locations;
   if (Array.isArray(locations)) {
     for (const location of locations) {
       const path = isObject(location) && typeof location.path === 'string' ? location.path : '';
       if (path) paths.push(path);
-      else understood = false;
+      else {
+        understood = false;
+        malformed = true;
+      }
     }
   } else if (locations !== undefined && locations !== null) {
     understood = false;
+    malformed = true;
   }
+  pathsIn(toolCall.rawInput, false, 0, paths);
   // Without a place it is not known what the call is about.
   if (paths.length === 0) understood = false;
-  pathsIn(toolCall.rawInput, false, 0, paths);
   const content = toolCall.content;
   if (Array.isArray(content)) {
     for (const piece of content) {
       // A diff is a change, whatever the kind says; anything else is not understood.
       understood = false;
-      if (isObject(piece) && piece.type === 'diff' && typeof piece.path === 'string' && piece.path) paths.push(piece.path);
+      if (isObject(piece) && piece.type === 'diff' && typeof piece.path === 'string' && piece.path) {
+        hasDiff = true;
+        paths.push(piece.path);
+      } else {
+        malformed = true;
+      }
     }
   } else if (content !== undefined && content !== null) {
     understood = false;
+    malformed = true;
   }
-  return { paths, understood: understood && paths.length <= MAX_PATHS };
+  if (paths.length > MAX_PATHS) malformed = true;
+  return { paths, understood: understood && !malformed, malformed, hasDiff };
 }
 
 // --- What the player is shown.
@@ -453,7 +488,11 @@ export interface Ask {
   allowOnce: string | null;
 }
 
-export type Decision = { auto: string } | { ask: Ask };
+const FILE_KINDS = new Set(['read', 'search', 'edit', 'delete', 'move']);
+const DISALLOWED_KINDS = new Set(['execute', 'fetch']);
+const SANDBOX_MCP_SOURCES = new Set(['dynamic', 'user']);
+
+export type Decision = { auto: string } | { ask: Ask } | { deny: { option: string | null; reason: string } };
 
 export interface Policy {
   /** The workspace: reads and searches inside it need no question. Empty where it is not known. */
@@ -462,22 +501,48 @@ export interface Policy {
   ownTools: readonly string[];
 }
 
-/** `params`: the request, as the agent sent it. */
-export function decide(params: Json, policy: Policy): Decision {
-  const toolCall = isObject(params.toolCall) ? params.toolCall : {};
-  const kind = typeof toolCall.kind === 'string' ? toolCall.kind : 'other';
-  const offered: Array<{ agentId: string; name: string; kind: PermissionOptionKind }> = [];
+function fileViolation(toolCall: Json, paths: ReturnType<typeof pathsOf>, cwd: string, isSearch: boolean): string | null {
+  if (!isInside(cwd, '.')) return 'no valid workspace folder is configured';
+  const rawInput = toolCall.rawInput;
+  if (isObject(rawInput)) {
+    for (const [name, value] of Object.entries(rawInput)) {
+      const key = plainKey(name);
+      if (COMMAND_KEYS.has(key) || ADDRESS_KEYS.has(key)) return 'commands and URLs are not allowed in file tools';
+      if (PLACE_KEYS.has(key) && value !== null && (typeof value !== 'string' || !isInside(cwd, value))) {
+        return 'working directory outside the workspace is blocked';
+      }
+      if (PATTERN_KEYS.has(key) && value !== null && (typeof value !== 'string' || !isPlainPattern(value))) {
+        return 'search pattern escapes the workspace';
+      }
+    }
+  } else if (rawInput !== undefined && rawInput !== null) {
+    return 'unrecognized file tool input';
+  }
+  if (paths.malformed) return 'file paths could not be verified inside the workspace';
+  if (!paths.paths.every((p) => isInside(cwd, p))) return 'paths outside the workspace are blocked';
+  if (paths.paths.length === 0 && !isSearch) return 'the file path is missing or cannot be verified inside the workspace';
+  return null;
+}
+
+type OfferedOption = { agentId: string; name: string; kind: PermissionOptionKind };
+
+function offeredOptions(params: Json): OfferedOption[] {
+  const offered: OfferedOption[] = [];
   for (const o of Array.isArray(params.options) ? params.options : []) {
     if (!isObject(o) || typeof o.optionId !== 'string' || typeof o.kind !== 'string' || !OPTION_KINDS.includes(o.kind)) continue;
     offered.push({ agentId: o.optionId, name: typeof o.name === 'string' ? o.name : '', kind: o.kind as PermissionOptionKind });
   }
-  const once = offered.find((o) => o.kind === 'allow_once')?.agentId ?? null;
-  const { paths, understood } = pathsOf(toolCall);
-  if (once !== null) {
-    const tool = roomTool(toolCall);
-    if (tool !== null && policy.ownTools.includes(tool)) return { auto: once };
-    if ((kind === 'read' || kind === 'search') && understood && paths.every((p) => isInside(policy.cwd, p))) return { auto: once };
-  }
+  return offered;
+}
+
+function buildAsk(
+  toolCall: Json,
+  kind: string,
+  paths: readonly string[],
+  offered: readonly OfferedOption[],
+  once: string | null,
+  cwd: string,
+): Decision {
   const optionIds: Record<string, string> = {};
   const options = offered.slice(0, MAX_PERMISSION_OPTIONS).map((o, i) => {
     const id = `o${i + 1}`;
@@ -488,11 +553,58 @@ export function decide(params: Json, policy: Policy): Decision {
   const title = cleanText(toolCall.title, MAX_DETAIL_CHARS) || `The agent wants to use a tool (${shownKind})`;
   return {
     ask: {
-      view: { title, kind: shownKind, detail: detailLines(toolCall, paths, policy.cwd), options },
+      view: { title, kind: shownKind, detail: detailLines(toolCall, paths, cwd), options },
       optionIds,
       allowOnce: once,
     },
   };
+}
+
+function decideFileTool(
+  toolCall: Json,
+  kind: string,
+  toolName: string | undefined,
+  paths: ReturnType<typeof pathsOf>,
+  once: string | null,
+  policy: Policy,
+  deny: (reason: string) => Decision,
+  ask: () => Decision,
+): Decision {
+  const isSearch = kind === 'search' || toolName === 'Glob' || toolName === 'Grep';
+  const violation = fileViolation(toolCall, paths, policy.cwd, isSearch);
+  if (violation !== null) return deny(violation);
+  const searchAuto = isSearch && paths.paths.length === 0 && isHarmless(toolCall.rawInput) && !paths.malformed && !paths.hasDiff;
+  const mayAuto = (kind === 'read' || isSearch) && (paths.understood || searchAuto) && !paths.hasDiff;
+  return mayAuto && once !== null ? { auto: once } : ask();
+}
+
+/** `params`: the request, as the agent sent it. */
+export function decide(params: Json, policy: Policy): Decision {
+  const toolCall = isObject(params.toolCall) ? params.toolCall : {};
+  const kind = typeof toolCall.kind === 'string' ? toolCall.kind : 'other';
+  const offered = offeredOptions(params);
+  const once = offered.find((o) => o.kind === 'allow_once')?.agentId ?? null;
+  const reject =
+    offered.find((o) => o.kind === 'reject_once')?.agentId ?? offered.find((o) => o.kind === 'reject_always')?.agentId ?? null;
+  const deny = (reason: string): Decision => ({ deny: { option: reject, reason } });
+  const paths = pathsOf(toolCall);
+  const ask = (): Decision => buildAsk(toolCall, kind, paths.paths, offered, once, policy.cwd);
+
+  if (DISALLOWED_KINDS.has(kind)) return deny('this tool is not allowed in the sandbox');
+  const claude = claudeMeta(toolCall);
+  const toolName = claude?.toolName;
+  if (toolName !== undefined && toolName.startsWith('mcp__')) {
+    const source = claude?.mcpServer?.source;
+    if (source === undefined || !SANDBOX_MCP_SOURCES.has(source)) return deny('only sandbox MCP servers are allowed');
+    const tool = roomTool(toolCall);
+    return tool !== null && policy.ownTools.includes(tool) && once !== null ? { auto: once } : ask();
+  }
+  if (toolName !== undefined && !SANDBOX_CLAUDE_TOOLS.includes(toolName)) {
+    return deny(`tool "${cleanText(toolName, 40)}" is not whitelisted in the sandbox`);
+  }
+  const isClaudeFile = toolName !== undefined && SANDBOX_CLAUDE_TOOLS.includes(toolName);
+  if (FILE_KINDS.has(kind) || isClaudeFile) return decideFileTool(toolCall, kind, toolName, paths, once, policy, deny, ask);
+  return ask();
 }
 
 /** The player's switch for auto-approve, and the confirmation before it goes on. */

@@ -20,6 +20,7 @@ import { askingMode, knownAskMode, MAX_MODE_CHARS, modeLabel, modeProblem, Sessi
 import { SessionOptions, type ConfigKind, type OptionsSnapshot } from './options.ts';
 import { decide, UNASKED_ROOM_TOOLS, type Ask } from './permissions.ts';
 import { firstPrompt, ownWords, roomMcpServers } from './prompts.ts';
+import { claudeSessionMeta } from './sandbox.ts';
 import { TraceLog } from './trace.ts';
 
 const MAX_REPLY_CHARS = 8000;
@@ -252,6 +253,8 @@ export class AcpSession {
       );
     }
     const info = isObject(hello.agentInfo) ? hello.agentInfo : {};
+    const rawName = typeof info.name === 'string' ? info.name : '';
+    const rawTitle = typeof info.title === 'string' ? info.title : '';
     const introduced = cleanText(info.title, 24) || cleanText(info.name, 80).replace(/^@[^/]*\//, '').slice(0, 24);
     if (introduced) this.name = introduced;
     const capabilities = isObject(hello.agentCapabilities) ? hello.agentCapabilities : {};
@@ -260,7 +263,12 @@ export class AcpSession {
     this.canLoad = capabilities.loadSession === true;
     this.canList = this.canLoad && isObject(sessions.list);
     this.cwd = this.channel.cwd ?? '';
-    const params: Json = { cwd: this.cwd || '/', mcpServers: roomMcpServers(this.config.ingress, mcp.http === true, this.tag) };
+    const meta = claudeSessionMeta(rawName, rawTitle, this.config.providerId);
+    const params: Json = {
+      cwd: this.cwd || '/',
+      mcpServers: roomMcpServers(this.config.ingress, mcp.http === true, this.tag),
+      ...(meta ? { _meta: meta } : {}),
+    };
     this.opening = true;
     try {
       if (!(resume !== null && this.canLoad && (await this.load(connection, resume, params)))) {
@@ -515,6 +523,11 @@ export class AcpSession {
       return;
     }
     const decision = decide(params, { cwd: this.cwd, ownTools: UNASKED_ROOM_TOOLS });
+    if ('deny' in decision) {
+      this.answer(rpcId, decision.deny.option);
+      this.traces.note('note', `blocked by sandbox: ${decision.deny.reason}`);
+      return;
+    }
     if ('auto' in decision) {
       this.answer(rpcId, decision.auto);
       return;

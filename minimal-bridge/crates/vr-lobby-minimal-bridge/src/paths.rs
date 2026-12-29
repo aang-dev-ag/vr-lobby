@@ -67,6 +67,17 @@ pub fn expand_tilde(path: &Path) -> anyhow::Result<PathBuf> {
     }
 }
 
+/// Creates a folder (and missing parents), restricting it to this user on Unix.
+pub fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 /// Drops Windows' `\\?\` prefix from drive-letter paths so tools and the page see `C:\…`.
 pub fn strip_verbatim(path: PathBuf) -> PathBuf {
     if let Some(rest) = path.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {

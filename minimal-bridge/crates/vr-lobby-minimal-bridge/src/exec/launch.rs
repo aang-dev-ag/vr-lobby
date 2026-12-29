@@ -11,12 +11,29 @@ use tokio::process::Command;
 
 use super::Refusal;
 use crate::contracts::{ExecutableConfig, SecretResolver};
-use crate::paths::strip_verbatim;
+use crate::paths::{create_private_dir, strip_verbatim};
 use crate::process;
 
 /// What Windows itself can start; other `PATHEXT` entries (`.js`, `.vbs`) need shell associations.
 const STARTABLE: [&str; 4] = [".com", ".exe", ".bat", ".cmd"];
 const USUAL_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
+/// Minimal OS variables inherited when `clean_env` is enabled (no agent-specific names).
+const KEPT_UNIX: [&str; 4] = ["PATH", "LANG", "LC_ALL", "LC_CTYPE"];
+const KEPT_WINDOWS: [&str; 13] = [
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "WINDIR",
+    "COMSPEC",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMDATA",
+    "OS",
+    "PROCESSOR_ARCHITECTURE",
+    "NUMBER_OF_PROCESSORS",
+    "LANG",
+];
 
 fn env_var<'a>(env: &'a BTreeMap<String, String>, name: &str, windows: bool) -> Option<&'a str> {
     env.get(name)
@@ -216,10 +233,55 @@ pub fn command(
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
-    for name in secrets.env_secret_names() {
-        command.env_remove(name);
+    let secret_names = secrets.env_secret_names();
+    if exe.clean_env {
+        let kept: &[&str] = if windows { &KEPT_WINDOWS } else { &KEPT_UNIX };
+        let is_kept = |key: &str| {
+            kept.iter().any(|allowed| {
+                if windows {
+                    key.eq_ignore_ascii_case(allowed)
+                } else {
+                    key == *allowed
+                }
+            })
+        };
+        let is_secret = |key: &str| {
+            secret_names.iter().any(|secret| {
+                if windows {
+                    key.eq_ignore_ascii_case(secret)
+                } else {
+                    key == secret
+                }
+            })
+        };
+        command.env_clear();
+        for (key, value) in std::env::vars_os() {
+            if let Some(name) = key.to_str()
+                && is_kept(name)
+                && !is_secret(name)
+            {
+                command.env(key, value);
+            }
+        }
+    } else {
+        for name in &secret_names {
+            command.env_remove(name);
+        }
     }
     command.envs(&exe.env);
+    for (variable, dir) in &exe.env_paths {
+        create_private_dir(dir).map_err(|error| {
+            Refusal::new(
+                "failed",
+                format!(
+                    "could not create env_paths folder \"{}\" for {variable}: {error}",
+                    dir.display()
+                ),
+            )
+        })?;
+        let resolved = strip_verbatim(std::path::absolute(dir).unwrap_or_else(|_| dir.clone()));
+        command.env(variable, resolved);
+    }
     if !exe.extra_path.is_empty() {
         let joined = std::env::join_paths(&search)
             .map_err(|_| Refusal::new("failed", "extra_path holds a folder that PATH cannot"))?;

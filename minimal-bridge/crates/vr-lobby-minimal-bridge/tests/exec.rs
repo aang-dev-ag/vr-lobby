@@ -435,3 +435,54 @@ async fn oneshot_is_killed_at_its_time_limit_with_all_it_started() {
     assert!(!failed.ok);
     assert_eq!(failed.stderr, "why\n");
 }
+
+#[tokio::test]
+async fn clean_env_and_env_paths_isolate_the_executable() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let iso_home = dir.path().join("iso-home");
+    let iso_cfg = dir.path().join("iso-cfg");
+    let config = format!(
+        "[[features.executables]]\nid = \"iso\"\nkind = \"stdio-lines\"\ncommand = \"env\"\n         clean_env = true\nenv = {{ CUSTOM = \"ok\" }}\n         env_paths = {{ HOME = \"{}\", CLAUDE_CONFIG_DIR = \"{}\" }}\n",
+        iso_home.display(),
+        iso_cfg.display(),
+    );
+    let feature = feature(&config);
+    let mut page = connect(&feature);
+    spawn(&feature, "iso", None);
+    spawned(&mut page).await;
+    let mut seen = BTreeMap::new();
+    loop {
+        match page.next().await {
+            BridgeFrame::ExecStdout { line, .. } => {
+                if let Some((k, v)) = line.split_once('=') {
+                    seen.insert(k.to_owned(), v.to_owned());
+                }
+            }
+            BridgeFrame::ExecExited { .. } => break,
+            BridgeFrame::ExecStderr { .. } => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    let allowed = [
+        "PATH",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "HOME",
+        "CLAUDE_CONFIG_DIR",
+        "CUSTOM",
+    ];
+    for key in seen.keys() {
+        assert!(allowed.contains(&key.as_str()), "unexpected env var {key}");
+    }
+    assert_eq!(seen["HOME"], iso_home.display().to_string());
+    assert_eq!(seen["CLAUDE_CONFIG_DIR"], iso_cfg.display().to_string());
+    assert_eq!(seen["CUSTOM"], "ok");
+    assert!(iso_home.is_dir());
+    assert!(iso_cfg.is_dir());
+    assert_eq!(
+        std::fs::metadata(&iso_cfg).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+}

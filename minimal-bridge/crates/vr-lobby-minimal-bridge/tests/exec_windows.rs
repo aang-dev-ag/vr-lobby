@@ -374,3 +374,51 @@ extra_path = ['''{bin}''']
         other => panic!("{other:?}"),
     }
 }
+
+#[tokio::test]
+async fn cmd_shim_clean_env_and_env_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let bin = root.path().join("bin");
+    let work = root.path().join("work");
+    let iso = root.path().join("iso");
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&work).unwrap();
+    write_cmd_wrapper(
+        &bin,
+        "envcheck",
+        r#"
+[Console]::Out.WriteLine("$($env:USERPROFILE)|$($env:APPDATA)|$($env:LOCALAPPDATA)|$($env:CLAUDE_CONFIG_DIR)|$($env:TMP)|$($env:TEMP)|$($env:USERNAME)|$($env:CUSTOM)")
+"#,
+    );
+    let config = format!(
+        r#"
+[[features.executables]]
+id = "envcheck"
+kind = "stdio-lines"
+command = "envcheck"
+cwd = '''{work}'''
+extra_path = ['''{bin}''']
+clean_env = true
+env = {{ CUSTOM = "ok" }}
+env_paths = {{ USERPROFILE = '''{iso}\home''', APPDATA = '''{iso}\appdata''', LOCALAPPDATA = '''{iso}\local''', CLAUDE_CONFIG_DIR = '''{iso}\config''', TMP = '''{iso}\tmp''', TEMP = '''{iso}\tmp''' }}
+"#,
+        work = work.display(),
+        bin = bin.display(),
+        iso = iso.display(),
+    );
+    let feature = feature(&config);
+    let mut page = connect(&feature);
+    spawn(&feature, "envcheck", None);
+    let (_, cwd) = spawned(&mut page).await;
+    assert!(!cwd.starts_with(r"\\?\"), "{cwd}");
+    let (_, line) = page.stdout().await;
+    let parts: Vec<&str> = line.split('|').collect();
+    assert_eq!(parts.len(), 8, "{line}");
+    for part in &parts[..6] {
+        assert!(!part.starts_with(r"\\?\"), "{part}");
+        assert!(std::path::Path::new(part).is_dir(), "{part} missing");
+    }
+    assert_eq!(parts[6], "");
+    assert_eq!(parts[7], "ok");
+    page.exited().await;
+}

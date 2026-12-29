@@ -17,7 +17,7 @@ use vr_lobby_minimal_bridge_proto::{
 use crate::contracts::{
     CONFIG_SCHEMA_VERSION, Config, EndpointAuth, EndpointConfig, EndpointProtocol, SecretRef,
 };
-use crate::paths::expand_tilde;
+use crate::paths::{expand_tilde, strip_verbatim};
 
 const MAX_ID_CHARS: usize = 64;
 
@@ -32,12 +32,15 @@ origins = ["https://aang-dev-ag.github.io/vr-lobby/"]
 [features.mcp_ingress]
 enabled = false
 
-# Local Claude Code needs Node.js 22+, `claude` signed in once, and an existing `cwd` folder.
+# Sandboxed local Claude Code: isolated config/home folders and minimal OS environment.
+# Needs Node.js 22+, an existing `cwd` folder, and a one-time login with CLAUDE_CONFIG_DIR set.
 # [[features.executables]]
 # id = "claude"
 # kind = "stdio-lines"
 # command = "npx -y @agentclientprotocol/claude-agent-acp"
 # cwd = "~/vr-lobby-workspace"
+# clean_env = true
+# env_paths = { CLAUDE_CONFIG_DIR = "claude-isolated/config", HOME = "claude-isolated/home", USERPROFILE = "claude-isolated/home", APPDATA = "claude-isolated/appdata", LOCALAPPDATA = "claude-isolated/local-appdata", TMPDIR = "claude-isolated/tmp", TMP = "claude-isolated/tmp", TEMP = "claude-isolated/tmp", npm_config_cache = "claude-isolated/npm-cache" }
 
 # [[features.endpoints]]
 # id = "tts"
@@ -106,6 +109,9 @@ fn resolve_paths(config: &mut Config, folder: &Path) -> anyhow::Result<()> {
         }
         for entry in &mut executable.extra_path {
             *entry = text(entry)?;
+        }
+        for path in executable.env_paths.values_mut() {
+            *path = strip_verbatim(below(path)?);
         }
         executable.env_secrets.values_mut().try_for_each(secret)?;
     }
@@ -217,6 +223,13 @@ fn validate(config: &Config) -> anyhow::Result<()> {
             "executable \"{}\" has no command",
             executable.id
         );
+        for key in executable.env_paths.keys() {
+            ensure!(
+                !key.is_empty() && !key.contains(['=', '\0']),
+                "executable \"{}\": invalid env_paths key \"{key}\"",
+                executable.id
+            );
+        }
     }
     features.endpoints.iter().try_for_each(check_endpoint)?;
     if features.video.enabled

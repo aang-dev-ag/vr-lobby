@@ -110,21 +110,26 @@ describe('a turn', () => {
 
   it('asks the player, and answers for them only when auto-approve was confirmed', async () => {
     const p = await opened();
-    const agent = await ask(p, 'run it');
-    const run = { kind: 'execute', title: 'Run', rawInput: { command: 'make' } };
-    const first = agent.ask(run);
+    const agent = await ask(p, 'edit it');
+    const edit = { kind: 'edit', title: 'Edit notes', locations: [{ path: '/work/notes.txt' }], rawInput: { file_path: '/work/notes.txt', new_string: 'hi' } };
+    const first = agent.ask(edit);
     await wait(() => expect(p.seen.agent?.status).toBe('waiting-permission'));
     const question = p.seen.agent?.permission;
-    expect(question?.detail).toEqual(['command: make']);
+    expect(question?.detail).toContain('file: notes.txt');
     p.host.setAutoApprove({ on: true });
     const confirm = p.host.hostedAgent?.confirm?.id ?? '';
     expect(agent.answerTo(first)).toBeUndefined();
     p.host.setAutoApprove({ on: true, id: confirm, permissionId: question?.id ?? '' });
     await wait(() => expect(agent.answerTo(first)).toEqual({ outcome: { outcome: 'selected', optionId: 'yes' } }));
-    const second = agent.ask(run);
+    const second = agent.ask(edit);
     await wait(() => expect(agent.answerTo(second)).toEqual({ outcome: { outcome: 'selected', optionId: 'yes' } }));
+    // Sandbox denials still reject immediately even with auto-approve confirmed on.
+    const blockedCmd = agent.ask({ kind: 'execute', title: 'Run', rawInput: { command: 'rm -rf /' } });
+    const blockedRead = agent.ask({ kind: 'read', locations: [{ path: '/etc/passwd' }] });
+    await wait(() => expect(agent.answerTo(blockedCmd)).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } }));
+    await wait(() => expect(agent.answerTo(blockedRead)).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } }));
     p.host.setAutoApprove({ on: false });
-    const third = agent.ask(run);
+    const third = agent.ask(edit);
     await wait(() => expect(p.host.hostedAgent?.permission).toBeDefined());
     p.host.answerPermission(p.host.hostedAgent?.permission?.id ?? '', 'o2');
     await wait(() => expect(agent.answerTo(third)).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } }));
@@ -229,7 +234,12 @@ describe('a page that is loaded again', () => {
     await answer(first, await ask(first, 'before'), 'Said once.');
     const agent = await ask(first, 'long work');
     agent.chunk('Half ');
-    const question = agent.ask({ kind: 'execute', title: 'Run', rawInput: { command: 'make' } });
+    const question = agent.ask({
+      kind: 'edit',
+      title: 'Edit notes',
+      locations: [{ path: '/work/notes.txt' }],
+      rawInput: { file_path: '/work/notes.txt', new_string: 'hi' },
+    });
     await wait(() => expect(first.seen.agent?.status).toBe('waiting-permission'));
     first.host.dispose();
     // Said while no page listens: the bridge keeps it.

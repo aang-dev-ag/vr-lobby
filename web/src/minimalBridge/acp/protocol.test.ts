@@ -277,6 +277,30 @@ describe('Claude Agent startup mode sync', () => {
     expect(await session.start(null)).toBe(true);
     expect(sent.filter((m) => m.method === 'session/set_mode')).toHaveLength(1);
     expect(sent.filter((m) => m.method === 'session/set_config_option')).toHaveLength(0);
+    const opened = sent.find((m) => m.method === 'session/new')?.params as Json;
+    expect(opened._meta).toEqual({
+      claudeCode: {
+        options: {
+          tools: ['Read', 'Write', 'Edit', 'Glob', 'Grep'],
+          settingSources: ['user'],
+          skills: [],
+          allowDangerouslySkipPermissions: false,
+          extraArgs: { 'disable-slash-commands': null, 'no-chrome': null },
+          settings: {
+            disableAllHooks: true,
+            autoMemoryEnabled: false,
+            enableAllProjectMcpServers: false,
+            permissions: {
+              defaultMode: 'default',
+              disableBypassPermissionsMode: 'disable',
+              disableAutoMode: 'disable',
+              blockReadsOutsideWorkingDirectories: true,
+              blockWritesOutsideWorkingDirectories: true,
+            },
+          },
+        },
+      },
+    });
     const view = session.view();
     expect(view.status).toBe('idle');
     expect(view.mode).toBe('Manual');
@@ -284,5 +308,49 @@ describe('Claude Agent startup mode sync', () => {
     expect(view.effort?.options.map((o) => o.value)).toEqual(['default', 'high']);
     expect(session.trace().some((p) => p.kind === 'note' && p.text.includes('put back'))).toBe(false);
     session.close();
+  });
+
+  it('sends sandbox _meta on session/load for Claude and omits it for non-Claude agents', async () => {
+    const make = (agentInfo: Json, providerId: string) => {
+      let listener: ChannelListener | null = null;
+      const sent: Json[] = [];
+      const emit = (msg: Json) => queueMicrotask(() => listener?.line(JSON.stringify(msg)));
+      const session = new AcpSession(
+        {
+          handleId: 'h1',
+          cwd: '/work',
+          seq: -1,
+          write(line) {
+            const msg = JSON.parse(line) as Json;
+            sent.push(msg);
+            if (msg.method === 'initialize') {
+              emit({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: 1, agentInfo, agentCapabilities: { loadSession: true } } });
+            } else if (msg.method === 'session/load' || msg.method === 'session/new') {
+              emit({ jsonrpc: '2.0', id: msg.id, result: { sessionId: 's1', modes: { currentModeId: 'default', availableModes: [{ id: 'default' }] } } });
+            }
+            return true;
+          },
+          close: () => {},
+          detach: () => {},
+          listen: (to) => {
+            listener = to;
+          },
+        },
+        { name: providerId, providerId, ingress: MANIFEST.mcp_ingress, tag: 't', timeouts: DEFAULT_TIMEOUTS, autoApprove: () => false, next: () => 1, emit: () => {} },
+      );
+      return { session, sent };
+    };
+
+    const claude = make({ name: '@agentclientprotocol/claude-agent-acp', title: 'Claude Agent' }, 'claude');
+    expect(await claude.session.start('prev')).toBe(true);
+    const loaded = claude.sent.find((m) => m.method === 'session/load')?.params as Json;
+    expect((loaded._meta as Json)?.claudeCode).toBeDefined();
+    claude.session.close();
+
+    const other = make({ name: 'opencode', title: 'OpenCode' }, 'opencode');
+    expect(await other.session.start(null)).toBe(true);
+    const opened = other.sent.find((m) => m.method === 'session/new')?.params as Json;
+    expect(opened._meta).toBeUndefined();
+    other.session.close();
   });
 });

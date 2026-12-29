@@ -70,8 +70,15 @@ pub struct ExecutableConfig {
     pub cwd: Option<String>,
     #[serde(default)]
     pub extra_path: Vec<String>,
+    /// Start with a minimal OS environment instead of inheriting the bridge's variables.
+    #[serde(default)]
+    pub clean_env: bool,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// Folders resolved relative to the configuration's folder (and `~`), created if absent, and
+    /// passed as environment variables (e.g. `HOME`, `CLAUDE_CONFIG_DIR`, `OPENCODE_CONFIG_DIR`).
+    #[serde(default)]
+    pub env_paths: BTreeMap<String, PathBuf>,
     #[serde(default)]
     pub env_secrets: BTreeMap<String, SecretRef>,
     /// The `{name}` places of `command` that the page may fill.

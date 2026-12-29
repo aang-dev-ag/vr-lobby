@@ -1,0 +1,53 @@
+/**
+ * Default sandbox configuration sent to Claude Code over ACP (`_meta.claudeCode.options`).
+ *
+ * Keeps only workspace-confined file tools alongside the room MCP server and any MCP servers added
+ * inside the isolated `CLAUDE_CONFIG_DIR`, while disabling shell, web, subagents, skills, hooks,
+ * auto-memory, project/local settings, bypass/auto permission modes, and Chrome integration.
+ */
+import type { Json } from './client.ts';
+import { plain } from './modes.ts';
+
+/** Built-in Claude Code tools whitelisted inside the sandbox. */
+export const SANDBOX_CLAUDE_TOOLS: readonly string[] = ['Read', 'Write', 'Edit', 'Glob', 'Grep'];
+
+/** Whether an ACP agent is Claude Code (`@agentclientprotocol/claude-agent-acp`). */
+export function isClaudeAgent(agentName: string, agentTitle: string, providerId: string): boolean {
+  if (plain(agentName).includes('claude') || plain(agentTitle).includes('claude')) return true;
+  const base = plain(providerId.split('/').pop() ?? providerId);
+  return base === 'claude' || base.startsWith('claude');
+}
+
+/**
+ * `_meta` for `session/new` and `session/load` on Claude Code, or `undefined` for other agents.
+ *
+ * Does NOT pass `--safe-mode` (which drops dynamic `--mcp-config` / `vr-lobby`) and does NOT pass
+ * `--restricted` or `strictMcpConfig: true` (which drop sandbox `$CLAUDE_CONFIG_DIR/.claude.json`
+ * MCP servers such as `t3-code`).
+ */
+export function claudeSessionMeta(agentName: string, agentTitle: string, providerId: string): Json | undefined {
+  if (!isClaudeAgent(agentName, agentTitle, providerId)) return undefined;
+  return {
+    claudeCode: {
+      options: {
+        tools: [...SANDBOX_CLAUDE_TOOLS],
+        settingSources: ['user'],
+        skills: [],
+        allowDangerouslySkipPermissions: false,
+        extraArgs: { 'disable-slash-commands': null, 'no-chrome': null },
+        settings: {
+          disableAllHooks: true,
+          autoMemoryEnabled: false,
+          enableAllProjectMcpServers: false,
+          permissions: {
+            defaultMode: 'default',
+            disableBypassPermissionsMode: 'disable',
+            disableAutoMode: 'disable',
+            blockReadsOutsideWorkingDirectories: true,
+            blockWritesOutsideWorkingDirectories: true,
+          },
+        },
+      },
+    },
+  };
+}
