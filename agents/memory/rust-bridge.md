@@ -34,3 +34,12 @@
 - Silence from a speech server after `Finalize` does not mean it has nothing to say: another bridge is quiet while its
   own program runs, and FluidAudio's CLI takes about 12 s to start after an idle spell (measured on a Mac, 2026-12-28).
   `stt/deepgram.rs` asks such a server to close and waits for that as long as for any backend.
+- Hosted agents get no built-in tools (`acp/restrict.rs`, 2026-12-28). Check a change against the real program with a
+  stand-in model server that logs the offered tools, as a unit test cannot tell what it honours. Seen that way:
+  OpenCode 2.6.7 takes v1's `permission` in `OPENCODE_CONFIG_CONTENT` and ignores `OPENCODE_PERMISSION`;
+  `claude-agent-acp` 0.120.1 takes `_meta.claudeCode.options.tools: []`. `pi-acp` 0.0.36 passes no MCP server to Pi.
+  Test configs that start the mock agent need `unrestricted_tools = true`.
+- Hosted sessions start with `auto_approve = true` by default (`ProviderSection.auto_approve`,
+  `HostConfig.auto_approve`, 2026-12-28). `Host::page_connected(false)` only arms the 30 s
+  `auto_approve_no_page` timer when `!config.auto_approve`, so a bridge running without a page does
+  not disarm default-on auto-approve.

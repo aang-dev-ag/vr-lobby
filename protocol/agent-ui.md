@@ -159,7 +159,7 @@ HostedAgent = { name: string, status: 'starting' | 'idle' | 'working' | 'waiting
                 mode?: string,                // the agent's own permission mode, as it calls it, ≤ 40 characters
                 model?: ConfigSelector,       // selectable ACP models, when exposed by the agent
                 effort?: ConfigSelector,      // selectable ACP effort/thought levels, when exposed by the agent
-                auto_approve?: true,          // only while the player's switch is on
+                auto_approve?: true,          // present while auto-approve is on
                 confirm?: { id: string, kind: 'auto_approve' } }   // the player is to confirm that it goes on
 ConfigSelector = { current: string, options: Array<{ value: string, name: string }> }
 Permission  = { id: string, title: string, kind: string, detail: string[],   // ≤ 8 lines of ≤ 200 characters
@@ -234,7 +234,7 @@ The page sends `{ type: 'acp.session_desktop', key? }` to hand an open conversat
 - A spoken request (`source: "voice"`) whose whole text is one of the commands (`bridge/crates/vr-lobby-bridge/src/host_commands.rs`) is not passed to an agent, whatever its `to`. Off
   is at once; on raises the `confirm`, which a client brings before the player like a permission. The chat line is the player's, `spoken`,
   with `"host": "<what came of it>"` and neither `taken_by` nor `undelivered`. A typed request is never a command.
-- It is off when the bridge starts, when the agent ends or is restarted, and after 30 s without a page.
+- Auto-approve is on by default for every session (a provider can opt out with `auto_approve = false` in `config.toml`). It stays on across disconnects unless the provider opted out (in which case it turns off after 30 s without a page), and returns to the provider's default on a new or restarted session.
 
 **Modes.** The bridge keeps the agent in a permission mode in which it asks. When it cannot, `status` is `error` with the code `mode`, and requests are
 `undelivered`.

@@ -12,6 +12,7 @@ pub mod naming;
 pub mod options;
 pub mod permissions;
 pub mod remote;
+pub mod restrict;
 pub mod rpc;
 pub mod session_store;
 pub mod transport;

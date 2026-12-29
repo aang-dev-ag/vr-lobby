@@ -33,6 +33,7 @@ use super::modes::{
 use super::naming::name_of_agent;
 use super::options::SessionOptions;
 use super::permissions::{Ask, Decision, OwnTools, Policy, decide};
+use super::restrict::session_meta;
 use super::rpc::{Connection, Incoming, Reply as RpcReply, RpcFailure};
 use super::session_store::SessionMemory;
 use super::transport::{Control, Peer, Transport, TransportError};
@@ -169,6 +170,10 @@ pub struct HostConfig {
     pub modes: ModeRules,
     /// Leave the agent in whatever mode it is, also one in which the player is not asked.
     pub allow_auto_mode: bool,
+    /// Start with auto-approve on, and keep it on while no page is connected.
+    pub auto_approve: bool,
+    /// Do not ask it to leave out its own tools.
+    pub unrestricted_tools: bool,
     pub own_tools: Option<OwnTools>,
     /// Put before the first prompt of a fresh session.
     pub first_prompt: Option<String>,
@@ -379,6 +384,7 @@ impl Host {
         if name.is_empty() {
             name = "Agent".into();
         }
+        let auto_approve = config.auto_approve;
         let state = State {
             name,
             status: AgentStatus::Stopped,
@@ -404,7 +410,7 @@ impl Host {
             page_up: false,
             no_page: Timer::default(),
             grace: Timer::default(),
-            auto_approve: false,
+            auto_approve,
             approved: 0,
             approve_off: Timer::default(),
             confirm: None,
@@ -616,7 +622,7 @@ impl Host {
             return;
         }
         inner.drop_confirm(&mut state);
-        if state.auto_approve {
+        if state.auto_approve && !inner.config.auto_approve {
             let after = inner.config.timeouts.auto_approve_no_page;
             let weak = Arc::downgrade(inner);
             state.approve_off.arm(after, move |generation| {
@@ -867,6 +873,10 @@ impl Inner {
             state.status,
             AgentStatus::Working | AgentStatus::WaitingPermission
         );
+        let running = matches!(
+            state.status,
+            AgentStatus::Idle | AgentStatus::Working | AgentStatus::WaitingPermission
+        );
         let active = state.session_id.is_some() && state.failure.is_none() && !state.closing;
         let options = |kind| {
             active
@@ -896,7 +906,7 @@ impl Inner {
                 .map(|s| clip(&mode_label(s), MAX_MODE_CHARS)),
             model: options(ConfigKind::Model),
             effort: options(ConfigKind::Effort),
-            auto_approve: state.auto_approve,
+            auto_approve: running && state.auto_approve,
             confirm: state.confirm.clone().map(|id| Confirm {
                 id,
                 kind: ConfirmKind::AutoApprove,
@@ -1891,6 +1901,9 @@ impl Inner {
         let mut params = json!({ "cwd": cwd, "mcpServers": mcp });
         if takes_dirs && !self.config.project_dirs.is_empty() {
             params["additionalDirectories"] = json!(self.config.project_dirs);
+        }
+        if !self.config.unrestricted_tools {
+            params["_meta"] = session_meta();
         }
         let previous = self
             .config

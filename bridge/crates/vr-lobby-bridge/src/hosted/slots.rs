@@ -130,6 +130,8 @@ impl Hosted {
             model_filter: provider.models.clone().unwrap_or_default(),
             modes: mode_rules(&provider),
             allow_auto_mode: provider.allow_auto_mode,
+            auto_approve: provider.auto_approve,
+            unrestricted_tools: provider.unrestricted_tools,
             own_tools: (!provider.ask_tools).then_some(OwnTools {
                 server: "vr-lobby",
                 allow: UNASKED_ROOM_TOOLS,

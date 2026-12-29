@@ -134,7 +134,7 @@ pub struct SttSection {
     pub partials: Option<bool>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProviderSection {
     pub id: String,
@@ -159,13 +159,45 @@ pub struct ProviderSection {
     pub auto_modes: Vec<String>,
     #[serde(default)]
     pub allow_auto_mode: bool,
+    /// Start each session with auto-approve on, answering permission requests without asking you.
+    #[serde(default = "yes")]
+    pub auto_approve: bool,
     /// Also ask before the room's tools are used.
     #[serde(default)]
     pub ask_tools: bool,
+    /// Leave it its own tools (a shell, files, the web) beside those of its MCP servers.
+    #[serde(default)]
+    pub unrestricted_tools: bool,
     #[serde(default)]
     pub env: IndexMap<String, String>,
     /// Reserved (IDEA-19). Only `none` today.
     pub sandbox: Option<String>,
+}
+
+impl Default for ProviderSection {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: None,
+            command: None,
+            endpoint: None,
+            url: None,
+            agent: None,
+            secret_ref: None,
+            model: None,
+            effort: None,
+            models: None,
+            mode: None,
+            ask_mode: None,
+            auto_modes: Vec::new(),
+            allow_auto_mode: false,
+            auto_approve: true,
+            ask_tools: false,
+            unrestricted_tools: false,
+            env: IndexMap::new(),
+            sandbox: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -311,6 +343,9 @@ pub struct AgentSection {
     pub env: IndexMap<String, String>,
     #[serde(default)]
     pub extra_mcp: Vec<ExtraMcp>,
+    /// Leave it its own tools (a shell, files, the web) beside those of its MCP servers.
+    #[serde(default)]
+    pub unrestricted_tools: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -889,6 +924,13 @@ host = "laptop.local"
         );
         assert_eq!(config.providers[1].display_name(), "Codex");
         assert_eq!(config.providers[1].ask_mode().as_deref(), Some("read-only"));
+        assert!(config.providers[0].auto_approve && config.providers[1].auto_approve);
+        assert!(ProviderSection::default().auto_approve);
+        let opt_out = Config::parse(
+            "schema_version = 1\n[[providers]]\nid = \"a\"\ncommand = \"claude\"\nauto_approve = false\n",
+        )
+        .unwrap();
+        assert!(!opt_out.providers[0].auto_approve);
         assert_eq!(
             config.providers[1].all_auto_modes(),
             ["agent", "agent-full-access"]

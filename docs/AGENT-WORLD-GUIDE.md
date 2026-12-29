@@ -269,9 +269,8 @@ it can change the room, run rules in it, take pictures of it, and bring in model
 on your PC. **What you type or say to it in the lobby reaches it as an instruction**, with the permissions it has on
 your PC.
 
-An agent that the bridge [hosts](../bridge/README.md#the-hosted-agent) is kept in a mode in which it asks you before it runs a command. With
-**Auto-approve** in the drawer or on its panel, or "auto approve on" by voice, the bridge says yes for you: it then runs commands and changes files without
-asking you. A yellow sign shows while that is on; "auto approve off" ends it at once.
+An agent that the bridge [hosts](../bridge/README.md#the-hosted-agent) starts with **Auto-approve** on by default so it can use its allowed tools without asking you.
+A yellow sign shows while it is on; turn it off for the current session in the drawer, on its panel, or by voice ("auto approve off"), or set `auto_approve = false` on the provider in `config.toml`. Turning it back on asks for confirmation on the panel.
 
 ---
 

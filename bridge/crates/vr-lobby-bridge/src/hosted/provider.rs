@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::acp::remote::{EndpointTarget, reach_endpoint, reach_url};
+use crate::acp::restrict::restrict;
 use crate::acp::transport::{KILL_GRACE, McpReach};
 
 pub(super) const FIRST_PROMPT: &str = "You are hosted in a VR lobby: a small room two people share. You help one of them, your player. This directory is your workspace.\nYou change the room itself with the tools of the MCP server vr-lobby (world_*, rules_*, lobby_*), and you build your player a panel in VR with its ui_* tools: call ui_get_guide before you first do. What your player types or says arrives as a prompt like this one, so do not call lobby_next_request. Your answer is shown to them in a headset: keep it to a sentence or two.\n";
@@ -101,9 +102,9 @@ pub(super) fn provider_key(provider: &ProviderSection) -> String {
     }
 }
 
-/// The player's folders, which only an agent that runs here can be given.
+/// The player's folders, which only an agent that runs here, with its own file tools, can be given.
 pub(super) fn projects_of<'a>(provider: &ProviderSection, setup: &'a HostedSetup) -> &'a [PathBuf] {
-    if provider.command.is_some() {
+    if provider.command.is_some() && provider.unrestricted_tools {
         &setup.projects
     } else {
         &[]
@@ -133,13 +134,16 @@ pub(super) fn prepare(
     }
     add.extend(provider.env.clone());
     let base = inherited();
-    let env = match resolved.isolate {
+    let mut env = match resolved.isolate {
         Some(Isolation::Opencode) => opencode_env(&setup.opencode_root, &base, &add, cfg!(windows))
             .map_err(|e| {
                 TransportError::spawn(format!("OpenCode's own environment could not be made: {e}"))
             })?,
         None => plain_env(&base, &setup.strip_env, &add),
     };
+    if !provider.unrestricted_tools {
+        restrict(&argv, resolved.isolate, &mut env).map_err(TransportError::spawn)?;
+    }
     Ok(Prepared {
         argv,
         env,
@@ -278,6 +282,8 @@ pub async fn test_provider(setup: HostedSetup, id: &str) -> Result<HostedAgent, 
         model_filter: provider.models.clone().unwrap_or_default(),
         modes: mode_rules(&provider),
         allow_auto_mode: provider.allow_auto_mode,
+        auto_approve: provider.auto_approve,
+        unrestricted_tools: provider.unrestricted_tools,
         own_tools: None,
         first_prompt: None,
         install_hint: resolved.and_then(|r| r.install_hint),

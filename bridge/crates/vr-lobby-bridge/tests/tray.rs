@@ -257,7 +257,9 @@ async fn a_changed_provider_starts_the_agent_anew_under_the_same_page() {
     let mut tray = tray("").await;
     let (port, token) = pair(&mut tray).await;
     let mut page = FakePage::connect_at(port, &token).await;
-    let with = |id: &str| format!("[[providers]]\nid = \"{id}\"\ncommand = {AGENT:?}\n");
+    let with = |id: &str| {
+        format!("[[providers]]\nid = \"{id}\"\ncommand = {AGENT:?}\nunrestricted_tools = true\n")
+    };
 
     write(&tray.paths, &with("first"));
     tray.controller.handle(Command::Reload).await;

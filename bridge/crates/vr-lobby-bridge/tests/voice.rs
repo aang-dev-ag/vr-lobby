@@ -397,7 +397,7 @@ async fn a_hosted_agents_answer_is_heard_once() {
         .set_speaker(Some(speaker(&section(TtsProtocol::Openai, &url), &paths)));
     let sessions = paths.dir.join("sessions.json");
     let text = format!(
-        "schema_version = 1\n[[providers]]\nid = \"a\"\ncommand = '''\"{AGENT}\" --sessions \"{}\" --http'''\n",
+        "schema_version = 1\n[[providers]]\nid = \"a\"\ncommand = '''\"{AGENT}\" --sessions \"{}\" --http'''\nunrestricted_tools = true\n",
         sessions.display()
     );
     let config = Config::parse(&text).unwrap();

@@ -30,6 +30,7 @@ struct Setup {
     session: Option<PathBuf>,
     modes: ModeRules,
     allow_auto_mode: bool,
+    auto_approve: bool,
     default_model: Option<String>,
     first_prompt: Option<String>,
 }
@@ -46,6 +47,7 @@ impl Setup {
             session: None,
             modes: ModeRules::default(),
             allow_auto_mode: false,
+            auto_approve: false,
             default_model: None,
             first_prompt: None,
         }
@@ -102,6 +104,8 @@ impl Rig {
                 model_filter: Vec::new(),
                 modes: setup.modes,
                 allow_auto_mode: setup.allow_auto_mode,
+                auto_approve: setup.auto_approve,
+                unrestricted_tools: false,
                 own_tools: Some(OwnTools {
                     server: "vr-lobby",
                     allow: &["world_spawn"],
@@ -400,6 +404,52 @@ async fn auto_approve_takes_a_confirmation_and_allows_once_only() {
     // It goes off when no page was there for a while.
     run.host.page_connected(false);
     run.status(|a| !a.auto_approve).await;
+}
+
+#[tokio::test]
+async fn auto_approve_can_start_on_and_stays_on_without_a_page() {
+    let rig = Rig::new();
+    let mut setup = Setup::new(&[]);
+    setup.auto_approve = true;
+    setup.timeouts.auto_approve_no_page = Duration::from_millis(100);
+    let mut run = rig.host(setup);
+    run.host.start().await.unwrap();
+    run.host.page_connected(false);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(run.host.status().auto_approve);
+
+    run.host.page_connected(true);
+    assert!(run.host.status().auto_approve);
+    assert_eq!(run.host.ask_auto_approve(), AutoApproveAsked::AlreadyOn);
+    assert_eq!(
+        run.ask("permission:execute\npermission:delete").await.text,
+        "outcome:yesoutcome:yes"
+    );
+    // Without an option to allow it once, the player is still asked.
+    run.asked("alwaysonly").await;
+    run.host.cancel();
+    run.done().await;
+
+    // A disconnect does not disarm default-on auto-approve.
+    run.host.page_connected(false);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    run.host.page_connected(true);
+    assert!(run.host.status().auto_approve);
+    assert_eq!(run.ask("permission:execute").await.text, "outcome:yes");
+
+    // Switching it off works, and turning it back on still requires confirmation.
+    run.host.auto_approve_off();
+    assert!(!run.host.status().auto_approve);
+    let waiting = run.asked("permission:execute").await;
+    assert!(
+        run.host
+            .answer_permission(&waiting.permission.unwrap().id, Some("o1"))
+    );
+    assert_eq!(run.done().await.text, "outcome:yes");
+    assert_eq!(run.host.ask_auto_approve(), AutoApproveAsked::Asked);
+    let confirm = run.host.status().confirm.unwrap();
+    assert!(run.host.confirm_auto_approve(&confirm.id, None));
+    assert!(run.host.status().auto_approve);
 }
 
 #[tokio::test]

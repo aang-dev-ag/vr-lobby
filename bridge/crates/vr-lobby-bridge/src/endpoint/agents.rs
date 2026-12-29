@@ -10,6 +10,7 @@ use super::resolver;
 use crate::acp::argv::split_command_line;
 use crate::acp::catalog::{Isolation, catalog_agent};
 use crate::acp::isolation::{inherited, opencode_env, plain_env, with_extra_mcp};
+use crate::acp::restrict::restrict;
 use crate::acp::transport::{KILL_GRACE, Launch, Transport, TransportError, start};
 use crate::config::{AgentSection, ExtraMcp};
 use crate::config_store::create_private_dir;
@@ -131,7 +132,8 @@ impl Agents {
         let mut base = inherited();
         resolver::with_path(&mut base, &self.extra_path);
         let mut extra_mcp = Vec::new();
-        let env = match agent.isolation() {
+        let isolation = agent.isolation();
+        let mut env = match isolation {
             Some(Isolation::Opencode) => {
                 let mut env =
                     opencode_env(&self.paths.opencode_isolated(), &base, &add, cfg!(windows))
@@ -153,6 +155,9 @@ impl Agents {
                 plain_env(&base, &self.strip_env, &add)
             }
         };
+        if !agent.unrestricted_tools {
+            restrict(&argv, isolation, &mut env).map_err(TransportError::spawn)?;
+        }
         let cwd = std::fs::canonicalize(&cwd)
             .ok()
             .filter(|_| !cfg!(windows))

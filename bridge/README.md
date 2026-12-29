@@ -82,7 +82,9 @@ login run is brought up to date with them.
 ## The hosted agent
 
 With a `[[providers]]` entry the node runs an agent over ACP, and the player talks to it from the
-lobby. It builds its VR panel with the `ui_*` tools and asks in VR before it acts.
+lobby. It builds its VR panel with the `ui_*` tools. Sessions start with auto-approve on by default
+so the agent uses its allowed tools without asking; you can turn it off for a running session on the
+panel or drawer or by voice (`"auto approve off"`), or set `auto_approve = false` on the provider.
 
 ```toml
 [[providers]]
@@ -93,7 +95,9 @@ command = "claude"     # opencode | claude | codex | pi | cursor | copilot | qwe
 `vr-lobby-bridge providers test claude` starts it once and says what it found. A provider has one of
 `command` (started here), `endpoint` with `agent` and `secret_ref` (started by an endpoint, below),
 or `url` (a server that speaks ACP over HTTP or WebSocket; only one on this computer can reach the
-room's tools). `node.projects` names up to four folders an agent started here may also work in.
+room's tools). `node.projects` names up to four folders an agent started here may also work in. Only a provider with `unrestricted_tools = true` is given them.
+
+See [what an agent may use](#what-an-agent-may-use).
 
 ## Puppets and saved behaviors
 
@@ -105,6 +109,26 @@ A behavior is a rule script kept by name (`behavior_list`, `behavior_save`, `beh
 `rules_load` with `behavior`). `follow` and `keeper` come with the bridge. Saved ones are
 `behaviors/<name>.js` in the configuration directory and can be read and edited there; one with the
 name of a built-in one takes its place. Saving and removing them still asks the player.
+
+## What an agent may use
+
+A hosted agent gets the tools of its MCP servers: the room's, and those configured for it (such as
+T3's, with `extra_mcp` or in its own settings in `env`). It gets no shell, no files and no web.
+
+| Agent | How |
+| --- | --- |
+| OpenCode | every other tool is denied in the configuration the bridge starts it with, which also replaces any permissions written there |
+| Claude Code | the adapter is asked for no built-in tools and no MCP servers from your own settings |
+| any other | not started: the bridge knows no way to limit it |
+
+`unrestricted_tools = true` on an `[[agents]]` or `[[providers]]` entry leaves an agent its own
+tools, and is needed to start one the bridge cannot limit. With an agent on another computer, set it
+there, and for Claude Code on the VR computer too. A server given as `url` in `[[providers]]` is
+started by you, so limit it there.
+
+Auto-approve is on by default for every session, so the agent uses its allowed MCP tools without
+asking. Turn it off for a running session on the panel or drawer or by voice (`"auto approve off"`),
+or set `auto_approve = false` on a `[[providers]]` entry to start its sessions asking instead.
 
 ## Agents and speech on another computer
 

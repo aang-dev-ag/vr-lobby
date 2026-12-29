@@ -60,7 +60,7 @@ impl Rig {
         let paths = self.endpoint_paths();
         let sessions = paths.dir.join("sessions.json");
         let text = format!(
-            "schema_version = 1\nrole = \"endpoint\"\n{stt}\n[[agents]]\nid = \"mock\"\nname = \"Stand-in\"\ncommand = '''\"{AGENT}\" --sessions \"{}\" {flags}'''\n[[agents.extra_mcp]]\nname = \"own\"\nurl = \"http://127.0.0.1:9/mcp\"\n[[agents]]\nid = \"gone\"\ncommand = \"no-such-program-here\"\n",
+            "schema_version = 1\nrole = \"endpoint\"\n{stt}\n[[agents]]\nid = \"mock\"\nname = \"Stand-in\"\ncommand = '''\"{AGENT}\" --sessions \"{}\" {flags}'''\nunrestricted_tools = true\n[[agents.extra_mcp]]\nname = \"own\"\nurl = \"http://127.0.0.1:9/mcp\"\n[[agents]]\nid = \"gone\"\ncommand = \"no-such-program-here\"\nunrestricted_tools = true\n",
             sessions.display()
         );
         let config = Config::parse(&text).unwrap();

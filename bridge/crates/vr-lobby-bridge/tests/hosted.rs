@@ -45,7 +45,7 @@ impl Rig {
         let mut text = String::from("schema_version = 1\n");
         for (id, command) in providers {
             text.push_str(&format!(
-                "[[providers]]\nid = \"{id}\"\nname = \"Mock {id}\"\ncommand = '''{command}'''\n"
+                "[[providers]]\nid = \"{id}\"\nname = \"Mock {id}\"\ncommand = '''{command}'''\nunrestricted_tools = true\n"
             ));
         }
         let config = Config::parse(&text).unwrap();
@@ -257,7 +257,10 @@ async fn the_agent_builds_its_panel_and_the_player_keeps_or_undoes_it() {
 #[tokio::test]
 async fn the_rooms_own_tools_are_not_asked_about_and_others_are() {
     let rig = Rig::new();
-    let mut world = rig.start("--http").await;
+    let command = rig.command("a", "--http");
+    let mut world = rig
+        .start_with(&[("a", command)], |s| s.providers[0].auto_approve = false)
+        .await;
     assert_eq!(world.ask("own:world_spawn").await, "outcome:yes");
     world.page.request("own:world_upload_asset");
     let asked = status(&mut world.page, "waiting-permission").await;
@@ -296,7 +299,10 @@ async fn several_conversations_work_at_once() {
 #[tokio::test]
 async fn one_in_the_background_says_that_it_asks() {
     let rig = Rig::new();
-    let mut world = rig.start("--http").await;
+    let command = rig.command("a", "--http");
+    let mut world = rig
+        .start_with(&[("a", command)], |s| s.providers[0].auto_approve = false)
+        .await;
     // Asks only after a moment, so that another conversation is in front by then.
     world.page.request("tool:x");
     world.answer().await;
@@ -514,6 +520,16 @@ async fn what_is_spoken_to_the_lobby_is_done_by_the_lobby() {
 
     world.say("Auto approve on.");
     let line = world.line(|m| !m["host"].is_null()).await;
+    assert_eq!(line["host"], "auto-approve is on already");
+    assert_eq!(world.ask("permission:execute").await, "outcome:yes");
+    world.say("auto approve off");
+    let line = world.line(|m| m["host"] == "auto-approve is off").await;
+    assert_eq!(line["spoken"], true);
+
+    world.say("Auto approve on.");
+    let line = world
+        .line(|m| m["host"] == "auto-approve: confirm it on the panel")
+        .await;
     assert_eq!(line["host"], "auto-approve: confirm it on the panel");
     let confirm = loop {
         let agent = world.page.frame("acp.agent").await["agent"].clone();
@@ -713,5 +729,59 @@ async fn a_rule_set_wakes_the_conversation_it_names_and_says_that_it_is_not_the_
         said.contains("not from the player. The rule set \"oxo\""),
         "{said}"
     );
+    world.end().await;
+}
+
+#[tokio::test]
+async fn all_sessions_start_with_auto_approve_on_by_default() {
+    let rig = Rig::new();
+    let providers = [
+        ("a", rig.command("a", "--http")),
+        ("b", rig.command("b", "--http")),
+    ];
+    let node = common::start().await;
+    let setup = rig.setup(node.addr.port(), &providers);
+    let workspace = setup.workspace.clone();
+    let hosted = Hosted::start(node.hub.clone(), setup);
+    let mut page = FakePage::connect(&node).await;
+    let first = ready(&mut page).await;
+    assert_eq!(first["auto_approve"], true);
+    let mut world = World {
+        node,
+        hosted,
+        page,
+        workspace,
+    };
+    assert_eq!(world.ask("permission:execute").await, "outcome:yes");
+
+    // Turning it off in c1 does not affect a newly opened conversation.
+    world.send(json!({ "type": "acp.auto_approve", "on": false }));
+    let off = status(&mut world.page, "idle").await;
+    assert_ne!(off["auto_approve"], true);
+    world.send(json!({ "type": "acp.session_open" }));
+    let second = loop {
+        let agent = ready(&mut world.page).await;
+        if agent["auto_approve"] == true {
+            break agent;
+        }
+    };
+    assert_eq!(second["auto_approve"], true);
+    assert_eq!(world.ask("permission:execute").await, "outcome:yes");
+
+    // Crashing and automatically restarting keeps auto-approve on.
+    world.page.request("crash");
+    status(&mut world.page, "error").await;
+    assert_eq!(world.ask("permission:execute").await, "outcome:yes");
+
+    // Switching providers also starts with auto-approve on.
+    world.send(json!({ "type": "acp.provider_select", "id": "b" }));
+    let other = loop {
+        let agent = ready(&mut world.page).await;
+        if agent["provider_id"] == "b" {
+            break agent;
+        }
+    };
+    assert_eq!(other["auto_approve"], true);
+    assert_eq!(world.ask("permission:execute").await, "outcome:yes");
     world.end().await;
 }
