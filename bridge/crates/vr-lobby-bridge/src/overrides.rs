@@ -10,7 +10,8 @@
 //!   agents.json   the agent catalog, merged by name ([`crate::acp::catalog`])
 //! ```
 //!
-//! Each is read when it is needed, so a change takes effect with the next conversation or call.
+//! The texts are read when they are needed, so a change takes effect with the next conversation or
+//! call. `tools.toml` is read with the extensions ([`crate::ext`]), again whenever it has changed.
 //! The folder is the owner's: it is outside the hosted agent's workspace, as it says among other
 //! things what the agent may do without asking.
 
@@ -25,7 +26,7 @@ pub const DIR: &str = "overrides";
 pub const AGENTS_FILE: &str = "agents.json";
 const PROMPT_FILE: &str = "prompt.md";
 const GUIDE_FILE: &str = "guide.md";
-const TOOLS_FILE: &str = "tools.toml";
+pub const TOOLS_FILE: &str = "tools.toml";
 const RECIPES_DIR: &str = "recipes";
 const INDEX_NAME: &str = "README";
 const MAX_BYTES: u64 = 256 * 1024;
@@ -79,7 +80,7 @@ pub fn read(file: &Path) -> Result<Option<String>, String> {
     Ok(Some(text.to_owned()))
 }
 
-fn parse_tools(text: &str) -> Result<ToolOverrides, String> {
+pub fn parse_tools(text: &str) -> Result<ToolOverrides, String> {
     // The message alone: the full form quotes the line.
     toml::from_str(text).map_err(|e| e.message().to_owned())
 }
@@ -184,49 +185,13 @@ impl Files {
         }
         self.with_added(built_in.to_owned(), recipes)
     }
-
-    /// `Err`: there is a `tools.toml` and it cannot be used.
-    fn try_tools(&self) -> Result<ToolOverrides, String> {
-        let Some(dir) = self.dir.get() else {
-            return Ok(ToolOverrides::default());
-        };
-        match read(&dir.join(TOOLS_FILE))? {
-            Some(text) => parse_tools(&text),
-            None => Ok(ToolOverrides::default()),
-        }
-    }
-
-    pub fn tools(&self) -> ToolOverrides {
-        self.try_tools().unwrap_or_else(|why| {
-            tracing::warn!("{DIR}/{TOOLS_FILE} {why}; the built-in texts are used");
-            ToolOverrides::default()
-        })
-    }
-
-    /// The room tools the hosted agent uses without asking. With a `tools.toml` that cannot be
-    /// used there are none: it may have said to ask about one of them.
-    pub fn unasked(&self, built_in: &[&str]) -> Vec<String> {
-        match self.try_tools() {
-            Ok(tools) => built_in
-                .iter()
-                .map(|n| (*n).to_owned())
-                .chain(tools.unasked)
-                .filter(|n| !tools.ask.contains(n))
-                .collect(),
-            Err(why) => {
-                tracing::warn!(
-                    "{DIR}/{TOOLS_FILE} {why}; the agent asks before each of the room's tools until it is fixed"
-                );
-                Vec::new()
-            }
-        }
-    }
 }
 
 /// For `config check`: the override files in use, and what is wrong with any of them.
-pub fn check(dir: &Path, known_tool: impl Fn(&str) -> bool) -> (Vec<String>, Vec<String>) {
+/// `tools.toml` is not among them: [`crate::ext::load`] says what is wrong with that one.
+pub fn check(dir: &Path) -> (Vec<String>, Vec<String>) {
     let (mut used, mut wrong) = (Vec::new(), Vec::new());
-    let mut names: Vec<String> = [PROMPT_FILE, GUIDE_FILE, TOOLS_FILE, AGENTS_FILE]
+    let mut names: Vec<String> = [PROMPT_FILE, GUIDE_FILE, AGENTS_FILE]
         .map(str::to_owned)
         .into();
     let recipes = std::fs::read_dir(dir.join(RECIPES_DIR));
@@ -250,16 +215,6 @@ pub fn check(dir: &Path, known_tool: impl Fn(&str) -> bool) -> (Vec<String>, Vec
             }
         };
         let problem = match name.as_str() {
-            TOOLS_FILE => match parse_tools(&text) {
-                Ok(tools) => tools
-                    .descriptions
-                    .keys()
-                    .chain(&tools.ask)
-                    .chain(&tools.unasked)
-                    .find(|n| !known_tool(n))
-                    .map(|n| format!("there is no tool \"{n}\"")),
-                Err(why) => Some(why),
-            },
             AGENTS_FILE => crate::acp::catalog::merged(&text).err(),
             PROMPT_FILE if text.contains(crate::hosted::FIRST_PROMPT_END) => Some(format!(
                 "may not contain \"{}\"",
@@ -306,7 +261,6 @@ mod tests {
             assert_eq!(files.guide("g", &RECIPES), "g");
             assert_eq!(files.recipe("counter", &RECIPES).unwrap(), "built in");
             assert_eq!(files.recipe_index("list", &RECIPES), "list");
-            assert_eq!(files.unasked(&["a"]), ["a"]);
         }
     }
 
@@ -316,7 +270,6 @@ mod tests {
             ("guide.md", "\u{feff}mine"),
             ("recipes/counter.md", "my counter"),
             ("recipes/clock.md", "# A clock\nmy clock"),
-            ("tools.toml", "ask = [\"a\"]\nunasked = [\"c\"]\n"),
         ]);
         let added = "- `clock`: A clock\n";
         let guide = files.guide("g", &RECIPES);
@@ -336,7 +289,6 @@ mod tests {
             ["counter", "clock"]
         );
         assert!(files.recipe_index("list", &RECIPES).ends_with(added));
-        assert_eq!(files.unasked(&["a", "b"]), ["b", "c"]);
         std::fs::write(dir.path().join("guide.md"), "  \n").unwrap();
         assert!(
             files.guide("g", &RECIPES).starts_with("g\n"),
@@ -345,22 +297,13 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_tools_file_makes_the_agent_ask() {
-        let (dir, files) = files(&[("tools.toml", "ask = \"a\"")]);
-        assert!(files.unasked(&["a", "b"]).is_empty());
-        assert_eq!(files.tools(), ToolOverrides::default());
-        let (used, wrong) = check(dir.path(), |_| true);
-        assert!(used.is_empty() && wrong[0].starts_with("overrides/tools.toml:"));
-    }
-
-    #[test]
     fn check_names_what_is_wrong() {
         let (dir, _) = files(&[
             ("guide.md", "fine"),
-            ("tools.toml", "ask = [\"nothing\"]"),
+            ("prompt.md", crate::hosted::FIRST_PROMPT_END),
             ("recipes/No Good.md", "x"),
         ]);
-        let (used, wrong) = check(dir.path(), |_| false);
+        let (used, wrong) = check(dir.path());
         assert_eq!(used, ["overrides/guide.md"]);
         assert_eq!(wrong.len(), 2, "{wrong:?}");
     }

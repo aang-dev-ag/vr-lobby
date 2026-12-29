@@ -133,6 +133,8 @@ pub struct Hub {
     pub page: PageLink,
     pub behaviors: Behaviors,
     pub overrides: overrides::Files,
+    /// The tools and the rest of what the owner's files say, as last read.
+    pub ext: crate::ext::Extensions,
     pub panels: Panels,
     pub voices: Voices,
     pub personas: Personas,
@@ -166,6 +168,7 @@ impl Default for Hub {
             page: PageLink::default(),
             behaviors: Behaviors::default(),
             overrides: overrides::Files::default(),
+            ext: crate::ext::Extensions::default(),
             panels: Panels::default(),
             voices: Voices::default(),
             personas: Personas::default(),

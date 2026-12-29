@@ -9,6 +9,7 @@ pub mod cli;
 pub mod config;
 pub mod config_store;
 pub mod endpoint;
+pub mod ext;
 pub mod host_commands;
 pub mod hosted;
 pub mod http;

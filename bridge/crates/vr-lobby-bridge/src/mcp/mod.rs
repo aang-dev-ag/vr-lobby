@@ -3,8 +3,7 @@
 //! agent's own connection with the `ui_*` tools of its panel.
 
 mod defs;
-pub use defs::exists as is_tool;
-mod puppets;
+pub use defs::{FileTool, FileToolSpec, ToolSet};
 mod room;
 pub mod sessions;
 pub mod stdio_proxy;
@@ -91,6 +90,13 @@ impl Call<'_> {
             .is_some_and(|p| p.extensions.get::<RemoteCaller>().is_some())
     }
 
+    /// Which conversation this is, for the ops that mean the caller's own body where they name no
+    /// puppet: each open conversation of the hosted agent has one. Every other agent has one by
+    /// its id, which goes along as `by`.
+    pub fn who(&self) -> Option<&str> {
+        self.panel.map(|p| p.convo.as_str())
+    }
+
     pub fn str(&self, name: &str) -> Option<&str> {
         self.args.get(name).and_then(Value::as_str)
     }
@@ -169,9 +175,7 @@ impl McpSession {
 impl ServerHandler for McpSession {
     fn get_info(&self) -> ServerConfig {
         let hosted = self.hosted().is_some();
-        let own = self.hub.overrides.tools().instructions;
-        let instructions = if hosted { own.hosted } else { own.pulling }
-            .unwrap_or_else(|| defs::instructions(hosted).to_owned());
+        let instructions = self.hub.ext.fresh().tools.instructions(hosted).to_owned();
         InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("vr-lobby", crate::VERSION))
             .with_instructions(instructions)
@@ -202,13 +206,10 @@ impl ServerHandler for McpSession {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         self.bind(&context.extensions);
-        let mut tools = defs::tools(self.hosted().is_some(), self.hub.voices.choice().as_deref());
-        let own = self.hub.overrides.tools().descriptions;
-        for tool in &mut tools {
-            if let Some(description) = own.get(tool.name.as_ref()) {
-                tool.description = Some(description.clone().into());
-            }
-        }
+        // Read again if the owner changed a file since: an agent lists the tools once, at the
+        // start of a conversation.
+        let set = self.hub.ext.fresh().tools.clone();
+        let mut tools = set.tools(self.hosted().is_some(), self.hub.voices.choice().as_deref());
         if let Some(running) = self.hosted().and_then(|panel| panel.persona()) {
             tools.retain(|t| has_room_tool(&running.persona.room_tools, &t.name));
             tools.extend(self.hub.personas.tools(running));
@@ -254,13 +255,17 @@ impl ServerHandler for McpSession {
             }
         }
         let voices = self.hub.voices.choice().is_some();
-        if !defs::has(name, panel.is_some(), voices) {
+        let set = self.hub.ext.current().tools.clone();
+        let Some(run) = set
+            .run(name)
+            .filter(|_| set.has(name, panel.is_some(), voices))
+        else {
             return Err(ErrorData::invalid_params(
                 format!("unknown tool \"{name}\""),
                 None,
             ));
-        }
-        if let Err(why) = defs::validate(name, &args) {
+        };
+        if let Err(why) = set.validate(name, &args) {
             let message =
                 format!("Input validation error: Invalid arguments for tool {name}: {why}");
             return Ok(CallToolResult::error(vec![ContentBlock::text(message)]).into());
@@ -272,9 +277,11 @@ impl ServerHandler for McpSession {
             context: &context,
             args,
         };
-        let outcome = match panel {
-            Some(panel) if name.starts_with("ui_") => ui_tools::call(name, panel, &call).await,
-            _ => room::call(name, &call).await,
+        let outcome = match (run, panel) {
+            (defs::Run::Builtin(defs::Builtin::Ui), Some(panel)) => {
+                ui_tools::call(name, panel, &call).await
+            }
+            _ => room::call(name, run, &call).await,
         };
         Ok(outcome
             .unwrap_or_else(|e| CallToolResult::error(vec![ContentBlock::text(e.to_string())]))
