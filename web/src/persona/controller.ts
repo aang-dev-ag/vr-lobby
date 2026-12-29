@@ -456,7 +456,10 @@ export function createPersonas(opts: PersonaOptions) {
         case 'persona.prompt': {
           const next = message.prompt;
           const fresh = next !== null && next.id !== prompt?.id;
+          const same = next !== null && !fresh;
           prompt = next;
+          // Told again about the question that is up: making it again would drop a press that is under way.
+          if (same) return;
           if (fresh) {
             armedAt = now() + ARM_MS;
             opts.say(`Your approval is asked: ${next.title}`);
@@ -486,8 +489,8 @@ export function createPersonas(opts: PersonaOptions) {
     },
 
     update(): void {
-      // The buttons arm: the window is made again once.
-      if (prompt && armedAt !== Infinity && now() >= armedAt) {
+      // The buttons arm: the window is made again once. Every making drops a press that is under way.
+      if (prompt && Number.isFinite(armedAt) && now() >= armedAt) {
         armedAt = -Infinity;
         renderPrompt();
       }

@@ -43,3 +43,7 @@ use components and to build missing ones as components (2026-12-29).
 - `UiWindow` compares nothing: its owner calls `setContent` only on a change. `agentUi/agentPanel.ts` compares the
   content as JSON, where a control's `press` counts as there or not; a plain `JSON.stringify` drops functions, and a
   button that had lost its `press` kept doing it (found by a test, 2026-12-29).
+- A `UiWindow` button without a `key` answers only if the content was not set again between the trigger going down
+  and up. An owner that calls `setContent` every frame therefore kills every button while hover still lights them
+  (the approval question, 2026-12-29). Tests that mock `ui/windows.ts` cannot see this: press with a ray on real
+  windows (`persona/approvalPress.test.ts`).
