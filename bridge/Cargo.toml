@@ -26,6 +26,8 @@ thiserror = "2"
 unsafe_op_in_unsafe_fn = "warn"
 
 [profile.release]
-lto = "thin"
-codegen-units = 1
+# No link-time optimization: with it, every release spent two more minutes on our own crates, in a
+# program that mostly waits for the network.
+lto = "off"
+codegen-units = 16
 strip = true

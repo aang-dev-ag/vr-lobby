@@ -379,7 +379,7 @@ most 1920x1080, 30 fps and 12 Mbit/s, whatever the source is configured to.
 ## Releases
 
 [`release-bridge.yml`](../.github/workflows/release-bridge.yml) builds and publishes a release from a
-`bridge-v<version>` tag. It refuses to without the repository secret `VR_LOBBY_RELEASE_SIGNING_KEY`
+`bridge-v<version>` tag, and from every push to `main` that changes what the bridge is built from. It refuses to without the repository secret `VR_LOBBY_RELEASE_SIGNING_KEY`
 (`openssl genpkey -algorithm ed25519`) and the variable `VR_LOBBY_RELEASE_PUBKEY`, its public half
 (`openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64`).
 
