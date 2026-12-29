@@ -172,18 +172,31 @@ impl Hosted {
             model_filter: provider.models.clone().unwrap_or_default(),
             modes: mode_rules(&provider),
             allow_auto_mode: provider.allow_auto_mode,
-            auto_approve: Some(self.auto_approve.clone()),
+            // A persona never decides by itself, whatever the player switched on for their own agent.
+            auto_approve: self
+                .setup
+                .persona
+                .is_none()
+                .then(|| self.auto_approve.clone() as _),
             own_tools: (!provider.ask_tools).then(|| OwnTools {
                 server: "vr-lobby",
                 allow: self.hub.overrides.unasked(UNASKED_ROOM_TOOLS).into(),
             }),
-            first_prompt: Some(first_prompt(
-                projects_of(&provider, &self.setup),
-                self.hub.overrides.prompt().as_deref(),
-            )),
+            first_prompt: Some(match &self.setup.persona {
+                Some(persona) => persona_prompt(persona, self.hub.overrides.prompt().as_deref()),
+                None => first_prompt(
+                    projects_of(&provider, &self.setup),
+                    self.hub.overrides.prompt().as_deref(),
+                ),
+            }),
             install_hint: resolved.and_then(|r| r.install_hint),
             session: Some(slot.memory.clone()),
-            mcp_servers: mcp_servers(self.setup.mcp_port, self.setup.shim.clone(), nonce.clone()),
+            mcp_servers: mcp_servers(
+                self.setup.mcp_port,
+                self.setup.shim.clone(),
+                nonce.clone(),
+                self.setup.persona.is_none(),
+            ),
             panel: Some(slot.panel.clone()),
             timeouts: self.setup.timeouts,
             counters: self.counters.clone(),

@@ -12,14 +12,16 @@ mod handoff;
 mod player;
 mod provider;
 mod slots;
+mod stage;
 mod trace;
 mod view;
 
-pub use provider::{FIRST_PROMPT_END, HostedSetup, setup, test_provider};
+pub use provider::{FIRST_PROMPT_END, HostedSetup, as_persona, setup, test_provider};
 use provider::{
-    connector, first_prompt, mcp_servers, mode_rules, own_words, projects_of, provider_key,
-    transport_of,
+    connector, first_prompt, mcp_servers, mode_rules, own_words, persona_prompt, projects_of,
+    provider_key, transport_of,
 };
+pub use stage::Stage;
 use trace::TraceLog;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -64,6 +66,7 @@ use crate::host_commands::{self, HostCommand};
 use crate::hub::{HostedControl, Hub, Line, NewLine, Wake, now_ms};
 use crate::mcp::stdio_proxy;
 use crate::paths::Paths;
+use crate::persona::Running;
 use crate::security;
 use crate::text::clip;
 use crate::ui::{AgentControl, Panel, Panels};
@@ -661,7 +664,12 @@ impl Hosted {
 impl HostedControl for Hosted {
     fn ask(&self, request: PageRequest, wake: Option<Wake>) {
         let mut state = self.lock();
-        self.request(&mut state, request, wake);
+        self.request(&mut state, request, wake, None);
+    }
+
+    fn ask_friend(&self, request: PageRequest, name: String) {
+        let mut state = self.lock();
+        self.request(&mut state, request, None, Some(name));
     }
 
     fn frame(&self, message: PageMessage) {

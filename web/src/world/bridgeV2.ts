@@ -65,6 +65,95 @@ convo?: string,
  */
 to?: string, };
 
+export type AgentOffer = { id: string, name: string, 
+/**
+ * Model ids a persona may name; empty: only the agent's usual one.
+ */
+models: Array<string>, };
+
+export type VoiceOffer = { id: string, name: string, 
+/**
+ * Voice names; empty: only the usual one.
+ */
+voices: Array<string>, };
+
+export type ToolOffer = { name: string, description: string, input_schema: unknown, };
+
+export type McpOffer = { id: string, name: string, tools: Array<ToolOffer>, 
+/**
+ * Why its tools could not be listed.
+ */
+error?: string, };
+
+/**
+ * A group of the room's own tools a persona may have.
+ */
+export type ToolGroup = { id: string, label: string, };
+
+export type Offers = { agents: Array<AgentOffer>, voices: Array<VoiceOffer>, mcp: Array<McpOffer>, room_tools: Array<ToolGroup>, };
+
+export type AgentPick = { 
+/**
+ * The person key id of whoever offers it.
+ */
+owner: string, offer: string, model?: string, };
+
+export type VoicePick = { owner: string, offer: string, voice?: string, };
+
+export type McpPick = { owner: string, offer: string, tools: Array<string>, };
+
+export type Persona = { id: string, 
+/**
+ * Raised by every edit; the higher one wins between the players' copies.
+ */
+rev: number, name: string, instructions: string, agent: AgentPick, voice?: VoicePick, 
+/**
+ * Ids of [`ToolGroup`]s.
+ */
+room_tools: Array<string>, mcp: Array<McpPick>, };
+
+/**
+ * The other player, as the page has made them prove it.
+ */
+export type Person = { key: string, name: string, };
+
+/**
+ * One yes of this bridge's owner.
+ */
+export type Grant = { persona_id: string, persona_name: string, 
+/**
+ * The revision it was given for.
+ */
+rev: number, digest: string, 
+/**
+ * A person key id, or `self`.
+ */
+peer: string, peer_name: string, 
+/**
+ * Forgotten when the session ends.
+ */
+session: boolean, };
+
+export type PromptKind = "persona" | "call";
+
+/**
+ * What the owner is asked, in words made by their own bridge.
+ */
+export type Prompt = { id: number, kind: PromptKind, title: string, lines: Array<string>, 
+/**
+ * The persona's instructions in full, or the call's arguments.
+ */
+detail: string, warnings: Array<string>, };
+
+export type RunningPersona = { id: string, name: string, rev: number, };
+
+/**
+ * Something of the other owner's that a persona uses.
+ */
+export type LendCall = { "kind": "speak", offer: string, voice?: string, text: string, } | { "kind": "tool", offer: string, tool: string, args: unknown, };
+
+export type Lent = { req: string, ok: boolean, audio_b64?: string, mime?: string, text?: string, error?: string, };
+
 export type ConfigKind = "model" | "effort";
 
 export type ChangeAction = "keep" | "undo";
@@ -72,7 +161,7 @@ export type ChangeAction = "keep" | "undo";
 /**
  * Client → bridge.
  */
-export type PageMessage = { "type": "sys.hello", protocol_version: number, client_kind: ClientKind, capabilities: Array<string>, client_version?: string, } | { "type": "sys.result", id: number, ok: boolean, result?: unknown, error?: OpError, } | { "type": "world.notice", change: unknown, } | { "type": "acp.request", request: PageRequest, } | { "type": "acp.wake", wake: PageWake, } | { "type": "acp.cancel" } | { "type": "acp.restart" } | { "type": "acp.permission_answer", id: string, option_id?: string, } | { "type": "acp.auto_approve", on: boolean, id?: string, permission_id?: string, } | { "type": "acp.session_browse" } | { "type": "acp.session_open", session?: string, key?: string, } | { "type": "acp.session_archive", session: string, archived: boolean, } | { "type": "acp.session_desktop", key?: string, } | { "type": "acp.provider_select", id: string, } | { "type": "acp.config", kind: ConfigKind, value: string, } | { "type": "ui.input", revision: number, widget: string, node: string, value?: number | boolean, } | { "type": "ui.change_action", action: ChangeAction, } | { "type": "video.start", source_id: string, } | { "type": "video.stop", source_id: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.pointer", source_id: string, action: PointerAction, u: number, v: number, button?: PointerButton, dy?: number, } | { "type": "video.keyboard", source_id: string, action: KeyboardAction, text?: string, count?: number, };
+export type PageMessage = { "type": "persona.people", self: string, peer?: Person, } | { "type": "persona.ask", persona: Persona, for_friend: boolean, } | { "type": "persona.answer", id: number, allow: boolean, session: boolean, } | { "type": "persona.revoke", persona_id: string, digest: string, peer: string, } | { "type": "persona.start", persona: Persona, } | { "type": "persona.stop" } | { "type": "persona.say", persona_id: string, text: string, } | { "type": "persona.lend", req: string, persona: Persona, call: LendCall, } | { "type": "persona.borrowed", lent: Lent, } | { "type": "sys.hello", protocol_version: number, client_kind: ClientKind, capabilities: Array<string>, client_version?: string, } | { "type": "sys.result", id: number, ok: boolean, result?: unknown, error?: OpError, } | { "type": "world.notice", change: unknown, } | { "type": "acp.request", request: PageRequest, } | { "type": "acp.wake", wake: PageWake, } | { "type": "acp.cancel" } | { "type": "acp.restart" } | { "type": "acp.permission_answer", id: string, option_id?: string, } | { "type": "acp.auto_approve", on: boolean, id?: string, permission_id?: string, } | { "type": "acp.session_browse" } | { "type": "acp.session_open", session?: string, key?: string, } | { "type": "acp.session_archive", session: string, archived: boolean, } | { "type": "acp.session_desktop", key?: string, } | { "type": "acp.provider_select", id: string, } | { "type": "acp.config", kind: ConfigKind, value: string, } | { "type": "ui.input", revision: number, widget: string, node: string, value?: number | boolean, } | { "type": "ui.change_action", action: ChangeAction, } | { "type": "video.start", source_id: string, } | { "type": "video.stop", source_id: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.pointer", source_id: string, action: PointerAction, u: number, v: number, button?: PointerButton, dy?: number, } | { "type": "video.keyboard", source_id: string, action: KeyboardAction, text?: string, count?: number, };
 
 export type AgentRef = { id: string, name: string, };
 
@@ -258,7 +347,7 @@ keyboard: boolean, };
 /**
  * Bridge → client.
  */
-export type BridgeMessage = { "type": "sys.welcome", protocol_version: number, server_version: string, capabilities: Array<string>, } | { "type": "sys.error", code: string, message: string, } | { "type": "sys.op", id: number, op: string, args: Record<string, unknown>, } | { "type": "acp.agents", count: number, agents: Array<AgentInfo>, } | { "type": "acp.chat_history", messages: Array<ChatMessage>, } | { "type": "acp.convo_message", message: ChatMessage, } | { "type": "acp.convo_reply", convo: string, agent: AgentRef, text: string, } | { "type": "acp.providers", active: string | null, providers: Array<ProviderInfo>, } | { "type": "acp.agent", agent: HostedAgent, } | { "type": "acp.reply", turn: number, text: string, done: boolean, 
+export type BridgeMessage = { "type": "persona.offers", offers: Offers, } | { "type": "persona.state", running: RunningPersona | null, approvals: Array<Grant>, } | { "type": "persona.prompt", prompt: Prompt | null, } | { "type": "persona.borrow", req: string, persona: Persona, call: LendCall, } | { "type": "persona.lent", lent: Lent, } | { "type": "persona.notice", text: string, } | { "type": "sys.welcome", protocol_version: number, server_version: string, capabilities: Array<string>, } | { "type": "sys.error", code: string, message: string, } | { "type": "sys.op", id: number, op: string, args: Record<string, unknown>, } | { "type": "acp.agents", count: number, agents: Array<AgentInfo>, } | { "type": "acp.chat_history", messages: Array<ChatMessage>, } | { "type": "acp.convo_message", message: ChatMessage, } | { "type": "acp.convo_reply", convo: string, agent: AgentRef, text: string, } | { "type": "acp.providers", active: string | null, providers: Array<ProviderInfo>, } | { "type": "acp.agent", agent: HostedAgent, } | { "type": "acp.reply", turn: number, text: string, done: boolean, 
 /**
  * Thinking aloud: show dimly, do not keep.
  */

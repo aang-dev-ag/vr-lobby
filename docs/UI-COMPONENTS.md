@@ -17,6 +17,7 @@ same ones in OpenUI Lang (`window_show`; [windowLibrary.ts](../web/src/ui/openui
 | `Column`, `Row`, `Card`, `List`, `Divider`, `Spacer` | Layout |
 | `Title`, `Text`, `Label`, `Badge`, `Value`, `Progress` | Text shown as it is, numbers, bars |
 | `Item`, `Button`, `Toggle`, `Slider` | Pressing and setting |
+| `Field` | Text the player types or dictates: the page puts a real text field behind it ([persona/field.ts](../web/src/persona/field.ts)). The game's own code only |
 | `Status` | What somebody or something is doing |
 | `Flex` | A row or column that says where things stand: gaps, padding, alignment, spare room by `sizing.grow`, sizes of its own ([flex.ts](../web/src/ui/flex.ts)). The lobby's own code only |
 | `Markdown` | A formatted document ([markdown.ts](../web/src/ui/markdown.ts)) |
@@ -32,6 +33,10 @@ Something long that stands on the floor for both players to walk up to, scroll a
 ([standingBoard.ts](../web/src/ui/standingBoard.ts)): give `show` the elements and any buttons of its own; it adds the
 page number and Up, Down and Top. All boards are one size (`BOARD_M`). The What's new board and the features summary are
 each one. For the lobby's own code.
+
+A question only the player may answer is a window of a second `UiWindows` set with the `approval` frame
+([personas](PERSONAS.md#3-approval)): no agent's window op reaches it or can look like it.
+
 
 ```ts
 ui.Window('Build', [ui.Status('running', 'cargo test'), ui.Markdown(summary), ui.Button('Stop', stop)]);

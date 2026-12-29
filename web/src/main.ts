@@ -144,6 +144,7 @@ import { LiveReply, PanelNews, askKey, canRestart, type AutoApproveWish } from '
 import { blobToBase64 } from './world/base64.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { createRoomUi } from './world/roomUi.ts';
+import { createPersonaDoor } from './persona/door.ts';
 import { agentLinkText } from './world/agentLinkText.ts';
 import type { Example } from './world/roomUiTypes.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
@@ -1093,6 +1094,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     agent_picture: () => requestPicture.press(),
     agent_call: () => agentWindows.callAgent(),
     agent_new: () => agentWindows.newAgent(),
+    agent_personas: () => personas.toggle(),
     provider: (id) => aiHosted.onSelectProvider(id),
     model: (value) => aiHosted.onSetConfig('model', value),
     effort: (value) => aiHosted.onSetConfig('effort', value),
@@ -1371,6 +1373,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Windows, ready-made objects and notices in the room; what an agent's window asks goes to that agent.
   const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}));
   roomNote = roomUi.note;
+  // Personas (docs/PERSONAS.md): custom agents the two players set up together.
+  const personas = createPersonaDoor({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: aiStorage(), friendName: () => remoteDisplayName, say: (text) => showCaption(text) });
   /** The one agent the player talks to; null for whichever agent asks first. The name is for when it has left. */
   let aiTarget: AgentRef | null = handoff?.state.aiAgent?.target ?? null;
   // The conversations' windows, each owned by its agent's body (world/agentWindows.ts).
@@ -1805,10 +1809,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   }, () => room.apply());
   lobbyScene.screens.elements = sharedElements;
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, ...changes.panels(), roomUi.panel]);
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, ...changes.panels(), roomUi.panel, personas.panel], personas.question);
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
-  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...chatPanel.movables(), ...aiPanel.movables()];
+  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...personas.movables(), ...chatPanel.movables(), ...aiPanel.movables()];
 
   /** Stands the agent's panel where it floats, as a screen of the room that stays there across reloads. */
   function keepAiPanel(): void {
@@ -2004,7 +2008,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppetOps, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), speak: speakOp, ...roomUi.ops },
       onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
       requireAssets: (change) => world.media.assets.requireKnown(change),
-      onSay: showCaption,
+      onSay: personas.hears(showCaption),
+      ...personas.link,
       takeScreenshot,
       onVideo: (video) => screenControls.onBridgeVideo(video),
       rules: {
@@ -2439,7 +2444,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let talkAim: ScreenHit['screen'] | null = null;
 
   const dictation = createDictation({
-    focused: () => (lobbyScene.inVR ? null : document.activeElement),
+    // In VR only a persona window's own field: the page's fields cannot be seen there.
+    focused: () => (lobbyScene.inVR ? personas.typing() : document.activeElement),
     share: () => {
       const screen = screenControls.focused();
       return screen ? { key: screen, keyboard: screen.forwarded ? forwarded.keyboardOf(screen.sourceId ?? '') : agent } : null;
@@ -2620,7 +2626,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       width,
       ...(self ? { eye: { pos: self.pos, rot: self.rot } } : {}),
       // Put there for the player to read, and in front of everything else; and the head the picture is taken from.
-      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talkIndicator.group, roomUi.hidden, ...own],
+      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talkIndicator.group, roomUi.hidden, ...personas.groups(), ...own],
       faceLabels: (eye) => {
         world.view.update(0, eye);
         actorView.update(actors.shown(), eye, performance.now());
@@ -2633,6 +2639,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return { mime: 'image/jpeg', data_b64, width: shot.width, height: shot.height, view };
   }
 
+  $<HTMLButtonElement>('btn-personas').onclick = () => personas.toggle();
   btnAiAgent.onclick = () => {
     setAiDrawer(aiDrawer.classList.contains('hidden'));
   };
@@ -2995,6 +3002,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     captionPanel.update(worldMs, aiPanel.obstacle);
     roomUi.update(dtSec);
     if (sharedElements.update(worldMs)) screenControls.share();
+    personas.update();
     if (talkShown !== 'idle' || talkIndicator.group.visible) {
       const { pos, forward } = lobbyScene.getListenerPose();
       talkIndicator.update(lobbyScene.inVR ? talkText(talkShown) : null, talkShown, agentTalk.level, dtSec, pos, forward);
@@ -3118,6 +3126,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     actors.peerClosed();
     voiceShare.peerClosed();
     chatShare.reset();
+    personas.peerLeft();
     friendLog.closed();
     peer?.close();
     peer = null;
@@ -3140,9 +3149,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   function handleControlMessage(msg: ControlMessage): void {
     switch (msg.type) {
+      case 'persona':
+        personas.receive(msg);
+        break;
       case 'peer_info':
         remotePeerId = msg.peer_id;
         remoteDisplayName = msg.display_name;
+        personas.peerArrived();
         // The peer's control channel just opened: bring it up to date with our current state.
         chatShare.reset();
         room.sendAll();
@@ -3270,7 +3283,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           remotePeerId = h.peer_id;
           remoteDisplayName = h.display_name;
         },
-        onRemoteBye: () => friendLog.left(),
+        onRemoteBye: () => { friendLog.left(); personas.peerLeft(); },
         onRemoteVoiceTrack: (track) => {
           void voiceEngine.attachRemoteTrack(`peer-${remotePeerId}`, track);
         },
@@ -3328,6 +3341,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     actors.peerClosed();
     voiceShare.peerClosed();
     chatShare.reset();
+    personas.peerLeft();
     window.clearTimeout(dropTimer);
     dropTimer = 0;
     // Only a friend who came back or gave no sign of life gets the peer replaced.
@@ -3829,6 +3843,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     assetCache.close();
     captionPanel.dispose();
     roomUi.dispose();
+    personas.dispose();
     chatPanel.dispose();
     friendChats.dispose();
     pinned.dispose();
@@ -4022,6 +4037,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         recoverSession();
       } else {
         peer.announceAdopted();
+        if (h.peer) personas.peerArrived();
         // The friend's hello came to the build before this one: what it knew of who listens is asked for by saying it.
         if (peerEngines(world.store) !== null) voiceShare.peerJoined();
         world.media.assets.resume(h.state.worldAssets?.serving ?? []);
@@ -4261,6 +4277,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     disposeWorld(world);
     captionPanel.dispose();
     roomUi.dispose();
+    personas.dispose();
     chatPanel.dispose();
     friendChats.dispose();
     aiPanel.dispose();

@@ -183,8 +183,22 @@
         { "$ref": "#/$defs/ControlRoomTool" },
         { "$ref": "#/$defs/ControlPlacement" },
         { "$ref": "#/$defs/ControlChatWindow" },
-        { "$ref": "#/$defs/ControlChatScroll" }
+        { "$ref": "#/$defs/ControlChatScroll" },
+        { "$ref": "#/$defs/ControlPersona" }
       ]
+    },
+    "ControlPersona": {
+      "description": "One chunk of the two pages' talk about personas (docs/PERSONAS.md). A build without them drops it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "part", "parts", "data"],
+      "properties": {
+        "type": { "const": "persona" },
+        "id": { "type": "integer", "minimum": 0 },
+        "part": { "type": "integer", "minimum": 0 },
+        "parts": { "type": "integer", "minimum": 1 },
+        "data": { "type": "string", "maxLength": 32768 }
+      }
     },
     "ControlPeerInfo": {
       "type": "object",

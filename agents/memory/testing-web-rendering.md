@@ -50,3 +50,11 @@
   convert room positions before posing `__xr.head` or a controller at something in the room. Seen 2026-12-29.
 - `check-agent-puppets.mjs` with `OLD_DIST` fails on a build that has puppet bodies already: it calls
   `world.actors.toggle`, which the page no longer has. Run it without (seen 2026-12-29).
+
+## Windows in the room, and two players, without a headset
+
+Seen in headless Chromium on 2026-12-29: a plain mouse click at a window's screen position presses its button, so a
+whole flow against a real bridge (with `acp_mock_agent`) can be scripted. "Local 2-Tab Test" gives a real peer
+connection. Both tabs share one browser identity: rename the IndexedDB database `vr-lobby-person` in the second tab
+(an init script) or the personas take both for the same person, and set `vr-lobby.ai.on` to `0` there, or it takes the
+bridge from the first.

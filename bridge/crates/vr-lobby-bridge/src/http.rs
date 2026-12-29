@@ -32,6 +32,7 @@ use crate::hub::{API_AGENT_ID, Hub, Reach};
 use crate::mcp::sessions::Sessions;
 use crate::mcp::{CallerGone, McpSession, RemoteCaller, SESSION_HEADER};
 use crate::page_link::{OP_TIMEOUT, Outbound, PageError};
+use crate::persona::Personas;
 use crate::secrets::Secret;
 use crate::security::{api_token, bearer, is_loopback_host, subprotocol_token, token_matches};
 use crate::stt::{self, SttRouter};
@@ -710,22 +711,27 @@ async fn send(socket: &mut WebSocket, message: &BridgeMessage) -> bool {
 }
 
 /// The first frame: `sys.hello` with a protocol this bridge speaks.
-async fn hello(socket: &mut WebSocket) -> bool {
+/// Gives what the client can do.
+async fn hello(socket: &mut WebSocket) -> Option<Vec<String>> {
     let first = tokio::time::timeout(HELLO_TIMEOUT, socket.recv()).await;
     let Ok(Some(Ok(Message::Text(text)))) = first else {
-        return false;
+        return None;
     };
-    matches!(
-        serde_json::from_str::<PageMessage>(&text),
-        Ok(PageMessage::Hello { protocol_version, .. }) if protocol_version == PROTOCOL_VERSION
-    )
+    match serde_json::from_str::<PageMessage>(&text) {
+        Ok(PageMessage::Hello {
+            protocol_version,
+            capabilities,
+            ..
+        }) if protocol_version == PROTOCOL_VERSION => Some(capabilities),
+        _ => None,
+    }
 }
 
 async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
-    if !hello(&mut socket).await {
+    let Some(client) = hello(&mut socket).await else {
         close(socket, CLOSE_PROTOCOL, "expected sys.hello of protocol 2").await;
         return;
-    }
+    };
     let hub = &app.hub;
     let video = app.video.as_ref().is_some_and(|v| !v.list().is_empty());
     let welcome = BridgeMessage::Welcome {
@@ -734,6 +740,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
         capabilities: [
             Some(capability::MCP_UI_TOOLS),
             Some(capability::REQUEST_PICTURE),
+            Some(capability::PERSONAS),
             app.stt.is_some().then_some(capability::STREAMING_STT),
             hub.control().is_some().then_some(capability::HOSTED_AGENT),
             video.then_some(capability::VIDEO_WEBRTC),
@@ -749,6 +756,9 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
     }
     let (serial, mut outbound) = hub.page.attach();
     tracing::info!("lobby page connected");
+    if client.iter().any(|c| c == capability::PERSONAS) {
+        hub.page.set_takes_personas(serial);
+    }
     hub.announce(true);
     hub.page.notify(&BridgeMessage::ChatHistory {
         messages: hub.chat_history(),
@@ -758,6 +768,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
         Some(control) => control.greet(),
         None => Panels::bring(hub, hub.panels.front()),
     }
+    hub.personas.tell(hub);
     if let Some(video) = &app.video {
         video.page_gone();
         video.greet();
@@ -775,6 +786,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
                 Some(Outbound::Close(code, reason)) => {
                     close(socket, code, reason).await;
                     hub.page.detach(serial);
+                    hub.personas.page_gone();
                     if let Some(control) = hub.control() {
                         control.page_gone();
                     }
@@ -796,6 +808,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
     }
     if hub.page.detach(serial) {
         tracing::info!("lobby page disconnected");
+        hub.personas.page_gone();
         if let Some(video) = &app.video {
             video.page_gone();
         }
@@ -829,6 +842,15 @@ fn dispatch(app: &App, text: &str) {
             error,
         } => hub.page.resolve(id, ok, result, error),
         PageMessage::Request { request } => hub.player_request(request),
+        frame @ (PageMessage::PersonaPeople { .. }
+        | PageMessage::PersonaAsk { .. }
+        | PageMessage::PersonaAnswer { .. }
+        | PageMessage::PersonaRevoke { .. }
+        | PageMessage::PersonaStart { .. }
+        | PageMessage::PersonaStop
+        | PageMessage::PersonaSay { .. }
+        | PageMessage::PersonaLend { .. }
+        | PageMessage::PersonaBorrowed { .. }) => Personas::frame(hub, frame),
         PageMessage::Wake { wake } => hub.wake(wake),
         PageMessage::WorldNotice { change } => hub.world_notice(change),
         PageMessage::UiInput {

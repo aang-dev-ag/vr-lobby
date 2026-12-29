@@ -19,6 +19,8 @@ export const LAYERS = {
   menu: 22,
   /** The pointing ray. */
   ray: 23,
+  /** A question only the player may answer (window.ts): nothing in the room may cover it. */
+  approval: 25,
   /** Darkens the whole view. */
   veil: 30,
 } as const;

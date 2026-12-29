@@ -139,7 +139,7 @@ export interface FrameLook {
   /** What is pointed at and held. */
   over: unknown;
   pressed: unknown;
-  edge: 'selected' | 'other' | null;
+  edge: 'selected' | 'other' | 'approval' | null;
   carried: boolean;
   /** Solid, for what stands on the floor. */
   solid: boolean;
@@ -152,8 +152,8 @@ export function paintFrame(ctx: Ctx2D, frame: Frame, look: FrameLook): void {
   const { measure } = look;
   paintPanel(ctx, width, height, {
     fill: look.solid ? PALETTE.board : PALETTE.panel,
-    edge: look.carried || look.edge === 'selected' ? PALETTE.accent : look.edge === 'other' ? PALETTE.other : PALETTE.line,
-    edgeWidth: look.edge === 'selected' ? 6 : 3,
+    edge: look.edge === 'approval' ? PALETTE.warn : look.carried || look.edge === 'selected' ? PALETTE.accent : look.edge === 'other' ? PALETTE.other : PALETTE.line,
+    edgeWidth: look.edge === 'approval' ? 14 : look.edge === 'selected' ? 6 : 3,
   });
 
   let right = frame.titleRight;

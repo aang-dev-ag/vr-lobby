@@ -14,6 +14,7 @@ use crate::acp::catalog::{Isolation, catalog_agent, load_overrides, resolve_agen
 use crate::acp::modes::is_auto_mode;
 use crate::endpoint::resolver::parse_bind;
 use crate::paths::Paths;
+pub use crate::persona::OffersSection;
 use crate::secrets::SecretRef;
 use crate::security::{DEFAULT_PAGES, Page, parse_page};
 use crate::text::clean_line;
@@ -332,6 +333,8 @@ pub struct Config {
     pub features: Features,
     pub endpoint: EndpointSection,
     pub agents: Vec<AgentSection>,
+    /// What may be lent to personas.
+    pub offers: OffersSection,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -446,6 +449,13 @@ impl Config {
             .chain(self.stt.iter().filter_map(|s| s.secret_ref.as_ref()))
             .chain(self.tts.iter().filter_map(|t| t.secret_ref.as_ref()))
             .chain([&self.endpoint.secret_ref])
+            .chain(self.offers.mcp.iter().filter_map(|m| m.secret_ref.as_ref()))
+            .chain(
+                self.offers
+                    .voices
+                    .iter()
+                    .filter_map(|v| v.tts.as_ref()?.secret_ref.as_ref()),
+            )
             .filter_map(|r| match r.parse() {
                 Ok(SecretRef::Env(name)) => Some(name),
                 _ => None,
@@ -532,6 +542,7 @@ impl Config {
                 );
             }
         }
+        self.offers.check(self)?;
         Ok(())
     }
 

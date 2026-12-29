@@ -44,6 +44,8 @@ export class UiWindows implements ScenePanel {
   constructor(
     private readonly measure?: Measure,
     private readonly videos?: VideoOptions,
+    /** For sets that are the player's alone, never shared; `approval` for a question only they may answer. */
+    private readonly own?: { frame?: 'approval' },
   ) {
     this.group.name = 'ui-windows';
   }
@@ -67,6 +69,7 @@ export class UiWindows implements ScenePanel {
       key: `window:${id}`,
       title: () => window.title,
       sharing: { shared: () => window.shared, set: (on) => window.share(on) },
+      private: this.own !== undefined,
       options: () => [{ kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => this.close(id, true) }],
     });
   }
@@ -88,6 +91,7 @@ export class UiWindows implements ScenePanel {
         onClose: () => this.close(id, true),
         ...(this.measure ? { measure: this.measure } : {}),
         ...(this.videos ? { videos: this.videos } : {}),
+        ...this.own,
       });
       entry = { window, movable: this.movableOf(id, window), turn: null, onClose: options.onClose };
       this.open.set(id, entry);
@@ -103,7 +107,8 @@ export class UiWindows implements ScenePanel {
       const taken = new Set([...this.open.values()].filter((o) => o !== entry).map((o) => o.turn));
       entry.turn = options.place ? TURNS[options.place] : (FREE.find((t) => !taken.has(t)) ?? 0);
       // A tall window hangs no lower than clear of what stands on the game table.
-      entry.window.openIn(options.head, options.forward, entry.turn);
+      // An approval is drawn over everything, so it goes where it is asked for and dodges nothing.
+      entry.window.openIn(options.head, options.forward, entry.turn, { dodge: this.own?.frame !== 'approval' });
     }
     entry.window.update(options.head);
     return true;

@@ -9,19 +9,30 @@ export class PanelStack implements ScenePanel {
   private aimed: ScenePanel | null = null;
   private held: ScenePanel | null = null;
 
-  constructor(private readonly panels: () => readonly ScenePanel[]) {}
+  /** `front`: drawn over everything, so it takes the pointer wherever a ray meets it, however near the rest is. */
+  constructor(
+    private readonly panels: () => readonly ScenePanel[],
+    private readonly front?: ScenePanel,
+  ) {}
 
   private nearest(origin: THREE.Vector3, direction: THREE.Vector3, holding: boolean): { panel: ScenePanel; dist: number } | null {
     if (this.held && holding) {
       const dist = this.held.intersect(origin, direction, true);
       return dist === null ? null : { panel: this.held, dist };
     }
+    const over = this.front?.intersect(origin, direction, false) ?? null;
+    if (over !== null) return { panel: this.front!, dist: over };
     let best: { panel: ScenePanel; dist: number } | null = null;
     for (const panel of this.panels()) {
       const dist = panel.intersect(origin, direction, false);
       if (dist !== null && (!best || dist < best.dist)) best = { panel, dist };
     }
     return best;
+  }
+
+  /** Whether what is drawn over everything is under this ray: then nothing else may take it, a gizmo neither. */
+  covers(origin: THREE.Vector3, direction: THREE.Vector3): boolean {
+    return (this.front?.intersect(origin, direction, false) ?? null) !== null;
   }
 
   intersect(origin: THREE.Vector3, direction: THREE.Vector3, holding = false): number | null {

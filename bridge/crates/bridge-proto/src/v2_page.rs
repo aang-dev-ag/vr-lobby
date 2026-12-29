@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use crate::persona::{Grant, LendCall, Lent, Offers, Person, Persona, Prompt, RunningPersona};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ClientKind {
@@ -30,6 +32,8 @@ pub mod capability {
     pub const HOSTED_AGENT: &str = "hosted_agent";
     /// The bridge passes [`super::PageRequest::picture`] on. One without this would drop it unsaid.
     pub const REQUEST_PICTURE: &str = "request_picture";
+    /// The `persona.*` frames. Neither end sends them to one that did not say this.
+    pub const PERSONAS: &str = "personas";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
@@ -138,6 +142,50 @@ fn yes() -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(tag = "type")]
 pub enum PageMessage {
+    /// The player's person key id, and the other player once they proved theirs.
+    #[serde(rename = "persona.people")]
+    PersonaPeople {
+        #[serde(rename = "self")]
+        own: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        peer: Option<Person>,
+    },
+    /// Ask this player to allow the persona, for themselves or for the friend.
+    #[serde(rename = "persona.ask")]
+    PersonaAsk { persona: Persona, for_friend: bool },
+    /// This player pressed a button of a prompt.
+    #[serde(rename = "persona.answer")]
+    PersonaAnswer {
+        #[ts(type = "number")]
+        id: u64,
+        allow: bool,
+        #[serde(default)]
+        session: bool,
+    },
+    #[serde(rename = "persona.revoke")]
+    PersonaRevoke {
+        persona_id: String,
+        digest: String,
+        peer: String,
+    },
+    #[serde(rename = "persona.start")]
+    PersonaStart { persona: Persona },
+    #[serde(rename = "persona.stop")]
+    PersonaStop,
+    /// The friend's words to the persona that runs here.
+    #[serde(rename = "persona.say")]
+    PersonaSay { persona_id: String, text: String },
+    /// The friend's persona wants a voice or tool of ours.
+    #[serde(rename = "persona.lend")]
+    PersonaLend {
+        req: String,
+        persona: Persona,
+        call: LendCall,
+    },
+    /// What the friend's bridge answered to `persona.borrow`.
+    #[serde(rename = "persona.borrowed")]
+    PersonaBorrowed { lent: Lent },
     #[serde(rename = "sys.hello")]
     Hello {
         protocol_version: u32,
@@ -581,6 +629,28 @@ pub struct ProviderInfo {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(tag = "type")]
 pub enum BridgeMessage {
+    #[serde(rename = "persona.offers")]
+    PersonaOffers { offers: Offers },
+    #[serde(rename = "persona.state")]
+    PersonaState {
+        running: Option<RunningPersona>,
+        approvals: Vec<Grant>,
+    },
+    /// Ask the player; without a prompt: take it away.
+    #[serde(rename = "persona.prompt")]
+    PersonaPrompt { prompt: Option<Prompt> },
+    #[serde(rename = "persona.borrow")]
+    PersonaBorrow {
+        req: String,
+        persona: Persona,
+        call: LendCall,
+    },
+    /// The answer to `persona.lend`.
+    #[serde(rename = "persona.lent")]
+    PersonaLent { lent: Lent },
+    /// Something was refused or failed, in words for the player.
+    #[serde(rename = "persona.notice")]
+    PersonaNotice { text: String },
     #[serde(rename = "sys.welcome")]
     Welcome {
         protocol_version: u32,

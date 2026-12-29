@@ -17,6 +17,7 @@ use std::time::Duration;
 use base64::Engine;
 use serde_json::{Value, json};
 use tokio::time::Instant;
+use vr_lobby_bridge_proto::HOSTED_AGENT_ID;
 use vr_lobby_bridge_proto::v2_page::AgentRef;
 
 pub use self::section::{TtsProtocol, TtsSection};
@@ -188,7 +189,7 @@ pub fn aloud(hub: &Arc<Hub>, words: &str, agent: AgentRef, convo: Option<String>
     let (Some(first), rest) = (parts.next(), parts.next()) else {
         return;
     };
-    if hub.voices.speaker().is_none() {
+    if !can_speak(hub, &agent) {
         return;
     }
     let mut queue = hub.voices.queue();
@@ -210,6 +211,11 @@ pub fn aloud(hub: &Arc<Hub>, words: &str, agent: AgentRef, convo: Option<String>
     }
 }
 
+/// The bridge has a voice, or the persona that is heard has one of its own.
+fn can_speak(hub: &Hub, agent: &AgentRef) -> bool {
+    hub.voices.speaker().is_some() || (agent.id == HOSTED_AGENT_ID && hub.personas.has_voice())
+}
+
 /// The next sentences of an answer that is still being written.
 pub fn aloud_part(
     hub: &Arc<Hub>,
@@ -218,7 +224,7 @@ pub fn aloud_part(
     agent: AgentRef,
     convo: Option<String>,
 ) {
-    if hub.voices.speaker().is_none() {
+    if !can_speak(hub, &agent) {
         return;
     }
     let mut queue = hub.voices.queue();
@@ -271,26 +277,14 @@ async fn say_all(hub: Arc<Hub>) {
     }
 }
 
-/// The arguments of an op, with the agent whose body it means: its id as `by`, and for the hosted
-/// agent its conversation.
-fn of_caller(mut args: Value, agent: &str, convo: Option<&str>) -> Value {
-    args["by"] = json!(agent);
-    if let Some(convo) = convo {
-        args["convo"] = json!(convo);
-    }
-    args
-}
-
-/// How many seconds the page was given to play; `None` when nothing came of it.
-async fn say(hub: &Hub, said: Said) -> Option<f64> {
+/// The words in the bridge's usual voice, or in that of the speaker's body. `None`: there is none.
+async fn usual_sound(
+    hub: &Hub,
+    words: &str,
+    agent: &AgentRef,
+    convo: Option<&str>,
+) -> Option<Result<Sound, String>> {
     let speaker = hub.voices.speaker()?;
-    let Said {
-        words,
-        agent,
-        convo,
-        ..
-    } = said;
-    let convo = convo.as_deref();
     // The speaker's body may have a voice of its own. Which puppet that is, only the page knows.
     let mut own = None;
     if speaker.per_puppet() && !hub.voices.puppets().is_empty() {
@@ -307,7 +301,40 @@ async fn say(hub: &Hub, said: Said) -> Option<f64> {
     }
     // One that cannot be spoken in, after a changed configuration, is as good as none.
     let voice = own.as_deref().filter(|v| speaker.refuses(v).is_none());
-    let sound = match speaker.synthesize(&words, voice.or(speaker.usual())).await {
+    Some(speaker.synthesize(words, voice.or(speaker.usual())).await)
+}
+
+/// The arguments of an op, with the agent whose body it means: its id as `by`, and for the hosted
+/// agent its conversation.
+fn of_caller(mut args: Value, agent: &str, convo: Option<&str>) -> Value {
+    args["by"] = json!(agent);
+    if let Some(convo) = convo {
+        args["convo"] = json!(convo);
+    }
+    args
+}
+
+/// How many seconds the page was given to play; `None` when nothing came of it.
+async fn say(hub: &Hub, said: Said) -> Option<f64> {
+    let Said {
+        words,
+        agent,
+        convo,
+        ..
+    } = said;
+    let convo = convo.as_deref();
+    let persona = match agent.id == HOSTED_AGENT_ID {
+        true => hub.personas.speak(hub, &words).await,
+        false => None,
+    };
+    let made = match persona {
+        Some(made) => made,
+        None => usual_sound(hub, &words, &agent, convo).await?,
+    };
+    if !hub.page.connected() {
+        return None;
+    }
+    let sound = match made {
         Ok(sound) => sound,
         Err(error) => {
             tracing::warn!("it could not be spoken: {error}");

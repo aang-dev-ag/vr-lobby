@@ -29,6 +29,8 @@ export interface Movable {
   /** Said at the top of its menu. */
   readonly title: string;
   readonly sharing: Sharing;
+  /** The player's alone, and stays so: its menu has no switch for sharing. */
+  readonly private?: boolean;
   /**
    * Flat things that turn to whoever moves them: the stick sideways does not turn them, and they are
    * not put on the floor when low. Their gizmo also shows from further away.
@@ -54,6 +56,7 @@ export interface WindowMovable {
   key: string;
   title: () => string;
   sharing: Sharing;
+  private?: boolean;
   options: () => readonly ThingOption[];
   /** The player moved it. */
   moved?: () => void;
@@ -68,6 +71,7 @@ export function windowMovable(window: UiWindow, of: WindowMovable): Movable {
       return of.title();
     },
     sharing: of.sharing,
+    ...(of.private ? { private: true } : {}),
     faces: true,
     intersect: (origin, direction) => window.intersect(origin, direction),
     top: (out) => out.set(0, window.heightM / 2, 0).applyQuaternion(window.group.quaternion).add(window.group.position),

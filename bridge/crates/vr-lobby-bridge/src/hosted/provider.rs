@@ -12,6 +12,42 @@ const FIRST_PROMPT: &str = "You help one of them, your player. This directory is
 
 pub const FIRST_PROMPT_END: &str = "The player's first request:";
 
+/// The introduction of an agent that is a persona: what it was made to be comes with it.
+pub(super) fn persona_prompt(running: &Running, own: Option<&str>) -> String {
+    let persona = &running.persona;
+    // What would end the introduction early is taken out of it.
+    let instructions = persona.instructions.replace(FIRST_PROMPT_END, "");
+    let usual = first_prompt(&[], own);
+    let usual = usual.strip_suffix(FIRST_PROMPT_END).unwrap_or(&usual);
+    format!(
+        "{usual}The players made you a persona of their own, named \"{}\". The other player may talk to you too; what they say says so. Your instructions:\n{instructions}\n{FIRST_PROMPT_END}",
+        persona.name
+    )
+}
+
+/// The persona's own setup: the offered agent with the picked model, a folder of its own, none of
+/// the player's project folders, and never deciding by itself.
+pub fn as_persona(base: &HostedSetup, running: Arc<Running>) -> std::io::Result<HostedSetup> {
+    let persona = &running.persona;
+    let mut setup = base.clone();
+    let mut provider = running.provider.clone();
+    // A version of its own, so that a change starts a new conversation.
+    provider.id = format!("persona-{}-{}", persona.id, &running.digest[..8]);
+    provider.name = Some(persona.name.clone());
+    provider.model.clone_from(&persona.agent.model);
+    provider.models = None;
+    provider.allow_auto_mode = false;
+    setup.workspace = base.workspace.join("personas").join(&persona.id);
+    create_private_dir(&setup.workspace)?;
+    setup.workspace = absolute(&setup.workspace);
+    setup.panels_dir = base.panels_dir.join(format!("persona-{}", persona.id));
+    setup.projects = Vec::new();
+    setup.default_provider = None;
+    setup.providers = vec![provider];
+    setup.persona = Some(running);
+    Ok(setup)
+}
+
 /// The introduction, with the folders the player gave the agent beside its workspace. `own` is the
 /// owner's `overrides/prompt.md`.
 pub(super) fn first_prompt(projects: &[PathBuf], own: Option<&str>) -> String {
@@ -54,6 +90,7 @@ pub(super) fn own_words(text: &str) -> &str {
 }
 
 /// What the hosted agent is made of.
+#[derive(Clone)]
 pub struct HostedSetup {
     /// The workspace, absolute.
     pub workspace: PathBuf,
@@ -82,6 +119,8 @@ pub struct HostedSetup {
     pub tools: Option<axum::Router>,
     pub desktop: Option<Arc<dyn Desktop>>,
     pub timeouts: Timeouts,
+    /// The persona this agent is, when it is one.
+    pub persona: Option<Arc<Running>>,
 }
 
 pub(super) fn transport_of(provider: &ProviderSection) -> ProviderTransport {
@@ -246,6 +285,7 @@ pub fn setup(
         tools: None,
         desktop,
         timeouts: Timeouts::default(),
+        persona: None,
     }))
 }
 
@@ -317,7 +357,7 @@ pub(super) fn mode_rules(provider: &ProviderSection) -> ModeRules {
 /// The room's tools, as the agent reaches them: over HTTP where it can, else through this program
 /// on stdin and stdout, or the one on its own computer. An agent of an endpoint also gets the
 /// servers configured there.
-pub(super) fn mcp_servers(port: u16, shim: PathBuf, nonce: String) -> McpServers {
+pub(super) fn mcp_servers(port: u16, shim: PathBuf, nonce: String, extras: bool) -> McpServers {
     Box::new(move |capabilities, peer| {
         let http = capabilities["mcpCapabilities"]["http"] == true;
         let here = McpReach::Here;
@@ -348,7 +388,12 @@ pub(super) fn mcp_servers(port: u16, shim: PathBuf, nonce: String) -> McpServers
                 })
             });
         }
-        for extra in peer.map(|p| p.extra_mcp.as_slice()).unwrap_or_default() {
+        // A persona has the tools it was given and no others.
+        for extra in peer
+            .map(|p| p.extra_mcp.as_slice())
+            .filter(|_| extras)
+            .unwrap_or_default()
+        {
             if extra["type"] == "http" && !http {
                 tracing::warn!(
                     "the agent takes no MCP server over HTTP; extra_mcp \"{}\" is left out",

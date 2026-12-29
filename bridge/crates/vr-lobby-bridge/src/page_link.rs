@@ -54,6 +54,7 @@ pub enum Outbound {
 
 struct Connection {
     serial: u64,
+    personas: bool,
     tx: mpsc::Sender<Outbound>,
 }
 
@@ -107,7 +108,11 @@ impl PageLink {
         let mut inner = self.lock();
         inner.serial += 1;
         let serial = inner.serial;
-        if let Some(old) = inner.connection.replace(Connection { serial, tx }) {
+        if let Some(old) = inner.connection.replace(Connection {
+            serial,
+            tx,
+            personas: false,
+        }) {
             inner.fail_pending("Another lobby page connected before this one answered. Try again.");
             let _ = old.tx.try_send(Outbound::Close(
                 CLOSE_REPLACED,
@@ -115,6 +120,20 @@ impl PageLink {
             ));
         }
         (serial, rx)
+    }
+
+    /// Whether the page that is connected said it knows `persona.*` frames.
+    pub fn takes_personas(&self) -> bool {
+        let inner = self.lock();
+        inner.connection.as_ref().is_some_and(|c| c.personas)
+    }
+
+    pub fn set_takes_personas(&self, serial: u64) {
+        if let Some(connection) = &mut self.lock().connection
+            && connection.serial == serial
+        {
+            connection.personas = true;
+        }
     }
 
     /// The connection `serial` is gone. True when it was still the page.

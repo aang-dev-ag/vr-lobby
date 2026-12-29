@@ -21,6 +21,7 @@ use crate::behaviors::Behaviors;
 use crate::host_commands;
 use crate::overrides;
 use crate::page_link::{OP_TIMEOUT, PageError, PageLink};
+use crate::persona::Personas;
 use crate::queues::{Drained, EventRing, MAX_EVENTS, MAX_QUEUED_REQUESTS, Pushed, RequestQueue};
 use crate::ui::Panels;
 use crate::voice::{self, Voices};
@@ -46,6 +47,8 @@ pub trait HostedControl: Send + Sync {
     /// What the player typed or said to it, a command for the lobby itself, or what a rule set
     /// woke it with.
     fn ask(&self, request: PageRequest, wake: Option<Wake>);
+    /// The other player's words to the persona that runs, as `name` said them.
+    fn ask_friend(&self, request: PageRequest, name: String);
     /// A frame of the page that is about the hosted agent.
     fn frame(&self, message: PageMessage);
     /// A page has connected.
@@ -129,6 +132,7 @@ pub struct Hub {
     pub overrides: overrides::Files,
     pub panels: Panels,
     pub voices: Voices,
+    pub personas: Personas,
     state: Mutex<State>,
     /// Never called while `state` is locked.
     control: Mutex<Option<Weak<dyn HostedControl>>>,
@@ -159,6 +163,7 @@ impl Default for Hub {
             overrides: overrides::Files::default(),
             panels: Panels::default(),
             voices: Voices::default(),
+            personas: Personas::default(),
             state: Mutex::new(State {
                 chats: BTreeMap::new(),
                 bucket: String::new(),

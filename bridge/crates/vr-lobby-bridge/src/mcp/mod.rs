@@ -26,6 +26,7 @@ use vr_lobby_bridge_proto::HOSTED_AGENT_ID;
 
 use crate::hub::{Hub, Reach};
 use crate::page_link::PageError;
+use crate::persona::has_room_tool;
 use crate::ui::Panel;
 
 /// Cancelled when the HTTP client of the current request has hung up.
@@ -192,6 +193,12 @@ impl ServerHandler for McpSession {
                 tool.description = Some(description.clone().into());
             }
         }
+        if self.hosted().is_some()
+            && let Some(running) = self.hub.personas.running()
+        {
+            tools.retain(|t| has_room_tool(&running.persona.room_tools, &t.name));
+            tools.extend(self.hub.personas.tools());
+        }
         Ok(ListToolsResult::with_all_items(tools))
     }
 
@@ -213,6 +220,19 @@ impl ServerHandler for McpSession {
         };
         let name = request.name.as_ref();
         let args = request.arguments.unwrap_or_default();
+        if panel.is_some()
+            && let Some(running) = self.hub.personas.running()
+        {
+            if let Some(result) = self.hub.personas.call(&self.hub, name, args.clone()).await {
+                return Ok(result.into());
+            }
+            if !has_room_tool(&running.persona.room_tools, name) {
+                return Err(ErrorData::invalid_params(
+                    format!("this persona does not have the tool \"{name}\""),
+                    None,
+                ));
+            }
+        }
         let voices = self.hub.voices.choice().is_some();
         if !defs::has(name, panel.is_some(), voices) {
             return Err(ErrorData::invalid_params(

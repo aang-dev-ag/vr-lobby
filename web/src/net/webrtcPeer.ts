@@ -203,6 +203,13 @@ export class WebRTCPeer {
    * Releases the live connection without closing it so the next build can adopt it.
    * This instance is inert afterwards.
    */
+  /** The connection's two session descriptions, which name both ends' DTLS certificates; empty until both are set. */
+  descriptions(): string[] {
+    const local = this.pc?.localDescription?.sdp;
+    const remote = this.pc?.remoteDescription?.sdp;
+    return local && remote ? [local, remote] : [];
+  }
+
   detach(): PeerHandoff {
     const handoff: PeerHandoff = {
       pc: this.pc,

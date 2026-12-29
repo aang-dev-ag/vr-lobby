@@ -667,3 +667,20 @@ button.danger {
 .screen-list { display: flex; flex-direction: column; gap: 4px; flex-basis: 100%; order: 1; }
 .screen-row { display: flex; align-items: center; gap: 6px; }
 .screen-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16ch; }
+
+/* The one text field behind the persona windows' fields (persona/field.ts). */
+#persona-input {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 40;
+  width: min(640px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  padding: 10px 12px;
+  resize: vertical;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--bg-glass);
+  color: var(--text);
+  font: inherit;
+}

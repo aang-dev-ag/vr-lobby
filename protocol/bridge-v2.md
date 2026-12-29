@@ -60,7 +60,8 @@ capabilities }`, then `acp.agents`, `acp.chat_history`, the hosted agent's frame
 source, `video.sources`.
 
 Capabilities of the bridge: `mcp_ui_tools`, `streaming_stt` (speech is set up), `hosted_agent`,
-`video_webrtc`, `video_webcodecs` (there is a video source), `request_picture` (a request may carry a picture).
+`video_webrtc`, `video_webcodecs` (there is a video source), `request_picture` (a request may carry a picture),
+`personas` (the `persona.*` frames).
 Unknown names are ignored.
 
 A frame the bridge cannot use is answered with `sys.error { code, message }`; the connection stays.
@@ -78,6 +79,7 @@ A frame the bridge cannot use is answered with `sys.error { code, message }`; th
 | `acp.providers`, `acp.agent`, `acp.reply`, `acp.sessions` | the hosted agent, [agent-ui.md §7](agent-ui.md) |
 | `ui.change`, `ui.panel` | its panel, [agent-ui.md](agent-ui.md) |
 | `video.sources`, `video.offer`, `video.state` | §6 |
+| `persona.offers`, `persona.state`, `persona.prompt`, `persona.borrow`, `persona.lent`, `persona.notice` | personas, [PERSONAS.md §6](../docs/PERSONAS.md#6-page-to-bridge) |
 
 `op` is one of `spawn`, `update`, `remove`, `clear`, `get`, `set_physics`, `room_caption`,
 `asset_put`, `asset_list`, `play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`,
@@ -114,6 +116,10 @@ that the op may still be carried out.
 | `acp.cancel`, `acp.restart`, `acp.permission_answer`, `acp.auto_approve`, `acp.session_browse`, `acp.session_open`, `acp.session_archive`, `acp.session_desktop`, `acp.provider_select`, `acp.config` | the hosted agent, [agent-ui.md §7](agent-ui.md) |
 | `ui.input`, `ui.change_action` | the panel, [agent-ui.md](agent-ui.md) |
 | `video.start`, `video.stop`, `video.answer`, `video.keyframe`, `video.pointer`, `video.keyboard` | §6 |
+| `persona.people`, `persona.ask`, `persona.answer`, `persona.revoke`, `persona.start`, `persona.stop`, `persona.say`, `persona.lend`, `persona.borrowed` | [PERSONAS.md §6](../docs/PERSONAS.md#6-page-to-bridge) |
+
+The `persona.*` frames were added on 2026-12-29 without a new number: each end sends them only to one that named
+`personas` in its capabilities (the page in `sys.hello`, the bridge in `sys.welcome`).
 
 `request` is `{ text, peer_id, at_ms, pointing_at?, head?, to?, source?, picture? }`. `text` is at most
 100 000 characters. `to` is the id of one agent; without it, whichever asks first, and with a hosted

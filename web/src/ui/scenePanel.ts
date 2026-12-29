@@ -16,4 +16,6 @@ export interface ScenePanel {
   release(): void;
   /** In the panel's own pixels, positive towards its end. */
   scroll(dy: number): void;
+  /** Whether it is drawn over everything where this ray meets it, so that nothing else may take the ray. */
+  covers?(origin: THREE.Vector3, direction: THREE.Vector3): boolean;
 }

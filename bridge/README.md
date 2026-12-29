@@ -159,6 +159,13 @@ changes too, on the computer it runs on. The switch is on the agent's panel, and
 you to confirm. It is kept as `[node] auto_approve` in `config.toml`, so it holds after a restart
 until you switch it off.
 
+## Personas
+
+Agents the two players set up together in the room: name, instructions, model, voice and tools. You declare once, in
+`config.toml`, what your bridge may lend (`[[offers.agents]]`, `[[offers.voices]]`, `[[offers.mcp]]`); the rest is
+picked in VR, and nothing runs until you have allowed it there. What to write, what is enforced and what is not:
+[docs/PERSONAS.md](../docs/PERSONAS.md).
+
 ## Puppets and saved behaviors
 
 The `puppet_*` tools give an agent heads in the room that it moves, sees from and speaks with

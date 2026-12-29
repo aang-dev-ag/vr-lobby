@@ -65,6 +65,8 @@ type ElementKind =
   | { type: 'Slider'; label: string; value: number; min: number; max: number; set?: (value: number) => void; key?: string; shown?: string; step?: number; done?: (kept: boolean) => void }
   /** `word` and `tone` in place of the activity's own; an empty `word` is a lamp. */
   | { type: 'Status'; activity: string; detail: string; word?: string; tone?: Tone }
+  /** Text the player types or dictates: pressing it starts that. For the game's own windows only. */
+  | { type: 'Field'; label: string; value: string; active: boolean; press?: () => void }
   /** A document in Markdown (markdown.ts). */
   | { type: 'Markdown'; source: string }
   /** HTML and CSS drawn as a still picture (html.ts). `height`: logical pixels, 0 to fit the content. */
@@ -170,6 +172,7 @@ export const Slider = (label: string, value: number, min: number, max: number, s
   ...(set ? { set } : {}),
 });
 export const Status = (activity: string, detail = ''): UiElement => ({ type: 'Status', activity, detail });
+export const Field = (label: string, value: string, active: boolean, press?: () => void): UiElement => ({ type: 'Field', label, value, active, ...(press ? { press } : {}) });
 export const Markdown = (source: string): UiElement => ({ type: 'Markdown', source });
 export const Html = (source: string, height = 0): UiElement => ({ type: 'Html', source, height });
 export const Video = (source: string, caption = ''): UiElement => ({ type: 'Video', source, caption });

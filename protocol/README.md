@@ -18,6 +18,9 @@ Version 2 of the wire contract shared by the static TypeScript client (`web/`) a
 first screen, with `screen_state` and one video track as before, and takes a `pointer` without `screen_id` to mean that
 player's first screen. Until the peer's version is known it is taken to be 1.
 
+The `persona` control message carries the two pages' talk about [personas](../docs/PERSONAS.md#5-page-to-page), in
+chunks and with a version of its own. A build without personas drops it, so the connection's version stays.
+
 See [schema.json](schema.json) for the JSON Schema (Draft 2020-12) covering all signaling and control payloads plus binary packet metadata, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and future `cargo test`).
 
 The agent world (shared objects and physics that the players' AI agents build) has three data channels of its own, `world`, `world-state` and `world-assets`: see [world.md](world.md). They are an addition; nothing below depends on them.

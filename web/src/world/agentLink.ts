@@ -233,6 +233,10 @@ export interface AgentLinkOptions {
   takeScreenshot?: (view: CaptureView, width: number, who: Record<string, unknown>) => Promise<Screenshot>;
   /** The screens the bridge can forward, and the one that is shown. */
   onVideo?: (video: BridgeVideoState) => void;
+  /** Personas (docs/PERSONAS.md): every `persona.*` frame. With it the page says that it knows them. */
+  onPersona?: (frame: BridgeMessage) => void;
+  /** A bridge that knows personas connected, or it is gone. */
+  onPersonaBridge?: (up: boolean) => void;
   /** Rule sets; without it the page does not know their ops. */
   rules?: Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'> & {
     /** Saved games (world/rules/savedGames.ts); without these the page keeps none. */
@@ -334,6 +338,8 @@ export interface AgentLink {
   cancelAgent(): boolean;
   /** Starts the hosted agent again after it has ended. */
   restartAgent(): boolean;
+  /** False when no bridge that knows personas is connected. */
+  sendPersona(frame: PageMessage): boolean;
   /** Switches to another configured ACP provider. */
   selectProvider(id: string): boolean;
   /** Changes the active session's model or effort/thought level. */
@@ -387,6 +393,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
   const setStatus = (next: AgentLinkState, count = 0, list: AgentInfo[] = []): void => {
     const changed = next !== state || count !== agents;
     const listChanged = JSON.stringify(list) !== JSON.stringify(agentList);
+    const personasCame = state !== 'connected' && next === 'connected' && capabilities.includes('personas');
     // A hosted agent is only known through its bridge.
     const gone = next !== 'connected';
     const agentGone = gone && hostedAgent !== null;
@@ -394,6 +401,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     const changeGone = gone && agentChange !== null;
     const uiGone = gone && uiShown;
     const sessionsGone = gone && sessions !== null;
+    const personasGone = gone && capabilities.includes('personas');
     // All of it before any callback: what one of them reads has to fit together.
     state = next;
     agents = count;
@@ -413,6 +421,8 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     if (changeGone) opts.onAgentChange?.(null);
     if (sessionsGone) opts.onSessions?.(null);
     if (uiGone) opts.onUi?.({ revision: 0, panel: null, state: {}, errors: [] });
+    if (personasCame) opts.onPersonaBridge?.(true);
+    if (personasGone) opts.onPersonaBridge?.(false);
     if (gone) video.reset();
   };
 
@@ -690,6 +700,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     }
     if (!isObject(msg) || typeof msg.type !== 'string') return;
     if (msg.type.startsWith('video.')) video.frame(msg);
+    else if (msg.type.startsWith('persona.')) opts.onPersona?.(msg as unknown as BridgeMessage);
     // Its own keys only: a `type` such as `constructor` names no frame.
     else if (Object.hasOwn(frames, msg.type)) frames[msg.type as BridgeMessage['type']]!(msg);
   };
@@ -733,7 +744,11 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
         type: 'sys.hello',
         protocol_version: BRIDGE_PROTOCOL_VERSION,
         client_kind: 'web',
-        capabilities: ['streaming_stt', ...(opts.createPeer || typeof RTCPeerConnection === 'function' ? ['video_webrtc'] : [])],
+        capabilities: [
+          'streaming_stt',
+          ...(opts.createPeer || typeof RTCPeerConnection === 'function' ? ['video_webrtc'] : []),
+          ...(opts.onPersona ? ['personas'] : []),
+        ],
       });
     };
     socket.onmessage = (ev) => {
@@ -890,6 +905,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       sendNow({ type: 'ui.input', revision, widget, node, ...(value !== undefined ? { value } : {}) }),
     cancelAgent: () => sendNow({ type: 'acp.cancel' }),
     restartAgent: () => sendNow({ type: 'acp.restart' }),
+    sendPersona: (frame) => capabilities.includes('personas') && sendNow(frame),
     selectProvider: (id) => sendNow({ type: 'acp.provider_select', id }),
     setAgentConfig: (kind, value) => sendNow({ type: 'acp.config', kind, value }),
     answerPermission: (id, optionId) =>

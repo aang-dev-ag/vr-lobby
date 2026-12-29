@@ -1,0 +1,106 @@
+/**
+ * Personas as they come from outside: from the other player and from browser storage. The bridge
+ * holds the same bounds (bridge/crates/vr-lobby-bridge/src/persona/def.rs) and enforces them; here they
+ * keep the page's own copies sane.
+ */
+import type { LendCall, Lent, McpPick, Offers, Persona } from '../world/bridgeV2.ts';
+
+export const MAX_PERSONAS = 24;
+export const MAX_NAME = 24;
+export const MAX_INSTRUCTIONS = 8000;
+export const MAX_SAY = 4000;
+
+/** What is left of a persona that was deleted, so that the other copy goes too. */
+export interface Tombstone {
+  id: string;
+  rev: number;
+  deleted: true;
+}
+export type Entry = Persona | Tombstone;
+export const isDeleted = (e: Entry): e is Tombstone => 'deleted' in e;
+
+/** The messages between the two pages (docs/PERSONAS.md §5). */
+export type PeerMessage =
+  | { t: 'hello'; v: number; key: string; nonce: string }
+  | { t: 'proof'; sig: string }
+  | { t: 'offers'; offers: Offers | null }
+  | { t: 'def'; persona: Entry }
+  | { t: 'state'; running: { id: string; name: string; rev: number } | null; granted: Array<{ id: string; rev: number }> }
+  | { t: 'ask'; persona: Persona }
+  | { t: 'say'; id: string; text: string }
+  | { t: 'line'; id: string; name: string; text: string }
+  | { t: 'borrow'; req: string; persona: Persona; call: LendCall }
+  | ({ t: 'lent' } & Lent);
+
+type Raw = Record<string, unknown>;
+export const isObject = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
+const plain = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max && /^[A-Za-z0-9_-]+$/.test(v);
+const revision = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+/** One line of text. */
+export const line = (v: string, max: number): string => v.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim().slice(0, max).trim();
+/** Text with its line breaks. */
+export const block = (v: string, max: number): string => v.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '').slice(0, max);
+
+export function readEntry(v: unknown): Entry | null {
+  if (!isObject(v) || !plain(v.id, 24) || !/^[a-z0-9_-]+$/.test(v.id) || !revision(v.rev)) return null;
+  if (v.deleted === true) return { id: v.id, rev: v.rev, deleted: true };
+  return readPersona(v);
+}
+
+export function readPersona(v: unknown): Persona | null {
+  if (!isObject(v) || !plain(v.id, 24) || !revision(v.rev)) return null;
+  const { agent, voice, room_tools: room, mcp, name, instructions } = v;
+  if (typeof name !== 'string' || typeof instructions !== 'string') return null;
+  if (!isObject(agent) || !plain(agent.owner, 44) || !plain(agent.offer, 24)) return null;
+  if (!Array.isArray(room) || room.length > 12 || !room.every((g) => plain(g, 24))) return null;
+  if (!Array.isArray(mcp) || mcp.length > 16) return null;
+  const picks: McpPick[] = [];
+  for (const pick of mcp) {
+    if (!isObject(pick) || !plain(pick.owner, 44) || !plain(pick.offer, 24)) return null;
+    if (!Array.isArray(pick.tools) || pick.tools.length > 64 || !pick.tools.every((t) => plain(t, 64))) return null;
+    picks.push({ owner: pick.owner, offer: pick.offer, tools: [...pick.tools] as string[] });
+  }
+  const model = typeof agent.model === 'string' && agent.model !== '' && agent.model.length <= 160 ? agent.model : undefined;
+  const persona: Persona = {
+    id: v.id,
+    rev: v.rev,
+    name: line(name, MAX_NAME) || 'Persona',
+    instructions: block(instructions, MAX_INSTRUCTIONS),
+    agent: { owner: agent.owner, offer: agent.offer, ...(model !== undefined ? { model } : {}) },
+    room_tools: [...room] as string[],
+    mcp: picks,
+  };
+  if (isObject(voice) && plain(voice.owner, 44) && plain(voice.offer, 24)) {
+    persona.voice = { owner: voice.owner, offer: voice.offer, ...(plain(voice.voice, 64) ? { voice: voice.voice } : {}) };
+  }
+  return persona;
+}
+
+export function readOffers(v: unknown): Offers | null {
+  if (!isObject(v)) return null;
+  const list = (x: unknown): Raw[] => (Array.isArray(x) ? x.filter(isObject).slice(0, 16) : []);
+  const names = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string' && s.length <= 160).slice(0, 256) : []);
+  const head = (o: Raw): { id: string; name: string } | null =>
+    plain(o.id, 24) && typeof o.name === 'string' ? { id: o.id, name: line(o.name, 80) } : null;
+  return {
+    agents: list(v.agents).flatMap((o) => {
+      const h = head(o);
+      return h ? [{ ...h, models: names(o.models) }] : [];
+    }),
+    voices: list(v.voices).flatMap((o) => {
+      const h = head(o);
+      return h ? [{ ...h, voices: names(o.voices).filter((n) => plain(n, 64)) }] : [];
+    }),
+    mcp: list(v.mcp).flatMap((o) => {
+      const h = head(o);
+      if (!h) return [];
+      const tools = (Array.isArray(o.tools) ? o.tools.filter(isObject).slice(0, 64) : []).flatMap((t) =>
+        plain(t.name, 64)
+          ? [{ name: t.name, description: typeof t.description === 'string' ? line(t.description, 1000) : '', input_schema: isObject(t.input_schema) ? t.input_schema : { type: 'object' } }]
+          : [],
+      );
+      return [{ ...h, tools, ...(typeof o.error === 'string' ? { error: line(o.error, 200) } : {}) }];
+    }),
+    room_tools: list(v.room_tools).flatMap((o) => (plain(o.id, 24) && typeof o.label === 'string' ? [{ id: o.id, label: line(o.label, 40) }] : [])),
+  };
+}

@@ -1353,7 +1353,9 @@ export class LobbyScene {
   /** A gizmo and its menu go before what is behind them. A hand busy elsewhere reaches neither. */
   private aimAtGizmo(side: Handedness, ps: (typeof this.pointerSources)[Handedness]): boolean {
     let distance: number | null = null;
-    if (this.gizmos?.isHolding(side) || !this.handBusy(side)) distance = this.gizmos?.aim(side, ps.rayOrigin, this.tmpDir) ?? null;
+    // A question only the player may answer goes before every gizmo.
+    const asked = !this.gizmos?.isHolding(side) && this.agentPanel?.covers?.(ps.rayOrigin, this.tmpDir) === true;
+    if (!asked && (this.gizmos?.isHolding(side) || !this.handBusy(side))) distance = this.gizmos?.aim(side, ps.rayOrigin, this.tmpDir) ?? null;
     else this.gizmos?.clearAim(side);
     if (distance === null) return false;
     ps.hit = null;

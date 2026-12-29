@@ -13,10 +13,12 @@ use vr_lobby_bridge_proto::video::StreamState;
 use crate::config::{Config, Role};
 use crate::endpoint::agents::Agents;
 use crate::endpoint::{self, Endpoint, EndpointOptions, discovery, resolver};
-use crate::hosted::{self, Hosted, HostedSetup};
+use crate::hosted;
+use crate::hosted::Stage;
 use crate::http::{self, Node, NodeOptions};
 use crate::hub::Hub;
 use crate::paths::Paths;
+use crate::persona::Personas;
 use crate::secrets::{self, OsKeyStore, Secret, SecretRef};
 use crate::security;
 use crate::stt::SttRouter;
@@ -189,13 +191,8 @@ fn hosted_inputs(config: &Config) -> impl PartialEq + '_ {
 
 struct NodeRun {
     node: Node,
-    hosted: Option<Arc<Hosted>>,
+    stage: Arc<Stage>,
     listen: Listen,
-}
-
-fn start_hosted(node: &Node, mut setup: HostedSetup) -> Arc<Hosted> {
-    setup.tools = Some(node.tunnelled_tools());
-    Hosted::start(node.hub.clone(), setup)
 }
 
 async fn start_node(paths: &Paths, config: &Config, overrides: &Overrides) -> Result<NodeRun> {
@@ -223,16 +220,19 @@ async fn start_node(paths: &Paths, config: &Config, overrides: &Overrides) -> Re
         "lobby bridge for agents: http://127.0.0.1:{}{MCP_PATH}",
         node.addr.port()
     );
-    let hosted = match hosted::setup(config, paths, node.addr.port()) {
-        Ok(setup) => setup.map(|setup| start_hosted(&node, setup)),
+    let stage = Stage::new(node.hub.clone(), node.tunnelled_tools());
+    Personas::configure(&node.hub, config, paths);
+    let setup = match hosted::setup(config, paths, node.addr.port()) {
+        Ok(setup) => setup,
         Err(error) => {
             tracing::error!(%error, "the hosted agent cannot be set up; the room's tools still work");
             None
         }
     };
+    stage.set_base(setup, false).await;
     Ok(NodeRun {
         node,
-        hosted,
+        stage,
         listen,
     })
 }
@@ -247,10 +247,7 @@ async fn reload_node(
     let mut changed_hosted = hosted_inputs(old) != hosted_inputs(new);
     // A change to providers that are not in use leaves the conversations be.
     if !changed_hosted && old.providers != new.providers {
-        changed_hosted = !run
-            .hosted
-            .as_ref()
-            .is_some_and(|hosted| hosted.update_providers(&new.providers));
+        changed_hosted = !run.stage.update_providers(&new.providers);
     }
     // Before anything is changed, as it can fail.
     let setup = if changed_hosted {
@@ -266,18 +263,19 @@ async fn reload_node(
         new.video.sources.clone(),
     );
     run.node.hub.voices.set_speaker(plan.speaker);
-    if let Some(hosted) = &run.hosted {
-        hosted.set_auto_approve(new.node.auto_approve);
+    run.stage.set_auto_approve(new.node.auto_approve);
+    // A persona that runs ends with any change of what it is made of.
+    let changed_offers = old.offers != new.offers
+        || old.tts != new.tts
+        || (!new.offers.is_empty() && old.providers != new.providers);
+    if changed_hosted || changed_offers {
+        Personas::configure(&run.node.hub, new, paths);
     }
     if changed_hosted {
-        if let Some(hosted) = run.hosted.take() {
-            hosted.retire().await;
-        }
-        run.hosted = setup.map(|setup| {
-            let hosted = start_hosted(&run.node, setup);
-            hosted.greet_connected();
-            hosted
-        });
+        run.stage.set_base(setup, true).await;
+    } else if changed_offers {
+        let setup = hosted::setup(new, paths, run.node.addr.port()).context("the hosted agent")?;
+        run.stage.set_base(setup, true).await;
     }
     Ok(Reloaded::Applied)
 }
@@ -426,9 +424,7 @@ impl Run {
         match self {
             Self::Node(run) => {
                 run.node.hub.voices.set_speaker(None);
-                if let Some(hosted) = run.hosted {
-                    hosted.close().await;
-                }
+                run.stage.close().await;
                 run.node.shutdown().await;
             }
             Self::Endpoint(run) => {
@@ -529,7 +525,7 @@ impl Service {
         match run {
             Run::Node(run) => {
                 let paired = run.node.hub.page.connected();
-                let (working, waiting) = run.hosted.as_ref().map_or((0, false), |h| h.activity());
+                let (working, waiting) = run.stage.activity();
                 let live = run.node.video().map_or(0, |v| {
                     v.list()
                         .iter()
@@ -604,9 +600,7 @@ impl Service {
                     );
                     run.node.hub.voices.set_speaker(plan.speaker);
                     // The switch in the lobby changes the file without this being read again.
-                    if let Some(hosted) = &run.hosted {
-                        hosted.set_auto_approve(new.node.auto_approve);
-                    }
+                    run.stage.set_auto_approve(new.node.auto_approve);
                     Reloaded::Unchanged
                 } else {
                     reload_node(run, &self.paths, &self.config, &new, plan).await?

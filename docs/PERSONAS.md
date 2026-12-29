@@ -1,0 +1,155 @@
+# Personas
+
+Custom agents the players put together in VR. A new persona needs no code change and no rebuild: an owner declares once
+what their bridge may lend, and the rest is picked in the room.
+
+Status: built 2026-12-29 (all three stages below). Stages 1 and 2 were tried end to end in a headless browser on one
+computer, with a real bridge, the stand-in agent and two tabs (the friend's without a bridge). Of stage 3 only each
+bridge's side is tested, not a voice or tool borrowed across two pages. Not yet tried in a headset, on two computers,
+or with a real agent.
+
+## 1. Three things
+
+| | What it is | Where it lives |
+|---|---|---|
+| **Offer** | What an owner's bridge is willing to lend: an agent (with its subscription or login), a voice and where it is made, tools of an MCP server | The owner's `config.toml` |
+| **Persona** | A shared recipe either player can edit: name, instructions, agent, model, voice, room tools, MCP tools | Both players' pages (browser storage), kept in step over the control channel |
+| **Approval** | An owner's yes for one version of one persona to use their offers, for one person | `approvals.json` beside the owner's `config.toml` |
+
+A persona only **refers** to offers. It can never hold a command, an environment variable or a secret, and none of those
+ever leaves the owner's computer: only ids, names, model and voice names and tool lists travel.
+
+### Declaring offers
+
+```toml
+[[offers.agents]]
+id = "oc-mac"
+name = "OpenCode Go on my MacBook"
+provider = "mac-opencode"          # a [[providers]] entry
+models = ["opencode-go/glm-5", "opencode-go/kimi-k3"]   # default: the provider's `models`
+
+[[offers.voices]]
+id = "kokoro"
+name = "Kokoro on my MacBook"
+voices = ["af_heart", "am_puck"]   # default: the [tts] voices
+# tts = { protocol = "openai", url = "http://mac.local:8880/v1/audio/speech" }   # default: [tts]
+
+[[offers.mcp]]
+id = "home"
+name = "Home Assistant"
+url = "http://homeassistant.local:8123/mcp"   # or command = "…", args = […], env = { … }
+secret_ref = "keyring:home_assistant"         # sent as a bearer token; url only
+tools = ["HassTurnOn", "HassTurnOff"]         # default: all the server lists
+unasked = ["HassTurnOn"]                       # lent to a friend's persona, these run without asking
+```
+
+The command of an `[[offers.mcp]]` entry runs on the bridge's own computer. OpenCode runs isolated and does not see the
+MCP servers of the owner's own OpenCode setup, so they are declared here. The room's tools need no offer.
+
+## 2. Who holds what
+
+- The **agent owner** is whoever offered the persona's agent. The persona runs on their bridge, in place of their usual
+  hosted agent, one at a time, with its own workspace (`<workspace>/personas/<id>`, no project folders), conversations
+  and panel. Stopping it brings the usual agent back.
+- The other player's words go to the owner's **page**, from there to the owner's **bridge**, never to the agent.
+- A voice or MCP server offered by the *other* player stays on their computer. The agent owner's bridge asks for each
+  sentence or tool call through both pages; the lender's bridge checks its own approval every time.
+
+## 3. Approval
+
+- A bridge refuses everything it has no approval for, whatever the shared panel says.
+- An approval is bound to the persona's **digest** (SHA-256 of everything in it but its revision number) and to the
+  person it is for (their key, or "self"). Any change to instructions, model, agent, voice, tools or name asks again.
+- It lasts until revoked (in the persona panel). "This session" ends when the other player leaves or the bridge stops.
+- The prompt is made by the owner's bridge from the persona itself, not from anything the other player wrote about it,
+  and shows the instructions in full.
+- **Only the owner's own hand.** The prompt is a window of its own set: agents' `window_*` tools cannot reach, restyle
+  or close it, it stands straight ahead and takes the pointer before anything it covers, it has a frame no other window can have, it is left out of pictures agents take, its buttons wait a
+  moment before they work, and puppets cannot press windows at all.
+- A permission prompt for a risky action goes to the owner, also when the other player's words caused it. Auto-approve
+  cannot be switched on for a persona.
+
+### What this can and cannot hold back
+
+- **Room tools** and **offered MCP tools** are enforced by the bridge: a tool that was not picked is not listed and is
+  refused.
+- An agent's **built-in shell and file tools** are held back only as far as the agent asks permission. An agent that can
+  run commands on the owner's computer can do what the owner can do there, including reaching the bridge itself. The
+  panel and the prompt say so. Give personas that a friend talks to an agent you trust to ask.
+- Some agent programs load their owner's own setup (Claude Code reads the user's settings and MCP servers); those tools
+  are outside the persona's list. OpenCode from the catalog is isolated from them.
+
+## 4. Who a person is
+
+A lasting **person key**: an ECDSA P-256 pair each browser makes once and keeps (IndexedDB, not extractable where the
+browser allows). The id is the base64url of the first 16 bytes of SHA-256 of the public key. A peer proves it holds its
+key by signing the other side's random challenge together with both DTLS fingerprints of this very connection, so a
+proof cannot be passed on from another one. A different browser is a different person, and is asked about again.
+
+## 5. Page to page
+
+One control message, which builds without personas drop:
+
+```json
+{ "type": "persona", "id": 7, "part": 0, "parts": 3, "data": "…" }
+```
+
+`data` joined over the parts is one JSON message `m` (at most 8 MiB in all). This protocol has its own version,
+**1**, in the first message, `hello`; both sides use the lower one. Personas add nothing to the peer protocol's own
+version number.
+
+| `m.t` | Fields | Meaning |
+|---|---|---|
+| `hello` | `v`, `key` (public, base64url), `nonce` | First, after `peer_info` |
+| `proof` | `sig` | Signs `vr-lobby-person-1`, the other's nonce, both fingerprints and the signer's key |
+| | | Everything below is ignored until the proof holds |
+| `offers` | `offers` | What the sender's bridge offers (null: none) |
+| `def` | `persona` | A persona, or its tombstone (`deleted`); the higher `rev` wins |
+| `state` | `running`, `granted` | What the sender's bridge runs and which `(persona, digest)` the receiver may use |
+| `ask` | `persona` | "May I talk to this?" The receiver's bridge prompts its player |
+| `say` | `id`, `text` | Words for a persona that runs on the receiver's bridge |
+| `line` | `id`, `name`, `text` | An answer of the persona, for the other player |
+| `borrow` | `req`, `persona`, `call` | Use the receiver's voice or tool for one sentence or call |
+| `lent` | `req`, `ok`, `audio`, `mime`, `text`, `error` | The answer to `borrow` |
+
+## 6. Page to bridge
+
+New frames of [protocol v2](../protocol/bridge-v2.md). A bridge that has them says `personas` in its capabilities, and
+a page that understands them says so in `sys.hello`; neither sends them to an end that did not, so the number stays.
+
+| Client → bridge | |
+|---|---|
+| `persona.people { self, peer? }` | The player's key id, and the proved friend (`{ key, name }`) |
+| `persona.ask { persona, for_friend }` | Prompt my player for this |
+| `persona.answer { id, allow, session }` | My player pressed a button of the prompt |
+| `persona.revoke { persona_id, digest, peer }` | |
+| `persona.start { persona }`, `persona.stop` | |
+| `persona.say { persona_id, text }` | The friend's words |
+| `persona.lend { req, persona, call }` | The friend asks for a voice or tool of ours |
+| `persona.borrowed { req, ok, … }` | What the friend answered to `persona.borrow` |
+
+| Bridge → client | |
+|---|---|
+| `persona.offers { offers }` | What this bridge offers; on connect and when it changes |
+| `persona.state { running, approvals }` | |
+| `persona.prompt { prompt? }` | Ask the player; none: take the prompt away |
+| `persona.borrow { req, persona, call }` | Get this from the friend |
+| `persona.lent { req, ok, … }` | The answer to `persona.lend` |
+| `persona.notice { text }` | Something refused or failed, in words for the player |
+
+## 7. In the room
+
+The **Personas** window (wrist menu → Agent, or the AI Agent section of the page) is built from the
+[reusable components](UI-COMPONENTS.md). Text is typed with a keyboard or dictated: press a field, then type, or hold
+push-to-talk. Talking to a persona on the other player's bridge is a field with Send in the same window.
+
+## 8. Built in three stages
+
+1. Own offers only: panel, instructions, model, voice, room and MCP tools.
+2. The friend sees, edits and talks, with the owner's approval.
+3. Mixed owners: one player's agent with the other's voice or MCP tools.
+
+## 9. Not decided
+
+- **Several personas in the room at once.** Today one runs per bridge, in place of the usual agent. Several would need a
+  body and a talk target each; the recipe, offers and approvals would stay as they are.

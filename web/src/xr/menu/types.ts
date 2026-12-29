@@ -72,6 +72,7 @@ export type MenuTarget =
   | 'agent_picture'
   | 'agent_call'
   | 'agent_new'
+  | 'agent_personas'
   | `provider:${string}`
   | `model:${string}`
   | `effort:${string}`

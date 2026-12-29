@@ -229,9 +229,10 @@ function agentPage(state: MenuState, ui: MenuUi): Widget[] {
   const hasNew = state.newLabel !== null;
   const out: Widget[] = [
     { kind: 'toggle', rect: row(y, 96), target: 'agent_power', label: 'Your agent', status: agentStatusText(state.agent), on: state.agent.on },
-    button(cell(0, hasNew ? 2 : 1, y + 108, 88), 'agent_call', state.callLabel, { center: true }),
+    button(cell(0, hasNew ? 3 : 2, y + 108, 88), 'agent_call', state.callLabel, { center: true }),
+    button(cell(hasNew ? 2 : 1, hasNew ? 3 : 2, y + 108, 88), 'agent_personas', 'Personas', { center: true }),
   ];
-  if (state.newLabel !== null) out.push(button(cell(1, 2, y + 108, 88), 'agent_new', state.newLabel, { center: true }));
+  if (state.newLabel !== null) out.push(button(cell(1, 3, y + 108, 88), 'agent_new', state.newLabel, { center: true }));
   out.push(
     button(row(y + 208, 96), 'agent_picture', state.pictureLabel, { status: state.pictureStatus, tone: 'main' }),
     button(cell(0, 2, y + 316, 96), 'agent_target', 'Talks to', { status: state.agentTarget }),

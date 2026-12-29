@@ -20,7 +20,8 @@ const NEARER_M = 0.12;
 /** Whether a control has something to do shows on it, so it is part of what was shown; what it does is not. */
 const presence = (_key: string, value: unknown): unknown => (typeof value === 'function' ? true : value);
 
-function sharingElements({ sharing }: Movable): UiElement[] {
+function sharingElements({ sharing, private: own }: Movable): UiElement[] {
+  if (own) return [Label('Only you see this.')];
   if (sharing === 'both') return [{ type: 'Toggle', label: 'Shared', on: true, key: 'share' }, Label('You both see this.')];
   const shared = sharing.shared();
   const toggle = Toggle(shared ? 'Shared' : 'Private', shared, (on) => sharing.set(on));

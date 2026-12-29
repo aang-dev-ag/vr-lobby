@@ -102,6 +102,8 @@ function place(p: Pass, el: UiElement, x: number, y: number, w: number, h?: numb
       return slider(p, el, x, y, w);
     case 'Status':
       return status(p, el, x, y, w);
+    case 'Field':
+      return field(p, el, x, y, w);
     case 'Markdown':
       return layoutMarkdown(p, el, x, y, w);
     case 'Html':
@@ -111,6 +113,19 @@ function place(p: Pass, el: UiElement, x: number, y: number, w: number, h?: numb
     case 'Transcript':
       return layoutTranscript(p, el, x, y, w);
   }
+}
+
+/** A label and the text under it; while it is typed into, its end is what shows. */
+function field(p: Pass, el: Extract<UiElement, { type: 'Field' }>, x: number, y: number, w: number): number {
+  const label = paragraph(p, el.label, TYPE.label, el.active ? PALETTE.accent : PALETTE.muted, x, y, w, 2) + 8;
+  const all = wrapText(el.value, TYPE.body, w - 40, 400, p.measure);
+  const lines = el.active ? all.slice(-8) : all.length > 8 ? [...all.slice(0, 7), '…'] : all;
+  const h = Math.max(SPACE.row, lines.length * TYPE.body.line + 32);
+  const region = hit(p, { x, y, w, h: label + h, ...(el.press ? { press: el.press } : {}) });
+  box(p, x, y + label, w, h, SPACE.radius, PALETTE.card, region, el.active ? PALETTE.accent : PALETTE.line);
+  lines.forEach((s, i) => text(p, x + 20, y + label + 16 + TYPE.body.line * (i + 0.5), s, TYPE.body, PALETTE.ink));
+  if (el.value === '') text(p, x + 20, y + label + h / 2, el.active ? 'Type, or hold push-to-talk' : 'Press to write', TYPE.body, PALETTE.muted);
+  return label + h;
 }
 
 function stack(p: Pass, children: readonly UiElement[], x: number, y: number, w: number, gap: number): number {

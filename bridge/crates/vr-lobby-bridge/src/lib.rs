@@ -19,6 +19,7 @@ pub mod mcp;
 pub mod overrides;
 pub mod page_link;
 pub mod paths;
+pub mod persona;
 pub mod platform;
 pub mod process;
 pub mod queues;

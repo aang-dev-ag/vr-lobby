@@ -6,6 +6,7 @@ use serde_json::{Map, Value, json};
 use ts_rs::{Config, TS};
 
 use crate::discovery::*;
+use crate::persona::*;
 use crate::stt::*;
 use crate::v2_page::*;
 use crate::video::*;
@@ -87,6 +88,23 @@ pub fn typescript() -> String {
         Picture,
         PageRequest,
         PageWake,
+        AgentOffer,
+        VoiceOffer,
+        ToolOffer,
+        McpOffer,
+        ToolGroup,
+        Offers,
+        AgentPick,
+        VoicePick,
+        McpPick,
+        Persona,
+        Person,
+        Grant,
+        PromptKind,
+        Prompt,
+        RunningPersona,
+        LendCall,
+        Lent,
         ConfigKind,
         ChangeAction,
         PageMessage,

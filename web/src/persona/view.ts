@@ -1,0 +1,248 @@
+/**
+ * What the persona windows show, from the state alone: the reusable parts (ui/elements.ts) and what
+ * pressing them asks for. Every string from a persona, an offer or the other player is drawn as text.
+ */
+import { Badge, Button, Card, Divider, Item, Label, Row, Text, Title, Toggle, Window, Field, type UiContent, type UiElement } from '../ui/elements.ts';
+import type { Grant, Offers, Persona, Prompt, RunningPersona } from '../world/bridgeV2.ts';
+
+export type Screen = { at: 'list' } | { at: 'edit'; id: string } | { at: 'approvals' };
+export type FieldId = 'name' | 'instructions' | 'say';
+
+export interface PanelModel {
+  screen: Screen;
+  /** This player's person key id; null until the key is there. */
+  me: string | null;
+  friend: { key: string; name: string } | null;
+  /** The bridge is connected and knows personas. */
+  bridge: boolean;
+  mine: Offers | null;
+  theirs: Offers | null;
+  personas: readonly Persona[];
+  running: RunningPersona | null;
+  approvals: readonly Grant[];
+  friendRunning: RunningPersona | null;
+  /** What the other player's bridge lets this player use. */
+  granted: ReadonlyArray<{ id: string; rev: number }>;
+  field: { id: FieldId; value: string } | null;
+  say: string;
+  lines: readonly string[];
+  notice: string;
+}
+
+export interface PanelActions {
+  open(screen: Screen): void;
+  create(): void;
+  edit(persona: Persona): void;
+  remove(id: string): void;
+  field(id: FieldId, value: string): void;
+  start(persona: Persona): void;
+  stop(): void;
+  /** Lets the other player talk to it, or use what of ours it uses. */
+  allowFriend(persona: Persona): void;
+  /** Asks the other player for what of theirs it uses. */
+  askFriend(persona: Persona): void;
+  send(persona: Persona): void;
+  revoke(grant: Grant): void;
+}
+
+interface Owned<T> {
+  owner: string;
+  whose: string;
+  offer: T;
+}
+
+/** The offers of both players, each with whose it is. */
+function offered<K extends 'agents' | 'voices' | 'mcp'>(m: PanelModel, kind: K): Array<Owned<Offers[K][number]>> {
+  const of = (offers: Offers | null, owner: string | null, whose: string): Array<Owned<Offers[K][number]>> =>
+    owner === null ? [] : (offers?.[kind] ?? []).map((offer) => ({ owner, whose, offer }));
+  return [...of(m.mine, m.me, 'yours'), ...of(m.theirs, m.friend?.key ?? null, `${m.friend?.name ?? 'friend'}'s`)];
+}
+
+const chosen = (on: boolean, label: string, detail: string, press: () => void): UiElement => Item(on ? `✓ ${label}` : label, detail, press);
+
+function field(m: PanelModel, a: PanelActions, id: FieldId, label: string, value: string): UiElement {
+  const active = m.field?.id === id;
+  return Field(label, active ? m.field!.value : value, active, () => a.field(id, value));
+}
+
+function summary(m: PanelModel, p: Persona): string {
+  const agent = offered(m, 'agents').find((o) => o.owner === p.agent.owner && o.offer.id === p.agent.offer);
+  return agent ? `${agent.offer.name} (${agent.whose})` : 'its agent is not on offer here';
+}
+
+function status(m: PanelModel, p: Persona): UiElement[] {
+  const out: UiElement[] = [];
+  if (m.running?.id === p.id) out.push(Badge(m.running.rev === p.rev ? 'Running here' : 'An earlier version runs here', 'good'));
+  if (m.friendRunning?.id === p.id) out.push(Badge(`Running at ${m.friend?.name ?? 'your friend'}'s`, 'good'));
+  return out;
+}
+
+function list(m: PanelModel, a: PanelActions): UiElement[] {
+  const out: UiElement[] = [];
+  if (!m.bridge) out.push(Text('Your lobby bridge is not connected, or is too old for personas. You can still edit them and talk to your friend’s.', 'muted'));
+  for (const p of m.personas) out.push(Item(p.name, `${m.running?.id === p.id ? 'Running · ' : ''}${summary(m, p)}`, () => a.open({ at: 'edit', id: p.id })));
+  if (m.personas.length === 0) out.push(Text('No personas yet. Make one, and pick who runs it.', 'muted'));
+  out.push(Row([Button('New persona', () => a.create(), 'primary'), Button('What I allowed', () => a.open({ at: 'approvals' }))]));
+  return out;
+}
+
+function voiceChoices(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
+  const out: UiElement[] = [];
+  const voices = offered(m, 'voices');
+  if (voices.length > 0) {
+    const { voice: _, ...silent } = p;
+    out.push(Card('Voice, and where it is made', [
+      chosen(!p.voice, 'The usual voice', '', () => a.edit(silent)),
+      ...voices.flatMap((o) =>
+        (o.offer.voices.length > 0 ? o.offer.voices : [undefined]).map((name) =>
+          chosen(
+            p.voice?.owner === o.owner && p.voice.offer === o.offer.id && p.voice.voice === name,
+            name ?? 'Usual voice',
+            `${o.offer.name} (${o.whose})`,
+            () => a.edit({ ...p, voice: { owner: o.owner, offer: o.offer.id, ...(name !== undefined ? { voice: name } : {}) } }),
+          ),
+        ),
+      ),
+    ]));
+  }
+  return out;
+}
+
+/** Starting it, asking for it and talking to it. */
+function running(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
+  const out: UiElement[] = [];
+  const mineRuns = p.agent.owner === m.me;
+  const theirsRuns = m.friend !== null && p.agent.owner === m.friend.key;
+  const borrowsTheirs = m.friend !== null && mineRuns && (p.voice?.owner === m.friend.key || p.mcp.some((x) => x.owner === m.friend!.key));
+  const lendsMine = theirsRuns && (p.voice?.owner === m.me || p.mcp.some((x) => x.owner === m.me));
+  if (mineRuns) {
+    const isUp = m.running?.id === p.id && m.running.rev === p.rev;
+    out.push(isUp ? Button('Stop it', () => a.stop()) : Button('Start it', () => a.start(p), 'primary'));
+    if (m.friend) out.push(Button(`Let ${m.friend.name} talk to it`, () => a.allowFriend(p)));
+    if (borrowsTheirs) out.push(Button(`Ask ${m.friend!.name} for what is theirs`, () => a.askFriend(p)));
+  } else if (theirsRuns) {
+    const granted = m.granted.some((g) => g.id === p.id && g.rev === p.rev);
+    if (granted && m.friendRunning?.id === p.id) {
+      out.push(field(m, a, 'say', `Say to ${p.name}`, m.say));
+      out.push(Button('Send', () => a.send(p), 'primary'));
+    } else {
+      out.push(Button(granted ? `${m.friend!.name} has not started it` : `Ask ${m.friend!.name} to talk to it`, () => a.askFriend(p), 'primary'));
+    }
+    if (lendsMine) out.push(Button('Let it use what is yours', () => a.allowFriend(p)));
+  } else {
+    out.push(Text('Whoever offers its agent is not here.', 'muted'));
+  }
+  return out;
+}
+
+function edit(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
+  const agents = offered(m, 'agents');
+  const agent = agents.find((o) => o.owner === p.agent.owner && o.offer.id === p.agent.offer);
+  const out: UiElement[] = [...status(m, p), field(m, a, 'name', 'Name', p.name), field(m, a, 'instructions', 'Instructions', p.instructions)];
+
+  out.push(Card('Agent and machine', [
+    ...agents.map((o) => chosen(o === agent, o.offer.name, o.whose, () => a.edit({ ...p, agent: { owner: o.owner, offer: o.offer.id } }))),
+    ...(agents.length === 0 ? [Text('Nobody offers an agent yet: add [[offers.agents]] to a bridge’s config.toml.', 'muted')] : []),
+  ]));
+  if (agent && agent.offer.models.length > 0) {
+    const { model: _, ...usual } = p.agent;
+    out.push(Card('Model', [
+      chosen(p.agent.model === undefined, 'Its usual model', '', () => a.edit({ ...p, agent: usual })),
+      ...agent.offer.models.map((model) => chosen(p.agent.model === model, model, '', () => a.edit({ ...p, agent: { ...usual, model } }))),
+    ]));
+  }
+
+  out.push(...voiceChoices(m, a, p));
+
+  const groups = (p.agent.owner === m.me ? m.mine : m.theirs)?.room_tools ?? m.mine?.room_tools ?? [];
+  if (groups.length > 0) {
+    out.push(Card('Room tools', groups.map((g) =>
+      Toggle(g.label, p.room_tools.includes(g.id), (on) =>
+        a.edit({ ...p, room_tools: on ? [...p.room_tools, g.id] : p.room_tools.filter((id) => id !== g.id) })),
+    )));
+  }
+
+  for (const o of offered(m, 'mcp')) {
+    const pick = p.mcp.find((x) => x.owner === o.owner && x.offer === o.offer.id);
+    const set = (tool: string, on: boolean): void => {
+      const tools = on ? [...(pick?.tools ?? []), tool] : (pick?.tools ?? []).filter((t) => t !== tool);
+      const others = p.mcp.filter((x) => x !== pick);
+      a.edit({ ...p, mcp: tools.length > 0 ? [...others, { owner: o.owner, offer: o.offer.id, tools }] : others });
+    };
+    out.push(Card(`${o.offer.name} (${o.whose})`, [
+      ...o.offer.tools.map((t) => Toggle(t.name, pick?.tools.includes(t.name) ?? false, (on) => set(t.name, on))),
+      ...(o.offer.tools.length === 0 ? [Text(o.offer.error ?? 'Its tools are not listed yet.', 'muted')] : []),
+    ]));
+  }
+  out.push(Label('Room and offered tools are limited to what is picked here. The agent’s own shell and file tools are held back only as far as it asks permission.', 'warn'));
+  out.push(Divider());
+
+  out.push(...running(m, a, p));
+  if (m.friendRunning?.id === p.id) for (const text of m.lines) out.push(Text(text));
+  out.push(Row([Button('Back', () => a.open({ at: 'list' })), Button('Delete', () => a.remove(p.id), 'danger')]));
+  return out;
+}
+
+function approvals(m: PanelModel, a: PanelActions): UiElement[] {
+  return [
+    ...m.approvals.flatMap((g) => [
+      Title(g.persona_name),
+      Text(`For ${g.peer === 'self' ? 'you' : g.peer_name}${g.session ? ', this session' : ', until revoked'}.`, 'muted'),
+      Button('Revoke', () => a.revoke(g), 'danger'),
+    ]),
+    ...(m.approvals.length === 0 ? [Text('You have not allowed any persona to use what you offer.', 'muted')] : []),
+    Button('Back', () => a.open({ at: 'list' })),
+  ];
+}
+
+export function personaPanel(m: PanelModel, a: PanelActions): UiContent {
+  const notice = m.notice === '' ? [] : [Text(m.notice, 'warn')];
+  const at = m.screen;
+  if (at.at === 'approvals') return Window('What I allowed', [...notice, ...approvals(m, a)]);
+  const persona = at.at === 'edit' ? m.personas.find((p) => p.id === at.id) : undefined;
+  return persona ? Window(`Persona: ${persona.name}`, [...notice, ...edit(m, a, persona)]) : Window('Personas', [...notice, ...list(m, a)]);
+}
+
+/** Long text in pieces that each show whole: a `Text` is cut off after 40 lines. */
+export function wholeText(text: string): string[] {
+  const out: string[] = [];
+  let piece: string[] = [];
+  let lines = 0;
+  for (const paragraph of text.split('\n')) {
+    for (let at = 0; at === 0 || at < paragraph.length; at += 600) {
+      const part = paragraph.slice(at, at + 600);
+      const needs = Math.ceil(part.length / 30) + 1;
+      if (lines + needs > 36 && piece.length > 0) {
+        out.push(piece.join('\n'));
+        piece = [];
+        lines = 0;
+      }
+      piece.push(part);
+      lines += needs;
+    }
+  }
+  if (piece.length > 0) out.push(piece.join('\n'));
+  return out;
+}
+
+/** The question the owner's bridge asks. `answer` is absent while the buttons are not yet armed. */
+export function approvalWindow(prompt: Prompt, answer?: (allow: boolean, session: boolean) => void): UiContent {
+  const press = (allow: boolean, session: boolean): (() => void) | undefined => (answer ? () => answer(allow, session) : undefined);
+  const buttons =
+    prompt.kind === 'call'
+      ? [Button('Run it once', press(true, true), 'primary'), Button('No', press(false, false), 'danger')]
+      : [
+          Button('Allow until I revoke it', press(true, false), 'primary'),
+          Button('Allow for this session', press(true, true)),
+          Button('No', press(false, false), 'danger'),
+        ];
+  return Window('Your approval', [
+    Title(prompt.title, 'warn'),
+    ...prompt.lines.map((l) => Text(l)),
+    ...prompt.warnings.map((w) => Text(w, 'warn')),
+    ...buttons,
+    Divider(),
+    Label(prompt.kind === 'call' ? 'With:' : 'Its instructions, in full:'),
+    ...wholeText(prompt.detail || '(none)').map((t) => Text(t, 'muted')),
+  ]);
+}

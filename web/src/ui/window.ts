@@ -6,6 +6,7 @@ import type { BarButton, UiContent } from './elements.ts';
 import { FlatPanel, type Aim, type Grip } from './flatPanel.ts';
 import { defaultMeasure } from './fonts.ts';
 import { CHIPS_PX, frameOf, framePartAt, GRIP_PX, HEADER_PX, inside, paintFrame, type Frame } from './frame.ts';
+import { LAYERS } from './layers.ts';
 import { hitAt, layoutElements, slideTo, type Hit, type Layout } from './layout.ts';
 import type { Mark } from './ops.ts';
 import type { Picture } from './mirror.ts';
@@ -55,6 +56,11 @@ export interface UiWindowOptions {
   measure?: Measure;
   /** What a `Video` element can show. */
   videos?: VideoOptions;
+  /**
+   * `approval`: the frame of a question only the player may answer, seen through whatever stands before it.
+   * Nothing an agent writes can ask for it.
+   */
+  frame?: 'approval';
   /**
    * Who keeps whether it is shared, where that is not the window itself. Such a window has no picture, so
    * that it is never also mirrored as video (share.ts): what it sends is its owner's to choose.
@@ -136,7 +142,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   private readonly right = new THREE.Vector3();
 
   constructor(private readonly options: UiWindowOptions) {
-    super(options.canvas === undefined ? {} : { canvas: options.canvas });
+    super({ ...(options.canvas === undefined ? {} : { canvas: options.canvas }), ...(options.frame === 'approval' ? { overlay: LAYERS.approval } : {}) });
     this.measure = options.measure ?? defaultMeasure();
     this.widthPx = options.widthPx ?? WINDOW_PX;
     this.viewPx = options.viewPx ?? VIEW_PX;
@@ -435,13 +441,13 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
    * Opens it in front of the player, `turn` radians to their right of `forward`, where nothing else
    * stands: its middle `below` the eyes, and no part of it lower than `lowest` below them.
    */
-  openIn(head: THREE.Vector3, forward: THREE.Vector3, turn: number, { distance = 1.15, below = 0.1, lowest = 0.4 } = {}): void {
+  openIn(head: THREE.Vector3, forward: THREE.Vector3, turn: number, { distance = 1.15, below = 0.1, lowest = 0.4, dodge = true } = {}): void {
     const flat = Math.hypot(forward.x, forward.z);
     const x = flat > 1e-3 ? forward.x / flat : 0;
     const z = flat > 1e-3 ? forward.z / flat : -1;
     const floor = head.y - lowest;
     const y = Math.max(head.y - below, floor + this.heightM / 2);
-    const spot = openSpot(this.group, { head, forward, turn, distance, y, width: this.widthM, height: this.heightM });
+    const spot = dodge ? openSpot(this.group, { head, forward, turn, distance, y, width: this.widthM, height: this.heightM }) : { turn, distance };
     const cos = Math.cos(spot.turn);
     const sin = Math.sin(spot.turn);
     this.at.set(head.x + (x * cos - z * sin) * spot.distance, y, head.z + (x * sin + z * cos) * spot.distance);
@@ -583,7 +589,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
       tag: hovered === undefined ? (content.tag ?? null) : { text: hovered },
       over,
       pressed,
-      edge: content.edge ?? null,
+      edge: this.options.frame === 'approval' ? 'approval' : (content.edge ?? null),
       carried: this.carried,
       solid: this.standing,
       measure: this.measure,

@@ -1,0 +1,111 @@
+/**
+ * What the page holds of personas until it needs them: the windows and their code load when a lobby bridge
+ * that knows personas connects, a friend arrives, or the player asks for the panel.
+ */
+import type * as THREE from 'three';
+import type { ScenePanel } from '../scene/lobbyScene.ts';
+import type { BridgeMessage, PageMessage } from '../world/bridgeV2.ts';
+import type { Personas } from './controller.ts';
+import { createFieldInput } from './field.ts';
+import { fingerprintsOf, indexedKeyStorage, loadPersonKey } from './identity.ts';
+import type { PersonaChunk } from './peer.ts';
+import type { Storage } from './store.ts';
+
+/** What the page lends the personas. The peer and the bridge link are looked up each time: both are made anew. */
+export interface PersonaPage {
+  stage: { scene: THREE.Scene; getListenerPose(): { pos: THREE.Vector3; forward: THREE.Vector3 } };
+  peer: () => { sendControl(message: PersonaChunk): void; descriptions(): string[] } | null;
+  link: () => { sendPersona(frame: PageMessage): boolean };
+  storage: Storage;
+  friendName: () => string;
+  say: (text: string) => void;
+}
+
+export function createPersonaDoor(page: PersonaPage) {
+  const field = createFieldInput();
+  let impl: Personas | null = null;
+  let loading: Promise<Personas | null> | null = null;
+  let disposed = false;
+
+  const use = (run: (personas: Personas) => void): void => {
+    if (impl) return run(impl);
+    loading ??= import('./controller.ts').then(
+      ({ createPersonas }) => {
+        if (disposed) return null;
+        impl = createPersonas({
+          scene: page.stage.scene,
+          head: () => page.stage.getListenerPose(),
+          key: loadPersonKey(indexedKeyStorage()),
+          storage: page.storage,
+          field,
+          sendPeer: (chunk) => page.peer()?.sendControl(chunk),
+          fingerprints: () => (page.peer()?.descriptions() ?? []).flatMap(fingerprintsOf),
+          friendName: page.friendName,
+          sendBridge: (frame) => page.link().sendPersona(frame),
+          say: page.say,
+        });
+        return impl;
+      },
+      (err: unknown) => {
+        console.warn('[vr-lobby] personas are not available:', err);
+        loading = null;
+        return null;
+      },
+    );
+    void loading.then((personas) => {
+      if (personas && !disposed) run(personas);
+    });
+  };
+
+  /** One of the two sets of windows, as the scene's panel: nothing to point at until they are loaded. */
+  const part = (pick: (personas: Personas) => ScenePanel): ScenePanel => {
+    const of = (): ScenePanel | null => (impl ? pick(impl) : null);
+    return {
+      intersect: (origin: THREE.Vector3, direction: THREE.Vector3, holding?: boolean) => of()?.intersect(origin, direction, holding) ?? null,
+      aim: (origin, direction) => of()?.aim(origin, direction) ?? null,
+      clearAim: () => of()?.clearAim(),
+      press: () => of()?.press() ?? false,
+      release: () => of()?.release(),
+      scroll: (dy) => of()?.scroll(dy),
+    };
+  };
+
+  const bridge = (up: boolean): void => {
+    if (up) use((p) => p.bridge(true));
+    else impl?.bridge(false);
+  };
+
+  return {
+    /** The field being typed into, for dictation. */
+    typing: () => field.element(),
+    /** What the page's link to its bridge is made with. */
+    link: {
+      onPersona: (frame: BridgeMessage): void => use((p) => p.frame(frame)),
+      onPersonaBridge: bridge,
+    },
+    /** What the player moves the persona panel by. */
+    movables: () => impl?.panel.movables() ?? [],
+    /** The persona panel. */
+    panel: part((p) => p.panel),
+    /** The approval prompt, which takes the pointer before everything else. */
+    question: part((p) => p.question),
+    /** What an agent's picture of the room leaves out. */
+    groups: (): readonly THREE.Object3D[] => impl?.groups ?? [],
+    toggle: (): void => use((p) => p.toggle()),
+    peerArrived: (): void => use((p) => p.peerArrived()),
+    peerLeft: (): void => impl?.peerLeft(),
+    receive: (chunk: PersonaChunk): void => use((p) => void p.receive(chunk)),
+    /** Wraps the page's captions: a running persona's answer also goes to a friend who may talk to it. */
+    hears:
+      <Rest extends unknown[]>(caption: (said: string, ...rest: Rest) => void) =>
+      (said: string, ...rest: Rest): void => {
+        caption(said, ...rest);
+        if ((rest[1] as { reply?: boolean } | undefined)?.reply) impl?.answered(said);
+      },
+    update: (): void => impl?.update(),
+    dispose(): void {
+      disposed = true;
+      impl?.dispose();
+    },
+  };
+}

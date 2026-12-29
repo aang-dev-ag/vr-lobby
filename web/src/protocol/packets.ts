@@ -119,7 +119,18 @@ export interface WireScreen extends Placement {
   height: number;
 }
 
+/** One chunk of the two pages' talk about personas (persona/peer.ts, docs/PERSONAS.md §5). */
+export const PERSONA_CHUNK_CHARS = 32 * 1024;
+
 export type ControlMessage =
+  | {
+      /** A build without personas drops it. */
+      type: 'persona';
+      id: number;
+      part: number;
+      parts: number;
+      data: string;
+    }
   | {
       type: 'peer_info';
       peer_id: number;
@@ -661,10 +672,24 @@ function isScreenList(v: Record<string, unknown>): boolean {
   return isPeerId(v.peer_id) && Array.isArray(v.screens) && v.screens.length <= MAX_SHARED_SCREENS && v.screens.every(isWireScreen);
 }
 
+function isPersonaChunk(v: Record<string, unknown>): boolean {
+  return (
+    Number.isInteger(v.id) &&
+    Number.isInteger(v.part) &&
+    Number.isInteger(v.parts) &&
+    (v.part as number) >= 0 &&
+    (v.part as number) < (v.parts as number) &&
+    typeof v.data === 'string' &&
+    v.data.length <= PERSONA_CHUNK_CHARS
+  );
+}
+
 export function isControlMessage(value: unknown): value is ControlMessage {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
   switch (v.type) {
+    case 'persona':
+      return isPersonaChunk(v);
     case 'peer_info':
       return (
         typeof v.peer_id === 'number' &&
