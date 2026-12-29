@@ -92,12 +92,8 @@ impl Hosted {
                 .min_by_key(|s| s.used_at)
                 .map(|s| s.key.clone());
             let Some(idle) = idle else {
-                self.note(
-                    state,
-                    format!(
-                        "{MAX_OPEN} conversations are open and busy. Wait for one to finish, or stop one, before you open another."
-                    ),
-                );
+                let max = MAX_OPEN.to_string();
+                self.note(state, self.text("note.all_busy", &[("max", &max)]));
                 return None;
             };
             self.close_slot(state, &idle);
@@ -249,13 +245,8 @@ impl Hosted {
         if let Some(slot) = open
             && (!slot.waiting.is_empty() || busy(self.status_of(state, slot)))
         {
-            let title = Self::title_of(state, slot);
-            self.note(
-                state,
-                format!(
-                    "{title} is still at work. Stop it, or wait for it, before you archive it."
-                ),
-            );
+            let title = self.title_of(state, slot);
+            self.note(state, self.text("note.archive_busy", &[("title", &title)]));
             return self.send_sessions(state);
         }
         let open = open.map(|s| s.key.clone());

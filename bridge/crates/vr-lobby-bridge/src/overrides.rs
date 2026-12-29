@@ -18,16 +18,15 @@
 use std::collections::{BTreeSet, HashMap};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use serde::Deserialize;
 
 pub const DIR: &str = "overrides";
 pub const AGENTS_FILE: &str = "agents.json";
-const PROMPT_FILE: &str = "prompt.md";
-const GUIDE_FILE: &str = "guide.md";
+pub const PROMPT_FILE: &str = "prompt.md";
+pub const GUIDE_FILE: &str = "guide.md";
 pub const TOOLS_FILE: &str = "tools.toml";
-const RECIPES_DIR: &str = "recipes";
+pub const RECIPES_DIR: &str = "recipes";
 const INDEX_NAME: &str = "README";
 const MAX_BYTES: u64 = 256 * 1024;
 
@@ -51,10 +50,32 @@ pub struct ToolOverrides {
     pub unasked: Vec<String>,
 }
 
-#[derive(Debug, Default)]
+/// A folder that texts are read from, and which of them.
+#[derive(Debug, Clone)]
+pub struct Layer {
+    pub dir: PathBuf,
+    pub prompt: bool,
+    pub guide: bool,
+    pub recipes: bool,
+}
+
+impl Layer {
+    /// `overrides/` itself: every text it has.
+    pub fn all(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            prompt: true,
+            guide: true,
+            recipes: true,
+        }
+    }
+}
+
+/// Where the texts are read from: `overrides/` first, then the extensions that provide texts,
+/// the last one listed first. Without any there is only what is built in.
+#[derive(Debug, Default, Clone)]
 pub struct Files {
-    /// Without it there is only what is built in.
-    dir: OnceLock<PathBuf>,
+    layers: Vec<Layer>,
 }
 
 /// The file's text; `None` when there is no such file.
@@ -94,27 +115,37 @@ fn is_recipe_name(name: &str) -> bool {
 }
 
 impl Files {
-    pub fn keep_in(&self, dir: PathBuf) {
-        let _ = self.dir.set(dir);
+    /// `layers`: the highest first.
+    pub fn with(layers: Vec<Layer>) -> Self {
+        Self { layers }
     }
 
-    /// A file that cannot be used is reported and left out, so that the built-in text is used.
-    fn text(&self, name: &str) -> Option<String> {
-        let file = self.dir.get()?.join(name);
-        read(&file).unwrap_or_else(|why| {
-            tracing::warn!("{} {why}; the built-in one is used", file.display());
-            None
+    /// The text of the highest layer that has it. A file that cannot be used is reported and
+    /// left out, so that the one below is used.
+    fn text(&self, name: &str, has: fn(&Layer) -> bool) -> Option<String> {
+        self.layers.iter().filter(|l| has(l)).find_map(|layer| {
+            let file = layer.dir.join(name);
+            read(&file).unwrap_or_else(|why| {
+                tracing::warn!("{} {why}; it is left out", file.display());
+                None
+            })
         })
     }
 
+    fn recipe_text(&self, name: &str) -> Option<String> {
+        self.text(&format!("{RECIPES_DIR}/{name}.md"), |l| l.recipes)
+    }
+
     pub fn prompt(&self) -> Option<String> {
-        self.text(PROMPT_FILE)
+        self.text(PROMPT_FILE, |l| l.prompt)
     }
 
     /// The guide, which also names the recipes the owner added: an agent that reads it need not
     /// ask for the list, and would not learn of them otherwise.
     pub fn guide(&self, built_in: &str, recipes: &[(&str, &str)]) -> String {
-        let guide = self.text(GUIDE_FILE).unwrap_or_else(|| built_in.to_owned());
+        let guide = self
+            .text(GUIDE_FILE, |l| l.guide)
+            .unwrap_or_else(|| built_in.to_owned());
         self.with_added(guide, recipes)
     }
 
@@ -125,7 +156,7 @@ impl Files {
             .into_iter()
             .filter(|n| !recipes.iter().any(|(b, _)| b == n))
             .map(|name| {
-                let recipe = self.text(&format!("{RECIPES_DIR}/{name}.md"));
+                let recipe = self.recipe_text(&name);
                 let heading = recipe
                     .as_deref()
                     .and_then(|r| r.lines().next()?.strip_prefix('#'));
@@ -146,11 +177,9 @@ impl Files {
 
     /// The names of the recipes added or replaced.
     fn own_recipes(&self) -> BTreeSet<String> {
-        let Some(dir) = self.dir.get() else {
-            return BTreeSet::new();
-        };
-        std::fs::read_dir(dir.join(RECIPES_DIR))
-            .into_iter()
+        let layers = self.layers.iter().filter(|l| l.recipes);
+        layers
+            .flat_map(|layer| std::fs::read_dir(layer.dir.join(RECIPES_DIR)))
             .flatten()
             .flatten()
             .filter_map(|e| e.file_name().into_string().ok())
@@ -161,7 +190,7 @@ impl Files {
 
     pub fn recipe(&self, name: &str, built_in: &[(&str, &str)]) -> Result<String, Vec<String>> {
         let own = is_recipe_name(name)
-            .then(|| self.text(&format!("{RECIPES_DIR}/{name}.md")))
+            .then(|| self.recipe_text(name))
             .flatten();
         own.or_else(|| {
             let found = built_in.iter().find(|(n, _)| *n == name);
@@ -180,7 +209,7 @@ impl Files {
 
     /// The list of recipes, with those the owner added named below it.
     pub fn recipe_index(&self, built_in: &str, recipes: &[(&str, &str)]) -> String {
-        if let Some(own) = self.text(&format!("{RECIPES_DIR}/{INDEX_NAME}.md")) {
+        if let Some(own) = self.recipe_text(INDEX_NAME) {
             return own;
         }
         self.with_added(built_in.to_owned(), recipes)
@@ -249,8 +278,7 @@ mod tests {
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(file, text).unwrap();
         }
-        let files = Files::default();
-        files.keep_in(dir.path().to_owned());
+        let files = Files::with(vec![Layer::all(dir.path().to_owned())]);
         (dir, files)
     }
 
@@ -293,6 +321,32 @@ mod tests {
         assert!(
             files.guide("g", &RECIPES).starts_with("g\n"),
             "an empty file is left out"
+        );
+    }
+
+    #[test]
+    fn a_lower_layer_gives_what_the_higher_one_lacks() {
+        let (top, _) = files(&[
+            ("guide.md", "top guide"),
+            ("recipes/clock.md", "# Top clock"),
+        ]);
+        let (low, _) = files(&[
+            ("guide.md", "low guide"),
+            ("prompt.md", "low prompt"),
+            ("recipes/clock.md", "# Low clock"),
+            ("recipes/dice.md", "# Dice"),
+        ]);
+        let mut lower = Layer::all(low.path().to_owned());
+        lower.prompt = false;
+        let files = Files::with(vec![Layer::all(top.path().to_owned()), lower]);
+        assert!(files.guide("g", &RECIPES).starts_with("top guide"));
+        assert_eq!(files.prompt(), None, "that layer does not provide a prompt");
+        assert_eq!(files.recipe("clock", &RECIPES).unwrap(), "# Top clock");
+        assert_eq!(files.recipe("dice", &RECIPES).unwrap(), "# Dice");
+        assert!(
+            files
+                .recipe_index("list", &RECIPES)
+                .contains("- `dice`: Dice")
         );
     }
 

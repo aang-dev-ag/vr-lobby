@@ -14,6 +14,9 @@ else.
     <name>/
       extension.toml      its api and what it provides
       tools.toml          tools that the page carries out
+      strings.toml        what the lobby says
+      commands.toml       what the player can say to the lobby
+      prompt.md  guide.md  recipes/<name>.md  behaviors/<name>.js
 ```
 
 ## Layers
@@ -54,9 +57,18 @@ bridge's, a kind it does not know or any other key it does not know leaves that 
 whole, with the reason in the log and in `config check`. So an older bridge ignores what it cannot
 run instead of running part of it.
 
-| `provides` | File | Since api |
+| `provides` | File | What it is |
 |---|---|---|
-| `tools` | `tools.toml` | 1 |
+| `tools` | `tools.toml` | [Tools](#tools) that the page carries out |
+| `strings` | `strings.toml` | [What the lobby says](#what-the-lobby-says) |
+| `commands` | `commands.toml` | [Spoken commands](#spoken-commands) |
+| `prompt` | `prompt.md` | What a hosted agent is told first, as `overrides/prompt.md` |
+| `guide` | `guide.md` | The panel guide, as `overrides/guide.md` |
+| `recipes` | `recipes/<name>.md` | Panel recipes, as `overrides/recipes/` |
+| `behaviors` | `behaviors/<name>.js` | Rule scripts kept by name. One an agent saved (`behaviors/` in the config directory) comes before one of an extension, and that before a built-in one. |
+
+A file that is named and missing, or that cannot be used, is left out by itself and named in
+`config check`; the rest of the extension is still taken.
 
 ## Tools
 
@@ -123,3 +135,69 @@ All of it is read into one set, which replaces the one before as a whole. A file
 used is left out, with everything else still taken, and named in the log and by
 `vr-lobby-bridge config check`. One exception, as before: with a broken `overrides/tools.toml` the
 hosted agent asks before every room tool, as the file may have said to ask about one.
+
+## What the lobby says
+
+Every caption and conversation line of the lobby itself has a name and a text. The texts that come
+with the bridge are in [`assets/strings.toml`](../bridge/crates/vr-lobby-bridge/assets/strings.toml);
+a file replaces the ones it names:
+
+```toml
+# extensions/mine/strings.toml
+[note]
+new_started = "Fresh page."
+now_in = "Back in {title}."
+```
+
+`[ack]` is what the conversation shows the lobby made of a spoken command, `[note]` what it says
+as a caption, `[title]` and `[mark]` how it names a conversation and what it is doing. A text may
+leave a `{placeholder}` out and may not use one the built-in text does not have: it would be read
+out as it stands. 1 to 400 characters each. A file may also give texts under names of its own.
+
+What an agent is told (the prompt, the notes the bridge puts around the player's words) is not
+among these.
+
+## Spoken commands
+
+What the player can say to the lobby itself, instead of to their agent. The commands that come
+with the bridge are in [`assets/commands.toml`](../bridge/crates/vr-lobby-bridge/assets/commands.toml);
+a file adds ways to say one:
+
+```toml
+# extensions/mine/commands.toml
+[words]
+pile = ["pile", "stack"]
+
+[[command]]
+action = "conversation.new"
+say = ["clean slate", "fresh {pile}"]
+# replace = true    # instead of the ways the layers below have, not beside them
+```
+
+A pattern is held against the words of what was said, in lower case and without punctuation:
+
+| In a pattern | Takes |
+|---|---|
+| `word` | that word |
+| `(a\|b c)` | one of several ways |
+| `[a\|b c]` | the same, or nothing |
+| `{name}` | one word of the list `name` under `[words]`; `session` and `sessions` come with the bridge |
+| `{number}` | `one` to `nine`, or `1` to `9` |
+| `{text}` | whatever else was said, 1 to 12 words; only as the last of a pattern |
+
+**The whole of what was said has to fit.** Speech can be misheard, and a sentence that only
+mentions a command is for the agent: with `say = ["clean slate"]`, "clean slate" is the command and
+"give me a clean slate" is not. This rule is in the matcher and no file changes it. Only speech is
+looked at, never typed text, and at most 200 characters. A higher layer's commands are tried first,
+then in the order they are written.
+
+| `action` | Does |
+|---|---|
+| `conversation.new` | starts a new conversation |
+| `conversation.list` | reads the conversations out |
+| `conversation.open` | goes to the one of that number; its patterns need `{number}` |
+| `conversation.desktop` | hands the one in front to the Claude desktop app |
+| `auto_approve.off` | turns auto-approve off |
+
+`auto_approve.on` is said in the words that come with the bridge and in no others: a file cannot
+add a way to it, and saying it still only asks you to confirm on the panel.

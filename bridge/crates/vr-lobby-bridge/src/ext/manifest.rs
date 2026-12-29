@@ -28,7 +28,20 @@ struct Manifest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    /// `tools.toml`: tools that the page carries out.
     Tools,
+    /// `strings.toml`: what the lobby says.
+    Strings,
+    /// `commands.toml`: what the player can say to the lobby.
+    Commands,
+    /// `prompt.md`: what a hosted agent is told first.
+    Prompt,
+    /// `guide.md`: the panel guide.
+    Guide,
+    /// `recipes/<name>.md`.
+    Recipes,
+    /// `behaviors/<name>.js`.
+    Behaviors,
 }
 
 /// `extension.toml`. A key or a kind that this bridge does not know means that the extension was

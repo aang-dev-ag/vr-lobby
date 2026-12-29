@@ -19,8 +19,6 @@ use vr_lobby_bridge_proto::v2_page::{
 use vr_lobby_bridge_proto::{HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_REQUEST_CHARS, MAX_SAY_CHARS};
 
 use crate::behaviors::Behaviors;
-use crate::host_commands;
-use crate::overrides;
 use crate::page_link::{OP_TIMEOUT, PageError, PageLink};
 use crate::persona::Personas;
 use crate::queues::{Drained, EventRing, MAX_EVENTS, MAX_QUEUED_REQUESTS, Pushed, RequestQueue};
@@ -133,7 +131,6 @@ struct State {
 pub struct Hub {
     pub page: PageLink,
     pub behaviors: Behaviors,
-    pub overrides: overrides::Files,
     /// The tools and the rest of what the owner's files say, as last read.
     pub ext: crate::ext::Extensions,
     pub panels: Panels,
@@ -169,7 +166,6 @@ impl Default for Hub {
             control: Mutex::new(None),
             page: PageLink::default(),
             behaviors: Behaviors::default(),
-            overrides: overrides::Files::default(),
             ext: crate::ext::Extensions::default(),
             panels: Panels::default(),
             voices: Voices::default(),
@@ -434,7 +430,7 @@ impl Hub {
         if let Some(control) = self.control() {
             // A command spoken to the lobby is for the lobby, whichever agent was chosen.
             let command = request.source == Some(RequestSource::Voice)
-                && host_commands::read(&request.text).is_some();
+                && self.ext.current().commands.read(&request.text).is_some();
             if command || request.to.as_deref().is_none_or(|to| to == HOSTED_AGENT_ID) {
                 return control.ask(request, wake);
             }

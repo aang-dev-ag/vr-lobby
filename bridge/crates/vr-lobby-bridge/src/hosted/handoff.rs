@@ -3,11 +3,9 @@
 use super::*;
 
 impl Hosted {
-    pub(super) fn with_desktop(state: &State, slot: &Slot) -> String {
-        format!(
-            "{} is open in the Claude desktop app. Archive it there to go on with it here.",
-            Self::title_of(state, slot)
-        )
+    pub(super) fn with_desktop(&self, state: &State, slot: &Slot) -> String {
+        let title = self.title_of(state, slot);
+        self.text("note.at_desktop", &[("title", &title)])
     }
 
     /// Takes a conversation back from the desktop app: its agent is started again and tells what
@@ -51,31 +49,19 @@ impl Hosted {
             return;
         }
         let Some(desktop) = self.setup.desktop.clone() else {
-            return self.note(
-                state,
-                "This lobby bridge does not hand conversations to the Claude desktop app.".into(),
-            );
+            return self.note(state, self.text("note.no_desktop", &[]));
         };
         let handable = self.handable(state, key);
         let Some(slot) = state.slot(key) else { return };
         if slot.desktop.is_some() {
-            return self.note(state, Self::with_desktop(state, slot));
+            return self.note(state, self.with_desktop(state, slot));
         }
         let Some(id) = slot.id().filter(|_| handable) else {
-            return self.note(
-                state,
-                "Only a conversation of Claude Code in which something was said can be opened in the desktop app."
-                    .into(),
-            );
+            return self.note(state, self.text("note.desktop_only_claude", &[]));
         };
         if !slot.waiting.is_empty() || busy(self.status_of(state, slot)) {
-            let title = Self::title_of(state, slot);
-            return self.note(
-                state,
-                format!(
-                    "{title} is still at work. Stop it, or wait for it, before you open it in the desktop app."
-                ),
-            );
+            let title = self.title_of(state, slot);
+            return self.note(state, self.text("note.desktop_busy", &[("title", &title)]));
         }
         let dir = slot.dir.clone();
         if let Some(slot) = state.slot_mut(key) {
@@ -112,14 +98,9 @@ impl Hosted {
             };
             slot.desktop = Some(AtDesktop::Open);
             slot.held = held;
-            let title = state.slot(&key).map(|s| Self::title_of(&state, s));
-            me.note(
-                &state,
-                format!(
-                    "{} is open in the Claude desktop app. It comes back here when you archive it there.",
-                    title.unwrap_or_default()
-                ),
-            );
+            let title = state.slot(&key).map(|s| me.title_of(&state, s));
+            let title = title.unwrap_or_default();
+            me.note(&state, me.text("note.desktop_opened", &[("title", &title)]));
             me.send_sessions(&mut state);
         });
     }
@@ -145,8 +126,8 @@ impl Hosted {
                         slot.held = true;
                     }
                 } else if slot.held {
-                    let title = Self::title_of(&state, slot);
-                    self.note(&state, format!("{title} is back from the desktop app."));
+                    let title = self.title_of(&state, slot);
+                    self.note(&state, self.text("note.desktop_back", &[("title", &title)]));
                     self.come_back(&mut state, &key);
                 }
             } else if slot.desktop.is_none()
@@ -163,7 +144,7 @@ impl Hosted {
                     slot.held = true;
                 }
                 if let Some(slot) = state.slot(&key) {
-                    self.note(&state, Self::with_desktop(&state, slot));
+                    self.note(&state, self.with_desktop(&state, slot));
                 }
                 let Some(me) = self.me.upgrade() else { return };
                 tokio::spawn(async move {

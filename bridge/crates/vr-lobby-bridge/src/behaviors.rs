@@ -27,6 +27,8 @@ const MAX_SCRIPT_CHARS: usize = 65_536;
 const MAX_ABOUT_CHARS: usize = 300;
 const MAX_VARS: usize = 16;
 const MAX_VAR_CHARS: usize = 200;
+/// A file larger than any script that can be saved is not a behavior.
+const MAX_FILE_BYTES: u64 = 512 * 1024;
 
 const BUILT_IN: [(&str, &str); 2] = [
     ("follow", include_str!("../assets/behaviors/follow.js")),
@@ -174,11 +176,15 @@ impl Behaviors {
         let _ = self.dir.set(dir);
     }
 
-    fn read(&self, name: &str) -> Option<Behavior> {
-        let saved = self
-            .dir
-            .get()
-            .and_then(|dir| std::fs::read_to_string(dir.join(format!("{name}.js"))).ok());
+    /// `extra`: the folders of extensions that provide behaviors, the highest first. One saved
+    /// here comes before theirs, and theirs before a built-in one.
+    fn read(&self, name: &str, extra: &[PathBuf]) -> Option<Behavior> {
+        let dirs = self.dir.get().into_iter().chain(extra);
+        let saved = dirs.into_iter().find_map(|dir| {
+            let file = dir.join(format!("{name}.js"));
+            let small = std::fs::metadata(&file).is_ok_and(|f| f.len() <= MAX_FILE_BYTES);
+            small.then(|| std::fs::read_to_string(file).ok()).flatten()
+        });
         match saved {
             Some(text) => Some(parse(name, false, &text)),
             None => built_in(name).map(|text| parse(name, true, text)),
@@ -186,18 +192,19 @@ impl Behaviors {
     }
 
     /// Every behavior, without its script.
-    pub fn list(&self) -> Vec<Value> {
+    pub fn list(&self, extra: &[PathBuf]) -> Vec<Value> {
         let mut names = self.dir.get().map(|d| saved_in(d)).unwrap_or_default();
+        names.extend(extra.iter().flat_map(|dir| saved_in(dir)));
         names.extend(BUILT_IN.iter().map(|(n, _)| (*n).to_owned()));
         names
             .iter()
-            .filter_map(|name| self.read(name))
+            .filter_map(|name| self.read(name, extra))
             .map(|b| b.info())
             .collect()
     }
 
-    pub fn get(&self, name: &str) -> Result<Behavior, PageError> {
-        self.read(check_name(name)?).ok_or_else(|| {
+    pub fn get(&self, name: &str, extra: &[PathBuf]) -> Result<Behavior, PageError> {
+        self.read(check_name(name)?, extra).ok_or_else(|| {
             PageError::new(
                 "not_found",
                 format!("there is no behavior \"{name}\". behavior_list says which there are"),
@@ -308,13 +315,13 @@ mod tests {
         );
         behaviors.keep_in(dir.path().join("behaviors"));
         let names = |b: &Behaviors| -> Vec<String> {
-            b.list()
+            b.list(&[])
                 .iter()
                 .map(|i| i["name"].as_str().unwrap().into())
                 .collect()
         };
         assert_eq!(names(&behaviors), ["follow", "keeper"]);
-        let follow = behaviors.get("follow").unwrap();
+        let follow = behaviors.get("follow", &[]).unwrap();
         assert!(follow.built_in && follow.vars.contains_key("distance"));
         assert!(
             follow.script.starts_with("const {"),
@@ -332,7 +339,7 @@ mod tests {
                 Some(&vars),
             )
             .unwrap();
-        let mine = behaviors.get("follow").unwrap();
+        let mine = behaviors.get("follow", &[]).unwrap();
         assert!(!mine.built_in);
         assert_eq!(mine.about, "mine");
         assert_eq!(mine.script, "\n// about: not the header\n1;");
@@ -342,7 +349,7 @@ mod tests {
         assert_eq!(behaviors.remove("follow").unwrap_err().code, "invalid");
         assert_eq!(behaviors.remove("gone").unwrap_err().code, "not_found");
         for bad in ["../up", "Up", ""] {
-            assert_eq!(behaviors.get(bad).err().unwrap().code, "invalid");
+            assert_eq!(behaviors.get(bad, &[]).err().unwrap().code, "invalid");
         }
         for (about, script, vars) in [
             ("two\nlines", "1", json!({})),

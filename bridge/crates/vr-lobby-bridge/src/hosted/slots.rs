@@ -231,6 +231,9 @@ impl Hosted {
             .as_deref()
             .and_then(|c| resolve_agent(c).ok());
         let generation = slot.generation + 1;
+        // Read again if the owner changed a file: this is where the next process learns what it
+        // is told first and what it may do without asking.
+        let files = self.hub.ext.fresh();
         let config = HostConfig {
             connect: connector(provider.clone(), slot.dir.clone(), setup.clone()),
             cwd: slot.dir.clone(),
@@ -250,15 +253,13 @@ impl Hosted {
             },
             own_tools: (!provider.ask_tools).then(|| OwnTools {
                 server: "vr-lobby",
-                // Read again if the owner changed a file: this is where the next process learns
-                // what it may do without asking.
-                allow: self.hub.ext.fresh().tools.unasked(),
+                allow: files.tools.unasked(),
             }),
             first_prompt: Some(match &setup.persona {
-                Some(persona) => persona_prompt(persona, self.hub.overrides.prompt().as_deref()),
+                Some(persona) => persona_prompt(persona, files.texts.prompt().as_deref()),
                 None => first_prompt(
                     projects_of(&provider, &setup),
-                    self.hub.overrides.prompt().as_deref(),
+                    files.texts.prompt().as_deref(),
                 ),
             }),
             install_hint: resolved.and_then(|r| r.install_hint),
@@ -677,7 +678,7 @@ impl Hosted {
             .map(|s| s.key.clone())
             .collect();
         for key in idle {
-            let title = state.slot(&key).map(|s| Self::title_of(&state, s));
+            let title = state.slot(&key).map(|s| self.title_of(&state, s));
             tracing::info!(
                 "{} sat idle; its agent's process is ended until it is chosen again",
                 title.unwrap_or_default()

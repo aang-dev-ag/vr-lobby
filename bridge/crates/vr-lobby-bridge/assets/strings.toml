@@ -1,0 +1,49 @@
+# What the lobby itself says to the player and shows in a conversation. An extension's
+# strings.toml has the same form and replaces the texts it names (docs/BRIDGE-EXTENSIONS.md).
+# {title}, {number} and the like are filled in; a text can leave one out, not add one.
+
+# What the conversation shows the lobby made of a spoken command.
+[ack]
+new = "starting a new conversation"
+desktop = "opening this conversation in the desktop app"
+list = "listing your conversations"
+open = "opening conversation {number}"
+auto_persona = "a persona approves by itself only if it is set up to"
+auto_off = "auto-approve is off"
+auto_on_already = "auto-approve is on already"
+auto_confirm = "auto-approve: confirm it on the panel"
+auto_not_running = "auto-approve needs a running agent"
+
+# What the lobby says, as a caption and a line of the conversation.
+[note]
+new_started = "A new conversation has started."
+new_failed = "A new conversation could not be started."
+none_earlier = "There are no earlier conversations to go back to."
+list = "Conversations: {list}. Say \"conversation\" and its number, or \"new conversation\"."
+no_such = "There is no conversation {number}. Say \"list conversations\" to hear them."
+now_in = "Now in: {title}."
+open_failed = "That conversation could not be opened."
+all_busy = "{max} conversations are open and busy. Wait for one to finish, or stop one, before you open another."
+archive_busy = "{title} is still at work. Stop it, or wait for it, before you archive it."
+at_desktop = "{title} is open in the Claude desktop app. Archive it there to go on with it here."
+no_desktop = "This lobby bridge does not hand conversations to the Claude desktop app."
+desktop_only_claude = "Only a conversation of Claude Code in which something was said can be opened in the desktop app."
+desktop_busy = "{title} is still at work. Stop it, or wait for it, before you open it in the desktop app."
+desktop_opened = "{title} is open in the Claude desktop app. It comes back here when you archive it there."
+desktop_back = "{title} is back from the desktop app."
+asks = "{title} asks for permission. Switch to it to answer."
+stopped = "{title} has stopped with an error."
+
+# What a conversation is called and what it is doing, where the lobby names one.
+[title]
+untitled = "Untitled"
+new_one = "The new conversation"
+new_row = "New conversation"
+
+[mark]
+open_now = "open now"
+working = "working"
+asking = "asks you"
+starting = "starting"
+stopped = "stopped"
+desktop = "on the desktop"

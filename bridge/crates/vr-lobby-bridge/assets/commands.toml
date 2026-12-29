@@ -1,0 +1,45 @@
+# The spoken commands that come with the bridge: what the player can say to the lobby itself.
+# An extension's commands.toml has the same form and adds to these (docs/BRIDGE-EXTENSIONS.md).
+# The whole of what was said has to fit one pattern. The first command that fits is the one.
+
+[words]
+session = ["session", "conversation", "chat"]
+sessions = ["sessions", "conversations", "chats"]
+
+[[command]]
+action = "auto_approve.on"
+say = [
+  "(turn on|enable) (auto (approve|approval)|autoapprove|autoapproval)",
+  "(auto (approve|approval)|autoapprove|autoapproval) on",
+]
+
+[[command]]
+action = "auto_approve.off"
+say = [
+  "(turn off|disable) (auto (approve|approval)|autoapprove|autoapproval)",
+  "(auto (approve|approval)|autoapprove|autoapproval) off",
+]
+
+[[command]]
+action = "conversation.new"
+say = ["[start|open|begin|make] [a] new {session}"]
+
+[[command]]
+action = "conversation.list"
+say = [
+  "{sessions}",
+  "which ({sessions}|{session})",
+  "what ({session}|{sessions}) [are there|do i have]",
+  "(list|show) [me] [my|the] {sessions}",
+]
+
+[[command]]
+action = "conversation.desktop"
+say = [
+  "(open|show|continue|put) ((this|the) {session}|this|it) (on|in) [the|my] [claude] desktop [app]",
+  "(send|move|hand) ((this|the) {session}|this|it) [over] to [the|my] [claude] desktop [app]",
+]
+
+[[command]]
+action = "conversation.open"
+say = ["[open|switch to|go to|use|resume|continue] {session} [number] {number}"]

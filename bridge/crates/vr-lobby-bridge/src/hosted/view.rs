@@ -85,7 +85,7 @@ impl Hosted {
     }
 
     /// What the player knows a conversation by.
-    pub(super) fn title_of(state: &State, slot: &Slot) -> String {
+    pub(super) fn title_of(&self, state: &State, slot: &Slot) -> String {
         if let Some(running) = slot.running() {
             return running.persona.name.clone();
         }
@@ -100,8 +100,13 @@ impl Hosted {
         });
         match title.filter(|t| !t.is_empty()) {
             Some(title) => format!("\"{}\"", clip(&title, 40)),
-            None => "The new conversation".into(),
+            None => self.text("title.new_one", &[]),
         }
+    }
+
+    /// What the lobby says under that name, with `vars` filled in ([`crate::ext::strings`]).
+    pub(super) fn text(&self, name: &str, vars: &[(&str, &str)]) -> String {
+        self.hub.ext.current().strings.get(name, vars)
     }
 
     pub(super) fn note(&self, state: &State, text: String) {
@@ -163,7 +168,7 @@ impl Hosted {
                 0,
                 SessionRow {
                     id,
-                    title: "New conversation".into(),
+                    title: self.text("title.new_row", &[]),
                     changed_ms: now_ms(),
                     state: Some(self.state_of(state, slot)),
                 },

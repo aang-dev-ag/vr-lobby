@@ -73,14 +73,11 @@ impl Hosted {
             // word, and its mark in the list.
             if !front && let Some(slot) = state.slot(key) {
                 if status == AgentStatus::WaitingPermission {
-                    let title = Self::title_of(state, slot);
-                    self.note(
-                        state,
-                        format!("{title} asks for permission. Switch to it to answer."),
-                    );
+                    let title = self.title_of(state, slot);
+                    self.note(state, self.text("note.asks", &[("title", &title)]));
                 } else if status == AgentStatus::Error && was.is_some() {
-                    let title = Self::title_of(state, slot);
-                    self.note(state, format!("{title} has stopped with an error."));
+                    let title = self.title_of(state, slot);
+                    self.note(state, self.text("note.stopped", &[("title", &title)]));
                 }
             }
             self.send_sessions(state);

@@ -30,6 +30,13 @@ impl Rig {
         }
     }
 
+    /// Writes a file of the owner's into the configuration directory.
+    fn write(&self, name: &str, text: &str) {
+        let file = self.dir.path().join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+
     fn paths(&self) -> Paths {
         Paths::new(std::fs::canonicalize(self.dir.path()).unwrap())
     }
@@ -68,6 +75,7 @@ impl Rig {
         change: impl FnOnce(&mut HostedSetup),
     ) -> World {
         let node = common::start().await;
+        node.hub.ext.keep_in(self.paths());
         let mut setup = self.setup(node.addr.port(), providers);
         change(&mut setup);
         let workspace = setup.workspace.clone();
@@ -1021,5 +1029,51 @@ async fn stop_and_resume_target_background_conversation_without_changing_front()
                 })
         })
         .await;
+    world.end().await;
+}
+
+#[tokio::test]
+async fn the_owners_files_reword_what_the_lobby_says_and_add_a_way_to_say_a_command() {
+    let rig = Rig::new();
+    rig.write("extensions/extensions.toml", "use = [\"mine\"]");
+    rig.write(
+        "extensions/mine/extension.toml",
+        "api = 1\nprovides = [\"strings\", \"commands\"]",
+    );
+    rig.write(
+        "extensions/mine/strings.toml",
+        "[ack]\nnew = \"on it\"\n[note]\nnew_started = \"Fresh page.\"\n",
+    );
+    rig.write(
+        "extensions/mine/commands.toml",
+        "[[command]]\naction = \"conversation.new\"\nsay = [\"clean slate\"]\n",
+    );
+    let mut world = rig.start("--http").await;
+    assert_eq!(world.ask("say:one").await, "one");
+
+    world.say("Clean slate!");
+    let line = world.line(|m| m["host"] == "on it").await;
+    assert_eq!(line["text"], "Clean slate!");
+    world.caption("Fresh page.").await;
+    ready(&mut world.page).await;
+
+    // A sentence that only has the words in it is for the agent, as with a built-in command.
+    world.say("say:a clean slate");
+    assert_eq!(world.answer().await, "a clean slate");
+    ready(&mut world.page).await;
+
+    // Reworded while the bridge runs: a reload takes it, and the words that came with the
+    // bridge still work.
+    rig.write(
+        "extensions/mine/strings.toml",
+        "[note]\nnew_started = \"Second wording.\"\n",
+    );
+    world.node.hub.ext.reload();
+    assert_eq!(world.ask("say:two").await, "two");
+    world.say("new conversation");
+    world
+        .line(|m| m["host"] == "starting a new conversation")
+        .await;
+    world.caption("Second wording.").await;
     world.end().await;
 }

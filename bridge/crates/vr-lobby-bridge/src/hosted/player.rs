@@ -27,18 +27,18 @@ impl Hosted {
                     let Some(me) = me.upgrade() else { return };
                     let state = me.lock();
                     let said = if ready {
-                        "A new conversation has started."
+                        "note.new_started"
                     } else {
-                        "A new conversation could not be started."
+                        "note.new_failed"
                     };
-                    me.note_in(&state, said.into(), said_in);
+                    me.note_in(&state, me.text(said, &[]), said_in);
                 });
-                "starting a new conversation".into()
+                self.text("ack.new", &[])
             }
             HostCommand::SessionDesktop => {
                 let front = state.front.clone();
                 self.to_desktop(state, &front);
-                "opening this conversation in the desktop app".into()
+                self.text("ack.desktop", &[])
             }
             HostCommand::SessionList => {
                 let me = self.me.clone();
@@ -47,7 +47,7 @@ impl Hosted {
                     let list = me.tell_sessions().await;
                     me.read_out(list);
                 });
-                "listing your conversations".into()
+                self.text("ack.list", &[])
             }
             HostCommand::SessionOpen(number) => {
                 let me = self.me.clone();
@@ -55,12 +55,12 @@ impl Hosted {
                     let Some(me) = me.upgrade() else { return };
                     me.open_numbered(number, said_in).await;
                 });
-                format!("opening conversation {number}")
+                self.text("ack.open", &[("number", &number.to_string())])
             }
             HostCommand::AutoApprove(on) => {
                 let persona = state.front_slot().is_some_and(|s| s.persona.is_some());
                 if on && persona {
-                    return "a persona approves by itself only if it is set up to".into();
+                    return self.text("ack.auto_persona", &[]);
                 }
                 let host = state.front_slot().and_then(|s| s.host.clone());
                 if !on {
@@ -73,14 +73,15 @@ impl Hosted {
                         self.auto_approve.save(false);
                     }
                     self.follow_auto_approve(state);
-                    return "auto-approve is off".into();
+                    return self.text("ack.auto_off", &[]);
                 }
-                match host.map_or(AutoApproveAsked::NotRunning, |h| h.ask_auto_approve()) {
-                    AutoApproveAsked::AlreadyOn => "auto-approve is on already",
-                    AutoApproveAsked::Asked => "auto-approve: confirm it on the panel",
-                    AutoApproveAsked::NotRunning => "auto-approve needs a running agent",
-                }
-                .into()
+                let asked = host.map_or(AutoApproveAsked::NotRunning, |h| h.ask_auto_approve());
+                let said = match asked {
+                    AutoApproveAsked::AlreadyOn => "ack.auto_on_already",
+                    AutoApproveAsked::Asked => "ack.auto_confirm",
+                    AutoApproveAsked::NotRunning => "ack.auto_not_running",
+                };
+                self.text(said, &[])
             }
         }
     }
@@ -89,10 +90,7 @@ impl Hosted {
         let mut state = self.lock();
         state.spoken.clone_from(&list);
         if list.is_empty() {
-            return self.note(
-                &state,
-                "There are no earlier conversations to go back to.".into(),
-            );
+            return self.note(&state, self.text("note.none_earlier", &[]));
         }
         let open = state.front_slot().and_then(Slot::id);
         let lines: Vec<String> = list
@@ -100,21 +98,26 @@ impl Hosted {
             .enumerate()
             .map(|(i, s)| {
                 let doing = match s.state {
-                    Some(ConvoState::Working) => "working",
-                    Some(ConvoState::Asking) => "asks you",
-                    Some(ConvoState::Starting) => "starting",
-                    Some(ConvoState::Error) => "stopped",
-                    Some(ConvoState::Desktop) => "on the desktop",
+                    Some(ConvoState::Working) => "mark.working",
+                    Some(ConvoState::Asking) => "mark.asking",
+                    Some(ConvoState::Starting) => "mark.starting",
+                    Some(ConvoState::Error) => "mark.stopped",
+                    Some(ConvoState::Desktop) => "mark.desktop",
                     Some(ConvoState::Ready) | None => "",
                 };
                 let now = if Some(&s.id) == open.as_ref() {
-                    "open now"
+                    "mark.open_now"
                 } else {
                     ""
                 };
-                let marks: Vec<&str> = [now, doing].into_iter().filter(|m| !m.is_empty()).collect();
+                let marks: Vec<String> = [now, doing]
+                    .into_iter()
+                    .filter(|m| !m.is_empty())
+                    .map(|m| self.text(m, &[]))
+                    .collect();
+                let untitled = self.text("title.untitled", &[]);
                 let title = if s.title.is_empty() {
-                    "Untitled"
+                    &untitled
                 } else {
                     &s.title
                 };
@@ -126,13 +129,8 @@ impl Hosted {
                 format!("{}. {}{marks}", i + 1, clip(title, 40))
             })
             .collect();
-        self.note(
-            &state,
-            format!(
-                "Conversations: {}. Say \"conversation\" and its number, or \"new conversation\".",
-                lines.join(" · ")
-            ),
-        );
+        let list = lines.join(" · ");
+        self.note(&state, self.text("note.list", &[("list", &list)]));
     }
 
     pub(super) async fn open_numbered(&self, number: usize, said_in: Option<String>) {
@@ -144,11 +142,10 @@ impl Hosted {
         };
         let Some(chosen) = list.get(number - 1) else {
             let state = self.lock();
+            let number = number.to_string();
             return self.note_in(
                 &state,
-                format!(
-                    "There is no conversation {number}. Say \"list conversations\" to hear them."
-                ),
+                self.text("note.no_such", &[("number", &number)]),
                 said_in,
             );
         };
@@ -165,18 +162,20 @@ impl Hosted {
         };
         let state = self.lock();
         if ready {
+            let untitled = self.text("title.untitled", &[]);
             let title = if chosen.title.is_empty() {
-                "Untitled"
+                &untitled
             } else {
                 &chosen.title
             };
-            self.note_in(&state, format!("Now in: {}.", clip(title, 60)), said_in);
-        } else {
+            let title = clip(title, 60);
             self.note_in(
                 &state,
-                "That conversation could not be opened.".into(),
+                self.text("note.now_in", &[("title", &title)]),
                 said_in,
             );
+        } else {
+            self.note_in(&state, self.text("note.open_failed", &[]), said_in);
         }
     }
 
@@ -192,7 +191,10 @@ impl Hosted {
         friend: Option<(String, String)>,
     ) {
         let spoken = request.source == Some(RequestSource::Voice);
-        if spoken && let Some(command) = host_commands::read(&request.text) {
+        let heard = spoken
+            .then(|| self.hub.ext.current().commands.read(&request.text))
+            .flatten();
+        if let Some(command) = heard.and_then(|h| host_commands::builtin(&h.action, &h.taken)) {
             // A command is a line of the conversation it was said in, and so is the lobby's answer
             // to it, also when it brings another one to the front. With none in front they are
             // lines of no conversation, as before.
@@ -245,7 +247,7 @@ impl Hosted {
                 .id()
                 .is_none_or(|id| self.setup.desktop.as_ref().is_some_and(|d| d.holds(&id)));
             if at_desktop == AtDesktop::Opening || held {
-                self.note(state, Self::with_desktop(state, slot));
+                self.note(state, self.with_desktop(state, slot));
                 return refused(line, agent);
             }
             self.come_back(state, &key);
@@ -401,7 +403,7 @@ impl Hosted {
                 }
                 self.come_back(state, key);
             } else {
-                let note = Self::with_desktop(state, slot);
+                let note = self.with_desktop(state, slot);
                 self.note_in(state, note, Some(key.to_owned()));
                 self.send_sessions(state);
             }
@@ -528,7 +530,7 @@ impl Hosted {
                         }
                         self.come_back(state, &target);
                     } else {
-                        let note = Self::with_desktop(state, slot);
+                        let note = self.with_desktop(state, slot);
                         self.note_in(state, note, Some(target.clone()));
                         self.send_sessions(state);
                     }

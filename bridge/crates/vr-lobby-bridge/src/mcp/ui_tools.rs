@@ -145,13 +145,19 @@ pub(super) async fn call(name: &str, panel: &Arc<Panel>, call: &Call<'_>) -> Too
     let doc = || call.args.get("doc").cloned().unwrap_or(Value::Null);
     let id = call.str("id").unwrap_or_default();
     match name {
-        "ui_get_guide" => Ok(text_result(call.hub.overrides.guide(GUIDE, &RECIPES))),
+        "ui_get_guide" => Ok(text_result(
+            call.hub.ext.current().texts.guide(GUIDE, &RECIPES),
+        )),
         "ui_list_recipes" => Ok(text_result(
-            call.hub.overrides.recipe_index(RECIPE_INDEX, &RECIPES),
+            call.hub
+                .ext
+                .current()
+                .texts
+                .recipe_index(RECIPE_INDEX, &RECIPES),
         )),
         "ui_get_recipe" => {
             let wanted = call.str("name").unwrap_or_default();
-            let recipe = call.hub.overrides.recipe(wanted, &RECIPES);
+            let recipe = call.hub.ext.current().texts.recipe(wanted, &RECIPES);
             Ok(text_result(recipe.map_err(|names| {
                 PageError::new(
                     "not_found",

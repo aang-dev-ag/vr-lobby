@@ -219,7 +219,6 @@ async fn start_node(
     let bind = options.bind;
     let hub = Arc::new(Hub::default());
     hub.behaviors.keep_in(paths.dir.join("behaviors"));
-    hub.overrides.keep_in(paths.overrides());
     hub.ext.keep_in(paths.clone());
     hub.voices.set_speaker(speaker);
     hub.settings.keep_in(paths.clone(), reload_asked.clone());

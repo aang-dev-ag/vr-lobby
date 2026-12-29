@@ -8,6 +8,9 @@
 //!     <name>/
 //!       extension.toml    its `api` and what it provides
 //!       tools.toml        tools that the page carries out
+//!       strings.toml      what the lobby says
+//!       commands.toml     what the player can say to the lobby
+//!       prompt.md, guide.md, recipes/, behaviors/
 //! ```
 //!
 //! All of it is read into one [`Loaded`], which takes the place of the one before as a whole. A
@@ -18,13 +21,20 @@
 //! them, `overrides/`. Only `overrides/tools.toml` says what a hosted agent uses without asking:
 //! an extension cannot.
 
+pub mod commands;
 mod manifest;
+pub mod phrases;
+pub mod strings;
 mod tools;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::SystemTime;
 
+use self::commands::Commands;
+use self::manifest::{Extension, Kind};
+use self::strings::Strings;
+use crate::host_commands;
 use crate::mcp::ToolSet;
 use crate::overrides;
 use crate::paths::Paths;
@@ -63,6 +73,14 @@ impl Seen {
 /// Everything the files say, as it was last read.
 pub struct Loaded {
     pub tools: Arc<ToolSet>,
+    /// What the lobby says.
+    pub strings: Strings,
+    /// What the player can say to the lobby.
+    pub commands: Commands,
+    /// The prompt, the panel guide and the recipes.
+    pub texts: overrides::Files,
+    /// The folders of the extensions that provide behaviors, the highest first.
+    pub behavior_dirs: Vec<PathBuf>,
     /// For `config check`: what is in use, and what is wrong with the rest.
     pub used: Vec<String>,
     pub wrong: Vec<String>,
@@ -73,6 +91,10 @@ impl Loaded {
     fn as_built() -> Self {
         Self {
             tools: ToolSet::as_built(),
+            strings: Strings::default(),
+            commands: Commands::built_in(),
+            texts: overrides::Files::default(),
+            behavior_dirs: Vec::new(),
             used: Vec::new(),
             wrong: Vec::new(),
             seen: Seen::default(),
@@ -80,25 +102,135 @@ impl Loaded {
     }
 }
 
+/// An action a command of a file may name: one the bridge carries out, but for the one that
+/// only its own words reach.
+fn for_files(action: &str) -> bool {
+    host_commands::ACTIONS.contains(&action) && action != host_commands::NOT_FOR_FILES
+}
+
+/// What the extensions give, lowest layer first.
+#[derive(Default)]
+struct Gathered {
+    tools: Vec<crate::mcp::FileTool>,
+    strings: Vec<std::collections::HashMap<String, String>>,
+    commands: Vec<commands::Layer>,
+    texts: Vec<overrides::Layer>,
+    behavior_dirs: Vec<PathBuf>,
+}
+
+impl Gathered {
+    /// Reads what one extension says it provides. `Ok`: what there is of each kind, for
+    /// `config check`. A kind that cannot be used is left out and named in `wrong`.
+    fn take(
+        &mut self,
+        extension: &Extension,
+        seen: &mut Seen,
+        wrong: &mut Vec<String>,
+    ) -> Vec<String> {
+        let name = &extension.name;
+        let dir = &extension.dir;
+        let mut provided = Vec::new();
+        let mut fail = |file: &str, why: String| wrong.push(format!("{DIR}/{name}/{file}: {why}"));
+        let needed = |text: Option<String>| {
+            text.ok_or_else(|| "it is said to be there, and is not".to_owned())
+        };
+        if extension.provides(Kind::Tools) {
+            match tools::read(dir, seen) {
+                Ok(tools) => {
+                    provided.push(format!("{} tools", tools.len()));
+                    self.tools.extend(tools);
+                }
+                Err(why) => fail(tools::FILE, why),
+            }
+        }
+        if extension.provides(Kind::Strings) {
+            let read = seen.read(&dir.join(strings::FILE)).and_then(needed);
+            match read.and_then(|text| strings::parse(&text)) {
+                Ok(own) => {
+                    provided.push(format!("{} strings", own.len()));
+                    self.strings.push(own);
+                }
+                Err(why) => fail(strings::FILE, why),
+            }
+        }
+        if extension.provides(Kind::Commands) {
+            let read = seen.read(&dir.join(commands::FILE)).and_then(needed);
+            match read.and_then(|text| commands::parse(&text, &for_files)) {
+                Ok(layer) => {
+                    provided.push(format!("{} commands", layer.len()));
+                    self.commands.push(layer);
+                }
+                Err(why) => fail(commands::FILE, why),
+            }
+        }
+        let mut texts = overrides::Layer {
+            dir: dir.clone(),
+            prompt: false,
+            guide: false,
+            recipes: false,
+        };
+        if extension.provides(Kind::Prompt) {
+            let file = overrides::PROMPT_FILE;
+            match seen.read(&dir.join(file)).and_then(needed) {
+                // The bridge finds the player's own words by where its prompt ends.
+                Ok(text) if text.contains(crate::hosted::FIRST_PROMPT_END) => fail(
+                    file,
+                    format!("may not contain \"{}\"", crate::hosted::FIRST_PROMPT_END),
+                ),
+                Ok(_) => texts.prompt = true,
+                Err(why) => fail(file, why),
+            }
+        }
+        if extension.provides(Kind::Guide) {
+            let file = overrides::GUIDE_FILE;
+            match seen.read(&dir.join(file)).and_then(needed) {
+                Ok(_) => texts.guide = true,
+                Err(why) => fail(file, why),
+            }
+        }
+        if extension.provides(Kind::Recipes) {
+            texts.recipes = true;
+        }
+        let named: Vec<&str> = [
+            (texts.prompt, "prompt"),
+            (texts.guide, "guide"),
+            (texts.recipes, "recipes"),
+        ]
+        .iter()
+        .filter_map(|(has, kind)| has.then_some(*kind))
+        .collect();
+        if !named.is_empty() {
+            provided.extend(named.iter().map(|kind| (*kind).to_owned()));
+            self.texts.push(texts);
+        }
+        if extension.provides(Kind::Behaviors) {
+            provided.push("behaviors".into());
+            self.behavior_dirs.push(dir.join("behaviors"));
+        }
+        provided
+    }
+}
+
 /// Reads all of it. Never fails: what cannot be used is in [`Loaded::wrong`].
 pub fn load(paths: &Paths) -> Loaded {
     let mut seen = Seen::default();
     let (mut used, mut wrong) = (Vec::new(), Vec::new());
-    let mut file_tools = Vec::new();
+    let mut gathered = Gathered::default();
     for extension in manifest::read(&paths.extensions(), &mut seen, &mut wrong) {
-        let name = &extension.name;
-        let mut provided = Vec::new();
-        if extension.provides(manifest::Kind::Tools) {
-            match tools::read(&extension.dir, &mut seen) {
-                Ok(tools) => {
-                    provided.push(format!("{} tools", tools.len()));
-                    file_tools.extend(tools);
-                }
-                Err(why) => wrong.push(format!("{DIR}/{name}/{}: {why}", tools::FILE)),
-            }
-        }
-        used.push(format!("{DIR}/{name}: {}", provided.join(", ")));
+        let provided = gathered.take(&extension, &mut seen, &mut wrong);
+        used.push(format!("{DIR}/{}: {}", extension.name, provided.join(", ")));
     }
+    let Gathered {
+        tools: file_tools,
+        strings,
+        commands,
+        mut texts,
+        mut behavior_dirs,
+    } = gathered;
+    // The highest first, below the owner's own folder.
+    texts.push(overrides::Layer::all(paths.overrides()));
+    texts.reverse();
+    behavior_dirs.reverse();
     let own_file = paths.overrides().join(overrides::TOOLS_FILE);
     let own = seen
         .read(&own_file)
@@ -128,6 +260,10 @@ pub fn load(paths: &Paths) -> Loaded {
     }
     Loaded {
         tools: Arc::new(tools),
+        strings: Strings::with(strings),
+        commands: Commands::with(commands),
+        texts: overrides::Files::with(texts),
+        behavior_dirs,
         used,
         wrong,
         seen,

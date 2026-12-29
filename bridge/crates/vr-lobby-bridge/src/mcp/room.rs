@@ -159,10 +159,10 @@ impl Call<'_> {
                 "give a behavior, a script or rules, not several",
             ));
         }
-        let behavior = self
-            .hub
-            .behaviors
-            .get(behavior.as_str().unwrap_or_default())?;
+        let behavior = self.hub.behaviors.get(
+            behavior.as_str().unwrap_or_default(),
+            &self.hub.ext.current().behavior_dirs,
+        )?;
         let mut vars = behavior.vars;
         if let Some(given) = args.get("vars").and_then(Value::as_object) {
             vars.extend(given.clone());
@@ -312,9 +312,10 @@ pub(super) async fn call(name: &str, run: &Run, call: &Call<'_>) -> ToolOutcome 
         Builtin::LobbyGetPicture => call.get_picture(),
         Builtin::BehaviorList => {
             let behaviors = &call.hub.behaviors;
+            let extra = &call.hub.ext.current().behavior_dirs;
             Ok(json_result(&match call.str("name") {
-                Some(name) => json!({ "behavior": behaviors.get(name)?.full() }),
-                None => json!({ "behaviors": behaviors.list() }),
+                Some(name) => json!({ "behavior": behaviors.get(name, extra)?.full() }),
+                None => json!({ "behaviors": behaviors.list(extra) }),
             }))
         }
         Builtin::BehaviorSave => {

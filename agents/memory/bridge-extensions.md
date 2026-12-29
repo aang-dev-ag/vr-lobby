@@ -18,3 +18,11 @@ Read from the code and its tests unless it says otherwise; nothing here was trie
 - `release-bridge.yml` runs on `bridge/**` (not `*.md`). Example extension files that should change without a release
   must live outside `bridge/`.
 - `tests/node.rs` writes a file and lists the tools at once, so a throttle on `fresh()` would break it.
+- **A new note of the lobby goes into `assets/strings.toml`**, and the code asks for it by name (`self.text("note.…")` in
+  `hosted/`). A test reads `hosted/*.rs` for such names and fails on one without a text. What an agent is told is not
+  a string: it stays in the code.
+- **A new spoken command is a `[[command]]` in `assets/commands.toml` plus an action in `host_commands.rs`.** The
+  matcher (`ext/phrases.rs`) takes the whole utterance or nothing; do not add a way to match part of one. The tests in
+  `host_commands.rs` are the fixture: they list what is and is not a command, and were kept unchanged when the
+  hand-written matcher became data (2026-12-29).
+- `auto_approve.on` can only be said in the built-in words (`host_commands::NOT_FOR_FILES`).

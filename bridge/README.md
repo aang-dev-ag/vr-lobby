@@ -162,8 +162,9 @@ These files say among other things what an agent may do without asking. Keep the
 
 ### Extensions
 
-Folders in `extensions/` beside it add to the bridge: a tool that the page carries out is a few
-lines of TOML there, without a rebuild or a release. `extensions/extensions.toml` lists the folders
+Folders in `extensions/` beside it add to the bridge without a rebuild or a release: a tool that
+the page carries out, the wording of what the lobby says, another way to say a spoken command, a
+prompt, recipes and behaviors. `extensions/extensions.toml` lists the folders
 in use. What a folder may hold, the `run` forms of a tool, and what such a file can never do:
 [docs/BRIDGE-EXTENSIONS.md](../docs/BRIDGE-EXTENSIONS.md). A tool from a file is asked about until
 `overrides/tools.toml` lists it as `unasked`. Keep this folder out of `node.projects` too.
