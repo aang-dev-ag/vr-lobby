@@ -6,9 +6,7 @@ import {
   chatLine,
   chatOf,
   chatOfAgent,
-  chatRows,
   currentSessionName,
-  layoutChat,
   mergeChat,
   nextTarget,
   readAgents,
@@ -132,11 +130,6 @@ describe('agent chat', () => {
     // What was said before the conversation was opened is told as that.
     const old = readChatMessage({ id: 9, from: 'player', text: 'hello', convo: 'c1', past: true, taken_by: { id: 'acp', name: 'A' } })!;
     expect(chatLine(old)).toEqual({ who: 'You', text: 'hello', status: 'earlier', failed: false });
-
-    const words = Array.from({ length: 40 }, (_, i) => `w${i}`).join(' ');
-    const rows = chatRows([line(1, words, 'c1')], (text) => text.split(' '));
-    expect(rows).toHaveLength(41);
-    expect(rows.at(-1)).toEqual({ kind: 'text', text: 'w39', agent: true, failed: false });
   });
 
   it('steps through any agent and then each one, and back to any when the choice has left', () => {
@@ -179,22 +172,6 @@ describe('agent chat', () => {
     expect(chatLine({ id: 2, at_ms: 0, from: 'agent', text: 'Done.', agent: builder })).toEqual({
       who: 'Builder', text: 'Done.', status: '', failed: false,
     });
-  });
-
-  it('lays out the latest whole messages that fit, and cuts a very long one', () => {
-    const wrap = (text: string): string[] => text.split('|');
-    const chat: ChatMessage[] = [
-      player(1),
-      { id: 2, at_ms: 2, from: 'agent', text: 'one|two', agent: builder },
-      player(3, { text: Array.from({ length: 12 }, (_, i) => `l${i}`).join('|') }),
-    ];
-    const rows = layoutChat(chat, wrap, 10);
-    // The long one takes 7 rows, the agent's 3; the first request no longer fits.
-    expect(rows.map((r) => r.text)).toEqual([
-      'Builder', 'one', 'two', 'You · waiting to be picked up', 'l0', 'l1', 'l2', 'l3', 'l4', 'l5 …',
-    ]);
-    expect(rows[0]).toMatchObject({ kind: 'who', agent: true });
-    expect(layoutChat(chat, wrap, 6)).toEqual([]);
   });
 });
 

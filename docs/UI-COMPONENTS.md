@@ -110,6 +110,15 @@ For what draws its own content. All colours and fonts come from [theme.ts](../we
 | [stand.ts](../web/src/ui/stand.ts) | The posts and back of what stands on the floor |
 | [scenePanel.ts](../web/src/ui/scenePanel.ts) | What the scene asks of anything pressed with a ray |
 
+#### A window of a feature's own
+
+The conversation windows are the example: [chatWindowImpl.ts](../web/src/world/chatWindowImpl.ts) puts a `Transcript`
+in a `UiWindow` with `chips`, `edge`, `subtitle` and `sharing`, and [chatWindow.ts](../web/src/world/chatWindow.ts)
+holds which are open. **The window library is too large for the page's first download**: what is there from the start
+imports only types from it and fetches the rest with `import()`, as `chatWindow.ts` and
+[roomUi.ts](../web/src/world/roomUi.ts) do. `pnpm check:bundle` measures the entry file only and would not notice a
+chunk that the entry pulls in with it.
+
 #### Moving a hand-drawn panel onto these
 
 1. Make it a `UiWindow` and turn what it draws into elements. Keep the class's outside (its methods and callbacks)
@@ -126,7 +135,6 @@ For what draws its own content. All colours and fonts come from [theme.ts](../we
 
 | Today | Becomes |
 |---|---|
-| Conversation window | `Transcript` in a window with `chips`, `tag`, `edge`; `stickToEnd`, `fixedHeight`, `resizable: 'reflow'`, `sharing`, `onSelect`; `beside` and `goAlong`. A row is `TRANSCRIPT_ROW_PX` (scroll in rows: `scrollFromEnd / TRANSCRIPT_ROW_PX`; the message at the top: `topMark`). The friend's: no `onClose`, `movable: false`, `resizable: false`, `shareable: false`, `edge: 'other'`, `setPose` |
 | Agent panel | A window with `subtitle`, `bar` (auto-approve), `chips` (selectors), `footer` (Keep and Undo, errors), `dialog` (permission question, pickers) |
 ### Objects: things in the room
 
@@ -136,8 +144,7 @@ agents `world_build` ([sceneLibrary.ts](../web/src/world/prototypes/sceneLibrary
 
 ### Not components yet
 
-The conversation windows and the agent panel draw
-themselves. They are not a pattern to copy. When you change one substantially, move it onto
+The agent panel draws itself. It is not a pattern to copy. When you change it substantially, move it onto
 the library if that is within your task, and otherwise say that it was not moved.
 [reuse.test.ts](../web/src/ui/reuse.test.ts) holds the list, which only gets shorter.
 

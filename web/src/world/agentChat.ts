@@ -300,8 +300,6 @@ export function chatLine(message: ChatMessage): ChatLine {
   return { who, text: message.text, status: said + by, failed: false };
 }
 
-// --- The conversation as rows of text, for the panel in VR (chatPanel.ts).
-
 /**
  * The lines of what one agent's window shows. `convo`: its conversation of the hosted agent. Otherwise `id` is the
  * agent's; a request nobody has taken yet and that names nobody shows with the one that is talked to (`selected`).
@@ -317,18 +315,6 @@ export function chatOfAgent(chat: readonly ChatMessage[], who: { convo?: string 
   });
 }
 
-export interface ChatRow {
-  /** `thought` and `log` are of what the agent did beside what it said (world/agentTrace.ts). */
-  kind: 'who' | 'text' | 'thought' | 'log';
-  text: string;
-  /** An agent's line, as opposed to the player's own. */
-  agent: boolean;
-  failed: boolean;
-}
-
-/** A long message is cut here where the rows are counted (`layoutChat`). */
-const MAX_ROWS_PER_MESSAGE = 7;
-
 /**
  * The lines of one open conversation: its own, and with the one in front those that are of no conversation (the
  * lobby's words, other agents). Without `key` (no hosted agent, or one conversation only) all of them.
@@ -336,47 +322,4 @@ const MAX_ROWS_PER_MESSAGE = 7;
 export function chatOf(chat: readonly ChatMessage[], key: string | null, front: string | null): readonly ChatMessage[] {
   if (key === null) return chat;
   return chat.filter((m) => (m.convo === undefined ? key === front : m.convo === key));
-}
-
-/** Every message whole, oldest first, as rows: for a window that scrolls. */
-export function chatRows(chat: readonly ChatMessage[], wrap: (text: string) => string[]): ChatRow[] {
-  const rows: ChatRow[] = [];
-  for (const message of chat) {
-    const line = chatLine(message);
-    const agent = message.from === 'agent';
-    rows.push({ kind: 'who', text: line.status ? `${line.who} · ${line.status}` : line.who, agent, failed: line.failed });
-    for (const t of wrap(line.text)) rows.push({ kind: 'text', text: t, agent, failed: line.failed });
-  }
-  return rows;
-}
-
-/**
- * The latest messages that fit into `maxRows`, oldest first: for each, who and where it is, then its
- * text wrapped by `wrap`. A message is shown whole or not at all.
- */
-export function layoutChat(
-  chat: readonly ChatMessage[],
-  wrap: (text: string) => string[],
-  maxRows: number,
-): ChatRow[] {
-  const blocks: ChatRow[][] = [];
-  let used = 0;
-  for (let i = chat.length - 1; i >= 0; i--) {
-    const message = chat[i];
-    const line = chatLine(message);
-    const agent = message.from === 'agent';
-    const text = wrap(line.text);
-    if (text.length > MAX_ROWS_PER_MESSAGE - 1) {
-      text.length = MAX_ROWS_PER_MESSAGE - 1;
-      text[text.length - 1] += ' …';
-    }
-    const block: ChatRow[] = [
-      { kind: 'who', text: line.status ? `${line.who} · ${line.status}` : line.who, agent, failed: line.failed },
-      ...text.map((t): ChatRow => ({ kind: 'text', text: t, agent, failed: line.failed })),
-    ];
-    if (used + block.length > maxRows) break;
-    used += block.length;
-    blocks.unshift(block);
-  }
-  return blocks.flat();
 }

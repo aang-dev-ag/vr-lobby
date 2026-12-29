@@ -10,7 +10,6 @@ const NOT_ELEMENTS = ['scene/backdrops.ts', 'scene/sceneCapture.ts', 'screen/vir
 /** From before the library. This list only gets shorter: take a file off it when it has moved. */
 const TO_BE_MOVED = [
   'agentUi/agentPanel.ts',
-  'world/chatWindow.ts',
 ];
 
 const DRAWS = /\bCanvasTexture\b|createElement\(\s*['"]canvas['"]\s*\)|new OffscreenCanvas\b/;

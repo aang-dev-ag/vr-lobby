@@ -5,8 +5,8 @@ the code unless it says otherwise.
 
 - **One thing, three names.** Players and agents read "puppet" (and "body" for one that is an agent's). The code and
   the wire say *actor* (`world_actor`, `Actors`, `actorView.ts`), from before puppets were split from conversations.
-  And `body` in an entity is its physics body (`WorldBody`); `'body'` as a `WindowPart` in `chatWindow.ts` is the
-  window's text area, where the button is `'embody'`.
+  And `body` in an entity is its physics body (`WorldBody`); `'body'` as a `WindowPart` in `ui/window.ts` is the
+  window's content area.
 - **A puppet is not an entity** and never goes through `worldStore.ts`, which returns early on its two messages.
   `main.ts` hands them to `Actors.handleMessage` before anything else sees them.
 - **A puppet knows nothing of agents.** Which one is whose body is kept by `AgentBodies` (`world/agentBodies.ts`):
@@ -133,7 +133,7 @@ the code unless it says otherwise.
   that are nobody's body are still only in page memory. Seen in headless Chromium with the real bridge and
   `acp_mock_agent`, 2026-12-29; not on the headset.
 - **A body owns its conversation window (2026-12-29)**: `world/agentWindows.ts` ties icon, touch (`bodyTouch.ts`), the
-  window (`chatWindow.ts`, keyed like `AgentBodies`: `c1`, `a1`, `acp`), traces and the panel to a body; `main.ts` only
+  window (`chatWindow.ts`, `chatWindowImpl.ts`; keyed like `AgentBodies`: `c1`, `a1`, `acp`), traces and the panel to a body; `main.ts` only
   wires it. The friend's page accepts only `c1`-style or empty window keys (`CHAT_WINDOW_KEY`), so `sharedKey` maps the
   others to `''`. Icon, touch, open and close were seen in IWER (emulator), not on a headset. To place an emulated
   controller at a room point, `touchIcon` in `scripts/check-agent-puppets.mjs` solves the tracking-to-room transform

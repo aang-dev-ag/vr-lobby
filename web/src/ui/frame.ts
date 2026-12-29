@@ -15,6 +15,8 @@ export const CHIPS_PX = 80;
 export const GRIP_PX = 76;
 const CLOSE_PX = 84;
 const BUTTON_GAP = 12;
+/** A word this much wider than its button is squeezed into it whole, as in a narrow row; a longer one is cut. */
+const SQUEEZE = 1.6;
 
 export interface FrameSpec {
   width: number;
@@ -164,7 +166,7 @@ export function paintFrame(ctx: Ctx2D, frame: Frame, look: FrameLook): void {
         pressed: look.pressed === id,
         disabled: !button.press,
         color: button.tone ? toneColor(button.tone) : undefined,
-        measure,
+        measure: measure(button.label, TYPE.label) > (face.w - 16) * SQUEEZE ? measure : undefined,
       });
     }
   }

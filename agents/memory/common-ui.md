@@ -32,3 +32,11 @@ use components and to build missing ones as components (2026-12-29).
   web/src` into a temp folder beside a copy of the new `src`, serve both with Vite, make the same window from each and
   compare the canvases of `picture()`. Used 2026-12-29: the move onto `flatPanel`/`frame`/`paint` changed no pixel.
 - `web/`'s TypeScript `lib` has no `findLast` (below ES2023).
+- The first download is more than the entry file: `check-bundle.mjs` measures `index-*.js` only, and a module it
+  imports statically that lazy chunks also use lands in a chunk of its own, unmeasured. A static import of
+  `ui/window.ts` from the entry added about 38 KiB gzipped (layout, `marked`, HTML, video) while the measured file
+  stayed the same. Add up the entry's static imports to see it (2026-12-29).
+- To see two builds side by side or press what has no script way in: `vite build --outDir <tmp>` with a temporary
+  `Object.assign(window, {…})` in `main.ts`, the previous commit's from `git archive HEAD web tools`, and the stand-in
+  bridge and IWER set-up of `check-agent-puppets.mjs`. The conversation windows' sharing was checked so, both ways
+  against the build before (2026-12-29).

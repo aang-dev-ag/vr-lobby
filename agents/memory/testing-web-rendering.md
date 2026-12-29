@@ -48,3 +48,5 @@
   `route.fulfill` adds a CORS header by itself; to test a refusal, send one for another origin. Seen 2026-12-29.
 - With `fake-webxr.js` the local-floor point `[0, 1.6, 0]` is put on the player's seat (seat 0: `[-0.62, 1.5, 1.95]`, turned -0.14 rad), so
   convert room positions before posing `__xr.head` or a controller at something in the room. Seen 2026-12-29.
+- `check-agent-puppets.mjs` with `OLD_DIST` fails on a build that has puppet bodies already: it calls
+  `world.actors.toggle`, which the page no longer has. Run it without (seen 2026-12-29).

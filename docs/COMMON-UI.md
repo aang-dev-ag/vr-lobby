@@ -24,9 +24,10 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | `Video` in a window: shared and forwarded screens by name, `https` videos after a press | [video.ts](../web/src/ui/video.ts), [videoPlayer.ts](../web/src/ui/videoPlayer.ts) |
 | Things to try with no agent: **Play ▸ Try without an agent** on the wrist menu | [roomUiExamples.ts](../web/src/world/roomUiExamples.ts) |
 
-The wrist menu keeps its own layout on a `FlatPanel` and is painted by the library's controls.
+The wrist menu keeps its own layout on a `FlatPanel` and is painted by the library's controls. The conversation
+windows are windows of the library (fetched when there is a first conversation).
 
-Not built: menus and lists as library elements; moving the conversation windows, agent panel
+Not built: menus and lists as library elements; moving the agent panel
 and the shared screens' texts onto it (§6 step 3); pressing a friend's shared window;
 images in windows (step 6); a preview page; a way to open the examples on the flat
 page.

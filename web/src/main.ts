@@ -1368,7 +1368,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let aiTarget: AgentRef | null = handoff?.state.aiAgent?.target ?? null;
   // The conversations' windows, each owned by its agent's body (world/agentWindows.ts).
   const agentWindows: AgentWindows = new AgentWindows({
-    profile: lobbyScene.graphics,
     scene: lobbyScene,
     link: () => aiLink,
     on: () => aiOn,
@@ -1742,7 +1741,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
   }
   /** The conversation windows the other player chose to show, where they put them; and the telling of ours. */
-  const friendChats = new FriendChatWindows(lobbyScene.graphics);
+  const friendChats = new FriendChatWindows();
   lobbyScene.scene.add(friendChats.group);
   const chatShare = new ChatShareSender();
 

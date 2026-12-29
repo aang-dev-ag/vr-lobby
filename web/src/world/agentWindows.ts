@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { GraphicsProfile } from '../scene/graphicsProfile.ts';
 import type { HostedAgent } from '../agentUi/types.ts';
 import { chatOfAgent, HOSTED_AGENT_ID, sessionStateWord, type AgentRef } from './agentChat.ts';
 import { AgentTraces, type TracePiece } from './agentTrace.ts';
@@ -16,7 +15,6 @@ import { ChatWindows, type ChatWindowView } from './chatWindow.ts';
  * window the body is called over and its panel opened.
  */
 export interface AgentWindowsOptions {
-  profile: Pick<GraphicsProfile, 'id'>;
   scene: {
     readonly inVR: boolean;
     getListenerPose(): { pos: THREE.Vector3; forward: THREE.Vector3 };
@@ -62,7 +60,7 @@ export class AgentWindows {
   private panelFront: string | null = null;
 
   constructor(private readonly o: AgentWindowsOptions) {
-    this.windows = new ChatWindows(o.profile, {
+    this.windows = new ChatWindows({
       // Pressing a window makes its agent the one that is talked to; a conversation goes on with what it is doing.
       onSelect: (key) => void o.talkTo(key),
       // The Claude desktop app goes on with it; the bridge says what came of that, and when it is back.
@@ -153,11 +151,10 @@ export class AgentWindows {
       const hosted = t.to === undefined;
       const doing = open ? (open.state === 'ready' ? '' : sessionStateWord(open.state)) : t.state === 'idle' ? '' : t.state === 'asking' ? 'asks you' : 'working';
       const isSelected = t.key === selected;
-      const name = t.name || 'New conversation';
       const inFront = t.convo === undefined || t.convo === front;
       return {
         key: t.key,
-        title: isSelected && doing ? `${name} · ${doing}` : name,
+        title: t.name || 'New conversation',
         mark: doing,
         selected: isSelected,
         chat: chatOfAgent(link.chat, { convo: t.convo, id: t.to?.id ?? HOSTED_AGENT_ID }, isSelected, front),
