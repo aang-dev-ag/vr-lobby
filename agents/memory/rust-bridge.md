@@ -31,3 +31,6 @@
 - No macOS job in CI or releases since 2026-12-28: GitHub's macOS runners never picked up a job for this repository, so
   the runs hung. Code under `cfg(target_os = "macos")` is compiled only by hand; after changing it, build and test on a Mac.
 - `frame/` was not `rustfmt`-clean before the bridge work; `cargo fmt` there rewrites much unrelated code.
+- Silence from a speech server after `Finalize` does not mean it has nothing to say: another bridge is quiet while its
+  own program runs, and FluidAudio's CLI takes about 12 s to start after an idle spell (measured on a Mac, 2026-12-28).
+  `stt/deepgram.rs` asks such a server to close and waits for that as long as for any backend.
