@@ -76,6 +76,9 @@ export const TYPE = {
   button: { size: 38, weight: 600, line: 50 },
   title: { size: 46, weight: 600, line: 58 },
   value: { size: 88, weight: 600, line: 98 },
+  /** A number that is what a card is about, and one that is its headline. */
+  display: { size: 112, weight: 600, line: 122 },
+  figure: { size: 64, weight: 600, line: 76 },
 } as const satisfies Record<string, Font>;
 
 /**

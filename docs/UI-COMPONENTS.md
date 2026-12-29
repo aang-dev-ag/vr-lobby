@@ -18,6 +18,7 @@ same ones in OpenUI Lang (`window_show`; [windowLibrary.ts](../web/src/ui/openui
 | `Title`, `Text`, `Label`, `Badge`, `Value`, `Progress` | Text shown as it is, numbers, bars |
 | `Item`, `Button`, `Toggle`, `Slider` | Pressing and setting |
 | `Status` | What somebody or something is doing |
+| `Flex` | A row or column that says where things stand: gaps, padding, alignment, spare room by `sizing.grow`, sizes of its own ([flex.ts](../web/src/ui/flex.ts)). The lobby's own code only |
 | `Markdown` | A formatted document ([markdown.ts](../web/src/ui/markdown.ts)) |
 | `Html` | HTML and CSS as a still picture; no script, nothing loaded ([html.ts](../web/src/ui/html.ts)) |
 | `Video` | A screen by name (`my-screen`, `friend-screen`, `bridge:<id>`), or an `https` video the player presses to load ([video.ts](../web/src/ui/video.ts)) |
@@ -77,8 +78,10 @@ Fields of the content (`UiContent` in [elements.ts](../web/src/ui/elements.ts)),
 | Field | For |
 |---|---|
 | `subtitle` | A second line in the bar |
+| `header` | Elements that stay between the chips and the content, such as a status line |
+| `noClose`, `dialogTone` | The close button keeps its room and is not there; the colour round the question |
 | `tag`, `hint` | Words at the right of the bar; `hint` shows while the background is pointed at |
-| `bar`, `chips` | Small buttons in the bar, or in a row under it (`{ id, label, on, tone, hint, press }`) |
+| `bar`, `chips` | Small buttons in the bar, or in a row under it (`{ id, label, on, tone, hint, press, style, edged, gone, right, newRow, overDialog }`); one without `press` shows as not to be pressed |
 | `footer` | Elements that stay under the scrolled content |
 | `dialog` | A question over the content; until it goes, only it and the bar answer |
 | `edge` | `selected`, or `other` for another player's |
@@ -91,6 +94,7 @@ Options of a `UiWindow` ([window.ts](../web/src/ui/window.ts)):
 | `shareable`, `sharing` | No share switch; or a switch whose state and effect are the caller's (the window then has no picture to mirror) |
 | `movable`, `resizable` | `resizable`: `'scale'` (all gets larger), `'reflow'` (more room for the content), or `false` |
 | `widthPx`, `viewPx`, `fixedHeight`, `limits`, `metresPerPx` | Its size |
+| `canvas`, `pressable` | The canvas to paint on, for a page that shows it flat; asked as a press begins, false for a question that has only just come up |
 | `stickToEnd`, `dragScroll` | A transcript; content that is also scrolled by pulling it |
 | `onSelect`, `onScroll`, `onResize` | It was pressed where no control is, scrolled, or pulled to another size |
 
@@ -129,13 +133,16 @@ chunk that the entry pulls in with it.
    [PanelStack](../web/src/scene/panelStack.ts).
 4. Where an element cannot do what was drawn by hand, add an argument to the element, or a new element, in `ui/`.
    Arguments of the agents' language are only appended.
+   A control whose press has to survive a change of the content gets a `key`, the same while it is the same control;
+   put into the key whatever must make an earlier press void (a revision, the question that is up).
 5. Where it cannot be a window (a menu on the wrist), extend `FlatPanel` and paint with `paint.ts`.
-6. Take its file off the list in [reuse.test.ts](../web/src/ui/reuse.test.ts), delete the old drawing, and compare it
+6. Delete the old drawing ([reuse.test.ts](../web/src/ui/reuse.test.ts) fails on new hand drawing), and compare it
    before and after in the [emulator](../agents/memory/testing-web-rendering.md).
 
-| Today | Becomes |
-|---|---|
-| Agent panel | A window with `subtitle`, `bar` (auto-approve), `chips` (selectors), `footer` (Keep and Undo, errors), `dialog` (permission question, pickers) |
+Moved this way, to read as examples: the conversation windows ([chatWindowImpl.ts](../web/src/world/chatWindowImpl.ts)),
+the agent's panel ([panelContent.ts](../web/src/agentUi/panelContent.ts)), the standing boards
+([standingBoard.ts](../web/src/ui/standingBoard.ts)) and the wrist menu ([wristMenu.ts](../web/src/xr/wristMenu.ts)).
+
 ### Objects: things in the room
 
 Ordinary world entities with sizes and weights that work: [builders.ts](../web/src/world/prototypes/builders.ts), and for
@@ -144,11 +151,14 @@ agents `world_build` ([sceneLibrary.ts](../web/src/world/prototypes/sceneLibrary
 
 ### Not components yet
 
-The agent panel draws itself. It is not a pattern to copy. When you change it substantially, move it onto
+The buttons on a shared screen's bar are still drawn by hand
+([virtualScreen.ts](../web/src/screen/virtualScreen.ts)). Everything else is built from the components. A hand-drawn
+thing is not a pattern to copy: when you change one substantially, move it onto
 the library if that is within your task, and otherwise say that it was not moved.
-[reuse.test.ts](../web/src/ui/reuse.test.ts) holds the list, which only gets shorter.
+[reuse.test.ts](../web/src/ui/reuse.test.ts) fails on a canvas drawn outside `ui/`.
 
-The agent panel (`ui_*`) has its own set of nodes, run by the bridge ([agent-ui.md](../protocol/agent-ui.md)).
+The agent panel (`ui_*`) has its own set of nodes, run by the bridge ([agent-ui.md](../protocol/agent-ui.md)). The page shows
+them with the elements above ([panelContent.ts](../web/src/agentUi/panelContent.ts)), in a window like any other.
 
 ## Adding a component
 

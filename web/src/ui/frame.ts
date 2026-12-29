@@ -1,5 +1,5 @@
 import type { BarButton } from './elements.ts';
-import { paintChip, paintClose, paintLabel, paintPanel, type Ctx2D, type Rect } from './paint.ts';
+import { CONTROL_FILL, paintChip, paintClose, paintLabel, paintPanel, type Ctx2D, type Rect } from './paint.ts';
 import { drawShareSwitch, SHARE_SWITCH_PX } from './share.ts';
 import { fitText, type Measure } from './text.ts';
 import { PALETTE, SPACE, toneColor, TYPE, type Tone } from './theme.ts';
@@ -23,7 +23,11 @@ export interface FrameSpec {
   /** How tall the content is that shows, and the footer under it. */
   viewH: number;
   footerH: number;
+  /** How tall what stays over the content is. */
+  headerH?: number;
   closable: boolean;
+  /** The close button is not there, but its room stays. */
+  closeGone?: boolean;
   shareable: boolean;
   resizable: boolean;
   bar: readonly BarButton[];
@@ -47,6 +51,7 @@ export interface Frame {
   chips: FrameButton[];
   /** The title and what goes with it end here. */
   titleRight: number;
+  header: Rect;
   body: Rect;
   footer: Rect;
   grip: Rect | null;
@@ -83,22 +88,35 @@ export function frameOf(spec: FrameSpec): Frame {
   const titleRight = bar.length > 0 ? bar[0]!.face.x - SPACE.gap : share ? share.face.x - SPACE.gap : close ? width - CLOSE_PX - SPACE.pad - 24 : width - SPACE.pad;
 
   const chips: FrameButton[] = [];
-  const widths = spec.chips.map(widthOf);
-  const room = width - 2 * SPACE.pad - BUTTON_GAP * Math.max(0, widths.length - 1);
-  // A narrow window has them narrower.
-  const scale = Math.min(1, room / widths.reduce((sum, w) => sum + w, 0));
-  let x: number = SPACE.pad;
-  spec.chips.forEach((button, i) => {
-    const w = widths[i]! * scale;
-    chips.push({ button, face: { x, y: HEADER_PX + 4, w, h: CHIPS_PX - 16 }, hit: { x: x - BUTTON_GAP / 2, y: HEADER_PX, w: w + BUTTON_GAP, h: CHIPS_PX } });
-    x += w + BUTTON_GAP;
+  const rows: BarButton[][] = [];
+  for (const button of spec.chips) {
+    if (rows.length === 0 || button.newRow) rows.push([]);
+    rows.at(-1)!.push(button);
+  }
+  rows.forEach((row, n) => {
+    const widths = row.map(widthOf);
+    const room = width - 2 * SPACE.pad - BUTTON_GAP * Math.max(0, widths.length - 1);
+    // A narrow window has them narrower.
+    const scale = Math.min(1, room / widths.reduce((sum, w) => sum + w, 0));
+    const y = HEADER_PX + n * CHIPS_PX;
+    let left: number = SPACE.pad;
+    let end = width - SPACE.pad;
+    row.forEach((button, i) => {
+      const w = widths[i]! * scale;
+      const x = button.right ? end - w : left;
+      if (button.right) end -= w + BUTTON_GAP;
+      else left += w + BUTTON_GAP;
+      chips.push({ button, face: { x, y: y + 4, w, h: CHIPS_PX - 16 }, hit: { x: x - BUTTON_GAP / 2, y, w: w + BUTTON_GAP, h: CHIPS_PX } });
+    });
   });
 
-  const body = { x: SPACE.pad, y: HEADER_PX + (chips.length > 0 ? CHIPS_PX : 0), w: width - 2 * SPACE.pad, h: spec.viewH };
+  const headerH = spec.headerH ?? 0;
+  const header = { x: SPACE.pad, y: HEADER_PX + rows.length * CHIPS_PX, w: width - 2 * SPACE.pad, h: headerH };
+  const body = { x: SPACE.pad, y: header.y + (headerH > 0 ? headerH + SPACE.gap : 0), w: header.w, h: spec.viewH };
   const footer = { x: SPACE.pad, y: body.y + body.h + (spec.footerH > 0 ? SPACE.gap : 0), w: body.w, h: spec.footerH };
   const height = footer.y + footer.h + SPACE.pad;
   const grip = spec.resizable ? { x: width - GRIP_PX, y: height - GRIP_PX, w: GRIP_PX, h: GRIP_PX } : null;
-  return { width, height, close, share, bar, chips, titleRight, body, footer, grip };
+  return { width, height, close: spec.closeGone ? null : close, share, bar, chips, titleRight, header, body, footer, grip };
 }
 
 export const inside = (r: Rect, x: number, y: number): boolean => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
@@ -107,11 +125,11 @@ export function framePartAt(frame: Frame, x: number, y: number): FramePart {
   if (y < HEADER_PX) {
     if (frame.close && x >= frame.close.hit.x) return 'close';
     if (frame.share && inside(frame.share.hit, x, y)) return 'share';
-    const button = frame.bar.find((b) => inside(b.hit, x, y));
+    const button = frame.bar.find((b) => !b.button.gone && inside(b.hit, x, y));
     return button ? `bar:${button.button.id}` : 'bar';
   }
   if (frame.grip && x >= frame.grip.x && y >= frame.grip.y) return 'resize';
-  const chip = frame.chips.find((c) => inside(c.hit, x, y));
+  const chip = frame.chips.find((c) => !c.button.gone && inside(c.hit, x, y));
   return chip ? `chip:${chip.button.id}` : 'body';
 }
 
@@ -159,8 +177,11 @@ export function paintFrame(ctx: Ctx2D, frame: Frame, look: FrameLook): void {
   if (frame.share) drawShareSwitch(ctx, frame.share.face.x, frame.share.face.y, look.shared, look.over === 'share');
   for (const [part, buttons] of [['bar', frame.bar], ['chip', frame.chips]] as const) {
     for (const { button, face } of buttons) {
+      if (button.gone) continue;
       const id = `${part}:${button.id}`;
       paintChip(ctx, face, button.label, {
+        fill: button.style && button.style !== 'normal' ? CONTROL_FILL[button.style] : undefined,
+        stroke: button.edged && button.tone ? toneColor(button.tone) : undefined,
         on: button.on,
         hover: look.over === id,
         pressed: look.pressed === id,

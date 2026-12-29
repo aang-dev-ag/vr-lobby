@@ -1797,8 +1797,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const changes = new DeferredChangeBoard(handoff !== null, lobbyScene.scene, {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   }, () => room.apply());
-  const aiPullHandle = new PullHandle(aiPanel.mesh, '⠿  Pull to keep it here and show your friend', () => aiPanel.visible, () => {
-    if (pullPanel('hosted', aiPanel.mesh.position.clone())) closeAiPanel();
+  const aiPullHandle = new PullHandle(() => aiPanel.mesh, '⠿  Pull to keep it here and show your friend', () => aiPanel.visible, () => {
+    if (pullPanel('hosted', aiPanel.mesh?.getWorldPosition(new Vector3()) ?? null)) closeAiPanel();
   });
   lobbyScene.scene.add(aiPullHandle.group);
   lobbyScene.screens.elements = sharedElements;

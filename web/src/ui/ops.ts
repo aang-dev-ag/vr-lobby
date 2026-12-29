@@ -1,3 +1,4 @@
+import type { UiElement } from './elements.ts';
 import type { StatusIcon } from './status.ts';
 import type { Measure } from './text.ts';
 import type { VideoSlots } from './video.ts';
@@ -25,7 +26,14 @@ export interface Hit {
   h: number;
   press?: () => void;
   /** A slider: `min` at `trackX`, `max` at `trackX + trackW`. */
-  slide?: { trackX: number; trackW: number; min: number; max: number; set: (value: number) => void };
+  slide?: { trackX: number; trackW: number; min: number; max: number; step?: number | undefined; set: (value: number) => void; done?: ((kept: boolean) => void) | undefined };
+  /** The element's `key`. */
+  key?: string;
+}
+
+export interface Size {
+  w: number;
+  h: number;
 }
 
 /** Where something with an identity starts, so that a reader can be kept looking at it. */
@@ -56,4 +64,6 @@ export interface Pass {
   changed: () => void;
   /** The window's videos; none where elements are laid out without one. */
   videos?: VideoSlots | undefined;
+  /** What `flex.ts` measured, by element and width, so that nothing is measured twice. */
+  sizes?: Map<UiElement, Map<number, Readonly<Size>>>;
 }

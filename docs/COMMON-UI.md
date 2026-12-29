@@ -22,13 +22,14 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | Object prototypes, written the same way: `world_build` with a `Scene` library | [world/prototypes/](../web/src/world/prototypes/builders.ts) |
 | Markdown in windows: `marked`'s lexer, our own drawing; links, images and HTML are text | [markdown.ts](../web/src/ui/markdown.ts) |
 | `Video` in a window: shared and forwarded screens by name, `https` videos after a press | [video.ts](../web/src/ui/video.ts), [videoPlayer.ts](../web/src/ui/videoPlayer.ts) |
+| The panel a player's agent writes: its nodes become the library's elements (`Flex` for its rows and columns), in a window; the protocol is unchanged | [panelContent.ts](../web/src/agentUi/panelContent.ts), [flex.ts](../web/src/ui/flex.ts) |
 | Things to try with no agent: **Play ▸ Try without an agent** on the wrist menu | [roomUiExamples.ts](../web/src/world/roomUiExamples.ts) |
 
 The wrist menu keeps its own layout on a `FlatPanel` and is painted by the library's controls. The conversation
-windows are windows of the library (fetched when there is a first conversation).
+windows, the agent's panel and the standing boards are windows of the library (fetched when first needed).
 
-Not built: menus and lists as library elements; moving the agent panel
-and the shared screens' texts onto it (§6 step 3); pressing a friend's shared window;
+Not built: menus and lists as library elements; moving the shared screens' texts and bar buttons onto it (§6 step 3);
+pressing a friend's shared window;
 images in windows (step 6); a preview page; a way to open the examples on the flat
 page.
 
@@ -72,7 +73,7 @@ Read from the code at `4b0cbca`.
 | Element today | Code | Becomes |
 |---|---|---|
 | Conversation windows: title bar, buttons, move, resize, share | [chatWindow.ts](../web/src/world/chatWindow.ts) | `Window` + `MessageList` |
-| Agent panel: rows, text, buttons, toggles, sliders, progress | [agentUi/](../web/src/agentUi/layout.ts) | `Window` + the basic components |
+| Agent panel: rows, text, buttons, toggles, sliders, progress | [agentUi/](../web/src/agentUi/panelContent.ts) (moved, 2026-12-29) | `Window` + the basic components |
 | Wrist menu and its pages | [xr/menu/](../web/src/xr/menu/pages.ts) | `Menu`, `Tabs`, `List`, `Button` |
 | Talk and dictation strip | [talkIndicator.ts](../web/src/world/talkIndicator.ts) | `Status` |
 | Captions, puppet speech | [captionPanel.ts](../web/src/world/captionPanel.ts), [actorView.ts](../web/src/world/actorView.ts) | `Bubble` |

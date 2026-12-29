@@ -141,7 +141,18 @@ export abstract class FlatPanel<Part extends string | number> implements ScenePa
   }
 
   clearAim(): void {
+    this.aimed = null;
     this.setOver(null);
+  }
+
+  /** What is on the canvas changed: what lies under a pointer that did not move may be something else now. */
+  protected repoint(): void {
+    if (this.aimed && !this.held?.grip) this.setOver(this.partAt(this.aimed.x, this.aimed.y));
+  }
+
+  /** Something is held that follows the pointer, also beyond the edges. */
+  get gripped(): boolean {
+    return !!this.held?.grip;
   }
 
   press(): boolean {

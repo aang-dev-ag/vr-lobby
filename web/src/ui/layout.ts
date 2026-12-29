@@ -1,9 +1,10 @@
 import type { UiElement } from './elements.ts';
+import { alignedX, BUTTON_MIN_W, fontOf, ICON, layoutFlex, SWITCH, textLines } from './flex.ts';
 import { layoutHtml } from './html.ts';
 import { layoutMarkdown } from './markdown.ts';
 import type { Hit, Layout, Op, Pass } from './ops.ts';
 import { statusLook } from './status.ts';
-import { fitText, wrapText, type Measure } from './text.ts';
+import { fitEnds, fitText, wrapText, type Measure } from './text.ts';
 import { PALETTE, SPACE, TYPE, toneColor, type Font } from './theme.ts';
 import { layoutTranscript } from './transcript.ts';
 import { CONTROL_FILL } from './paint.ts';
@@ -17,12 +18,7 @@ export type { Hit, Layout, Op, Pass };
  * the pointer. Units are logical pixels.
  */
 
-const SWITCH_W = 116;
-const SWITCH_H = 62;
-const ICON = 40;
 const BADGE_H = 54;
-const BUTTON_MIN_W = 180;
-const TEXT_LINES = 40;
 
 const clamp01 = (n: number): number => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
 
@@ -50,8 +46,8 @@ function hit(p: Pass, region: Hit): number {
   return p.hits.length - 1;
 }
 
-/** `el` in a column at `x`,`y`, `w` across; returns its height. */
-function place(p: Pass, el: UiElement, x: number, y: number, w: number): number {
+/** `el` in a column at `x`,`y`, `w` across, and `h` tall where it is given more room than it takes; returns its height. */
+function place(p: Pass, el: UiElement, x: number, y: number, w: number, h?: number): number {
   switch (el.type) {
     case 'Column':
       return stack(p, el.children, x, y, w, SPACE.gap);
@@ -59,17 +55,23 @@ function place(p: Pass, el: UiElement, x: number, y: number, w: number): number 
       return stack(p, el.children, x, y, w, SPACE.gap / 2);
     case 'Row':
       return row(p, el.children, x, y, w);
+    case 'Flex':
+      return layoutFlex(p, place, el, x, y, w, h);
     case 'Card':
-      return card(p, el, x, y, w);
+      return card(p, el, x, y, w, h);
     case 'Title':
-      return paragraph(p, el.text, TYPE.title, toneColor(el.tone), x, y, w, 3);
     case 'Text':
-      return paragraph(p, el.text, TYPE.body, toneColor(el.tone), x, y, w, TEXT_LINES);
-    case 'Label':
-      return paragraph(p, el.text, TYPE.label, toneColor(el.tone), x, y, w, 4);
+    case 'Label': {
+      const font = fontOf(el);
+      const align = el.align ?? 'left';
+      const lines = textLines(el, w, p.measure);
+      lines.forEach((line, i) => text(p, alignedX(align, x, w), y + font.line * (i + 0.5), line, font, toneColor(el.tone), align));
+      return lines.length * font.line;
+    }
     case 'Value': {
-      const font = TYPE.value;
-      text(p, x, y + font.line / 2, fitText(el.value, font, w, p.measure), font, toneColor(el.tone));
+      const font = TYPE[el.font ?? 'value'];
+      const align = el.align ?? 'left';
+      text(p, alignedX(align, x, w), y + font.line / 2, fitText(el.value, font, w, p.measure), font, toneColor(el.tone), align);
       return el.caption === '' ? font.line : font.line + paragraph(p, el.caption, TYPE.label, PALETTE.muted, x, y + font.line, w, 3);
     }
     case 'Badge': {
@@ -80,43 +82,26 @@ function place(p: Pass, el: UiElement, x: number, y: number, w: number): number 
       return BADGE_H;
     }
     case 'Progress': {
-      let h = 0;
-      if (el.caption !== '') h = paragraph(p, el.caption, TYPE.label, PALETTE.muted, x, y, w, 2) + 8;
-      p.ops.push({ op: 'bar', x, y: y + h, w, h: 22, frac: clamp01(el.value), color: toneColor(el.tone) });
-      return h + 22;
+      let top = 0;
+      if (el.caption !== '') top = paragraph(p, el.caption, TYPE.label, PALETTE.muted, x, y, w, 2) + 8;
+      p.ops.push({ op: 'bar', x, y: y + top, w, h: 22, frac: clamp01(el.value), color: toneColor(el.tone) });
+      return top + 22;
     }
     case 'Divider':
       box(p, x, y, w, 3, 1.5, PALETTE.line);
       return 3;
     case 'Spacer':
-      return SPACE.gap;
+      return el.size ?? SPACE.gap;
     case 'Item':
       return item(p, el, x, y, w);
     case 'Button':
-      return button(p, el, x, y, w);
-    case 'Toggle': {
-      const h = SPACE.row;
-      const region = hit(p, { x, y, w, h, ...(el.set ? { press: () => el.set!(!el.on) } : {}) });
-      box(p, x, y, w, h, SPACE.radius, 'transparent', region);
-      text(p, x + 12, y + h / 2, fitText(el.label, TYPE.body, w - SWITCH_W - 36, p.measure), TYPE.body, PALETTE.ink);
-      p.ops.push({ op: 'switch', x: x + w - SWITCH_W - 12, y: y + (h - SWITCH_H) / 2, w: SWITCH_W, h: SWITCH_H, on: el.on });
-      return h;
-    }
+      return button(p, el, x, y, w, h);
+    case 'Toggle':
+      return toggle(p, el, x, y, w, h);
     case 'Slider':
       return slider(p, el, x, y, w);
-    case 'Status': {
-      const look = statusLook(el.activity);
-      const h = TYPE.body.line;
-      p.ops.push({ op: 'icon', x, y: y + (h - ICON) / 2, size: ICON, icon: look.icon, color: toneColor(look.tone) });
-      const tx = x + ICON + 18;
-      const word = fitText(look.word, TYPE.button, w - ICON - 18, p.measure);
-      text(p, tx, y + h / 2, word, TYPE.button, toneColor(look.tone));
-      const rest = w - ICON - 36 - p.measure(word, TYPE.button);
-      if (el.detail !== '' && rest > 80) {
-        text(p, tx + p.measure(word, TYPE.button) + 18, y + h / 2, fitText(el.detail, TYPE.body, rest, p.measure), TYPE.body, PALETTE.muted);
-      }
-      return h;
-    }
+    case 'Status':
+      return status(p, el, x, y, w);
     case 'Markdown':
       return layoutMarkdown(p, el, x, y, w);
     case 'Html':
@@ -147,8 +132,8 @@ function naturalWidth(p: Pass, el: UiElement): number | undefined {
     case 'Label':
       return p.measure(el.text, TYPE.label) + 2;
     case 'Status': {
-      const look = statusLook(el.activity);
-      return ICON + 18 + p.measure(look.word, TYPE.button) + (el.detail === '' ? 0 : 18 + p.measure(el.detail, TYPE.body));
+      const word = el.word ?? statusLook(el.activity).word;
+      return ICON + 18 + p.measure(word, TYPE.button) + (el.detail === '' ? 0 : 18 + p.measure(el.detail, TYPE.body));
     }
     default:
       return undefined;
@@ -195,12 +180,16 @@ function row(p: Pass, children: readonly UiElement[], x: number, y: number, w: n
   return height;
 }
 
-function card(p: Pass, el: Extract<UiElement, { type: 'Card' }>, x: number, y: number, w: number): number {
+/** `given`: how tall it has to be; a child that is alone in it gets the room under the title. */
+function card(p: Pass, el: Extract<UiElement, { type: 'Card' }>, x: number, y: number, w: number, given?: number): number {
   const face = box(p, x, y, w, 0, SPACE.radius, PALETTE.card);
   const inner = w - SPACE.cardPad * 2;
   let h: number = SPACE.cardPad;
   if (el.title !== '') h += paragraph(p, el.title, TYPE.label, PALETTE.muted, x + SPACE.cardPad, y + h, inner, 2) + SPACE.gap / 2;
-  h += stack(p, el.children, x + SPACE.cardPad, y + h, inner, SPACE.gap) + SPACE.cardPad;
+  if (given !== undefined && el.children.length === 1) {
+    place(p, el.children[0]!, x + SPACE.cardPad, y + h, inner, Math.max(0, given - h - SPACE.cardPad));
+    h = given;
+  } else h += stack(p, el.children, x + SPACE.cardPad, y + h, inner, SPACE.gap) + SPACE.cardPad;
   face.h = h;
   return h;
 }
@@ -224,13 +213,39 @@ function item(p: Pass, el: Extract<UiElement, { type: 'Item' }>, x: number, y: n
   return h;
 }
 
-function button(p: Pass, el: Extract<UiElement, { type: 'Button' }>, x: number, y: number, w: number): number {
-  const h = SPACE.button;
-  const region = hit(p, { x, y, w, h, ...(el.press ? { press: el.press } : {}) });
+const keyed = (el: { key?: string }): { key?: string } => (el.key === undefined ? {} : { key: el.key });
+
+function button(p: Pass, el: Extract<UiElement, { type: 'Button' }>, x: number, y: number, w: number, h: number = SPACE.button): number {
+  const region = hit(p, { x, y, w, h, ...keyed(el), ...(el.press ? { press: el.press } : {}) });
   const fill = CONTROL_FILL[el.on ? 'on' : el.style === 'normal' ? 'plain' : el.style];
   box(p, x, y, w, h, SPACE.radius, fill, region);
-  text(p, x + w / 2, y + h / 2 + 1, fitText(el.label, TYPE.button, w - 32, p.measure), TYPE.button, el.press ? PALETTE.ink : PALETTE.muted, 'center');
+  const label = (el.cut === 'middle' ? fitEnds : fitText)(el.label, TYPE.button, w - 32, p.measure);
+  text(p, x + w / 2, y + h / 2 + 1, label, TYPE.button, el.press ? PALETTE.ink : PALETTE.muted, 'center');
   return h;
+}
+
+function toggle(p: Pass, el: Extract<UiElement, { type: 'Toggle' }>, x: number, y: number, w: number, h: number = SPACE.row): number {
+  const region = hit(p, { x, y, w, h, ...keyed(el), ...(el.set ? { press: () => el.set!(!el.on) } : {}) });
+  box(p, x, y, w, h, SPACE.radius, 'transparent', region);
+  if (el.label !== '') text(p, x + 12, y + h / 2, fitText(el.label, TYPE.body, w - SWITCH.w - 36, p.measure), TYPE.body, PALETTE.ink);
+  const at = el.label === '' ? x + (w - SWITCH.w) / 2 : x + w - SWITCH.w - 12;
+  p.ops.push({ op: 'switch', x: at, y: y + (h - SWITCH.h) / 2, w: SWITCH.w, h: SWITCH.h, on: el.on });
+  return h;
+}
+
+function status(p: Pass, el: Extract<UiElement, { type: 'Status' }>, x: number, y: number, w: number): number {
+  const look = statusLook(el.activity);
+  const tone = toneColor(el.tone ?? look.tone);
+  const line = TYPE.body.line;
+  p.ops.push({ op: 'icon', x, y: y + (line - ICON) / 2, size: ICON, icon: look.icon, color: tone });
+  const tx = x + ICON + 18;
+  const word = fitText(el.word ?? look.word, TYPE.button, w - ICON - 18, p.measure);
+  if (word !== '') text(p, tx, y + line / 2, word, TYPE.button, tone);
+  const rest = w - ICON - 36 - p.measure(word, TYPE.button);
+  if (el.detail !== '' && rest > 80) {
+    text(p, tx + p.measure(word, TYPE.button) + 18, y + line / 2, fitText(el.detail, TYPE.body, rest, p.measure), TYPE.body, PALETTE.muted);
+  }
+  return line;
 }
 
 function slider(p: Pass, el: Extract<UiElement, { type: 'Slider' }>, x: number, y: number, w: number): number {
@@ -240,15 +255,17 @@ function slider(p: Pass, el: Extract<UiElement, { type: 'Slider' }>, x: number, 
   const frac = span > 0 ? clamp01((el.value - el.min) / span) : 0;
   const trackX = x + 30;
   const trackW = Math.max(1, w - 60);
-  const shown = String(Math.round(el.value * 100) / 100);
-  text(p, x + 12, y + top / 2, fitText(el.label, TYPE.body, w - 180, p.measure), TYPE.body, PALETTE.ink);
+  const shown = el.shown ?? String(Math.round(el.value * 100) / 100);
+  const room = el.shown === undefined ? w - 180 : w - p.measure(shown, TYPE.button) - 36;
+  text(p, x + 12, y + top / 2, fitText(el.label, TYPE.body, room, p.measure), TYPE.body, PALETTE.ink);
   text(p, x + w - 12, y + top / 2, shown, TYPE.button, PALETTE.accent, 'right');
   const region = hit(p, {
     x,
     y: y + top,
     w,
     h: SPACE.row,
-    ...(el.set && span > 0 ? { slide: { trackX, trackW, min: el.min, max: el.max, set: el.set } } : {}),
+    ...keyed(el),
+    ...(el.set && span > 0 ? { slide: { trackX, trackW, min: el.min, max: el.max, step: el.step, set: el.set, done: el.done } } : {}),
   });
   box(p, x, y + top, w, SPACE.row, SPACE.radius, 'transparent', region);
   p.ops.push({ op: 'slider', x: trackX, y: y + top + SPACE.row / 2, w: trackW, frac });
@@ -271,8 +288,11 @@ export function hitAt(hits: readonly Hit[], x: number, y: number): number {
   return -1;
 }
 
-/** What a slider is set to with the pointer at `x`, to two decimals. */
+/** What a slider is set to with the pointer at `x`: on a step where it has one, else to two decimals. */
 export function slideTo(slide: NonNullable<Hit['slide']>, x: number): number {
-  const value = slide.min + clamp01((x - slide.trackX) / slide.trackW) * (slide.max - slide.min);
-  return Math.round(value * 100) / 100;
+  const { min, max, step } = slide;
+  const value = min + clamp01((x - slide.trackX) / slide.trackW) * (max - min);
+  if (!step) return Math.round(value * 100) / 100;
+  // Twelve digits: enough for any step, and 0.1 + 0.2 comes out as 0.3.
+  return Math.min(max, Math.max(min, Number((min + Math.round((value - min) / step) * step).toPrecision(12))));
 }

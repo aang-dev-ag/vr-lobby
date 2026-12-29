@@ -31,7 +31,12 @@ export interface SurfaceOptions {
    * size in pixels, which then stays.
    */
   hoverCanvasSize?: readonly [number, number];
+  /** The canvas to paint on, for an owner that has to have it before there is a surface. */
+  canvas?: HTMLCanvasElement | null;
 }
+
+/** A canvas for an owner that has to have it before there is a surface; null where there is no DOM. */
+export const spareCanvas = (): HTMLCanvasElement | null => (typeof document === 'undefined' ? null : document.createElement('canvas'));
 
 /** Every surface is this square, scaled: one geometry for the whole room, which is never disposed of. */
 const PLANE = new THREE.PlaneGeometry(1, 1);
@@ -48,7 +53,7 @@ export class Surface {
   private readonly tmpD = new THREE.Vector3();
 
   constructor(options: SurfaceOptions = {}) {
-    this.canvas = typeof document === 'undefined' ? null : document.createElement('canvas');
+    this.canvas = options.canvas ?? spareCanvas();
     const over = options.overlay !== undefined;
     const face = options.face ?? 'cut';
     this.mesh = new THREE.Mesh(

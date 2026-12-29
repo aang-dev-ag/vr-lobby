@@ -126,6 +126,9 @@ export interface ChipLook extends Omit<ControlState, 'style'> {
   on?: boolean | undefined;
   /** The colour of its word while it is off, to draw the eye. */
   color?: string | undefined;
+  /** Its face where it is not switched on, and a line of its own round it. */
+  fill?: string | undefined;
+  stroke?: string | undefined;
   font?: Font | undefined;
   measure?: Measure | undefined;
 }
@@ -134,9 +137,9 @@ export interface ChipLook extends Omit<ControlState, 'style'> {
 export function paintChip(ctx: Ctx2D, r: Rect, label: string, look: ChipLook = {}): void {
   const off = look.disabled === true;
   roundRect(ctx, r.x, r.y, r.w, r.h, SPACE.radius);
-  ctx.fillStyle = look.on ? PALETTE.accent : look.pressed && !off ? PALETTE.pressed : PALETTE.button;
+  ctx.fillStyle = look.on ? PALETTE.accent : look.pressed && !off ? PALETTE.pressed : (look.fill ?? PALETTE.button);
   ctx.fill();
-  ctx.strokeStyle = look.hover && !off ? PALETTE.ink : PALETTE.line;
+  ctx.strokeStyle = look.hover && !off ? PALETTE.ink : (look.stroke ?? PALETTE.line);
   ctx.lineWidth = 3;
   ctx.stroke();
   const color = look.on ? PALETTE.panel : off ? PALETTE.muted : (look.color ?? PALETTE.ink);

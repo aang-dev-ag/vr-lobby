@@ -7,11 +7,6 @@ import { describe, expect, it } from 'vitest';
 
 /** Draws the world itself or a picture of it, not an element a component could be. */
 const NOT_ELEMENTS = ['scene/backdrops.ts', 'scene/sceneCapture.ts', 'screen/virtualScreen.ts'];
-/** From before the library. This list only gets shorter: take a file off it when it has moved. */
-const TO_BE_MOVED = [
-  'agentUi/agentPanel.ts',
-];
-
 const DRAWS = /\bCanvasTexture\b|createElement\(\s*['"]canvas['"]\s*\)|new OffscreenCanvas\b/;
 
 const sources = import.meta.glob<string>(['../**/*.ts', '!../**/*.test.ts', '!../**/*.testhelper.ts', '!./**'], { query: '?raw', import: 'default', eager: true });
@@ -22,7 +17,7 @@ const drawing = Object.entries(sources)
 
 describe('elements in the room come from src/ui/', () => {
   it('draws nothing by hand outside the library', () => {
-    const allowed = new Set([...NOT_ELEMENTS, ...TO_BE_MOVED]);
+    const allowed = new Set(NOT_ELEMENTS);
     expect(
       drawing.filter((path) => !allowed.has(path)),
       'use a component of src/ui/, or add the missing one there (docs/UI-COMPONENTS.md)',
@@ -33,7 +28,7 @@ describe('elements in the room come from src/ui/', () => {
     expect(Object.entries(sources).filter(([, source]) => /renderOrder\s*=\s*-?\d/.test(source)).map(([path]) => path)).toEqual([]);
   });
 
-  it('keeps no file on the lists that no longer draws', () => {
-    expect([...NOT_ELEMENTS, ...TO_BE_MOVED].filter((path) => !drawing.includes(path))).toEqual([]);
+  it('keeps no file on the list that no longer draws', () => {
+    expect(NOT_ELEMENTS.filter((path) => !drawing.includes(path))).toEqual([]);
   });
 });

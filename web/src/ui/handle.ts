@@ -1,5 +1,5 @@
 /** A strip above a panel that does one thing when it is taken hold of, such as pulling the panel into the room. */
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { FlatPanel, type Grip } from './flatPanel.ts';
 import { paintButton } from './paint.ts';
 import { TYPE } from './theme.ts';
@@ -9,8 +9,12 @@ const GAP_M = 0.012;
 const PX = { w: 1024, h: 64 } as const;
 
 export class PullHandle extends FlatPanel<'pull'> {
+  private readonly where = new THREE.Vector3();
+  private readonly extent = new THREE.Vector3();
+
   constructor(
-    private readonly panel: THREE.Mesh,
+    /** The panel's plane, or null while there is none. */
+    private readonly panel: () => THREE.Object3D | null,
     private readonly label: string,
     private readonly shown: () => boolean,
     private readonly pull: () => void,
@@ -21,14 +25,16 @@ export class PullHandle extends FlatPanel<'pull'> {
 
   /** Call once a frame: the strip goes where the panel is. */
   update(): void {
-    this.group.visible = this.shown();
-    if (!this.group.visible) return;
+    const panel = this.shown() ? this.panel() : null;
+    this.group.visible = panel !== null;
+    if (!panel) return;
     const hover = this.over !== null;
     this.surface.paint(`${hover}`, PX.w, PX.h, (ctx) => paintButton(ctx, { x: 0, y: 0, ...PX }, this.label, { hover, font: TYPE.label }));
-    const { position, quaternion, scale } = this.panel;
-    this.group.quaternion.copy(quaternion);
-    this.group.position.set(0, scale.y / 2 + GAP_M + HEIGHT_M / 2, 0).applyQuaternion(quaternion).add(position);
-    this.surface.resize(scale.x, HEIGHT_M);
+    // Its pose in the room: it may stand inside a group that was moved.
+    panel.updateWorldMatrix(true, false);
+    panel.matrixWorld.decompose(this.where, this.group.quaternion, this.extent);
+    this.group.position.set(0, this.extent.y / 2 + GAP_M + HEIGHT_M / 2, 0).applyQuaternion(this.group.quaternion).add(this.where);
+    this.surface.resize(this.extent.x, HEIGHT_M);
   }
 
   protected canvasSize(): { w: number; h: number } {

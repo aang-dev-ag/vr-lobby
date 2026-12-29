@@ -40,3 +40,6 @@ use components and to build missing ones as components (2026-12-29).
   `Object.assign(window, {…})` in `main.ts`, the previous commit's from `git archive HEAD web tools`, and the stand-in
   bridge and IWER set-up of `check-agent-puppets.mjs`. The conversation windows' sharing was checked so, both ways
   against the build before (2026-12-29).
+- `UiWindow` compares nothing: its owner calls `setContent` only on a change. `agentUi/agentPanel.ts` compares the
+  content as JSON, where a control's `press` counts as there or not; a plain `JSON.stringify` drops functions, and a
+  button that had lost its `press` kept doing it (found by a test, 2026-12-29).

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MIN_HIT, layoutPanel } from './layout.ts';
-import { measure } from './testHelpers.testhelper.ts';
+import { MIN_CONTROL } from '../ui/flex.ts';
+import { lay } from './testHelpers.testhelper.ts';
 import { cleanText, formatValue, readPanel, readState, type PanelDoc, type PanelNode } from './types.ts';
 
 // The vectors the bridge's tests load too. They are written by the bridge's side; until the file is
@@ -62,7 +62,7 @@ describe.skipIf(!vectors)('protocol/agent-ui-vectors.json', () => {
     expect(checked).toBeGreaterThan(0);
   });
 
-  it('lays out every composed panel, with a region of 64 px or more for every control', () => {
+  it('lays out every composed panel, with a region a finger can hit for every control', () => {
     const found: Array<{ panel: unknown; state: unknown }> = [];
     panelsIn(vectors!.compose, found);
     expect(found.length).toBeGreaterThan(0);
@@ -74,22 +74,16 @@ describe.skipIf(!vectors)('protocol/agent-ui-vectors.json', () => {
       expect(doc!.widgets.map((w) => w.id)).toEqual(sent.widgets.map((w) => w.id));
       expect(doc!.title).toBe(sent.title);
       expect(doc!.layout).toEqual(sent.layout);
-      const input = { panel: doc, state: readState(state), agent: null, change: null, errors: [] };
-      const top = layoutPanel({ ...input, scrollY: 0 }, measure);
       const seen = new Set<string>();
-      // Step through the whole height: every control comes into the viewport somewhere.
-      for (let scrollY = 0; ; scrollY += 200) {
-        const l = layoutPanel({ ...input, scrollY }, measure);
-        for (const hit of l.hits) {
-          if (hit.kind !== 'node') continue;
-          seen.add(hit.key);
-          expect(hit.rect.w, hit.key).toBeGreaterThanOrEqual(MIN_HIT);
-          expect(hit.rect.h, hit.key).toBeGreaterThanOrEqual(MIN_HIT);
-        }
-        if (scrollY >= top.maxScrollY) break;
+      for (const hit of lay(panel, readState(state)).hits) {
+        const named = /^(?:node|slider):\d+:([^:]+)/.exec(hit.key ?? '');
+        if (!named) continue;
+        seen.add(named[1]!);
+        expect(hit.w, hit.key).toBeGreaterThanOrEqual(MIN_CONTROL);
+        expect(hit.h, hit.key).toBeGreaterThanOrEqual(MIN_CONTROL);
       }
       for (const widget of doc!.widgets) {
-        for (const id of controls(widget.root, [])) expect(seen.has(`node:${widget.id}/${id}`), `${widget.id}/${id}`).toBe(true);
+        for (const id of controls(widget.root, [])) expect(seen.has(`${widget.id}/${id}`), `${widget.id}/${id}`).toBe(true);
       }
     }
   });

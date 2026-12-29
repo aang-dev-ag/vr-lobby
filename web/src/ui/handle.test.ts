@@ -9,7 +9,7 @@ describe('the strip that pulls a panel into the room', () => {
     panel.position.set(0, 1.4, -1);
     let shown = true;
     const pull = vi.fn();
-    const handle = new PullHandle(panel, 'Pull', () => shown, pull);
+    const handle = new PullHandle(() => panel, 'Pull', () => shown, pull);
     handle.update();
     handle.group.updateMatrixWorld(true);
     const from = new THREE.Vector3(0, handle.group.position.y, 0);

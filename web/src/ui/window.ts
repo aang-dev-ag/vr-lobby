@@ -13,7 +13,7 @@ import { paintGrip, paintPanel, paintScrollbar, roundRect, thumbLength, type Rec
 import type { Shareable } from './share.ts';
 import { makeStand, type Stand } from './stand.ts';
 import type { Measure } from './text.ts';
-import { PALETTE, SPACE, TYPE, WINDOW_M, WINDOW_PX } from './theme.ts';
+import { PALETTE, SPACE, toneColor, TYPE, WINDOW_M, WINDOW_PX } from './theme.ts';
 import { VideoSet, type LiveOp, type VideoFrame, type VideoOptions } from './videoPlayer.ts';
 
 /**
@@ -38,8 +38,11 @@ const BESIDE_BELOW_EYES_M = 0.12;
 /** A window that reflows is as wide and tall as these allow, unless it says otherwise. */
 const LIMITS = { width: [560, 1600], view: [200, 1400] } as const;
 
-/** A number is the content's; `foot:` and `ask:` are the footer's and the dialog's; `scroll` is the scrollbar. */
-export type WindowPart = 'close' | 'share' | 'bar' | 'resize' | 'body' | 'scroll' | `bar:${string}` | `chip:${string}` | `foot:${number}` | `ask:${number}` | number;
+/**
+ * A number is the content's; `foot:` and `ask:` are the footer's and the dialog's; `key:` is an element
+ * that says which it is, wherever it stands; `scroll` is the scrollbar.
+ */
+export type WindowPart = 'close' | 'share' | 'bar' | 'resize' | 'body' | 'scroll' | `bar:${string}` | `chip:${string}` | `foot:${number}` | `ask:${number}` | `key:${string}` | number;
 
 /** Where a thing is, for a window that stands above it: writes its top into `out`, or returns false when it is gone. */
 export type Anchor = (out: THREE.Vector3) => boolean;
@@ -74,6 +77,10 @@ export interface UiWindowOptions {
   stickToEnd?: boolean;
   /** The content is also scrolled by pulling it. */
   dragScroll?: boolean;
+  /** The canvas to paint on, for an owner that shows it flat before there is a window. */
+  canvas?: HTMLCanvasElement | null;
+  /** Asked when a press begins; false and it does nothing, as for a question that has only just come up. */
+  pressable?: () => boolean;
   /** Metres to a canvas pixel at its ordinary size. */
   metresPerPx?: number;
   limits?: { width: readonly [number, number]; view: readonly [number, number] };
@@ -87,10 +94,17 @@ export interface UiWindowOptions {
 
 const EMPTY: Layout = { width: 0, height: 0, ops: [], hits: [] };
 
+const named = (hit: Hit, otherwise: WindowPart): WindowPart => (hit.key === undefined ? otherwise : `key:${hit.key}`);
+
+const sameSlide = (a: Hit['slide'], b: Hit['slide']): boolean => a?.min === b?.min && a?.max === b?.max && a?.step === b?.step && a?.trackW === b?.trackW && a?.trackX === b?.trackX;
+
 export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   private readonly measure: Measure;
   private content: UiContent = { title: '', children: [] };
   private layout: Layout = EMPTY;
+  private head: Layout = EMPTY;
+  /** The `done` of the slider that is held. */
+  private slid: ((kept: boolean) => void) | undefined;
   private foot: Layout = EMPTY;
   private ask: Layout | null = null;
   private frame!: Frame;
@@ -126,7 +140,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   private readonly right = new THREE.Vector3();
 
   constructor(private readonly options: UiWindowOptions) {
-    super();
+    super(options.canvas === undefined ? {} : { canvas: options.canvas });
     this.measure = options.measure ?? defaultMeasure();
     this.widthPx = options.widthPx ?? WINDOW_PX;
     this.viewPx = options.viewPx ?? VIEW_PX;
@@ -216,7 +230,20 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   }
 
   override scroll(dy: number): void {
+    if (Number.isNaN(dy)) return;
     this.scrollBy(this.scrollY + dy);
+    // The content moved under a pointer that did not.
+    this.repoint();
+  }
+
+  /** There is more content than shows. */
+  get canScroll(): boolean {
+    return this.maxScroll > 0;
+  }
+
+  /** The plane it is drawn on, centred in `group`. */
+  get mesh(): THREE.Mesh {
+    return this.surface.mesh;
   }
 
   /** A short transcript stands at the bottom of its room. */
@@ -240,7 +267,8 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     if (this.disposed) return;
     const before = this.surface.size.h;
     const pressed = this.pressed;
-    const was = pressed === null ? undefined : this.regionOf(pressed);
+    const region = pressed === null ? undefined : this.regionOf(pressed);
+    const was = region && { ...region };
     // What a reader looks at: the end, or the message at the top and how far into it.
     const atEnd = this.options.stickToEnd === true && (this.revision === 0 || this.scrollY >= this.maxScroll - 1);
     const read = this.readMark();
@@ -252,6 +280,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     this.slots = this.layout.ops.filter((op): op is LiveOp => op.op === 'live');
     this.foot = this.content.footer ? layoutElements(this.content.footer, inner, this.measure, this.arrived) : EMPTY;
     this.ask = this.content.dialog ? layoutElements(this.content.dialog, inner - SPACE.cardPad * 2, this.measure, this.arrived) : null;
+    this.head = this.content.header ? layoutElements(this.content.header, inner, this.measure, this.arrived) : EMPTY;
 
     let viewH = this.options.fixedHeight ? this.viewPx : Math.min(this.viewPx, Math.max(MIN_BODY_PX, this.layout.height));
     // A question is there whole, whatever the content under it takes.
@@ -260,7 +289,9 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
       width: this.widthPx,
       viewH,
       footerH: this.foot.height,
+      headerH: this.head.height,
       closable: this.options.onClose !== undefined,
+      closeGone: this.content.noClose === true,
       shareable: this.options.shareable !== false,
       resizable: this.options.resizable !== false,
       bar: this.content.bar ?? [],
@@ -269,9 +300,10 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     });
 
     // A press is dropped when something else has come under it, so that it never does what was not aimed at.
-    if (was && pressed !== null) {
-      const is = this.regionOf(pressed);
-      if (!is || is.x !== was.x || is.y !== was.y || is.w !== was.w || is.h !== was.h) this.dropPress();
+    if (pressed !== null) {
+      const is = was && this.regionOf(pressed);
+      const moved = was && (!is || is.x !== was.x || is.y !== was.y || is.w !== was.w || is.h !== was.h || !sameSlide(was.slide, is.slide));
+      if (moved || (this.ask && !this.answersUnderDialog(pressed))) this.letGo();
     }
     this.revision++;
     const same = read && this.layout.marks?.find((m) => m.id === read.id);
@@ -281,8 +313,24 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     this.fit();
     if (this.revision > 1 && keep === 'top') this.group.position.y = Math.max(this.group.position.y + (before - this.surface.size.h) / 2, this.floor + this.surface.size.h / 2);
     this.standUp();
+    this.repoint();
     this.dirty = true;
   };
+
+  /** What is held does nothing when it is let go; a slider is told that. */
+  private letGo(): void {
+    this.dropPress();
+    const slid = this.slid;
+    this.slid = undefined;
+    slid?.(false);
+  }
+
+  private answersUnderDialog(part: WindowPart): boolean {
+    if (typeof part === 'number' || part.startsWith('foot:') || part === 'body' || part === 'scroll') return false;
+    if (part.startsWith('chip:')) return this.buttonOf(part)?.overDialog === true;
+    if (part.startsWith('key:')) return this.ask!.hits.some((h) => h.key === part.slice(4));
+    return true;
+  }
 
   private readonly arrived = (): void => this.relayout();
 
@@ -291,7 +339,42 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     if (typeof part === 'number') return this.layout.hits[part];
     if (part.startsWith('foot:')) return this.foot.hits[Number(part.slice(5))];
     if (part.startsWith('ask:')) return this.ask?.hits[Number(part.slice(4))];
-    return undefined;
+    if (!part.startsWith('key:')) return undefined;
+    const key = part.slice(4);
+    const is = (h: Hit): boolean => h.key === key;
+    return this.layout.hits.find(is) ?? this.foot.hits.find(is) ?? this.ask?.hits.find(is);
+  }
+
+  /** Where on the canvas the list a region is in begins. */
+  private originOf(part: WindowPart): { x: number; y: number } {
+    const region = this.regionOf(part);
+    const { body, footer } = this.frame;
+    if (region && this.ask?.hits.includes(region)) {
+      const card = this.card(this.ask);
+      return { x: card.x + SPACE.cardPad, y: card.y + SPACE.cardPad };
+    }
+    if (region && this.foot.hits.includes(region)) return { x: footer.x, y: footer.y };
+    return { x: body.x, y: body.y + this.lead - this.scrollY };
+  }
+
+  /** Where on its canvas a button or an element that answers is, or null when it is not there. */
+  rectOf(part: WindowPart): Rect | null {
+    const { frame } = this;
+    if (part === 'close') return frame.close && { ...frame.close.hit };
+    if (typeof part === 'string' && (part.startsWith('bar:') || part.startsWith('chip:'))) {
+      const list = part.startsWith('bar:') ? frame.bar : frame.chips;
+      const found = list.find((b) => !b.button.gone && b.button.id === part.slice(part.indexOf(':') + 1));
+      return found ? { ...found.hit } : null;
+    }
+    const region = this.regionOf(part);
+    if (!region) return null;
+    const at = this.originOf(part);
+    return { x: at.x + region.x, y: at.y + region.y, w: region.w, h: region.h };
+  }
+
+  /** What a press at `x`,`y` of the canvas would be on. */
+  partUnder(x: number, y: number): WindowPart {
+    return this.partAt(x, y);
   }
 
   private buttonOf(part: WindowPart): BarButton | undefined {
@@ -461,14 +544,35 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     if (!this.ask) this.videos.draw(ctx, this.slots, this.videoFrame());
   }
 
-  /** Which of `part`'s list is lit; -1: none. */
+  /** Which of a list is lit; -1: none. */
   private litIn(part: WindowPart | null, list: 'foot' | 'ask' | 'body'): number {
+    if (typeof part === 'string' && part.startsWith('key:')) {
+      const hits = (list === 'body' ? this.layout : list === 'foot' ? this.foot : this.ask)?.hits;
+      return hits?.findIndex((h) => h.key === part.slice(4)) ?? -1;
+    }
     if (list === 'body') return typeof part === 'number' ? part : -1;
     return typeof part === 'string' && part.startsWith(`${list}:`) ? Number(part.slice(list.length + 1)) : -1;
   }
 
-  private draw(ctx: Ctx2D): void {
-    const { frame, content, over, pressed } = this;
+  /**
+   * The window as it looks with nothing pointed at, `scale` canvas pixels to one of its own, onto a
+   * canvas of its own; null where there is no canvas. Videos are not on it.
+   */
+  snapshot(width: number): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    const scale = width / this.frame.width;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width));
+    canvas.height = Math.max(1, Math.round(this.frame.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    this.draw(ctx, null, null);
+    return canvas;
+  }
+
+  private draw(ctx: Ctx2D, over: WindowPart | null = this.over, pressed: WindowPart | null = this.pressed): void {
+    const { frame, content } = this;
     const { width, height, body, footer, grip } = frame;
     const hovered = over === null ? undefined : (this.buttonOf(over)?.hint ?? (over === 'body' ? content.hint : undefined));
     paintFrame(ctx, frame, {
@@ -483,6 +587,13 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
       solid: this.standing,
       measure: this.measure,
     });
+
+    if (this.head.height > 0) {
+      ctx.save();
+      ctx.translate(frame.header.x, frame.header.y);
+      drawOps(ctx, this.head.ops);
+      ctx.restore();
+    }
 
     const top = body.y + this.lead - this.scrollY;
     ctx.save();
@@ -500,7 +611,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
       ctx.restore();
     }
 
-    if (this.ask) this.drawDialog(ctx, this.ask);
+    if (this.ask) this.drawDialog(ctx, this.ask, over, pressed);
     else if (this.maxScroll > 0) paintScrollbar(ctx, this.scrollTrack(), body.h, this.layout.height, this.scrollY, over === 'scroll' || pressed === 'scroll');
     if (grip) paintGrip(ctx, width, height, over === 'resize' || this.sizing);
   }
@@ -518,7 +629,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     return { x: body.x, y: body.y + Math.max(0, (footer.y + footer.h - body.y - h) / 2), w: body.w, h };
   }
 
-  private drawDialog(ctx: Ctx2D, ask: Layout): void {
+  private drawDialog(ctx: Ctx2D, ask: Layout, over: WindowPart | null, pressed: WindowPart | null): void {
     const { width, height, body } = this.frame;
     // Over all under the bar and the chips.
     ctx.save();
@@ -532,9 +643,10 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     const card = this.card(ask);
     ctx.save();
     ctx.translate(card.x, card.y);
-    paintPanel(ctx, card.w, card.h, { fill: PALETTE.modal, radius: SPACE.radius });
+    const edge = this.content.dialogTone && toneColor(this.content.dialogTone);
+    paintPanel(ctx, card.w, card.h, { fill: PALETTE.modal, radius: SPACE.radius, edge });
     ctx.translate(SPACE.cardPad, SPACE.cardPad);
-    drawOps(ctx, ask.ops, this.litIn(this.over, 'ask'), this.litIn(this.pressed, 'ask'));
+    drawOps(ctx, ask.ops, this.litIn(over, 'ask'), this.litIn(pressed, 'ask'));
     ctx.restore();
   }
 
@@ -546,28 +658,33 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
 
   protected partAt(x: number, y: number): WindowPart {
     const part = framePartAt(this.frame, x, y);
-    // Under a question the chips and the content do not answer.
+    // Under a question the content does not answer, and only the chips that say they do.
     if (this.ask) {
-      if (part.startsWith('chip:')) return 'body';
+      if (part.startsWith('chip:')) return this.answersUnderDialog(part) ? part : 'body';
       if (part !== 'body') return part;
       const card = this.card(this.ask);
       const i = hitAt(this.ask.hits, x - card.x - SPACE.cardPad, y - card.y - SPACE.cardPad);
-      return i < 0 ? 'body' : `ask:${i}`;
+      return i < 0 ? 'body' : named(this.ask.hits[i]!, `ask:${i}`);
     }
     if (part !== 'body') return part;
     const { body, footer, width } = this.frame;
     if (this.maxScroll > 0 && x >= width - SPACE.pad && y >= body.y && y < body.y + body.h) return 'scroll';
     if (inside(footer, x, y)) {
       const i = hitAt(this.foot.hits, x - footer.x, y - footer.y);
-      return i < 0 ? 'body' : `foot:${i}`;
+      return i < 0 ? 'body' : named(this.foot.hits[i]!, `foot:${i}`);
     }
     if (y < body.y || y >= body.y + body.h) return 'body';
     const i = hitAt(this.layout.hits, x - body.x, y - body.y - this.lead + this.scrollY);
-    return i < 0 ? 'body' : i;
+    return i < 0 ? 'body' : named(this.layout.hits[i]!, i);
   }
 
   protected override grab(part: WindowPart, at: Aim): Grip<WindowPart> | null {
     this.pressedVersion = this.version;
+    this.slid = undefined;
+    if (this.options.pressable && !this.options.pressable()) {
+      this.dropPress();
+      return null;
+    }
     if (part === 'resize') return this.stretch();
     if (part === 'bar') return this.takeBar(at);
     if (part === 'scroll') return this.takeScrollbar(at);
@@ -635,17 +752,24 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   }
 
   private takeSlider(part: WindowPart, at: Aim, slide: NonNullable<Hit['slide']>): Grip<WindowPart> {
-    const left = (): number => (this.ask && this.litIn(part, 'ask') >= 0 ? this.card(this.ask).x + SPACE.cardPad : this.frame.body.x);
-    // A slider that is held goes on with the new content's way to set it.
+    this.slid = slide.done;
+    // A slider that is held goes on with the new content's way to set it, until the content drops it.
     const set = (x: number): void => {
+      if (this.pressed === null) return;
       const now = this.regionOf(part)?.slide ?? slide;
-      now.set(slideTo(now, x - left()));
+      this.slid = now.done;
+      now.set(slideTo(now, x - this.originOf(part).x));
     };
     set(at.x);
     return {
       move: (p) => {
         if (p) set(p.x);
         return at.dist;
+      },
+      release: () => {
+        const slid = this.slid;
+        this.slid = undefined;
+        slid?.(true);
       },
     };
   }
@@ -697,7 +821,8 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     else {
       const button = this.buttonOf(part);
       if (button) button.press?.();
-      else if (this.pressedVersion === this.version) this.regionOf(part)?.press?.();
+      // One that says which it is was pressed also if the content changed around it.
+      else if (this.pressedVersion === this.version || (typeof part === 'string' && part.startsWith('key:'))) this.regionOf(part)?.press?.();
     }
   }
 

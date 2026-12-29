@@ -96,8 +96,8 @@ it says otherwise, a point was read from the code.
     (`agentUi/askGuard.ts`). An automated press has to wait. The bridge gives options ids of its own (`o1`, …) and question ids start
     again at `p1` with the bridge.
   - The question must never be cut silently: it may carry 8 lines of 200 characters, and the end of a command is what matters.
-    `layout.ts` wraps all of it; only beyond 32 lines is the middle left out, with a line that says so.
-  - Layout remembers sizes per pass (`Pass.sizes`): a `row` measures each child twice, which without it doubles at every level. The worst
+    `agentUi/panelContent.ts` wraps all of it; only beyond 32 lines is the middle left out, with a line that says so.
+  - Layout remembers sizes and text widths per pass (`ui/flex.ts`): a `row` measures each child twice, which without it doubles at every level. The worst
     panel of the review went from 424 ms to 6 ms in Node on 2026-12-27.
   - Captions and the open panel in VR: an answer of `acp` that the panel shows in full gets no caption, every other caption is placed above
     the panel (2026-12-27, seen in headless Chromium with an emulated headset).
