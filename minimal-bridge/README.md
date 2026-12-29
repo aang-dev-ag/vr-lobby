@@ -34,13 +34,25 @@ keyring, which does not outlive a reboot.
 
 ```sh
 cargo build
-cargo fmt -p vr-lobby-minimal-bridge-proto -p vr-lobby-minimal-bridge --check   # not --all: that reformats frame/
+cargo fmt -p vr-lobby-minimal-bridge-proto -p vr-lobby-minimal-bridge -p xtask --check   # not --all: that reformats frame/
 cargo clippy --locked --all-targets -- -D warnings
 cargo nextest run --locked                                                      # or: cargo test --locked
 cargo deny check
 cargo run --locked -p vr-lobby-minimal-bridge-proto --bin export_schema         # --check in CI
 node ../scripts/check-minimal-bridge.mjs --cargo
 ```
+
+## Video
+
+The bridge runs [`vr-lobby-moonlight`](../sidecars/moonlight) for it: started, watched and ended with the bridge. It is
+GPL-3.0, so it stays a program of its own.
+
+```sh
+cargo bundle    # builds both, into target/bundle
+```
+
+Copy what is in `target/bundle` into one folder. With `features.video.executable` left out, the bridge runs the sidecar
+beside it.
 
 ## Local Claude Code on Windows
 

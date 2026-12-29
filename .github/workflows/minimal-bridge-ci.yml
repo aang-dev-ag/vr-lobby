@@ -9,6 +9,7 @@ on:
     paths:
       - "minimal-bridge/**"
       - "frame/crates/proto/**"
+      - "sidecars/moonlight/**"
       - "protocol/minimal-bridge-v1*"
       - "web/src/minimalBridge/wire.ts"
       - "scripts/check-minimal-bridge.mjs"
@@ -53,7 +54,7 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: node scripts/check-minimal-bridge.mjs --cargo
       # Not --all: that would reformat frame/, whose proto crate is a path dependency.
-      - run: cargo fmt -p vr-lobby-minimal-bridge-proto -p vr-lobby-minimal-bridge --check
+      - run: cargo fmt -p vr-lobby-minimal-bridge-proto -p vr-lobby-minimal-bridge -p xtask --check
       - run: cargo clippy --locked --all-targets -- -D warnings
 
   # Under cargo-nextest: each test in a process of its own (.config/nextest.toml).
@@ -102,6 +103,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       - run: cargo nextest run --locked --profile ci
+      - name: The bridge and its sidecar build into one folder
+        run: cargo bundle
       # nextest does not run doc tests.
       - run: cargo test --locked --doc
       - name: The generated protocol files are current

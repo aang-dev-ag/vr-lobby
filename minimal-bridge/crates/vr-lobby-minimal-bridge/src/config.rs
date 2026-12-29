@@ -18,6 +18,7 @@ use crate::contracts::{
     CONFIG_SCHEMA_VERSION, Config, EndpointAuth, EndpointConfig, EndpointProtocol, SecretRef,
 };
 use crate::paths::expand_tilde;
+use crate::video::sidecar;
 
 const MAX_ID_CHARS: usize = 64;
 
@@ -114,8 +115,9 @@ fn resolve_paths(config: &mut Config, folder: &Path) -> anyhow::Result<()> {
         .filter_map(|endpoint| endpoint.secret_ref.as_mut())
         .try_for_each(secret)?;
     let video = &mut features.video;
-    if let Some(program) = &mut video.executable {
-        *program = text(program)?;
+    match &mut video.executable {
+        Some(program) => *program = text(program)?,
+        None => video.executable = sidecar::beside_the_bridge(),
     }
     let identities = video.identities_dir.as_deref();
     video.identities_dir = Some(below(identities.unwrap_or(Path::new("moonlight")))?);
