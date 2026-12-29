@@ -41,6 +41,8 @@ export interface ChatMessage {
   spoken?: true;
   /** From the player: started by a button of the hosted agent's panel, whose text this is. */
   panel?: true;
+  /** From the player, with a picture of what they saw. */
+  picture?: true;
   /** From a rule set in the room, by this name, and not from the player. */
   rules?: string;
   /** From the player: the agent that received it. Absent while it waits. */
@@ -105,6 +107,7 @@ export function readChatMessage(raw: unknown): ChatMessage | null {
   if (raw.from === 'player') {
     if (raw.spoken === true) message.spoken = true;
     if (raw.panel === true) message.panel = true;
+    if (raw.picture === true) message.picture = true;
     if (typeof raw.rules === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(raw.rules)) message.rules = raw.rules;
     const taker = readAgentRef(raw.taken_by);
     if (taker) message.taken_by = taker;
@@ -184,6 +187,8 @@ export interface OpenConvo {
   state: SessionState;
   /** It can be handed to the Claude desktop app. */
   canDesktop: boolean;
+  /** A persona's: it is not among the agent's own conversations. */
+  persona?: boolean;
 }
 
 export interface AgentSessions {
@@ -201,6 +206,36 @@ export interface AgentSessions {
   archived: SessionInfo[];
   /** False from a bridge that is older than archiving: it would not answer. */
   canArchive: boolean;
+}
+
+/** In a list of conversations to choose from, a persona's is named by the key it is open under. */
+export const PERSONA_CHOICE = 'persona:';
+
+/**
+ * The conversations to choose from, the running personas' first. With a persona in front it is the chosen one, and
+ * there is nothing to put away.
+ */
+export function withPersonas(all: AgentSessions): AgentSessions {
+  const personas = all.open.filter((o) => o.persona);
+  if (personas.length === 0) return all;
+  const front = personas.find((o) => o.key === all.front);
+  return {
+    ...all,
+    sessions: [...personas.map((o) => ({ id: PERSONA_CHOICE + o.key, title: `Persona: ${o.title}`, changedMs: 0 })), ...all.sessions],
+    ...(front ? { current: PERSONA_CHOICE + front.key, canArchive: false } : {}),
+  };
+}
+
+/** The list as the agent's panel takes it; null when there is none to choose from. */
+export function panelSessions(heard: AgentSessions | null) {
+  if (!heard?.can) return null;
+  const all = withPersonas(heard);
+  return {
+    items: all.sessions.map((s) => ({ id: s.id, title: s.title, mark: sessionStateWord(s.state) })),
+    current: all.current,
+    archived: all.archived.map((s) => ({ id: s.id, title: s.title })),
+    canArchive: all.canArchive,
+  };
 }
 
 /** A `sessions` event of the bridge. What is not usable in it is left out. */
@@ -225,7 +260,7 @@ export function readSessions(raw: Record<string, unknown>): AgentSessions {
     if (!isObject(item) || typeof item.key !== 'string' || !CONVO_KEY.test(item.key) || open.some((o) => o.key === item.key)) continue;
     const title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SESSION_TITLE_CHARS) : '';
     const state = typeof item.state === 'string' && SESSION_STATES.includes(item.state) ? (item.state as SessionState) : 'ready';
-    open.push({ key: item.key, id: typeof item.id === 'string' && item.id.length <= 512 ? item.id : null, title, state, canDesktop: item.can_desktop === true });
+    open.push({ key: item.key, id: typeof item.id === 'string' && item.id.length <= 512 ? item.id : null, title, state, canDesktop: item.can_desktop === true, ...(item.persona === true ? { persona: true } : {}) });
   }
   const front = typeof raw.front === 'string' && open.some((o) => o.key === raw.front) ? raw.front : null;
   return { sessions, current, can: raw.can === true, open, front, archived: rowsOf(raw.archived).filter((a) => !sessions.some((s) => s.id === a.id)), canArchive: Array.isArray(raw.archived) };
@@ -285,7 +320,8 @@ export function chatLine(message: ChatMessage): ChatLine {
   const who = agent ? `${from} → ${agent.name}` : from;
   // What was said before is told as it was: who received it then is not known.
   if (message.past) return { who: 'You', text: message.text, status: 'earlier', failed: false };
-  const said = message.panel ? 'from your panel · ' : message.spoken ? 'spoken · ' : '';
+  const how = message.panel ? 'from your panel · ' : message.spoken ? 'spoken · ' : '';
+  const said = message.picture ? `${how}with a picture · ` : how;
   if (message.host) return { who: 'You → lobby', text: message.text, status: `${said}${message.host}`, failed: false };
   if (message.undelivered) {
     const why = agent?.id === HOSTED_AGENT_ID ? `${agent.name} is not running, or too many were waiting` : agent ? `${agent.name} is gone` : 'too many were waiting';
@@ -296,18 +332,20 @@ export function chatLine(message: ChatMessage): ChatLine {
   return { who, text: message.text, status: said + by, failed: false };
 }
 
-// --- The conversation as rows of text, for the panel in VR (chatPanel.ts).
-
-export interface ChatRow {
-  kind: 'who' | 'text';
-  text: string;
-  /** An agent's line, as opposed to the player's own. */
-  agent: boolean;
-  failed: boolean;
+/**
+ * The lines of what one agent's window shows. `convo`: its conversation of the hosted agent. Otherwise `id` is the
+ * agent's; a request nobody has taken yet and that names nobody shows with the one that is talked to (`selected`).
+ */
+export function chatOfAgent(chat: readonly ChatMessage[], who: { convo?: string | undefined; id: string }, selected: boolean, front: string | null): readonly ChatMessage[] {
+  if (who.convo !== undefined) return chatOf(chat, who.convo, front);
+  return chat.filter((m) => {
+    // The hosted agent without conversations of its own: its lines carry a key all the same.
+    if (who.id === HOSTED_AGENT_ID && m.convo !== undefined) return true;
+    if (m.convo !== undefined) return false;
+    if (m.agent?.id === who.id || m.taken_by?.id === who.id) return true;
+    return !m.agent && !m.taken_by && selected;
+  });
 }
-
-/** A long message is cut here where the rows are counted (`layoutChat`). */
-const MAX_ROWS_PER_MESSAGE = 7;
 
 /**
  * The lines of one open conversation: its own, and with the one in front those that are of no conversation (the
@@ -316,47 +354,4 @@ const MAX_ROWS_PER_MESSAGE = 7;
 export function chatOf(chat: readonly ChatMessage[], key: string | null, front: string | null): readonly ChatMessage[] {
   if (key === null) return chat;
   return chat.filter((m) => (m.convo === undefined ? key === front : m.convo === key));
-}
-
-/** Every message whole, oldest first, as rows: for a window that scrolls. */
-export function chatRows(chat: readonly ChatMessage[], wrap: (text: string) => string[]): ChatRow[] {
-  const rows: ChatRow[] = [];
-  for (const message of chat) {
-    const line = chatLine(message);
-    const agent = message.from === 'agent';
-    rows.push({ kind: 'who', text: line.status ? `${line.who} · ${line.status}` : line.who, agent, failed: line.failed });
-    for (const t of wrap(line.text)) rows.push({ kind: 'text', text: t, agent, failed: line.failed });
-  }
-  return rows;
-}
-
-/**
- * The latest messages that fit into `maxRows`, oldest first: for each, who and where it is, then its
- * text wrapped by `wrap`. A message is shown whole or not at all.
- */
-export function layoutChat(
-  chat: readonly ChatMessage[],
-  wrap: (text: string) => string[],
-  maxRows: number,
-): ChatRow[] {
-  const blocks: ChatRow[][] = [];
-  let used = 0;
-  for (let i = chat.length - 1; i >= 0; i--) {
-    const message = chat[i];
-    const line = chatLine(message);
-    const agent = message.from === 'agent';
-    const text = wrap(line.text);
-    if (text.length > MAX_ROWS_PER_MESSAGE - 1) {
-      text.length = MAX_ROWS_PER_MESSAGE - 1;
-      text[text.length - 1] += ' …';
-    }
-    const block: ChatRow[] = [
-      { kind: 'who', text: line.status ? `${line.who} · ${line.status}` : line.who, agent, failed: line.failed },
-      ...text.map((t): ChatRow => ({ kind: 'text', text: t, agent, failed: line.failed })),
-    ];
-    if (used + block.length > maxRows) break;
-    used += block.length;
-    blocks.unshift(block);
-  }
-  return blocks.flat();
 }

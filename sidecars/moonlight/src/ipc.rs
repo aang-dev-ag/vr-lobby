@@ -18,6 +18,7 @@ const TAG_SIDECAR_STREAM_STOPPED: u8 = 0x03;
 const TAG_DAEMON_SIDECAR_REQ_KF: u8 = 0x81;
 const TAG_DAEMON_SIDECAR_SHUTDOWN: u8 = 0x82;
 const TAG_DAEMON_SIDECAR_POINTER: u8 = 0x83;
+const TAG_DAEMON_SIDECAR_KEYBOARD: u8 = 0x84;
 
 /// `vr-lobby-bridge` names the pipe it made; this is only the fallback.
 #[cfg(windows)]
@@ -80,6 +81,8 @@ pub enum SidecarToDaemon {
         label: String,
         /// Whether the host takes this client's mouse.
         pointer: bool,
+        /// Whether it takes its keyboard too.
+        keyboard: bool,
     },
     VideoAccessUnit {
         pts_us: u64,
@@ -95,6 +98,23 @@ pub enum DaemonToSidecar {
     Shutdown,
     /// What the player does with the pointer on the picture.
     Pointer(PointerInput),
+    /// What the player types on the computer that is shown.
+    Keyboard(KeyboardInput),
+}
+
+/// What the player types on the host's keyboard: dictated words, and taking them back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum KeyboardInput {
+    Text {
+        text: String,
+    },
+    /// Backspace, this many times.
+    Erase {
+        count: u16,
+    },
+    /// Selects all of the focused field and deletes it.
+    Clear,
 }
 
 /// `x` and `y` are across the picture, from its top left: 0 to 65535.
@@ -137,6 +157,9 @@ struct StreamStartedPayload {
     label: String,
     #[serde(default)]
     pointer: bool,
+    /// Absent from a sidecar that cannot type.
+    #[serde(default)]
+    keyboard: bool,
 }
 
 fn frame_with_tag(tag: u8, payload: &[u8]) -> Result<Vec<u8>> {
@@ -159,6 +182,7 @@ pub fn encode_sidecar_to_daemon(msg: &SidecarToDaemon) -> Result<Vec<u8>> {
             fps,
             label,
             pointer,
+            keyboard,
         } => {
             let p = serde_json::to_vec(&StreamStartedPayload {
                 width: *width,
@@ -166,6 +190,7 @@ pub fn encode_sidecar_to_daemon(msg: &SidecarToDaemon) -> Result<Vec<u8>> {
                 fps: *fps,
                 label: label.clone(),
                 pointer: *pointer,
+                keyboard: *keyboard,
             })?;
             frame_with_tag(TAG_SIDECAR_STREAM_STARTED, &p)
         }
@@ -200,6 +225,7 @@ pub fn decode_sidecar_to_daemon(body: &[u8]) -> Result<SidecarToDaemon> {
                 fps: s.fps,
                 label: s.label,
                 pointer: s.pointer,
+                keyboard: s.keyboard,
             })
         }
         TAG_SIDECAR_VIDEO_AU => {
@@ -227,6 +253,9 @@ pub fn encode_daemon_to_sidecar(msg: &DaemonToSidecar) -> Result<Vec<u8>> {
         DaemonToSidecar::Pointer(input) => {
             frame_with_tag(TAG_DAEMON_SIDECAR_POINTER, &serde_json::to_vec(input)?)
         }
+        DaemonToSidecar::Keyboard(input) => {
+            frame_with_tag(TAG_DAEMON_SIDECAR_KEYBOARD, &serde_json::to_vec(input)?)
+        }
     }
 }
 
@@ -237,6 +266,9 @@ pub fn decode_daemon_to_sidecar(body: &[u8]) -> Result<DaemonToSidecar> {
     match body[0] {
         TAG_DAEMON_SIDECAR_REQ_KF => Ok(DaemonToSidecar::RequestKeyframe),
         TAG_DAEMON_SIDECAR_SHUTDOWN => Ok(DaemonToSidecar::Shutdown),
+        TAG_DAEMON_SIDECAR_KEYBOARD => Ok(DaemonToSidecar::Keyboard(serde_json::from_slice(
+            &body[1..],
+        )?)),
         TAG_DAEMON_SIDECAR_POINTER => Ok(DaemonToSidecar::Pointer(serde_json::from_slice(
             &body[1..],
         )?)),
@@ -275,6 +307,7 @@ mod tests {
             fps: 30,
             label: "Desktop".into(),
             pointer: true,
+            keyboard: true,
         };
         let encoded = encode_sidecar_to_daemon(&started).unwrap();
         let frame_len = u32::from_be_bytes(encoded[..4].try_into().unwrap()) as usize;

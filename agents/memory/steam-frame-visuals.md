@@ -9,12 +9,29 @@ The `steam-frame` profile is chosen by GPU name (Linux, not Android, "Adreno" or
 `?gfx=frame` and `?gfx=full` force it; `__vrLobbyDiag().graphics` in the console says which is active.
 A Frame streaming from a PC runs the page on the PC and correctly gets `full`.
 
-- **Eye resolution:** its browser was measured defaulting to 1440 per eye (Chromium 156, 2026-09), the
-  bare minimum. WebXR takes only a factor of that default, so a throwaway `XRWebGLLayer` reveals the
-  default and the factor is computed to reach 1728.
-- **Skies are baked** (`skyBaker.ts`): the noise-heavy skies are drawn once into a 1536 px cube map, one
-  face per frame, then cost one texture read per pixel. They stand still as a result. Night Void is
-  cheap and stays live (`cheapSky`). Mark a new sky `cheapSky` only if it uses no noise or loops.
+- **Eye resolution:** the Frame's browser was measured defaulting to 1440 per eye (Chromium 156,
+  2026-09), the bare minimum, so `steam-frame` targets 1728 px. On 2026-12-29 a Windows RTX 3060
+  Laptop running SteamVR at 150% supersampling gave Chrome a `6072×3036` WebGL buffer (1.44 GB Chrome
+  GPU VRAM and 100% GDDR6 bus load). Capping `full` at 2160 px undersampled below SteamVR's ~2480 px
+  distortion-compensated 100% baseline and made desktop stream text unreadable, while uncapped
+  `3036 px` (150% SS) with 16× anisotropy and an 8-tap RGSS+CAS shader ran at ~74.8 fps (8% slow
+  frames, 2.07 GB Chrome GPU VRAM). So `full` now caps at `2688 px` (~108% linear / 118% area of
+  100% native; overrideable via `?eye=full` or `?eye=<px>`), disables fixed foveation (`foveation:
+  0`), keeps skies baked (`2048 px`), and uses 8× anisotropy plus a 5-tap zero-`pow` CAS shader on
+  `VirtualScreen`. WebXR takes only a factor of the browser's default, so a throwaway `XRWebGLLayer`
+  (without antialias/depth/stencil) reveals it and computes the factor.
+- **Skies are baked** (`skyBaker.ts`): on both `steam-frame` (1536 px) and `full` (2048 px), the
+  noise-heavy skies are drawn once into a cube map, one face per frame, then cost one texture read
+  per pixel. They stand still as a result. Night Void is cheap and stays live (`cheapSky`). Mark a
+  new sky `cheapSky` only if it uses no noise or loops.
+- **UI `CanvasTexture` format and hover (`web/src/ui/canvasMaterial.ts`):** measured on `msi-win`
+  (Windows Chrome 159 / ANGLE D3D11 / RTX 3060, 2026-12-29), `CanvasTexture` with
+  `THREE.SRGBColorSpace` (`GL_SRGB8_ALPHA8`) falls back to synchronous GPU→CPU readback on
+  `CrGpuMain` (`33–41 ms` for `1696×1184`, with or without mipmaps), pushing `XRCompositing`
+  (`kFinish`) onto Windows' `15.625 ms` sleep cliff. Using `THREE.NoColorSpace` (`GL_RGBA8`) with
+  a display-sRGB `ShaderMaterial` stays on the GPU-to-GPU blit path (`0.15–0.30 ms`), and the worn
+  `WristMenu` draws hover highlights via shader uniforms (`uHoverRect` / `uHoverStyle`) so pointer
+  sweeps trigger zero Canvas2D redraws or texture uploads.
 - **Cartridges** are 3 draw calls each, not 6 (all platforms). Two full racks in VR: 480 calls a frame,
   still the biggest draw-call cost. Next step if needed: a label atlas plus instancing.
 

@@ -14,6 +14,8 @@
 - The helper that starts the bridge can be played by a WebSocket server on `localhost:47800` that sends `{t:'hello',version:7,bridge:true}` and answers
   `{t:'bridge',on:true}` with `{t:'bridge',on:true,ok:true,running:true,started:true,url,token}`; set `vr-lobby.helperOptIn` to `1` in localStorage first.
 - A live update can be tried without a second build: route `/` so that the entry script's address in the HTML gets `?v=2`, then call `applyUpdate()`.
+- In a scripted VR run, wait for `xrFramesRendered` to move on a few frames after each aim or trigger, not for a fixed time:
+  software rendering ran at 7 to 13 fps and timed waits lost presses (2026-12-29).
 - Frames are slow in software rendering, and a Playwright click takes long (2.5 s seen on 2026-12-27). What has to happen within
   a few hundred milliseconds must be dispatched from a script in the page.
 - `window.__vrLobbyDiag()` exposes state, including `graphics` and `render` (draw calls of the last frame).
@@ -24,7 +26,40 @@
   `AnalyserNode` instead.
 - `__vrLobbyDiag().applyUpdate()` resolves only once nothing is held or pressed, and the wrist menu is closed, so do not await it while
   the script itself holds something.
-- Two tabs joining by themselves (`?transport=local&room=…&role=…`): without `--autoplay-policy=no-user-gesture-required` the page stays
-  "Idle", waiting for a click to resume its audio (2026-12-29). Local signaling does not reconnect a friend who comes back.
-- A friend who closed their tab left `connectionState` at `connected` with the data channels already shut (headless Chromium, 2026-12-29):
-  ask `peer.linked`, not the connection state, for whether they are still there.
+- Two connected pages without a second machine: `?transport=local&room=<id>&role=host` and `&role=guest` in one browser
+  context (they find each other over a BroadcastChannel, so one origin). A bridge can be played with Playwright's
+  `context.routeWebSocket` on the address in `#agent=ws://127.0.0.1:<port>/v2/page?token=<43 letters>`; give each page
+  its own port. `web/scripts/check-agent-puppets.mjs` does both, with IWER headsets (turn one with
+  `__dev.quaternion.set`, press the talk button with `__dev.controllers.left.updateButtonValue('x-button', 1)`), and
+  serves a second build from the same origin (`OLD_DIST`) to run this build against the one before. Run on 2026-12-28
+  with Playwright 1.66 and Chromium 1223 on Windows; `pnpm` there has to be 12 (`corepack pnpm@12.28.0`), as 9 refuses
+  `pnpm-workspace.yaml`.
+- `pnpm lint` on Windows reports `no-static-three-examples` for `modelLoader.ts` (the rule compares a path with `/`);
+  it does not on CI's Linux. Seen 2026-12-28.
+- `worldStore.test.ts`'s seeded test ("random changes on both sides") timed out once at 5 s in a full `pnpm test` on a
+  busy Windows PC and passed alone and on the next full run (2026-12-28).
+- Worktrees share preview port 4173, and another one's server may already hold it, serving its build. Start yours on its own port with `./node_modules/.bin/vite preview --port <n> --strictPort` and read its output (2026-12-29).
+- Two pages in one context share `localStorage`, so a value "arriving" in the other proves nothing: rename the key per page in an
+  init script. A guest joins only with `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream
+  --autoplay-policy=no-user-gesture-required`. With two pages in software rendering a VR frame can take half a second: wait for
+  `xrFramesRendered` to advance, not for a time. Seen on macOS, 2026-12-29.
+- A second page in the same context also pairs with the stand-in bridge (stored pairing) and then gets the ops, so
+  windows "vanish" from the first page's view. Give the guest `page.routeWebSocket(…, (ws) => ws.close())`. Playwright's
+  `route.fulfill` adds a CORS header by itself; to test a refusal, send one for another origin. Seen 2026-12-29.
+- With `fake-webxr.js` the local-floor point `[0, 1.6, 0]` is put on the player's seat (seat 0: `[-0.62, 1.5, 1.95]`, turned -0.14 rad), so
+  convert room positions before posing `__xr.head` or a controller at something in the room. Seen 2026-12-29.
+- `check-agent-puppets.mjs` with `OLD_DIST` fails on a build that has puppet bodies already: it calls
+  `world.actors.toggle`, which the page no longer has. Run it without (seen 2026-12-29).
+
+## Windows in the room, and two players, without a headset
+
+Seen in headless Chromium on 2026-12-29: a plain mouse click at a window's screen position presses its button, so a
+whole flow against a real bridge (with `acp_mock_agent`) can be scripted. "Local 2-Tab Test" gives a real peer
+connection. Both tabs share one browser identity: rename the IndexedDB database `vr-lobby-person` in the second tab
+(an init script) or the personas take both for the same person, and set `vr-lobby.ai.on` to `0` there, or it takes the
+bridge from the first.
+
+## Whether the friend is in the room (2026-12-29, headless Chromium)
+
+- A friend who closed their tab left `connectionState` at `connected` with the data channels already shut: ask
+  `peer.linked`, not the connection state. Local signaling does not reconnect a friend who comes back.

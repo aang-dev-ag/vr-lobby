@@ -1,87 +1,97 @@
 import * as THREE from 'three';
+import { defaultMeasure } from '../ui/fonts.ts';
+import { HUD_FADE_MS, HUD_PAD, HudPanel, meterLead } from '../ui/hud.ts';
+import { wrapTail } from '../ui/text.ts';
+import { PALETTE, TYPE } from '../ui/theme.ts';
+import type { TalkNote, TalkState } from './agentTalk.ts';
 
-const DISTANCE_M = 0.9;
-const BELOW_EYES_M = 0.3;
-const HEIGHT_M = 0.045;
-const CANVAS_W = 512;
-const CANVAS_H = 72;
-const FOLLOW_RATE = 6;
+/** The strip in logical pixels: 0.32 m wide, one line high or two. */
+const WIDTH = 512;
+const ROW = 72;
+const TWO_ROWS = 112;
+/** How long what was heard stays after it has been sent. */
+export const HEARD_SEC = 3;
+const METER_STEPS = 8;
+/** Steps per second that the meter falls by. */
+const METER_FALL = 24;
+
+/** RMS (0..1) as a part of the meter: nothing at -50 dB and under, full from -15 dB. */
+export function meterLevel(rms: number): number {
+  return rms > 0 ? THREE.MathUtils.clamp((20 * Math.log10(rms) + 50) / 35, 0, 1) : 0;
+}
 
 /**
- * Says in VR, where the page cannot be seen, that the agent is being spoken to: a small strip low in
- * view that comes along with the head. Made on the first use; one draw call while it shows.
+ * Says in VR, where the page cannot be seen, that the player is being listened to: a strip low in view
+ * that comes along with the head (ui/hud.ts). It shows how loud the microphone is and, as the bridge
+ * writes it down, what is being said. Made on the first use; one draw call while it shows.
  */
 export class TalkIndicator {
-  readonly group = new THREE.Group();
-  private mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
-  private readonly canvas = document.createElement('canvas');
-  private text: string | null = null;
-  private readonly target = new THREE.Vector3();
+  private readonly panel = new HudPanel('talk');
+  /** What is painted now, and its lines. */
+  private shownText: string | null = null;
+  private lines: string[] = [];
+  private shownState: TalkState | null = null;
+  private shownLevel = -1;
+  /** What was heard so far of the recording that runs, or ran last. */
+  private heard = '';
+  private lingerSec = 0;
+  private meter = 0;
 
-  constructor() {
-    this.group.name = 'agent-talk';
-    this.group.visible = false;
+  get group(): THREE.Group {
+    return this.panel.group;
   }
 
-  /** `text` null hides it. `live`: the microphone is open. Poses are in the room frame. */
-  update(text: string | null, live: boolean, dtSec: number, head: THREE.Vector3, forward: THREE.Vector3): void {
-    if (text === null) {
-      this.group.visible = false;
+  /** What became of the talk: call on every change of it. */
+  note(state: TalkState, note?: TalkNote): void {
+    if (state === 'starting' || note?.kind === 'problem' || note?.kind === 'hint') {
+      this.heard = '';
+      this.lingerSec = 0;
+    } else if (note?.kind === 'partial') {
+      this.heard = note.text;
+    } else if (note?.kind === 'heard' && state === 'idle') {
+      this.heard = note.text;
+      this.lingerSec = HEARD_SEC;
+    }
+  }
+
+  /**
+   * Every frame while it may show. `label` says who is listened to, until there are words; null hides it
+   * (outside VR). `rms`: how loud the microphone is now. Poses are in the room frame.
+   */
+  update(label: string | null, state: TalkState, rms: number, dtSec: number, head: THREE.Vector3, forward: THREE.Vector3): void {
+    if (state === 'idle') this.lingerSec = Math.max(0, this.lingerSec - dtSec);
+    if (label === null || (state === 'idle' && this.lingerSec === 0)) {
+      this.panel.hide();
       return;
     }
-    const appearing = !this.group.visible;
-    this.mesh ??= this.build();
-    if (text !== this.text) this.draw(text, live);
-    const flat = Math.hypot(forward.x, forward.z) || 1;
-    this.target.set(
-      head.x + (forward.x / flat) * DISTANCE_M,
-      head.y - BELOW_EYES_M,
-      head.z + (forward.z / flat) * DISTANCE_M,
-    );
-    this.group.position.lerp(this.target, appearing ? 1 : 1 - Math.exp(-FOLLOW_RATE * dtSec));
-    this.group.lookAt(head);
-    this.group.visible = true;
+    this.meter = Math.max(meterLevel(rms) * METER_STEPS, this.meter - METER_FALL * dtSec);
+    this.draw(this.heard || label, state, Math.round(this.meter));
+    this.panel.follow(head, forward, dtSec, state === 'idle' ? this.lingerSec * 1000 : HUD_FADE_MS);
   }
 
   dispose(): void {
-    this.mesh?.geometry.dispose();
-    this.mesh?.material.map?.dispose();
-    this.mesh?.material.dispose();
-    this.mesh = null;
-    this.group.removeFromParent();
+    this.panel.dispose();
+    this.shownText = null;
   }
 
-  private build(): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
-    this.canvas.width = CANVAS_W;
-    this.canvas.height = CANVAS_H;
-    const map = new THREE.CanvasTexture(this.canvas);
-    map.colorSpace = THREE.SRGBColorSpace;
-    const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry((HEIGHT_M * CANVAS_W) / CANVAS_H, HEIGHT_M),
-      new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false }),
-    );
-    mesh.renderOrder = 21;
-    this.group.add(mesh);
-    return mesh;
-  }
-
-  private draw(text: string, live: boolean): void {
-    this.text = text;
-    const ctx = this.canvas.getContext('2d');
-    if (!ctx || !this.mesh) return;
-    ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-    ctx.fillStyle = 'rgba(11, 22, 38, 0.86)';
-    ctx.beginPath();
-    ctx.roundRect(0, 0, CANVAS_W, CANVAS_H, CANVAS_H / 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(CANVAS_H / 2, CANVAS_H / 2, 13, 0, Math.PI * 2);
-    ctx.fillStyle = live ? '#f87171' : '#64748b';
-    ctx.fill();
-    ctx.font = '500 32px -apple-system, "Segoe UI", Roboto, sans-serif';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#eaf3fc';
-    ctx.fillText(text, CANVAS_H * 0.9, CANVAS_H / 2 + 1, CANVAS_W - CANVAS_H * 1.3);
-    this.mesh.material.map!.needsUpdate = true;
+  /** Only when what it shows has changed. */
+  private draw(text: string, state: TalkState, level: number): void {
+    if (text === this.shownText && state === this.shownState && level === this.shownLevel) return;
+    // The meter: red while the microphone is open, green once the words are sent, else grey.
+    const lead = meterLead(level / METER_STEPS, state === 'listening' ? PALETTE.bad : state === 'idle' ? PALETTE.good : PALETTE.track);
+    if (text !== this.shownText) this.lines = wrapTail(text, TYPE.small, WIDTH - lead.width - HUD_PAD * 2, 2, defaultMeasure());
+    this.shownText = text;
+    this.shownState = state;
+    this.shownLevel = level;
+    this.panel.paint(`${state} ${level} ${text}`, {
+      lines: this.lines,
+      font: TYPE.small,
+      // Grey until the words are final, once the player has let go.
+      color: state === 'waiting' ? PALETTE.muted : PALETTE.ink,
+      lead,
+      width: WIDTH,
+      height: this.lines.length > 1 ? TWO_ROWS : ROW,
+      frame: TWO_ROWS,
+    });
   }
 }

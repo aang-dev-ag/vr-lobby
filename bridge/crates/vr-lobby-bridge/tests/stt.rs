@@ -331,6 +331,12 @@ enum Deepgram {
     IgnoresFinalize,
     /// The first connection is cut after some audio.
     DropsOnce,
+    /// Answers `Finalize` long after the flush time, like a bridge whose program is starting.
+    Slow,
+    /// Says nothing after `Finalize` or `CloseStream`.
+    Mute,
+    /// Says what a bridge says when its own backend fails.
+    Fails,
 }
 
 async fn deepgram_server(kind: Deepgram) -> String {
@@ -384,9 +390,18 @@ async fn deepgram_connection(stream: tokio::net::TcpStream, kind: Deepgram, conn
                     let _ = socket.send(results("so far".into(), false, false)).await;
                 }
             }
+            Message::Text(_) if kind == Deepgram::Mute => {}
+            Message::Text(body) if body.contains("Finalize") && kind == Deepgram::Fails => {
+                let error = json!({ "type": "Error", "code": "stt_failed", "message": "no" });
+                let _ = socket.send(Message::text(error.to_string())).await;
+            }
             Message::Text(body)
                 if body.contains("Finalize") && kind != Deepgram::IgnoresFinalize =>
             {
+                if kind == Deepgram::Slow {
+                    // Many times the flush time of `quick`, after which it is asked to close.
+                    tokio::time::sleep(Duration::from_millis(2000)).await;
+                }
                 let text = format!("{} seconds", bytes / SECOND);
                 let _ = socket.send(results(text, true, true)).await;
             }
@@ -427,6 +442,43 @@ async fn a_server_that_ignores_finalize_is_closed_for_its_result() {
 #[tokio::test]
 async fn a_lost_connection_gets_the_whole_recording_again() {
     through_deepgram(Deepgram::DropsOnce).await;
+}
+
+#[tokio::test]
+async fn a_server_slow_to_answer_is_waited_for() {
+    through_deepgram(Deepgram::Slow).await;
+}
+
+/// The error a client gets after `Finalize`, past any partials.
+async fn refusal_of(kind: Deepgram) -> Value {
+    let url = deepgram_server(kind).await;
+    let dir = tempfile::tempdir().unwrap();
+    let section: SttSection =
+        toml::from_str(&format!("protocol = \"deepgram\"\nurl = \"{url}\"\n")).unwrap();
+    let timing = Timing {
+        attempt: Duration::from_millis(300),
+        retry: Duration::ZERO,
+        ..quick()
+    };
+    let router =
+        SttRouter::with_timing(&section, &Paths::new(dir.path()), &OsKeyStore, timing).unwrap();
+    let node = start_with(Some(router)).await;
+    let mut client = Listener::connect(&node, TOKEN).await;
+    client.audio(&tone(SECOND / 2)).await;
+    client.say("Finalize").await;
+    let event = client.next().await;
+    node.shutdown().await;
+    event
+}
+
+#[tokio::test]
+async fn a_server_that_never_answers_is_an_error_not_an_empty_text() {
+    assert_eq!(refusal_of(Deepgram::Mute).await["code"], "stt_timeout");
+}
+
+#[tokio::test]
+async fn a_servers_error_is_passed_on() {
+    assert_eq!(refusal_of(Deepgram::Fails).await["code"], "stt_failed");
 }
 
 // --- openai-realtime ---

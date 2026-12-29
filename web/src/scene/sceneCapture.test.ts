@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VirtualScreen } from '../screen/virtualScreen.ts';
 import { CAPTURE_VIEWS } from './captureTypes.ts';
-import { SceneCapture, flipRows, showsVideo, type CaptureRenderer, type CaptureRequest } from './sceneCapture.ts';
+import { SceneCapture, flipRows, type CaptureRenderer, type CaptureRequest } from './sceneCapture.ts';
 
 /** No WebGL here: this renderer notes what it is asked to draw, and with which settings. */
 function fakeRenderer() {
-  const calls: Array<{ video: boolean; xr: boolean; target: unknown; screens: THREE.Material[]; hidden: boolean }> = [];
+  const calls: Array<{ xr: boolean; target: unknown; screens: THREE.Material[]; hidden: boolean }> = [];
   let target: unknown = 'headset';
   const mark = new THREE.Group();
   const renderer = {
@@ -20,7 +20,7 @@ function fakeRenderer() {
       scene.traverseVisible((o) => {
         if (o.name.startsWith('virtual-screen-')) screens.push((o as THREE.Mesh).material as THREE.Material);
       });
-      calls.push({ video: showsVideo(scene), xr: renderer.xr.enabled, target, screens, hidden: !mark.visible });
+      calls.push({ xr: renderer.xr.enabled, target, screens, hidden: !mark.visible });
     },
     readRenderTargetPixelsAsync: async (_t: unknown, _x: number, _y: number, _w: number, _h: number, out: Uint8Array) => out,
   };
@@ -49,8 +49,8 @@ function room(path: 'texture' | 'layer') {
     width: 256,
     head: { position: new THREE.Vector3(0, 1.5, 2), quaternion: new THREE.Quaternion() },
     hide: [],
-    blankScreens: () => {
-      const undo = screens.map((s) => s.blankForCapture());
+    showScreens: () => {
+      const undo = screens.map((s) => s.drawInScene());
       return () => undo.forEach((fn) => fn());
     },
   };
@@ -78,22 +78,17 @@ beforeEach(() => {
 afterEach(() => void vi.unstubAllGlobals());
 
 describe('SceneCapture', () => {
-  it.each(['texture', 'layer'] as const)('never draws a shared screen, shown as a %s', async (path) => {
+  it.each(['texture', 'layer'] as const)('draws the shared screens, shown as a %s', async (path) => {
     for (const view of CAPTURE_VIEWS) {
       const { scene, request, materials, hints } = room(path);
       const before = materials();
-      if (path === 'texture') expect(showsVideo(scene)).toBe(true); // or the test would prove nothing
       const { renderer, calls, current } = fakeRenderer();
       const shot = await new SceneCapture().capture(renderer, scene, { ...request, view });
       expect(shot).toMatchObject({ width: 256, height: 192 });
       expect(calls).toHaveLength(1);
-      expect(calls[0].video).toBe(false);
-      // Neither the video nor the hole that shows the layer behind it.
+      // The video itself, not the hole that shows the layer behind it.
       expect(calls[0].screens).toHaveLength(2);
-      for (const m of calls[0].screens) {
-        expect(before).not.toContain(m);
-        expect(m.opacity).toBe(1);
-      }
+      for (const m of calls[0].screens) expect((m as THREE.ShaderMaterial).uniforms.uMap.value).toBeInstanceOf(THREE.VideoTexture);
       // Everything is back before anything else is drawn.
       expect(materials()).toEqual(before);
       expect(hints()).toEqual([true, true]);
@@ -102,21 +97,6 @@ describe('SceneCapture', () => {
       expect(calls[0].target).not.toBe('headset');
       expect(current()).toBe('headset');
     }
-  });
-
-  it.each(['a map', 'a uniform'])('takes no picture when a video is left somewhere as %s', async (how) => {
-    const { scene, request, materials } = room('texture');
-    const before = materials();
-    const video = new THREE.VideoTexture({} as HTMLVideoElement);
-    const material =
-      how === 'a map' ? new THREE.MeshBasicMaterial({ map: video }) : new THREE.ShaderMaterial({ uniforms: { u: { value: video } } });
-    scene.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material));
-    const { renderer, calls, current } = fakeRenderer();
-    await expect(new SceneCapture().capture(renderer, scene, request)).rejects.toThrow(/could not be blanked/);
-    expect(calls).toHaveLength(0);
-    expect(materials()).toEqual(before);
-    expect(renderer.xr.enabled).toBe(true);
-    expect(current()).toBe('headset');
   });
 
   it('shows the room without what is lit up for the player alone, and puts that back', async () => {

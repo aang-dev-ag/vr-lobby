@@ -5,24 +5,56 @@ the code unless it says otherwise.
 
 - **One thing, three names.** Players and agents read "puppet" (and "body" for one that is an agent's). The code and
   the wire say *actor* (`world_actor`, `Actors`, `actorView.ts`), from before puppets were split from conversations.
-  And `body` in an entity is its physics body (`WorldBody`); `'body'` as a `WindowPart` in `chatWindow.ts` is the
-  window's text area, where the button is `'embody'`.
+  And `body` in an entity is its physics body (`WorldBody`); `'body'` as a `WindowPart` in `ui/window.ts` is the
+  window's content area.
 - **A puppet is not an entity** and never goes through `worldStore.ts`, which returns early on its two messages.
   `main.ts` hands them to `Actors.handleMessage` before anything else sees them.
-- **A puppet knows nothing of conversations.** Which one is a conversation's body is the map `bodies` in `main.ts`
-  (window key to puppet id); `Actors` only carries the mark `agent`. Whose body a tool call means is decided in two
-  places that must agree: the bridge adds `convo` (the hosted agent's slot) to `puppet_list`, `puppet_move`,
-  `puppet_look` and `screenshot` (`who` in `bridge.js`), and `bodyOf` in `main.ts` looks it up, falling back to the
-  lone window's body.
+- **A puppet knows nothing of agents.** Which one is whose body is kept by `AgentBodies` (`world/agentBodies.ts`):
+  an agent's id (`a1`) or the key of an open conversation of the hosted agent (`c1`) to the puppet's id; `Actors` only
+  carries the mark `agent`. Since 2026-12-28 the page makes a body for every agent that can be talked to, once a
+  frame from the bridge's lists (`syncBodies` in `main.ts`); nobody asks for one. Whose body a tool call means is
+  decided in two places that must agree: the bridge adds `by` (the caller's id) and `convo` (the hosted agent's
+  slot) to the puppet ops, `screenshot` and `speak` (`own_args` in `mcp/puppets.rs`, `of_caller` in `voice/mod.rs`),
+  and `bodyOfCaller` looks it up. A bridge from before `by` sends none: keep that fallback until no such bridge runs.
+- **Whom the talk button is for** is settled once, at the press, in `agentTalk`'s `context` (`main.ts`), by
+  `talkAim.ts`: pointer on a body, else the faced body (VR only), else the last one. `unavailable` refuses a press
+  that faces the friend's agent, before anything is recorded. What the strip says comes from `talkHeard`, set there
+  too; do not read `aiTarget` for it afterwards, as that may have changed by the time the text is sent.
+- **The wrist list is kept on purpose** (`vr-lobby.talkPick`, `nextTalkPick`), as the way back until the player has
+  tried facing in a headset. `docs/EMBODIED-AGENTS.md` §3a says what to take out then. Do not remove it unasked.
+- **Puppets through a live update (2026-12-28).** Bodies are handed over with ids and places (`aiAgent.bodies` in
+  the handoff, `AgentBodies.snapshot`/`restore`) and the friend is *not* told they are gone, since the new build
+  spawns them under the same ids. Puppets that are nobody's body are lost, and for those the friend *is* told (the
+  cleanup beside `actors.dispose()`); before, the friend kept them as ghosts. The friend's puppets are handed over
+  too (`aiAgent.theirs`), because nothing re-sends them: a new `Actors` starts empty and the friend tells of a
+  puppet only when it changes. For the page that did forget (it updated from a build without this), every page
+  re-sends each puppet every 5 s (`ACTOR_RETELL_MS`). All three were found by running `check-agent-puppets.mjs`,
+  not by reading. `restore` runs at the first frame, not at construction: `Actors`' `onChange` reaches code that
+  is not initialised yet while `main.ts` is still mounting.
+- **A voice must never play without a place** (the player, 2026-12-28: it is then heard inside the head). `headOf`
+  in `main.ts` therefore never answers null: no body means where the body would stand. `AgentVoice` still has its
+  branch for null; do not make it reachable again.
+- **`main.ts` is at oxlint's `max-lines`.** New logic for bodies or talk goes into `agentBodies.ts` or `talkAim.ts`,
+  which are pure and tested; `main.ts` gets the one line that calls it.
+- **A body looks at its player while they hold the talk control, by itself** (2026-12-28, the owner asked for it and
+  for nothing more: not at other times, an always-look script was tried and not wanted). An agent or a script has
+  nothing to do for it and should not script it. It is a layer in `Actors` (`setGaze`, `gaze.under`), not a
+  `lookAt`: `lookAt`, `moveTo`, `setPose` and throws during it go on underneath, and the head turns to that when the
+  control is let go. So while it is held, `actor.rot` (what `puppet_list`, `world_get`, a script's `world.puppet` and
+  the picture from its eyes use) is the look at the player, not what the agent asked for. Anything new that writes a
+  puppet's `rot` has to write `gaze.under` when there is a gaze. `main.ts` says every frame who is spoken to
+  (`eyeContact.update` in the frame loop, before `actors.update`: the body settled at the press, `talkHeardBody`); nothing is remembered, so it ends with the talk, the body or the agent.
+  The friend's page is told nothing new: it sees the turn in `world_actor`, whatever its build. Scripts still have
+  no event for the talk control. Seen in two headless pages with the IWER emulator, not in a headset.
 - **Three ways in, one place.** Agents' ops (`puppetOps`), scripts' calls (`puppetAct`) and the player's button
-  (`toggleBody`) are all in `main.ts` and all end in `Actors`. A new ability has to be added to the first two, to
-  `PUPPET_OPS` in `scriptSet.ts`, to `world.puppet` in `workerShim.js`, to `tools.js`, and to the words in
-  `rulesTools.js` and the guide.
+  (`callBody`, which only moves a body) are all in `main.ts` and all end in `Actors`. A new ability has to be added to the first two, to
+  `PUPPET_OPS` in `scriptSet.ts`, to `world.puppet` in `workerShim.js`, to `bridge/crates/vr-lobby-bridge/assets/tools.json`,
+  and to the handlers in `bridge/crates/vr-lobby-bridge/src/mcp/puppets.rs` / `src/mcp/room.rs` and the guide.
 - **Limits and names exist twice**: `WORLD_MAX_ACTORS`, the name length and the states in `web/src/world/types.ts` and
-  `protocol/schema.json` (compared by `messages.test.ts`); speed, the 32 and the view `puppet` in `actors.ts` /
-  `captureTypes.ts` and `tools/lobby-bridge/src/tools.js` (compared by nothing).
+  `protocol/schema.json` (compared by `messages.test.ts`); speed and the 32 in `actors.ts` vs. `bridge/crates/vr-lobby-bridge/assets/tools.json`
+  (while `bridgeV2Parity.test.ts` checks `captureTypes.ts` views against `tools.json`).
 - **`puppet_move`, `puppet_grab` and `puppet_release` may take 12 s**; the bridge gives those ops 15 s where the
-  default is 5. A longer wait in `actors.ts` needs a longer one in `tools.js`.
+  default is 5. A longer wait in `actors.ts` needs a longer one in `bridge/crates/vr-lobby-bridge/src/mcp/puppets.rs`.
 - **Hands hold things as a player does**: `Actors` is given `world` (in `main.ts`), which ends in `WorldRuntime.grab`,
   `moveHeld` and `release`. So `actors.update` runs **before** `world.runtime.step` in the frame, beside
   `world.interact.update`. The runtime knows one holder a side: who of player and puppets has a thing is kept apart by
@@ -46,14 +78,17 @@ the code unless it says otherwise.
   be fine on a real machine. Step the clock (`page.clock`) for anything that has to be exact.
 - **They are called behaviors, not skills**: the player asked on 2026-12-28, so that a puppet's scripts kept by name
   are not mixed up with an agent's own skills. Keep the word out of tool names, files and docs for this.
-- **A built-in behavior is tested from `web/`** (`examples.test.ts` runs `tools/lobby-bridge/behaviors/*.js` in the script
-  sandbox with a made-up puppet), and its two header lines (`// about:`, `// vars:`) are read by `behaviors.js` and by
-  that test. Run `pnpm test` in `web/` after touching one.
-- **`node --test` runs every `.js` under `test/`, fixtures too.** A fixture that waits on standard input hangs the
-  whole run (cost six minutes on 2026-12-28): `fake-tts.js` exits when started without arguments.
+- **A built-in behavior is tested from `web/`** (`examples.test.ts` runs `bridge/crates/vr-lobby-bridge/assets/behaviors/*.js`
+  in the script sandbox with a made-up puppet), and its two header lines (`// about:`, `// vars:`) are read by
+  `bridge/crates/vr-lobby-bridge/src/behaviors.rs` and by that test. Run `pnpm test` in `web/` after touching one.
 - **Voices are muted by default, with one switch for all** (`vr-lobby.agentVoices` in local storage, `setVoices` in
   `main.ts`): the player asked for that on 2026-12-28 when asking for a voice both players hear. It mutes the
   player's own agents too; whether that is wanted was my reading, not said.
+- **`VoiceShare` is not in the handoff of a live update**, and no hello comes twice. So `world_voice_hears` is
+  repeated every 5 s and `adoptHandoff` calls `voiceShare.peerJoined()`; before 2026-12-28 a page that had updated
+  itself never sent its puppets' voices to the friend again until the two reconnected (seen with two headless
+  Chromium pages and `applyUpdate()`, not in a headset; nobody listened). Anything else a page learns from one
+  message of the friend's needs the same thought.
 - **A muted page is sent no voice**: `world_voice_hears` gates `world_voice`. Keep that when touching
   `voiceShare.ts`; it is why a friend's agent cannot push sound at a player who did not ask for it.
 - **A puppet's voice of its own lives in the bridge only** (`bridge/crates/vr-lobby-bridge/src/voice/`, tool
@@ -85,7 +120,21 @@ the code unless it says otherwise.
   carried, `puppet_release` with `at`, `puppet_throw` at a point 3.2 m off (first on the floor about 0.1 m short), and
   a script with which two puppets threw a box to each other six times in 14 s. **Not checked:** how the friend's
   puppets look (colour, hands), a headset, the `body`
-  button of a window in VR, pointing at a body while talking, two players (the friend's view rests on unit tests of
-  `Actors` alone), a hosted agent with several conversations, a live update (puppets are not in the handoff and are lost).
+  button of a window in VR, pointing at a body while talking, a hosted agent with several conversations. Two players
+  and a live update were run on 2026-12-28 by `web/scripts/check-agent-puppets.mjs` (two headless pages, IWER, stand-in
+  bridges): a body per agent on both pages, facing, the friend's agent, the list, leaving and returning, and the same
+  against the build before. Facing has **not** been tried in a headset: the cone (25°), the range (4 m) and the places
+  beside the player are reasoned from the room's size, not felt.
 - In a picture that is not from a puppet's eyes, names and speech plates are turned to the camera by calling
   `actorView.update` from `faceLabels`; a new kind of plate has to be turned there too.
+- **A body's place outlives the page and the bridge** (`world/bodyPlaces.ts`, localStorage, per seat). It goes by
+  `Talkable.home` (`convo:<session id>`, or `agent:<name>`), never by `key`: a restarted bridge numbers `c1`… anew.
+  The bridge reopens what was open (`.open.<provider>.json` in the workspace), all but the front one parked. Puppets
+  that are nobody's body are still only in page memory. Seen in headless Chromium with the real bridge and
+  `acp_mock_agent`, 2026-12-29; not on the headset.
+- **A body owns its conversation window (2026-12-29)**: `world/agentWindows.ts` ties icon, touch (`bodyTouch.ts`), the
+  window (`chatWindow.ts`, `chatWindowImpl.ts`; keyed like `AgentBodies`: `c1`, `a1`, `acp`), traces and the panel to a body; `main.ts` only
+  wires it. The friend's page accepts only `c1`-style or empty window keys (`CHAT_WINDOW_KEY`), so `sharedKey` maps the
+  others to `''`. Icon, touch, open and close were seen in IWER (emulator), not on a headset. To place an emulated
+  controller at a room point, `touchIcon` in `scripts/check-agent-puppets.mjs` solves the tracking-to-room transform
+  from `windows.tips` in the diag.

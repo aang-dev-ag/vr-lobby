@@ -14,6 +14,15 @@ export type RequestSource = "typed" | "voice";
 export type Head = { pos: [number, number, number], rot: [number, number, number, number], };
 
 /**
+ * What the player saw, sent along with what they typed or said.
+ */
+export type Picture = { 
+/**
+ * `image/jpeg`.
+ */
+mime: string, data_b64: string, };
+
+/**
  * Something the player typed or said.
  */
 export type PageRequest = { text: string, peer_id: number, 
@@ -29,7 +38,11 @@ pointing_at?: string, head?: Head,
  * The id of the one agent this is for. Without it, whichever agent asks first; with a hosted
  * agent, always that one.
  */
-to?: string, source?: RequestSource, };
+to?: string, source?: RequestSource, 
+/**
+ * Sent only to a bridge that has [`capability::REQUEST_PICTURE`].
+ */
+picture?: Picture, };
 
 /**
  * A rule set asking an agent to take a turn (`world.wake`): the text is not the player's.
@@ -52,14 +65,128 @@ convo?: string,
  */
 to?: string, };
 
+export type AgentOffer = { id: string, name: string, 
+/**
+ * Model ids a persona may name; empty: only the agent's usual one.
+ */
+models: Array<string>, };
+
+export type VoiceOffer = { id: string, name: string, 
+/**
+ * Voice names; empty: only the usual one.
+ */
+voices: Array<string>, };
+
+export type ToolOffer = { name: string, description: string, input_schema: unknown, };
+
+export type McpOffer = { id: string, name: string, tools: Array<ToolOffer>, 
+/**
+ * Why its tools could not be listed.
+ */
+error?: string, };
+
+/**
+ * A group of the room's own tools a persona may have.
+ */
+export type ToolGroup = { id: string, label: string, };
+
+export type Offers = { agents: Array<AgentOffer>, voices: Array<VoiceOffer>, mcp: Array<McpOffer>, room_tools: Array<ToolGroup>, };
+
+export type AgentPick = { 
+/**
+ * The person key id of whoever offers it.
+ */
+owner: string, offer: string, model?: string, };
+
+export type VoicePick = { owner: string, offer: string, voice?: string, };
+
+export type McpPick = { owner: string, offer: string, tools: Array<string>, };
+
+export type Persona = { id: string, 
+/**
+ * Raised by every edit; the higher one wins between the players' copies.
+ */
+rev: number, name: string, instructions: string, agent: AgentPick, voice?: VoicePick, 
+/**
+ * Ids of [`ToolGroup`]s.
+ */
+room_tools: Array<string>, mcp: Array<McpPick>, 
+/**
+ * The bridge answers its agent's permission questions itself (`allow_once`), for whoever may
+ * talk to it. Part of what its owner approves.
+ */
+auto_approve?: boolean, };
+
+/**
+ * The other player, as the page has made them prove it.
+ */
+export type Person = { key: string, name: string, };
+
+/**
+ * One yes of this bridge's owner.
+ */
+export type Grant = { persona_id: string, persona_name: string, 
+/**
+ * The revision it was given for.
+ */
+rev: number, digest: string, 
+/**
+ * A person key id, or `self`.
+ */
+peer: string, peer_name: string, 
+/**
+ * Forgotten when the session ends.
+ */
+session: boolean, };
+
+export type PromptKind = "persona" | "call";
+
+/**
+ * What the owner is asked, in words made by their own bridge.
+ */
+export type Prompt = { id: number, kind: PromptKind, title: string, lines: Array<string>, 
+/**
+ * The persona's instructions in full, or the call's arguments.
+ */
+detail: string, warnings: Array<string>, };
+
+export type RunningPersona = { id: string, name: string, rev: number, 
+/**
+ * The `key` of the hosted agent's conversation it is, once that is open.
+ */
+convo?: string, };
+
+/**
+ * Something of the other owner's that a persona uses.
+ */
+export type LendCall = { "kind": "speak", offer: string, voice?: string, text: string, } | { "kind": "tool", offer: string, tool: string, args: unknown, };
+
+export type Lent = { req: string, ok: boolean, audio_b64?: string, mime?: string, text?: string, error?: string, };
+
 export type ConfigKind = "model" | "effort";
 
 export type ChangeAction = "keep" | "undo";
 
 /**
+ * Something to read.
+ */
+export type BridgeFact = { label: string, value: string, };
+
+export type SettingOption = { value: string, name: string, };
+
+/**
+ * Something the player may change, to one of its `options`.
+ */
+export type BridgeSetting = { key: string, label: string, 
+/**
+ * The `value` of the option in effect.
+ */
+value: string, options: Array<SettingOption>, };
+
+/**
  * Client → bridge.
  */
-export type PageMessage = { "type": "sys.hello", protocol_version: number, client_kind: ClientKind, capabilities: Array<string>, client_version?: string, } | { "type": "sys.result", id: number, ok: boolean, result?: unknown, error?: OpError, } | { "type": "world.notice", change: unknown, } | { "type": "acp.request", request: PageRequest, } | { "type": "acp.wake", wake: PageWake, } | { "type": "acp.cancel" } | { "type": "acp.restart" } | { "type": "acp.permission_answer", id: string, option_id?: string, } | { "type": "acp.auto_approve", on: boolean, id?: string, permission_id?: string, } | { "type": "acp.session_browse" } | { "type": "acp.session_open", session?: string, key?: string, } | { "type": "acp.session_archive", session: string, archived: boolean, } | { "type": "acp.session_desktop", key?: string, } | { "type": "acp.provider_select", id: string, } | { "type": "acp.config", kind: ConfigKind, value: string, } | { "type": "ui.input", revision: number, widget: string, node: string, value?: number | boolean, } | { "type": "ui.change_action", action: ChangeAction, } | { "type": "video.start", source_id: string, } | { "type": "video.stop", source_id: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.pointer", source_id: string, action: PointerAction, u: number, v: number, button?: PointerButton, dy?: number, };
+export type PageMessage = { "type": "persona.people", self: string, peer?: Person, } | { "type": "persona.ask", persona: Persona, for_friend: boolean, } | { "type": "persona.answer", id: number, allow: boolean, session: boolean, } | { "type": "persona.revoke", persona_id: string, digest: string, peer: string, } | { "type": "persona.start", persona: Persona, } | { "type": "persona.stop", persona_id: string, } | { "type": "persona.say", persona_id: string, text: string, } | { "type": "persona.lend", req: string, persona: Persona, call: LendCall, } | { "type": "persona.borrowed", lent: Lent, } | { "type": "sys.hello", protocol_version: number, client_kind: ClientKind, capabilities: Array<string>, client_version?: string, } | { "type": "sys.result", id: number, ok: boolean, result?: unknown, error?: OpError, } | { "type": "world.notice", change: unknown, } | { "type": "sys.settings_get" } | { "type": "sys.settings_set", key: string, value: string, } | { "type": "sys.reload" } | { "type": "acp.request", request: PageRequest, } | { "type": "acp.wake", wake: PageWake, } | { "type": "acp.cancel" } | { "type": "acp.restart" } | { "type": "acp.permission_answer", id: string, option_id?: string, } | { "type": "acp.auto_approve", on: boolean, id?: string, permission_id?: string, } | { "type": "acp.session_browse" } | { "type": "acp.session_open", session?: string, key?: string, } | { "type": "acp.session_archive", session: string, archived: boolean, } | { "type": "acp.session_desktop", key?: string, } | { "type": "acp.provider_select", id: string, } | { "type": "acp.config", kind: ConfigKind, value: string, } | { "type": "ui.input", revision: number, widget: string, node: string, value?: number | boolean, } | { "type": "ui.change_action", action: ChangeAction, } | { "type": "video.start", source_id: string, } | { "type": "video.stop", source_id: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.pointer", source_id: string, action: PointerAction, u: number, v: number, button?: PointerButton, dy?: number, } | { "type": "video.keyboard", source_id: string, action: KeyboardAction, text?: string, count?: number, };
 
 export type AgentRef = { id: string, name: string, };
 
@@ -99,6 +226,10 @@ host?: string, taken_by?: AgentRef,
  * Said before this conversation was opened, told again from the agent's record.
  */
 past?: boolean, 
+/**
+ * From the player, with a picture of what they saw.
+ */
+picture?: boolean, 
 /**
  * The `key` of the hosted agent's open conversation this belongs to.
  */
@@ -169,6 +300,15 @@ auto_approve?: boolean,
  */
 confirm?: Confirm, };
 
+export type TraceKind = "thought" | "tool" | "note" | "error";
+
+export type TraceEntry = { 
+/**
+ * Among those of its conversation: a later entry with the same one takes its place, or
+ * with `append` goes on from it.
+ */
+seq: number, at_ms: number, kind: TraceKind, text: string, append?: boolean, };
+
 export type ChangeKind = "added" | "updated" | "removed";
 
 export type ChangeWhat = "widget" | "layout" | "other";
@@ -199,7 +339,11 @@ export type OpenConvo = {
 /**
  * Names the conversation while it is open, in `convo` of chat lines.
  */
-key: string, id: string | null, title: string, state: ConvoState, can_desktop?: boolean, };
+key: string, id: string | null, title: string, state: ConvoState, can_desktop?: boolean, 
+/**
+ * It is a persona's: not one of the agent's own conversations, which `sessions` lists.
+ */
+persona?: boolean, };
 
 export type ProviderTransport = "stdio" | "endpoint" | "remote";
 
@@ -212,22 +356,35 @@ export type StreamState = "idle" | "starting" | "live" | "error";
  */
 export type PointerAction = "move" | "down" | "up" | "scroll";
 
+/**
+ * What `video.keyboard` does.
+ */
+export type KeyboardAction = "text" | "erase" | "clear";
+
 export type PointerButton = "left" | "right" | "middle";
 
 export type VideoSource = { id: string, label: string, width: number, height: number, fps: number, state: StreamState, 
 /**
  * Whether `video.pointer` moves the mouse of the computer that is shown.
  */
-pointer: boolean, };
+pointer: boolean, 
+/**
+ * Whether `video.keyboard` types on it. A bridge from before it does not say.
+ */
+keyboard: boolean, };
 
 /**
  * Bridge → client.
  */
-export type BridgeMessage = { "type": "sys.welcome", protocol_version: number, server_version: string, capabilities: Array<string>, } | { "type": "sys.error", code: string, message: string, } | { "type": "sys.op", id: number, op: string, args: Record<string, unknown>, } | { "type": "acp.agents", count: number, agents: Array<AgentInfo>, } | { "type": "acp.chat_history", messages: Array<ChatMessage>, } | { "type": "acp.convo_message", message: ChatMessage, } | { "type": "acp.convo_reply", convo: string, agent: AgentRef, text: string, } | { "type": "acp.providers", active: string | null, providers: Array<ProviderInfo>, } | { "type": "acp.agent", agent: HostedAgent, } | { "type": "acp.reply", turn: number, text: string, done: boolean, 
+export type BridgeMessage = { "type": "persona.offers", offers: Offers, } | { "type": "persona.state", running: Array<RunningPersona>, approvals: Array<Grant>, } | { "type": "persona.prompt", prompt: Prompt | null, } | { "type": "persona.borrow", req: string, persona: Persona, call: LendCall, } | { "type": "persona.lent", lent: Lent, } | { "type": "persona.notice", text: string, } | { "type": "sys.welcome", protocol_version: number, server_version: string, capabilities: Array<string>, } | { "type": "sys.error", code: string, message: string, } | { "type": "sys.settings", facts: Array<BridgeFact>, settings: Array<BridgeSetting>, 
+/**
+ * Why `config.toml`, or the last change to it, was not taken.
+ */
+problem?: string, } | { "type": "sys.op", id: number, op: string, args: Record<string, unknown>, } | { "type": "acp.agents", count: number, agents: Array<AgentInfo>, } | { "type": "acp.chat_history", messages: Array<ChatMessage>, } | { "type": "acp.convo_message", message: ChatMessage, } | { "type": "acp.convo_reply", convo: string, agent: AgentRef, text: string, } | { "type": "acp.providers", active: string | null, providers: Array<ProviderInfo>, } | { "type": "acp.agent", agent: HostedAgent, } | { "type": "acp.reply", turn: number, text: string, done: boolean, 
 /**
  * Thinking aloud: show dimly, do not keep.
  */
-thought?: boolean, stop?: string, } | { "type": "acp.sessions", sessions: Array<SessionRow>, current: string | null, can: boolean, open: Array<OpenConvo>, front: string, archived?: Array<SessionRow>, } | { "type": "ui.change", change: Change | null, } | { "type": "ui.panel", revision: number, panel?: unknown, state: Record<string, number | string | boolean>, errors?: Array<string>, } | { "type": "video.sources", sources: Array<VideoSource>, } | { "type": "video.offer", source_id: string, sdp: string, } | { "type": "video.state", source_id: string, state: StreamState, detail?: string, };
+thought?: boolean, stop?: string, } | { "type": "acp.trace", convo: string, entries: Array<TraceEntry>, reset?: boolean, } | { "type": "acp.sessions", sessions: Array<SessionRow>, current: string | null, can: boolean, open: Array<OpenConvo>, front: string, archived?: Array<SessionRow>, } | { "type": "ui.change", change: Change | null, } | { "type": "ui.panel", revision: number, panel?: unknown, state: Record<string, number | string | boolean>, errors?: Array<string>, } | { "type": "video.sources", sources: Array<VideoSource>, } | { "type": "video.offer", source_id: string, sdp: string, } | { "type": "video.state", source_id: string, state: StreamState, detail?: string, };
 
 /**
  * Client → server.

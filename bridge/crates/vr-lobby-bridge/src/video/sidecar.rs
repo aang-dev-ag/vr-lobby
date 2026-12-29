@@ -13,8 +13,8 @@ use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use vr_lobby_proto::ipc::{
-    DaemonToSidecar, PointerInput, SidecarToDaemon, decode_sidecar_to_daemon,
-    encode_daemon_to_sidecar, read_ipc_frame_async,
+    DaemonToSidecar, SidecarToDaemon, decode_sidecar_to_daemon, encode_daemon_to_sidecar,
+    read_ipc_frame_async,
 };
 
 use crate::config::VideoSourceSection;
@@ -157,6 +157,8 @@ pub enum Said {
         fps: u32,
         /// Whether the host takes our mouse.
         pointer: bool,
+        /// And our keyboard.
+        keyboard: bool,
     },
     Video {
         pts_us: u64,
@@ -348,7 +350,7 @@ pub async fn run(
     identities: &Path,
     source: &VideoSourceSection,
     mut keyframes: mpsc::Receiver<()>,
-    mut pointer: mpsc::UnboundedReceiver<PointerInput>,
+    mut input: mpsc::UnboundedReceiver<DaemonToSidecar>,
     stop: CancellationToken,
     mut said: impl FnMut(Said),
 ) -> Result<()> {
@@ -387,9 +389,9 @@ pub async fn run(
     let result = loop {
         tokio::select! {
             frame = frames.recv() => match frame {
-                Some(SidecarToDaemon::StreamStarted { width, height, fps, pointer, .. }) => {
+                Some(SidecarToDaemon::StreamStarted { width, height, fps, pointer, keyboard, .. }) => {
                     started = true;
-                    said(Said::Started { width, height, fps, pointer });
+                    said(Said::Started { width, height, fps, pointer, keyboard });
                 }
                 Some(SidecarToDaemon::VideoAccessUnit { pts_us, keyframe, data }) => {
                     said(Said::Video { pts_us, keyframe, data });
@@ -411,9 +413,9 @@ pub async fn run(
                     tracing::debug!(%error, "no keyframe can be asked for");
                 }
             }
-            Some(input) = pointer.recv() => {
-                if started && let Err(error) = tell(&mut to, DaemonToSidecar::Pointer(input)).await {
-                    tracing::debug!(%error, "the pointer cannot be sent");
+            Some(message) = input.recv() => {
+                if started && let Err(error) = tell(&mut to, message).await {
+                    tracing::debug!(%error, "the input cannot be sent");
                 }
             }
             () = stop.cancelled() => {

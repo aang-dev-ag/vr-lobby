@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD_MAX_MESSAGE_BYTES, WORLD_VOICE_MAX_BYTES, WORLD_VOICE_PART_BYTES, type WorldVoiceMessage } from './types.ts';
-import { VOICE_PART_TIMEOUT_MS, VoiceShare } from './voiceShare.ts';
+import { VOICE_HEARS_REPEAT_MS, VOICE_PART_TIMEOUT_MS, VoiceShare } from './voiceShare.ts';
 
 /** Two pages, each with a player who may or may not listen. What one sends, the other gets, as JSON. */
 function pair(hears: [boolean, boolean] = [true, true]) {
@@ -106,6 +106,44 @@ describe("a puppet's voice, for both players", () => {
     }
     expect(b.handleMessage({ type: 'world_talk', on: true })).toBe(false);
     expect(heard[1]).toHaveLength(1);
+  });
+
+  it('says again whether its player listens, every few seconds, so that a page that forgot learns it', () => {
+    let now = 0;
+    const sent: WorldVoiceMessage[] = [];
+    const heard: string[] = [];
+    // The friend's page, which has been there all along and said so long ago.
+    const friend: VoiceShare = new VoiceShare({ send: (m) => void fresh.handleMessage(JSON.parse(JSON.stringify(m))), hears: () => true, play: (actor) => heard.push(actor), now: () => now });
+    // This page was just replaced by a new build on the same connection: nobody says hello again.
+    const fresh: VoiceShare = new VoiceShare({ send: (m) => (sent.push(m), void friend.handleMessage(JSON.parse(JSON.stringify(m)))), hears: () => true, play: () => undefined, now: () => now });
+    friend.peerJoined();
+    // That went to the build before; this one has not heard it.
+    fresh.peerClosed();
+    fresh.peerJoined();
+    expect(fresh.friendListens).toBe(false);
+    expect(fresh.share('p1', sound(100))).toBe(false);
+    now += VOICE_HEARS_REPEAT_MS - 1;
+    friend.update();
+    expect(fresh.friendListens).toBe(false);
+    now += 1;
+    friend.update();
+    expect(fresh.friendListens).toBe(true);
+    expect(fresh.share('p1', sound(100))).toBe(true);
+    fresh.update();
+    expect(heard).toEqual(['p1']);
+    // Not more often than that, and not at all without a friend.
+    const told = (): number => sent.filter((m) => m.type === 'world_voice_hears').length;
+    const before = told();
+    for (let i = 0; i < 10; i++) fresh.update();
+    expect(told()).toBe(before);
+    now += VOICE_HEARS_REPEAT_MS;
+    fresh.update();
+    fresh.update();
+    expect(told()).toBe(before + 1);
+    fresh.peerClosed();
+    now += 3 * VOICE_HEARS_REPEAT_MS;
+    fresh.update();
+    expect(told()).toBe(before + 1);
   });
 
   it('forgets everything when the friend leaves, and sends only a few that wait', () => {

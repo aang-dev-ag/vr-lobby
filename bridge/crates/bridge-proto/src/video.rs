@@ -23,6 +23,9 @@ pub struct VideoSource {
     pub state: StreamState,
     /// Whether `video.pointer` moves the mouse of the computer that is shown.
     pub pointer: bool,
+    /// Whether `video.keyboard` types on it. A bridge from before it does not say.
+    #[serde(default)]
+    pub keyboard: bool,
 }
 
 /// What `video.pointer` does.
@@ -41,4 +44,16 @@ pub enum PointerButton {
     Left,
     Right,
     Middle,
+}
+
+/// What `video.keyboard` does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyboardAction {
+    /// Types `text`.
+    Text,
+    /// Presses Backspace `count` times.
+    Erase,
+    /// Selects all of the focused field and deletes it.
+    Clear,
 }

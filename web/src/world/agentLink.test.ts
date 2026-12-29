@@ -555,7 +555,7 @@ describe('pairing', () => {
     'ws://127.0.0.1.evil.example/v2/page?token=x',
     'ws://127.0.0.1@evil.example/v2/page?token=x',
     'https://127.0.0.1/v2/page?token=x',
-    // The older bridge's.
+    // Wrong socket path (not /v2/page).
     'ws://127.0.0.1:47810/page?token=x',
     `${URL_}?token=`,
     'nonsense',
@@ -587,7 +587,7 @@ describe('pairing', () => {
     expect(loadAgentPairing(storage)).toBeNull();
     saveAgentPairing(storage, { url: URL_, token });
     expect(loadAgentPairing(storage)).toEqual({ url: URL_, token });
-    // One kept from the older bridge counts as none.
+    // A stored pairing with a non-/v2/page path counts as none.
     saveAgentPairing(storage, { url: 'ws://127.0.0.1:47810/page', token });
     expect(loadAgentPairing(storage)).toBeNull();
     data.set([...data.keys()][0]!, '{"url":1}');

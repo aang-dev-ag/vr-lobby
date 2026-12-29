@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { Tag } from '../ui/tag.ts';
+import { PALETTE } from '../ui/theme.ts';
 
 interface WebXRQuadLayerLike extends XRLayer {
   width: number;
@@ -25,12 +27,85 @@ interface WebXRWebGLBindingExt {
   getSubImage?: (layer: WebXRQuadLayerLike, frame: XRFrame) => { colorTexture: WebGLTexture };
 }
 
+/** What of a screen a ray is on: the picture, or its owner's corner. */
+export type ScreenPart = 'body' | 'resize';
+
+/** What a screen of one's own has besides its picture. */
+export interface ScreenChrome {
+  /** The friend sees it, which it says. */
+  shared: boolean;
+}
+
+/** The height of a letter of that, on a screen of the usual width. */
+const MARK_LETTER_M = 0.045;
+const GRIP = 0.12;
+
 export interface VirtualScreenOptions {
   label: string;
   widthM: number;
   heightM: number;
   maxAnisotropy: number;
+  /** Mild CAS sharpening strength (0..1) for the eye-buffer fallback shader. */
+  sharpness?: number;
 }
+
+const CRISP_SCREEN_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const CRISP_SCREEN_FRAG = /* glsl */ `
+  precision highp float;
+  uniform sampler2D uMap;
+  uniform vec2 uTexSize;
+  uniform float uSharpness;
+  varying vec2 vUv;
+
+  void main() {
+    vec3 c = texture2D(uMap, vUv, -0.5).rgb;
+    if (uSharpness > 0.001) {
+      vec2 dx = dFdx(vUv);
+      vec2 dy = dFdy(vUv);
+      vec2 texel = 1.0 / max(uTexSize, vec2(1.0));
+      float lx = length(dx);
+      float ly = length(dy);
+      vec2 stepX = lx > 1e-6 ? dx * max(1.0, texel.x / lx) : vec2(texel.x, 0.0);
+      vec2 stepY = ly > 1e-6 ? dy * max(1.0, texel.y / ly) : vec2(0.0, texel.y);
+      vec3 n = texture2D(uMap, vUv + stepY, -0.5).rgb;
+      vec3 s = texture2D(uMap, vUv - stepY, -0.5).rgb;
+      vec3 e = texture2D(uMap, vUv + stepX, -0.5).rgb;
+      vec3 w = texture2D(uMap, vUv - stepX, -0.5).rgb;
+      vec3 mn = min(min(min(n, s), min(e, w)), c);
+      vec3 mx = max(max(max(n, s), max(e, w)), c);
+      vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+      float peak = -1.0 / mix(8.0, 5.0, uSharpness);
+      vec3 wgt = amp * peak;
+      c = clamp((c + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt), 0.0, 1.0);
+    }
+    // VideoTexture is uploaded as RGBA8 display sRGB, matching the WebGL/XR display output.
+    gl_FragColor = vec4(c, 1.0);
+  }
+`;
+
+/** Creates the eye-buffer video material: 5-tap zero-pow perceptual CAS sharpening. */
+export function createCrispScreenMaterial(sharpness = 0.45): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    name: 'virtual-screen-crisp',
+    toneMapped: false,
+    uniforms: {
+      uMap: { value: null as THREE.Texture | null },
+      uTexSize: { value: new THREE.Vector2(1920, 1080) },
+      uSharpness: { value: Math.min(1, Math.max(0, sharpness)) },
+    },
+    vertexShader: CRISP_SCREEN_VERT,
+    fragmentShader: CRISP_SCREEN_FRAG,
+  });
+}
+
+const DEFAULT_WIDTH_M = 1.92;
 
 /** W3C WebXR Layers spec defines XRQuadLayer width/height as half-extents in meters. */
 export function quadLayerHalfExtents(
@@ -40,48 +115,25 @@ export function quadLayerHalfExtents(
   return { width: widthM * 0.5, height: heightM * 0.5 };
 }
 
-/** No name of a window or a player on it. */
-function blankTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 288;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#1b2a3d';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#9db4cc';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = '600 34px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText('Screen', canvas.width / 2, canvas.height / 2 - 20);
-    ctx.font = '400 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText('not shown to agents', canvas.width / 2, canvas.height / 2 + 22);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 /**
  * Virtual floating Steam screen supporting:
  * 1. Chrome 147+ WebXR XRQuadLayer underlay + alpha punch-through (single-resample crisp text),
  *    uploading video frames strictly on requestVideoFrameCallback().
- * 2. Three.js VideoTexture eye-buffer fallback (sRGB, mipmaps regenerated on rvfc, 16x anisotropy).
+ * 2. VideoTexture eye-buffer fallback (sRGB, mipmaps on rvfc, up to 16x anisotropy, 5-tap CAS shader).
  */
 export class VirtualScreen {
   readonly group = new THREE.Group();
   readonly video: HTMLVideoElement;
-  readonly widthM: number;
-  readonly heightM: number;
+  widthM: number;
+  heightM: number;
 
   private readonly bezelMesh: THREE.Mesh;
   private readonly screenMesh: THREE.Mesh;
-  private readonly fallbackMat: THREE.MeshBasicMaterial;
+  private readonly fallbackMat: THREE.ShaderMaterial;
   private readonly punchThroughMat: THREE.MeshBasicMaterial;
   private readonly placeholderMat: THREE.MeshBasicMaterial;
   private readonly placeholderTex: THREE.CanvasTexture;
   /** Stands in for the screen in pictures for an AI agent; made for the first one. */
-  private blankMat: THREE.MeshBasicMaterial | null = null;
   private videoTex: THREE.VideoTexture | null = null;
   private readonly maxAnisotropy: number;
   private label: string;
@@ -102,6 +154,15 @@ export class VirtualScreen {
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpScale = new THREE.Vector3();
+  /** Width / height of the picture. */
+  private aspect = 16 / 9;
+  /**
+   * The owner's: a corner to resize it, and the mark that it is shared. Null on the friend's screens. It is
+   * moved and set up by its gizmo (place/).
+   */
+  private chrome: (ScreenChrome & { grip: THREE.Mesh; mark: Tag; holder: THREE.Group }) | null = null;
+  /** The size or shape changed since the layer was last placed. */
+  layoutDirty = false;
 
   constructor(options: VirtualScreenOptions) {
     this.label = options.label;
@@ -124,7 +185,7 @@ export class VirtualScreen {
     this.drawPlaceholder(options.label, 'No shared Steam window yet');
 
     // Subtle dark glass bezel framing the virtual screen.
-    const bezelGeo = new THREE.BoxGeometry(this.widthM + 0.07, this.heightM + 0.07, 0.018);
+    const bezelGeo = new THREE.BoxGeometry(1, 1, 0.018);
     const bezelMat = new THREE.MeshStandardMaterial({
       color: 0x0f1726,
       roughness: 0.35,
@@ -136,15 +197,12 @@ export class VirtualScreen {
     this.bezelMesh.position.z = -0.012;
     this.group.add(this.bezelMesh);
 
-    const screenGeo = new THREE.PlaneGeometry(this.widthM, this.heightM);
+    const screenGeo = new THREE.PlaneGeometry(1, 1);
     this.placeholderMat = new THREE.MeshBasicMaterial({
       map: this.placeholderTex,
       toneMapped: false,
     });
-    this.fallbackMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      toneMapped: false,
-    });
+    this.fallbackMat = createCrispScreenMaterial(options.sharpness ?? 0.45);
     // Alpha-0 depth-writing hole material for XRQuadLayer underlay punch-through.
     this.punchThroughMat = new THREE.MeshBasicMaterial({
       color: 0x000000,
@@ -165,14 +223,85 @@ export class VirtualScreen {
     hintCanvas.height = 72;
     this.hintTex = new THREE.CanvasTexture(hintCanvas);
     this.hintTex.colorSpace = THREE.SRGBColorSpace;
-    const hintH = (this.widthM * hintCanvas.height) / hintCanvas.width;
     this.hintMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(this.widthM, hintH),
+      new THREE.PlaneGeometry(1, hintCanvas.height / hintCanvas.width),
       new THREE.MeshBasicMaterial({ map: this.hintTex, transparent: true, toneMapped: false }),
     );
-    this.hintMesh.position.set(0, -this.heightM / 2 - 0.05 - hintH / 2, 0);
     this.hintMesh.visible = false;
     this.group.add(this.hintMesh);
+    this.layoutMeshes();
+  }
+
+  private layoutMeshes(): void {
+    const w = this.widthM;
+    const h = this.heightM;
+    this.screenMesh.scale.set(w, h, 1);
+    this.bezelMesh.scale.set(w + 0.07, h + 0.07, 1);
+    if (this.chrome) {
+      this.chrome.grip.position.set(w / 2 + GRIP * 0.65, -h / 2 - GRIP * 0.4, 0.01);
+      this.layoutMark();
+    }
+    this.layoutHint();
+    this.layoutDirty = true;
+  }
+
+  private layoutHint(): void {
+    const width = Math.min(this.widthM, DEFAULT_WIDTH_M);
+    const top = this.heightM / 2 + 0.05;
+    this.hintMesh.scale.setScalar(width);
+    this.hintMesh.position.set(0, -top - (width * 72) / 1536 / 2, 0);
+  }
+
+  /** Sets the picture's width in metres; the height follows its shape. */
+  setWidth(widthM: number): void {
+    const height = widthM / this.aspect;
+    if (widthM === this.widthM && height === this.heightM) return;
+    this.widthM = widthM;
+    this.heightM = height;
+    this.layoutMeshes();
+  }
+
+  /** Width / height, until the picture says. */
+  setAspect(aspect: number): void {
+    if (!Number.isFinite(aspect) || aspect < 0.2 || aspect > 8 || Math.abs(aspect - this.aspect) < 0.005) return;
+    this.aspect = aspect;
+    this.setWidth(this.widthM);
+  }
+
+  /** Shows the owner's corner and mark, or takes them away. */
+  setChrome(chrome: ScreenChrome | null): void {
+    if (!chrome) {
+      if (!this.chrome) return;
+      const { grip, mark, holder } = this.chrome;
+      this.group.remove(grip, holder);
+      mark.dispose();
+      grip.geometry.dispose();
+      (grip.material as THREE.Material).dispose();
+      this.chrome = null;
+      return;
+    }
+    if (!this.chrome) {
+      const corner = new THREE.Shape([new THREE.Vector2(-GRIP / 2, -GRIP / 2), new THREE.Vector2(GRIP / 2, -GRIP / 2), new THREE.Vector2(GRIP / 2, GRIP / 2)]);
+      const grip = new THREE.Mesh(new THREE.ShapeGeometry(corner), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, toneMapped: false }));
+      const mark = new Tag({ size: MARK_LETTER_M, face: 'pill' });
+      const holder = new THREE.Group();
+      holder.add(mark.mesh);
+      this.group.add(grip, holder);
+      this.chrome = { ...chrome, grip, mark, holder };
+      this.layoutMeshes();
+    }
+    this.chrome.shared = chrome.shared;
+    this.chrome.mark.show({ text: chrome.shared ? '● Shared' : '', color: PALETTE.good, edge: PALETTE.good });
+    this.layoutMark();
+  }
+
+  /** Over the picture's top left corner, clear of the gizmo over its middle. */
+  private layoutMark(): void {
+    if (!this.chrome) return;
+    const { mark, holder } = this.chrome;
+    const scale = Math.min(2, Math.max(0.6, this.widthM / DEFAULT_WIDTH_M));
+    holder.scale.setScalar(scale);
+    holder.position.set(-this.widthM / 2 + (mark.mesh.scale.x * scale) / 2, this.heightM / 2 + 0.04 + (mark.mesh.scale.y * scale) / 2, 0);
   }
 
   /**
@@ -225,8 +354,10 @@ export class VirtualScreen {
       this.video.srcObject = null;
       this.videoTex?.dispose();
       this.videoTex = null;
+      this.fallbackMat.uniforms.uMap.value = null;
       this.usingUnderlay = false;
       this.screenMesh.material = this.placeholderMat;
+      this.setAspect(16 / 9);
       this.drawPlaceholder(this.label, 'No shared Steam window yet');
       return;
     }
@@ -245,27 +376,21 @@ export class VirtualScreen {
     tex.anisotropy = this.maxAnisotropy;
     tex.generateMipmaps = true; // THREE.VideoTexture updates via requestVideoFrameCallback
     this.videoTex = tex;
-    this.fallbackMat.map = tex;
-    this.fallbackMat.needsUpdate = true;
+    this.fallbackMat.uniforms.uMap.value = tex;
+    this.fallbackMat.uniforms.uTexSize.value.set(this.sourceWidth, this.sourceHeight);
     this.screenMesh.material = this.usingUnderlay ? this.punchThroughMat : this.fallbackMat;
     this.frameDirty = true;
     this.scheduleRvfc();
   }
 
   /**
-   * Makes the screen a blank panel, whichever way it is being drawn, for a picture that goes to an AI
-   * agent: what is on it is somebody's desktop. The strip below goes too. Call what it returns to go back.
+   * A quad layer is not part of the scene, only the hole that shows it. Puts the video on the mesh
+   * for a picture drawn from the scene. Call what it returns to go back.
    */
-  blankForCapture(): () => void {
-    this.blankMat ??= new THREE.MeshBasicMaterial({ map: blankTexture(), toneMapped: false });
-    const { material } = this.screenMesh;
-    const hint = this.hintMesh.visible;
-    this.screenMesh.material = this.blankMat;
-    this.hintMesh.visible = false;
-    return () => {
-      this.screenMesh.material = material;
-      this.hintMesh.visible = hint;
-    };
+  drawInScene(): () => void {
+    if (this.screenMesh.material !== this.punchThroughMat) return () => {};
+    this.screenMesh.material = this.fallbackMat;
+    return () => void (this.screenMesh.material = this.punchThroughMat);
   }
 
   setStatusText(subtitle: string): void {
@@ -308,6 +433,8 @@ export class VirtualScreen {
         if (this.video.videoWidth > 0 && this.video.videoHeight > 0) {
           this.sourceWidth = this.video.videoWidth;
           this.sourceHeight = this.video.videoHeight;
+          this.fallbackMat.uniforms.uTexSize.value.set(this.sourceWidth, this.sourceHeight);
+          this.setAspect(this.sourceWidth / this.sourceHeight);
         }
         this.scheduleRvfc();
       });
@@ -366,6 +493,7 @@ export class VirtualScreen {
   }
 
   clearXRLayer(): void {
+    (this.xrLayer as { destroy?: () => void } | null)?.destroy?.();
     this.xrLayer = null;
     this.usingUnderlay = false;
     this.screenMesh.material = this.hasStream ? this.fallbackMat : this.placeholderMat;
@@ -387,26 +515,44 @@ export class VirtualScreen {
   }
 
   syncXRLayerTransform(refFromWorld?: THREE.Matrix4): void {
+    this.layoutDirty = false;
     if (!this.xrLayer || typeof XRRigidTransform === 'undefined') return;
     this.xrLayer.transform = this.layerTransform(refFromWorld);
+    const half = quadLayerHalfExtents(this.widthM, this.heightM);
+    this.xrLayer.width = half.width;
+    this.xrLayer.height = half.height;
   }
 
   /**
-   * Intersects a world-space ray with the screen surface. Returns the hit in screen UV
-   * (u right, v down, both 0..1) and the distance along the ray, or null on a miss.
+   * Intersects a world-space ray with the screen and its controls. Returns the part hit, the hit in screen
+   * UV (u right, v down, 0..1 on the picture) and the distance along the ray, or null on a miss.
    */
-  intersectRay(origin: THREE.Vector3, direction: THREE.Vector3): { u: number; v: number; distance: number } | null {
-    this.group.updateMatrixWorld(true);
+  intersectRay(origin: THREE.Vector3, direction: THREE.Vector3): { part: ScreenPart; u: number; v: number; distance: number } | null {
+    const local = this.projectRay(origin, direction);
+    if (!local) return null;
+    const { x, y, distance } = local;
+    const part = this.partAt(x, y);
+    return part && { part, u: x / this.widthM + 0.5, v: 0.5 - y / this.heightM, distance };
+  }
+
+  /** Where a ray meets the screen's plane, from its front, in metres from the centre (x right, y up). */
+  projectRay(origin: THREE.Vector3, direction: THREE.Vector3): { x: number; y: number; distance: number } | null {
+    this.group.updateWorldMatrix(true, false);
     this.tmpMat.copy(this.group.matrixWorld).invert();
     const o = this.tmpPos.copy(origin).applyMatrix4(this.tmpMat);
     const d = this.tmpScale.copy(direction).transformDirection(this.tmpMat);
     // Only the front face (+Z) is interactive.
     if (d.z > -1e-5 || o.z <= 0) return null;
     const t = -o.z / d.z;
-    const x = o.x + d.x * t;
-    const y = o.y + d.y * t;
-    if (Math.abs(x) > this.widthM / 2 || Math.abs(y) > this.heightM / 2) return null;
-    return { u: x / this.widthM + 0.5, v: 0.5 - y / this.heightM, distance: t };
+    return { x: o.x + d.x * t, y: o.y + d.y * t, distance: t };
+  }
+
+  private partAt(x: number, y: number): ScreenPart | null {
+    const w = this.widthM / 2;
+    const h = this.heightM / 2;
+    // The corner lies mostly outside the picture, so it takes few clicks from the desktop.
+    if (this.chrome && x >= w - GRIP * 0.3 && x <= w + GRIP * 1.2 && y <= -h + GRIP * 0.3 && y >= -h - GRIP) return 'resize';
+    return Math.abs(x) <= w && Math.abs(y) <= h ? 'body' : null;
   }
 
   /**
@@ -494,6 +640,8 @@ export class VirtualScreen {
 
   dispose(): void {
     this.cancelRvfc();
+    this.setChrome(null);
+    this.clearXRLayer();
     if (this.blit) {
       const { gl, tex, read, draw } = this.blit;
       gl.deleteTexture(tex);
@@ -507,8 +655,6 @@ export class VirtualScreen {
     this.hintMesh.geometry.dispose();
     (this.hintMesh.material as THREE.Material).dispose();
     this.placeholderTex.dispose();
-    this.blankMat?.map?.dispose();
-    this.blankMat?.dispose();
     this.fallbackMat.dispose();
     this.punchThroughMat.dispose();
     this.placeholderMat.dispose();

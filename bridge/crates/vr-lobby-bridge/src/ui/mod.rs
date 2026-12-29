@@ -8,7 +8,7 @@ pub mod runtime;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -25,6 +25,7 @@ use self::runtime::{Effect, UiRuntime};
 use crate::config_store::{create_private_dir, write_atomic};
 use crate::hub::{Hub, now_ms};
 use crate::page_link::{OP_TIMEOUT, PageError};
+use crate::persona::Running;
 
 const LAYOUT: &str = "layout.json";
 /// What `state.json`, `panel.json` or `snapshot.json` may be at most when read back.
@@ -175,6 +176,7 @@ impl Inner {
 
 /// The panel of one conversation.
 pub struct Panel {
+    persona: OnceLock<Arc<Running>>,
     pub convo: String,
     dir: PathBuf,
     hub: Weak<Hub>,
@@ -191,6 +193,15 @@ impl Drop for Panel {
 }
 
 impl Panel {
+    /// The panel is that of a persona's conversation, whose tools are those of the persona.
+    pub fn make_for(&self, running: Arc<Running>) {
+        let _ = self.persona.set(running);
+    }
+
+    pub fn persona(&self) -> Option<&Arc<Running>> {
+        self.persona.get()
+    }
+
     /// Loads what an earlier run left in `dir`, and runs its timers.
     pub fn open(hub: &Arc<Hub>, convo: &str, dir: PathBuf) -> Arc<Self> {
         let files: Files = read_store(&dir.join("panel.json"))
@@ -213,6 +224,7 @@ impl Panel {
         };
         inner.adopt_defaults();
         let panel = Arc::new(Self {
+            persona: OnceLock::new(),
             convo: convo.to_owned(),
             dir,
             hub: Arc::downgrade(hub),

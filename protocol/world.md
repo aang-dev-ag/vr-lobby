@@ -532,6 +532,9 @@ does not know them drops them as unknown types and shows no puppets.
   hand holds is not said here: the entity is claimed and moved like one in a player's hand (§5), and the `grab` and
   `release` events name the puppet. A receiver that has a puppet of that `id` from this sender replaces it; otherwise it adds one. The ids of
   the two sides are spaces of their own, and neither is the space of entities.
+- A sender may turn a puppet by itself: the page has the body of an agent look at its player's head while that player
+  holds the control to speak to it. Nothing says so on the wire; the receiver sees it as any other change of `rot`,
+  and needs to do nothing for it.
 - A side has at most **32**. A receiver that holds 32 of the sender's drops a `world_actor` with a new `id`.
 - The sender sends one when a puppet appears and when anything of it changes, at most 10 a second for one puppet while
   it moves, except that a change of `state` goes at once. A receiver should ease what it shows towards the last `pos`
@@ -539,13 +542,18 @@ does not know them drops them as unknown types and shows no puppets.
 - `world_actor_gone` removes the puppet of that `id`; one for an `id` the receiver does not have is ignored.
 - The sender sends every puppet again whenever a peer's `world_hello` has arrived on a new channel. A receiver drops
   all of the sender's puppets when the channel closes.
+- A sender may send a puppet that has not changed again at any time; the web client does so every 5 s since
+  2026-12-28, because a page that updates itself may have forgotten the other side's puppets and there is no message
+  to ask for them. A receiver takes it as any other `world_actor`. A `world_actor_gone` that is lost is not repeated.
 
 A puppet may have a **voice**: the sound of what the agent whose body it is just said, made on that player's computer.
 Both players can hear it, each from where the puppet's head is, and each only if they have turned voices on.
 
 - `world_voice_hears` says whether the sender's player listens. A side sends it when a peer's `world_hello` has
-  arrived and whenever the player changes it. Until a side has said `on: true` it is sent no `world_voice`, and after
-  `on: false` what was on its way may stop in the middle. A page starts with voices muted.
+  arrived and whenever the player changes it, and repeats it every few seconds (the page: every 5), because a page
+  that replaced itself with a newer build keeps the channel but not what it was told. Until a side has said
+  `on: true` it is sent no `world_voice`, and after `on: false` what was on its way may stop in the middle. A page
+  starts with voices muted.
 - `world_voice` carries the sound in parts of at most 9000 bytes, as base64 in `data`. `say` numbers the things said
   by the sender; the parts of one come in order, `part` from 0 to `parts - 1`, and nothing else of that sender's voices
   comes between them. The whole is a WAV, MP3 or Ogg file of at most 2 MiB (2097152 bytes); a receiver decides by the

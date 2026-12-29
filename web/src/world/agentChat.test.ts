@@ -5,9 +5,10 @@ import {
   agentLabel,
   chatLine,
   chatOf,
-  chatRows,
+  chatOfAgent,
   currentSessionName,
-  layoutChat,
+  PERSONA_CHOICE,
+  withPersonas,
   mergeChat,
   nextTarget,
   readAgents,
@@ -131,11 +132,6 @@ describe('agent chat', () => {
     // What was said before the conversation was opened is told as that.
     const old = readChatMessage({ id: 9, from: 'player', text: 'hello', convo: 'c1', past: true, taken_by: { id: 'acp', name: 'A' } })!;
     expect(chatLine(old)).toEqual({ who: 'You', text: 'hello', status: 'earlier', failed: false });
-
-    const words = Array.from({ length: 40 }, (_, i) => `w${i}`).join(' ');
-    const rows = chatRows([line(1, words, 'c1')], (text) => text.split(' '));
-    expect(rows).toHaveLength(41);
-    expect(rows.at(-1)).toEqual({ kind: 'text', text: 'w39', agent: true, failed: false });
   });
 
   it('steps through any agent and then each one, and back to any when the choice has left', () => {
@@ -179,20 +175,53 @@ describe('agent chat', () => {
       who: 'Builder', text: 'Done.', status: '', failed: false,
     });
   });
+});
 
-  it('lays out the latest whole messages that fit, and cuts a very long one', () => {
-    const wrap = (text: string): string[] => text.split('|');
-    const chat: ChatMessage[] = [
-      player(1),
-      { id: 2, at_ms: 2, from: 'agent', text: 'one|two', agent: builder },
-      player(3, { text: Array.from({ length: 12 }, (_, i) => `l${i}`).join('|') }),
-    ];
-    const rows = layoutChat(chat, wrap, 10);
-    // The long one takes 7 rows, the agent's 3; the first request no longer fits.
-    expect(rows.map((r) => r.text)).toEqual([
-      'Builder', 'one', 'two', 'You · waiting to be picked up', 'l0', 'l1', 'l2', 'l3', 'l4', 'l5 …',
-    ]);
-    expect(rows[0]).toMatchObject({ kind: 'who', agent: true });
-    expect(layoutChat(chat, wrap, 6)).toEqual([]);
+describe('the lines of one agent', () => {
+  const m = (id: number, more: Partial<ChatMessage>): ChatMessage => ({ id, at_ms: id, from: 'player', text: `${id}`, ...more });
+  const chat = [
+    m(1, { agent: { id: 'a1', name: 'One' } }),
+    m(2, { from: 'agent', agent: { id: 'a2', name: 'Two' } }),
+    m(3, { taken_by: { id: 'a2', name: 'Two' } }),
+    m(4, {}),
+    m(5, { convo: 'c2' }),
+  ];
+  const ids = (list: readonly ChatMessage[]) => list.map((x) => x.id);
+
+  it('are those it said, was asked or took, and what waits for anyone only with the one talked to', () => {
+    expect(ids(chatOfAgent(chat, { id: 'a1' }, false, null))).toEqual([1]);
+    expect(ids(chatOfAgent(chat, { id: 'a2' }, true, null))).toEqual([2, 3, 4]);
+  });
+
+  it('are its conversation’s for the hosted agent', () => {
+    expect(ids(chatOfAgent(chat, { id: 'acp', convo: 'c2' }, false, 'c1'))).toEqual([5]);
+    expect(ids(chatOfAgent(chat, { id: 'acp' }, true, null))).toEqual([4, 5]);
+  });
+});
+
+describe('the personas among the conversations', () => {
+  const all = readSessions({
+    sessions: [{ id: 's1', title: 'Red ball' }],
+    current: null,
+    can: true,
+    open: [
+      { key: 'c1', id: 's1', title: 'Red ball', state: 'ready' },
+      { key: 'c2', id: 'p1', title: 'Poet', state: 'ready', persona: true },
+    ],
+    front: 'c2',
+    archived: [],
+  });
+
+  it('lists a persona by the key it is open under, and marks it when it is in front', () => {
+    const choices = withPersonas(all);
+    expect(choices.sessions.map((s) => s.id)).toEqual([`${PERSONA_CHOICE}c2`, 's1']);
+    expect(choices.current).toBe(`${PERSONA_CHOICE}c2`);
+    expect(choices.canArchive).toBe(false);
+    expect(currentSessionName(choices)).toBe('Persona: Poet');
+  });
+
+  it('leaves the list alone without personas', () => {
+    const plain = { ...all, open: all.open.filter((o) => !o.persona) };
+    expect(withPersonas(plain)).toBe(plain);
   });
 });

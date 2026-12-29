@@ -1,6 +1,6 @@
 /**
  * Speech written down while it is spoken: a client of the Rust bridge's `/v1/listen`
- * (bridge/README.md). Not used by the lobby page yet, which still talks to the Node bridge.
+ * (bridge/README.md).
  *
  * The recording is kept here until the bridge has written all of it down. When the link drops, or
  * the bridge reports a failure, all of it is sent again on a new connection, so nothing that was

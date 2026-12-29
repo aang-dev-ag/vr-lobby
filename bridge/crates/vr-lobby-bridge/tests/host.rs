@@ -102,9 +102,10 @@ impl Rig {
                 model_filter: Vec::new(),
                 modes: setup.modes,
                 allow_auto_mode: setup.allow_auto_mode,
+                auto_approve: None,
                 own_tools: Some(OwnTools {
                     server: "vr-lobby",
-                    allow: &["world_spawn"],
+                    allow: ["world_spawn".to_owned()].into(),
                 }),
                 first_prompt: setup.first_prompt,
                 install_hint: Some("Sign in to the mock.".into()),

@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { isControlMessage, type ControlMessage } from '../protocol/packets.ts';
+import { ScreenChannel, type FriendScreen, type SharedScreen } from './screenChannel.ts';
+
+function fakeConnection() {
+  const transceivers: { mid: string; direction: string; sender: { track: unknown; replaceTrack: (t: unknown) => Promise<void>; getParameters: () => object; setParameters: () => Promise<void> } }[] = [];
+  const addTransceiver = (track: unknown, init: { direction: string }) => {
+    const sender = {
+      track,
+      replaceTrack: async (t: unknown) => void (sender.track = t),
+      getParameters: () => ({}),
+      setParameters: async () => {},
+    };
+    const tr = { mid: String(transceivers.length), direction: init.direction, sender };
+    transceivers.push(tr);
+    return tr;
+  };
+  return { transceivers, pc: { addTransceiver, getTransceivers: () => transceivers } as unknown as RTCPeerConnection };
+}
+
+const screen = (id: string): SharedScreen => ({
+  id,
+  track: { getSettings: () => ({ width: 1920, height: 1080 }) } as unknown as MediaStreamTrack,
+  forwarded: false,
+  label: id,
+  width: 1920,
+  height: 1080,
+  placement: { pos: [0, 1.5, 0], yaw: 0, pitch: 0, size: 2 },
+});
+
+function setup() {
+  const connection = fakeConnection();
+  const sent: ControlMessage[] = [];
+  const friend: FriendScreen[][] = [];
+  const renegotiate = vi.fn(async () => {});
+  const channel = new ScreenChannel({
+    peerId: 0,
+    pc: () => connection.pc,
+    send: (m) => void sent.push(m),
+    renegotiate,
+    prepare: () => {},
+    onFriendScreens: (s) => void friend.push(s),
+  });
+  return { ...connection, channel, sent, friend, renegotiate };
+}
+
+beforeEach(() => vi.stubGlobal('MediaStream', class {}));
+
+describe('the screens over a connection', () => {
+  it('gives a friend on version 1 the first screen only, the old way', async () => {
+    const { channel, sent, transceivers } = setup();
+    await channel.set([screen('a'), screen('b')]);
+    expect(transceivers).toHaveLength(1);
+    expect(sent.at(-1)).toEqual({ type: 'screen_state', peer_id: 0, sharing: true, width: 1920, height: 1080, label: 'a' });
+    await channel.set([]);
+    expect(sent.at(-1)).toMatchObject({ type: 'screen_state', sharing: false });
+    expect(transceivers[0].direction).toBe('inactive');
+  });
+
+  it('gives a friend on version 2 all of them, and uses a freed media section again', async () => {
+    const { channel, sent, transceivers, renegotiate } = setup();
+    channel.setFriendVersion(2);
+    await channel.set([screen('a'), screen('b')]);
+    const msg = sent.at(-1) as Extract<ControlMessage, { type: 'screens' }>;
+    expect(isControlMessage(msg)).toBe(true);
+    expect(msg.screens.map((s) => [s.id, s.mid])).toEqual([['a', '0'], ['b', '1']]);
+    await channel.set([screen('b')]);
+    await channel.set([screen('b'), screen('c')]);
+    expect(transceivers).toHaveLength(2);
+    expect((sent.at(-1) as typeof msg).screens.map((s) => [s.id, s.mid])).toEqual([['b', '1'], ['c', '0']]);
+    // Moving a screen is only a message.
+    renegotiate.mockClear();
+    await channel.set([screen('b'), screen('c')]);
+    expect(renegotiate).not.toHaveBeenCalled();
+  });
+
+  it('puts the friend’s list together with their tracks, in whichever order they come', () => {
+    const { channel, friend } = setup();
+    const entry = { id: 'x', mid: '3', label: 'X', width: 1, height: 1, pos: [0, 1, 0] as [number, number, number], yaw: 0, pitch: 0, size: 2 };
+    expect(channel.handle({ type: 'screens', peer_id: 1, screens: [entry] })).toBe(true);
+    expect(friend.at(-1)).toMatchObject([{ id: 'x', stream: null }]);
+    const stream = {} as MediaStream;
+    channel.friendTrack('3', { readyState: 'live' } as MediaStreamTrack, stream);
+    expect(friend.at(-1)?.[0].stream).toBe(stream);
+    // A friend on version 1 says it with screen_state.
+    channel.handle({ type: 'screen_state', peer_id: 1, sharing: true, width: 2, height: 2 });
+    expect(friend.at(-1)).toMatchObject([{ placement: null, stream }]);
+    channel.handle({ type: 'screen_state', peer_id: 1, sharing: false, width: 0, height: 0 });
+    expect(friend.at(-1)).toEqual([]);
+    expect(channel.handle({ type: 'layout_change', layout: 'co-watch' })).toBe(false);
+  });
+});

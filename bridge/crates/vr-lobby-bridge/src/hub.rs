@@ -13,14 +13,17 @@ use tokio_util::sync::CancellationToken;
 use vr_lobby_agent_ui::{utf16_len, utf16_prefix};
 use vr_lobby_bridge_proto::v2_page::{
     AgentInfo, AgentRef, BridgeMessage, ChatFrom, ChatMessage, PageMessage, PageRequest, PageWake,
-    RequestSource,
+    Picture, RequestSource,
 };
 use vr_lobby_bridge_proto::{HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_REQUEST_CHARS, MAX_SAY_CHARS};
 
 use crate::behaviors::Behaviors;
 use crate::host_commands;
+use crate::overrides;
 use crate::page_link::{OP_TIMEOUT, PageError, PageLink};
+use crate::persona::Personas;
 use crate::queues::{Drained, EventRing, MAX_EVENTS, MAX_QUEUED_REQUESTS, Pushed, RequestQueue};
+use crate::settings;
 use crate::ui::Panels;
 use crate::voice::{self, Voices};
 
@@ -45,6 +48,10 @@ pub trait HostedControl: Send + Sync {
     /// What the player typed or said to it, a command for the lobby itself, or what a rule set
     /// woke it with.
     fn ask(&self, request: PageRequest, wake: Option<Wake>);
+    /// The other player's words to the persona `persona_id`, as `name` said them.
+    fn ask_friend(&self, request: PageRequest, name: String, persona_id: &str);
+    /// What the open conversation `convo` is heard as.
+    fn name_in(&self, convo: &str) -> Option<String>;
     /// A frame of the page that is about the hosted agent.
     fn frame(&self, message: PageMessage);
     /// A page has connected.
@@ -107,6 +114,9 @@ struct State {
     chats: BTreeMap<String, Vec<ChatMessage>>,
     /// The hosted agent's provider, or `""`: each has a conversation of its own.
     bucket: String,
+    /// The hosted agent's conversation in front, by its `key`. A line that is of no conversation
+    /// is kept with it, so that it does not follow the player into the next one.
+    front: Option<String>,
     chat_serial: u64,
     agents: IndexMap<String, Agent>,
     agent_serial: u64,
@@ -122,8 +132,11 @@ struct State {
 pub struct Hub {
     pub page: PageLink,
     pub behaviors: Behaviors,
+    pub overrides: overrides::Files,
     pub panels: Panels,
     pub voices: Voices,
+    pub personas: Personas,
+    pub settings: settings::Keeper,
     state: Mutex<State>,
     /// Never called while `state` is locked.
     control: Mutex<Option<Weak<dyn HostedControl>>>,
@@ -139,6 +152,7 @@ pub(crate) struct NewLine {
     pub host: Option<String>,
     pub taken_by: Option<AgentRef>,
     pub past: bool,
+    pub picture: bool,
     pub undelivered: bool,
     pub convo: Option<String>,
     pub rules: Option<String>,
@@ -150,11 +164,15 @@ impl Default for Hub {
             control: Mutex::new(None),
             page: PageLink::default(),
             behaviors: Behaviors::default(),
+            overrides: overrides::Files::default(),
             panels: Panels::default(),
             voices: Voices::default(),
+            personas: Personas::default(),
+            settings: settings::Keeper::default(),
             state: Mutex::new(State {
                 chats: BTreeMap::new(),
                 bucket: String::new(),
+                front: None,
                 chat_serial: 0,
                 agents: IndexMap::new(),
                 agent_serial: 0,
@@ -185,7 +203,20 @@ fn sanitize_request(mut request: PageRequest) -> Option<PageRequest> {
         .to
         .filter(|t| !t.is_empty())
         .map(|t| utf16_prefix(&t, 64).to_owned());
+    request.picture = request.picture.filter(is_picture);
     Some(request)
+}
+
+/// A JPEG in base64, of a size the page's captures never come near.
+fn is_picture(picture: &Picture) -> bool {
+    const MAX_CHARS: usize = 2 * 1024 * 1024;
+    let data = picture.data_b64.as_bytes();
+    picture.mime == "image/jpeg"
+        && !data.is_empty()
+        && data.len() <= MAX_CHARS
+        && data
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
 }
 
 /// A rule set's name, as the page's rules have them.
@@ -213,6 +244,10 @@ fn for_agent(queued: &Queued) -> Value {
     }
     if let Some(rules) = &queued.rules {
         out["rules"] = json!(rules);
+    }
+    // `lobby_next_request` takes it out and hands it over as an image.
+    if let Some(picture) = &request.picture {
+        out["picture"] = json!(picture);
     }
     out
 }
@@ -255,7 +290,8 @@ impl Hub {
             host: line.host,
             taken_by: line.taken_by,
             past: line.past,
-            convo: line.convo,
+            picture: line.picture,
+            convo: line.convo.or_else(|| state.front.clone()),
             undelivered: line.undelivered,
             rules: line.rules,
         };
@@ -303,6 +339,11 @@ impl Hub {
         self.page.notify(&BridgeMessage::ChatHistory { messages });
     }
 
+    /// Which of the hosted agent's conversations is in front; `""` when there is none.
+    pub(crate) fn set_front(&self, key: &str) {
+        self.lock().front = Some(key.to_owned()).filter(|k| !k.is_empty());
+    }
+
     pub fn chat_history(&self) -> Vec<ChatMessage> {
         let state = self.lock();
         state.chats.get(&state.bucket).cloned().unwrap_or_default()
@@ -319,8 +360,10 @@ impl Hub {
         control.as_ref().and_then(Weak::upgrade)
     }
 
-    /// A word of the lobby itself to the player: a caption and a line of the conversation.
-    pub(crate) fn note(self: &Arc<Self>, text: String) {
+    /// A word of the lobby itself to the player: a caption and a line of the conversation. As an
+    /// answer to what was said in the conversation `convo` the line stays there, also when
+    /// another one has come to the front since. `None`: the one in front when it is shown.
+    pub(crate) fn note_in(self: &Arc<Self>, text: String, convo: Option<String>) {
         let hub = self.clone();
         let text = utf16_prefix(&text, MAX_SAY_CHARS).to_owned();
         let agent = AgentRef {
@@ -334,6 +377,7 @@ impl Hub {
                     let line = NewLine {
                         text,
                         agent: Some(agent),
+                        convo,
                         ..NewLine::default()
                     };
                     hub.add_line(ChatFrom::Agent, line);
@@ -364,6 +408,7 @@ impl Hub {
             head: None,
             to: wake.to,
             source: None,
+            picture: None,
         };
         let rules = wake.rules;
         self.deliver(request, Some(Wake { rules, convo }));
@@ -405,6 +450,7 @@ impl Hub {
                 }),
                 spoken: request.source == Some(RequestSource::Voice),
                 undelivered,
+                picture: request.picture.is_some(),
                 rules: rules.clone(),
                 ..NewLine::default()
             },
@@ -512,9 +558,17 @@ impl Hub {
                 "text must have 1 to {MAX_SAY_CHARS} characters"
             )));
         }
-        let agent = self
+        let mut agent = self
             .reference(agent)
             .ok_or_else(|| PageError::new("not_found", "this agent session has ended"))?;
+        // The hosted agent's conversations are not all heard under one name.
+        if agent.id == HOSTED_AGENT_ID
+            && let Some(name) = convo
+                .as_deref()
+                .and_then(|c| self.control().and_then(|control| control.name_in(c)))
+        {
+            agent.name = name;
+        }
         let mut args = json!({ "text": text, "agent": agent });
         if let Some(convo) = &convo {
             args["convo"] = json!(convo);
@@ -737,6 +791,7 @@ mod tests {
             text: text.into(),
             peer_id: 0,
             at_ms: 5,
+            picture: None,
             pointing_at: None,
             head: None,
             to: to.map(Into::into),
@@ -772,6 +827,53 @@ mod tests {
         hub.dismiss(&a1);
         assert!(hub.chat_history()[2].undelivered);
         assert_eq!(hub.list_agents().len(), 1);
+    }
+
+    #[test]
+    fn a_line_of_no_conversation_stays_with_the_one_in_front() {
+        let hub = Hub::default();
+        let line = |text: &str, convo: Option<&str>| NewLine {
+            text: text.into(),
+            convo: convo.map(Into::into),
+            ..NewLine::default()
+        };
+        hub.add_line(ChatFrom::Agent, line("before any", None));
+        hub.set_front("c1");
+        hub.add_line(ChatFrom::Agent, line("a check", None));
+        hub.add_line(ChatFrom::Agent, line("of another", Some("c3")));
+        hub.set_front("c2");
+        hub.add_line(ChatFrom::Agent, line("in the new one", None));
+        hub.set_front("");
+        hub.add_line(ChatFrom::Agent, line("after", None));
+        let convos: Vec<Option<String>> = hub.chat_history().into_iter().map(|m| m.convo).collect();
+        assert_eq!(
+            convos,
+            [
+                None,
+                Some("c1".into()),
+                Some("c3".into()),
+                Some("c2".into()),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn a_line_stays_with_the_conversation_it_was_said_in_when_another_comes_to_the_front() {
+        let hub = Hub::default();
+        let line = |text: &str, convo: Option<&str>| NewLine {
+            text: text.into(),
+            convo: convo.map(Into::into),
+            ..NewLine::default()
+        };
+        hub.set_front("c1");
+        // "New conversation.": the front moves first, then the command and the lobby's answer
+        // to it are recorded, as lines of the one they were said in.
+        hub.set_front("c2");
+        hub.add_line(ChatFrom::Player, line("New conversation.", Some("c1")));
+        hub.add_line(ChatFrom::Agent, line("It has started.", Some("c1")));
+        let convos: Vec<Option<String>> = hub.chat_history().into_iter().map(|m| m.convo).collect();
+        assert_eq!(convos, [Some("c1".into()), Some("c1".into())]);
     }
 
     #[tokio::test]

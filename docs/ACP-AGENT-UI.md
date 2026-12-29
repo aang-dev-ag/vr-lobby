@@ -1,6 +1,8 @@
 # ACP-Hosted Agents & Self-Authored VR UI — Research and Integration Plan
 
-*Status, 2026-12-27: **M1–M3 are implemented** in the bridge (`tools/lobby-bridge/src/acp/`, `src/ui/`, `src/hosted.js`) and the web client (`web/src/agentUi/`); see [Implementation status](#implementation-status). Companion to [AGENT-WORLD.md](AGENT-WORLD.md), [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md).*
+> **Note (2026-12-29):** The bridge implementation now lives exclusively in [`bridge/`](../bridge/README.md) (Rust, protocol v2). The earlier Node bridge (`tools/lobby-bridge/`) referenced in the 2026-12-27 design notes below is deprecated and removed.
+
+*Status, 2026-12-27: **M1–M3 are implemented** in the bridge (originally `tools/lobby-bridge/`, now replaced by `bridge/`) and the web client (`web/src/agentUi/`); see [Implementation status](#implementation-status). Companion to [AGENT-WORLD.md](AGENT-WORLD.md), [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md).*
 
 ## Implementation status
 
@@ -12,7 +14,7 @@
 | M4, native Frame | Not started. `frame/crates/ui`, `frame/crates/rules` and `docs/FRAME-PARITY-PLAN.md`, which this document cites, are **not in this tree**. |
 | M5 | Not started. |
 
-Where this document and [protocol/agent-ui.md](../protocol/agent-ui.md) differ, the contract holds: the shapes in §7.2 and §9 were a proposal. How to use it: [bridge README](../tools/lobby-bridge/README.md#host-an-agent-acp).
+Where this document and [protocol/agent-ui.md](../protocol/agent-ui.md) differ, the contract holds: the shapes in §7.2 and §9 were a proposal. How to use it: [bridge README](../bridge/README.md#the-hosted-agent).
 
 Decisions taken since:
 
@@ -28,7 +30,7 @@ Decisions taken since:
 - **The session is loaded again** (§6.2) if the agent advertises `loadSession`: its id is kept in `.session.json` in the workspace, from the first prompt that was answered. One attempt per start, 30 s at most, then a fresh session; what the agent replays is dropped. If the agent dies of it, it is started once more without. `session/resume` is not used.
 - **An agent that ended comes back only by the player** (§6.6): `agent_restart`, or a request, which becomes the first prompt. After two failed restarts within a minute, only `agent_restart`.
 - **The agent is kept in a mode that asks** (§6.4), by the owner's decision: `src/acp/modes.js` tells asking modes from others and fails closed, `host.js` sets one after `session/new` and `session/load` and whenever the agent reports another, and gives the agent up if it cannot. Both forms of ACP v1 are used, `modes` and the config option of the category `mode`. `plan` counts as neither, since an agent in it cannot build.
-- **Auto-approve is a switch of the player's, not a mode of the agent's** (§6.4): the bridge answers `allow_once` in their place. It is never stored, takes a confirmation in the host's part of the panel, and can be said ("auto approve on"), which only brings up that confirmation.
+- **Auto-approve is a switch of the player's, not a mode of the agent's** (§6.4): the bridge answers `allow_once` in their place. It is stored in `config.toml` (since 2026-12-29, by the owner's decision), takes a confirmation in the host's part of the panel, and can be said ("auto approve on"), which only brings up that confirmation.
 - **OpenCode is told to ask through its environment** (`askEnv` in `agents.json`), as its only mode that can build allows everything by default. It is also marked `isolate: "opencode"` and launched with a bridge-owned isolated `HOME`/`XDG`/`OPENCODE_CONFIG_DIR` plus a minimal allowlisted env, so user OpenCode config, skills, MCP servers and host env cannot leak into it; the bridge's session MCP server remains the only one it receives. On macOS only OpenCode's `auth.json` is shared, as a symlink from `<isolated XDG_DATA_HOME>/opencode/auth.json` to the user's real `~/.local/share/opencode/auth.json` when present (absent if the real file does not exist yet).
 - **Its name** is `--acp-name`, the catalog's, `agentInfo` or the program's, in this order.
 
@@ -36,10 +38,10 @@ Known gaps:
 
 - No real agent has used the room's tools, asked a permission or written a widget. Whether a real one asks for every MCP tool is unknown.
 - Windows: the launch of `.cmd` files and `taskkill` are unit-tested on Linux only.
-- Setting the mode was tried with the scripted agent only. For the real ones the modes are known from `session/new` (Claude, OpenCode) or from their source (Codex, Qwen Code); Copilot's and Cursor's are not known. Table: [bridge README](../tools/lobby-bridge/README.md#host-an-agent-acp).
+- Setting the mode was tried with the scripted agent only. For the real ones the modes are known from `session/new` (Claude, OpenCode) or from their source (Codex, Qwen Code); Copilot's and Cursor's are not known. Table: [bridge README](../bridge/README.md#the-hosted-agent).
 - Pi asks for no permission at all, and has no mode in which it would.
 - Codex in `read-only` may be asked about every edit, also of `ui/` if it says more about it than the classifier knows. How that feels is unknown.
-- Auto-approve cannot be switched on the wrist menu; it is on the panel, which the wrist menu opens.
+- Auto-approve cannot be switched on the wrist menu; it is on the panel, which the `panel` button on the agent's window opens.
 - A `prompt` button on the panel does not start an agent that is gone.
 - There is no control for a fresh session: the file has to be deleted.
 - ACP's `authenticate` is not offered: signing in is done in a terminal.
@@ -140,7 +142,7 @@ ACP's trust model is explicit and matters for our design:
 
 | Piece | Where | What it gives us | Gap for this plan |
 |---|---|---|---|
-| **Bridge** | [`tools/lobby-bridge/src/bridge.js`](../tools/lobby-bridge/src/bridge.js), `tools.js`, `protocol.js`, `pageLink.js`, `queues.js`, `transcribe.js` | Node ≥20.3, loopback-only (`127.0.0.1`), token-paired `/page` WebSocket, MCP `/mcp` (Streamable HTTP or `--stdio`), plain HTTP `/api`, `RequestQueue` that MCP agents pull with `lobby_next_request`, speech → request via `--stt-cmd`/`--stt-url`, captions via `lobby_say`. One page at a time. | No ACP client, no agent process launched by the bridge, no file workspace, no host state/timers, no UI document or events. Requests are pull-only; the bridge cannot start an agent turn itself (noted as an open item in [AGENT-WORLD.md](AGENT-WORLD.md) §9). |
+| **Bridge** | Retired Node bridge (`tools/lobby-bridge/src/bridge.js`, replaced by [`bridge/`](../bridge/README.md)) | Node ≥20.3, loopback-only (`127.0.0.1`), token-paired `/page` WebSocket, MCP `/mcp` (Streamable HTTP or `--stdio`), plain HTTP `/api`, `RequestQueue` that MCP agents pull with `lobby_next_request`, speech → request via `--stt-cmd`/`--stt-url`, captions via `lobby_say`. One page at a time. | No ACP client, no agent process launched by the bridge, no file workspace, no host state/timers, no UI document or events. Requests are pull-only; the bridge cannot start an agent turn itself (noted as an open item in [AGENT-WORLD.md](AGENT-WORLD.md) §9). |
 | **Web client** | [`web/src/world/agentLink.ts`](../web/src/world/agentLink.ts), `web/src/main.ts`, `web/src/world/captionPanel.ts`, `web/src/xr/wristMenu.ts`, `web/src/scene/lobbyScene.ts` | Bridge ops on `WorldStore`, typed `PageOps`/`BridgeMessage`/`PageMessage`; VR-visible surfaces built as Three.js meshes with `CanvasTexture` (`WristMenu` 960×1056, `CaptionPanel`, talk indicator, world labels); ray/pinch hit-testing in `LobbyScene`; HTML drawers exist only in flatscreen (`index.html`: `ai-drawer`, etc.). | No ACP chat stream, permission modal, host-state panel or agent-authored UI surface. VR cannot see the HTML `ai-drawer`. |
 | **Native Frame client** | [`frame/crates/ui/`](../frame/crates/ui/) (`canvas.rs`, `input.rs`, `lobby_drawer.rs`, `wrist_menu.rs`, `overlays.rs`), `frame/crates/xr-app/src/main.rs`, `frame/crates/xr-app/src/vk_renderer.rs`, `frame/crates/rules/src/bridge.rs` | `vr-lobby-ui` already renders crisp RGBA8 canvases with `tiny-skia` + `fontdue` + embedded DejaVu, dirty hashes, hit regions, ray `aim`/`press`. `LobbyDrawer` is a 1280×860 canvas shown 0.8 m wide, 1.15 m ahead, 0.06 m below eye level; quads are uploaded as `DynamicTexture` and drawn in the main Vulkan pass. Bridge protocol types and boundary checks exist in `frame/crates/rules`, and `xr-app` handles bridge ops in its IPC loop. | No UI schema/renderer, no agent panel. Note: in the current tree the daemon side does not yet spawn `AgentLink` (the Frame bridge integration is tracked by [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md)); and the bridge is loopback-only, so a native Frame needs a reachable, authenticated link (existing open question in [AGENT-WORLD.md](AGENT-WORLD.md) §14). |
 
@@ -203,7 +205,7 @@ Key ownership decisions:
 - `mcpServers`: attach the bridge's own MCP tools so the ACP agent has the existing room vocabulary.
   - All agents must support **stdio** MCP, so add a thin mode to the bridge binary *(built as a program of its own, `bin/lobby-bridge-mcp-stdio.js`)*: `lobby-bridge --mcp-stdio --url http://127.0.0.1:<port>/mcp` that is an MCP stdio proxy to the running bridge's Streamable HTTP endpoint. `session/new` passes `{name: 'vr-lobby', command: process.execPath, args: [bridgeBin, '--mcp-stdio', ...], env: [...]}`.
   - If the agent advertises `agentCapabilities.mcpCapabilities.http`, pass `{type: 'http', name: 'vr-lobby', url: 'http://127.0.0.1:<port>/mcp', headers: []}` directly and skip the shim. *(Built: `?acp=<random>` is part of this url; the shim gets it as `LOBBY_MCP_QUERY` in `env`.)*
-- **Session persistence:** remember the session id and whether the agent supports `loadSession`/`session/resume`. If it does, reopen the same session on bridge restart; if not (most bundled adapters in baby-menu mint fresh sessions), start a fresh session cleanly and rebuild the conversation instructions from `AGENTS.md`/onboarding prompt. Never silently retry into a loop: one retry max on resume failure, then fresh.
+- **Session persistence:** remember the session id and whether the agent supports `loadSession`/`session/resume`. If it does, reopen the same session on bridge restart; if not (most bundled adapters in baby-menu mint fresh sessions), start a fresh session cleanly and rebuild the conversation instructions from `AGENTS.md`/onboarding prompt. Never silently retry into a loop: one retry max on resume failure, then fresh. *(Built 2026-12-29: every conversation that was open is open again after a restart; those not in front start no process until chosen.)*
 - **Onboarding:** seed the workspace `AGENTS.md`, `recipes/`, and an empty `ui/` on first run (managed defaults refreshed on start, user/agent widgets never deleted — baby-menu's seeding rule). The first prompt of a fresh session states: edit only this workspace, the UI contract lives in `AGENTS.md`, read the matching recipe, use `ui_check`/`ui_screenshot` to verify, and that player requests arrive as ACP prompts. Do not depend on an agent's `systemPrompt` capability; it is optional in ACP and many agents read cwd `AGENTS.md` anyway.
 
 ### 6.3 Prompt routing and updates
@@ -366,11 +368,14 @@ Proposed v1 vocabulary (keep it closed; extend only with recipes + both renderer
 
 ### 8.1 One panel, two renderers
 
-- **Web (`web/src/agentUi/`):** validator + layout/measure pass + Canvas2D drawer producing an RGBA canvas. In flatscreen, the same canvas is shown in a DOM container in the AI drawer (plus host controls as DOM). In immersive VR, `AgentPanel` is a Three.js `PlaneGeometry` + `CanvasTexture` mesh, placed like `CaptionPanel`/`WristMenu` in world/rig space; host chrome (title/status/Keep-Undo/permission modal/Stop) is drawn onto the same canvas by host code, with the agent's widget tree confined to a content viewport below the chrome.
+- **Web (`web/src/agentUi/`):** validator, then the panel as elements of the shared library (`web/src/ui/`), which lays them out and draws them on an RGBA canvas. In flatscreen, the same canvas is shown in a DOM container in the AI drawer (plus host controls as DOM). In immersive VR, `AgentPanel` is a Three.js `PlaneGeometry` + `CanvasTexture` mesh, placed like `CaptionPanel`/`WristMenu` in world/rig space; host chrome (title/status/Keep-Undo/permission modal/Stop) is drawn onto the same canvas by host code, with the agent's widget tree confined to a content viewport below the chrome.
 - **Native Frame (`frame/crates/ui/src/agent_panel.rs`):** serde types + the same validator rules for `PanelDoc`; layout with existing `Canvas` text measurement (`tiny-skia` + `fontdue`), RGBA8 surface with dirty hash; hit regions per interactive node; upload/upload-on-dirty like `LobbyDrawer`; draw as an inline textured quad (same path as `LobbyDrawer`/`CaptionPanel` in `xr-app`). `vr-lobby-ui` already has the primitives (`fill_rounded_rect`, text, progress, glyphs) and `input.rs` has ray/pinch arbitration.
 - **Shared contract, not shared pixels:** add `protocol/agent-ui.md` (normative vocabulary, bindings, actions, limits), `protocol/agent-ui.schema.json`, and `protocol/agent-ui-vectors.json` (valid/invalid docs, expected composed docs, expected hit regions and action bindings). Web + Rust tests both load the vectors (like `protocol/test-vectors.json`), guarding the "definitions exist twice by hand" trap. Pixel-identical rendering is not required (different font stacks); same elements, actions, bounds invariants and legibility rules are.
 
 ### 8.2 Placement, host chrome and input
+
+Since 2026-12-29 the panel is opened from its agent's window in the room, not from the wrist menu, and opens toward
+that agent's body ([EMBODIED-AGENTS.md §3b](EMBODIED-AGENTS.md)).
 
 - **Placement:** reuse the lobby drawer's pose (`0.8 m` wide, `1.15 m` ahead, `0.06 m` below eyes; height from the doc aspect, capped) so it feels part of the same room UI. Open it from the wrist menu (new target `agent_panel`), the lobby drawer AI tab, or the flatscreen AI drawer; closing hides it without stopping the agent. A later option: pin an agent panel into the room (persistent world pose) or attach it to a wrist.
 - **Opening behavior:** normal edits update silently (with a small unread dot on the wrist menu target); a permission request brings the panel host modal forward immediately. Do not auto-pop the panel on every edit.
@@ -381,7 +386,7 @@ Proposed v1 vocabulary (keep it closed; extend only with recipes + both renderer
 ### 8.3 Privacy and screenshots
 
 - **Local-only in v1.** The panel doc, state, permissions and screenshots stay between the player's bridge and the player's client. Nothing goes to the friend's client or the P2P data channels; the friend does not know the panel's contents (they may see the owner's hand/avatar interacting, as with any UI). This matches the existing rule that the player's agent is not a third peer.
-- **Room screenshots** (`lobby_screenshot`) still blank shared screens and omit captions/wrist menu; keep omitting the agent panel so the agent sees the room, not its own surface. `ui_screenshot` returns only the owner's panel surface, and its count is shown in the drawer next to room screenshot counts (consent already established by turning the agent/ACP host on).
+- **Room screenshots** (`lobby_screenshot`) omit captions/wrist menu; keep omitting the agent panel so the agent sees the room, not its own surface. `ui_screenshot` returns only the owner's panel surface, and its count is shown in the drawer next to room screenshot counts (consent already established by turning the agent/ACP host on).
 - **Agent-authored text** is untrusted: rendered as plain text (or a tightly whitelisted Markdown subset — no HTML, no scripts, no auto-fetched images/links), truncated, with bidi/zero-width/control characters stripped or revealed. Images only by uploaded asset hash, never remote URLs (`Data crosses the wire, code does not`).
 
 ### 8.4 Legibility and performance
@@ -513,4 +518,4 @@ Each milestone ends with something visible in the room and tests that run withou
 
 - Baby Menu: <https://github.com/kunchenguid/baby-menu> (v0.1.25, `d52a7f1`), `docs/architecture.md`, `docs/configuration.md`, `docs/recipes.md`, `extensions/AGENTS.md`.
 - Agent Client Protocol: <https://agentclientprotocol.com/> — v1 overview, initialization, session setup, prompt turn, tool calls, file system, transports, security; v2 overview/migration (Preview); TS SDK 2.16.1 README (`@agentclientprotocol/sdk`, stable v1 default, `experimental/v2` entrypoint); npm `acpx` 0.27.4.
-- vr-lobby: [AGENT-WORLD.md](AGENT-WORLD.md), [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md), [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md), [tools/lobby-bridge/README.md](../tools/lobby-bridge/README.md), [protocol/world.md](../protocol/world.md).
+- vr-lobby: [AGENT-WORLD.md](AGENT-WORLD.md), [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md), [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md), [bridge/README.md](../bridge/README.md), [protocol/world.md](../protocol/world.md).

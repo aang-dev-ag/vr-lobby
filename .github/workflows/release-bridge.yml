@@ -2,9 +2,14 @@
 #
 # Every push to main that changes what the bridge is built from is release 0.2.<run number>,
 # tagged bridge-v0.2.<run number>. A tag bridge-v<semver> pushed by hand releases that version
-# from any branch, to try one out (0.2.0-rc.1 is marked as a pre-release). Nothing is published
-# unless Bridge CI passes. The release carries, per target,
-# vr-lobby-bridge-<target>.tar.gz (.zip for Windows), SHA256SUMS and SHA256SUMS.sig.
+# from any branch, to try one out (0.2.0-rc.1 is marked as a pre-release; do not tag 0.2.<number>
+# by hand, it would hold back the releases from main below it). Nothing is published unless
+# Bridge CI passes.
+#
+# Runs build and test side by side, however close the pushes. Only publishing is one at a time,
+# and in the order of the commits on main: see the publish job. The release carries, per target,
+# vr-lobby-bridge-<target>.tar.gz (.zip for Windows), SHA256SUMS and SHA256SUMS.sig. No macOS
+# build: its runners never picked up a job for this repository.
 # `vr-lobby-bridge update` installs only what is signed, so the release is refused without the
 # key pair: secrets.VR_LOBBY_RELEASE_SIGNING_KEY (Ed25519, PEM) and vars.VR_LOBBY_RELEASE_PUBKEY
 # (the same key's 32 public bytes, hex or base64), which is built into the program.
@@ -12,6 +17,8 @@
 name: Release lobby bridge
 
 on:
+  # By hand, or by a run that could not publish (see the last step).
+  workflow_dispatch:
   push:
     branches: [main]
     tags:
@@ -32,11 +39,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  # One at a time per branch or tag, so releases appear in order.
-  group: release-bridge-${{ github.ref_name }}
-  cancel-in-progress: false
-
 jobs:
   test:
     uses: ./.github/workflows/bridge-ci.yml
@@ -48,11 +50,10 @@ jobs:
         include:
           # Cross-built on Linux with cargo-xwin, which fetches Microsoft's CRT and Windows SDK.
           - { target: x86_64-pc-windows-msvc, os: ubuntu-24.04, build: xwin build }
-          # A Mac: the menu bar links Apple's frameworks, whose SDK is for Apple hardware only.
-          - { target: aarch64-apple-darwin, os: macos-15, build: build }
           # The older Ubuntu, so that the programs run with an older glibc too.
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, build: build }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     env:
       TARGET: ${{ matrix.target }}
       BUILD: ${{ matrix.build }}
@@ -88,13 +89,20 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Hash the build profiles
+        id: profiles
+        run: echo "hash=$(awk '/^\[/ { keep = /^\[profile/ } keep' bridge/Cargo.toml sidecars/moonlight/Cargo.toml | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
       # Saved on main only: what a tag's run saves, no other run can read.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
             bridge
             sidecars/moonlight
+          # The action's own key leaves out profiles (see bridge-ci.yml).
+          key: ${{ steps.profiles.outputs.hash }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
 
       # Microsoft's CRT and SDK: a quarter of an hour to fetch.
       - name: Restore the Windows SDK
@@ -182,16 +190,70 @@ jobs:
 
   publish:
     needs: [test, build]
+    # Started by hand on another branch, it only builds.
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # One publisher at a time, and every one of them gets its turn (queue: max; the default
+    # keeps a single waiting run and cancels the others). GitHub does not promise the order in
+    # which they start, so the first step decides whether this run may still publish.
+    concurrency:
+      group: release-bridge-publish
+      queue: max
+      cancel-in-progress: false
     permissions:
       contents: write
+      # To start the run again, for main as it is now.
+      actions: write
     steps:
+      # Releases appear in the order of the commits on main, and their numbers only go up:
+      # `vr-lobby-bridge update` installs the highest number. A run that comes to its turn after
+      # a run for a newer commit has published does not publish: the newer release has its
+      # commit's code in it. Nothing else publishes between this check and the release below,
+      # because of the concurrency group. A tag pushed by hand names its own version.
+      - name: Is this still the newest to publish?
+        id: turn
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The highest 0.2.<number> that has a tag. A release gets its tag when it is published.
+          newest="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/bridge-v0.2." --jq '.[].ref' |
+            sed -n 's#^refs/tags/bridge-v0\.2\.\([0-9][0-9]*\)$#\1#p' | sort -n | tail -n 1)"
+          if [[ -z "$newest" ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # ahead: this commit comes after that release's on main. identical: the same commit.
+          order="$(gh api "repos/$GITHUB_REPOSITORY/compare/bridge-v0.2.$newest...$GITHUB_SHA" --jq .status)"
+          if (( newest < GITHUB_RUN_NUMBER )) && [[ "$order" == ahead || "$order" == identical ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "publish=false" >> "$GITHUB_OUTPUT"
+          if (( newest == GITHUB_RUN_NUMBER )); then
+            echo "::notice::Not published: 0.2.$newest is this run's release, and it is out already."
+          elif [[ "$order" == ahead ]]; then
+            # A run for an older commit got a higher number and published first. Never seen;
+            # then this commit's code is in no release, so main is released again.
+            gh workflow run release-bridge.yml --ref main --repo "$GITHUB_REPOSITORY"
+            echo "::warning::Not published: 0.2.$newest is out, from an older commit. Started a new run for main."
+          else
+            echo "::notice::Not published: 0.2.$newest is out, from a commit that is not older than this one. It has this commit's code in it."
+          fi
+
       - uses: actions/download-artifact@v8
+        if: steps.turn.outputs.publish == 'true'
         with:
           path: dist
           merge-multiple: true
 
       - name: Sign SHA256SUMS and check the signature against the public key
+        if: steps.turn.outputs.publish == 'true'
         env:
           VR_LOBBY_RELEASE_SIGNING_KEY: ${{ secrets.VR_LOBBY_RELEASE_SIGNING_KEY }}
           VR_LOBBY_RELEASE_PUBKEY: ${{ vars.VR_LOBBY_RELEASE_PUBKEY }}
@@ -222,6 +284,7 @@ jobs:
           printf '\n' >> dist/SHA256SUMS.sig
 
       - name: Publish the GitHub Release
+        if: steps.turn.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -236,9 +299,24 @@ jobs:
           # 0.2.0-rc.1: for trying a release out.
           if [[ "$version" == *-* ]]; then release+=(--prerelease); fi
           # Not "latest": that stays with whatever else this repository releases.
-          gh release create "bridge-v$version" dist/* "${release[@]}" \
+          if gh release create "bridge-v$version" dist/* "${release[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --latest=false \
             --title "Lobby bridge ${version}" \
             --notes "vr-lobby-moonlight, in each archive, is GPL-3.0-or-later (LICENSE.moonlight); its source is sidecars/moonlight at this tag." \
             --generate-notes
+          then exit 0; fi
+
+          # GitHub refuses (403) to tag a commit whose workflow files are no longer main's, which
+          # happens when such a change is pushed while this runs. Then release main instead.
+          workflows() {
+            gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$1" --jq '[.[].sha] | join(" ")'
+          }
+          here="$(workflows "$GITHUB_SHA")"
+          now="$(workflows main)"
+          if [[ "$GITHUB_REF_TYPE" == branch && "$here" != "$now" ]]; then
+            gh workflow run release-bridge.yml --ref main --repo "$GITHUB_REPOSITORY"
+            echo "::warning::Not published: the workflows on main changed. Started a new run for main."
+            exit 0
+          fi
+          exit 1

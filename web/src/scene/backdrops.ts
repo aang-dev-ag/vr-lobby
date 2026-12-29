@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LAYERS } from '../ui/layers.ts';
 import type { GraphicsProfile } from './graphicsProfile.ts';
 import { SkyBaker } from './skyBaker.ts';
 
@@ -338,16 +339,16 @@ export class Backdrop {
   private grid: THREE.GridHelper | null = null;
   private current: BackdropDef;
 
-  constructor(profile: Pick<GraphicsProfile, 'bakeSkies'>) {
+  constructor(profile: Pick<GraphicsProfile, 'bakeSkies'> & { readonly skyFacePx?: number }) {
     this.current = findBackdrop(DEFAULT_BACKDROP_ID)!;
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(38, 48, 32), this.materialFor(this.current));
     // Drawn after the other solid objects, so its shader only runs where the sky really shows.
-    this.dome.renderOrder = 1;
+    this.dome.renderOrder = LAYERS.sky;
     this.floor = new THREE.Mesh(
       new THREE.CircleGeometry(14, 64),
       new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0.08 }),
     );
-    this.baker = profile.bakeSkies ? new SkyBaker(this.dome.geometry) : null;
+    this.baker = profile.bakeSkies ? new SkyBaker(this.dome.geometry, profile.skyFacePx) : null;
     this.floor.rotation.x = -Math.PI / 2;
     this.group.add(this.dome, this.floor);
     this.applyGround();
@@ -355,6 +356,11 @@ export class Backdrop {
 
   get id(): string {
     return this.current.id;
+  }
+
+  /** True when the current sky is rendered from the baked cubemap rather than the live shader. */
+  get baked(): boolean {
+    return this.baker !== null && this.dome.material === this.baker.material;
   }
 
   /** Shows a backdrop; false (and no change) when this build does not know it. */

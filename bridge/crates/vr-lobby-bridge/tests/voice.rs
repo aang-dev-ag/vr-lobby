@@ -386,11 +386,10 @@ async fn a_puppet_has_a_voice_of_its_own() {
     node.shutdown().await;
 }
 
-#[tokio::test]
-async fn a_hosted_agents_answer_is_heard_once() {
+/// A node with a voice and a hosted agent that is ready, and what its server is asked to say.
+async fn hosted_with_voice(dir: &std::path::Path) -> (OpenAi, Node, Arc<Hosted>, FakePage) {
     let (server, url) = openai(100).await;
-    let dir = tempfile::tempdir().unwrap();
-    let paths = Paths::new(std::fs::canonicalize(dir.path()).unwrap());
+    let paths = Paths::new(std::fs::canonicalize(dir).unwrap());
     let node = common::start().await;
     node.hub
         .voices
@@ -408,6 +407,47 @@ async fn a_hosted_agents_answer_is_heard_once() {
     let hosted = Hosted::start(node.hub.clone(), setup);
     let mut page = FakePage::connect(&node).await;
     while page.frame("acp.agent").await["agent"]["status"] != "idle" {}
+    (server, node, hosted, page)
+}
+
+fn said(server: &OpenAi) -> Vec<Value> {
+    let asked = server.asked.lock().unwrap();
+    asked
+        .iter()
+        .map(|(_, body)| body["input"].clone())
+        .collect()
+}
+
+#[tokio::test]
+async fn an_answer_is_heard_sentence_by_sentence_as_it_is_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, node, hosted, mut page) = hosted_with_voice(dir.path()).await;
+
+    // The agent goes on working; its first sentence is heard meanwhile.
+    page.request("say:First sentence. And\nslow");
+    until(|| heard(&page).len() == 1).await;
+    assert_eq!(said(&server), ["First sentence."]);
+    // What it had not finished when it was stopped is not said.
+    page.send(json!({ "type": "acp.cancel" }));
+    while page.frame("acp.agent").await["agent"]["status"] != "idle" {}
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(said(&server), ["First sentence."]);
+
+    // What it says before a tool is a remark of its own.
+    page.request("say:Let me look\ntool:Edit the file");
+    until(|| heard(&page).len() == 3).await;
+    assert_eq!(
+        said(&server),
+        ["First sentence.", "Let me lookbefore", "tool done"]
+    );
+    hosted.close().await;
+    node.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_hosted_agents_answer_is_heard_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (server, node, hosted, page) = hosted_with_voice(dir.path()).await;
 
     // Its reply, which the page is told of without being asked.
     page.request("say:by itself");
@@ -415,18 +455,11 @@ async fn a_hosted_agents_answer_is_heard_once() {
     let (sound, args) = heard(&page).remove(0);
     assert_eq!(words(&sound), "by itself");
     assert_eq!(args["convo"], "c1");
-    // With lobby_say: once, and not again as the turn's answer.
-    page.request(r#"mcp:lobby_say:{"text":"with the tool"}"#);
-    until(|| heard(&page).len() == 2).await;
+    // A quick reaction and then more with lobby_say: not said again as the turn's answer.
+    page.request("mcp:lobby_say:{\"text\":\"on it\"}\nmcp:lobby_say:{\"text\":\"with the tool\"}");
+    until(|| heard(&page).len() == 3).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let asked: Vec<Value> = server
-        .asked
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|(_, body)| body["input"].clone())
-        .collect();
-    assert_eq!(asked, ["by itself", "with the tool"]);
+    assert_eq!(said(&server), ["by itself", "on it", "with the tool"]);
     hosted.close().await;
     node.shutdown().await;
 }

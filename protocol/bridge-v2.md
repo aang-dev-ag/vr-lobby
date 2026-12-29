@@ -4,7 +4,7 @@ What goes between a lobby client and [`vr-lobby-bridge`](../bridge/README.md). N
 the shape of every frame is generated from the Rust types in
 [`bridge/crates/bridge-proto`](../bridge/crates/bridge-proto/src) into
 [`bridge-v2.schema.json`](bridge-v2.schema.json) and [`web/src/world/bridgeV2.ts`](../web/src/world/bridgeV2.ts).
-There is no compatibility with the Node bridge's protocol (`tools/lobby-bridge/`).
+There is no compatibility with the deprecated, removed JavaScript/Node bridge's protocol.
 
 Nothing here goes to the friend. World data (entities, patches, physics, assets, rule sets) is
 described by [world.md](world.md) and the panel an agent writes by [agent-ui.md](agent-ui.md); the
@@ -60,7 +60,10 @@ capabilities }`, then `acp.agents`, `acp.chat_history`, the hosted agent's frame
 source, `video.sources`.
 
 Capabilities of the bridge: `mcp_ui_tools`, `streaming_stt` (speech is set up), `hosted_agent`,
-`video_webrtc`, `video_webcodecs` (there is a video source). Unknown names are ignored.
+`video_webrtc`, `video_webcodecs` (there is a video source), `request_picture` (a request may carry a picture),
+`personas` (the `persona.*` frames),
+`settings` (the page may see and change the configuration).
+Unknown names are ignored.
 
 A frame the bridge cannot use is answered with `sys.error { code, message }`; the connection stays.
 
@@ -70,6 +73,7 @@ A frame the bridge cannot use is answered with `sys.error { code, message }`; th
 |---|---|
 | `sys.welcome`, `sys.error` | above |
 | `sys.op { id, op, args }` | do something and answer with `sys.result` of the same `id` |
+| `sys.settings { facts, settings, problem? }` | the configuration, [§3.1](#31-settings) |
 | `acp.agents { count, agents }` | the agent sessions, and whenever one changes |
 | `acp.chat_history { messages }` | the conversation so far |
 | `acp.convo_message { message }` | a new line, or one that changed (same `id`) |
@@ -77,15 +81,26 @@ A frame the bridge cannot use is answered with `sys.error { code, message }`; th
 | `acp.providers`, `acp.agent`, `acp.reply`, `acp.sessions` | the hosted agent, [agent-ui.md §7](agent-ui.md) |
 | `ui.change`, `ui.panel` | its panel, [agent-ui.md](agent-ui.md) |
 | `video.sources`, `video.offer`, `video.state` | §6 |
+| `persona.offers`, `persona.state`, `persona.prompt`, `persona.borrow`, `persona.lent`, `persona.notice` | personas, [PERSONAS.md §6](../docs/PERSONAS.md#6-page-to-bridge) |
 
 `op` is one of `spawn`, `update`, `remove`, `clear`, `get`, `set_physics`, `room_caption`,
 `asset_put`, `asset_list`, `play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`,
+`window_help`, `window_show`, `window_patch`, `window_close`, `window_list`, `world_build`,
 `ui_screenshot`, `speak`, and the puppet ops `puppet_list`, `puppet_spawn`, `puppet_move`, `puppet_look`,
 `puppet_remove`, `puppet_grab`, `puppet_release`, `puppet_throw`, `puppet_reach`, `puppet_catch` and
 `puppet_sense`. `room_caption { text, agent, convo? }` shows words to both players. `speak { audio_b64, mime, agent,
 convo? }` plays what an agent just said from where its body is. The puppet ops move heads in the room
-([world.md §8](world.md#puppets)); `convo` in their arguments, and in `screenshot`'s, names the hosted agent's
-conversation whose body is meant where no puppet is named.
+([world.md §8](world.md#puppets)). Where no puppet is named the caller's own body is meant, and two arguments say
+whose that is, in theirs and in `screenshot`'s: `by`, the id of the agent that calls, and for the hosted agent
+`convo`, its conversation. `by` was added on 2026-12-28 without a new protocol number, as neither end needs it: a
+page from before does not look at it, and a page that gets none (an older bridge) takes the only agent that
+connected by itself, or else the one its player last talked to.
+
+The `window_*` ops and `world_build` were added on 2026-12-29, also without a new number: a page from before
+answers each with an error saying that it does not know it and may need a reload. `window_show` carries `by`, so
+that what the player presses in the window is sent to that agent. What these ops take is in
+[COMMON-UI.md](../docs/COMMON-UI.md); the language of `code` is described by the page itself (`window_help`,
+`world_build` without `code`), so it is never newer than the page that reads it.
 
 The client has 5 s to answer an op, 30 s for `asset_put` and 15 s for `puppet_move`,
 `puppet_grab` and `puppet_release`, which answer when the puppet has got there. An agent is told `timeout` after that, and
@@ -97,17 +112,43 @@ that the op may still be carried out.
 |---|---|
 | `sys.hello` | above |
 | `sys.result { id, ok, result?, error? }` | the answer to a `sys.op`; `error` is `{ code, message }` |
+| `sys.settings_get`, `sys.settings_set { key, value }`, `sys.reload` | the configuration, [§3.1](#31-settings) |
 | `world.notice { change }` | something that happened in the world, [world.md](world.md) |
 | `acp.request { request }` | something the player typed or said |
 | `acp.wake { wake }` | a rule set asks an agent to take a turn (`world.wake`): `{ text, rules, peer_id, at_ms, convo?, to? }`. The agent is told it is not the player's; the chat line and `lobby_next_request` carry `rules` |
 | `acp.cancel`, `acp.restart`, `acp.permission_answer`, `acp.auto_approve`, `acp.session_browse`, `acp.session_open`, `acp.session_archive`, `acp.session_desktop`, `acp.provider_select`, `acp.config` | the hosted agent, [agent-ui.md §7](agent-ui.md) |
 | `ui.input`, `ui.change_action` | the panel, [agent-ui.md](agent-ui.md) |
-| `video.start`, `video.stop`, `video.answer`, `video.keyframe`, `video.pointer` | §6 |
+| `video.start`, `video.stop`, `video.answer`, `video.keyframe`, `video.pointer`, `video.keyboard` | §6 |
+| `persona.people`, `persona.ask`, `persona.answer`, `persona.revoke`, `persona.start`, `persona.stop`, `persona.say`, `persona.lend`, `persona.borrowed` | [PERSONAS.md §6](../docs/PERSONAS.md#6-page-to-bridge) |
 
-`request` is `{ text, peer_id, at_ms, pointing_at?, head?, to?, source? }`. `text` is at most
+The `persona.*` frames were added on 2026-12-29 without a new number: each end sends them only to one that named
+`personas` in its capabilities (the page in `sys.hello`, the bridge in `sys.welcome`).
+
+`request` is `{ text, peer_id, at_ms, pointing_at?, head?, to?, source?, picture? }`. `text` is at most
 100 000 characters. `to` is the id of one agent; without it, whichever asks first, and with a hosted
 agent always that one (`acp`). `source` is `typed` or `voice`: a spoken one may be misheard, and may
 as a whole be a command for the lobby itself ([agent-ui.md](agent-ui.md)).
+
+`picture` is `{ mime: "image/jpeg", data_b64 }`, at most 2 MiB of base64: what the player saw.
+The client sends it only to a bridge that says `request_picture`, since one
+from before would drop it unsaid, so the protocol keeps its number. The hosted agent gets it as an
+image of its prompt, another one as an image beside the result of `lobby_next_request`. The chat line
+of such a request has `picture: true`. A command for the lobby uses no picture.
+
+### 3.1 Settings
+
+A bridge with the capability `settings` answers `sys.settings_get` with
+`sys.settings { facts: [{ label, value }], settings: [{ key, label, value, options: [{ value, name }] }], problem? }`.
+A client that did not ask is sent one only after a change or reload, and a page from before ignores it, so the protocol
+keeps its number; a bridge from before is never asked. The bridge words everything, so a client shows settings added
+later.
+
+`sys.settings_set` writes one of the offered values to `config.toml` and reads it again; any other key or value is
+refused. `sys.reload` reads the file again. Both are answered with `sys.settings`, with `problem` where the file or the
+change was not taken. A configured agent, and the voice of `[tts]`, can be offered to personas or taken back; each
+persona still needs its owner's approval ([PERSONAS.md](../docs/PERSONAS.md)). Commands, addresses, secrets, folders,
+origins, offered MCP servers, whether a screen's mouse may be used and auto-approve cannot be changed this way, and no
+address, host name or folder is shown.
 
 ## 4. Constants
 
@@ -128,7 +169,8 @@ one with `from_finalize` is the last of a recording. Or `Error { code, message }
 A recording has **no length limit**. The client keeps what it recorded until the result marked
 `from_finalize` arrives: after an `Error` or a lost link it sends the whole recording again on a new
 connection, and drops what it had received for it. The words are then sent to the agent as an
-`acp.request` with `source: "voice"`.
+`acp.request` with `source: "voice"`, or, where the player dictated into a text field, typed there
+(on a forwarded screen with `video.keyboard`, §6).
 
 ## 6. Forwarded video
 
@@ -148,8 +190,13 @@ fps, state, pointer }`, with `state` one of `idle`, `starting`, `live`, `error`.
    `dy` is in notches of the wheel, up positive. It is taken only from the page that watches the
    source. `pointer` becomes true when the stream is live, unless the source has `control = false`
    or the host does not let the bridge use its mouse (Apollo gives each paired device its own
-   permissions). The bridge lets go of held buttons when the page stops watching. There is no
-   keyboard.
+   permissions). The bridge lets go of held buttons when the page stops watching.
+5. While a source says `keyboard`, `video.keyboard { source_id, action, text?, count? }` types on
+   that computer what the player dictated: `action` is `text` (types `text`), `erase` (Backspace,
+   `count` times) or `clear` (Ctrl+A, then Backspace). The bridge takes at most 2000 characters or
+   presses at once and turns control characters into spaces, so nothing presses Enter. It is taken
+   as `video.pointer` is, with `control = false` refusing both. A bridge from before this says no
+   `keyboard` and is never sent the message, so the protocol keeps its number.
 
 A client that would rather decode itself (WebCodecs) opens `/v2/video/ws?source=<id>` instead: a
 text frame `{"type":"config","codec":…}`, then one binary frame per picture: its time in

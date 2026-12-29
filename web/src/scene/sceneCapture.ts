@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CaptureRefused, type CaptureView } from './captureTypes.ts';
+import type { CaptureView } from './captureTypes.ts';
 
 const ASPECT = 4 / 3;
 const JPEG_QUALITY = 0.85;
@@ -22,8 +22,8 @@ export interface CaptureRequest {
   head: { position: THREE.Vector3; quaternion: THREE.Quaternion };
   /** For the view `puppet`: its eyes, in the room frame. */
   eye?: { position: THREE.Vector3; quaternion: THREE.Quaternion };
-  /** Blanks the shared screens, and gives back what undoes it. */
-  blankScreens: () => () => void;
+  /** Puts the screens that are not drawn by the scene into it, and gives back what undoes it. */
+  showScreens: () => () => void;
   /** Left out of the picture. */
   hide: readonly THREE.Object3D[];
   /** Turns labels towards an eye point. */
@@ -38,31 +38,7 @@ export type CaptureRenderer = Pick<
   'getRenderTarget' | 'getActiveCubeFace' | 'getActiveMipmapLevel' | 'setRenderTarget' | 'render' | 'readRenderTargetPixelsAsync'
 > & { xr: { enabled: boolean } };
 
-const isLive = (value: unknown): boolean => {
-  const texture = value as { isTexture?: boolean; isVideoTexture?: boolean; image?: unknown } | null;
-  if (!texture?.isTexture) return false;
-  return texture.isVideoTexture === true || (typeof HTMLVideoElement !== 'undefined' && texture.image instanceof HTMLVideoElement);
-};
-
-/** Something that would be drawn shows a video. The only videos in the room are the shared screens. */
-export function showsVideo(root: THREE.Object3D): boolean {
-  let found = false;
-  root.traverseVisible((object) => {
-    const { material } = object as THREE.Mesh;
-    if (found || !material) return;
-    for (const m of Array.isArray(material) ? material : [material]) {
-      const { uniforms } = m as THREE.ShaderMaterial;
-      if (Object.values(m).some(isLive) || (uniforms && Object.values(uniforms).some((u) => isLive(u?.value)))) found = true;
-    }
-  });
-  return found;
-}
-
-/**
- * Pictures of the room for the player's AI agent. A shared screen is somebody's desktop and must never
- * be in one: the screens are blanked for the moment of drawing, and should a video be left all the same,
- * there is no picture.
- */
+/** Pictures of the room for the player's AI agent. */
 export class SceneCapture {
   private target: THREE.WebGLRenderTarget | null = null;
   private readonly camera = new THREE.PerspectiveCamera(70, ASPECT, 0.05, 80);
@@ -100,11 +76,10 @@ export class SceneCapture {
     const face = renderer.getActiveCubeFace();
     const level = renderer.getActiveMipmapLevel();
     const xrEnabled = renderer.xr.enabled;
-    const unblank = request.blankScreens();
+    const unshow = request.showScreens();
     const restyle = request.plain?.();
     try {
       for (const object of hidden) object.visible = false;
-      if (showsVideo(scene)) throw new CaptureRefused('a shared screen could not be blanked, so no picture was taken; try again when nothing is shared');
       // From above, labels are tilted a little towards the player: that way their text is upright.
       request.faceLabels?.(request.view === 'top' ? this.labelEye.copy(this.camera.position).setZ(5) : this.camera.position);
       renderer.xr.enabled = false;
@@ -114,7 +89,7 @@ export class SceneCapture {
       renderer.setRenderTarget(before, face, level);
       renderer.xr.enabled = xrEnabled;
       for (const object of hidden) object.visible = true;
-      unblank();
+      unshow();
       restyle?.();
       request.faceLabels?.(request.head.position);
     }

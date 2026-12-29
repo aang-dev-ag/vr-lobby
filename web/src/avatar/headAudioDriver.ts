@@ -119,10 +119,8 @@ export class HeadAudioFaceDriver implements FaceDriver {
     const dt = clamp(dtMs, 0, 100);
     const out = this.frame.arkit52;
 
-    // 1. Sample RMS & crude formant bands from AnalyserNode.
+    // 1. Sample RMS from AnalyserNode.
     let instantRms = 0;
-    let lowBand = 0;
-    let highBand = 0;
     if (this.analyser) {
       this.analyser.getFloatTimeDomainData(this.timeDomain);
       let sum = 0;
@@ -131,15 +129,6 @@ export class HeadAudioFaceDriver implements FaceDriver {
         sum += s * s;
       }
       instantRms = clamp(Math.sqrt(sum / this.timeDomain.length) * 4.2, 0, 1);
-
-      this.analyser.getByteFrequencyData(this.freqDomain);
-      // 48 kHz / 512 = 93.75 Hz/bin -> low vowels ~200-900 Hz (bins 2..10), sibilance ~2.5-6 kHz (bins 26..64)
-      let lowSum = 0;
-      for (let i = 2; i <= 10; i++) lowSum += this.freqDomain[i];
-      lowBand = lowSum / (9 * 255);
-      let hiSum = 0;
-      for (let i = 26; i <= Math.min(64, this.freqDomain.length - 1); i++) hiSum += this.freqDomain[i];
-      highBand = hiSum / (39 * 255);
     }
 
     const rmsAlpha = 1 - Math.exp(-dt / 45);
@@ -165,6 +154,18 @@ export class HeadAudioFaceDriver implements FaceDriver {
         out[ARKIT52.jawOpen] = clamp(Math.round(out[ARKIT52.jawOpen] * energyBoost), 0, 255);
       }
     } else {
+      let lowBand = 0;
+      let highBand = 0;
+      if (this.analyser && speaking) {
+        this.analyser.getByteFrequencyData(this.freqDomain);
+        // 48 kHz / 512 = 93.75 Hz/bin -> low vowels ~200-900 Hz (bins 2..10), sibilance ~2.5-6 kHz (bins 26..64)
+        let lowSum = 0;
+        for (let i = 2; i <= 10; i++) lowSum += this.freqDomain[i];
+        lowBand = lowSum / (9 * 255);
+        let hiSum = 0;
+        for (let i = 26; i <= Math.min(64, this.freqDomain.length - 1); i++) hiSum += this.freqDomain[i];
+        highBand = hiSum / (39 * 255);
+      }
       out.fill(0);
       const targetJaw = speaking ? clamp(this.smoothedRms * 0.85 + lowBand * 0.45, 0, 1) : 0;
       const jawAlpha = 1 - Math.exp(-dt / 38);

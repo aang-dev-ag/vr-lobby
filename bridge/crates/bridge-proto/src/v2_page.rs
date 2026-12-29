@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use crate::persona::{Grant, LendCall, Lent, Offers, Person, Persona, Prompt, RunningPersona};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum ClientKind {
@@ -28,6 +30,12 @@ pub mod capability {
     pub const MCP_UI_TOOLS: &str = "mcp_ui_tools";
     /// The bridge hosts an agent over ACP.
     pub const HOSTED_AGENT: &str = "hosted_agent";
+    /// The bridge passes [`super::PageRequest::picture`] on. One without this would drop it unsaid.
+    pub const REQUEST_PICTURE: &str = "request_picture";
+    /// The `persona.*` frames. Neither end sends them to one that did not say this.
+    pub const PERSONAS: &str = "personas";
+    /// The bridge answers `sys.settings_get`. A page asks only one that says so.
+    pub const SETTINGS: &str = "settings";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
@@ -74,6 +82,14 @@ pub struct PageWake {
     pub to: Option<String>,
 }
 
+/// What the player saw, sent along with what they typed or said.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Picture {
+    /// `image/jpeg`.
+    pub mime: String,
+    pub data_b64: String,
+}
+
 /// Something the player typed or said.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 pub struct PageRequest {
@@ -100,6 +116,10 @@ pub struct PageRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source: Option<RequestSource>,
+    /// Sent only to a bridge that has [`capability::REQUEST_PICTURE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub picture: Option<Picture>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -124,6 +144,50 @@ fn yes() -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(tag = "type")]
 pub enum PageMessage {
+    /// The player's person key id, and the other player once they proved theirs.
+    #[serde(rename = "persona.people")]
+    PersonaPeople {
+        #[serde(rename = "self")]
+        own: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        peer: Option<Person>,
+    },
+    /// Ask this player to allow the persona, for themselves or for the friend.
+    #[serde(rename = "persona.ask")]
+    PersonaAsk { persona: Persona, for_friend: bool },
+    /// This player pressed a button of a prompt.
+    #[serde(rename = "persona.answer")]
+    PersonaAnswer {
+        #[ts(type = "number")]
+        id: u64,
+        allow: bool,
+        #[serde(default)]
+        session: bool,
+    },
+    #[serde(rename = "persona.revoke")]
+    PersonaRevoke {
+        persona_id: String,
+        digest: String,
+        peer: String,
+    },
+    #[serde(rename = "persona.start")]
+    PersonaStart { persona: Persona },
+    #[serde(rename = "persona.stop")]
+    PersonaStop { persona_id: String },
+    /// The friend's words to the persona that runs here.
+    #[serde(rename = "persona.say")]
+    PersonaSay { persona_id: String, text: String },
+    /// The friend's persona wants a voice or tool of ours.
+    #[serde(rename = "persona.lend")]
+    PersonaLend {
+        req: String,
+        persona: Persona,
+        call: LendCall,
+    },
+    /// What the friend's bridge answered to `persona.borrow`.
+    #[serde(rename = "persona.borrowed")]
+    PersonaBorrowed { lent: Lent },
     #[serde(rename = "sys.hello")]
     Hello {
         protocol_version: u32,
@@ -153,6 +217,16 @@ pub enum PageMessage {
         #[ts(type = "unknown")]
         change: Value,
     },
+    /// Asks for `sys.settings`. Sent only to a bridge that has [`capability::SETTINGS`], as are
+    /// the two below.
+    #[serde(rename = "sys.settings_get")]
+    SettingsGet,
+    /// Changes one setting to one of the options it was offered with, in `config.toml`.
+    #[serde(rename = "sys.settings_set")]
+    SettingsSet { key: String, value: String },
+    /// Reads `config.toml` again.
+    #[serde(rename = "sys.reload")]
+    Reload,
     #[serde(rename = "acp.request")]
     Request { request: PageRequest },
     #[serde(rename = "acp.wake")]
@@ -248,6 +322,19 @@ pub enum PageMessage {
         #[ts(optional)]
         dy: Option<f64>,
     },
+    /// Words the player dictated to the computer that is shown, and taking them back. Sent only to
+    /// a source that says `keyboard`.
+    #[serde(rename = "video.keyboard")]
+    VideoKeyboard {
+        source_id: String,
+        action: crate::video::KeyboardAction,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        count: Option<u32>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -310,6 +397,10 @@ pub struct ChatMessage {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub past: bool,
+    /// From the player, with a picture of what they saw.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub picture: bool,
     /// The `key` of the hosted agent's open conversation this belongs to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -394,6 +485,30 @@ pub enum ConfirmKind {
 pub struct Confirm {
     pub id: String,
     pub kind: ConfirmKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TraceKind {
+    Thought,
+    Tool,
+    Note,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct TraceEntry {
+    /// Among those of its conversation: a later entry with the same one takes its place, or
+    /// with `append` goes on from it.
+    #[ts(type = "number")]
+    pub seq: u64,
+    #[ts(type = "number")]
+    pub at_ms: i64,
+    pub kind: TraceKind,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub append: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -502,6 +617,10 @@ pub struct OpenConvo {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub can_desktop: bool,
+    /// It is a persona's: not one of the agent's own conversations, which `sessions` lists.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub persona: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -526,6 +645,28 @@ pub struct ProviderInfo {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(tag = "type")]
 pub enum BridgeMessage {
+    #[serde(rename = "persona.offers")]
+    PersonaOffers { offers: Offers },
+    #[serde(rename = "persona.state")]
+    PersonaState {
+        running: Vec<RunningPersona>,
+        approvals: Vec<Grant>,
+    },
+    /// Ask the player; without a prompt: take it away.
+    #[serde(rename = "persona.prompt")]
+    PersonaPrompt { prompt: Option<Prompt> },
+    #[serde(rename = "persona.borrow")]
+    PersonaBorrow {
+        req: String,
+        persona: Persona,
+        call: LendCall,
+    },
+    /// The answer to `persona.lend`.
+    #[serde(rename = "persona.lent")]
+    PersonaLent { lent: Lent },
+    /// Something was refused or failed, in words for the player.
+    #[serde(rename = "persona.notice")]
+    PersonaNotice { text: String },
     #[serde(rename = "sys.welcome")]
     Welcome {
         protocol_version: u32,
@@ -535,9 +676,20 @@ pub enum BridgeMessage {
     /// A frame that could not be used.
     #[serde(rename = "sys.error")]
     Error { code: String, message: String },
+    /// The configuration, after `sys.settings_get` and after each change or reload.
+    #[serde(rename = "sys.settings")]
+    Settings {
+        facts: Vec<crate::settings::BridgeFact>,
+        settings: Vec<crate::settings::BridgeSetting>,
+        /// Why `config.toml`, or the last change to it, was not taken.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        problem: Option<String>,
+    },
     /// An op for the page to carry out and answer with `sys.result`: `spawn`, `update`,
     /// `remove`, `clear`, `get`, `set_physics`, `room_caption`, `asset_put`, `asset_list`,
-    /// `play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`, `ui_screenshot`.
+    /// `play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`, `window_help`,
+    /// `window_show`, `window_patch`, `window_close`, `window_list`, `world_build`, `ui_screenshot`.
     #[serde(rename = "sys.op")]
     Op {
         #[ts(type = "number")]
@@ -586,6 +738,16 @@ pub enum BridgeMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         stop: Option<String>,
+    },
+    /// What a conversation of the hosted agent thought and did, for the player's own window of it.
+    /// Sent for every open conversation, in front or not. With `reset`, all there is of it.
+    #[serde(rename = "acp.trace")]
+    Trace {
+        convo: String,
+        entries: Vec<TraceEntry>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<bool>")]
+        reset: bool,
     },
     #[serde(rename = "acp.sessions")]
     Sessions {

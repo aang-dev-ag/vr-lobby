@@ -13,7 +13,7 @@
  * origins).
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { createServer as createNetServer } from 'node:net';
@@ -82,6 +82,10 @@ writeFileSync(
     'id = "screen"',
     'label = "Test screen"',
     'host = "mock.local"',
+    '[[video.sources]]',
+    'id = "second"',
+    'label = "Second screen"',
+    'host = "mock2.local"',
     '',
   ].join('\n'),
 );
@@ -165,10 +169,89 @@ try {
     w.chat.messages.some((m) => m.from === 'player' && m.text === SPOKEN && m.spoken));
   await until('and is answered', said('hello from my voice', 'agent'));
 
+  // With the caret in a field, the same button types there, and nothing goes to the agent.
+  const spokenLines = async () => (await diag()).chat.messages.filter((m) => m.from === 'player' && m.spoken).length;
+  const before = await spokenLines();
+  await until('the agent is idle before dictation', idle);
+  await page.fill('#ai-request', 'note:');
+  await page.mouse.move(talk.x + talk.width / 2, talk.y + talk.height / 2);
+  const button = await page.locator('#btn-ai-talk').boundingBox();
+  await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(2000);
+  await page.mouse.up();
+  await page.waitForFunction((text) => document.querySelector('#ai-request').value === `note: ${text}`, SPOKEN);
+  check((await spokenLines()) === before, 'dictation into a field stays out of the conversation');
+  await page.click('#btn-ai-undo');
+  check((await page.inputValue('#ai-request')) === 'note:', 'and is undone');
+  await page.fill('#ai-request', '');
+  await page.evaluate(() => document.activeElement?.blur());
+
   await until('the screen of the bridge is offered', (w) => w.video.sources.includes('screen'));
   await page.click('#ai-video-list button');
   await until('it is shown', (w) => w.video.shown);
   check((await page.textContent('#ai-video-list button')) === 'Hide Test screen', 'its button hides it');
+  await page.click('#ai-video-list button:has-text("Show Second screen")');
+  await until('a second source is shown beside it', (w) => w.video.wanted.length === 2);
+  await page.waitForFunction(() => window.__vrLobbyDiag().describeScreens().filter((s) => s.owner === 'local' && s.playing).length === 2);
+  check(true, 'both play');
+  await page.click('#ai-video-list button:has-text("Hide Second screen")');
+  await until('and is hidden by itself', (w) => w.video.wanted.length === 1 && w.video.shown);
+
+  // Pointing at the own screen, V types on the computer it shows. The mouse looks for the screen.
+  // The page's controls lie over the room: out of the way for this.
+  const overlay = await page.addStyleTag({ content: 'body * { pointer-events: none !important } canvas { pointer-events: auto !important }' });
+  const canvas = await page.locator('canvas').first().boundingBox();
+  let found = false;
+  for (let row = 2; row < 10 && !found; row++) {
+    for (let column = 1; column < 20 && !found; column++) {
+      await page.mouse.move(canvas.x + (canvas.width * column) / 20, canvas.y + (canvas.height * row) / 12);
+      await page.keyboard.down('KeyV');
+      // The status names the target once the recorder runs.
+      await page.waitForFunction(() => document.querySelector('#ai-talk-status').textContent.includes('…') && !document.querySelector('#ai-talk-status').textContent.startsWith('Starting'));
+      found = (await page.textContent('#ai-talk-status')).includes('your screen');
+      if (!found) {
+        await page.keyboard.up('KeyV');
+        await page.waitForTimeout(150);
+      }
+    }
+  }
+  check(found, 'pointing at the own screen, the words are for it');
+  await page.waitForTimeout(2000);
+  await page.keyboard.up('KeyV');
+  // The stand-in sidecar notes what it is told, under the bridge's own directory.
+  const sidecarSaid = () =>
+    readdirSync(dir, { recursive: true })
+      .filter((name) => name.endsWith('mock.log'))
+      .map((name) => readFileSync(join(dir, name), 'utf8'))
+      .join('');
+  const sidecarLog = async (line) => {
+    for (let i = 0; i < 100; i++) {
+      if (sidecarSaid().includes(line)) return true;
+      await page.waitForTimeout(100);
+    }
+    return false;
+  };
+  check(await sidecarLog(`keyboard Text { text: "${SPOKEN}" }`), 'and are typed on the computer that is shown');
+  await overlay.evaluate((style) => style.remove());
+  await page.click('#btn-ai-undo');
+  check(await sidecarLog(`keyboard Erase { count: ${SPOKEN.length} }`), 'Undo takes them back');
+
+  // A published build is made out of this one: the same code under another module address.
+  await page.route('**/version.json*', (route) => route.fulfill({ json: { buildId: 'next' } }));
+  await page.route(/\/index\.html\?t=/, async (route) => {
+    const html = await (await route.fetch()).text();
+    // The dev server's own script comes first there; a published page has the app's alone.
+    const built = html.replace(/<script[^>]*@vite\/client[^>]*><\/script>/, '').replace('src/main.ts"', 'src/main.ts?next=1"');
+    await route.fulfill({ contentType: 'text/html', body: built });
+  });
+  await page.evaluate(() => {
+    window.__beforeUpdate = window.__vrLobbyDiag;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(() => window.__vrLobbyDiag !== window.__beforeUpdate, null, { timeout: 30_000 });
+  await until('a live update goes through with the screen shown, and shows it again', (w) => w.link.state === 'connected' && w.video.shown, 30_000);
+  await page.unroute('**/version.json*');
 
   await stopBridge(bridge);
   await until('the screen goes with the bridge', (w) => w.link.state !== 'connected' && !w.video.shown);
@@ -176,7 +259,7 @@ try {
   await until('the page comes back to the restarted bridge', (w) => w.link.state === 'connected', 40_000);
   await until('and shows the screen again', (w) => w.video.shown, 30_000);
   await page.click('#ai-video-list button');
-  await until('which ends on request', (w) => !w.video.shown && w.video.wanted === null);
+  await until('which ends on request', (w) => !w.video.shown && w.video.wanted.length === 0);
 
   await page.click('#btn-ai-toggle');
   await until('turning the agent off closes the link', (w) => w.link.state === 'off');

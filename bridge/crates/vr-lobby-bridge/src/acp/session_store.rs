@@ -11,6 +11,7 @@ use crate::config_store::write_atomic;
 
 const MAX_ID_CHARS: usize = 512;
 const MAX_FILE_BYTES: u64 = 4096;
+const MAX_OPEN_FILE_BYTES: u64 = 16 * 1024;
 
 /// Where a host finds the session to go on with, and writes down the one it opened.
 /// Called while the host holds its own lock: an implementation takes no lock that is held
@@ -33,6 +34,8 @@ impl SessionMemory for SessionStore {
 #[derive(Debug, Clone)]
 pub struct SessionStore {
     file: PathBuf,
+    /// The conversations that are open, beside the one to go on with.
+    open_file: PathBuf,
     agent: String,
 }
 
@@ -46,6 +49,7 @@ impl SessionStore {
         };
         let digest = Sha256::digest(format!("{command}\n{}", dir.display()).as_bytes());
         Self {
+            open_file: dir.join(name.replacen(".session", ".open", 1)),
             file: dir.join(name),
             agent: digest.iter().map(|b| format!("{b:02x}")).collect(),
         }
@@ -65,6 +69,46 @@ impl SessionStore {
             .as_str()
             .filter(|id| !id.is_empty() && id.len() <= MAX_ID_CHARS)
             .map(str::to_owned)
+    }
+
+    /// The sessions that were open, each with the folder it worked in. The agent can write here
+    /// too, so the caller checks the folder.
+    pub fn load_open(&self) -> Vec<(String, PathBuf)> {
+        let usable = std::fs::symlink_metadata(&self.open_file)
+            .is_ok_and(|info| info.is_file() && info.len() <= MAX_OPEN_FILE_BYTES);
+        let kept: Option<Value> = usable
+            .then(|| std::fs::read(&self.open_file).ok())
+            .flatten()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let Some(kept) = kept.filter(|k| k["version"] == 1 && k["agent"] == self.agent.as_str())
+        else {
+            return Vec::new();
+        };
+        kept["open"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| {
+                let id = row["session_id"].as_str()?;
+                let dir = row["dir"].as_str()?;
+                (!id.is_empty() && id.len() <= MAX_ID_CHARS)
+                    .then(|| (id.to_owned(), PathBuf::from(dir)))
+            })
+            .collect()
+    }
+
+    pub fn save_open(&self, open: &[(String, PathBuf)]) {
+        if self.load_open() == open {
+            return;
+        }
+        let rows: Vec<Value> = open
+            .iter()
+            .filter_map(|(id, dir)| Some(json!({ "session_id": id, "dir": dir.to_str()? })))
+            .collect();
+        let kept = json!({ "version": 1, "agent": self.agent, "open": rows });
+        if let Err(error) = write_atomic(&self.open_file, format!("{kept}\n").as_bytes()) {
+            tracing::warn!(%error, "the open conversations could not be remembered");
+        }
     }
 
     pub fn save(&self, session_id: Option<&str>) {

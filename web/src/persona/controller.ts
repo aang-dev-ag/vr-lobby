@@ -1,0 +1,458 @@
+/**
+ * Personas on the page (docs/PERSONAS.md): keeps the shared recipes, talks to the other player's page
+ * and to the own bridge, and shows the windows. The bridge enforces every approval; this page only
+ * carries the questions and the owner's answers, and an answer comes from a press on the prompt window
+ * alone, which no agent can reach.
+ */
+import * as THREE from 'three';
+import { UiWindows } from '../ui/windows.ts';
+import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../world/bridgeV2.ts';
+import type { FieldInput } from './field.ts';
+import type { PersonKey } from './identity.ts';
+import { createPersonaPeer, type PersonaChunk, type PersonaPeer } from './peer.ts';
+import { PersonaStore, type Storage } from './store.ts';
+import { block, line, MAX_INSTRUCTIONS, MAX_NAME, MAX_SAY, readEntry, readOffers, readPersona, type PeerMessage } from './types.ts';
+import { approvalWindow, personaPanel, type FieldId, type PanelActions, type PanelModel } from './view.ts';
+
+/** The prompt's buttons work only after this long, so that a press that was on its way does nothing. */
+export const ARM_MS = 1200;
+const MAX_LINES = 6;
+/** More than a bridge runs at once, for the list the other player's page sends. */
+const MAX_THEIR_RUNNING = 8;
+const PANEL = 'personas';
+const PROMPT = 'approval';
+
+export interface PersonaOptions {
+  scene: THREE.Scene;
+  head: () => { pos: THREE.Vector3; forward: THREE.Vector3 };
+  key: Promise<PersonKey>;
+  storage: Storage | null;
+  field: FieldInput;
+  /** Sends a control message to the other player. */
+  sendPeer: (chunk: PersonaChunk) => void;
+  fingerprints: () => string[];
+  /** The other player's name as the lobby knows it. */
+  friendName: () => string;
+  /** To the own bridge; false when it is not connected or does not know personas. */
+  sendBridge: (frame: PageMessage) => boolean;
+  /** Words for this player: a caption, also in VR. */
+  say: (text: string) => void;
+  now?: () => number;
+}
+
+const newId = (): string => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+export function createPersonas(opts: PersonaOptions) {
+  const now = opts.now ?? (() => performance.now());
+  const store = new PersonaStore(opts.storage);
+  const windows = new UiWindows(undefined, undefined, {});
+  /** A set of its own: no agent's window op reaches it, and it takes the pointer first. */
+  const prompts = new UiWindows(undefined, undefined, { frame: 'approval' });
+  opts.scene.add(windows.group, prompts.group);
+
+  let me: PersonKey | null = null;
+  let peer: PersonaPeer | null = null;
+  let connected = false;
+  let armedAt = Infinity;
+  let prompt: Prompt | null = null;
+  const model: PanelModel = {
+    screen: { at: 'list' },
+    me: null,
+    friend: null,
+    bridge: false,
+    mine: null,
+    theirs: null,
+    personas: store.list(),
+    running: [],
+    approvals: [],
+    friendRunning: [],
+    granted: [],
+    field: null,
+    say: '',
+    lines: [],
+    notice: '',
+  };
+
+  const headNow = () => {
+    const { pos, forward } = opts.head();
+    return { head: pos, forward };
+  };
+
+  const render = (): void => {
+    model.personas = store.list();
+    if (windows.has(PANEL)) windows.show(PANEL, personaPanel(model, actions), headNow());
+  };
+
+  const renderPrompt = (fresh = false): void => {
+    if (!prompt) return void prompts.close(PROMPT);
+    const shown = prompt;
+    const armed = now() >= armedAt;
+    const content = approvalWindow(shown, armed ? (allow, session) => answer(shown, allow, session) : undefined);
+    prompts.show(PROMPT, content, {
+      ...headNow(),
+      ...(fresh ? { place: 'front' as const } : {}),
+      // The close button is a no.
+      onClose: () => answer(shown, false, false),
+    });
+  };
+
+  const answer = (to: Prompt, allow: boolean, session: boolean): void => {
+    if (prompt?.id !== to.id) return;
+    // The close button is not held back: a no does no harm.
+    if (allow && now() < armedAt) return;
+    opts.sendBridge({ type: 'persona.answer', id: to.id, allow, session });
+    prompt = null;
+    prompts.close(PROMPT);
+  };
+
+  const tellPeople = (): void => {
+    if (!me) return;
+    opts.sendBridge({ type: 'persona.people', self: me.id, ...(model.friend ? { peer: model.friend } : {}) });
+  };
+
+  const tellFriendState = (): void => {
+    const friend = model.friend;
+    if (!friend) return;
+    peer?.send({
+      t: 'state',
+      running: [...model.running],
+      granted: model.approvals.filter((g) => g.peer === friend.key).map((g) => ({ id: g.persona_id, rev: g.rev })),
+    });
+  };
+
+  const sendEverything = (): void => {
+    peer?.send({ t: 'offers', offers: model.mine });
+    for (const persona of store.all()) peer?.send({ t: 'def', persona });
+    tellFriendState();
+  };
+
+  const commitField = (): void => {
+    const field = model.field;
+    if (!field) return;
+    model.field = null;
+    opts.field.close();
+    const screen = model.screen;
+    const persona = screen.at === 'edit' ? store.get(screen.id) : null;
+    if (field.id === 'say') model.say = line(block(field.value, MAX_SAY).replace(/\n/g, ' '), MAX_SAY);
+    else if (persona) {
+      const next =
+        field.id === 'name'
+          ? { ...persona, name: line(field.value, MAX_NAME) || persona.name }
+          : { ...persona, instructions: block(field.value, MAX_INSTRUCTIONS) };
+      if (next.name !== persona.name || next.instructions !== persona.instructions) save(next);
+    }
+    render();
+  };
+
+  const save = (persona: Persona): void => {
+    // Stored first: with no friend there is nobody to send to, and `peer?.` skips its arguments too.
+    const stored = store.put(persona);
+    peer?.send({ t: 'def', persona: stored });
+  };
+
+  /** Keeps the last few lines of each persona. */
+  const addLine = (id: string, text: string): void => {
+    const all = [...model.lines, { id, text }];
+    model.lines = all.filter((l, i) => all.slice(i + 1).filter((later) => later.id === l.id).length < MAX_LINES);
+  };
+
+  const note = (text: string): void => {
+    model.notice = text;
+    opts.say(text);
+    render();
+  };
+
+  const actions: PanelActions = {
+    open(screen) {
+      commitField();
+      model.screen = screen;
+      model.notice = '';
+      render();
+    },
+    create() {
+      commitField();
+      if (store.full()) return note('There are as many personas as there can be. Delete one first.');
+      const own = model.mine?.agents[0];
+      const other = model.theirs?.agents[0];
+      const agent =
+        own && model.me ? { owner: model.me, offer: own.id } : other && model.friend ? { owner: model.friend.key, offer: other.id } : null;
+      if (!agent) return note('Nobody offers an agent yet: lend one under Bridge ▸ Configure on the wrist menu.');
+      const persona: Persona = {
+        id: newId(),
+        rev: 0,
+        name: 'New persona',
+        instructions: '',
+        agent,
+        room_tools: (model.mine ?? model.theirs)?.room_tools.map((g) => g.id) ?? [],
+        mcp: [],
+      };
+      save(persona);
+      actions.open({ at: 'edit', id: persona.id });
+    },
+    edit(persona) {
+      commitField();
+      save(persona);
+      render();
+    },
+    remove(id) {
+      commitField();
+      const gone = store.remove(id);
+      if (gone) peer?.send({ t: 'def', persona: gone });
+      if (model.running.some((r) => r.id === id)) opts.sendBridge({ type: 'persona.stop', persona_id: id });
+      model.screen = { at: 'list' };
+      render();
+    },
+    field(id: FieldId, value: string) {
+      const same = model.field?.id === id;
+      commitField();
+      if (same) return;
+      model.field = { id, value };
+      const max = id === 'name' ? MAX_NAME : id === 'say' ? MAX_SAY : MAX_INSTRUCTIONS;
+      opts.field.open(value, max, id === 'say' ? 'your words to the persona' : `the persona's ${id}`, (next) => {
+        if (model.field?.id !== id) return;
+        model.field = { id, value: next };
+        render();
+      }, commitField);
+      render();
+    },
+    start(persona) {
+      commitField();
+      model.notice = '';
+      const latest = store.get(persona.id) ?? persona;
+      if (!opts.sendBridge({ type: 'persona.start', persona: latest })) note('Your lobby bridge is not connected.');
+    },
+    stop(id) {
+      opts.sendBridge({ type: 'persona.stop', persona_id: id });
+    },
+    allowFriend(persona) {
+      commitField();
+      if (!opts.sendBridge({ type: 'persona.ask', persona: store.get(persona.id) ?? persona, for_friend: true })) note('Your lobby bridge is not connected.');
+    },
+    askFriend(persona) {
+      commitField();
+      peer?.send({ t: 'ask', persona: store.get(persona.id) ?? persona });
+      note(`Asked ${model.friend?.name ?? 'your friend'}.`);
+    },
+    send(persona) {
+      commitField();
+      if (model.say === '') return;
+      peer?.send({ t: 'say', id: persona.id, text: model.say });
+      addLine(persona.id, `You: ${model.say}`);
+      model.say = '';
+      render();
+    },
+    revoke(grant: Grant) {
+      opts.sendBridge({ type: 'persona.revoke', persona_id: grant.persona_id, digest: grant.digest, peer: grant.peer });
+    },
+  };
+
+  const fromFriend = (message: PeerMessage): void => {
+    switch (message.t) {
+      case 'offers':
+        model.theirs = message.offers === null ? null : readOffers(message.offers);
+        break;
+      case 'def': {
+        const entry = readEntry(message.persona);
+        if (entry) store.merge(entry);
+        break;
+      }
+      case 'state':
+        model.friendRunning = Array.isArray(message.running)
+          ? message.running.slice(0, MAX_THEIR_RUNNING).map((r) => ({ id: String(r?.id), name: line(String(r?.name), MAX_NAME), rev: Number(r?.rev) }))
+          : [];
+        model.granted = Array.isArray(message.granted)
+          ? message.granted.slice(0, 200).map((g) => ({ id: String(g?.id), rev: Number(g?.rev) }))
+          : [];
+        break;
+      case 'ask': {
+        const persona = readPersona(message.persona);
+        if (!persona) return;
+        store.merge(persona);
+        // The own bridge makes the question, from this persona: what is allowed is what is shown.
+        opts.sendBridge({ type: 'persona.ask', persona, for_friend: true });
+        break;
+      }
+      case 'say':
+        if (typeof message.id === 'string' && typeof message.text === 'string') {
+          opts.sendBridge({ type: 'persona.say', persona_id: message.id.slice(0, 24), text: block(message.text, MAX_SAY) });
+        }
+        return;
+      case 'line': {
+        if (typeof message.text !== 'string' || typeof message.name !== 'string') return;
+        const text = `${line(message.name, MAX_NAME)}: ${block(message.text, MAX_SAY)}`;
+        addLine(String(message.id).slice(0, 24), text);
+        opts.say(text);
+        break;
+      }
+      case 'borrow': {
+        const persona = readPersona(message.persona);
+        if (!persona || typeof message.req !== 'string') return;
+        const sent = opts.sendBridge({ type: 'persona.lend', req: message.req, persona, call: message.call });
+        if (!sent) peer?.send({ t: 'lent', req: message.req, ok: false, error: 'their lobby bridge is not connected' });
+        return;
+      }
+      case 'lent': {
+        const { t: _, ...lent } = message;
+        opts.sendBridge({ type: 'persona.borrowed', lent });
+        return;
+      }
+      default:
+        return;
+    }
+    render();
+  };
+
+  const friendGone = (): void => {
+    peer = null;
+    model.friend = null;
+    model.theirs = null;
+    model.friendRunning = [];
+    model.granted = [];
+    model.lines = [];
+    tellPeople();
+    render();
+  };
+
+  const ready = opts.key.then((key) => {
+    me = key;
+    model.me = key.id;
+    tellPeople();
+    if (connected) startPeer();
+    render();
+  });
+  // No WebCrypto (a page served over plain HTTP from another machine): no key, so no friend.
+  ready.catch((err: unknown) => console.warn('[vr-lobby] no person key, so no personas with a friend:', err));
+
+  const startPeer = (): void => {
+    if (!me || peer) return;
+    peer = createPersonaPeer({
+      key: me,
+      send: opts.sendPeer,
+      fingerprints: opts.fingerprints,
+      onProven: (friend) => {
+        model.friend = { key: friend.key, name: line(opts.friendName(), 40) || 'Your friend' };
+        tellPeople();
+        sendEverything();
+        render();
+      },
+      onMessage: fromFriend,
+    });
+    peer.hello();
+  };
+
+  return {
+    ready,
+    panel: windows,
+    /** The approval prompt: the scene points at it before anything else (scene/panelStack.ts). */
+    question: prompts,
+    /** What an agent's picture of the room leaves out. */
+    groups: [windows.group, prompts.group] as const,
+    store,
+    model: model as Readonly<PanelModel>,
+    actions,
+    open(): void {
+      windows.show(PANEL, personaPanel(model, actions), { ...headNow(), place: 'front', onClose: commitField });
+    },
+    toggle(): void {
+      if (windows.has(PANEL)) {
+        commitField();
+        windows.close(PANEL);
+      } else this.open();
+    },
+
+    // --- The other player. ---
+
+    peerArrived(): void {
+      connected = true;
+      startPeer();
+    },
+    peerLeft(): void {
+      connected = false;
+      if (peer) friendGone();
+    },
+    /** A `persona` control message of theirs. */
+    async receive(chunk: PersonaChunk): Promise<void> {
+      await ready;
+      connected = true;
+      startPeer();
+      await peer?.receive(chunk);
+    },
+
+    // --- The own bridge. ---
+
+    /** It connected (and knows personas), or it is gone. */
+    bridge(up: boolean): void {
+      model.bridge = up;
+      if (up) tellPeople();
+      else {
+        model.mine = null;
+        model.running = [];
+        model.approvals = [];
+        prompt = null;
+        prompts.close(PROMPT);
+        peer?.send({ t: 'offers', offers: null });
+        tellFriendState();
+      }
+      render();
+    },
+    frame(message: BridgeMessage): void {
+      switch (message.type) {
+        case 'persona.offers':
+          model.mine = readOffers(message.offers);
+          peer?.send({ t: 'offers', offers: model.mine });
+          break;
+        case 'persona.state':
+          model.running = message.running;
+          model.approvals = message.approvals;
+          tellFriendState();
+          break;
+        case 'persona.prompt': {
+          const next = message.prompt;
+          const fresh = next !== null && next.id !== prompt?.id;
+          prompt = next;
+          if (fresh) {
+            armedAt = now() + ARM_MS;
+            opts.say(`Your approval is asked: ${next.title}`);
+          }
+          renderPrompt(fresh);
+          return;
+        }
+        case 'persona.borrow':
+          if (model.friend) peer?.send({ t: 'borrow', req: message.req, persona: message.persona, call: message.call });
+          return;
+        case 'persona.lent':
+          peer?.send({ t: 'lent', ...message.lent });
+          return;
+        case 'persona.notice':
+          return note(message.text);
+        default:
+          return;
+      }
+      render();
+    },
+    /** A conversation was answered: a running persona's answer also goes to a friend who may talk to it. */
+    answered(text: string, convo: string): void {
+      const running = model.running.find((r) => r.convo === convo);
+      const friend = model.friend;
+      if (!running || !friend || !model.approvals.some((g) => g.persona_id === running.id && g.peer === friend.key)) return;
+      peer?.send({ t: 'line', id: running.id, name: running.name, text });
+    },
+
+    update(): void {
+      // The buttons arm: the window is made again once.
+      if (prompt && armedAt !== Infinity && now() >= armedAt) {
+        armedAt = -Infinity;
+        renderPrompt();
+      }
+      const { pos } = opts.head();
+      windows.update(pos);
+      prompts.update(pos);
+    },
+    dispose(): void {
+      opts.field.close();
+      windows.dispose();
+      prompts.dispose();
+    },
+  };
+}
+export type Personas = ReturnType<typeof createPersonas>;

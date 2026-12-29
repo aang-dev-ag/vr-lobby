@@ -9,6 +9,9 @@ import {
   type TvState,
   type TvTone,
 } from './library.ts';
+import { COVER_PX, Cover, StatusScreen, shrinkPicture } from '../ui/picture.ts';
+import { Tag } from '../ui/tag.ts';
+import { PALETTE, toneColor, type Tone } from '../ui/theme.ts';
 
 export type Hand = 'left' | 'right';
 /** Who is pointing or grabbing: a VR hand, or the mouse in the flatscreen view. */
@@ -31,9 +34,7 @@ interface Cart {
   holder: { local: boolean; hand: Hand } | null;
   group: THREE.Group;
   body: THREE.MeshStandardMaterial;
-  labelCanvas: HTMLCanvasElement;
-  labelTexture: THREE.CanvasTexture;
-  labelMaterial: THREE.MeshBasicMaterial;
+  cover: Cover;
   hover: number;
   placed: boolean;
 }
@@ -63,12 +64,20 @@ const DESK_TOP_Y = 0.92;
 const DESK_CENTER_Z = 1.2;
 const DESK_WIDTH = 2.3;
 const DESK_DEPTH = 0.72;
+/** The floor the game table covers. World objects pass through it, so what is put into the room keeps clear. */
+export const DESK_FOOTPRINT = { halfWidth: DESK_WIDTH / 2, minZ: DESK_CENTER_Z - DESK_DEPTH / 2, maxZ: DESK_CENTER_Z + DESK_DEPTH / 2 } as const;
+
+/** The point the whole table stands on, and its bounds around it: what it is moved by. */
+export const DESK_PIVOT: Readonly<[number, number, number]> = [0, 0, DESK_CENTER_Z];
+/**
+ * `height`: what a ray has to meet to point at the table, its top with the cartridges. `handle`: over the
+ * TV, where its handle stands; a box up to there would catch rays that pass above the table.
+ */
+export const DESK_BOUNDS: Readonly<{ width: number; height: number; depth: number; handle: number }> = { width: DESK_WIDTH, height: 1.02, depth: DESK_DEPTH, handle: 1.22 };
 
 const CART_W = 0.07;
 const CART_H = 0.105;
 const CART_D = 0.012;
-const LABEL_W = 128;
-const LABEL_H = 192;
 
 const RACK_COLUMNS = 9;
 const RACK_TIERS = RACK_PAGE_SIZE / RACK_COLUMNS;
@@ -87,37 +96,17 @@ const CART_AIM_RADIUS = 0.05;
 const NEAR_GRAB_RADIUS = 0.11;
 const PAGER_OFFSET_X = 0.3;
 const PAGER_AIM_RADIUS = 0.04;
+const PAGER_M = 0.055;
+/** The name plate lying in front of a rack: print on the desk, 0.5 by 0.047 m. */
+const PLATE = { size: (0.5 / 512) * 30, px: 30, face: 'none', box: { w: 512 / 30, h: 48 / 30 } } as const;
 
 const TV_W = 0.48;
 const TV_H = 0.27;
-const TV_CANVAS_W = 640;
-const TV_CANVAS_H = 360;
 
 const COLOR_LOCAL = 0x2a7fa8;
 const COLOR_REMOTE = 0x6d56b8;
 const COLOR_SHARED = 0x34d399;
-const TONE_COLORS: Record<TvTone, string> = { idle: '#7dd3fc', info: '#7dd3fc', warn: '#fbbf24', go: '#34d399' };
-
-function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let line = '';
-  for (const word of words) {
-    const candidate = line ? `${line} ${word}` : word;
-    if (ctx.measureText(candidate).width <= maxWidth || !line) {
-      line = candidate;
-    } else {
-      lines.push(line);
-      line = word;
-    }
-  }
-  if (line) lines.push(line);
-  if (lines.length > maxLines) {
-    lines.length = maxLines;
-    lines[maxLines - 1] = `${lines[maxLines - 1].replace(/.{0,2}$/, '')}…`;
-  }
-  return lines;
-}
+const TONES: Record<TvTone, Tone> = { idle: 'accent', info: 'accent', warn: 'warn', go: 'good' };
 
 /**
  * A cartridge box in three draw calls instead of six: its four plain sides (one material) are
@@ -165,8 +154,7 @@ export class GameDesk {
   private readonly cartBackMaterial = new THREE.MeshStandardMaterial({ color: 0x151c26, roughness: 0.7 });
   private readonly disposables: Array<{ dispose: () => void }> = [this.cartGeometry, this.cartBackMaterial];
 
-  private readonly tvCanvas: HTMLCanvasElement;
-  private readonly tvTexture: THREE.CanvasTexture;
+  private readonly tvScreen = new StatusScreen(TV_W);
   private readonly led: THREE.MeshBasicMaterial;
   private tv: TvState = { appId: null, headline: '', detail: '', tone: 'idle' };
   private tvKey = '';
@@ -176,9 +164,11 @@ export class GameDesk {
   /** Page each rack shows, by side (-1 left, 1 right). Each player turns pages for themselves. */
   private readonly pages = new Map<number, number>([[-1, 0], [1, 0]]);
   private names: [string, string] = ['', ''];
-  private readonly plates: Array<{ canvas: HTMLCanvasElement; texture: THREE.CanvasTexture; text: string }> = [];
+  private readonly plates: Tag[] = [];
 
   private readonly tmpPos = new THREE.Vector3();
+  private readonly localOrigin = new THREE.Vector3();
+  private readonly localDir = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpVec = new THREE.Vector3();
   private readonly tmpEuler = new THREE.Euler();
@@ -187,13 +177,8 @@ export class GameDesk {
     this.callbacks = callbacks;
     this.group.name = 'game-desk';
 
-    this.tvCanvas = document.createElement('canvas');
-    this.tvCanvas.width = TV_CANVAS_W;
-    this.tvCanvas.height = TV_CANVAS_H;
-    this.tvTexture = new THREE.CanvasTexture(this.tvCanvas);
-    this.tvTexture.colorSpace = THREE.SRGBColorSpace;
-    this.led = new THREE.MeshBasicMaterial({ color: TONE_COLORS.idle });
-    this.disposables.push(this.tvTexture, this.led);
+    this.led = new THREE.MeshBasicMaterial({ color: PALETTE.accent });
+    this.disposables.push(this.tvScreen, this.led);
 
     this.buildFurniture();
   }
@@ -248,19 +233,11 @@ export class GameDesk {
         this.rackSteps.push({ side, tier, mesh: step });
       }
       // Name plate lying on the desk in front of the rack.
-      const canvas = document.createElement('canvas');
-      canvas.width = 512;
-      canvas.height = 48;
-      const texture = this.track(new THREE.CanvasTexture(canvas));
-      texture.colorSpace = THREE.SRGBColorSpace;
-      const plate = new THREE.Mesh(
-        this.track(new THREE.PlaneGeometry(0.5, 0.047)),
-        this.track(new THREE.MeshBasicMaterial({ map: texture, transparent: true })),
-      );
-      plate.rotation.x = -Math.PI / 2;
-      plate.position.set(side * RACK_CENTER_X, DESK_TOP_Y + 0.002, RACK_FRONT_Z + RACK_TIER_DEPTH / 2 + 0.03);
-      this.group.add(plate);
-      this.plates.push({ canvas, texture, text: '' });
+      const plate = this.track(new Tag(PLATE));
+      plate.mesh.rotation.x = -Math.PI / 2;
+      plate.mesh.position.set(side * RACK_CENTER_X, DESK_TOP_Y + 0.002, RACK_FRONT_Z + RACK_TIER_DEPTH / 2 + 0.03);
+      this.group.add(plate.mesh);
+      this.plates.push(plate);
       for (const delta of [-1, 1]) this.buildPager(side, delta);
     }
 
@@ -275,35 +252,15 @@ export class GameDesk {
     tv.rotation.x = -0.1;
     const bezel = new THREE.Mesh(this.track(new THREE.BoxGeometry(TV_W + 0.03, TV_H + 0.03, 0.03)), dark);
     bezel.position.z = -0.016;
-    const screen = new THREE.Mesh(
-      this.track(new THREE.PlaneGeometry(TV_W, TV_H)),
-      this.track(new THREE.MeshBasicMaterial({ map: this.tvTexture })),
-    );
-    tv.add(bezel, screen);
+    tv.add(bezel, this.tvScreen.mesh);
     this.group.add(tv);
     this.box(0.16, 0.03, 0.1, dark, 0, DESK_TOP_Y + 0.015, 0.97);
   }
 
   private buildPager(side: number, delta: number): void {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 64;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.fillStyle = '#24405c';
-      ctx.fillRect(0, 0, 64, 64);
-      ctx.fillStyle = '#eaf3fc';
-      ctx.beginPath();
-      ctx.moveTo(32 + delta * 16, 32);
-      ctx.lineTo(32 - delta * 12, 14);
-      ctx.lineTo(32 - delta * 12, 50);
-      ctx.fill();
-    }
-    const texture = this.track(new THREE.CanvasTexture(canvas));
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const mesh = new THREE.Mesh(
-      this.track(new THREE.PlaneGeometry(0.055, 0.055)),
-      this.track(new THREE.MeshBasicMaterial({ map: texture })),
-    );
+    const key = this.track(new Tag({ size: PAGER_M, px: 64, face: 'key' }));
+    key.show({ glyph: delta > 0 ? 'next' : 'previous' });
+    const mesh = key.mesh;
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(
       side * RACK_CENTER_X + delta * PAGER_OFFSET_X,
@@ -376,18 +333,7 @@ export class GameDesk {
       const side = i === 0 ? -1 : 1;
       const pages = this.pageCount(side);
       const suffix = pages > 1 ? `  ${(this.pages.get(side) ?? 0) + 1}/${pages}` : '';
-      const text = haveGames[i] ? bySide[i].slice(0, 32) + suffix : '';
-      if (plate.text === text) return;
-      plate.text = text;
-      const ctx = plate.canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.clearRect(0, 0, plate.canvas.width, plate.canvas.height);
-      ctx.font = '600 30px -apple-system, "Segoe UI", Roboto, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(234, 243, 252, 0.85)';
-      ctx.fillText(text, plate.canvas.width / 2, plate.canvas.height / 2);
-      plate.texture.needsUpdate = true;
+      plate.show({ text: haveGames[i] ? bySide[i].slice(0, 32) + suffix : '' });
     });
   }
 
@@ -419,8 +365,7 @@ export class GameDesk {
       if (wanted.has(key)) continue;
       this.group.remove(cart.group);
       cart.body.dispose();
-      cart.labelTexture.dispose();
-      cart.labelMaterial.dispose();
+      cart.cover.dispose();
       this.carts.delete(key);
       for (const aim of this.aims.values()) if (aim.cart === cart) aim.cart = null;
     }
@@ -451,15 +396,10 @@ export class GameDesk {
   }
 
   private createCart(key: string, owner: number, appId: number, name: string): Cart {
-    const labelCanvas = document.createElement('canvas');
-    labelCanvas.width = LABEL_W;
-    labelCanvas.height = LABEL_H;
-    const labelTexture = new THREE.CanvasTexture(labelCanvas);
-    labelTexture.colorSpace = THREE.SRGBColorSpace;
-    const labelMaterial = new THREE.MeshBasicMaterial({ map: labelTexture });
+    const cover = new Cover();
     const body = new THREE.MeshStandardMaterial({ color: COLOR_LOCAL, roughness: 0.5, metalness: 0.1 });
     // Same order as the groups in makeCartGeometry().
-    const mesh = new THREE.Mesh(this.cartGeometry, [body, labelMaterial, this.cartBackMaterial]);
+    const mesh = new THREE.Mesh(this.cartGeometry, [body, cover.material, this.cartBackMaterial]);
     const group = new THREE.Group();
     group.add(mesh);
     this.group.add(group);
@@ -474,9 +414,7 @@ export class GameDesk {
       holder: null,
       group,
       body,
-      labelCanvas,
-      labelTexture,
-      labelMaterial,
+      cover,
       hover: 0,
       placed: false,
     };
@@ -489,45 +427,14 @@ export class GameDesk {
   }
 
   private drawLabel(cart: Cart): void {
-    const ctx = cart.labelCanvas.getContext('2d');
-    if (!ctx) return;
-    const img = this.art.get(cart.appId);
-    // Blue to magenta only: green is reserved for "you both have this".
-    const hue = 200 + ((cart.appId * 47) % 140);
-    const bg = ctx.createLinearGradient(0, 0, 0, LABEL_H);
-    bg.addColorStop(0, `hsl(${hue} 45% 32%)`);
-    bg.addColorStop(1, `hsl(${hue + 20} 50% 14%)`);
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, LABEL_W, LABEL_H);
-
-    const drawName = (top: number, height: number): void => {
-      ctx.font = '700 17px -apple-system, "Segoe UI", Roboto, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#f4f8fc';
-      const lines = wrapText(ctx, cart.name, LABEL_W - 14, Math.max(1, Math.floor(height / 20)));
-      const y0 = top + height / 2 - ((lines.length - 1) * 20) / 2;
-      lines.forEach((line, i) => ctx.fillText(line, LABEL_W / 2, y0 + i * 20));
-    };
-
-    if (img && img.naturalWidth > 0 && img.naturalHeight >= img.naturalWidth) {
-      // Portrait cover: fill the whole label.
-      const scale = Math.max(LABEL_W / img.naturalWidth, LABEL_H / img.naturalHeight);
-      const w = img.naturalWidth * scale;
-      const h = img.naturalHeight * scale;
-      ctx.drawImage(img, (LABEL_W - w) / 2, (LABEL_H - h) / 2, w, h);
-    } else if (img && img.naturalWidth > 0) {
-      // Wide banner: show it whole at the top, with the name underneath.
-      const h = (LABEL_W * img.naturalHeight) / img.naturalWidth;
-      ctx.drawImage(img, 0, 10, LABEL_W, h);
-      drawName(10 + h, LABEL_H - 10 - h);
-    } else {
-      drawName(10, LABEL_H - 10);
-    }
-    // Top edge: green when both players have the game.
-    ctx.fillStyle = cart.shared ? '#34d399' : cart.owner === this.localPeerId ? '#38bdf8' : '#a78bfa';
-    ctx.fillRect(0, 0, LABEL_W, 8);
-    cart.labelTexture.needsUpdate = true;
+    cart.cover.show({
+      name: cart.name,
+      image: this.art.get(cart.appId),
+      // Blue to magenta only: green is reserved for "you both have this".
+      hue: 200 + ((cart.appId * 47) % 140),
+      // Green when both players have the game.
+      band: cart.shared ? PALETTE.good : cart.owner === this.localPeerId ? '#38bdf8' : '#a78bfa',
+    });
   }
 
   /** Sets a game's cover picture (a small data: URL image) on its cartridges and the TV. */
@@ -604,7 +511,10 @@ export class GameDesk {
    * Records what `source` is pointing at and returns the distance along the ray to it, or
    * null. Empty-handed that is a cartridge or a page arrow; while carrying one it is the console.
    */
-  aim(source: PointerSourceId, origin: THREE.Vector3, dir: THREE.Vector3): number | null {
+  aim(source: PointerSourceId, roomOrigin: THREE.Vector3, roomDir: THREE.Vector3): number | null {
+    // The table may have been moved: everything on it is in its own frame.
+    const origin = this.toLocal(this.localOrigin.copy(roomOrigin));
+    const dir = this.localDir.copy(roomDir).applyQuaternion(this.tmpQuat.copy(this.group.quaternion).invert());
     const aim: Aim = { cart: null, console: false, pager: null };
     this.aims.set(source, aim);
     if (this.heldBy(source)) {
@@ -649,14 +559,19 @@ export class GameDesk {
   private setHand(target: HandPose, pos: THREE.Vector3 | null, quat: THREE.Quaternion | null): void {
     target.tracked = pos !== null && quat !== null;
     if (pos && quat) {
-      target.pos.copy(pos);
-      target.quat.copy(quat);
+      this.toLocal(target.pos.copy(pos));
+      target.quat.copy(this.group.quaternion).invert().multiply(quat);
     }
   }
 
+  /** A point of the room in the table's frame, in place. */
+  private toLocal(point: THREE.Vector3): THREE.Vector3 {
+    return point.sub(this.group.position).applyQuaternion(this.tmpQuat.copy(this.group.quaternion).invert());
+  }
+
   setHeads(localHead: THREE.Vector3, remoteHead: THREE.Vector3): void {
-    this.localHead.copy(localHead);
-    this.remoteHead.copy(remoteHead);
+    this.toLocal(this.localHead.copy(localHead));
+    this.toLocal(this.remoteHead.copy(remoteHead));
   }
 
   private nearCart(hand: Hand): Cart | null {
@@ -811,48 +726,13 @@ export class GameDesk {
   }
 
   private drawTv(): void {
-    const ctx = this.tvCanvas.getContext('2d');
-    if (!ctx) return;
-    const w = TV_CANVAS_W;
-    const h = TV_CANVAS_H;
-    const accent = TONE_COLORS[this.tv.tone];
-    const bg = ctx.createLinearGradient(0, 0, w, h);
-    bg.addColorStop(0, '#0b1626');
-    bg.addColorStop(1, '#122a40');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = accent;
-    ctx.fillRect(0, h - 10, w, 10);
-
-    let textLeft = 36;
-    const img = this.tv.appId !== null ? this.art.get(this.tv.appId) : undefined;
-    if (img && img.naturalWidth > 0) {
-      const maxW = 190;
-      const maxH = h - 70;
-      const scale = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
-      const iw = img.naturalWidth * scale;
-      const ih = img.naturalHeight * scale;
-      ctx.drawImage(img, 30, (h - 10 - ih) / 2, iw, ih);
-      textLeft = 30 + iw + 26;
-    }
-    const textWidth = w - textLeft - 30;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = accent;
-    ctx.font = '700 40px -apple-system, "Segoe UI", Roboto, sans-serif';
-    const head = wrapText(ctx, this.tv.headline, textWidth, 3);
-    head.forEach((line, i) => ctx.fillText(line, textLeft, 40 + i * 46));
-    ctx.fillStyle = '#eaf3fc';
-    ctx.font = '500 27px -apple-system, "Segoe UI", Roboto, sans-serif';
-    const top = 40 + head.length * 46 + 16;
-    const maxLines = Math.max(1, Math.floor((h - 24 - top) / 34));
-    wrapText(ctx, this.tv.detail, textWidth, maxLines).forEach((line, i) => ctx.fillText(line, textLeft, top + i * 34));
-
-    this.tvTexture.needsUpdate = true;
-    this.led.color.set(this.tv.tone === 'idle' ? '#3b4a5c' : accent);
+    const { appId, headline, detail, tone } = this.tv;
+    this.tvScreen.show({ tone: TONES[tone], title: headline, text: detail, image: appId !== null ? this.art.get(appId) : null });
+    this.led.color.set(tone === 'idle' ? '#3b4a5c' : toneColor(TONES[tone]));
   }
 
   update(dtSec: number): void {
+    if (!this.group.visible) return;
     const highlighted = new Set<Cart>();
     for (const aim of this.aims.values()) if (aim.cart) highlighted.add(aim.cart);
     for (const hand of ['left', 'right'] as const) {
@@ -864,7 +744,8 @@ export class GameDesk {
     for (const pager of this.pagers) {
       const want = [...this.aims.values()].some((aim) => aim.pager === pager) ? 1 : 0;
       pager.hover += (want - pager.hover) * (1 - Math.exp(-18 * dtSec));
-      pager.mesh.scale.setScalar(1 + 0.22 * pager.hover);
+      const size = PAGER_M * (1 + 0.22 * pager.hover);
+      pager.mesh.scale.set(size, size, 1);
     }
 
     for (const cart of this.carts.values()) {
@@ -894,8 +775,7 @@ export class GameDesk {
   dispose(): void {
     for (const cart of this.carts.values()) {
       cart.body.dispose();
-      cart.labelTexture.dispose();
-      cart.labelMaterial.dispose();
+      cart.cover.dispose();
     }
     this.carts.clear();
     this.disposables.forEach((d) => d.dispose());
@@ -907,28 +787,6 @@ export class GameDesk {
  * Shrinks a cover picture to a small JPEG that fits in one control message, so the friend can
  * see labels for games they do not have. Returns base64 (no data: prefix), or null on failure.
  */
-export async function makeCoverThumbnail(dataUrl: string, maxB64Length: number): Promise<string | null> {
-  const img = new Image();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve();
-      img.onerror = () => reject(new Error('not an image'));
-      img.src = dataUrl;
-    });
-  } catch {
-    return null;
-  }
-  if (img.naturalWidth === 0 || img.naturalHeight === 0) return null;
-  const scale = Math.min(1, LABEL_H / Math.max(img.naturalWidth, img.naturalHeight), LABEL_W / Math.min(img.naturalWidth, img.naturalHeight));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  for (const quality of [0.74, 0.5, 0.3]) {
-    const b64 = canvas.toDataURL('image/jpeg', quality).split(',')[1] ?? '';
-    if (b64 && b64.length <= maxB64Length) return b64;
-  }
-  return null;
+export function makeCoverThumbnail(dataUrl: string, maxB64Length: number): Promise<string | null> {
+  return shrinkPicture(dataUrl, COVER_PX.w, COVER_PX.h, maxB64Length);
 }

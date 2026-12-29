@@ -1,6 +1,8 @@
 import { ARKIT52_COUNT } from './arkit52.ts';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
+/** Screens one player can share at once (`screens`, version 2). */
+export const MAX_SHARED_SCREENS = 16;
 export const SIGNALING_PORT = 100;
 export const SIGNALING_MAX_FRAME_BYTES = 1_048_576;
 
@@ -72,7 +74,7 @@ export interface AvatarPacket {
 export type SignalingMessage =
   | {
       type: 'hello';
-      version: 1;
+      version: number;
       peer_id: number;
       display_name: string;
       platform: Platform;
@@ -97,13 +99,46 @@ export type SignalingMessage =
       reason?: string;
     };
 
+/** Where a screen stands in the room. */
+export interface Placement {
+  /** Centre of the picture, in the room, metres. */
+  pos: Vec3Tuple;
+  /** Radians: turned about the vertical, then tilted (positive: the face looks down). */
+  yaw: number;
+  pitch: number;
+  /** Width of the picture in metres; the height follows the picture's shape. */
+  size: number;
+}
+
+export interface WireScreen extends Placement {
+  id: string;
+  /** The `mid` of the media section that carries its video. */
+  mid: string;
+  label: string;
+  width: number;
+  height: number;
+}
+
+/** One chunk of the two pages' talk about personas (persona/peer.ts, docs/PERSONAS.md §5). */
+export const PERSONA_CHUNK_CHARS = 32 * 1024;
+
 export type ControlMessage =
+  | {
+      /** A build without personas drops it. */
+      type: 'persona';
+      id: number;
+      part: number;
+      parts: number;
+      data: string;
+    }
   | {
       type: 'peer_info';
       peer_id: number;
       display_name: string;
       platform: Platform;
       seat_index?: number;
+      /** The highest protocol version the sender speaks: `hello.version` again, for a page that missed it. */
+      version?: number;
     }
   | {
       type: 'layout_change';
@@ -143,6 +178,14 @@ export type ControlMessage =
       u: number;
       v: number;
       screen_owner_peer_id: number;
+      /** Which of that player's screens (version 2). */
+      screen_id?: string;
+    }
+  | {
+      /** Every screen the sender shares, and where each stands (version 2; it replaces `screen_state`). */
+      type: 'screens';
+      peer_id: number;
+      screens: WireScreen[];
     }
   | {
       type: 'rtc_signal';
@@ -159,6 +202,15 @@ export type ControlMessage =
       type: 'game_art';
       app_id: number;
       jpeg_b64: string;
+    }
+  | {
+      /**
+       * Where things in the room were put (place/placements.ts). Sent as one is moved, and all of them when the
+       * channel opens. A build without it drops the message.
+       */
+      type: 'placement';
+      peer_id: number;
+      items: PlacementItem[];
     }
   | {
       /** A game cartridge was picked up, put back on its rack, or pushed into the console. */
@@ -234,6 +286,44 @@ export const CHAT_WINDOW_KEY = /^(c\d{1,9})?$/;
 export const CHAT_WINDOW_COLS = [16, 48] as const;
 export const CHAT_WINDOW_ROWS = [6, 30] as const;
 export const CHAT_WINDOW_MAX_UP = 100_000;
+
+/** Entries in one `placement` message. */
+export const PLACEMENT_MAX_ITEMS = 32;
+export const PLACEMENT_KEY_PATTERN = /^[a-z0-9][a-z0-9:_-]{0,63}$/;
+
+export interface PlacementItem {
+  /** Which thing: `desk`, `board`, `world:<entity id>`. Unknown ones are kept. */
+  key: string;
+  /** When it was put there, ms since 1970: of two entries the later counts. */
+  at: number;
+  /** The point it stands on, in the room; null: back where it was built. */
+  pos: Vec3Tuple | null;
+  /** Radians about the vertical: its facing, or for a `world:` key how far it was turned. */
+  yaw: number;
+  /** `world:` only: where it stood when it was made. */
+  from?: Vec3Tuple;
+}
+
+function isPlacementMessage(v: Record<string, unknown>): boolean {
+  if (v.type !== 'placement' || !isPeerId(v.peer_id) || !Array.isArray(v.items)) return false;
+  return v.items.length <= PLACEMENT_MAX_ITEMS && v.items.every(isPlacement);
+}
+
+function isPlacement(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const v = raw as Record<string, unknown>;
+  const num = (n: unknown): boolean => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1000;
+  const point = (p: unknown): boolean => Array.isArray(p) && p.length === 3 && p.every(num);
+  return (
+    typeof v.key === 'string' &&
+    PLACEMENT_KEY_PATTERN.test(v.key) &&
+    Number.isSafeInteger(v.at) &&
+    (v.at as number) >= 0 &&
+    (v.pos === null || point(v.pos)) &&
+    num(v.yaw) &&
+    (v.from === undefined || point(v.from))
+  );
+}
 
 function isScrolledUp(n: unknown): boolean {
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= CHAT_WINDOW_MAX_UP;
@@ -542,10 +632,64 @@ export function isSignalingMessage(value: unknown): value is SignalingMessage {
   }
 }
 
+function isScreenId(value: unknown): boolean {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(value);
+}
+
+function isWireScreen(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const s = value as Record<string, unknown>;
+  const within = (v: unknown, lo: number, hi: number): boolean => typeof v === 'number' && v >= lo && v <= hi;
+  return (
+    isScreenId(s.id) &&
+    typeof s.mid === 'string' &&
+    s.mid.length <= 16 &&
+    typeof s.label === 'string' &&
+    s.label.length <= 128 &&
+    within(s.width, 0, 16384) &&
+    within(s.height, 0, 16384) &&
+    Array.isArray(s.pos) &&
+    s.pos.length === 3 &&
+    s.pos.every((n) => within(n, -100, 100)) &&
+    within(s.yaw, -100, 100) &&
+    within(s.pitch, -100, 100) &&
+    within(s.size, 0.2, 10)
+  );
+}
+
+function isPointer(v: Record<string, unknown>): boolean {
+  return (
+    typeof v.peer_id === 'number' &&
+    typeof v.visible === 'boolean' &&
+    typeof v.u === 'number' &&
+    typeof v.v === 'number' &&
+    typeof v.screen_owner_peer_id === 'number' &&
+    (v.screen_id === undefined || isScreenId(v.screen_id))
+  );
+}
+
+function isScreenList(v: Record<string, unknown>): boolean {
+  return isPeerId(v.peer_id) && Array.isArray(v.screens) && v.screens.length <= MAX_SHARED_SCREENS && v.screens.every(isWireScreen);
+}
+
+function isPersonaChunk(v: Record<string, unknown>): boolean {
+  return (
+    Number.isInteger(v.id) &&
+    Number.isInteger(v.part) &&
+    Number.isInteger(v.parts) &&
+    (v.part as number) >= 0 &&
+    (v.part as number) < (v.parts as number) &&
+    typeof v.data === 'string' &&
+    v.data.length <= PERSONA_CHUNK_CHARS
+  );
+}
+
 export function isControlMessage(value: unknown): value is ControlMessage {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
   switch (v.type) {
+    case 'persona':
+      return isPersonaChunk(v);
     case 'peer_info':
       return (
         typeof v.peer_id === 'number' &&
@@ -576,13 +720,9 @@ export function isControlMessage(value: unknown): value is ControlMessage {
     case 'voice_state':
       return typeof v.peer_id === 'number' && typeof v.muted === 'boolean';
     case 'pointer':
-      return (
-        typeof v.peer_id === 'number' &&
-        typeof v.visible === 'boolean' &&
-        typeof v.u === 'number' &&
-        typeof v.v === 'number' &&
-        typeof v.screen_owner_peer_id === 'number'
-      );
+      return isPointer(v);
+    case 'screens':
+      return isScreenList(v);
     case 'rtc_signal':
       return (
         isSignalingMessage(v.signal) &&
@@ -623,6 +763,6 @@ export function isControlMessage(value: unknown): value is ControlMessage {
     case 'chat_scroll':
       return isPeerId(v.peer_id) && isPeerId(v.owner) && typeof v.key === 'string' && CHAT_WINDOW_KEY.test(v.key) && isScrolledUp(v.up);
     default:
-      return false;
+      return isPlacementMessage(v);
   }
 }

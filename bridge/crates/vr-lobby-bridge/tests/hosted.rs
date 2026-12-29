@@ -202,11 +202,18 @@ async fn a_request_is_answered_and_both_are_in_the_conversation() {
         (Some("c1"), Some("hello there"))
     );
 
-    // What it said with lobby_say needs no notice of its own.
+    // One lobby_say is its quick reaction: the answer still gets its notice.
+    ready(&mut world.page).await;
+    world.page.request(r#"mcp:lobby_say:{"text":"on it"}"#);
+    world.caption("on it").await;
+    world.answer().await;
+    world.page.frame("acp.convo_reply").await;
+
+    // With a second it speaks for itself, and needs no notice.
     ready(&mut world.page).await;
     world
         .page
-        .request(r#"mcp:lobby_say:{"text":"spoken aloud"}"#);
+        .request("mcp:lobby_say:{\"text\":\"looking\"}\nmcp:lobby_say:{\"text\":\"spoken aloud\"}");
     world.caption("spoken aloud").await;
     world.answer().await;
     let after = tokio::time::timeout(
@@ -397,6 +404,112 @@ async fn a_conversation_left_alone_gives_up_its_process_and_comes_back() {
 }
 
 #[tokio::test]
+async fn a_new_conversation_does_not_show_what_the_lobby_said_before() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+    assert_eq!(world.ask("say:one").await, "one");
+
+    // A line that is of no conversation is kept with the one in front when it was said.
+    world.say("auto approve off");
+    let line = world.line(|m| m["host"] == "auto-approve is off").await;
+    assert_eq!(line["convo"], "c1");
+
+    world.say("New conversation.");
+    world.caption("A new conversation has started.").await;
+    world.say("auto approve off");
+    let line = world
+        .line(|m| m["host"] == "auto-approve is off" && m["convo"] != "c1")
+        .await;
+    assert!(line["convo"].is_string(), "{line}");
+    world.end().await;
+}
+
+/// The lines of the conversation `key`, as `(text, what the lobby did)`.
+fn lines_of(world: &World, key: &str) -> Vec<(String, Option<String>)> {
+    world
+        .node
+        .hub
+        .chat_history()
+        .into_iter()
+        .filter(|m| m.convo.as_deref() == Some(key))
+        .map(|m| (m.text, m.host))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_conversation_started_by_voice_opens_blank() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+    assert_eq!(world.ask("say:one").await, "one");
+
+    // The command and the lobby's answer to it are lines of the conversation it was said in.
+    world.say("New conversation.");
+    world.sessions(|s| s["front"] == "c2").await;
+    let has = |world: &World, key: &str, wanted: &str| {
+        lines_of(world, key)
+            .iter()
+            .position(|(text, _)| text.starts_with(wanted))
+    };
+    until(|| has(&world, "c1", "A new conversation has started.").is_some()).await;
+    let old = lines_of(&world, "c1");
+    let command = has(&world, "c1", "New conversation.").unwrap();
+    assert_eq!(
+        old[command].1.as_deref(),
+        Some("starting a new conversation")
+    );
+    assert!(command < has(&world, "c1", "A new conversation has started.").unwrap());
+    assert!(lines_of(&world, "c2").is_empty());
+
+    // Going to another one by voice is the same: said in the second, so it stays there.
+    assert_eq!(world.ask("say:two").await, "two");
+    world.say("list conversations");
+    world.caption("Say \"conversation\" and its number").await;
+    let listed = world
+        .captions()
+        .into_iter()
+        .find(|c| c.starts_with("Conversations: "))
+        .unwrap();
+    let number = listed
+        .split(" · ")
+        .position(|row| !row.contains("open now"))
+        .unwrap_or_else(|| panic!("{listed}"))
+        + 1;
+    let said = format!("conversation {number}");
+    world.say(&said);
+    world.sessions(|s| s["front"] == "c1").await;
+    until(|| has(&world, "c2", "Now in: ").is_some()).await;
+    assert!(has(&world, "c2", &said).is_some());
+    assert!(has(&world, "c1", "Now in: ").is_none());
+    assert!(has(&world, "c1", &said).is_none());
+    world.end().await;
+}
+
+#[tokio::test]
+async fn a_conversation_started_by_voice_while_the_agent_answers_opens_blank() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+    assert_eq!(world.ask("say:one").await, "one");
+    world.page.request("slow");
+    status(&mut world.page, "working").await;
+
+    world.say("New conversation.");
+    world.sessions(|s| s["front"] == "c2").await;
+    until(|| {
+        lines_of(&world, "c1")
+            .iter()
+            .any(|(text, _)| text == "A new conversation has started.")
+    })
+    .await;
+    assert!(
+        lines_of(&world, "c1")
+            .iter()
+            .any(|(text, host)| text == "New conversation." && host.is_some())
+    );
+    assert!(lines_of(&world, "c2").is_empty());
+    world.end().await;
+}
+
+#[tokio::test]
 async fn what_is_spoken_to_the_lobby_is_done_by_the_lobby() {
     let rig = Rig::new();
     let mut world = rig.start("--http").await;
@@ -485,6 +598,38 @@ async fn the_next_start_goes_on_with_the_last_conversation_and_its_panel() {
     let mut world = rig.start("--http").await;
     let panel = world.ask("mcp:ui_get_panel:{}").await;
     assert!(panel.contains("Timer here"), "{panel}");
+    world.end().await;
+}
+
+#[tokio::test]
+async fn the_next_start_opens_every_conversation_that_was_open() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+    assert_eq!(world.ask("say:first").await, "first");
+    world.send(json!({ "type": "acp.session_open" }));
+    ready(&mut world.page).await;
+    assert_eq!(world.ask("say:second").await, "second");
+    let ids = |sessions: &Value| -> Vec<String> {
+        let mut ids: Vec<String> = sessions["open"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|o| o["id"].as_str().map(str::to_owned))
+            .collect();
+        ids.sort();
+        ids
+    };
+    let both = |s: &Value| s["open"].as_array().is_some_and(|o| o.len() == 2) && ids(s).len() == 2;
+    let before = ids(&world.sessions(both).await);
+    world.end().await;
+
+    let mut world = rig.start("--http").await;
+    let after = world.sessions(both).await;
+    assert_eq!(ids(&after), before);
+    // The one that is not in front answers when the player chooses it.
+    world.send(json!({ "type": "acp.session_open", "key": "c2" }));
+    ready(&mut world.page).await;
+    assert_eq!(world.ask("say:third").await, "third");
     world.end().await;
 }
 
@@ -607,5 +752,58 @@ async fn a_rule_set_wakes_the_conversation_it_names_and_says_that_it_is_not_the_
         said.contains("not from the player. The rule set \"oxo\""),
         "{said}"
     );
+    world.end().await;
+}
+
+#[tokio::test]
+async fn a_change_to_another_provider_leaves_the_conversation() {
+    let rig = Rig::new();
+    let mut world = rig.start("").await;
+    assert_eq!(world.ask("say:one").await, "one");
+    let a = ("a", rig.command("a", ""));
+    let added = rig.setup(world.node.addr.port(), &[("b", rig.command("b", "")), a]);
+    assert!(world.hosted.update_providers(&added.providers));
+    let listed = world.page.frame("acp.providers").await;
+    assert_eq!(listed["active"], "a");
+    assert_eq!(listed["providers"].as_array().unwrap().len(), 2);
+    assert_eq!(world.ask("say:two").await, "two");
+
+    // The one in use is changed: only a new start can take that.
+    let changed = rig.setup(world.node.addr.port(), &[("a", rig.command("a", "--http"))]);
+    assert!(!world.hosted.update_providers(&changed.providers));
+    world.end().await;
+}
+
+#[tokio::test]
+async fn the_auto_approve_switch_is_saved_and_taken_up_again() {
+    let rig = Rig::new();
+    let file = rig.paths().config();
+    let mut world = rig.start("").await;
+    world.send(json!({ "type": "acp.auto_approve", "on": true }));
+    let asked = loop {
+        let frame = world.page.frame("acp.agent").await;
+        if frame["agent"]["confirm"].is_object() {
+            break frame["agent"]["confirm"]["id"].clone();
+        }
+    };
+    world.send(json!({ "type": "acp.auto_approve", "on": true, "id": asked }));
+    until(|| std::fs::read_to_string(&file).is_ok_and(|t| t.contains("auto_approve = true"))).await;
+    world.send(json!({ "type": "acp.auto_approve", "on": false }));
+    until(|| std::fs::read_to_string(&file).is_ok_and(|t| t.contains("auto_approve = false")))
+        .await;
+    world.end().await;
+
+    let command = rig.command("a", "");
+    let mut world = rig
+        .start_with(&[("a", command)], |setup| setup.auto_approve = true)
+        .await;
+    world.page.request("say:x");
+    let agent = loop {
+        let frame = world.page.frame("acp.agent").await;
+        if frame["agent"]["status"] == "idle" {
+            break frame["agent"].clone();
+        }
+    };
+    assert_eq!(agent["auto_approve"], true);
     world.end().await;
 }

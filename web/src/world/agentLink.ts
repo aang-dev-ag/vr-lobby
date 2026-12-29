@@ -1,7 +1,9 @@
 import { ListenStream, type ListenOptions } from '../audio/listenStream.ts';
+import { readTrace, type TracePiece } from './agentTrace.ts';
+import { readBridgeConfig, type BridgeConfig } from './bridgeSettings.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets';
 import { createBridgeVideo, type BridgeVideoState } from './bridgeVideo.ts';
-import { BRIDGE_LISTEN_PATH, BRIDGE_PAGE_PATH, BRIDGE_PROTOCOL_VERSION, type BridgeMessage, type PageMessage } from './bridgeV2.ts';
+import { BRIDGE_LISTEN_PATH, BRIDGE_PAGE_PATH, BRIDGE_PROTOCOL_VERSION, type BridgeMessage, type PageMessage, type Picture } from './bridgeV2.ts';
 import type { AssetInfo, AssetListing } from './assets/worldAssets';
 import {
   CAPTURE_DEFAULT_WIDTH,
@@ -26,6 +28,7 @@ import {
   readAgents,
   readChatHistory,
   readChatMessage,
+  PERSONA_CHOICE,
   readSessions,
   type AgentSessions,
   type AgentInfo,
@@ -45,6 +48,7 @@ import {
 import type { SavedGameInfo } from './rules/savedGames';
 import type { RuleSetInfo, RulesHost, RulesLoadArgs } from './rules/types';
 import type { AgentInput } from '../screen/desktopAgent.ts';
+import type { KeyboardInput } from '../screen/forwardedScreens.ts';
 
 /**
  * The page's end of the lobby bridge (bridge/), the local program through which the player's own AI
@@ -85,7 +89,7 @@ export interface PageOps {
   play_sound: { args: { id: string; stop?: boolean }; result: Record<string, never> };
   /** The sound of what an agent just said, made by the bridge: played from its body's head (world/agentVoice.ts). */
   speak: { args: { audio_b64: string; mime: string; agent?: AgentRef; convo?: string }; result: { seconds: number; from: 'body' | 'nowhere'; waiting: number } };
-  /** `view` defaults to `player`, `width` (256 to 1024, 4:3) to 768. Shared screens are blank in it. */
+  /** `view` defaults to `player`, `width` (256 to 1024, 4:3) to 768. */
   screenshot: { args: { view?: CaptureView; width?: number }; result: Screenshot };
   // Puppets (main.ts `puppetOps`, passed via `asyncOps`; docs/EMBODIED-AGENTS.md).
   puppet_list: { args: { convo?: string }; result: { puppets: unknown[]; yours: string | null } };
@@ -176,6 +180,7 @@ export interface PlayerRequest {
   head?: { pos: Vec3Tuple; rot: QuatTuple };
   /** `voice`: written down from speech, so words may be misheard, and it may be a command for the lobby. */
   source?: 'typed' | 'voice';
+  picture?: Picture;
 }
 
 /** `source`: an agent's tool call, this player (or their simulation), or the friend's side. */
@@ -230,6 +235,10 @@ export interface AgentLinkOptions {
   takeScreenshot?: (view: CaptureView, width: number, who: Record<string, unknown>) => Promise<Screenshot>;
   /** The screens the bridge can forward, and the one that is shown. */
   onVideo?: (video: BridgeVideoState) => void;
+  /** Personas (docs/PERSONAS.md): every `persona.*` frame. With it the page says that it knows them. */
+  onPersona?: (frame: BridgeMessage) => void;
+  /** A bridge that knows personas connected, or it is gone. */
+  onPersonaBridge?: (up: boolean) => void;
   /** Rule sets; without it the page does not know their ops. */
   rules?: Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'> & {
     /** Saved games (world/rules/savedGames.ts); without these the page keeps none. */
@@ -243,6 +252,8 @@ export interface AgentLinkOptions {
   onHostedAgent?: (agent: HostedAgent | null) => void;
   /** The configured ACP providers exposed by the bridge, and which one is active. */
   onProviders?: (providers: ProvidersState) => void;
+  /** What a conversation of the hosted agent thought and did; with `reset`, all there is of it. */
+  onTrace?: (convo: string, pieces: TracePiece[], reset: boolean) => void;
   /** What it is saying right now. The finished answer also comes as a chat message. Show it as text, never as HTML. */
   onAgentReply?: (reply: AgentReply) => void;
   /** Its conversations to choose from, and the one that is open; null when the bridge is gone. Titles are text, never HTML. */
@@ -265,6 +276,8 @@ export interface RequestContext {
   pointing_at?: string;
   head?: { pos: Vec3Tuple; rot: QuatTuple };
   source?: 'typed' | 'voice';
+  /** What the player saw; dropped for a bridge that does not take pictures (`canSendPictures`). */
+  picture?: Picture | undefined;
 }
 
 export interface AgentLink {
@@ -284,17 +297,22 @@ export interface AgentLink {
   sendRequest(text: string, context?: RequestContext): boolean;
   /** The bridge writes down speech. False unless connected. */
   readonly canListen: boolean;
+  /** The bridge passes a request's picture on to the agent. False unless connected. */
+  readonly canSendPictures: boolean;
   /**
    * A new recording for the bridge to write down while it is spoken (audio/listenStream.ts), or null
    * when it cannot. It keeps what it was given until the text is there, also across a lost connection.
    */
   listen(onText?: (text: string) => void): ListenStream | null;
   readonly video: BridgeVideoState;
-  /** Shows a screen the bridge forwards, in place of the one that is shown. */
+  /** Shows one more screen the bridge forwards. */
   startVideo(sourceId: string): boolean;
-  stopVideo(): void;
-  /** The player's pointer on the picture of the source that plays. False when none does. */
-  videoPointer(input: AgentInput): boolean;
+  /** Hides one, or all of them. */
+  stopVideo(sourceId?: string): void;
+  /** The player's pointer on the picture of a source. False when it is not shown. */
+  videoPointer(sourceId: string, input: AgentInput): boolean;
+  /** Types on the computer of a source. False when it is not shown. */
+  videoKeyboard(sourceId: string, input: KeyboardInput): boolean;
   /**
    * A rule set in the room asks an agent to take a turn. `convo`: the hosted agent's open conversation it is for;
    * `to`: the one agent. False when the link is not up: a wake does not wait.
@@ -322,6 +340,8 @@ export interface AgentLink {
   cancelAgent(): boolean;
   /** Starts the hosted agent again after it has ended. */
   restartAgent(): boolean;
+  /** False when no bridge that knows personas is connected. */
+  sendPersona(frame: PageMessage): boolean;
   /** Switches to another configured ACP provider. */
   selectProvider(id: string): boolean;
   /** Changes the active session's model or effort/thought level. */
@@ -329,6 +349,14 @@ export interface AgentLink {
   answerPermission(id: string, optionId?: string): boolean;
   resolveChange(action: 'keep' | 'undo'): boolean;
   setAutoApprove(wish: AutoApproveWish): boolean;
+  /** The bridge can tell its configuration; false unless `connected`, and with an older bridge. */
+  readonly hasSettings: boolean;
+  /** Its configuration; null until it has said. */
+  readonly bridgeConfig: BridgeConfig | null;
+  /** Changes one of the offered settings in the bridge's config.toml. */
+  setBridgeSetting(key: string, value: string): boolean;
+  /** Has the bridge read its config.toml again. */
+  reloadBridge(): boolean;
   dispose(): void;
 }
 
@@ -371,10 +399,12 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
   /** A panel or its state arrived on this connection, so there is something to clear. */
   let uiShown = false;
   let sessions: AgentSessions | null = null;
+  let bridgeConfig: BridgeConfig | null = null;
 
   const setStatus = (next: AgentLinkState, count = 0, list: AgentInfo[] = []): void => {
     const changed = next !== state || count !== agents;
     const listChanged = JSON.stringify(list) !== JSON.stringify(agentList);
+    const personasCame = state !== 'connected' && next === 'connected' && capabilities.includes('personas');
     // A hosted agent is only known through its bridge.
     const gone = next !== 'connected';
     const agentGone = gone && hostedAgent !== null;
@@ -382,6 +412,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     const changeGone = gone && agentChange !== null;
     const uiGone = gone && uiShown;
     const sessionsGone = gone && sessions !== null;
+    const personasGone = gone && capabilities.includes('personas');
     // All of it before any callback: what one of them reads has to fit together.
     state = next;
     agents = count;
@@ -393,6 +424,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       agentChange = null;
       uiShown = false;
       sessions = null;
+      bridgeConfig = null;
     }
     if (changed) opts.onStatus(state, agents);
     if (listChanged) opts.onAgents?.(agentList);
@@ -401,6 +433,8 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     if (changeGone) opts.onAgentChange?.(null);
     if (sessionsGone) opts.onSessions?.(null);
     if (uiGone) opts.onUi?.({ revision: 0, panel: null, state: {}, errors: [] });
+    if (personasCame) opts.onPersonaBridge?.(true);
+    if (personasGone) opts.onPersonaBridge?.(false);
     if (gone) video.reset();
   };
 
@@ -601,6 +635,10 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
   const frames: Partial<Record<BridgeMessage['type'], (msg: Record<string, unknown>) => void>> = {
     'sys.welcome': (msg) => {
       capabilities = Array.isArray(msg.capabilities) ? msg.capabilities.filter((c): c is string => typeof c === 'string') : [];
+      if (capabilities.includes('settings')) send({ type: 'sys.settings_get' });
+    },
+    'sys.settings': (msg) => {
+      bridgeConfig = readBridgeConfig(msg);
     },
     'sys.error': (msg) => console.warn(`[vr-lobby] the bridge could not use a message: ${cleanText(msg.message, 300)}`),
     'sys.op': (msg) => {
@@ -652,6 +690,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
         ...(typeof msg.stop === 'string' ? { stop: cleanText(msg.stop, 40) } : {}),
       });
     },
+    'acp.trace': (msg) => {
+      if (typeof msg.convo === 'string' && CONVO_KEY.test(msg.convo)) opts.onTrace?.(msg.convo, readTrace(msg.entries), msg.reset === true);
+    },
     'ui.change': (msg) => {
       agentChange = readChange(msg.change);
       opts.onAgentChange?.(agentChange);
@@ -675,6 +716,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     }
     if (!isObject(msg) || typeof msg.type !== 'string') return;
     if (msg.type.startsWith('video.')) video.frame(msg);
+    else if (msg.type.startsWith('persona.')) opts.onPersona?.(msg as unknown as BridgeMessage);
     // Its own keys only: a `type` such as `constructor` names no frame.
     else if (Object.hasOwn(frames, msg.type)) frames[msg.type as BridgeMessage['type']]!(msg);
   };
@@ -718,7 +760,11 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
         type: 'sys.hello',
         protocol_version: BRIDGE_PROTOCOL_VERSION,
         client_kind: 'web',
-        capabilities: ['streaming_stt', ...(opts.createPeer || typeof RTCPeerConnection === 'function' ? ['video_webrtc'] : [])],
+        capabilities: [
+          'streaming_stt',
+          ...(opts.createPeer || typeof RTCPeerConnection === 'function' ? ['video_webrtc'] : []),
+          ...(opts.onPersona ? ['personas'] : []),
+        ],
       });
     };
     socket.onmessage = (ev) => {
@@ -793,11 +839,15 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     get sessions() {
       return sessions;
     },
-    openSession: (id) => sendNow({ type: 'acp.session_open', ...(id !== null ? { session: id } : {}) }),
+    openSession: (id) =>
+      sendNow({ type: 'acp.session_open', ...(id === null ? {} : id.startsWith(PERSONA_CHOICE) ? { key: id.slice(PERSONA_CHOICE.length) } : { session: id }) }),
     frontConvo: (key) => sendNow({ type: 'acp.session_open', key }),
     archiveSession: (id, archived) => sendNow({ type: 'acp.session_archive', session: id, archived }),
     desktopConvo: (key) => sendNow({ type: 'acp.session_desktop', key }),
 
+    get canSendPictures() {
+      return state === 'connected' && capabilities.includes('request_picture');
+    },
     get canListen() {
       return state === 'connected' && capabilities.includes('streaming_stt');
     },
@@ -816,11 +866,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       return video.state;
     },
     startVideo: (sourceId) => state === 'connected' && video.start(sourceId),
-    stopVideo: () => video.stop(),
-    videoPointer: (input) => {
-      const id = video.state.wanted;
-      return id !== null && sendNow({ type: 'video.pointer', source_id: id, ...input });
-    },
+    stopVideo: (sourceId) => video.stop(sourceId),
+    videoPointer: (sourceId, input) => video.state.wanted.includes(sourceId) && sendNow({ type: 'video.pointer', source_id: sourceId, ...input }),
+    videoKeyboard: (sourceId, input) => video.state.wanted.includes(sourceId) && sendNow({ type: 'video.keyboard', source_id: sourceId, ...input }),
 
     connect(url, token) {
       if (disposed) return;
@@ -850,6 +898,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       if (context.to !== undefined) request.to = context.to;
       if (context.pointing_at !== undefined) request.pointing_at = context.pointing_at;
       if (context.head) request.head = context.head;
+      if (context.picture && capabilities.includes('request_picture')) request.picture = context.picture;
       if (state === 'connected' && ws?.readyState === OPEN) {
         send({ type: 'acp.request', request });
       } else {
@@ -873,6 +922,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       sendNow({ type: 'ui.input', revision, widget, node, ...(value !== undefined ? { value } : {}) }),
     cancelAgent: () => sendNow({ type: 'acp.cancel' }),
     restartAgent: () => sendNow({ type: 'acp.restart' }),
+    sendPersona: (frame) => capabilities.includes('personas') && sendNow(frame),
     selectProvider: (id) => sendNow({ type: 'acp.provider_select', id }),
     setAgentConfig: (kind, value) => sendNow({ type: 'acp.config', kind, value }),
     answerPermission: (id, optionId) =>
@@ -880,6 +930,16 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     resolveChange: (action) => sendNow({ type: 'ui.change_action', action }),
     setAutoApprove: ({ on, id, permissionId }) =>
       sendNow({ type: 'acp.auto_approve', on, ...(id !== undefined ? { id } : {}), ...(permissionId !== undefined ? { permission_id: permissionId } : {}) }),
+
+    get hasSettings() {
+      return state === 'connected' && capabilities.includes('settings');
+    },
+    get bridgeConfig() {
+      return bridgeConfig;
+    },
+    // Only a bridge that says `settings` sends the configuration these are pressed from.
+    setBridgeSetting: (key, value) => bridgeConfig !== null && sendNow({ type: 'sys.settings_set', key, value }),
+    reloadBridge: () => bridgeConfig !== null && sendNow({ type: 'sys.reload' }),
 
     dispose() {
       disposed = true;
@@ -913,7 +973,7 @@ function parseBridgeAddress(text: string): AgentPairing | null {
   }
   const token = url.searchParams.get('token')?.trim();
   if (!token || url.protocol !== 'ws:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return null;
-  // The link of an older bridge leads nowhere now.
+  // Reject any URL whose path is not the v2 page socket.
   if (url.pathname !== BRIDGE_PAGE_PATH) return null;
   return { url: `ws://${url.host}${url.pathname}`, token };
 }
@@ -946,7 +1006,7 @@ export function parseAgentPairing(text: string): AgentPairing | null {
   return hashAt >= 0 ? parseAgentFragment(trimmed.slice(hashAt)) : parseBridgeAddress(trimmed);
 }
 
-/** False for a pairing kept from the older bridge, which this page no longer speaks to. */
+/** False for a pairing whose URL path is not the current v2 page socket. */
 export function isCurrentPairing({ url }: AgentPairing): boolean {
   try {
     return new URL(url).pathname === BRIDGE_PAGE_PATH;

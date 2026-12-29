@@ -6,6 +6,8 @@ use serde_json::{Map, Value, json};
 use ts_rs::{Config, TS};
 
 use crate::discovery::*;
+use crate::persona::*;
+use crate::settings::{BridgeFact, BridgeSetting, SettingOption};
 use crate::stt::*;
 use crate::v2_page::*;
 use crate::video::*;
@@ -84,10 +86,31 @@ pub fn typescript() -> String {
         OpError,
         RequestSource,
         Head,
+        Picture,
         PageRequest,
         PageWake,
+        AgentOffer,
+        VoiceOffer,
+        ToolOffer,
+        McpOffer,
+        ToolGroup,
+        Offers,
+        AgentPick,
+        VoicePick,
+        McpPick,
+        Persona,
+        Person,
+        Grant,
+        PromptKind,
+        Prompt,
+        RunningPersona,
+        LendCall,
+        Lent,
         ConfigKind,
         ChangeAction,
+        BridgeFact,
+        SettingOption,
+        BridgeSetting,
         PageMessage,
         AgentRef,
         AgentInfo,
@@ -103,6 +126,8 @@ pub fn typescript() -> String {
         ConfirmKind,
         Confirm,
         HostedAgent,
+        TraceKind,
+        TraceEntry,
         ChangeKind,
         ChangeWhat,
         ChangeEntry,
@@ -114,6 +139,7 @@ pub fn typescript() -> String {
         ProviderInfo,
         StreamState,
         PointerAction,
+        KeyboardAction,
         PointerButton,
         VideoSource,
         BridgeMessage,

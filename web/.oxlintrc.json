@@ -50,14 +50,14 @@
     {
       "files": ["src/main.ts"],
       "rules": {
-        "eslint/max-lines": ["error", { "max": 3621, "skipBlankLines": true, "skipComments": true }],
+        "eslint/max-lines": ["error", { "max": 3662, "skipBlankLines": true, "skipComments": true }],
         "eslint/complexity": ["error", { "max": 99 }]
       }
     },
     {
       "files": ["src/scene/lobbyScene.ts"],
       "rules": {
-        "eslint/max-lines": ["error", { "max": 1557, "skipBlankLines": true, "skipComments": true }]
+        "eslint/max-lines": ["error", { "max": 1560, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {

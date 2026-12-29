@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
 use sha2::{Digest, Sha256};
+use tokio::sync::Notify;
 use tokio_rustls::TlsAcceptor;
 use vr_lobby_bridge_proto::MCP_PATH;
 use vr_lobby_bridge_proto::video::StreamState;
@@ -13,10 +14,12 @@ use vr_lobby_bridge_proto::video::StreamState;
 use crate::config::{Config, Role};
 use crate::endpoint::agents::Agents;
 use crate::endpoint::{self, Endpoint, EndpointOptions, discovery, resolver};
-use crate::hosted::{self, Hosted, HostedSetup};
+use crate::hosted;
+use crate::hosted::Stage;
 use crate::http::{self, Node, NodeOptions};
 use crate::hub::Hub;
 use crate::paths::Paths;
+use crate::persona::Personas;
 use crate::secrets::{self, OsKeyStore, Secret, SecretRef};
 use crate::security;
 use crate::stt::SttRouter;
@@ -170,8 +173,12 @@ async fn node_plan(paths: &Paths, config: &Config, overrides: &Overrides) -> Res
 /// What of the configuration the hosted agent is made from: it is started anew only when this
 /// changes, as that ends its conversations' processes.
 fn hosted_inputs(config: &Config) -> impl PartialEq + '_ {
+    // Which variables hold secrets: no agent may be given them.
+    let mut secrets = config.secret_env_names();
+    secrets.sort_unstable();
     (
-        &config.providers,
+        secrets,
+        config.providers.is_empty(),
         &config.default_provider,
         &config.node.projects,
         &config.node.workspace,
@@ -185,16 +192,16 @@ fn hosted_inputs(config: &Config) -> impl PartialEq + '_ {
 
 struct NodeRun {
     node: Node,
-    hosted: Option<Arc<Hosted>>,
+    stage: Arc<Stage>,
     listen: Listen,
 }
 
-fn start_hosted(node: &Node, mut setup: HostedSetup) -> Arc<Hosted> {
-    setup.tools = Some(node.tunnelled_tools());
-    Hosted::start(node.hub.clone(), setup)
-}
-
-async fn start_node(paths: &Paths, config: &Config, overrides: &Overrides) -> Result<NodeRun> {
+async fn start_node(
+    paths: &Paths,
+    config: &Config,
+    overrides: &Overrides,
+    reload_asked: &Arc<Notify>,
+) -> Result<NodeRun> {
     let NodePlan {
         listen,
         options,
@@ -203,7 +210,9 @@ async fn start_node(paths: &Paths, config: &Config, overrides: &Overrides) -> Re
     let bind = options.bind;
     let hub = Arc::new(Hub::default());
     hub.behaviors.keep_in(paths.dir.join("behaviors"));
+    hub.overrides.keep_in(paths.overrides());
     hub.voices.set_speaker(speaker);
+    hub.settings.keep_in(paths.clone(), reload_asked.clone());
     let node = http::start(hub, options).await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::AddrInUse {
             anyhow!(
@@ -218,16 +227,19 @@ async fn start_node(paths: &Paths, config: &Config, overrides: &Overrides) -> Re
         "lobby bridge for agents: http://127.0.0.1:{}{MCP_PATH}",
         node.addr.port()
     );
-    let hosted = match hosted::setup(config, paths, node.addr.port()) {
-        Ok(setup) => setup.map(|setup| start_hosted(&node, setup)),
+    let stage = Stage::new(node.hub.clone(), node.tunnelled_tools());
+    Personas::configure(&node.hub, config, paths);
+    let setup = match hosted::setup(config, paths, node.addr.port()) {
+        Ok(setup) => setup,
         Err(error) => {
             tracing::error!(%error, "the hosted agent cannot be set up; the room's tools still work");
             None
         }
     };
+    stage.set_base(setup, false).await;
     Ok(NodeRun {
         node,
-        hosted,
+        stage,
         listen,
     })
 }
@@ -239,7 +251,11 @@ async fn reload_node(
     new: &Config,
     plan: NodePlan,
 ) -> Result<Reloaded> {
-    let changed_hosted = hosted_inputs(old) != hosted_inputs(new);
+    let mut changed_hosted = hosted_inputs(old) != hosted_inputs(new);
+    // A change to providers that are not in use leaves the conversations be.
+    if !changed_hosted && old.providers != new.providers {
+        changed_hosted = !run.stage.update_providers(&new.providers);
+    }
     // Before anything is changed, as it can fail.
     let setup = if changed_hosted {
         hosted::setup(new, paths, run.node.addr.port()).context("the hosted agent")?
@@ -254,15 +270,16 @@ async fn reload_node(
         new.video.sources.clone(),
     );
     run.node.hub.voices.set_speaker(plan.speaker);
+    run.stage.set_auto_approve(new.node.auto_approve);
+    // A persona that runs ends with any change of what it is made of.
+    let changed_offers = old.offers != new.offers
+        || old.tts != new.tts
+        || (!new.offers.is_empty() && old.providers != new.providers);
+    if changed_hosted || changed_offers {
+        Personas::configure(&run.node.hub, new, paths);
+    }
     if changed_hosted {
-        if let Some(hosted) = run.hosted.take() {
-            hosted.retire().await;
-        }
-        run.hosted = setup.map(|setup| {
-            let hosted = start_hosted(&run.node, setup);
-            hosted.greet_connected();
-            hosted
-        });
+        run.stage.set_base(setup, true).await;
     }
     Ok(Reloaded::Applied)
 }
@@ -400,9 +417,10 @@ impl Run {
         paths: &Paths,
         config: &Config,
         overrides: &Overrides,
+        reload_asked: &Arc<Notify>,
     ) -> Result<Self> {
         Ok(match role {
-            Role::Node => Self::Node(start_node(paths, config, overrides).await?),
+            Role::Node => Self::Node(start_node(paths, config, overrides, reload_asked).await?),
             Role::Endpoint => Self::Endpoint(start_endpoint(paths, config, overrides).await?),
         })
     }
@@ -411,9 +429,7 @@ impl Run {
         match self {
             Self::Node(run) => {
                 run.node.hub.voices.set_speaker(None);
-                if let Some(hosted) = run.hosted {
-                    hosted.close().await;
-                }
+                run.stage.close().await;
                 run.node.shutdown().await;
             }
             Self::Endpoint(run) => {
@@ -433,19 +449,29 @@ pub struct Service {
     config: Config,
     /// None when a restart failed and the old settings could not be brought back.
     run: Option<Run>,
+    /// The page asked for the configuration to be read again: whoever holds this calls
+    /// [`Service::reload`].
+    reload_asked: Arc<Notify>,
 }
 
 impl Service {
     pub async fn start(paths: Paths, role: Option<Role>, overrides: Overrides) -> Result<Self> {
         let config = Config::load(&paths)?;
-        let run = Run::start(role.unwrap_or(config.role), &paths, &config, &overrides).await?;
+        let reload_asked = Arc::new(Notify::new());
+        let role_now = role.unwrap_or(config.role);
+        let run = Run::start(role_now, &paths, &config, &overrides, &reload_asked).await?;
         Ok(Self {
             paths,
             role,
             overrides,
             config,
             run: Some(run),
+            reload_asked,
         })
+    }
+
+    pub fn reload_asked(&self) -> Arc<Notify> {
+        self.reload_asked.clone()
     }
 
     pub fn role(&self) -> Role {
@@ -514,7 +540,7 @@ impl Service {
         match run {
             Run::Node(run) => {
                 let paired = run.node.hub.page.connected();
-                let (working, waiting) = run.hosted.as_ref().map_or((0, false), |h| h.activity());
+                let (working, waiting) = run.stage.activity();
                 let live = run.node.video().map_or(0, |v| {
                     v.list()
                         .iter()
@@ -560,6 +586,15 @@ impl Service {
     /// Reads the configuration again. What cannot be taken is refused as a whole, and the bridge
     /// runs on as it was.
     pub async fn reload(&mut self) -> Result<Reloaded> {
+        let reloaded = self.take_config().await;
+        if let Some(hub) = self.hub() {
+            let problem = reloaded.as_ref().err().map(|e| format!("{e:#}"));
+            hub.settings.show(&hub.page, problem);
+        }
+        reloaded
+    }
+
+    async fn take_config(&mut self) -> Result<Reloaded> {
         let new = Config::load(&self.paths)?;
         let role = self.role.unwrap_or(new.role);
         enum Planned {
@@ -588,6 +623,8 @@ impl Service {
                         new.video.sources.clone(),
                     );
                     run.node.hub.voices.set_speaker(plan.speaker);
+                    // The switch in the lobby changes the file without this being read again.
+                    run.stage.set_auto_approve(new.node.auto_approve);
                     Reloaded::Unchanged
                 } else {
                     reload_node(run, &self.paths, &self.config, &new, plan).await?
@@ -608,14 +645,22 @@ impl Service {
         if let Some(run) = self.run.take() {
             run.stop().await;
         }
-        match Run::start(role, &self.paths, &new, &self.overrides).await {
+        match Run::start(role, &self.paths, &new, &self.overrides, &self.reload_asked).await {
             Ok(run) => {
                 self.run = Some(run);
                 self.config = new;
                 Ok(Reloaded::Restarted)
             }
             Err(error) => {
-                match Run::start(old_role, &self.paths, &self.config, &self.overrides).await {
+                match Run::start(
+                    old_role,
+                    &self.paths,
+                    &self.config,
+                    &self.overrides,
+                    &self.reload_asked,
+                )
+                .await
+                {
                     Ok(run) => self.run = Some(run),
                     Err(again) => {
                         tracing::error!(error = %again, "the settings from before cannot be started either");

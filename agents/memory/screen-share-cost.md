@@ -17,3 +17,9 @@ sharer ignores the message.
 Not yet verified on a Frame. The viewer's page shows `Video: H264 1280x720 30fps ... dec N ms`.
 If 720p is still too heavy there, the next step is moving the frame copy off the main thread (a worker
 with `MediaStreamTrackProcessor`). The lasting fix is hardware decoding in the native app (M2).
+
+A screen forwarded by the bridge (Moonlight) is **encoded twice** for the friend: by the host, then by the
+sharer's browser. Reported 2026-12-28 as visibly softer than a direct capture, which had the same 6 Mbps cap;
+forwarded pictures now get 12 Mbps at 1080p (`FORWARDED_BITRATE`). Read from the code, not measured: whether
+12 is enough, or what it costs a Frame's decoder, is unverified. Forwarding the H.264 without the second encode
+would need the bridge to talk to the friend.

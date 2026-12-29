@@ -31,7 +31,10 @@ async fn the_page_handshake_and_its_refusals() {
     let welcome = next(&mut first).await;
     assert_eq!(welcome["type"], "sys.welcome");
     assert_eq!(welcome["protocol_version"], 2);
-    assert_eq!(welcome["capabilities"], json!(["mcp_ui_tools"]));
+    assert_eq!(
+        welcome["capabilities"],
+        json!(["mcp_ui_tools", "request_picture", "personas", "settings"])
+    );
     assert_eq!(
         next(&mut first).await,
         json!({ "type": "acp.agents", "count": 0, "agents": [] })
@@ -54,7 +57,7 @@ async fn an_agent_builds_listens_and_speaks() {
 
     let tools = client.list_all_tools().await.unwrap();
     // Every room tool but puppet_voice: no voice is configured.
-    assert_eq!(tools.len(), 31);
+    assert_eq!(tools.len(), 37);
     let joined = page.frame("acp.agents").await;
     let joined = if joined["count"] == 0 {
         page.frame("acp.agents").await
@@ -127,6 +130,24 @@ async fn an_agent_builds_listens_and_speaks() {
     until(|| node.hub.has_requests()).await;
     let got = ok(&client, "lobby_next_request", json!({ "timeout_s": 0 })).await;
     assert_eq!(got["request"]["text"], "and bigger");
+
+    // A picture sent with a request arrives as an image of its own.
+    page.out
+        .send(
+            json!({ "type": "acp.request", "request": { "text": "what is this",
+            "picture": { "mime": "image/jpeg", "data_b64": "aGVsbG8=" } } }),
+        )
+        .unwrap();
+    until(|| node.hub.has_requests()).await;
+    let params = rmcp::model::CallToolRequestParams::new("lobby_next_request")
+        .with_arguments(json!({ "timeout_s": 0 }).as_object().unwrap().clone());
+    let got = client.peer().call_tool(params).await.unwrap();
+    let content = serde_json::to_value(&got.content).unwrap();
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["data"], "aGVsbG8=");
+    let got: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(got["request"]["text"], "what is this");
+    assert!(got["request"].get("picture").is_none());
 
     page.out
         .send(json!({ "type": "world.notice", "change": { "kind": "reset", "source": "local" } }))
@@ -360,7 +381,7 @@ async fn the_hosted_agent_writes_a_panel_and_the_player_uses_it() {
         .iter()
         .map(|t| t.name.to_string())
         .collect();
-    assert_eq!(tools.len(), 38);
+    assert_eq!(tools.len(), 44);
     assert!(text(&call(&agent, "ui_get_guide", json!({})).await).contains("ui_put_widget"));
     assert!(
         text(&call(&agent, "ui_get_recipe", json!({ "name": "counter" })).await)
@@ -498,5 +519,26 @@ async fn every_example_runs() {
         assert!(ops.contains(&op.to_owned()), "{op}");
     }
     client.cancel().await.unwrap();
+    node.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_owners_files_change_what_agents_are_told_without_a_restart() {
+    let node = start().await;
+    let dir = tempfile::tempdir().unwrap();
+    node.hub.overrides.keep_in(dir.path().to_owned());
+    let client = mcp_client(&mcp_url(&node)).await;
+    let describe = async || {
+        let tools = client.list_all_tools().await.unwrap();
+        let tool = tools.into_iter().find(|t| t.name == "world_spawn");
+        tool.and_then(|t| t.description).unwrap().into_owned()
+    };
+    let built_in = describe().await;
+
+    let file = dir.path().join("tools.toml");
+    std::fs::write(&file, "[descriptions]\nworld_spawn = \"Make a thing.\"\n").unwrap();
+    assert_eq!(describe().await, "Make a thing.");
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(describe().await, built_in);
     node.shutdown().await;
 }

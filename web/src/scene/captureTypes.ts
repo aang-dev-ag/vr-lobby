@@ -10,11 +10,3 @@ export const CAPTURE_VIEWS: readonly CaptureView[] = ['player', 'overview', 'top
 export const CAPTURE_MIN_WIDTH = 256;
 export const CAPTURE_MAX_WIDTH = 1024;
 export const CAPTURE_DEFAULT_WIDTH = 768;
-
-/** No picture was taken, on purpose: nothing is wrong with the page, and a later try may work. */
-export class CaptureRefused extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'CaptureRefused';
-  }
-}

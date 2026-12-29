@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
+import { LAYERS } from '../ui/layers.ts';
+import { Tag } from '../ui/tag.ts';
+import { PALETTE } from '../ui/theme.ts';
 import { handsOf } from './actors.ts';
 import type { WorldActor, WorldActorState } from './types.ts';
-import { wrapLabel } from './worldView.ts';
 
 /**
  * Draws the puppets (actors.ts): a head with a visor and two lit eyes, a body that tapers off below it, the name
@@ -14,30 +16,33 @@ import { wrapLabel } from './worldView.ts';
  */
 
 /** Whose it is: this player's in the colour of their pointer, the friend's in that of their avatar. */
-const OWNER = { own: { hex: 0x4cc9f0, css: '#9fe3ff' }, their: { hex: 0xa78bfa, css: '#d6c8ff' } } as const;
+const OWNER = { own: { hex: 0x4cc9f0, css: PALETTE.own }, their: { hex: 0xa78bfa, css: PALETTE.friend } } as const;
 
 const HEAD_M = 0.1;
 /** Around the eyes, what a ray has to meet to point at one. */
 const HIT_M = 0.19;
 const NAME_GAP_M = 0.2;
+/** An agent's gizmo stands with its middle this far above what else is over the head. */
+const SIGN_GAP_M = 0.1;
 const SAID_MS = 8000;
-const FAMILY = '-apple-system, "Segoe UI", Roboto, sans-serif';
+/** A name, and what is said: how high a letter is, and where lines break. */
+const NAME = { size: 0.04, wrapEm: 16, maxLines: 8, layer: LAYERS.nameplate } as const;
+const SAID = { size: 0.034, wrapEm: 22, maxLines: 8 } as const;
+/** The shell's glow while its agent is being spoken to. */
+const HEARS = 0x2f7fb0;
 
 const EYES: Record<WorldActorState, number> = { idle: 0x7fe3ff, working: 0xffc45c, asking: 0xff7ad9, looking: 0xffffff };
-
-interface Plate {
-  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  height: number;
-}
 
 interface Figure {
   group: THREE.Group;
   eyes: THREE.MeshBasicMaterial;
   shell: THREE.MeshStandardMaterial;
   name: string;
-  namePlate: Plate | null;
-  said: (Plate & { untilMs: number }) | null;
+  namePlate: Tag | null;
+  said: { tag: Tag; untilMs: number } | null;
   hands: THREE.Mesh[];
+  /** Where its gizmo stands: above the name and what it says. */
+  signAt: THREE.Vector3;
   /** The puppet's id among its side's, and whether that side is this player's. */
   id: string;
   own: boolean;
@@ -57,12 +62,13 @@ export class ActorView implements ScenePanel {
   private readonly hand = new THREE.SphereGeometry(HEAD_M * 0.38, 12, 10);
   private readonly mine = new THREE.MeshBasicMaterial({ color: OWNER.own.hex });
   private readonly friends = new THREE.MeshBasicMaterial({ color: OWNER.their.hex });
-  private readonly plate = new THREE.PlaneGeometry(1, 1);
   private readonly dark = new THREE.MeshStandardMaterial({ color: 0x10161f, roughness: 0.35, metalness: 0.2 });
   private readonly sphere = new THREE.Sphere(new THREE.Vector3(), HIT_M);
   private readonly ray = new THREE.Ray();
   private readonly hit = new THREE.Vector3();
   private aimed: string | null = null;
+  private heard: string | null = null;
+  private heardLive = false;
 
   /** `onPress`: the player pressed one of their own; false when nothing came of it. */
   constructor(private readonly onPress: (id: string) => boolean) {
@@ -85,17 +91,18 @@ export class ActorView implements ScenePanel {
       figure.group.quaternion.fromArray(actor.rot);
       const pulse = actor.state === 'working' ? 0.6 + 0.4 * Math.sin(nowMs / 160) : 1;
       figure.eyes.color.setHex(EYES[actor.state]).multiplyScalar(pulse);
-      figure.shell.emissive.setHex(own && actor.id === this.aimed ? 0x1c3a52 : 0x000000);
+      figure.shell.emissive.setHex(!own ? 0x000000 : actor.id === this.heard && this.heardLive ? HEARS : actor.id === this.aimed || actor.id === this.heard ? 0x1c3a52 : 0x000000);
       if (figure.name !== actor.name) this.rename(figure, actor.name);
       handsOf(actor).forEach((at, i) => figure.hands[i].position.fromArray(at));
       let y = actor.pos[1] + NAME_GAP_M;
-      for (const plate of [figure.namePlate, figure.said]) {
-        if (!plate) continue;
-        plate.mesh.position.set(actor.pos[0], y + plate.height / 2, actor.pos[2]);
-        plate.mesh.lookAt(viewer);
-        y += plate.height + 0.02;
+      for (const tag of [figure.namePlate, figure.said?.tag]) {
+        if (!tag?.height) continue;
+        tag.mesh.position.set(actor.pos[0], y + tag.height / 2, actor.pos[2]);
+        tag.face(viewer);
+        y += tag.height + 0.02;
       }
       if (figure.said && nowMs >= figure.said.untilMs) this.unsay(figure);
+      figure.signAt.set(actor.pos[0], y + SIGN_GAP_M, actor.pos[2]);
     }
     for (const [id, figure] of this.figures) {
       if (seen.has(id)) continue;
@@ -104,17 +111,32 @@ export class ActorView implements ScenePanel {
     }
   }
 
+  /** Where the gizmo of one of this player's puppets stands. Null when it is not drawn. */
+  signPoint(id: string): [number, number, number] | null {
+    const at = this.figures.get(`own:${id}`)?.signAt;
+    return at ? [at.x, at.y, at.z] : null;
+  }
+
   /** What one of this player's puppets says, over its head for a while. False when it is not drawn. */
   say(id: string, text: string, nowMs: number): boolean {
     const figure = this.figures.get(`own:${id}`);
     if (!figure) return false;
     this.unsay(figure);
-    const plate = makePlate(this.plate, text, 0.034, '#ffffff', 22);
-    if (plate) {
-      figure.said = { ...plate, untilMs: nowMs + SAID_MS };
-      this.group.add(plate.mesh);
-    }
+    const tag = new Tag(SAID);
+    if (tag.show({ text })) {
+      figure.said = { tag, untilMs: nowMs + SAID_MS };
+      this.group.add(tag.mesh);
+    } else tag.dispose();
     return true;
+  }
+
+  /**
+   * This player's puppet that hears them: lit softly while it is the one the talk control would address (it is
+   * faced), and brightly (`live`) for as long as the control is held to it. Null: none.
+   */
+  setHeard(id: string | null, live: boolean): void {
+    this.heard = id;
+    this.heardLive = live;
   }
 
   // --- The pointer: only this player's own are pointed at, to choose the one that is talked to.
@@ -155,7 +177,7 @@ export class ActorView implements ScenePanel {
   dispose(): void {
     for (const figure of this.figures.values()) this.drop(figure);
     this.figures.clear();
-    for (const g of [this.head, this.visor, this.eye, this.body, this.top, this.collar, this.hand, this.plate]) g.dispose();
+    for (const g of [this.head, this.visor, this.eye, this.body, this.top, this.collar, this.hand]) g.dispose();
     for (const m of [this.dark, this.mine, this.friends]) m.dispose();
     this.group.removeFromParent();
   }
@@ -206,7 +228,7 @@ export class ActorView implements ScenePanel {
       if (!agent) hand.scale.setScalar(0.75);
       this.group.add(hand);
     }
-    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, hands, id: actor.id, own, agent };
+    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, hands, signAt: new THREE.Vector3(), id: actor.id, own, agent };
     this.figures.set(id, figure);
     this.group.add(group);
     return figure;
@@ -214,20 +236,14 @@ export class ActorView implements ScenePanel {
 
   private rename(figure: Figure, name: string): void {
     figure.name = name;
-    if (figure.namePlate) this.discard(figure.namePlate);
-    figure.namePlate = makePlate(this.plate, name, 0.04, OWNER[figure.own ? 'own' : 'their'].css, 16);
-    if (figure.namePlate) this.group.add(figure.namePlate.mesh);
+    figure.namePlate ??= new Tag(NAME);
+    figure.namePlate.show({ text: name, color: OWNER[figure.own ? 'own' : 'their'].css });
+    this.group.add(figure.namePlate.mesh);
   }
 
   private unsay(figure: Figure): void {
-    if (figure.said) this.discard(figure.said);
+    figure.said?.tag.dispose();
     figure.said = null;
-  }
-
-  private discard(plate: Plate): void {
-    plate.mesh.removeFromParent();
-    plate.mesh.material.map?.dispose();
-    plate.mesh.material.dispose();
   }
 
   private drop(figure: Figure): void {
@@ -235,39 +251,7 @@ export class ActorView implements ScenePanel {
     for (const hand of figure.hands) hand.removeFromParent();
     figure.eyes.dispose();
     figure.shell.dispose();
-    if (figure.namePlate) this.discard(figure.namePlate);
+    figure.namePlate?.dispose();
     this.unsay(figure);
   }
-}
-
-/** Text on a dark plate, `size` metres a line, at most `widthEm` letters' heights wide. Null where there is no canvas. */
-function makePlate(geometry: THREE.PlaneGeometry, text: string, size: number, color: string, widthEm: number): Plate | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  const em = 40;
-  const font = `600 ${em}px ${FAMILY}`;
-  ctx.font = font;
-  const lines = wrapLabel(text, (s) => ctx.measureText(s).width, em * widthEm).slice(0, 8);
-  if (lines.length === 0) return null;
-  const pad = em * 0.4;
-  const lineHeight = em * 1.25;
-  canvas.width = Math.ceil(Math.max(...lines.map((s) => ctx.measureText(s).width)) + pad * 2);
-  canvas.height = Math.ceil(lines.length * lineHeight + pad);
-  ctx.font = font; // Resizing the canvas reset it.
-  ctx.fillStyle = 'rgba(11, 22, 38, 0.78)';
-  ctx.beginPath();
-  ctx.roundRect(0, 0, canvas.width, canvas.height, em * 0.3);
-  ctx.fill();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = color;
-  lines.forEach((s, i) => ctx.fillText(s, canvas.width / 2, pad / 2 + (i + 0.5) * lineHeight));
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
-  const metres = size / em;
-  mesh.scale.set(canvas.width * metres, canvas.height * metres, 1);
-  return { mesh, height: canvas.height * metres };
 }

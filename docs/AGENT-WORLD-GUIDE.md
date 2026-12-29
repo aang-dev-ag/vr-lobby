@@ -95,17 +95,26 @@ the caption.
 
 **The conversation.** Above the request box is everything you asked and everything your agents answered, newest at the
 bottom. Next to each of your requests it says where it is: *waiting to be picked up*, *received by Agent 1*, or *not
-delivered*. In VR, turn the back of your hand towards your face and press **Conversation** on the wrist menu: it opens
-as a panel in front of you and stays there until you press **Hide conversation**. The lobby bridge keeps the latest 1000
+delivered*. In VR, each agent has its own: walk up to its puppet and touch the icon over it, or press **Call agent** on the
+wrist menu. The window stands beside the puppet until you close it. The lobby bridge keeps the latest 1000
 lines until it is closed, so they are still there after you reload the page.
 
 **More than one agent.** Every agent session that joins the bridge is listed under **To**, next to the request box, as
 *Agent 1*, *Agent 2*, … in the order they joined, until it gives itself a better name (tell it: *"call yourself
 Builder in the lobby"*). After the name it says *listening* (it is waiting for you), *busy* (it is doing something) or
 *silent for a while* (nothing heard from it for a minute: it may be thinking, or it was closed). Choose one, and what you
-type and what you say goes to that agent alone. **Any agent** gives it to whichever is listening. In VR the wrist
-menu's **To: …** button steps through the same list. If the agent you chose leaves, the page says so and goes back to
-**Any agent**.
+type and what you say goes to that agent alone. **Any agent** gives it to whichever is listening. If the agent you
+chose leaves, the page says so and goes back to **Any agent**.
+
+**In VR you choose by looking.** Every agent you can talk to stands in the room as a puppet with its name over its
+head, beside you on the side away from your friend; it appears when the agent joins and leaves a few seconds after it
+has gone. Turn your head to the one you mean and hold the talk button: it lights up, and the strip low in your view
+names it (*Builder is listening…*). The puppet you face lights up faintly even before you press. If you face none, what
+you say goes to the agent you talked to last, and the strip says so (*No puppet faced: Builder is listening…*). Your
+friend's agents are puppets too, with a violet collar; they are your friend's to talk to, so facing one and pressing
+records nothing and tells you why. Pointing at one of your puppets with a controller while you press also chooses it.
+Should looking not work for you, the **Talks to** button on the wrist menu's **Agent** page goes over to the list of before
+(**List: …**, any agent and then each one in turn) and, after the last one, back to looking.
 
 Grabbable objects can be picked up and thrown by either of you: point and squeeze, or reach out and take them;
 with a mouse, drag.
@@ -135,7 +144,9 @@ you speak, as *Hearing: …*, if your transcription gives it piece by piece.
 |---|---|
 | Your friend hears what you say to your agent too. | Ready |
 | Starting the microphone… | Not listening yet |
-| … is listening… let go to send / stop on your wrist menu | Speak now |
+| … is listening… let go to send / stop on your wrist menu | Speak now: the agent it names hears you |
+| No puppet faced: … is listening… | Speak now: you faced no puppet, so the agent you talked to last hears you |
+| … is …'s agent and cannot hear you. Face one of your own. | You faced your friend's agent: nothing was recorded |
 | Writing down what you said… | The bridge is having the last of it transcribed |
 | You said: … | This is what your agent was told |
 | … What you said is kept, and goes out when this works again. | Transcription or the bridge failed. The recording is tried again by itself; up to five are kept |
@@ -149,7 +160,7 @@ you speak, as *Hearing: …*, if your transcription gives it piece by piece.
 | No microphone. Allow it for this page in your browser, then try again. | The page may not use the microphone |
 | Your microphone was disconnected. … / Your microphone stopped, so nothing was sent. | Connect it and reload the page |
 
-On the wrist menu, *Off: turn your agent on on the page*, *Listening… press again to send* and
+On the wrist menu, *Your agent is off: see the Agent tab*, *Listening… press again to send* and
 *Press, speak, then press again* mean what they say.
 
 #### Set up transcription
@@ -212,7 +223,8 @@ The drawer shows what the agents do in the room:
 
 **Pictures.** Your agent can take a picture of the room to check its work: what you see, a view from above and behind the
 seats, or one straight down. In it are the room, what was built, your friend's avatar and, in VR, your hands.
-**The shared screens are always blank**, yours and your friend's. Captions are left out. The picture goes to your
+The shared screens are in it too,
+yours and your friend's, as are videos in windows. Captions are left out. The picture goes to your
 agent, and so to the company or the computer that runs its model. The page does not ask each time. To rule it out, turn
 the agent off.
 
@@ -331,6 +343,12 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Only your player sees it, under your name, and can read it back later. If the player gave the bridge [a voice](../bridge/README.md#a-voice-for-agents), it is also spoken, from where your body stands, for both players if they turned voices on |
 | `lobby_set_name` | none | `{"name":"Builder"}`, at most 24 characters: what your player calls you |
 | `lobby_screenshot` | `screenshot` | `{}`, or `{"view":"overview","width":1024}`: [look at the room](#looking-at-the-room) |
+| `window_help` | MCP only | `{}`: how to [write a window](#windows-and-ready-made-objects) |
+| `window_show` | MCP only | `{"id":"build","code":"root = Window(…)"}`, with `"on":"ball"` to stand it above a thing, or `"place":"left"` |
+| `window_patch` | MCP only | `{"id":"build","code":"state = Status(\"success\")"}`: only the statements that change |
+| `window_close` | MCP only | `{"id":"build"}`, or `{}` for every agent window |
+| `window_list` | MCP only | `{}` |
+| `world_build` | MCP only | `{}` for the language, `{"code":"root = Scene(…)"}` to build |
 | `puppet_list` | none | `{}`: the [puppets](#puppets-and-a-body-in-the-room), and which is your body |
 | `puppet_spawn` | none | `{"pos":[0,1.2,-0.3]}`, or with `"id":"scout"`, `"name":"Scout"`, `"look_at":[0,0.9,0.6]` |
 | `puppet_move_to` | none | `{"pos":[0.8,1.3,0.4]}` for your own body, or with `"id":"scout"`, `"speed":1.5` |
@@ -467,7 +485,7 @@ do not show that a sign faces the wrong way, or that a house stands in the groun
 `width` is 256 to 1024 pixels (default 768); the height is three quarters of it. At most three pictures a second, or the
 call gives `limit`.
 
-- **The shared screens are always blank.** You cannot see what the players watch.
+- The shared screens and videos in windows are in it, as the player sees them.
 - Captions and your own player's figure are left out. The friend's avatar is there, and your player's hands in VR.
 - A model that is still loading shows as its shape. If something looks like a plain box, check `world_assets` and take
   another picture.
@@ -481,6 +499,45 @@ SHOT='{"view":"overview","width":1024}'
 api screenshot "$SHOT" | node -e 'process.stdin.toArray().then((c) => process.stdout.write(Buffer.from(JSON.parse(Buffer.concat(c)).result.data_b64, "base64")))' > room.jpg
 ```
 
+### Windows and ready-made objects
+
+**Always prefer these over making your own**: a window for anything to read, watch or press, and `world_build` for usual
+objects. Where no part does what you need, make yours so that it can be used again and tell your player which part
+was missing ([the components](UI-COMPONENTS.md)).
+
+A window stands in the room in front of your player, who reads, presses, moves, resizes and closes it. Use one for
+what does not fit a caption: a status, a list, numbers, a choice. You write its content in
+[OpenUI Lang](https://github.com/thesysdev/openui); `window_help` gives the components of the page that is running,
+so read it rather than relying on this example:
+
+```
+root = Window("Build", [state, log, row])
+state = Status("running", "cargo test")
+log = Text("212 of 215 passed")
+row = Row([stop, more])
+stop = Button("Stop", @ToAssistant("stop the tests"), "danger")
+more = Button("Show failures", @ToAssistant("show the failing tests"), "primary")
+```
+
+A press on an `@ToAssistant` button reaches you as your player's request. `window_patch` changes some statements and
+leaves the window where it is. `window_show` returns `problems`: what was left out and why. Only your player sees your
+windows, unless they switch one to **Shared** in the menu of its handle: the friend then sees it too and still
+cannot press it. You cannot switch that. Windows are gone when the page is reloaded. These are not the hosted agent's panel (`ui_*`).
+
+`world_build` puts usual things into the room without working out sizes and weights: tables, balls, blocks, towers,
+dominoes, pins, lamps and signs. They are ordinary entities that both players can pick up. Without `code` it answers
+with the language:
+
+```
+root = Scene([table, ball, tower])
+table = Table([0, 0, 0.35])
+ball = Ball([-0.25, 0.75, 0.35], "#22c55e")
+tower = Tower([0.2, 0.75, 0.35], 5)
+```
+
+Each is named by its statement, and building a name again sets that thing up anew. The room's game table in front of
+the players (top at y = 0.92, z = 0.85 to 1.55) is not solid: put your own table beyond it.
+
 ### Puppets and a body in the room
 
 A puppet is a small head that floats in the room. Both players see it. You make one with `puppet_spawn`, send it
@@ -489,6 +546,8 @@ somewhere with `puppet_move_to`, turn its head with `puppet_look_at`, and see fr
 as a character in what you build.
 
 - It is not an entity: nothing collides with it or with its hands. `world_update` does not reach it.
+- Your body looks at your player by itself while they hold the talk control and speak to you, and turns back when
+  they let go. Do not script that. What you tell it meanwhile is carried out, and its head turns to it afterwards.
 - It has two hands. `puppet_grab` takes a `grabbable` entity into one, going to it first; the thing then goes where
   the puppet goes. `puppet_release` lets go, or puts it down at a point; `puppet_throw` throws it at a point, an entity
   or a player, and works out the arc; `puppet_reach` holds a hand out, to point at something or to offer what it holds.
@@ -507,10 +566,13 @@ as a character in what you build.
 - For a puppet that has to react by itself, steer it from a [script](#rules-that-run-in-the-room) with `world.puppet`:
   a call from you takes seconds, a script runs every tick.
 
-Your player can make one puppet **your body**: in VR they press `body` on your conversation's window, on the page
-`Give it a body`. `puppet_list` names it under `yours`. The puppet tools mean it when you give no `id`; what you say with
-`lobby_say` appears over its head; and your player talks to you by pointing at it. You cannot make yourself a body or
-remove it. Design and plan: [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md).
+One puppet is **your body**. You do not ask for it: the room makes it when you join, beside your player, with your
+name over its head (so call `lobby_set_name` early), and takes it away when you leave. `puppet_list` names it under
+`yours`. The puppet tools mean it when you give no `id`; `lobby_screenshot` with `view: "puppet"` and no `puppet` sees
+from it; what you say with `lobby_say` appears over its head and is heard from there; and your player talks to you by
+facing it and holding their talk button. Move it where you are useful, and turn it to whom you speak to. You cannot
+remove it, and there is no need to spawn a puppet to stand for yourself. `yours` is `null` only in the first moment
+after you join, or in a room that is full of puppets. Design and plan: [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md).
 
 ### Models, pictures and sounds
 
@@ -632,7 +694,7 @@ variables over. While the page is hidden, rules pause.
 
 **Saving a game for the player.** When the player asks to keep a game, load its set with `save`, for example
 `"save": { "title": "Ring toss", "tag": "ringtoss", "assets": ["<hash>"] }` next to `name` and `script`. The page then
-keeps the set in that browser (not on the friend's side), and the player's wrist menu gets a button in its **Custom games** drawer
+keeps the set in that browser (not on the friend's side), and the player's wrist menu gets a button on its **Play** page
 that starts and stops it without an agent, also after a reload. A saved game starts in an empty room, so the set has to
 build everything itself: spawn in the script, or in a rule on `start`. Give each of its entities the `tag`: stopping the
 game from the menu unloads the set and removes them. `assets` are the hashes its entities use; their files are stored with

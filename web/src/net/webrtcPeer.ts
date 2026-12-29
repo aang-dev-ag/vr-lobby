@@ -1,4 +1,4 @@
-import { DEFAULT_SCREEN_LIMITS, encodingFor, type ScreenLimits } from '../screen/shareQuality.ts';
+import { ScreenChannel, type FriendScreen, type ScreenHandoff, type SharedScreen } from './screenChannel.ts';
 import {
   PROTOCOL_VERSION,
   decodeAvatarPacket,
@@ -55,10 +55,13 @@ export interface WebRTCPeerCallbacks {
   onStatus?: (status: string) => void;
   onConnectionState?: (state: RTCPeerConnectionState) => void;
   onRemoteVoiceTrack?: (track: MediaStreamTrack, stream: MediaStream) => void;
-  onRemoteScreenTrack?: (track: MediaStreamTrack | null, stream: MediaStream | null) => void;
+  /** Every screen the friend shares now. */
+  onRemoteScreens?: (screens: FriendScreen[]) => void;
   onControlMessage?: (msg: ControlMessage) => void;
   onAvatarPacket?: (packet: AvatarPacket, recvTimeMs: number) => void;
   onRemoteHello?: (hello: Extract<SignalingMessage, { type: 'hello' }>) => void;
+  /** The other side said it is leaving. */
+  onRemoteBye?: () => void;
   /** The `world` channel is open. Never called when the friend runs a build without the world. */
   onWorldOpen?: () => void;
   onWorldClose?: () => void;
@@ -87,9 +90,11 @@ export interface PeerHandoff {
   worldStateDc?: RTCDataChannel | null;
   worldAssetsDc?: RTCDataChannel | null;
   voiceSender: RTCRtpSender | null;
-  screenSender: RTCRtpSender | null;
+  /** From a build that shared one screen. */
+  screenSender?: RTCRtpSender | null;
   localVoiceTrack: MediaStreamTrack | null;
-  localScreenTrack: MediaStreamTrack | null;
+  /** Absent from a handoff made by a build that shared one screen. */
+  screens?: ScreenHandoff;
   remoteDescSet: boolean;
   pendingIce: RTCIceCandidateInit[];
   iceServers: RTCIceServer[];
@@ -129,7 +134,7 @@ function preferH264OnTransceiver(transceiver: RTCRtpTransceiver): void {
  * - Guest (peer_id=1) is answerer.
  * - Voice track: 48 kHz mono Opus.
  * - Screen share: dynamic video-only track, H.264 preferred, 'detail', 'maintain-resolution', sized to what the
- *   viewer asked for (`screen_limits`; at most 1080p, 6 Mbps @ 30 fps).
+ *   viewer asked for (`screen_limits`; at most 1080p @ 30 fps, 6 Mbps, or 12 for a picture the bridge forwards).
  */
 export class WebRTCPeer {
   readonly role: SignalingRole;
@@ -150,14 +155,12 @@ export class WebRTCPeer {
   /** The same for `onAssetsOpen` and `onAssetsClose`. */
   private assetsOpen = false;
   private voiceSender: RTCRtpSender | null = null;
-  private screenSender: RTCRtpSender | null = null;
   private pendingIce: RTCIceCandidateInit[] = [];
   private remoteDescSet = false;
   private localVoiceTrack: MediaStreamTrack | null = null;
-  private localScreenTrack: MediaStreamTrack | null = null;
-  private remoteScreenTrack: MediaStreamTrack | null = null;
-  private screenLimits: ScreenLimits = DEFAULT_SCREEN_LIMITS;
-  private appliedTuning = '';
+  private readonly screens: ScreenChannel;
+  /** An offer is owed: it was asked for while another was under way. */
+  private offerPending = false;
   private makingOffer = false;
   private ignoreOffer = false;
 
@@ -184,6 +187,15 @@ export class WebRTCPeer {
     this.signaling = options.signaling;
     this.iceServers = options.iceServers?.length ? options.iceServers : DEFAULT_ICE_SERVERS;
     this.callbacks = options.callbacks;
+    this.screens = new ScreenChannel({
+      peerId: options.peerId,
+      pc: () => this.pc,
+      send: (msg) => this.sendControl(msg),
+      // Before the host's offer a guest has nothing to add to; its screens go once that is answered.
+      renegotiate: () => (this.role === 'guest' && !this.remoteDescSet ? Promise.resolve() : this.renegotiate()),
+      prepare: preferH264OnTransceiver,
+      onFriendScreens: (screens) => this.callbacks.onRemoteScreens?.(screens),
+    });
     if (options.adopt) this.adopt(options.adopt);
   }
 
@@ -191,6 +203,13 @@ export class WebRTCPeer {
    * Releases the live connection without closing it so the next build can adopt it.
    * This instance is inert afterwards.
    */
+  /** The connection's two session descriptions, which name both ends' DTLS certificates; empty until both are set. */
+  descriptions(): string[] {
+    const local = this.pc?.localDescription?.sdp;
+    const remote = this.pc?.remoteDescription?.sdp;
+    return local && remote ? [local, remote] : [];
+  }
+
   detach(): PeerHandoff {
     const handoff: PeerHandoff = {
       pc: this.pc,
@@ -200,9 +219,8 @@ export class WebRTCPeer {
       worldStateDc: this.worldStateDc,
       worldAssetsDc: this.worldAssetsDc,
       voiceSender: this.voiceSender,
-      screenSender: this.screenSender,
       localVoiceTrack: this.localVoiceTrack,
-      localScreenTrack: this.localScreenTrack,
+      screens: this.screens.detach(),
       remoteDescSet: this.remoteDescSet,
       pendingIce: this.pendingIce,
       iceServers: this.iceServers,
@@ -221,7 +239,6 @@ export class WebRTCPeer {
         dc.onbufferedamountlow = null;
       }
     }
-    if (this.remoteScreenTrack) this.remoteScreenTrack.onended = null;
     this.pc = null;
     this.avatarDc = null;
     this.controlDc = null;
@@ -231,8 +248,6 @@ export class WebRTCPeer {
     this.worldAssetsDc = null;
     this.assetsOpen = false;
     this.voiceSender = null;
-    this.screenSender = null;
-    this.remoteScreenTrack = null;
     this.pendingIce = [];
     return handoff;
   }
@@ -240,9 +255,10 @@ export class WebRTCPeer {
   private adopt(h: PeerHandoff): void {
     this.iceServers = h.iceServers?.length ? h.iceServers : this.iceServers;
     this.localVoiceTrack = h.localVoiceTrack;
-    this.localScreenTrack = h.localScreenTrack;
     this.voiceSender = h.voiceSender;
-    this.screenSender = h.screenSender;
+    if (h.screens) this.screens.adopt(h.screens);
+    // The one window such a build captured is our first capture now (screen/localScreens.ts).
+    else this.screens.adoptSingle('c1', h.screenSender ?? null);
     this.pendingIce = h.pendingIce ?? [];
     this.remoteDescSet = h.remoteDescSet;
     const pc = h.pc;
@@ -267,9 +283,12 @@ export class WebRTCPeer {
     for (const tr of pc.getTransceivers()) {
       const track = tr.receiver.track;
       const receiving = tr.currentDirection === 'recvonly' || tr.currentDirection === 'sendrecv';
-      if (!track || track.readyState !== 'live' || !receiving) continue;
-      this.deliverRemoteTrack(track, new MediaStream([track]));
+      if (track?.kind !== 'audio' || track.readyState !== 'live' || !receiving) continue;
+      this.callbacks.onRemoteVoiceTrack?.(track, new MediaStream([track]));
     }
+    this.screens.announceAdopted();
+    // The friend may have heard an older version from the build before this one.
+    this.sendPeerInfo();
     // A channel that opened or closed before it was adopted fires no event here.
     if (this.worldDc?.readyState === 'open') this.reportWorldOpen();
     else if (this.worldDc && this.worldDc.readyState !== 'connecting') this.callbacks.onWorldClose?.();
@@ -327,78 +346,14 @@ export class WebRTCPeer {
     }
   }
 
-  async setScreenShareTrack(track: MediaStreamTrack | null): Promise<void> {
-    this.localScreenTrack = track;
-    if (track) {
-      try {
-        track.contentHint = 'detail';
-      } catch {
-        // ignore read-only contentHint
-      }
-    }
-    if (!this.pc) return;
-
-    if (track) {
-      if (!this.screenSender) {
-        const transceiver = this.pc.addTransceiver(track, {
-          direction: 'sendonly',
-          streams: [new MediaStream([track])],
-        });
-        preferH264OnTransceiver(transceiver);
-        this.screenSender = transceiver.sender;
-        await this.tuneScreenSender(this.screenSender);
-      } else {
-        await this.screenSender.replaceTrack(track);
-        const tr = this.pc.getTransceivers().find((t) => t.sender === this.screenSender);
-        if (tr) {
-          tr.direction = 'sendonly';
-          preferH264OnTransceiver(tr);
-        }
-        await this.tuneScreenSender(this.screenSender);
-      }
-    } else if (this.screenSender) {
-      await this.screenSender.replaceTrack(null);
-      const tr = this.pc.getTransceivers().find((t) => t.sender === this.screenSender);
-      if (tr) tr.direction = 'inactive';
-    }
-    await this.renegotiate();
+  /** Every screen we share now, in order; the first is the one a friend on version 1 gets. */
+  setScreens(screens: readonly SharedScreen[]): Promise<void> {
+    return this.screens.set(screens);
   }
 
-  /** What the friend can take of our screen. */
-  setScreenLimits(limits: ScreenLimits): void {
-    this.screenLimits = limits;
-    this.refreshScreenTuning();
-  }
-
-  /** Re-fits the encoder when the limits or the shared window's size changed; cheap to call often. */
+  /** Re-fits the encoders when a shared window's size changed; cheap to call often. */
   refreshScreenTuning(): void {
-    if (this.screenSender && this.localScreenTrack && this.tuningKey() !== this.appliedTuning) {
-      void this.tuneScreenSender(this.screenSender);
-    }
-  }
-
-  private screenEncoding(): ReturnType<typeof encodingFor> {
-    const { width = 0, height = 0 } = this.localScreenTrack?.getSettings() ?? {};
-    return encodingFor(width, height, this.screenLimits);
-  }
-
-  private tuningKey(): string {
-    return JSON.stringify(this.screenEncoding());
-  }
-
-  private async tuneScreenSender(sender: RTCRtpSender): Promise<void> {
-    this.appliedTuning = this.tuningKey();
-    try {
-      const params = sender.getParameters();
-      params.degradationPreference = 'maintain-resolution';
-      if (!params.encodings || params.encodings.length === 0) {
-        params.encodings = [{}];
-      }
-      Object.assign(params.encodings[0], this.screenEncoding());
-      await sender.setParameters(params);
-    } catch (err) {
-      console.warn('[WebRTCPeer] Unable to apply full screen-share sender tuning:', err);
-    }
+    this.screens.refreshTuning();
   }
 
   async onSignalingConnected(): Promise<void> {
@@ -424,6 +379,7 @@ export class WebRTCPeer {
   async handleSignalingMessage(msg: SignalingMessage): Promise<void> {
     switch (msg.type) {
       case 'hello':
+        this.screens.setFriendVersion(msg.version);
         this.callbacks.onRemoteHello?.(msg);
         break;
 
@@ -443,6 +399,7 @@ export class WebRTCPeer {
           if (this.ignoreOffer) return;
           if (polite && offerCollision) {
             await pc.setLocalDescription({ type: 'rollback' });
+            this.offerPending = true;
           }
           await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
           this.remoteDescSet = true;
@@ -463,12 +420,14 @@ export class WebRTCPeer {
             sdp: pc.localDescription?.sdp ?? answer.sdp ?? '',
           });
           await this.offerUnsentMedia();
+          this.screens.announce();
         } else {
           if (pc.signalingState !== 'have-local-offer') return;
           await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
           this.remoteDescSet = true;
           await this.flushPendingIce();
           await this.offerUnsentMedia();
+          this.screens.announce();
         }
         break;
       }
@@ -493,6 +452,7 @@ export class WebRTCPeer {
       }
 
       case 'bye':
+        this.callbacks.onRemoteBye?.();
         this.callbacks.onStatus?.(msg.reason ? `Peer left (${msg.reason})` : 'Peer left');
         this.close();
         break;
@@ -518,16 +478,8 @@ export class WebRTCPeer {
       }
     }
 
-    if (this.localScreenTrack) {
-      const tr = pc.addTransceiver(this.localScreenTrack, {
-        direction: 'sendonly',
-        streams: [new MediaStream([this.localScreenTrack])],
-      });
-      preferH264OnTransceiver(tr);
-      this.screenSender = tr.sender;
-      void this.tuneScreenSender(tr.sender);
-    }
-
+    // Screens chosen before there was a connection.
+    queueMicrotask(() => void this.screens.refresh());
     this.bindPeerConnection(pc);
     return pc;
   }
@@ -563,23 +515,10 @@ export class WebRTCPeer {
     };
 
     pc.ontrack = (ev) => {
-      this.deliverRemoteTrack(ev.track, ev.streams[0] ?? new MediaStream([ev.track]));
+      const stream = ev.streams[0] ?? new MediaStream([ev.track]);
+      if (ev.track.kind === 'audio') this.callbacks.onRemoteVoiceTrack?.(ev.track, stream);
+      else this.screens.friendTrack(ev.transceiver.mid, ev.track, stream);
     };
-  }
-
-  private deliverRemoteTrack(track: MediaStreamTrack, stream: MediaStream): void {
-    if (track.kind === 'audio') {
-      this.callbacks.onRemoteVoiceTrack?.(track, stream);
-    } else if (track.kind === 'video') {
-      this.remoteScreenTrack = track;
-      this.callbacks.onRemoteScreenTrack?.(track, stream);
-      track.onended = () => {
-        if (this.remoteScreenTrack === track) {
-          this.remoteScreenTrack = null;
-          this.callbacks.onRemoteScreenTrack?.(null, null);
-        }
-      };
-    }
   }
 
   private setupHostDataChannels(): void {
@@ -607,13 +546,8 @@ export class WebRTCPeer {
   private bindControlChannel(dc: RTCDataChannel): void {
     this.controlDc = dc;
     dc.onopen = () => {
-      this.sendControl({
-        type: 'peer_info',
-        peer_id: this.peerId,
-        display_name: this.displayName,
-        platform: 'web',
-        seat_index: this.role === 'host' ? 0 : 1,
-      });
+      this.sendPeerInfo();
+      this.screens.opened();
     };
     dc.onmessage = (ev) => {
       if (typeof ev.data !== 'string') return;
@@ -624,12 +558,26 @@ export class WebRTCPeer {
             void this.handleSignalingMessage(parsed.signal);
             return;
           }
+          // A friend whose version is news may not know ours either: either page may have updated itself.
+          if (parsed.type === 'peer_info' && this.screens.setFriendVersion(parsed.version)) this.sendPeerInfo();
+          if (this.screens.handle(parsed)) return;
           this.callbacks.onControlMessage?.(parsed);
         }
       } catch {
         // ignore malformed control JSON
       }
     };
+  }
+
+  private sendPeerInfo(): void {
+    this.sendControl({
+      type: 'peer_info',
+      peer_id: this.peerId,
+      display_name: this.displayName,
+      platform: 'web',
+      seat_index: this.role === 'host' ? 0 : 1,
+      version: PROTOCOL_VERSION,
+    });
   }
 
   private bindWorldChannel(dc: RTCDataChannel): void {
@@ -706,7 +654,12 @@ export class WebRTCPeer {
 
   private async renegotiate(): Promise<void> {
     const pc = this.pc;
-    if (!pc || this.makingOffer) return;
+    if (!pc) return;
+    if (this.makingOffer || pc.signalingState === 'have-local-offer') {
+      this.offerPending = true;
+      return;
+    }
+    this.offerPending = false;
     try {
       this.makingOffer = true;
       const offer = await pc.createOffer();
@@ -730,7 +683,7 @@ export class WebRTCPeer {
     const pc = this.pc;
     if (!pc || pc.signalingState !== 'stable') return;
     const unsent = pc.getTransceivers().some((t) => t.mid === null && t.direction !== 'inactive');
-    if (unsent) await this.renegotiate();
+    if (unsent || this.offerPending) await this.renegotiate();
   }
 
   private async flushPendingIce(): Promise<void> {
@@ -810,6 +763,17 @@ export class WebRTCPeer {
   /** Both channels that assets need are open. */
   get canSendAssets(): boolean {
     return this.assetsOpen && this.worldOpen;
+  }
+
+  /** The browser's own reports about this connection, as they are; empty when there is none. */
+  async getStatsReports(): Promise<Record<string, unknown>[]> {
+    const reports: Record<string, unknown>[] = [];
+    try {
+      (await this.pc?.getStats())?.forEach((report: Record<string, unknown>) => reports.push(report));
+    } catch {
+      // a closed connection has nothing to tell
+    }
+    return reports;
   }
 
   async getTelemetry(): Promise<PeerTelemetry> {
@@ -946,7 +910,7 @@ export class WebRTCPeer {
     this.worldAssetsDc = null;
     this.pc = null;
     this.voiceSender = null;
-    this.screenSender = null;
+    this.screens.close();
     this.pendingIce = [];
     this.remoteDescSet = false;
     this.reportWorldClosed();

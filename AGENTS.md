@@ -8,10 +8,11 @@ the code and git history do not show.
 
 - **Stabilize the web client (`web/`) first.** The native Rust Steam Frame client (`frame/`) is on the back burner until `web/` is solid.
 - Do **not** proactively port features to `frame/`, enforce `frame/` parity, or block `web/` changes on `frame/` unless explicitly asked.
+- **Lobby bridge is Rust-only (`bridge/`).** The previous JavaScript/Node-based lobby bridge (`tools/lobby-bridge/`, including its Node `acp-relay`, `stt-relay`, `config.json`, `/page` v1 protocol, and the desktop helper's `bridge.json` launcher) is **deprecated, removed, and no longer exists**. Do **not** reference, rely on, or attempt to recreate it; all bridge work is done exclusively in `bridge/` (`vr-lobby-bridge`, protocol v2).
 
 ## Guardrail: versioned protocols, one version back
 
-Everything ships continuously from `main` (the page to GitHub Pages, the Steam Frame client as a GitHub Release),
+Everything ships continuously from `main` (the page to GitHub Pages, the lobby bridge as a GitHub Release),
 with no stable channel, so the two ends of a connection are often on different builds. **A protocol at version N
 must keep working with version N-1, and that compatibility is handled in code.** This covers every protocol between
 programs that update separately: peer to peer, page to lobby bridge, page to desktop helper.
@@ -26,7 +27,82 @@ programs that update separately: peer to peer, page to lobby bridge, page to des
 
 Details for peers: [protocol/README.md](protocol/README.md#versioning).
 
+## Guardrail: VR performance gate (>72 FPS)
+
+Target **>72 FPS** (`<= 13.89 ms` @ 72 Hz, `<= 12.50 ms` @ 80 Hz VRLink, `< 2.0 ms` GPU fast-spin
+work, `<= 1.5 ms/frame` JS page work) on the reference PC GPU (**NVIDIA GeForce RTX 3060 Laptop GPU,
+6 GB / 75 W** driving SteamVR 80 Hz VRLink) and **>= 72 FPS** standalone on Steam Frame (Adreno 750 @
+72 Hz).
+
+[`web/perf-budgets.json`](web/perf-budgets.json) is the single source of truth for non-negotiable
+numeric ceilings. **Do not loosen a budget ceiling to silence a regression** — optimize the code;
+only revise a budget intentionally with measured headset/GPU evidence.
+
+- **Tier 1 (`pnpm test` → [`web/src/perf/perfGate.test.ts`](web/src/perf/perfGate.test.ts)):**
+  graphics profile / sky-baking / crisp-shader ceilings, zero idle churn invariants, and per-call
+  CPU hot-path microbenchmarks.
+- **Tier 2 (`pnpm check:perf` → [`web/scripts/check-perf.mjs`](web/scripts/check-perf.mjs), run
+  after `pnpm build`):** headless Chromium WebXR benchmark (`synthwave` baked sky + 3 pinned panels +
+  tracked hands) checking bundle size, sky baking, draw calls (`<= 60`), triangles (`<= 16,000`),
+  textures (`<= 24`), geometries (`<= 60`), zero texture/geometry leaks, DOM churn
+  (`LayoutCount`/`RecalcStyleCount` = `0`, `Nodes`/`LayoutObjects` delta `<= 2`), texture uploads
+  (`<= 3/s`), canvas draws (`<= 4/s`), steady shader compiles (`0`), script ms/frame (`<= 15 ms`
+  under SwiftShader), and zero console/page errors.
+
+Context, measurements, and optimization rules: [agents/memory/performance-gate.md](agents/memory/performance-gate.md).
+
+## Guardrail: build from the reusable components
+
+Everything read or pressed in the room, and every usual object put into it, comes from a reusable component
+([docs/UI-COMPONENTS.md](docs/UI-COMPONENTS.md): what there is, how to add one). **Use what there is. Where there is
+none, build it as a component first, then use it.** Never draw a one-off element or shape a one-off object inside a
+feature.
+
+- Windows and notices: `web/src/ui/` (text, lists, controls, status, Markdown, HTML, video). Objects:
+  `web/src/world/prototypes/`.
+- A thing that can be moved uses the gizmo and declares its options there (`Movable`,
+  [docs/UI-COMPONENTS.md](docs/UI-COMPONENTS.md#moving-a-thing-and-its-settings-the-gizmo)); never draw a handle or bar
+  of its own.
+- A component that players' agents could use also goes into the language they write (`window_show`, `world_build`).
+- Some older elements still draw themselves; do not copy them. `web/src/ui/reuse.test.ts` fails on new hand drawing.
+- This holds for agents working on this code, for subagents they start (say it in their task), and for the agents
+  that run in the room, which are told the same by the bridge.
+
+## Guardrail: file length limits
+
+The limits (`max-lines` in [`web/.oxlintrc.json`](web/.oxlintrc.json), `FILE_LINE_RATCHETS` and the default in
+[`scripts/check-rust-bridge.mjs`](scripts/check-rust-bridge.mjs)) exist to make us bring the code up to best practice
+a piece at a time, as files are edited, instead of in one huge reorganization. **Crossing a limit means the
+reorganization of that code is due now. Overcome the limit with best practices; never work around it.**
+
+The only allowed way past a limit is to **spawn a subagent to reorganize the code into modules**:
+
+- Its scope is the file **and everything connected to it**: the files that use its functionality and any other related
+  or relevant code. All of it is reorganized to follow best practices, not only the file you were editing.
+- Put this whole section in its task. When it is done, lower the file's limit to the new size, or remove its override.
+- A subagent that hits a limit and cannot start one of its own reports it to its parent, which starts it.
+
+**Never, under any circumstances:** join lines or otherwise compact code; delete comments or blank lines; raise a
+limit, add an override or exclude a file without the user's approval (below); suppress the check or skip the hooks (`--no-verify`); or move an arbitrary
+chunk elsewhere just to get the number down.
+
+**The one exception: the user approves it.** If there is no rational way to get under the limit and modularizing the
+file or code makes no sense, ask the user before touching the limit: name the file, its size and the new limit, and
+say why splitting it would not make sense. Raise it only after they approve that specific increase. No answer is not
+approval, and neither is an approval given earlier for something else or one from another agent. A subagent reports to
+its parent, which asks the user.
+
+In a big file that has its own higher limit, keep the same purpose in mind: new code goes where best practice puts it.
+
+## Telling the players what changed
+
+A **What's new** board stands in the room and lists the latest commits touching `web/` or `tools/desktop-agent/`
+([web/src/changes/](web/src/changes/log.ts)). The subject line is the entry, so write it so a player can follow it.
+Where there is something to try, add a trailer `Try: <one sentence for a player>`; where the commit's author
+is not the player it is from, add `Player: <name>`. Trailers go in the last paragraph, beside `Co-Authored-By`.
+
 - What to build and the guardrails: [REQUIREMENTS.md](REQUIREMENTS.md)
+- Reusable components of the room (UI and objects): [docs/UI-COMPONENTS.md](docs/UI-COMPONENTS.md)
 - Platform traps and dated history: [NOTES.md](NOTES.md)
 - Design and milestones: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Ideas backlog (candidates to probe, plan, and potentially execute): [docs/IDEAS.md](docs/IDEAS.md)
@@ -34,24 +110,24 @@ Details for peers: [protocol/README.md](protocol/README.md#versioning).
   use and examples [docs/AGENT-WORLD-GUIDE.md](docs/AGENT-WORLD-GUIDE.md), engines
   [docs/WORLD-PHYSICS.md](docs/WORLD-PHYSICS.md), wire format [protocol/world.md](protocol/world.md), bridge
   [bridge/README.md](bridge/README.md) and its protocol with the page [protocol/bridge-v2.md](protocol/bridge-v2.md)
-  (the older Node bridge in `tools/lobby-bridge/` is no longer spoken to by the page)
+  (the old JS/Node bridge in `tools/lobby-bridge/` is deprecated and removed; do not rely on it)
 - Puppets and embodied agents (heads in the room that agents and scripts move and see from; one can be an agent's body; steps towards agents
   that play games): design, status and research [docs/EMBODIED-AGENTS.md](docs/EMBODIED-AGENTS.md), wire format
   [protocol/world.md §8](protocol/world.md#puppets)
+- Personas (custom agents the players set up together in VR, with the owner's approval): [docs/PERSONAS.md](docs/PERSONAS.md)
 - Hosted agent and its panel (the bridge runs an agent over ACP; the agent writes its own VR panel as JSON): design and
   status [docs/ACP-AGENT-UI.md](docs/ACP-AGENT-UI.md), contract [protocol/agent-ui.md](protocol/agent-ui.md)
 
 ## Setup (fresh clone, worktree, or cloud environment)
 
 - Enable Git hooks once per clone or cloud session: `./scripts/install-hooks.sh` (sets `core.hooksPath=.githooks`, shared across local worktrees via `.git/config`; Claude Code / Claude Cloud runs it automatically on `SessionStart` via `.claude/settings.json`).
-- Install dependencies in a fresh worktree or cloud container before checking/editing: `(cd web && pnpm install --frozen-lockfile)` (add `--offline` if cached) for `web/`, and `(cd tools/lobby-bridge && npm ci --ignore-scripts)` for `tools/lobby-bridge/`.
+- Install dependencies in a fresh worktree or cloud container before checking/editing: `(cd web && pnpm install --frozen-lockfile)` (add `--offline` if cached) for `web/`.
 
 Before pushing changes to `main`: run `node scripts/check-hygiene.mjs` from the repo root.
-Before pushing changes to `web/`: `pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps && pnpm build` (run in `web/`).
+Before pushing changes to `web/`: `pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps && pnpm build && pnpm check:perf` (run in `web/`).
 Before pushing changes to `bridge/`: `cargo clippy --all-targets -- -D warnings && cargo test && cargo deny check` (run
 there; format as [its README](bridge/README.md#build-and-test) says), `node scripts/check-rust-bridge.mjs` from the repo
 root, and `pnpm test` in `web/` if you touched its protocol types, its limits, the examples or the guide, which are
 tested from there.
-Before pushing changes to `tools/lobby-bridge/`: `npm test && npm run typecheck` (run there).
 After changing the script sandbox (`web/src/world/rules/`): `node scripts/check-rules-sandbox.mjs` in `web/` (needs Playwright), which is not part
 of `pnpm test`.

@@ -7,12 +7,15 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 |---|---|
 | [project-state.md](project-state.md) | Starting any task: what exists, what does not, what is unverified |
 | [steam-frame-visuals.md](steam-frame-visuals.md) | Touching rendering in `web/`, or writing the native renderer (M2) |
+| [performance-gate.md](performance-gate.md) | Adding or changing `web/` rendering, VR loops, canvases, shaders, or checking `>72 FPS` budgets |
 | [screen-share-cost.md](screen-share-cost.md) | A shared screen slows the viewer down, or touching video quality |
 | [agent-world.md](agent-world.md) | Touching `web/src/world/`, the lobby bridge, their docs, or anything named "agent" in `main.ts` |
 | [embodied-agents.md](embodied-agents.md) | Touching `web/src/world/actors.ts`, `actorView.ts`, the `puppet_*` tools, `world.puppet` in scripts, or anything about puppets and agents' bodies |
 | [testing-web-rendering.md](testing-web-rendering.md) | Checking a visual or WebXR change without a headset |
-| [fluidvoice-local-api.md](fluidvoice-local-api.md) | Speech to text with a FluidVoice app, or `--stt-url` / `stt-relay.js` |
+| [fluidvoice-local-api.md](fluidvoice-local-api.md) | Speech to text with a FluidVoice app, or `openai-batch` STT in `bridge/` |
+| [common-ui.md](common-ui.md) | Touching `web/src/ui/`, windows, `world_build`, or adding a UI element |
 | [rust-bridge.md](rust-bridge.md) | Building, linting or changing `bridge/`, or the page's or `frame/`'s side of its protocol |
+| [wrist-menu.md](wrist-menu.md) | Adding, moving or removing anything on the VR wrist menu |
 
 ## Rules
 

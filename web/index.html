@@ -48,6 +48,7 @@
           <span id="driver-label" class="meter-label">driver: idle</span>
         </div>
         <button id="btn-share">Share Steam Window</button>
+        <div id="screen-list" class="screen-list hidden" title="In VR: point above a screen for its handle. Hold grip on it to move the screen (the stick pushes it away or pulls it closer), pull the trigger on it to share or tilt the screen. Drag a corner to resize it."></div>
         <button id="btn-layout">Layout: Co-Watch</button>
         <label class="field" title="The lobby's background, for both players. In VR: turn the back of your hand towards your face to open the wrist menu.">
           <span>Background</span>
@@ -56,7 +57,7 @@
         <button id="btn-recenter" title="Sets your current head height and position as your seat (also: R key, or hold a thumbstick ~0.5 s in VR)">Recalibrate Height / Seat</button>
         <button id="btn-enter-vr">Enter VR</button>
         <button id="btn-games" title="Puts your installed VR games, and any programs you add, on the desk as cartridges. Drop one on the console to start it: for both of you if you both have it, otherwise for its owner. Games hidden in Steam are never included, and you choose what your friend can see before anything is sent. Needs the helper: Desktop Control → Download helper.">Game Shelf</button>
-        <button id="btn-agent-voices" title="Whether you hear the voices of puppets in the room: your agents' and your friend's. Muted until you turn it on. In VR: Voices, on the wrist menu.">Agent Voices: Muted</button>
+        <button id="btn-agent-voices" title="Whether you hear the voices of puppets in the room: your agents' and your friend's. Muted until you turn it on. In VR: Voices, on the Agent page of the wrist menu.">Agent Voices: Muted</button>
         <button id="btn-game-table" title="Shows or hides the game table in the room for both of you. In VR: turn the back of your hand towards your face for the wrist menu.">Game Table: On</button>
         <button id="btn-games-review" class="hidden" title="Choose which of your games are on the shelf, or add a program that is not in Steam">Choose Games</button>
         <button id="btn-control-toggle">Desktop Control</button>
@@ -129,26 +130,29 @@
               <button data-part="undo" title="Puts the panel back as it was before the agent's last change">Undo</button>
               <button data-part="keep" class="primary">Keep</button>
             </div>
-            <button id="btn-ai-panel" title="Opens the panel your agent made in the room, in front of you. Only you see it. In VR it is on the wrist menu.">Show panel in the room</button>
+            <button id="btn-ai-panel" title="Opens the panel your agent made in the room, in front of you. Only you see it. In VR: the panel button on the agent’s window.">Show panel in the room</button>
           </div>
           <div id="ai-panel" class="ai-panel"></div>
         </div>
         <div id="ai-chat" class="ai-chat" role="log" aria-label="Conversation with your agents" tabindex="0"></div>
         <div class="ai-row">
           <label for="ai-target" class="ai-target-label">To</label>
-          <select id="ai-target" title="Which of your agents gets what you type or say. Any agent: whichever asks first. An agent names itself; until then it is Agent 1, Agent 2, … in the order they joined." disabled><option value="">Any agent</option></select>
+          <select id="ai-target" title="Which of your agents gets what you type or say. In VR the talk button is for the agent whose puppet you face instead, unless you switch to this list on the Agent page of your wrist menu. Any agent: whichever asks first. An agent names itself; until then it is Agent 1, Agent 2, … in the order they joined." disabled><option value="">Any agent</option></select>
           <input id="ai-request" type="text" maxlength="4000" placeholder="Ask your agent, e.g. put a red ball on the floor" title="Enter sends it. Point the mouse at an object first and your agent is told which one you mean." autocomplete="off" />
           <button id="btn-ai-send">Send</button>
         </div>
         <div class="ai-row">
-          <button id="btn-ai-talk" class="ai-talk" title="Hold it and speak; let go to send. Your friend hears you meanwhile, unless you are muted. Also: hold V, or in VR the A or X button, or use the wrist menu.">Hold to talk</button>
+          <button id="btn-ai-talk" class="ai-talk" title="Hold it and speak; let go to send. With the caret in a text field (also Alt+V; the message box once it has text), or pointing at your shared screen, the words are typed there instead. Your friend hears you meanwhile, unless you are muted. Also: hold V, or in VR the A or X button, or use the wrist menu.">Hold to talk</button>
+          <button id="btn-ai-undo" class="hidden" title="Takes back what was last dictated into the text field or your screen">Undo dictation</button>
+          <button id="btn-ai-clear-field" class="hidden" title="Empties the text field dictated into. On your screen it presses Ctrl+A and Backspace in whatever has the keyboard there.">Clear field</button>
           <span id="ai-talk-status" class="status" role="status"></span>
           <span id="ai-shots" class="status hidden"></span>
         </div>
         <div class="ai-row">
           <span id="ai-world" class="status"></span>
           <span id="ai-assets" class="status hidden" title="Models, pictures and sounds the agents have brought into the room"></span>
-          <button id="btn-ai-body" disabled title="Gives the agent you are talking to a head and body in the room, which you and your friend both see. It can move, look around and see from there. In VR: the body button on its conversation window.">Give it a body</button>
+          <button id="btn-ai-body" disabled title="Every agent you can talk to has a puppet in the room, which you and your friend both see. This calls the puppet of the agent you are talking to over, a step in front of you. In VR: Call agent on the wrist menu, or call here on its window.">Call its puppet here</button>
+          <button id="btn-personas" title="Agents you set up together with your friend: name, instructions, model, voice and tools. In VR: Personas on the wrist menu’s Agent page.">Personas</button>
           <button id="btn-ai-clear" title="Removes every object the agents have put in the room, for both of you">Clear world</button>
         </div>
         <div id="ai-rules" class="ai-rules hidden" title="Rules and scripts that agents run in the room. Yours run in this page."></div>
@@ -173,7 +177,7 @@
       </div>
 
       <div class="hint">
-        Flatscreen: drag to look · WASD / Arrow keys to move · Q/E height · VR: left stick moves, right stick snap-turns, hold a stick (~0.5 s, or press R) to recalibrate height and seat · aim at a screen and pull the trigger (or pinch) to click, grip to right-click, right stick up/down to scroll · turn the back of your hand towards your face for the wrist menu (game table, load your games, update helper, background), point at it with the other hand and pull the trigger or pinch · Game Shelf: point at a cartridge and hold trigger or grip to pick it up, let go over the console to play (mouse: click a cartridge) · objects your AI agent made: grab and throw them the same way (mouse: drag) · talk to your AI agent: hold V, in VR hold A or X, or use the wrist menu, which also chooses the agent and shows the conversation and the panel your agent made · <span id="build-label"></span>
+        Flatscreen: drag to look · WASD / Arrow keys to move · Q/E height · VR: left stick moves, right stick snap-turns, hold a stick (~0.5 s, or press R) to recalibrate height and seat · aim at a screen and pull the trigger (or pinch) to click, grip to right-click, right stick up/down to scroll · turn the back of your hand towards your face for the wrist menu (mic, talk to your agent, and pages for games, screens, the room, your agent and settings), point at it with the other hand and pull the trigger or pinch · Game Shelf: point at a cartridge and hold trigger or grip to pick it up, let go over the console to play (mouse: click a cartridge) · objects your AI agent made: grab and throw them the same way (mouse: drag) · talk to your AI agent: hold V, in VR hold A or X, or use the wrist menu, which also chooses the agent and shows the conversation and the panel your agent made · <span id="build-label"></span>
       </div>
     </div>
 

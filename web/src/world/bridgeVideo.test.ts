@@ -68,11 +68,11 @@ describe('a forwarded screen', () => {
     const receiver = {};
     peers[0].ontrack?.({ track, receiver });
     expect(receiver).toEqual({ playoutDelayHint: 0 });
-    expect(video.state.picture).toMatchObject({ track: { contentHint: 'detail' }, source: { id: 'mac', width: 1920 } });
+    expect(video.state.pictures[0]).toMatchObject({ track: { contentHint: 'detail' }, source: { id: 'mac', width: 1920 } });
     video.stop();
     expect(sent.at(-1)).toEqual({ type: 'video.stop', source_id: 'mac' });
     expect(peers[0].closed).toBe(true);
-    expect(video.state).toMatchObject({ wanted: null, picture: null });
+    expect(video.state).toMatchObject({ wanted: [], pictures: [] });
   });
 
   it('ends with the source’s word, and says why', async () => {
@@ -80,11 +80,11 @@ describe('a forwarded screen', () => {
     video.start('mac');
     // The answer to an earlier stop is not the end of this one.
     video.frame({ type: 'video.state', source_id: 'mac', state: 'idle' });
-    expect(video.state.wanted).toBe('mac');
+    expect(video.state.wanted).toEqual(['mac']);
     video.frame({ type: 'video.offer', source_id: 'mac', sdp: 'o' });
     await soon();
     video.frame({ type: 'video.state', source_id: 'mac', state: 'error', detail: 'not paired\u0007' });
-    expect(video.state).toMatchObject({ wanted: null, picture: null, problem: 'not paired' });
+    expect(video.state).toMatchObject({ wanted: [], pictures: [], problem: 'not paired' });
     expect(peers[0].closed).toBe(true);
     video.start('mac');
     expect(video.state.problem).toBeUndefined();
@@ -97,8 +97,25 @@ describe('a forwarded screen', () => {
     video.frame({ type: 'video.offer', source_id: 7 });
     video.frame({ type: 'video.state', source_id: 'mac', state: 'melting' });
     video.frame({ type: 'video.sources', sources: [null, { id: '' }, { id: 'a', width: -1 }] });
-    expect(video.state.sources).toEqual([{ id: 'a', label: 'a', width: 0, height: 0, fps: 0, state: 'idle', pointer: false }]);
+    expect(video.state.sources).toEqual([{ id: 'a', label: 'a', width: 0, height: 0, fps: 0, state: 'idle', pointer: false, keyboard: false }]);
     expect(peers).toHaveLength(0);
+  });
+
+  it('plays beside another, and each ends by itself', async () => {
+    const { video, peers, sent } = setup();
+    video.frame({ type: 'video.sources', sources: [{ id: 'mac' }, { id: 'pc' }] });
+    video.start('mac');
+    video.start('pc');
+    video.frame({ type: 'video.offer', source_id: 'mac', sdp: 'm' });
+    video.frame({ type: 'video.offer', source_id: 'pc', sdp: 'p' });
+    await soon();
+    for (const peer of peers) peer.ontrack?.({ track: { contentHint: '' }, receiver: {} });
+    expect(video.state.pictures.map((p) => p.source.id)).toEqual(['mac', 'pc']);
+    video.stop('mac');
+    expect(sent.at(-1)).toEqual({ type: 'video.stop', source_id: 'mac' });
+    expect(peers.map((p) => p.closed)).toEqual([true, false]);
+    expect(video.state.wanted).toEqual(['pc']);
+    expect(video.state.pictures.map((p) => p.source.id)).toEqual(['pc']);
   });
 
   it('is gone with the bridge', async () => {
@@ -108,6 +125,6 @@ describe('a forwarded screen', () => {
     await soon();
     video.reset();
     expect(peers[0].closed).toBe(true);
-    expect(video.state).toEqual({ sources: [], wanted: null, picture: null });
+    expect(video.state).toEqual({ sources: [], wanted: [], pictures: [] });
   });
 });

@@ -1,17 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AgentVoice, VOICE_MAX_BYTES, VOICE_MAX_WAITING } from './agentVoice.ts';
+import { AgentVoice, GAZE_AWAY_DEG, GAZE_AWAY_GAIN, GAZE_DOWN_S, GAZE_FULL_DEG, GAZE_UP_S, gazeGain, VOICE_MAX_BYTES, VOICE_MAX_WAITING } from './agentVoice.ts';
 
 class FakeParam {
   value = 0;
   target: number | null = null;
-  setTargetAtTime(v: number): void {
+  timeConstant: number | null = null;
+  scheduled = 0;
+  setTargetAtTime(v: number, _at: number, timeConstant: number): void {
     this.target = v;
+    this.timeConstant = timeConstant;
+    this.scheduled++;
   }
 }
 class FakeNode {
   positionX = new FakeParam();
   positionY = new FakeParam();
   positionZ = new FakeParam();
+  gain = new FakeParam();
   buffer: { duration: number } | null = null;
   onended: (() => void) | null = null;
   to: unknown = null;
@@ -41,6 +46,7 @@ class FakeContext {
   destination = { name: 'out' };
   sources: FakeNode[] = [];
   panners: FakeNode[] = [];
+  gains: FakeNode[] = [];
   seconds = 2;
   createBufferSource = () => {
     const node = new FakeNode(this);
@@ -50,6 +56,11 @@ class FakeContext {
   createPanner = () => {
     const node = new FakeNode(this);
     this.panners.push(node);
+    return node;
+  };
+  createGain = () => {
+    const node = new FakeNode(this);
+    this.gains.push(node);
     return node;
   };
   decodeAudioData = vi.fn(async (bytes: ArrayBuffer) => {
@@ -62,13 +73,16 @@ const sound = new Uint8Array([82, 73, 70, 70]);
 let ctx: FakeContext;
 let heads: Record<string, { x: number; y: number; z: number }>;
 let changes: number;
+let gaze: { pos: { x: number; y: number; z: number }; forward: { x: number; y: number; z: number } };
 let voice: AgentVoice;
 
 beforeEach(() => {
   ctx = new FakeContext();
   heads = { c1: { x: 1, y: 1.4, z: -2 } };
   changes = 0;
-  voice = new AgentVoice({ context: () => ctx as unknown as AudioContext, headOf: (speaker) => heads[speaker] ?? null, hrtf: true, onChange: () => changes++ });
+  // Looking at c1.
+  gaze = { pos: { x: 1, y: 1.4, z: 0 }, forward: { x: 0, y: 0, z: -1 } };
+  voice = new AgentVoice({ context: () => ctx as unknown as AudioContext, headOf: (speaker) => heads[speaker] ?? null, gaze: () => gaze, hrtf: true, onChange: () => changes++ });
 });
 
 describe("an agent's voice", () => {
@@ -76,8 +90,10 @@ describe("an agent's voice", () => {
     expect(await voice.speak('c1', sound)).toEqual({ seconds: 2, from: 'body', waiting: 0 });
     const [source] = ctx.sources;
     const [panner] = ctx.panners;
+    const [gain] = ctx.gains;
     expect(source.started).toBe(true);
-    expect(source.to).toBe(panner);
+    expect(source.to).toBe(gain);
+    expect(gain.to).toBe(panner);
     expect(panner.to).toBe(ctx.destination);
     expect([panner.positionX.value, panner.positionY.value, panner.positionZ.value]).toEqual([1, 1.4, -2]);
     expect(voice.speaking).toEqual(['c1']);
@@ -88,6 +104,7 @@ describe("an agent's voice", () => {
     source.end();
     expect(voice.speaking).toEqual([]);
     expect(panner.to).toBeNull();
+    expect(gain.to).toBeNull();
     expect(changes).toBe(2);
   });
 
@@ -125,8 +142,78 @@ describe("an agent's voice", () => {
     await expect(voice.speak('c1', new Uint8Array([0, 1]))).rejects.toThrow(/cannot play this sound/);
     await expect(voice.speak('c1', new Uint8Array(0))).rejects.toThrow(/1 to/);
     await expect(voice.speak('c1', new Uint8Array(VOICE_MAX_BYTES + 1))).rejects.toThrow(/1 to/);
-    const silent = new AgentVoice({ context: () => null, headOf: () => null, hrtf: false });
+    const silent = new AgentVoice({ context: () => null, headOf: () => null, gaze: () => gaze, hrtf: false });
     await expect(silent.speak('c1', sound)).rejects.toThrow(/no sound yet/);
     expect(voice.speaking).toEqual([]);
+  });
+
+  it('is quiet while the player looks away, and eases there and back', async () => {
+    await voice.speak('c1', sound);
+    const [gain] = ctx.gains;
+    expect(gain.gain.value).toBe(1);
+    voice.update();
+    expect(gain.gain.scheduled).toBe(0);
+    gaze.forward = { x: 0, y: 0, z: 1 };
+    voice.update();
+    expect(gain.gain.target).toBeCloseTo(GAZE_AWAY_GAIN);
+    expect(gain.gain.timeConstant).toBe(GAZE_DOWN_S);
+    // Nothing new is scheduled while nothing changes.
+    voice.update();
+    expect(gain.gain.scheduled).toBe(1);
+    gaze.forward = { x: 0, y: 0, z: -1 };
+    voice.update();
+    expect(gain.gain.target).toBe(1);
+    expect(gain.gain.timeConstant).toBe(GAZE_UP_S);
+  });
+
+  it('follows the gaze as its body moves, for each voice by itself, and where a body that left last was', async () => {
+    heads.c2 = { x: 1, y: 1.4, z: 2 };
+    await voice.speak('c1', sound);
+    await voice.speak('c2', sound);
+    // c2 is behind the player: it begins quietly.
+    expect(ctx.gains.map((g) => g.gain.value)).toEqual([1, GAZE_AWAY_GAIN]);
+    heads.c1 = { x: 1, y: 1.4, z: 2 };
+    heads.c2 = { x: 1, y: 1.4, z: -2 };
+    voice.update();
+    expect(ctx.gains[0].gain.target).toBeCloseTo(GAZE_AWAY_GAIN);
+    expect(ctx.gains[1].gain.target).toBe(1);
+    delete heads.c2;
+    gaze.forward = { x: 0, y: 0, z: 1 };
+    voice.update();
+    expect(ctx.gains[0].gain.target).toBe(1);
+    expect(ctx.gains[1].gain.target).toBeCloseTo(GAZE_AWAY_GAIN);
+    voice.stop();
+    expect(ctx.gains.map((g) => g.to)).toEqual([null, null]);
+  });
+
+  it('gives what waited the loudness of where the player looks when it begins', async () => {
+    await voice.speak('c1', sound);
+    await voice.speak('c1', sound);
+    gaze.forward = { x: 0, y: 0, z: 1 };
+    ctx.sources[0].end();
+    expect(ctx.gains[1].gain.value).toBeCloseTo(GAZE_AWAY_GAIN);
+  });
+});
+
+describe('the loudness by gaze', () => {
+  const head = { pos: { x: 0, y: 1.6, z: 0 }, forward: { x: 0, y: 0, z: -1 } };
+  const at = (deg: number) => gazeGain(head, { x: 2 * Math.sin((deg * Math.PI) / 180), y: 1.6, z: -2 * Math.cos((deg * Math.PI) / 180) });
+
+  it('is full within the cone, lowest beyond it, and falls without a step between', () => {
+    expect(at(0)).toBe(1);
+    expect(at(GAZE_FULL_DEG - 1)).toBe(1);
+    expect(at(GAZE_AWAY_DEG + 1)).toBeCloseTo(GAZE_AWAY_GAIN);
+    expect(at(180)).toBeCloseTo(GAZE_AWAY_GAIN);
+    expect(at((GAZE_FULL_DEG + GAZE_AWAY_DEG) / 2)).toBeCloseTo((1 + GAZE_AWAY_GAIN) / 2);
+    for (let deg = 1; deg <= 180; deg++) {
+      expect(at(deg)).toBeLessThanOrEqual(at(deg - 1));
+      expect(at(deg - 1) - at(deg)).toBeLessThan(0.025);
+    }
+    expect(at(-70)).toBeCloseTo(at(70));
+  });
+
+  it('counts looking up and down too, and is full inside the head', () => {
+    expect(gazeGain(head, { x: 0, y: 4, z: 0 })).toBeLessThan(0.3);
+    expect(gazeGain(head, head.pos)).toBe(1);
   });
 });

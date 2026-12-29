@@ -30,7 +30,10 @@ export type AgentState = 'off' | 'connecting' | 'ready' | 'error';
 export const AGENT_SHELF_VERSION = 3;
 
 /** The helper version published with this page: `$ProtocolVersion` in desktop-agent.ps1. */
-export const AGENT_LATEST_VERSION = 7;
+export const AGENT_LATEST_VERSION = 9;
+
+/** First helper version that types dictated text. An older one is never sent any. */
+export const AGENT_TEXT_VERSION = 8;
 
 /** First helper version that can keep programs other than Steam games. */
 export const AGENT_PROGRAMS_VERSION = 5;
@@ -249,6 +252,29 @@ export class DesktopAgentClient {
   send(input: AgentInput): void {
     if (!this.ready || this.ws?.readyState !== WebSocket.OPEN) return;
     this.ws.send(encodeAgentInput(input));
+  }
+
+  /** The helper can type into the shared window or monitor. */
+  typeable(): boolean {
+    return this.ready && this.version >= AGENT_TEXT_VERSION && this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  type(text: string): boolean {
+    return this.sendKeys({ t: 'text', text });
+  }
+
+  erase(count: number): boolean {
+    return this.sendKeys({ t: 'erase', count });
+  }
+
+  clearField(): boolean {
+    return this.sendKeys({ t: 'clear' });
+  }
+
+  private sendKeys(msg: { t: 'text'; text: string } | { t: 'erase'; count: number } | { t: 'clear' }): boolean {
+    if (!this.typeable()) return false;
+    this.ws!.send(JSON.stringify(msg));
+    return true;
   }
 
   private sendTarget(): void {

@@ -22,6 +22,25 @@ fn view_text(view: &str) -> &str {
     }
 }
 
+/// `{"request": …}`, with the picture the player sent along as an image of its own.
+fn with_picture(mut request: Option<Value>) -> CallToolResult {
+    let picture = request
+        .as_mut()
+        .and_then(Value::as_object_mut)
+        .and_then(|r| r.remove("picture"));
+    let Some(picture) = picture else {
+        return json_result(&json!({ "request": request }));
+    };
+    let mut result = json_result(&json!({ "request": request }));
+    if let (Some(data), Some(mime)) = (picture["data_b64"].as_str(), picture["mime"].as_str()) {
+        result.content.push(ContentBlock::image(data, mime));
+        result
+            .content
+            .push(ContentBlock::text(crate::text::PICTURE_NOTE));
+    }
+    result
+}
+
 impl Call<'_> {
     fn need_page(&self) -> Result<(), PageError> {
         if self.hub.page.connected() {
@@ -86,7 +105,7 @@ impl Call<'_> {
             request = waiting => request,
             () = progress => None,
         };
-        Ok(json_result(&json!({ "request": request })))
+        Ok(with_picture(request))
     }
 
     async fn upload(&self) -> ToolOutcome {
@@ -142,6 +161,13 @@ impl Call<'_> {
         self.page("rules_load", Value::Object(args)).await
     }
 
+    /// `window_show`, saying whose it is: what is pressed in it is sent to that agent.
+    async fn show_window(&self) -> ToolOutcome {
+        let mut args = self.args.clone();
+        args.insert("by".into(), json!(self.agent));
+        self.page("window_show", Value::Object(args)).await
+    }
+
     async fn screenshot(&self) -> ToolOutcome {
         let mut args = json!({
             "view": self.str("view").unwrap_or("player"),
@@ -150,6 +176,7 @@ impl Call<'_> {
         if let Some(puppet) = self.str("puppet") {
             args["puppet"] = json!(puppet);
         }
+        args["by"] = json!(self.agent);
         if let Some(convo) = self.who() {
             args["convo"] = json!(convo);
         }
@@ -166,7 +193,7 @@ impl Call<'_> {
         };
         let view = shot["view"].as_str().unwrap_or_default();
         let text = format!(
-            "The room {}, {} x {}. Left out: what is on the shared screens (blank panels), captions, and your own player, except for their hands in VR.",
+            "The room {}, {} x {}. Left out: captions, and your own player, except for their hands in VR.",
             view_text(view),
             shot["width"],
             shot["height"],
@@ -217,6 +244,10 @@ pub(super) async fn call(name: &str, call: &Call<'_>) -> ToolOutcome {
             call.hub.rename(call.agent, name);
             Ok(json_result(&json!({ "id": call.agent, "name": name })))
         }
+        "window_help" | "window_patch" | "window_close" | "window_list" | "world_build" => {
+            call.page(name, args()).await
+        }
+        "window_show" => call.show_window().await,
         "world_upload_asset" => call.upload().await,
         "world_assets" => call.page("asset_list", json!({})).await,
         "world_play_sound" => call.page("play_sound", args()).await,

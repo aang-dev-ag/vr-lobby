@@ -7,6 +7,13 @@ interface RemoteVoiceEntry {
   analyser: AnalyserNode;
   panner: PannerNode;
   gain: GainNode;
+  lastPos: [number, number, number];
+}
+
+const POSE_EPS = 1e-4;
+
+function nearlyEqual(a: number, b: number): boolean {
+  return Math.abs(a - b) <= POSE_EPS;
 }
 
 /**
@@ -19,7 +26,9 @@ export class SpatialVoiceEngine {
   private ctx: AudioContext | null = null;
   private readonly peers = new Map<string, RemoteVoiceEntry>();
   private readonly meterBuf = new Float32Array(256);
+  private readonly lastListener = new Float64Array(9).fill(NaN);
   private silenced = false;
+  private volume = 1;
 
   get audioContext(): AudioContext | null {
     return this.ctx;
@@ -28,6 +37,7 @@ export class SpatialVoiceEngine {
   async ensureContext(): Promise<AudioContext> {
     if (!this.ctx) {
       this.ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+      this.lastListener.fill(NaN);
     }
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume();
@@ -60,23 +70,34 @@ export class SpatialVoiceEngine {
     panner.coneOuterAngle = 360;
 
     const gain = ctx.createGain();
-    gain.gain.value = this.silenced ? 0 : 1;
+    gain.gain.value = this.silenced ? 0 : this.volume;
 
     source.connect(analyser);
     analyser.connect(panner);
     panner.connect(gain);
     gain.connect(ctx.destination);
 
-    this.peers.set(peerKey, { track, sinkEl, source, analyser, panner, gain });
+    this.peers.set(peerKey, { track, sinkEl, source, analyser, panner, gain, lastPos: [NaN, NaN, NaN] });
   }
 
   /** Silences every peer, including ones attached later, without dropping their tracks. */
   setSilenced(silenced: boolean): void {
     if (silenced === this.silenced) return;
     this.silenced = silenced;
+    this.applyGain();
+  }
+
+  /** How loud peers are, 1 being as sent. */
+  setVolume(volume: number): void {
+    if (volume === this.volume) return;
+    this.volume = volume;
+    this.applyGain();
+  }
+
+  private applyGain(): void {
     if (!this.ctx) return;
     for (const { gain } of this.peers.values()) {
-      gain.gain.setTargetAtTime(silenced ? 0 : 1, this.ctx.currentTime, 0.05);
+      gain.gain.setTargetAtTime(this.silenced ? 0 : this.volume, this.ctx.currentTime, 0.05);
     }
   }
 
@@ -103,6 +124,11 @@ export class SpatialVoiceEngine {
   setPeerPosition(peerKey: string, pos: THREE.Vector3): void {
     const entry = this.peers.get(peerKey);
     if (!entry || !this.ctx) return;
+    const prev = entry.lastPos;
+    if (nearlyEqual(prev[0], pos.x) && nearlyEqual(prev[1], pos.y) && nearlyEqual(prev[2], pos.z)) return;
+    prev[0] = pos.x;
+    prev[1] = pos.y;
+    prev[2] = pos.z;
     const t = this.ctx.currentTime;
     const p = entry.panner;
     if (p.positionX) {
@@ -116,6 +142,29 @@ export class SpatialVoiceEngine {
 
   updateListener(pos: THREE.Vector3, forward: THREE.Vector3, up: THREE.Vector3): void {
     if (!this.ctx || this.ctx.state !== 'running') return;
+    const prev = this.lastListener;
+    if (
+      nearlyEqual(prev[0], pos.x) &&
+      nearlyEqual(prev[1], pos.y) &&
+      nearlyEqual(prev[2], pos.z) &&
+      nearlyEqual(prev[3], forward.x) &&
+      nearlyEqual(prev[4], forward.y) &&
+      nearlyEqual(prev[5], forward.z) &&
+      nearlyEqual(prev[6], up.x) &&
+      nearlyEqual(prev[7], up.y) &&
+      nearlyEqual(prev[8], up.z)
+    ) {
+      return;
+    }
+    prev[0] = pos.x;
+    prev[1] = pos.y;
+    prev[2] = pos.z;
+    prev[3] = forward.x;
+    prev[4] = forward.y;
+    prev[5] = forward.z;
+    prev[6] = up.x;
+    prev[7] = up.y;
+    prev[8] = up.z;
     const l = this.ctx.listener;
     const t = this.ctx.currentTime;
     if (l.positionX) {
@@ -161,6 +210,7 @@ export class SpatialVoiceEngine {
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;
+      this.lastListener.fill(NaN);
     }
   }
 }

@@ -76,6 +76,26 @@ fn control(message: ListenControl) -> Message {
     Message::text(serde_json::to_string(&message).unwrap_or_default())
 }
 
+/// Whether the server has written down anything at all. If not, giving up on it is a failure,
+/// not a recording without words.
+fn heard(interim: &str, sink: &Sink) -> bool {
+    !interim.is_empty() || sink.committed()
+}
+
+/// What a server that is a bridge says when its own backend failed. It has made its retries.
+fn refused(code: &str, message: &str) -> SttError {
+    let error = if code == "stt_timeout" {
+        SttError::timeout()
+    } else {
+        SttError::fatal(String::new())
+    };
+    SttError {
+        detail: format!("the server answered {code:?}: {message:?}"),
+        transient: false,
+        ..error
+    }
+}
+
 pub(super) async fn attempt(
     router: &SttRouter,
     utterance: &Arc<Utterance>,
@@ -98,7 +118,7 @@ pub(super) async fn attempt(
     // The text that is not yet final, which is all there is if the server never says so.
     let mut interim = String::new();
     let (mut finalized, mut closing) = (false, false);
-    // Once finalized: when to stop waiting for the server.
+    // Once finalized: when to ask the server to close, and then when to give up on it.
     let mut until = Instant::now();
     loop {
         tokio::select! {
@@ -126,7 +146,7 @@ pub(super) async fn attempt(
                         return Err(SttError::transient("the server closed the connection"));
                     }
                     Some(Ok(message)) => message,
-                    Some(Err(_)) if closing => return Ok(interim),
+                    Some(Err(_)) if closing && heard(&interim, sink) => return Ok(interim),
                     Some(Err(error)) => return Err(gone(error)),
                 };
                 if finalized && !closing {
@@ -134,10 +154,12 @@ pub(super) async fn attempt(
                 }
                 // Other messages (metadata, speech events) say nothing that is needed.
                 let Message::Text(text) = message else { continue };
-                let Ok(ListenEvent::Results { is_final, from_finalize, channel, .. }) =
-                    serde_json::from_str(&text)
-                else {
-                    continue;
+                let (is_final, from_finalize, channel) = match serde_json::from_str(&text) {
+                    Ok(ListenEvent::Results { is_final, from_finalize, channel, .. }) => {
+                        (is_final, from_finalize, channel)
+                    }
+                    Ok(ListenEvent::Error { code, message }) => return Err(refused(&code, &message)),
+                    Err(_) => continue,
                 };
                 let transcript = channel
                     .alternatives
@@ -160,12 +182,14 @@ pub(super) async fn attempt(
             }
             () = sleep_until(until), if finalized => {
                 if closing {
-                    return Ok(interim);
+                    return if heard(&interim, sink) { Ok(interim) } else { Err(SttError::timeout()) };
                 }
-                // A server that does not answer Finalize still flushes when it is closed.
+                // A server that does not answer Finalize still flushes when it is closed. One
+                // that is silent because it is still at work (another bridge whose program is
+                // starting) closes when it is done, and is given as long as any other backend.
                 closing = true;
                 send.send(control(ListenControl::CloseStream)).await.map_err(gone)?;
-                until = Instant::now() + router.timing.flush * 3;
+                until = Instant::now() + router.timing.attempt_for(utterance.len());
             }
         }
     }

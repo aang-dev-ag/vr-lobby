@@ -29,7 +29,7 @@ let front = 'c1';
 const onDesktop = new Set<string>();
 const views = (): ChatWindowView[] => [
   { key: 'c1', title: 'Message queuing for verbal commands', mark: onDesktop.has('c1') ? 'on desktop' : '', selected: front === 'c1', chat: chats.c1, canDesktop: true, desktop: onDesktop.has('c1') },
-  { key: 'c2', title: front === 'c2' ? 'Kitchen timer panel · working' : 'Kitchen timer panel', mark: 'working', selected: front === 'c2', chat: chats.c2, canDesktop: true, desktop: onDesktop.has('c2') },
+  { key: 'c2', title: 'Kitchen timer panel', mark: 'working', selected: front === 'c2', chat: chats.c2, panel: 'changed', trace: [{ seq: 1, at_ms: 1, kind: 'thought', text: 'A timer needs a widget and a button.' }, { seq: 2, at_ms: 2, kind: 'tool', text: 'Write ui/widgets/timer.json · completed' }], canDesktop: true, desktop: onDesktop.has('c2') },
   { key: 'c3', title: 'New conversation', mark: 'asks you', selected: front === 'c3', chat: chats.c3 },
 ];
 
@@ -41,7 +41,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x3b4a5c);
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 50);
 camera.position.set(0, 1.5, 0.35);
-const windows = new ChatWindows(undefined, {
+const windows = new ChatWindows({
   onSelect: (key) => {
     front = key;
     windows.set(views());
@@ -50,14 +50,15 @@ const windows = new ChatWindows(undefined, {
     if (!onDesktop.delete(key)) onDesktop.add(key);
     windows.set(views());
   },
-  onAllClosed: () => undefined,
+  onCome: () => undefined,
+  onPanel: () => undefined,
 });
 scene.add(windows.group);
 windows.set(views());
-windows.show(new THREE.Vector3(0, 1.6, 0), new THREE.Vector3(0, 0, -1));
+for (const { key } of views()) windows.open(key, { head: new THREE.Vector3(0, 1.6, 0), forward: new THREE.Vector3(0, 0, -1) });
 
 // With ?friend: what the other player would see of the windows that are shared, drawn above them.
-const friend = new URLSearchParams(location.search).has('friend') ? new FriendChatWindows(undefined) : null;
+const friend = new URLSearchParams(location.search).has('friend') ? new FriendChatWindows() : null;
 const sender = new ChatShareSender();
 if (friend) {
   scene.add(friend.group);

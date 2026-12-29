@@ -129,7 +129,7 @@ on:
   workflow_dispatch:
 ```
 
-Inside the `test` job (after `cargo test --locked` and `export_schema --check`):
+Inside the `test` job (after the tests; `cargo nextest run` since 2026-12-29, which include the check that the generated protocol files are current):
 
 ```yaml
       - name: Check repo hygiene and Rust bridge boundaries/ratchets
@@ -147,8 +147,8 @@ Inside the `test` job (after `cargo test --locked` and `export_schema --check`):
 
 1. **`bridgeV2Parity.test.ts` auto-activates:** Expect it to immediately flag `lobby_screenshot.view.enum` missing `"puppet"` in `bridge/crates/vr-lobby-bridge/assets/tools.json` (on `origin/rust-bridge`, `puppet` tools were removed; reconcile `web/src/scene/captureTypes.ts` and `tools.json` when merging).
 2. **Hooks & hygiene auto-activate:** `scripts/check-hygiene.mjs`, `.githooks/pre-commit`, and `.githooks/pre-push` automatically detect `bridge/Cargo.toml` — no hook edits needed. On non-`main` pushes, `pre-push` runs fast static guardrails and scoped `cargo fmt --check`; pushes to `main` (or `PRE_PUSH_FULL=1`) also run `node scripts/check-rust-bridge.mjs --cargo`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked`, `export_schema --check`, and `cargo deny check`.
-3. **Retire legacy Node bridge checks** once `tools/lobby-bridge/` is deleted:
-   - Remove `web/src/world/bridgeParity.test.ts`
-   - Remove `.github/workflows/check-bridge.yml`
-   - Drop the `tools/lobby-bridge/` check block from `.githooks/pre-push` and update `AGENTS.md` to reference `bridge/` checks (`cargo clippy`, `cargo test`, `cargo deny check`, `node scripts/check-rust-bridge.mjs --cargo`).
+3. **Retire legacy Node bridge checks** *(done 2026-12-29: `tools/lobby-bridge/` deleted)*:
+   - ~~Remove `web/src/world/bridgeParity.test.ts`~~ (migrated into `bridgeV2Parity.test.ts` and deleted)
+   - ~~Remove `.github/workflows/check-bridge.yml`~~
+   - ~~Drop the `tools/lobby-bridge/` check block from `.githooks/pre-push` and update `AGENTS.md` to reference `bridge/` checks (`cargo clippy`, `cargo test`, `cargo deny check`, `node scripts/check-rust-bridge.mjs --cargo`).~~
 4. **Lower ratchets as files shrink:** Pin `FILE_LINE_RATCHETS` (`host.rs`, `schema.rs`) and `ALLOW_COUNT_RATCHET` (`8`) lower in `scripts/check-rust-bridge.mjs` whenever refactors reduce them — prefer Rust 2024 `#[expect(lint, reason = "...")]` over `#[allow(...)]`.

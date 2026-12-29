@@ -11,7 +11,8 @@ import { gzipSync } from 'node:zlib';
 
 const DIST_DIR = 'dist';
 const ASSETS_DIR = join(DIST_DIR, 'assets');
-const INDEX_GZIP_BUDGET_BYTES = 200 * 1024;
+const PERF_BUDGETS = JSON.parse(readFileSync(new URL('../perf-budgets.json', import.meta.url), 'utf8'));
+const INDEX_GZIP_BUDGET_BYTES = PERF_BUDGETS.bundle.indexGzipBytesMax;
 const requireTailcat = process.argv.includes('--require-tailcat');
 
 const errors = [];

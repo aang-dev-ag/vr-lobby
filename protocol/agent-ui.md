@@ -145,6 +145,7 @@ Bridge → page:
 | `{ "type": "acp.agent", "agent": HostedAgent }` | After connecting and at every change. |
 | `{ "type": "acp.reply", "turn": n, "text": "…", "done": false }` | A piece of the agent's answer in turn `n`, to append. With `"thought": true` it is thinking aloud: show dimly, do not keep. |
 | `{ "type": "acp.reply", "turn": n, "text": "…", "done": true, "stop": "end_turn" }` | The turn is over. `text` is the whole answer (≤ 8 000 characters), replacing the pieces. `stop`: ACP's stop reason, or `error`. |
+| `{ "type": "acp.trace", "convo": key, "entries": [TraceEntry], "reset": true }` | What an open conversation thought and did, whether it is in front or not, for the player's own window of it. `TraceEntry = { seq, at_ms, kind: 'thought' \| 'tool' \| 'note' \| 'error', text, append? }`: an entry with a `seq` already there takes its place, or with `append` goes on from it. With `reset` (sent on connect) they are all there is; the bridge keeps the last 200 of each. A client from before drops the frame. |
 | `{ "type": "ui.change", "change": Change \| null }` | The pending change of the workspace, or none. After connecting and at every change. |
 | `{ "type": "ui.panel", "revision": n, "panel": PanelDoc \| null, "state": {…}, "errors": ["…"] }` | After connecting and when the document changes. |
 | `{ "type": "ui.panel", "revision": n, "state": {…} }` | State alone changed: no `panel` property. |
@@ -234,7 +235,8 @@ The page sends `{ type: 'acp.session_desktop', key? }` to hand an open conversat
 - A spoken request (`source: "voice"`) whose whole text is one of the commands (`bridge/crates/vr-lobby-bridge/src/host_commands.rs`) is not passed to an agent, whatever its `to`. Off
   is at once; on raises the `confirm`, which a client brings before the player like a permission. The chat line is the player's, `spoken`,
   with `"host": "<what came of it>"` and neither `taken_by` nor `undelivered`. A typed request is never a command.
-- It is off when the bridge starts, when the agent ends or is restarted, and after 30 s without a page.
+- The switch is the player's and is kept by the bridge (`[node] auto_approve`): a bridge or agent that starts again
+  takes it up. It goes by every open conversation. After 30 s without a page it is off until one is back.
 
 **Modes.** The bridge keeps the agent in a permission mode in which it asks. When it cannot, `status` is `error` with the code `mode`, and requests are
 `undelivered`.

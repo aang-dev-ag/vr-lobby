@@ -30,15 +30,24 @@ export interface AgentTalkOptions<Context> {
   record: (track: MediaStreamTrack, onSamples: (samples: Float32Array) => void) => Promise<ClipRecorder>;
   /** A new recording for the bridge; null when it cannot write one down. */
   listen: (onText: (text: string) => void) => TalkStream | null;
-  /** What "this" means: read when the player starts to speak. */
-  context: () => Context;
-  /** The text to the agent. False when there is no agent to give it to. */
-  send: (text: string, context: Context) => boolean;
+  /**
+   * Who the words are for and what "this" means: read when the player starts to speak with `source`.
+   */
+  context: (source: string) => Context;
+  /** The text to whoever it is for. False when there is no agent to give it to; a string says why not. */
+  send: (text: string, context: Context) => boolean | string;
+  /** Whether a recording that could not be written down is tried again later. Without it, every one is. */
+  keep?: (context: Context) => boolean;
   onChange: (state: TalkState, note?: TalkNote) => void;
 }
 
 /** Recordings that could not be written down yet; the oldest goes when there are more. */
 export const MAX_KEPT = 5;
+/**
+ * How long the recording goes on after the control is let go. People let go while they finish the
+ * last word, and the microphone's sound reaches the page a little after it was spoken.
+ */
+export const RELEASE_TAIL_MS = 400;
 /** Failures that another try cannot cure. */
 const HOPELESS = ['bad_token', 'stt_not_configured'];
 
@@ -46,6 +55,8 @@ interface Utterance<Context> {
   stream: TalkStream;
   context: Context;
 }
+
+const rms = (samples: Float32Array): number => Math.sqrt(samples.reduce((sum, s) => sum + s * s, 0) / (samples.length || 1));
 
 const words = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -59,6 +70,7 @@ export class AgentTalk<Context> {
   /** The control that is being held; its release is the only one that counts. */
   private holder: string | null = null;
   private recorder: ClipRecorder | null = null;
+  private loudness = 0;
   private current: Utterance<Context> | null = null;
   /** Tells a hold apart from the one before it, across the waits in `press`. */
   private hold = 0;
@@ -85,6 +97,11 @@ export class AgentTalk<Context> {
     return this.holder;
   }
 
+  /** How loud the microphone is in the recording that is running (RMS, 0..1); 0 when none is. */
+  get level(): number {
+    return this.recorder ? this.loudness : 0;
+  }
+
   get state(): TalkState {
     if (this.holder !== null) return this.recorder ? 'listening' : 'starting';
     return this.waiting > 0 ? 'waiting' : 'idle';
@@ -102,12 +119,13 @@ export class AgentTalk<Context> {
 
     const hold = ++this.hold;
     this.holder = source;
+    this.loudness = 0;
     this.report();
     let recorder: ClipRecorder;
     let stream: TalkStream | null = null;
     let context: Context;
     try {
-      context = this.opts.context();
+      context = this.opts.context(source);
       const mic = await this.opts.openMic();
       if (hold !== this.hold) return;
       stream = this.opts.listen((text) => {
@@ -115,7 +133,10 @@ export class AgentTalk<Context> {
       });
       if (!stream) throw new Error('The lobby bridge cannot write down speech: set up [stt] in its configuration.');
       const to = stream;
-      recorder = await this.opts.record(mic, (samples) => to.push(samples));
+      recorder = await this.opts.record(mic, (samples) => {
+        if (hold === this.hold) this.loudness = rms(samples);
+        to.push(samples);
+      });
     } catch (err) {
       stream?.cancel();
       if (hold === this.hold) this.cancel({ kind: 'problem', text: words(err) });
@@ -157,8 +178,10 @@ export class AgentTalk<Context> {
     this.letGo();
     if (!recorder || !current) return this.report({ kind: 'hint', text: 'Hold it a moment longer, and speak once it is listening.' });
     this.waiting++;
-    this.report();
     const generation = this.generation;
+    await new Promise((resolve) => setTimeout(resolve, RELEASE_TAIL_MS));
+    // Told only now, so that the chime that says "stopped" is not in the recording.
+    this.report();
     let samples: Float32Array;
     try {
       samples = await recorder.stop();
@@ -168,7 +191,7 @@ export class AgentTalk<Context> {
     }
     if (generation !== this.generation) return current.stream.cancel();
     const nothing: TalkNote | null =
-      samples.length < CLIP_MIN_SEC * CLIP_RATE
+      samples.length < (CLIP_MIN_SEC + RELEASE_TAIL_MS / 1000) * CLIP_RATE
         ? { kind: 'hint', text: 'That was too short. Hold it while you speak.' }
         : isSilent(samples)
           ? { kind: 'problem', text: 'I heard nothing. Is your microphone on?' }
@@ -196,8 +219,9 @@ export class AgentTalk<Context> {
       if ('text' in result) {
         const text = result.text.trim();
         if (!text) return this.settle(generation, { kind: 'problem', text: 'I heard nothing that could be written down.' });
-        if (!this.opts.send(text, utterance.context)) {
-          return this.settle(generation, { kind: 'problem', text: 'Not sent: your AI agent is off.' });
+        const sent = this.opts.send(text, utterance.context);
+        if (sent !== true) {
+          return this.settle(generation, { kind: 'problem', text: sent || 'Not sent: your AI agent is off.' });
         }
         this.settle(generation, { kind: 'heard', text });
         // The bridge writes down speech again: now is the time for what it could not.
@@ -208,6 +232,11 @@ export class AgentTalk<Context> {
       if (typeof code === 'string' && HOPELESS.includes(code)) {
         utterance.stream.cancel();
         return this.settle(generation, { kind: 'problem', text: words(result.error) });
+      }
+      // Words for a text field are not typed later, when the player is elsewhere.
+      if (this.opts.keep && !this.opts.keep(utterance.context)) {
+        utterance.stream.cancel();
+        return this.settle(generation, { kind: 'problem', text: `${words(result.error)} Nothing was typed.` });
       }
       this.kept.push(utterance);
       while (this.kept.length > MAX_KEPT) this.kept.shift()?.stream.cancel();

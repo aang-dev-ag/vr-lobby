@@ -25,9 +25,9 @@ module.exports = {
     {
       name: 'avatar-behind-contract',
       severity: 'error',
-      comment: 'src/avatar/ stays behind FaceDriver/AvatarRenderer (may use protocol/ and xr/hands.ts only).',
+      comment: 'src/avatar/ stays behind FaceDriver/AvatarRenderer (may use protocol/, the UI library and xr/hands.ts only).',
       from: { path: '^src/avatar/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
-      to: { path: '^src/', pathNot: '^src/(?:avatar/|protocol/|xr/hands\\.ts$)' },
+      to: { path: '^src/', pathNot: '^src/(?:avatar/|protocol/|ui/|xr/hands\\.ts$)' },
     },
     {
       name: 'net-core-boundary',
@@ -52,6 +52,20 @@ module.exports = {
       comment: 'src/scene/ owns rendering/XR shell and must not import world/, games/, agentUi/, net/, audio/, live/, or main.ts.',
       from: { path: '^src/scene/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
       to: { path: '^src/(?:world|games|agentUi|net|audio|live)/|^src/main\\.ts$' },
+    },
+    {
+      name: 'ui-is-leaf',
+      severity: 'error',
+      comment: 'src/ui/ is the common UI library (docs/COMMON-UI.md): it imports no feature. From scene/ only the pointer stack, the choice of a free spot and types.',
+      from: { path: '^src/ui/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
+      to: { path: '^src/', pathNot: ['^src/ui/', '^src/scene/(?:panelStack|openSpot)\\.ts$'], dependencyTypesNot: ['type-only'] },
+    },
+    {
+      name: 'ui-behind-its-own-door',
+      severity: 'error',
+      comment: 'Only src/ui/ and the prototype language use @openuidev/lang-core, so that the basis can be replaced.',
+      from: { path: '^src/', pathNot: ['^src/ui/openui/', '^src/world/prototypes/sceneLibrary\\.ts$', '\\.(?:test|testhelper)\\.ts$'] },
+      to: { path: '@openuidev' },
     },
     {
       name: 'xr-no-feature-leak',

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLIP_RATE } from '../audio/clip.ts';
 import type { ClipRecorder } from '../audio/clipRecorder.ts';
-import { AgentTalk, MAX_KEPT, type AgentTalkOptions, type TalkNote, type TalkStream } from './agentTalk.ts';
+import { AgentTalk, MAX_KEPT, RELEASE_TAIL_MS, type AgentTalkOptions, type TalkNote, type TalkStream } from './agentTalk.ts';
 
 const speech = (sec: number): Float32Array => Float32Array.from({ length: CLIP_RATE * sec }, (_, i) => 0.3 * Math.sin(i / 5));
 
@@ -69,13 +69,14 @@ function setup(over: Partial<AgentTalkOptions<string>> = {}) {
   const say = async (): Promise<Stream> => {
     await talk.press('key');
     talk.release('key');
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(RELEASE_TAIL_MS);
     return streams.at(-1)!;
   };
   return { talk, recorders, streams, notes, states, send, say };
 }
 
-const settle = () => vi.advanceTimersByTimeAsync(0);
+/** Long enough for a release to have ended the recording. */
+const settle = () => vi.advanceTimersByTimeAsync(RELEASE_TAIL_MS);
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -187,6 +188,44 @@ describe('AgentTalk', () => {
     expect(talk.state).toBe('idle');
   });
 
+  it('asks who the words are for with the control that was held, and says why they were not taken', async () => {
+    const context = vi.fn((source: string) => source);
+    const { say, send, notes } = setup({ context });
+    send.mockReturnValue('Not typed: gone.' as never);
+    const stream = await say();
+    stream.answer('hello');
+    await settle();
+    expect(context).toHaveBeenCalledWith('key');
+    expect(notes.at(-1)).toEqual({ kind: 'problem', text: 'Not typed: gone.' });
+  });
+
+  it('does not keep for later what is not to be sent late', async () => {
+    const { talk, say, notes, send } = setup({ keep: () => false });
+    const stream = await say();
+    stream.fail('stt_failed');
+    await settle();
+    expect(talk.keptCount).toBe(0);
+    expect(stream.cancelled).toBe(true);
+    expect(notes.at(-1)).toEqual({ kind: 'problem', text: 'It failed (stt_failed). Nothing was typed.' });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('goes on recording for a moment after release, so that the last word is not cut off', async () => {
+    const { talk, recorders, streams, states } = setup();
+    await talk.press('key');
+    const stop = vi.spyOn(recorders[0], 'stop');
+    talk.release('key');
+    await vi.advanceTimersByTimeAsync(RELEASE_TAIL_MS - 1);
+    expect(stop).not.toHaveBeenCalled();
+    // The chime waits too: it would be in the recording.
+    expect(states.at(-1)).toBe('listening');
+    recorders[0].hear(speech(0.1));
+    expect(streams[0].pushed).toBe(CLIP_RATE * 0.1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(stop).toHaveBeenCalled();
+    expect(states.at(-1)).toBe('waiting');
+  });
+
   it('listens to one control at a time, and only its own release ends it', async () => {
     const { talk, recorders } = setup();
     talk.toggle('menu');
@@ -280,5 +319,15 @@ describe('AgentTalk', () => {
     (await say()).answer('hello');
     await settle();
     expect(notes.at(-1)?.text).toMatch(/off/);
+  });
+
+  it('tells how loud the microphone is only while it records', async () => {
+    const { talk, recorders } = setup();
+    expect(talk.level).toBe(0);
+    await talk.press('key');
+    recorders[0].hear(new Float32Array(100).fill(0.5));
+    expect(talk.level).toBeCloseTo(0.5);
+    talk.release('key');
+    expect(talk.level).toBe(0);
   });
 });

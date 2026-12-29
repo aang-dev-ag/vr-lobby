@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { chooseGraphicsProfile, framebufferScaleFor, readGpuName } from './graphicsProfile.ts';
+import {
+  GRAPHICS_PROFILES,
+  chooseGraphicsProfile,
+  framebufferScaleFor,
+  profileFramebufferScale,
+  readGpuName,
+} from './graphicsProfile.ts';
 
 const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/157.0.0.0 Safari/537.36';
 const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/159.0.0.0 Safari/537.36';
@@ -33,5 +39,52 @@ describe('graphics profile', () => {
     expect(framebufferScaleFor(1728, 1728)).toBe(1);
     expect(framebufferScaleFor(1728, 100)).toBe(1.5);
     expect(framebufferScaleFor(1728, 0)).toBe(1);
+  });
+
+  it('calibrates PC eye cap to 2688 px, disables PC foveation, and supports ?eye= overrides', () => {
+    expect(GRAPHICS_PROFILES.full).toMatchObject({
+      maxEyeWidthPx: 2688,
+      bakeSkies: true,
+      foveation: 0,
+      maxAnisotropy: 8,
+    });
+    expect(GRAPHICS_PROFILES.full.screenSharpness).toBeGreaterThan(0);
+    expect(profileFramebufferScale(GRAPHICS_PROFILES.full, 3036)).toBeCloseTo(2688 / 3036);
+    expect(profileFramebufferScale(GRAPHICS_PROFILES.full, 2480)).toBe(1);
+    expect(GRAPHICS_PROFILES['steam-frame']).toMatchObject({
+      eyeWidthPx: 1728,
+      foveation: 1,
+      maxAnisotropy: 4,
+    });
+    expect(profileFramebufferScale(GRAPHICS_PROFILES['steam-frame'], 1440)).toBeCloseTo(1.2);
+    expect(profileFramebufferScale(GRAPHICS_PROFILES['steam-frame'], 1728)).toBe(1);
+
+    expect(chooseGraphicsProfile({ search: '?eye=full', userAgent: WINDOWS, gpu: '' })).toMatchObject({
+      id: 'full',
+      eyeWidthPx: null,
+      maxEyeWidthPx: null,
+    });
+    expect(chooseGraphicsProfile({ search: '?eye=native', userAgent: WINDOWS, gpu: '' })).toMatchObject({
+      id: 'full',
+      eyeWidthPx: null,
+      maxEyeWidthPx: null,
+    });
+    expect(chooseGraphicsProfile({ search: '?eye=2480', userAgent: WINDOWS, gpu: '' })).toMatchObject({
+      id: 'full',
+      eyeWidthPx: 2480,
+      maxEyeWidthPx: null,
+    });
+    expect(chooseGraphicsProfile({ search: '?eye=500', userAgent: WINDOWS, gpu: '' })).toMatchObject({
+      id: 'full',
+      eyeWidthPx: 1440,
+      maxEyeWidthPx: null,
+    });
+
+    const capped = { eyeWidthPx: null, maxEyeWidthPx: 2160 };
+    expect(profileFramebufferScale(capped, 3036)).toBeCloseTo(2160 / 3036);
+    expect(profileFramebufferScale(capped, 1800)).toBe(1);
+    expect(profileFramebufferScale(capped, 2160)).toBe(1);
+    expect(profileFramebufferScale(capped, 6000)).toBe(0.5);
+    expect(profileFramebufferScale(capped, 0)).toBe(1);
   });
 });

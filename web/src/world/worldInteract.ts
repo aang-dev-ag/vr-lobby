@@ -159,7 +159,7 @@ export class WorldInteract implements SceneInteractable {
   private readonly highlighted = new Set<string>();
   private nowMs = 0;
   /** What the mouse is on (grabbable or not), and what it last rested on. */
-  private readonly look = { id: null as string | null, sinceMs: 0, lastMs: 0 };
+  private readonly dwell = { id: null as string | null, sinceMs: 0, lastMs: 0 };
   private readonly rested = { id: null as string | null, atMs: -Infinity };
 
   private readonly tmpPos = new THREE.Vector3();
@@ -198,14 +198,14 @@ export class WorldInteract implements SceneInteractable {
    * `update`). To type a request the mouse has to leave the scene, and `focus` is empty by then.
    */
   recentlyPointedAt(sinceMs: number): string | null {
-    const { look, rested } = this;
+    const { dwell: look, rested } = this;
     const onLook = look.id !== null && look.lastMs - look.sinceMs >= POINTED_MS && look.lastMs >= sinceMs;
     const id = onLook ? look.id : rested.atMs >= sinceMs ? rested.id : null;
     return id !== null && this.store.get(id) ? id : null;
   }
 
   private noteLook(id: string | null): void {
-    const { look, rested, nowMs } = this;
+    const { dwell: look, rested, nowMs } = this;
     if (id !== look.id) {
       if (look.id !== null && nowMs - look.sinceMs >= POINTED_MS) {
         rested.id = look.id;
@@ -383,18 +383,13 @@ export class WorldInteract implements SceneInteractable {
   }
 }
 
-/** What `combineInteractables` takes: `isHolding` tells it that a source is busy carrying something. */
-export interface CombinableInteractable extends SceneInteractable {
-  isHolding?(source: Source): boolean;
-}
-
 /**
- * Lets several interactables share the scene's one slot. The nearest thing along a source's ray
+ * Lets several interactables share the scene's one slot; `isHolding` tells that a source is busy carrying something. The nearest thing along a source's ray
  * wins its aim and its press; without an aim each is asked in turn (a hand may be touching
  * something). Whoever took a hand's press keeps that hand until it is released. For the mouse only
  * `isHolding` counts: a click on a cartridge is done with at once.
  */
-export function combineInteractables(...list: CombinableInteractable[]): SceneInteractable {
+export function combineInteractables(...list: SceneInteractable[]): SceneInteractable {
   const aimed = new Map<Source, SceneInteractable>();
   const pressed = new Map<Source, SceneInteractable>();
   const holderOf = (source: Source): SceneInteractable | undefined =>
@@ -407,6 +402,7 @@ export function combineInteractables(...list: CombinableInteractable[]): SceneIn
     for (const item of list) if (item !== keep) item.clearAim(source);
   };
   return {
+    isHolding: (source) => list.some((item) => item.isHolding?.(source)),
     aim(source, origin, direction) {
       aimed.delete(source);
       const holder = holderOf(source);

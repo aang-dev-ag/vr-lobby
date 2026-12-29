@@ -2404,7 +2404,7 @@ fn main() -> Result<()> {
             cap_pbr_draws.clear();
             cap_quads.clear();
             cap_primitives.extend_from_slice(remote_avatar.primitives());
-            // Unconditionally draw BOTH virtual screens as solid blank idle panels.
+            // The capture has no video yet: both virtual screens are drawn as idle panels.
             for scr in [&local_screen, &remote_screen] {
                 let srot = Quat::from_rotation_y(scr.yaw_rad);
                 let bpos = Vec3::from_array(scr.position) + srot * Vec3::new(0.0, 0.0, -0.015);

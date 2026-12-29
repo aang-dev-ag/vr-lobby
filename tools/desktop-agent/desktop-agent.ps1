@@ -16,12 +16,6 @@
   While a page is connected it also watches whether a game on this PC is using the microphone, so
   the page can pause the lobby's voice chat until that game is closed. It never records anything.
 
-  When the player's AI agent is turned on in the page, it starts the lobby bridge
-  (tools/lobby-bridge) that the player has linked on this PC with "lobby-bridge --link-helper",
-  hidden, gives the page the bridge's address and pairing token, and stops it again when the agent
-  is turned off or the helper stops. The page can only ask for that one bridge: what is started is
-  in a file that only programs on this PC can write.
-
   Works with the built-in Windows PowerShell 5.1 or PowerShell 7. Nothing to install.
 
 .PARAMETER Port
@@ -67,12 +61,8 @@
   Where the programs added to the game shelf are remembered. Default: programs.json in
   %LOCALAPPDATA%\VRLobbyHelper.
 
-.PARAMETER BridgeFile
-  Where "lobby-bridge --link-helper" has written how to start the lobby bridge. Default:
-  bridge.json in %LOCALAPPDATA%\VRLobbyHelper. The bridge's messages go to bridge.log beside it.
-
 .PARAMETER DryRun
-  Log the input that would be injected, and the games and the bridge that would be started,
+  Log the input that would be injected, and the games that would be started,
   instead of doing it.
 
 .EXAMPLE
@@ -89,7 +79,6 @@ param(
   [string]$SteamPath = '',
   [string]$UpdateUrl = '',
   [string]$ProgramsFile = '',
-  [string]$BridgeFile = '',
   [switch]$DryRun
 )
 
@@ -99,10 +88,12 @@ $ErrorActionPreference = 'Stop'
 # 4: can replace itself with the published version when the page asks (update).
 # 5: keeps programs other than Steam games, picked in a file dialog (program_add, program_remove).
 # 6: tells the page while a game with its own voice chat is running (voice).
-# 7: starts and stops the lobby bridge linked on this PC, for the page's AI agent (bridge).
+# 7: started and stopped the deprecated Node lobby bridge (retired in 9).
+# 8: types dictated text into the shared window or monitor (text, erase, clear).
+# 9: removed the deprecated Node lobby bridge launcher (all bridge work is in bridge/, Rust).
 # Raise this with EVERY change to this script, together with AGENT_LATEST_VERSION in
 # web/src/screen/desktopAgent.ts: it is how the page and the helper tell that an update exists.
-$ProtocolVersion = 7
+$ProtocolVersion = 9
 
 $IsWin = $true
 if ($PSVersionTable.PSVersion.Major -ge 6) { $IsWin = $IsWindows }
@@ -131,6 +122,19 @@ public static class VrLobbyNative {
 
   [DllImport("user32.dll", SetLastError = true)]
   public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+  // The padding makes it as large as MOUSEINPUT on both x86 and x64, so that INPUT's size is right.
+  [StructLayout(LayoutKind.Sequential)]
+  public struct KEYBDINPUT {
+    public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo;
+    public uint pad1; public uint pad2;
+  }
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct KINPUT { public uint type; public KEYBDINPUT ki; }
+
+  [DllImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)]
+  public static extern uint SendKeyInput(uint nInputs, KINPUT[] pInputs, int cbSize);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
@@ -140,6 +144,16 @@ public static class VrLobbyNative {
   [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
   [DllImport("dwmapi.dll")]
   public static extern int DwmGetWindowAttribute(IntPtr hWnd, int attr, out RECT rect, int size);
+
+  // One key going down or up: a virtual key, or with KEYEVENTF_UNICODE (4) a UTF-16 unit in $scan.
+  public static uint Key(ushort vk, ushort scan, uint flags) {
+    KINPUT[] inputs = new KINPUT[1];
+    inputs[0].type = 1; // INPUT_KEYBOARD
+    inputs[0].ki.wVk = vk;
+    inputs[0].ki.wScan = scan;
+    inputs[0].ki.dwFlags = flags;
+    return SendKeyInput(1, inputs, Marshal.SizeOf(typeof(KINPUT)));
+  }
 
   public static uint Mouse(int dx, int dy, uint data, uint flags) {
     INPUT[] inputs = new INPUT[1];
@@ -315,6 +329,57 @@ function Release-Buttons {
     Send-Mouse 0 0 0 $ButtonFlags[$name].up "button $name up (release)"
   }
   $script:Held = @{}
+}
+
+# --- Dictated text. Control characters go as spaces, so that nothing presses Enter. ---
+
+$MaxTyped = 2000
+$KEYEVENTF_KEYUP = 0x0002
+$KEYEVENTF_UNICODE = 0x0004
+
+# $Vk is a virtual key, or 0 with KEYEVENTF_UNICODE and a UTF-16 unit in $Scan.
+function Send-Key([int]$Vk, [int]$Scan, [int]$Flags) {
+  [void][VrLobbyNative]::Key([uint16]$Vk, [uint16]$Scan, [uint32]$Flags)
+}
+
+function Send-Tap([int]$Vk) {
+  Send-Key $Vk 0 0
+  Send-Key $Vk 0 $KEYEVENTF_KEYUP
+}
+
+# True when there is a shared window or monitor to type into; a shared window is brought forward.
+function Test-CanType {
+  if ($null -eq (Get-TargetRect)) { return $false }
+  Focus-Target
+  return $true
+}
+
+function Send-Typed([string]$Text) {
+  $clean = [regex]::Replace($Text, '\p{Cc}', ' ')
+  if ($clean.Length -gt $MaxTyped) { $clean = $clean.Substring(0, $MaxTyped) }
+  if ($clean.Length -eq 0 -or -not (Test-CanType)) { return }
+  if ($DryRun) { Write-Log "DRYRUN type $($clean.Length) characters"; return }
+  foreach ($unit in $clean.ToCharArray()) {
+    Send-Key 0 ([int]$unit) $KEYEVENTF_UNICODE
+    Send-Key 0 ([int]$unit) ($KEYEVENTF_UNICODE -bor $KEYEVENTF_KEYUP)
+  }
+}
+
+function Send-Erase([int]$Count) {
+  $n = [Math]::Min($MaxTyped, $Count)
+  if ($n -le 0 -or -not (Test-CanType)) { return }
+  if ($DryRun) { Write-Log "DRYRUN backspace x$n"; return }
+  for ($i = 0; $i -lt $n; $i++) { Send-Tap 0x08 }
+}
+
+# Ctrl+A, then Backspace.
+function Send-ClearField {
+  if (-not (Test-CanType)) { return }
+  if ($DryRun) { Write-Log 'DRYRUN clear field'; return }
+  Send-Key 0x11 0 0
+  Send-Tap 0x41
+  Send-Key 0x11 0 $KEYEVENTF_KEYUP
+  Send-Tap 0x08
 }
 
 # --- Game shelf: installed Steam games, their covers, and starting one ---
@@ -1022,199 +1087,6 @@ function Update-GameVoice($Socket) {
   $script:VoiceSent = $text
 }
 
-# --- The lobby bridge, for the player's AI agent ---
-# "lobby-bridge --link-helper", run by the player on this PC, writes $BridgeFile. The page can ask
-# for that bridge to be started or stopped, but it never supplies or learns the command. Pages get
-# the pairing token only over a connection that has been accepted below, and such a page can already
-# move the mouse.
-
-if ([string]::IsNullOrEmpty($BridgeFile)) {
-  if (-not [string]::IsNullOrEmpty($env:LOCALAPPDATA)) {
-    $BridgeFile = Join-Path (Join-Path $env:LOCALAPPDATA 'VRLobbyHelper') 'bridge.json'
-  }
-} else {
-  # The bridge runs in another folder, so its log needs a full path.
-  $BridgeFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BridgeFile)
-}
-$BridgeStartSeconds = 15
-# The bridge this helper has started, if any. One that was started by hand is never in here.
-$script:Bridge = $null
-# While it is starting: @{ link; until }.
-$script:BridgeStarting = $null
-
-function Test-BridgeLinked {
-  return (-not [string]::IsNullOrEmpty($BridgeFile) -and [IO.File]::Exists($BridgeFile))
-}
-
-# A full path with a drive letter: not a relative one, and not one on a server (\\server\share).
-function Test-LocalPath([string]$Path) {
-  if ($IsWin) { return ($Path -match '^[A-Za-z]:\\') }
-  return $Path.StartsWith('/')
-}
-
-# The link file, checked. Throws a message fit for the page, so without any path in it.
-function Get-BridgeLink {
-  if (-not (Test-BridgeLinked)) { throw 'no lobby bridge is linked to the helper on this PC' }
-  $bad = 'the link to the lobby bridge is damaged; run lobby-bridge --link-helper again'
-  if ((New-Object IO.FileInfo $BridgeFile).Length -gt 64KB) { throw $bad }
-  $doc = $null
-  try { $doc = ConvertFrom-Json ([IO.File]::ReadAllText($BridgeFile, [Text.Encoding]::UTF8)) } catch { }
-  if ($null -eq $doc) { throw $bad }
-  foreach ($path in @($doc.node, $doc.script, $doc.cwd, $doc.tokenFile)) {
-    if ($path -isnot [string] -or $path.Length -gt 1024 -or -not (Test-LocalPath $path)) { throw $bad }
-  }
-  if ($doc.port -isnot [int] -and $doc.port -isnot [long]) { throw $bad }
-  if ($doc.port -lt 1024 -or $doc.port -gt 65535) { throw $bad }
-  if ($null -eq $doc.args) { throw $bad }
-  $list = @($doc.args)
-  if ($list.Count -gt 100) { throw $bad }
-  foreach ($a in $list) {
-    if ($a -isnot [string] -or $a.Length -gt 8192 -or $a.IndexOf([char]0) -ge 0) { throw $bad }
-  }
-  if (-not [IO.File]::Exists($doc.node)) { throw 'Node is no longer where it was; run lobby-bridge --link-helper again' }
-  if (-not [IO.File]::Exists($doc.script)) { throw 'the lobby bridge is no longer where it was; run lobby-bridge --link-helper again' }
-  if (-not [IO.Directory]::Exists($doc.cwd)) { throw 'the folder the lobby bridge was linked from is gone; run lobby-bridge --link-helper again' }
-  if (@('node.exe', 'node') -notcontains [IO.Path]::GetFileName($doc.node)) { throw $bad }
-  if ([IO.Path]::GetFileName($doc.script) -ne 'lobby-bridge.js') { throw $bad }
-  return @{ node = $doc.node; script = $doc.script; cwd = $doc.cwd; tokenFile = $doc.tokenFile; port = [int]$doc.port; arguments = $list }
-}
-
-# One argument, quoted so that a Windows program reads it back unchanged (CommandLineToArgvW).
-# Keep in step with the copy in tools/lobby-bridge/test/winArgument.js, which is what gets tested.
-function ConvertTo-WinArgument([string]$Value) {
-  if ($Value -ne '' -and $Value -notmatch '[\s"]') { return $Value }
-  # Backslashes only count in front of a quote: there each is doubled, and the quote gets one of its own.
-  $escaped = [regex]::Replace($Value, '(\\*)"', '$1$1\"')
-  $escaped = [regex]::Replace($escaped, '(\\+)\z', '$1$1')
-  return ('"' + $escaped + '"')
-}
-
-# Whether something on this PC answers on the port. Looked up, not tried: Windows takes a while to
-# refuse a connection, and the pointer has to keep moving meanwhile.
-function Test-BridgePort([int]$Number) {
-  try {
-    foreach ($end in [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()) {
-      if ($end.Port -eq $Number -and @('127.0.0.1', '0.0.0.0') -contains $end.Address.ToString()) { return $true }
-    }
-  } catch { Write-Log "Bridge: could not look up port ${Number}: $($_.Exception.Message)" }
-  return $false
-}
-
-function Test-OwnBridge {
-  return ($null -ne $script:Bridge -and -not $script:Bridge.HasExited)
-}
-
-function Start-Bridge($Link) {
-  $log = Join-Path (Split-Path -Parent $BridgeFile) 'bridge.log'
-  $words = @($Link.script) + @($Link.arguments) + @('--from-helper', $log)
-  $line = @($words | ForEach-Object { ConvertTo-WinArgument $_ }) -join ' '
-  # Windows allows 32767 characters for all of it.
-  if ($line.Length -gt 30000) { throw 'the options of the lobby bridge are too long' }
-  if ($DryRun) { Write-Log "DRYRUN start bridge: $($Link.node) $line"; return }
-  $start = New-Object Diagnostics.ProcessStartInfo $Link.node
-  $start.Arguments = $line
-  $start.WorkingDirectory = $Link.cwd
-  # No shell, no window. The bridge stops when this end of its input closes, which Windows also
-  # does if the helper is killed: a bridge never outlives the helper that started it.
-  $start.UseShellExecute = $false
-  $start.CreateNoWindow = $true
-  $start.RedirectStandardInput = $true
-  try {
-    # What the log says is about this start, or nothing at all.
-    [IO.File]::Delete($log)
-    $script:Bridge = [Diagnostics.Process]::Start($start)
-  } catch {
-    # Its text can name the paths, which are not for the page.
-    Write-Log "Bridge: could not start it: $($_.Exception.Message)"
-    throw 'Windows did not let the helper start the lobby bridge'
-  }
-  $script:BridgeStarting = @{ link = $Link; until = [DateTime]::UtcNow.AddSeconds($BridgeStartSeconds) }
-  Write-Log "Bridge: starting $($Link.script)"
-}
-
-# Stops the bridge if this helper started it, and no other.
-function Stop-Bridge {
-  $script:BridgeStarting = $null
-  $process = $script:Bridge
-  if ($null -eq $process) { return }
-  $script:Bridge = $null
-  try {
-    try { $process.StandardInput.Close() } catch { }
-    if (-not $process.WaitForExit(3000)) { $process.Kill(); [void]$process.WaitForExit(1000) }
-    Write-Log 'Bridge: stopped'
-  } catch {
-    Write-Log "Bridge: could not stop it: $($_.Exception.Message)"
-  } finally {
-    $process.Dispose()
-  }
-}
-
-# Answers a page that asked for the bridge. $Problem is '' when all is well.
-function Send-Bridge($Socket, $Link, [bool]$Running, [string]$Problem) {
-  $token = ''
-  $url = ''
-  if ($Problem -eq '') {
-    try {
-      if ((New-Object IO.FileInfo $Link.tokenFile).Length -le 1KB) { $token = [IO.File]::ReadAllText($Link.tokenFile).Trim() }
-    } catch { }
-    if ($token -match '^[A-Za-z0-9_-]{32,256}$') {
-      $url = "ws://127.0.0.1:$($Link.port)/page"
-    } else {
-      $token = ''
-      $Problem = 'the pairing token of the lobby bridge could not be read; run lobby-bridge --link-helper again'
-    }
-  }
-  if ($Problem -ne '') { Write-Log "Bridge: $Problem" }
-  if ($null -eq $Socket) { return }
-  Send-Json $Socket @{ t = 'bridge'; on = $true; ok = ($Problem -eq ''); running = $Running; started = [bool](Test-OwnBridge); url = $url; token = $token; message = $Problem }
-}
-
-function Invoke-Bridge($Msg, $Socket) {
-  # Anything else in the message is ignored: what gets started is never up to the page.
-  if ($Msg.on -ne $true) {
-    Stop-Bridge
-    Send-Json $Socket @{ t = 'bridge'; on = $false; ok = $true; running = $false; started = $false; url = ''; token = ''; message = '' }
-    return
-  }
-  # On its way already: Update-Bridge answers.
-  if ($null -ne $script:BridgeStarting) { return }
-  $link = $null
-  $running = $false
-  $problem = ''
-  try {
-    $link = Get-BridgeLink
-    $running = Test-BridgePort $link.port
-    if (-not $running) {
-      # One that has ended, or was linked with another port.
-      Stop-Bridge
-      Start-Bridge $link
-    }
-  } catch {
-    $problem = $_.Exception.Message
-  }
-  if ($null -eq $script:BridgeStarting) { Send-Bridge $Socket $link $running $problem }
-}
-
-# Called regularly. $Socket is $null when no page is connected; the bridge starts all the same.
-function Update-Bridge($Socket) {
-  $starting = $script:BridgeStarting
-  if ($null -eq $starting) { return }
-  $problem = ''
-  $running = $false
-  if (-not (Test-OwnBridge)) {
-    $problem = 'the lobby bridge stopped right after it was started; bridge.log in the helper''s folder may say why'
-  } elseif (Test-BridgePort $starting.link.port) {
-    $running = $true
-  } elseif ([DateTime]::UtcNow -lt $starting.until) {
-    return
-  } else {
-    $problem = 'the lobby bridge was started but did not get ready; bridge.log in the helper''s folder may say why'
-  }
-  $script:BridgeStarting = $null
-  if ($problem -ne '') { Stop-Bridge }
-  Send-Bridge $Socket $starting.link $running $problem
-}
-
 # --- Updating itself ---
 
 function Test-CanUpdate {
@@ -1278,16 +1150,17 @@ function Invoke-Input($Msg, $Socket) {
       }
       return
     }
-    'bridge' { Invoke-Bridge $Msg $Socket; return }
     'target' { Set-Target $Msg; return }
     'release' { Release-Buttons; return }
     'quit' {
-      # The page says the session is over (it no longer shares a screen, uses the game shelf or
-      # needs the bridge). Only an on-demand helper obeys; a script started by hand keeps running until
-      # it is closed.
+      # The page says the session is over (it no longer shares a screen or uses the game shelf).
+      # Only an on-demand helper obeys; a script started by hand keeps running until it is closed.
       if ($ExitAfterIdle -gt 0) { $script:QuitRequested = $true }
       return
     }
+    'text' { Send-Typed ([string]$Msg.text); return }
+    'erase' { Send-Erase ([int]$Msg.count); return }
+    'clear' { Send-ClearField; return }
     'move' { [void](Move-Pointer ([double]$Msg.u) ([double]$Msg.v)); return }
     'button' {
       $name = [string]$Msg.button
@@ -1343,10 +1216,9 @@ function Receive-Loop($Socket) {
   while ($Socket.State -eq [System.Net.WebSockets.WebSocketState]::Open -and -not $script:QuitRequested -and -not $script:RestartRequested) {
     Complete-ProgramPick $Socket
     Update-GameVoice $Socket
-    Update-Bridge $Socket
     $task = $Socket.ReceiveAsync($seg, [System.Threading.CancellationToken]::None)
     # Wait in short slices so Ctrl+C stays responsive.
-    while (-not $task.Wait(200)) { Complete-ProgramPick $Socket; Update-GameVoice $Socket; Update-Bridge $Socket }
+    while (-not $task.Wait(200)) { Complete-ProgramPick $Socket; Update-GameVoice $Socket }
     $res = $task.Result
     if ($res.MessageType -eq [System.Net.WebSockets.WebSocketMessageType]::Close) { break }
     if ($res.MessageType -ne [System.Net.WebSockets.WebSocketMessageType]::Text) { continue }
@@ -1381,7 +1253,7 @@ function Remove-Self {
   # Only ever delete the installed copy, never a checkout the script is being run from.
   if ([string]::IsNullOrEmpty($dir) -or (Split-Path -Leaf $dir) -ne 'VRLobbyHelper') { return }
   Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'VRLobbyHelper' -ErrorAction SilentlyContinue
-  foreach ($name in 'start-helper.vbs', 'uninstall.cmd', 'desktop-agent.ps1', 'bridge.log') {
+  foreach ($name in 'start-helper.vbs', 'uninstall.cmd', 'desktop-agent.ps1') {
     Remove-Item -LiteralPath (Join-Path $dir $name) -Force -ErrorAction SilentlyContinue
   }
   # The folder itself goes only if nothing else is in it.
@@ -1418,7 +1290,6 @@ try {
     $ctxTask = $listener.GetContextAsync()
     while (-not $ctxTask.Wait(200)) {
       Complete-ProgramPick $null
-      Update-Bridge $null
       if (Test-IdleExpired) { $expired = $true; break }
     }
     if ($expired) { Write-Log 'No page connected: session over, stopping'; break }
@@ -1440,7 +1311,7 @@ try {
       $wsCtx = $ctx.AcceptWebSocketAsync([NullString]::Value).GetAwaiter().GetResult()
       $socket = $wsCtx.WebSocket
       Write-Log "Page connected from $origin"
-      Send-Text $socket (ConvertTo-Json -Compress @{ t = 'hello'; version = $ProtocolVersion; canUpdate = [bool](Test-CanUpdate); bridge = [bool](Test-BridgeLinked); dryRun = [bool]$DryRun })
+      Send-Text $socket (ConvertTo-Json -Compress @{ t = 'hello'; version = $ProtocolVersion; canUpdate = [bool](Test-CanUpdate); dryRun = [bool]$DryRun })
       # Every page is told the current state once, right after the greeting.
       $script:VoiceSent = $null
       $script:NextVoiceScan = [DateTime]::MinValue
@@ -1459,8 +1330,6 @@ try {
     if ($script:QuitRequested) { Write-Log 'Page stopped sharing: stopping'; break }
   }
 } finally {
-  # Before the restart below too: the new version starts the bridge again when the page asks.
-  Stop-Bridge
   Release-Buttons
   $listener.Stop()
   $listener.Close()

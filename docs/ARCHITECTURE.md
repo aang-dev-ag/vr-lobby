@@ -10,7 +10,7 @@
 - **Clients (two thin clients sharing protocol & assets):**
   - **Windows (Valve Index):** Static **TypeScript + Vite + Three.js** WebGL2/WebXR app hosted on GitHub Pages (Chrome/Edge `147+`, SteamVR as active OpenXR runtime). Also includes a flatscreen 3D preview mode for fast desktop/Mac testing and Frame Chromium 157+ smoke tests.
   - **Valve Steam Frame:** Native Linux ARM64 **Rust** app (`aarch64-unknown-linux-gnu`, OpenXR + Vulkan) installed under `/home/steamos/Applications/vr-lobby/` (no root).
-- **Environment:** Minimalist Steam Frame–inspired calm skybox void, 2 `SpatialTemplate` seat anchors (`Co-Watch` side-by-side / `Conversational` arc; ring-free look), fixed per-seat floating shared Steam screens (host left, guest right), thumbstick locomotion (`±8 m` arena) + snap turn, and `~0.5 s` thumbstick-hold height/seat recalibration.
+- **Environment:** Minimalist Steam Frame–inspired calm skybox void, 2 `SpatialTemplate` seat anchors (`Co-Watch` side-by-side / `Conversational` arc; ring-free look), floating shared screens (any number up to 16 per player, moved and resized by their owner; they start at per-seat places, host left, guest right), thumbstick locomotion (`±8 m` arena) + snap turn, and `~0.5 s` thumbstick-hold height/seat recalibration.
 - **Signaling:** Permanent shared lobby link via persisted `tailcat` key (`localStorage` on web; `~/.config/vr-lobby/` on Steam Frame) with exponential-backoff guest dialing and auto-reconnect.
 - **Live updates (`web/`):** `version.json` polling with an automatic swap once the player is idle (`?autoupdate=0` opts out), fetching/validating the incoming module before detaching `RTCPeerConnection`/`XRSession`.
 - **Experimental Windows helper (`tools/desktop-agent/`, outside core v1 milestones):** Optional localhost-only PowerShell input agent for clicking/scrolling your own shared screen (friend screens are view-only).
@@ -50,8 +50,8 @@ vr-lobby/
 │       ├── audio/             # WebAudio PannerNode HRTF + Opus track management; recorder for speech to the AI agent (clip*.ts, outside v1)
 │       ├── world/             # Experimental agent world (outside core v1 milestones): replicated entities, swappable physics engines (physics/), models/pictures/sounds (assets/), rule sets and script sandbox (rules/), bridge link, push-to-talk (docs/AGENT-WORLD.md)
 │       └── scene/             # Procedural sky backdrops (backdrops.ts), 2 seats, locomotion, recalibration, flatscreen dev mode; pictures of the room for the AI agent (sceneCapture.ts, outside v1)
+├── bridge/                    # Experimental (outside core v1 milestones): Rust vr-lobby-bridge workspace — MCP + HTTP for AI agents, /v2/page WebSocket, /v1/listen speech, video forwarding, hosted ACP agents
 ├── tools/
-│   ├── lobby-bridge/          # Experimental (outside core v1 milestones): local Node program, MCP + plain HTTP for the player's AI agent, WebSocket for their page, speech handed to a local transcriber
 │   └── desktop-agent/         # Experimental (Windows-only, outside core v1 milestones): desktop-agent.ps1 + setup-template.ps1 (assembled into vr-lobby-helper-setup.cmd by web/vite.config.ts and checked by CI)
 └── frame/                     # Rust workspace (aarch64-unknown-linux-gnu, glibc 2.39 baseline)
     └── crates/

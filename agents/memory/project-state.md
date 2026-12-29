@@ -32,6 +32,16 @@
   --frames 150` ran at **`71.6 fps`** (`share_aus=63`) with clean daemon start/forward/stop logs after
   removing `OpenVr::connect_background()` from `streamer.rs` (it tore down the live OpenXR session in
   `vrclient.so`).
+- **Panels pulled off the wrist (2026-12-29):** the wrist menu, any one of its pages and the hosted agent's panel can stand in the room
+  as one of the player's screens (`web/src/screen/pinnedPanels.ts`; ids `w-…`, private until shared, sent to the friend as
+  video, so no protocol change). Seen in headless Chromium with the fake WebXR session, two pages; not on a headset.
+- **Many movable screens in `web/` (2026-12-28/29, peer protocol v2):** up to 16 per player, moved
+  and resized by their owner, shared by default. A v1 friend (and `frame/`, not ported) gets the first
+  screen only.
+  - **Seen in desktop Chromium only:** two browsers, new/new, new/old and old/new, a live update while
+    connected, and VR grab/resize with a fake WebXR session.
+  - **Not checked:** a headset, the XR quad-layer path (the fake session has no layers), a second real
+    streaming source.
 - **Dual-screen rendering & Moonlight zero-transcode pass-through (2026-12-27):**
   - **Measured on Steam Frame hardware (synthetic proximity/pose, not human-worn):**
     `iris_decode_smoke --instances 2` decoded `60/60` `1920×1088` NV12 frames concurrently on
@@ -123,7 +133,8 @@
   rejects symlinks/special files via `symlink_metadata`, verifies SHA-256 and strict Ed25519
   signatures when `VR_LOBBY_RELEASE_PUBKEY`/`--public-key` is set (never executes unsigned staged
   binaries unless `--allow-unsigned-exec`), installs atomically via `MoveAll`, and restarts an
-  active daemon. Since 2026-12-28 `.github/workflows/release-frame.yml` publishes a signed release
+  active daemon. On 2026-12-28 the Frame release workflow was removed (the project owner: no Actions on the client for now).
+  Before that, `release-frame.yml` published a signed release
   from every push to `main` that touches the client (no tags made by hand, no stable channel; the
   project owner's choice while development is early). The signing secret and public key variable are
   set on GitHub. Installing on the Frame is still manual. Verified in the ARM64 container with `16/16` tests, `clippy -D warnings`,

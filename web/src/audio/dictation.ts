@@ -1,0 +1,165 @@
+/**
+ * Dictation: what was said, typed into a text field instead of being sent to an agent. A target is a
+ * field of the page or the focused field of a computer whose screen the player shares; the words come
+ * from the same push-to-talk as the agent's (world/agentTalk.ts).
+ * Free of the DOM: a field is anything shaped like `<input>`.
+ */
+
+/** Characters of one dictation, at most. */
+export const MAX_DICTATION = 1000;
+
+/** One line of plain text: never a line break, which would send what a field holds. */
+export function cleanDictation(text: string): string {
+  const line = text.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, ' ').trim();
+  return Array.from(line).slice(0, MAX_DICTATION).join('');
+}
+
+/** `text` with the spaces it needs between what is before and after the caret. */
+export function spaced(before: string, text: string, after: string): string {
+  const lead = before !== '' && !/[\s([{"'„“‘/-]$/u.test(before) && !/^[.,;:!?)\]}%]/u.test(text) ? ' ' : '';
+  const trail = after !== '' && !/^[\s.,;:!?)\]}"'”’]/u.test(after) ? ' ' : '';
+  return lead + text + trail;
+}
+
+export interface TextTarget {
+  /** For the player: "your screen", "the message field". */
+  readonly label: string;
+  /** False when it is gone or cannot be typed in any more. */
+  alive(): boolean;
+  /** Puts `text` where the caret is, over what is selected. False when it could not. */
+  insert(text: string): boolean;
+  /** Takes back the last thing done here. False when there is nothing, or the text was changed since. */
+  undo(): boolean;
+  /** Empties the field. */
+  clear(): boolean;
+  readonly canUndo: boolean;
+  /** The player clicked or scrolled there: where the caret is now, nobody knows. */
+  touched(): void;
+}
+
+export interface FieldElement {
+  value: string;
+  selectionStart: number | null;
+  selectionEnd: number | null;
+  readonly maxLength?: number;
+  readonly isConnected: boolean;
+  readonly disabled: boolean;
+  readonly readOnly: boolean;
+  setSelectionRange(start: number, end: number): void;
+  dispatchEvent(event: Event): boolean;
+}
+
+interface FieldStep {
+  before: string;
+  after: string;
+  caret: number;
+}
+
+const UNDO_STEPS = 20;
+
+export function fieldTarget(field: FieldElement, label: string): TextTarget {
+  const steps: FieldStep[] = [];
+  const alive = (): boolean => field.isConnected && !field.disabled && !field.readOnly;
+  const set = (value: string, caret: number): void => {
+    field.value = value;
+    try {
+      field.setSelectionRange(caret, caret);
+    } catch {
+      // Some kinds of input have no selection.
+    }
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const change = (value: string, caret: number): void => {
+    steps.push({ before: field.value, after: value, caret: field.selectionStart ?? field.value.length });
+    if (steps.length > UNDO_STEPS) steps.shift();
+    set(value, caret);
+  };
+  return {
+    label,
+    alive,
+    get canUndo() {
+      return steps.at(-1)?.after === field.value;
+    },
+    insert(text) {
+      if (!alive()) return false;
+      const value = field.value;
+      const start = field.selectionStart ?? value.length;
+      const end = field.selectionEnd ?? start;
+      const before = value.slice(0, start);
+      const after = value.slice(end);
+      let piece = spaced(before, text, after);
+      const max = field.maxLength ?? -1;
+      if (max >= 0) piece = piece.slice(0, Math.max(0, max - before.length - after.length));
+      if (!piece) return false;
+      change(before + piece + after, before.length + piece.length);
+      return true;
+    },
+    undo() {
+      const step = steps.at(-1);
+      if (!alive() || !step || step.after !== field.value) return false;
+      steps.pop();
+      set(step.before, step.caret);
+      return true;
+    },
+    clear() {
+      if (!alive() || field.value === '') return false;
+      change('', 0);
+      return true;
+    },
+    touched() {},
+  };
+}
+
+/** A keyboard somewhere else: what is in the field there cannot be read. */
+export interface RemoteKeyboard {
+  alive(): boolean;
+  type(text: string): boolean;
+  /** Backspace, `count` times. */
+  erase(count: number): boolean;
+  /** Selects all of the focused field and deletes it. */
+  clearField(): boolean;
+}
+
+export function keyboardTarget(keyboard: RemoteKeyboard, label: string): TextTarget {
+  /** Characters of what was typed since the player last clicked there, newest last. */
+  let typed: number[] = [];
+  return {
+    label,
+    alive: () => keyboard.alive(),
+    get canUndo() {
+      return typed.length > 0;
+    },
+    insert(text) {
+      // One dictation after another is kept apart; after a click the caret may be anywhere.
+      const piece = spaced(typed.length > 0 ? 'x' : '', text, '');
+      if (!keyboard.alive() || !keyboard.type(piece)) return false;
+      typed.push(Array.from(piece).length);
+      if (typed.length > UNDO_STEPS) typed.shift();
+      return true;
+    },
+    undo() {
+      const count = typed.at(-1);
+      if (count === undefined || !keyboard.alive() || !keyboard.erase(count)) return false;
+      typed.pop();
+      return true;
+    },
+    clear() {
+      if (!keyboard.alive() || !keyboard.clearField()) return false;
+      typed = [];
+      return true;
+    },
+    touched() {
+      typed = [];
+    },
+  };
+}
+
+const FIELD_TYPES = new Set(['', 'text', 'search', 'url']);
+
+/** Whether dictation may type into `element`: a line or block of text, never a password. */
+export function isDictationField(element: unknown): element is FieldElement & HTMLElement {
+  const el = element as { tagName?: unknown; type?: unknown; disabled?: unknown; readOnly?: unknown } | null;
+  if (!el || el.disabled || el.readOnly) return false;
+  if (el.tagName === 'TEXTAREA') return true;
+  return el.tagName === 'INPUT' && typeof el.type === 'string' && FIELD_TYPES.has(el.type);
+}

@@ -100,7 +100,7 @@ async fn an_agent_can_start_the_bridge_itself() {
     .await;
     let tools = agent.request("tools/list", json!({})).await;
     // Every room tool but puppet_voice: no voice is configured.
-    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 31);
+    assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 37);
     let answer = agent
         .request(
             "tools/call",
@@ -229,4 +229,43 @@ async fn an_endpoint_without_a_token_does_not_start() {
     assert!(!out.status.success());
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(said.contains("endpoint.secret_ref"), "{said}");
+}
+
+#[tokio::test]
+async fn config_check_reads_the_owners_catalog_and_names_broken_overrides() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| {
+        let file = dir.path().join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    // `[[agents]]` of an endpoint names a catalog entry that only the owner's file has.
+    write(
+        "config.toml",
+        "schema_version = 1\n[[agents]]\nid = \"a\"\ncatalog = \"mine\"\n",
+    );
+    write(
+        "overrides/agents.json",
+        r#"{"agents":[{"name":"mine","label":"Mine","launchCommand":"mine acp","installHint":"-"}]}"#,
+    );
+    let check = async || {
+        Command::new(BINARY)
+            .args(["config", "check"])
+            .env("VR_LOBBY_BRIDGE_CONFIG_DIR", dir.path())
+            .output()
+            .await
+            .unwrap()
+    };
+    let good = check().await;
+    let said = String::from_utf8_lossy(&good.stdout);
+    assert!(good.status.success(), "{good:?}");
+    assert!(said.contains("in use: overrides/agents.json"), "{said}");
+
+    write("overrides/tools.toml", "ask = [\"no_such_tool\"]");
+    let bad = check().await;
+    let said = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        !bad.status.success() && said.contains("no_such_tool"),
+        "{said}"
+    );
 }

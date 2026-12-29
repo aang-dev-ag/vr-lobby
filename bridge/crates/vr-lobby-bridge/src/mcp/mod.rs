@@ -3,6 +3,7 @@
 //! agent's own connection with the `ui_*` tools of its panel.
 
 mod defs;
+pub use defs::exists as is_tool;
 mod puppets;
 mod room;
 pub mod sessions;
@@ -25,6 +26,7 @@ use vr_lobby_bridge_proto::HOSTED_AGENT_ID;
 
 use crate::hub::{Hub, Reach};
 use crate::page_link::PageError;
+use crate::persona::has_room_tool;
 use crate::ui::Panel;
 
 /// Cancelled when the HTTP client of the current request has hung up.
@@ -150,7 +152,10 @@ impl McpSession {
 
 impl ServerHandler for McpSession {
     fn get_info(&self) -> ServerConfig {
-        let instructions = defs::instructions(self.hosted().is_some());
+        let hosted = self.hosted().is_some();
+        let own = self.hub.overrides.tools().instructions;
+        let instructions = if hosted { own.hosted } else { own.pulling }
+            .unwrap_or_else(|| defs::instructions(hosted).to_owned());
         InitializeResult::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("vr-lobby", crate::VERSION))
             .with_instructions(instructions)
@@ -181,10 +186,18 @@ impl ServerHandler for McpSession {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         self.bind(&context.extensions);
-        Ok(ListToolsResult::with_all_items(defs::tools(
-            self.hosted().is_some(),
-            self.hub.voices.choice().as_deref(),
-        )))
+        let mut tools = defs::tools(self.hosted().is_some(), self.hub.voices.choice().as_deref());
+        let own = self.hub.overrides.tools().descriptions;
+        for tool in &mut tools {
+            if let Some(description) = own.get(tool.name.as_ref()) {
+                tool.description = Some(description.clone().into());
+            }
+        }
+        if let Some(running) = self.hosted().and_then(|panel| panel.persona()) {
+            tools.retain(|t| has_room_tool(&running.persona.room_tools, &t.name));
+            tools.extend(self.hub.personas.tools(running));
+        }
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
     async fn call_tool(
@@ -205,6 +218,25 @@ impl ServerHandler for McpSession {
         };
         let name = request.name.as_ref();
         let args = request.arguments.unwrap_or_default();
+        if let Some(running) = panel.and_then(|panel| panel.persona()) {
+            if !self.hub.personas.is_up(running) {
+                return Err(ErrorData::invalid_params("this persona was stopped", None));
+            }
+            if let Some(result) = self
+                .hub
+                .personas
+                .call(&self.hub, running, name, args.clone())
+                .await
+            {
+                return Ok(result.into());
+            }
+            if !has_room_tool(&running.persona.room_tools, name) {
+                return Err(ErrorData::invalid_params(
+                    format!("this persona does not have the tool \"{name}\""),
+                    None,
+                ));
+            }
+        }
         let voices = self.hub.voices.choice().is_some();
         if !defs::has(name, panel.is_some(), voices) {
             return Err(ErrorData::invalid_params(

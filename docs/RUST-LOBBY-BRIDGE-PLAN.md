@@ -4,7 +4,7 @@
 
 *Companion to [IDEAS.md](IDEAS.md) (`IDEA-02`), [2026-12-28-idea02-windows-probes.md](probes/2026-12-28-idea02-windows-probes.md), [AGENT-WORLD.md](AGENT-WORLD.md), [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md), [ACP-AGENT-UI.md](ACP-AGENT-UI.md), [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md), [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md), [protocol/world.md](../protocol/world.md), and [protocol/agent-ui.md](../protocol/agent-ui.md).*
 
-This document defines the **clean-sheet v2 architecture** for `vr-lobby-bridge`: a single cross-platform Rust binary (plus a thin Windows GUI tray launcher `vr-lobby-bridge-tray.exe`) that replaces the experimental Node.js [`tools/lobby-bridge/`](../tools/lobby-bridge/) package and provides a durable, standards-based backbone for VR client control, hosted & remote ACP coding agents, streaming speech-to-text, cross-machine video forwarding, and unprivileged self-updates.
+This document defines the **clean-sheet v2 architecture** for `vr-lobby-bridge`: a single cross-platform Rust binary (plus a thin Windows GUI tray launcher `vr-lobby-bridge-tray.exe`) that replaces the deprecated, removed Node.js `tools/lobby-bridge/` package and provides a durable, standards-based backbone for VR client control, hosted & remote ACP coding agents, streaming speech-to-text, cross-machine video forwarding, and unprivileged self-updates.
 
 ---
 
@@ -514,10 +514,11 @@ Both the local VR Node (`ws://127.0.0.1:47810/v1/listen`) and remote Endpoint (`
 | Target Triple | Runner | Archive | Bundled Binaries |
 |---|---|---|---|
 | `x86_64-pc-windows-msvc` | `ubuntu-24.04` (cross, `cargo-xwin`) | `.zip` | `vr-lobby-bridge.exe`, `vr-lobby-bridge-tray.exe`, `vr-lobby-moonlight.exe` *(GPL-3.0, separate `LICENSE.moonlight`)* |
-| `aarch64-apple-darwin` | `macos-15` | `.tar.gz` | `vr-lobby-bridge`, `vr-lobby-moonlight` |
 | `aarch64-unknown-linux-gnu` | `ubuntu-22.04-arm` | `.tar.gz` | same (**Steam Frame**, `glibc <= 2.39`, zero `libssl`) |
 
 No Windows on ARM, Intel Mac or x86-64 Linux builds: nothing of ours runs on them (2026-12-28).
+No macOS build or CI either (2026-12-28): GitHub's macOS runners never picked up a job for this
+repository. A Mac builds its own from source.
 
 Artifacts: per-target archive, `SHA256SUMS`, and Ed25519 `SHA256SUMS.sig` (`secrets.VR_LOBBY_RELEASE_SIGNING_KEY`).
 

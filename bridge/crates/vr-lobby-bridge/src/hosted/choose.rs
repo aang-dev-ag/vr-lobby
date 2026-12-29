@@ -9,13 +9,15 @@ impl Hosted {
             return;
         }
         let before = std::mem::replace(&mut state.front, key.to_owned());
+        self.hub.set_front(key);
         state.spoken.clear();
-        if let Some(slot) = state.slot(&before) {
+        if let Some(slot) = state.slot(&before).filter(|s| s.persona.is_none()) {
             slot.memory.remember.store(false, Ordering::Relaxed);
         }
         // A new one in which nothing was asked is not kept: there is nothing in it to come back
-        // to.
-        if state.slot(&before).is_some_and(Slot::untouched) {
+        // to. Going over to a persona is not leaving it.
+        let aside = state.slot(key).is_some_and(|s| s.persona.is_some());
+        if !aside && state.slot(&before).is_some_and(Slot::untouched) {
             self.close_slot(state, &before);
         }
         let Some(slot) = state.slot_mut(key) else {
@@ -38,6 +40,7 @@ impl Hosted {
             self.launch(state, key);
         }
         let Some(slot) = state.slot(key) else { return };
+        self.notify_providers(state);
         self.notify_agent(state, slot);
         let (turn, text) = slot
             .last_reply
@@ -64,7 +67,7 @@ impl Hosted {
         }
         let ready = || Some(watch::channel(Some(true)).1);
         let open = match &id {
-            None => state.slots.iter().find(|s| s.is_new() && !s.prompted),
+            None => state.own_slots().find(|s| s.is_new() && !s.prompted),
             Some(id) => state.slots.iter().find(|s| s.id().as_ref() == Some(id)),
         };
         if let Some(key) = open.map(|s| s.key.clone()) {
@@ -76,11 +79,10 @@ impl Hosted {
         {
             return None;
         }
-        if state.slots.len() >= MAX_OPEN {
+        if state.own_slots().count() >= MAX_OPEN {
             // The one that was left alone longest and has nothing to do makes room.
             let idle = state
-                .slots
-                .iter()
+                .own_slots()
                 .filter(|s| {
                     s.key != state.front && s.waiting.is_empty() && !busy(self.status_of(state, s))
                 })
@@ -154,8 +156,8 @@ impl Hosted {
             }
             let asked = state
                 .front_slot()
-                .filter(|s| s.host.is_some())
-                .or_else(|| state.slots.iter().find(|s| s.host.is_some()))
+                .filter(|s| s.host.is_some() && s.persona.is_none())
+                .or_else(|| state.own_slots().find(|s| s.host.is_some()))
                 .and_then(|s| Some((s.key.clone(), s.host.clone()?)));
             let open: HashSet<PathBuf> = state.slots.iter().map(|s| s.dir.clone()).collect();
             (asked, open, state.in_folder.clone())
@@ -210,8 +212,7 @@ impl Hosted {
         let asked_key = asked.as_ref().map(|(key, _)| key.as_str());
         if sessions.is_none()
             && state
-                .slots
-                .iter()
+                .own_slots()
                 .any(|s| s.host.is_some() && Some(s.key.as_str()) != asked_key)
         {
             return state.listed.clone();
@@ -258,7 +259,7 @@ impl Hosted {
         if away {
             state.archived.insert(id.to_owned());
             // The next start of the bridge does not go on with one that was put away.
-            let store = self.store(state.active);
+            let store = self.store(&state.providers[state.active]);
             if store.load().as_deref() == Some(id) {
                 store.save(None);
             }
@@ -287,11 +288,20 @@ impl Hosted {
     /// Goes over to another of the configured providers. Every conversation that is open belongs
     /// to the one that is left, and is closed; the conversation the new one was last in opens.
     pub(super) fn select_provider(&self, state: &mut State, id: &str) {
-        let Some(next) = self.setup.providers.iter().position(|p| p.id == id) else {
+        let Some(next) = state.providers.iter().position(|p| p.id == id) else {
             return self.notify_providers(state);
         };
         if state.closed {
             return;
+        }
+        // From a persona, the one in use is a way back.
+        let back = (next == state.active
+            && state.front_slot().is_some_and(|s| s.persona.is_some()))
+        .then(|| state.own_slots().max_by_key(|s| s.used_at))
+        .flatten()
+        .map(|s| s.key.clone());
+        if let Some(back) = back {
+            return self.bring(state, &back);
         }
         let down = state.front_slot().is_none_or(|s| self.is_down(state, s));
         if next == state.active && !down {
@@ -300,13 +310,15 @@ impl Hosted {
         }
         state.switches += 1;
         let switch = state.switches;
-        let left = self.setup.providers[state.active].id.clone();
+        let left = state.providers[state.active].id.clone();
+        let id = id.to_owned();
         self.hub.page.notify(&BridgeMessage::Agent {
             agent: bare(&state.name, AgentStatus::Starting, &left, None),
         });
         // What waits is marked undelivered in the lines of the provider that is left, before
         // those of the next are shown.
-        let keys: Vec<String> = state.slots.iter().map(|s| s.key.clone()).collect();
+        // The personas stay: they have providers of their own.
+        let keys: Vec<String> = state.own_slots().map(|s| s.key.clone()).collect();
         let closing: Vec<JoinHandle<()>> = keys
             .iter()
             .filter_map(|key| self.close_slot(state, key))
@@ -318,8 +330,10 @@ impl Hosted {
             if switch != state.switches || state.closed {
                 return;
             }
-            state.active = next;
-            state.name = me.setup.providers[next].display_name();
+            // By its id again: a reload may have changed the list meanwhile.
+            let next = state.providers.iter().position(|p| p.id == id);
+            state.active = next.unwrap_or(state.active);
+            state.name = state.providers[state.active].display_name();
             state.failure = None;
             state.known = None;
             state.listed.clear();
@@ -337,9 +351,13 @@ impl Hosted {
                     archived: None,
                 });
             }
-            me.hub.switch_bucket(&me.setup.providers[next].id);
+            me.hub.switch_bucket(&state.providers[state.active].id);
             me.notify_providers(&state);
             me.open_first(&mut state);
+            // The personas are still there.
+            if state.slots.iter().any(|s| s.persona.is_some()) {
+                me.send_sessions(&mut state);
+            }
         });
     }
 

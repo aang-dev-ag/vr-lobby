@@ -1,10 +1,10 @@
-# vr-lobby Wire Protocol v1
+# vr-lobby Wire Protocol v2
 
-Version 1 of the wire contract shared by the static TypeScript client (`web/`) and the future native ARM64 Rust client (`frame/crates/proto`).
+Version 2 of the wire contract shared by the static TypeScript client (`web/`) and the future native ARM64 Rust client (`frame/crates/proto`).
 
 ## Versioning
 
-`hello.version` (now `1`) is the protocol version of a whole peer connection, the data channels included.
+`hello.version` (now `2`) is the protocol version of a whole peer connection, the data channels included.
 
 - Each side sends the highest version it speaks, and both use the lower of the two. The newer side adapts: it sends
   only what the older version defines, from the first message after `hello` on.
@@ -13,7 +13,13 @@ Version 1 of the wire contract shared by the static TypeScript client (`web/`) a
 - The version numbers inside single messages and packets (the `magic_ver` low nibble, `world_hello.v`) follow from
   the connection's version: the newer side sends the older form.
 
-Version 1 is the only one so far, so there is no older form to support yet.
+**Version 2** (2026-12-29) adds any number of shared screens: the `screens` message, `pointer.screen_id` and
+`peer_info.version`. To a version 1 peer (the native client, and older web builds) a version 2 sender shares only its
+first screen, with `screen_state` and one video track as before, and takes a `pointer` without `screen_id` to mean that
+player's first screen. Until the peer's version is known it is taken to be 1.
+
+The `persona` control message carries the two pages' talk about [personas](../docs/PERSONAS.md#5-page-to-page), in
+chunks and with a version of its own. A build without personas drops it, so the connection's version stays.
 
 See [schema.json](schema.json) for the JSON Schema (Draft 2020-12) covering all signaling and control payloads plus binary packet metadata, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and future `cargo test`).
 
@@ -41,7 +47,7 @@ Every message carried over the E2E-encrypted Tailcat stream (TCP port `100`) use
 
 | `type` | Direction | Required Fields | Optional Fields | Notes |
 |---|---|---|---|---|
-| `hello` | Both | `version` (`1`), `peer_id` (`0..255`), `display_name`, `platform` (`"web" \| "steam-frame"`) | — | First message after stream open |
+| `hello` | Both | `version` (`2`), `peer_id` (`0..255`), `display_name`, `platform` (`"web" \| "steam-frame"`) | — | First message after stream open |
 | `ice_servers` | Host → Guest | `iceServers` (array of `RTCIceServer`) | — | STUN + optional host-minted ephemeral TURN |
 | `sdp` | Both | `sdp_type` (`"offer" \| "answer"`), `sdp` | — | Initial setup & renegotiation |
 | `ice` | Both | `candidate`, `sdpMid` (`string \| null`), `sdpMLineIndex` (`number \| null`) | — | Trickle ICE candidate |
@@ -53,18 +59,20 @@ Opened by the host with `{ ordered: true }`. Carries UTF-8 JSON messages (no len
 
 | `type` | Required Fields | Optional Fields | Notes |
 |---|---|---|---|
-| `peer_info` | `peer_id`, `display_name`, `platform` (`"web" \| "steam-frame"`) | `seat_index` | Roster/metadata sync & updates |
+| `peer_info` | `peer_id`, `display_name`, `platform` (`"web" \| "steam-frame"`) | `seat_index`, `version` | Roster/metadata sync & updates. `version` repeats `hello.version`, for a page that updated itself in place and never saw the `hello` |
 | `layout_change` | `layout` (`"co-watch" \| "conversational"`) | — | Synchronized `SpatialTemplate` preset |
 | `backdrop_change` | `backdrop` (`^[a-z0-9-]{1,32}$`) | — | The lobby's background, shared by everyone; either player may change it. The host also sends it after `peer_info`. Ignore ids you do not know. Web ids: `void` (default), `swirls`, `synthwave`, `nebula`, `ink-mountains`, `stained-glass`, `aurora`, `marble` |
 | `screen_state` | `peer_id`, `sharing` (`boolean`), `width`, `height` | `label` | Active Steam/window video share state. |
-| `screen_limits` | `peer_id`, `max_pixels` (`64000..16000000`), `max_fps` (`1..120`) | — | The most shared-screen video its sender wants to **receive**. The sharer scales its encoder down to fit. Sent after `peer_info`, whenever it changes, and every few seconds while a share runs. Without it, send at most 1920×1080 at 30 fps. |
+| `screens` | `peer_id`, `screens` (≤ 16 × `{ id, mid, label, width, height, pos, yaw, pitch, size }`) | — | **Version 2**, instead of `screen_state`: every screen the sender shares, replacing the earlier list. `mid` names the media section with that screen's video; the track may arrive before or after. `pos` is the picture's centre in the room (metres), `yaw` then `pitch` turn it (radians), `size` is its width in metres (height follows the video). Sent when the list changes, when a screen is moved or resized (at most about 10 Hz) and after `peer_info`. |
+| `screen_limits` | `peer_id`, `max_pixels` (`64000..16000000`), `max_fps` (`1..120`) | — | The most shared-screen video its sender wants to **receive**. The sharer scales its encoder down to fit. Sent after `peer_info`, whenever it changes, and every few seconds while a share runs. Without it, send at most 1920×1080 at 30 fps. A sharer of several screens divides `max_pixels` among them, down to 960×540 each. |
 | `voice_state` | `peer_id`, `muted` (`boolean`) | `handoff_reason`, `game_name` | Mic mute, voice held back while the player speaks to their AI agent (as `muted`, without a reason), or voice paused for a game with its own voice chat (`handoff_reason` present; `game_name` only for a game the player has approved for the shelf). Sent on every change and whenever `peer_info` arrives |
-| `pointer` | `peer_id`, `visible` (`boolean`), `u` (`0..1`), `v` (`0..1`), `screen_owner_peer_id` | — | Laser cursor UV on a shared virtual screen |
+| `pointer` | `peer_id`, `visible` (`boolean`), `u` (`0..1`), `v` (`0..1`), `screen_owner_peer_id` | `screen_id` | Laser cursor UV on a shared virtual screen. `screen_id` (version 2) says which |
 | `rtc_signal` | `signal` (`SignalingSdp \| SignalingIce`) | — | In-band WebRTC renegotiation (`sdp`/`ice`) over `"control"` DC once open, surviving idle Tailcat DERP timeouts |
 | `game_library` | `peer_id`, `games` (≤ 200 × `{ app_id, name }`) | — | The sender's installed Steam **VR** games that are not hidden in Steam, and programs they added by hand (`app_id` ≥ 2147483648), that the sender approved for the shelf. Replaces any earlier list; an empty list clears the sender's rack. Sent when loaded and again after `peer_info` |
 | `game_art` | `app_id`, `jpeg_b64` (≤ 40 000 base64 chars) | — | Small JPEG cover (128×192) for a cartridge label |
 | `cartridge` | `peer_id` (who acted), `owner_peer_id`, `app_id`, `state` (`"shelf" \| "held" \| "console"`) | `hand` (`"left" \| "right"`), `launch` | A game cartridge was picked up, put back, or pushed into the console |
 | `room_tool` | `peer_id` (who switched it), `tool` (`"game_table"`), `on` (`boolean`) | — | A room tool was switched on or off from the tools menu (worn on the wrist in VR). Applies to both players; the host also sends its current value after `peer_info` |
+| `placement` | `peer_id`, `items` (≤ 32 × `{ key, at, pos, yaw, from? }`) | — | Where things in the room were put. `key` (`^[a-z0-9][a-z0-9:_-]{0,63}$`): `desk`, `board`, `world:<entity id>`; keep ones you do not know. `pos` is the point the thing stands on, `null` for back where it was built; `yaw` radians about the vertical (for `world:` how far it was turned from how it was made, and `from` where it was made). Of two entries for a key the later `at` (ms since 1970) counts. All entries are sent after `peer_info`, then each as it is moved, up to 15 times a second. Builds without it drop the message |
 | `chat_window` | `peer_id` (whose it is), `key` (`^(c[0-9]{1,9})?$`), `open` (`boolean`); with `open: true` also `title` (≤ 80), `pos` (`[x, y, z]` metres in the room), `yaw` (radians) | `lines`: at most 40 of `{ agent, who, text, id? }`, oldest first, ≤ 24000 characters of text together; `size`: `[width in letters' heights 16–48, rows of text 6–30]`; `up`: rows scrolled up from the newest line; `older`: the `lines` are from further back | A window with a conversation between a player and their AI agent, which that player chose to show (off by default, one window at a time). Sent in full once and when what is said changes, without `lines` as the window is moved, resized or scrolled, and with `open: false` when it is no longer shown. As the window is scrolled to within 20 lines of the oldest the receiver has, the 40 before those follow with `older: true`. A receiver orders lines by `id`: the newest replace what it had from their first `id` on, older ones join (it keeps at most 1000). Receivers show it where it stands, to be read only, and drop it when the peer leaves. |
 | `chat_scroll` | `peer_id` (who scrolled), `owner` (whose window), `key`, `up` (rows up from the newest line, ≥ 0) | — | A player scrolled their view of another player's shared window. The owner scrolls theirs to match and tells everyone in its next `chat_window`; a reader ignores `up` for half a second after scrolling themself. |
 

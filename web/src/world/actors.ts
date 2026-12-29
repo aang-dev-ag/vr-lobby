@@ -26,6 +26,11 @@ export const ACTOR_HEIGHT = { min: 0.3, max: 2.5 } as const;
 const TURN_RAD_S = 3.5;
 /** While it moves or turns, the other side is told this often. */
 export const ACTOR_SEND_MS = 100;
+/**
+ * A puppet that does not change is told of again this often, whole. The other side's page may have lost what it knew
+ * without saying so (it updated itself live from a build that did not hand its puppets over), and has no way to ask.
+ */
+export const ACTOR_RETELL_MS = 5000;
 /** How long the eyes stay lit after a picture. */
 export const ACTOR_LOOK_MS = 900;
 /** A `moveTo` answers by then, wherever its actor is. */
@@ -34,6 +39,8 @@ export const ACTOR_MOVE_WAIT_MS = 12_000;
 const FOLLOW_PER_S = 10;
 const ARRIVED_M = 0.005;
 const FACING_RAD = 0.01;
+/** A head that follows a point leaves it be while it is this near to it: what it follows is never quite still. */
+const GAZE_STILL_RAD = 0.002;
 
 export const HANDS = ['left', 'right'] as const;
 export type HandName = (typeof HANDS)[number];
@@ -219,6 +226,11 @@ interface Own {
   goal: { pos: Vec3Tuple; speed: number; waitedMs: number; done: ((result: MoveResult) => void) | null } | null;
   /** Where it turns to. */
   facing: QuatTuple | null;
+  /**
+   * Laid over where it looks, for a while (`setGaze`). `at`: the point its head follows; null: it is on its way back.
+   * `under`: how it would be turned without this, which goes on turning as it is told and is what it returns to.
+   */
+  gaze: { at: Vec3Tuple | null; under: QuatTuple } | null;
   /** Something the other side has not heard of yet. */
   dirty: boolean;
   sentMs: number;
@@ -334,6 +346,7 @@ export class Actors {
       lookingUntilMs: -Infinity,
       goal: null,
       facing: null,
+      gaze: null,
       dirty: false,
       sentMs: -Infinity,
       hands: { left: hand('left'), right: hand('right') },
@@ -424,7 +437,8 @@ export class Actors {
   setPose(id: string, pos: unknown, rot?: unknown): WorldActor {
     const o = this.need(id);
     const to = atEyeHeight(checkPoint(pos, 'pos'));
-    let turn = o.actor.rot;
+    // Under a gaze it is what lies under that is put: the head stays on what it follows.
+    let turn = o.gaze?.under ?? o.actor.rot;
     if (rot !== undefined) {
       if (!Array.isArray(rot) || rot.length !== 4 || !rot.every((n) => typeof n === 'number' && Number.isFinite(n)) || Math.abs(Math.hypot(...(rot as number[])) - 1) > 0.1) {
         throw new WorldError('invalid', 'rot must be a unit quaternion [x, y, z, w]');
@@ -434,9 +448,34 @@ export class Actors {
     this.endMove(o, false);
     this.endTask(o, new WorldError('unavailable', 'it was put elsewhere meanwhile'));
     o.facing = null;
-    o.actor = { ...o.actor, pos: to, rot: turn };
+    if (o.gaze) o.gaze.under = turn;
+    o.actor = { ...o.actor, pos: to, rot: o.gaze ? o.actor.rot : turn };
     o.dirty = true;
     return o.actor;
+  }
+
+  /**
+   * Has its head follow a point for a while, on top of whatever it does: call it with where the point is now as
+   * often as that changes. Null ends it, and the head turns back to how it would be had this never been: where it
+   * was told to look meanwhile (`lookAt`, `moveTo`, `setPose`) was kept underneath and stands. It moves nothing but
+   * the head, and is for the page itself (eye contact with the player who speaks to it), not for agents or scripts.
+   * False: there is no such puppet of this side's.
+   */
+  setGaze(id: string, at: Vec3Tuple | null): boolean {
+    const o = this.own.get(id);
+    if (!o) return false;
+    if (at === null) {
+      if (o.gaze) o.gaze.at = null;
+    } else if (at.every((n) => Number.isFinite(n))) {
+      if (o.gaze) o.gaze.at = [at[0], at[1], at[2]];
+      else o.gaze = { at: [at[0], at[1], at[2]], under: o.actor.rot };
+    }
+    return true;
+  }
+
+  /** Whether its head follows a point now (`setGaze`); false too while it turns back. */
+  gazing(id: string): boolean {
+    return this.own.get(id)?.gaze?.at != null;
   }
 
   // --- This side's hands.
@@ -839,7 +878,7 @@ export class Actors {
         o.actor = { ...o.actor, state };
         // What it does is told at once: a flash that comes late says nothing.
         this.tell(o, nowMs);
-      } else if (o.dirty && nowMs - o.sentMs >= ACTOR_SEND_MS) this.tell(o, nowMs);
+      } else if ((o.dirty && nowMs - o.sentMs >= ACTOR_SEND_MS) || nowMs - o.sentMs >= ACTOR_RETELL_MS) this.tell(o, nowMs);
     }
     const t = 1 - Math.exp(-FOLLOW_PER_S * Math.max(0, dtSec));
     for (const their of this.theirs.values()) {
@@ -873,7 +912,10 @@ export class Actors {
   }
 
   private step(o: Own, dtSec: number): void {
-    let { pos, rot } = o.actor;
+    let { pos } = o.actor;
+    const { gaze } = o;
+    // What it is told turns it as ever; under a gaze that is kept below, and the head has its own way.
+    let rot = gaze ? gaze.under : o.actor.rot;
     if (o.facing) {
       const left = angleBetween(rot, o.facing);
       rot = left <= FACING_RAD ? o.facing : slerp(rot, o.facing, Math.min(1, (TURN_RAD_S * dtSec) / left));
@@ -894,6 +936,17 @@ export class Actors {
           goal.done = null;
         }
       }
+    }
+    if (gaze) {
+      gaze.under = rot;
+      // From where its eyes are now, so that it keeps on the point while it goes somewhere.
+      const want = gaze.at ? (lookRotation(sub(gaze.at, pos)) ?? o.actor.rot) : rot;
+      const left = angleBetween(o.actor.rot, want);
+      if (left <= FACING_RAD) {
+        // On it: the same rotation as before unless it moved, so that a head that is still tells nothing.
+        rot = gaze.at ? (left > GAZE_STILL_RAD ? want : o.actor.rot) : rot;
+        if (!gaze.at) o.gaze = null;
+      } else rot = slerp(o.actor.rot, want, Math.min(1, (TURN_RAD_S * dtSec) / left));
     }
     if (pos !== o.actor.pos || rot !== o.actor.rot) {
       o.actor = { ...o.actor, pos, rot };

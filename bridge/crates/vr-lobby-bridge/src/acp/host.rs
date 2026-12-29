@@ -5,6 +5,11 @@
 //!
 //! One lock guards the state and is never held across an `await`.
 
+mod auto_approve;
+
+use auto_approve::saved_on;
+pub use auto_approve::{AutoApproveAsked, AutoApproveMemory};
+
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -22,6 +27,7 @@ use vr_lobby_agent_ui::utf16_len;
 use vr_lobby_bridge_proto::MAX_AGENT_NAME_CHARS;
 use vr_lobby_bridge_proto::v2_page::{
     AgentStatus, ChatFrom, ConfigKind, Confirm, ConfirmKind, HostError, HostedAgent, Permission,
+    Picture,
 };
 
 use super::failure::{describe, error};
@@ -35,6 +41,7 @@ use super::options::SessionOptions;
 use super::permissions::{Ask, Decision, OwnTools, Policy, decide};
 use super::rpc::{Connection, Incoming, Reply as RpcReply, RpcFailure};
 use super::session_store::SessionMemory;
+use super::traced::Traced;
 use super::transport::{Control, Peer, Transport, TransportError};
 use crate::text::{clean_line, clean_text, clip};
 use crate::ui::Panel;
@@ -140,6 +147,9 @@ pub enum HostEvent {
     /// At every change of what `status()` gives.
     Status(HostedAgent),
     Reply(Reply),
+    Trace(Traced),
+    /// The agent stops writing to use a tool: what it has written is a remark by itself.
+    Paused,
     /// An earlier session is open again: what was said in it, oldest first.
     Past(Vec<PastLine>),
 }
@@ -169,6 +179,8 @@ pub struct HostConfig {
     pub modes: ModeRules,
     /// Leave the agent in whatever mode it is, also one in which the player is not asked.
     pub allow_auto_mode: bool,
+    /// Without it the switch is off at every start.
+    pub auto_approve: Option<Arc<dyn AutoApproveMemory>>,
     pub own_tools: Option<OwnTools>,
     /// Put before the first prompt of a fresh session.
     pub first_prompt: Option<String>,
@@ -188,14 +200,6 @@ pub enum PromptRefusal {
     Busy,
     NotReady,
     Invalid,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AutoApproveAsked {
-    /// The player is to confirm.
-    Asked,
-    AlreadyOn,
-    NotRunning,
 }
 
 /// A timer that can be taken back, also one that is just going off.
@@ -284,6 +288,8 @@ struct State {
     can_list: bool,
     /// The agent can load a session.
     can_load: bool,
+    /// The agent takes images in a prompt.
+    takes_images: bool,
     turn: Option<Turn>,
     /// Asked in turn: the first is the one shown.
     questions: VecDeque<Question>,
@@ -399,12 +405,13 @@ impl Host {
             opening: false,
             can_list: false,
             can_load: false,
+            takes_images: false,
             turn: None,
             questions: VecDeque::new(),
             page_up: false,
             no_page: Timer::default(),
             grace: Timer::default(),
-            auto_approve: false,
+            auto_approve: saved_on(&config),
             approved: 0,
             approve_off: Timer::default(),
             confirm: None,
@@ -508,6 +515,15 @@ impl Host {
     /// Gives the agent something to do. Does not wait for it: the answer comes as events. One turn
     /// at a time, and nothing is queued.
     pub fn prompt(&self, text: &str) -> Result<u64, (PromptRefusal, String)> {
+        self.prompt_with(text, None)
+    }
+
+    /// [`Self::prompt`], with a picture for an agent that takes them.
+    pub fn prompt_with(
+        &self,
+        text: &str,
+        picture: Option<Picture>,
+    ) -> Result<u64, (PromptRefusal, String)> {
         let inner = &self.inner;
         if text.trim().is_empty() {
             return Err((PromptRefusal::Invalid, "There is nothing to ask.".into()));
@@ -553,7 +569,7 @@ impl Host {
         state.status = AgentStatus::Working;
         inner.publish(&mut state);
         drop(state);
-        tokio::spawn(inner.clone().run_turn(n, text.to_owned()));
+        tokio::spawn(inner.clone().run_turn(n, text.to_owned(), picture));
         tokio::spawn(inner.clone().watch_idle(n));
         Ok(n)
     }
@@ -613,6 +629,11 @@ impl Host {
         state.approve_off.clear();
         if connected {
             state.no_page.clear();
+            // It went off for want of a page.
+            if !state.auto_approve && saved_on(&inner.config) {
+                state.auto_approve = true;
+                inner.publish(&mut state);
+            }
             return;
         }
         inner.drop_confirm(&mut state);
@@ -630,79 +651,6 @@ impl Host {
             });
         }
         inner.questions_changed(&mut state);
-    }
-
-    /// The player wants auto-approve on: puts the confirmation before them. It is not on until
-    /// [`Host::confirm_auto_approve`].
-    pub fn ask_auto_approve(&self) -> AutoApproveAsked {
-        let inner = &self.inner;
-        let mut state = inner.lock();
-        if !matches!(
-            state.status,
-            AgentStatus::Idle | AgentStatus::Working | AgentStatus::WaitingPermission
-        ) {
-            return AutoApproveAsked::NotRunning;
-        }
-        if state.auto_approve {
-            return AutoApproveAsked::AlreadyOn;
-        }
-        if state.confirm.is_none() {
-            state.confirm = Some(format!("c{}", next(&inner.config.counters.confirm)));
-            let weak = Arc::downgrade(inner);
-            state
-                .confirm_timer
-                .arm(inner.config.timeouts.confirm, move |generation| {
-                    let Some(inner) = weak.upgrade() else { return };
-                    let mut state = inner.lock();
-                    if state.confirm_timer.due(generation) {
-                        state.confirm = None;
-                        inner.publish(&mut state);
-                    }
-                });
-            inner.publish(&mut state);
-        }
-        AutoApproveAsked::Asked
-    }
-
-    /// The player's yes to the confirmation that is shown. `permission_id` is the question they
-    /// saw waiting and want allowed with it; any other stays to be answered by hand.
-    pub fn confirm_auto_approve(&self, id: &str, permission_id: Option<&str>) -> bool {
-        let inner = &self.inner;
-        let mut state = inner.lock();
-        if state.confirm.as_deref() != Some(id) || state.closing || state.failure.is_some() {
-            return false;
-        }
-        inner.drop_confirm(&mut state);
-        state.auto_approve = true;
-        state.approved = 0;
-        tracing::info!(
-            "auto-approve is on: what the agent asks is allowed without asking you, until you switch it off"
-        );
-        let head = state
-            .questions
-            .front()
-            .filter(|q| Some(q.permission.id.as_str()) == permission_id)
-            .and_then(|q| {
-                Some((
-                    q.permission.id.clone(),
-                    q.ask.allow_once()?.to_owned(),
-                    q.ask.title.clone(),
-                    q.ask.detail.first().cloned(),
-                ))
-            });
-        inner.publish(&mut state);
-        if let Some((id, once, title, detail)) = head {
-            inner.note_approved(&mut state, &title, detail.as_deref());
-            inner.settle(&mut state, &id, Some(once));
-        }
-        true
-    }
-
-    /// Off at once, the confirmation as well.
-    pub fn auto_approve_off(&self) {
-        let mut state = self.inner.lock();
-        self.inner.approve_off(&mut state, None);
-        self.inner.publish(&mut state);
     }
 
     pub fn status(&self) -> HostedAgent {
@@ -1017,6 +965,9 @@ impl Inner {
             if failure.is_some() {
                 state.turn_error = failure;
             }
+            if stop != "end_turn" {
+                self.note(&state, format!("the turn ended: {stop}"));
+            }
             (self.sink)(HostEvent::Reply(Reply {
                 turn: n,
                 text,
@@ -1041,7 +992,7 @@ impl Inner {
         self.publish(&mut state);
     }
 
-    async fn run_turn(self: Arc<Self>, n: u64, text: String) {
+    async fn run_turn(self: Arc<Self>, n: u64, text: String, picture: Option<Picture>) {
         if let Some(panel) = &self.config.panel {
             panel.begin_turn();
         }
@@ -1063,10 +1014,15 @@ impl Inner {
                     Some(first) if !greeted => format!("{first}\n\n{text}"),
                     _ => text,
                 };
-                let params = json!({
-                    "sessionId": session,
-                    "prompt": [{ "type": "text", "text": text }],
-                });
+                let mut prompt = vec![json!({ "type": "text", "text": text })];
+                match picture {
+                    Some(p) if state.takes_images => prompt.push(
+                        json!({ "type": "image", "mimeType": p.mime, "data": p.data_b64 }),
+                    ),
+                    Some(_) => prompt.push(json!({ "type": "text", "text": "(The picture cannot be given to you: you do not take images. Use lobby_screenshot to see the room.)" })),
+                    None => {}
+                }
+                let params = json!({ "sessionId": session, "prompt": prompt });
                 Some(connection.request("session/prompt", params))
             } else {
                 None
@@ -1209,7 +1165,7 @@ impl Inner {
             &Policy {
                 cwd: &cwd,
                 read_dirs: &self.config.project_dirs,
-                own_tools: self.config.own_tools,
+                own_tools: self.config.own_tools.as_ref(),
                 remote_disk,
             },
         );
@@ -1234,6 +1190,7 @@ impl Inner {
             );
             return;
         }
+        self.note(&state, format!("asked you: {}", ask.title));
         let id = format!("p{}", next(&self.config.counters.question));
         let (answer, answered) = oneshot::channel();
         let limit = self.config.timeouts.permission;
@@ -1290,10 +1247,6 @@ impl Inner {
         });
     }
 
-    // --- Auto-approve: the player's switch. The bridge then answers in their place, `allow_once`
-    // and never more. Only the page's frames and a spoken command get here. It lives as long as
-    // this process.
-
     fn note_approved(&self, state: &mut State, title: &str, detail: Option<&str>) {
         state.approved += 1;
         // The title is the agent's word; what would run is in the first line of the details.
@@ -1302,28 +1255,22 @@ impl Inner {
             state.approved,
             clip(&format!("{title} | {}", detail.unwrap_or_default()), 300)
         );
+        let what = detail.unwrap_or_default();
+        self.note(state, format!("approved without asking: {title} | {what}"));
         state.activity = Some(clip(&format!("approved: {title}"), MAX_ACTIVITY_CHARS));
         state.activity_tool.clear();
         self.publish(state);
     }
 
+    /// A line of the log, of the turn that runs.
+    fn note(&self, state: &State, text: String) {
+        let turn = state.turn.as_ref().map_or(0, |t| t.n);
+        (self.sink)(HostEvent::Trace(Traced::note(turn, clip(&text, 300))));
+    }
+
     fn drop_confirm(&self, state: &mut State) {
         state.confirm_timer.clear();
         state.confirm = None;
-    }
-
-    fn approve_off(&self, state: &mut State, why: Option<&str>) {
-        state.approve_off.clear();
-        self.drop_confirm(state);
-        if !state.auto_approve {
-            return;
-        }
-        state.auto_approve = false;
-        tracing::info!(
-            "auto-approve is off{}. Approved without asking: {}.",
-            why.map(|w| format!(": {w}")).unwrap_or_default(),
-            state.approved
-        );
     }
 
     // --- The agent's permission mode: one that asks, whatever the agent makes of it.
@@ -1584,6 +1531,7 @@ impl Inner {
             Some("agent_thought_chunk") => {
                 let piece = clean_text(text.unwrap_or_default(), MAX_THOUGHT_CHARS);
                 if !piece.is_empty() {
+                    (self.sink)(HostEvent::Trace(Traced::thought(turn.n, piece.clone())));
                     (self.sink)(HostEvent::Reply(Reply {
                         turn: turn.n,
                         text: piece,
@@ -1594,6 +1542,9 @@ impl Inner {
                 }
             }
             Some("tool_call" | "tool_call_update") => {
+                if !turn.tool_since {
+                    (self.sink)(HostEvent::Paused);
+                }
                 turn.tool_since = true;
                 let id = update["toolCallId"].as_str().unwrap_or_default();
                 let title = clean_line(
@@ -1601,6 +1552,7 @@ impl Inner {
                     MAX_ACTIVITY_CHARS,
                 );
                 let over = matches!(update["status"].as_str(), Some("completed" | "failed"));
+                (self.sink)(HostEvent::Trace(Traced::tool(turn.n, id, &title, update)));
                 if !title.is_empty() && !over {
                     state.activity = Some(title);
                     state.activity_tool = id.to_owned();
@@ -1878,6 +1830,7 @@ impl Inner {
         {
             let mut state = self.lock();
             state.can_load = can_load;
+            state.takes_images = capabilities["promptCapabilities"]["image"] == true;
             state.can_list = can_load && session_capabilities["list"].is_object();
         }
         // Only an agent that says it takes them is given the player's folders; another one asks

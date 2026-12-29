@@ -1,30 +1,147 @@
-import { describe, expect, it } from 'vitest';
-import type * as THREE from 'three';
+import { beforeAll, describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import { PanelStack } from '../scene/panelStack.ts';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
-import { scrolledUp, windowPart } from './chatWindow.ts';
+import { CHIPS_PX, HEADER_PX } from '../ui/window.ts';
+import { ChatWindows, FriendChatWindows, loadChatWindows, type ChatWindowView } from './chatWindow.ts';
+import { ChatWindow, windowLines, windowSize, type ChatWindowHost } from './chatWindowImpl.ts';
+
+const chat = [
+  { id: 1, at_ms: 10, from: 'player' as const, text: 'go' },
+  { id: 2, at_ms: 30, from: 'agent' as const, text: 'done' },
+];
+const view = (more: Partial<ChatWindowView> = {}): ChatWindowView => ({ key: 'c1', title: 'Lamp', mark: '', selected: false, chat, ...more });
+const long = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, at_ms: i, from: 'agent' as const, text: `line ${i + 1}` }));
+
+/** A window and what was asked of who holds it. */
+function held(of: ChatWindowView) {
+  const asked: string[] = [];
+  const note = (what: string) => (key: string) => void asked.push(`${what} ${key}`);
+  const host: ChatWindowHost = {
+    shared: () => false,
+    onSelect: note('select'),
+    onClose: note('close'),
+    onDesktop: note('desktop'),
+    onCome: note('come'),
+    onPanel: note('panel'),
+    onScroll: note('scroll'),
+  };
+  const made = new ChatWindow(of, host);
+  const press = (x: number, y: number): void => {
+    made.window.pointAt({ x, y });
+    made.window.press();
+    made.window.release();
+  };
+  /** Every button of the row under the bar once, from the left. */
+  const pressRow = (): void => {
+    let last = '';
+    for (let x = 0; x < 1100; x += 4) {
+      made.window.pointAt({ x, y: HEADER_PX + CHIPS_PX / 2 });
+      const over = String((made.window as unknown as { over: unknown }).over);
+      if (over.startsWith('chip:') && over !== last) press(x, HEADER_PX + CHIPS_PX / 2);
+      last = over;
+    }
+  };
+  return { made, asked, press, pressRow };
+}
 
 describe('chat windows', () => {
-  it('tells the bar, its close button and the body apart', () => {
-    expect(windowPart(0.5, 0.05, 0.1, 0.1)).toBe('bar');
-    expect(windowPart(0.95, 0.05, 0.1, 0.1)).toBe('close');
-    expect(windowPart(0.95, 0.5, 0.1, 0.1)).toBe('body');
-    // The buttons of the bar, from the right: close, share, and the one that hands it to the desktop app where there is one.
-    expect(windowPart(0.85, 0.05, 0.1, 0.1, 0.1)).toBe('share');
-    expect(windowPart(0.75, 0.05, 0.1, 0.1, 0.1)).toBe('bar');
-    expect(windowPart(0.75, 0.05, 0.1, 0.1, 0.1, 0.1)).toBe('desktop');
-    expect(windowPart(0.65, 0.05, 0.1, 0.1, 0.1, 0.1)).toBe('bar');
-    // Left of those, the one that gives the agent a body.
-    expect(windowPart(0.65, 0.05, 0.1, 0.1, 0.1, 0.1, 0.1)).toBe('embody');
-    expect(windowPart(0.75, 0.05, 0.1, 0.1, 0.1, 0, 0.1)).toBe('embody');
-    expect(windowPart(0.55, 0.05, 0.1, 0.1, 0.1, 0.1, 0.1)).toBe('bar');
+  beforeAll(() => loadChatWindows());
+
+  it('puts thoughts and the log between the lines, by their time, only when asked for', () => {
+    const trace = [
+      { seq: 1, at_ms: 20, kind: 'thought' as const, text: 'hm\n\nso' },
+      { seq: 2, at_ms: 25, kind: 'error' as const, text: 'Read' },
+    ];
+    const said = (thoughts: boolean, log: boolean, of = trace) => windowLines(chat, of, { thoughts, log }).filter((l) => l.kind !== 'who').map((l) => l.text);
+    expect(said(false, false)).toEqual(['go', 'done']);
+    expect(said(true, false)).toEqual(['go', 'hm\nso', 'done']);
+    expect(said(true, true)).toEqual(['go', 'hm\nso', 'Read', 'done']);
+    expect(said(false, true, [])).toEqual(['go', 'done', 'Nothing in the log yet.']);
+    expect(windowLines(chat, trace, { thoughts: false, log: true }).find((l) => l.kind === 'log')?.tone).toBe('warn');
   });
 
-  it('scrolls up from the end, and no further than there is to read', () => {
-    expect(scrolledUp(0, -3, 40, 14)).toBe(3);
-    expect(scrolledUp(3, 5, 40, 14)).toBe(0);
-    expect(scrolledUp(0, -100, 40, 14)).toBe(26);
-    expect(scrolledUp(0, -5, 10, 14)).toBe(0);
+  it('asks for what its buttons stand for', () => {
+    const { asked, pressRow, made } = held(view({ panel: 'closed', canDesktop: true }));
+    pressRow();
+    expect(asked).toEqual(['come c1', 'panel c1', 'desktop c1']);
+    expect(made.show).toEqual({ thoughts: true, log: true });
+  });
+
+  it('keeps a size within what can be told to the other player', () => {
+    expect(windowSize(1, 99)).toEqual([16, 30]);
+    expect(held(view()).made.size).toEqual([26, 12]);
+    expect(held(view({ size: [30, 8] })).made.size).toEqual([30, 8]);
+  });
+
+  it('is scrolled in rows from the newest line, and says which message is at the top', () => {
+    const { made } = held(view({ chat: long }));
+    expect([made.scrollUp, made.topId]).toEqual([0, 35]);
+    made.setScroll(4);
+    expect([made.scrollUp, made.topId]).toEqual([4, 33]);
+    // A reader who scrolled up stays at what they read; one at the end goes with what is added.
+    made.set(view({ chat: [...long, { id: 41, at_ms: 41, from: 'agent', text: 'more' }] }));
+    expect(made.topId).toBe(33);
+    made.setScroll(1000);
+    expect(made.topId).toBe(1);
+  });
+
+  it('paints again only when something of it changed', () => {
+    const { made } = held(view());
+    const setContent = made.window.setContent.bind(made.window);
+    let laid = 0;
+    made.window.setContent = (content) => {
+      laid++;
+      setContent(content);
+    };
+    made.set(view({ chat: [...chat] }));
+    expect(laid).toBe(0);
+    made.set(view({ mark: 'working' }));
+    made.set(view({ mark: 'working', chat: [chat[0]!] }));
+    expect(laid).toBe(2);
+  });
+
+  it('tells the other player what the agent of the one talked to is doing', () => {
+    expect(held(view({ mark: 'working', selected: true })).made.title).toBe('Lamp · working');
+    expect(held(view({ mark: 'working' })).made.title).toBe('Lamp');
+  });
+
+  const place = () => ({ head: new THREE.Vector3(0, 1.6, 0), forward: new THREE.Vector3(0, 0, -1) });
+
+  it('opens, shares and closes one for each conversation', () => {
+    const windows = new ChatWindows({ onSelect: () => undefined });
+    expect(windows.open('c1', place())).toBe(false);
+    windows.set([view()]);
+    expect(windows.open('c1', place())).toBe(true);
+    expect([windows.isOpen('c1'), windows.visible, windows.sharedNow()]).toEqual([true, true, []]);
+    const [x, y, z] = windows.poseOf('c1')!.pos;
+    expect([x, y, z].map((n) => Math.round(n * 100) / 100)).toEqual([0, 1.48, -1.3]);
+    expect(windows.looksAt('c1', place().head, place().forward)).toBe(true);
+    const [moving] = windows.movables();
+    expect([moving!.key, moving!.faces]).toEqual(['chat:c1', true]);
+    const sharing = moving!.sharing;
+    if (typeof sharing === 'string') throw new Error('a conversation is its player’s own');
+    sharing.set(true);
+    sharing.set(true);
+    expect([sharing.shared(), windows.sharedNow().map((w) => w.key)]).toEqual([true, ['c1']]);
+    sharing.set(false);
+    expect(windows.sharedNow()).toEqual([]);
+    windows.close('c1');
+    expect([windows.isOpen('c1'), windows.visible, windows.group.visible, windows.movables()]).toEqual([false, false, false, []]);
+  });
+
+  it('shows what the other player shares, and tells them how far it was scrolled here', () => {
+    const friend = new FriendChatWindows();
+    const lines = long.map((m) => ({ agent: true, who: 'Claude', text: m.text, id: m.id }));
+    friend.apply({ type: 'chat_window', peer_id: 1, key: 'c1', open: true, title: 'Lamp', pos: [0, 1.5, -1], yaw: 0, lines, size: [20, 8], up: 2 }, 'Abe');
+    expect([friend.count, friend.group.children.length]).toEqual([1, 1]);
+    const at = new THREE.Vector3(0, 1.5, 0);
+    const ahead = new THREE.Vector3(0, 0, -1);
+    expect(friend.aim(at, ahead)).toBeCloseTo(1, 5);
+    friend.scroll(-100);
+    expect(friend.takeScrolls(1000)).toEqual([{ key: 'c1', up: 4 }]);
+    friend.apply({ type: 'chat_window', peer_id: 1, key: 'c1', open: false }, 'Abe');
+    expect([friend.count, friend.group.children.length]).toEqual([0, 0]);
   });
 });
 

@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
 import {
   captureThreeXRSessionEnd,
   createXRCompatibleWebGL2Context,
   hasXRLayerFeature,
   withThreeXRLayersFallback,
+  wristQuatFromJointMatrices,
 } from './lobbyScene.ts';
+import type { QuatTuple } from '../protocol/packets.ts';
 import { quadLayerHalfExtents } from '../screen/virtualScreen.ts';
 
 describe('WebXR layer helpers', () => {
@@ -108,5 +111,26 @@ describe('WebXR layer helpers', () => {
     detach(); // idempotent
     expect(internalOnEnd).toHaveBeenCalledTimes(1);
     expect(end).not.toHaveBeenCalled();
+  });
+
+  it('extracts the wrist quaternion from the first matrix in fillPoses output', () => {
+    const out: QuatTuple = [0, 0, 0, 1];
+    const buf = new Float32Array(32);
+    const cases = [
+      new THREE.Quaternion(),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, -1.1, 0.42, 'YXZ')),
+    ];
+    for (const expected of cases) {
+      const mat = new THREE.Matrix4().compose(
+        new THREE.Vector3(1.2, 0.8, -0.4),
+        expected,
+        new THREE.Vector3(1, 1, 1),
+      );
+      buf.set(mat.elements, 0);
+      wristQuatFromJointMatrices(buf, out);
+      const dot = Math.abs(out[0] * expected.x + out[1] * expected.y + out[2] * expected.z + out[3] * expected.w);
+      expect(dot).toBeCloseTo(1, 6);
+    }
   });
 });

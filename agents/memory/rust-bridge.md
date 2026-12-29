@@ -25,7 +25,31 @@
   Chromium (`channel: 'chromium'`; H.264 works there, on macOS in hardware). str0m is ICE-lite and offers one
   `127.0.0.1` candidate; that connects also with the microphone granted, on macOS.
 - The lobby page (`web/`) and `frame/` speak only this bridge's protocol (`protocol/bridge-v2.md`) as of 2026-12-28.
-  `tools/lobby-bridge/` is kept for the way back until this one has run on Windows, a Mac–Windows pair and a headset.
+  The old JavaScript/Node bridge (`tools/lobby-bridge/`) is deprecated and removed (2026-12-29); do not rely on it or recreate it — all bridge work lives in `bridge/`.
 - `frame/`'s daemon and XR app build on Linux only: an image of `frame/Dockerfile.dev`, with the repository mounted whole
   (`frame/crates/rules` depends on `bridge/crates/bridge-proto` by path). `vr-lobby-rules` also tests on macOS.
+- No macOS job in CI or releases since 2026-12-28: GitHub's macOS runners never picked up a job for this repository, so
+  the runs hung. Code under `cfg(target_os = "macos")` is compiled only by hand; after changing it, build and test on a Mac.
 - `frame/` was not `rustfmt`-clean before the bridge work; `cargo fmt` there rewrites much unrelated code.
+- Silence from a speech server after `Finalize` does not mean it has nothing to say: another bridge is quiet while its
+  own program runs, and FluidAudio's CLI takes about 12 s to start after an idle spell (measured on a Mac, 2026-12-28).
+  `stt/deepgram.rs` asks such a server to close and waits for that as long as for any backend.
+- Do not share one target or build folder between worktrees (`CARGO_TARGET_DIR`, `build.build-dir`) to save disk:
+  Cargo 1.98 can judge another checkout's build fresh and run its code (tested 2026-12-29 on a toy workspace with a
+  path dependency, the second checkout's files older than the first build). `bridge/Cargo.toml` keeps builds small instead.
+- CI (2026-12-29, measured on GitHub's runners): a warm Windows test job spent 21 s in "Updating crates.io index"
+  though every crate was in the cache (1 s on Linux). `CARGO_NET_OFFLINE` on a cache hit does not avoid it: the index that
+  `Swatinem/rust-cache` restores lacks entries, and cargo then fails with "no matching package named `indexmap`".
+  Only our own five crates compile on a warm run; dependencies do not. `Swatinem/rust-cache` keys on the lock file and
+  each manifest's dependencies but not on profiles, hence the extra key made of the `[profile.*]` tables only.
+- CI keeps the compiled tests as a `cargo nextest archive` keyed by git's tree hashes of `bridge/`,
+  `frame/crates/proto/` and `protocol/`. It is unpacked into `bridge/` because `env!("CARGO_BIN_EXE_*")` is a path
+  from compile time. A test that `include_str!`s from another folder would run stale: add the folder to the key.
+- Tests run under cargo-nextest in CI and must pass under `cargo test` too. One test binds the default port 47810 if it
+  is free (`tray.rs`, `a_first_run_writes_a_configuration_and_serves_it`); skip it on a computer where a bridge runs.
+- Releases: the version is `0.2.<run number>` and the updater (`self_update` 1.4) picks the highest semver among newer
+  releases, not the latest published. Publishing is serialized by a concurrency group with `queue: max` on the publish
+  job alone; its first step skips a run when a higher `bridge-v0.2.N` tag exists or that tag's commit is not an
+  ancestor of the run's commit. GitHub's default queue keeps one pending run per group and cancels the rest.
+- Building on Windows with 16 jobs ran out of page file ("paging file is too small", os error 1455) on a PC with 32 GB
+  and a nearly full disk (2026-12-29); `cargo test -j 4` got through. A test build is 3.6 GB.

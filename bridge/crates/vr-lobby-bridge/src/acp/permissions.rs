@@ -11,6 +11,7 @@
 //! without asking.
 
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::Value;
 use vr_lobby_agent_ui::{utf16_len, utf16_prefix};
@@ -144,10 +145,10 @@ const RECOGNIZERS: [&dyn McpToolRecognizer; 1] = [&ClaudeToolMeta];
 
 /// The bridge's own MCP server, as the agent was given it, and those of its tools that need no
 /// question. The bridge checks their arguments itself.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct OwnTools {
     pub server: &'static str,
-    pub allow: &'static [&'static str],
+    pub allow: Arc<[String]>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -156,7 +157,7 @@ pub struct Policy<'a> {
     pub cwd: &'a Path,
     /// Folders of the player's, absolute: reads and searches inside them need no question either.
     pub read_dirs: &'a [PathBuf],
-    pub own_tools: Option<OwnTools>,
+    pub own_tools: Option<&'a OwnTools>,
     /// The paths are of another computer: what they lead to cannot be checked here, so none is
     /// taken to be inside the workspace.
     pub remote_disk: bool,
@@ -699,7 +700,7 @@ pub fn decide(params: &Value, policy: &Policy<'_>) -> Decision {
         RECOGNIZERS
             .iter()
             .find_map(|r| r.recognize(tool_call, own.server))
-            .filter(|tool| own.allow.contains(&tool.as_str()))
+            .filter(|tool| own.allow.contains(tool))
     });
 
     let mut paths: Vec<String> = Vec::new();
@@ -824,11 +825,12 @@ pub fn decide(params: &Value, policy: &Policy<'_>) -> Decision {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::sync::LazyLock;
 
-    const OWN: OwnTools = OwnTools {
+    static OWN: LazyLock<OwnTools> = LazyLock::new(|| OwnTools {
         server: "vr-lobby",
-        allow: &["world_spawn"],
-    };
+        allow: ["world_spawn".to_owned()].into(),
+    });
 
     struct Rig {
         _dir: tempfile::TempDir,
@@ -873,7 +875,7 @@ mod tests {
             cwd: &rig.cwd,
             read_dirs: &rig.project,
             remote_disk: false,
-            own_tools: Some(OWN),
+            own_tools: Some(&OWN),
         };
         decide(&request(tool_call), &policy)
     }

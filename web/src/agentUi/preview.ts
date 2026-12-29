@@ -52,10 +52,10 @@ const SAMPLES: Sample[] = [
   },
   {
     name: 'long-scrolled',
-    setup: ({ model }) => {
-      model.applyUi({ revision: 21, panel: LONG_PANEL, state: LONG_STATE, errors: [] });
-      model.setAgent(readAgent({ name: 'Gemini', status: 'idle' }));
-      model.scroll(100000);
+    setup: (panel) => {
+      panel.model.applyUi({ revision: 21, panel: LONG_PANEL, state: LONG_STATE, errors: [] });
+      panel.model.setAgent(readAgent({ name: 'Gemini', status: 'idle' }));
+      void panel.load().then(() => panel.scroll(100000));
     },
   },
   {
