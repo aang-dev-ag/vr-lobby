@@ -9,12 +9,16 @@ The `steam-frame` profile is chosen by GPU name (Linux, not Android, "Adreno" or
 `?gfx=frame` and `?gfx=full` force it; `__vrLobbyDiag().graphics` in the console says which is active.
 A Frame streaming from a PC runs the page on the PC and correctly gets `full`.
 
-- **Eye resolution:** its browser was measured defaulting to 1440 per eye (Chromium 156, 2026-09), the
-  bare minimum. WebXR takes only a factor of that default, so a throwaway `XRWebGLLayer` reveals the
-  default and the factor is computed to reach 1728.
-- **Skies are baked** (`skyBaker.ts`): the noise-heavy skies are drawn once into a 1536 px cube map, one
-  face per frame, then cost one texture read per pixel. They stand still as a result. Night Void is
-  cheap and stays live (`cheapSky`). Mark a new sky `cheapSky` only if it uses no noise or loops.
+- **Eye resolution:** the Frame's browser was measured defaulting to 1440 per eye (Chromium 156,
+  2026-09), the bare minimum, so `steam-frame` targets 1728 px. On 2026-12-29 a Windows RTX 3060
+  Laptop running SteamVR at 150% supersampling gave Chrome a `6072×3036` WebGL buffer (1.44 GB Chrome
+  GPU VRAM and 100% GDDR6 bus load), so `full` now caps per-eye width at 2160 px (`maxEyeWidthPx`)
+  without shrinking smaller buffers. WebXR takes only a factor of the browser's default, so a
+  throwaway `XRWebGLLayer` (without antialias/depth/stencil) reveals it and computes the factor.
+- **Skies are baked** (`skyBaker.ts`): on both `steam-frame` (1536 px) and `full` (2048 px), the
+  noise-heavy skies are drawn once into a cube map, one face per frame, then cost one texture read
+  per pixel. They stand still as a result. Night Void is cheap and stays live (`cheapSky`). Mark a
+  new sky `cheapSky` only if it uses no noise or loops.
 - **Cartridges** are 3 draw calls each, not 6 (all platforms). Two full racks in VR: 480 calls a frame,
   still the biggest draw-call cost. Next step if needed: a label atlas plus instancing.
 

@@ -338,7 +338,7 @@ export class Backdrop {
   private grid: THREE.GridHelper | null = null;
   private current: BackdropDef;
 
-  constructor(profile: Pick<GraphicsProfile, 'bakeSkies'>) {
+  constructor(profile: Pick<GraphicsProfile, 'bakeSkies'> & { readonly skyFacePx?: number }) {
     this.current = findBackdrop(DEFAULT_BACKDROP_ID)!;
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(38, 48, 32), this.materialFor(this.current));
     // Drawn after the other solid objects, so its shader only runs where the sky really shows.
@@ -347,7 +347,7 @@ export class Backdrop {
       new THREE.CircleGeometry(14, 64),
       new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0.08 }),
     );
-    this.baker = profile.bakeSkies ? new SkyBaker(this.dome.geometry) : null;
+    this.baker = profile.bakeSkies ? new SkyBaker(this.dome.geometry, profile.skyFacePx) : null;
     this.floor.rotation.x = -Math.PI / 2;
     this.group.add(this.dome, this.floor);
     this.applyGround();

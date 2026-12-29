@@ -29,7 +29,7 @@ import { WristMenu, type MenuState, type MenuTarget } from '../xr/wristMenu.ts';
 import { Backdrop } from './backdrops.ts';
 import {
   chooseGraphicsProfile,
-  framebufferScaleFor,
+  profileFramebufferScale,
   readGpuName,
   type GraphicsProfile,
 } from './graphicsProfile.ts';
@@ -912,19 +912,20 @@ export class LobbyScene {
    * which a throwaway layer reveals. Must run before three.js creates the session's real layer.
    */
   private applyEyeResolution(session: XRSession): void {
-    const target = this.graphics.eyeWidthPx;
-    if (target === null) return;
+    if (this.graphics.eyeWidthPx === null && this.graphics.maxEyeWidthPx === null) return;
+    let defaultEyePx = 0;
     let scale = 1;
     try {
       const gl = this.renderer.getContext() as WebGL2RenderingContext;
-      const probe = new XRWebGLLayer(session, gl);
+      const probe = new XRWebGLLayer(session, gl, { antialias: false, depth: false, stencil: false });
       // Both eyes share the framebuffer side by side.
-      scale = framebufferScaleFor(target, probe.framebufferWidth / 2);
+      defaultEyePx = probe.framebufferWidth / 2;
+      scale = profileFramebufferScale(this.graphics, defaultEyePx);
     } catch (err) {
       console.warn('[vr-lobby][xr] Could not read the default eye resolution; keeping it:', err);
     }
     this.renderer.xr.setFramebufferScaleFactor(scale);
-    console.info(`[vr-lobby][xr] ${this.graphics.id} graphics; framebuffer scale ${scale.toFixed(3)}`);
+    console.info(`[vr-lobby][xr] ${this.graphics.id} graphics; eye ${Math.round(defaultEyePx)}px -> scale ${scale.toFixed(3)}`);
   }
 
   private onSessionEnded(): void {

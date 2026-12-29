@@ -6,18 +6,22 @@ export type GraphicsProfileId = 'full' | 'steam-frame';
 
 export interface GraphicsProfile {
   readonly id: GraphicsProfileId;
-  /** Per-eye width (px) to ask WebXR for, or null to take the browser's default. */
+  /** Per-eye width (px) to ask WebXR for (up or down), or null to leave smaller buffers alone. */
   readonly eyeWidthPx: number | null;
+  /** Upper cap on per-eye width (px) when WebXR/SteamVR supersampling asks for more, or null for no cap. */
+  readonly maxEyeWidthPx: number | null;
   /** Draw costly skies once into a cube map (still picture) instead of per pixel every frame. */
   readonly bakeSkies: boolean;
+  /** Cube face width (px) when baking skies. */
+  readonly skyFacePx: number;
   /** Where the friend's shared screen starts in SHARE_TIERS; it steps down by itself if needed. */
   readonly shareTier: number;
 }
 
 export const GRAPHICS_PROFILES: Record<GraphicsProfileId, GraphicsProfile> = {
-  full: { id: 'full', eyeWidthPx: null, bakeSkies: false, shareTier: 0 },
+  full: { id: 'full', eyeWidthPx: null, maxEyeWidthPx: 2160, bakeSkies: true, skyFacePx: 2048, shareTier: 0 },
   // 1728 is Valve's per-eye baseline for the Frame; its browser was measured defaulting to 1440.
-  'steam-frame': { id: 'steam-frame', eyeWidthPx: 1728, bakeSkies: true, shareTier: 1 },
+  'steam-frame': { id: 'steam-frame', eyeWidthPx: 1728, maxEyeWidthPx: null, bakeSkies: true, skyFacePx: 1536, shareTier: 1 },
 };
 
 /**
@@ -46,4 +50,17 @@ export function readGpuName(gl: Pick<WebGL2RenderingContext, 'getExtension' | 'g
 export function framebufferScaleFor(targetPx: number, defaultEyePx: number): number {
   if (!(defaultEyePx > 0)) return 1;
   return Math.min(1.5, Math.max(0.5, targetPx / defaultEyePx));
+}
+
+/** WebXR framebuffer scale for a profile given the browser's default per-eye width. */
+export function profileFramebufferScale(
+  profile: Pick<GraphicsProfile, 'eyeWidthPx' | 'maxEyeWidthPx'>,
+  defaultEyePx: number,
+): number {
+  if (!(defaultEyePx > 0)) return 1;
+  if (profile.eyeWidthPx !== null) return framebufferScaleFor(profile.eyeWidthPx, defaultEyePx);
+  if (profile.maxEyeWidthPx !== null && defaultEyePx > profile.maxEyeWidthPx) {
+    return framebufferScaleFor(profile.maxEyeWidthPx, defaultEyePx);
+  }
+  return 1;
 }

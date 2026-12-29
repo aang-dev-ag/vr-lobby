@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { chooseGraphicsProfile, framebufferScaleFor, readGpuName } from './graphicsProfile.ts';
+import {
+  GRAPHICS_PROFILES,
+  chooseGraphicsProfile,
+  framebufferScaleFor,
+  profileFramebufferScale,
+  readGpuName,
+} from './graphicsProfile.ts';
 
 const LINUX = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/157.0.0.0 Safari/537.36';
 const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/159.0.0.0 Safari/537.36';
@@ -33,5 +39,15 @@ describe('graphics profile', () => {
     expect(framebufferScaleFor(1728, 1728)).toBe(1);
     expect(framebufferScaleFor(1728, 100)).toBe(1.5);
     expect(framebufferScaleFor(1728, 0)).toBe(1);
+  });
+
+  it('caps excessive PC supersampling without lowering smaller eye buffers', () => {
+    expect(profileFramebufferScale(GRAPHICS_PROFILES.full, 3036)).toBeCloseTo(2160 / 3036);
+    expect(profileFramebufferScale(GRAPHICS_PROFILES.full, 1800)).toBe(1);
+    expect(profileFramebufferScale(GRAPHICS_PROFILES.full, 2160)).toBe(1);
+    expect(profileFramebufferScale(GRAPHICS_PROFILES.full, 6000)).toBe(0.5);
+    expect(profileFramebufferScale(GRAPHICS_PROFILES.full, 0)).toBe(1);
+    expect(profileFramebufferScale(GRAPHICS_PROFILES['steam-frame'], 1440)).toBeCloseTo(1.2);
+    expect(profileFramebufferScale(GRAPHICS_PROFILES['steam-frame'], 1728)).toBe(1);
   });
 });

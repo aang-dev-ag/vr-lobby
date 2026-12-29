@@ -99,7 +99,7 @@ function blankTexture(): THREE.CanvasTexture {
  * Virtual floating Steam screen supporting:
  * 1. Chrome 147+ WebXR XRQuadLayer underlay + alpha punch-through (single-resample crisp text),
  *    uploading video frames strictly on requestVideoFrameCallback().
- * 2. Three.js VideoTexture eye-buffer fallback (sRGB, mipmaps regenerated on rvfc, 16x anisotropy).
+ * 2. Three.js VideoTexture eye-buffer fallback (sRGB, mipmaps regenerated on rvfc, 4x anisotropy).
  */
 export class VirtualScreen {
   readonly group = new THREE.Group();
@@ -146,7 +146,7 @@ export class VirtualScreen {
     this.label = options.label;
     this.widthM = options.widthM;
     this.heightM = options.heightM;
-    this.maxAnisotropy = Math.min(16, Math.max(1, options.maxAnisotropy));
+    this.maxAnisotropy = Math.min(4, Math.max(1, options.maxAnisotropy));
 
     this.video = document.createElement('video');
     this.video.muted = true;
