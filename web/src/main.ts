@@ -207,6 +207,8 @@ export interface AppHandoff {
       theirs?: WorldActor[];
       /** The hosted agent's panel was open in the room. */
       panel?: PanelPlace | null;
+      /** Video id of the forwarded screen that was showing, to be asked for again. Same absence. */
+      video?: string | null;
     };
     /** Assets of the agent world; the bytes themselves are in IndexedDB. Same absence. */
     worldAssets?: {
@@ -3853,8 +3855,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const worldHandoff = { store: snapshotWorld(world.store), runtime: world.runtime.snapshot(), friendAdded };
     const rules = rulesHost.snapshot();
     rulesHost.dispose();
-    // Closing the link closes it.
-    const aiPanelPlace = aiPanel.place;
+    // Closing the link closes the panel and ends the forwarded screen, so both are noted first.
+    const aiShown = { panel: aiPanel.place, video: aiLink.video.wanted ?? aiVideoResume };
     // The bridge has room for one page, so this one leaves before the next build connects.
     closeAiLink();
     const worldAssets = {
@@ -3910,7 +3912,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         },
         autoJoinPending,
         world: worldHandoff,
-        aiAgent: { on: aiOn, pairing: aiPairing, target: aiTarget, panel: aiPanelPlace, ...puppetsHanded },
+        aiAgent: { on: aiOn, pairing: aiPairing, target: aiTarget, ...aiShown, ...puppetsHanded },
         worldAssets,
         rules,
       },
@@ -3929,8 +3931,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function busyForUpdate(): boolean {
     return (
       lobbyScene.isInteracting ||
-      // Its connection to the bridge is this build's own.
-      screenHandle?.forwarded === true ||
       gameDesk.focus?.held === true ||
       isHoldingWorldObject() ||
       agentTalk.state !== 'idle' ||
@@ -3978,8 +3978,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       }
       const quiet = await waitForQuiet({
         busy: busyForUpdate,
-        quietMs: () =>
-          !lobbyScene.inVR && document.activeElement instanceof HTMLInputElement ? QUIET_TYPING_MS : QUIET_MS,
+        quietMs: () => !lobbyScene.inVR && document.activeElement instanceof HTMLInputElement ? QUIET_TYPING_MS : QUIET_MS,
         cancelled: () => handedOver,
         lastInputMs: () => lastInputMs,
       });
@@ -4009,7 +4008,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
   }
 
-  if (shouldAutoUpdate(window.location.search)) cleanups.push(watchForUpdates(applyUpdate));
+  if (shouldAutoUpdate(window.location.search)) cleanups.push(watchForUpdates(applyUpdate, showCaption));
 
   /**
    * Opened from the bookmarked lobby link: wait for a click on the scene (never HUD controls)
@@ -4078,6 +4077,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (h.state.worldAssets) world.media.sounds.restore(h.state.worldAssets.sounds);
 
     takeAiPairingFromAddress();
+    aiVideoResume = h.state.aiAgent?.video ?? null;
     syncAiLink();
 
     if (h.scene?.xrSession) {

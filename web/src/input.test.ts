@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PoseJitterBuffer } from './avatar/jitterBuffer.ts';
-import { shouldAutoUpdate, shouldTriggerAutoJoin, waitForQuiet } from './live/hotUpdate.ts';
+import { UPDATE_NOTICE_MS, UPDATE_WAITING_NOTICE, shouldAutoUpdate, shouldTriggerAutoJoin, waitForQuiet, watchForUpdates } from './live/hotUpdate.ts';
 import { AVATAR_FLAG_HAS_HANDS, HAND_JOINTS_BYTES, HAND_JOINT_COUNT, decodeAvatarPacket, encodeAvatarPacket } from './protocol/packets.ts';
 import {
   CLICK_HOLD_RAD,
@@ -216,6 +216,44 @@ describe('live update and autoJoin guards', () => {
     expect(shouldTriggerAutoJoin(inputTarget)).toBe(false);
     expect(shouldTriggerAutoJoin(canvasTarget)).toBe(true);
     expect(shouldTriggerAutoJoin(null)).toBe(true);
+  });
+});
+
+describe('an update that has to wait', () => {
+  it('is mentioned to the player once, and only while it waits', async () => {
+    vi.useFakeTimers();
+    let visible = (): void => {};
+    vi.stubGlobal('window', globalThis);
+    vi.stubGlobal('document', { addEventListener: (...args: [string, () => void]) => (visible = args[1]), removeEventListener: () => {} });
+    vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({ buildId: 'next' }) }));
+    const told: string[] = [];
+    let finish: (done: boolean) => void = () => {};
+    const stop = watchForUpdates(
+      () => new Promise<boolean>((resolve) => (finish = resolve)),
+      (notice) => told.push(notice),
+      // Only the looks this test asks for.
+      UPDATE_NOTICE_MS * 1000,
+    );
+    try {
+      visible();
+      await vi.advanceTimersByTimeAsync(UPDATE_NOTICE_MS - 1);
+      expect(told).toEqual([]);
+      await vi.advanceTimersByTimeAsync(UPDATE_NOTICE_MS * 3);
+      expect(told).toEqual([UPDATE_WAITING_NOTICE]);
+      finish(true);
+      // One that goes in at once is not mentioned.
+      await vi.advanceTimersByTimeAsync(0);
+      const first = finish;
+      visible();
+      await vi.waitFor(() => expect(finish).not.toBe(first));
+      finish(true);
+      await vi.advanceTimersByTimeAsync(UPDATE_NOTICE_MS * 2);
+      expect(told).toHaveLength(1);
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });
 

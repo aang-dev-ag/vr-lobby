@@ -45,6 +45,9 @@ export function shouldAutoUpdate(search: string): boolean {
 
 /** How long the player must have been idle before a swap. */
 export const QUIET_MS = 1500;
+/** How long an update waits for a quiet moment before the player is told that it is waiting. */
+export const UPDATE_NOTICE_MS = 60_000;
+export const UPDATE_WAITING_NOTICE = 'A new version is ready. It loads when you finish what you are doing.';
 /** Longer while a text field has the focus, so a pause between words does not count as idle. */
 export const QUIET_TYPING_MS = 10_000;
 
@@ -202,7 +205,12 @@ export async function swapStylesheets(urls: string[]): Promise<void> {
  * An update that did not go in (it resolved false) is tried again at the next poll. Returns a
  * stop function. Does nothing in dev (no version.json).
  */
-export function watchForUpdates(applyUpdate: () => Promise<boolean>, intervalMs = 30_000): () => void {
+export function watchForUpdates(
+  applyUpdate: () => Promise<boolean>,
+  /** Told once if the update is found and then has to wait long for the player to finish something. */
+  tell: (notice: string) => void = () => {},
+  intervalMs = 30_000,
+): () => void {
   let checking = false;
   let stopped = false;
   const check = async () => {
@@ -210,7 +218,10 @@ export function watchForUpdates(applyUpdate: () => Promise<boolean>, intervalMs 
     checking = true;
     try {
       const published = await fetchPublishedBuild();
-      if (!stopped && published && published.buildId !== BUILD_ID) await applyUpdate();
+      if (!stopped && published && published.buildId !== BUILD_ID) {
+        const notice = window.setTimeout(() => tell(UPDATE_WAITING_NOTICE), UPDATE_NOTICE_MS);
+        await applyUpdate().finally(() => window.clearTimeout(notice));
+      }
     } finally {
       checking = false;
     }

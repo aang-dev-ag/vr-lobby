@@ -227,6 +227,22 @@ try {
   await page.click('#btn-ai-undo');
   check(await sidecarLog(`keyboard Erase { count: ${SPOKEN.length} }`), 'Undo takes them back');
 
+  // A published build is made out of this one: the same code under another module address.
+  await page.route('**/version.json*', (route) => route.fulfill({ json: { buildId: 'next' } }));
+  await page.route(/\/index\.html\?t=/, async (route) => {
+    const html = await (await route.fetch()).text();
+    // The dev server's own script comes first there; a published page has the app's alone.
+    const built = html.replace(/<script[^>]*@vite\/client[^>]*><\/script>/, '').replace('src/main.ts"', 'src/main.ts?next=1"');
+    await route.fulfill({ contentType: 'text/html', body: built });
+  });
+  await page.evaluate(() => {
+    window.__beforeUpdate = window.__vrLobbyDiag;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(() => window.__vrLobbyDiag !== window.__beforeUpdate, null, { timeout: 30_000 });
+  await until('a live update goes through with the screen shown, and shows it again', (w) => w.link.state === 'connected' && w.video.shown, 30_000);
+  await page.unroute('**/version.json*');
+
   await stopBridge(bridge);
   await until('the screen goes with the bridge', (w) => w.link.state !== 'connected' && !w.video.shown);
   bridge = await startBridge();
