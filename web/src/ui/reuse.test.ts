@@ -14,9 +14,7 @@ const TO_BE_MOVED = [
   'changes/board.ts',
   'games/gameDesk.ts',
   'world/actorView.ts',
-  'world/captionPanel.ts',
   'world/chatWindow.ts',
-  'world/talkIndicator.ts',
   'world/worldView.ts',
   'xr/wristMenu.ts',
 ];

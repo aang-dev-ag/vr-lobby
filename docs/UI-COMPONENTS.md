@@ -22,7 +22,9 @@ same ones in OpenUI Lang (`window_show`; [windowLibrary.ts](../web/src/ui/openui
 | `Html` | HTML and CSS as a still picture; no script, nothing loaded ([html.ts](../web/src/ui/html.ts)) |
 | `Video` | A screen by name (`my-screen`, `friend-screen`, `bridge:<id>`), or an `https` video the player presses to load ([video.ts](../web/src/ui/video.ts)) |
 
-A short message in view is [notices.ts](../web/src/ui/notices.ts). A long document that stands on the floor for both
+A short thing in view that follows the head is a `HudPanel` ([hud.ts](../web/src/ui/hud.ts)): it draws the box, follows,
+fades, and keeps clear of the others. Captions, the talk strip and short messages ([notices.ts](../web/src/ui/notices.ts))
+are each one; a new one gets its place in `HUD_SLOTS`, never one of its own. A long document that stands on the floor for both
 players to scroll and move is a `MarkdownBoard` ([markdownBoard.ts](../web/src/ui/markdownBoard.ts)), used by the game's
 own code only.
 
@@ -38,7 +40,7 @@ agents `world_build` ([sceneLibrary.ts](../web/src/world/prototypes/sceneLibrary
 
 ### Not components yet
 
-The conversation windows, the agent panel, the wrist menu, captions, the talk strip, names, the game table and the
+The conversation windows, the agent panel, the wrist menu, names, the game table and the
 What's new board draw themselves. They are not a pattern to copy. When you change one substantially, move it onto
 the library if that is within your task, and otherwise say that it was not moved.
 [reuse.test.ts](../web/src/ui/reuse.test.ts) holds the list, which only gets shorter.

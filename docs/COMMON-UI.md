@@ -14,6 +14,7 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | Windows: move, resize, close, scroll, stand above a thing; at most 8 | [window.ts](../web/src/ui/window.ts), [windows.ts](../web/src/ui/windows.ts) |
 | Showing an element to the friend: a **Private** / **Shared** switch in every window's bar, private at first. What is shared goes as video, one more screen over the channel screens already use, so it works for anything drawn and needs no new protocol. Pulled wrist panels use the same copy | [share.ts](../web/src/ui/share.ts), [mirror.ts](../web/src/ui/mirror.ts) |
 | Notices: status lines of the page are shown in VR | [notices.ts](../web/src/ui/notices.ts) |
+| In view: captions, the talk strip and notices are one component that follows, fades and keeps them apart | [hud.ts](../web/src/ui/hud.ts) |
 | Agents write windows in OpenUI Lang: `window_help`, `window_show`, `window_patch`, `window_close`, `window_list` | [ui/openui/](../web/src/ui/openui/windowLibrary.ts) |
 | `Html` in a window: HTML, CSS and inline SVG drawn as an inert still picture | [html.ts](../web/src/ui/html.ts), [htmlClean.ts](../web/src/ui/htmlClean.ts) |
 | Object prototypes, written the same way: `world_build` with a `Scene` library | [world/prototypes/](../web/src/world/prototypes/builders.ts) |
@@ -22,7 +23,7 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | Things to try with no agent: **Play ▸ Try without an agent** on the wrist menu | [roomUiExamples.ts](../web/src/world/roomUiExamples.ts) |
 
 Not built: bubbles, nameplates, menus and lists as library elements; moving the conversation windows, agent panel,
-wrist menu, talk strip, captions, names and screen texts onto it (§6 step 3); pressing a friend's shared window;
+wrist menu, names and screen texts onto it (§6 step 3); pressing a friend's shared window;
 images in windows (step 6); a preview page; a way to open the examples on the flat
 page.
 

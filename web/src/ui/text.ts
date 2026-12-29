@@ -100,6 +100,29 @@ export function wrapText(text: string, style: TextStyle, maxW: number, maxLines:
 }
 
 /**
+ * The newest end of `text`, on at most `maxLines` lines filled from the end; a leading "…" says that there was
+ * more. For what is being said, read while it grows.
+ */
+export function wrapTail(text: string, style: TextStyle, maxW: number, maxLines: number, measure: Measure): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let at = words.length;
+  while (at > 0 && lines.length < maxLines) {
+    let line = words[--at]!;
+    while (at > 0 && measure(`${ELLIPSIS}${words[at - 1]} ${line}`, style) <= maxW) line = `${words[--at]} ${line}`;
+    // A word, or a run without spaces, that is wider than the line by itself keeps its end.
+    while (line.length > 1 && measure(ELLIPSIS + line, style) > maxW) {
+      const code = line.charCodeAt(1);
+      line = line.slice(code >= 0xdc00 && code <= 0xdfff ? 2 : 1);
+    }
+    lines.unshift(line);
+  }
+  // Words were left out, or the first one shown was cut.
+  if (at > 0 || (lines.length > 0 && lines.join(' ').length < words.join(' ').length)) lines[0] = ELLIPSIS + lines[0];
+  return lines;
+}
+
+/**
  * `text` broken into all its lines, or, where those are more than `maxLines`, its first and its last ones
  * with a line between them that says how much is missing. For what the player decides on: the end of a
  * command matters as much as its start.
