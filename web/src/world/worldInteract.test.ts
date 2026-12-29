@@ -6,7 +6,7 @@ import { createFakeStore, encodeFake } from './fakeStore.testhelper.ts';
 import { distanceToShape, rayToShape } from './shapeMath.ts';
 import { ThrowEstimator, WorldInteract, combineInteractables } from './worldInteract.ts';
 import { createWorldRuntime } from './worldRuntime.ts';
-import { WorldView, wrapLabel } from './worldView.ts';
+import { WorldView } from './worldView.ts';
 
 const DT = 1 / 72;
 const NO_TURN = new THREE.Quaternion();
@@ -218,12 +218,6 @@ describe('WorldView', () => {
     expect(view.pick(v(1, 2, 10), v(0, 0, -1))).toEqual({ id: 'ball', distance: 5.5 });
     view.dispose();
     expect(view.group.children).toHaveLength(0);
-  });
-
-  it('wraps labels', () => {
-    const width = (s: string): number => s.length;
-    expect(wrapLabel('one two three\nfour', width, 7)).toEqual(['one two', 'three', 'four']);
-    expect(wrapLabel('abcdefghij k', width, 4)).toEqual(['abcd', 'efgh', 'ij k']);
   });
 });
 

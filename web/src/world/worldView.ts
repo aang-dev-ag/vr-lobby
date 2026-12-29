@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import type { GraphicsProfile } from '../scene/graphicsProfile.ts';
 import { Tag } from '../ui/tag.ts';
-import { wrapText } from '../ui/text.ts';
 import type { AssetVisuals, ModelInstance } from './assets/assetVisuals.ts';
 import { rayToShape, shapeHalfExtents } from './shapeMath.ts';
 import type { WorldEntity, WorldLabel, WorldShape, WorldStore } from './types.ts';
@@ -399,13 +398,4 @@ export class WorldView {
     tag.show({ text, color });
     return tag;
   }
-}
-
-/**
- * The lines of `text` at most `maxWidth` wide, as `width` measures; blank ones are left out. For captionPanel,
- * chatWindow and the changes board, which have yet to use ui/text.ts themselves.
- */
-export function wrapLabel(text: string, width: (s: string) => number, maxWidth: number): string[] {
-  const lines = wrapText(text.replace(/[^\S\n]+/g, ' '), { size: 0, weight: 0 }, maxWidth, Number.MAX_SAFE_INTEGER, width);
-  return lines.filter((line) => line !== '');
 }
