@@ -30,6 +30,13 @@ export function personaPrompt(name: string, instructions: string): string {
   return `${usual}The players made you a persona of their own, named "${clean(name)}". The other player may talk to you too; what they say says so. Your instructions:\n${clean(instructions)}\n${FIRST_PROMPT_END}`;
 }
 
+/** An introduction with one more thing said before it ends. */
+export function alsoTold(introduction: string, more: string): string {
+  const end = introduction.lastIndexOf(FIRST_PROMPT_END);
+  const said = more.split(FIRST_PROMPT_END).join('');
+  return end < 0 ? `${introduction}\n${said}` : `${introduction.slice(0, end)}${said}\n${introduction.slice(end)}`;
+}
+
 /** What the lobby adds behind a request, or nothing. */
 export function lobbyContext(about: { rules?: string | undefined; resumed?: boolean; notes?: readonly string[] | undefined }): string {
   // One paragraph, which [`ownWords`] takes off again.

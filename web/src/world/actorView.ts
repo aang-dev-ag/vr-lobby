@@ -70,8 +70,14 @@ export class ActorView implements ScenePanel {
   private heard: string | null = null;
   private heardLive = false;
 
-  /** `onPress`: the player pressed one of their own; false when nothing came of it. */
-  constructor(private readonly onPress: (id: string) => boolean) {
+  /**
+   * `onPress`: the player pressed one of their own; false when nothing came of it. `outdated`: whether one of
+   * their own is an instance of an earlier version of its persona, which its name then says.
+   */
+  constructor(
+    private readonly onPress: (id: string) => boolean,
+    private readonly outdated: (id: string) => boolean = () => false,
+  ) {
     this.group.name = 'agent-actors';
   }
 
@@ -92,7 +98,9 @@ export class ActorView implements ScenePanel {
       const pulse = actor.state === 'working' ? 0.6 + 0.4 * Math.sin(nowMs / 160) : 1;
       figure.eyes.color.setHex(EYES[actor.state]).multiplyScalar(pulse);
       figure.shell.emissive.setHex(!own ? 0x000000 : actor.id === this.heard && this.heardLive ? HEARS : actor.id === this.aimed || actor.id === this.heard ? 0x1c3a52 : 0x000000);
-      if (figure.name !== actor.name) this.rename(figure, actor.name);
+      // Only for its owner: the friend is told the plain name.
+      const name = own && this.outdated(actor.id) ? `${actor.name} · outdated` : actor.name;
+      if (figure.name !== name) this.rename(figure, name);
       handsOf(actor).forEach((at, i) => figure.hands[i].position.fromArray(at));
       let y = actor.pos[1] + NAME_GAP_M;
       for (const tag of [figure.namePlate, figure.said?.tag]) {

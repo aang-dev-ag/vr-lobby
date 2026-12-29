@@ -360,3 +360,45 @@ describe('what a running persona borrows', () => {
     expect(t.host.sendPersona({ type: 'persona.stop', persona_id: 'abcd1234' })).toBe(false);
   });
 });
+
+describe('refreshing an instance', () => {
+  const mine = persona({ mcp: [] });
+  const edited = { ...mine, rev: mine.rev + 1, instructions: 'Ask us something else.' };
+  const refresh = (p: Persona, instance: string) => ({ type: 'persona.start', persona: p, fresh: true, refresh: instance, bring: { memory: true, history: false } }) as never;
+  const started = async () => {
+    const stage = {
+      start: vi.fn(async (_r: unknown, _front: boolean, wish: StartWish) => (wish.refresh === undefined ? 'c1' : 'c2')),
+      stop: vi.fn(),
+      say: vi.fn(),
+      nameOf: (convo: string) => (convo === 'c1' ? 'Pirate' : undefined),
+      putAway: () => [],
+    };
+    const t = setup({ over: { stage } });
+    await t.send({ type: 'persona.people', self: ME });
+    await t.send({ type: 'persona.start', persona: mine });
+    await t.allow();
+    return { ...t, stage };
+  };
+
+  it('starts a successor in its place, once the new version is allowed', async () => {
+    const t = await started();
+    await t.send(refresh(edited, 'c1'));
+    expect(t.stage.start).toHaveBeenCalledTimes(1);
+    await t.allow();
+    expect(t.stage.start).toHaveBeenLastCalledWith(expect.anything(), true, { fresh: true, refresh: 'c1', bring: { memory: true, history: false } });
+    expect(t.last('persona.state')!.running).toMatchObject([{ rev: edited.rev, convo: 'c2' }]);
+    // The one it replaced is put away by the stage, which also gives its successor its name and place.
+    expect(t.stage.stop).not.toHaveBeenCalled();
+    await t.send(refresh(edited, 'c1'));
+    expect(t.last('persona.notice')!.text).toContain('not here any more');
+  });
+
+  it('keeps the old one where the successor could not be made', async () => {
+    const t = await started();
+    t.stage.start.mockRejectedValueOnce(new Error('that agent is not offered here'));
+    await t.send(refresh(edited, 'c1'));
+    await t.allow();
+    expect(t.last('persona.state')!.running).toMatchObject([{ rev: mine.rev, convo: 'c1' }]);
+    expect(t.last('persona.notice')!.text).toContain('not offered');
+  });
+});

@@ -5,9 +5,15 @@
 import { Badge, Button, Card, Divider, Item, Label, Row, Text, Title, Toggle, Window, Field, type UiContent, type UiElement } from '../ui/elements.ts';
 import type { Grant, Offers, Persona, Prompt, RunningPersona } from '../world/bridgeV2.ts';
 import { CHARACTER_PRESETS, readInstructions } from './character.ts';
-import type { MoveGrant, MoveQuestion, PutAway, StartWish } from './instances.ts';
+import type { Bring, InstanceMemory, MoveGrant, MoveQuestion, PutAway, StartWish } from './instances.ts';
 
-export type Screen = { at: 'list' } | { at: 'edit'; id: string } | { at: 'approvals' };
+export type Screen =
+  | { at: 'list' }
+  | { at: 'edit'; id: string }
+  | { at: 'approvals' }
+  | { at: 'memory' }
+  /** Before one is refreshed: what its successor brings along. */
+  | { at: 'refresh'; id: string; instance: string; name: string; bring: Bring };
 export type FieldId = 'name' | 'character' | 'instructions' | 'say';
 
 export interface PanelModel {
@@ -24,6 +30,8 @@ export interface PanelModel {
   running: readonly RunningPersona[];
   /** The instances that can be brought back; null where the bridge runs each persona once. */
   putAway: readonly PutAway[] | null;
+  /** The notes the instances keep; null where the bridge has no such thing. */
+  memories: readonly InstanceMemory[] | null;
   approvals: readonly Grant[];
   friendRunning: readonly RunningPersona[];
   /** What the other player's bridge lets this player use. */
@@ -54,6 +62,8 @@ export interface PanelActions {
   askFriend(persona: Persona): void;
   send(persona: Persona): void;
   revoke(grant: Grant): void;
+  /** Deletes a note of an instance. */
+  forget(instance: string, note: string): void;
 }
 
 interface Owned<T> {
@@ -103,6 +113,7 @@ function list(m: PanelModel, a: PanelActions): UiElement[] {
   for (const p of m.personas) out.push(Item(p.name, `${m.running.some((r) => r.id === p.id) ? 'Running · ' : ''}${summary(m, p)}`, () => a.open({ at: 'edit', id: p.id })));
   if (m.personas.length === 0) out.push(Text('No personas yet. Make one, and pick who runs it.', 'muted'));
   out.push(Row([Button('New persona', () => a.create(), 'primary'), Button('What I allowed', () => a.open({ at: 'approvals' }))]));
+  if (m.memories?.length) out.push(Button('What they remember', () => a.open({ at: 'memory' })));
   return out;
 }
 
@@ -147,9 +158,12 @@ function instances(m: PanelModel, a: PanelActions, p: Persona, putAway: readonly
   if (here.length === 0) out.push(Button('Start it', () => a.start(p), 'primary'));
   // With none here and none put away, starting it is already a new one.
   if (here.length > 0 || away.length > 0) out.push(Button('Start a new one', () => a.start(p, { fresh: true })));
+  const refresh = (instance: string, name: string): UiElement =>
+    Button(`Refresh ${name}`, () => a.open({ at: 'refresh', id: p.id, instance, name, bring: { memory: true, history: false } }), 'primary');
   for (const r of here) {
     const version = r.rev === p.rev ? '' : ' (an earlier version)';
     out.push(Button(`Put ${r.name} away${version}`, () => a.stop(p.id, r.convo)));
+    if (r.rev !== p.rev && r.convo !== undefined) out.push(refresh(r.convo, r.name));
   }
   if (here.length > 0) out.push(Text(STANDS, 'muted'));
   if (away.length > 0) {
@@ -157,6 +171,7 @@ function instances(m: PanelModel, a: PanelActions, p: Persona, putAway: readonly
       const version = x.persona.rev === p.rev ? '' : 'an earlier version · ';
       return Item(`Bring back ${x.name}`, `${version}${x.title}`, () => a.start(x.persona, { instance: x.instance }));
     })));
+    for (const x of away) if (x.persona.rev !== p.rev) out.push(refresh(x.instance, x.name));
   }
   return out;
 }
@@ -262,10 +277,44 @@ function approvals(m: PanelModel, a: PanelActions): UiElement[] {
   ];
 }
 
+function refreshing(a: PanelActions, at: Extract<Screen, { at: 'refresh' }>, p: Persona): UiElement[] {
+  const bring = (part: Partial<Bring>): void => a.open({ ...at, bring: { ...at.bring, ...part } });
+  return [
+    Text(`A new ${at.name} is made from the persona as it is now, in the same spot. The one there now is put away, so you can bring it back.`),
+    Toggle('Bring its memory', at.bring.memory, (memory) => bring({ memory })),
+    Toggle('Bring what was said', at.bring.history, (history) => bring({ history })),
+    Button('Refresh', () => {
+      a.start(p, { refresh: at.instance, bring: at.bring });
+      a.open({ at: 'edit', id: p.id });
+    }, 'primary'),
+    Button('Back', () => a.open({ at: 'edit', id: p.id })),
+  ];
+}
+
+function memories(m: PanelModel, a: PanelActions): UiElement[] {
+  return [
+    ...(m.memories ?? []).flatMap((memory) => [
+      Title(memory.name),
+      ...memory.notes.flatMap((note) => [
+        Label(`${note.name}: ${note.about}`),
+        ...wholeText(note.text).map((t) => Text(t, 'muted')),
+        Button(`Delete ${note.name}`, () => a.forget(memory.instance, note.name), 'danger'),
+      ]),
+    ]),
+    ...(m.memories?.length ? [] : [Text('None of your agents has kept a note.', 'muted')]),
+    Button('Back', () => a.open({ at: 'list' })),
+  ];
+}
+
 export function personaPanel(m: PanelModel, a: PanelActions): UiContent {
   const notice = m.notice === '' ? [] : [Text(m.notice, 'warn')];
   const at = m.screen;
   if (at.at === 'approvals') return Window('What I allowed', [...notice, ...approvals(m, a)]);
+  if (at.at === 'memory') return Window('What they remember', [...notice, ...memories(m, a)]);
+  if (at.at === 'refresh') {
+    const of = m.personas.find((p) => p.id === at.id);
+    if (of) return Window(`Refresh ${at.name}`, [...notice, ...refreshing(a, at, of)]);
+  }
   const persona = at.at === 'edit' ? m.personas.find((p) => p.id === at.id) : undefined;
   return persona ? Window(`Persona: ${persona.name}`, [...notice, ...edit(m, a, persona)]) : Window('Personas', [...notice, ...list(m, a)]);
 }

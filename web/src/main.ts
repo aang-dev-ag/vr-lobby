@@ -1526,7 +1526,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return talkChoiceOf(talkPick, lobbyScene.inVR ? { head: pos.toArray(), forward: forward.toArray() } : null, actors.shown(), actorView.aimedId, (puppet) => agentBodies.keyOf(puppet));
   }
 
-  const actorView = new ActorView((puppet) => agentWindows.pressBody(puppet));
+  const actorView = new ActorView((puppet) => agentWindows.pressBody(puppet), (puppet) => personas.outdated(agentBodies.keyOf(puppet)));
   lobbyScene.scene.add(actorView.group);
   /** What the build that takes over in a live update gets: the agents' bodies and the friend's puppets. The player's other puppets are lost. */
   let puppetsHanded: { bodies: BodyRecord[]; theirs: WorldActor[] } | undefined;

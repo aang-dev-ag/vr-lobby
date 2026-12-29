@@ -25,6 +25,8 @@ export interface AcpRecord extends StoredSession {
   persona?: { id: string; version: string; recipe?: Persona };
   /** Its number among its persona's instances: "Scout 2". */
   nth?: number;
+  /** What its body's place is filed under, where that is not its own key: a successor takes its predecessor's. */
+  place?: string;
   waiting?: Waiting[];
   live?: LiveState;
 }

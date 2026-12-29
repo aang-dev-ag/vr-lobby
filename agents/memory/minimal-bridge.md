@@ -28,7 +28,10 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   dynamic `import()`.
 - Audio resampling, WAV encoding, pause detection and HTML-to-Markdown go in Workers or AudioWorklets (1.5 ms of page
   work a frame).
-- History, panels, behaviors, pictures and approvals go in IndexedDB (`vr-lobby.minimal-bridge.v1`): `localStorage`
+- A persona names agents and voices by ids of letters, digits, - and _, at most 24 (`persona/types.ts`), and drops
+  an offer that does not fit without a word. Offers through a second bridge are `mac-bridge/opencode`, so they go
+  through `offerId` (`personaStage.ts`). Found by the player 2026-12-29: tests used plain ids only.
+- History, panels, behaviors, pictures, approvals and instance notes (`memories`) go in IndexedDB (`vr-lobby.minimal-bridge.v1`): `localStorage`
   has about 5 MiB for the whole origin and `savedGames.ts` already uses it.
 
 ## Bridge

@@ -8,10 +8,11 @@
  * and the approval windows stay as they are. What it cannot do by itself (run an agent, make a voice,
  * call a tool) is handed in as `PersonaStage` and `PersonaLender`.
  */
-import type { MoveGrant, MoveQuestion, PutAway, StartFrame, StartWish, StateMessage, StopFrame } from '../persona/instances.ts';
+import type { ForgetFrame, MoveGrant, MoveQuestion, PutAway, StartFrame, StartWish, StateMessage, StopFrame } from '../persona/instances.ts';
 import { line, MAX_INSTRUCTIONS, MAX_NAME } from '../persona/types.ts';
 import type { BridgeMessage, Grant, LendCall, Lent, Offers, PageMessage, Persona, Person, Prompt, ToolGroup, ToolOffer } from '../world/bridgeV2.ts';
 import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from './contracts.ts';
+import type { MemoryStore } from './mcp/memory.ts';
 import { createMoveGate, type MoveGate } from './moveGate.ts';
 import { PREFS_KEY } from './videoAdapter.ts';
 
@@ -144,6 +145,8 @@ export interface PersonaHostOptions {
   offers?: () => Pick<Offers, 'agents' | 'voices' | 'mcp'>;
   stage?: PersonaStage;
   lender?: PersonaLender;
+  /** The notes of the instances, for their owner to read and delete. */
+  memory?: Pick<MemoryStore, 'all' | 'remove' | 'onChange'>;
   now?: () => number;
 }
 
@@ -288,6 +291,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
         ...(r.convo !== undefined ? { convo: r.convo } : {}),
       })),
       ...(putAway ? { put_away: putAway } : {}),
+      ...(opts.memory ? { memories: opts.memory.all().map((m) => ({ instance: m.convo, name: m.name, notes: m.notes })) } : {}),
       approvals: [...grants.values()].map(
         (g): Grant & MoveGrant => ({
           persona_id: g.persona_id,
@@ -320,7 +324,8 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     for (const r of [...running]) if (!allowedHere(r.persona.id, r.digest)) takeOff(r);
   };
 
-  const place = async (entry: Running, front: boolean, wish: StartWish, stage: PersonaStage): Promise<void> => {
+  /** `replaced`: the one in the room that `entry` is the successor of. */
+  const place = async (entry: Running, front: boolean, wish: StartWish, stage: PersonaStage, replaced?: Running): Promise<void> => {
     try {
       const convo = await stage.start({ persona: entry.persona, digest: entry.digest }, front, wish);
       if (!running.includes(entry)) stage.stop(convo);
@@ -330,6 +335,8 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     } catch (err) {
       if (!running.includes(entry)) return;
       takeOff(entry);
+      // Refused before it took its predecessor's place: that one goes on.
+      if (replaced?.convo !== undefined && stage.nameOf?.(replaced.convo) !== undefined) running.push(replaced);
       notice(`Not started: ${reason(err)}.`);
     }
     tellState();
@@ -341,16 +348,21 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     const digest = await personaDigest(persona);
     if (!ours(persona.agent.owner)) return notice("Its agent is the other player's: their lobby starts it.");
     // Asked for no instance in particular, one of this version that stands already will do.
-    const there = wish.instance !== undefined ? running.some((r) => r.convo === wish.instance) : !wish.fresh && running.some((r) => r.persona.id === persona.id && r.digest === digest);
+    const there =
+      wish.instance !== undefined ? running.some((r) => r.convo === wish.instance) : !wish.fresh && wish.refresh === undefined && running.some((r) => r.persona.id === persona.id && r.digest === digest);
     if (there) return;
     if (!allowedHere(persona.id, digest)) return ask(persona, false, wish);
     const offer = offered().agents.find((a) => a.id === persona.agent.offer);
     const model = persona.agent.model;
     if (!offer || (model !== undefined && !offer.models.includes(model))) return notice('Not started: that agent or model is not offered.');
     if (!opts.stage) return notice('Not started: this bridge hosts no agent.');
+    const replaced = wish.refresh === undefined ? undefined : running.find((r) => r.convo === wish.refresh);
+    // Gone by now, as after a second press: there is nothing to succeed.
+    if (wish.refresh !== undefined && !replaced && !opts.stage.putAway?.().some((p) => p.instance === wish.refresh)) return notice('Not refreshed: that one is not here any more.');
     const entry: Running = { persona, digest };
+    if (replaced) running.splice(running.indexOf(replaced), 1);
     running.push(entry);
-    void place(entry, front, wish, opts.stage);
+    void place(entry, front, wish, opts.stage, replaced);
     tellState();
   };
 
@@ -577,6 +589,13 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
 
   const handle = async (frame: PageMessage): Promise<void> => {
     if (disposed) return;
+    // Only this page's own window sends it, which the legacy protocol knows nothing of.
+    const { type, instance, note } = frame as unknown as ForgetFrame;
+    if (type === 'persona.forget') {
+      // Gone already is as good: the notes' change tells the page.
+      if (opts.memory?.all().some((m) => m.convo === instance && m.notes.some((n) => n.name === note))) opts.memory.remove(instance, note);
+      return;
+    }
     switch (frame.type) {
       case 'persona.people':
         return people(frame.self, frame.peer);
@@ -592,8 +611,10 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
         return stored(() => opts.storage.delete('approvals', key));
       }
       case 'persona.start': {
-        const { fresh, instance } = frame as StartFrame;
-        return start(frame.persona, true, { ...(fresh ? { fresh } : {}), ...(instance !== undefined ? { instance } : {}) });
+        const { fresh, instance, refresh, bring } = frame as StartFrame;
+        const wish: StartWish = { ...(fresh ? { fresh } : {}), ...(instance !== undefined ? { instance } : {}) };
+        // A successor is a new conversation, whatever else was asked.
+        return start(frame.persona, true, refresh === undefined ? wish : { fresh: true, refresh, ...(bring ? { bring } : {}) });
       }
       case 'persona.stop': {
         const { persona_id: id, instance } = frame as StopFrame;
@@ -627,6 +648,8 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     tellOffers();
     tellState();
   };
+
+  const unwatch = opts.memory?.onChange(() => tellState());
 
   /** Frames are taken one after another, after the approvals are read. */
   let queue = load();
@@ -696,6 +719,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
 
     dispose() {
       if (disposed) return;
+      unwatch?.();
       dropPrompts();
       for (const [req, done] of borrows) done({ req, ok: false, error: 'the bridge is gone' });
       for (const r of [...running]) takeOff(r);

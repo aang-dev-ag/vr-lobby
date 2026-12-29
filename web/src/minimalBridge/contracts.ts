@@ -96,6 +96,16 @@ export interface StoredBehavior {
   updated_ms: number;
 }
 
+/** What one instance of a persona keeps of its own, filed under the key of its conversation. */
+export interface StoredMemory {
+  convo: string;
+  /** What the instance was called when it last wrote. */
+  name: string;
+  notes: Array<{ name: string; about: string; text: string; updated_ms: number }>;
+  /** What was said to and by the one it was refreshed from, where that was brought along. */
+  history?: Array<{ from: 'player' | 'agent'; text: string }>;
+}
+
 export interface StoredPicture {
   id: string;
   mime: string;
@@ -129,6 +139,7 @@ export interface MinimalStores {
   chat: ChatMessage;
   panels: StoredPanel;
   behaviors: StoredBehavior;
+  memories: StoredMemory;
   pictures: StoredPicture;
   approvals: StoredApproval;
   sessions: StoredSession;

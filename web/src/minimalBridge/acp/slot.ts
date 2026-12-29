@@ -30,6 +30,8 @@ export interface Slot {
   key: string;
   /** Which of its persona's instances in the room it is. */
   nth: number;
+  /** As `AcpRecord.place`. */
+  place?: string;
   source: string;
   /** The agent's process, or null between processes and while it is parked. */
   session: AcpSession | null;
@@ -139,7 +141,7 @@ export function openConvo(slot: Slot, title: string): OpenConvo {
     state: stateOf(slot),
     // Handing a conversation to a desktop app is gone for good.
     canDesktop: false,
-    home: `instance:${slot.key}`,
+    home: slot.place ?? `instance:${slot.key}`,
     ...(slot.persona ? { persona: true } : {}),
     ...(slot.paused ? { paused: true as const } : {}),
   };

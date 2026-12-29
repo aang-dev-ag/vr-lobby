@@ -14,6 +14,7 @@ import { createFederatedTransport, type FederatedTransport } from './federatedTr
 import { createLinkReaderHost } from './linkReader.ts';
 import { createLobbyCommands, type RunCommand } from './lobbyCommands.ts';
 import { createRoomMcp, type RoomMcp } from './mcp/roomMcp.ts';
+import { aboutMemory, createMemoryTools, isMemoryTool } from './mcp/toolsMemory.ts';
 import type { PlayerMessage, Wake } from './mcp/sessions.ts';
 import { pictureOwner } from './mcp/tools.ts';
 import { moverOf, type Mover, type MoveTarget } from './moveGate.ts';
@@ -121,7 +122,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     allows: (session, tool) => {
       const convo = convoOf(session);
       const persona = convo === null ? null : (personas?.of(convo)?.persona ?? null);
-      return persona === null || tool.includes('__') || hasRoomTool(persona.room_tools, tool);
+      return persona === null || tool.includes('__') || isMemoryTool(tool) || hasRoomTool(persona.room_tools, tool);
     },
     // A file is on the computer of the agent that names it.
     readFile: async (session, path) => {
@@ -179,6 +180,12 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   acp = createAcpHost({
     transport: federated,
     mcpIngressFor: (source) => federated.mcpIngressFor(source),
+    about: (convo) => aboutMemory(mcp.memory, convo),
+    onSuccessor(from, to, name, bring) {
+      // Only what was said: the successor is told it, and does not take the old conversation up.
+      const lines = bring.history ? chat.carry(from, to, hostedRef(to)) : [];
+      mcp.memory.carry(from, to, name, bring.memory, lines.map((m) => ({ from: m.from, text: m.text })));
+    },
     onManifest: (listener) => federated.onManifest(listener),
     retired: (source) => federated.retired(source),
     storage,
@@ -285,6 +292,14 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       return { ...result, content: [...result.content, { type: 'text', text: `Saved as "${stored.id}"; call lobby_get_picture to fetch or share it.` }] };
     },
   });
+  // Each instance's own notes.
+  mcp.host.addTools(
+    createMemoryTools(mcp.memory, (session) => {
+      const convo = convoOf(session);
+      const agent = convo === null ? null : hosted.agentOf(convo);
+      return convo !== null && agent ? { convo, name: agent.name } : null;
+    }),
+  );
   // What a persona picked of MCP servers.
   mcp.host.addTools({
     tools: (session) => {
@@ -303,6 +318,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   if (page.onPersona) {
     personas = createPersonaHost({
       storage,
+      memory: mcp.memory,
       // Whether the bridge is there is the adapter's to say.
       callbacks: { onPersona: page.onPersona },
       offers: () => personaOffers(hosted.providers.providers.map((p) => p.id), prefs()),
@@ -362,7 +378,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       video.reset();
       federated.dispose();
       mcp.dispose();
-      await Promise.all([chat.flush(), mcp.pictures.flush(), agentUi.flushed()]).catch(warn('not all was saved'));
+      await Promise.all([chat.flush(), mcp.pictures.flush(), mcp.memory.flush(), agentUi.flushed()]).catch(warn('not all was saved'));
     },
   };
 }

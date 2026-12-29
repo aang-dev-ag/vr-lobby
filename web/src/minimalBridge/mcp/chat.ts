@@ -5,7 +5,7 @@
  * of its own (`keep`), each of at most `MAX_CHAT_MESSAGES` lines. All of them together hold at most
  * `MAX_STORED_LINES`: the oldest go first.
  */
-import { MAX_CHAT_MESSAGES, readChatMessage, type ChatMessage } from '../../world/agentChat.ts';
+import { MAX_CHAT_MESSAGES, readChatMessage, type AgentRef, type ChatMessage } from '../../world/agentChat.ts';
 import type { MinimalStorage } from '../contracts.ts';
 
 export type NewChatLine = Omit<ChatMessage, 'id' | 'at_ms'>;
@@ -28,6 +28,11 @@ export interface ChatStore {
   keep(convos: readonly string[]): void;
   /** Whether there is a line of this conversation. */
   has(convo: string): boolean;
+  /**
+   * For a successor: the last lines of `from`, told again as `to`'s own, above a line that says where they
+   * end. Gives the lines carried.
+   */
+  carry(from: string, to: string, agent: AgentRef): ChatMessage[];
   /** Settles when all that was changed is written. */
   flush(): Promise<void>;
 }
@@ -44,6 +49,9 @@ export interface ChatStoreOptions {
 }
 
 export const MAX_STORED_LINES = 5 * MAX_CHAT_MESSAGES;
+/** Of an instance that is refreshed with its history. */
+export const CARRIED_LINES = 100;
+export const CARRIED_END = 'Refreshed: what stands above was said with the earlier version.';
 const keyOf = (id: number): string => String(id).padStart(12, '0');
 /** The bucket of a conversation that has its own. No provider's id has a colon. */
 const own = (convo: string): string => `instance:${convo}`;
@@ -130,6 +138,22 @@ export async function openChatStore(options: ChatStoreOptions): Promise<ChatStor
       options.onHistory?.(history());
     },
     has: (convo) => [...buckets.values()].some((lines) => lines.some((m) => m.convo === convo)),
+    carry(from, to, agent) {
+      const lines = [...buckets.values()].flat().filter((m) => m.convo === from).sort((a, b) => a.id - b.id).slice(-CARRIED_LINES);
+      if (lines.length === 0) return [];
+      const name = own(to);
+      const target = linesOf(name);
+      const tell = (from: ChatMessage['from'], text: string): void => {
+        const message: ChatMessage = { from, text, convo: to, past: true, ...(from === 'agent' ? { agent } : {}), id: ++serial, at_ms: now() };
+        target.push(message);
+        put(name, message);
+      };
+      for (const line of lines) tell(line.from, line.text);
+      tell('agent', CARRIED_END);
+      trim(target);
+      if (shown(name)) options.onHistory?.(history());
+      return lines;
+    },
     flush: () => writing,
   };
 }

@@ -168,6 +168,9 @@ friend asked leaves you with whom you were.
   one; **Start a new one** adds another, called "Scout 2" and so on. **Put … away** takes one out of the room, and it
   is listed under **Put away** to be brought back as it was spawned, also after the persona was changed. What the other
   player says to a persona goes to the instance that has stood longest.
+- An instance made before the persona was changed is marked outdated, and **Refresh** puts a successor in its place,
+  with its memory and, if picked, what was said ([AGENT-LAYERS.md §6](AGENT-LAYERS.md#6-refreshing-and-memory)). Each
+  instance keeps notes of its own, which you read and delete under **What they remember**.
 - At most 8 agents stand in the room, personas and conversations of your agents together. A blank or idle conversation
   of an agent makes way by itself; a persona stays until you put it away.
 

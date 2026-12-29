@@ -4,7 +4,7 @@
  * `hosted/`, without a bridge: the bridge only runs the processes.
  */
 import type { HostedAgent, ProvidersState } from '../../agentUi/types.ts';
-import type { PutAway, StartWish } from '../../persona/instances.ts';
+import type { Bring, PutAway, StartWish } from '../../persona/instances.ts';
 import { instanceName } from '../../persona/instances.ts';
 import type { AgentRef } from '../../world/agentChat.ts';
 import { MAX_SESSIONS, type AgentSessions, type SessionInfo } from '../../world/agentChat.ts';
@@ -15,7 +15,7 @@ import type { AcpCallbacks, AcpHost, MinimalBridgePrefs, MinimalStorage, Minimal
 import { ExecChannel, ExecRouter, openHttpChannel, openSocketChannel, type LineChannel } from './client.ts';
 import { agentSources, providersState, type AgentSource, type ConfigKind } from './options.ts';
 import { AutoApprove } from './permissions.ts';
-import { lobbyContext, personaPrompt, withContext } from './prompts.ts';
+import { alsoTold, firstPrompt, lobbyContext, personaPrompt, withContext } from './prompts.ts';
 import { defaultPrefs, updatePrefs } from '../storage.ts';
 import { Records, type AcpRecord } from './records.ts';
 import { AcpSession, DEFAULT_TIMEOUTS, type LiveState, type PastLine, type SessionEvent, type Timeouts } from './session.ts';
@@ -58,6 +58,10 @@ export interface AcpHostOptions {
   onManifest?: (listener: () => void) => () => void;
   /** An agent of a bridge that was taken away. */
   retired?: (source: string) => boolean;
+  /** What an instance is told before its first request, besides what it is told anyway. */
+  about?: (convo: string) => string;
+  /** `to` takes the place of `from`, before it starts: what the player chose to bring along goes over now. */
+  onSuccessor?: (from: string, to: string, name: string, bring: Bring) => void;
 }
 
 export interface MinimalAcpHost extends AcpHost {
@@ -250,6 +254,7 @@ class Host implements MinimalAcpHost {
       key: slot.key,
       nth: slot.nth,
       waiting: [...slot.waiting],
+      ...(slot.place !== undefined ? { place: slot.place } : {}),
     };
     const title = this.titleOf(slot);
     if (title) record.title = title;
@@ -302,6 +307,7 @@ class Host implements MinimalAcpHost {
       slot.interrupted = record.interrupted ?? false;
       slot.waiting = [...(record.waiting ?? [])];
       slot.updatedMs = record.updated_ms;
+      if (record.place !== undefined) slot.place = record.place;
     }
     this.slots.push(slot);
     return slot;
@@ -310,10 +316,14 @@ class Host implements MinimalAcpHost {
   /** What its persona sets. The plain persona of an agent goes by what the player chose for that agent. */
   private settingsOf(slot: Slot): { introduction?: string; model?: string | undefined; effort?: string | undefined; autoApprove: () => boolean } {
     const { persona } = slot;
+    const about = this.opts.about?.(slot.key);
     // A persona approves by itself only where its owner allowed that; the player's switch is for their own.
-    if (persona) return { introduction: personaPrompt(persona.name, persona.instructions), model: persona.model, autoApprove: () => persona.autoApprove };
+    if (persona) {
+      const introduction = personaPrompt(persona.name, persona.instructions);
+      return { introduction: about ? alsoTold(introduction, about) : introduction, model: persona.model, autoApprove: () => persona.autoApprove };
+    }
     const chosen = this.prefs.agent === slot.source ? this.prefs : undefined;
-    return { model: chosen?.model, effort: chosen?.effort, autoApprove: () => this.auto.on };
+    return { ...(about ? { introduction: alsoTold(firstPrompt(), about) } : {}), model: chosen?.model, effort: chosen?.effort, autoApprove: () => this.auto.on };
   }
 
   private session(slot: Slot, channel: LineChannel, tag: string): AcpSession {
@@ -818,11 +828,14 @@ class Host implements MinimalAcpHost {
       if (front) this.bring(there);
       return there.key;
     }
-    const kept = this.keptFor(source, talk, wish);
+    const replaced = wish.refresh === undefined ? null : this.replaceable(talk, wish.refresh);
+    const kept = replaced ? undefined : this.keptFor(source, talk, wish);
     if (wish.instance !== undefined && !kept) throw new Error('that one cannot be brought back');
-    if (!this.makeRoom()) throw new Error('there is no room for one more');
+    // One that is in the room leaves it for its successor, so there is room.
+    if (!replaced?.slot && !this.makeRoom()) throw new Error('there is no room for one more');
     const live = kept?.live && running.includes(kept.live.handle_id) ? kept.live : null;
     const slot = this.makeSlot(kept?.id ?? null, source, talk);
+    if (replaced) this.succeed(replaced, slot, wish.bring ?? { memory: true, history: false });
     slot.fresh = !slot.prompted;
     // Standing one up again starts it afresh: what was stopped, or waited, when it left is not taken up.
     if (!live) Object.assign(slot, { paused: false, interrupted: false, waiting: [] });
@@ -856,6 +869,30 @@ class Host implements MinimalAcpHost {
           !r.archived &&
           (instance === undefined ? !this.slots.some((s) => s.acpId === r.id) : r.key === instance),
       );
+  }
+
+  /** The instance a successor is to replace, in the room or put away. */
+  private replaceable(talk: PersonaTalk, key: string): { key: string; slot: Slot | undefined; record: AcpRecord | undefined } {
+    const there = this.slot(key);
+    const slot = there?.persona?.id === talk.id ? there : undefined;
+    const record = this.records.personas().find((r) => r.key === key && r.persona?.id === talk.id);
+    if (!slot && !record) throw new Error('that one cannot be refreshed');
+    return { key, slot, record };
+  }
+
+  /** `slot` takes the name and place of the one it replaces, which is put away. */
+  private succeed({ key, slot: old, record }: ReturnType<Host['replaceable']>, slot: Slot, bring: Bring): void {
+    const nth = old?.nth ?? record?.nth ?? 1;
+    slot.place = old?.place ?? record?.place ?? `instance:${key}`;
+    // Its own from now on, so that the two never stand on one spot, should it be brought back.
+    const left = `instance:${key}:before`;
+    if (old) {
+      old.place = left;
+      if (old.key === this.front) this.front = null;
+      this.closeSlot(old);
+    } else if (record) this.records.put({ ...record, place: left });
+    if (!this.slots.some((s) => s !== slot && personaOf(s) === personaOf(slot) && s.nth === nth)) slot.nth = nth;
+    this.opts.onSuccessor?.(key, slot.key, nameOf(slot), bring);
   }
 
   putAway(): PutAway[] {

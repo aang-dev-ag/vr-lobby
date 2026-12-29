@@ -10,7 +10,7 @@ import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../worl
 import { MAX_OWN_CHARACTER, readInstructions, writeInstructions, type Instructions } from './character.ts';
 import type { FieldInput } from './field.ts';
 import type { PersonKey } from './identity.ts';
-import type { InstanceState, StartFrame, StartWish, StopFrame } from './instances.ts';
+import type { ForgetFrame, InstanceState, StartFrame, StartWish, StopFrame } from './instances.ts';
 import { createPersonaPeer, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import { PersonaStore, type Storage } from './store.ts';
 import { block, line, MAX_INSTRUCTIONS, MAX_NAME, MAX_SAY, readEntry, readOffers, readPersona, type PeerMessage } from './types.ts';
@@ -77,6 +77,7 @@ export function createPersonas(opts: PersonaOptions) {
     personas: store.list(),
     running: [],
     putAway: null,
+    memories: null,
     approvals: [],
     friendRunning: [],
     granted: [],
@@ -330,6 +331,11 @@ export function createPersonas(opts: PersonaOptions) {
     revoke(grant: Grant) {
       opts.sendBridge({ type: 'persona.revoke', persona_id: grant.persona_id, digest: grant.digest, peer: grant.peer });
     },
+    forget(instance, note) {
+      const frame: ForgetFrame = { type: 'persona.forget', instance, note };
+      // Sent only where notes were told of, which the page's own persona host does and no bridge.
+      opts.sendBridge(frame as unknown as PageMessage);
+    },
   };
 
   const fromFriend = (message: PeerMessage): void => {
@@ -429,6 +435,12 @@ export function createPersonas(opts: PersonaOptions) {
   return {
     ready,
     panel: windows,
+    /** Whether the instance of `convo` was made from an earlier version of its persona. Asked every frame. */
+    outdated(convo: string | undefined): boolean {
+      if (convo === undefined) return false;
+      for (const r of model.running) if (r.convo === convo) return (store.get(r.id)?.rev ?? r.rev) !== r.rev;
+      return false;
+    },
     /** The approval prompt: the scene points at it before anything else (scene/panelStack.ts). */
     question: prompts,
     /** What an agent's picture of the room leaves out. */
@@ -477,6 +489,7 @@ export function createPersonas(opts: PersonaOptions) {
         model.mine = null;
         model.running = [];
         model.putAway = null;
+        model.memories = null;
         model.approvals = [];
         prompt = null;
         prompts.close(PROMPT);
@@ -495,6 +508,7 @@ export function createPersonas(opts: PersonaOptions) {
         case 'persona.state':
           model.running = message.running;
           model.putAway = (message as InstanceState).put_away ?? null;
+          model.memories = (message as InstanceState).memories ?? null;
           model.approvals = message.approvals;
           tellFriendState();
           break;

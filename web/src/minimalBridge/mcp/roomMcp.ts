@@ -7,6 +7,7 @@ import type { AgentInfo, ChatMessage } from '../../world/agentChat.ts';
 import type { McpIngressHost, McpSession, MinimalStorage } from '../contracts.ts';
 import { createBehaviorStore, type BehaviorStore } from './behaviors.ts';
 import { openChatStore } from './chat.ts';
+import { openMemoryStore, type MemoryStore } from './memory.ts';
 import { HOSTED_INSTRUCTIONS, PULLING_INSTRUCTIONS } from './instructions.ts';
 import { openPictureStore, type PictureStore } from './pictures.ts';
 import { createMcpIngressHost, type McpIngressOptions } from './server.ts';
@@ -29,6 +30,7 @@ export interface RoomMcp {
   hub: LobbyHub;
   behaviors: BehaviorStore;
   pictures: PictureStore;
+  memory: MemoryStore;
   dispose(): void;
 }
 
@@ -42,6 +44,7 @@ export async function createRoomMcp(options: RoomMcpOptions): Promise<RoomMcp> {
   });
   const pictures = await openPictureStore(shared);
   const behaviors = createBehaviorStore(storage, now);
+  const memory = await openMemoryStore(shared);
   const hub = createLobbyHub({
     chat,
     ...(now ? { now } : {}),
@@ -77,6 +80,7 @@ export async function createRoomMcp(options: RoomMcpOptions): Promise<RoomMcp> {
     hub,
     behaviors,
     pictures,
+    memory,
     dispose() {
       host.dispose();
       hub.dispose();

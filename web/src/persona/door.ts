@@ -83,6 +83,8 @@ export function createPersonaDoor(page: PersonaPage) {
     typing: () => field.element(),
     /** Commits and closes the active persona field, if any. */
     blur: (): void => impl?.blur(),
+    /** Whether the instance of `convo` is of an earlier version of its persona (controller.ts). */
+    outdated: (convo: string | undefined): boolean => impl?.outdated(convo) ?? false,
     /** What the page's link to its bridge is made with. */
     link: {
       onPersona: (frame: BridgeMessage): void => use((p) => p.frame(frame)),

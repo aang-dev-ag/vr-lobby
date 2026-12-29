@@ -288,3 +288,45 @@ describe('several personas at once', () => {
     ]);
   });
 });
+
+describe('outdated instances and their notes', () => {
+  it('marks one made from an earlier version, and refreshes it with what the player picks', async () => {
+    const t = await page();
+    t.personas.open();
+    press('personas', 'New persona');
+    const [made] = t.personas.store.list();
+    const { id, name, rev } = made!;
+    const state: StateMessage = {
+      type: 'persona.state',
+      running: [
+        { id, name, rev: rev - 1, convo: 'c1' },
+        { id, name: `${name} 2`, rev, convo: 'c2' },
+      ],
+      put_away: [],
+      approvals: [],
+    };
+    t.personas.frame(state);
+    expect([t.personas.outdated('c1'), t.personas.outdated('c2'), t.personas.outdated('c3'), t.personas.outdated(undefined)]).toEqual([true, false, false, false]);
+    t.personas.actions.open({ at: 'edit', id });
+    press('personas', `Refresh ${name}`);
+    toggle('Bring what was said').set!(true);
+    press('personas', 'Refresh');
+    expect(t.sent.filter((f) => f.type === 'persona.start')).toEqual([
+      { type: 'persona.start', persona: made, refresh: 'c1', bring: { memory: true, history: true } },
+    ]);
+  });
+
+  it('shows what the instances remember, and deletes a note', async () => {
+    const t = await page();
+    t.personas.open();
+    t.personas.frame({
+      type: 'persona.state',
+      running: [],
+      approvals: [],
+      memories: [{ instance: 'c1', name: 'Scout', notes: [{ name: 'games', about: 'how they went', text: 'I won' }] }],
+    } as StateMessage);
+    press('personas', 'What they remember');
+    press('personas', 'Delete games');
+    expect(t.sent.at(-1)).toEqual({ type: 'persona.forget', instance: 'c1', note: 'games' });
+  });
+});

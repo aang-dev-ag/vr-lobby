@@ -266,6 +266,76 @@ describe('the Minimal Bridge link', () => {
     await vi.waitFor(() => expect(link.sessions?.front).not.toBe(convo));
   });
 
+  it('refreshes an instance from the edited persona, with the memory and history the player picks', async () => {
+    const frames: Array<Record<string, any>> = [];
+    const { bridge, link, mcp, agent } = await setup({ onPersona: (frame) => void frames.push(frame) });
+    await agent();
+    const last = (type: string) => frames.filter((f) => f['type'] === type).at(-1);
+    const approve = async () => {
+      await vi.waitFor(() => expect(last('persona.prompt')?.['prompt']).toBeTruthy());
+      link.sendPersona({ type: 'persona.answer', id: last('persona.prompt')!['prompt'].id, allow: true, session: true });
+    };
+    const persona = { id: 'pirate', rev: 1, name: 'Pirate', instructions: 'Say arr.', agent: { owner: 'self', offer: 'claude' }, room_tools: [], mcp: [] };
+    link.sendPersona({ type: 'persona.people', self: 'me' });
+    link.sendPersona({ type: 'persona.ask', persona, for_friend: false });
+    await approve();
+    await vi.waitFor(() => expect(last('persona.state')?.['running']?.[0]?.convo).toBeDefined());
+    const first: string = last('persona.state')!['running'][0].convo;
+    const home = link.sessions!.open.find((o) => o.key === first)!.home;
+
+    /** The MCP session of the agent in front, which has the page's tools under its tag. */
+    const sessionOf = async (id: string) => {
+      const opened = await vi.waitFor(() => {
+        const found = bridge.agent.received.find((m) => m.method === 'session/new' || m.method === 'session/load');
+        expect(found).toBeDefined();
+        return found!;
+      });
+      const [server] = (opened.params as { mcpServers: Array<{ url: string }> }).mcpServers;
+      bridge.say({ type: 'mcp.session_open', session_id: id, tag: new URL(server.url).searchParams.get('tag')! });
+      return (name: string, args: Record<string, unknown> = {}) => mcp(id, 'tools/call', { name, arguments: args });
+    };
+
+    link.sendRequest('where is the treasure?');
+    await vi.waitFor(() => expect(bridge.agent.prompt?.text).toContain('save what you should know next time'));
+    const old = await sessionOf('s1');
+    // Its own notes need no room tools picked.
+    expect((await old('memory_save', { name: 'treasure', about: 'where it is', text: 'under the table' })).isError).toBeFalsy();
+    const offered = async (id: string) => (await mcp(id, 'tools/list')).tools!.map((t) => t.name);
+    expect(await offered('s1')).toContain('memory_list');
+    expect(await offered('s1')).not.toContain('history_read');
+    await vi.waitFor(() => expect(last('persona.state')?.['memories']).toMatchObject([{ instance: first, name: 'Pirate' }]));
+
+    const edited = { ...persona, rev: 2, instructions: 'Say ahoy.' };
+    link.sendPersona({ type: 'persona.start', persona: edited, fresh: true, refresh: first, bring: { memory: true, history: true } } as never);
+    // The new version is asked about first, and the old one goes on meanwhile.
+    await vi.waitFor(() => expect(last('persona.prompt')?.['prompt']).toBeTruthy());
+    expect(last('persona.state')!['running']).toMatchObject([{ convo: first, rev: 1 }]);
+    await approve();
+    const next = await vi.waitFor(() => {
+      const running = last('persona.state')!['running'];
+      expect(running).toMatchObject([{ rev: 2, name: 'Pirate' }]);
+      expect(running[0].convo).not.toBe(first);
+      return running[0].convo as string;
+    });
+    // The same name and spot; the old one is put away.
+    expect(link.sessions!.open.find((o) => o.key === next)!.home).toBe(home);
+    expect(last('persona.state')!['put_away']).toMatchObject([{ instance: first, name: 'Pirate' }]);
+    expect(link.chat.filter((m) => m.convo === next).map((m) => m.text)).toEqual(expect.arrayContaining(['where is the treasure?', expect.stringContaining('earlier version')]));
+
+    link.sendRequest('and now?');
+    await vi.waitFor(() => expect(bridge.agent.prompt?.text).toContain('Say ahoy.'));
+    expect(bridge.agent.prompt?.text).toContain('You have: treasure');
+    expect(bridge.agent.prompt?.text).toContain('history_read gives what was said');
+    const successor = await sessionOf('s2');
+    expect((await successor('memory_read', { name: 'treasure' })).content?.[0].text).toContain('under the table');
+    expect((await successor('history_read')).content?.[0].text).toContain('where is the treasure?');
+
+    // The owner deletes a note; the old instance keeps its own.
+    link.sendPersona({ type: 'persona.forget', instance: next, note: 'treasure' } as never);
+    await vi.waitFor(() => expect(last('persona.state')!['memories']).toMatchObject([{ instance: first }]));
+    expect((await successor('memory_read', { name: 'treasure' })).isError).toBe(true);
+  });
+
   it('moves another agent’s body only once the player says yes', async () => {
     const frames: Array<Record<string, any>> = [];
     const moved = vi.fn(async () => ({ id: 'b2' }));
