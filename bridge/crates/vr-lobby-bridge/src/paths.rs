@@ -54,6 +54,11 @@ impl Paths {
         self.dir.join(crate::overrides::DIR)
     }
 
+    /// What the owner adds to the bridge with files ([`crate::ext`]).
+    pub fn extensions(&self) -> PathBuf {
+        self.dir.join(crate::ext::DIR)
+    }
+
     pub fn token(&self) -> PathBuf {
         self.dir.join("token")
     }

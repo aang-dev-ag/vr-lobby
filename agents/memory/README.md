@@ -16,6 +16,7 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 | [common-ui.md](common-ui.md) | Touching `web/src/ui/`, windows, `world_build`, or adding a UI element |
 | [rust-bridge.md](rust-bridge.md) | Building, linting or changing `bridge/`, or the page's or `frame/`'s side of its protocol |
 | [wrist-menu.md](wrist-menu.md) | Adding, moving or removing anything on the VR wrist menu |
+| [bridge-extensions.md](bridge-extensions.md) | Adding or changing a room tool, or touching `bridge/…/src/ext/`, `mcp/defs.rs` or `overrides.rs` |
 
 ## Rules
 

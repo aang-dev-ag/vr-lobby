@@ -220,6 +220,7 @@ async fn start_node(
     let hub = Arc::new(Hub::default());
     hub.behaviors.keep_in(paths.dir.join("behaviors"));
     hub.overrides.keep_in(paths.overrides());
+    hub.ext.keep_in(paths.clone());
     hub.voices.set_speaker(speaker);
     hub.settings.keep_in(paths.clone(), reload_asked.clone());
     hub.set_link_roots(link_roots(config, paths));
@@ -282,6 +283,8 @@ async fn reload_node(
     run.node.hub.voices.set_speaker(plan.speaker);
     run.node.hub.set_link_roots(link_roots(new, paths));
     run.stage.set_auto_approve(new.node.auto_approve);
+    // The owner's files are read with the configuration.
+    run.node.hub.ext.reload();
     // A persona that runs ends with any change of what it is made of.
     let changed_offers = old.offers != new.offers
         || old.tts != new.tts
@@ -636,6 +639,7 @@ impl Service {
                     run.node.hub.voices.set_speaker(plan.speaker);
                     // The switch in the lobby changes the file without this being read again.
                     run.stage.set_auto_approve(new.node.auto_approve);
+                    run.node.hub.ext.reload();
                     Reloaded::Unchanged
                 } else {
                     reload_node(run, &self.paths, &self.config, &new, plan).await?

@@ -1,11 +1,12 @@
-//! The room tools; those of puppets are in [`super::puppets`].
+//! The room tools that do their work in the bridge, and the way to the page for the others.
 
 use std::time::Duration;
 
 use rmcp::model::{CallToolResult, ContentBlock, ProgressNotificationParam};
 use serde_json::{Value, json};
 
-use super::{Call, CallerGone, ToolOutcome, json_result, puppets};
+use super::defs::{Builtin, Run};
+use super::{Call, CallerGone, ToolOutcome, json_result};
 use crate::assets;
 use crate::page_link::{OP_TIMEOUT, PageError};
 use crate::pictures::{PictureOwner, PictureSource};
@@ -171,13 +172,6 @@ impl Call<'_> {
         self.page("rules_load", Value::Object(args)).await
     }
 
-    /// `window_show`, saying whose it is: what is pressed in it is sent to that agent.
-    async fn show_window(&self) -> ToolOutcome {
-        let mut args = self.args.clone();
-        args.insert("by".into(), json!(self.agent));
-        self.page("window_show", Value::Object(args)).await
-    }
-
     async fn screenshot(&self) -> ToolOutcome {
         let mut args = json!({
             "view": self.str("view").unwrap_or("player"),
@@ -272,16 +266,18 @@ impl Call<'_> {
     }
 }
 
-pub(super) async fn call(name: &str, call: &Call<'_>) -> ToolOutcome {
-    let args = || Value::Object(call.args.clone());
-    match name {
-        "world_spawn" => call.page("spawn", json!({ "spec": args() })).await,
-        "world_update" => call.page("update", args()).await,
-        "world_remove" => call.page("remove", args()).await,
-        "world_clear" => call.page("clear", json!({})).await,
-        "world_get" => call.page("get", json!({})).await,
-        "world_set_physics" => call.page("set_physics", json!({ "physics": args() })).await,
-        "world_events" => {
+/// Carries a tool out as its `run` says: the page does, or the bridge itself.
+pub(super) async fn call(name: &str, run: &Run, call: &Call<'_>) -> ToolOutcome {
+    let builtin = match run {
+        Run::Page(page) => {
+            let (op, args, timeout) = page.request(&call.args, call.agent, call.who())?;
+            let result = call.hub.page.request(op, args, timeout).await?;
+            return Ok(json_result(&result));
+        }
+        Run::Builtin(builtin) => *builtin,
+    };
+    match builtin {
+        Builtin::WorldEvents => {
             if !call.hub.has_events() {
                 call.need_page()?;
             }
@@ -289,8 +285,8 @@ pub(super) async fn call(name: &str, call: &Call<'_>) -> ToolOutcome {
             let drained = call.hub.drain_events(max as usize);
             Ok(json_result(&json!(drained)))
         }
-        "lobby_next_request" => call.next_request().await,
-        "lobby_say" => {
+        Builtin::LobbyNextRequest => call.next_request().await,
+        Builtin::LobbySay => {
             let convo = call.panel.map(|p| p.convo.clone());
             if let (Some(convo), Some(control)) = (&convo, call.hub.control()) {
                 control.spoke(convo);
@@ -301,7 +297,7 @@ pub(super) async fn call(name: &str, call: &Call<'_>) -> ToolOutcome {
                 .await?;
             Ok(json_result(&result))
         }
-        "lobby_set_name" => {
+        Builtin::LobbySetName => {
             let name = call.str("name").unwrap_or_default().trim();
             if name.is_empty() || name.chars().any(char::is_control) {
                 return Err(PageError::invalid(
@@ -311,27 +307,17 @@ pub(super) async fn call(name: &str, call: &Call<'_>) -> ToolOutcome {
             call.hub.rename(call.agent, name);
             Ok(json_result(&json!({ "id": call.agent, "name": name })))
         }
-        "window_help" | "window_patch" | "window_close" | "window_list" | "world_build" => {
-            call.page(name, args()).await
-        }
-        "window_show" => call.show_window().await,
-        "world_upload_asset" => call.upload().await,
-        "world_assets" => call.page("asset_list", json!({})).await,
-        "world_play_sound" => call.page("play_sound", args()).await,
-        "lobby_screenshot" => call.screenshot().await,
-        "lobby_get_picture" => call.get_picture(),
-        "puppet_spawn" | "puppet_move_to" | "puppet_look_at" | "puppet_remove" | "puppet_grab"
-        | "puppet_release" | "puppet_throw" | "puppet_reach" | "puppet_catch" | "puppet_sense" => {
-            puppets::call(name, call).await
-        }
-        "behavior_list" => {
+        Builtin::WorldUploadAsset => call.upload().await,
+        Builtin::LobbyScreenshot => call.screenshot().await,
+        Builtin::LobbyGetPicture => call.get_picture(),
+        Builtin::BehaviorList => {
             let behaviors = &call.hub.behaviors;
             Ok(json_result(&match call.str("name") {
                 Some(name) => json!({ "behavior": behaviors.get(name)?.full() }),
                 None => json!({ "behaviors": behaviors.list() }),
             }))
         }
-        "behavior_save" => {
+        Builtin::BehaviorSave => {
             let text = |name| call.str(name).unwrap_or_default();
             let saved = call.hub.behaviors.save(
                 text("name"),
@@ -341,15 +327,14 @@ pub(super) async fn call(name: &str, call: &Call<'_>) -> ToolOutcome {
             )?;
             Ok(json_result(&saved))
         }
-        "behavior_remove" => {
+        Builtin::BehaviorRemove => {
             let name = call.str("name").unwrap_or_default();
             Ok(json_result(&call.hub.behaviors.remove(name)?))
         }
-        "rules_load" => call.load_rules().await,
-        "rules_unload" => call.page("rules_unload", args()).await,
-        "rules_list" => call.page("rules_list", json!({})).await,
-        "puppet_list" => crate::voice::puppet_list(call).await,
-        "puppet_voice" => crate::voice::puppet_voice(call).await,
-        other => Err(PageError::new("unknown_op", format!("no tool {other}"))),
+        Builtin::RulesLoad => call.load_rules().await,
+        Builtin::PuppetList => crate::voice::puppet_list(call).await,
+        Builtin::PuppetVoice => crate::voice::puppet_voice(call).await,
+        // The panel's tools are for the hosted agent, which has a panel.
+        Builtin::Ui => Err(PageError::new("unknown_op", format!("no tool {name}"))),
     }
 }

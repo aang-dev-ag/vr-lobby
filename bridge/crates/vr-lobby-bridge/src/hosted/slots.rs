@@ -250,7 +250,9 @@ impl Hosted {
             },
             own_tools: (!provider.ask_tools).then(|| OwnTools {
                 server: "vr-lobby",
-                allow: self.hub.overrides.unasked(UNASKED_ROOM_TOOLS).into(),
+                // Read again if the owner changed a file: this is where the next process learns
+                // what it may do without asking.
+                allow: self.hub.ext.fresh().tools.unasked(),
             }),
             first_prompt: Some(match &setup.persona {
                 Some(persona) => persona_prompt(persona, self.hub.overrides.prompt().as_deref()),
