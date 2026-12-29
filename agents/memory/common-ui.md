@@ -17,3 +17,7 @@ use components and to build missing ones as components (2026-12-29).
   many `*` and `_`); measured in Node 2026-12-29. `ui/markdown.ts` bounds nesting, lines and emphasis; use it, not
   `marked` directly.
 - A cold `cargo build` with clippy and tests in `bridge/` took about 8 GB of disk on macOS (2026-12-29).
+- `Html` is an SVG `foreignObject` picture (2026-12-29, Chromium). A `data:` address keeps the canvas clean; a
+  `blob:` one taints it and WebGL refuses it. Nothing in it ran or loaded in a test with a logging server.
+- Painting it blocks the main thread and cannot be stopped: CSS blurs took 41 s and stacked box shadows 143 s in
+  software rendering. `htmlClean.ts` takes shadows and filters out; 900 full-size layers still take about 7 s.

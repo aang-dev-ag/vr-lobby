@@ -68,6 +68,8 @@ export class UiWindow implements ScenePanel {
   private hitX = 0;
   private hitY = 0;
   private anchor: Anchor | null = null;
+  /** Where it was put, it hangs no lower than this when it grows, as when a picture has arrived. */
+  private floor = -Infinity;
   private dirty = true;
   private readonly tmp = new THREE.Vector3();
   private readonly tmpRight = new THREE.Vector3();
@@ -115,7 +117,7 @@ export class UiWindow implements ScenePanel {
     // A slider that is held goes on with the new content's way to set it.
     if (this.sliding && typeof this.pressed?.part === 'number') this.sliding = this.layout.hits[this.pressed.part]?.slide ?? null;
     this.fit();
-    if (this.revision > 1) this.group.position.y += (before - this.surface.size.h) / 2;
+    if (this.revision > 1) this.group.position.y = Math.max(this.group.position.y + (before - this.surface.size.h) / 2, this.floor + this.surface.size.h / 2);
     this.dirty = true;
   };
 
@@ -125,8 +127,9 @@ export class UiWindow implements ScenePanel {
   }
 
   /** Puts its middle at `at`, facing `head`; it stands upright. It no longer follows a thing. */
-  placeAt(at: THREE.Vector3, head: THREE.Vector3): void {
+  placeAt(at: THREE.Vector3, head: THREE.Vector3, floor = -Infinity): void {
     this.anchor = null;
+    this.floor = floor;
     this.group.position.copy(at);
     this.group.lookAt(head.x, at.y, head.z);
   }
@@ -282,10 +285,12 @@ export class UiWindow implements ScenePanel {
     if (part === 'resize') {
       this.sizing = true;
       this.anchor = null;
+      this.floor = -Infinity;
     } else if (part === 'bar') {
       const { w, h } = this.surface.size;
       this.drag = { dist: this.lastDist, x: (this.hitX / WINDOW_PX - 0.5) * w, y: (0.5 - this.hitY / this.heightPx) * h };
       this.anchor = null;
+      this.floor = -Infinity;
     } else if (typeof part === 'number') {
       const slide = this.layout.hits[part]?.slide;
       if (slide) {

@@ -14,6 +14,7 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | Windows: move, resize, close, scroll, stand above a thing; at most 8 | [window.ts](../web/src/ui/window.ts), [windows.ts](../web/src/ui/windows.ts) |
 | Notices: status lines of the page are shown in VR | [notices.ts](../web/src/ui/notices.ts) |
 | Agents write windows in OpenUI Lang: `window_help`, `window_show`, `window_patch`, `window_close`, `window_list` | [ui/openui/](../web/src/ui/openui/windowLibrary.ts) |
+| `Html` in a window: HTML, CSS and inline SVG drawn as an inert still picture | [html.ts](../web/src/ui/html.ts), [htmlClean.ts](../web/src/ui/htmlClean.ts) |
 | Object prototypes, written the same way: `world_build` with a `Scene` library | [world/prototypes/](../web/src/world/prototypes/builders.ts) |
 | Markdown in windows: `marked`'s lexer, our own drawing; links, images and HTML are text | [markdown.ts](../web/src/ui/markdown.ts) |
 | Things to try with no agent: **Play ▸ Try without an agent** on the wrist menu | [roomUiExamples.ts](../web/src/world/roomUiExamples.ts) |
@@ -148,7 +149,9 @@ ui.show('build', Window('Build', [Status('running', 'cargo test'), Text(summary)
   imitated by an agent, as on the agent panel today.
 - **Agents name content, they do not supply it.** `Screen` names a source the lobby has, under today's sharing and
   screenshot rules.
-- **Text is drawn, never interpreted.** No HTML, no script, no URL opening, no `Query` or `Mutation` tools at first.
+- **Text is drawn, never interpreted.** No script, no URL opening, no `Query` or `Mutation` tools at first. The one
+  exception to plain text in HTML's direction is `Html`: it is cleaned and then loaded as an SVG picture, which the
+  browser gives no script and no network; it is never put in the page's document.
   Our own limits on elements, depth, text and update rate, starting from [agent-ui.md §6](../protocol/agent-ui.md);
   OpenUI sets none.
 - **The library has a version number.** Arguments are only ever appended, never reordered or removed. A set that may

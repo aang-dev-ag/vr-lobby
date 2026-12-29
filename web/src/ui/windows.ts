@@ -89,12 +89,13 @@ export class UiWindows implements ScenePanel {
     const flat = Math.hypot(forward.x, forward.z);
     const x = flat > 1e-3 ? forward.x / flat : 0;
     const z = flat > 1e-3 ? forward.z / flat : -1;
-    const y = Math.max(head.y - BELOW_EYES_M, head.y - LOWEST_BELOW_EYES_M + window.heightM / 2);
+    const floor = head.y - LOWEST_BELOW_EYES_M;
+    const y = Math.max(head.y - BELOW_EYES_M, floor + window.heightM / 2);
     const spot = openSpot(window.group, { head, forward, turn, distance: DISTANCE_M, y, width: window.widthM, height: window.heightM });
     const cos = Math.cos(spot.turn);
     const sin = Math.sin(spot.turn);
     this.tmp.set(head.x + (x * cos - z * sin) * spot.distance, y, head.z + (x * sin + z * cos) * spot.distance);
-    window.placeAt(this.tmp, head);
+    window.placeAt(this.tmp, head, floor);
   }
 
   close(id: string, byPlayer = false): boolean {
