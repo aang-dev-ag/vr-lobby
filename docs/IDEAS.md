@@ -61,6 +61,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-32` | `TBD` | In-room change board: after a live update, show both players what changed, when, what to try and who pushed it | `Idea` | `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `.github/workflows/deploy-pages.yml` | [hotUpdate.ts](../web/src/live/hotUpdate.ts) |
 | `IDEA-33` | `TBD` | Tell the player when T3 Code threads the lobby agent started have finished, and talk over what next | `Idea` | `bridge/`, T3 Code MCP tools, `IDEA-07` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
 | `IDEA-34` | `TBD` | Remove the desktop helper's mouse forwarding for the shared browser screen, now that Moonlight control works | `Idea` | `tools/desktop-agent/`, `web/src/screen/`, `web/src/main.ts`, `IDEA-01` | [desktop-agent README](../tools/desktop-agent/README.md), [bridge video](../bridge/README.md#video) |
+| `IDEA-35` | `TBD` | Portals that let the players step into other rooms | `Idea` | `web/`, `protocol/`, `IDEA-03` | [AGENT-WORLD.md](AGENT-WORLD.md) |
 
 ---
 
@@ -918,6 +919,26 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   1. Was it tested through the lobby's forwarded screen or a Moonlight app? The first is what replaces the helper.
   2. Does anyone still need to click on a screen they are sharing through the browser?
   3. Does the helper's bridge-starting part still serve anything, now that the page no longer speaks to the Node bridge?
+
+---
+
+### `IDEA-35` — Portals into Other Rooms
+
+- **Priority:** `TBD`
+- **Status:** `Idea` *(a seed only; to be workshopped)*
+- **Scope:** `web/`, `protocol/`, to be settled with the design.
+- **Proposed Goal:** Portals in the lobby that let the players step through into other rooms.
+- **Current State & Links:**
+  - The lobby is one room, with seats and screens at fixed places and a choice of backdrops ([backdrops.ts](../web/src/scene/backdrops.ts)). The agent world ([AGENT-WORLD.md](AGENT-WORLD.md)) is one shared set of objects. There is no notion of rooms.
+- **Research Notes & Constraints:**
+  - Moving around in VR has to stay comfortable, so how a step through looks and feels needs trying in a headset.
+  - Whatever is shared about rooms is a protocol change under the [one-version-back rule](../protocol/README.md#versioning).
+- **Probes & Planning Questions:**
+  1. What is another room: a different backdrop, its own objects and rules, or a different lobby altogether?
+  2. Do both players go through together, or can each be in a different room? If apart, do they still hear and see each other?
+  3. Do the screens, puppets, held objects and running games come along?
+  4. Who makes rooms: built in, the players, or their agents? Do they persist, and on whose computer?
+  5. How is a portal used: walking through it (the play space is small), or pointing at it? Can one see into the other room through it?
 
 ---
 
