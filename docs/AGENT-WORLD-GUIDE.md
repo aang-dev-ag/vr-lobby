@@ -95,7 +95,7 @@ the caption.
 
 **The conversation.** Above the request box is everything you asked and everything your agents answered, newest at the
 bottom. Next to each of your requests it says where it is: *waiting to be picked up*, *received by Agent 1*, or *not
-delivered*. In VR, turn the back of your hand towards your face and press **Conversation** on the wrist menu: it opens
+delivered*. In VR, turn the back of your hand towards your face and press **Conversation** on the **Agent** page of the wrist menu: it opens
 as a panel in front of you and stays there until you press **Hide conversation**. The lobby bridge keeps the latest 1000
 lines until it is closed, so they are still there after you reload the page.
 
@@ -113,7 +113,7 @@ names it (*Builder is listening…*). The puppet you face lights up faintly even
 you say goes to the agent you talked to last, and the strip says so (*No puppet faced: Builder is listening…*). Your
 friend's agents are puppets too, with a violet collar; they are your friend's to talk to, so facing one and pressing
 records nothing and tells you why. Pointing at one of your puppets with a controller while you press also chooses it.
-Should looking not work for you, the wrist menu's **To: who you face** button goes over to the list of before
+Should looking not work for you, the **Talks to** button on the wrist menu's **Agent** page goes over to the list of before
 (**List: …**, any agent and then each one in turn) and, after the last one, back to looking.
 
 Grabbable objects can be picked up and thrown by either of you: point and squeeze, or reach out and take them;
@@ -160,7 +160,7 @@ you speak, as *Hearing: …*, if your transcription gives it piece by piece.
 | No microphone. Allow it for this page in your browser, then try again. | The page may not use the microphone |
 | Your microphone was disconnected. … / Your microphone stopped, so nothing was sent. | Connect it and reload the page |
 
-On the wrist menu, *Off: turn your agent on on the page*, *Listening… press again to send* and
+On the wrist menu, *Your agent is off: see the Agent tab*, *Listening… press again to send* and
 *Press, speak, then press again* mean what they say.
 
 #### Set up transcription
@@ -688,7 +688,7 @@ variables over. While the page is hidden, rules pause.
 
 **Saving a game for the player.** When the player asks to keep a game, load its set with `save`, for example
 `"save": { "title": "Ring toss", "tag": "ringtoss", "assets": ["<hash>"] }` next to `name` and `script`. The page then
-keeps the set in that browser (not on the friend's side), and the player's wrist menu gets a button in its **Custom games** drawer
+keeps the set in that browser (not on the friend's side), and the player's wrist menu gets a button on its **Play** page
 that starts and stops it without an agent, also after a reload. A saved game starts in an empty room, so the set has to
 build everything itself: spawn in the script, or in a rule on `start`. Give each of its entities the `tag`: stopping the
 game from the menu unloads the set and removes them. `assets` are the hashes its entities use; their files are stored with

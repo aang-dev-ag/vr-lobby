@@ -88,7 +88,7 @@ export function changeComfort(settings: Readonly<ComfortSettings>, key: string, 
   return { ...settings, [key]: value };
 }
 
-/** The settings as they are now; `choose` takes a press on the menu's drawer and keeps what it gives. */
+/** The settings as they are now; `choose` takes a press on the menu and keeps what it gives. */
 export function comfortStore(
   stored: string,
   apply: (settings: ComfortSettings) => void,

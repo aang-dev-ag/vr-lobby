@@ -758,7 +758,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   - **Nothing about puppets is kept.** They and the body attachments live in the page's memory; the live-update handoff does not carry them, so a reload or an update loses them.
   - **The friend needs nothing new:** a moved puppet reaches their page as `world_actor` ([world.md](../protocol/world.md)).
   - **Screens stand at fixed places by seat and layout** ([lobbyScene.ts](../web/src/scene/lobbyScene.ts) `applyLayout`): the host's on the left, the guest's on the right.
-  - **The wrist menu is nearly full** ([wristMenu.ts](../web/src/xr/wristMenu.ts)): its bottom row holds two or three drawer buttons.
+  - **The wrist menu has a place for this:** since 2026-12-29 it is tabs with one page each ([xr/menu/pages.ts](../web/src/xr/menu/pages.ts)); the **Agent** page has a little room left below its rows.
 - **What to Store (proposal):** places, not puppets. Each has a name, what it is relative to, an offset and a facing.
 
   | Field | Meaning |
@@ -776,7 +776,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   - **When to apply:** when the player asks, and when a body is created (its default place). Never continuously, or it fights the agent. After a layout or seat change, move only a puppet that is still standing at its place.
   - **Others can move it again.** The last command counts, so an agent or a `follow` script may take it away at once. A recall also ends a grab or put that is under way.
   - **Saving without moving puppets by hand:** save where the puppet now stands (after asking the agent once), or where the player's head is. Dragging a puppet with the pointer would be new, and easier to use.
-- **Wrist Menu (proposal):** a `Places` drawer listing the built-in "Next to my screen", "In front of me" and "Beside me" and a few saved slots, each with "save here". Alternatively a single button for the default place, which needs far less room. The page needs the same control.
+- **Wrist Menu (proposal):** a `Places` list, opened from the Agent page, listing the built-in "Next to my screen", "In front of me" and "Beside me" and a few saved slots, each with "save here". Alternatively a single button for the default place, which needs far less room. The page needs the same control.
 - **Probes & Planning Questions:**
   1. Which puppet does a tap move: the body talked to, the one pointed at, or all of this player's bodies (spread out so they do not overlap)?
   2. One place per agent, or shared places that any body can be sent to?

@@ -1,6 +1,6 @@
 /**
- * Connects the page to the Diagnostics drawer: takes a measurement a second from the parts the app
- * hands it, and does what the drawer's buttons ask.
+ * Connects the page to the wrist menu's status page: takes a measurement a second from the parts the app
+ * hands it, and does what that page's buttons ask.
  */
 import type { TalkStream } from '../world/agentTalk.ts';
 import { Diagnostics, type DiagInput, type DiagView } from './diagnostics.ts';

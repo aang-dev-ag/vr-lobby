@@ -43,7 +43,7 @@ started and no page connects, it stops after 10 minutes.
 
 ## Updating
 
-Press **Update helper** on the wrist menu in VR (or **Game Shelf: update helper** on the page when
+Press **Update helper** on the **Play** page of the wrist menu in VR (or **Game Shelf: update helper** on the page when
 the shelf needs it). The helper downloads the current `desktop-agent.ps1`, checks that it is
 complete and newer, replaces itself and restarts; the page reconnects within a few seconds. If
 anything goes wrong the installed version stays as it was.

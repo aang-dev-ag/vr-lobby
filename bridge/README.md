@@ -362,7 +362,7 @@ field first. It needs the Keyboard Input permission in Apollo, and follows the s
 switch. Undo and Clear appear beside the talk button. Only dictation is typed: there is no keyboard
 otherwise.
 
-In VR, **Screen & mouse** on the wrist menu lists the sources, shows or hides one, and has a **Mouse control**
+In VR, the **Screens** page of the wrist menu lists the sources, shows or hides one, and has a **Mouse control**
 switch. The page has the same switch beside its **Show** buttons. It is remembered in that browser.
 
 Pictures reach the page over WebRTC on `127.0.0.1`, so only a browser on the node's computer can

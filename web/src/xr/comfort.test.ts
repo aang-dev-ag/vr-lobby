@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { teleportArc } from '../scene/comfortFx.ts';
 import { DEFAULT_COMFORT, HEIGHT_MAX_CM, changeComfort, parseComfort } from './comfort.ts';
-import { MENU_EDGE_U, targetAt, targetCenter, type MenuTarget } from './wristMenu.ts';
+import { EMPTY_VIEW } from '../diag/diagnostics.ts';
+import { INITIAL_UI, layoutMenu, type MenuUi } from './menu/pages.ts';
+import { menuState } from './menu/menuState.testhelper.ts';
+import type { MenuTarget } from './menu/types.ts';
 
 describe('comfort settings', () => {
   it('start as the defaults, whatever nonsense is stored', () => {
@@ -36,30 +39,25 @@ describe('teleport arc', () => {
   });
 });
 
-describe('wrist menu settings drawer', () => {
-  const at = (target: MenuTarget, tab: 'moving' | 'comfort' | 'sound', settings = DEFAULT_COMFORT) =>
-    targetCenter(target, 'settings', false, undefined, 'provider', 0, [], 0, false, 'overview', tab, settings);
+describe('wrist menu settings page', () => {
+  const targets = (tab: MenuUi['settingsTab'], settings = DEFAULT_COMFORT): MenuTarget[] =>
+    layoutMenu('settings', { ...INITIAL_UI, settingsTab: tab }, { ...menuState(), settings, diagnostics: EMPTY_VIEW }, 'synthwave', { worn: true, diagReady: true }).flatMap((w) => (w.target ? [w.target] : []));
 
   it('has every choice of each tab where it can be pressed', () => {
-    const tabs: Record<'moving' | 'comfort' | 'sound', MenuTarget[]> = {
+    const tabs: Record<MenuUi['settingsTab'], MenuTarget[]> = {
       moving: ['settings_tab:comfort', 'setting:turn:smooth', 'setting:snapDeg:90', 'setting:move:teleport', 'setting:moveSpeed:fast', 'setting:direction:hand', 'setting:sticks:right'],
-      comfort: ['settings_tab:moving', 'setting:vignette:strong', 'setting:blink:on', 'setting:height:up', 'setting:space:on', 'setting:voice:150', 'comfort_recenter', 'comfort_reset'],
+      comfort: ['settings_tab:moving', 'setting:vignette:strong', 'setting:blink:on', 'setting:height:up', 'setting:space:on', 'comfort_reset'],
       sound: ['settings_tab:moving', 'setting:announce:off', 'setting:announceVolume:25', 'setting:announceVolume:150'],
     };
     for (const tab of ['moving', 'comfort', 'sound'] as const) {
-      for (const target of tabs[tab]) {
-        const c = at(target, tab)!;
-        expect(c.u).toBeGreaterThan(MENU_EDGE_U);
-        expect(c.v).toBeLessThan(1);
-        expect(targetAt(c.u, c.v, 'settings', false, undefined, 'provider', 0, [], 0, false, 'overview', tab)).toBe(target);
-      }
+      for (const target of tabs[tab]) expect(targets(tab)).toContain(target);
     }
   });
 
   it('offers a turning speed instead of an angle while turning is smooth', () => {
     const smooth = changeComfort(DEFAULT_COMFORT, 'turn', 'smooth');
-    expect(at('setting:turnSpeed:fast', 'moving')).toBeNull();
-    expect(at('setting:turnSpeed:fast', 'moving', smooth)).not.toBeNull();
-    expect(at('setting:snapDeg:30', 'moving', smooth)).toBeNull();
+    expect(targets('moving')).not.toContain('setting:turnSpeed:fast');
+    expect(targets('moving', smooth)).toContain('setting:turnSpeed:fast');
+    expect(targets('moving', smooth)).not.toContain('setting:snapDeg:30');
   });
 });

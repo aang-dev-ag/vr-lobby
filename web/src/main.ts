@@ -92,8 +92,9 @@ import { DiagnosticsMonitor } from './diag/monitor.ts';
 import { DeferredChangeBoard } from './changes/deferredBoard.ts';
 import { createRoomPlacements } from './place/room.ts';
 import { PERSONAL_SPACE_M, comfortStore } from './xr/comfort.ts';
-import { WristMenu, viewRect, type AgentMenuConfig, type MenuState, type MenuTarget, type MenuView } from './xr/wristMenu.ts';
-import { createPinnedPanels, panelScreenId, panelWidth, type PanelSource } from './screen/pinnedPanels.ts';
+import type { AgentMenuConfig, MenuState, MenuTarget } from './xr/wristMenu.ts';
+import { menuPanel, migratePinnedViews, pressMenu, type MenuActions } from './xr/menu/wiring.ts';
+import { createPinnedPanels, panelWidth, type PanelSource } from './screen/pinnedPanels.ts';
 import { facing as facingHead } from './screen/layout.ts';
 import { PullHandle } from './agentUi/pullHandle.ts';
 import { createRequestPicture } from './world/requestPicture.ts';
@@ -269,9 +270,9 @@ const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 const BACKDROP_KEY = 'vr-lobby.backdrop';
 /** The player turned their AI agent on. The pairing itself is kept by world/agentLink.ts. */
 const AI_AGENT_ON_KEY = 'vr-lobby.ai.on';
-/** When the friend joined and left, for the Diagnostics drawer. */
+/** When the friend joined and left, for the status page. */
 const FRIEND_LOG_KEY = 'vr-lobby.friendLog';
-/** The settings drawer of the wrist menu (xr/comfort.ts). */
+/** What the wrist menu's Settings page changes (xr/comfort.ts). */
 const COMFORT_KEY = 'vr-lobby.comfort';
 /** A request is about what the mouse rested on at most this long before the player went to type it. */
 const AI_POINTED_WITHIN_MS = 10_000;
@@ -1056,67 +1057,56 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
   });
 
-  function pressWristMenu(target: MenuTarget): void {
-      if (target.startsWith('pull:')) pullPanel(target.slice('pull:'.length), lobbyScene.wristMenuPoint());
-      else if (target === 'game_table') toggleGameTable();
-      else if (target === 'agent_voices') setVoices(!voicesOn);
-      else if (target === 'load_games') void loadGames();
-      else if (target === 'update_helper') void updateHelper();
-      else if (target === 'talk_to_agent') agentTalk.toggle('menu');
-      else if (target === 'agent_picture') requestPicture.press();
-      else if (target === 'dictation_undo') dictation.undo();
-      else if (target === 'dictation_clear') dictation.clear();
-      else if (target === 'agent_target') cycleAiTarget();
-      else if (target === 'agent_chat') toggleChatPanel();
-      else if (target === 'agent_panel') toggleAiPanel();
-      else if (target === 'mouse_control') forwarded.toggleMouse();
-      else if (target === 'comfort_recenter') btnRecenter.click();
-      else if (target === 'comfort_reset' || target.startsWith('setting:')) comfort.choose(target);
-      else if (target.startsWith('try:')) roomUi.example(target.slice('try:'.length) as Example);
-      else if (target === 'diag_report' || target === 'diag_audio' || target === 'diag_reset') monitor.press(target);
-      else if (target.startsWith('screen_source:')) forwarded.toggleSource(target.slice('screen_source:'.length));
-      else if (target.startsWith('provider:')) aiHosted.onSelectProvider(target.slice('provider:'.length));
-      else if (target.startsWith('model:')) aiHosted.onSetConfig('model', target.slice('model:'.length));
-      else if (target.startsWith('effort:')) aiHosted.onSetConfig('effort', target.slice('effort:'.length));
-      else if (target.startsWith('saved_game:')) toggleSavedGame(Number(target.slice('saved_game:'.length)));
-      else changeBackdrop(target.slice('background:'.length));
-  }
+  /** What each press on the wrist menu, or on a panel pulled off it, does. */
+  const menuActions: MenuActions = {
+    pull: (view) => void pullPanel(view, lobbyScene.wristMenuPoint()),
+    mic: () => btnMute.click(),
+    talk_to_agent: () => agentTalk.toggle('menu'),
+    dictation_undo: () => dictation.undo(),
+    dictation_clear: () => dictation.clear(),
+    game_table: () => toggleGameTable(),
+    load_games: () => void loadGames(),
+    update_helper: () => void updateHelper(),
+    saved_game: (slot) => toggleSavedGame(Number(slot)),
+    try: (example) => roomUi.example(example as Example),
+    mouse_control: () => forwarded.toggleMouse(),
+    screen_source: (id) => forwarded.toggleSource(id),
+    layout: (name) => {
+      if (name !== layout) btnLayout.click();
+    },
+    background: (id) => changeBackdrop(id),
+    comfort_recenter: () => btnRecenter.click(),
+    comfort_reset: () => comfort.choose('comfort_reset'),
+    setting: (target) => comfort.choose(target),
+    agent_power: () => btnAiToggle.click(),
+    agent_target: () => cycleAiTarget(),
+    agent_voices: () => setVoices(!voicesOn),
+    agent_picture: () => requestPicture.press(),
+    agent_chat: () => toggleChatPanel(),
+    agent_panel: () => toggleAiPanel(),
+    provider: (id) => aiHosted.onSelectProvider(id),
+    model: (value) => aiHosted.onSetConfig('model', value),
+    effort: (value) => aiHosted.onSetConfig('effort', value),
+    diag_report: () => monitor.press('diag_report'),
+    diag_audio: () => monitor.press('diag_audio'),
+    diag_reset: () => monitor.press('diag_reset'),
+  };
+  const pressWristMenu = (target: MenuTarget): void => pressMenu(target, menuActions);
 
   // --- Panels pulled into the room, which show what the wrist menu shows ---
   let menuState: MenuState | null = null;
-  const MENU_TITLES: Record<MenuView, string> = { menu: 'Wrist menu', games: 'Custom games', backgrounds: 'Background', agent: 'Agent', screen: 'Screens', diagnostics: 'Diagnostics', settings: 'Settings', try: 'Try things' };
 
   const pinned = createPinnedPanels({
     screens: localScreens,
     changed: () => screenControls.render(),
-    source: (view) => (view === 'hosted' ? hostedPanelSource() : view in MENU_TITLES ? menuPanelSource(view as MenuView) : null),
+    source: (view) =>
+      view === 'hosted'
+        ? hostedPanelSource()
+        : menuPanel(view, { backdrop: () => lobbyScene.backdropId, thumbnails: lobbyScene.thumbnails, state: () => menuState, press: pressWristMenu }),
     needsKeepalive: (id) => peer?.connectionState === 'connected' && localScreens.prefs(id).shared,
-    read: () => readStored(PINNED_KEY),
+    read: () => migratePinnedViews(readStored(PINNED_KEY)),
     store: (value) => writeStored(PINNED_KEY, value),
   });
-
-  function menuPanelSource(view: MenuView): PanelSource {
-    const menu = new WristMenu(
-      lobbyScene.backdropId,
-      lobbyScene.thumbnails,
-      (target) => (target.startsWith('drawer:') ? standBeside(target.slice('drawer:'.length)) : pressWristMenu(target)),
-      false,
-    );
-    return {
-      title: MENU_TITLES[view],
-      canvas: menu.picture,
-      area: viewRect(view),
-      render: () => {
-        if (menuState) menu.setState(menuState);
-        menu.setSelected(lobbyScene.backdropId);
-        return menu.renderView(view);
-      },
-      point: (at) => menu.pointAtView(view, at),
-      down: () => menu.press(),
-      up: () => {},
-      dispose: () => menu.dispose(),
-    };
-  }
 
   function hostedPanelSource(): PanelSource | null {
     const canvas = aiPanel.flatCanvas;
@@ -1156,16 +1146,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (id) lobbyScene.pullScreen(id);
     else setStatus('No room for another panel: close a screen first');
     return id !== null;
-  }
-
-  function standBeside(view: string): void { // To the right of the menu in the room, or gone.
-    if (pinned.has(panelScreenId(view))) return screenControls.control(panelScreenId(view), 'close');
-    const menu = lobbyScene.screens.placementOf('local', panelScreenId('menu'));
-    if (!menu) return;
-    const size = panelWidth(view);
-    const away = (menu.size + size) / 2 + 0.04;
-    const pos: [number, number, number] = [menu.pos[0] + Math.cos(menu.yaw) * away, menu.pos[1], menu.pos[2] - Math.sin(menu.yaw) * away];
-    pinned.pin(view, { ...menu, pos, size });
   }
 
   const comfort = comfortStore(readStored(COMFORT_KEY), (settings) => {
@@ -2002,7 +1982,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       savedGamesShown = null;
     },
   });
-  /** What the wrist menu shows of them in its drawer; null when it has to be worked out again. */
+  /** What the wrist menu shows of them on its page; null when it has to be worked out again. */
   let savedGamesShown: SavedGameInfo[] | null = null;
   let savedGamesShownAtMs = 0;
 
@@ -2596,8 +2576,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (text && note?.kind !== 'hint' && note?.kind !== 'partial' && !(lobbyScene.inVR && note?.kind === 'heard')) showCaption(text);
   }
 
-  /** The wrist menu's agent button and Agent config drawer. */
-  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'pictureLabel' | 'pictureStatus' | 'dictation' | 'agentTarget' | 'chatLabel' | 'panelLabel' | 'panelUnread' | 'agentConfig'> {
+  /** What the wrist menu says about the agent. */
+  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'talking' | 'pictureLabel' | 'pictureStatus' | 'dictation' | 'agent' | 'agentTarget' | 'chatLabel' | 'panelLabel' | 'panelUnread' | 'agentConfig'> {
     const hosted = aiLink.hostedAgent !== null;
     const providers = aiLink.providers;
     const agent = aiLink.hostedAgent;
@@ -2627,7 +2607,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       pictureLabel: picture.label,
       pictureStatus: picture.status,
       // Facing a puppet chooses; the list is one press away.
-      agentTarget: talkPick === 'puppet' ? 'To: who you face' : `List: ${aiTargetText()}`,
+      agentTarget: talkPick === 'puppet' ? 'Whoever you face' : aiTargetText(),
+      talking: agentTalk.holding,
+      agent: { on: aiOn, paired: Boolean(aiPairing) || getHelperPlan().connect, link: aiLink.state, count: aiLink.agents },
       dictation: dictation.menu(),
       // With a third button in its row there is only room for the short form.
       chatLabel: chatPanel.visible ? (hosted ? 'Hide chat' : 'Hide conversation') : 'Conversation',
@@ -2635,7 +2617,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       panelUnread: aiPanelNews.unread,
       ...(agentConfig ? { agentConfig } : {}),
     };
-    if (!aiOn) return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Off: turn your agent on on the page' };
+    if (!aiOn) return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Your agent is off: see the Agent tab' };
     if (agentTalk.holding) return { ...rest, talkLabel: 'Stop and send', talkStatus: 'Listening… press again to send' };
     if (agentTalk.state === 'waiting') return { ...rest, talkLabel: 'Talk to agent', talkStatus: talkText('waiting') };
     return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Press, speak, then press again' };
@@ -2841,6 +2823,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** Refreshes the wrist menu's state snapshot; called once at startup and each frame while open. */
   function syncWristMenuState(): void {
     menuState = {
+      mic: { muted: micMuted, paused: gameVoice.paused },
+      friend: { connected: peer?.connectionState === 'connected', name: remoteDisplayName },
+      layout,
       settings: comfort.settings,
       gameTable: gameTableOn,
       voices: voicesOn,

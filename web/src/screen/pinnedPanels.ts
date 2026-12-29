@@ -37,8 +37,8 @@ export interface PinnedPanelsDeps {
   store: (value: string) => void;
 }
 
-/** How wide a panel is when it is pulled off: the wrist menu and its drawers keep one size of text. */
-export const panelWidth = (view: PanelView): number => (view === 'menu' ? 0.56 : view === 'hosted' ? 0.8 : 0.42);
+/** How wide a panel is when it is pulled off: the wrist menu and its pages keep one size of text. */
+export const panelWidth = (view: PanelView): number => (view === 'hosted' ? 0.8 : 0.56);
 /** A still picture is painted again this often: a friend who joins needs a frame. */
 const REPAINT_MS = 500;
 

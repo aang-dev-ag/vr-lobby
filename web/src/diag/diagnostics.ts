@@ -1,5 +1,5 @@
 /**
- * What the wrist menu's Diagnostics drawer shows: the numbers of the last second, how they went over
+ * What the wrist menu's status page shows: the numbers of the last second, how they went over
  * the last minute, and what is wrong with them in words. Knows nothing of the menu or of WebRTC.
  */
 import type { FrameSummary } from './frameStats.ts';
@@ -45,7 +45,7 @@ export interface DiagView {
   /** When the friend joined and left, newest first. */
   history: readonly DiagRow[];
   problems: readonly Problem[];
-  /** What the last press of a button in the drawer did. */
+  /** What the last press of a button on that page did. */
   note: string;
 }
 
@@ -245,7 +245,7 @@ export class Diagnostics {
     return this.view;
   }
 
-  /** Words for the drawer about what a button did; kept until the next one or a reset. */
+  /** Words for the status page about what a button did; kept until the next one or a reset. */
   say(note: string): void {
     this.note = note;
     this.view = { ...this.view, note, revision: this.view.revision + 1 };

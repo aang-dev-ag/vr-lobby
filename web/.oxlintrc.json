@@ -55,12 +55,6 @@
       }
     },
     {
-      "files": ["src/xr/wristMenu.ts"],
-      "rules": {
-        "eslint/max-lines": ["error", { "max": 1011, "skipBlankLines": true, "skipComments": true }]
-      }
-    },
-    {
       "files": ["src/scene/lobbyScene.ts"],
       "rules": {
         "eslint/max-lines": ["error", { "max": 1560, "skipBlankLines": true, "skipComments": true }]

@@ -16,7 +16,7 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | Agents write windows in OpenUI Lang: `window_help`, `window_show`, `window_patch`, `window_close`, `window_list` | [ui/openui/](../web/src/ui/openui/windowLibrary.ts) |
 | Object prototypes, written the same way: `world_build` with a `Scene` library | [world/prototypes/](../web/src/world/prototypes/builders.ts) |
 | Markdown in windows: `marked`'s lexer, our own drawing; links, images and HTML are text | [markdown.ts](../web/src/ui/markdown.ts) |
-| Things to try with no agent: **Try things** on the wrist menu | [roomUiExamples.ts](../web/src/world/roomUiExamples.ts) |
+| Things to try with no agent: **Play ▸ Try without an agent** on the wrist menu | [roomUiExamples.ts](../web/src/world/roomUiExamples.ts) |
 
 Not built: bubbles, nameplates, menus and lists as library elements; moving the conversation windows, agent panel,
 wrist menu, talk strip, captions, names and screen texts onto it (§6 step 3); sharing a window with the friend
@@ -64,7 +64,7 @@ Read from the code at `4b0cbca`.
 |---|---|---|
 | Conversation windows: title bar, buttons, move, resize, share | [chatWindow.ts](../web/src/world/chatWindow.ts) | `Window` + `MessageList` |
 | Agent panel: rows, text, buttons, toggles, sliders, progress | [agentUi/](../web/src/agentUi/layout.ts) | `Window` + the basic components |
-| Wrist menu and its drawers | [wristMenu.ts](../web/src/xr/wristMenu.ts) | `Menu`, `Drawer`, `List`, `Button` |
+| Wrist menu and its pages | [xr/menu/](../web/src/xr/menu/pages.ts) | `Menu`, `Tabs`, `List`, `Button` |
 | Talk and dictation strip | [talkIndicator.ts](../web/src/world/talkIndicator.ts) | `Status` |
 | Captions, puppet speech | [captionPanel.ts](../web/src/world/captionPanel.ts), [actorView.ts](../web/src/world/actorView.ts) | `Bubble` |
 | Player and puppet names | [minimalBustRenderer.ts](../web/src/avatar/minimalBustRenderer.ts), [actorView.ts](../web/src/world/actorView.ts) | `Nameplate` |

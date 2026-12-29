@@ -1,0 +1,53 @@
+import { EMPTY_VIEW } from '../../diag/diagnostics.ts';
+import { DEFAULT_COMFORT } from '../comfort.ts';
+import type { MenuState } from './types.ts';
+
+/** A lobby as the menu is told of it, with little going on; tests change what they are about. */
+export function menuState(more: Partial<MenuState> = {}): MenuState {
+  return {
+    mic: { muted: false, paused: false },
+    friend: { connected: false, name: 'Alex' },
+    layout: 'co-watch',
+    gameTable: false,
+    gamesLabel: 'Load games',
+    gamesStatus: '',
+    helperLabel: 'Helper',
+    helperStatus: '',
+    talkLabel: 'Talk',
+    talkStatus: '',
+    talking: false,
+    pictureLabel: 'Picture',
+    pictureStatus: '',
+    agent: { on: true, paired: true, link: 'connected', count: 1 },
+    voices: false,
+    agentTarget: 'Agent',
+    chatLabel: 'Chat',
+    panelLabel: null,
+    panelUnread: false,
+    savedGames: [],
+    agentConfig: { providers: [{ id: 'p1', name: 'One', active: true }], busy: false },
+    screen: { status: '', sources: [], mouse: true, mouseStatus: '' },
+    diagnostics: EMPTY_VIEW,
+    settings: DEFAULT_COMFORT,
+    ...more,
+  };
+}
+
+/** Everything at once: every button the menu can have is there. */
+export function fullMenuState(): MenuState {
+  const options = (name: string) => Array.from({ length: 9 }, (_, i) => ({ value: `${name}${i}`, name: `${name} ${i}` }));
+  return menuState({
+    friend: { connected: true, name: 'A friend with quite a long name indeed' },
+    dictation: { canUndo: true },
+    panelLabel: 'Panel',
+    panelUnread: true,
+    savedGames: Array.from({ length: 6 }, (_, i) => ({ title: `Game ${i}`, running: i === 1 })),
+    agentConfig: {
+      providers: [{ id: 'p1', name: 'One', active: true }, { id: 'p2', name: 'Two', active: false }],
+      model: { current: 'm7', currentLabel: 'm 7', options: options('m') },
+      effort: { current: 'e0', currentLabel: 'e 0', options: options('e') },
+      busy: false,
+    },
+    screen: { status: 'Choose a screen', sources: Array.from({ length: 7 }, (_, i) => ({ id: `s${i}`, label: `Screen ${i}`, state: 'off' as const })), mouse: true, mouseStatus: 'On' },
+  });
+}

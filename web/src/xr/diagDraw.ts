@@ -1,6 +1,6 @@
-/** What the tabs of the wrist menu's Diagnostics drawer show. Fetched when the drawer is first opened. */
+/** What the tabs of the wrist menu's status page show. Fetched when the page is first opened. */
 import { HISTORY, type DiagRow, type DiagTab, type DiagView } from '../diag/diagnostics.ts';
-import { ACTIONS, LEVEL_COLORS, TABS, actionRect, tabRect, type Area, type DiagFrame } from './diagDrawer.ts';
+import { LEVEL_DOT as LEVEL_COLORS, type Rect as Area } from './menu/widgets.ts';
 
 const BRIGHT = '#eaf3fc';
 const DIM = 'rgba(186, 212, 238, 0.9)';
@@ -91,41 +91,16 @@ function problems(ctx: CanvasRenderingContext2D, view: DiagView, area: Area): vo
   });
 }
 
-function button(ctx: CanvasRenderingContext2D, r: Area, label: string, hovered: boolean, selected: boolean): void {
-  ctx.beginPath();
-  ctx.roundRect(r.x, r.y, r.w, r.h, 14);
-  ctx.fillStyle = hovered ? '#24405c' : selected ? '#0c4a6e' : '#152438';
-  ctx.fill();
-  if (hovered || selected) {
-    ctx.strokeStyle = hovered ? '#ffffff' : '#7dd3fc';
-    ctx.lineWidth = hovered ? 6 : 3;
-    ctx.stroke();
-  }
-  text(ctx, label, r.x + r.w / 2, r.y + r.h / 2, '600 26px', BRIGHT, r.w - 16, 'center');
-}
-
-/** The tabs, what the chosen one shows, and on the last one the buttons that do something. */
-export function drawDiagnosticsDrawer(
-  ctx: CanvasRenderingContext2D,
-  frame: DiagFrame,
-  view: DiagView,
-  tab: DiagTab,
-  hovered: string | null,
-): void {
-  TABS.forEach((t, i) => button(ctx, tabRect(frame, i), t.label, hovered === `diag_tab:${t.id}`, tab === t.id));
-  const fix = tab === 'fix';
-  const bottom = fix ? frame.actionY - 56 : frame.bottom;
-  const area = { x: frame.x, y: frame.listTop, w: frame.w, h: bottom - frame.listTop };
+/** What the chosen tab shows, within `area`. The tabs and the last one's buttons are widgets of the menu. */
+export function drawDiagnosticsBody(ctx: CanvasRenderingContext2D, area: Area, view: DiagView, tab: DiagTab): void {
   if (tab === 'network') rows(ctx, view.network, area);
   else if (tab === 'voice') rows(ctx, view.voice, area);
   else if (tab === 'history') {
-    if (view.history.length === 0) text(ctx, 'Nobody has joined yet.', frame.x + frame.w / 2, area.y + 90, '600 32px', DIM, frame.w, 'center');
+    if (view.history.length === 0) text(ctx, 'Nobody has joined yet.', area.x + area.w / 2, area.y + 90, '600 32px', DIM, area.w, 'center');
     // Older entries than fit are still in the copied report.
     else rows(ctx, view.history.slice(0, Math.floor(area.h / ROW_H)), area);
-  } else if (fix) {
+  } else if (tab === 'fix') {
     problems(ctx, view, area);
-    text(ctx, view.note, frame.x + frame.w / 2, frame.actionY - 28, '24px', DIM, frame.w, 'center');
-    ACTIONS.forEach((a, i) => button(ctx, actionRect(frame, i), a.label, hovered === a.target, false));
   } else {
     const graphsH = Math.round(area.h * 0.58);
     graphs(ctx, view, { ...area, h: graphsH });

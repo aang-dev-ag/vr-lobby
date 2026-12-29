@@ -10,9 +10,11 @@ import { wristQuatFromJointMatrices } from '../scene/lobbyScene.ts';
 import { createLocalScreens } from '../screen/localScreens.ts';
 import { createPinnedPanels, type PanelSource } from '../screen/pinnedPanels.ts';
 import { createCrispScreenMaterial } from '../screen/virtualScreen.ts';
-import { DEFAULT_COMFORT } from '../xr/comfort.ts';
 import { jointsRelativeToWrist } from '../xr/hands.ts';
-import { wristMenuDrawKey, type WristMenuKeyInput } from '../xr/wristMenuKey.ts';
+import { INITIAL_UI, layoutMenu } from '../xr/menu/pages.ts';
+import { fullMenuState } from '../xr/menu/menuState.testhelper.ts';
+import { TAB_PAGES, type MenuState, type MenuView } from '../xr/menu/types.ts';
+import { widgetKey } from '../xr/menu/widgets.ts';
 
 interface PerfBudgets {
   target: {
@@ -48,60 +50,9 @@ interface PerfBudgets {
 
 const BUDGETS: PerfBudgets = perfBudgets;
 
-function makeWristKeyInput(onlyView: WristMenuKeyInput['onlyView'], revision: number): WristMenuKeyInput {
-  return {
-    worn: true,
-    onlyView,
-    hovered: null,
-    drawer: onlyView && onlyView !== 'menu' ? onlyView : null,
-    drawerWanted: onlyView !== null && onlyView !== 'menu',
-    drawerOut: onlyView !== null && onlyView !== 'menu' ? 1 : 0,
-    selectedId: 'synthwave',
-    thumbnailCount: 8,
-    agentTab: 'provider',
-    agentPage: 0,
-    screenPage: 0,
-    diagTab: 'overview',
-    settingsTab: 'moving',
-    hasDiagDraw: true,
-    hasAgentConfig: true,
-    gameSlots: 4,
-    state: {
-      gameTable: false,
-      gamesLabel: 'Games',
-      gamesStatus: 'Off',
-      helperLabel: 'Helper',
-      helperStatus: 'Idle',
-      talkLabel: 'Talk',
-      talkStatus: 'Ready',
-      pictureLabel: 'Shot',
-      pictureStatus: '',
-      dictation: null,
-      voices: true,
-      agentTarget: 'Auto',
-      chatLabel: 'Chat',
-      panelLabel: 'Panel',
-      panelUnread: false,
-      savedGames: [
-        { title: 'Game A', running: false },
-        { title: 'Game B', running: false },
-      ],
-      agentConfig: {
-        providers: [{ id: 'p1', name: 'Provider', active: true }],
-        model: { current: 'm1', currentLabel: 'Model', options: [{ value: 'm1', name: 'Model' }] },
-        effort: { current: 'high', currentLabel: 'High', options: [{ value: 'high', name: 'High' }] },
-        busy: false,
-      },
-      screen: {
-        status: 'Idle',
-        sources: [{ id: 's1', label: 'Desktop 1', state: 'off' }],
-        mouse: false,
-        mouseStatus: 'Off',
-      },
-      diagnostics: { revision, note: '' },
-      settings: { ...DEFAULT_COMFORT },
-    },
-  };
+/** What the wrist menu does every frame while it is open: lay the view out and tell whether it changed. */
+function wristMenuKey(view: MenuView, state: MenuState): string {
+  return layoutMenu(view, INITIAL_UI, state, 'synthwave', { worn: true, diagReady: true }).map(widgetKey).join('|');
 }
 
 function measureMedianUs(warmup: number, batchIterations: number, fn: (i: number) => void, batches = 5): number {
@@ -171,30 +122,18 @@ describe('performance gate: graphics and shader budgets', () => {
 describe('performance gate: zero idle churn invariants', () => {
   afterEach(() => void vi.unstubAllGlobals());
 
-  it('keeps non-diagnostics standalone wrist drawers unchanged across 120 diagnostics ticks', () => {
-    const nonDiag: Array<Exclude<WristMenuKeyInput['onlyView'], null | 'menu' | 'diagnostics'>> = [
-      'games',
-      'backgrounds',
-      'agent',
-      'screen',
-      'settings',
-      'try',
-    ];
-    for (const view of nonDiag) {
-      const initial = wristMenuDrawKey(makeWristKeyInput(view, 0));
+  it('keeps every other wrist menu page unchanged across 120 diagnostics ticks', () => {
+    const state = fullMenuState();
+    const at = (view: MenuView, revision: number) => wristMenuKey(view, { ...state, diagnostics: { ...state.diagnostics, revision } });
+    for (const view of ['menu', ...TAB_PAGES] as const) {
+      const initial = at(view, 0);
       let changes = 0;
       for (let rev = 1; rev <= 120; rev++) {
-        if (wristMenuDrawKey(makeWristKeyInput(view, rev)) !== initial) changes++;
+        if (at(view, rev) !== initial) changes++;
       }
-      expect(changes, `drawer "${view}" changed on diagnostics ticks`).toBeLessThanOrEqual(
-        BUDGETS.cpuHotPaths.wristMenuIdleRedrawsOnDiagTicks,
-      );
+      expect(changes, `view "${view}" changed on diagnostics ticks`).toBeLessThanOrEqual(BUDGETS.cpuHotPaths.wristMenuIdleRedrawsOnDiagTicks);
     }
-
-    expect(wristMenuDrawKey(makeWristKeyInput('menu', 1))).not.toBe(wristMenuDrawKey(makeWristKeyInput('menu', 0)));
-    expect(wristMenuDrawKey(makeWristKeyInput('diagnostics', 1))).not.toBe(
-      wristMenuDrawKey(makeWristKeyInput('diagnostics', 0)),
-    );
+    expect(at('status', 1)).not.toBe(at('status', 0));
   });
 
   it('does not repaint idle private pinned panels over 800 VR frames (10 s at 80 Hz)', () => {
@@ -322,10 +261,10 @@ describe('performance gate: zero idle churn invariants', () => {
 });
 
 describe('performance gate: hot-path CPU microbenchmarks', () => {
-  it('keeps wristMenuDrawKey under per-call ceiling', () => {
-    const input = makeWristKeyInput('games', 10);
+  it('keeps laying out and keying the wrist menu under its per-frame ceiling', () => {
+    const state = fullMenuState();
     const avgUs = measureMedianUs(200, 1000, () => {
-      wristMenuDrawKey(input);
+      wristMenuKey('menu', state);
     });
     expect(avgUs).toBeLessThanOrEqual(BUDGETS.cpuHotPaths.wristMenuDrawKeyUsMax);
   });
