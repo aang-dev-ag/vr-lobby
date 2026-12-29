@@ -58,7 +58,7 @@ export default {
     },
     'no-static-three-examples': {
       create(context) {
-        if (/(?:\.test\.ts$|\/modelLoader\.ts$)/.test(context.filename)) return {};
+        if (/(?:\.test\.ts$|[\\/]modelLoader\.ts$)/.test(context.filename)) return {};
         return {
           ImportDeclaration(node) {
             const value = sourceValue(node);
