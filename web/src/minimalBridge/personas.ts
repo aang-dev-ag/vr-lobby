@@ -8,6 +8,7 @@
  * and the approval windows stay as they are. What it cannot do by itself (run an agent, make a voice,
  * call a tool) is handed in as `PersonaStage` and `PersonaLender`.
  */
+import { ASSISTANT_ID } from '../persona/instances.ts';
 import type { ForgetFrame, MoveGrant, MoveQuestion, PutAway, StartFrame, StartWish, StateMessage, StopFrame } from '../persona/instances.ts';
 import { line, MAX_INSTRUCTIONS, MAX_NAME } from '../persona/types.ts';
 import type { BridgeMessage, Grant, LendCall, Lent, Offers, PageMessage, Persona, Person, Prompt, ToolGroup, ToolOffer } from '../world/bridgeV2.ts';
@@ -143,6 +144,8 @@ export interface PersonaHostOptions {
   callbacks: PersonaCallbacks;
   /** What this player can lend; the room's tool groups are added here. */
   offers?: () => Pick<Offers, 'agents' | 'voices' | 'mcp'>;
+  /** The default assistant on the agent in use; null while there is none. */
+  assistant?: (roomTools: Persona['room_tools']) => Persona | null;
   stage?: PersonaStage;
   lender?: PersonaLender;
   /** The notes of the instances, for their owner to read and delete. */
@@ -214,6 +217,10 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     room_tools: roomToolGroups(),
   });
 
+  const assistant = (): Persona | null => opts.assistant?.(roomToolGroups().map((g) => g.id)) ?? null;
+  /** Whatever a frame says the assistant is, it is this page's own: nobody else words what it does. */
+  const ownRecipe = (persona: Persona): Persona | null => (persona.id === ASSISTANT_ID ? assistant() : persona);
+
   const lending = async (): Promise<boolean> => {
     try {
       return (await opts.storage.get('prefs', PREFS_KEY))?.lend === true;
@@ -282,8 +289,10 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   const tellState = (): void => {
     const putAway = opts.stage?.putAway?.();
     toldPutAway = JSON.stringify(putAway ?? []);
+    const helper = assistant();
     const state: StateMessage = {
       type: 'persona.state',
+      ...(helper ? { assistant: helper } : {}),
       running: running.map((r) => ({
         id: r.persona.id,
         name: (r.convo === undefined ? undefined : opts.stage?.nameOf?.(r.convo)) ?? r.persona.name,
@@ -342,7 +351,9 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     tellState();
   };
 
-  const start = async (persona: Persona, front: boolean, wish: StartWish = {}): Promise<void> => {
+  const start = async (wanted: Persona, front: boolean, wish: StartWish = {}): Promise<void> => {
+    const persona = ownRecipe(wanted);
+    if (!persona) return notice('Not started: turn your agent on first.');
     const why = checkPersona(persona);
     if (why !== null) return notice(`Not started: ${why}.`);
     const digest = await personaDigest(persona);
@@ -422,8 +433,11 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     }
   };
 
-  async function ask(persona: Persona, forFriend: boolean, wish: StartWish = {}): Promise<void> {
+  async function ask(wanted: Persona, forFriend: boolean, wish: StartWish = {}): Promise<void> {
     try {
+      if (forFriend && wanted.id === ASSISTANT_ID) throw new Error('your assistant is yours alone');
+      const persona = ownRecipe(wanted);
+      if (!persona) throw new Error('turn your agent on first');
       const why = checkPersona(persona);
       if (why !== null) throw new Error(why);
       const digest = await personaDigest(persona);

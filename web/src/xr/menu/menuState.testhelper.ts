@@ -44,6 +44,7 @@ export function fullMenuState(): MenuState {
     newLabel: 'New agent',
     bridge: {
       note: '',
+      assistant: { running: true },
       config: {
         problem: 'config.toml was not taken',
         facts: Array.from({ length: 14 }, (_, i) => ({ label: `Fact ${i}`, value: 'value' })),

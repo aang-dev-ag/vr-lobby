@@ -1078,6 +1078,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       aiLink.setBridgeSetting(change.slice(0, at), change.slice(at + 1));
     },
     bridge_reload: () => aiLink.reloadBridge(),
+    assistant_call: () => personas.callAssistant((convo) => void aiLink.frontConvo(convo)),
     saved_game: (slot) => toggleSavedGame(Number(slot)),
     try: (example) => roomUi.example(example as Example),
     mouse_control: () => forwarded.toggleMouse(),
@@ -2664,7 +2665,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       voices: voicesOn,
       ...gamesMenuText(),
       ...helperMenuText(),
-      bridge: bridgeMenu(aiOn ? aiLink : null),
+      bridge: { ...bridgeMenu(aiOn ? aiLink : null), assistant: personas.assistant() },
       ...talkMenuText(),
       clipboard: talk.dictation.clipboard(),
       savedGames: savedGamesMenu(),

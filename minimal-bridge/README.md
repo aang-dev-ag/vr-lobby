@@ -42,9 +42,6 @@ cargo run --locked -p vr-lobby-minimal-bridge-proto --bin export_schema         
 node ../scripts/check-minimal-bridge.mjs --cargo
 ```
 
-<<<<<<< HEAD
-## Sandboxed Claude Code on Windows
-=======
 ## Video
 
 The bridge runs [`vr-lobby-moonlight`](../sidecars/moonlight) for it: started, watched and ended with the bridge. It is
@@ -57,8 +54,7 @@ cargo bundle    # builds both, into target/bundle
 Copy what is in `target/bundle` into one folder. With `features.video.executable` left out, the bridge runs the sidecar
 beside it.
 
-## Local Claude Code on Windows
->>>>>>> 56eeb8d (The Minimal Bridge builds its video sidecar and runs the one beside it)
+## Sandboxed Claude Code on Windows
 
 The Minimal Bridge runs Claude Code isolated from your normal Claude Code and Claude Desktop data:
 only `vr-lobby` MCP tools, workspace-confined `Read`/`Write`/`Edit`/`Glob`/`Grep`, and MCP servers
@@ -92,6 +88,11 @@ hooks, auto-memory, and project `.claude/` / `.mcp.json` files are disabled by d
    $env:CLAUDE_CONFIG_DIR = "$base\config"
    npx -y @agentclientprotocol/claude-agent-acp --cli mcp add --transport http --scope user t3-code http://127.0.0.1:3773/mcp
    ```
+
+   The player's default assistant ([docs/PERSONAS.md](../docs/PERSONAS.md#the-default-assistant)) needs this one:
+   through it, it hands work to a coding agent on the computer. T3 Code asks each client to sign in, so after adding it,
+   start the same sandboxed Claude Code (`… claude-agent-acp --cli`, with the variables above), run `/mcp` and sign
+   in to `t3-code` once.
 5. Run `vr-lobby-minimal-bridge config init`, then edit the config (`vr-lobby-minimal-bridge config path`):
 
 ```toml

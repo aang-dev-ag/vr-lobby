@@ -99,6 +99,9 @@ export function createPersonaDoor(page: PersonaPage) {
     /** What an agent's picture of the room leaves out. */
     groups: (): readonly THREE.Object3D[] => impl?.groups ?? [],
     toggle: (): void => use((p) => p.toggle()),
+    /** The default assistant, for the wrist menu; null where there is none. */
+    assistant: () => impl?.assistant() ?? null,
+    callAssistant: (front: (convo: string) => void): void => use((p) => p.callAssistant(front)),
     peerArrived: (): void => use((p) => p.peerArrived()),
     peerLeft: (): void => impl?.peerLeft(),
     receive: (chunk: PersonaChunk): void => use((p) => void p.receive(chunk)),

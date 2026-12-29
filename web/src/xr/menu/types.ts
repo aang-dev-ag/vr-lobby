@@ -95,6 +95,7 @@ export type MenuTarget =
   // Bridge
   | 'update_helper'
   | 'bridge_reload'
+  | 'assistant_call'
   /** `<key>=<value>`, as the bridge offered them. */
   | `bridge_set:${string}`
   // Clipboard
@@ -152,6 +153,8 @@ export interface BridgeChoice {
 /** What the menu has of the player's lobby bridge: its configuration, or (`note`) why there is none. */
 export interface BridgeMenu {
   note: string;
+  /** The player's default assistant; absent or null where there is none. */
+  assistant?: { running: boolean } | null;
   config: { facts: ReadonlyArray<{ label: string; value: string }>; settings: readonly BridgeChoice[]; problem: string } | null;
 }
 

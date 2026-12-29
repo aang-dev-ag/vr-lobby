@@ -70,6 +70,8 @@ export const UNASKED_ROOM_TOOLS: readonly string[] = [
   'ui_clear',
   'ui_recipes',
   'ui_screenshot',
+  // The assistant reads its player's settings; changing one is asked.
+  'settings_get',
 ];
 
 /** The name of the room's MCP server, as an agent is given it. */

@@ -7,7 +7,10 @@ import type { AgentInfo, AgentRef, ChatMessage } from '../world/agentChat.ts';
 import { HOSTED_AGENT_ID } from '../world/agentChat.ts';
 import type { AgentLinkOptions, PlayerRequest } from '../world/agentLink.ts';
 import type { OpCaller } from '../world/agentBodies.ts';
+import { createSettingsTools, isSettingsTool, type SettingsAccess } from './assistant/settingsTools.ts';
+import { assistantPersona } from './assistant/template.ts';
 import { createAcpHost, type MinimalAcpHost } from './acp/slots.ts';
+import { ASSISTANT_ID } from '../persona/instances.ts';
 import { createAgentUiHost, type AgentUiPanels } from './agentUi/runtime.ts';
 import type { FederationManager, LinkReaderHost, McpSession, McpToolResult, MinimalBridgePrefs, MinimalStorage, MinimalTransport, SpeechHost } from './contracts.ts';
 import { createFederatedTransport, type FederatedTransport } from './federatedTransport.ts';
@@ -19,7 +22,7 @@ import type { PlayerMessage, Wake } from './mcp/sessions.ts';
 import { pictureOwner } from './mcp/tools.ts';
 import { moverOf, type Mover, type MoveTarget } from './moveGate.ts';
 import type { PageOpsRunner } from './pageOps.ts';
-import { createPersonaLender, createPersonaStage, personaOffers } from './personaStage.ts';
+import { createPersonaLender, createPersonaStage, offerId, personaOffers } from './personaStage.ts';
 import { createPersonaHost, hasRoomTool, type MinimalPersonaHost } from './personas.ts';
 import { fromBase64 } from './speech/bytes.ts';
 import { createSpeechDsp, type SpeechDsp } from './speech/dsp.ts';
@@ -36,6 +39,8 @@ export interface HostsOptions {
   storage: MinimalStorage;
   /** The preferences as last stored. */
   prefs: () => MinimalBridgePrefs;
+  /** The page's own settings, for the assistant to change. */
+  settings: SettingsAccess;
   onAgents: (agents: AgentInfo[]) => void;
   onChat: (chat: readonly ChatMessage[]) => void;
   /** The hosted agent, its conversations or the agents to choose from changed. */
@@ -105,6 +110,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       .catch(warn('a persona could not be heard'));
   };
 
+  const isAssistant = (convo: string | null | undefined): boolean => convo != null && personas?.of(convo)?.persona.id === ASSISTANT_ID;
+
   const mover = (caller: OpCaller): Mover | null => moverOf(caller, (convo) => acp?.instanceOf(convo) ?? null, mcp.hub.agents());
 
   const mcp = await createRoomMcp({
@@ -122,7 +129,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     allows: (session, tool) => {
       const convo = convoOf(session);
       const persona = convo === null ? null : (personas?.of(convo)?.persona ?? null);
-      return persona === null || tool.includes('__') || isMemoryTool(tool) || hasRoomTool(persona.room_tools, tool);
+      return persona === null || tool.includes('__') || isMemoryTool(tool) || isSettingsTool(tool) || hasRoomTool(persona.room_tools, tool);
     },
     // A file is on the computer of the agent that names it.
     readFile: async (session, path) => {
@@ -173,7 +180,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       const stored = key === undefined ? null : mcp.pictures.save(`convo:${key}`, { source: 'player', mime: picture.mime, data_b64: picture.data_b64 });
       if (stored) notes.push(`The player sent a picture of what they saw: it is "${stored.id}"; call lobby_get_picture to see it.`);
     }
-    const delivered = acp?.prompt(request.text, { notes, ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
+    // A rule set, which the other player may have written, gives the assistant no work.
+    const delivered = !(wake && isAssistant(key)) && acp?.prompt(request.text, { notes, ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
     if (!delivered) chat.amend(line, (m: ChatMessage) => ({ ...m, undelivered: true }));
   }
 
@@ -205,6 +213,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       onProviders: (providers) => {
         if (providers.active !== null) chat.switchBucket(providers.active);
         page.onProviders?.(providers);
+        personas?.refresh();
         options.onHostedChange();
       },
       onSessions: (sessions) => {
@@ -292,6 +301,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       return { ...result, content: [...result.content, { type: 'text', text: `Saved as "${stored.id}"; call lobby_get_picture to fetch or share it.` }] };
     },
   });
+  // The assistant's way to the page's settings; no other conversation is offered it.
+  mcp.host.addTools(createSettingsTools(options.settings, (session) => isAssistant(convoOf(session))));
   // Each instance's own notes.
   mcp.host.addTools(
     createMemoryTools(mcp.memory, (session) => {
@@ -321,6 +332,10 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       memory: mcp.memory,
       // Whether the bridge is there is the adapter's to say.
       callbacks: { onPersona: page.onPersona },
+      assistant: (roomTools) => {
+        const agent = hosted.providers.active;
+        return agent === null ? null : assistantPersona(offerId(agent), roomTools);
+      },
       offers: () => personaOffers(hosted.providers.providers.map((p) => p.id), prefs()),
       stage: createPersonaStage({
         acp: hosted,

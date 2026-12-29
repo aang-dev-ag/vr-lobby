@@ -179,6 +179,24 @@ the window. It has no field of its own: it is the first paragraph of `instructio
 ([character.ts](../web/src/persona/character.ts)), so bridges, the other player and the approval question need not know
 of it. Both bridges take it.
 
+## The default assistant
+
+Every player on the Minimal Bridge has one persona they did not make: **Assistant**, which changes settings for them so
+that nothing is typed in the headset. **Bridge ▸ Configure ▸ Change by talking** on the wrist menu calls it (the
+Personas window lists it too); it stands in the room and asks what to change.
+
+- It runs on the agent in use, speaks in the usual voice and never approves by itself. The owner allows it once, as any
+  persona, and again when the agent in use or its instructions change.
+- The page's own settings it changes with `settings_get` and `settings_set`, which no other conversation has
+  ([settingsTools.ts](../web/src/minimalBridge/assistant/settingsTools.ts)). Which agent is used, auto-approve, lending
+  and other bridges stay the player's own presses, and speech to text is not turned off by talking.
+- Everything else, `config.toml` too, it hands to a coding agent through the T3 Code MCP server, which the agent it
+  runs on has to be signed in to ([setup](../minimal-bridge/README.md)). The thread outlives a restart of the bridge.
+- It is the owner's alone. It is not stored with the shared personas, the other player cannot be lent it or talk to it,
+  a copy of it from their page is ignored, and a rule set cannot wake it. What it says aloud is heard in the room like
+  any agent's answer.
+- Its instructions are [template.ts](../web/src/minimalBridge/assistant/template.ts), and only the page words them.
+
 ## 8. Built in three stages
 
 1. Own offers only: panel, instructions, model, voice, room and MCP tools.

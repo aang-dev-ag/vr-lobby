@@ -10,6 +10,7 @@ import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../worl
 import { MAX_OWN_CHARACTER, readInstructions, writeInstructions, type Instructions } from './character.ts';
 import type { FieldInput } from './field.ts';
 import type { PersonKey } from './identity.ts';
+import { ASSISTANT_ID } from './instances.ts';
 import type { ForgetFrame, InstanceState, StartFrame, StartWish, StopFrame } from './instances.ts';
 import { createPersonaPeer, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import { PersonaStore, type Storage } from './store.ts';
@@ -74,6 +75,7 @@ export function createPersonas(opts: PersonaOptions) {
     bridge: false,
     mine: null,
     theirs: null,
+    assistant: null,
     personas: store.list(),
     running: [],
     putAway: null,
@@ -131,7 +133,7 @@ export function createPersonas(opts: PersonaOptions) {
     peer?.send({
       t: 'state',
       // Each persona once: the other player talks to a persona, and an older page knows no instances.
-      running: model.running.filter((r, i) => model.running.findIndex((x) => x.id === r.id) === i),
+      running: model.running.filter((r, i) => r.id !== ASSISTANT_ID && model.running.findIndex((x) => x.id === r.id) === i),
       granted: model.approvals.filter((g) => g.peer === friend.key).map((g) => ({ id: g.persona_id, rev: g.rev })),
     });
   };
@@ -311,6 +313,10 @@ export function createPersonas(opts: PersonaOptions) {
       const frame: StopFrame = { type: 'persona.stop', persona_id: id, ...(instance !== undefined ? { instance } : {}) };
       opts.sendBridge(frame);
     },
+    callAssistant() {
+      const helper = model.assistant;
+      if (helper && !model.running.some((r) => r.id === helper.id)) actions.start(helper);
+    },
     allowFriend(persona) {
       commitField();
       if (!opts.sendBridge({ type: 'persona.ask', persona: store.get(persona.id) ?? persona, for_friend: true })) note('Your lobby bridge is not connected.');
@@ -345,7 +351,7 @@ export function createPersonas(opts: PersonaOptions) {
         break;
       case 'def': {
         const entry = readEntry(message.persona);
-        if (entry) store.merge(entry);
+        if (entry && entry.id !== ASSISTANT_ID) store.merge(entry);
         break;
       }
       case 'state':
@@ -358,7 +364,7 @@ export function createPersonas(opts: PersonaOptions) {
         break;
       case 'ask': {
         const persona = readPersona(message.persona);
-        if (!persona) return;
+        if (!persona || persona.id === ASSISTANT_ID) return;
         store.merge(persona);
         // The own bridge makes the question, from this persona: what is allowed is what is shown.
         opts.sendBridge({ type: 'persona.ask', persona, for_friend: true });
@@ -446,6 +452,15 @@ export function createPersonas(opts: PersonaOptions) {
     /** What an agent's picture of the room leaves out. */
     groups: [windows.group, prompts.group] as const,
     store,
+    /** The default assistant, for the wrist menu; null where there is none. */
+    assistant: (): { running: boolean } | null =>
+      model.assistant ? { running: model.running.some((r) => r.id === ASSISTANT_ID) } : null,
+    /** Starts it, or takes the player to the one that stands. */
+    callAssistant(front: (convo: string) => void): void {
+      const there = model.running.find((r) => r.id === ASSISTANT_ID)?.convo;
+      if (there !== undefined) front(there);
+      else actions.callAssistant();
+    },
     model: model as Readonly<PanelModel>,
     actions,
     open(): void {
@@ -487,6 +502,7 @@ export function createPersonas(opts: PersonaOptions) {
       if (up) tellPeople();
       else {
         model.mine = null;
+        model.assistant = null;
         model.running = [];
         model.putAway = null;
         model.memories = null;
@@ -510,6 +526,7 @@ export function createPersonas(opts: PersonaOptions) {
           model.putAway = (message as InstanceState).put_away ?? null;
           model.memories = (message as InstanceState).memories ?? null;
           model.approvals = message.approvals;
+          model.assistant = (message as InstanceState).assistant ?? null;
           tellFriendState();
           break;
         case 'persona.prompt': {

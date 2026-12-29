@@ -3,8 +3,10 @@
  * stand in, what this computer can offer, and what it lends to the other player's personas. A persona
  * borrows no MCP tools here: the manifest does not say which endpoint speaks MCP, so none is offered.
  */
+import { ASSISTANT_ID } from '../persona/instances.ts';
 import type { Offers } from '../world/bridgeV2.ts';
 import type { MinimalAcpHost } from './acp/slots.ts';
+import { ASSISTANT_GREETING } from './assistant/template.ts';
 import type { MinimalBridgePrefs, MinimalTransport } from './contracts.ts';
 import type { PersonaLender, PersonaStage } from './personas.ts';
 import type { SpeechDsp } from './speech/dsp.ts';
@@ -33,9 +35,9 @@ export function offerId(source: string): string {
 
 export function createPersonaStage({ acp, heard, lost }: PersonaStageOptions): PersonaStage {
   return {
-    start({ persona, digest }, front, wish) {
+    async start({ persona, digest }, front, wish) {
       const { offer } = persona.agent;
-      return acp.openPersona(
+      const convo = await acp.openPersona(
         acp.providers.providers.find((p) => offerId(p.id) === offer)?.id ?? offer,
         {
           id: persona.id,
@@ -49,6 +51,8 @@ export function createPersonaStage({ acp, heard, lost }: PersonaStageOptions): P
         front,
         wish,
       );
+      if (persona.id === ASSISTANT_ID) acp.prompt(ASSISTANT_GREETING, { convo });
+      return convo;
     },
     stop: (convo) => acp.closePersona(convo),
     say(convo, text, from) {

@@ -11,6 +11,12 @@ export interface Bring {
   history: boolean;
 }
 
+/**
+ * The default persona every player has, which changes settings for them (minimalBridge/assistant/). It is
+ * the owner's alone: never stored with the shared personas, lent or talked to by the other player.
+ */
+export const ASSISTANT_ID = 'player-assistant';
+
 /** Which instance a `persona.start` asks for. Neither: the one put away last, or else a new one. */
 export interface StartWish {
   /** A new one, whatever is put away. */
@@ -45,6 +51,8 @@ export interface InstanceMemory {
 /** What a `persona.state` says besides: its presence is how the page knows of instances. */
 export interface InstanceState {
   put_away?: PutAway[];
+  /** The default assistant as it would be started now; absent while there is no agent for it. */
+  assistant?: Persona;
   memories?: InstanceMemory[];
 }
 

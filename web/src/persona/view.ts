@@ -25,6 +25,8 @@ export interface PanelModel {
   bridge: boolean;
   mine: Offers | null;
   theirs: Offers | null;
+  /** The default persona every player has; null where there is none. */
+  assistant: Persona | null;
   personas: readonly Persona[];
   /** The personas the own bridge runs, each with a body in the room; several where it knows of instances. */
   running: readonly RunningPersona[];
@@ -64,6 +66,8 @@ export interface PanelActions {
   revoke(grant: Grant): void;
   /** Deletes a note of an instance. */
   forget(instance: string, note: string): void;
+  /** Starts the default assistant. */
+  callAssistant(): void;
 }
 
 interface Owned<T> {
@@ -110,6 +114,12 @@ function status(m: PanelModel, p: Persona): UiElement[] {
 function list(m: PanelModel, a: PanelActions): UiElement[] {
   const out: UiElement[] = [];
   if (!m.bridge) out.push(Text('Your lobby bridge is not connected, or is too old for personas. You can still edit them and talk to your friend’s.', 'muted'));
+  const helper = m.assistant;
+  if (helper) {
+    const here = m.running.some((r) => r.id === helper.id);
+    out.push(Item(helper.name, `${here ? 'Running · ' : ''}changes your settings for you, by talking`, () => a.callAssistant()));
+    if (here) out.push(Button(`Put ${helper.name} away`, () => a.stop(helper.id)));
+  }
   for (const p of m.personas) out.push(Item(p.name, `${m.running.some((r) => r.id === p.id) ? 'Running · ' : ''}${summary(m, p)}`, () => a.open({ at: 'edit', id: p.id })));
   if (m.personas.length === 0) out.push(Text('No personas yet. Make one, and pick who runs it.', 'muted'));
   out.push(Row([Button('New persona', () => a.create(), 'primary'), Button('What I allowed', () => a.open({ at: 'approvals' }))]));

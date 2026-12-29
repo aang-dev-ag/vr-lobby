@@ -17,6 +17,8 @@ const OPTIONS_PER_PAGE = 6;
 
 const TABS: ReadonlyArray<readonly [BridgeTab, string]> = [['status', 'Status'], ['configure', 'Configure']];
 
+const settingsPerPage = (state: MenuState): number => (state.bridge.assistant ? SETTINGS_PER_PAGE - 1 : SETTINGS_PER_PAGE);
+
 const picked = (state: MenuState, ui: BridgeUi): BridgeChoice | undefined => state.bridge.config?.settings.find((s) => s.key === ui.bridgePick);
 
 const chosen = (setting: BridgeChoice): string => setting.options.find((o) => o.value === setting.value)?.name ?? setting.value;
@@ -51,11 +53,19 @@ export function bridgePage(state: MenuState, ui: BridgeUi): Widget[] {
     });
     pager(out, listY + FACTS_PER_PAGE * 48, page, pageCount(config.facts.length, FACTS_PER_PAGE), 'bridge_page:prev', 'bridge_page:next');
   } else {
-    const page = clampPage(ui.bridgePage, config.settings.length, SETTINGS_PER_PAGE);
-    config.settings.slice(page * SETTINGS_PER_PAGE, (page + 1) * SETTINGS_PER_PAGE).forEach((setting, i) => {
-      out.push(button(row(listY + i * 86, 78), `bridge_pick:${setting.key}`, setting.label, { status: chosen(setting), arrow: true }));
+    const { assistant } = state.bridge;
+    // The assistant takes the first row, so that nobody has to work through the list.
+    if (assistant) {
+      const how = assistant.running ? 'Use Talk and say what' : 'Calls it, then use Talk';
+      out.push(button(row(listY, 78), 'assistant_call', 'Change by talking', { status: how }));
+    }
+    const each = settingsPerPage(state);
+    const first = listY + (SETTINGS_PER_PAGE - each) * 86;
+    const page = clampPage(ui.bridgePage, config.settings.length, each);
+    config.settings.slice(page * each, (page + 1) * each).forEach((setting, i) => {
+      out.push(button(row(first + i * 86, 78), `bridge_pick:${setting.key}`, setting.label, { status: chosen(setting), arrow: true }));
     });
-    pager(out, listY + SETTINGS_PER_PAGE * 86, page, pageCount(config.settings.length, SETTINGS_PER_PAGE), 'bridge_page:prev', 'bridge_page:next');
+    pager(out, listY + SETTINGS_PER_PAGE * 86, page, pageCount(config.settings.length, each), 'bridge_page:prev', 'bridge_page:next');
     out.push(button(row(listY + SETTINGS_PER_PAGE * 86 + 74, 76), 'bridge_reload', 'Read config.toml again', { center: true }));
   }
   return out;
@@ -83,7 +93,7 @@ export function navigateBridge(target: MenuTarget, ui: BridgeUi, state: MenuStat
       ? [setting.options.length, OPTIONS_PER_PAGE]
       : ui.bridgeTab === 'status'
         ? [config?.facts.length ?? 0, FACTS_PER_PAGE]
-        : [config?.settings.length ?? 0, SETTINGS_PER_PAGE];
+        : [config?.settings.length ?? 0, settingsPerPage(state)];
     ui.bridgePage = clampPage(ui.bridgePage + (value === 'next' ? 1 : -1), items, each);
   } else {
     return false;

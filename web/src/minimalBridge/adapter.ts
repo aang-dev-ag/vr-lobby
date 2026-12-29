@@ -230,6 +230,12 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       transportOf: (bridge) => federation.transport(bridge),
       storage,
       prefs: () => prefs,
+      settings: {
+        menu: () => bridgeConfig()?.settings ?? [],
+        choose: (key, value) => setBridgeSetting(key, value),
+        speech: () => ({ stt: prefs.stt, tts: prefs.tts }),
+        setSpeech: (change) => savePrefs((before) => ({ ...before, ...change({ stt: before.stt, tts: before.tts }) }) as MinimalBridgePrefs),
+      },
       onAgents,
       onChat: (next) => {
         chat = next;
@@ -310,6 +316,16 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     return config;
   };
 
+  /** Shown as chosen at once; storing it says the same. */
+  const savePrefs = (change: (before: MinimalBridgePrefs) => MinimalBridgePrefs): void => {
+    if (!storage) return;
+    prefs = change(prefs);
+    config = null;
+    void updatePrefs(storage, change)
+      .then(() => hosts?.personas?.refresh())
+      .catch((error: unknown) => console.warn('[vr-lobby] the setting could not be saved', error));
+  };
+
   const setBridgeSetting = (key: string, value: string): boolean => {
     const current = live();
     const manifest = current?.federated.manifest;
@@ -319,18 +335,13 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     if (key === 'auto_approve') return current.acp.setAutoApprove({ on: value === 'on' });
     const change = prefsChange(key, value, manifest);
     if (!change) return false;
-    // Shown as chosen at once; storing it says the same.
-    prefs = change(prefs);
-    config = null;
+    savePrefs(change);
     if (key.startsWith('remote.')) {
       const id = key.slice('remote.'.length);
       const remote = prefs.remotes.find((r) => r.id === id);
       if (remote) federation.add(remote);
       else federation.remove(id);
     }
-    void updatePrefs(storage, change)
-      .then(() => current.personas?.refresh())
-      .catch((error: unknown) => console.warn('[vr-lobby] the setting could not be saved', error));
     return true;
   };
 

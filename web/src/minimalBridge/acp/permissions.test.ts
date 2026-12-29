@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SETTINGS_TOOLS } from '../assistant/settingsTools.ts';
 import { MAX_DETAIL_CHARS, MAX_DETAIL_LINES } from '../../agentUi/types.ts';
 import { UI_TOOLS } from '../agentUi/tools.ts';
 import { ROOM_TOOLS } from '../mcp/tools.ts';
@@ -115,7 +116,7 @@ describe('what needs no question', () => {
       kind: 'other',
       _meta: { claudeCode: { toolName: `mcp__vr-lobby__${tool}`, mcpServer: { name: 'vr-lobby', source } } },
     });
-    const known = new Set([...ROOM_TOOLS, ...UI_TOOLS].map((t) => t.name));
+    const known = new Set([...ROOM_TOOLS, ...UI_TOOLS, ...SETTINGS_TOOLS].map((t) => t.name));
     for (const tool of UNASKED_ROOM_TOOLS) expect(known.has(tool), `unknown tool in UNASKED_ROOM_TOOLS: ${tool}`).toBe(true);
     for (const tool of UI_TOOLS) expect(auto(call(tool.name, 'dynamic')), tool.name).toBe(true);
     for (const tool of ['world_upload_asset', 'behavior_save', 'behavior_remove', 'puppet_spawn', 'puppet_move_to']) {
@@ -165,7 +166,7 @@ describe('a question', () => {
 
 describe('the tools that are not asked about', () => {
   it('are all tools there are, the panel ones among them', () => {
-    const known = new Set([...ROOM_TOOLS, ...UI_TOOLS].map((t) => t.name));
+    const known = new Set([...ROOM_TOOLS, ...UI_TOOLS, ...SETTINGS_TOOLS].map((t) => t.name));
     expect(UNASKED_ROOM_TOOLS.filter((name) => !known.has(name))).toEqual([]);
     expect(UI_TOOLS.map((t) => t.name).filter((name) => !UNASKED_ROOM_TOOLS.includes(name))).toEqual([]);
   });
