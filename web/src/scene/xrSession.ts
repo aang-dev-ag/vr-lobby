@@ -5,6 +5,73 @@ import { profileFramebufferScale, type GraphicsProfile } from './graphicsProfile
 import type { LobbySceneCallbacks, ScreenButton } from './types.ts';
 import { resolveHandedness } from './xrInputs.ts';
 
+export const CLEAR_COLOR_HEX = 0x07101c;
+
+export interface XRWebGLContextLike {
+  isContextLost(): boolean;
+  getContextAttributes(): (WebGLContextAttributes & { xrCompatible?: boolean | undefined }) | null;
+  makeXRCompatible?: () => Promise<void>;
+}
+
+export interface XRRendererLike {
+  getContext(): XRWebGLContextLike;
+  setClearColor(color: number, alpha?: number): void;
+  state: { reset(): void };
+  xr: {
+    setFramebufferScaleFactor(scale: number): void;
+    setSession(session: XRSession): Promise<void>;
+  };
+}
+
+export interface BindXRSessionOptions {
+  session: XRSession;
+  canvas: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>;
+  renderer: XRRendererLike;
+  graphics: Pick<GraphicsProfile, 'id' | 'eyeWidthPx' | 'maxEyeWidthPx'>;
+  clearColorHex: number;
+  signal: AbortSignal;
+  ensureCompatible: () => Promise<void>;
+  forceBaseLayer?: boolean;
+  timeoutMs?: number;
+}
+
+export type XRStallReason = 'context-lost' | 'no-frames' | 'no-pose';
+
+export interface XRFrameWatchdog {
+  notifyFrameRendered(): void;
+  dispose(): void;
+}
+
+export interface XRFrameWatchdogOptions {
+  session: Pick<XRSession, 'visibilityState' | 'addEventListener'>;
+  signal: AbortSignal;
+  hasRenderedFrame: () => boolean;
+  hasReceivedXRFrame: () => boolean;
+  isContextLost: () => boolean;
+  recover: () => Promise<boolean>;
+  onStalled: (reason: XRStallReason) => void;
+  recoverDelayMs?: number;
+  warnDelayMs?: number;
+}
+
+export interface XRDiagnostics {
+  frames: number;
+  poseFrames: number;
+  recoveries: number;
+  contextLost: boolean;
+  xrCompatible: boolean;
+  visibilityState: XRVisibilityState | null;
+}
+
+export const hasFiniteTransform = (t: XRRigidTransform): boolean =>
+  Number.isFinite(t.position.x) &&
+  Number.isFinite(t.position.y) &&
+  Number.isFinite(t.position.z) &&
+  Number.isFinite(t.orientation.x) &&
+  Number.isFinite(t.orientation.y) &&
+  Number.isFinite(t.orientation.z) &&
+  Number.isFinite(t.orientation.w);
+
 /**
  * Captures Three.js WebXRManager's internal `'end'` listener registered during `setSession()`,
  * letting `detachForHandoff()` cleanly unhook Three.js listeners and cancel its XR rAF loop
@@ -95,8 +162,9 @@ export function createXRCompatibleWebGL2Context(
 export async function withThreeXRLayersFallback<T>(
   session: { enabledFeatures?: Iterable<string> },
   fn: () => Promise<T>,
+  forceFallback = false,
 ): Promise<T> {
-  if (hasXRLayerFeature(session)) {
+  if (!forceFallback && hasXRLayerFeature(session)) {
     return fn();
   }
   const bindingCtor = (
@@ -107,7 +175,9 @@ export async function withThreeXRLayersFallback<T>(
     const desc = Object.getOwnPropertyDescriptor(proto, 'createProjectionLayer');
     if (desc?.configurable) {
       console.info(
-        '[vr-lobby][xr] "layers" feature not enabled; forcing XRWebGLLayer baseLayer path',
+        forceFallback
+          ? '[vr-lobby][xr] Forcing XRWebGLLayer baseLayer path'
+          : '[vr-lobby][xr] "layers" feature not enabled; forcing XRWebGLLayer baseLayer path',
       );
       delete proto.createProjectionLayer;
       try {
@@ -120,68 +190,245 @@ export async function withThreeXRLayersFallback<T>(
   return fn();
 }
 
-async function ensureXRCompatibleContext(
-  canvas: HTMLCanvasElement,
-  renderer: THREE.WebGLRenderer,
+export async function waitForWebGLContextRestored(
+  canvas: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>,
+  gl: Pick<XRWebGLContextLike, 'isContextLost'>,
+  timeoutMs = 4000,
 ): Promise<void> {
-  const gl = renderer.getContext() as WebGL2RenderingContext & {
-    makeXRCompatible?: () => Promise<void>;
-  };
-  if (gl.getContextAttributes()?.xrCompatible === true && !gl.isContextLost()) {
-    return;
-  }
-  if (typeof gl.makeXRCompatible !== 'function') return;
-
-  let restoredResolve: (() => void) | null = null;
-  const restoredPromise = new Promise<void>((resolve) => {
-    restoredResolve = resolve;
-  });
-  const onRestored = () => {
-    restoredResolve?.();
-  };
-  canvas.addEventListener('webglcontextrestored', onRestored, { once: true });
-
+  if (!gl.isContextLost()) return;
+  let timer = 0;
+  let onRestored: (() => void) | null = null;
   try {
-    await gl.makeXRCompatible();
-    if (gl.isContextLost()) {
+    await new Promise<void>((resolve, reject) => {
+      onRestored = () => resolve();
+      canvas.addEventListener('webglcontextrestored', onRestored, { once: true });
+      timer = globalThis.setTimeout(
+        () => reject(new Error('Timed out waiting for WebGL context restore')),
+        timeoutMs,
+      ) as unknown as number;
+    });
+  } finally {
+    globalThis.clearTimeout(timer);
+    if (onRestored) canvas.removeEventListener('webglcontextrestored', onRestored);
+  }
+}
+
+function isCompatibleAndAlive(gl: XRWebGLContextLike): boolean {
+  return gl.getContextAttributes()?.xrCompatible === true && !gl.isContextLost();
+}
+
+async function runMakeXRCompatibleAttempt(
+  canvas: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>,
+  gl: XRWebGLContextLike & { makeXRCompatible: () => Promise<void> },
+  timeoutMs: number,
+): Promise<void> {
+  let sawLost = false;
+  let sawRestored = false;
+  let resolveRestored: (() => void) | null = null;
+  const restoredPromise = new Promise<void>((resolve) => {
+    resolveRestored = resolve;
+  });
+  const onLost = () => {
+    sawLost = true;
+  };
+  const onRestored = () => {
+    sawRestored = true;
+    resolveRestored?.();
+  };
+  canvas.addEventListener('webglcontextlost', onLost);
+  canvas.addEventListener('webglcontextrestored', onRestored);
+  let timer = 0;
+  try {
+    try {
+      await gl.makeXRCompatible();
+    } catch (err) {
+      if (!gl.isContextLost() && !sawLost) throw err;
+    }
+    if (gl.isContextLost() || (sawLost && !sawRestored)) {
       await Promise.race([
         restoredPromise,
-        new Promise<void>((_, reject) =>
-          window.setTimeout(
+        new Promise<void>((_, reject) => {
+          timer = globalThis.setTimeout(
             () => reject(new Error('Timed out waiting for WebGL context restore after makeXRCompatible()')),
-            3000,
-          ),
-        ),
+            timeoutMs,
+          ) as unknown as number;
+        }),
       ]);
     }
   } finally {
+    globalThis.clearTimeout(timer);
+    canvas.removeEventListener('webglcontextlost', onLost);
     canvas.removeEventListener('webglcontextrestored', onRestored);
   }
 }
 
+export async function ensureXRCompatibleContext(
+  canvas: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>,
+  gl: XRWebGLContextLike,
+  timeoutMs = 4000,
+): Promise<void> {
+  if (gl.isContextLost()) {
+    await waitForWebGLContextRestored(canvas, gl, timeoutMs);
+  }
+  if (isCompatibleAndAlive(gl)) return;
+  if (typeof gl.makeXRCompatible !== 'function') return;
+
+  const compatGl = gl as XRWebGLContextLike & { makeXRCompatible: () => Promise<void> };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await runMakeXRCompatibleAttempt(canvas, compatGl, timeoutMs);
+    if (isCompatibleAndAlive(gl)) return;
+  }
+}
+
 /**
- * Asks for the profile's eye resolution. WebXR only takes a factor of the browser's own default,
- * which a throwaway layer reveals. Must run before three.js creates the session's real layer.
+ * Computes the framebuffer scale factor for the profile using a throwaway layer.
+ * Must run before Three.js creates the session's real layer.
  */
-function applyEyeResolution(
+export function probeEyeResolutionScale(
   session: XRSession,
-  renderer: THREE.WebGLRenderer,
-  graphics: GraphicsProfile,
-): void {
-  if (graphics.eyeWidthPx === null && graphics.maxEyeWidthPx === null) return;
-  let defaultEyePx = 0;
-  let scale = 1;
+  gl: XRWebGLContextLike,
+  graphics: Pick<GraphicsProfile, 'eyeWidthPx' | 'maxEyeWidthPx'>,
+): { defaultEyePx: number; scale: number } {
+  if (graphics.eyeWidthPx === null && graphics.maxEyeWidthPx === null) {
+    return { defaultEyePx: 0, scale: 1 };
+  }
   try {
-    const gl = renderer.getContext() as WebGL2RenderingContext;
-    const probe = new XRWebGLLayer(session, gl, { antialias: false, depth: false, stencil: false });
+    const probe = new XRWebGLLayer(session, gl as unknown as WebGL2RenderingContext, {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      ignoreDepthValues: true,
+    });
     // Both eyes share the framebuffer side by side.
-    defaultEyePx = probe.framebufferWidth / 2;
-    scale = profileFramebufferScale(graphics, defaultEyePx);
+    const defaultEyePx = probe.framebufferWidth / 2;
+    return { defaultEyePx, scale: profileFramebufferScale(graphics, defaultEyePx) };
   } catch (err) {
     console.warn('[vr-lobby][xr] Could not read the default eye resolution; keeping it:', err);
+    return { defaultEyePx: 0, scale: 1 };
   }
-  renderer.xr.setFramebufferScaleFactor(scale);
-  console.info(`[vr-lobby][xr] ${graphics.id} graphics; eye ${Math.round(defaultEyePx)}px -> scale ${scale.toFixed(3)}`);
+}
+
+async function attachXRSessionOnce(opts: BindXRSessionOptions): Promise<{ detach: () => void } | null> {
+  await opts.ensureCompatible();
+  if (opts.signal.aborted) return null;
+
+  const gl = opts.renderer.getContext();
+  const { defaultEyePx, scale } = probeEyeResolutionScale(opts.session, gl, opts.graphics);
+  opts.renderer.xr.setFramebufferScaleFactor(scale);
+  if (defaultEyePx > 0) {
+    console.info(
+      `[vr-lobby][xr] ${opts.graphics.id} graphics; eye ${Math.round(defaultEyePx)}px -> scale ${scale.toFixed(3)}`,
+    );
+  }
+  // Reset cached GL state after probing/context restore so Three.js re-syncs bindings and clear color.
+  opts.renderer.state.reset();
+  opts.renderer.setClearColor(opts.clearColorHex, 1);
+
+  const sessionWithFeatures = opts.session as unknown as { enabledFeatures?: Iterable<string> };
+  const { detach } = await captureThreeXRSessionEnd(opts.session, () =>
+    withThreeXRLayersFallback(
+      sessionWithFeatures,
+      () => opts.renderer.xr.setSession(opts.session),
+      opts.forceBaseLayer === true,
+    ),
+  );
+  if (opts.signal.aborted) {
+    detach();
+    return null;
+  }
+  return { detach };
+}
+
+export async function bindXRSession(
+  opts: BindXRSessionOptions,
+): Promise<{ detach: () => void } | null> {
+  const gl = opts.renderer.getContext();
+  const bound = await attachXRSessionOnce(opts);
+  if (!bound) return null;
+  if (!gl.isContextLost()) return bound;
+
+  console.warn('[vr-lobby][xr] WebGL context lost during setSession(); waiting for restore and rebinding once');
+  bound.detach();
+  await waitForWebGLContextRestored(opts.canvas, gl, opts.timeoutMs);
+  if (opts.signal.aborted) return null;
+  return attachXRSessionOnce(opts);
+}
+
+function stallReasonFor(opts: XRFrameWatchdogOptions): XRStallReason {
+  if (opts.isContextLost()) return 'context-lost';
+  return opts.hasReceivedXRFrame() ? 'no-pose' : 'no-frames';
+}
+
+export function watchXRFirstFrame(opts: XRFrameWatchdogOptions): XRFrameWatchdog {
+  const recoverDelayMs = opts.recoverDelayMs ?? 2000;
+  const warnDelayMs = opts.warnDelayMs ?? 2500;
+  let done = false;
+  let attemptedRecovery = false;
+  let timer = 0;
+
+  const clearTimer = (): void => {
+    if (timer !== 0) {
+      globalThis.clearTimeout(timer);
+      timer = 0;
+    }
+  };
+
+  const canWait = (): boolean =>
+    !done && !opts.signal.aborted && opts.session.visibilityState === 'visible' && !opts.hasRenderedFrame();
+
+  const armWarn = (): void => {
+    clearTimer();
+    if (!canWait()) return;
+    timer = globalThis.setTimeout(() => {
+      timer = 0;
+      if (!canWait()) return;
+      done = true;
+      opts.onStalled(stallReasonFor(opts));
+    }, warnDelayMs) as unknown as number;
+  };
+
+  const armRecover = (): void => {
+    clearTimer();
+    if (!canWait()) return;
+    timer = globalThis.setTimeout(() => {
+      timer = 0;
+      if (!canWait()) return;
+      attemptedRecovery = true;
+      void opts
+        .recover()
+        .catch((err) => {
+          console.warn('[vr-lobby][xr] First-frame recovery attempt failed:', err);
+          return false;
+        })
+        .finally(() => {
+          if (canWait()) armWarn();
+        });
+    }, recoverDelayMs) as unknown as number;
+  };
+
+  const schedule = (): void => {
+    if (!canWait()) {
+      clearTimer();
+      return;
+    }
+    if (attemptedRecovery) armWarn();
+    else armRecover();
+  };
+
+  const dispose = (): void => {
+    done = true;
+    clearTimer();
+  };
+
+  opts.session.addEventListener('visibilitychange', schedule, { signal: opts.signal });
+  opts.signal.addEventListener('abort', dispose, { once: true });
+  schedule();
+
+  return {
+    notifyFrameRendered: dispose,
+    dispose,
+  };
 }
 
 export interface XRSessionHostContext {
@@ -190,29 +437,188 @@ export interface XRSessionHostContext {
   camera: THREE.PerspectiveCamera;
   xrRig: THREE.Group;
   graphics: GraphicsProfile;
+  clearColorHex: number;
   screens: ScreenRoom;
   callbacks: LobbySceneCallbacks;
   getHeadWorldPos(): THREE.Vector3;
+  applyRig(): void;
   onSelect(ev: XRInputSourceEvent, down: boolean): void;
   onButton(side: Handedness, button: ScreenButton, down: boolean): void;
   onReset(): void;
   onSessionStarted(recenter: boolean): void;
   onSessionEnded(): void;
+  onContextRestored(): void;
   onLayersSynced(): void;
 }
 
-/** Manages the WebXR session lifecycle, underlay layer submission, and live-update handoff. */
+/** Manages the WebXR session lifecycle, context warmup/recovery, underlay layer submission, and live-update handoff. */
 export class XRSessionHost {
   session: XRSession | null = null;
   binding: XRWebGLBinding | null = null;
   refSpace: XRReferenceSpace | null = null;
   entering = false;
+  starting = false;
   frameCount = 0;
+  poseFrameCount = 0;
+  recoveryCount = 0;
+  contextLost = false;
   private sessionAbort: AbortController | null = null;
   private detachThreeXR: (() => void) | null = null;
+  private xrCompatPromise: Promise<void> | null = null;
+  private xrWatchdog: XRFrameWatchdog | null = null;
   private readonly tmpMat = new THREE.Matrix4();
+  private readonly onContextLost = (): void => {
+    this.contextLost = true;
+    console.warn('[vr-lobby][xr] WebGL context lost');
+  };
+  private readonly onContextRestored = (): void => {
+    this.contextLost = false;
+    this.ctx.renderer.state.reset();
+    this.ctx.renderer.setClearColor(this.ctx.clearColorHex, 1);
+    this.ctx.onContextRestored();
+    if (this.session && !this.starting) {
+      void this.rebindActiveXRSession(false, 'webglcontextrestored');
+    }
+  };
 
-  constructor(private readonly ctx: XRSessionHostContext) {}
+  constructor(private readonly ctx: XRSessionHostContext) {
+    ctx.canvas.addEventListener('webglcontextlost', this.onContextLost);
+    ctx.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
+  }
+
+  get xrDiagnostics(): XRDiagnostics {
+    const gl = this.ctx.renderer.getContext();
+    const attrs = gl.getContextAttributes() as (WebGLContextAttributes & { xrCompatible?: boolean }) | null;
+    return {
+      frames: this.frameCount,
+      poseFrames: this.poseFrameCount,
+      recoveries: this.recoveryCount,
+      contextLost: this.contextLost || gl.isContextLost(),
+      xrCompatible: attrs?.xrCompatible === true,
+      visibilityState: this.session?.visibilityState ?? null,
+    };
+  }
+
+  recordPoseFrameRendered(): void {
+    if (!this.contextLost && !this.ctx.renderer.getContext().isContextLost()) {
+      this.poseFrameCount++;
+      this.xrWatchdog?.notifyFrameRendered();
+    }
+  }
+
+  warmUpXRContext(): Promise<void> {
+    if (this.session || this.starting) return Promise.resolve();
+    const gl = this.ctx.renderer.getContext();
+    const attrs = gl.getContextAttributes() as (WebGLContextAttributes & { xrCompatible?: boolean }) | null;
+    if (!gl.isContextLost() && attrs?.xrCompatible === true) {
+      return Promise.resolve();
+    }
+    return this.ensureXRContext();
+  }
+
+  private ensureXRContext(): Promise<void> {
+    if (this.xrCompatPromise) return this.xrCompatPromise;
+    const gl = this.ctx.renderer.getContext();
+    const task = ensureXRCompatibleContext(this.ctx.canvas, gl).finally(() => {
+      if (this.xrCompatPromise === task) this.xrCompatPromise = null;
+    });
+    this.xrCompatPromise = task;
+    return task;
+  }
+
+  private attachRefSpace(abort: AbortController, forceBaseLayer = false): void {
+    const prevRefSpace = this.refSpace;
+    const nextRefSpace = this.ctx.renderer.xr.getReferenceSpace();
+    this.refSpace = nextRefSpace;
+    if (nextRefSpace && nextRefSpace !== prevRefSpace) {
+      nextRefSpace.addEventListener?.('reset', () => this.ctx.onReset(), { signal: abort.signal });
+    }
+    const sessionWithFeatures = (this.session ?? {}) as { enabledFeatures?: Iterable<string> };
+    this.binding =
+      !forceBaseLayer &&
+      hasXRLayerFeature(sessionWithFeatures) &&
+      typeof this.ctx.renderer.xr.getBinding === 'function'
+        ? this.ctx.renderer.xr.getBinding()
+        : null;
+  }
+
+  private reportXRStall(reason: XRStallReason): void {
+    console.warn(
+      '[vr-lobby][xr] VR presentation stalled:',
+      reason,
+      this.xrDiagnostics,
+      'baseLayer=',
+      this.baseLayerName,
+    );
+    const messages: Record<XRStallReason, string> = {
+      'context-lost':
+        'VR graphics context was lost and could not recover — exit VR and re-enter, or reload the page.',
+      'no-frames':
+        'VR session started but the headset is not receiving frames — exit VR and try again, or restart Chrome/SteamVR.',
+      'no-pose':
+        'VR session started but no head pose arrived — wake/put on the headset or recenter in SteamVR.',
+    };
+    this.ctx.callbacks.onXRStatus?.(messages[reason], 'warn');
+  }
+
+  private startXRWatchdog(session: XRSession, abort: AbortController): void {
+    this.xrWatchdog?.dispose();
+    this.xrWatchdog = watchXRFirstFrame({
+      session,
+      signal: abort.signal,
+      hasRenderedFrame: () => this.poseFrameCount > 0,
+      hasReceivedXRFrame: () => this.frameCount > 0,
+      isContextLost: () => this.contextLost || this.ctx.renderer.getContext().isContextLost(),
+      recover: () => {
+        if (this.contextLost || this.ctx.renderer.getContext().isContextLost()) {
+          return this.rebindActiveXRSession(false, 'context-lost');
+        }
+        if (this.frameCount === 0) {
+          return this.rebindActiveXRSession(true, 'zero-frames');
+        }
+        return Promise.resolve(false);
+      },
+      onStalled: (reason) => this.reportXRStall(reason),
+    });
+  }
+
+  private async rebindActiveXRSession(forceBaseLayer: boolean, reason: string): Promise<boolean> {
+    const session = this.session;
+    const abort = this.sessionAbort;
+    if (!session || this.starting || !abort || abort.signal.aborted) return false;
+    this.starting = true;
+    console.warn('[vr-lobby][xr] Rebinding active XRSession:', reason, { forceBaseLayer });
+    this.detachThreeXR?.();
+    this.detachThreeXR = null;
+    this.ctx.screens.clearLayers();
+    try {
+      const bound = await bindXRSession({
+        session,
+        canvas: this.ctx.canvas,
+        renderer: this.ctx.renderer,
+        graphics: this.ctx.graphics,
+        clearColorHex: this.ctx.clearColorHex,
+        forceBaseLayer,
+        signal: abort.signal,
+        ensureCompatible: () => this.ensureXRContext(),
+      });
+      if (!bound || abort.signal.aborted || this.session !== session) {
+        bound?.detach();
+        return false;
+      }
+      this.detachThreeXR = bound.detach;
+      this.attachRefSpace(abort, forceBaseLayer);
+      this.recoveryCount++;
+      this.ctx.applyRig();
+      if (!forceBaseLayer) this.configureUnderlayLayers(session);
+      return true;
+    } catch (err) {
+      console.warn('[vr-lobby][xr] Active XRSession rebind failed:', err);
+      return false;
+    } finally {
+      this.starting = false;
+    }
+  }
 
   async isVRSupported(): Promise<boolean> {
     if (!navigator.xr?.isSessionSupported) return false;
@@ -289,8 +695,10 @@ export class XRSessionHost {
       sessionWithFeatures.enabledFeatures ? Array.from(sessionWithFeatures.enabledFeatures) : 'unknown',
     );
 
-    this.session = session;
+    this.starting = true;
     this.frameCount = 0;
+    this.poseFrameCount = 0;
+    this.recoveryCount = 0;
     const abort = new AbortController();
     this.sessionAbort = abort;
     const opts = { signal: abort.signal };
@@ -322,48 +730,63 @@ export class XRSessionHost {
     );
 
     try {
-      await ensureXRCompatibleContext(this.ctx.canvas, this.ctx.renderer);
-      applyEyeResolution(session, this.ctx.renderer, this.ctx.graphics);
-      const { detach } = await captureThreeXRSessionEnd(session, () =>
-        withThreeXRLayersFallback(sessionWithFeatures, () => this.ctx.renderer.xr.setSession(session)),
-      );
-      this.detachThreeXR = detach;
+      const bound = await bindXRSession({
+        session,
+        canvas: this.ctx.canvas,
+        renderer: this.ctx.renderer,
+        graphics: this.ctx.graphics,
+        clearColorHex: this.ctx.clearColorHex,
+        signal: abort.signal,
+        ensureCompatible: () => this.ensureXRContext(),
+      });
+      if (!bound || abort.signal.aborted) {
+        if (this.sessionAbort === abort) this.starting = false;
+        return;
+      }
+      this.detachThreeXR = bound.detach;
+      this.session = session;
     } catch (err) {
       console.error('[vr-lobby][xr] renderer.xr.setSession failed:', err);
       abort.abort();
+      this.xrWatchdog?.dispose();
+      this.xrWatchdog = null;
+      this.starting = false;
       this.detachThreeXR = null;
       this.session = null;
       this.sessionAbort = null;
       this.binding = null;
       this.refSpace = null;
-      void session.end().catch(() => {});
+      void session.end().catch(() => {
+        /* session may already be ended */
+      });
       throw err;
     }
 
     console.info('[vr-lobby][xr] baseLayer ready:', this.baseLayerName);
 
-    this.refSpace = this.ctx.renderer.xr.getReferenceSpace();
-    this.refSpace?.addEventListener?.('reset', () => this.ctx.onReset(), opts);
-    this.binding =
-      hasXRLayerFeature(sessionWithFeatures) && typeof this.ctx.renderer.xr.getBinding === 'function'
-        ? this.ctx.renderer.xr.getBinding()
-        : null;
-
+    this.attachRefSpace(abort);
     this.ctx.camera.position.set(0, 0, 0);
     this.ctx.camera.quaternion.identity();
     this.ctx.onSessionStarted(recenter);
     this.configureUnderlayLayers(session);
+    this.startXRWatchdog(session, abort);
+    this.starting = false;
     this.ctx.callbacks.onXRSessionChange?.(true);
   }
 
   private onSessionEnded(): void {
+    this.xrWatchdog?.dispose();
+    this.xrWatchdog = null;
     this.sessionAbort?.abort();
     this.sessionAbort = null;
     this.detachThreeXR = null;
     this.session = null;
     this.binding = null;
     this.refSpace = null;
+    this.starting = false;
     this.frameCount = 0;
+    this.poseFrameCount = 0;
+    this.recoveryCount = 0;
     this.ctx.onSessionEnded();
     this.ctx.screens.clearLayers();
     this.ctx.callbacks.onXRSessionChange?.(false);
@@ -416,6 +839,8 @@ export class XRSessionHost {
   /** Releases listeners and Three.js's XR loop WITHOUT ending the session, for live-update handoff. */
   detachForHandoff(): XRSession | null {
     const session = this.session;
+    this.xrWatchdog?.dispose();
+    this.xrWatchdog = null;
     this.sessionAbort?.abort();
     this.sessionAbort = null;
     this.detachThreeXR?.();
@@ -423,6 +848,15 @@ export class XRSessionHost {
     this.session = null;
     this.binding = null;
     this.refSpace = null;
+    this.starting = false;
     return session;
+  }
+
+  dispose(): void {
+    this.xrWatchdog?.dispose();
+    this.xrWatchdog = null;
+    this.starting = false;
+    this.ctx.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    this.ctx.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
   }
 }

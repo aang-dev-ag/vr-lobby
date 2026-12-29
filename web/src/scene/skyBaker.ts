@@ -66,10 +66,20 @@ export class SkyBaker {
     this.job = null;
   }
 
+  /** Drops any in-flight bake and clears the published cubemap (e.g. after WebGL context loss). */
+  invalidate(): void {
+    this.cancel();
+    this.shown?.dispose();
+    this.shown = null;
+    this.map.value = null;
+  }
+
   /** Bakes the next face, if any; true once, when the new sky is ready in `material`. */
   step(renderer: THREE.WebGLRenderer): boolean {
     const job = this.job;
     if (!job) return false;
+    const gl = renderer.getContext?.();
+    if (gl?.isContextLost?.()) return false;
     if (job.face === 0) {
       job.cameras.coordinateSystem = renderer.coordinateSystem;
       job.cameras.updateCoordinateSystem();
@@ -80,14 +90,18 @@ export class SkyBaker {
     const face = renderer.getActiveCubeFace();
     const level = renderer.getActiveMipmapLevel();
     const xrEnabled = renderer.xr.enabled;
+    const autoClear = renderer.autoClear;
     renderer.xr.enabled = false;
+    renderer.autoClear = true;
     try {
       renderer.setRenderTarget(job.target, job.face);
       renderer.render(this.scene, job.cameras.children[job.face] as THREE.PerspectiveCamera);
     } finally {
       renderer.setRenderTarget(target, face, level);
       renderer.xr.enabled = xrEnabled;
+      renderer.autoClear = autoClear;
     }
+    if (gl?.isContextLost?.()) return false;
     if (++job.face < FACES) return false;
 
     this.job = null;

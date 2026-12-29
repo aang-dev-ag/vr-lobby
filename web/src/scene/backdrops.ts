@@ -375,7 +375,12 @@ export class Backdrop {
 
   /** Draws the current sky again after the GPU lost everything it held. */
   restore(): void {
-    this.showCurrent();
+    this.baker?.invalidate();
+    this.dome.material = this.materialFor(this.current);
+    this.applyGround();
+    if (this.baker && !this.current.cheapSky) {
+      this.baker.start(this.materialFor(this.current));
+    }
   }
 
   private showCurrent(): void {
@@ -389,9 +394,9 @@ export class Backdrop {
     this.applyGround();
   }
 
-  update(dtSec: number, renderer: THREE.WebGLRenderer): void {
+  update(dtSec: number, renderer: THREE.WebGLRenderer, allowBake = true): void {
     this.time.value += dtSec;
-    if (this.baker?.step(renderer)) {
+    if (allowBake && this.baker?.step(renderer)) {
       this.dome.material = this.baker.material;
       this.applyGround();
     }
@@ -403,6 +408,7 @@ export class Backdrop {
    * backdrop in VR does not hitch. Must not be called while an XR session is presenting.
    */
   renderNextThumbnail(renderer: THREE.WebGLRenderer): boolean {
+    if (renderer.getContext().isContextLost()) return false;
     const def = BACKDROPS.find((b) => !this.thumbnails.has(b.id));
     if (!def) return false;
     const thumb = document.createElement('canvas');

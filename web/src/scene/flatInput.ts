@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { moveRig, type RigPose } from '../avatar/spatialTemplate.ts';
 import type { ScreenHolds, ScreenRoom, ScreenTarget } from '../screen/screenRoom.ts';
-import type { Backdrop } from './backdrops.ts';
 import type { LobbySceneCallbacks, SceneGizmos, SceneInteractable, ScenePanel, ScreenButton, ScreenHit } from './types.ts';
 
 const PANEL_SCROLL_PX_PER_NOTCH = 100;
@@ -12,7 +11,6 @@ export interface FlatInputHost {
   readonly camera: THREE.PerspectiveCamera;
   readonly screens: ScreenRoom;
   readonly holds: ScreenHolds;
-  readonly backdrop: Backdrop;
   readonly callbacks: LobbySceneCallbacks;
   interactable(): SceneInteractable | null;
   gizmos(): SceneGizmos | null;
@@ -109,9 +107,7 @@ export class FlatInput {
     const onPointerLeave = () => this.onPointerLeave();
     const onWheel = (e: WheelEvent) => this.onWheel(e);
     const onContextMenu = (e: MouseEvent) => this.onContextMenu(e);
-    const onContextRestored = () => this.host.backdrop.restore();
 
-    canvas.addEventListener('webglcontextrestored', onContextRestored);
     window.addEventListener('resize', onResize);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -132,7 +128,6 @@ export class FlatInput {
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
-      canvas.removeEventListener('webglcontextrestored', onContextRestored);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('wheel', onWheel);

@@ -37,7 +37,13 @@ import type {
 import { XRHands } from './xrHands.ts';
 import { otherHand, selectXRInputSources, stepHoldTrigger } from './xrInputs.ts';
 import { XRPointers } from './xrPointers.ts';
-import { XRSessionHost, createXRCompatibleWebGL2Context } from './xrSession.ts';
+import {
+  CLEAR_COLOR_HEX,
+  XRSessionHost,
+  createXRCompatibleWebGL2Context,
+  hasFiniteTransform,
+  type XRDiagnostics,
+} from './xrSession.ts';
 
 export type {
   LobbySceneCallbacks,
@@ -143,7 +149,7 @@ export class LobbyScene {
     this.renderer.xr.setReferenceSpaceType('local-floor');
     this.renderer.xr.setFoveation(this.graphics.foveation);
     // Opaque sky clear alpha=1.0 so XRProjectionLayer blendTextureSourceAlpha punch-through works cleanly.
-    this.renderer.setClearColor(0x07101c, 1);
+    this.renderer.setClearColor(CLEAR_COLOR_HEX, 1);
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.05, 80);
@@ -202,9 +208,11 @@ export class LobbyScene {
       camera: this.camera,
       xrRig: this.xrRig,
       graphics: this.graphics,
+      clearColorHex: CLEAR_COLOR_HEX,
       screens: this.screens,
       callbacks: this.callbacks,
       getHeadWorldPos: () => this.getListenerPose().pos,
+      applyRig: () => this.applyRig(),
       onSelect: (ev, down) => this.pointers.onXRSelect(ev, down),
       onButton: (side, button, down) => this.pointers.onXRButton(side, button, down),
       onReset: () => {
@@ -227,6 +235,9 @@ export class LobbyScene {
         this.flatInput.previewHeight = 0;
         this.applyRig();
       },
+      onContextRestored: () => {
+        this.backdrop.restore();
+      },
       onLayersSynced: () => {
         this.layerSyncedRigVersion = this.rigVersion;
       },
@@ -238,7 +249,6 @@ export class LobbyScene {
       camera: this.camera,
       screens: this.screens,
       holds: this.holds,
-      backdrop: this.backdrop,
       callbacks: this.callbacks,
       pressed: this.pressed,
       ...sharedTargets,
@@ -481,7 +491,9 @@ export class LobbyScene {
     ) {
       return true;
     }
-    if (this.flatInput.dragging || this.flatInput.flatGrab || this.xr.entering || this.wristMenuSide) return true;
+    if (this.flatInput.dragging || this.flatInput.flatGrab || this.xr.entering || this.xr.starting || this.wristMenuSide) {
+      return true;
+    }
     for (const source of this.xr.session?.inputSources ?? []) {
       const pad = source.gamepad;
       if (!pad) continue;
@@ -498,6 +510,18 @@ export class LobbyScene {
 
   get xrFramesRendered(): number {
     return this.xr.frameCount;
+  }
+
+  get xrPoseFramesRendered(): number {
+    return this.xr.poseFrameCount;
+  }
+
+  get xrDiagnostics(): XRDiagnostics {
+    return this.xr.xrDiagnostics;
+  }
+
+  warmUpXRContext(): Promise<void> {
+    return this.xr.warmUpXRContext();
   }
 
   get baseLayerName(): string | null {
@@ -529,13 +553,15 @@ export class LobbyScene {
   }
 
   private renderFrame(timeMs: number, xrFrame?: XRFrame | null): void {
+    if (this.xr.starting && !xrFrame) return;
     const startMs = performance.now();
     const dtSec = Math.min(0.1, Math.max(0.001, (timeMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = timeMs;
 
+    let hasViewerPose = false;
     if (xrFrame && this.xr.session) {
       this.xr.frameCount++;
-      this.updateXR(xrFrame, this.xr.session, dtSec);
+      hasViewerPose = this.updateXR(xrFrame, this.xr.session, dtSec);
     } else if (!this.xr.session) {
       this.flatInput.updatePreviewCamera(dtSec, this.headLocalPos, this.headLocalQuat);
     }
@@ -552,19 +578,26 @@ export class LobbyScene {
     this.screens.update(this.renderer, xrFrame ?? null, this.xr.binding);
 
     this.callbacks.onFrame(dtSec, timeMs, xrFrame ?? null, this.xr.binding);
-    this.backdrop.update(dtSec, this.renderer);
-    if (!this.renderer.xr.isPresenting && !this.xr.entering) this.backdrop.renderNextThumbnail(this.renderer);
+    const canBakeSky = !this.xr.contextLost && (!xrFrame || hasViewerPose);
+    this.backdrop.update(dtSec, this.renderer, canBakeSky);
+    if (!this.renderer.xr.isPresenting && !this.xr.entering && !this.xr.starting && !this.xr.contextLost) {
+      this.backdrop.renderNextThumbnail(this.renderer);
+    }
     this.renderer.render(this.scene, this.camera);
+    if (xrFrame && hasViewerPose) {
+      this.xr.recordPoseFrameRendered();
+    }
     this.callbacks.onFrameDone?.(timeMs, performance.now() - startMs, xrFrame?.session.frameRate ?? null);
     this.afterFrame?.();
   }
 
-  private updateXR(frame: XRFrame, session: XRSession, dtSec: number): void {
+  private updateXR(frame: XRFrame, session: XRSession, dtSec: number): boolean {
     const refSpace = this.xr.refSpace;
-    if (!refSpace) return;
+    if (!refSpace) return false;
 
     const viewerPose = frame.getViewerPose(refSpace);
-    if (viewerPose) {
+    const hasViewerPose = viewerPose != null && hasFiniteTransform(viewerPose.transform);
+    if (hasViewerPose) {
       const t = viewerPose.transform;
       this.headLocalPos.set(t.position.x, t.position.y, t.position.z);
       this.headLocalQuat.set(t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w);
@@ -652,6 +685,7 @@ export class LobbyScene {
 
     this.screens.syncLayers(() => this.tmpMat.copy(this.xrRig.matrixWorld).invert(), this.layerSyncedRigVersion !== this.rigVersion);
     this.layerSyncedRigVersion = this.rigVersion;
+    return hasViewerPose;
   }
 
   /** A stick of a hand that carries something turns or pushes that, and does not also walk or turn the player. */
@@ -710,6 +744,7 @@ export class LobbyScene {
   }
 
   dispose(): void {
+    this.xr.dispose();
     this.renderer.setAnimationLoop(null);
     this.flatInput.dispose();
     this.screens.dispose();

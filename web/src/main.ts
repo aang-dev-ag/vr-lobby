@@ -3801,6 +3801,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (supported) {
       btnEnterVR.textContent = 'Enter VR';
       btnEnterVR.title = '';
+      void lobbyScene.warmUpXRContext().catch((err) => {
+        console.warn('[vr-lobby][xr] Proactive XR context warmup failed:', err);
+      });
     } else {
       btnEnterVR.textContent = 'Enter VR (no XR)';
       btnEnterVR.title = 'No immersive-vr runtime detected — flatscreen preview mode is active.';
@@ -4102,6 +4105,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     buildId: BUILD_ID,
     inVR: lobbyScene.inVR,
     xrFramesRendered: lobbyScene.xrFramesRendered,
+    xrPoseFramesRendered: lobbyScene.xrPoseFramesRendered,
+    xrDiagnostics: lobbyScene.xrDiagnostics,
     baseLayerName: lobbyScene.baseLayerName,
     graphics: lobbyScene.graphics.id,
     render: { ...lobbyScene.renderer.info.render },
