@@ -4,7 +4,8 @@
 # tagged bridge-v0.2.<run number>. A tag bridge-v<semver> pushed by hand releases that version
 # from any branch, to try one out (0.2.0-rc.1 is marked as a pre-release; do not tag 0.2.<number>
 # by hand, it would hold back the releases from main below it). Nothing is published unless
-# Bridge CI passes.
+# Bridge CI passed for the commit: in this run, or, for a push to main, in an earlier run of
+# Bridge CI on a branch for the very same commit (the `tested` job), which is then not repeated.
 #
 # Runs build and test side by side, however close the pushes. Only publishing is one at a time,
 # and in the order of the commits on main: see the publish job. The release carries, per target,
@@ -43,7 +44,100 @@ permissions:
   contents: read
 
 jobs:
+  # Has Bridge CI passed for this very commit already? Agents test a branch (a push to it runs
+  # Bridge CI) and then move main forward to the tested commit, which is not tested twice.
+  # Anything short of certain means the tests run here, as they did before this job existed:
+  # another commit (a merge, a rebase, a squash), a run that failed, was cancelled, was run
+  # again, lacks a job or is a pull request's (that tests a merge, not the commit), a tag, a
+  # run by hand, an error in the lookup, and a push that changes anything under .github/.
+  # The last because the earlier run used the workflows of its own commit: only when they are
+  # main's, as main was before the push, did it test what main would have.
+  tested:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      skip: ${{ steps.look.outputs.skip }}
+    steps:
+      - name: Did Bridge CI pass for this commit before?
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          # The jobs of bridge-ci.yml, sorted. Change them together.
+          JOBS: |-
+            licenses
+            lint (ubuntu-24.04-arm)
+            lint (windows-latest)
+            test (ubuntu-24.04-arm)
+            test (windows-latest)
+        run: |
+          set -uo pipefail
+          # Prints "yes <run>" or "no <why>". Any command that fails ends it without a yes.
+          found="$(
+            set -euo pipefail
+            api="repos/$GITHUB_REPOSITORY"
+            if [[ "$GITHUB_EVENT_NAME" != push || "$GITHUB_REF" != refs/heads/main ]]; then
+              echo "no this is not a push to main"; exit 0
+            fi
+            if [[ ! "$BEFORE" =~ ^[0-9a-f]{40}$ || "$BEFORE" =~ ^0+$ || ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "no the push does not say which commit main was at before"; exit 0
+            fi
+            if [[ "$(gh api "$api/compare/$BEFORE...$GITHUB_SHA" --jq .status)" != ahead ]]; then
+              echo "no main was not moved forward from ${BEFORE:0:9}"; exit 0
+            fi
+            # Git's hash of the .github folder: equal means every file in it is the same.
+            workflows() {
+              gh api "$api/git/trees/$1" --jq '[.tree[] | select(.path == ".github" and .type == "tree") | .sha] | select(length == 1) | .[0]'
+            }
+            here="$(workflows "$GITHUB_SHA")"
+            was="$(workflows "$BEFORE")"
+            if [[ ! "$here" =~ ^[0-9a-f]{40}$ || "$here" != "$was" ]]; then
+              echo "no this push changes .github/, so an earlier run did not use main's workflows"; exit 0
+            fi
+            # Runs of Bridge CI itself, for this commit, in this repository, started by a push to
+            # a branch or by hand, green at the first attempt. A run started again could hide a
+            # job that failed. Runs that the release called are not listed under bridge-ci.yml.
+            runs="$(gh api -X GET "$api/actions/workflows/bridge-ci.yml/runs" -f head_sha="$GITHUB_SHA" -f per_page=100 \
+              --jq '.workflow_runs[] | select(
+                .head_sha == env.GITHUB_SHA and .path == ".github/workflows/bridge-ci.yml" and
+                (.event == "push" or .event == "workflow_dispatch") and
+                .repository.full_name == env.GITHUB_REPOSITORY and
+                .head_repository.full_name == env.GITHUB_REPOSITORY and
+                .status == "completed" and .conclusion == "success" and .run_attempt == 1) | .id')"
+            for run in $runs; do
+              [[ "$run" =~ ^[0-9]+$ ]]
+              # Every job the release asks for, each once and green, and no other job.
+              jobs="$(gh api -X GET "$api/actions/runs/$run/jobs" -f filter=all -f per_page=100 \
+                --jq 'select(.total_count == (.jobs | length)) | .jobs[] |
+                  if .status == "completed" and .conclusion == "success" then .name else "not green: \(.name)" end' | sort)"
+              if [[ "$jobs" == "$(sort <<< "$JOBS")" ]]; then
+                echo "yes $run"; exit 0
+              fi
+            done
+            echo "no Bridge CI has no finished, fully green run of its own for this commit"
+          )"
+          ended=$?
+          sha="${GITHUB_SHA:0:9}"
+          if [[ "$ended" == 0 && "$found" =~ ^yes\ ([0-9]+)$ ]]; then
+            run="${BASH_REMATCH[1]}"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Tests already passed for $GITHUB_SHA in run [$run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run): not run again." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Tests already passed for $sha in run $run: not run again."
+            exit 0
+          fi
+          why="the lookup failed"
+          if [[ "$ended" == 0 && "$found" =~ ^no\ (.+)$ ]]; then why="${BASH_REMATCH[1]}"; fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "Running tests for $GITHUB_SHA because $why." >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::Running tests for $sha because $why."
+
   test:
+    needs: tested
+    # Also when `tested` itself failed: then nothing says the commit was tested.
+    if: ${{ !cancelled() && needs.tested.outputs.skip != 'true' }}
     uses: ./.github/workflows/bridge-ci.yml
 
   build:
@@ -197,9 +291,14 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [test, build]
-    # Started by hand on another branch, it only builds.
-    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    needs: [tested, test, build]
+    # Only a tested commit: the tests passed in this run, or were left out because `tested`
+    # found the run in which they passed. Started by hand on another branch, it only builds.
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+      (needs.test.result == 'success' ||
+      (needs.test.result == 'skipped' && needs.tested.result == 'success' && needs.tested.outputs.skip == 'true')) &&
+      (github.ref == 'refs/heads/main' || github.ref_type == 'tag') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # One publisher at a time, and every one of them gets its turn (queue: max; the default

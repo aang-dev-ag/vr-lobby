@@ -162,6 +162,16 @@ Before pushing changes to `bridge/`: `cargo clippy --all-targets -- -D warnings 
 there; format as [its README](bridge/README.md#build-and-test) says), `node scripts/check-rust-bridge.mjs` from the repo
 root, and `pnpm test` in `web/` if you touched its protocol types, its limits, the examples or the guide, which are
 tested from there.
+**Getting a `bridge/` change to `main`: push your branch, wait for Bridge CI on it, then fast-forward `main` to that
+commit. Do not open a pull request for CI** (no "CI only, not for merging" pull requests). A push to any branch that
+touches what the bridge is built from runs Bridge CI by itself. Find the run and check it is green for the commit you
+are about to push:
+`gh run list --branch <branch> --workflow bridge-ci.yml --commit "$(git rev-parse HEAD)" --json databaseId,status,conclusion,headSha,url`
+(`gh run watch <id> --exit-status` waits for it). Then `git push origin HEAD:main`, never forced. The release on `main`
+finds that run and does not test the same commit again; it says so in its summary. Any other commit (a merge, a rebase,
+a squash), a run that was started again, or a push that changes `.github/` is tested on `main` as before, so a red or
+missing branch run costs time, not safety. If the last push to the branch did not touch the bridge's paths, there is no
+run for it: start one with `gh workflow run bridge-ci.yml --ref <branch>`.
 Before pushing changes to `minimal-bridge/`: `cargo clippy --locked --all-targets -- -D warnings && cargo nextest run
 --locked && cargo deny check` (in `minimal-bridge/`; without cargo-nextest, `cargo test --locked`), `node
 scripts/check-minimal-bridge.mjs --cargo` from the repo root, and if protocol types changed, `cargo run -p
