@@ -247,8 +247,8 @@ export class AgentWindows {
   newAgent(): void {
     const link = this.o.link();
     const all = link.sessions;
-    // The one in front has nothing in it yet: that is the new one.
-    if (all?.current === null && all.front !== null) return this.callBody(all.front, true);
+    // The one in front has nothing in it yet: that is the new one. A persona in front is not one of these.
+    if (all?.current === null && all.front !== null && !all.open.find((o) => o.key === all.front)?.persona) return this.callBody(all.front, true);
     const known = new Set(this.o.talkable().map((t) => t.key));
     if (!link.openSession(null)) return this.o.status('The lobby bridge cannot start a new conversation now');
     this.awaited = { known, untilMs: performance.now() + 30_000 };

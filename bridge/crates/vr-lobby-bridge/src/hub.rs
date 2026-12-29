@@ -47,8 +47,10 @@ pub trait HostedControl: Send + Sync {
     /// What the player typed or said to it, a command for the lobby itself, or what a rule set
     /// woke it with.
     fn ask(&self, request: PageRequest, wake: Option<Wake>);
-    /// The other player's words to the persona that runs, as `name` said them.
-    fn ask_friend(&self, request: PageRequest, name: String);
+    /// The other player's words to the persona `persona_id`, as `name` said them.
+    fn ask_friend(&self, request: PageRequest, name: String, persona_id: &str);
+    /// What the open conversation `convo` is heard as.
+    fn name_in(&self, convo: &str) -> Option<String>;
     /// A frame of the page that is about the hosted agent.
     fn frame(&self, message: PageMessage);
     /// A page has connected.
@@ -553,9 +555,17 @@ impl Hub {
                 "text must have 1 to {MAX_SAY_CHARS} characters"
             )));
         }
-        let agent = self
+        let mut agent = self
             .reference(agent)
             .ok_or_else(|| PageError::new("not_found", "this agent session has ended"))?;
+        // The hosted agent's conversations are not all heard under one name.
+        if agent.id == HOSTED_AGENT_ID
+            && let Some(name) = convo
+                .as_deref()
+                .and_then(|c| self.control().and_then(|control| control.name_in(c)))
+        {
+            agent.name = name;
+        }
         let mut args = json!({ "text": text, "agent": agent });
         if let Some(convo) = &convo {
             args["convo"] = json!(convo);

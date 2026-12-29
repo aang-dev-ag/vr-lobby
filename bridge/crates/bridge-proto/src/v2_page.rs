@@ -172,7 +172,7 @@ pub enum PageMessage {
     #[serde(rename = "persona.start")]
     PersonaStart { persona: Persona },
     #[serde(rename = "persona.stop")]
-    PersonaStop,
+    PersonaStop { persona_id: String },
     /// The friend's words to the persona that runs here.
     #[serde(rename = "persona.say")]
     PersonaSay { persona_id: String, text: String },
@@ -605,6 +605,10 @@ pub struct OpenConvo {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub can_desktop: bool,
+    /// It is a persona's: not one of the agent's own conversations, which `sessions` lists.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub persona: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -633,7 +637,7 @@ pub enum BridgeMessage {
     PersonaOffers { offers: Offers },
     #[serde(rename = "persona.state")]
     PersonaState {
-        running: Option<RunningPersona>,
+        running: Vec<RunningPersona>,
         approvals: Vec<Grant>,
     },
     /// Ask the player; without a prompt: take it away.

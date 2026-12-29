@@ -2,13 +2,24 @@
 
 use super::*;
 
+/// What a slot is made of.
+struct NewSlot {
+    opened: Option<String>,
+    dir: PathBuf,
+    made: bool,
+    panel_dir: PathBuf,
+    panel_name: String,
+    store: SessionStore,
+    persona: Option<Arc<HostedSetup>>,
+}
+
 impl Hosted {
     pub(super) fn store(&self, provider: &ProviderSection) -> SessionStore {
-        SessionStore::new(
-            &self.setup.workspace,
-            &provider_key(provider),
-            Some(&provider.id),
-        )
+        Self::store_in(&self.setup.workspace, provider)
+    }
+
+    fn store_in(workspace: &Path, provider: &ProviderSection) -> SessionStore {
+        SessionStore::new(workspace, &provider_key(provider), Some(&provider.id))
     }
 
     /// The conversation a start goes on with: the one the player was last in, unless it was put
@@ -45,7 +56,7 @@ impl Hosted {
                 || (dir.parent() == Some(conversations.as_path())
                     && !dir.ends_with("..")
                     && dir.is_dir());
-            if state.slots.len() >= MAX_OPEN
+            if state.own_slots().count() >= MAX_OPEN
                 || !allowed
                 || state.archived.contains(&id)
                 || state.slots.iter().any(|s| s.id().as_ref() == Some(&id))
@@ -62,12 +73,11 @@ impl Hosted {
     /// Writes down what is open now, for the next start.
     pub(super) fn remember_open(&self, state: &State) {
         // None at all only while the provider is being changed: what was open stays.
-        if state.slots.is_empty() {
+        if state.own_slots().next().is_none() {
             return;
         }
         let open: Vec<(String, PathBuf)> = state
-            .slots
-            .iter()
+            .own_slots()
             .filter(|s| !s.untouched())
             .filter_map(|s| Some((s.id()?, s.dir.clone())))
             .collect();
@@ -81,11 +91,11 @@ impl Hosted {
         dir: PathBuf,
         made: bool,
     ) -> String {
-        state.slot_serial += 1;
-        let key = format!("c{}", state.slot_serial);
         let panel_name = if dir != self.setup.workspace {
-            dir.file_name()
-                .map_or_else(|| key.clone(), |n| n.to_string_lossy().into_owned())
+            dir.file_name().map_or_else(
+                || format!("c-{}-{}", stamp(), suffix()),
+                |n| n.to_string_lossy().into_owned(),
+            )
         } else {
             match &opened {
                 Some(id) => state.panel_names.get(id).cloned().unwrap_or_else(|| {
@@ -96,11 +106,63 @@ impl Hosted {
                 None => format!("c-{}-{}", stamp(), suffix()),
             }
         };
-        let panel = Panel::open(&self.hub, &key, self.setup.panels_dir.join(&panel_name));
+        let panel_dir = self.setup.panels_dir.join(&panel_name);
+        let store = self.store(&state.providers[state.active]);
+        self.push_slot(
+            state,
+            NewSlot {
+                opened,
+                dir,
+                made,
+                panel_dir,
+                panel_name,
+                store,
+                persona: None,
+            },
+        )
+    }
+
+    /// A persona has one conversation, which it goes on with, and one panel.
+    pub(super) fn make_persona_slot(&self, state: &mut State, own: Arc<HostedSetup>) -> String {
+        let store = Self::store_in(&own.workspace, &own.providers[0]);
+        let key = self.push_slot(
+            state,
+            NewSlot {
+                opened: store.load(),
+                dir: own.workspace.clone(),
+                made: false,
+                panel_dir: own.panels_dir.join("panel"),
+                panel_name: "panel".into(),
+                store,
+                persona: Some(own),
+            },
+        );
+        if let Some(slot) = state.slot(&key) {
+            slot.memory.remember.store(true, Ordering::Relaxed);
+        }
+        key
+    }
+
+    fn push_slot(&self, state: &mut State, new: NewSlot) -> String {
+        let NewSlot {
+            opened,
+            dir,
+            made,
+            panel_dir,
+            panel_name,
+            store,
+            persona,
+        } = new;
+        state.slot_serial += 1;
+        let key = format!("c{}", state.slot_serial);
+        let panel = Panel::open(&self.hub, &key, panel_dir);
+        if let Some(running) = persona.as_ref().and_then(|own| own.persona.clone()) {
+            panel.make_for(running);
+        }
         let memory = Arc::new(Memory {
             wanted: Mutex::new(opened.clone()),
             remember: AtomicBool::new(false),
-            store: self.store(&state.providers[state.active]),
+            store,
         });
         let now = Instant::now();
         state.slots.push(Slot {
@@ -109,6 +171,7 @@ impl Hosted {
             made,
             opened,
             provider: state.active,
+            persona,
             memory,
             host: None,
             generation: 0,
@@ -149,7 +212,8 @@ impl Hosted {
             }
         };
         let slot = state.slot(key)?;
-        let provider = state.providers[slot.provider].clone();
+        let provider = slot.provider_of(&state.providers).clone();
+        let setup = slot.persona.clone().unwrap_or_else(|| self.setup.clone());
         let chosen = state
             .overrides
             .get(&provider.id)
@@ -161,9 +225,9 @@ impl Hosted {
             .and_then(|c| resolve_agent(c).ok());
         let generation = slot.generation + 1;
         let config = HostConfig {
-            connect: connector(provider.clone(), slot.dir.clone(), self.setup.clone()),
+            connect: connector(provider.clone(), slot.dir.clone(), setup.clone()),
             cwd: slot.dir.clone(),
-            project_dirs: projects_of(&provider, &self.setup).to_vec(),
+            project_dirs: projects_of(&provider, &setup).to_vec(),
             provider_id: Some(provider.id.clone()),
             name: provider.name.is_some().then(|| provider.display_name()),
             known_as: provider.display_name(),
@@ -182,23 +246,23 @@ impl Hosted {
                 server: "vr-lobby",
                 allow: self.hub.overrides.unasked(UNASKED_ROOM_TOOLS).into(),
             }),
-            first_prompt: Some(match &self.setup.persona {
+            first_prompt: Some(match &setup.persona {
                 Some(persona) => persona_prompt(persona, self.hub.overrides.prompt().as_deref()),
                 None => first_prompt(
-                    projects_of(&provider, &self.setup),
+                    projects_of(&provider, &setup),
                     self.hub.overrides.prompt().as_deref(),
                 ),
             }),
             install_hint: resolved.and_then(|r| r.install_hint),
             session: Some(slot.memory.clone()),
             mcp_servers: mcp_servers(
-                self.setup.mcp_port,
-                self.setup.shim.clone(),
+                setup.mcp_port,
+                setup.shim.clone(),
                 nonce.clone(),
-                self.setup.persona.is_none(),
+                setup.persona.is_none(),
             ),
             panel: Some(slot.panel.clone()),
-            timeouts: self.setup.timeouts,
+            timeouts: setup.timeouts,
             counters: self.counters.clone(),
         };
         let events = self.events.clone();
@@ -292,7 +356,7 @@ impl Hosted {
             state.slot_mut(key)?.host = None;
             return None;
         }
-        if key == state.front {
+        if key == state.front && state.slot(key).is_some_and(|s| s.persona.is_none()) {
             state.name = state.providers[state.active].display_name();
         }
         self.new_host(&mut state, key)
@@ -385,7 +449,7 @@ impl Hosted {
 
     /// None of those waiting will be delivered.
     pub(super) fn give_up(&self, state: &mut State, key: &str) {
-        let agent = self.reference(state);
+        let agent = Self::reference(state, key);
         let Some(slot) = state.slot_mut(key) else {
             return;
         };
@@ -441,7 +505,7 @@ impl Hosted {
             if matches!(sent, Err((PromptRefusal::Busy, _))) {
                 return; // A button of the panel was first.
             }
-            let agent = self.reference(state);
+            let agent = Self::reference(state, key);
             let Some(waiting) = state.slot_mut(key).and_then(|s| s.waiting.pop_front()) else {
                 return;
             };
@@ -469,7 +533,7 @@ impl Hosted {
         context: Option<&str>,
         picture: Option<&Picture>,
     ) -> Result<(), (PromptRefusal, String)> {
-        let name = state.name.clone();
+        let name = state.name_in(key);
         let failure = state.failure.clone();
         let Some(slot) = state.slot_mut(key) else {
             return Err((
@@ -513,7 +577,7 @@ impl Hosted {
             }
             // What was made for a conversation in which nothing was ever said has nothing to
             // keep.
-            if !slot.is_new() || slot.prompted {
+            if slot.persona.is_some() || !slot.is_new() || slot.prompted {
                 return;
             }
             let panel = panels.join(&slot.panel_name);
@@ -534,6 +598,8 @@ impl Hosted {
             .iter()
             .filter(|s| {
                 s.key != state.front
+                    // A persona stands in the room to be spoken to.
+                    && s.persona.is_none()
                     && !s.parked
                     && s.desktop.is_none()
                     && s.launching.is_none()

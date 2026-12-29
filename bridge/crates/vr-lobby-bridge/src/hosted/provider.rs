@@ -30,9 +30,12 @@ pub(super) fn persona_prompt(running: &Running, own: Option<&str>) -> String {
 pub fn as_persona(base: &HostedSetup, running: Arc<Running>) -> std::io::Result<HostedSetup> {
     let persona = &running.persona;
     let mut setup = base.clone();
+    setup.desktop = None;
     let mut provider = running.provider.clone();
     // A version of its own, so that a change starts a new conversation.
-    provider.id = format!("persona-{}-{}", persona.id, &running.digest[..8]);
+    // Pages take provider ids of up to 32 characters.
+    let id = &persona.id[..persona.id.len().min(20)];
+    provider.id = format!("p-{id}-{}", &running.digest[..8]);
     provider.name = Some(persona.name.clone());
     provider.model.clone_from(&persona.agent.model);
     provider.models = None;

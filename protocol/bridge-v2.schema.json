@@ -137,10 +137,14 @@
             "type": {
               "type": "string",
               "const": "persona.stop"
+            },
+            "persona_id": {
+              "type": "string"
             }
           },
           "required": [
-            "type"
+            "type",
+            "persona_id"
           ]
         },
         {
@@ -1208,14 +1212,10 @@
               "const": "persona.state"
             },
             "running": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/RunningPersona"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/RunningPersona"
+              }
             },
             "approvals": {
               "type": "array",
@@ -1226,6 +1226,7 @@
           },
           "required": [
             "type",
+            "running",
             "approvals"
           ]
         },
@@ -1903,6 +1904,13 @@
           "type": "integer",
           "format": "uint64",
           "minimum": 0
+        },
+        "convo": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The `key` of the hosted agent's conversation it is, once that is open."
         }
       },
       "required": [
@@ -2533,6 +2541,10 @@
         },
         "can_desktop": {
           "type": "boolean"
+        },
+        "persona": {
+          "type": "boolean",
+          "description": "It is a persona's: not one of the agent's own conversations, which `sessions` lists."
         }
       },
       "required": [

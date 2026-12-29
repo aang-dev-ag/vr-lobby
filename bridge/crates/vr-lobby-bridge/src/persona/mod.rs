@@ -40,10 +40,25 @@ const PROMPT_TIMEOUT: Duration = Duration::from_secs(80);
 const MAX_PROMPTS: usize = 4;
 const MAX_SAY_TEXT: usize = 4000;
 const MAX_LENT_TEXT: usize = 64 * 1024;
+/// So many personas stand in the room at once, each with an agent process of its own.
+pub const MAX_RUNNING: usize = 4;
 /// Between the name of an offer and the name of its tool.
 const SEPARATOR: &str = "__";
 
-/// The persona that runs here now.
+/// What the stage is told to do.
+#[derive(Debug)]
+pub enum Order {
+    /// With `front`, the player started it and is taken to it.
+    Start {
+        running: Arc<Running>,
+        front: bool,
+    },
+    Stop {
+        id: String,
+    },
+}
+
+/// A persona that runs here now.
 #[derive(Debug)]
 pub struct Running {
     pub persona: Persona,
@@ -93,11 +108,31 @@ struct State {
     friend: Option<Person>,
     prompts: VecDeque<Pending>,
     serial: u64,
-    running: Option<Arc<Running>>,
+    running: Vec<Arc<Running>>,
+    /// The hosted conversation of each, by the persona's id.
+    convos: HashMap<String, String>,
     /// What was asked of the friend's bridge and is not answered yet.
     borrows: HashMap<String, oneshot::Sender<Lent>>,
     /// Who starts and stops the hosted agent.
-    stage: Option<mpsc::UnboundedSender<Option<Arc<Running>>>>,
+    stage: Option<mpsc::UnboundedSender<Order>>,
+}
+
+impl State {
+    fn of_convo(&self, convo: &str) -> Option<&Arc<Running>> {
+        let id = self.convos.iter().find(|(_, c)| *c == convo)?.0;
+        self.running.iter().find(|r| &r.persona.id == id)
+    }
+
+    fn take_off(&mut self, id: &str) {
+        let before = self.running.len();
+        self.running.retain(|r| r.persona.id != id);
+        self.convos.remove(id);
+        if self.running.len() < before
+            && let Some(stage) = &self.stage
+        {
+            let _ = stage.send(Order::Stop { id: id.to_owned() });
+        }
+    }
 }
 
 #[derive(Default)]
@@ -140,12 +175,19 @@ impl Personas {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn running(&self) -> Option<Arc<Running>> {
-        self.lock().running.clone()
+    /// It has not been stopped since its agent was started.
+    pub fn is_up(&self, running: &Arc<Running>) -> bool {
+        self.lock().running.iter().any(|r| Arc::ptr_eq(r, running))
     }
 
-    pub fn set_stage(&self, stage: mpsc::UnboundedSender<Option<Arc<Running>>>) {
+    pub fn set_stage(&self, stage: mpsc::UnboundedSender<Order>) {
         self.lock().stage = Some(stage);
+    }
+
+    /// The stage has opened the conversation `convo` for the persona `id`.
+    pub fn placed(&self, hub: &Hub, id: &str, convo: &str) {
+        self.lock().convos.insert(id.to_owned(), convo.to_owned());
+        self.tell_state(hub);
     }
 
     /// Takes over what `[offers]` says now. The servers' tools are listed beside this; the page is
@@ -212,7 +254,10 @@ impl Personas {
             let mut state = hub.personas.lock();
             state.offered = offered;
             state.approvals = Approvals::open(paths.dir.join("approvals.json"));
-            state.running = None;
+            let up: Vec<String> = state.running.iter().map(|r| r.persona.id.clone()).collect();
+            for id in up {
+                state.take_off(&id);
+            }
             state.prompts.clear();
         }
         hub.personas.tell(hub);
@@ -270,11 +315,16 @@ impl Personas {
         }
         let (running, approvals) = {
             let state = self.lock();
-            let running = state.running.as_ref().map(|r| RunningPersona {
-                id: r.persona.id.clone(),
-                name: r.persona.name.clone(),
-                rev: r.persona.rev,
-            });
+            let running = state
+                .running
+                .iter()
+                .map(|r| RunningPersona {
+                    id: r.persona.id.clone(),
+                    name: r.persona.name.clone(),
+                    rev: r.persona.rev,
+                    convo: state.convos.get(&r.persona.id).cloned(),
+                })
+                .collect();
             (running, state.approvals.all().to_vec())
         };
         hub.page
@@ -330,8 +380,8 @@ impl Personas {
                 personas.stop_if_unallowed(hub);
                 personas.tell_state(hub);
             }
-            PageMessage::PersonaStart { persona } => personas.start(hub, persona),
-            PageMessage::PersonaStop => personas.stop(hub),
+            PageMessage::PersonaStart { persona } => personas.start(hub, persona, true),
+            PageMessage::PersonaStop { persona_id } => personas.stop(hub, &persona_id),
             PageMessage::PersonaSay { persona_id, text } => personas.say(hub, &persona_id, &text),
             PageMessage::PersonaLend { req, persona, call } => {
                 let hub = hub.clone();
@@ -514,7 +564,7 @@ impl Personas {
             Ok(None)
         });
         match asked {
-            Ok(Some(persona)) => self.run_if_ours(hub, persona),
+            Ok(Some(persona)) => self.run_if_ours(hub, persona, !for_friend),
             Ok(None) => {}
             Err(why) => Self::notice(hub, format!("Not asked: {why}.")),
         }
@@ -534,6 +584,7 @@ impl Personas {
         };
         match answered.map(|p| p.waits) {
             Some(Waits::Persona { persona, peer }) if allow => {
+                let own = peer.key == SELF;
                 let grant = Grant {
                     persona_id: persona.id.clone(),
                     persona_name: persona.name.clone(),
@@ -544,7 +595,7 @@ impl Personas {
                     session,
                 };
                 self.lock().approvals.grant(grant);
-                self.run_if_ours(hub, *persona);
+                self.run_if_ours(hub, *persona, own);
             }
             Some(Waits::Call { answer }) => {
                 let _ = answer.send(allow);
@@ -556,9 +607,9 @@ impl Personas {
     }
 
     /// A persona that was just allowed, and whose agent is this bridge's, takes the stage.
-    fn run_if_ours(&self, hub: &Arc<Hub>, persona: Persona) {
+    fn run_if_ours(&self, hub: &Arc<Hub>, persona: Persona, front: bool) {
         if name_of(&persona.agent.owner, &self.lock().own) {
-            self.start(hub, persona);
+            self.start(hub, persona, front);
         }
     }
 
@@ -571,7 +622,7 @@ impl Personas {
                 .is_some_and(|f| state.approvals.allows(&persona.id, digest, &f.key))
     }
 
-    fn start(&self, hub: &Arc<Hub>, persona: Persona) {
+    fn start(&self, hub: &Arc<Hub>, persona: Persona, front: bool) {
         if let Err(why) = def::check(&persona) {
             return Self::notice(hub, format!("Not started: {why}."));
         }
@@ -585,7 +636,12 @@ impl Personas {
                     "Its agent is the other player's: their lobby starts it.",
                 );
             }
-            if state.running.as_ref().is_some_and(|r| r.digest == digest) {
+            let id = &persona.id;
+            if state
+                .running
+                .iter()
+                .any(|r| &r.persona.id == id && r.digest == digest)
+            {
                 return;
             }
             if !Self::allowed_here(&state, &persona, &digest) {
@@ -612,14 +668,26 @@ impl Personas {
                     drop(state);
                     return Self::notice(hub, "Not started: this bridge hosts no agent.");
                 }
+                // An earlier version of it makes way.
+                let others = state.running.iter().filter(|r| r.persona.id != persona.id);
+                if others.count() >= MAX_RUNNING {
+                    drop(state);
+                    return Self::notice(
+                        hub,
+                        format!(
+                            "Not started: {MAX_RUNNING} personas stand in the room already. Stop one first."
+                        ),
+                    );
+                }
                 let running = Arc::new(Running {
                     persona: persona.clone(),
                     digest,
                     provider,
                 });
-                state.running = Some(running.clone());
+                state.take_off(&persona.id);
+                state.running.push(running.clone());
                 if let Some(stage) = &state.stage {
-                    let _ = stage.send(Some(running));
+                    let _ = stage.send(Order::Start { running, front });
                 }
                 false
             }
@@ -630,29 +698,24 @@ impl Personas {
         self.tell_state(hub);
     }
 
-    fn stop(&self, hub: &Hub) {
-        {
-            let mut state = self.lock();
-            if state.running.take().is_some()
-                && let Some(stage) = &state.stage
-            {
-                let _ = stage.send(None);
-            }
-        }
+    fn stop(&self, hub: &Hub, id: &str) {
+        self.lock().take_off(id);
         self.tell_state(hub);
     }
 
     /// A revoked or ended approval takes its persona off the stage.
     fn stop_if_unallowed(&self, hub: &Hub) {
-        let unallowed = {
+        let unallowed: Vec<String> = {
             let state = self.lock();
             state
                 .running
-                .as_ref()
-                .is_some_and(|r| !Self::allowed_here(&state, &r.persona, &r.digest))
+                .iter()
+                .filter(|r| !Self::allowed_here(&state, &r.persona, &r.digest))
+                .map(|r| r.persona.id.clone())
+                .collect()
         };
-        if unallowed {
-            self.stop(hub);
+        for id in unallowed {
+            self.stop(hub, &id);
         }
     }
 
@@ -664,13 +727,13 @@ impl Personas {
         }
         let who = {
             let state = self.lock();
-            state.running.as_ref().and_then(|r| {
+            let found = state.running.iter().find(|r| r.persona.id == persona_id);
+            found.and_then(|r| {
                 let friend = state.friend.as_ref()?;
-                (r.persona.id == persona_id
-                    && state
-                        .approvals
-                        .allows(&r.persona.id, &r.digest, &friend.key))
-                .then(|| clean_line(&friend.name, 40))
+                state
+                    .approvals
+                    .allows(&r.persona.id, &r.digest, &friend.key)
+                    .then(|| clean_line(&friend.name, 40))
             })
         };
         let Some(name) = who else {
@@ -693,6 +756,7 @@ impl Personas {
                 picture: None,
             },
             name,
+            persona_id,
         );
     }
 
@@ -868,22 +932,26 @@ impl Personas {
         }
     }
 
-    // --- What the persona that runs here has. ---
+    // --- What the personas that run here have. ---
 
-    /// Whether the persona that runs has a voice of its own.
-    pub fn has_voice(&self) -> bool {
+    /// Whether the persona of the conversation `convo` has a voice of its own.
+    pub fn has_voice(&self, convo: &str) -> bool {
         self.lock()
-            .running
-            .as_ref()
+            .of_convo(convo)
             .is_some_and(|r| r.persona.voice.is_some())
     }
 
     /// What the persona says, in its own voice; `None` when it has none, and the usual one is
     /// meant.
-    pub async fn speak(&self, hub: &Hub, words: &str) -> Option<Result<Sound, String>> {
+    pub async fn speak(
+        &self,
+        hub: &Hub,
+        words: &str,
+        convo: &str,
+    ) -> Option<Result<Sound, String>> {
         let (running, own) = {
             let state = self.lock();
-            (state.running.clone()?, state.own.clone())
+            (state.of_convo(convo)?.clone(), state.own.clone())
         };
         let pick = running.persona.voice.clone()?;
         if name_of(&pick.owner, &own) {
@@ -917,11 +985,8 @@ impl Personas {
 
     /// The tools of the persona's MCP picks, as the hosted agent is listed them. Those of the
     /// friend's offers are in `friends`, as their page told them.
-    pub fn tools(&self) -> Vec<Tool> {
+    pub fn tools(&self, running: &Running) -> Vec<Tool> {
         let state = self.lock();
-        let Some(running) = &state.running else {
-            return Vec::new();
-        };
         let mut tools = Vec::new();
         for pick in running
             .persona
@@ -970,16 +1035,14 @@ impl Personas {
     pub async fn call(
         &self,
         hub: &Hub,
+        running: &Running,
         name: &str,
         args: Map<String, Value>,
     ) -> Option<CallToolResult> {
         if !name.contains(SEPARATOR) {
             return None;
         }
-        let (running, own) = {
-            let state = self.lock();
-            (state.running.clone()?, state.own.clone())
-        };
+        let own = self.lock().own.clone();
         let found = running.persona.mcp.iter().find_map(|pick| {
             let borrowed = !name_of(&pick.owner, &own);
             let tool = pick

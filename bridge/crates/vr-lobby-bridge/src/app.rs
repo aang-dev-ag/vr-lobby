@@ -273,9 +273,6 @@ async fn reload_node(
     }
     if changed_hosted {
         run.stage.set_base(setup, true).await;
-    } else if changed_offers {
-        let setup = hosted::setup(new, paths, run.node.addr.port()).context("the hosted agent")?;
-        run.stage.set_base(setup, true).await;
     }
     Ok(Reloaded::Applied)
 }

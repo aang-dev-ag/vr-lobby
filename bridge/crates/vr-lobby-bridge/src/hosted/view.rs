@@ -4,9 +4,10 @@ use super::*;
 
 impl Hosted {
     pub(super) fn view(&self, state: &State, slot: &Slot) -> HostedAgent {
-        let id = &state.providers[slot.provider].id;
+        let id = &slot.provider_of(&state.providers).id;
+        let name = state.name_in(&slot.key);
         if slot.desktop.is_some() {
-            return bare(&state.name, AgentStatus::Stopped, id, None);
+            return bare(&name, AgentStatus::Stopped, id, None);
         }
         let status = slot.host.as_ref().map(Host::status);
         if slot.between
@@ -16,10 +17,10 @@ impl Hosted {
                     .as_ref()
                     .is_some_and(|s| s.status == AgentStatus::Error))
         {
-            return bare(&state.name, AgentStatus::Starting, id, None);
+            return bare(&name, AgentStatus::Starting, id, None);
         }
         if slot.parked {
-            return bare(&state.name, AgentStatus::Idle, id, None);
+            return bare(&name, AgentStatus::Idle, id, None);
         }
         match status {
             Some(status) => status,
@@ -29,7 +30,7 @@ impl Hosted {
                 } else {
                     AgentStatus::Stopped
                 };
-                bare(&state.name, status, id, state.failure.clone())
+                bare(&name, status, id, state.failure.clone())
             }
         }
     }
@@ -51,17 +52,19 @@ impl Hosted {
     }
 
     pub(super) fn notify_providers(&self, state: &State) {
+        let info = |p: &ProviderSection| ProviderInfo {
+            id: p.id.clone(),
+            name: p.display_name(),
+            transport: transport_of(p),
+        };
+        let mut providers: Vec<ProviderInfo> = state.providers.iter().map(info).collect();
+        // In a persona, the list says that too.
+        let persona = state.front_slot().and_then(|s| s.persona.as_ref());
+        providers.extend(persona.map(|own| info(&own.providers[0])));
+        let active = persona.map_or(&state.providers[state.active], |own| &own.providers[0]);
         self.hub.page.notify(&BridgeMessage::Providers {
-            active: Some(state.providers[state.active].id.clone()),
-            providers: state
-                .providers
-                .iter()
-                .map(|p| ProviderInfo {
-                    id: p.id.clone(),
-                    name: p.display_name(),
-                    transport: transport_of(p),
-                })
-                .collect(),
+            active: Some(active.id.clone()),
+            providers,
         });
     }
 
@@ -72,7 +75,7 @@ impl Hosted {
             .is_some_and(|s| self.status_of(state, s) == AgentStatus::Idle);
         self.hub.set_hosted(Some(AgentInfo {
             id: HOSTED_AGENT_ID.into(),
-            name: state.name.clone(),
+            name: state.name_in(&state.front),
             client: None,
             listening,
             silent: false,
@@ -81,6 +84,9 @@ impl Hosted {
 
     /// What the player knows a conversation by.
     pub(super) fn title_of(state: &State, slot: &Slot) -> String {
+        if let Some(running) = slot.running() {
+            return running.persona.name.clone();
+        }
         let id = slot.id();
         let title = id.and_then(|id| {
             state
@@ -143,7 +149,7 @@ impl Hosted {
             .collect();
         // A new one is not among the agent's sessions before its first answer. In front it is "a
         // new conversation"; behind, it needs a row to come back by.
-        for slot in &state.slots {
+        for slot in state.own_slots() {
             let Some(id) = slot.id() else { continue };
             if slot.key == state.front
                 || state.archived.contains(&id)
@@ -171,7 +177,8 @@ impl Hosted {
         let Some(desktop) = &self.setup.desktop else {
             return false;
         };
-        let Some(id) = state.slot(key).and_then(Slot::id) else {
+        let own = state.slot(key).filter(|s| s.persona.is_none());
+        let Some(id) = own.and_then(Slot::id) else {
             return false;
         };
         if !state.on_desktop.contains(&id) && desktop.has(&id) {
@@ -182,24 +189,32 @@ impl Hosted {
 
     /// Tells the page of the conversations as they are known now.
     pub(super) fn send_sessions(&self, state: &mut State) {
-        if state.closed || !state.offered {
+        let personas = state.slots.iter().any(|s| s.persona.is_some());
+        if state.closed || !(state.offered || personas) {
             return;
         }
         self.remember_open(state);
         state.listed = self.rows(state);
         let keys: Vec<String> = state.slots.iter().map(|s| s.key.clone()).collect();
+        let personas = state.slots.iter().any(|s| s.persona.is_some());
         let open = keys
             .into_iter()
             .filter_map(|key| {
                 let can_desktop = self.handable(state, &key);
                 let slot = state.slot(&key)?;
                 let id = slot.id();
-                let title = state
-                    .known
-                    .iter()
-                    .flatten()
-                    .find(|k| Some(&k.id) == id.as_ref())
-                    .map(|k| k.title.clone())
+                let known = || {
+                    let mut all = state.known.iter().flatten();
+                    all.find(|k| Some(&k.id) == id.as_ref())
+                        .map(|k| k.title.clone())
+                };
+                let title = slot
+                    .running()
+                    .map(|r| r.persona.name.clone())
+                    .or_else(known)
+                    .filter(|title| !title.is_empty())
+                    // A page names an untitled one after the agent in front, which may be a persona.
+                    .or_else(|| personas.then(|| state.name_in(&key)))
                     .unwrap_or_default();
                 Some(OpenConvo {
                     state: self.state_of(state, slot),
@@ -207,6 +222,7 @@ impl Hosted {
                     id,
                     title,
                     can_desktop,
+                    persona: slot.running().is_some(),
                 })
             })
             .collect();
@@ -230,7 +246,7 @@ impl Hosted {
         self.hub.page.notify(&BridgeMessage::Sessions {
             sessions: state.listed.clone(),
             current,
-            can: state.known.is_some(),
+            can: state.known.is_some() || personas,
             open,
             front: state.front.clone(),
             archived: Some(archived),

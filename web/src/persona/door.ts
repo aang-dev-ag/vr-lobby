@@ -100,7 +100,8 @@ export function createPersonaDoor(page: PersonaPage) {
       <Rest extends unknown[]>(caption: (said: string, ...rest: Rest) => void) =>
       (said: string, ...rest: Rest): void => {
         caption(said, ...rest);
-        if ((rest[1] as { reply?: boolean } | undefined)?.reply) impl?.answered(said);
+        const about = rest[1] as { convo: string; reply: boolean } | undefined;
+        if (about?.reply) impl?.answered(said, about.convo);
       },
     update: (): void => impl?.update(),
     dispose(): void {

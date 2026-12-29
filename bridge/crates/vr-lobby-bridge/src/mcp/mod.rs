@@ -193,11 +193,9 @@ impl ServerHandler for McpSession {
                 tool.description = Some(description.clone().into());
             }
         }
-        if self.hosted().is_some()
-            && let Some(running) = self.hub.personas.running()
-        {
+        if let Some(running) = self.hosted().and_then(|panel| panel.persona()) {
             tools.retain(|t| has_room_tool(&running.persona.room_tools, &t.name));
-            tools.extend(self.hub.personas.tools());
+            tools.extend(self.hub.personas.tools(running));
         }
         Ok(ListToolsResult::with_all_items(tools))
     }
@@ -220,10 +218,16 @@ impl ServerHandler for McpSession {
         };
         let name = request.name.as_ref();
         let args = request.arguments.unwrap_or_default();
-        if panel.is_some()
-            && let Some(running) = self.hub.personas.running()
-        {
-            if let Some(result) = self.hub.personas.call(&self.hub, name, args.clone()).await {
+        if let Some(running) = panel.and_then(|panel| panel.persona()) {
+            if !self.hub.personas.is_up(running) {
+                return Err(ErrorData::invalid_params("this persona was stopped", None));
+            }
+            if let Some(result) = self
+                .hub
+                .personas
+                .call(&self.hub, running, name, args.clone())
+                .await
+            {
                 return Ok(result.into());
             }
             if !has_room_tool(&running.persona.room_tools, name) {

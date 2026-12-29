@@ -1,4 +1,4 @@
-//! Which hosted agent is up: the configured one, or the persona that runs in its place.
+//! The hosted agent that is up, and the personas that stand beside it.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -8,7 +8,7 @@ use tokio::sync::mpsc;
 use super::{Hosted, HostedSetup, as_persona};
 use crate::config::ProviderSection;
 use crate::hub::Hub;
-use crate::persona::Running;
+use crate::persona::Order;
 
 pub struct Stage {
     hub: Arc<Hub>,
@@ -33,13 +33,13 @@ impl Stage {
             up: Mutex::new(None),
             changing: tokio::sync::Mutex::new(()),
         });
-        let (send, mut asked) = mpsc::unbounded_channel::<Option<Arc<Running>>>();
+        let (send, mut asked) = mpsc::unbounded_channel::<Order>();
         stage.hub.personas.set_stage(send);
         let weak = Arc::downgrade(&stage);
         tokio::spawn(async move {
-            while let Some(persona) = asked.recv().await {
+            while let Some(order) = asked.recv().await {
                 let Some(stage) = weak.upgrade() else { break };
-                stage.change(persona).await;
+                stage.carry_out(order).await;
             }
         });
         stage
@@ -53,22 +53,18 @@ impl Stage {
         self.replace(setup, greet).await;
     }
 
-    async fn change(&self, persona: Option<Arc<Running>>) {
+    async fn carry_out(&self, order: Order) {
         let _one = self.changing.lock().await;
-        let Some(base) = lock(&self.base).clone() else {
+        let (Some(base), Some(up)) = (lock(&self.base).clone(), lock(&self.up).clone()) else {
             return;
         };
-        let setup = match persona {
-            None => base,
-            Some(running) => match as_persona(&base, running) {
-                Ok(setup) => setup,
-                Err(error) => {
-                    tracing::error!(%error, "the persona's folder could not be made");
-                    return;
-                }
+        match order {
+            Order::Start { running, front } => match as_persona(&base, running) {
+                Ok(own) => up.add_persona(own, front),
+                Err(error) => tracing::error!(%error, "the persona's folder could not be made"),
             },
-        };
-        self.replace(Some(setup), true).await;
+            Order::Stop { id } => up.remove_persona(&id),
+        }
     }
 
     async fn replace(&self, setup: Option<HostedSetup>, greet: bool) {

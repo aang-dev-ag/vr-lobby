@@ -34,6 +34,29 @@ async fn idle_as(page: &mut FakePage, name: &str) {
     }
 }
 
+/// The open conversations as `(title, key)`, once they are exactly those titled `titles`.
+async fn open_are(page: &mut FakePage, titles: &[&str]) -> Vec<(String, String)> {
+    loop {
+        let frame = page.frame("acp.sessions").await;
+        let open: Vec<(String, String)> = frame["open"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    c["title"].as_str().unwrap().to_owned(),
+                    c["key"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        let mut have: Vec<&str> = open.iter().map(|o| o.0.as_str()).collect();
+        have.sort_unstable();
+        if have == titles {
+            return open;
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_persona_runs_once_allowed_and_hears_the_friend() {
     let dir = tempfile::tempdir().unwrap();
@@ -72,21 +95,64 @@ async fn a_persona_runs_once_allowed_and_hears_the_friend() {
     page.send(
         json!({ "type": "persona.answer", "id": prompt["id"], "allow": true, "session": false }),
     );
-    idle_as(&mut page, "Riddler").await;
-
-    // The friend's words arrive with who said them, after the persona's instructions.
-    page.send(json!({ "type": "persona.say", "persona_id": "abcd1234", "text": "echo" }));
-    let echoed = answer(&mut page).await;
-    assert!(echoed.contains("Ask us riddles."), "{echoed}");
-    assert!(echoed.contains("said by Ann, the other player"), "{echoed}");
+    // Allowed for the friend: it stands there, and the player stays with their own agent.
+    let open = open_are(&mut page, &["Riddler", "Usual"]).await;
+    let riddler = open.iter().find(|o| o.0 == "Riddler").unwrap().1.clone();
 
     // It has a folder of its own.
+    page.send(json!({ "type": "acp.session_open", "key": riddler }));
+    idle_as(&mut page, "Riddler").await;
+    page.request("echo");
+    let echoed = answer(&mut page).await;
+    assert!(echoed.contains("Ask us riddles."), "{echoed}");
     idle_as(&mut page, "Riddler").await;
     page.request("session");
     let session = answer(&mut page).await;
     assert!(session.contains("personas"), "{session}");
 
-    page.send(json!({ "type": "persona.stop" }));
+    // The friend's words arrive with who said them, after the persona's instructions.
+    idle_as(&mut page, "Riddler").await;
+    page.send(json!({ "type": "persona.say", "persona_id": "abcd1234", "text": "echo" }));
+    let echoed = answer(&mut page).await;
+    assert!(echoed.contains("said by Ann, the other player"), "{echoed}");
+
+    // A second one stands beside it, and the usual agent is still there.
+    let poet: Value = json!({
+        "id": "ef567890", "rev": 1, "name": "Poet", "instructions": "Answer in verse.",
+        "agent": { "owner": "me", "offer": "oc" }, "room_tools": [], "mcp": [],
+    });
+    idle_as(&mut page, "Riddler").await;
+    page.send(json!({ "type": "persona.start", "persona": poet }));
+    let prompt = loop {
+        let frame = page.frame("persona.prompt").await;
+        if !frame["prompt"].is_null() {
+            break frame["prompt"].clone();
+        }
+    };
+    page.send(
+        json!({ "type": "persona.answer", "id": prompt["id"], "allow": true, "session": false }),
+    );
+    open_are(&mut page, &["Poet", "Riddler", "Usual"]).await;
+    idle_as(&mut page, "Poet").await;
+    page.request("echo");
+    let echoed = answer(&mut page).await;
+    assert!(echoed.contains("Answer in verse."), "{echoed}");
+    assert!(!echoed.contains("Ask us riddles."), "{echoed}");
+
+    // The friend's words still reach the one they were allowed to talk to, although the player
+    // is with the other.
+    page.send(json!({ "type": "persona.say", "persona_id": "abcd1234", "text": "echo" }));
+    let said = loop {
+        let frame = page.frame("acp.convo_reply").await;
+        if frame["agent"]["name"] == "Riddler" {
+            break frame;
+        }
+    };
+    assert_eq!(said["convo"], json!(riddler));
+
+    page.send(json!({ "type": "persona.stop", "persona_id": "abcd1234" }));
+    open_are(&mut page, &["Poet", "Usual"]).await;
+    page.send(json!({ "type": "persona.stop", "persona_id": "ef567890" }));
     idle_as(&mut page, "Usual").await;
     stage.close().await;
 }

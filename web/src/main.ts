@@ -124,7 +124,7 @@ import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
 import type { TextTarget } from './audio/dictation.ts';
 import { createDictation } from './audio/dictationControl.ts';
 import { talkStatusText, wireTalkControls } from './audio/talkControls.ts';
-import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, chatOf, sessionName, sessionStateWord, talkTargetName, type AgentRef, type SessionInfo } from './world/agentChat.ts';
+import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, chatOf, sessionName, sessionStateWord, talkTargetName, panelSessions, withPersonas, type AgentRef, type SessionInfo } from './world/agentChat.ts';
 import { ChatShareSender } from './world/chatShare.ts';
 import { FriendChatWindows } from './world/chatWindow.ts';
 import { Actors, HAND_REACH_M, shoulders, type PuppetSpec } from './world/actors.ts';
@@ -2033,7 +2033,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       },
       onSessions: (all) => {
         agentWindows.frontChanged(all?.front ?? null);
-        aiPanel.model.setSessions(all?.can ? { items: all.sessions.map((s) => ({ id: s.id, title: s.title, mark: sessionStateWord(s.state) })), current: all.current, archived: all.archived.map((s) => ({ id: s.id, title: s.title })), canArchive: all.canArchive } : null);
+        aiPanel.model.setSessions(panelSessions(all));
         renderAiSessions();
         renderAiChat();
       },
@@ -2127,11 +2127,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   const SESSION_NEW = ':new';
+  const aiChoices = () => aiLink.sessions && withPersonas(aiLink.sessions);
 
   /** The hosted agent's conversations to choose from. Their titles are the agent's words: put in as text. */
   function renderAiSessions(): void {
     if (handedOver) return;
-    const all = aiLink.sessions;
+    const all = aiChoices();
     const agent = aiLink.hostedAgent;
     const shown = agent !== null && all !== null && all.can;
     aiSessionRow.classList.toggle('hidden', !shown);
@@ -2178,7 +2179,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   aiSessionSelect.onchange = () => {
     const chosen = aiSessionSelect.value;
-    const current = aiLink.sessions?.current ?? SESSION_NEW;
+    const current = aiChoices()?.current ?? SESSION_NEW;
     if (chosen === current) return;
     if (!aiLink.openSession(chosen === SESSION_NEW ? null : chosen)) renderAiSessions();
   };

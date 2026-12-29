@@ -84,3 +84,22 @@ describe('the persona windows', () => {
     expect(t.sent.filter((f) => f.type === 'persona.answer')).toEqual([expect.objectContaining({ id: 1, allow: false })]);
   });
 });
+
+describe('several personas at once', () => {
+  it('stops the one whose button is pressed', async () => {
+    const t = await page();
+    t.personas.open();
+    press('personas', 'New persona');
+    press('personas', 'Back');
+    press('personas', 'New persona');
+    const [first, second] = t.personas.store.list();
+    t.personas.frame({
+      type: 'persona.state',
+      running: [first!, second!].map((p, i) => ({ id: p.id, name: p.name, rev: p.rev, convo: `c${i}` })),
+      approvals: [],
+    });
+    t.personas.actions.open({ at: 'edit', id: second!.id });
+    press('personas', 'Stop it');
+    expect(t.sent.filter((f) => f.type === 'persona.stop')).toEqual([{ type: 'persona.stop', persona_id: second!.id }]);
+  });
+});

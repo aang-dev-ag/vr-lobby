@@ -7,6 +7,8 @@ import {
   chatOf,
   chatOfAgent,
   currentSessionName,
+  PERSONA_CHOICE,
+  withPersonas,
   mergeChat,
   nextTarget,
   readAgents,
@@ -194,5 +196,32 @@ describe('the lines of one agent', () => {
   it('are its conversation’s for the hosted agent', () => {
     expect(ids(chatOfAgent(chat, { id: 'acp', convo: 'c2' }, false, 'c1'))).toEqual([5]);
     expect(ids(chatOfAgent(chat, { id: 'acp' }, true, null))).toEqual([4, 5]);
+  });
+});
+
+describe('the personas among the conversations', () => {
+  const all = readSessions({
+    sessions: [{ id: 's1', title: 'Red ball' }],
+    current: null,
+    can: true,
+    open: [
+      { key: 'c1', id: 's1', title: 'Red ball', state: 'ready' },
+      { key: 'c2', id: 'p1', title: 'Poet', state: 'ready', persona: true },
+    ],
+    front: 'c2',
+    archived: [],
+  });
+
+  it('lists a persona by the key it is open under, and marks it when it is in front', () => {
+    const choices = withPersonas(all);
+    expect(choices.sessions.map((s) => s.id)).toEqual([`${PERSONA_CHOICE}c2`, 's1']);
+    expect(choices.current).toBe(`${PERSONA_CHOICE}c2`);
+    expect(choices.canArchive).toBe(false);
+    expect(currentSessionName(choices)).toBe('Persona: Poet');
+  });
+
+  it('leaves the list alone without personas', () => {
+    const plain = { ...all, open: all.open.filter((o) => !o.persona) };
+    expect(withPersonas(plain)).toBe(plain);
   });
 });

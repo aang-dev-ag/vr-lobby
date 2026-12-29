@@ -1,6 +1,7 @@
 //! The agent the bridge hosts itself: one provider at a time, with a process and a panel for each
 //! conversation that is open. The player talks to one of them, the one in front; the others go on
-//! working, and only their state is shown.
+//! working, and only their state is shown. A persona (`docs/PERSONAS.md`) is one more open
+//! conversation, with a provider, a folder and tools of its own.
 //!
 //! One lock guards it all. It may be held around calls into a [`Host`], the [`Hub`] and a panel,
 //! none of which calls back into this module while doing what is asked: what a host has to say
@@ -221,6 +222,8 @@ struct Slot {
     /// The session it was opened with; `None` for a new one.
     opened: Option<String>,
     provider: usize,
+    /// What a persona's conversation is made of instead; `None` for one of the hosted agent's own.
+    persona: Option<Arc<HostedSetup>>,
     memory: Arc<Memory>,
     host: Option<Host>,
     /// Which of its processes: what an earlier one still says about its status does not count.
@@ -279,7 +282,19 @@ impl Slot {
 
     /// Not yet anything to come back to.
     fn untouched(&self) -> bool {
-        self.is_new() && !self.prompted && self.waiting.is_empty()
+        self.persona.is_none() && self.is_new() && !self.prompted && self.waiting.is_empty()
+    }
+
+    fn running(&self) -> Option<&Arc<Running>> {
+        self.persona.as_ref()?.persona.as_ref()
+    }
+
+    /// Of `providers`, those of the hosted agent, the one it runs on, or its persona's own.
+    fn provider_of<'a>(&'a self, providers: &'a [ProviderSection]) -> &'a ProviderSection {
+        match &self.persona {
+            Some(own) => &own.providers[0],
+            None => &providers[self.provider],
+        }
     }
 }
 
@@ -328,6 +343,18 @@ impl State {
     fn front_slot(&self) -> Option<&Slot> {
         self.slot(&self.front)
     }
+
+    /// Not those of personas: what the hosted agent's own limits and lists are about.
+    fn own_slots(&self) -> impl Iterator<Item = &Slot> {
+        self.slots.iter().filter(|s| s.persona.is_none())
+    }
+
+    /// What the conversation `key` is heard and listed as.
+    fn name_in(&self, key: &str) -> String {
+        self.slot(key)
+            .and_then(Slot::running)
+            .map_or_else(|| self.name.clone(), |r| r.persona.name.clone())
+    }
 }
 
 type Event = (String, u64, HostEvent);
@@ -357,7 +384,7 @@ impl AgentControl for FromPanel {
             .map_err(|(_, why)| why)?;
         // Only what was sent: a button pressed again and again while the agent works would fill
         // the conversation.
-        let agent = hosted.reference(&state);
+        let agent = Hosted::reference(&state, convo);
         hosted.hub.add_line(
             ChatFrom::Player,
             NewLine {
@@ -600,11 +627,76 @@ impl Hosted {
         true
     }
 
-    fn reference(&self, state: &State) -> AgentRef {
+    fn reference(state: &State, key: &str) -> AgentRef {
         AgentRef {
             id: HOSTED_AGENT_ID.into(),
-            name: state.name.clone(),
+            name: state.name_in(key),
         }
+    }
+
+    /// Opens a persona's conversation, made of `own`; with `front` the player is taken to it.
+    pub(super) fn add_persona(&self, mut own: HostedSetup, front: bool) {
+        let Some(running) = own.persona.clone() else {
+            return;
+        };
+        let id = running.persona.id.clone();
+        own.tools.clone_from(&self.setup.tools);
+        let key = {
+            let mut state = self.lock();
+            if state.closed {
+                return;
+            }
+            self.close_persona(&mut state, &id);
+            let key = self.make_persona_slot(&mut state, Arc::new(own));
+            self.launch(&mut state, &key);
+            if front || state.front_slot().is_none() {
+                self.bring(&mut state, &key);
+            } else {
+                self.send_sessions(&mut state);
+            }
+            key
+        };
+        self.hub.personas.placed(&self.hub, &id, &key);
+    }
+
+    /// Closes the conversation of the persona `id`, and takes the player back to one of the
+    /// hosted agent's own if they were in it.
+    pub(super) fn remove_persona(&self, id: &str) {
+        let mut state = self.lock();
+        self.close_persona(&mut state, id);
+    }
+
+    fn close_persona(&self, state: &mut State, id: &str) {
+        let Some(key) = state
+            .slots
+            .iter()
+            .find(|s| s.running().is_some_and(|r| r.persona.id == id))
+            .map(|s| s.key.clone())
+        else {
+            return;
+        };
+        let was_front = key == state.front;
+        // Its processes end by themselves.
+        drop(self.close_slot(state, &key));
+        if state.closed {
+            return;
+        }
+        if was_front {
+            let next = state
+                .own_slots()
+                .max_by_key(|s| s.used_at)
+                .map(|s| s.key.clone());
+            match next {
+                Some(next) => self.bring(state, &next),
+                None => {
+                    self.open_session(state, None);
+                }
+            }
+        }
+        // Also an agent that lists no conversations has to say that this one is gone.
+        let offered = std::mem::replace(&mut state.offered, true);
+        self.send_sessions(state);
+        state.offered = offered;
     }
 
     fn connected(&self) -> bool {
@@ -667,9 +759,22 @@ impl HostedControl for Hosted {
         self.request(&mut state, request, wake, None);
     }
 
-    fn ask_friend(&self, request: PageRequest, name: String) {
+    fn ask_friend(&self, request: PageRequest, name: String, persona_id: &str) {
         let mut state = self.lock();
-        self.request(&mut state, request, None, Some(name));
+        let convo = state
+            .slots
+            .iter()
+            .find(|s| s.running().is_some_and(|r| r.persona.id == persona_id))
+            .map(|s| s.key.clone());
+        if let Some(convo) = convo {
+            self.request(&mut state, request, None, Some((name, convo)));
+        }
+    }
+
+    fn name_in(&self, convo: &str) -> Option<String> {
+        let state = self.lock();
+        state.slot(convo)?;
+        Some(state.name_in(convo))
     }
 
     fn frame(&self, message: PageMessage) {

@@ -30,7 +30,8 @@ impl Hosted {
     pub(super) fn tell_status(&self, state: &mut State, key: &str, agent: HostedAgent) {
         // It may have introduced itself.
         let name = clip(&agent.name, MAX_AGENT_NAME_CHARS);
-        if !name.is_empty() {
+        let own = state.slot(key).is_some_and(|s| s.persona.is_none());
+        if own && !name.is_empty() {
             state.name = name;
         }
         let front = key == state.front;
@@ -131,7 +132,7 @@ impl Hosted {
         if text.is_empty() {
             return;
         }
-        let agent = self.reference(state);
+        let agent = Self::reference(state, key);
         self.hub.add_line(
             ChatFrom::Agent,
             NewLine {
@@ -164,7 +165,7 @@ impl Hosted {
         if state.closed || !self.connected() {
             return;
         }
-        let agent = self.reference(state);
+        let agent = Self::reference(state, key);
         let Some(slot) = state.slot_mut(key) else {
             return;
         };
@@ -182,7 +183,7 @@ impl Hosted {
     }
 
     pub(super) fn on_past(&self, state: &mut State, key: &str, past: Vec<PastLine>) {
-        let agent = self.reference(state);
+        let agent = Self::reference(state, key);
         let Some(slot) = state.slot_mut(key) else {
             return;
         };

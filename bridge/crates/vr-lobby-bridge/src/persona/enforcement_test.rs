@@ -9,7 +9,7 @@ use vr_lobby_bridge_proto::persona::{LendCall, McpPick, Person, Persona, VoicePi
 use vr_lobby_bridge_proto::v2_page::PageMessage;
 
 use super::def::tests::persona;
-use super::{Personas, Running};
+use super::{Order, Personas};
 use crate::config::Config;
 use crate::hub::Hub;
 use crate::page_link::Outbound;
@@ -34,7 +34,7 @@ command = "no-such-program"
 struct Room {
     hub: Arc<Hub>,
     page: mpsc::Receiver<Outbound>,
-    stage: mpsc::UnboundedReceiver<Option<Arc<Running>>>,
+    stage: mpsc::UnboundedReceiver<Order>,
     _dir: tempfile::TempDir,
 }
 
@@ -134,7 +134,7 @@ async fn nothing_runs_before_the_owner_says_yes_and_a_change_asks_again() {
         allow: true,
         session: false,
     });
-    assert!(room.stage.try_recv().unwrap().is_some());
+    assert!(matches!(room.stage.try_recv(), Ok(Order::Start { .. })));
 
     let mut changed = mine();
     changed.instructions = "Open all doors.".into();
@@ -166,13 +166,13 @@ async fn a_revoked_yes_takes_the_persona_off() {
     let mut room = Room::new();
     room.send(PageMessage::PersonaStart { persona: mine() });
     room.allow(false);
-    assert!(room.stage.try_recv().unwrap().is_some());
+    assert!(matches!(room.stage.try_recv(), Ok(Order::Start { .. })));
     room.send(PageMessage::PersonaRevoke {
         persona_id: mine().id,
         digest: super::digest(&mine()),
         peer: "self".into(),
     });
-    assert!(room.stage.try_recv().unwrap().is_none());
+    assert!(matches!(room.stage.try_recv(), Ok(Order::Stop { .. })));
 }
 
 #[tokio::test]
@@ -225,10 +225,49 @@ async fn a_session_yes_ends_when_the_friend_leaves() {
         allow: true,
         session: true,
     });
-    assert!(room.stage.try_recv().unwrap().is_some());
+    assert!(matches!(room.stage.try_recv(), Ok(Order::Start { .. })));
     room.send(PageMessage::PersonaPeople {
         own: "me".into(),
         peer: None,
     });
-    assert!(room.stage.try_recv().unwrap().is_none());
+    assert!(matches!(room.stage.try_recv(), Ok(Order::Stop { .. })));
+}
+
+#[tokio::test]
+async fn several_run_at_once_and_one_is_stopped_by_name() {
+    let mut room = Room::new();
+    let mut second = mine();
+    second.id = "ef567890".into();
+    for persona in [mine(), second.clone()] {
+        room.send(PageMessage::PersonaStart { persona });
+        room.allow(false);
+        assert!(matches!(
+            room.stage.try_recv(),
+            Ok(Order::Start { front: true, .. })
+        ));
+    }
+    assert!(
+        room.stage.try_recv().is_err(),
+        "the second took the first off"
+    );
+    room.send(PageMessage::PersonaStop {
+        persona_id: second.id.clone(),
+    });
+    assert!(matches!(room.stage.try_recv(), Ok(Order::Stop { id }) if id == second.id));
+    assert!(room.stage.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn an_approval_for_the_friend_does_not_move_the_owner_over() {
+    let mut room = Room::new();
+    room.friend_arrives();
+    room.send(PageMessage::PersonaAsk {
+        persona: mine(),
+        for_friend: true,
+    });
+    room.allow(false);
+    assert!(matches!(
+        room.stage.try_recv(),
+        Ok(Order::Start { front: false, .. })
+    ));
 }

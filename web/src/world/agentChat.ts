@@ -187,6 +187,8 @@ export interface OpenConvo {
   state: SessionState;
   /** It can be handed to the Claude desktop app. */
   canDesktop: boolean;
+  /** A persona's: it is not among the agent's own conversations. */
+  persona?: boolean;
 }
 
 export interface AgentSessions {
@@ -204,6 +206,36 @@ export interface AgentSessions {
   archived: SessionInfo[];
   /** False from a bridge that is older than archiving: it would not answer. */
   canArchive: boolean;
+}
+
+/** In a list of conversations to choose from, a persona's is named by the key it is open under. */
+export const PERSONA_CHOICE = 'persona:';
+
+/**
+ * The conversations to choose from, the running personas' first. With a persona in front it is the chosen one, and
+ * there is nothing to put away.
+ */
+export function withPersonas(all: AgentSessions): AgentSessions {
+  const personas = all.open.filter((o) => o.persona);
+  if (personas.length === 0) return all;
+  const front = personas.find((o) => o.key === all.front);
+  return {
+    ...all,
+    sessions: [...personas.map((o) => ({ id: PERSONA_CHOICE + o.key, title: `Persona: ${o.title}`, changedMs: 0 })), ...all.sessions],
+    ...(front ? { current: PERSONA_CHOICE + front.key, canArchive: false } : {}),
+  };
+}
+
+/** The list as the agent's panel takes it; null when there is none to choose from. */
+export function panelSessions(heard: AgentSessions | null) {
+  if (!heard?.can) return null;
+  const all = withPersonas(heard);
+  return {
+    items: all.sessions.map((s) => ({ id: s.id, title: s.title, mark: sessionStateWord(s.state) })),
+    current: all.current,
+    archived: all.archived.map((s) => ({ id: s.id, title: s.title })),
+    canArchive: all.canArchive,
+  };
 }
 
 /** A `sessions` event of the bridge. What is not usable in it is left out. */
@@ -228,7 +260,7 @@ export function readSessions(raw: Record<string, unknown>): AgentSessions {
     if (!isObject(item) || typeof item.key !== 'string' || !CONVO_KEY.test(item.key) || open.some((o) => o.key === item.key)) continue;
     const title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SESSION_TITLE_CHARS) : '';
     const state = typeof item.state === 'string' && SESSION_STATES.includes(item.state) ? (item.state as SessionState) : 'ready';
-    open.push({ key: item.key, id: typeof item.id === 'string' && item.id.length <= 512 ? item.id : null, title, state, canDesktop: item.can_desktop === true });
+    open.push({ key: item.key, id: typeof item.id === 'string' && item.id.length <= 512 ? item.id : null, title, state, canDesktop: item.can_desktop === true, ...(item.persona === true ? { persona: true } : {}) });
   }
   const front = typeof raw.front === 'string' && open.some((o) => o.key === raw.front) ? raw.front : null;
   return { sessions, current, can: raw.can === true, open, front, archived: rowsOf(raw.archived).filter((a) => !sessions.some((s) => s.id === a.id)), canArchive: Array.isArray(raw.archived) };

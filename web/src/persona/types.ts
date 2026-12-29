@@ -25,7 +25,7 @@ export type PeerMessage =
   | { t: 'proof'; sig: string }
   | { t: 'offers'; offers: Offers | null }
   | { t: 'def'; persona: Entry }
-  | { t: 'state'; running: { id: string; name: string; rev: number } | null; granted: Array<{ id: string; rev: number }> }
+  | { t: 'state'; running: Array<{ id: string; name: string; rev: number }>; granted: Array<{ id: string; rev: number }> }
   | { t: 'ask'; persona: Persona }
   | { t: 'say'; id: string; text: string }
   | { t: 'line'; id: string; name: string; text: string }

@@ -847,7 +847,7 @@ fn dispatch(app: &App, text: &str) {
         | PageMessage::PersonaAnswer { .. }
         | PageMessage::PersonaRevoke { .. }
         | PageMessage::PersonaStart { .. }
-        | PageMessage::PersonaStop
+        | PageMessage::PersonaStop { .. }
         | PageMessage::PersonaSay { .. }
         | PageMessage::PersonaLend { .. }
         | PageMessage::PersonaBorrowed { .. }) => Personas::frame(hub, frame),

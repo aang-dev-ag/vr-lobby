@@ -27,6 +27,7 @@ import {
   readAgents,
   readChatHistory,
   readChatMessage,
+  PERSONA_CHOICE,
   readSessions,
   type AgentSessions,
   type AgentInfo,
@@ -823,7 +824,8 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     get sessions() {
       return sessions;
     },
-    openSession: (id) => sendNow({ type: 'acp.session_open', ...(id !== null ? { session: id } : {}) }),
+    openSession: (id) =>
+      sendNow({ type: 'acp.session_open', ...(id === null ? {} : id.startsWith(PERSONA_CHOICE) ? { key: id.slice(PERSONA_CHOICE.length) } : { session: id }) }),
     frontConvo: (key) => sendNow({ type: 'acp.session_open', key }),
     archiveSession: (id, archived) => sendNow({ type: 'acp.session_archive', session: id, archived }),
     desktopConvo: (key) => sendNow({ type: 'acp.session_desktop', key }),

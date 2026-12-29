@@ -150,6 +150,10 @@ pub struct RunningPersona {
     pub name: String,
     #[ts(type = "number")]
     pub rev: u64,
+    /// The `key` of the hosted agent's conversation it is, once that is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub convo: Option<String>,
 }
 
 /// Something of the other owner's that a persona uses.

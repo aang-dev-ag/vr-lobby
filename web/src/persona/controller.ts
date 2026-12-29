@@ -17,6 +17,8 @@ import { approvalWindow, personaPanel, type FieldId, type PanelActions, type Pan
 /** The prompt's buttons work only after this long, so that a press that was on its way does nothing. */
 export const ARM_MS = 1200;
 const MAX_LINES = 6;
+/** More than a bridge runs at once, for the list the other player's page sends. */
+const MAX_THEIR_RUNNING = 8;
 const PANEL = 'personas';
 const PROMPT = 'approval';
 
@@ -61,9 +63,9 @@ export function createPersonas(opts: PersonaOptions) {
     mine: null,
     theirs: null,
     personas: store.list(),
-    running: null,
+    running: [],
     approvals: [],
-    friendRunning: null,
+    friendRunning: [],
     granted: [],
     field: null,
     say: '',
@@ -113,7 +115,7 @@ export function createPersonas(opts: PersonaOptions) {
     if (!friend) return;
     peer?.send({
       t: 'state',
-      running: model.running,
+      running: [...model.running],
       granted: model.approvals.filter((g) => g.peer === friend.key).map((g) => ({ id: g.persona_id, rev: g.rev })),
     });
   };
@@ -146,6 +148,12 @@ export function createPersonas(opts: PersonaOptions) {
     // Stored first: with no friend there is nobody to send to, and `peer?.` skips its arguments too.
     const stored = store.put(persona);
     peer?.send({ t: 'def', persona: stored });
+  };
+
+  /** Keeps the last few lines of each persona. */
+  const addLine = (id: string, text: string): void => {
+    const all = [...model.lines, { id, text }];
+    model.lines = all.filter((l, i) => all.slice(i + 1).filter((later) => later.id === l.id).length < MAX_LINES);
   };
 
   const note = (text: string): void => {
@@ -190,7 +198,7 @@ export function createPersonas(opts: PersonaOptions) {
       commitField();
       const gone = store.remove(id);
       if (gone) peer?.send({ t: 'def', persona: gone });
-      if (model.running?.id === id) opts.sendBridge({ type: 'persona.stop' });
+      if (model.running.some((r) => r.id === id)) opts.sendBridge({ type: 'persona.stop', persona_id: id });
       model.screen = { at: 'list' };
       render();
     },
@@ -213,8 +221,8 @@ export function createPersonas(opts: PersonaOptions) {
       const latest = store.get(persona.id) ?? persona;
       if (!opts.sendBridge({ type: 'persona.start', persona: latest })) note('Your lobby bridge is not connected.');
     },
-    stop() {
-      opts.sendBridge({ type: 'persona.stop' });
+    stop(id) {
+      opts.sendBridge({ type: 'persona.stop', persona_id: id });
     },
     allowFriend(persona) {
       commitField();
@@ -229,7 +237,7 @@ export function createPersonas(opts: PersonaOptions) {
       commitField();
       if (model.say === '') return;
       peer?.send({ t: 'say', id: persona.id, text: model.say });
-      model.lines = [...model.lines, `You: ${model.say}`].slice(-MAX_LINES);
+      addLine(persona.id, `You: ${model.say}`);
       model.say = '';
       render();
     },
@@ -249,10 +257,9 @@ export function createPersonas(opts: PersonaOptions) {
         break;
       }
       case 'state':
-        model.friendRunning =
-          message.running && typeof message.running.name === 'string'
-            ? { id: String(message.running.id), name: line(message.running.name, MAX_NAME), rev: Number(message.running.rev) }
-            : null;
+        model.friendRunning = Array.isArray(message.running)
+          ? message.running.slice(0, MAX_THEIR_RUNNING).map((r) => ({ id: String(r?.id), name: line(String(r?.name), MAX_NAME), rev: Number(r?.rev) }))
+          : [];
         model.granted = Array.isArray(message.granted)
           ? message.granted.slice(0, 200).map((g) => ({ id: String(g?.id), rev: Number(g?.rev) }))
           : [];
@@ -273,7 +280,7 @@ export function createPersonas(opts: PersonaOptions) {
       case 'line': {
         if (typeof message.text !== 'string' || typeof message.name !== 'string') return;
         const text = `${line(message.name, MAX_NAME)}: ${block(message.text, MAX_SAY)}`;
-        model.lines = [...model.lines, text].slice(-MAX_LINES);
+        addLine(String(message.id).slice(0, 24), text);
         opts.say(text);
         break;
       }
@@ -299,7 +306,7 @@ export function createPersonas(opts: PersonaOptions) {
     peer = null;
     model.friend = null;
     model.theirs = null;
-    model.friendRunning = null;
+    model.friendRunning = [];
     model.granted = [];
     model.lines = [];
     tellPeople();
@@ -379,7 +386,7 @@ export function createPersonas(opts: PersonaOptions) {
       if (up) tellPeople();
       else {
         model.mine = null;
-        model.running = null;
+        model.running = [];
         model.approvals = [];
         prompt = null;
         prompts.close(PROMPT);
@@ -423,9 +430,9 @@ export function createPersonas(opts: PersonaOptions) {
       }
       render();
     },
-    /** The hosted agent answered: a running persona's answer also goes to a friend who may talk to it. */
-    answered(text: string): void {
-      const running = model.running;
+    /** A conversation was answered: a running persona's answer also goes to a friend who may talk to it. */
+    answered(text: string, convo: string): void {
+      const running = model.running.find((r) => r.convo === convo);
       const friend = model.friend;
       if (!running || !friend || !model.approvals.some((g) => g.persona_id === running.id && g.peer === friend.key)) return;
       peer?.send({ t: 'line', id: running.id, name: running.name, text });

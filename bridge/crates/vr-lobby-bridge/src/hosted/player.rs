@@ -58,6 +58,9 @@ impl Hosted {
                 format!("opening conversation {number}")
             }
             HostCommand::AutoApprove(on) => {
+                if on && state.front_slot().is_some_and(|s| s.persona.is_some()) {
+                    return "a persona never approves by itself".into();
+                }
                 let host = state.front_slot().and_then(|s| s.host.clone());
                 if !on {
                     match host {
@@ -174,13 +177,14 @@ impl Hosted {
 
     /// What the player typed or said, as a prompt for the conversation in front; or what a rule
     /// set woke an agent with, for the conversation it names. While that agent is busy or
-    /// starting it waits its turn.
+    /// starting it waits its turn. `friend`: the other player's name, and the conversation of
+    /// the persona they said it to.
     pub(super) fn request(
         &self,
         state: &mut State,
         request: PageRequest,
         wake: Option<Wake>,
-        friend: Option<String>,
+        friend: Option<(String, String)>,
     ) {
         let spoken = request.source == Some(RequestSource::Voice);
         if spoken && let Some(command) = host_commands::read(&request.text) {
@@ -201,11 +205,12 @@ impl Hosted {
             );
             return;
         }
-        let key = wake
-            .as_ref()
-            .and_then(|w| w.convo.clone())
+        let (friend, theirs) =
+            friend.map_or((None, None), |(name, convo)| (Some(name), Some(convo)));
+        let key = theirs
+            .or_else(|| wake.as_ref().and_then(|w| w.convo.clone()))
             .unwrap_or_else(|| state.front.clone());
-        let agent = self.reference(state);
+        let agent = Self::reference(state, &key);
         let addressed = request.to.is_some();
         let mut line = NewLine {
             // The chat says who it was.
@@ -304,6 +309,7 @@ impl Hosted {
     pub(super) fn receive(&self, state: &mut State, message: PageMessage) {
         let key = state.front.clone();
         let host = state.front_slot().and_then(|s| s.host.clone());
+        let persona = state.front_slot().is_some_and(|s| s.persona.is_some());
         match message {
             PageMessage::Cancel => {
                 if let Some(host) = host {
@@ -356,13 +362,14 @@ impl Hosted {
                 self.archive(state, &session, archived);
             }
             PageMessage::ProviderSelect { id } => self.select_provider(state, &id),
+            // What a persona runs with is part of what was allowed.
             PageMessage::Config { kind, value } => {
-                let Some(host) = host else {
+                let Some(host) = host.filter(|_| !persona) else {
                     return self.notify_front_agent(state);
                 };
                 let Some(provider) = state
                     .front_slot()
-                    .map(|s| state.providers[s.provider].id.clone())
+                    .map(|s| s.provider_of(&state.providers).id.clone())
                 else {
                     return;
                 };
@@ -398,7 +405,7 @@ impl Hosted {
                 permission_id,
             } => {
                 if let Some(host) = host {
-                    if !on || self.setup.persona.is_some() {
+                    if !on || persona {
                         host.auto_approve_off();
                     } else if let Some(id) = id {
                         host.confirm_auto_approve(&id, permission_id.as_deref());

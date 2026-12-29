@@ -189,7 +189,7 @@ pub fn aloud(hub: &Arc<Hub>, words: &str, agent: AgentRef, convo: Option<String>
     let (Some(first), rest) = (parts.next(), parts.next()) else {
         return;
     };
-    if !can_speak(hub, &agent) {
+    if !can_speak(hub, &agent, convo.as_deref()) {
         return;
     }
     let mut queue = hub.voices.queue();
@@ -212,8 +212,9 @@ pub fn aloud(hub: &Arc<Hub>, words: &str, agent: AgentRef, convo: Option<String>
 }
 
 /// The bridge has a voice, or the persona that is heard has one of its own.
-fn can_speak(hub: &Hub, agent: &AgentRef) -> bool {
-    hub.voices.speaker().is_some() || (agent.id == HOSTED_AGENT_ID && hub.personas.has_voice())
+fn can_speak(hub: &Hub, agent: &AgentRef, convo: Option<&str>) -> bool {
+    hub.voices.speaker().is_some()
+        || (agent.id == HOSTED_AGENT_ID && convo.is_some_and(|c| hub.personas.has_voice(c)))
 }
 
 /// The next sentences of an answer that is still being written.
@@ -224,7 +225,7 @@ pub fn aloud_part(
     agent: AgentRef,
     convo: Option<String>,
 ) {
-    if !can_speak(hub, &agent) {
+    if !can_speak(hub, &agent, convo.as_deref()) {
         return;
     }
     let mut queue = hub.voices.queue();
@@ -323,9 +324,9 @@ async fn say(hub: &Hub, said: Said) -> Option<f64> {
         ..
     } = said;
     let convo = convo.as_deref();
-    let persona = match agent.id == HOSTED_AGENT_ID {
-        true => hub.personas.speak(hub, &words).await,
-        false => None,
+    let persona = match convo.filter(|_| agent.id == HOSTED_AGENT_ID) {
+        Some(convo) => hub.personas.speak(hub, &words, convo).await,
+        None => None,
     };
     let made = match persona {
         Some(made) => made,

@@ -18,14 +18,16 @@ export interface PanelModel {
   mine: Offers | null;
   theirs: Offers | null;
   personas: readonly Persona[];
-  running: RunningPersona | null;
+  /** The personas the own bridge runs, each with a body in the room. */
+  running: readonly RunningPersona[];
   approvals: readonly Grant[];
-  friendRunning: RunningPersona | null;
+  friendRunning: readonly RunningPersona[];
   /** What the other player's bridge lets this player use. */
   granted: ReadonlyArray<{ id: string; rev: number }>;
   field: { id: FieldId; value: string } | null;
   say: string;
-  lines: readonly string[];
+  /** What was said to and by each persona, the other player's included. */
+  lines: ReadonlyArray<{ id: string; text: string }>;
   notice: string;
 }
 
@@ -36,7 +38,7 @@ export interface PanelActions {
   remove(id: string): void;
   field(id: FieldId, value: string): void;
   start(persona: Persona): void;
-  stop(): void;
+  stop(id: string): void;
   /** Lets the other player talk to it, or use what of ours it uses. */
   allowFriend(persona: Persona): void;
   /** Asks the other player for what of theirs it uses. */
@@ -72,15 +74,16 @@ function summary(m: PanelModel, p: Persona): string {
 
 function status(m: PanelModel, p: Persona): UiElement[] {
   const out: UiElement[] = [];
-  if (m.running?.id === p.id) out.push(Badge(m.running.rev === p.rev ? 'Running here' : 'An earlier version runs here', 'good'));
-  if (m.friendRunning?.id === p.id) out.push(Badge(`Running at ${m.friend?.name ?? 'your friend'}'s`, 'good'));
+  const here = m.running.find((r) => r.id === p.id);
+  if (here) out.push(Badge(here.rev === p.rev ? 'Running here' : 'An earlier version runs here', 'good'));
+  if (m.friendRunning.some((r) => r.id === p.id)) out.push(Badge(`Running at ${m.friend?.name ?? 'your friend'}'s`, 'good'));
   return out;
 }
 
 function list(m: PanelModel, a: PanelActions): UiElement[] {
   const out: UiElement[] = [];
   if (!m.bridge) out.push(Text('Your lobby bridge is not connected, or is too old for personas. You can still edit them and talk to your friend’s.', 'muted'));
-  for (const p of m.personas) out.push(Item(p.name, `${m.running?.id === p.id ? 'Running · ' : ''}${summary(m, p)}`, () => a.open({ at: 'edit', id: p.id })));
+  for (const p of m.personas) out.push(Item(p.name, `${m.running.some((r) => r.id === p.id) ? 'Running · ' : ''}${summary(m, p)}`, () => a.open({ at: 'edit', id: p.id })));
   if (m.personas.length === 0) out.push(Text('No personas yet. Make one, and pick who runs it.', 'muted'));
   out.push(Row([Button('New persona', () => a.create(), 'primary'), Button('What I allowed', () => a.open({ at: 'approvals' }))]));
   return out;
@@ -116,13 +119,14 @@ function running(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   const borrowsTheirs = m.friend !== null && mineRuns && (p.voice?.owner === m.friend.key || p.mcp.some((x) => x.owner === m.friend!.key));
   const lendsMine = theirsRuns && (p.voice?.owner === m.me || p.mcp.some((x) => x.owner === m.me));
   if (mineRuns) {
-    const isUp = m.running?.id === p.id && m.running.rev === p.rev;
-    out.push(isUp ? Button('Stop it', () => a.stop()) : Button('Start it', () => a.start(p), 'primary'));
+    const here = m.running.find((r) => r.id === p.id);
+    if (here?.rev !== p.rev) out.push(Button('Start it', () => a.start(p), 'primary'));
+    if (here) out.push(Button('Stop it', () => a.stop(p.id)), Text('It stands in the room. Face it, or its window, to talk to it.', 'muted'));
     if (m.friend) out.push(Button(`Let ${m.friend.name} talk to it`, () => a.allowFriend(p)));
     if (borrowsTheirs) out.push(Button(`Ask ${m.friend!.name} for what is theirs`, () => a.askFriend(p)));
   } else if (theirsRuns) {
     const granted = m.granted.some((g) => g.id === p.id && g.rev === p.rev);
-    if (granted && m.friendRunning?.id === p.id) {
+    if (granted && m.friendRunning.some((r) => r.id === p.id)) {
       out.push(field(m, a, 'say', `Say to ${p.name}`, m.say));
       out.push(Button('Send', () => a.send(p), 'primary'));
     } else {
@@ -178,7 +182,7 @@ function edit(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   out.push(Divider());
 
   out.push(...running(m, a, p));
-  if (m.friendRunning?.id === p.id) for (const text of m.lines) out.push(Text(text));
+  if (m.friendRunning.some((r) => r.id === p.id)) for (const l of m.lines) if (l.id === p.id) out.push(Text(l.text));
   out.push(Row([Button('Back', () => a.open({ at: 'list' })), Button('Delete', () => a.remove(p.id), 'danger')]));
   return out;
 }

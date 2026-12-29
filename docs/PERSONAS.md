@@ -4,7 +4,7 @@ Custom agents the players put together in VR. A new persona needs no code change
 what their bridge may lend, and the rest is picked in the room.
 
 Status: built 2026-12-29 (all three stages below). Stages 1 and 2 were tried end to end in a headless browser on one
-computer, with a real bridge, the stand-in agent and two tabs (the friend's without a bridge). Of stage 3 only each
+computer, with a real bridge, the stand-in agent and two tabs (the friend's without a bridge). Several at once came after that. Of stage 3 only each
 bridge's side is tested, not a voice or tool borrowed across two pages. Not yet tried in a headset, on two computers,
 or with a real agent.
 
@@ -48,9 +48,10 @@ MCP servers of the owner's own OpenCode setup, so they are declared here. The ro
 
 ## 2. Who holds what
 
-- The **agent owner** is whoever offered the persona's agent. The persona runs on their bridge, in place of their usual
-  hosted agent, one at a time, with its own workspace (`<workspace>/personas/<id>`, no project folders), conversations
-  and panel. Stopping it brings the usual agent back.
+- The **agent owner** is whoever offered the persona's agent. The persona runs on their bridge, beside their usual
+  hosted agent, as one more of its open conversations: with its own agent process, body in the room, chat window, panel,
+  tools and workspace (`<workspace>/personas/<id>`, no project folders). Up to **four** personas run at once on one
+  bridge. Stopping one takes only that one away; starting a changed version replaces the one that runs.
 - The other player's words go to the owner's **page**, from there to the owner's **bridge**, never to the agent.
 - A voice or MCP server offered by the *other* player stays on their computer. The agent owner's bridge asks for each
   sentence or tool call through both pages; the lender's bridge checks its own approval every time.
@@ -123,7 +124,8 @@ a page that understands them says so in `sys.hello`; neither sends them to an en
 | `persona.ask { persona, for_friend }` | Prompt my player for this |
 | `persona.answer { id, allow, session }` | My player pressed a button of the prompt |
 | `persona.revoke { persona_id, digest, peer }` | |
-| `persona.start { persona }`, `persona.stop` | |
+| `persona.start { persona }` | |
+| `persona.stop { persona_id }` | |
 | `persona.say { persona_id, text }` | The friend's words |
 | `persona.lend { req, persona, call }` | The friend asks for a voice or tool of ours |
 | `persona.borrowed { req, ok, … }` | What the friend answered to `persona.borrow` |
@@ -131,7 +133,7 @@ a page that understands them says so in `sys.hello`; neither sends them to an en
 | Bridge → client | |
 |---|---|
 | `persona.offers { offers }` | What this bridge offers; on connect and when it changes |
-| `persona.state { running, approvals }` | |
+| `persona.state { running, approvals }` | `running` is a list; each entry's `convo` is the key of its conversation, once that is open |
 | `persona.prompt { prompt? }` | Ask the player; none: take the prompt away |
 | `persona.borrow { req, persona, call }` | Get this from the friend |
 | `persona.lent { req, ok, … }` | The answer to `persona.lend` |
@@ -143,13 +145,17 @@ The **Personas** window (wrist menu → Agent, or the AI Agent section of the pa
 [reusable components](UI-COMPONENTS.md). Text is typed with a keyboard or dictated: press a field, then type, or hold
 push-to-talk. Talking to a persona on the other player's bridge is a field with Send in the same window.
 
+A running persona stands in the room with its name over it. **Whom you talk to is whom you face**, or whose window you
+pick, as with the hosted agent's other conversations. Starting your own brings it to the front; one started because your
+friend asked leaves you with whom you were.
+
+- Changing the model or provider of the usual agent leaves the personas as they are. A persona's own model, auto-approve
+  and settings are not changed from its conversation.
+- A persona keeps its conversation from one start to the next until it is changed, but its chat lines are listed with the usual agent's
+  current provider, so changing that hides earlier ones from the chat window.
+
 ## 8. Built in three stages
 
 1. Own offers only: panel, instructions, model, voice, room and MCP tools.
 2. The friend sees, edits and talks, with the owner's approval.
 3. Mixed owners: one player's agent with the other's voice or MCP tools.
-
-## 9. Not decided
-
-- **Several personas in the room at once.** Today one runs per bridge, in place of the usual agent. Several would need a
-  body and a talk target each; the recipe, offers and approvals would stay as they are.
