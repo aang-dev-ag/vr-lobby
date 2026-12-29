@@ -4,11 +4,16 @@ Shared memory for coding agents lives in [`agents/memory/`](agents/memory/README
 before starting, open the notes that bear on your task, and update them when you learn something
 the code and git history do not show.
 
-## Current Focus (2026-12-28)
+## Current Focus (2026-12-29)
 
 - **Stabilize the web client (`web/`) first.** The native Rust Steam Frame client (`frame/`) is on the back burner until `web/` is solid.
 - Do **not** proactively port features to `frame/`, enforce `frame/` parity, or block `web/` changes on `frame/` unless explicitly asked.
-- **Lobby bridge is Rust-only (`bridge/`).** The previous JavaScript/Node-based lobby bridge (`tools/lobby-bridge/`, including its Node `acp-relay`, `stt-relay`, `config.json`, `/page` v1 protocol, and the desktop helper's `bridge.json` launcher) is **deprecated, removed, and no longer exists**. Do **not** reference, rely on, or attempt to recreate it; all bridge work is done exclusively in `bridge/` (`vr-lobby-bridge`, protocol v2).
+- **Lobby bridge is Rust-only (`bridge/`).** The previous JavaScript/Node-based lobby bridge (`tools/lobby-bridge/`, including its Node `acp-relay`, `stt-relay`, `config.json`, `/page` v1 protocol, and the desktop helper's `bridge.json` launcher) is **deprecated, removed, and no longer exists**. Do **not** reference, rely on, or attempt to recreate it.
+- **Minimal Bridge migration is actively in progress ([docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md)).** An alternative, strict forwarder-only Rust bridge (`minimal-bridge/`, protocol `minimal/v1`) is being built alongside the existing `bridge/` (`vr-lobby-bridge`, protocol v2). **All follow-up sessions and parallel work happening before Minimal Bridge lands MUST already account for this new architecture:**
+  - **Bridge sole responsibility:** Forward only operations impossible inside a web browser (authenticated loopback/TLS link & OS secret injection, allowlisted executable spawning, transparent inbound `/mcp` JSON-RPC forwarding, allowlisted `http`/`ws`/`tcp` forwarding, Moonlight sidecar + `str0m` WebRTC/input forwarding, and opt-in raw `web_fetch` / `open_url` / scoped `file_read`).
+  - **Bridge config sole scope:** Declare only enabled features and the URLs, protocols, or executables backing them (plus minimal host security boundaries). Never add UI labels, runtime model/voice/language/resolution preferences, or remote config mutation.
+  - **Do not grow legacy `bridge/` with new application logic:** Keep changes to `bridge/` limited to urgent bug fixes or compatibility maintenance. Put new product logic, UI state, prompts, tool schemas, persistence, audio DSP, and settings in `web/` (structured so they work with or migrate cleanly into the future `web/src/minimalBridge/`), and do not add new coupling to legacy `bridge/` internals (Rhai scripting, remote packs/extensions, server-side `agent-ui` validation/runtime, server-side ACP orchestration/prompts/personas, HTML-to-Markdown, STT/TTS DSP, `endpoint`/`yamux`/mDNS clustering, tray/updater/service installer).
+  - **Claude Desktop handoff is permanently eliminated:** Do not extend, wire new features into, or rely on Claude Desktop handoff.
 
 ## Guardrail: versioned protocols, one version back
 
@@ -111,6 +116,7 @@ is not the player it is from, add `Player: <name>`. Trailers go in the last para
   [docs/WORLD-PHYSICS.md](docs/WORLD-PHYSICS.md), wire format [protocol/world.md](protocol/world.md), bridge
   [bridge/README.md](bridge/README.md) and its protocol with the page [protocol/bridge-v2.md](protocol/bridge-v2.md)
   (the old JS/Node bridge in `tools/lobby-bridge/` is deprecated and removed; do not rely on it)
+- Minimal Bridge (work in progress — strict forwarder-only alternative to legacy `bridge/`, browser-owned product logic, parallel implementation plan): [docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md)
 - Puppets and embodied agents (heads in the room that agents and scripts move and see from; one can be an agent's body; steps towards agents
   that play games): design, status and research [docs/EMBODIED-AGENTS.md](docs/EMBODIED-AGENTS.md), wire format
   [protocol/world.md §8](protocol/world.md#puppets)
