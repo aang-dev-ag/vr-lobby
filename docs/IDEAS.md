@@ -54,6 +54,9 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-25` | `TBD` | Puppets and embodied agents: heads in the room that agents and scripts move, a body per conversation, hands, games playable by agents, agent against agent | `In Progress` *(all four steps built; not yet tried in a headset)* | `web/src/world/`, `tools/lobby-bridge/`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-26` | `TBD` | Puppet thought bubbles: the attached session's thinking and activity shown live above the puppet's head, under its name | `Idea` | `web/src/world/`, `tools/lobby-bridge/` / `bridge/`, `protocol/world.md`, `IDEA-25` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-27` | `TBD` | Slap a puppet on the head to pause what it is saying aloud for both players, and resume it later | `Idea` | `web/src/world/`, `web/src/xr/`, `web/src/main.ts`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
+| `IDEA-28` | `TBD` | Talk to each other's agents: say or type to the friend's agent, give it tasks and hear back | `Idea` | `web/src/world/`, `web/src/protocol/`, `web/src/main.ts`, `protocol/`, `bridge/`, `IDEA-25` | [bridge-v2.md](../protocol/bridge-v2.md), [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
+| `IDEA-29` | `TBD` | Saved places for puppets: send an agent's body back to a spot such as "next to my screen" from the wrist menu | `Idea` | `web/src/world/`, `web/src/xr/`, `web/src/main.ts`, `IDEA-25` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
+| `IDEA-30` | `TBD` | Replay a proud shot in the redneck golf game (`rgolf`) as a ghost for both players | `Idea` | `rgolf` saved game (rule script), `web/src/world/rules/` if made general | [AGENT-WORLD.md §8](AGENT-WORLD.md) |
 
 ---
 
@@ -683,6 +686,121 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   2. Is the friend's slap limited in any way (a switch for the owner to refuse it, or a cooldown against repeated slapping)?
   3. Should a slap do more, such as also cancelling a hosted agent's turn? The request as made is pause only.
   4. First step: `pause` and `resume` per speaker in `AgentVoice`, then the two messages in `VoiceShare`, with tests, and a wrist button. Then the slap, with speed and distance tuned in a headset.
+
+---
+
+### `IDEA-28` — Talk to Each Other's Agents
+
+- **Priority:** `TBD`
+- **Status:** `Idea` *(probed by reading the code, 2026-12-28; being workshopped, nothing built)*
+- **Scope:** `web/src/world/`, `web/src/protocol/`, `web/src/main.ts`, `protocol/` (peer and page-to-bridge), `bridge/`. Not `frame/`.
+- **Proposed Goal:** Each player can talk or type to the other player's agent: tell it what to work on, give it instructions or pass it a message, and see or hear what it answers.
+- **Decided (2026-12-28):** high trust between friends. Assume both are happy for either to talk to their agent: no permissions, consent gates or abuse measures for now.
+- **Current State & Links:**
+  - **An agent only hears its own player.** A request goes page to bridge as `acp.request` ([agentLink.ts](../web/src/world/agentLink.ts), [bridge-v2.md](../protocol/bridge-v2.md)), and the two bridges never talk to each other. The friend needs no bridge at all today.
+  - **The friend hears you talk to your agent** ([AGENT-WORLD.md](AGENT-WORLD.md)), but their agent is not given it. [world.md](../protocol/world.md) still says the voice track is silent then, which looks out of date.
+  - **The friend can already see some of it:** a chat window you choose to share, read and scroll only ([chatShare.ts](../web/src/world/chatShare.ts)), your puppets ([actors.ts](../web/src/world/actors.ts)), and your agent's spoken voice from its body if they turned voices on ([voiceShare.ts](../web/src/world/voiceShare.ts)). The words over a puppet's head are for its owner only.
+  - **Choosing whom to talk to** works by the `To:` control, a chat window, or pointing at one of your own bodies ([actorView.ts](../web/src/world/actorView.ts)). The friend's bodies cannot be pointed at.
+- **Options for the Route:**
+  - **A. Page relays to page, then to the owner's own bridge (recommended).** The speaker's page sends the text to the owner's page over the peer connection; the owner's page hands it to its bridge like any request. Uses links that exist. Works only while both are in the lobby.
+  - **B. Bridge to bridge** (or one agent connecting to the other player's bridge as an MCP server). Works without a headset on and allows agents to talk to agents, but needs a way to reach the other machine and a new protocol. A later step.
+  - **C. Owner's side listens to the friend's voice.** The friend holds a control and the owner's page sends their incoming audio to the owner's speech to text. The friend needs no bridge, but it is more moving parts than sending text.
+- **Sketch for A (not built):**
+  - **What crosses between pages:** which of my agents can be talked to (puppet or conversation, name, busy or not); a request (target, text, typed or spoken); and an answer saying delivered, waiting or why not. A page that does not know a `control` message drops it, so without that answer a request would vanish silently.
+  - **Speech:** the speaker's own bridge writes it down, as now, and only the text is sent. A speaker without speech to text types.
+  - **Who said it:** `peer_id` is in the request, but the hosted agent's prompt and the chat line do not say who spoke. The bridge should pass the friend's name ("Abe says: …") and keep it on the chat line.
+  - **Which conversation:** `PageRequest` has `to` (an agent) but no conversation, and a hosted request goes to the conversation in front ([player.rs](../bridge/crates/vr-lobby-bridge/src/hosted/player.rs)). Without a new field, the friend would get whatever the owner last looked at, or the owner's view would have to jump.
+  - **The answer back:** voice from the body works already (when voices are on). Text needs either the words over the puppet's head sent to the friend, or the conversation's window shared with them.
+- **Research Notes & Constraints:**
+  - **Feasible, medium.** The request path is short. Most of the work is addressing, showing answers, and attribution.
+  - **Versioning** ([rule](../protocol/README.md#versioning)): new peer messages need the N-1 case handled (an old friend is never offered). A new request field needs the bridge to say it understands it: the current one ignores unknown fields, so it would take a friend's words as its owner's.
+  - **Hosted and MCP agents differ.** A hosted agent gets the request at once or after its turn. An agent that connected by itself gets it only when it calls `lobby_next_request`, and its `lobby_say` does not say whom it answers.
+  - **Permission prompts** of a hosted agent appear only to its owner, so a friend's task can stall until the owner answers. Auto-approve avoids that.
+  - **Spoken lobby commands:** a spoken request that is wholly a command (such as for the conversations) is carried out by the bridge itself ([host_commands.rs](../bridge/crates/vr-lobby-bridge/src/host_commands.rs)). Decide whether a friend's words count.
+  - **Overlaps:** `IDEA-26` (the friend seeing what an agent is doing) and `IDEA-27` (shared control of its voice).
+- **Probes & Planning Questions:**
+  1. How does a player choose the friend's agent: point at its body and hold the talk control, the `To:` control, its shared chat window, or all three?
+  2. Is the target one particular agent (a body, a conversation) or just "Abe's agent", whichever is in front?
+  3. What comes back: voice only, words over the head, or the whole conversation window? A window shows its earlier history too.
+  4. Is a task for the friend's agent run in a conversation of its own, so it does not mix into the owner's work?
+  5. Should the owner see or hear that the friend said something to their agent, and when?
+  6. Is a message ever for later (the owner is away or the agent is off), and should agents be able to send each other messages (route B)?
+  7. First step: typed or spoken text to the friend's front hosted agent, named as theirs, with delivery shown and the answer heard or shown back.
+
+---
+
+### `IDEA-29` — Saved Places for Puppets
+
+- **Priority:** `TBD`
+- **Status:** `Idea` *(probed by reading the code, 2026-12-28; nothing built)*
+- **Scope:** `web/src/world/`, `web/src/xr/`, `web/src/main.ts`. No protocol or bridge change for a first step. Not `frame/`.
+- **Proposed Goal:** A player saves where an agent's puppet belongs and sends it back there when they like, such as a wrist-menu "Next to my screen", without asking the agent each time.
+- **Current State & Links:**
+  - **Puppets are moved by agents and scripts only** ([actors.ts](../web/src/world/actors.ts): `moveTo`, `lookAt`, `setPose`). A player can make one a conversation's body and take it away again, but cannot move it. A new body appears where the conversation's window stands, or 1.2 m ahead (`toggleBody` in [main.ts](../web/src/main.ts)).
+  - **Nothing about puppets is kept.** They and the body attachments live in the page's memory; the live-update handoff does not carry them, so a reload or an update loses them.
+  - **The friend needs nothing new:** a moved puppet reaches their page as `world_actor` ([world.md](../protocol/world.md)).
+  - **Screens stand at fixed places by seat and layout** ([lobbyScene.ts](../web/src/scene/lobbyScene.ts) `applyLayout`): the host's on the left, the guest's on the right.
+  - **The wrist menu is nearly full** ([wristMenu.ts](../web/src/xr/wristMenu.ts)): its bottom row holds two or three drawer buttons.
+- **What to Store (proposal):** places, not puppets. Each has a name, what it is relative to, an offset and a facing.
+
+  | Field | Meaning |
+  |---|---|
+  | `name` | "Next to my screen", or a numbered slot |
+  | `anchor` | `my-screen`, `my-seat` or `room` |
+  | `offset` | Position (of the puppet's eyes) in the anchor's frame |
+  | `facing` | Towards me, or a fixed direction in the anchor's frame |
+
+- **Research Notes & Constraints:**
+  - **Feasible, small.** A recall is one `moveTo` and one `lookAt` on this player's own puppet.
+  - **Relative, not room coordinates.** "Next to my screen" is on the left when you host and on the right when you join, and moves with the layout. A raw position would be beside the friend's screen half the time.
+  - **Do not key a place to a puppet.** Puppet ids (`p1`, …) are new each time, conversation keys (`c1`, …) come from the bridge, and names follow conversation titles. A recall acts on the body of the conversation that is talked to.
+  - **Storage:** the page's `localStorage`, per player, like the backdrop choice. It works without the bridge and needs no sync; another browser or profile starts empty. Keeping places in the bridge's configuration directory would let agents use them by name, at the cost of a new op and protocol work.
+  - **When to apply:** when the player asks, and when a body is created (its default place). Never continuously, or it fights the agent. After a layout or seat change, move only a puppet that is still standing at its place.
+  - **Others can move it again.** The last command counts, so an agent or a `follow` script may take it away at once. A recall also ends a grab or put that is under way.
+  - **Saving without moving puppets by hand:** save where the puppet now stands (after asking the agent once), or where the player's head is. Dragging a puppet with the pointer would be new, and easier to use.
+- **Wrist Menu (proposal):** a `Places` drawer listing the built-in "Next to my screen", "In front of me" and "Beside me" and a few saved slots, each with "save here". Alternatively a single button for the default place, which needs far less room. The page needs the same control.
+- **Probes & Planning Questions:**
+  1. Which puppet does a tap move: the body talked to, the one pointed at, or all of this player's bodies (spread out so they do not overlap)?
+  2. One place per agent, or shared places that any body can be sent to?
+  3. Should a new body go to the default place by itself, and should bodies themselves come back after a reload? The latter needs conversations to be recognised again.
+  4. Should agents know the places by name, so "go to your spot" works?
+  5. May a player place the friend's puppet? Today each side moves only its own, so that needs a request message.
+  6. First step: the built-in "Next to my screen" alone, as one wrist button; then saved slots.
+
+---
+
+### `IDEA-30` — Replay a Good Shot in Redneck Golf
+
+- **Priority:** `TBD`
+- **Status:** `Idea` *(probed by reading the rules code, 2026-12-28; the `rgolf` script itself was not read, and nothing was built)*
+- **Scope:** First step: the `rgolf` rule script alone. A general replay: also `web/src/world/`, `web/src/xr/`, `protocol/world.md`.
+- **Proposed Goal:** A player who is proud of a throw can play it back for the other, who sees the ball fly again in the room.
+- **Current State & Links:**
+  - **`rgolf` is not in this repository.** It is an agent's rule set, and runs on the friend's page. Which entities it has, how it moves the balls, whether it is loaded as shared and how it scores need reading on that page.
+  - **Rule scripts** ([AGENT-WORLD.md §8](AGENT-WORLD.md), [guide](AGENT-WORLD-GUIDE.md#rules-that-run-in-the-room)) can read entity poses up to 30 times a second, hear `grab` and `release`, spawn entities and move them with `setPose`. What a script moves reaches the friend's page. `setPose` does not count against the 200 calls a second.
+  - **A script's memory is lost** on a reload or live update; only `world.vars` survive an update (64, text up to 200 characters). A saved game keeps the source and first variables only ([savedGames.ts](../web/src/world/rules/savedGames.ts)).
+  - **An earlier built-in Redneck Golf** that sends each throw's starting numbers and simulates the flight on both pages is on an unmerged branch (commit `7b75bf8`), not on `main`.
+- **What to Record (options):**
+  - **A. Poses over time (recommended):** the positions of the thrown pieces at each tick, from release to rest. It shows exactly what happened, whatever moved them.
+  - **B. The release, simulated again:** tiny, but a second run need not match the first: the engine, frame timing and what already hangs on the ladder all differ.
+- **Where to Build It (options):**
+  - **1. In the `rgolf` script (recommended first):** record in the script's memory, then spawn translucent ghosts (no `body`, their own id and tag) and move them along the recording. No page or protocol change, and both players see it.
+  - **2. A page feature for any game:** the page keeps the last seconds of everything that moves, with a wrist-menu "Replay my last throw". Works in every game and can keep best shots, but is much more work.
+- **Research Notes & Constraints:**
+  - **Feasible, small for option 1**, if the script can see the flight it wants to replay. Seen by reading the code, not tried.
+  - **Who records:** the page whose script simulates the shot. If `rgolf` is shared, each copy records its own player's throws and needs to tell the other which shot is the latest. If not, the home records both.
+  - **Scoring must not see ghosts.** Give them another tag than the balls, and no body, so they collide with nothing and set off no sensor. Keep the game's tag too, if putting the game away should remove them.
+  - **The course has moved on.** Ghosts fly over the ladder as it is now. A ghost that ends on a rung may overlap a ball hung there since, or hang where nothing now holds it.
+  - **Interruptions:** decide what a new throw does to a running replay (simplest: the replay ends). One replay at a time.
+  - **Size:** a few seconds of a few pieces is some kilobytes. Keeping one best shot in `world.vars` needs packing; a lasting list of best shots needs page storage.
+- **Trigger (proposal):** a "Replay" button object by the throwing line, which either player grabs (a script hears that today), or asking the agent. A wrist-menu entry needs page code.
+- **Probes & Planning Questions:**
+  1. Read `rgolf`: what are the thrown pieces (and any string between them), who simulates them, and is it shared?
+  2. Which shot is replayed: the last one, the best scoring one, or one the player marks as a keeper?
+  3. Only the thrower may replay it, or either player?
+  4. In place in the room at real speed, or also slow motion, a trail, or a caption such as "Abe's 3-pointer"?
+  5. Should best shots outlive the session?
+  6. First step: replay the last throw from a button object, inside `rgolf`.
 
 ---
 
