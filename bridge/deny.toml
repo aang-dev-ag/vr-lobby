@@ -35,6 +35,11 @@ deny = [{ crate = "openssl-sys" }]
 
 [advisories]
 yanked = "deny"
+ignore = [
+    # Transitive via agent-client-protocol-http 5.10.0 -> eventsource-stream 0.2.3 (no fix released).
+    # Only panics an SSE reader task on a leading UTF-8 BOM from an owner-configured ACP HTTP server.
+    { id = "RUSTSEC-2026-0733", reason = "Transitive via agent-client-protocol-http 5.10.0; no safe upgrade in eventsource-stream 0.2.3 yet, and HttpClient only connects to owner-configured ACP endpoints" },
+]
 
 [sources]
 unknown-registry = "deny"
