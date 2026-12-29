@@ -1,27 +1,19 @@
 //! What the player types: dictated text, and taking it back, as the host is told of it.
 
-use moonlight_common::types::control::packet::{ControlPacket, UTF8_TEXT_MAX_COUNT};
+use moonlight_common::types::control::packet::ControlPacket;
 use moonlight_common::types::control::{KeyAction, KeyCode, KeyFlags, KeyModifiers};
 
 use crate::ipc::KeyboardInput;
 
-/// Text goes in packets of at most this many bytes, cut between characters.
+/// Text goes one character to a packet. A Sunshine or Apollo host on Windows presses every
+/// character of a packet down before it lets any up, so the second E of "need" would be pressed
+/// while the first is still held, and lost.
 pub fn packets(input: KeyboardInput) -> Vec<ControlPacket> {
     match input {
-        KeyboardInput::Text { text } => {
-            let mut out = Vec::new();
-            let mut rest = text.as_str();
-            while !rest.is_empty() {
-                let mut end = rest.len().min(UTF8_TEXT_MAX_COUNT);
-                while !rest.is_char_boundary(end) {
-                    end -= 1;
-                }
-                let (piece, after) = rest.split_at(end);
-                out.extend(ControlPacket::text(piece));
-                rest = after;
-            }
-            out
-        }
+        KeyboardInput::Text { text } => text
+            .chars()
+            .flat_map(|c| ControlPacket::text(c.encode_utf8(&mut [0; 4])))
+            .collect(),
         KeyboardInput::Erase { count } => (0..count)
             .flat_map(|_| tap(KeyCode::VK_BACK, KeyModifiers::empty()))
             .collect(),
@@ -57,9 +49,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn long_text_is_cut_between_characters() {
-        let text = "ž".repeat(40) + "end";
-        let pieces: Vec<String> = packets(KeyboardInput::Text { text: text.clone() })
+    fn every_character_has_its_own_packet() {
+        let text = "need ž 🙂";
+        let pieces: Vec<String> = packets(KeyboardInput::Text { text: text.into() })
             .into_iter()
             .map(|p| match p {
                 ControlPacket::Text { text, text_len } => {
@@ -68,8 +60,7 @@ mod tests {
                 other => panic!("not text: {other:?}"),
             })
             .collect();
-        assert!(pieces.iter().all(|p| p.len() <= UTF8_TEXT_MAX_COUNT));
-        assert_eq!(pieces.concat(), text);
+        assert_eq!(pieces, text.chars().map(String::from).collect::<Vec<_>>());
     }
 
     #[test]
