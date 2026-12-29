@@ -9,6 +9,7 @@ const fine: DiagInput = {
   drawCalls: 100, triangles: 50_000, textures: 10, geometries: 20, heapBytes: null,
   connection: 'connected', net, avatarTxPps: 30, avatarRxPps: 30, mic: 'sending',
   audio: { state: 'running', outputMs: 30 }, bridge: null, speechToTextMs: null,
+  friendEvents: [{ at: 0, kind: 'left', name: 'Ada' }],
 };
 
 describe('diagnostics', () => {
@@ -34,6 +35,9 @@ describe('diagnostics', () => {
     expect(diag.current.graphs[0]!.points).toHaveLength(HISTORY);
     expect(diag.current.summary).toContain('72 fps');
     expect(diag.report()).toContain('Friend to you (estimate): 120 ms');
+    expect(diag.current.history[0]!.value).toBe('Ada left');
+    expect(diag.report()).toContain('friend left');
+    expect(diag.report()).not.toContain('Ada');
     diag.reset();
     expect(diag.current.graphs).toEqual([]);
   });

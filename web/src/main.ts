@@ -87,6 +87,8 @@ import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScen
 import { ShareGovernor } from './screen/shareQuality.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
+import { FriendLog } from './diag/friendLog.ts';
+import { readStored, writeStored } from './storedSettings.ts';
 import { DiagnosticsMonitor } from './diag/monitor.ts';
 import type { AgentMenuConfig, MenuState, MenuTarget } from './xr/wristMenu.ts';
 import { createRequestPicture } from './world/requestPicture.ts';
@@ -254,6 +256,8 @@ const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 const BACKDROP_KEY = 'vr-lobby.backdrop';
 /** The player turned their AI agent on. The pairing itself is kept by world/agentLink.ts. */
 const AI_AGENT_ON_KEY = 'vr-lobby.ai.on';
+/** When the friend joined and left, for the Diagnostics drawer. */
+const FRIEND_LOG_KEY = 'vr-lobby.friendLog';
 /** A request is about what the mouse rested on at most this long before the player went to type it. */
 const AI_POINTED_WITHIN_MS = 10_000;
 
@@ -261,22 +265,6 @@ function $<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) throw new Error(`Missing element #${id}`);
   return el as T;
-}
-
-function readStored(key: string): string {
-  try {
-    return window.localStorage.getItem(key) ?? '';
-  } catch {
-    return '';
-  }
-}
-
-function writeStored(key: string, value: string): void {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // storage unavailable (private mode) — settings just won't persist
-  }
 }
 
 /** The agent world of one session: everything that depends on which peer this side is. */
@@ -448,6 +436,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let handedOver = false;
   /** True once the current `peer` has started a handshake; a returning friend then needs a fresh one. */
   let peerGreeted = handoff?.peer != null;
+  const friendLogStore = { read: () => readStored(FRIEND_LOG_KEY), write: (v: string) => writeStored(FRIEND_LOG_KEY, v) };
+  const friendLog = new FriendLog(friendLogStore, handoff?.peer != null);
   let dropTimer = 0;
   let helperTimer = 0;
   let cancelAutoJoin: (() => void) | null = null;
@@ -2783,6 +2773,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       build: BUILD_ID,
       mic: gameVoice.paused ? 'paused' : micMuted ? 'muted' : localMicTrack ? 'sending' : 'none',
       bridge: aiOn ? aiLink.state : null,
+      friendEvents: friendLog.events,
     }),
   });
 
@@ -3096,6 +3087,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     actors.peerClosed();
     voiceShare.peerClosed();
     chatShare.reset();
+    friendLog.closed();
     peer?.close();
     peer = null;
     signaling?.close();
@@ -3243,6 +3235,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         onConnectionState: (st) => {
           window.clearTimeout(dropTimer);
           dropTimer = 0;
+          if (st === 'connected') friendLog.connected(remoteDisplayName);
+          else if (st === 'disconnected') friendLog.dropped();
+          else if (st === 'failed') friendLog.left();
           if (st === 'connected') setStatus('Connected (direct P2P WebRTC)', 'connected');
           else if (st === 'connecting') setStatus('Connecting WebRTC…', 'connecting');
           else if (st === 'failed') {
@@ -3258,6 +3253,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           remotePeerId = h.peer_id;
           remoteDisplayName = h.display_name;
         },
+        onRemoteBye: () => friendLog.left(),
         onRemoteVoiceTrack: (track) => {
           void voiceEngine.attachRemoteTrack(`peer-${remotePeerId}`, track);
         },
@@ -3310,6 +3306,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     chatShare.reset();
     window.clearTimeout(dropTimer);
     dropTimer = 0;
+    // Only a friend who came back or gave no sign of life gets the peer replaced.
+    friendLog.left();
     peer?.close();
     remoteJitter.reset();
     voiceEngine.removePeer(`peer-${remotePeerId}`);
@@ -3330,8 +3328,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     window.clearTimeout(dropTimer);
     dropTimer = 0;
     const transport = signaling;
-    if (!transport || transport.kind !== 'tailcat' || handedOver) return;
-    if (peer?.connectionState === 'connected') return;
+    if (handedOver || peer?.connectionState === 'connected') return;
+    friendLog.left();
+    if (!transport || transport.kind !== 'tailcat') return;
     if (role === 'host') {
       resetPeer();
       setStatus('Friend left — lobby still open, waiting for them to come back', 'connecting');

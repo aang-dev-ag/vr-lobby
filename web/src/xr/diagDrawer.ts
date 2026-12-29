@@ -19,6 +19,7 @@ const TABS: ReadonlyArray<{ id: DiagTab; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'network', label: 'Network' },
   { id: 'voice', label: 'Voice' },
+  { id: 'history', label: 'History' },
   { id: 'fix', label: 'Fix' },
 ];
 /** The buttons of the last tab. */
@@ -167,7 +168,11 @@ export function drawDiagnosticsDrawer(
   const area = { x: frame.x, y: frame.listTop, w: frame.w, h: bottom - frame.listTop };
   if (tab === 'network') rows(ctx, view.network, area);
   else if (tab === 'voice') rows(ctx, view.voice, area);
-  else if (fix) {
+  else if (tab === 'history') {
+    if (view.history.length === 0) text(ctx, 'Nobody has joined yet.', frame.x + frame.w / 2, area.y + 90, '600 32px', DIM, frame.w, 'center');
+    // Older entries than fit are still in the copied report.
+    else rows(ctx, view.history.slice(0, Math.floor(area.h / ROW_H)), area);
+  } else if (fix) {
     problems(ctx, view, area);
     text(ctx, view.note, frame.x + frame.w / 2, frame.actionY - 28, '24px', DIM, frame.w, 'center');
     ACTIONS.forEach((a, i) => button(ctx, actionRect(frame, i), a.label, hovered === a.target, false));

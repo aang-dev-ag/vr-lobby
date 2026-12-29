@@ -3,13 +3,14 @@
  * the last minute, and what is wrong with them in words. Knows nothing of the menu or of WebRTC.
  */
 import type { FrameSummary } from './frameStats.ts';
+import type { FriendEvent, FriendEventKind } from './friendLog.ts';
 import type { Flow, NetSample } from './netStats.ts';
 
 /** Seconds of history in the graphs. */
 export const HISTORY = 60;
 
 export type Level = 'ok' | 'warn' | 'bad';
-export type DiagTab = 'overview' | 'network' | 'voice' | 'fix';
+export type DiagTab = 'overview' | 'network' | 'voice' | 'history' | 'fix';
 
 export interface DiagRow {
   label: string;
@@ -41,6 +42,8 @@ export interface DiagView {
   overview: readonly DiagRow[];
   network: readonly DiagRow[];
   voice: readonly DiagRow[];
+  /** When the friend joined and left, newest first. */
+  history: readonly DiagRow[];
   problems: readonly Problem[];
   /** What the last press of a button in the drawer did. */
   note: string;
@@ -54,6 +57,7 @@ export const EMPTY_VIEW: DiagView = {
   overview: [],
   network: [],
   voice: [],
+  history: [],
   problems: [],
   note: '',
 };
@@ -85,6 +89,8 @@ export interface DiagInput {
   bridge: string | null;
   /** How long the last speech took to be written down, from letting go of the talk control. */
   speechToTextMs: number | null;
+  /** When the friend joined and left, oldest first. */
+  friendEvents: readonly FriendEvent[];
 }
 
 const DASH = '—';
@@ -219,7 +225,18 @@ function voiceRows(input: DiagInput, delay: number | null): DiagRow[] {
   ];
 }
 
+const FRIEND_EVENTS: Record<FriendEventKind, string> = { joined: 'joined', left: 'left', closed: 'disconnected by you' };
+
+const when = (at: number): string =>
+  new Date(at).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', second: '2-digit' });
+
+/** Newest first. Names are left out of the report, which may be passed on. */
+function historyRows(events: readonly FriendEvent[], names: boolean): DiagRow[] {
+  return [...events].reverse().map((e) => ({ label: when(e.at), value: `${names ? e.name : 'friend'} ${FRIEND_EVENTS[e.kind]}` }));
+}
+
 export class Diagnostics {
+  private friendEvents: readonly FriendEvent[] = [];
   private view: DiagView = EMPTY_VIEW;
   private readonly history: Record<'fps' | 'rtt' | 'up' | 'down', (number | null)[]> = { fps: [], rtt: [], up: [], down: [] };
   private note = '';
@@ -255,6 +272,7 @@ export class Diagnostics {
     const level: Level = problems.some((p) => p.level === 'bad') ? 'bad' : problems.length ? 'warn' : 'ok';
     const fps = frames ? `${Math.round(frames.fps)} fps` : DASH;
     const delay = voiceDelayMs(net, audio.outputMs);
+    this.friendEvents = input.friendEvents;
     const summary = problems.length
       ? `${problems.length} to check: ${problems[0]!.title}`
       : [fps, ...(net?.rttMs != null ? [`${ms(net.rttMs)} round trip`] : []), 'all good'].join(' · ');
@@ -272,6 +290,7 @@ export class Diagnostics {
       overview: overviewRows(input),
       network: networkRows(input),
       voice: voiceRows(input, delay),
+      history: historyRows(input.friendEvents, true),
       problems,
       note: this.note,
     };
@@ -287,6 +306,7 @@ export class Diagnostics {
       ...rows('Performance', [...v.graphs, ...v.overview]),
       ...rows('Network', v.network),
       ...rows('Voice', v.voice),
+      ...rows('Friend joined and left', historyRows(this.friendEvents, false)),
     ].join('\n');
   }
 }

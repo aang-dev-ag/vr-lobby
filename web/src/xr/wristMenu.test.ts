@@ -79,7 +79,7 @@ describe('wrist menu layout', () => {
       targetCenter(target, 'diagnostics', false, undefined, 'provider', 0, [], 0, false, tab);
     const actions: MenuTarget[] = ['diag_audio', 'diag_report', 'diag_reset'];
     for (const tab of ['overview', 'fix'] as const) {
-      for (const target of ['diag_tab:overview', 'diag_tab:network', 'diag_tab:voice', 'diag_tab:fix', ...(tab === 'fix' ? actions : [])] as MenuTarget[]) {
+      for (const target of ['diag_tab:overview', 'diag_tab:network', 'diag_tab:voice', 'diag_tab:history', 'diag_tab:fix', ...(tab === 'fix' ? actions : [])] as MenuTarget[]) {
         const c = at(target, tab)!;
         expect(c.u).toBeGreaterThan(MENU_EDGE_U);
         expect(c.v).toBeLessThan(1);

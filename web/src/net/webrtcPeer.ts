@@ -59,6 +59,8 @@ export interface WebRTCPeerCallbacks {
   onControlMessage?: (msg: ControlMessage) => void;
   onAvatarPacket?: (packet: AvatarPacket, recvTimeMs: number) => void;
   onRemoteHello?: (hello: Extract<SignalingMessage, { type: 'hello' }>) => void;
+  /** The other side said it is leaving. */
+  onRemoteBye?: () => void;
   /** The `world` channel is open. Never called when the friend runs a build without the world. */
   onWorldOpen?: () => void;
   onWorldClose?: () => void;
@@ -492,6 +494,7 @@ export class WebRTCPeer {
       }
 
       case 'bye':
+        this.callbacks.onRemoteBye?.();
         this.callbacks.onStatus?.(msg.reason ? `Peer left (${msg.reason})` : 'Peer left');
         this.close();
         break;
