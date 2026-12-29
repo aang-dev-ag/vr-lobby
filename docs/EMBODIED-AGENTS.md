@@ -23,6 +23,7 @@ It builds on what exists: the agent world ([AGENT-WORLD.md](AGENT-WORLD.md)), th
 | 2 | Hands: grab, carry, put down, throw, hold out, and catching what is thrown to it; `grab` and `release` events say which puppet did it. A collar in the colour of the player a puppet belongs to | Built 2026-12-28 |
 | 3 | Wake-ups: a rule script prompts the agent whose body a puppet is, a few times a minute at most. A game with seats that a puppet can play, as a worked example. Agent against agent on one player's page | Built 2026-12-28 |
 | 4 | Senses (`puppet_sense`): what is around a puppet, how it moves, what flies towards it. Behaviors: scripts kept by name, two built in. A voice: what an agent says is spoken from where its body is, by a program or server the player names | Built 2026-12-28 |
+| | Eye contact: while its player holds the talk control and speaks to it, an agent's body looks at that player's head, and turns back to what it did when they let go. The page does it; agents and scripts do nothing for it | Built 2026-12-28 |
 
 How steps 1 to 3 were checked: unit tests in `web/` and the bridge; `web/scripts/check-rules-sandbox.mjs` after the
 script API changed; and runs in headless Chromium (software rendering, flat page, one player) against the real bridge
@@ -50,6 +51,14 @@ conversation of the hosted agent that is not in front is covered by the bridge's
 how a friend's puppets look (their colour and their hands rest on unit tests of what is sent), in a headset, the `body` button of a window in VR, pointing
 at a body while talking, two players (what the friend sees rests on unit tests alone), a hosted (ACP) agent with
 several conversations, and a live update.
+
+Eye contact was checked on 2026-12-28 with unit tests (`eyeContact.test.ts`) and with two connected pages in headless
+Chromium, both in VR through the IWER WebXR emulator, the bridge played by a stand-in: the body had been told by
+`puppet_look_at` to look elsewhere; holding X on the left controller turned it to the talking player's head (97° off
+before, under 1° while held), it followed the head to the other side of the room, and letting go left it turned exactly
+as before; the friend's page showed the same turns. A press let go in the middle of the turn, and the body taken away
+while the button was down, were tried too. **Not seen in a real headset**: how fast the turn feels, and whether the
+eyes meet the player's, are untried.
 
 Not in `frame/`, on purpose ([AGENTS.md](../AGENTS.md)): the native client drops the two messages as unknown types, and
 its copy of a shared script has no `world.puppet`. It does see what a puppet holds move, and hears the `grab` and
@@ -114,6 +123,14 @@ eyes, and goes at 1.6 m/s. What it holds is held as a player holds it: not simul
   in front of the player.
 - **Talking:** hold the talk control while the pointer is on a body, and what is said goes to that conversation.
   Otherwise it goes where it went before. Puppets that are nobody's body cannot be pointed at.
+- **Eye contact:** for as long as the talk control is held (the A or X button, `V` or the button on the page, or
+  listening started from the wrist menu), the body of the agent that the words go to turns its head to the player's
+  head and follows it. When the control is let go it turns back to how it was, or to where it was told to look
+  meanwhile. It happens at no other time, the body does not leave its place, and the friend sees it. An agent without
+  a body does nothing, and neither does a body whose agent is not the one spoken to. It is laid over what agents and
+  scripts tell the puppet (`setGaze` in `actors.ts`): a look, a move or a script's `pose` during it is carried out
+  underneath and none of it is lost; only the way the head is turned waits for the control to be let go. A body is
+  one player's and only that player speaks to its agent, so two players never hold the control to the same body.
 - **Hearing:** what the agent says with `lobby_say`, and the answer of a turn, appear over its body's head for 8
   seconds. In VR that replaces the caption in front of the player.
 - **Clearing:** `Clear world` also takes away the puppets that are nobody's body.
@@ -307,6 +324,7 @@ API when a second game wants one.
 | Puppets of both sides, motion, hands, the arc of a throw, what is sent | [`web/src/world/actors.ts`](../web/src/world/actors.ts), tests beside it |
 | What hands take hold of (`world` of `Actors`), and the player's hand winning (`onGrab`) | `web/src/main.ts`, [`worldInteract.ts`](../web/src/world/worldInteract.ts) |
 | Drawing, names, what is said, the pointer | [`web/src/world/actorView.ts`](../web/src/world/actorView.ts) |
+| Eye contact while the player speaks to it | [`web/src/world/eyeContact.ts`](../web/src/world/eyeContact.ts), `setGaze` in `actors.ts`, `talkBodyKey` in [`agentChat.ts`](../web/src/world/agentChat.ts), `syncEyeContact` in `web/src/main.ts` |
 | The `body` button | [`web/src/world/chatWindow.ts`](../web/src/world/chatWindow.ts) |
 | Attachment (`bodies`), which puppet a call means, the ops, talk, captions, the picture from a puppet | `web/src/main.ts`, from "Puppets, and the agents whose body one is" |
 | The view `puppet` | [`web/src/scene/sceneCapture.ts`](../web/src/scene/sceneCapture.ts) |

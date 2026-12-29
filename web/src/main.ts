@@ -110,7 +110,7 @@ import { createWorldAssets, touchesAssets, type WorldAssets } from './world/asse
 import { WorldSounds, type WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
 import { CaptureRefused, type CaptureView } from './scene/captureTypes.ts';
 import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
-import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, chatOf, currentSessionName, nextTarget, sessionName, sessionStateWord, talkTargetName, type AgentRef, type SessionInfo } from './world/agentChat.ts';
+import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, chatOf, currentSessionName, nextTarget, sessionName, sessionStateWord, talkBodyKey, talkTargetName, type AgentRef, type SessionInfo } from './world/agentChat.ts';
 import { ChatShareSender } from './world/chatShare.ts';
 import { ChatWindows, FriendChatWindows, type ChatWindowView } from './world/chatWindow.ts';
 import { Actors, HAND_REACH_M, shoulders, type PuppetSpec } from './world/actors.ts';
@@ -118,6 +118,7 @@ import { AgentVoice, VOICE_MAX_BYTES } from './world/agentVoice.ts';
 import { VoiceShare } from './world/voiceShare.ts';
 import { facing, radiusOf, Senses, sight, type Holder, type SensedThing, type SenseQuestion, type Sight } from './world/senses.ts';
 import { ActorView } from './world/actorView.ts';
+import { EyeContact } from './world/eyeContact.ts';
 import { PanelStack } from './scene/panelStack.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
@@ -1548,6 +1549,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return body;
   }
 
+  /** The body of the agent the player speaks to looks at them while they hold the button (world/eyeContact.ts). */
+  const eyeContact = new EyeContact(actors);
+  /** The window of the body that was pointed at when the player began to speak, if one was. */
+  let talkAimed: string | undefined;
+  function syncEyeContact(): void {
+    const key = agentTalk.holding ? talkBodyKey(frontKey(), aiTarget, talkAimed) : null;
+    eyeContact.update(key === null ? null : (bodies.get(key) ?? null), localHeadInRoom().pos as [number, number, number]);
+  }
+
   /** Names and states follow the conversations; a body whose conversation is closed goes with it. Once a frame. */
   function syncBodies(): void {
     // While the bridge is away for a moment nothing is known of the conversations: the bodies wait.
@@ -2396,6 +2406,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       // Spoken while pointing at a body: it is for that one.
       const aimed = actorView.aimedId === null ? undefined : convoOf(actorView.aimedId);
       if (aimed !== undefined) selectConvo(aimed);
+      talkAimed = aimed;
       const id = pointedAt(performance.now());
       const head = localHeadInRoom();
       return {
@@ -2875,6 +2886,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     world.interact.update(dtSec, worldMs);
     // Puppets' hands move what they hold, as the player's just did: before the step.
     syncBodies();
+    syncEyeContact();
     actors.update(dtSec, worldMs);
     world.runtime.step(dtSec, worldMs);
     senses.track(sensedThings(), dtSec, worldMs);
@@ -4114,7 +4126,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       link: { state: aiLink.state, agents: aiLink.agents, list: aiLink.agentList, target: aiTarget },
       chat: { messages: aiLink.chat, panel: chatPanel.visible },
       /** Agents with a body, and the means to give the conversation that is talked to one, for automated tests. */
-      actors: { shown: actors.shown(), bodies: Object.fromEntries(bodies), toggle: () => toggleBody(frontKey()) },
+      actors: { shown: actors.shown(), bodies: Object.fromEntries(bodies), eyeContact: eyeContact.with, toggle: () => toggleBody(frontKey()) },
       voice: { speaking: agentVoice.speaking, context: voiceEngine.audioContext?.state ?? null, on: voicesOn, friendListens: voiceShare.friendListens },
       hosted: { agent: aiLink.hostedAgent, change: aiLink.agentChange, panel: aiPanel.visible, unread: aiPanelNews.unread },
       video: { sources: aiLink.video.sources.map((s) => s.id), wanted: aiLink.video.wanted, shown: screenHandle?.forwarded === true },

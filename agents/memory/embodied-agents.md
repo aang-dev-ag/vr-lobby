@@ -14,6 +14,16 @@ the code unless it says otherwise.
   places that must agree: the bridge adds `convo` (the hosted agent's slot) to `puppet_list`, `puppet_move`,
   `puppet_look` and `screenshot` (`who` in `bridge.js`), and `bodyOf` in `main.ts` looks it up, falling back to the
   lone window's body.
+- **A body looks at its player while they hold the talk control, by itself** (2026-12-28, the owner asked for it and
+  for nothing more: not at other times, an always-look script was tried and not wanted). An agent or a script has
+  nothing to do for it and should not script it. It is a layer in `Actors` (`setGaze`, `gaze.under`), not a
+  `lookAt`: `lookAt`, `moveTo`, `setPose` and throws during it go on underneath, and the head turns to that when the
+  control is let go. So while it is held, `actor.rot` (what `puppet_list`, `world_get`, a script's `world.puppet` and
+  the picture from its eyes use) is the look at the player, not what the agent asked for. Anything new that writes a
+  puppet's `rot` has to write `gaze.under` when there is a gaze. `main.ts` says every frame who is spoken to
+  (`syncEyeContact`, before `actors.update`); nothing is remembered, so it ends with the talk, the body or the agent.
+  The friend's page is told nothing new: it sees the turn in `world_actor`, whatever its build. Scripts still have
+  no event for the talk control. Seen in two headless pages with the IWER emulator, not in a headset.
 - **Three ways in, one place.** Agents' ops (`puppetOps`), scripts' calls (`puppetAct`) and the player's button
   (`toggleBody`) are all in `main.ts` and all end in `Actors`. A new ability has to be added to the first two, to
   `PUPPET_OPS` in `scriptSet.ts`, to `world.puppet` in `workerShim.js`, to `tools.js`, and to the words in
