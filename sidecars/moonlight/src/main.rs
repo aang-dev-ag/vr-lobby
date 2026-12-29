@@ -1,14 +1,15 @@
 //! Standalone GPL-3.0-or-later Moonlight/Sunshine receiver sidecar for `vr-lobby`.
 //!
 //! Connects to a Sunshine/Apollo host over Moonlight protocol, requests H.264 Annex-B
-//! video, and streams it over a local Unix socket to `vr-lobby-daemon` for zero-transcode
-//! dual-screen viewing and WebRTC forwarding.
+//! video, and streams it over a local Unix socket (a named pipe on Windows) to `vr-lobby-daemon`
+//! or `vr-lobby-bridge`, for viewing and WebRTC forwarding without transcoding.
 
 mod h264;
 mod identity;
 mod ipc;
+mod pointer;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -26,9 +27,9 @@ use moonlight_common::types::control::ActiveGamepads;
 use moonlight_common::types::control::packet::ControlPacket;
 use moonlight_common::types::http::pair::PairPin;
 use moonlight_common::types::http::{DEFAULT_HTTP_PORT, DEFAULT_UNIQUE_ID};
+use moonlight_common::types::server::apollo::ApolloPermissions;
 use moonlight_common::types::video::{ColorRange, ColorSpace, VideoCapabilities, VideoFormats};
 use tokio::io::AsyncWriteExt;
-use tokio::net::UnixStream;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
@@ -177,16 +178,16 @@ fn select_app<'a>(apps: &'a [App], query: &str, is_default: bool) -> Result<&'a 
 }
 
 async fn connect_daemon_ipc(
-    sock_path: &PathBuf,
+    sock_path: &Path,
 ) -> Result<(
     mpsc::Sender<Vec<u8>>,
     mpsc::Receiver<DaemonToSidecar>,
     tokio::task::JoinHandle<()>,
     tokio::task::JoinHandle<()>,
 )> {
-    let stream = UnixStream::connect(sock_path).await.with_context(|| {
+    let stream = ipc::connect(sock_path).await.with_context(|| {
         format!(
-            "connecting to vr-lobby-daemon moonlight socket at {} (is vr-lobby-daemon running?)",
+            "connecting to the moonlight socket at {} (is what listens there running?)",
             sock_path.display()
         )
     })?;
@@ -299,7 +300,7 @@ async fn main() -> Result<()> {
         }
         Command::Apps { host } => {
             let id = load_identity(&config_dir, &host)?
-                .with_context(|| format!("host '{host}' is not paired; run `pair {host}` first"))?;
+                .with_context(|| format!("host '{host}' is not paired yet: run `vr-lobby-bridge video pair <source id>`, or `pair {host}` with this program"))?;
             let uid = cli.unique_id.as_deref().unwrap_or(&id.meta.unique_id);
             let mut client = new_client(&host, cli.port, uid)?;
             client
@@ -316,7 +317,7 @@ async fn main() -> Result<()> {
         }
         Command::Cancel { host } => {
             let id = load_identity(&config_dir, &host)?
-                .with_context(|| format!("host '{host}' is not paired; run `pair {host}` first"))?;
+                .with_context(|| format!("host '{host}' is not paired yet: run `vr-lobby-bridge video pair <source id>`, or `pair {host}` with this program"))?;
             let uid = cli.unique_id.as_deref().unwrap_or(&id.meta.unique_id);
             let mut client = new_client(&host, cli.port, uid)?;
             client
@@ -347,7 +348,7 @@ async fn main() -> Result<()> {
             quit_app_on_exit,
         } => {
             let id = load_identity(&config_dir, &host)?
-                .with_context(|| format!("host '{host}' is not paired; run `pair {host}` first"))?;
+                .with_context(|| format!("host '{host}' is not paired yet: run `vr-lobby-bridge video pair <source id>`, or `pair {host}` with this program"))?;
             let uid = cli.unique_id.as_deref().unwrap_or(&id.meta.unique_id);
             let mut client = new_client(&host, cli.port, uid)?;
             client
@@ -363,6 +364,10 @@ async fn main() -> Result<()> {
                 .await
                 .map_err(|e| anyhow::anyhow!("fetching app list: {e}"))?;
             let selected_app = select_app(&apps, &app, app.eq_ignore_ascii_case("Desktop"))?;
+            // Apollo says what this client may do; Sunshine has no such limits.
+            let takes_mouse = info
+                .apollo_permissions
+                .is_none_or(|p| p.contains(ApolloPermissions::INPUT_MOUSE));
             let stream_label = label.unwrap_or_else(|| format!("{}: {}", info.host_name, selected_app.title));
 
             let mut settings = MoonlightStreamSettings {
@@ -439,6 +444,7 @@ async fn main() -> Result<()> {
                     height: video_setup.height,
                     fps: video_setup.redraw_rate,
                     label: stream_label.clone(),
+                    pointer: takes_mouse,
                 })?;
                 let _ = tx.send(started).await;
                 info!(sock = %sock_path.display(), label = %stream_label, "connected to vr-lobby-daemon");
@@ -446,6 +452,7 @@ async fn main() -> Result<()> {
             };
 
             let mut assembler = H264AuAssembler::new(video_setup.redraw_rate);
+            let mut pointer = pointer::Pointer::new(video_setup.width, video_setup.height);
             let mut frames_received = 0u64;
             let mut frames_dropped = 0u64;
             let mut last_idr_req: Option<Instant> = None;
@@ -485,6 +492,13 @@ async fn main() -> Result<()> {
                             Some(DaemonToSidecar::Shutdown) => {
                                 info!("received Shutdown from vr-lobby-daemon");
                                 break;
+                            }
+                            Some(DaemonToSidecar::Pointer(input)) => {
+                                for packet in pointer.packets(input) {
+                                    if let Err(e) = stream.send_raw(packet) {
+                                        warn!("the pointer could not be sent: {e}");
+                                    }
+                                }
                             }
                             None => {
                                 warn!("vr-lobby-daemon IPC closed; stopping stream");
@@ -564,6 +578,19 @@ async fn main() -> Result<()> {
                         }
                     }
                 }
+            }
+
+            // A button held when the stream is left would stay down on the host.
+            let held = pointer.release();
+            if !held.is_empty() {
+                for packet in held {
+                    let _ = stream.send_raw(packet);
+                }
+                // The packets leave as the stream is driven.
+                let _ = tokio::time::timeout(Duration::from_millis(150), async {
+                    while stream.drive().await.is_ok() {}
+                })
+                .await;
             }
 
             if let Some(ref mut f) = dump_file {

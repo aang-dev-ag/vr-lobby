@@ -126,7 +126,7 @@ fn pump(host: &mut RulesHost, world: &mut TestWorld, now_ms: &mut f64, frames: u
 
 #[test]
 fn runs_example_08_orbit_script() {
-    let raw = include_str!("../../../../tools/lobby-bridge/examples/08-orbit-script.json");
+    let raw = include_str!("../../../../protocol/examples/08-orbit-script.json");
     let doc: Value = serde_json::from_str(raw).unwrap();
     let mut world = TestWorld::new();
     let mut rules_args = None;

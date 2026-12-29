@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Carries out the steps of one or more example files: node examples/run-example.js examples/01-ball.json
+// Carries out the steps of one or more example files: node examples/run-example.js ../../protocol/examples/01-ball.json
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { api, upload, wait } from './client.js';

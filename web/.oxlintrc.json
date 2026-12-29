@@ -121,12 +121,6 @@
       "rules": {
         "eslint/complexity": ["error", { "max": 38 }]
       }
-    },
-    {
-      "files": ["src/world/agentLink.ts"],
-      "rules": {
-        "eslint/complexity": ["error", { "max": 38 }]
-      }
     }
   ]
 }

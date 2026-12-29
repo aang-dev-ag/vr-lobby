@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CLOSE_BAD_TOKEN,
+  CLOSE_PROTOCOL,
   CLOSE_REPLACED,
   DEFAULT_BRIDGE_URL,
-  MAX_SPEECH_B64_CHARS,
   createAgentLink,
   loadAgentPairing,
   parseAgentFragment,
@@ -22,7 +22,7 @@ import {
   type WorldStore,
 } from './types';
 
-const URL_ = 'ws://127.0.0.1:47810/page';
+const URL_ = 'ws://127.0.0.1:47810/v2/page';
 
 /** Just enough of a store: entities by id, and changes reported to listeners. */
 function fakeStore() {
@@ -80,15 +80,23 @@ class FakeSocket {
   bufferedAmount = 0;
   sent: unknown[] = [];
   closed = false;
+  hello: unknown = null;
+  onopen: (() => void) | null = null;
   onmessage: ((ev: MessageEvent) => void) | null = null;
   onclose: ((ev: CloseEvent) => void) | null = null;
 
-  constructor(readonly url: string) {
+  constructor(
+    readonly url: string,
+    readonly protocols?: string[],
+  ) {
     FakeSocket.all.push(this);
   }
 
   send(data: string): void {
-    this.sent.push(JSON.parse(data));
+    const frame = JSON.parse(data) as { type?: string };
+    // Said once at the start of every connection; the tests are about what follows.
+    if (frame.type === 'sys.hello') this.hello = frame;
+    else this.sent.push(frame);
   }
 
   close(): void {
@@ -96,10 +104,12 @@ class FakeSocket {
     this.readyState = 3;
   }
 
-  /** The bridge accepts: its first frame is the agent count. */
-  accept(agents = 0): void {
+  /** The bridge accepts: it welcomes the page and counts the agents. */
+  accept(agents = 0, capabilities: string[] = ['streaming_stt']): void {
     this.readyState = 1;
-    this.receive({ event: 'agents', count: agents });
+    this.onopen?.();
+    this.receive({ type: 'sys.welcome', protocol_version: 2, server_version: 't', capabilities });
+    this.receive({ type: 'acp.agents', count: agents, agents: [] });
   }
 
   receive(message: unknown): void {
@@ -137,7 +147,7 @@ function connected(overrides: Partial<AgentLinkOptions> = {}) {
   const socket = last();
   /** Runs an op and gives back its reply. */
   const op = (name: string, args: object = {}): unknown => {
-    socket.receive({ id: 7, op: name, args });
+    socket.receive({ type: 'sys.op', id: 7, op: name, args });
     return socket.sent.find((m) => (m as { id?: number }).id === 7);
   };
   return { ...ctx, socket, op };
@@ -150,15 +160,17 @@ beforeEach(() => {
 afterEach(() => void vi.useRealTimers());
 
 describe('connecting', () => {
-  it('opens nothing until asked, then presents the token', () => {
+  it('opens nothing until asked, then presents the token as a subprotocol and says hello', () => {
     const { link, onStatus } = setup();
     expect(FakeSocket.all).toHaveLength(0);
     link.connect(URL_, ' secret ');
-    expect(last().url).toBe(`${URL_}?token=secret`);
+    expect(last().url).toBe(URL_);
+    expect(last().protocols).toEqual(['token', 'secret']);
     expect(onStatus.mock.calls).toEqual([['connecting', 0]]);
     last().accept(2);
+    expect(last().hello).toMatchObject({ type: 'sys.hello', protocol_version: 2, client_kind: 'web' });
     expect(onStatus).toHaveBeenLastCalledWith('connected', 2);
-    last().receive({ event: 'agents', count: 1 });
+    last().receive({ type: 'acp.agents', count: 1 });
     expect(onStatus).toHaveBeenLastCalledWith('connected', 1);
   });
 
@@ -184,6 +196,7 @@ describe('connecting', () => {
 
   it.each([
     [CLOSE_BAD_TOKEN, 'unauthorized'],
+    [CLOSE_PROTOCOL, 'unreachable'],
     [CLOSE_REPLACED, 'off'],
   ])('does not retry after close code %i', (code, state) => {
     const { link } = setup();
@@ -226,11 +239,11 @@ describe('ops', () => {
     socket.sent = [];
     expect(op('update', { id: 'ball', patch: { pos: [1, 1, 0] } })).toMatchObject({ ok: true, result: { entity: { pos: [1, 1, 0] } } });
     socket.sent = [];
-    expect(op('remove', { id: 'ball' })).toEqual({ id: 7, ok: true, result: { removed: 'ball' } });
+    expect(op('remove', { id: 'ball' })).toEqual({ type: 'sys.result', id: 7, ok: true, result: { removed: 'ball' } });
     store.spawn({ id: 'a' });
     store.spawn({ id: 'b' });
     socket.sent = [];
-    expect(op('clear')).toEqual({ id: 7, ok: true, result: { removed: 2 } });
+    expect(op('clear')).toEqual({ type: 'sys.result', id: 7, ok: true, result: { removed: 2 } });
     expect(store.size).toBe(0);
   });
 
@@ -246,16 +259,16 @@ describe('ops', () => {
   it('sets the physics', () => {
     const { op, store } = connected();
     const physics = { engine: 'none', gravity: [0, 0, 0] };
-    expect(op('set_physics', { physics })).toEqual({ id: 7, ok: true, result: { physics } });
+    expect(op('set_physics', { physics })).toEqual({ type: 'sys.result', id: 7, ok: true, result: { physics } });
     expect(store.physics.engine).toBe('none');
   });
 
   it('shows what the agent says', () => {
     const { op, onSay, socket } = connected();
-    expect(op('say', { text: 'done' })).toMatchObject({ ok: true });
+    expect(op('room_caption', { text: 'done' })).toMatchObject({ ok: true });
     expect(onSay).toHaveBeenCalledWith('done', undefined);
     socket.sent = [];
-    expect(op('say', { text: 'x'.repeat(501) })).toMatchObject({ ok: false, error: { code: 'invalid' } });
+    expect(op('room_caption', { text: 'x'.repeat(501) })).toMatchObject({ ok: false, error: { code: 'invalid' } });
     expect(onSay).toHaveBeenCalledTimes(1);
   });
 
@@ -276,21 +289,21 @@ describe('ops', () => {
       { id: 'a1', name: 'Agent 1', client: 'claude-code', listening: true },
       { id: 'a2', name: 'Builder', listening: false },
     ];
-    socket.receive({ event: 'agents', count: 2, agents: [...agents, { id: 'a2', name: 'twice' }, { name: 'no id' }, 7] });
+    socket.receive({ type: 'acp.agents', count: 2, agents: [...agents, { id: 'a2', name: 'twice' }, { name: 'no id' }, 7] });
     expect(link.agentList).toEqual(agents);
     expect(onAgents).toHaveBeenLastCalledWith(agents);
     expect(seen.at(-1)).toBe(2);
-    socket.receive({ event: 'agents', count: 2, agents });
+    socket.receive({ type: 'acp.agents', count: 2, agents });
     expect(onAgents).toHaveBeenCalledTimes(1);
 
-    op('say', { text: 'done', agent: { id: 'a2', name: 'Builder' } });
+    op('room_caption', { text: 'done', agent: { id: 'a2', name: 'Builder' } });
     expect(onSay).toHaveBeenLastCalledWith('done', { id: 'a2', name: 'Builder' });
 
     const asked = { id: 1, at_ms: 5, from: 'player', text: 'a ball', agent: { id: 'a2', name: 'Builder' } };
-    socket.receive({ event: 'chat_history', messages: [asked, { id: 'x' }, null] });
+    socket.receive({ type: 'acp.chat_history', messages: [asked, { id: 'x' }, null] });
     expect(link.chat).toEqual([asked]);
-    socket.receive({ event: 'chat', message: { ...asked, taken_by: { id: 'a2', name: 'Builder' } } });
-    socket.receive({ event: 'chat', message: { id: 2, at_ms: 6, from: 'agent', text: 'Here.', agent: { id: 'a2', name: 'Builder' } } });
+    socket.receive({ type: 'acp.convo_message', message: { ...asked, taken_by: { id: 'a2', name: 'Builder' } } });
+    socket.receive({ type: 'acp.convo_message', message: { id: 2, at_ms: 6, from: 'agent', text: 'Here.', agent: { id: 'a2', name: 'Builder' } } });
     expect(link.chat.map((m) => [m.id, m.taken_by?.id])).toEqual([[1, 'a2'], [2, undefined]]);
     expect(onChat).toHaveBeenCalledTimes(3);
 
@@ -300,16 +313,16 @@ describe('ops', () => {
     expect(link.chat).toHaveLength(2);
   });
 
-  it('addresses a typed and a spoken request to the chosen agent', () => {
+  it('tells a typed request from a spoken one and addresses it to the chosen agent', () => {
     const { link, socket } = connected();
     socket.sent = [];
     link.sendRequest('a ball', { to: 'a2' });
     link.sendRequest('anyone');
-    link.sendSpeech('UklGRg==', { to: 'a2' });
+    link.sendRequest('said aloud', { to: 'a2', source: 'voice' });
     expect(socket.sent).toMatchObject([
-      { event: 'request', request: { text: 'a ball', to: 'a2' } },
-      { event: 'request', request: { text: 'anyone' } },
-      { event: 'speech', audio_b64: 'UklGRg==', to: 'a2' },
+      { type: 'acp.request', request: { text: 'a ball', to: 'a2', source: 'typed' } },
+      { type: 'acp.request', request: { text: 'anyone' } },
+      { type: 'acp.request', request: { text: 'said aloud', to: 'a2', source: 'voice' } },
     ]);
     expect((socket.sent[1] as { request: object }).request).not.toHaveProperty('to');
   });
@@ -321,8 +334,8 @@ describe('ops', () => {
     expect(link.sendWake('your turn', { rules: 'oxo', to: 'a1' })).toBe(true);
     expect(link.sendWake('  ', { rules: 'oxo' })).toBe(false);
     expect(socket.sent).toMatchObject([
-      { event: 'wake', wake: { text: 'your turn', rules: 'oxo', convo: 'c2', peer_id: 0 } },
-      { event: 'wake', wake: { text: 'your turn', rules: 'oxo', to: 'a1' } },
+      { type: 'acp.wake', wake: { text: 'your turn', rules: 'oxo', convo: 'c2', peer_id: 0 } },
+      { type: 'acp.wake', wake: { text: 'your turn', rules: 'oxo', to: 'a1' } },
     ]);
     link.disconnect();
     expect(link.sendWake('your turn', { rules: 'oxo' })).toBe(false);
@@ -332,6 +345,7 @@ describe('ops', () => {
     const { op, store } = connected();
     store.spawn({ id: 'ball' });
     expect(op('spawn', { spec: { id: 'ball' } })).toEqual({
+      type: 'sys.result',
       id: 7,
       ok: false,
       error: { code: 'exists', message: 'entity "ball" already exists' },
@@ -354,7 +368,7 @@ describe('ops', () => {
         throw new Error('no avatar yet');
       },
     });
-    expect(op('get')).toEqual({ id: 7, ok: false, error: { code: 'internal', message: 'no avatar yet' } });
+    expect(op('get')).toEqual({ type: 'sys.result', id: 7, ok: false, error: { code: 'internal', message: 'no avatar yet' } });
   });
 
   it('ignores frames it cannot read', () => {
@@ -362,7 +376,7 @@ describe('ops', () => {
     socket.onmessage?.({ data: '{' } as MessageEvent);
     socket.onmessage?.({ data: new ArrayBuffer(4) } as MessageEvent);
     socket.receive([1]);
-    socket.receive({ event: 'later' });
+    socket.receive({ type: 'sys.later' });
     expect(socket.sent).toEqual([]);
     expect(link.state).toBe('connected');
   });
@@ -376,11 +390,11 @@ describe('world notices', () => {
     store.remove('ball');
     notify({ kind: 'event', event: { name: 'grab', id: 'ball' }, remote: true });
     notify({ kind: 'reset', remote: true });
-    expect(socket.sent.filter((m) => 'event' in (m as object))).toEqual([
-      { event: 'world', change: { kind: 'spawn', source: 'agent', entity: ball } },
-      { event: 'world', change: { kind: 'remove', source: 'local', id: 'ball' } },
-      { event: 'world', change: { kind: 'event', source: 'friend', event: { name: 'grab', id: 'ball' } } },
-      { event: 'world', change: { kind: 'reset', source: 'friend' } },
+    expect(socket.sent.filter((m) => (m as { type: string }).type === 'world.notice')).toEqual([
+      { type: 'world.notice', change: { kind: 'spawn', source: 'agent', entity: ball } },
+      { type: 'world.notice', change: { kind: 'remove', source: 'local', id: 'ball' } },
+      { type: 'world.notice', change: { kind: 'event', source: 'friend', event: { name: 'grab', id: 'ball' } } },
+      { type: 'world.notice', change: { kind: 'reset', source: 'friend' } },
     ]);
   });
 
@@ -406,7 +420,7 @@ describe('player requests', () => {
     const head = { pos: [0, 1.6, 0.8] as [number, number, number], rot: [0, 0, 0, 1] as [number, number, number, number] };
     expect(link.sendRequest('  make this blue ', { pointing_at: 'ball', head })).toBe(true);
     expect(socket.sent).toEqual([
-      { event: 'request', request: { text: 'make this blue', peer_id: 0, at_ms: 1000, pointing_at: 'ball', head } },
+      { type: 'acp.request', request: { text: 'make this blue', peer_id: 0, at_ms: 1000, source: 'typed', pointing_at: 'ball', head } },
     ]);
     expect(link.sendRequest('   ')).toBe(false);
   });
@@ -421,34 +435,56 @@ describe('player requests', () => {
     vi.advanceTimersByTime(1000);
     last().accept();
     expect(last().sent).toHaveLength(10);
-    expect(last().sent[0]).toMatchObject({ event: 'request', request: { text: 'r0' } });
+    expect(last().sent[0]).toMatchObject({ type: 'acp.request', request: { text: 'r0' } });
   });
 });
 
 describe('speech', () => {
-  it('sends a recording with its context, and only while connected', () => {
-    const { link, socket } = connected();
-    vi.setSystemTime(1000);
-    expect(link.sendSpeech('UklGRg==', { pointing_at: 'ball' })).toBe(true);
-    expect(socket.sent).toEqual([{ event: 'speech', audio_b64: 'UklGRg==', peer_id: 0, at_ms: 1000, pointing_at: 'ball' }]);
-    expect(link.sendSpeech('')).toBe(false);
-    expect(link.sendSpeech('A'.repeat(MAX_SPEECH_B64_CHARS + 1))).toBe(false);
-    socket.end();
-    expect(link.sendSpeech('UklGRg==')).toBe(false);
-    vi.advanceTimersByTime(1000);
-    last().accept();
-    expect(last().sent).toEqual([]);
+  class FakeListen {
+    static all: FakeListen[] = [];
+    readyState = 0;
+    onopen: (() => void) | null = null;
+    onmessage: ((ev: { data: unknown }) => void) | null = null;
+    onclose: ((ev: { code: number }) => void) | null = null;
+    onerror: (() => void) | null = null;
+    constructor(
+      readonly url: string,
+      readonly protocols: string[],
+    ) {
+      FakeListen.all.push(this);
+    }
+    send(): void {}
+    close(): void {}
+  }
+
+  it('opens the listen socket of the bridge it is paired with, with the token', () => {
+    FakeListen.all = [];
+    const { link } = connected({ listenSocket: (url, protocols) => new FakeListen(url, protocols) });
+    expect(link.canListen).toBe(true);
+    const stream = link.listen();
+    expect(FakeListen.all.map((s) => [s.url, s.protocols])).toEqual([['ws://127.0.0.1:47810/v1/listen', ['token', 'secret']]]);
+    stream?.cancel();
   });
 
-  it('passes on what the bridge heard, or why it heard nothing', () => {
-    const onTranscript = vi.fn();
-    const { socket } = connected({ onTranscript });
-    socket.receive({ event: 'transcript', text: 'a red ball' });
-    socket.receive({ event: 'transcript', error: { code: 'stt_not_configured', message: 'set it up' } });
-    socket.receive({ event: 'transcript' });
-    expect(onTranscript.mock.calls).toEqual([
-      [{ text: 'a red ball' }],
-      [{ error: { code: 'stt_not_configured', message: 'set it up' } }],
+  it('cannot listen while off, or with a bridge that has no speech-to-text', () => {
+    const { link } = setup({ listenSocket: (url, protocols) => new FakeListen(url, protocols) });
+    expect(link.listen()).toBeNull();
+    link.connect(URL_, 't');
+    last().accept(1, []);
+    expect(link.canListen).toBe(false);
+    expect(link.listen()).toBeNull();
+  });
+});
+
+describe('an answer of the hosted agent', () => {
+  it('is announced as said in its conversation, and as a reply', () => {
+    const { socket, onSay, op } = connected();
+    op('room_caption', { text: 'working', convo: 'c2' });
+    socket.receive({ type: 'acp.convo_reply', convo: 'c2', agent: { id: 'acp', name: 'Claude' }, text: 'Done.' });
+    socket.receive({ type: 'acp.convo_reply', convo: 'nonsense', agent: { id: 'acp', name: 'Claude' }, text: 'x' });
+    expect(onSay.mock.calls).toEqual([
+      ['working', undefined, { convo: 'c2', reply: false }],
+      ['Done.', { id: 'acp', name: 'Claude' }, { convo: 'c2', reply: true }],
     ]);
   });
 });
@@ -462,7 +498,7 @@ describe('screenshots', () => {
     const { op, socket } = connected({ takeScreenshot });
     expect(op('screenshot')).toBeUndefined();
     await flush();
-    expect(socket.sent).toEqual([{ id: 7, ok: true, result: shot }]);
+    expect(socket.sent).toEqual([{ type: 'sys.result', id: 7, ok: true, result: shot }]);
     // With the op's arguments, which say which puppet the view `puppet` is from.
     expect(takeScreenshot).toHaveBeenCalledWith('player', 768, {});
   });
@@ -472,7 +508,7 @@ describe('screenshots', () => {
     const { op, socket } = connected({ takeScreenshot });
     op('screenshot', args);
     await flush();
-    expect(socket.sent).toMatchObject([{ id: 7, ok: false, error: { code: 'invalid' } }]);
+    expect(socket.sent).toMatchObject([{ type: 'sys.result', id: 7, ok: false, error: { code: 'invalid' } }]);
     expect(takeScreenshot).not.toHaveBeenCalled();
   });
 
@@ -487,7 +523,7 @@ describe('screenshots', () => {
     expect(socket.sent).toMatchObject([{ ok: false, error: { code: 'limit' } }]);
     fail(new Error('no context'));
     await flush();
-    expect(socket.sent[1]).toEqual({ id: 7, ok: false, error: { code: 'internal', message: 'no context' } });
+    expect(socket.sent[1]).toEqual({ type: 'sys.result', id: 7, ok: false, error: { code: 'internal', message: 'no context' } });
     op('screenshot');
     expect(takeScreenshot).toHaveBeenCalledTimes(2);
     fail(new Error('again'));
@@ -515,10 +551,12 @@ describe('pairing', () => {
   });
 
   it.each([
-    'ws://evil.example/page?token=x',
-    'ws://127.0.0.1.evil.example/page?token=x',
-    'ws://127.0.0.1@evil.example/page?token=x',
-    'https://127.0.0.1/page?token=x',
+    'ws://evil.example/v2/page?token=x',
+    'ws://127.0.0.1.evil.example/v2/page?token=x',
+    'ws://127.0.0.1@evil.example/v2/page?token=x',
+    'https://127.0.0.1/v2/page?token=x',
+    // The older bridge's.
+    'ws://127.0.0.1:47810/page?token=x',
     `${URL_}?token=`,
     'nonsense',
   ])('refuses %s', (address) => {
@@ -549,6 +587,9 @@ describe('pairing', () => {
     expect(loadAgentPairing(storage)).toBeNull();
     saveAgentPairing(storage, { url: URL_, token });
     expect(loadAgentPairing(storage)).toEqual({ url: URL_, token });
+    // One kept from the older bridge counts as none.
+    saveAgentPairing(storage, { url: 'ws://127.0.0.1:47810/page', token });
+    expect(loadAgentPairing(storage)).toBeNull();
     data.set([...data.keys()][0]!, '{"url":1}');
     expect(loadAgentPairing(storage)).toBeNull();
     saveAgentPairing(storage, null);
@@ -573,10 +614,10 @@ describe('ops that take a while', () => {
       },
     });
     expect(op('asset_put', { data_b64: 'QQ==' })).toBeUndefined();
-    await vi.waitFor(() => expect(socket.sent).toContainEqual({ id: 7, ok: true, result: { hash: 'of QQ==' } }));
-    socket.receive({ id: 8, op: 'asset_list', args: {} });
+    await vi.waitFor(() => expect(socket.sent).toContainEqual({ type: 'sys.result', id: 7, ok: true, result: { hash: 'of QQ==' } }));
+    socket.receive({ type: 'sys.op', id: 8, op: 'asset_list', args: {} });
     await vi.waitFor(() =>
-      expect(socket.sent).toContainEqual({ id: 8, ok: false, error: { code: 'limit', message: 'too many' } }),
+      expect(socket.sent).toContainEqual({ type: 'sys.result', id: 8, ok: false, error: { code: 'limit', message: 'too many' } }),
     );
   });
 
@@ -631,35 +672,35 @@ describe('rule set ops', () => {
       args.script ? new Promise<typeof INFO>((yes, no) => (settle = { yes, no })) : INFO,
     );
     const { link, socket } = linked({ load, unload: (name) => name === 'game', list: () => [INFO], friendSets: () => ['theirs'] });
-    socket.receive({ id: 1, op: 'rules_load', args: { name: 'game', rules: [] } });
-    socket.receive({ id: 2, op: 'rules_list', args: {} });
-    socket.receive({ id: 3, op: 'rules_unload', args: { name: 'game' } });
-    socket.receive({ id: 4, op: 'rules_unload', args: { name: 'nope' } });
+    socket.receive({ type: 'sys.op', id: 1, op: 'rules_load', args: { name: 'game', rules: [] } });
+    socket.receive({ type: 'sys.op', id: 2, op: 'rules_list', args: {} });
+    socket.receive({ type: 'sys.op', id: 3, op: 'rules_unload', args: { name: 'game' } });
+    socket.receive({ type: 'sys.op', id: 4, op: 'rules_unload', args: { name: 'nope' } });
     expect(socket.sent).toEqual([
-      { id: 1, ok: true, result: INFO },
-      { id: 2, ok: true, result: { sets: [INFO], friend: ['theirs'] } },
-      { id: 3, ok: true, result: { unloaded: 'game' } },
-      { id: 4, ok: false, error: { code: 'not_found', message: expect.stringContaining('"nope"') } },
+      { type: 'sys.result', id: 1, ok: true, result: INFO },
+      { type: 'sys.result', id: 2, ok: true, result: { sets: [INFO], friend: ['theirs'] } },
+      { type: 'sys.result', id: 3, ok: true, result: { unloaded: 'game' } },
+      { type: 'sys.result', id: 4, ok: false, error: { code: 'not_found', message: expect.stringContaining('"nope"') } },
     ]);
     socket.sent = [];
-    socket.receive({ id: 5, op: 'rules_load', args: { name: 'game', script: 'x' } });
+    socket.receive({ type: 'sys.op', id: 5, op: 'rules_load', args: { name: 'game', script: 'x' } });
     expect(socket.sent).toEqual([]);
     settle.yes(INFO);
     await soon();
-    socket.receive({ id: 6, op: 'rules_load', args: { name: 'game', script: 'x' } });
+    socket.receive({ type: 'sys.op', id: 6, op: 'rules_load', args: { name: 'game', script: 'x' } });
     settle.no(new WorldError('invalid', 'the script does not run: SyntaxError'));
     await soon();
     expect(socket.sent).toEqual([
-      { id: 5, ok: true, result: INFO },
-      { id: 6, ok: false, error: { code: 'invalid', message: 'the script does not run: SyntaxError' } },
+      { type: 'sys.result', id: 5, ok: true, result: INFO },
+      { type: 'sys.result', id: 6, ok: false, error: { code: 'invalid', message: 'the script does not run: SyntaxError' } },
     ]);
     link.dispose();
   });
 
   it('are unknown to a page without a host', () => {
     const { link, socket } = linked();
-    socket.receive({ id: 1, op: 'rules_list', args: {} });
-    expect(socket.sent).toMatchObject([{ id: 1, ok: false, error: { code: 'unknown_op' } }]);
+    socket.receive({ type: 'sys.op', id: 1, op: 'rules_list', args: {} });
+    expect(socket.sent).toMatchObject([{ type: 'sys.result', id: 1, ok: false, error: { code: 'unknown_op' } }]);
     link.dispose();
   });
 });
@@ -678,12 +719,12 @@ describe('a hosted agent', () => {
 
   it('is passed on with its panel, its change and what it says', () => {
     const { link, onHostedAgent, onAgentReply, onAgentChange, onUi } = hosted();
-    last().receive({ event: 'agent', agent: AGENT });
-    last().receive({ event: 'agent_change', change: CHANGE });
-    last().receive({ event: 'ui', revision: 3, panel: { version: 1 }, state: { a: 1 }, errors: ['x'] });
-    last().receive({ event: 'ui', revision: 3, state: { a: 2 } });
-    last().receive({ event: 'agent_reply', turn: 1, text: ' and\u202e so', done: false, thought: true });
-    last().receive({ event: 'agent_reply', turn: 1, text: 'Done.', done: true, stop: 'end_turn' });
+    last().receive({ type: 'acp.agent', agent: AGENT });
+    last().receive({ type: 'ui.change', change: CHANGE });
+    last().receive({ type: 'ui.panel', revision: 3, panel: { version: 1 }, state: { a: 1 }, errors: ['x'] });
+    last().receive({ type: 'ui.panel', revision: 3, state: { a: 2 } });
+    last().receive({ type: 'acp.reply', turn: 1, text: ' and\u202e so', done: false, thought: true });
+    last().receive({ type: 'acp.reply', turn: 1, text: 'Done.', done: true, stop: 'end_turn' });
     expect(link.hostedAgent).toMatchObject(AGENT);
     expect(onHostedAgent).toHaveBeenLastCalledWith(link.hostedAgent);
     expect(link.agentChange).toEqual(CHANGE);
@@ -695,15 +736,15 @@ describe('a hosted agent', () => {
       [{ turn: 1, text: ' and so', done: false, thought: true }],
       [{ turn: 1, text: 'Done.', done: true, stop: 'end_turn' }],
     ]);
-    last().receive({ event: 'agent_change', change: null });
+    last().receive({ type: 'ui.change', change: null });
     expect(link.agentChange).toBeNull();
   });
 
   it('ignores frames that make no sense', () => {
     const { link, onAgentReply, onUi } = hosted();
-    last().receive({ event: 'agent', agent: { name: 'x', status: 'dancing' } });
-    last().receive({ event: 'agent_reply', text: 'no turn' });
-    last().receive({ event: 'ui', panel: null });
+    last().receive({ type: 'acp.agent', agent: { name: 'x', status: 'dancing' } });
+    last().receive({ type: 'acp.reply', text: 'no turn' });
+    last().receive({ type: 'ui.panel', panel: null });
     expect(link.hostedAgent).toBeNull();
     expect(onAgentReply).not.toHaveBeenCalled();
     expect(onUi).not.toHaveBeenCalled();
@@ -716,10 +757,10 @@ describe('a hosted agent', () => {
       if (ready) seen.push([link.state, link.agentList.length, link.hostedAgent, link.agentChange]);
     };
     const { link, onHostedAgent, onAgentChange, onUi } = hosted({ onStatus: () => look(), onAgents: look });
-    last().receive({ event: 'agents', count: 1, agents: [{ id: 'acp', name: 'Claude Code', listening: true }] });
-    last().receive({ event: 'agent', agent: AGENT });
-    last().receive({ event: 'agent_change', change: CHANGE });
-    last().receive({ event: 'ui', revision: 3, panel: { version: 1 }, state: {} });
+    last().receive({ type: 'acp.agents', count: 1, agents: [{ id: 'acp', name: 'Claude Code', listening: true }] });
+    last().receive({ type: 'acp.agent', agent: AGENT });
+    last().receive({ type: 'ui.change', change: CHANGE });
+    last().receive({ type: 'ui.panel', revision: 3, panel: { version: 1 }, state: {} });
     ready = true;
     last().end();
     expect(seen).toEqual([
@@ -733,7 +774,7 @@ describe('a hosted agent', () => {
 
   it('is also gone when the player turns the link off, and a bridge without one causes no callback', () => {
     const a = hosted();
-    last().receive({ event: 'agent', agent: AGENT });
+    last().receive({ type: 'acp.agent', agent: AGENT });
     a.link.disconnect();
     expect(a.link.hostedAgent).toBeNull();
     expect(a.onHostedAgent).toHaveBeenLastCalledWith(null);
@@ -758,16 +799,16 @@ describe('a hosted agent', () => {
     link.setAutoApprove({ on: true, id: 'c1', permissionId: 'p1' });
     link.setAutoApprove({ on: false });
     expect(socket.sent).toEqual([
-      { event: 'ui_input', revision: 3, widget: 'timer', node: 'start' },
-      { event: 'ui_input', revision: 3, widget: 'p', node: 'loop', value: false },
-      { event: 'agent_cancel' },
-      { event: 'agent_restart' },
-      { event: 'permission_answer', id: 'p1', option_id: 'allow' },
-      { event: 'permission_answer', id: 'p1' },
-      { event: 'change_action', action: 'undo' },
-      { event: 'agent_auto_approve', on: true },
-      { event: 'agent_auto_approve', on: true, id: 'c1', permission_id: 'p1' },
-      { event: 'agent_auto_approve', on: false },
+      { type: 'ui.input', revision: 3, widget: 'timer', node: 'start' },
+      { type: 'ui.input', revision: 3, widget: 'p', node: 'loop', value: false },
+      { type: 'acp.cancel' },
+      { type: 'acp.restart' },
+      { type: 'acp.permission_answer', id: 'p1', option_id: 'allow' },
+      { type: 'acp.permission_answer', id: 'p1' },
+      { type: 'ui.change_action', action: 'undo' },
+      { type: 'acp.auto_approve', on: true },
+      { type: 'acp.auto_approve', on: true, id: 'c1', permission_id: 'p1' },
+      { type: 'acp.auto_approve', on: false },
     ]);
     socket.end();
     expect(link.cancelAgent()).toBe(false);
@@ -775,16 +816,16 @@ describe('a hosted agent', () => {
     expect(link.answerPermission('p1', 'allow')).toBe(false);
   });
 
-  it('tracks configured providers and sends provider_select and agent_config', () => {
+  it('tracks configured providers and sends the choice of one and of its settings', () => {
     const onProviders = vi.fn();
     const { link } = hosted({ onProviders });
     const socket = last();
     socket.receive({
-      event: 'providers',
+      type: 'acp.providers',
       active: 'oc',
       providers: [
-        { id: 'oc', name: 'OpenCode', transport: 'relay' },
-        { id: 'pi', name: 'Pi', transport: 'relay' },
+        { id: 'oc', name: 'OpenCode', transport: 'endpoint' },
+        { id: 'pi', name: 'Pi', transport: 'endpoint' },
       ],
     });
     expect(link.providers.active).toBe('oc');
@@ -794,9 +835,9 @@ describe('a hosted agent', () => {
     expect(link.setAgentConfig('model', 'm2')).toBe(true);
     expect(link.setAgentConfig('effort', 'high')).toBe(true);
     expect(socket.sent).toEqual([
-      { event: 'provider_select', id: 'pi' },
-      { event: 'agent_config', kind: 'model', value: 'm2' },
-      { event: 'agent_config', kind: 'effort', value: 'high' },
+      { type: 'acp.provider_select', id: 'pi' },
+      { type: 'acp.config', kind: 'model', value: 'm2' },
+      { type: 'acp.config', kind: 'effort', value: 'high' },
     ]);
     socket.end();
     expect(link.providers).toEqual({ active: null, providers: [] });
@@ -808,17 +849,17 @@ describe('a hosted agent', () => {
     const shot = { mime: 'image/png', data_b64: 'AA==', width: 512, height: 300 };
     const takeUiScreenshot = vi.fn().mockReturnValueOnce(shot).mockReturnValue(null);
     hosted({ takeUiScreenshot });
-    last().receive({ id: 1, op: 'ui_screenshot', args: { width: 512 } });
-    last().receive({ id: 2, op: 'ui_screenshot', args: {} });
-    last().receive({ id: 3, op: 'ui_screenshot', args: { width: 5000 } });
+    last().receive({ type: 'sys.op', id: 1, op: 'ui_screenshot', args: { width: 512 } });
+    last().receive({ type: 'sys.op', id: 2, op: 'ui_screenshot', args: {} });
+    last().receive({ type: 'sys.op', id: 3, op: 'ui_screenshot', args: { width: 5000 } });
     expect(takeUiScreenshot.mock.calls).toEqual([[512], [768]]);
     expect(last().sent).toMatchObject([
-      { id: 1, ok: true, result: shot },
-      { id: 2, ok: false, error: { code: 'unavailable' } },
-      { id: 3, ok: false, error: { code: 'invalid' } },
+      { type: 'sys.result', id: 1, ok: true, result: shot },
+      { type: 'sys.result', id: 2, ok: false, error: { code: 'unavailable' } },
+      { type: 'sys.result', id: 3, ok: false, error: { code: 'invalid' } },
     ]);
     hosted();
-    last().receive({ id: 1, op: 'ui_screenshot', args: {} });
-    expect(last().sent).toMatchObject([{ id: 1, ok: false, error: { code: 'unknown_op' } }]);
+    last().receive({ type: 'sys.op', id: 1, op: 'ui_screenshot', args: {} });
+    expect(last().sent).toMatchObject([{ type: 'sys.result', id: 1, ok: false, error: { code: 'unknown_op' } }]);
   });
 });

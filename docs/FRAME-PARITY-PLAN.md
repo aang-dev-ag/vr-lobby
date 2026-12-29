@@ -110,7 +110,7 @@ This document plans how to bring the native Rust Steam Frame client ([`frame/`](
   - `src/host.rs`: Exact port of `web/src/world/rules/rulesHost.ts` (up to 8 mixed sets, timers, `30 Hz` ticks, `200 calls/s`, `8`-level cascade cap, `100`-line ring log, `stop`/`unload`/`list`/`friend_sets`, `rules` announcements).
   - `src/bridge.rs`: `AgentLink` protocol types + `tokio-tungstenite` WS client matching `agentLink.ts` and `tools/lobby-bridge/README.md` (14 ops, `1 MiB` notice drop, `4401`/`4409` non-retrying close codes, exponential backoff, loopback + explicit opt-in tailnet pairing parser, 48 kHz → 16 kHz mono 16-bit WAV speech clip encoder).
 - **Wave 2 Integration:** Daemon `AgentLink` WS + PipeWire speech clip recorder (muting friend voice during hold), `xr-app` `TalkIndicator` + `CaptionPanel` + offscreen 4:3 `SceneCapture` (always `videos: &[]` and idle blank panels) with background JPEG encode (`3/s`), `AI & Rules` drawer Stop buttons.
-- **Verification:** Tests mirroring `tableRules.test.ts` and `rulesHost.test.ts`, QuickJS watchdog/isolation/memory-cap tests, `08-orbit-script.json` script execution, bridge protocol tests; live run of all 8 `tools/lobby-bridge/examples/`.
+- **Verification:** Tests mirroring `tableRules.test.ts` and `rulesHost.test.ts`, QuickJS watchdog/isolation/memory-cap tests, `08-orbit-script.json` script execution, bridge protocol tests; live run of all 8 `protocol/examples/`.
 
 ### Milestone P6 — M4 Polish, Adaptive Share Quality, TURN & Full Worn Parity Verification
 *Goal: Close remaining polish items and validate everything end-to-end on real hardware.*

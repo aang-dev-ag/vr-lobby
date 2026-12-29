@@ -1,0 +1,50 @@
+# The lobby bridge (bridge/) on the three systems it runs on, and the license gate. On a pull
+# request, and called by the release (release-bridge.yml) before it publishes.
+name: Bridge CI
+
+on:
+  workflow_call:
+  pull_request:
+    paths:
+      - "bridge/**"
+      - "frame/crates/proto/**"
+      - "protocol/**"
+      - "web/src/world/bridgeV2.ts"
+      - ".github/workflows/bridge-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: bridge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: bridge
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # Not --all: that would reformat frame/, whose proto crate is a path dependency.
+      - run: cargo fmt -p vr-lobby-agent-ui -p vr-lobby-bridge-proto -p vr-lobby-bridge -p vr-lobby-updater --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - name: Generated protocol files are current
+        run: cargo run --locked -p vr-lobby-bridge-proto --bin export_schema -- --check
+
+  licenses:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: bridge/Cargo.toml

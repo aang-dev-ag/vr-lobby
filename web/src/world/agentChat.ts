@@ -1,7 +1,7 @@
 /**
  * The conversation between the player and their agents, and the list of agents to choose from. Both
- * are kept by the lobby bridge and sent to the page (see `AgentsEvent`, `ChatEvent` and
- * `ChatHistoryEvent` in tools/lobby-bridge/src/protocol.js, the source of truth: change both together).
+ * are kept by the lobby bridge and sent to the page (`acp.agents`, `acp.convo_message` and
+ * `acp.chat_history`; the source of truth is bridge/crates/bridge-proto, see bridgeV2.ts).
  * Here: reading them, and putting them into words for the page and for the panel in VR.
  */
 

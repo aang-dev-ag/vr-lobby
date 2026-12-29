@@ -1,0 +1,3 @@
+# Files here are compiled into the program (seed documents, the agent catalog), so they are the
+# same bytes wherever it is built.
+* text=auto eol=lf

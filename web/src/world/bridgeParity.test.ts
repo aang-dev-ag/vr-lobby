@@ -12,6 +12,8 @@ import {
 import * as agentChat from './agentChat.ts';
 import * as agentLink from './agentLink.ts';
 import agentLinkSource from './agentLink.ts?raw';
+import { BRIDGE_PAGE_PATH } from './bridgeV2.ts';
+import bridgeTypes from './bridgeV2.ts?raw';
 import * as types from './types.ts';
 
 function readNumberConst(source: string, name: string): number {
@@ -33,32 +35,28 @@ function extractOpsFromProtocol(source: string): string[] {
   return Array.from(block.matchAll(/^ \* @property \{.*\} ([a-z_]+)(?:\s|$)/gm), (m) => m[1]);
 }
 
-function extractEventsFromSection7(markdown: string): { bridgeToPage: string[]; pageToBridge: string[] } {
+/** The frames `protocol/agent-ui.md` §7 names: those of its two tables, and the conversation ones of its prose. */
+function framesOfSection7(markdown: string): { bridgeToPage: string[]; pageToBridge: string[] } {
   const s7Start = markdown.indexOf('## 7. Bridge');
   expect(s7Start, '§7 heading in protocol/agent-ui.md').toBeGreaterThan(-1);
   const s7 = markdown.slice(s7Start);
-
-  const b2pMatch = /Bridge → page:\s*\n\n\|[\s\S]*?\n\n/.exec(s7);
-  expect(b2pMatch, 'Bridge → page table in §7').not.toBeNull();
-  const bridgeToPage = Array.from(b2pMatch![0].matchAll(/"event":\s*"([a-z_]+)"/g), (m) => m[1]);
-
-  const p2bMatch = /Page → bridge:\s*\n\n\|[\s\S]*?\n\n/.exec(s7);
-  expect(p2bMatch, 'Page → bridge table in §7').not.toBeNull();
-  const pageToBridge = Array.from(p2bMatch![0].matchAll(/"event":\s*"([a-z_]+)"/g), (m) => m[1]);
-
-  // Also capture conversation events defined in the prose paragraphs of §7.
-  for (const name of ['sessions']) {
-    expect(s7).toContain(`"event": "${name}"`);
-    bridgeToPage.push(name);
-  }
-  for (const name of ['session_open', 'session_browse', 'session_archive', 'session_desktop']) {
-    expect(s7).toContain(name);
-    pageToBridge.push(name);
-  }
-
+  const table = (heading: string): string[] => {
+    const match = new RegExp(`${heading}:\\s*\n\n\\|[\\s\\S]*?\n\n`).exec(s7);
+    expect(match, `${heading} table in §7`).not.toBeNull();
+    return Array.from(match![0].matchAll(/"type":\s*"([a-z_.]+)"/g), (m) => m[1]);
+  };
+  const inProse = (names: string[]): string[] => {
+    for (const name of names) expect(s7, `§7 names ${name}`).toContain(name);
+    return names;
+  };
   return {
-    bridgeToPage: [...new Set(bridgeToPage)],
-    pageToBridge: [...new Set(pageToBridge)],
+    bridgeToPage: [...new Set([...table('Bridge → page'), ...inProse(['acp.sessions'])])],
+    pageToBridge: [
+      ...new Set([
+        ...table('Page → bridge'),
+        ...inProse(['acp.session_open', 'acp.session_browse', 'acp.session_archive', 'acp.session_desktop']),
+      ]),
+    ],
   };
 }
 
@@ -96,13 +94,13 @@ describe('bridge parity: types.ts & captureTypes.ts vs tools/lobby-bridge/src/to
 });
 
 describe('bridge parity: tools/lobby-bridge/src/protocol.js vs agentLink.ts & agentChat.ts', () => {
+  // The page speaks protocol v2 (bridgeV2Parity.test.ts); this is what the two bridges still have in common.
+  // The paths, the frames and `MAX_REQUEST_CHARS` differ.
   it('matches shared protocol constants', () => {
     const port = readNumberConst(bridgeProtocol, 'DEFAULT_PORT');
-    const path = readStringConst(bridgeProtocol, 'PAGE_PATH');
-    expect(agentLink.DEFAULT_BRIDGE_URL).toBe(`ws://127.0.0.1:${port}${path}`);
+    expect(agentLink.DEFAULT_BRIDGE_URL).toBe(`ws://127.0.0.1:${port}${BRIDGE_PAGE_PATH}`);
     expect(agentLink.CLOSE_BAD_TOKEN).toBe(readNumberConst(bridgeProtocol, 'CLOSE_BAD_TOKEN'));
     expect(agentLink.CLOSE_REPLACED).toBe(readNumberConst(bridgeProtocol, 'CLOSE_REPLACED'));
-    expect(agentLink.MAX_REQUEST_CHARS).toBe(readNumberConst(bridgeProtocol, 'MAX_REQUEST_CHARS'));
     expect(agentLink.MAX_SAY_CHARS).toBe(readNumberConst(bridgeProtocol, 'MAX_SAY_CHARS'));
     expect(agentChat.MAX_AGENT_NAME_CHARS).toBe(readNumberConst(bridgeProtocol, 'MAX_AGENT_NAME_CHARS'));
     expect(agentChat.HOSTED_AGENT_ID).toBe(readStringConst(bridgeProtocol, 'HOSTED_AGENT_ID'));
@@ -122,7 +120,8 @@ describe('bridge parity: tools/lobby-bridge/src/protocol.js vs agentLink.ts & ag
   it('implements every PageOps entry declared in protocol.js', () => {
     const ops = extractOpsFromProtocol(bridgeProtocol);
     expect(ops.length).toBeGreaterThanOrEqual(20);
-    for (const op of ops) {
+    // `say` is `room_caption` in protocol v2.
+    for (const op of ops.map((name) => (name === 'say' ? 'room_caption' : name))) {
       expect(agentLinkSource, `PageOps.${op} in agentLink.ts`).toMatch(new RegExp(`^\\s*${op}:`, 'm'));
       const handledInLink =
         agentLinkSource.includes(`case '${op}':`) ||
@@ -134,65 +133,22 @@ describe('bridge parity: tools/lobby-bridge/src/protocol.js vs agentLink.ts & ag
       expect(handledInLink || handledInMain, `handler for op "${op}"`).toBe(true);
     }
   });
-
-  it('covers all Bridge → Page and Page → Bridge events in agentLink.ts', () => {
-    const bridgeToPage = [
-      'agents',
-      'chat_history',
-      'chat',
-      'transcript',
-      'providers',
-      'agent',
-      'agent_reply',
-      'agent_change',
-      'ui',
-      'sessions',
-    ];
-    for (const ev of bridgeToPage) {
-      expect(bridgeProtocol, `protocol.js typedef for ${ev}`).toContain(`event: '${ev}'`);
-      expect(agentLinkSource, `BridgeMessage union for ${ev}`).toContain(`event: '${ev}'`);
-      expect(agentLinkSource, `receive() branch for ${ev}`).toContain(`msg.event === '${ev}'`);
-    }
-
-    const pageToBridge = [
-      'request',
-      'wake',
-      'world',
-      'speech',
-      'ui_input',
-      'agent_cancel',
-      'permission_answer',
-      'change_action',
-      'agent_restart',
-      'agent_auto_approve',
-      'session_open',
-      'session_archive',
-      'session_desktop',
-      'provider_select',
-      'agent_config',
-    ];
-    for (const ev of pageToBridge) {
-      expect(bridgeProtocol, `protocol.js typedef/reader for ${ev}`).toMatch(new RegExp(`['\`]${ev}['\`]`));
-      expect(agentLinkSource, `PageMessage union for ${ev}`).toContain(`event: '${ev}'`);
-    }
-  });
 });
 
-describe('hosted-agent parity: protocol/agent-ui.md §7 vs protocol.js & agentLink.ts', () => {
-  it('defines every §7 event in both bridge protocol.js and web agentLink.ts', () => {
-    const { bridgeToPage, pageToBridge } = extractEventsFromSection7(agentUiSpec);
+describe('hosted-agent parity: protocol/agent-ui.md §7 vs bridgeV2.ts & agentLink.ts', () => {
+  it('has every §7 frame in the protocol types, and handles or sends it', () => {
+    const { bridgeToPage, pageToBridge } = framesOfSection7(agentUiSpec);
     expect(bridgeToPage.length).toBeGreaterThanOrEqual(6);
     expect(pageToBridge.length).toBeGreaterThanOrEqual(10);
 
-    for (const ev of bridgeToPage) {
-      expect(bridgeProtocol, `protocol.js missing Bridge→Page event "${ev}"`).toContain(`event: '${ev}'`);
-      expect(agentLinkSource, `agentLink.ts BridgeMessage missing "${ev}"`).toContain(`event: '${ev}'`);
-      expect(agentLinkSource, `agentLink.ts receive() missing "${ev}"`).toContain(`msg.event === '${ev}'`);
+    for (const type of bridgeToPage) {
+      expect(bridgeTypes, `bridgeV2.ts BridgeMessage missing "${type}"`).toContain(`"type": "${type}"`);
+      expect(agentLinkSource, `agentLink.ts handles no "${type}"`).toContain(`'${type}': (msg)`);
     }
-    for (const ev of pageToBridge) {
-      expect(bridgeProtocol, `protocol.js missing Page→Bridge event "${ev}"`).toMatch(new RegExp(`['\`]${ev}['\`]`));
-      if (ev === 'session_browse') continue; // Optional re-list trigger; not currently emitted by web/
-      expect(agentLinkSource, `agentLink.ts PageMessage missing "${ev}"`).toContain(`event: '${ev}'`);
+    for (const type of pageToBridge) {
+      expect(bridgeTypes, `bridgeV2.ts PageMessage missing "${type}"`).toContain(`"type": "${type}"`);
+      if (type === 'acp.session_browse') continue; // Optional re-list trigger; not currently emitted by web/
+      expect(agentLinkSource, `agentLink.ts never sends "${type}"`).toContain(`type: '${type}'`);
     }
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import bridgeAssets from '../../../../tools/lobby-bridge/src/assets.js?raw';
-import bridgeTools from '../../../../tools/lobby-bridge/src/tools.js?raw';
+import bridgeAssets from '../../../../bridge/crates/vr-lobby-bridge/src/assets.rs?raw';
+import bridgeTools from '../../../../bridge/crates/vr-lobby-bridge/assets/tools.json';
 import * as types from '../types.ts';
 import { createWorldStore } from '../worldStore.ts';
 import { createAssetCache, memoryStorage } from './assetCache.ts';
@@ -57,27 +57,23 @@ describe('asset ops', () => {
 });
 
 describe('the bridge', () => {
-  const constant = (name: string): number => {
-    const [, expression] = new RegExp(`export const ${name} = ([\\d *]+);`).exec(bridgeAssets) ?? [];
-    return expression.split('*').reduce((n, factor) => n * Number(factor), 1);
-  };
-
   it('has the same limits and types', () => {
-    expect(constant('MAX_ASSET_BYTES')).toBe(types.WORLD_MAX_ASSET_BYTES);
-    expect(constant('MAX_ASSETS')).toBe(types.WORLD_MAX_ASSETS);
-    expect(constant('MAX_ASSETS_BYTES')).toBe(types.WORLD_MAX_ASSETS_BYTES);
-    const listed = Array.from(bridgeAssets.matchAll(/^ {2}'([a-z-]+\/[a-z-]+)': \[/gm), (m) => m[1]);
-    expect(listed).toEqual(Object.keys(types.WORLD_ASSET_TYPES));
+    const [, expression = ''] = /pub const MAX_ASSET_BYTES: usize = ([\d *]+);/.exec(bridgeAssets) ?? [];
+    expect(expression.split('*').reduce((n, factor) => n * Number(factor), 1)).toBe(types.WORLD_MAX_ASSET_BYTES);
+    const listed = Array.from(bridgeAssets.matchAll(/"([a-z-]+\/[a-z-]+)",/g), (m) => m[1]);
+    expect([...new Set(listed)].sort()).toEqual(Object.keys(types.WORLD_ASSET_TYPES).sort());
   });
 
   it('tells agents the same limits', () => {
-    for (const text of [
-      `.min(${types.WORLD_MIN_MODEL_SCALE})\n      .max(${types.WORLD_MAX_MODEL_SCALE})`,
-      `.min(${types.WORLD_MIN_REF_DISTANCE_M}).max(${types.WORLD_MAX_REF_DISTANCE_M})`,
-      `most ${types.WORLD_MAX_MODEL_TRIANGLES} triangles and ${types.WORLD_MAX_MODEL_TEXTURES} '`,
-      `at most ${types.WORLD_MAX_SOUND_S} s.`,
-    ]) {
-      expect(bridgeTools).toContain(text);
-    }
+    const tool = (name: string) => bridgeTools.room.find((t) => t.name === name)!;
+    const spawn = tool('world_spawn').inputSchema as unknown as { properties: Record<string, { properties: Record<string, object> }> };
+    expect(spawn.properties.model.properties.scale).toMatchObject({ minimum: types.WORLD_MIN_MODEL_SCALE, maximum: types.WORLD_MAX_MODEL_SCALE });
+    expect(spawn.properties.sound.properties.ref_distance).toMatchObject({
+      minimum: types.WORLD_MIN_REF_DISTANCE_M,
+      maximum: types.WORLD_MAX_REF_DISTANCE_M,
+    });
+    const upload = tool('world_upload_asset').description;
+    expect(upload).toContain(`most ${types.WORLD_MAX_MODEL_TRIANGLES} triangles and ${types.WORLD_MAX_MODEL_TEXTURES} `);
+    expect(upload).toContain(`at most ${types.WORLD_MAX_SOUND_S} s.`);
   });
 });

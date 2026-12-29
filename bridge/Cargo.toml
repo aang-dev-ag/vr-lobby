@@ -1,0 +1,31 @@
+# The lobby bridge (docs/RUST-LOBBY-BRIDGE-PLAN.md). Its own workspace: it has none of frame/'s
+# Linux media dependencies and does not use frame/'s panic=abort profile.
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+repository = "https://github.com/aang-dev-ag/vr-lobby"
+
+[workspace.dependencies]
+vr-lobby-agent-ui = { path = "crates/agent-ui" }
+vr-lobby-bridge-proto = { path = "crates/bridge-proto" }
+vr-lobby-proto = { path = "../frame/crates/proto" }
+
+anyhow = "1"
+indexmap = { version = "2", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "2"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

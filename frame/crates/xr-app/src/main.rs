@@ -49,7 +49,7 @@ use vr_lobby_proto::{
     WorldPhysics, AVATAR_FLAG_HAS_EYE_GAZE, AVATAR_FLAG_HAS_HANDS, AVATAR_FLAG_SPEAKING,
 };
 use vr_lobby_rules::{
-    quickjs_sandbox_factory, BridgeMessage, BridgeOp, CaptureView, LoadOutcome, NoticeSource,
+    quickjs_sandbox_factory, BridgeOp, CaptureView, LoadOutcome, NoticeSource,
     OpError, PageMessage, RoomView, RuleError, RuleSetInfo, RulesHost, RulesLoadArgs,
     RulesWorldBridge, WATCH_INTERVAL_MS,
 };
@@ -520,9 +520,6 @@ fn emit_laser(primitives: &mut Vec<RenderPrimitive>, origin: Vec3, end: Vec3, co
 }
 
 fn parse_bridge_request(op_json: &str) -> Option<(String, Value)> {
-    if let Some(BridgeMessage::OpRequest { op, args, .. }) = BridgeMessage::from_json_str(op_json) {
-        return Some((op, args));
-    }
     let val: Value = serde_json::from_str(op_json).ok()?;
     let obj = val.as_object()?;
     let op = obj.get("op").and_then(Value::as_str)?.to_string();
@@ -1091,7 +1088,7 @@ fn main() -> Result<()> {
                                 Err(e) => send_bridge_err(&ipc_tx, conn_id, id, e.into()),
                             }
                         }
-                        BridgeOp::Say => {
+                        BridgeOp::RoomCaption => {
                             let text = op_args
                                 .get("text")
                                 .and_then(Value::as_str)

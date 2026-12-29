@@ -213,9 +213,10 @@ them. `follow` and `keeper` come with the bridge, written only with `world.puppe
 them and not the page, because they belong to the player's agents and not to a room; and not the hosted agent's
 workspace, because agents that connect by themselves have none.
 
-**A voice comes from the body.** With `--tts-cmd` or `--tts-url` on the bridge, what an agent says is turned into
-sound there and played by the page from the head of that agent's body, so that the player hears where it stands and
-turns to it ([`speak.js`](../tools/lobby-bridge/src/speak.js), [`agentVoice.ts`](../web/src/world/agentVoice.ts)).
+**A voice comes from the body.** With `[tts]` in the bridge's configuration ([bridge README](../bridge/README.md#voices)),
+what an agent says is turned into sound there and played by the page from the head of that agent's body, so that the
+player hears where it stands and turns to it ([`voice/`](../bridge/crates/vr-lobby-bridge/src/voice/mod.rs),
+[`agentVoice.ts`](../web/src/world/agentVoice.ts)).
 The bridge has no voice of its own, as it has no speech recognition of its own: the player names the program or the
 server. An agent without a body is heard in no place.
 
@@ -261,9 +262,9 @@ queue of intents) can come at any time.
 |---|---|
 | May the friend talk to my agent? | Not by default. Later: lending, by handing over an object, ended by taking it back |
 | Does the friend hear my agent's voice? | Yes, from its body, if they turned voices on (§5). Not what an agent without a body says |
-| Who chooses a puppet's voice? | An agent, with `puppet_voice`, among the voices the player listed (`--tts-voices`). The player asks their agent; there is no button for it in the room yet. A voice does not outlast the bridge |
+| Who chooses a puppet's voice? | An agent, with `puppet_voice`, among the voices the player listed (`tts.voices`). The player asks their agent; there is no button for it in the room yet. A voice does not outlast the bridge |
 | Can I silence a voice? | Yes: the switch that turns voices on mutes them again, and stops what is being said. It is one switch for all. Later, if wanted: one puppet at a time, and the hosted agent's Stop ending its voice |
-| Should my own agents be muted at first too? | They are: one switch, off at first, as the player asked for on 2026-12-28. A player who set up `--tts-cmd` has to turn voices on once per browser |
+| Should my own agents be muted at first too? | They are: one switch, off at first, as the player asked for on 2026-12-28. A player who set up `[tts]` has to turn voices on once per browser |
 | Does the friend read what my agent says? | Only in a window I share. A bubble over the head that the friend sees too would need a new message, and a switch |
 | May the friend remove my puppets? | Not yet: only my agents, my scripts and my `Clear world` do. A message for it would be small |
 | Two controllers at once? | The last command counts. If that proves confusing: a puppet a script steers refuses tool calls until the script lets go |
@@ -304,7 +305,7 @@ API when a second game wants one.
 | The view `puppet` | [`web/src/scene/sceneCapture.ts`](../web/src/scene/sceneCapture.ts) |
 | Messages | [`web/src/world/messages.ts`](../web/src/world/messages.ts), `WorldMsgActor` in [`protocol/schema.json`](../protocol/schema.json) |
 | Wake-ups | `wakeAgent` in `web/src/main.ts`, `sendWake` in [`agentLink.ts`](../web/src/world/agentLink.ts), `readWake` in [`protocol.js`](../tools/lobby-bridge/src/protocol.js), `ask` in `bridge.js` and `hosted.js` |
-| Voice | [`speak.js`](../tools/lobby-bridge/src/speak.js) and `voice` in `bridge.js`; [`agentVoice.ts`](../web/src/world/agentVoice.ts), [`voiceShare.ts`](../web/src/world/voiceShare.ts) for the friend, and `speakOp` and `setVoices` in `web/src/main.ts`; the `Voices` button in [`wristMenu.ts`](../web/src/xr/wristMenu.ts) |
+| Voice | [`voice/`](../bridge/crates/vr-lobby-bridge/src/voice/mod.rs) in the bridge; [`agentVoice.ts`](../web/src/world/agentVoice.ts), [`voiceShare.ts`](../web/src/world/voiceShare.ts) for the friend, and `speakOp` and `setVoices` in `web/src/main.ts`; the `Voices` button in [`wristMenu.ts`](../web/src/xr/wristMenu.ts) |
 | Senses | [`senses.ts`](../web/src/world/senses.ts), `sensePuppet` in `web/src/main.ts` |
 | Behaviors | [`behaviors.js`](../tools/lobby-bridge/src/behaviors.js) and the `behavior_*` tools in [`rulesTools.js`](../tools/lobby-bridge/src/rulesTools.js); built-in ones in [`behaviors/`](../tools/lobby-bridge/behaviors), run by `web/src/world/examples.test.ts` |
 | Script calls | `PUPPET_OPS` in [`scriptSet.ts`](../web/src/world/rules/scriptSet.ts), `world.puppet` in [`workerShim.js`](../web/src/world/rules/workerShim.js) |

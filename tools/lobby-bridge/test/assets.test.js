@@ -13,7 +13,7 @@ import { startBridge } from '../src/bridge.js';
 
 const ORIGIN = 'http://localhost:5173';
 const TOKEN = 'test-token';
-const example = (/** @type {string} */ name) => fileURLToPath(new URL(`../examples/assets/${name}`, import.meta.url));
+const example = (/** @type {string} */ name) => fileURLToPath(new URL(`../../../protocol/examples/assets/${name}`, import.meta.url));
 
 /** @type {string} */
 let dir;

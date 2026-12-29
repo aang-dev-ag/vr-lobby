@@ -1,4 +1,4 @@
-import { CLIP_MAX_SEC, CLIP_RATE, StreamResampler } from './clip.ts';
+import { CLIP_RATE, StreamResampler } from './clip.ts';
 
 export interface ClipRecorder {
   /** Ends the recording and gives what was heard, at `CLIP_RATE`. */
@@ -93,18 +93,25 @@ function scriptTap(ctx: AudioContext, onSamples: (samples: Float32Array) => void
   return { node, flush: async () => {} };
 }
 
+export interface ClipOptions {
+  /** Gets what is recorded as it comes, at `CLIP_RATE`; the last of it during `stop()`. */
+  onSamples?: (samples: Float32Array) => void;
+  /** Where the recording stops growing; without it, never. */
+  maxSeconds?: number;
+}
+
 /**
  * Records the microphone the page already has. It listens to a clone of the track: the clone has its
  * own `enabled`, so a player who has muted themselves for the friend is still heard by this one.
  * No second `getUserMedia`, which would start another echo canceller on the Steam Frame.
  */
-export async function recordClip(track: MediaStreamTrack, ctx: AudioContext): Promise<ClipRecorder> {
+export async function recordClip(track: MediaStreamTrack, ctx: AudioContext, options: ClipOptions = {}): Promise<ClipRecorder> {
   const mic = track.clone();
   mic.enabled = true;
 
   const resampler = new StreamResampler(ctx.sampleRate);
   const pieces: Float32Array[] = [];
-  const room = CLIP_RATE * CLIP_MAX_SEC;
+  const room = CLIP_RATE * (options.maxSeconds ?? Infinity);
   let length = 0;
   let open = true;
   const keep = (samples: Float32Array): void => {
@@ -112,6 +119,7 @@ export async function recordClip(track: MediaStreamTrack, ctx: AudioContext): Pr
     if (piece.length === 0) return;
     pieces.push(piece);
     length += piece.length;
+    options.onSamples?.(piece);
   };
   const onSamples = (samples: Float32Array): void => {
     if (open) keep(resampler.push(samples));

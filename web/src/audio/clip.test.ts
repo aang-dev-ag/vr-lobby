@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLIP_RATE, StreamResampler, encodeWav, isSilent } from './clip.ts';
+import { CLIP_RATE, StreamResampler, isSilent } from './clip.ts';
 
 const tone = (hz: number, rate: number, sec: number, gain = 0.5): Float32Array =>
   Float32Array.from({ length: Math.round(rate * sec) }, (_, i) => gain * Math.sin((2 * Math.PI * hz * i) / rate));
@@ -39,19 +39,6 @@ describe('StreamResampler', () => {
       expect(pieces.length).toBe(whole.length);
       whole.forEach((s, i) => expect(pieces[i]).toBeCloseTo(s, 5));
     }
-  });
-});
-
-describe('encodeWav', () => {
-  it('writes the plain header and clamped little-endian samples', () => {
-    const wav = encodeWav(Float32Array.of(0, 1, -1, 2, 0.5));
-    const view = new DataView(wav.buffer);
-    const text = (at: number, n: number): string => String.fromCharCode(...wav.subarray(at, at + n));
-    expect(wav.length).toBe(54);
-    expect([text(0, 4), text(8, 8), text(36, 4)]).toEqual(['RIFF', 'WAVEfmt ', 'data']);
-    expect([4, 16, 24, 28, 40].map((at) => view.getUint32(at, true))).toEqual([46, 16, 16_000, 32_000, 10]);
-    expect([20, 22, 32, 34].map((at) => view.getUint16(at, true))).toEqual([1, 1, 2, 16]);
-    expect([44, 46, 48, 50, 52].map((at) => view.getInt16(at, true))).toEqual([0, 32767, -32767, 32767, 16384]);
   });
 });
 

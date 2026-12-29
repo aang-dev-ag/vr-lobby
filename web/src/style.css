@@ -418,6 +418,20 @@ button.danger {
   opacity: 0.8;
 }
 
+.ai-video {
+  flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ai-video.hidden {
+  display: none;
+}
+.ai-video-list {
+  display: contents;
+}
+
 /* The agent the bridge hosts: how it is and what it asks on the left, the panel it made on the right. */
 .ai-hosted {
   flex: 1 1 100%;

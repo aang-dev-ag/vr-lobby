@@ -30,6 +30,12 @@ pub struct StoredIdentity {
 }
 
 pub fn default_config_dir() -> PathBuf {
+    #[cfg(windows)]
+    if let Ok(appdata) = std::env::var("APPDATA")
+        && !appdata.is_empty()
+    {
+        return PathBuf::from(appdata).join("vr-lobby").join("moonlight");
+    }
     if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
         && !xdg.is_empty()
     {

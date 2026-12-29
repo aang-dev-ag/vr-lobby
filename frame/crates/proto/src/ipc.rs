@@ -337,6 +337,8 @@ pub enum SidecarToDaemon {
         height: u32,
         fps: u32,
         label: String,
+        /// Whether the host takes this client's mouse.
+        pointer: bool,
     },
     VideoAccessUnit {
         pts_us: u64,
@@ -351,6 +353,40 @@ pub enum SidecarToDaemon {
 pub enum DaemonToSidecar {
     RequestKeyframe,
     Shutdown,
+    /// What the player does with the pointer on the picture.
+    Pointer(PointerInput),
+}
+
+/// `x` and `y` are across the picture, from its top left: 0 to 65535.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum PointerInput {
+    Move {
+        x: u16,
+        y: u16,
+    },
+    Button {
+        x: u16,
+        y: u16,
+        button: PointerButton,
+        down: bool,
+    },
+    /// 120 a notch, up positive.
+    Wheel {
+        x: u16,
+        y: u16,
+        amount: i16,
+    },
+    /// Lets go of whatever button is held.
+    Release,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PointerButton {
+    Left,
+    Right,
+    Middle,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -359,6 +395,8 @@ struct StreamStartedPayload {
     height: u32,
     fps: u32,
     label: String,
+    #[serde(default)]
+    pointer: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -419,6 +457,7 @@ const TAG_SIDECAR_STREAM_STOPPED: u8 = 0x03;
 
 const TAG_DAEMON_SIDECAR_REQ_KF: u8 = 0x81;
 const TAG_DAEMON_SIDECAR_SHUTDOWN: u8 = 0x82;
+const TAG_DAEMON_SIDECAR_POINTER: u8 = 0x83;
 
 fn frame_with_tag(tag: u8, payload: &[u8]) -> Result<Vec<u8>> {
     let total = 1 + payload.len();
@@ -955,12 +994,14 @@ pub fn encode_sidecar_to_daemon(msg: &SidecarToDaemon) -> Result<Vec<u8>> {
             height,
             fps,
             label,
+            pointer,
         } => {
             let p = serde_json::to_vec(&StreamStartedPayload {
                 width: *width,
                 height: *height,
                 fps: *fps,
                 label: label.clone(),
+                pointer: *pointer,
             })?;
             frame_with_tag(TAG_SIDECAR_STREAM_STARTED, &p)
         }
@@ -993,6 +1034,7 @@ pub fn decode_sidecar_to_daemon(body: &[u8]) -> Result<SidecarToDaemon> {
                 height: s.height,
                 fps: s.fps,
                 label: s.label,
+                pointer: s.pointer,
             })
         }
         TAG_SIDECAR_VIDEO_AU => {
@@ -1016,6 +1058,9 @@ pub fn encode_daemon_to_sidecar(msg: &DaemonToSidecar) -> Result<Vec<u8>> {
     match msg {
         DaemonToSidecar::RequestKeyframe => frame_with_tag(TAG_DAEMON_SIDECAR_REQ_KF, &[]),
         DaemonToSidecar::Shutdown => frame_with_tag(TAG_DAEMON_SIDECAR_SHUTDOWN, &[]),
+        DaemonToSidecar::Pointer(input) => {
+            frame_with_tag(TAG_DAEMON_SIDECAR_POINTER, &serde_json::to_vec(input)?)
+        }
     }
 }
 
@@ -1026,6 +1071,9 @@ pub fn decode_daemon_to_sidecar(body: &[u8]) -> Result<DaemonToSidecar> {
     match body[0] {
         TAG_DAEMON_SIDECAR_REQ_KF => Ok(DaemonToSidecar::RequestKeyframe),
         TAG_DAEMON_SIDECAR_SHUTDOWN => Ok(DaemonToSidecar::Shutdown),
+        TAG_DAEMON_SIDECAR_POINTER => Ok(DaemonToSidecar::Pointer(serde_json::from_slice(
+            &body[1..],
+        )?)),
         other => bail!("unknown DaemonToSidecar tag: 0x{other:02x}"),
     }
 }
@@ -1139,6 +1187,7 @@ mod tests {
                 height: 1080,
                 fps: 30,
                 label: "Desktop".into(),
+                pointer: true,
             },
             SidecarToDaemon::VideoAccessUnit {
                 pts_us: 33_333,
@@ -1152,7 +1201,17 @@ mod tests {
             assert_eq!(decode_sidecar_to_daemon(&framed[4..]).unwrap(), msg);
         }
 
-        for msg in [DaemonToSidecar::RequestKeyframe, DaemonToSidecar::Shutdown] {
+        for msg in [
+            DaemonToSidecar::RequestKeyframe,
+            DaemonToSidecar::Shutdown,
+            DaemonToSidecar::Pointer(PointerInput::Button {
+                x: 65535,
+                y: 0,
+                button: PointerButton::Right,
+                down: true,
+            }),
+            DaemonToSidecar::Pointer(PointerInput::Release),
+        ] {
             let framed = encode_daemon_to_sidecar(&msg).unwrap();
             assert_eq!(decode_daemon_to_sidecar(&framed[4..]).unwrap(), msg);
         }
@@ -1201,7 +1260,7 @@ mod tests {
             XrToDaemon::BridgeWorldNotice(r#"{"kind":"reset"}"#.into()),
             XrToDaemon::BridgeConfig {
                 enabled: true,
-                url: Some("ws://127.0.0.1:47810/page".into()),
+                url: Some("ws://127.0.0.1:47810/v2/page".into()),
                 token: Some("tok".into()),
                 allow_tailnet: false,
             },
