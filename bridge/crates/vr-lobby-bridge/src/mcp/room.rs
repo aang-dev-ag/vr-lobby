@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use super::{Call, CallerGone, ToolOutcome, json_result, puppets};
 use crate::assets;
 use crate::page_link::{OP_TIMEOUT, PageError};
+use crate::pictures::{PictureOwner, PictureSource};
 
 const PROGRESS_EVERY: Duration = Duration::from_secs(10);
 const DEFAULT_WAIT_S: f64 = 60.0;
@@ -23,7 +24,11 @@ fn view_text(view: &str) -> &str {
 }
 
 /// `{"request": …}`, with the picture the player sent along as an image of its own.
-fn with_picture(mut request: Option<Value>) -> CallToolResult {
+fn with_picture(
+    hub: &crate::hub::Hub,
+    owner: PictureOwner,
+    mut request: Option<Value>,
+) -> CallToolResult {
     let picture = request
         .as_mut()
         .and_then(Value::as_object_mut)
@@ -33,10 +38,15 @@ fn with_picture(mut request: Option<Value>) -> CallToolResult {
     };
     let mut result = json_result(&json!({ "request": request }));
     if let (Some(data), Some(mime)) = (picture["data_b64"].as_str(), picture["mime"].as_str()) {
+        let stored =
+            hub.pictures
+                .store_base64(owner, PictureSource::Player, mime, data, None, None);
         result.content.push(ContentBlock::image(data, mime));
         result
             .content
-            .push(ContentBlock::text(crate::text::PICTURE_NOTE));
+            .push(ContentBlock::text(crate::text::picture_note(
+                stored.as_ref().map(|p| p.id.as_str()),
+            )));
     }
     result
 }
@@ -105,7 +115,7 @@ impl Call<'_> {
             request = waiting => request,
             () = progress => None,
         };
-        Ok(with_picture(request))
+        Ok(with_picture(self.hub, self.picture_owner(), request))
     }
 
     async fn upload(&self) -> ToolOutcome {
@@ -191,17 +201,74 @@ impl Call<'_> {
                 "The page answered with something that is not a picture.",
             ));
         };
+        let width = shot["width"].as_u64().and_then(|v| u32::try_from(v).ok());
+        let height = shot["height"].as_u64().and_then(|v| u32::try_from(v).ok());
+        let saved = self.hub.pictures.store_base64(
+            self.picture_owner(),
+            PictureSource::Room,
+            mime,
+            data,
+            width,
+            height,
+        );
         let view = shot["view"].as_str().unwrap_or_default();
-        let text = format!(
+        let mut text = format!(
             "The room {}, {} x {}. Left out: captions, and your own player, except for their hands in VR.",
             view_text(view),
             shot["width"],
             shot["height"],
         );
+        if let Some(pic) = saved {
+            text.push_str(&format!(
+                " Saved as \"{}\" ({} bytes); call lobby_get_picture to fetch or share it.",
+                pic.id, pic.size_bytes
+            ));
+        }
         Ok(CallToolResult::success(vec![
             ContentBlock::image(data, mime),
             ContentBlock::text(text),
         ]))
+    }
+
+    fn get_picture(&self) -> ToolOutcome {
+        let list = self
+            .args
+            .get("list")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let include_data = self
+            .args
+            .get("include_data")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let id = self.str("id");
+        let host = self.loopback_host();
+        if list {
+            if include_data || id.is_some() {
+                return Err(PageError::invalid(
+                    "list cannot be combined with id or include_data",
+                ));
+            }
+            let pictures: Vec<Value> = self
+                .hub
+                .pictures
+                .list(&self.picture_owner())
+                .into_iter()
+                .map(|p| p.to_json(host.as_deref(), None))
+                .collect();
+            return Ok(json_result(&json!({ "pictures": pictures })));
+        }
+        let Some((summary, bytes)) = self.hub.pictures.get(&self.picture_owner(), id) else {
+            let message = match id {
+                Some(id) => format!("no recent picture \"{id}\" in this conversation"),
+                None => "no recent picture in this conversation".into(),
+            };
+            return Err(PageError::new("not_found", message));
+        };
+        Ok(json_result(&summary.to_json(
+            host.as_deref(),
+            include_data.then_some(bytes.as_slice()),
+        )))
     }
 }
 
@@ -252,6 +319,7 @@ pub(super) async fn call(name: &str, call: &Call<'_>) -> ToolOutcome {
         "world_assets" => call.page("asset_list", json!({})).await,
         "world_play_sound" => call.page("play_sound", args()).await,
         "lobby_screenshot" => call.screenshot().await,
+        "lobby_get_picture" => call.get_picture(),
         "puppet_spawn" | "puppet_move_to" | "puppet_look_at" | "puppet_remove" | "puppet_grab"
         | "puppet_release" | "puppet_throw" | "puppet_reach" | "puppet_catch" | "puppet_sense" => {
             puppets::call(name, call).await

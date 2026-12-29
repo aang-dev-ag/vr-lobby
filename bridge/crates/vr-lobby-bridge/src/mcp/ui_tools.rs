@@ -11,6 +11,7 @@ use vr_lobby_bridge_proto::UI_SCREENSHOT_DEFAULT_WIDTH;
 
 use super::{Call, ToolOutcome, json_result, text_result};
 use crate::page_link::{OP_TIMEOUT, PageError};
+use crate::pictures::PictureSource;
 use crate::ui::Panel;
 
 const SCREENSHOT_INTERVAL: Duration = Duration::from_millis(500);
@@ -92,6 +93,16 @@ async fn screenshot(panel: &Arc<Panel>, call: &Call<'_>) -> ToolOutcome {
             "The page answered with something that is not a picture.",
         ));
     };
+    let width_px = shot["width"].as_u64().and_then(|v| u32::try_from(v).ok());
+    let height_px = shot["height"].as_u64().and_then(|v| u32::try_from(v).ok());
+    let saved = call.hub.pictures.store_base64(
+        call.picture_owner(),
+        PictureSource::Panel,
+        mime,
+        data,
+        width_px,
+        height_px,
+    );
     let check = panel.check();
     let widgets: Vec<&str> = check["widgets"]
         .as_array()
@@ -101,7 +112,7 @@ async fn screenshot(panel: &Arc<Panel>, call: &Call<'_>) -> ToolOutcome {
         .collect();
     let errors = check["errors"].as_array().map_or(0, Vec::len);
     let state = check["state"].to_string();
-    let summary = format!(
+    let mut summary = format!(
         "The panel as your player sees it, {} x {}, revision {}. Widgets: {}. {} State: {}",
         shot["width"],
         shot["height"],
@@ -118,6 +129,12 @@ async fn screenshot(panel: &Arc<Panel>, call: &Call<'_>) -> ToolOutcome {
         },
         utf16_prefix(&state, MAX_STATE_CHARS),
     );
+    if let Some(pic) = saved {
+        summary.push_str(&format!(
+            " Saved as \"{}\" ({} bytes); call lobby_get_picture to fetch or share it.",
+            pic.id, pic.size_bytes
+        ));
+    }
     Ok(CallToolResult::success(vec![
         ContentBlock::image(data, mime),
         ContentBlock::text(summary),

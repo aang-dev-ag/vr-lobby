@@ -43,6 +43,16 @@ pub fn clean_line(value: &str, max: usize) -> String {
 /// What an agent is told about a picture that comes with a request.
 pub const PICTURE_NOTE: &str = "The attached picture is what the player saw when they took it; words such as \"this\" or \"that\" likely mean something in it.";
 
+/// [`PICTURE_NOTE`], naming the stored picture id when it was kept for `lobby_get_picture`.
+pub fn picture_note(id: Option<&str>) -> String {
+    match id {
+        Some(id) => format!(
+            "{PICTURE_NOTE} Saved as \"{id}\"; call lobby_get_picture to fetch its download URL or raw bytes for sharing."
+        ),
+        None => PICTURE_NOTE.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,5 +64,8 @@ mod tests {
         assert_eq!(clip("abcdef", 4), "abc…");
         // A character of two units is never cut in half.
         assert_eq!(clip("ab😀cd", 4), "ab…");
+        assert_eq!(picture_note(None), PICTURE_NOTE);
+        assert!(picture_note(Some("pic-7")).contains("Saved as \"pic-7\""));
+        assert!(picture_note(Some("pic-7")).contains("lobby_get_picture"));
     }
 }

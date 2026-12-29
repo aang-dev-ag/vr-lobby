@@ -164,6 +164,7 @@ pub async fn start(hub: Arc<Hub>, options: NodeOptions) -> std::io::Result<Node>
     crate::init_tls();
     let listener = tokio::net::TcpListener::bind(options.bind).await?;
     let addr = listener.local_addr()?;
+    hub.pictures.set_local_port(addr.port());
     let listener = tls::Listener::new(listener, options.tls)?;
     let stop = CancellationToken::new();
     let sessions = Arc::new(Sessions::new(hub.clone()));
@@ -212,9 +213,17 @@ fn mcp_routes(app: &Arc<App>, sessions: Arc<Sessions>) -> Router {
         sessions,
         config,
     );
-    Router::new()
+    let mcp_router = Router::new()
         .route_service(MCP_PATH, mcp)
-        .layer(middleware::from_fn_with_state(app.clone(), track))
+        .layer(middleware::from_fn_with_state(app.clone(), track));
+    let pictures_router = Router::new()
+        .route(
+            &format!("{}/{{id}}", crate::pictures::PICTURES_PATH),
+            get(picture),
+        )
+        .with_state(app.clone());
+    mcp_router
+        .merge(pictures_router)
         .layer(middleware::from_fn(programs_only))
 }
 
@@ -388,6 +397,38 @@ fn authorised(app: &App, headers: &HeaderMap) -> Result<(), PageError> {
             "unauthorized",
             "Send the pairing token as \"Authorization: Bearer <token>\".",
         ))
+    }
+}
+
+async fn picture(
+    State(app): State<Arc<App>>,
+    Path(id): Path<String>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    let token = query(&uri, "t").or_else(|| {
+        headers
+            .get(header::AUTHORIZATION)
+            .and_then(|h| h.to_str().ok())
+            .and_then(bearer)
+            .map(str::to_owned)
+    });
+    match app.hub.pictures.fetch(&id, token.as_deref()) {
+        Some((mime, bytes)) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, mime),
+                (header::CACHE_CONTROL, "no-store".to_owned()),
+            ],
+            bytes,
+        )
+            .into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            [(header::CACHE_CONTROL, "no-store")],
+            "picture not found",
+        )
+            .into_response(),
     }
 }
 

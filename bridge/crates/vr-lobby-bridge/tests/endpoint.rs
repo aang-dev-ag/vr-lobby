@@ -446,3 +446,66 @@ async fn with_a_certificate_it_speaks_tls_and_still_answers_this_computer_plainl
     }
     endpoint.shutdown().await;
 }
+
+#[tokio::test]
+async fn an_agent_of_an_endpoint_fetches_a_shared_picture_through_the_tunnel() {
+    for flags in ["--http", ""] {
+        let rig = Rig::new();
+        let endpoint = rig.endpoint(flags, "").await;
+        let mut world = rig.world(&tunnel(&endpoint, "mock")).await;
+        world
+            .page
+            .out
+            .send(serde_json::json!({
+                "type": "acp.request",
+                "request": {
+                    "text": "mcp:lobby_get_picture:{}",
+                    "picture": { "mime": "image/jpeg", "data_b64": "aGVsbG8=" },
+                },
+            }))
+            .unwrap();
+        let reply = world.answer().await;
+        status(&mut world.page, "idle").await;
+        let payload = reply
+            .lines()
+            .find_map(|line| {
+                line.split_once("lobby_get_picture -> ")
+                    .map(|(_, rest)| rest)
+            })
+            .unwrap_or_else(|| panic!("{flags}: unexpected reply: {reply}"));
+        let info: Value = serde_json::from_str(payload).unwrap();
+        assert_eq!(info["source"], "player", "{flags}: {info}");
+        assert_eq!(info["size_bytes"], 5, "{flags}: {info}");
+        assert!(info.get("data_b64").is_none(), "{flags}: {info}");
+
+        let url = info["url"].as_str().unwrap();
+        let parsed = url::Url::parse(url).unwrap();
+        assert_eq!(parsed.host_str(), Some("127.0.0.1"), "{flags}: {url}");
+        assert_ne!(
+            parsed.port(),
+            Some(world.node.addr.port()),
+            "{flags}: expected the endpoint tunnel port, got node port in {url}"
+        );
+
+        let response = reqwest::Client::new().get(url).send().await.unwrap();
+        assert_eq!(response.status(), 200, "{flags}: {url}");
+        assert_eq!(
+            response
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok()),
+            Some("image/jpeg")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get("cache-control")
+                .and_then(|v| v.to_str().ok()),
+            Some("no-store")
+        );
+        assert_eq!(response.bytes().await.unwrap().as_ref(), b"hello");
+
+        world.end().await;
+        endpoint.shutdown().await;
+    }
+}

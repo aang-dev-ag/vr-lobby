@@ -113,6 +113,7 @@ pub const UNASKED_ROOM_TOOLS: &[&str] = &[
     "lobby_next_request",
     "lobby_say",
     "lobby_screenshot",
+    "lobby_get_picture",
     "rules_load",
     "rules_unload",
     "rules_list",

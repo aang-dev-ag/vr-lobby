@@ -562,6 +562,9 @@ impl Hosted {
         self.give_up(state, key);
         let at = state.slots.iter().position(|s| s.key == key)?;
         let slot = state.slots.remove(at);
+        self.hub
+            .pictures
+            .drop_owner(&crate::pictures::PictureOwner::Convo(key.to_owned()));
         if let Some(nonce) = &slot.nonce {
             self.hub.panels.unregister(nonce);
         }

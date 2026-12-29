@@ -18,7 +18,11 @@ const GROUPS: [(&str, &str, &[&str]); 6] = [
     ("windows", "Windows", &["window_"]),
     ("puppets", "Puppets", &["puppet_"]),
     ("panel", "Its panel", &["ui_"]),
-    ("screenshot", "See the room", &["lobby_screenshot"]),
+    (
+        "screenshot",
+        "See the room",
+        &["lobby_screenshot", "lobby_get_picture"],
+    ),
 ];
 
 pub fn groups() -> Vec<ToolGroup> {
@@ -182,9 +186,11 @@ pub(super) mod tests {
             "rules_load",
             "behavior_save",
             "lobby_screenshot",
+            "lobby_get_picture",
         ] {
             assert!(!has_room_tool(&picked, name), "{name}");
         }
+        assert!(has_room_tool(&["screenshot".into()], "lobby_get_picture"));
     }
 
     #[test]

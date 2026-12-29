@@ -57,7 +57,7 @@ async fn an_agent_builds_listens_and_speaks() {
 
     let tools = client.list_all_tools().await.unwrap();
     // Every room tool but puppet_voice: no voice is configured.
-    assert_eq!(tools.len(), 37);
+    assert_eq!(tools.len(), 38);
     let joined = page.frame("acp.agents").await;
     let joined = if joined["count"] == 0 {
         page.frame("acp.agents").await
@@ -381,7 +381,7 @@ async fn the_hosted_agent_writes_a_panel_and_the_player_uses_it() {
         .iter()
         .map(|t| t.name.to_string())
         .collect();
-    assert_eq!(tools.len(), 44);
+    assert_eq!(tools.len(), 45);
     assert!(text(&call(&agent, "ui_get_guide", json!({})).await).contains("ui_put_widget"));
     assert!(
         text(&call(&agent, "ui_get_recipe", json!({ "name": "counter" })).await)
@@ -540,5 +540,158 @@ async fn the_owners_files_change_what_agents_are_told_without_a_restart() {
     assert_eq!(describe().await, "Make a thing.");
     std::fs::remove_file(&file).unwrap();
     assert_eq!(describe().await, built_in);
+    node.shutdown().await;
+}
+
+#[tokio::test]
+async fn recent_pictures_can_be_listed_fetched_and_isolated() {
+    let node = start().await;
+    let page = FakePage::connect(&node).await;
+    let client = mcp_client(&mcp_url(&node)).await;
+    let outsider = mcp_client(&mcp_url(&node)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let panel = Panels::register(&node.hub, "pic-nonce", "c1", dir.path().join("c1"));
+    Panels::bring(&node.hub, Some(panel.clone()));
+    let hosted = mcp_client(&format!("{}?acp=pic-nonce", mcp_url(&node))).await;
+
+    // Player-attached picture arrives on lobby_next_request and is saved for lobby_get_picture.
+    page.out
+        .send(json!({
+            "type": "acp.request",
+            "request": {
+                "text": "share this",
+                "picture": { "mime": "image/jpeg", "data_b64": "aGVsbG8=" },
+            },
+        }))
+        .unwrap();
+    until(|| node.hub.has_requests()).await;
+    let req_result = call(&client, "lobby_next_request", json!({ "timeout_s": 0 })).await;
+    let content = serde_json::to_value(&req_result.content).unwrap();
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["data"], "aGVsbG8=");
+    assert!(
+        content[2]["text"]
+            .as_str()
+            .unwrap()
+            .contains("lobby_get_picture"),
+        "{}",
+        content[2]
+    );
+    let got_req: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(got_req["request"]["text"], "share this");
+    assert!(got_req["request"].get("picture").is_none());
+
+    // A room screenshot becomes the newest picture for this agent.
+    let shot = call(&client, "lobby_screenshot", json!({ "width": 640 })).await;
+    assert!(text(&shot).contains("lobby_get_picture"), "{}", text(&shot));
+
+    let latest = ok(&client, "lobby_get_picture", json!({})).await;
+    assert_eq!(latest["source"], "room");
+    assert_eq!(latest["width"], 640);
+    assert_eq!(latest["height"], 576);
+    assert_eq!(latest["size_bytes"], 2);
+    assert!(latest.get("data_b64").is_none());
+
+    let listed = ok(&client, "lobby_get_picture", json!({ "list": true })).await;
+    let pics = listed["pictures"].as_array().unwrap();
+    assert_eq!(pics.len(), 2);
+    assert_eq!(pics[0]["source"], "room");
+    assert_eq!(pics[1]["source"], "player");
+    let player_id = pics[1]["id"].as_str().unwrap();
+
+    let with_data = ok(
+        &client,
+        "lobby_get_picture",
+        json!({ "id": player_id, "include_data": true }),
+    )
+    .await;
+    assert_eq!(with_data["data_b64"], "aGVsbG8=");
+
+    let url = with_data["url"].as_str().unwrap();
+    let http = reqwest::Client::new();
+    let res = http.get(url).send().await.unwrap();
+    assert_eq!(res.status(), 200);
+    assert_eq!(
+        res.headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok()),
+        Some("image/jpeg")
+    );
+    assert_eq!(
+        res.headers()
+            .get("cache-control")
+            .and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
+    assert_eq!(res.bytes().await.unwrap().as_ref(), b"hello");
+
+    let base_url = url.split('?').next().unwrap();
+    assert_eq!(
+        http.get(format!("{base_url}?t=wrong"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
+    assert_eq!(http.get(base_url).send().await.unwrap().status(), 404);
+    assert_eq!(
+        http.get(url)
+            .header("Origin", ORIGIN)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+
+    // Hosted agent panel screenshot is stored under its conversation owner.
+    let ui_shot = call(&hosted, "ui_screenshot", json!({ "width": 512 })).await;
+    assert!(
+        text(&ui_shot).contains("lobby_get_picture"),
+        "{}",
+        text(&ui_shot)
+    );
+    let panel_pic = ok(&hosted, "lobby_get_picture", json!({})).await;
+    assert_eq!(panel_pic["source"], "panel");
+    assert_eq!(panel_pic["mime"], "image/png");
+    let panel_id = panel_pic["id"].as_str().unwrap();
+
+    // Another MCP client cannot see either agent's pictures.
+    assert_eq!(
+        call(&outsider, "lobby_get_picture", json!({}))
+            .await
+            .is_error,
+        Some(true)
+    );
+    assert_eq!(
+        call(&outsider, "lobby_get_picture", json!({ "id": player_id }))
+            .await
+            .is_error,
+        Some(true)
+    );
+    assert_eq!(
+        call(&outsider, "lobby_get_picture", json!({ "id": panel_id }))
+            .await
+            .is_error,
+        Some(true)
+    );
+
+    // Invalid combination: list with id or include_data.
+    assert_eq!(
+        call(
+            &client,
+            "lobby_get_picture",
+            json!({ "list": true, "include_data": true })
+        )
+        .await
+        .is_error,
+        Some(true)
+    );
+
+    drop(panel);
+    hosted.cancel().await.unwrap();
+    outsider.cancel().await.unwrap();
+    client.cancel().await.unwrap();
     node.shutdown().await;
 }

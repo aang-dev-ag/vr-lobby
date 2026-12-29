@@ -343,6 +343,7 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Only your player sees it, under your name, and can read it back later. If the player gave the bridge [a voice](../bridge/README.md#a-voice-for-agents), it is also spoken, from where your body stands, for both players if they turned voices on |
 | `lobby_set_name` | none | `{"name":"Builder"}`, at most 24 characters: what your player calls you |
 | `lobby_screenshot` | `screenshot` | `{}`, or `{"view":"overview","width":1024}`: [look at the room](#looking-at-the-room) |
+| `lobby_get_picture` | none | `{}` for the latest picture, `{"list":true}`, or `{"id":"pic-1","include_data":true}`: download URL or bytes for a recent player picture or screenshot |
 | `window_help` | MCP only | `{}`: how to [write a window](#windows-and-ready-made-objects) |
 | `window_show` | MCP only | `{"id":"build","code":"root = Window(…)"}`, with `"on":"ball"` to stand it above a thing, or `"place":"left"` |
 | `window_patch` | MCP only | `{"id":"build","code":"state = Status(\"success\")"}`: only the statements that change |
@@ -498,6 +499,11 @@ To save it as a file:
 SHOT='{"view":"overview","width":1024}'
 api screenshot "$SHOT" | node -e 'process.stdin.toArray().then((c) => process.stdout.write(Buffer.from(JSON.parse(Buffer.concat(c)).result.data_b64, "base64")))' > room.jpg
 ```
+
+Over MCP, recent pictures — a picture the player attached with **Show agent**, `lobby_screenshot`, and `ui_screenshot` —
+are kept in memory for 15 minutes (up to 16 pictures / 16 MiB) for that session or conversation. Call
+`lobby_get_picture` to get a loopback download `url` (or `data_b64` with `{"include_data": true}`), or pass
+`{"list": true}` to list them newest first.
 
 ### Windows and ready-made objects
 

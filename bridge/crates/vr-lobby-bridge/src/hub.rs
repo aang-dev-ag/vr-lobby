@@ -136,6 +136,7 @@ pub struct Hub {
     pub panels: Panels,
     pub voices: Voices,
     pub personas: Personas,
+    pub pictures: crate::pictures::PictureStore,
     pub settings: settings::Keeper,
     state: Mutex<State>,
     /// Never called while `state` is locked.
@@ -168,6 +169,7 @@ impl Default for Hub {
             panels: Panels::default(),
             voices: Voices::default(),
             personas: Personas::default(),
+            pictures: crate::pictures::PictureStore::default(),
             settings: settings::Keeper::default(),
             state: Mutex::new(State {
                 chats: BTreeMap::new(),
@@ -637,6 +639,8 @@ impl Hub {
                 }
             }
         }
+        self.pictures
+            .drop_owner(&crate::pictures::PictureOwner::Agent(agent.to_owned()));
         self.announce(false);
     }
 

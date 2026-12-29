@@ -94,6 +94,22 @@ impl Call<'_> {
     pub fn str(&self, name: &str) -> Option<&str> {
         self.args.get(name).and_then(Value::as_str)
     }
+
+    pub(crate) fn picture_owner(&self) -> crate::pictures::PictureOwner {
+        match self.panel {
+            Some(panel) => crate::pictures::PictureOwner::Convo(panel.convo.clone()),
+            None => crate::pictures::PictureOwner::Agent(self.agent.to_owned()),
+        }
+    }
+
+    pub(crate) fn loopback_host(&self) -> Option<String> {
+        self.parts()
+            .and_then(|p| p.headers.get(http::header::HOST))
+            .and_then(|h| h.to_str().ok())
+            .filter(|h| crate::security::is_loopback_host(h))
+            .map(str::to_owned)
+            .or_else(|| self.hub.pictures.local_host())
+    }
 }
 
 fn header<'a>(extensions: &'a Extensions, name: &str) -> Option<&'a str> {
