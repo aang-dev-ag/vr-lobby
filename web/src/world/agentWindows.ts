@@ -25,7 +25,7 @@ export interface AgentWindowsOptions {
   on(): boolean;
   actors: Pick<Actors, 'get' | 'has' | 'moveTo' | 'lookAt'>;
   view(): Pick<ActorView, 'iconPoint' | 'setIcons'>;
-  bodies(): Pick<AgentBodies, 'bodyOf' | 'keyOf' | 'entries'>;
+  bodies(): Pick<AgentBodies, 'bodyOf' | 'keyOf' | 'entries' | 'recall'>;
   talkable(): Talkable[];
   talkKey(): string | null;
   talkTo(key: string): Talkable | null;
