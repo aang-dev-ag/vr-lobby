@@ -7,7 +7,7 @@ export type Op =
   /** `hit`: the region this is the face of, lit while it is pointed at; -1 for none. */
   | { op: 'box'; x: number; y: number; w: number; h: number; r: number; fill: string; stroke: string; hit: number }
   /** Placed by the middle of its line. */
-  | { op: 'text'; x: number; y: number; text: string; size: number; weight: number; color: string; align: 'left' | 'center' | 'right' }
+  | { op: 'text'; x: number; y: number; text: string; size: number; weight: number; color: string; align: 'left' | 'center' | 'right'; italic?: boolean; mono?: boolean }
   | { op: 'bar'; x: number; y: number; w: number; h: number; frac: number; color: string }
   | { op: 'switch'; x: number; y: number; w: number; h: number; on: boolean }
   | { op: 'slider'; x: number; y: number; w: number; frac: number }

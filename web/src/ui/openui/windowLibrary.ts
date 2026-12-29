@@ -38,7 +38,7 @@ export const windowLibrary = createLibrary({
     define('Toggle', 'A switch; bind it to a $variable', z.object({ label: z.string(), value: reactive(z.boolean()) })),
     define('Slider', 'A slider; bind it to a $variable', z.object({ label: z.string(), value: reactive(z.number()), min: z.number().optional(), max: z.number().optional() })),
     define('Status', 'What somebody or something is doing, with an icon', z.object({ activity: z.string().describe(STATUS_ACTIVITIES.join(', ')), detail: z.string().optional() })),
-    define('Markdown', 'A document in Markdown: headings, lists, emphasis, code, quotes', z.object({ text: z.string() })),
+    define('Markdown', 'A document in Markdown: headings, lists, task lists, emphasis, code, quotes, simple tables. Links and images are shown as text', z.object({ text: z.string() })),
     define('Html', 'HTML with CSS, drawn as a still picture: no scripts, forms or anything loaded from elsewhere', z.object({ html: z.string(), height: z.number().optional() })),
     define('Video', 'A video or a live picture', z.object({ source: z.string(), caption: z.string().optional() })),
   ],

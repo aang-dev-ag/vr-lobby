@@ -6,6 +6,7 @@
  */
 
 export const FONT_FAMILY = '-apple-system, "Segoe UI", Roboto, sans-serif';
+export const MONO_FONT_FAMILY = 'ui-monospace, Menlo, "Cascadia Mono", Consolas, "Roboto Mono", monospace';
 
 export const WINDOW_PX = 1024;
 export const WINDOW_M = 0.75;

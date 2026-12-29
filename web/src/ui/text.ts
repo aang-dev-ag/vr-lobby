@@ -6,6 +6,9 @@
 export interface TextStyle {
   size: number;
   weight: number;
+  italic?: boolean;
+  /** In the monospace font, for code. */
+  mono?: boolean;
 }
 /** Width of `text` in logical pixels when drawn in `style`. */
 export type Measure = (text: string, style: TextStyle) => number;

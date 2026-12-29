@@ -11,4 +11,7 @@ As of 2026-12-29. Design and what is built: [docs/COMMON-UI.md](../../docs/COMMO
   (200 KiB gzipped; 182 KiB used).
 - The game table is drawn but not part of world physics: an object spawned at `z` 0.85 to 1.55 under `y` 0.92 falls
   through it. Seen in the emulator.
+- `marked` reads some documents of 12 000 characters for over a minute or overflows the stack (deep quotes and lists,
+  many `*` and `_`); measured in Node 2026-12-29. `ui/markdown.ts` bounds nesting, lines and emphasis; use it, not
+  `marked` directly.
 - A cold `cargo build` with clippy and tests in `bridge/` took about 8 GB of disk on macOS (2026-12-29).
