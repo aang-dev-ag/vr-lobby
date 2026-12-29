@@ -55,13 +55,16 @@ export function wireTalkControls({ button, talk, listen, keyWorks, onKeyLost }: 
     const typing = (ev.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]');
     if (ev.altKey ? !isDictationField(ev.target) : typing) return;
     ev.preventDefault();
-    void talk.press('key');
+    void talk.press(ev.altKey ? 'key-field' : 'key');
   });
   listen('keyup', (ev) => {
-    if ((ev as KeyboardEvent).code === 'KeyV') talk.release('key');
+    if ((ev as KeyboardEvent).code === 'KeyV') {
+      talk.release('key');
+      talk.release('key-field');
+    }
   });
   // The key-up goes elsewhere when the window loses focus.
   listen('blur', () => {
-    if (talk.heldBy === 'key') onKeyLost();
+    if (talk.heldBy === 'key' || talk.heldBy === 'key-field') onKeyLost();
   });
 }

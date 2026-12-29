@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { PanelStack } from '../scene/panelStack.ts';
-import type { ScenePanel } from '../scene/lobbyScene.ts';
+import type { ScenePanel } from '../ui/scenePanel.ts';
 import { CHIPS_PX, HEADER_PX } from '../ui/window.ts';
 import { ChatWindows, FriendChatWindows, loadChatWindows, type ChatWindowView } from './chatWindow.ts';
 import { ChatWindow, windowLines, windowSize, type ChatWindowHost } from './chatWindowImpl.ts';

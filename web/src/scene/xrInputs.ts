@@ -3,6 +3,8 @@ import type { Handedness } from '../xr/hands.ts';
 
 export const RECENTER_HOLD_SEC = 0.5;
 
+export const otherHand = (side: Handedness): Handedness => (side === 'left' ? 'right' : 'left');
+
 /** Maps WebXR inputSource.handedness strictly to 'left' | 'right', ignoring 'none' / gaze sources. */
 export function resolveHandedness(handedness: string | undefined): Handedness | null {
   if (handedness === 'left') return 'left';

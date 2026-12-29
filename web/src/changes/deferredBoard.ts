@@ -3,7 +3,7 @@
  * the page's first download within its budget.
  */
 import type * as THREE from 'three';
-import type { ScenePanel } from '../scene/lobbyScene.ts';
+import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { StandingBoard } from '../ui/standingBoard.ts';
 import type { ChangeBoard, BoardOptions } from './board.ts';
 

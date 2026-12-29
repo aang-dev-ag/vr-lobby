@@ -15,9 +15,15 @@ export function cleanDictation(text: string): string {
 }
 
 /** `text` with the spaces it needs between what is before and after the caret. */
-export function spaced(before: string, text: string, after: string): string {
-  const lead = before !== '' && !/[\s([{"'„“‘/-]$/u.test(before) && !/^[.,;:!?)\]}%]/u.test(text) ? ' ' : '';
-  const trail = after !== '' && !/^[\s.,;:!?)\]}"'”’]/u.test(after) ? ' ' : '';
+export function spaced(before: string, text: string, after: string, replaced = ''): string {
+  const lead =
+    before !== '' &&
+    (replaced === '' || /^\s/u.test(replaced)) &&
+    !/[\s([{"'„“‘/-]$/u.test(before) &&
+    !/^[.,;:!?)\]}%]/u.test(text)
+      ? ' '
+      : '';
+  const trail = after !== '' && (replaced === '' || /\s$/u.test(replaced)) && !/^[\s.,;:!?)\]}"'”’]/u.test(after) ? ' ' : '';
   return lead + text + trail;
 }
 
@@ -52,7 +58,8 @@ export interface FieldElement {
 interface FieldStep {
   before: string;
   after: string;
-  caret: number;
+  start: number;
+  end: number;
 }
 
 const UNDO_STEPS = 20;
@@ -60,17 +67,19 @@ const UNDO_STEPS = 20;
 export function fieldTarget(field: FieldElement, label: string): TextTarget {
   const steps: FieldStep[] = [];
   const alive = (): boolean => field.isConnected && !field.disabled && !field.readOnly;
-  const set = (value: string, caret: number): void => {
+  const set = (value: string, start: number, end = start): void => {
     field.value = value;
     try {
-      field.setSelectionRange(caret, caret);
+      field.setSelectionRange(start, end);
     } catch {
       // Some kinds of input have no selection.
     }
     field.dispatchEvent(new Event('input', { bubbles: true }));
   };
   const change = (value: string, caret: number): void => {
-    steps.push({ before: field.value, after: value, caret: field.selectionStart ?? field.value.length });
+    const start = field.selectionStart ?? field.value.length;
+    const end = field.selectionEnd ?? start;
+    steps.push({ before: field.value, after: value, start, end });
     if (steps.length > UNDO_STEPS) steps.shift();
     set(value, caret);
   };
@@ -87,7 +96,8 @@ export function fieldTarget(field: FieldElement, label: string): TextTarget {
       const end = field.selectionEnd ?? start;
       const before = value.slice(0, start);
       const after = value.slice(end);
-      let piece = spaced(before, text, after);
+      const replaced = value.slice(start, end);
+      let piece = spaced(before, text, after, replaced);
       const max = field.maxLength ?? -1;
       if (max >= 0) piece = piece.slice(0, Math.max(0, max - before.length - after.length));
       if (!piece) return false;
@@ -98,7 +108,7 @@ export function fieldTarget(field: FieldElement, label: string): TextTarget {
       const step = steps.at(-1);
       if (!alive() || !step || step.after !== field.value) return false;
       steps.pop();
-      set(step.before, step.caret);
+      set(step.before, step.start, step.end);
       return true;
     },
     clear() {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ScenePanel } from '../scene/lobbyScene.ts';
+import type { ScenePanel } from './scenePanel.ts';
 import { PanelStack } from '../scene/panelStack.ts';
 import type { UiContent } from './elements.ts';
 import { windowMovable, type Movable } from './movable.ts';
@@ -26,6 +26,8 @@ export interface ShowOptions {
   anchor?: Anchor;
   /** The player closed it. */
   onClose?: () => void;
+  /** The player pressed the background or bar where there is no control. */
+  onSelect?: () => void;
 }
 
 interface Open {
@@ -33,6 +35,7 @@ interface Open {
   movable: Movable;
   turn: number | null;
   onClose: (() => void) | undefined;
+  onSelect: (() => void) | undefined;
 }
 
 export class UiWindows implements ScenePanel {
@@ -89,15 +92,17 @@ export class UiWindows implements ScenePanel {
       if (this.open.size >= MAX_WINDOWS) return false;
       const window = new UiWindow({
         onClose: () => this.close(id, true),
+        onSelect: () => this.open.get(id)?.onSelect?.(),
         ...(this.measure ? { measure: this.measure } : {}),
         ...(this.videos ? { videos: this.videos } : {}),
         ...this.own,
       });
-      entry = { window, movable: this.movableOf(id, window), turn: null, onClose: options.onClose };
+      entry = { window, movable: this.movableOf(id, window), turn: null, onClose: options.onClose, onSelect: options.onSelect };
       this.open.set(id, entry);
       this.group.add(window.group);
     }
     if (options.onClose) entry.onClose = options.onClose;
+    if (options.onSelect) entry.onSelect = options.onSelect;
     entry.window.setContent(content);
     this.head.copy(options.head);
     if (options.anchor) {

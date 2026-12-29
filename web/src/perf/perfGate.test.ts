@@ -6,7 +6,7 @@ import { FrameStats } from '../diag/frameStats.ts';
 import type { QuatTuple } from '../protocol/packets.ts';
 import { BACKDROPS } from '../scene/backdrops.ts';
 import { GRAPHICS_PROFILES, profileFramebufferScale } from '../scene/graphicsProfile.ts';
-import { wristQuatFromJointMatrices } from '../scene/lobbyScene.ts';
+import { wristQuatFromJointMatrices } from '../scene/xrHands.ts';
 import { createLocalScreens } from '../screen/localScreens.ts';
 import { createPinnedPanels, type PanelSource } from '../screen/pinnedPanels.ts';
 import { createCrispScreenMaterial } from '../screen/virtualScreen.ts';

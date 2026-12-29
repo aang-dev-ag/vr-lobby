@@ -55,12 +55,6 @@
       }
     },
     {
-      "files": ["src/scene/lobbyScene.ts"],
-      "rules": {
-        "eslint/max-lines": ["error", { "max": 1560, "skipBlankLines": true, "skipComments": true }]
-      }
-    },
-    {
       "files": ["src/world/physics/simpleBackend.ts"],
       "rules": {
         "eslint/max-lines": ["error", { "max": 1146, "skipBlankLines": true, "skipComments": true }]

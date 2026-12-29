@@ -3,7 +3,7 @@
  * that knows personas connects, a friend arrives, or the player asks for the panel.
  */
 import type * as THREE from 'three';
-import type { ScenePanel } from '../scene/lobbyScene.ts';
+import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { BridgeMessage, PageMessage } from '../world/bridgeV2.ts';
 import type { Personas } from './controller.ts';
 import { createFieldInput } from './field.ts';
@@ -78,6 +78,8 @@ export function createPersonaDoor(page: PersonaPage) {
   return {
     /** The field being typed into, for dictation. */
     typing: () => field.element(),
+    /** Commits and closes the active persona field, if any. */
+    blur: (): void => impl?.blur(),
     /** What the page's link to its bridge is made with. */
     link: {
       onPersona: (frame: BridgeMessage): void => use((p) => p.frame(frame)),

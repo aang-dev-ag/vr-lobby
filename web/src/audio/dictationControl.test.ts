@@ -32,14 +32,21 @@ const field = () => ({
 });
 
 describe('where a push-to-talk goes', () => {
-  it('to a focused field first, then to the aimed screen, else to the agent', () => {
+  it('to an aimed typeable screen first, then to a focused field, else to the agent', () => {
     const { state, dictation, keyboard } = setup();
     expect(dictation.target(false)).toBeNull();
-    expect(dictation.target(true)?.label).toBe('your screen');
+    expect(dictation.isScreen(null)).toBe(false);
+    const screen = dictation.target(true);
+    expect(screen?.label).toBe('your screen');
+    expect(dictation.isScreen(screen)).toBe(true);
     state.focused = field();
+    expect(dictation.target(true)?.label).toBe('your screen');
+    const focused = dictation.target(false);
+    expect(focused?.label).toBe('the text field');
+    expect(dictation.isScreen(focused)).toBe(false);
+    keyboard.typeable.mockReturnValue(false);
     expect(dictation.target(true)?.label).toBe('the text field');
     state.focused = null;
-    keyboard.typeable.mockReturnValue(false);
     expect(dictation.target(true)).toBeNull();
   });
 

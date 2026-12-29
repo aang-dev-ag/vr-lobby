@@ -70,13 +70,21 @@ export function createDictation(opts: DictationOptions) {
   opts.undoButton.onclick = undo;
   opts.clearButton.onclick = clear;
 
+  const isScreen = (target: TextTarget | null): boolean => {
+    const share = opts.share();
+    return share !== null && target !== null && target === screens.get(share.key);
+  };
+
   return {
     undo,
     clear,
     render,
+    isScreen,
 
-    /** A focused field goes before the aimed screen; null when there is neither, and the agent is meant. */
+    /** An aimed typeable own screen goes before a focused field; null when there is neither, and the agent is meant. */
     target(aimedAtOwnScreen: boolean): TextTarget | null {
+      const screen = aimedAtOwnScreen ? screenTarget() : null;
+      if (screen?.alive()) return screen;
       const field = opts.focused();
       // An empty message box is no target: its words would go to the agent anyway, which is what talking does.
       if (isDictationField(field) && !(field.id === 'ai-request' && field.value === '')) {
@@ -87,8 +95,7 @@ export function createDictation(opts: DictationOptions) {
         }
         return target;
       }
-      const screen = aimedAtOwnScreen ? screenTarget() : null;
-      return screen?.alive() ? screen : null;
+      return null;
     },
 
     /** Types what was heard. True, or why it was not typed. */
@@ -107,9 +114,7 @@ export function createDictation(opts: DictationOptions) {
 
     /** While something is under way the screen it is for says so. */
     show(target: TextTarget | null, state: 'idle' | 'starting' | 'listening' | 'waiting'): void {
-      const share = opts.share();
-      const onScreen = share !== null && target !== null && target === screens.get(share.key);
-      if (onScreen && state !== 'idle') opts.screenHint(state === 'waiting' ? 'Writing down… it will be typed here' : 'Listening… it will be typed here');
+      if (isScreen(target) && state !== 'idle') opts.screenHint(state === 'waiting' ? 'Writing down… it will be typed here' : 'Listening… it will be typed here');
       else opts.screenHint(null);
       render();
     },

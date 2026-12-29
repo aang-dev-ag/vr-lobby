@@ -1048,6 +1048,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         return;
       }
       if (down && hit.screen === 'local') {
+        personas.blur();
+        if (!lobbyScene.inVR && document.activeElement instanceof HTMLElement) document.activeElement.blur();
         screenControls.focus(hit.id);
         dictation.screenTouched();
       }
@@ -1818,7 +1820,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   }, () => room.apply());
   lobbyScene.screens.elements = sharedElements;
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, ...changes.panels(), roomUi.panel, personas.panel], personas.question);
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, ...changes.panels(), roomUi.panel, personas.panel], personas.question, (panel) => {
+    if (panel !== personas.panel) personas.blur();
+  });
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
   ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...personas.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
@@ -2452,7 +2456,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** Where the recording that is held, or was last, is typed; null for the agent. */
   let typingInto: TextTarget | null = null;
   /** The screen the hand of the talk button pointed at when it was pressed. */
-  let talkAim: ScreenHit['screen'] | null = null;
+  let talkAim: ScreenHit | null = null;
 
   const dictation = createDictation({
     // In VR only a persona window's own field: the page's fields cannot be seen there.
@@ -2479,7 +2483,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     record: async (track, onSamples) => recordClip(track, await voiceEngine.ensureContext(), { onSamples }),
     listen: (onText) => monitor.timed(aiLink.listen(onText)),
     context: (source) => {
-      typingInto = dictation.target((source.startsWith('vr-') ? talkAim : (pointerHit?.screen ?? null)) === 'local');
+      const hit = source.startsWith('vr-') ? talkAim : source === 'key-field' ? null : pointerHit;
+      const aimed = hit !== null && hit.screen === 'local' && !pinned.has(hit.id);
+      if (aimed) screenControls.focus(hit.id);
+      typingInto = dictation.target(aimed);
+      if (dictation.isScreen(typingInto)) personas.blur();
       if (typingInto) return ((talkHeard = talkHeardBody = null), { typeInto: typingInto });
       // Whom it is for is settled now, at the press, and does not change while the control is held or after:
       // the puppet that is pointed at or faced, or else the agent that was talked to before.

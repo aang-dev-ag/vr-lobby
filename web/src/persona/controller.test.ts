@@ -1,17 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { ARM_MS, createPersonas } from './controller.ts';
-import type { PageMessage, Prompt } from '../world/bridgeV2.ts';
+import { fieldTarget, type FieldElement } from '../audio/dictation.ts';
 import type { UiContent, UiElement } from '../ui/elements.ts';
+import type { PageMessage, Prompt } from '../world/bridgeV2.ts';
+import { ARM_MS, createPersonas } from './controller.ts';
+import type { FieldInput, FieldOpenOptions } from './field.ts';
 
 /** The windows without their canvases: what each one holds, to be pressed by hand. */
-const shown = vi.hoisted(() => new Map<string, { content: unknown; onClose?: () => void }>());
+const shown = vi.hoisted(() => new Map<string, { content: unknown; onClose?: () => void; onSelect?: () => void }>());
 vi.mock('../ui/windows.ts', () => ({
   UiWindows: class {
     group = {};
     update(): void {}
-    show(name: string, content: unknown, options: { onClose?: () => void }): void {
-      shown.set(name, { content, ...(options.onClose ? { onClose: options.onClose } : {}) });
+    show(name: string, content: unknown, options: { onClose?: () => void; onSelect?: () => void }): void {
+      shown.set(name, {
+        content,
+        ...(options.onClose ? { onClose: options.onClose } : {}),
+        ...(options.onSelect ? { onSelect: options.onSelect } : {}),
+      });
     }
     has = (name: string): boolean => shown.has(name);
     close = (name: string): void => void shown.delete(name);
@@ -20,21 +26,76 @@ vi.mock('../ui/windows.ts', () => ({
 
 const buttons = (elements: readonly UiElement[]): Array<{ label: string; press?: (() => void) | undefined }> =>
   elements.flatMap((e) => (e.type === 'Button' ? [e] : 'children' in e ? buttons(e.children as UiElement[]) : []));
+const fields = (elements: readonly UiElement[]): Array<Extract<UiElement, { type: 'Field' }>> =>
+  elements.flatMap((e) => (e.type === 'Field' ? [e] : 'children' in e ? fields(e.children as UiElement[]) : []));
 const press = (window: string, label: string): void => {
   const button = buttons((shown.get(window)!.content as UiContent).children).find((b) => b.label === label);
   button?.press?.();
 };
+const fieldOf = (label: string) => fields((shown.get('personas')!.content as UiContent).children).find((f) => f.label === label)!;
+
+function fakeField(): { input: FieldInput; element: () => (FieldElement & { isConnected: boolean }) | null } {
+  let active: (FieldElement & { isConnected: boolean }) | null = null;
+  let openOpts: FieldOpenOptions | null = null;
+  const clamp = (len: number, s: number, e: number): [number, number] => {
+    const c = (n: number): number => Math.min(len, Math.max(0, Math.round(n)));
+    const a = c(s);
+    const b = c(e);
+    return a <= b ? [a, b] : [b, a];
+  };
+  const input: FieldInput = {
+    open(opts) {
+      openOpts = opts;
+      const [s, e] = opts.selection ? clamp(opts.value.length, opts.selection[0], opts.selection[1]) : [opts.value.length, opts.value.length];
+      const el = {
+        value: opts.value,
+        selectionStart: s,
+        selectionEnd: e,
+        maxLength: opts.max,
+        isConnected: true,
+        disabled: false,
+        readOnly: false,
+        setSelectionRange(start: number, end: number) {
+          const [lo, hi] = clamp(el.value.length, start, end);
+          el.selectionStart = lo;
+          el.selectionEnd = hi;
+        },
+        dispatchEvent() {
+          openOpts?.onChange(el.value, [el.selectionStart, el.selectionEnd]);
+          return true;
+        },
+      };
+      active = el;
+    },
+    setSelection(start, end) {
+      active?.setSelectionRange(start, end);
+    },
+    clear() {
+      if (!active) return;
+      active.value = '';
+      active.setSelectionRange(0, 0);
+    },
+    close() {
+      if (active) active.isConnected = false;
+      active = null;
+      openOpts = null;
+    },
+    element: () => active as HTMLTextAreaElement | null,
+  };
+  return { input, element: () => active };
+}
 
 async function page() {
   shown.clear();
   const sent: PageMessage[] = [];
+  const field = fakeField();
   let time = 0;
   const personas = createPersonas({
     scene: { add: () => {} } as unknown as THREE.Scene,
     head: () => ({ pos: new THREE.Vector3(), forward: new THREE.Vector3(0, 0, -1) }),
     key: Promise.resolve({ publicKey: 'k', id: 'me', sign: async () => '' }),
     storage: null,
-    field: { open: () => {}, close: () => {}, element: () => null },
+    field: field.input,
     sendPeer: () => {},
     fingerprints: () => [],
     friendName: () => 'Ann',
@@ -48,10 +109,15 @@ async function page() {
     type: 'persona.offers',
     offers: { agents: [{ id: 'oc', name: 'OpenCode', models: [] }], voices: [], mcp: [], room_tools: [] },
   });
-  return { personas, sent, pass: (ms: number): void => {
-    time += ms;
-    personas.update();
-  } };
+  return {
+    personas,
+    sent,
+    field,
+    pass: (ms: number): void => {
+      time += ms;
+      personas.update();
+    },
+  };
 }
 
 const PROMPT: Prompt = { id: 1, kind: 'persona', title: 'Allow Riddler?', lines: [], detail: '', warnings: [] };
@@ -62,6 +128,65 @@ describe('the persona windows', () => {
     t.personas.open();
     press('personas', 'New persona');
     expect(t.personas.store.list()).toHaveLength(1);
+  });
+
+  it('selects all of Name on tap so dictation replaces it, and keeps caret at end for Instructions', async () => {
+    const t = await page();
+    t.personas.open();
+    press('personas', 'New persona');
+
+    fieldOf('Name').press!();
+    expect(fieldOf('Name').selection).toEqual([0, 11]);
+    expect(fieldTarget(t.field.element()!, 'name').insert('Atlas')).toBe(true);
+    expect(fieldOf('Name').value).toBe('Atlas');
+    fieldOf('Name').onDone!();
+    expect(t.personas.store.list()[0]!.name).toBe('Atlas');
+
+    // Tapping an existing name selects all of it too.
+    fieldOf('Name').press!();
+    expect(fieldOf('Name').selection).toEqual([0, 5]);
+    expect(fieldTarget(t.field.element()!, 'name').insert('Scout')).toBe(true);
+    fieldOf('Name').onDone!();
+    expect(t.personas.store.list()[0]!.name).toBe('Scout');
+
+    // Instructions starts with caret at end.
+    fieldOf('Instructions').press!();
+    expect(fieldOf('Instructions').selection).toEqual([0, 0]);
+    expect(fieldTarget(t.field.element()!, 'instructions').insert('Be concise.')).toBe(true);
+    t.personas.blur();
+    expect(t.personas.store.list()[0]!.instructions).toBe('Be concise.');
+    fieldOf('Instructions').press!();
+    expect(fieldOf('Instructions').selection).toEqual([11, 11]);
+  });
+
+  it('supports drag-selecting part of a persona name and replacing only that span by dictation', async () => {
+    const t = await page();
+    t.personas.open();
+    press('personas', 'New persona');
+    fieldOf('Name').press!();
+    fieldTarget(t.field.element()!, 'name').insert('Kaylen');
+    fieldOf('Name').onDone!();
+
+    fieldOf('Name').onSelect!(1, 3);
+    expect(fieldOf('Name').selection).toEqual([1, 3]);
+    expect(fieldTarget(t.field.element()!, 'name').insert('ae')).toBe(true);
+    expect(fieldOf('Name').value).toBe('Kaelen');
+    fieldOf('Name').onDone!();
+    expect(t.personas.store.list()[0]!.name).toBe('Kaelen');
+  });
+
+  it('clears, finishes, blurs, and commits on window background click', async () => {
+    const t = await page();
+    t.personas.open();
+    press('personas', 'New persona');
+
+    fieldOf('Name').press!();
+    fieldOf('Name').onClear!();
+    expect(fieldOf('Name').value).toBe('');
+    expect(fieldTarget(t.field.element()!, 'name').insert('Mira')).toBe(true);
+    shown.get('personas')!.onSelect!();
+    expect(t.field.element()).toBeNull();
+    expect(t.personas.store.list()[0]!.name).toBe('Mira');
   });
 
   it('takes a yes only from its own button, and only once it has been on screen a moment', async () => {

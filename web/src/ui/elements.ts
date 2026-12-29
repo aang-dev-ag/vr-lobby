@@ -66,7 +66,23 @@ type ElementKind =
   /** `word` and `tone` in place of the activity's own; an empty `word` is a lamp. */
   | { type: 'Status'; activity: string; detail: string; word?: string; tone?: Tone }
   /** Text the player types or dictates: pressing it starts that. For the game's own windows only. */
-  | { type: 'Field'; label: string; value: string; active: boolean; press?: () => void }
+  | {
+      type: 'Field';
+      label: string;
+      value: string;
+      active: boolean;
+      press?: () => void;
+      /** Caret or selected UTF-16 range `[start, end]` while active. */
+      selection?: readonly [number, number];
+      /** Tap or drag inside the field sets `[start, end]` (`start <= end`). */
+      onSelect?: (start: number, end: number) => void;
+      /** Inline Clear button while active. */
+      onClear?: () => void;
+      /** Inline Done button while active. */
+      onDone?: () => void;
+      /** Stable identity across re-layouts so drag selection survives re-renders. */
+      key?: string;
+    }
   /** A document in Markdown (markdown.ts). */
   | { type: 'Markdown'; source: string }
   /** HTML and CSS drawn as a still picture (html.ts). `height`: logical pixels, 0 to fit the content. */
@@ -172,7 +188,22 @@ export const Slider = (label: string, value: number, min: number, max: number, s
   ...(set ? { set } : {}),
 });
 export const Status = (activity: string, detail = ''): UiElement => ({ type: 'Status', activity, detail });
-export const Field = (label: string, value: string, active: boolean, press?: () => void): UiElement => ({ type: 'Field', label, value, active, ...(press ? { press } : {}) });
+export interface FieldOptions {
+  selection?: readonly [number, number];
+  onSelect?: (start: number, end: number) => void;
+  onClear?: () => void;
+  onDone?: () => void;
+  key?: string;
+}
+
+export const Field = (label: string, value: string, active: boolean, press?: () => void, options?: FieldOptions): UiElement => ({
+  type: 'Field',
+  label,
+  value,
+  active,
+  ...(press ? { press } : {}),
+  ...options,
+});
 export const Markdown = (source: string): UiElement => ({ type: 'Markdown', source });
 export const Html = (source: string, height = 0): UiElement => ({ type: 'Html', source, height });
 export const Video = (source: string, caption = ''): UiElement => ({ type: 'Video', source, caption });

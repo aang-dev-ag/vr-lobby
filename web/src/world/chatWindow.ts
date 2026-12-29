@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ScenePanel } from '../scene/lobbyScene.ts';
+import type { ScenePanel } from '../ui/scenePanel.ts';
 import { PanelStack } from '../scene/panelStack.ts';
 import { windowMovable, type Movable } from '../ui/movable.ts';
 import { CHAT_WINDOW_KEY, type ControlMessage } from '../protocol/packets.ts';

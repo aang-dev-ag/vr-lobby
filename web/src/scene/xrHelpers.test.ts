@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import { wristQuatFromJointMatrices } from './xrHands.ts';
 import {
   captureThreeXRSessionEnd,
   createXRCompatibleWebGL2Context,
   hasXRLayerFeature,
   withThreeXRLayersFallback,
-  wristQuatFromJointMatrices,
-} from './lobbyScene.ts';
+} from './xrSession.ts';
 import type { QuatTuple } from '../protocol/packets.ts';
 import { quadLayerHalfExtents } from '../screen/virtualScreen.ts';
 

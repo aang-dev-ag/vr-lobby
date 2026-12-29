@@ -5,16 +5,13 @@ import { UPDATE_NOTICE_MS, UPDATE_WAITING_NOTICE, shouldAutoUpdate, shouldTrigge
 import { AVATAR_FLAG_HAS_HANDS, HAND_JOINTS_BYTES, HAND_JOINT_COUNT, decodeAvatarPacket, encodeAvatarPacket } from './protocol/packets.ts';
 import {
   RECENTER_HOLD_SEC,
-  ScrollLock,
-  nextTriggerState,
-  readThumbstick,
-  readTrigger,
   resolveHandedness,
   selectXRInputSources,
   stepHoldTrigger,
-} from './scene/lobbyScene.ts';
+} from './scene/xrInputs.ts';
 import { CLICK_HOLD_RAD, rayHoldsAnchor } from './scene/rayHold.ts';
 import { describeCaptureTarget, encodeAgentInput } from './screen/desktopAgent.ts';
+import { ScrollLock, nextTriggerState, readThumbstick, readTrigger } from './xr/gamepad.ts';
 import { handPoseToWire, jointsRelativeToWrist, wireToHandPose } from './xr/hands.ts';
 
 describe('scroll lock', () => {

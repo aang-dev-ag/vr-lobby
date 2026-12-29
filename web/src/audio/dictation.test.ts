@@ -32,6 +32,9 @@ describe('cleaning and spacing', () => {
     expect(spaced('Say ', 'hi', ' now')).toBe('hi');
     expect(spaced('Say (', 'hi', ')')).toBe('hi');
     expect(spaced('Say', ', please', '')).toBe(', please');
+    expect(spaced('K', 'ae', 'len', 'ay')).toBe('ae');
+    expect(spaced('put', 'a blue', ' ball', ' red')).toBe(' a blue');
+    expect(spaced('put ', 'a blue', 'ball', 'red ')).toBe('a blue ');
   });
 });
 
@@ -44,6 +47,41 @@ describe('a field of the page', () => {
     expect(el.value).toBe('put a blue ball');
     expect(el.selectionStart).toBe(10);
     expect(el.dispatchEvent).toHaveBeenCalledOnce();
+  });
+
+  it('replaces full and partial selections cleanly and restores selection on undo', () => {
+    const name = field('New persona', 0);
+    name.selectionEnd = name.value.length;
+    const nameTarget = fieldTarget(name, 'name');
+    expect(nameTarget.insert('Scout')).toBe(true);
+    expect(name.value).toBe('Scout');
+    expect(nameTarget.undo()).toBe(true);
+    expect(name.value).toBe('New persona');
+    expect([name.selectionStart, name.selectionEnd]).toEqual([0, 11]);
+
+    const mid = field('Kaylen', 1);
+    mid.selectionEnd = 3;
+    const midTarget = fieldTarget(mid, 'name');
+    expect(midTarget.insert('ae')).toBe(true);
+    expect(mid.value).toBe('Kaelen');
+    expect(midTarget.undo()).toBe(true);
+    expect(mid.value).toBe('Kaylen');
+    expect([mid.selectionStart, mid.selectionEnd]).toEqual([1, 3]);
+
+    const start = field('Kaylen', 0);
+    start.selectionEnd = 3;
+    expect(fieldTarget(start, 'name').insert('Kae')).toBe(true);
+    expect(start.value).toBe('Kaelen');
+
+    const end = field('Kaylen', 3);
+    end.selectionEnd = 6;
+    expect(fieldTarget(end, 'name').insert('lin')).toBe(true);
+    expect(end.value).toBe('Kaylin');
+
+    const withSpace = field('put red ball', 4);
+    withSpace.selectionEnd = 8;
+    expect(fieldTarget(withSpace, 'notes').insert('a blue')).toBe(true);
+    expect(withSpace.value).toBe('put a blue ball');
   });
 
   it('undoes dictation and clearing, newest first', () => {

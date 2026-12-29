@@ -108,6 +108,8 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   private head: Layout = EMPTY;
   /** The `done` of the slider that is held. */
   private slid: ((kept: boolean) => void) | undefined;
+  /** Called when an in-progress drag is dropped by a relayout or dialog. */
+  private onDrop: (() => void) | undefined;
   private foot: Layout = EMPTY;
   private ask: Layout | null = null;
   private frame!: Frame;
@@ -327,6 +329,9 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   /** What is held does nothing when it is let go; a slider is told that. */
   private letGo(): void {
     this.dropPress();
+    const onDrop = this.onDrop;
+    this.onDrop = undefined;
+    onDrop?.();
     const slid = this.slid;
     this.slid = undefined;
     slid?.(false);
@@ -688,16 +693,63 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   protected override grab(part: WindowPart, at: Aim): Grip<WindowPart> | null {
     this.pressedVersion = this.version;
     this.slid = undefined;
+    this.onDrop = undefined;
     if (this.options.pressable && !this.options.pressable()) {
       this.dropPress();
       return null;
     }
     if (part === 'resize') return this.stretch();
     if (part === 'scroll') return this.takeScrollbar(at);
-    const slide = this.regionOf(part)?.slide;
-    if (slide) return this.takeSlider(part, at, slide);
+    const hit = this.regionOf(part);
+    if (hit?.slide) return this.takeSlider(part, at, hit.slide);
+    if (hit?.select) return this.takeSelect(part, at, hit.select);
     if (part === 'body' && this.options.dragScroll && this.maxScroll > 0) return this.takeContent(at);
     return null;
+  }
+
+  private takeSelect(part: WindowPart, at: Aim, initial: NonNullable<Hit['select']>): Grip<WindowPart> {
+    const regionAt = () => {
+      const r = this.regionOf(part);
+      const o = this.originOf(part);
+      return r ? { x: o.x + r.x, y: o.y + r.y, select: r.select } : null;
+    };
+    const startRect = regionAt();
+    const anchor = initial.offsetAt(at.x - (startRect?.x ?? 0), at.y - (startRect?.y ?? 0));
+    let dragged = false;
+    let dropped = false;
+    let lastStart = -1;
+    let lastEnd = -1;
+    this.onDrop = () => {
+      dropped = true;
+    };
+    const DRAG_THRESHOLD_PX = 10;
+    return {
+      move: (p) => {
+        if (dropped || !p) return at.dist;
+        if (!dragged) {
+          if (Math.hypot(p.x - at.x, p.y - at.y) < DRAG_THRESHOLD_PX) return at.dist;
+          dragged = true;
+        }
+        const cur = regionAt();
+        const sel = cur?.select ?? initial;
+        const offset = sel.offsetAt(p.x - (cur?.x ?? startRect?.x ?? 0), p.y - (cur?.y ?? startRect?.y ?? 0));
+        const lo = Math.min(anchor, offset);
+        const hi = Math.max(anchor, offset);
+        if (lo !== lastStart || hi !== lastEnd) {
+          lastStart = lo;
+          lastEnd = hi;
+          sel.set(lo, hi);
+        }
+        return at.dist;
+      },
+      release: () => {
+        this.onDrop = undefined;
+        if (dropped || dragged) return;
+        const sel = this.regionOf(part)?.select ?? initial;
+        if (sel.tap) sel.tap();
+        else sel.set(anchor, anchor);
+      },
+    };
   }
 
   private takeScrollbar(at: Aim): Grip<WindowPart> {

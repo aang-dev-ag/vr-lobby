@@ -42,6 +42,8 @@ export const PALETTE = {
   /** Over a control that has no face of its own: pointed at, and held. */
   tint: 'rgba(125, 211, 252, 0.12)',
   tintStrong: 'rgba(125, 211, 252, 0.24)',
+  /** Selected text inside a `Field`. */
+  selection: 'rgba(56, 189, 248, 0.42)',
   /** The face of a control while what it stands for goes on. */
   on: '#14532d',
   /** What stands on the floor is solid: nothing shows through it. */

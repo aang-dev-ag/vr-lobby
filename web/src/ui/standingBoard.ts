@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ScenePanel } from '../scene/lobbyScene.ts';
+import type { ScenePanel } from './scenePanel.ts';
 import { Button, Row, type UiContent, type UiElement } from './elements.ts';
 import { HEADER_PX } from './frame.ts';
 import type { Measure } from './text.ts';

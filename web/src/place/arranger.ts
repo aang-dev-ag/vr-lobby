@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three';
 import type { PlacementItem, Vec3Tuple } from '../protocol/packets.ts';
-import type { SceneGizmos, ScreenButton } from '../scene/lobbyScene.ts';
+import type { SceneGizmos, ScreenButton } from '../scene/types.ts';
 import { LAYERS } from '../ui/layers.ts';
 import type { GizmoSign, Movable } from '../ui/movable.ts';
 import { OptionsMenu } from '../ui/optionsMenu.ts';

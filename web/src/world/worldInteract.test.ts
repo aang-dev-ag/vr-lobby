@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
-import type { SceneInteractable } from '../scene/lobbyScene.ts';
+import type { SceneInteractable } from '../scene/types.ts';
 import { createFakeStore, encodeFake } from './fakeStore.testhelper.ts';
 import { distanceToShape, rayToShape } from './shapeMath.ts';
 import { ThrowEstimator, WorldInteract, combineInteractables } from './worldInteract.ts';

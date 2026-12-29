@@ -1,7 +1,7 @@
 import type { Movable } from '../ui/movable.ts';
 import type { Shareable } from '../ui/share.ts';
 import type * as THREE from 'three';
-import type { ScenePanel } from '../scene/lobbyScene.ts';
+import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { VideoSources } from '../ui/video.ts';
 
 /** What `roomUi.ts`, the small door in the page, and `roomUiImpl.ts` behind it share. */

@@ -24,7 +24,7 @@ export interface PanelModel {
   friendRunning: readonly RunningPersona[];
   /** What the other player's bridge lets this player use. */
   granted: ReadonlyArray<{ id: string; rev: number }>;
-  field: { id: FieldId; value: string } | null;
+  field: { id: FieldId; value: string; selection: readonly [number, number] } | null;
   say: string;
   /** What was said to and by each persona, the other player's included. */
   lines: ReadonlyArray<{ id: string; text: string }>;
@@ -36,7 +36,9 @@ export interface PanelActions {
   create(): void;
   edit(persona: Persona): void;
   remove(id: string): void;
-  field(id: FieldId, value: string): void;
+  field(id: FieldId, value: string, selection?: readonly [number, number]): void;
+  clearField(id: FieldId): void;
+  doneField(): void;
   start(persona: Persona): void;
   stop(id: string): void;
   /** Lets the other player talk to it, or use what of ours it uses. */
@@ -64,7 +66,14 @@ const chosen = (on: boolean, label: string, detail: string, press: () => void): 
 
 function field(m: PanelModel, a: PanelActions, id: FieldId, label: string, value: string): UiElement {
   const active = m.field?.id === id;
-  return Field(label, active ? m.field!.value : value, active, () => a.field(id, value));
+  const shown = active ? m.field!.value : value;
+  return Field(label, shown, active, () => a.field(id, shown), {
+    key: `field:${id}`,
+    ...(active ? { selection: m.field!.selection } : {}),
+    onSelect: (start, end) => a.field(id, shown, [start, end]),
+    onClear: () => a.clearField(id),
+    onDone: () => a.doneField(),
+  });
 }
 
 function summary(m: PanelModel, p: Persona): string {

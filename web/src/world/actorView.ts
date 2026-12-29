@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ScenePanel } from '../scene/lobbyScene.ts';
+import type { ScenePanel } from '../ui/scenePanel.ts';
 import { LAYERS } from '../ui/layers.ts';
 import { Tag } from '../ui/tag.ts';
 import { PALETTE } from '../ui/theme.ts';

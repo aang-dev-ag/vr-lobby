@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { ScenePanel } from './lobbyScene.ts';
+import type { ScenePanel } from '../ui/scenePanel.ts';
 
 /**
  * Several panels as the one the scene knows: the pointer goes to the nearest one a ray meets, and stays with
@@ -13,6 +13,7 @@ export class PanelStack implements ScenePanel {
   constructor(
     private readonly panels: () => readonly ScenePanel[],
     private readonly front?: ScenePanel,
+    private readonly onPress?: (panel: ScenePanel) => void,
   ) {}
 
   private nearest(origin: THREE.Vector3, direction: THREE.Vector3, holding: boolean): { panel: ScenePanel; dist: number } | null {
@@ -55,6 +56,7 @@ export class PanelStack implements ScenePanel {
   press(): boolean {
     if (!this.aimed || !this.aimed.press()) return false;
     this.held = this.aimed;
+    this.onPress?.(this.aimed);
     return true;
   }
 

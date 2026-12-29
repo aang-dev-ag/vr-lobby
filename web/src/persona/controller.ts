@@ -42,6 +42,14 @@ export interface PersonaOptions {
 
 const newId = (): string => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
+const clampRange = (text: string, range: readonly [number, number]): readonly [number, number] => {
+  const len = text.length;
+  const clamp = (n: number): number => Math.min(len, Math.max(0, Math.round(n)));
+  const a = clamp(range[0]);
+  const b = clamp(range[1]);
+  return a <= b ? [a, b] : [b, a];
+};
+
 export function createPersonas(opts: PersonaOptions) {
   const now = opts.now ?? (() => performance.now());
   const store = new PersonaStore(opts.storage);
@@ -80,7 +88,7 @@ export function createPersonas(opts: PersonaOptions) {
 
   const render = (): void => {
     model.personas = store.list();
-    if (windows.has(PANEL)) windows.show(PANEL, personaPanel(model, actions), headNow());
+    if (windows.has(PANEL)) windows.show(PANEL, personaPanel(model, actions), { ...headNow(), onSelect: () => commitField() });
   };
 
   const renderPrompt = (fresh = false): void => {
@@ -126,7 +134,7 @@ export function createPersonas(opts: PersonaOptions) {
     tellFriendState();
   };
 
-  const commitField = (): void => {
+  const commitField = (silent = false): void => {
     const field = model.field;
     if (!field) return;
     model.field = null;
@@ -141,7 +149,7 @@ export function createPersonas(opts: PersonaOptions) {
           : { ...persona, instructions: block(field.value, MAX_INSTRUCTIONS) };
       if (next.name !== persona.name || next.instructions !== persona.instructions) save(next);
     }
-    render();
+    if (!silent) render();
   };
 
   const save = (persona: Persona): void => {
@@ -202,18 +210,54 @@ export function createPersonas(opts: PersonaOptions) {
       model.screen = { at: 'list' };
       render();
     },
-    field(id: FieldId, value: string) {
-      const same = model.field?.id === id;
-      commitField();
-      if (same) return;
-      model.field = { id, value };
-      const max = id === 'name' ? MAX_NAME : id === 'say' ? MAX_SAY : MAX_INSTRUCTIONS;
-      opts.field.open(value, max, id === 'say' ? 'your words to the persona' : `the persona's ${id}`, (next) => {
-        if (model.field?.id !== id) return;
-        model.field = { id, value: next };
+    field(id: FieldId, value: string, selection?: readonly [number, number]) {
+      if (model.field?.id === id) {
+        const next = clampRange(model.field.value, selection ?? [model.field.value.length, model.field.value.length]);
+        const cur = model.field.selection;
+        if (cur[0] === next[0] && cur[1] === next[1]) return;
+        model.field = { ...model.field, selection: next };
+        opts.field.setSelection(next[0], next[1]);
         render();
-      }, commitField);
+        return;
+      }
+      commitField(true);
+      // Tapping Name selects the whole text so voice or keyboard typing replaces it cleanly.
+      const initSel: readonly [number, number] = selection
+        ? clampRange(value, selection)
+        : id === 'name'
+          ? [0, value.length]
+          : [value.length, value.length];
+      model.field = { id, value, selection: initSel };
+      const max = id === 'name' ? MAX_NAME : id === 'say' ? MAX_SAY : MAX_INSTRUCTIONS;
+      opts.field.open({
+        value,
+        max,
+        label: id === 'say' ? 'your words to the persona' : `the persona's ${id}`,
+        selection: initSel,
+        onChange: (next, sel) => {
+          if (model.field?.id !== id) return;
+          model.field = { id, value: next, selection: sel };
+          render();
+        },
+        onSelection: (sel) => {
+          if (model.field?.id !== id) return;
+          const cur = model.field.selection;
+          if (cur[0] === sel[0] && cur[1] === sel[1]) return;
+          model.field = { ...model.field, selection: sel };
+          render();
+        },
+        onDone: () => commitField(),
+      });
       render();
+    },
+    clearField(id: FieldId) {
+      if (model.field?.id !== id) return;
+      model.field = { id, value: '', selection: [0, 0] };
+      opts.field.clear();
+      render();
+    },
+    doneField() {
+      commitField();
     },
     start(persona) {
       commitField();
@@ -351,7 +395,10 @@ export function createPersonas(opts: PersonaOptions) {
     model: model as Readonly<PanelModel>,
     actions,
     open(): void {
-      windows.show(PANEL, personaPanel(model, actions), { ...headNow(), place: 'front', onClose: commitField });
+      windows.show(PANEL, personaPanel(model, actions), { ...headNow(), place: 'front', onClose: () => commitField(), onSelect: () => commitField() });
+    },
+    blur(): void {
+      commitField();
     },
     toggle(): void {
       if (windows.has(PANEL)) {

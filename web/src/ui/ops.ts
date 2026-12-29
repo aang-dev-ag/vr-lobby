@@ -27,6 +27,13 @@ export interface Hit {
   press?: () => void;
   /** A slider: `min` at `trackX`, `max` at `trackX + trackW`. */
   slide?: { trackX: number; trackW: number; min: number; max: number; step?: number | undefined; set: (value: number) => void; done?: ((kept: boolean) => void) | undefined };
+  /** A text field: tap to focus/place caret, drag to select a range. `dx`,`dy` are relative to `x`,`y`. */
+  select?: {
+    offsetAt(dx: number, dy: number): number;
+    set(start: number, end: number): void;
+    /** Tap (no drag) while inactive; omitted when already active so a tap places the caret. */
+    tap?: () => void;
+  };
   /** The element's `key`. */
   key?: string;
 }

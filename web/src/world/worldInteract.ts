@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
-import type { SceneInteractable } from '../scene/lobbyScene.ts';
+import type { SceneInteractable } from '../scene/types.ts';
 import { distanceToShape, shapeBoundingRadius } from './shapeMath.ts';
 import type { WorldEntity, WorldStore } from './types.ts';
 import type { WorldRuntime } from './worldRuntime.ts';
