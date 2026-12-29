@@ -197,6 +197,9 @@ function drawOp(ctx: Ctx2D, op: Op, hover: number, pressed: number): void {
     }
     case 'icon':
       return drawIcon(ctx, op.icon, op.x, op.y, op.size, op.color);
+    case 'image':
+      ctx.drawImage(op.image, op.x, op.y, op.w, op.h);
+      return;
   }
 }
 

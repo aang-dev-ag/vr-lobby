@@ -61,6 +61,9 @@ export class UiWindow implements ScenePanel {
   private layout: Layout = { width: 0, height: 0, ops: [], hits: [] };
   /** Changes with the content, so that a press that began on another content does nothing. */
   private version = 0;
+  /** Changes when the same content is laid out again, because something of it has arrived. */
+  private revision = 0;
+  private disposed = false;
   private scale = 1;
   private scrollY = 0;
   private over: WindowPart | null = null;
@@ -105,17 +108,23 @@ export class UiWindow implements ScenePanel {
 
   /** Its top edge stays where it is when it grows or shrinks. */
   setContent(content: UiContent): void {
-    const before = this.surface.size.h;
     this.content = content;
-    this.layout = layoutElements(content.children, WINDOW_PX - SPACE.pad * 2, this.measure);
     this.version++;
+    this.relayout();
+  }
+
+  private readonly relayout = (): void => {
+    if (this.disposed) return;
+    const before = this.surface.size.h;
+    this.layout = layoutElements(this.content.children, WINDOW_PX - SPACE.pad * 2, this.measure, this.relayout);
+    this.revision++;
     this.scrollY = Math.min(this.scrollY, this.maxScroll);
     // A slider that is held goes on with the new content's way to set it.
     if (this.sliding && typeof this.pressed?.part === 'number') this.sliding = this.layout.hits[this.pressed.part]?.slide ?? null;
     this.fit();
-    if (this.version > 1) this.group.position.y += (before - this.surface.size.h) / 2;
+    if (this.revision > 1) this.group.position.y += (before - this.surface.size.h) / 2;
     this.dirty = true;
-  }
+  };
 
   private fit(): void {
     const metres = (WINDOW_M / WINDOW_PX) * this.scale;
@@ -149,7 +158,7 @@ export class UiWindow implements ScenePanel {
     const h = this.heightPx;
     const hover = typeof this.over === 'number' ? this.over : -1;
     const pressed = typeof this.pressed?.part === 'number' ? this.pressed.part : -1;
-    const key = `${this.version} ${h} ${this.scrollY} ${String(this.over)} ${String(this.pressed?.part ?? '')}`;
+    const key = `${this.version} ${this.revision} ${h} ${this.scrollY} ${String(this.over)} ${String(this.pressed?.part ?? '')}`;
     this.surface.paint(key, WINDOW_PX, h, (ctx) => this.draw(ctx, h, hover, pressed));
   }
 
@@ -316,6 +325,7 @@ export class UiWindow implements ScenePanel {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.surface.dispose();
     this.group.removeFromParent();
   }

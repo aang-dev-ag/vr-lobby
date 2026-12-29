@@ -1,0 +1,46 @@
+import type { StatusIcon } from './status.ts';
+import type { Measure } from './text.ts';
+
+/** What a layout is made of. Apart from layout.ts, so that an element with a module of its own can add to it. */
+
+export type Op =
+  /** `hit`: the region this is the face of, lit while it is pointed at; -1 for none. */
+  | { op: 'box'; x: number; y: number; w: number; h: number; r: number; fill: string; stroke: string; hit: number }
+  /** Placed by the middle of its line. */
+  | { op: 'text'; x: number; y: number; text: string; size: number; weight: number; color: string; align: 'left' | 'center' | 'right' }
+  | { op: 'bar'; x: number; y: number; w: number; h: number; frac: number; color: string }
+  | { op: 'switch'; x: number; y: number; w: number; h: number; on: boolean }
+  | { op: 'slider'; x: number; y: number; w: number; frac: number }
+  | { op: 'icon'; x: number; y: number; size: number; icon: StatusIcon; color: string }
+  /** A picture that is ready to be drawn. */
+  | { op: 'image'; x: number; y: number; w: number; h: number; image: CanvasImageSource };
+
+export interface Hit {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  press?: () => void;
+  /** A slider: `min` at `trackX`, `max` at `trackX + trackW`. */
+  slide?: { trackX: number; trackW: number; min: number; max: number; set: (value: number) => void };
+}
+
+export interface Layout {
+  width: number;
+  height: number;
+  ops: Op[];
+  hits: Hit[];
+}
+
+/** What an element that lays itself out in a module of its own adds to. */
+export interface Pass {
+  measure: Measure;
+  ops: Op[];
+  hits: Hit[];
+  /**
+   * Call when something that was not there yet has arrived, such as a picture that was loading: the
+   * elements are laid out again. Never during the layout itself, and only once for one arrival; what
+   * was loaded is kept by the module that loaded it, so that the next layout finds it.
+   */
+  changed: () => void;
+}

@@ -1,7 +1,13 @@
 import type { UiElement } from './elements.ts';
-import { statusLook, type StatusIcon } from './status.ts';
+import { layoutHtml } from './html.ts';
+import { layoutMarkdown } from './markdown.ts';
+import type { Hit, Layout, Op, Pass } from './ops.ts';
+import { statusLook } from './status.ts';
 import { fitText, wrapText, type Measure } from './text.ts';
 import { PALETTE, SPACE, TYPE, toneColor, type Font } from './theme.ts';
+import { layoutVideo } from './video.ts';
+
+export type { Hit, Layout, Op, Pass };
 
 /**
  * Where everything in a window goes: a pure function of the elements and a width, with the width of
@@ -9,45 +15,12 @@ import { PALETTE, SPACE, TYPE, toneColor, type Font } from './theme.ts';
  * the pointer. Units are logical pixels.
  */
 
-export type Op =
-  /** `hit`: the region this is the face of, lit while it is pointed at; -1 for none. */
-  | { op: 'box'; x: number; y: number; w: number; h: number; r: number; fill: string; stroke: string; hit: number }
-  /** Placed by the middle of its line. */
-  | { op: 'text'; x: number; y: number; text: string; size: number; weight: number; color: string; align: 'left' | 'center' | 'right' }
-  | { op: 'bar'; x: number; y: number; w: number; h: number; frac: number; color: string }
-  | { op: 'switch'; x: number; y: number; w: number; h: number; on: boolean }
-  | { op: 'slider'; x: number; y: number; w: number; frac: number }
-  | { op: 'icon'; x: number; y: number; size: number; icon: StatusIcon; color: string };
-
-export interface Hit {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  press?: () => void;
-  /** A slider: `min` at `trackX`, `max` at `trackX + trackW`. */
-  slide?: { trackX: number; trackW: number; min: number; max: number; set: (value: number) => void };
-}
-
-export interface Layout {
-  width: number;
-  height: number;
-  ops: Op[];
-  hits: Hit[];
-}
-
 const SWITCH_W = 116;
 const SWITCH_H = 62;
 const ICON = 40;
 const BADGE_H = 54;
 const BUTTON_MIN_W = 180;
 const TEXT_LINES = 40;
-
-interface Pass {
-  measure: Measure;
-  ops: Op[];
-  hits: Hit[];
-}
 
 const clamp01 = (n: number): number => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
 
@@ -142,6 +115,12 @@ function place(p: Pass, el: UiElement, x: number, y: number, w: number): number 
       }
       return h;
     }
+    case 'Markdown':
+      return layoutMarkdown(p, el, x, y, w);
+    case 'Html':
+      return layoutHtml(p, el, x, y, w);
+    case 'Video':
+      return layoutVideo(p, el, x, y, w);
   }
 }
 
@@ -273,8 +252,8 @@ function slider(p: Pass, el: Extract<UiElement, { type: 'Slider' }>, x: number, 
 }
 
 /** The elements one under another, `width` across, from 0,0. */
-export function layoutElements(children: readonly UiElement[], width: number, measure: Measure): Layout {
-  const p: Pass = { measure, ops: [], hits: [] };
+export function layoutElements(children: readonly UiElement[], width: number, measure: Measure, changed: () => void = () => {}): Layout {
+  const p: Pass = { measure, ops: [], hits: [], changed };
   const height = stack(p, children, 0, 0, width, SPACE.gap);
   return { width, height, ops: p.ops, hits: p.hits };
 }

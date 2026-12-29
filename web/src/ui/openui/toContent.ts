@@ -13,6 +13,9 @@ export const MAX_ELEMENTS = 160;
 export const MAX_DEPTH = 8;
 export const MAX_TEXT = 2000;
 export const MAX_TITLE = 100;
+/** A whole Markdown or HTML document. */
+export const MAX_DOCUMENT = 12_000;
+const MAX_HTML_HEIGHT = 4000;
 const MAX_LABEL = 200;
 
 interface Walk {
@@ -116,6 +119,12 @@ function build(walk: Walk, node: ElementNode, depth: number): UiElement | null {
     }
     case 'Status':
       return ui.Status(str(walk, p.activity, 40), str(walk, p.detail, MAX_LABEL));
+    case 'Markdown':
+      return ui.Markdown(str(walk, p.text, MAX_DOCUMENT));
+    case 'Html':
+      return ui.Html(str(walk, p.html, MAX_DOCUMENT), Math.min(MAX_HTML_HEIGHT, Math.max(0, num(walk, p.height, 0))));
+    case 'Video':
+      return ui.Video(str(walk, p.source, 500), str(walk, p.caption, MAX_LABEL));
     default:
       // The parser already drops what the library does not have; a Window inside a window ends up here.
       walk.problems.add(`${node.typeName} cannot be used inside a window`);

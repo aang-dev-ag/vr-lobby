@@ -38,6 +38,9 @@ export const windowLibrary = createLibrary({
     define('Toggle', 'A switch; bind it to a $variable', z.object({ label: z.string(), value: reactive(z.boolean()) })),
     define('Slider', 'A slider; bind it to a $variable', z.object({ label: z.string(), value: reactive(z.number()), min: z.number().optional(), max: z.number().optional() })),
     define('Status', 'What somebody or something is doing, with an icon', z.object({ activity: z.string().describe(STATUS_ACTIVITIES.join(', ')), detail: z.string().optional() })),
+    define('Markdown', 'A document in Markdown: headings, lists, emphasis, code, quotes', z.object({ text: z.string() })),
+    define('Html', 'HTML with CSS, drawn as a still picture: no scripts, forms or anything loaded from elsewhere', z.object({ html: z.string(), height: z.number().optional() })),
+    define('Video', 'A video or a live picture', z.object({ source: z.string(), caption: z.string().optional() })),
   ],
 });
 
@@ -47,7 +50,7 @@ const RULES = [
   'Keep a window small and readable: a title, a few lines, one to three buttons. Text is large, about 45 characters across.',
   '`$name = value` declares a variable. `@Set($n, $n + 1)` and `@Reset($n)` change it on a press; `Toggle` and `Slider` write the one they are given. `+` joins text.',
   'A button that should tell you something: `Button("Stop", @ToAssistant("stop the tests"))`. You then receive that sentence as the player\'s request.',
-  'Text is shown as it is: no markdown, no HTML. There are no queries, tools, loops or links.',
+  'Title, Text and the other text components show text as it is. For a formatted document use Markdown; for a layout or a drawing of your own, Html. There are no queries, tools or loops.',
   'To change a window that is open, send only the statements that change, with the same names (window_patch). `name = null` removes one.',
 ];
 
