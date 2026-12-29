@@ -102,7 +102,7 @@ its copy of a shared script has no `world.puppet`. It does see what a puppet hol
   are blank in every picture.
 - **Puppets stay**, like entities: until an agent or a script removes them, or the player clears the world. They are
   not tied to a game or to the agent that made them. A body is the exception: it comes and goes with its agent's
-  session.
+  session, and one that was removed is not made again during that session unless the player asks for it.
 
 ## 2. What a puppet is
 
@@ -250,7 +250,7 @@ and the diagnostics name it (`actors.without`).
 | `puppet_spawn` | Makes one: `pos`, and optionally `id`, `name`, `look_at` |
 | `puppet_move_to` | Glides one to `pos` at `speed` (0.1–3 m/s, default 1), turned the way it goes. Answers on arrival, after 12 s on the way (`arrived: false`, `eta_s`), or when sent elsewhere meanwhile |
 | `puppet_look_at` | Turns a head to exactly one of `at` (a point), `entity` (an id), `player` (`mine` or `friend`) |
-| `puppet_remove` | Takes one away. Not a body |
+| `puppet_remove` | Takes one away, also an agent's body, which then stays away until the player's `body` button |
 | `puppet_grab` | Takes a grabbable `entity` into a `hand`: goes to it if it is out of reach, holds the hand out, takes it. Answers when it has it, or says why not |
 | `puppet_release` | Lets go where the hand is; with `at`, puts the thing down there, going there first |
 | `puppet_throw` | Throws what a hand holds to come down at exactly one of `at`, `entity`, `player`. The page works out the arc; `speed` up to 10 m/s. `reaches: false` when that is not enough |

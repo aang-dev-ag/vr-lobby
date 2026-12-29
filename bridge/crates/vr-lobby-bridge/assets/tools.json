@@ -1168,7 +1168,7 @@
   {
    "name": "puppet_remove",
    "title": "Remove a puppet",
-   "description": "Takes a puppet out of the room. An agent's body is not removed this way: the player takes that away.",
+   "description": "Takes a puppet of your player's out of the room, also an agent's body, yours or another agent's. Such a body stays away until the player calls it back with the Body button, or its agent connects anew.",
    "inputSchema": {
     "type": "object",
     "properties": {

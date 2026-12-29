@@ -135,6 +135,28 @@ describe('AgentBodies', () => {
     expect(bodies.bodyOf('a1')).toBe(puppet);
   });
 
+  it('does not remake a body that was taken away, until it is asked back or its session ends', () => {
+    const { actors, bodies } = room();
+    const list = [one('a1', 'Builder')];
+    bodies.sync(list, 0);
+    const first = bodies.bodyOf('a1')!;
+    bodies.dismiss(first);
+    actors.remove(first);
+    bodies.sync(list, 1);
+    expect(actors.list()).toEqual([]);
+    expect(bodies.anyDismissed).toBe(true);
+    expect(bodies.recall('a1')).toBe(true);
+    bodies.sync(list, 2);
+    expect(actors.list()).toHaveLength(1);
+
+    const second = bodies.bodyOf('a1')!;
+    bodies.dismiss(second);
+    actors.remove(second);
+    bodies.sync([], 3);
+    bodies.sync(list, 4);
+    expect(actors.list()).toHaveLength(1);
+  });
+
   it('takes the body away when the session has ended, after a wait', () => {
     const { actors, bodies, sent } = room();
     bodies.sync([one('a1', 'Builder'), one('a2', 'Painter')], 0);

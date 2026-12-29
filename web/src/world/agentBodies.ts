@@ -220,6 +220,8 @@ export const PLACE_SAVE_MS = 1000;
 export class AgentBodies {
   private readonly bodies = new Map<string, Body>();
   private bodiless: string[] = [];
+  /** Agents whose body was taken away: they get none until it is asked back or their session ends. */
+  private readonly dismissed = new Set<string>();
   /** Nothing was known of the sessions at the last look. */
   private waited = false;
 
@@ -260,6 +262,24 @@ export class AgentBodies {
     return undefined;
   }
 
+  /** The puppet is about to be removed on purpose: if it is a body, it is not to be made again. */
+  dismiss(puppet: string): void {
+    const key = this.keyOf(puppet);
+    if (key === undefined) return;
+    this.bodies.delete(key);
+    this.dismissed.add(key);
+  }
+
+  /** The player asks for a body that was taken away: it is made at the next look. */
+  recall(key: string): boolean {
+    return this.dismissed.delete(key);
+  }
+
+  /** Whether there is a body to ask back. */
+  get anyDismissed(): boolean {
+    return this.dismissed.size > 0;
+  }
+
   get size(): number {
     return this.bodies.size;
   }
@@ -295,11 +315,14 @@ export class AgentBodies {
       else if (body.goneMs === null || this.waited) body.goneMs = nowMs;
     }
     this.waited = false;
+    // A key is another agent's once its session ended.
+    for (const key of this.dismissed) if (!here.has(key)) this.dismissed.delete(key);
     this.follow(list);
     this.bodiless = [];
     this.reseat(list);
     for (const t of list) {
       let body = this.bodies.get(t.key);
+      if (!body && this.dismissed.has(t.key)) continue;
       if (!body) {
         // A session that ended and came back under a new id, by its name: it takes the body that waits.
         const waiting = [...this.bodies].filter(([key, b]) => !here.has(key) && b.name === t.name);

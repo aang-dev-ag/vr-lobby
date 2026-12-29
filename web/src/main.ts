@@ -1550,8 +1550,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
    * window of all agents, which means the agent that is talked to.
    */
   function callBody(windowKey: string): void {
-    const puppet = agentBodies.bodyOf(windowKey || talkKey() || '');
-    if (puppet === undefined) return setStatus('That agent has no puppet in the room yet');
+    const key = windowKey || talkKey() || '';
+    const puppet = agentBodies.bodyOf(key);
+    if (puppet === undefined) return setStatus(agentBodies.recall(key) ? 'That agent’s puppet is back' : 'That agent has no puppet in the room yet');
     const at = chatPanel.poseOf(windowKey);
     // No window: a good step ahead, at the height of the player's eyes.
     const { place, face } = calledTo(lobbyScene.getListenerPose(), at?.pos);
@@ -1685,7 +1686,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function removePuppet(id: unknown): { removed: string } {
     const actor = typeof id === 'string' ? actors.get(id) : null;
     if (!actor) throw new WorldError('not_found', `there is no puppet ${JSON.stringify(id)} of this player's`);
-    if (actor.agent) throw new WorldError('invalid', `"${actor.id}" is an agent's body: only the player takes that away`);
+    // An agent's body too: it stays away until the player asks for it with the Body button.
+    agentBodies.dismiss(actor.id);
     actors.remove(actor.id);
     return { removed: actor.id };
   }
@@ -2270,7 +2272,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (handedOver) return;
     const chat = aiLink.chat;
     chatPanel.set(chatViews());
-    btnAiBody.disabled = aiLink.state !== 'connected' || agentBodies.size === 0;
+    btnAiBody.disabled = aiLink.state !== 'connected' || (agentBodies.size === 0 && !agentBodies.anyDismissed);
     // Follows the newest line unless the player has scrolled up to read.
     const atEnd = aiChat.scrollHeight - aiChat.scrollTop - aiChat.clientHeight < 24;
     // On the page there is one list: of the conversation that is talked to, where there are several.
