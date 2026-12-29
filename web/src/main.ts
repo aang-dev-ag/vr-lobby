@@ -73,16 +73,15 @@ import {
   installerDownloadName,
   installerVersion,
   DesktopAgentClient,
-  describeCaptureTarget,
   helperSharePlan,
   launchHelper,
   personaliseInstaller,
   probeHelper,
   waitForHelper,
-  type AgentInput,
 } from './screen/desktopAgent.ts';
-import { createForwardedScreens } from './screen/forwardedScreens.ts';
-import { startSteamWindowCapture, type ScreenShareHandle } from './screen/screenCapture.ts';
+import { createLocalScreenControls } from './screen/localScreenControls.ts';
+import { createLocalScreens, handedScreens, type LocalScreen } from './screen/localScreens.ts';
+import { type ScreenShareHandle } from './screen/screenCapture.ts';
 import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScene.ts';
 import { ShareGovernor } from './screen/shareQuality.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
@@ -90,7 +89,7 @@ import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
 import { FriendLog } from './diag/friendLog.ts';
 import { readStored, writeStored } from './storedSettings.ts';
 import { DiagnosticsMonitor } from './diag/monitor.ts';
-import { ChangeBoard } from './changes/board.ts';
+import { DeferredChangeBoard } from './changes/deferredBoard.ts';
 import { PERSONAL_SPACE_M, comfortStore } from './xr/comfort.ts';
 import type { AgentMenuConfig, MenuState, MenuTarget } from './xr/wristMenu.ts';
 import { createRequestPicture } from './world/requestPicture.ts';
@@ -135,7 +134,6 @@ import { PanelStack } from './scene/panelStack.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
 import { LiveReply, PanelNews, askKey, canRestart, type AutoApproveWish } from './agentUi/hostedView.ts';
-import type { BridgeVideoState } from './world/bridgeVideo.ts';
 import { blobToBase64 } from './world/base64.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
@@ -215,7 +213,9 @@ export interface AppHandoff {
       /** The hosted agent's panel was open in the room. */
       panel?: PanelPlace | null;
       /** Video id of the forwarded screen that was showing, to be asked for again. Same absence. */
+      /** From a build that showed one screen of the bridge at a time. */
       video?: string | null;
+      videos?: string[];
     };
     /** Assets of the agent world; the bytes themselves are in IndexedDB. Same absence. */
     worldAssets?: {
@@ -233,8 +233,10 @@ export interface AppHandoff {
   signaling: SignalingTransport | null;
   signalingSink: { current: SignalingEvents };
   localMicStream: MediaStream | null;
-  screen: ScreenShareHandle | null;
-  screenSink: { onEnded: () => void };
+  /** From a build that shared one window. */
+  screen?: ScreenShareHandle | null;
+  screens?: LocalScreen[];
+  screenSink: { onEnded: (id?: string) => void };
   scene: SceneHandoff;
   /** Frees the previous build's WebGL context once the new one is rendering. */
   releaseOld: () => void;
@@ -252,6 +254,7 @@ const GAME_TABLE_KEY = 'vr-lobby.tool.gameTable';
 /** '1': the player hears puppets' voices. Anything else, and at first: muted. */
 const AGENT_VOICES_KEY = 'vr-lobby.agentVoices';
 const FORWARDED_MOUSE_KEY = 'vr-lobby.forwardedMouse';
+const SCREENS_KEY = 'vr-lobby.screens';
 /** `list`: the talk control is for the agent chosen on the wrist, not for the puppet that is faced (world/talkAim.ts). */
 const TALK_PICK_KEY = 'vr-lobby.talkPick';
 const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
@@ -348,6 +351,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const btnLocalTest = $<HTMLButtonElement>('btn-local-test');
   const btnMute = $<HTMLButtonElement>('btn-mute');
   const btnShare = $<HTMLButtonElement>('btn-share');
+  const screenList = $<HTMLElement>('screen-list');
   const btnLayout = $<HTMLButtonElement>('btn-layout');
   const backdropSelect = $<HTMLSelectElement>('backdrop-select');
   const btnRecenter = $<HTMLButtonElement>('btn-recenter');
@@ -429,11 +433,17 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let signaling: SignalingTransport | null = handoff?.signaling ?? null;
   /** Indirection so a long-lived signaling transport can be re-pointed at a newer build's handlers. */
   const signalingSink: { current: SignalingEvents } = handoff?.signalingSink ?? { current: {} };
-  const screenSink: { onEnded: () => void } = handoff?.screenSink ?? { onEnded: () => {} };
+  const screenSink: { onEnded: (id?: string) => void } = handoff?.screenSink ?? { onEnded: () => {} };
   let peer: WebRTCPeer | null = null;
   let localMicStream: MediaStream | null = handoff?.localMicStream ?? null;
   let localMicTrack: MediaStreamTrack | null = localMicStream?.getAudioTracks()[0] ?? null;
-  let screenHandle: ScreenShareHandle | null = handoff?.screen ?? null;
+  // A forwarded screen belongs to the old build's link to the bridge: it is asked for again.
+  const handed = handedScreens(handoff?.screens, handoff?.screen);
+  const localScreens = createLocalScreens(
+    handed.filter((s) => !s.forwarded),
+    readStored(SCREENS_KEY),
+    (value) => writeStored(SCREENS_KEY, value),
+  );
   let avatarSeq = handoff?.state.avatarSeq ?? 0;
   let lastAvatarTxMs = 0;
   let lastAvatarRxMs = 0;
@@ -449,7 +459,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** A lobby is being opened or joined (including the microphone prompt). */
   let sessionStarting = false;
   /** The browser's window picker is open. */
-  let sharePicking = false;
 
   cleanups.push(() => {
     window.clearTimeout(dropTimer);
@@ -586,7 +595,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (!ready && gameVoice.active && gameVoiceTimer === 0) {
         gameVoiceTimer = window.setTimeout(() => updateGameVoice([]), GAME_VOICE_GRACE_MS);
       }
-      refreshControl();
+      screenControls.refreshControl();
       setGamesLabel();
     },
     (msg) => {
@@ -920,93 +929,33 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
   }
 
-  /**
-   * Our own screen can be driven: a window of this PC is shared and the local agent is connected, or the
-   * bridge forwards a screen whose computer takes its mouse.
-   */
-  function localScreenControllable(): boolean {
-    if (screenHandle === null) return false;
-    return screenHandle.forwarded ? forwarded.controllable() : agent.ready;
-  }
-
-  const forwarded = createForwardedScreens({
-    video: () => aiLink.video,
-    start: (id) => aiLink.startVideo(id),
-    stop: () => aiLink.stopVideo(),
-    pointer: (event) => aiLink.videoPointer(event),
-    keyboard: (input) => aiLink.videoKeyboard(input),
-    agentOn: () => aiOn,
-    storedMouse: readStored(FORWARDED_MOUSE_KEY),
-    storeMouse: (value) => writeStored(FORWARDED_MOUSE_KEY, value),
-    onChoose: () => {
-      aiVideoResume = null;
+  const screenControls = createLocalScreenControls({
+    screens: localScreens,
+    // Made below; nothing here is reached before it is.
+    get scene() {
+      return lobbyScene;
     },
-    onMouseChange: () => {
-      refreshControl();
-      renderAiVideo(aiLink.video);
+    agent,
+    peer: () => peer,
+    bridge: {
+      video: () => aiLink.video,
+      start: (id) => aiLink.startVideo(id),
+      stop: (id) => aiLink.stopVideo(id),
+      pointer: (id, event) => aiLink.videoPointer(id, event),
+      keyboard: (id, input) => aiLink.videoKeyboard(id, input),
+      agentOn: () => aiOn,
+      storedMouse: readStored(FORWARDED_MOUSE_KEY),
+      storeMouse: (value) => writeStored(FORWARDED_MOUSE_KEY, value),
     },
+    helperConnects: () => getHelperPlan().connect,
+    syncHelper: () => syncAgentConnection(),
+    status: (text) => setStatus(text),
+    sink: screenSink,
+    // A forwarded screen of the build before this one is asked for again.
+    resume: handed.flatMap((s) => (s.sourceId === undefined ? [] : [s.sourceId])),
+    page: { share: btnShare, list: screenList, bridgeRow: aiVideo, bridgeList: aiVideoList, gone: () => handedOver },
   });
-
-  function sendScreenState(): void {
-    peer?.sendControl({
-      type: 'screen_state',
-      peer_id: localPeerId,
-      sharing: screenHandle !== null,
-      width: screenHandle?.width ?? 0,
-      height: screenHandle?.height ?? 0,
-      ...(screenHandle ? { label: screenHandle.label } : {}),
-    });
-  }
-
-  /** Each player can click only the screen they share themselves; a friend's screen is view-only. */
-  function refreshControl(): void {
-    lobbyScene.controllableScreens.local = localScreenControllable();
-    lobbyScene.controllableScreens.remote = false;
-
-    // Say on the screens themselves whether clicking works, and what is missing if it doesn't.
-    if (!screenHandle) {
-      lobbyScene.localScreen.setControlHint(null);
-    } else if (screenHandle.forwarded && !forwarded.controllable()) {
-      lobbyScene.localScreen.setControlHint(
-        forwarded.hostTakesMouse() ? 'View only — mouse control is off (wrist menu)' : 'View only — this screen comes from your lobby bridge',
-      );
-    } else if (localScreenControllable()) {
-      lobbyScene.localScreen.setControlHint('Click enabled — only you can control your screen', true);
-    } else if (agent.state === 'ready') {
-      lobbyScene.localScreen.setControlHint(
-        'Pointer only — this kind of share (browser tab) cannot be clicked; share a window or screen',
-      );
-    } else if (!getHelperPlan().connect) {
-      lobbyScene.localScreen.setControlHint(
-        'Pointer only — open Desktop Control to set up optional Windows clicking',
-      );
-    } else {
-      lobbyScene.localScreen.setControlHint(
-        'Pointer only — to click, open Desktop Control → Start helper (first time: Download helper)',
-      );
-    }
-    lobbyScene.remoteScreen.setControlHint(
-      remoteSharing ? `View only — ${remoteDisplayName}'s screen (you can point, not click)` : null,
-    );
-  }
-
-  function syncAgentTarget(): void {
-    agent.setTarget(
-      // A forwarded screen is not a window of this PC: the mouse must not be moved for it.
-      screenHandle && !screenHandle.forwarded ? describeCaptureTarget(screenHandle.track.label, screenHandle.track.getSettings()) : null,
-    );
-  }
-
-  /**
-   * Sends one input event, only for the screen this player shares: to the local desktop agent, or to the
-   * bridge when the screen is one it forwards.
-   */
-  function routeScreenInput(hit: ScreenHit, input: Omit<AgentInput, 'u' | 'v'>): void {
-    if (hit.screen !== 'local' || !localScreenControllable()) return;
-    const event = { ...input, u: hit.u, v: hit.v };
-    if (screenHandle?.forwarded) forwarded.pointer(event);
-    else agent.send(event);
-  }
+  const { forwarded } = screenControls;
 
   let pointerHit: ScreenHit | null = null;
   let pointerDirty = false;
@@ -1024,10 +973,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       u: hit?.u ?? 0,
       v: hit?.v ?? 0,
       screen_owner_peer_id: hit?.screen === 'local' ? localPeerId : remotePeerId,
+      // A friend's one screen from an older build has no id of its own.
+      ...(hit?.id ? { screen_id: hit.id } : {}),
     });
     // Never warp the physical mouse while merely hovering in flatscreen 2D Chrome.
     if (hit && (lobbyScene.inVR || lobbyScene.isFlatDraggingScreen)) {
-      routeScreenInput(hit, { action: 'move' });
+      screenControls.input(hit, { action: 'move' });
     }
   }
 
@@ -1060,16 +1011,22 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       const visibilityChanged = (hit === null) !== (pointerHit === null);
       pointerHit = hit;
       pointerDirty = true;
+      if (hit?.screen === 'local') screenControls.focus(hit.id);
       if (visibilityChanged) flushPointer(performance.now(), true);
     },
     onScreenButton: (hit, button, down) => {
-      if (down && hit.screen === 'local') dictation.screenTouched();
-      routeScreenInput(hit, { action: down ? 'down' : 'up', button });
+      if (down && hit.screen === 'local') {
+        screenControls.focus(hit.id);
+        dictation.screenTouched();
+      }
+      screenControls.input(hit, { action: down ? 'down' : 'up', button });
     },
     onScreenScroll: (hit, dy) => {
       if (hit.screen === 'local') dictation.screenTouched();
-      routeScreenInput(hit, { action: 'scroll', dy });
+      screenControls.input(hit, { action: 'scroll', dy });
     },
+    onScreenPlaced: (id, placement, done) => screenControls.placed(id, placement, done),
+    onScreenControl: (id, control) => screenControls.control(id, control),
     onWristMenu: (target) => {
       if (target === 'game_table') toggleGameTable();
       else if (target === 'agent_voices') setVoices(!voicesOn);
@@ -1787,11 +1744,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   aiPanel.model.setClosable(false);
   lobbyScene.scene.add(aiPanel.group);
   // The agent's panel and the conversations' windows share the one pointer the scene gives to a panel.
-  const changeBoard = new ChangeBoard(handoff !== null, {
+  const changes = new DeferredChangeBoard(handoff !== null, lobbyScene.scene, {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   });
-  lobbyScene.scene.add(changeBoard.group);
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, changeBoard]);
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, ...(changes.board ? [changes.board] : [])]);
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
 
@@ -1979,7 +1935,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: showCaption,
       takeScreenshot,
-      onVideo: onBridgeVideo,
+      onVideo: (video) => screenControls.onBridgeVideo(video),
       rules: {
         load: (args) => savedGames.load(args),
         unload: (name) => rulesHost.unload(name),
@@ -2019,8 +1975,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         // What was said while the bridge was away goes out now.
         if (state === 'connected') agentTalk.retry();
         // Still named here: the link forgets it after this.
-        else if (state === 'connecting' || state === 'unreachable') aiVideoResume = aiLink.video.wanted ?? aiVideoResume;
-        else aiVideoResume = null;
+        else if (state === 'connecting' || state === 'unreachable') screenControls.setResume([...screenControls.resume, ...aiLink.video.wanted]);
+        else screenControls.setResume([]);
         if (state === 'unauthorized') agentTalk.abandon({ kind: 'problem', text: 'The bridge refused the pairing, so what you said was not sent.' });
         if (aiClosing) return;
         if (state === 'off' && aiOn) {
@@ -2461,9 +2417,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   const dictation = createDictation({
     focused: () => (lobbyScene.inVR ? null : document.activeElement),
-    share: () => screenHandle && { key: screenHandle, keyboard: screenHandle.forwarded ? forwarded : agent },
+    share: () => {
+      const screen = screenControls.focused();
+      return screen ? { key: screen, keyboard: screen.forwarded ? forwarded.keyboardOf(screen.sourceId ?? '') : agent } : null;
+    },
     say: (text) => showCaption((aiTalkStatus.textContent = text)),
-    screenHint: (text) => (text === null ? refreshControl() : lobbyScene.localScreen.setControlHint(text, true)),
+    screenHint: (text) => (text === null ? screenControls.refreshControl() : lobbyScene.screens.get('local', screenControls.focused()?.id ?? '')?.setControlHint(text, true)),
     undoButton: $<HTMLButtonElement>('btn-ai-undo'),
     clearButton: $<HTMLButtonElement>('btn-ai-clear-field'),
   });
@@ -2803,7 +2762,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let remoteHeadPose: ReturnType<SpatialTemplate['toWorldPose']> | null = null;
 
   function tick(dtSec: number, nowMs: number): void {
-    if (shareGovernor.frame(nowMs, remoteSharing && lobbyScene.remoteScreen.isSharing, lobbyScene.inVR)) {
+    if (shareGovernor.frame(nowMs, remoteSharing && lobbyScene.screens.remotePlaying, lobbyScene.inVR)) {
       const { maxPixels, maxFps } = shareGovernor.limits;
       console.info(`[vr-lobby] Frame rate dropped during the share; asking for at most ${maxPixels} px at ${maxFps} fps`);
       sendScreenLimits();
@@ -2975,7 +2934,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       openAiPanel();
     }
     aiPanel.update(worldMs);
-    changeBoard.update(!lobbyScene.inVR || lobbyScene.xrFramesRendered > 5, worldMs);
+    changes.board?.update(!lobbyScene.inVR || lobbyScene.xrFramesRendered > 5, worldMs);
     chatPanel.update();
     friendChats.update();
     actorView.update(actors.shown(), listener.pos, worldMs);
@@ -3118,9 +3077,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     remoteJitter.reset();
     voiceEngine.removePeer(`peer-${remotePeerId}`);
     remoteSharing = false;
+    lobbyScene.screens.set('remote', []);
     friendAdded = false;
     forgetRemoteShelf();
-    refreshControl();
+    screenControls.refreshControl();
     btnCopyInvite.disabled = true;
   }
 
@@ -3135,7 +3095,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         remoteDisplayName = msg.display_name;
         // The peer's control channel just opened: bring it up to date with our current state.
         chatShare.reset();
-        sendScreenState();
         sendScreenLimits();
         // Each side remembers its own last background; the host's wins when they meet.
         if (role === 'host') peer?.sendControl({ type: 'backdrop_change', backdrop: lobbyScene.backdropId });
@@ -3165,6 +3124,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         layout = msg.layout;
         spatialTemplate.setLayout(layout);
         lobbyScene.applyLayout(layout);
+        screenControls.share(); // screens in their default places moved with the seats
         setLayoutLabel();
         break;
       case 'backdrop_change':
@@ -3176,21 +3136,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       case 'chat_scroll':
         if (msg.owner === localPeerId && msg.peer_id !== localPeerId) chatPanel.applyScroll(msg.key, msg.up);
         break;
-      case 'screen_limits':
-        peer?.setScreenLimits({ maxPixels: msg.max_pixels, maxFps: msg.max_fps });
-        break;
-      case 'screen_state':
-        remoteSharing = msg.sharing;
-        refreshControl();
-        if (!msg.sharing) {
-          lobbyScene.remoteScreen.setStream(null);
-          lobbyScene.remoteScreen.setStatusText('Friend stopped sharing');
-        } else {
-          lobbyScene.remoteScreen.setStatusText(
-            `${msg.label ?? 'Steam Window'} (${msg.width}×${msg.height})`,
-          );
-        }
-        break;
       case 'voice_state':
         remoteMuted = msg.muted;
         if (msg.handoff_reason) {
@@ -3201,7 +3146,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         remotePausedForGame = msg.handoff_reason !== undefined;
         break;
       case 'pointer':
-        lobbyScene.updateRemotePointer(msg.visible, msg.u, msg.v, msg.screen_owner_peer_id, localPeerId);
+        lobbyScene.updateRemotePointer(msg.visible, msg.u, msg.v, msg.screen_owner_peer_id, localPeerId, msg.screen_id);
         break;
       case 'game_library':
         // An empty list means the friend switched their shelf off (or has nothing installed).
@@ -3279,8 +3224,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         onRemoteVoiceTrack: (track) => {
           void voiceEngine.attachRemoteTrack(`peer-${remotePeerId}`, track);
         },
-        onRemoteScreenTrack: (_track, stream) => {
-          lobbyScene.remoteScreen.setStream(stream, `${remoteDisplayName}'s Steam Window`);
+        onRemoteScreens: (list) => {
+          remoteSharing = list.length > 0;
+          lobbyScene.screens.set(
+            'remote',
+            list.map((s) => ({ id: s.id, stream: s.stream, label: `${remoteDisplayName}'s ${s.label}`, placement: s.placement })),
+          );
+          for (const s of list) {
+            lobbyScene.screens.get('remote', s.id)?.setControlHint(`View only — ${remoteDisplayName}'s screen (you can point, not click)`);
+          }
         },
         onControlMessage: handleControlMessage,
         onAvatarPacket: (pkt, recvMs) => {
@@ -3334,12 +3286,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     remoteJitter.reset();
     voiceEngine.removePeer(`peer-${remotePeerId}`);
     remoteSharing = false;
+    lobbyScene.screens.set('remote', []);
     forgetRemoteShelf();
     peer = createPeer(signaling);
     peerGreeted = false;
     if (localMicTrack) peer.attachLocalVoiceTrack(localMicTrack);
-    if (screenHandle) void peer.setScreenShareTrack(screenHandle.track, screenHandle.forwarded);
-    refreshControl();
+    screenControls.share();
+    screenControls.refreshControl();
   }
 
   /**
@@ -3444,7 +3397,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
     peer = createPeer(transport);
     if (localMicTrack) peer.attachLocalVoiceTrack(localMicTrack);
-    if (screenHandle) void peer.setScreenShareTrack(screenHandle.track, screenHandle.forwarded);
+    screenControls.share();
 
     setStatus('Starting signaling…', 'connecting');
     bindSignalingSink();
@@ -3557,109 +3510,22 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     applyVoice();
   };
 
-  function setShareLabel(): void {
-    btnShare.textContent = screenHandle ? 'Stop Sharing' : 'Share Steam Window';
-    btnShare.classList.toggle('active', screenHandle !== null);
-  }
-
-  function onLocalShareStopped(): void {
-    screenHandle = null;
-    lobbyScene.localScreen.setStream(null);
-    void peer?.setScreenShareTrack(null);
-    syncAgentConnection();
-    refreshControl();
-    sendScreenState();
-    setShareLabel();
-  }
-
-  function bindScreenSink(): void {
-    screenSink.onEnded = onLocalShareStopped;
-  }
-
-  btnShare.onclick = async () => {
-    if (screenHandle) {
-      const { forwarded } = screenHandle;
-      screenHandle.stop();
-      // A forwarded screen is taken down by the answer to its `stop`.
-      if (!forwarded) onLocalShareStopped();
-      return;
-    }
-    // One that was asked for and has no picture yet must not replace the window that is picked now.
-    aiVideoResume = null;
-    aiLink.stopVideo();
-    sharePicking = true;
-    try {
-      if (!navigator.mediaDevices?.getDisplayMedia) {
-        throw new Error(
-          window.isSecureContext
-            ? 'getDisplayMedia is not available in this browser.'
-            : 'Screen sharing requires HTTPS or http://localhost:5173.',
-        );
-      }
+  btnShare.onclick = () =>
+    void screenControls.addWindow(() => {
       const plan = getHelperPlan();
       // Probe in parallel without awaiting so getDisplayMedia() runs synchronously inside the
       // click handler (preserving user activation, 0 ms delay, and no competing modal dialog).
       const helperProbe = plan.launchIfStopped ? probeHelper(agentUrlInput.value, agentTokenInput.value) : null;
-      bindScreenSink();
-      // The capture outlives this build across live updates, so it only ever calls the sink.
-      const handle = await startSteamWindowCapture(() => screenSink.onEnded());
-      screenHandle = handle;
-      lobbyScene.localScreen.setStream(handle.stream, handle.label);
-      await peer?.setScreenShareTrack(handle.track);
-      if (helperProbe && !(await helperProbe)) launchHelper();
-      syncAgentConnection();
-      refreshControl();
-      sendScreenState();
-      setShareLabel();
-    } catch (err) {
-      setStatus(`Screen share cancelled: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      sharePicking = false;
-    }
-  };
-
-  // --- A screen the lobby bridge forwards (world/bridgeVideo.ts): it takes the place of a shared window. ---
-
-  /** The one that was shown when the bridge went away: asked for again when it is back. */
-  let aiVideoResume: string | null = null;
-
-  function onBridgeVideo(video: BridgeVideoState): void {
-    const { picture } = video;
-    if (picture && screenHandle?.track !== picture.track) {
-      if (screenHandle && !screenHandle.forwarded) screenHandle.stop();
-      const { stream, track, source } = picture;
-      screenHandle = { stream, track, width: source.width, height: source.height, label: source.label, stop: () => aiLink.stopVideo(), forwarded: true };
-      lobbyScene.localScreen.setStream(stream, source.label);
-      void peer?.setScreenShareTrack(track, true);
-      syncAgentConnection();
-      refreshControl();
-      sendScreenState();
-      setShareLabel();
-    } else if (!picture && screenHandle?.forwarded) {
-      onLocalShareStopped();
-    } else if (screenHandle?.forwarded) {
-      // Whether it can be clicked arrives in the list, which may come after the picture.
-      refreshControl();
-    }
-    if (video.problem) setStatus(`Screen from your bridge: ${video.problem}`);
-    renderAiVideo(video);
-    if (aiVideoResume !== null && video.sources.some((s) => s.id === aiVideoResume)) {
-      const id = aiVideoResume;
-      aiVideoResume = null;
-      aiLink.startVideo(id);
-    }
-  }
-
-  function renderAiVideo(video: BridgeVideoState): void {
-    if (handedOver) return;
-    aiVideo.classList.toggle('hidden', video.sources.length === 0);
-    aiVideoList.replaceChildren(...forwarded.pageButtons());
-  }
+      return async () => {
+        if (helperProbe && !(await helperProbe)) launchHelper();
+      };
+    });
 
   btnLayout.onclick = () => {
     layout = layout === 'co-watch' ? 'conversational' : 'co-watch';
     spatialTemplate.setLayout(layout);
     lobbyScene.applyLayout(layout);
+    screenControls.share();
     setLayoutLabel();
     peer?.sendControl({ type: 'layout_change', layout });
   };
@@ -3717,7 +3583,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
    */
   function helperNeeded(): boolean {
     return (
-      (screenHandle !== null && !screenHandle.forwarded && getHelperPlan().connect) ||
+      (localScreens.all.some((s) => !s.forwarded) && getHelperPlan().connect) ||
       gamesWanted ||
       helperWanted ||
       gameVoice.active
@@ -3731,7 +3597,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       // Nothing is in use any more: the helper is no longer needed, so let it exit now.
       agent.disconnect(true);
     }
-    syncAgentTarget();
+    screenControls.syncTarget();
   }
 
   /** Starts the installed helper unless one already answers. Needs a recent click or key press. */
@@ -3770,7 +3636,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     shelfProblem = null;
     writeStored(GAME_SHELF_KEY, '1');
     writeStored(HELPER_OPT_IN_KEY, '1');
-    refreshControl();
+    screenControls.refreshControl();
     setGamesLabel();
     renderGamesDrawer();
     setStatus('Game shelf: reading your installed VR games…');
@@ -3813,7 +3679,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
       writeStored(HELPER_OPT_IN_KEY, '1');
-      refreshControl();
+      screenControls.refreshControl();
       agentStatus.textContent = agent.shelfOutdated
         ? `Helper: update downloaded — run ${fileName} to replace the old helper; this page reconnects by itself`
         : `Helper: downloaded — run ${fileName} once, then share a window`;
@@ -3828,7 +3694,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   btnHelperStart.onclick = async () => {
     writeStored(HELPER_OPT_IN_KEY, '1');
-    refreshControl();
+    screenControls.refreshControl();
     if (helperNeeded()) syncAgentConnection();
     if (agent.state === 'ready') return; // the status already says it is connected
     const probe = () => probeHelper(agentUrlInput.value, agentTokenInput.value);
@@ -3891,7 +3757,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const rules = rulesHost.snapshot();
     rulesHost.dispose();
     // Closing the link closes the panel and ends the forwarded screen, so both are noted first.
-    const aiShown = { panel: aiPanel.place, video: aiLink.video.wanted ?? aiVideoResume };
+    const aiShown = { panel: aiPanel.place, videos: [...new Set([...aiLink.video.wanted, ...screenControls.resume])] };
     // The bridge has room for one page, so this one leaves before the next build connects.
     closeAiLink();
     const worldAssets = {
@@ -3914,7 +3780,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     chatPanel.dispose();
     friendChats.dispose();
     aiPanel.dispose();
-    changeBoard.dispose();
+    changes.dispose();
     talkIndicator.dispose();
     const scene = lobbyScene.detachForHandoff();
     gameDesk.dispose();
@@ -3956,7 +3822,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       signaling,
       signalingSink,
       localMicStream,
-      screen: screenHandle,
+      screens: [...localScreens.all],
       screenSink,
       scene,
       releaseOld: () => lobbyScene.renderer.forceContextLoss(),
@@ -3972,7 +3838,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       agentTalk.state !== 'idle' ||
       consoleFlow.armed ||
       sessionStarting ||
-      sharePicking ||
+      screenControls.picking ||
       helperBusy ||
       btnHelperStart.disabled ||
       btnEnterVR.disabled ||
@@ -4021,7 +3887,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (!quiet) return false;
       if (typeof nextMod.mountApp !== 'function' || nextMod.HANDOFF_CONTRACT !== HANDOFF_CONTRACT) {
         // Only a reload can get to this build, so it waits until there is no session to lose.
-        const inUse = signaling !== null || screenHandle !== null || lobbyScene.inVR;
+        const inUse = signaling !== null || localScreens.all.length > 0 || lobbyScene.inVR;
         if (!inUse && claimReloadFor(assets.moduleUrl)) window.location.reload();
         return false;
       }
@@ -4089,11 +3955,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     setGamesLabel();
     renderGamesDrawer();
     setMuteLabel();
-    setShareLabel();
     setLayoutLabel();
     lobbyScene.restoreViewState(h.scene?.view);
-    bindScreenSink();
-    if (screenHandle) lobbyScene.localScreen.setStream(screenHandle.stream, screenHandle.label);
+    screenControls.bindSink();
 
     if (signaling) {
       bindSignalingSink();
@@ -4109,11 +3973,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       }
       btnCopyInvite.disabled = !signaling.inviteUrl;
     }
+    screenControls.render();
 
     if (h.state.worldAssets) world.media.sounds.restore(h.state.worldAssets.sounds);
 
     takeAiPairingFromAddress();
-    aiVideoResume = h.state.aiAgent?.video ?? null;
+    const shown = h.state.aiAgent?.videos ?? (h.state.aiAgent?.video ? [h.state.aiAgent.video] : []);
+    screenControls.setResume([...screenControls.resume, ...shown]);
     syncAiLink();
 
     if (h.scene?.xrSession) {
@@ -4145,7 +4011,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
 
     syncAgentConnection();
-    refreshControl();
+    screenControls.refreshControl();
     if (!worldLost && (!peer || peer.connectionState !== 'connected')) setStatus(h.state.statusText || `Updated to build ${BUILD_ID}`);
     if (h.state.autoJoinPending && !signaling && readInviteFromHash()) armAutoJoin(false);
     console.info(`[vr-lobby] Live update applied: now running build ${BUILD_ID}`);
@@ -4169,11 +4035,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     voice: { ...gameVoice.state, paused: gameVoice.paused, sending: localMicTrack?.enabled ?? null, remoteMuted },
     peerState: peer?.connectionState ?? 'none',
     agentState: agent.state,
-    controllable: { ...lobbyScene.controllableScreens },
-    screenPositions: {
-      local: lobbyScene.localScreen.group.position.toArray(),
-      remote: lobbyScene.remoteScreen.group.position.toArray(),
-    },
+    controllable: [...lobbyScene.screens.controllable],
+    screenPositions: lobbyScene.screens.positions(),
+    screens: localScreens.all.map((s) => ({ id: s.id, label: s.label, ...localScreens.prefs(s.id) })),
     layout,
     backdrop: lobbyScene.backdropId,
     wristMenu: lobbyScene.wristMenuSide,
@@ -4212,7 +4076,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       actors: { shown: actors.shown(), bodies: Object.fromEntries(agentBodies.entries()), without: agentBodies.without, eyeContact: eyeContact.with, call: () => callBody(frontKey()) },
       voice: { speaking: agentVoice.speaking, context: voiceEngine.audioContext?.state ?? null, on: voicesOn, friendListens: voiceShare.friendListens },
       hosted: { agent: aiLink.hostedAgent, change: aiLink.agentChange, panel: aiPanel.visible, unread: aiPanelNews.unread },
-      video: { sources: aiLink.video.sources.map((s) => s.id), wanted: aiLink.video.wanted, shown: screenHandle?.forwarded === true },
+      video: { sources: aiLink.video.sources.map((s) => s.id), wanted: aiLink.video.wanted, shown: localScreens.all.some((s) => s.forwarded) },
       ids: Array.from(world.store.entities(), (e) => e.id),
       caption: captionPanel.visible,
       assets: {
@@ -4240,6 +4104,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       return { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
     },
     screenLimits: shareGovernor.limits,
+    describeScreens: () => lobbyScene.screens.describe(lobbyScene.camera, canvas.getBoundingClientRect()),
     getTelemetry: () => peer?.getTelemetry() ?? null,
     diagnostics: () => monitor.view,
     applyUpdate,
@@ -4328,7 +4193,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     chatPanel.dispose();
     friendChats.dispose();
     aiPanel.dispose();
-    changeBoard.dispose();
+    changes.dispose();
     talkIndicator.dispose();
     lobbyScene.dispose();
     gameDesk.dispose();

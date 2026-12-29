@@ -296,13 +296,14 @@ export interface AgentLink {
    */
   listen(onText?: (text: string) => void): ListenStream | null;
   readonly video: BridgeVideoState;
-  /** Shows a screen the bridge forwards, in place of the one that is shown. */
+  /** Shows one more screen the bridge forwards. */
   startVideo(sourceId: string): boolean;
-  stopVideo(): void;
-  /** The player's pointer on the picture of the source that plays. False when none does. */
-  videoPointer(input: AgentInput): boolean;
-  /** Types on the computer of the source that plays. False when none does. */
-  videoKeyboard(input: KeyboardInput): boolean;
+  /** Hides one, or all of them. */
+  stopVideo(sourceId?: string): void;
+  /** The player's pointer on the picture of a source. False when it is not shown. */
+  videoPointer(sourceId: string, input: AgentInput): boolean;
+  /** Types on the computer of a source. False when it is not shown. */
+  videoKeyboard(sourceId: string, input: KeyboardInput): boolean;
   /**
    * A rule set in the room asks an agent to take a turn. `convo`: the hosted agent's open conversation it is for;
    * `to`: the one agent. False when the link is not up: a wake does not wait.
@@ -827,15 +828,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       return video.state;
     },
     startVideo: (sourceId) => state === 'connected' && video.start(sourceId),
-    stopVideo: () => video.stop(),
-    videoPointer: (input) => {
-      const id = video.state.wanted;
-      return id !== null && sendNow({ type: 'video.pointer', source_id: id, ...input });
-    },
-    videoKeyboard: (input) => {
-      const id = video.state.wanted;
-      return id !== null && sendNow({ type: 'video.keyboard', source_id: id, ...input });
-    },
+    stopVideo: (sourceId) => video.stop(sourceId),
+    videoPointer: (sourceId, input) => video.state.wanted.includes(sourceId) && sendNow({ type: 'video.pointer', source_id: sourceId, ...input }),
+    videoKeyboard: (sourceId, input) => video.state.wanted.includes(sourceId) && sendNow({ type: 'video.keyboard', source_id: sourceId, ...input }),
 
     connect(url, token) {
       if (disposed) return;

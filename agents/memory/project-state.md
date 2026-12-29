@@ -32,6 +32,13 @@
   --frames 150` ran at **`71.6 fps`** (`share_aus=63`) with clean daemon start/forward/stop logs after
   removing `OpenVr::connect_background()` from `streamer.rs` (it tore down the live OpenXR session in
   `vrclient.so`).
+- **Many movable screens in `web/` (2026-12-28/29, peer protocol v2):** up to 16 per player, moved
+  and resized by their owner, shared by default. A v1 friend (and `frame/`, not ported) gets the first
+  screen only.
+  - **Seen in desktop Chromium only:** two browsers, new/new, new/old and old/new, a live update while
+    connected, and VR grab/resize with a fake WebXR session.
+  - **Not checked:** a headset, the XR quad-layer path (the fake session has no layers), a second real
+    streaming source.
 - **Dual-screen rendering & Moonlight zero-transcode pass-through (2026-12-27):**
   - **Measured on Steam Frame hardware (synthetic proximity/pose, not human-worn):**
     `iris_decode_smoke --instances 2` decoded `60/60` `1920×1088` NV12 frames concurrently on

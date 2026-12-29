@@ -662,3 +662,8 @@ button.danger {
   overflow-wrap: anywhere;
   pointer-events: none;
 }
+
+/* One row for each of the player's screens. */
+.screen-list { display: flex; flex-direction: column; gap: 4px; flex-basis: 100%; order: 1; }
+.screen-row { display: flex; align-items: center; gap: 6px; }
+.screen-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16ch; }

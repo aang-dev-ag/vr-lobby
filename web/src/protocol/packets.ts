@@ -1,6 +1,8 @@
 import { ARKIT52_COUNT } from './arkit52.ts';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
+/** Screens one player can share at once (`screens`, version 2). */
+export const MAX_SHARED_SCREENS = 16;
 export const SIGNALING_PORT = 100;
 export const SIGNALING_MAX_FRAME_BYTES = 1_048_576;
 
@@ -72,7 +74,7 @@ export interface AvatarPacket {
 export type SignalingMessage =
   | {
       type: 'hello';
-      version: 1;
+      version: number;
       peer_id: number;
       display_name: string;
       platform: Platform;
@@ -97,6 +99,26 @@ export type SignalingMessage =
       reason?: string;
     };
 
+/** Where a screen stands in the room. */
+export interface Placement {
+  /** Centre of the picture, in the room, metres. */
+  pos: Vec3Tuple;
+  /** Radians: turned about the vertical, then tilted (positive: the face looks down). */
+  yaw: number;
+  pitch: number;
+  /** Width of the picture in metres; the height follows the picture's shape. */
+  size: number;
+}
+
+export interface WireScreen extends Placement {
+  id: string;
+  /** The `mid` of the media section that carries its video. */
+  mid: string;
+  label: string;
+  width: number;
+  height: number;
+}
+
 export type ControlMessage =
   | {
       type: 'peer_info';
@@ -104,6 +126,8 @@ export type ControlMessage =
       display_name: string;
       platform: Platform;
       seat_index?: number;
+      /** The highest protocol version the sender speaks: `hello.version` again, for a page that missed it. */
+      version?: number;
     }
   | {
       type: 'layout_change';
@@ -143,6 +167,14 @@ export type ControlMessage =
       u: number;
       v: number;
       screen_owner_peer_id: number;
+      /** Which of that player's screens (version 2). */
+      screen_id?: string;
+    }
+  | {
+      /** Every screen the sender shares, and where each stands (version 2; it replaces `screen_state`). */
+      type: 'screens';
+      peer_id: number;
+      screens: WireScreen[];
     }
   | {
       type: 'rtc_signal';
@@ -542,6 +574,46 @@ export function isSignalingMessage(value: unknown): value is SignalingMessage {
   }
 }
 
+function isScreenId(value: unknown): boolean {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(value);
+}
+
+function isWireScreen(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const s = value as Record<string, unknown>;
+  const within = (v: unknown, lo: number, hi: number): boolean => typeof v === 'number' && v >= lo && v <= hi;
+  return (
+    isScreenId(s.id) &&
+    typeof s.mid === 'string' &&
+    s.mid.length <= 16 &&
+    typeof s.label === 'string' &&
+    s.label.length <= 128 &&
+    within(s.width, 0, 16384) &&
+    within(s.height, 0, 16384) &&
+    Array.isArray(s.pos) &&
+    s.pos.length === 3 &&
+    s.pos.every((n) => within(n, -100, 100)) &&
+    within(s.yaw, -100, 100) &&
+    within(s.pitch, -100, 100) &&
+    within(s.size, 0.2, 10)
+  );
+}
+
+function isPointer(v: Record<string, unknown>): boolean {
+  return (
+    typeof v.peer_id === 'number' &&
+    typeof v.visible === 'boolean' &&
+    typeof v.u === 'number' &&
+    typeof v.v === 'number' &&
+    typeof v.screen_owner_peer_id === 'number' &&
+    (v.screen_id === undefined || isScreenId(v.screen_id))
+  );
+}
+
+function isScreenList(v: Record<string, unknown>): boolean {
+  return isPeerId(v.peer_id) && Array.isArray(v.screens) && v.screens.length <= MAX_SHARED_SCREENS && v.screens.every(isWireScreen);
+}
+
 export function isControlMessage(value: unknown): value is ControlMessage {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
@@ -576,13 +648,9 @@ export function isControlMessage(value: unknown): value is ControlMessage {
     case 'voice_state':
       return typeof v.peer_id === 'number' && typeof v.muted === 'boolean';
     case 'pointer':
-      return (
-        typeof v.peer_id === 'number' &&
-        typeof v.visible === 'boolean' &&
-        typeof v.u === 'number' &&
-        typeof v.v === 'number' &&
-        typeof v.screen_owner_peer_id === 'number'
-      );
+      return isPointer(v);
+    case 'screens':
+      return isScreenList(v);
     case 'rtc_signal':
       return (
         isSignalingMessage(v.signal) &&

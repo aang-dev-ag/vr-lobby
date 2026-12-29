@@ -25,12 +25,29 @@ interface WebXRWebGLBindingExt {
   getSubImage?: (layer: WebXRQuadLayerLike, frame: XRFrame) => { colorTexture: WebGLTexture };
 }
 
+/** What of a screen a ray is on: the picture, or a control of its owner's. */
+export type ScreenPart = 'body' | 'bar' | 'share' | 'close' | 'resize';
+
+export interface ScreenChrome {
+  title: string;
+  shared: boolean;
+}
+
+/** Metres. */
+const BAR_H = 0.09;
+const BAR_GAP = 0.045;
+const SHARE_W = 0.24;
+const CLOSE_W = 0.1;
+const GRIP = 0.12;
+
 export interface VirtualScreenOptions {
   label: string;
   widthM: number;
   heightM: number;
   maxAnisotropy: number;
 }
+
+const DEFAULT_WIDTH_M = 1.92;
 
 /** W3C WebXR Layers spec defines XRQuadLayer width/height as half-extents in meters. */
 export function quadLayerHalfExtents(
@@ -71,8 +88,8 @@ function blankTexture(): THREE.CanvasTexture {
 export class VirtualScreen {
   readonly group = new THREE.Group();
   readonly video: HTMLVideoElement;
-  readonly widthM: number;
-  readonly heightM: number;
+  widthM: number;
+  heightM: number;
 
   private readonly bezelMesh: THREE.Mesh;
   private readonly screenMesh: THREE.Mesh;
@@ -102,6 +119,12 @@ export class VirtualScreen {
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpScale = new THREE.Vector3();
+  /** Width / height of the picture. */
+  private aspect = 16 / 9;
+  /** The owner's controls: a bar to move it by, and a corner to resize it. Null on the friend's screens. */
+  private chrome: (ScreenChrome & { bar: THREE.Mesh; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; grip: THREE.Mesh }) | null = null;
+  /** The size or shape changed since the layer was last placed. */
+  layoutDirty = false;
 
   constructor(options: VirtualScreenOptions) {
     this.label = options.label;
@@ -124,7 +147,7 @@ export class VirtualScreen {
     this.drawPlaceholder(options.label, 'No shared Steam window yet');
 
     // Subtle dark glass bezel framing the virtual screen.
-    const bezelGeo = new THREE.BoxGeometry(this.widthM + 0.07, this.heightM + 0.07, 0.018);
+    const bezelGeo = new THREE.BoxGeometry(1, 1, 0.018);
     const bezelMat = new THREE.MeshStandardMaterial({
       color: 0x0f1726,
       roughness: 0.35,
@@ -136,7 +159,7 @@ export class VirtualScreen {
     this.bezelMesh.position.z = -0.012;
     this.group.add(this.bezelMesh);
 
-    const screenGeo = new THREE.PlaneGeometry(this.widthM, this.heightM);
+    const screenGeo = new THREE.PlaneGeometry(1, 1);
     this.placeholderMat = new THREE.MeshBasicMaterial({
       map: this.placeholderTex,
       toneMapped: false,
@@ -165,14 +188,105 @@ export class VirtualScreen {
     hintCanvas.height = 72;
     this.hintTex = new THREE.CanvasTexture(hintCanvas);
     this.hintTex.colorSpace = THREE.SRGBColorSpace;
-    const hintH = (this.widthM * hintCanvas.height) / hintCanvas.width;
     this.hintMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(this.widthM, hintH),
+      new THREE.PlaneGeometry(1, hintCanvas.height / hintCanvas.width),
       new THREE.MeshBasicMaterial({ map: this.hintTex, transparent: true, toneMapped: false }),
     );
-    this.hintMesh.position.set(0, -this.heightM / 2 - 0.05 - hintH / 2, 0);
     this.hintMesh.visible = false;
     this.group.add(this.hintMesh);
+    this.layoutMeshes();
+  }
+
+  private layoutMeshes(): void {
+    const w = this.widthM;
+    const h = this.heightM;
+    this.screenMesh.scale.set(w, h, 1);
+    this.bezelMesh.scale.set(w + 0.07, h + 0.07, 1);
+    this.hintMesh.scale.setScalar(Math.min(w, DEFAULT_WIDTH_M));
+    this.hintMesh.position.set(0, -h / 2 - 0.05 - (Math.min(w, DEFAULT_WIDTH_M) * 72) / 1536 / 2, 0);
+    if (this.chrome) {
+      this.chrome.bar.scale.set(w, BAR_H, 1);
+      this.chrome.bar.position.set(0, h / 2 + BAR_GAP + BAR_H / 2, 0);
+      this.chrome.grip.position.set(w / 2 + GRIP * 0.2, -h / 2 - GRIP * 0.2, 0.01);
+      this.drawBar();
+    }
+    this.layoutDirty = true;
+  }
+
+  /** Sets the picture's width in metres; the height follows its shape. */
+  setWidth(widthM: number): void {
+    const height = widthM / this.aspect;
+    if (widthM === this.widthM && height === this.heightM) return;
+    this.widthM = widthM;
+    this.heightM = height;
+    this.layoutMeshes();
+  }
+
+  private setAspect(aspect: number): void {
+    if (!Number.isFinite(aspect) || aspect < 0.2 || aspect > 8 || Math.abs(aspect - this.aspect) < 0.005) return;
+    this.aspect = aspect;
+    this.setWidth(this.widthM);
+  }
+
+  /** Shows the owner's controls, or takes them away. */
+  setChrome(chrome: ScreenChrome | null): void {
+    if (!chrome) {
+      if (!this.chrome) return;
+      const { bar, tex, grip } = this.chrome;
+      this.group.remove(bar, grip);
+      tex.dispose();
+      for (const mesh of [bar, grip]) {
+        mesh.geometry.dispose();
+        (mesh.material as THREE.Material).dispose();
+      }
+      this.chrome = null;
+      return;
+    }
+    if (this.chrome) {
+      if (this.chrome.title === chrome.title && this.chrome.shared === chrome.shared) return;
+      Object.assign(this.chrome, chrome);
+      this.drawBar();
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const bar = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+    const corner = new THREE.Shape([new THREE.Vector2(-GRIP / 2, -GRIP / 2), new THREE.Vector2(GRIP / 2, -GRIP / 2), new THREE.Vector2(GRIP / 2, GRIP / 2)]);
+    const grip = new THREE.Mesh(new THREE.ShapeGeometry(corner), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, toneMapped: false }));
+    this.group.add(bar, grip);
+    this.chrome = { ...chrome, bar, canvas, tex, grip };
+    this.layoutMeshes();
+  }
+
+  private drawBar(): void {
+    if (!this.chrome) return;
+    const { canvas, tex, title, shared } = this.chrome;
+    const px = 96 / BAR_H;
+    const width = Math.round(this.widthM * px);
+    // A canvas of another size needs a new texture on the GPU.
+    if (canvas.width !== width || canvas.height !== 96) tex.dispose();
+    canvas.width = width;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#15233a';
+    ctx.fillRect(0, 0, width, 96);
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 40px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    const closeX = width - CLOSE_W * px;
+    const shareX = closeX - SHARE_W * px;
+    ctx.fillStyle = '#e6f1fc';
+    ctx.textAlign = 'left';
+    ctx.fillText(title, 24, 50, Math.max(1, shareX - 40));
+    ctx.fillStyle = shared ? '#14532d' : '#3f3f46';
+    ctx.fillRect(shareX + 6, 10, SHARE_W * px - 12, 76);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = shared ? '#bbf7d0' : '#e4e4e7';
+    ctx.fillText(shared ? 'Shared' : 'Private', shareX + (SHARE_W * px) / 2, 50, SHARE_W * px - 20);
+    ctx.fillStyle = '#fca5a5';
+    ctx.fillText('✕', closeX + (CLOSE_W * px) / 2, 50);
+    tex.needsUpdate = true;
   }
 
   /**
@@ -227,6 +341,7 @@ export class VirtualScreen {
       this.videoTex = null;
       this.usingUnderlay = false;
       this.screenMesh.material = this.placeholderMat;
+      this.setAspect(16 / 9);
       this.drawPlaceholder(this.label, 'No shared Steam window yet');
       return;
     }
@@ -260,11 +375,15 @@ export class VirtualScreen {
     this.blankMat ??= new THREE.MeshBasicMaterial({ map: blankTexture(), toneMapped: false });
     const { material } = this.screenMesh;
     const hint = this.hintMesh.visible;
+    // Its title is the name of a window.
+    const bar = this.chrome?.bar;
     this.screenMesh.material = this.blankMat;
     this.hintMesh.visible = false;
+    if (bar) bar.visible = false;
     return () => {
       this.screenMesh.material = material;
       this.hintMesh.visible = hint;
+      if (bar) bar.visible = true;
     };
   }
 
@@ -308,6 +427,7 @@ export class VirtualScreen {
         if (this.video.videoWidth > 0 && this.video.videoHeight > 0) {
           this.sourceWidth = this.video.videoWidth;
           this.sourceHeight = this.video.videoHeight;
+          this.setAspect(this.sourceWidth / this.sourceHeight);
         }
         this.scheduleRvfc();
       });
@@ -366,6 +486,7 @@ export class VirtualScreen {
   }
 
   clearXRLayer(): void {
+    (this.xrLayer as { destroy?: () => void } | null)?.destroy?.();
     this.xrLayer = null;
     this.usingUnderlay = false;
     this.screenMesh.material = this.hasStream ? this.fallbackMat : this.placeholderMat;
@@ -387,15 +508,28 @@ export class VirtualScreen {
   }
 
   syncXRLayerTransform(refFromWorld?: THREE.Matrix4): void {
+    this.layoutDirty = false;
     if (!this.xrLayer || typeof XRRigidTransform === 'undefined') return;
     this.xrLayer.transform = this.layerTransform(refFromWorld);
+    const half = quadLayerHalfExtents(this.widthM, this.heightM);
+    this.xrLayer.width = half.width;
+    this.xrLayer.height = half.height;
   }
 
   /**
-   * Intersects a world-space ray with the screen surface. Returns the hit in screen UV
-   * (u right, v down, both 0..1) and the distance along the ray, or null on a miss.
+   * Intersects a world-space ray with the screen and its controls. Returns the part hit, the hit in screen
+   * UV (u right, v down, 0..1 on the picture) and the distance along the ray, or null on a miss.
    */
-  intersectRay(origin: THREE.Vector3, direction: THREE.Vector3): { u: number; v: number; distance: number } | null {
+  intersectRay(origin: THREE.Vector3, direction: THREE.Vector3): { part: ScreenPart; u: number; v: number; distance: number } | null {
+    const local = this.projectRay(origin, direction);
+    if (!local) return null;
+    const { x, y, distance } = local;
+    const part = this.partAt(x, y);
+    return part && { part, u: x / this.widthM + 0.5, v: 0.5 - y / this.heightM, distance };
+  }
+
+  /** Where a ray meets the screen's plane, from its front, in metres from the centre (x right, y up). */
+  projectRay(origin: THREE.Vector3, direction: THREE.Vector3): { x: number; y: number; distance: number } | null {
     this.group.updateMatrixWorld(true);
     this.tmpMat.copy(this.group.matrixWorld).invert();
     const o = this.tmpPos.copy(origin).applyMatrix4(this.tmpMat);
@@ -403,10 +537,21 @@ export class VirtualScreen {
     // Only the front face (+Z) is interactive.
     if (d.z > -1e-5 || o.z <= 0) return null;
     const t = -o.z / d.z;
-    const x = o.x + d.x * t;
-    const y = o.y + d.y * t;
-    if (Math.abs(x) > this.widthM / 2 || Math.abs(y) > this.heightM / 2) return null;
-    return { u: x / this.widthM + 0.5, v: 0.5 - y / this.heightM, distance: t };
+    return { x: o.x + d.x * t, y: o.y + d.y * t, distance: t };
+  }
+
+  private partAt(x: number, y: number): ScreenPart | null {
+    const w = this.widthM / 2;
+    const h = this.heightM / 2;
+    if (this.chrome) {
+      // The corner lies mostly outside the picture, so it takes few clicks from the desktop.
+      if (x >= w - GRIP * 0.3 && x <= w + GRIP * 0.8 && y <= -h + GRIP * 0.3 && y >= -h - GRIP * 0.8) return 'resize';
+      if (Math.abs(x) <= w && y >= h + BAR_GAP && y <= h + BAR_GAP + BAR_H) {
+        if (x >= w - CLOSE_W) return 'close';
+        return x >= w - CLOSE_W - SHARE_W ? 'share' : 'bar';
+      }
+    }
+    return Math.abs(x) <= w && Math.abs(y) <= h ? 'body' : null;
   }
 
   /**
@@ -494,6 +639,8 @@ export class VirtualScreen {
 
   dispose(): void {
     this.cancelRvfc();
+    this.setChrome(null);
+    this.clearXRLayer();
     if (this.blit) {
       const { gl, tex, read, draw } = this.blit;
       gl.deleteTexture(tex);

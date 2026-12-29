@@ -82,6 +82,10 @@ writeFileSync(
     'id = "screen"',
     'label = "Test screen"',
     'host = "mock.local"',
+    '[[video.sources]]',
+    'id = "second"',
+    'label = "Second screen"',
+    'host = "mock2.local"',
     '',
   ].join('\n'),
 );
@@ -187,6 +191,12 @@ try {
   await page.click('#ai-video-list button');
   await until('it is shown', (w) => w.video.shown);
   check((await page.textContent('#ai-video-list button')) === 'Hide Test screen', 'its button hides it');
+  await page.click('#ai-video-list button:has-text("Show Second screen")');
+  await until('a second source is shown beside it', (w) => w.video.wanted.length === 2);
+  await page.waitForFunction(() => window.__vrLobbyDiag().describeScreens().filter((s) => s.owner === 'local' && s.playing).length === 2);
+  check(true, 'both play');
+  await page.click('#ai-video-list button:has-text("Hide Second screen")');
+  await until('and is hidden by itself', (w) => w.video.wanted.length === 1 && w.video.shown);
 
   // Pointing at the own screen, V types on the computer it shows. The mouse looks for the screen.
   // The page's controls lie over the room: out of the way for this.
@@ -249,7 +259,7 @@ try {
   await until('the page comes back to the restarted bridge', (w) => w.link.state === 'connected', 40_000);
   await until('and shows the screen again', (w) => w.video.shown, 30_000);
   await page.click('#ai-video-list button');
-  await until('which ends on request', (w) => !w.video.shown && w.video.wanted === null);
+  await until('which ends on request', (w) => !w.video.shown && w.video.wanted.length === 0);
 
   await page.click('#btn-ai-toggle');
   await until('turning the agent off closes the link', (w) => w.link.state === 'off');

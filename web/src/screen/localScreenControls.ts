@@ -1,0 +1,270 @@
+/**
+ * What this player does with their own screens: captures a window or takes one the lobby bridge forwards,
+ * shares it, moves it, takes it down, and clicks on it. main.ts wires it to the page and the room.
+ */
+import type { WebRTCPeer } from '../net/webrtcPeer.ts';
+import type { LobbyScene, ScreenHit } from '../scene/lobbyScene.ts';
+import type { BridgeVideoState } from '../world/bridgeVideo.ts';
+import { describeCaptureTarget, type AgentInput, type DesktopAgentClient } from './desktopAgent.ts';
+import { createForwardedScreens, type ForwardedScreensOptions } from './forwardedScreens.ts';
+import type { Placement } from './layout.ts';
+import { bridgeScreenId, type LocalScreen, type LocalScreens } from './localScreens.ts';
+import { startSteamWindowCapture } from './screenCapture.ts';
+
+export interface LocalScreenControlsOptions {
+  screens: LocalScreens;
+  scene: LobbyScene;
+  agent: DesktopAgentClient;
+  peer: () => WebRTCPeer | null;
+  /** The bridge, as far as screens go. */
+  bridge: Omit<ForwardedScreensOptions, 'onChoose' | 'onMouseChange'>;
+  /** Why clicks need the helper to be set up first; false when it has not been. */
+  helperConnects: () => boolean;
+  /** Connects to the helper, or lets go of it, as the screens now need. */
+  syncHelper: () => void;
+  status: (text: string) => void;
+  /** Where a build's captures report that they ended; they outlive the build across live updates. */
+  sink: { onEnded: (id?: string) => void };
+  /** Asked for again once the bridge names them. */
+  resume: string[];
+  /** The page's controls; left alone once a newer build has taken over. */
+  page: { share: HTMLButtonElement; list: HTMLElement; bridgeRow: HTMLElement; bridgeList: HTMLElement; gone: () => boolean };
+}
+
+export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
+  // `opts.scene` is read only when used: the room is made after this.
+  const { screens, agent, page } = opts;
+  /** Our screen the pointer was last on: what dictation types into and the desktop helper clicks. */
+  let focusedScreen = '';
+  let lastPlacementTxMs = 0;
+  let resume = [...opts.resume];
+  let picking = false;
+
+  const forwarded = createForwardedScreens({
+    ...opts.bridge,
+    onChoose: (id) => {
+      resume = resume.filter((other) => other !== id);
+    },
+    onMouseChange: () => {
+      refreshControl();
+      renderBridgeButtons();
+    },
+  });
+
+  /** It is a window of this PC and the local agent is connected, or the bridge forwards it and its computer takes the mouse. */
+  const controllable = (screen: LocalScreen): boolean => (screen.forwarded ? forwarded.controllable(screen.sourceId ?? '') : agent.ready);
+
+  const focused = (): LocalScreen | undefined => screens.get(focusedScreen) ?? screens.all[0];
+
+  function syncTarget(): void {
+    const screen = focused();
+    agent.setTarget(
+      // A forwarded screen is not a window of this PC: the mouse must not be moved for it.
+      screen && !screen.forwarded ? describeCaptureTarget(screen.track.label, screen.track.getSettings()) : null,
+    );
+  }
+
+  function focus(id: string): void {
+    if (id === focusedScreen || !screens.get(id)) return;
+    focusedScreen = id;
+    syncTarget();
+  }
+
+  /** What the friend is to see: our shared screens, where they stand. */
+  function share(): void {
+    void opts.peer()?.setScreens(
+      screens.shared.flatMap((s) => {
+        const placement = opts.scene.screens.placementOf('local', s.id);
+        const { width = s.width, height = s.height } = s.track.getSettings();
+        return placement ? [{ id: s.id, track: s.track, forwarded: s.forwarded === true, label: s.label, width, height, placement }] : [];
+      }),
+    );
+  }
+
+  /** Each player can click only the screens they share themselves; says on each whether that works. */
+  function refreshControl(): void {
+    opts.scene.screens.controllable.clear();
+    for (const screen of screens.all) {
+      const can = controllable(screen);
+      if (can) opts.scene.screens.controllable.add(screen.id);
+      let hint: string;
+      if (screen.forwarded && !can) {
+        hint = forwarded.hostTakesMouse(screen.sourceId ?? '')
+          ? 'View only — mouse control is off (wrist menu)'
+          : 'View only — this screen comes from your lobby bridge';
+      } else if (can) hint = 'Click enabled — only you can control your screen';
+      else if (agent.state === 'ready') hint = 'Pointer only — this kind of share (browser tab) cannot be clicked; share a window or screen';
+      else if (!opts.helperConnects()) hint = 'Pointer only — open Desktop Control to set up optional Windows clicking';
+      else hint = 'Pointer only — to click, open Desktop Control → Start helper (first time: Download helper)';
+      opts.scene.screens.get('local', screen.id)?.setControlHint(hint, can);
+    }
+  }
+
+  function renderList(): void {
+    if (page.gone()) return;
+    page.share.textContent = screens.all.length > 0 ? 'Share another window' : 'Share Steam Window';
+    page.share.disabled = screens.full;
+    page.list.classList.toggle('hidden', screens.all.length === 0);
+    const button = (text: string, press: () => void): HTMLButtonElement => {
+      const b = document.createElement('button');
+      b.textContent = text;
+      b.onclick = press;
+      return b;
+    };
+    page.list.replaceChildren(
+      ...screens.all.map((screen) => {
+        const row = document.createElement('span');
+        row.className = 'screen-row';
+        const name = document.createElement('span');
+        name.textContent = screen.label;
+        const { shared } = screens.prefs(screen.id);
+        const toggle = button(shared ? 'Shared' : 'Private', () => control(screen.id, 'share'));
+        toggle.classList.toggle('active', shared);
+        row.append(name, toggle, button('Remove', () => control(screen.id, 'close')));
+        return row;
+      }),
+    );
+  }
+
+  /** Puts our screens in the room, shares them, and brings the page's controls in line. */
+  function render(): void {
+    opts.scene.screens.set(
+      'local',
+      screens.all.map((s) => {
+        const { shared, placement } = screens.prefs(s.id);
+        return { id: s.id, stream: s.stream, label: s.label, placement, chrome: { title: s.label, shared } };
+      }),
+    );
+    share();
+    opts.syncHelper();
+    refreshControl();
+    renderList();
+  }
+
+  function control(id: string, what: 'share' | 'close'): void {
+    const screen = screens.get(id);
+    if (!screen) return;
+    if (what === 'share') screens.toggleShared(id);
+    else {
+      screens.remove(id);
+      // A forwarded one is let go at the bridge, and not asked for again.
+      if (screen.forwarded && screen.sourceId !== undefined) {
+        resume = resume.filter((other) => other !== screen.sourceId);
+        opts.bridge.stop(screen.sourceId);
+      } else screen.stop();
+    }
+    render();
+  }
+
+  function renderBridgeButtons(video: BridgeVideoState = opts.bridge.video()): void {
+    if (page.gone()) return;
+    page.bridgeRow.classList.toggle('hidden', video.sources.length === 0);
+    page.bridgeList.replaceChildren(...forwarded.pageButtons());
+  }
+
+  function bindSink(): void {
+    opts.sink.onEnded = (id) => {
+      // What a build that had one screen registers passes no id.
+      if (screens.remove(id ?? 'c1')) render();
+    };
+  }
+
+  return {
+    forwarded,
+    render,
+    renderBridgeButtons,
+    share,
+    refreshControl,
+    syncTarget,
+    focus,
+    focused,
+    control,
+    bindSink,
+    /** A window is being picked. */
+    get picking(): boolean {
+      return picking;
+    },
+    /** The bridge's sources that are to be asked for again. */
+    get resume(): readonly string[] {
+      return resume;
+    },
+    setResume(ids: readonly string[]): void {
+      resume = [...new Set(ids)];
+    },
+
+    /** Where a screen stands is the friend's to follow, a few times a second while it moves. */
+    placed(id: string, placement: Placement, done: boolean): void {
+      screens.place(id, placement, done);
+      const now = performance.now();
+      if (!done && now - lastPlacementTxMs < 100) return;
+      lastPlacementTxMs = now;
+      share();
+    },
+
+    /** Sends one input event, only for a screen of this player: to the desktop agent, or to the bridge. */
+    input(hit: ScreenHit, input: Omit<AgentInput, 'u' | 'v'>): void {
+      if (hit.screen !== 'local') return;
+      focus(hit.id);
+      const screen = screens.get(hit.id);
+      if (!screen || !controllable(screen)) return;
+      const event = { ...input, u: hit.u, v: hit.v };
+      if (screen.forwarded) forwarded.pointer(screen.sourceId ?? '', event);
+      else agent.send(event);
+    },
+
+    /**
+     * Asks for one more window. `beforePick` runs first, and what it returns afterwards. Everything up to the
+     * picker is synchronous, so it keeps the click that asked for it.
+     */
+    async addWindow(beforePick: () => () => Promise<void>): Promise<void> {
+      picking = true;
+      try {
+        if (!navigator.mediaDevices?.getDisplayMedia) {
+          throw new Error(
+            window.isSecureContext ? 'getDisplayMedia is not available in this browser.' : 'Screen sharing requires HTTPS or http://localhost:5173.',
+          );
+        }
+        const afterPick = beforePick();
+        bindSink();
+        const id = screens.nextCaptureId();
+        const handle = await startSteamWindowCapture(() => opts.sink.onEnded(id));
+        // Chrome labels a captured window with its own id ("window:123:0"), which names nothing to a player.
+        const label = /^(window|screen|web-contents-media-stream):/.test(handle.track.label) || !handle.track.label ? `Window ${id.slice(1)}` : handle.label;
+        if (!screens.add({ ...handle, label, id })) return handle.stop();
+        focusedScreen = id;
+        render();
+        await afterPick();
+      } catch (err) {
+        opts.status(`Screen share cancelled: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        picking = false;
+      }
+    },
+
+    /** The bridge's list or one of its pictures changed. */
+    onBridgeVideo(video: BridgeVideoState): void {
+      let changed = false;
+      for (const { stream, track, source } of video.pictures) {
+        const id = bridgeScreenId(source.id);
+        if (screens.get(id)?.track === track) continue;
+        const stop = (): void => opts.bridge.stop(source.id);
+        changed = screens.add({ id, sourceId: source.id, stream, track, width: source.width, height: source.height, label: source.label, stop, forwarded: true }) || changed;
+      }
+      for (const screen of [...screens.all]) {
+        if (!screen.forwarded || video.pictures.some((p) => p.track === screen.track)) continue;
+        screens.remove(screen.id);
+        changed = true;
+      }
+      if (changed) render();
+      // Whether one can be clicked arrives in the list, which may come after the picture.
+      else refreshControl();
+      if (video.problem) opts.status(`Screen from your bridge: ${video.problem}`);
+      renderBridgeButtons(video);
+      for (const id of resume) {
+        if (!video.sources.some((s) => s.id === id)) continue;
+        resume = resume.filter((other) => other !== id);
+        opts.bridge.start(id);
+      }
+    },
+  };
+}

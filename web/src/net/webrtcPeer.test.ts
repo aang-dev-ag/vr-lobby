@@ -140,7 +140,8 @@ describe('a screen shared before the friend (re)connects', () => {
 
   it('is offered by the guest once the host’s offer is answered', async () => {
     const { peer, sent } = makeSharingGuest();
-    await peer.setScreenShareTrack({ kind: 'video', getSettings: () => ({}) } as unknown as MediaStreamTrack);
+    const track = { kind: 'video', getSettings: () => ({}) } as unknown as MediaStreamTrack;
+    await peer.setScreens([{ id: 'c1', track, forwarded: false, label: 'x', width: 0, height: 0, placement: { pos: [0, 1, 0], yaw: 0, pitch: 0, size: 2 } }]);
     await peer.handleSignalingMessage({ type: 'sdp', sdp_type: 'offer', sdp: 'o' });
     expect(sent.map((m) => m.sdp_type)).toEqual(['answer', 'offer']);
     // Carried now: the host's answer starts nothing more.
