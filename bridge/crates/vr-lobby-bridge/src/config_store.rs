@@ -118,6 +118,16 @@ pub fn set_default_provider(text: &str, id: &str) -> Result<String, String> {
     Ok(doc.to_string())
 }
 
+pub fn set_auto_approve(text: &str, on: bool) -> Result<String, String> {
+    let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
+    doc.entry("node")
+        .or_insert_with(|| Item::Table(Table::new()))
+        .as_table_like_mut()
+        .ok_or("`node` must be a table")?
+        .insert("auto_approve", value(on));
+    Ok(doc.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

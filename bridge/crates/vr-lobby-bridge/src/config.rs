@@ -49,6 +49,9 @@ pub struct NodeSection {
     pub slot_idle_timeout_min: u64,
     /// Where the hosted agent works; default `<config dir>/workspace`.
     pub workspace: String,
+    /// The hosted agent is allowed what it asks for, without the player being asked. The
+    /// player's switch in the lobby writes it here.
+    pub auto_approve: bool,
 }
 
 impl Default for NodeSection {
@@ -62,6 +65,7 @@ impl Default for NodeSection {
             projects: Vec::new(),
             slot_idle_timeout_min: 30,
             workspace: String::new(),
+            auto_approve: false,
         }
     }
 }
@@ -841,7 +845,7 @@ pub fn template(role: Role) -> String {
     let common = "# vr-lobby-bridge. See bridge/README.md. No secret belongs in this file: secret_ref names\n# keyring:<name> (store it with `vr-lobby-bridge secret set <name>`), file:<path> or env:<VAR>.\nschema_version = 1\n";
     match role {
         Role::Node => format!(
-            "{common}role = \"node\"\n# default_provider = \"claude\"\n\n[node]\nbind = \"127.0.0.1:{DEFAULT_NODE_PORT}\"\n# Lobby pages that may connect, beside the local dev servers.\n# origins = [\"https://<owner>.github.io/vr-lobby/\"]\n# projects = []\n\n# [stt]\n# protocol = \"deepgram\"   # deepgram | openai-realtime | openai-batch | wyoming | cmd\n# url = \"ws://<endpoint-host>.local:{DEFAULT_ENDPOINT_PORT}/v1/listen\"\n# secret_ref = \"keyring:endpoint_token\"\n# partials = true           # openai-batch: text while speaking, by sending the audio again\n\n# [tts]                     # the agents' voice; without it, what they say is only written\n# protocol = \"wyoming\"    # openai | wyoming | cmd\n# url = \"tcp://127.0.0.1:10200\"\n\n# [[providers]]\n# id = \"claude\"\n# command = \"claude\"      # opencode | claude | codex | pi | cursor | copilot | qwen | antigravity, or a command\n\n# [[providers]]\n# id = \"mac-opencode\"\n# endpoint = \"ws://<endpoint-host>.local:{DEFAULT_ENDPOINT_PORT}\"\n# agent = \"opencode\"\n# secret_ref = \"keyring:endpoint_token\"\n"
+            "{common}role = \"node\"\n# default_provider = \"claude\"\n\n[node]\nbind = \"127.0.0.1:{DEFAULT_NODE_PORT}\"\n# Lobby pages that may connect, beside the local dev servers.\n# origins = [\"https://<owner>.github.io/vr-lobby/\"]\n# projects = []\n# auto_approve = false     # the switch in the lobby sets it: the agent acts without asking\n\n# [stt]\n# protocol = \"deepgram\"   # deepgram | openai-realtime | openai-batch | wyoming | cmd\n# url = \"ws://<endpoint-host>.local:{DEFAULT_ENDPOINT_PORT}/v1/listen\"\n# secret_ref = \"keyring:endpoint_token\"\n# partials = true           # openai-batch: text while speaking, by sending the audio again\n\n# [tts]                     # the agents' voice; without it, what they say is only written\n# protocol = \"wyoming\"    # openai | wyoming | cmd\n# url = \"tcp://127.0.0.1:10200\"\n\n# [[providers]]\n# id = \"claude\"\n# command = \"claude\"      # opencode | claude | codex | pi | cursor | copilot | qwen | antigravity, or a command\n\n# [[providers]]\n# id = \"mac-opencode\"\n# endpoint = \"ws://<endpoint-host>.local:{DEFAULT_ENDPOINT_PORT}\"\n# agent = \"opencode\"\n# secret_ref = \"keyring:endpoint_token\"\n"
         ),
         Role::Endpoint => format!(
             "{common}role = \"endpoint\"\n\n[endpoint]\nbind = \"0.0.0.0:{DEFAULT_ENDPOINT_PORT}\"   # or interface:en0:{DEFAULT_ENDPOINT_PORT}, or tailscale:{DEFAULT_ENDPOINT_PORT}\nmdns = true\nsecret_ref = \"keyring:endpoint_token\"\n# extra_path = [\"/opt/homebrew/bin\", \"~/.local/bin\"]\n\n# [stt]\n# protocol = \"openai-realtime\"\n# url = \"ws://127.0.0.1:8000/v1/realtime?intent=transcription\"\n\n# [tts]                     # this computer speaks for the node\n# protocol = \"wyoming\"\n# url = \"tcp://127.0.0.1:10200\"\n\n[[agents]]\nid = \"claude\"\ncatalog = \"claude\"\n"

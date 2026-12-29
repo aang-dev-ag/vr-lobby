@@ -773,3 +773,37 @@ async fn a_change_to_another_provider_leaves_the_conversation() {
     assert!(!world.hosted.update_providers(&changed.providers));
     world.end().await;
 }
+
+#[tokio::test]
+async fn the_auto_approve_switch_is_saved_and_taken_up_again() {
+    let rig = Rig::new();
+    let file = rig.paths().config();
+    let mut world = rig.start("").await;
+    world.send(json!({ "type": "acp.auto_approve", "on": true }));
+    let asked = loop {
+        let frame = world.page.frame("acp.agent").await;
+        if frame["agent"]["confirm"].is_object() {
+            break frame["agent"]["confirm"]["id"].clone();
+        }
+    };
+    world.send(json!({ "type": "acp.auto_approve", "on": true, "id": asked }));
+    until(|| std::fs::read_to_string(&file).is_ok_and(|t| t.contains("auto_approve = true"))).await;
+    world.send(json!({ "type": "acp.auto_approve", "on": false }));
+    until(|| std::fs::read_to_string(&file).is_ok_and(|t| t.contains("auto_approve = false")))
+        .await;
+    world.end().await;
+
+    let command = rig.command("a", "");
+    let mut world = rig
+        .start_with(&[("a", command)], |setup| setup.auto_approve = true)
+        .await;
+    world.page.request("say:x");
+    let agent = loop {
+        let frame = world.page.frame("acp.agent").await;
+        if frame["agent"]["status"] == "idle" {
+            break frame["agent"].clone();
+        }
+    };
+    assert_eq!(agent["auto_approve"], true);
+    world.end().await;
+}

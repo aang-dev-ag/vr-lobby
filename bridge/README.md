@@ -152,6 +152,13 @@ file may have said to ask about one.
 These files say among other things what an agent may do without asking. Keep the folder out of
 `node.projects`.
 
+## Auto-approve
+
+With it on, the hosted agent is allowed what it asks for without you being asked: commands and file
+changes too, on the computer it runs on. The switch is on the agent's panel, and turning it on asks
+you to confirm. It is kept as `[node] auto_approve` in `config.toml`, so it holds after a restart
+until you switch it off.
+
 ## Puppets and saved behaviors
 
 The `puppet_*` tools give an agent heads in the room that it moves, sees from and speaks with

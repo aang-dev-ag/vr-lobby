@@ -49,8 +49,8 @@ use crate::acp::argv::split_command_line;
 use crate::acp::catalog::{Isolation, resolve_agent};
 use crate::acp::desktop::{ClaudeDesktop, Desktop};
 use crate::acp::host::{
-    AutoApproveAsked, Connect, Counters, Host, HostConfig, HostEvent, McpServers, PastLine,
-    PromptRefusal, Reply, SessionInfo, Timeouts,
+    AutoApproveAsked, AutoApproveMemory, Connect, Counters, Host, HostConfig, HostEvent,
+    McpServers, PastLine, PromptRefusal, Reply, SessionInfo, Timeouts,
 };
 use crate::acp::isolation::{inherited, opencode_env, plain_env};
 use crate::acp::modes::ModeRules;
@@ -59,7 +59,7 @@ use crate::acp::session_store::{SessionMemory, SessionStore};
 use crate::acp::traced::Traced;
 use crate::acp::transport::{Launch, TransportError, start};
 use crate::config::{Config, ProviderSection};
-use crate::config_store::{create_private_dir, write_atomic};
+use crate::config_store::{self, create_private_dir, write_atomic};
 use crate::host_commands::{self, HostCommand};
 use crate::hub::{HostedControl, Hub, Line, NewLine, Wake, now_ms};
 use crate::mcp::stdio_proxy;
@@ -154,6 +154,41 @@ impl SessionMemory for Memory {
         *self.wanted() = session_id.map(str::to_owned);
         if self.remember.load(Ordering::Relaxed) {
             self.store.save(session_id);
+        }
+    }
+}
+
+/// `[node] auto_approve`, which the player's switch changes.
+struct SavedAutoApprove {
+    on: AtomicBool,
+    paths: Paths,
+}
+
+impl SavedAutoApprove {
+    fn write(&self, on: bool) -> Result<(), String> {
+        let file = self.paths.config();
+        let text = match std::fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => "schema_version = 1\n".into(),
+            Err(e) => return Err(e.to_string()),
+        };
+        let changed = config_store::set_auto_approve(&text, on)?;
+        Config::parse(&changed).map_err(|e| e.to_string())?;
+        write_atomic(&file, changed.as_bytes()).map_err(|e| e.to_string())
+    }
+}
+
+impl AutoApproveMemory for SavedAutoApprove {
+    fn load(&self) -> bool {
+        self.on.load(Ordering::Relaxed)
+    }
+
+    fn save(&self, on: bool) {
+        self.on.store(on, Ordering::Relaxed);
+        if let Err(why) = self.write(on) {
+            tracing::warn!(
+                "auto_approve could not be saved in config.toml, so it holds until a restart: {why}"
+            );
         }
     }
 }
@@ -303,6 +338,7 @@ pub struct Hosted {
     /// One listing of the agent's conversations at a time.
     listing: tokio::sync::Mutex<()>,
     counters: Arc<Counters>,
+    auto_approve: Arc<SavedAutoApprove>,
     stop: CancellationToken,
 }
 
@@ -452,6 +488,10 @@ impl Hosted {
         };
         let (events, mut arriving) = mpsc::unbounded_channel::<Event>();
         let stop = CancellationToken::new();
+        let auto_approve = Arc::new(SavedAutoApprove {
+            on: AtomicBool::new(setup.auto_approve),
+            paths: setup.paths.clone(),
+        });
         let hosted = Arc::new_cyclic(|me| Self {
             hub,
             setup,
@@ -460,6 +500,7 @@ impl Hosted {
             events,
             listing: tokio::sync::Mutex::new(()),
             counters: Arc::new(Counters::default()),
+            auto_approve,
             stop,
         });
         let control: Weak<dyn HostedControl> = hosted.me.clone();
@@ -524,6 +565,19 @@ impl Hosted {
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Takes `[node] auto_approve` of a configuration that was read again.
+    pub fn set_auto_approve(&self, on: bool) {
+        self.auto_approve.on.store(on, Ordering::Relaxed);
+        self.follow_auto_approve(&self.lock());
+    }
+
+    /// Every conversation's process goes by the one switch.
+    fn follow_auto_approve(&self, state: &State) {
+        for host in state.slots.iter().filter_map(|s| s.host.as_ref()) {
+            host.follow_auto_approve();
+        }
     }
 
     /// Takes a changed list of providers without disturbing the conversations. `false`: the one

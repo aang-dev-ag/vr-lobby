@@ -235,7 +235,8 @@ The page sends `{ type: 'acp.session_desktop', key? }` to hand an open conversat
 - A spoken request (`source: "voice"`) whose whole text is one of the commands (`bridge/crates/vr-lobby-bridge/src/host_commands.rs`) is not passed to an agent, whatever its `to`. Off
   is at once; on raises the `confirm`, which a client brings before the player like a permission. The chat line is the player's, `spoken`,
   with `"host": "<what came of it>"` and neither `taken_by` nor `undelivered`. A typed request is never a command.
-- It is off when the bridge starts, when the agent ends or is restarted, and after 30 s without a page.
+- The switch is the player's and is kept by the bridge (`[node] auto_approve`): a bridge or agent that starts again
+  takes it up. It goes by every open conversation. After 30 s without a page it is off until one is back.
 
 **Modes.** The bridge keeps the agent in a permission mode in which it asks. When it cannot, `status` is `error` with the code `mode`, and requests are
 `undelivered`.

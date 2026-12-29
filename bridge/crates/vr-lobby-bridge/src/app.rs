@@ -266,6 +266,9 @@ async fn reload_node(
         new.video.sources.clone(),
     );
     run.node.hub.voices.set_speaker(plan.speaker);
+    if let Some(hosted) = &run.hosted {
+        hosted.set_auto_approve(new.node.auto_approve);
+    }
     if changed_hosted {
         if let Some(hosted) = run.hosted.take() {
             hosted.retire().await;
@@ -600,6 +603,10 @@ impl Service {
                         new.video.sources.clone(),
                     );
                     run.node.hub.voices.set_speaker(plan.speaker);
+                    // The switch in the lobby changes the file without this being read again.
+                    if let Some(hosted) = &run.hosted {
+                        hosted.set_auto_approve(new.node.auto_approve);
+                    }
                     Reloaded::Unchanged
                 } else {
                     reload_node(run, &self.paths, &self.config, &new, plan).await?

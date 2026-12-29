@@ -60,9 +60,11 @@ impl Hosted {
             HostCommand::AutoApprove(on) => {
                 let host = state.front_slot().and_then(|s| s.host.clone());
                 if !on {
-                    if let Some(host) = host {
-                        host.auto_approve_off();
+                    match host {
+                        Some(host) => host.auto_approve_off(),
+                        None => self.auto_approve.save(false),
                     }
+                    self.follow_auto_approve(state);
                     return "auto-approve is off".into();
                 }
                 match host.map_or(AutoApproveAsked::NotRunning, |h| h.ask_auto_approve()) {
@@ -391,6 +393,7 @@ impl Hosted {
                         host.ask_auto_approve();
                     }
                 }
+                self.follow_auto_approve(state);
                 // Whatever became of it, the page is not left with a switch that shows something
                 // else.
                 self.notify_front_agent(state);

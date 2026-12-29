@@ -5,6 +5,11 @@
 //!
 //! One lock guards the state and is never held across an `await`.
 
+mod auto_approve;
+
+use auto_approve::saved_on;
+pub use auto_approve::{AutoApproveAsked, AutoApproveMemory};
+
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -174,6 +179,8 @@ pub struct HostConfig {
     pub modes: ModeRules,
     /// Leave the agent in whatever mode it is, also one in which the player is not asked.
     pub allow_auto_mode: bool,
+    /// Without it the switch is off at every start.
+    pub auto_approve: Option<Arc<dyn AutoApproveMemory>>,
     pub own_tools: Option<OwnTools>,
     /// Put before the first prompt of a fresh session.
     pub first_prompt: Option<String>,
@@ -193,14 +200,6 @@ pub enum PromptRefusal {
     Busy,
     NotReady,
     Invalid,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum AutoApproveAsked {
-    /// The player is to confirm.
-    Asked,
-    AlreadyOn,
-    NotRunning,
 }
 
 /// A timer that can be taken back, also one that is just going off.
@@ -412,7 +411,7 @@ impl Host {
             page_up: false,
             no_page: Timer::default(),
             grace: Timer::default(),
-            auto_approve: false,
+            auto_approve: saved_on(&config),
             approved: 0,
             approve_off: Timer::default(),
             confirm: None,
@@ -630,6 +629,11 @@ impl Host {
         state.approve_off.clear();
         if connected {
             state.no_page.clear();
+            // It went off for want of a page.
+            if !state.auto_approve && saved_on(&inner.config) {
+                state.auto_approve = true;
+                inner.publish(&mut state);
+            }
             return;
         }
         inner.drop_confirm(&mut state);
@@ -647,79 +651,6 @@ impl Host {
             });
         }
         inner.questions_changed(&mut state);
-    }
-
-    /// The player wants auto-approve on: puts the confirmation before them. It is not on until
-    /// [`Host::confirm_auto_approve`].
-    pub fn ask_auto_approve(&self) -> AutoApproveAsked {
-        let inner = &self.inner;
-        let mut state = inner.lock();
-        if !matches!(
-            state.status,
-            AgentStatus::Idle | AgentStatus::Working | AgentStatus::WaitingPermission
-        ) {
-            return AutoApproveAsked::NotRunning;
-        }
-        if state.auto_approve {
-            return AutoApproveAsked::AlreadyOn;
-        }
-        if state.confirm.is_none() {
-            state.confirm = Some(format!("c{}", next(&inner.config.counters.confirm)));
-            let weak = Arc::downgrade(inner);
-            state
-                .confirm_timer
-                .arm(inner.config.timeouts.confirm, move |generation| {
-                    let Some(inner) = weak.upgrade() else { return };
-                    let mut state = inner.lock();
-                    if state.confirm_timer.due(generation) {
-                        state.confirm = None;
-                        inner.publish(&mut state);
-                    }
-                });
-            inner.publish(&mut state);
-        }
-        AutoApproveAsked::Asked
-    }
-
-    /// The player's yes to the confirmation that is shown. `permission_id` is the question they
-    /// saw waiting and want allowed with it; any other stays to be answered by hand.
-    pub fn confirm_auto_approve(&self, id: &str, permission_id: Option<&str>) -> bool {
-        let inner = &self.inner;
-        let mut state = inner.lock();
-        if state.confirm.as_deref() != Some(id) || state.closing || state.failure.is_some() {
-            return false;
-        }
-        inner.drop_confirm(&mut state);
-        state.auto_approve = true;
-        state.approved = 0;
-        tracing::info!(
-            "auto-approve is on: what the agent asks is allowed without asking you, until you switch it off"
-        );
-        let head = state
-            .questions
-            .front()
-            .filter(|q| Some(q.permission.id.as_str()) == permission_id)
-            .and_then(|q| {
-                Some((
-                    q.permission.id.clone(),
-                    q.ask.allow_once()?.to_owned(),
-                    q.ask.title.clone(),
-                    q.ask.detail.first().cloned(),
-                ))
-            });
-        inner.publish(&mut state);
-        if let Some((id, once, title, detail)) = head {
-            inner.note_approved(&mut state, &title, detail.as_deref());
-            inner.settle(&mut state, &id, Some(once));
-        }
-        true
-    }
-
-    /// Off at once, the confirmation as well.
-    pub fn auto_approve_off(&self) {
-        let mut state = self.inner.lock();
-        self.inner.approve_off(&mut state, None);
-        self.inner.publish(&mut state);
     }
 
     pub fn status(&self) -> HostedAgent {
@@ -1316,10 +1247,6 @@ impl Inner {
         });
     }
 
-    // --- Auto-approve: the player's switch. The bridge then answers in their place, `allow_once`
-    // and never more. Only the page's frames and a spoken command get here. It lives as long as
-    // this process.
-
     fn note_approved(&self, state: &mut State, title: &str, detail: Option<&str>) {
         state.approved += 1;
         // The title is the agent's word; what would run is in the first line of the details.
@@ -1344,20 +1271,6 @@ impl Inner {
     fn drop_confirm(&self, state: &mut State) {
         state.confirm_timer.clear();
         state.confirm = None;
-    }
-
-    fn approve_off(&self, state: &mut State, why: Option<&str>) {
-        state.approve_off.clear();
-        self.drop_confirm(state);
-        if !state.auto_approve {
-            return;
-        }
-        state.auto_approve = false;
-        tracing::info!(
-            "auto-approve is off{}. Approved without asking: {}.",
-            why.map(|w| format!(": {w}")).unwrap_or_default(),
-            state.approved
-        );
     }
 
     // --- The agent's permission mode: one that asks, whatever the agent makes of it.

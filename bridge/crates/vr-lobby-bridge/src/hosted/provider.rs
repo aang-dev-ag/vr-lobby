@@ -62,6 +62,8 @@ pub struct HostedSetup {
     /// Not empty.
     pub providers: Vec<ProviderSection>,
     pub default_provider: Option<String>,
+    /// As `[node] auto_approve` is now.
+    pub auto_approve: bool,
     /// After so long without a turn, a conversation in the background gives up its process.
     pub idle_after: Option<Duration>,
     /// Where the panels of the conversations are kept.
@@ -233,6 +235,7 @@ pub fn setup(
             .collect(),
         providers: config.providers.clone(),
         default_provider: config.default_provider.clone(),
+        auto_approve: config.node.auto_approve,
         idle_after: (minutes > 0).then(|| Duration::from_secs(minutes * 60)),
         panels_dir: paths.panels(),
         opencode_root: paths.opencode_isolated(),
@@ -286,6 +289,7 @@ pub async fn test_provider(setup: HostedSetup, id: &str) -> Result<HostedAgent, 
         model_filter: provider.models.clone().unwrap_or_default(),
         modes: mode_rules(&provider),
         allow_auto_mode: provider.allow_auto_mode,
+        auto_approve: None,
         own_tools: None,
         first_prompt: None,
         install_hint: resolved.and_then(|r| r.install_hint),
