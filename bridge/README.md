@@ -31,10 +31,6 @@ it, nor share a port, a file or a variable of the environment with one.
 ### What CI and a release do
 
 - `.github/workflows/bridge-ci.yml`: lint and tests on Windows and Linux ARM, and the license check.
-  It runs on a push to any branch but `main` that touches what the bridge is built from, so a
-  branch needs no pull request to be tested (a pull request from a fork is tested too; one from a
-  branch of this repository is not tested a second time). A newer push to the same branch ends
-  the run before it. Branches read `main`'s caches and save none.
   The compiled tests are kept under a key made of everything they are compiled from (`bridge/`,
   `frame/crates/proto/`, `protocol/`), so a run that changes none of it compiles nothing. A test
   that includes a file from another folder needs that folder added to the key there.
@@ -43,21 +39,6 @@ it, nor share a port, a file or a variable of the environment with one.
   Only publishing waits its turn, and a run whose turn comes after a newer commit's release is out
   does not publish, so releases appear in the order of the commits and the newest commit always
   gets one. `vr-lobby-bridge update` installs the highest version, not the latest published.
-- A commit is not tested twice. To release a change: push the branch, wait for Bridge CI there
-  (`gh run list --branch <branch> --workflow bridge-ci.yml --commit <sha>`), then move `main`
-  forward to that very commit. The release's `tested` job looks for the run and leaves the tests
-  out, saying which run it relied on; the build and the signing still happen on `main`. It
-  relies on a run only when all of this holds, and otherwise runs the tests as before:
-  the same commit hash (not a merge, rebase or squash); a run of Bridge CI in this repository
-  started by a branch push or by hand (not a pull request's, which tests a merge); finished and
-  green at its first attempt, with exactly the five jobs the release requires; and nothing under
-  `.github/` changed by the push, so that the run used the workflows `main` had. A change to the
-  workflows is therefore always tested on `main`, by the workflows it brings: whoever can push to
-  `main` can still weaken them there, in plain sight, as before.
-  The jobs' names are listed in `release-bridge.yml`; change them there with `bridge-ci.yml`.
-- When the tests are left out, `main` saves no test caches for that commit. Start Bridge CI on
-  `main` by hand (`gh workflow run bridge-ci.yml --ref main`) after a change to `Cargo.lock`, so
-  that branches find the dependencies built.
 
 After a change to the wire types, regenerate the schema and the TypeScript mirror:
 `cargo run -p vr-lobby-bridge-proto --bin export_schema`.

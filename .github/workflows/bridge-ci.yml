@@ -1,35 +1,11 @@
-# The lobby bridge (bridge/) on Linux and Windows, and the license gate. Not on macOS: its
-# runners never picked up a job for this repository, so the runs hung. A Mac build is made and
-# tested by hand.
-#
-# Runs on a push to any branch but main, so a branch is tested without a pull request; on main
-# the release (release-bridge.yml) calls it before it publishes, unless a run here already passed
-# for that very commit (its `tested` job, which names the jobs below: change them together).
-# Also by hand, and for a pull request from a fork, which gets no secret: none is used here.
+# The lobby bridge (bridge/) on Linux and Windows, and the license gate. On a pull request, and
+# called by the release (release-bridge.yml) before it publishes. Not on macOS: its runners never
+# picked up a job for this repository, so the runs hung. A Mac build is made and tested by hand.
 name: Bridge CI
 
 on:
   workflow_call:
   workflow_dispatch:
-  push:
-    # Not main, and no tags: the release tests those.
-    branches-ignore: [main]
-    # What the release is built from (keep in step with release-bridge.yml), so that a commit
-    # the release would test has a run here to point to.
-    paths:
-      - "bridge/**"
-      - "sidecars/moonlight/**"
-      - "frame/crates/proto/**"
-      - "protocol/**"
-      - "web/src/world/bridgeV2.ts"
-      - ".github/workflows/bridge-ci.yml"
-      - ".github/workflows/release-bridge.yml"
-      - "!**/*.md"
-      - "bridge/crates/vr-lobby-bridge/assets/**"
-      # The shared pack: a test reads it as the bridge would. Not in the release's paths.
-      - "pack/**"
-  # A branch of this repository is tested by its pushes, so the jobs skip its pull requests
-  # (`if`, below) and run only for a fork's.
   pull_request:
     paths:
       - "bridge/**"
@@ -37,14 +13,8 @@ on:
       - "protocol/**"
       - "web/src/world/bridgeV2.ts"
       - ".github/workflows/bridge-ci.yml"
+      # The shared pack: a test reads it as the bridge would.
       - "pack/**"
-
-concurrency:
-  # A newer push to a branch (or pull request) ends the run for the one before. Called by the
-  # release, `github.workflow` is the release's name and the group is the run's own: releases
-  # test side by side and none is cancelled. Nor is a run started on main by hand.
-  group: bridge-ci-${{ github.workflow == 'Bridge CI' && github.ref != 'refs/heads/main' && github.ref || github.run_id }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -56,11 +26,8 @@ env:
 
 # Lint and tests are jobs of their own: they build different things, and side by side the
 # release waits only for the slower one.
-# Caches are saved on main only (save-if, and the pack step): a branch reads main's and adds
-# none, so branches cannot fill the repository's 10 GB.
 jobs:
   lint:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -104,7 +71,6 @@ jobs:
   # are compiled from, so a run that changes none of it (a page-only or protocol-text change, a
   # run started again) compiles nothing and does not even install Rust.
   test:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -207,7 +173,6 @@ jobs:
           key: ${{ steps.built.outputs.key }}
 
   licenses:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

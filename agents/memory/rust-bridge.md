@@ -56,17 +56,6 @@
   releases, not the latest published. Publishing is serialized by a concurrency group with `queue: max` on the publish
   job alone; its first step skips a run when a higher `bridge-v0.2.N` tag exists or that tag's commit is not an
   ancestor of the run's commit. GitHub's default queue keeps one pending run per group and cancels the rest.
-- Testing a bridge change (since 2026-12-29): push the branch; Bridge CI runs on branch pushes that touch the bridge's
-  paths. No pull request for CI. When green for the exact commit
-  (`gh run list --branch <b> --workflow bridge-ci.yml --commit <sha>`), fast-forward `main` to it: the release's
-  `tested` job finds the run and skips lint, tests and licences. It does not skip, and tests on `main`, for any new
-  hash, a pull request's run, a re-run (attempt > 1), a run missing one of the five jobs, or a push that changes
-  anything under `.github/`. A same-repository pull request's Bridge CI jobs show as skipped on purpose.
-- CI caches are saved on `main` only; branch runs restore and save nothing (the 10 GB was full on 2026-12-29). A
-  release that skipped its tests saves no test caches, so after a `Cargo.lock` change run
-  `gh workflow run bridge-ci.yml --ref main` once, or branch runs rebuild the changed dependencies every time.
-- In a workflow that is called (`workflow_call`), `github.workflow` is the caller's name. Bridge CI's concurrency group
-  uses that to cancel superseded branch runs without ever cancelling a release's tests.
 - Building on Windows with 16 jobs ran out of page file ("paging file is too small", os error 1455) on a PC with 32 GB
   and a nearly full disk (2026-12-29); `cargo test -j 4` got through. A test build is 3.6 GB.
 - Script trust gate (2026-12-29, `ext/trust.rs`): built before anything can trigger it, at the owner's wish, so it is
