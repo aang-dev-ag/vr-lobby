@@ -96,6 +96,8 @@ jobs:
           workspaces: |
             bridge
             sidecars/moonlight
+          # The action's own key leaves out profiles (see bridge-ci.yml).
+          key: ${{ hashFiles('bridge/Cargo.toml', 'bridge/.cargo/config.toml', 'sidecars/moonlight/Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
 

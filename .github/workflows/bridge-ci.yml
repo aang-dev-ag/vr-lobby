@@ -41,10 +41,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+      # aws-lc-sys notes the sources it was built from by their 8.3 short names (AWS-LC~2.0),
+      # which come out differently after a restore, so it and all above it were built every run.
+      - if: runner.os == 'Windows'
+        run: fsutil behavior set disable8dot3 1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: bridge
-          key: ${{ matrix.check }}
+          # The action's own key leaves out profiles and rustflags, and a cache that matches it
+          # is never saved again: without these, changing them means a rebuild on every run.
+          key: ${{ matrix.check }}-${{ hashFiles('bridge/Cargo.toml', 'bridge/.cargo/config.toml', '.github/workflows/bridge-ci.yml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
           # A failing test should not make the next run compile the dependencies again.
           cache-on-failure: true
