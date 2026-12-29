@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SCREEN_LIMITS, SHARE_TIERS, ShareGovernor, encodingFor } from './shareQuality.ts';
+import { DEFAULT_SCREEN_LIMITS, FORWARDED_BITRATE, SHARE_TIERS, ShareGovernor, encodingFor } from './shareQuality.ts';
 
 /** Feeds `seconds` of frames at `fps`; returns how often the governor stepped down. */
 function run(g: ShareGovernor, clock: { ms: number }, seconds: number, fps: number, receiving: boolean, vr = true): number {
@@ -21,6 +21,11 @@ describe('encodingFor', () => {
     });
     expect(encodingFor(800, 600, SHARE_TIERS[1]).scaleResolutionDownBy).toBe(1);
     expect(encodingFor(0, 0, SHARE_TIERS[1]).scaleResolutionDownBy).toBe(1);
+  });
+
+  it('gives a forwarded picture more bits, still less for a smaller one', () => {
+    expect(encodingFor(1920, 1080, DEFAULT_SCREEN_LIMITS, FORWARDED_BITRATE).maxBitrate).toBe(12_000_000);
+    expect(encodingFor(1920, 1080, SHARE_TIERS[1], FORWARDED_BITRATE).maxBitrate).toBe(8_000_000);
   });
 });
 

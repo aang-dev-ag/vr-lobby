@@ -3266,7 +3266,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     peer = createPeer(signaling);
     peerGreeted = false;
     if (localMicTrack) peer.attachLocalVoiceTrack(localMicTrack);
-    if (screenHandle) void peer.setScreenShareTrack(screenHandle.track);
+    if (screenHandle) void peer.setScreenShareTrack(screenHandle.track, screenHandle.forwarded);
     refreshControl();
   }
 
@@ -3371,7 +3371,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
     peer = createPeer(transport);
     if (localMicTrack) peer.attachLocalVoiceTrack(localMicTrack);
-    if (screenHandle) void peer.setScreenShareTrack(screenHandle.track);
+    if (screenHandle) void peer.setScreenShareTrack(screenHandle.track, screenHandle.forwarded);
 
     setStatus('Starting signaling…', 'connecting');
     bindSignalingSink();
@@ -3557,7 +3557,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       const { stream, track, source } = picture;
       screenHandle = { stream, track, width: source.width, height: source.height, label: source.label, stop: () => aiLink.stopVideo(), forwarded: true };
       lobbyScene.localScreen.setStream(stream, source.label);
-      void peer?.setScreenShareTrack(track);
+      void peer?.setScreenShareTrack(track, true);
       syncAgentConnection();
       refreshControl();
       sendScreenState();
