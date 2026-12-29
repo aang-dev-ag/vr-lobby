@@ -41,7 +41,7 @@ export type HandName = (typeof HANDS)[number];
 export const HAND_REACH_M = 0.7;
 const SHOULDER_DROP_M = 0.2;
 /** How fast a hand goes, in m/s. */
-const HAND_SPEED = 1.6;
+const HAND_SPEED = 6;
 /** A hand this close to the middle of a thing takes it. */
 const TAKE_M = 0.03;
 /** To take or put something it stands this far from it, level. */
@@ -49,7 +49,7 @@ const STAND_OFF_M = 0.45;
 /** How fast it throws when it is not told, and at most, in m/s. */
 export const THROW_SPEED = { max: 10 } as const;
 /** A hand that catches is quicker than one that reaches, in m/s. */
-const CATCH_HAND_SPEED = 4;
+const CATCH_HAND_SPEED = 12;
 /** A flying thing this close to a catching hand is caught: at 5 m/s it goes 8 cm in a frame. */
 const CATCH_M = 0.12;
 /** Slower than this a thing is not flying, in m/s. */

@@ -179,7 +179,7 @@ turn.
 agent by seconds, a script by the frame or two its worker is behind. The order is given once (`puppet_catch`), and the
 page does the rest every frame: for each thing named that flies, it works out the arc under the room's gravity for the
 next 1.5 s, finds the first moment it is within reach of a free hand that can be there by then, and sends that hand
-(at 4 m/s, where it reaches at 1.6). A thing within 0.12 m of the hand is taken, as by `puppet_grab`, and the `grab`
+(at 12 m/s, where it reaches at 6). A thing within 0.12 m of the hand is taken, as by `puppet_grab`, and the `grab`
 event has `data.caught`. With `move`, a puppet that stands nowhere in particular goes to where the thing comes down, if
 it gets there in time at the speed it was allowed; one that was sent somewhere keeps going there. It does not catch
 with full hands, out of a hand, what moves slower than 0.5 m/s, what a script moves, or what it has itself let go of
