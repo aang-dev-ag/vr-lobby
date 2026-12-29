@@ -52,6 +52,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-23` | `TBD` | See a private, shared ideas repo inside the lobby (agent-edited, no screen share) | `Idea` | `tools/lobby-bridge/` / `bridge/`, `web/`, `protocol/` | [lobby-bridge README](../tools/lobby-bridge/README.md), [chatWindow.ts](../web/src/world/chatWindow.ts) |
 | `IDEA-24` | `TBD` | Puppets / NPCs as small robots: own neural network for movement, LLM for high-level actions | `Idea` | `web/`, `protocol/world.md`, `tools/lobby-bridge/` / `bridge/`, `IDEA-03` | [WORLD-PHYSICS.md](WORLD-PHYSICS.md), [AGENT-WORLD.md](AGENT-WORLD.md) |
 | `IDEA-25` | `TBD` | Puppets and embodied agents: heads in the room that agents and scripts move, a body per conversation, hands, games playable by agents, agent against agent | `In Progress` *(all four steps built; not yet tried in a headset)* | `web/src/world/`, `tools/lobby-bridge/`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
+| `IDEA-26` | `TBD` | Puppet thought bubbles: the attached session's thinking and activity shown live above the puppet's head, under its name | `Idea` | `web/src/world/`, `tools/lobby-bridge/` / `bridge/`, `protocol/world.md`, `IDEA-25` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 
 ---
 
@@ -619,6 +620,26 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   1. What is the network for: balance and walking in real physics, or also choosing small behaviors? And how does it connect to other work on puppets?
   2. Cheapest first step, no network: a `kinematic` puppet with a few scripted actions (walk to, look at, wave) that the agent calls. Is that already fun?
   3. If it is, spike one jointed puppet in Rapier with a tiny policy (standing, then walking): is it stable at our step rate, and what does it cost per puppet on the headset?
+
+---
+
+### `IDEA-26` — Puppet Thought Bubbles (Live Session Activity Above the Head)
+
+- **Priority:** `TBD`
+- **Status:** `Idea`
+- **Scope:** `web/src/world/`, `tools/lobby-bridge/` / `bridge/`, `protocol/world.md`, `IDEA-25`
+- **Proposed Goal:** Each puppet shows its name above its head. When a puppet is attached to an agent session, what that session is doing (thinking, running commands, searching, writing its answer and so on) appears live in a thought bubble above the head, so the agent's work can be seen in the world.
+- **Current State & Links** *(read from the code, 2026-12-29)*:
+  - The name over a puppet's head already exists, and so does a plate with what the agent says (`lobby_say` and a turn's answer), shown for 8 seconds to the puppet's owner only ([actorView.ts](../web/src/world/actorView.ts), [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) §3). A body otherwise shows only that it is `working` or `asking`.
+  - For a hosted (ACP) session the bridge already receives thought chunks, tool calls with their titles, and answer chunks ([host.js](../tools/lobby-bridge/src/acp/host.js)). Thoughts and answer chunks reach the owner's page as `agent_reply` ([agent-ui.md](../protocol/agent-ui.md)), and the current tool title is kept as the session's `activity`. So the owner's own view may need no new protocol.
+- **Research Notes & Constraints:**
+  - **Agents that connect by themselves over MCP** send the bridge only their tool calls to it, not their thoughts, commands or searches. Showing those would need something on the agent's side that reports them (such as harness hooks or a new tool). Not researched.
+  - **What the friend sees is a choice to make.** Thoughts and command lines can hold private paths, file contents or secrets, and today what an agent says over its body is for its owner only. Showing bubbles to both needs a new message, a switch ([EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) §7) and the [one-version-back rule](../protocol/README.md#versioning).
+  - **A bubble is small.** It needs short lines, a limit on length and update rate, and something sensible with several puppets close together, legible on the headset.
+- **Probes & Planning Questions:**
+  1. Who sees a bubble: the owner only, or both players? If both, is it off until the owner turns it on, and does the friend get full text or only a kind ("searching", "running a command")?
+  2. What goes in it: the latest line only, or a few recent ones? Does the thought bubble look different from the plate for what the agent says?
+  3. First step: draw the hosted session's thoughts and tool titles over its body on the owner's page. Is it readable in a headset?
 
 ---
 
