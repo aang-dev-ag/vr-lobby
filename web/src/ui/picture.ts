@@ -44,6 +44,10 @@ export class StatusScreen {
     return this.surface.mesh;
   }
 
+  resize(width: number, height = (width * SCREEN.h) / SCREEN.w): void {
+    this.surface.resize(width, height);
+  }
+
   show({ tone, title, text, image = null }: ScreenContent): void {
     const last = this.last;
     if (last && last.tone === tone && last.title === title && last.text === text && last.image === image) return;

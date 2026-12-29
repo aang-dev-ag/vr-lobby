@@ -101,10 +101,6 @@ export function takeHandoff<T>(): T | null {
   return env.payload as T;
 }
 
-export function parkHandoff<T>(payload: T): void {
-  (window as HandoffWindow)[HANDOFF_KEY] = { contract: HANDOFF_CONTRACT, fromBuild: BUILD_ID, payload };
-}
-
 export interface PublishedBuild {
   buildId: string;
 }

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
  */
 
 /** Draws the world itself or a picture of it, not an element a component could be. */
-const NOT_ELEMENTS = ['scene/backdrops.ts', 'scene/sceneCapture.ts', 'screen/virtualScreen.ts'];
+const NOT_ELEMENTS = ['scene/backdrops.ts', 'scene/sceneCapture.ts'];
 const DRAWS = /\bCanvasTexture\b|createElement\(\s*['"]canvas['"]\s*\)|new OffscreenCanvas\b/;
 
 const sources = import.meta.glob<string>(['../**/*.ts', '!../**/*.test.ts', '!../**/*.testhelper.ts', '!./**'], { query: '?raw', import: 'default', eager: true });

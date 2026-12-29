@@ -48,8 +48,8 @@ Used by the page's own code. A label of a world object is its entity's `label`, 
 
 | Component | For |
 |---|---|
-| `Tag` ([tag.ts](../web/src/ui/tag.ts)) | Words or a glyph on a rounded face: a name, what a puppet says, an object's label, a round button, a key, print on a desk |
-| `StatusScreen` ([picture.ts](../web/src/ui/picture.ts)) | A screen that says how something stands: title, text, a picture, a tone |
+| `Tag` ([tag.ts](../web/src/ui/tag.ts)) | Words or a glyph on a rounded face: a name, what a puppet says, an object's label, a round button, a key, print on a desk, a screen's hint strip and resize corner |
+| `StatusScreen` ([picture.ts](../web/src/ui/picture.ts)) | A screen that says how something stands: title, text, a picture, a tone (including a shared screen waiting for video) |
 | `Cover` ([picture.ts](../web/src/ui/picture.ts)) | The front of a box with a cover picture or a name, such as a game cartridge |
 
 ```ts
@@ -180,11 +180,9 @@ agents `world_build` ([sceneLibrary.ts](../web/src/world/prototypes/sceneLibrary
 
 ### Not components yet
 
-A shared screen still draws its own resize corner, hint strip and placeholder by hand
-([virtualScreen.ts](../web/src/screen/virtualScreen.ts)). Everything else is built from the components. A hand-drawn
-thing is not a pattern to copy: when you change one substantially, move it onto
-the library if that is within your task, and otherwise say that it was not moved.
-[reuse.test.ts](../web/src/ui/reuse.test.ts) fails on a canvas drawn outside `ui/`.
+Every UI element in the room is now built from `src/ui/` — shared screens ([virtualScreen.ts](../web/src/screen/virtualScreen.ts))
+use `StatusScreen` for their waiting state and `Tag` for their hint strip, shared mark, and resize corner.
+[reuse.test.ts](../web/src/ui/reuse.test.ts) enforces that only world backdrops and scene capture draw canvases outside `ui/`.
 
 The agent panel (`ui_*`) has its own set of nodes, run by the bridge ([agent-ui.md](../protocol/agent-ui.md)). The page shows
 them with the elements above ([panelContent.ts](../web/src/agentUi/panelContent.ts)), in a window like any other.

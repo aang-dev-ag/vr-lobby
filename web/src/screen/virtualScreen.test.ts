@@ -53,4 +53,44 @@ describe('VirtualScreen crisp fallback material', () => {
     expect(mat.uniforms.uMap.value).toBeNull();
     screen.dispose();
   });
+
+  it('switches between the waiting StatusScreen and live video mesh, and toggles the Tag hint strip', () => {
+    const screen = new VirtualScreen({ label: 'Desktop', widthM: 2, heightM: 1.125, maxAnisotropy: 4 });
+    const stream = { getVideoTracks: () => [{} as MediaStreamTrack] } as unknown as MediaStream;
+
+    screen.setStatusText('Waiting for video…');
+    expect(screen.group.children[1].visible).toBe(false);
+    expect(screen.group.children[3].visible).toBe(true);
+
+    screen.setControlHint('Click enabled', true);
+    expect(screen.group.children[2].visible).toBe(true);
+    screen.setControlHint(null);
+    expect(screen.group.children[2].visible).toBe(false);
+
+    screen.setStream(stream);
+    expect(screen.group.children[1].visible).toBe(true);
+    expect(screen.group.children[3].visible).toBe(false);
+
+    screen.setStream(null);
+    expect(screen.group.children[1].visible).toBe(false);
+    expect(screen.group.children[3].visible).toBe(true);
+    screen.dispose();
+  });
+
+  it('uses Tag components for chrome without disposing the shared Surface plane geometry', () => {
+    const screen = new VirtualScreen({ label: 'Desktop', widthM: 2, heightM: 1.125, maxAnisotropy: 4 });
+    const waitingMesh = screen.group.children[3] as THREE.Mesh;
+    const planeDisposed = vi.fn();
+    waitingMesh.geometry.addEventListener('dispose', planeDisposed);
+
+    screen.setChrome({ shared: true });
+    expect(screen.group.children.length).toBe(6);
+    const gripMesh = screen.group.children[4] as THREE.Mesh;
+    expect(gripMesh.geometry).toBe(waitingMesh.geometry);
+
+    screen.setChrome(null);
+    expect(screen.group.children.length).toBe(4);
+    screen.dispose();
+    expect(planeDisposed).not.toHaveBeenCalled();
+  });
 });

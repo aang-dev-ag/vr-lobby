@@ -46,7 +46,7 @@ export type ScreenId = 'local' | 'remote';
 export interface ScreenHit {
   /** Whose screen. */
   screen: ScreenId;
-  /** Which of theirs; empty for the placeholder. */
+  /** Which of theirs. */
   id: string;
   /** 0..1 from the screen's left edge. */
   u: number;

@@ -49,10 +49,6 @@ export function getSeatAnchor(layout: LobbyLayout, seatIndex: number): SeatAncho
   return seats[Math.max(0, Math.min(seats.length - 1, seatIndex))];
 }
 
-export function getAllSeats(layout: LobbyLayout): readonly SeatAnchor[] {
-  return LAYOUT_SEATS[layout];
-}
-
 export function yawFromQuat(q: Readonly<QuatTuple>): number {
   const [x, y, z, w] = normalizeQuat(q);
   // Forward vector is (0, 0, -1) rotated by q.

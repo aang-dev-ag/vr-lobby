@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { drawIcon, roundRect, type Ctx2D } from './draw.ts';
 import { defaultMeasure, fontString } from './fonts.ts';
+import { paintGrip } from './paint.ts';
 import { Surface } from './surface.ts';
 import { wrapText } from './text.ts';
 import { PALETTE } from './theme.ts';
@@ -11,7 +12,7 @@ import { PALETTE } from './theme.ts';
  * it may be told what to show as often as its caller likes.
  */
 
-export type TagGlyph = 'talk' | 'question' | 'cross' | 'previous' | 'next';
+export type TagGlyph = 'talk' | 'question' | 'cross' | 'previous' | 'next' | 'resize';
 
 export interface TagStyle {
   /** In the room, in metres: how high a letter of the words is (1 em), or how wide and high a sign with a glyph is. */
@@ -57,6 +58,13 @@ const LINE = 1.25;
 function drawGlyph(ctx: Ctx2D, glyph: TagGlyph, color: string, px: number): void {
   ctx.fillStyle = color;
   if (glyph === 'cross') return drawIcon(ctx, 'cross', px * 0.1875, px * 0.1875, px * 0.625, color);
+  if (glyph === 'resize') {
+    ctx.save();
+    ctx.scale(px / 54, px / 54);
+    paintGrip(ctx, 54, 54, true, color);
+    ctx.restore();
+    return;
+  }
   if (glyph === 'question') {
     ctx.font = fontString({ size: px * 0.5625, weight: 700 });
     ctx.fillText('?', px / 2, px * 0.53);

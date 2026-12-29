@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { StatusScreen } from '../ui/picture.ts';
 import { Tag } from '../ui/tag.ts';
 import { PALETTE } from '../ui/theme.ts';
 
@@ -38,6 +39,7 @@ export interface ScreenChrome {
 
 /** The height of a letter of that, on a screen of the usual width. */
 const MARK_LETTER_M = 0.045;
+const HINT_LETTER_M = 0.036;
 const GRIP = 0.12;
 
 export interface VirtualScreenOptions {
@@ -131,8 +133,10 @@ export class VirtualScreen {
   private readonly screenMesh: THREE.Mesh;
   private readonly fallbackMat: THREE.ShaderMaterial;
   private readonly punchThroughMat: THREE.MeshBasicMaterial;
-  private readonly placeholderMat: THREE.MeshBasicMaterial;
-  private readonly placeholderTex: THREE.CanvasTexture;
+  private readonly waiting: StatusScreen;
+  private readonly hint: Tag;
+  private readonly hintHolder = new THREE.Group();
+  private statusText = 'Waiting for video…';
   /** Stands in for the screen in pictures for an AI agent; made for the first one. */
   private videoTex: THREE.VideoTexture | null = null;
   private readonly maxAnisotropy: number;
@@ -147,8 +151,6 @@ export class VirtualScreen {
   private usingUnderlay = false;
   private sourceWidth = 1920;
   private sourceHeight = 1080;
-  private readonly hintMesh: THREE.Mesh;
-  private readonly hintTex: THREE.CanvasTexture;
   private hintKey = '';
   private readonly tmpMat = new THREE.Matrix4();
   private readonly tmpPos = new THREE.Vector3();
@@ -160,7 +162,7 @@ export class VirtualScreen {
    * The owner's: a corner to resize it, and the mark that it is shared. Null on the friend's screens. It is
    * moved and set up by its gizmo (place/).
    */
-  private chrome: (ScreenChrome & { grip: THREE.Mesh; mark: Tag; holder: THREE.Group }) | null = null;
+  private chrome: (ScreenChrome & { grip: Tag; mark: Tag; holder: THREE.Group }) | null = null;
   /** The size or shape changed since the layer was last placed. */
   layoutDirty = false;
 
@@ -176,14 +178,6 @@ export class VirtualScreen {
     this.video.autoplay = true;
     this.video.crossOrigin = 'anonymous';
 
-    // Placeholder canvas texture when idle.
-    const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = 576;
-    this.placeholderTex = new THREE.CanvasTexture(canvas);
-    this.placeholderTex.colorSpace = THREE.SRGBColorSpace;
-    this.drawPlaceholder(options.label, 'No shared Steam window yet');
-
     // Subtle dark glass bezel framing the virtual screen.
     const bezelGeo = new THREE.BoxGeometry(1, 1, 0.018);
     const bezelMat = new THREE.MeshStandardMaterial({
@@ -198,10 +192,6 @@ export class VirtualScreen {
     this.group.add(this.bezelMesh);
 
     const screenGeo = new THREE.PlaneGeometry(1, 1);
-    this.placeholderMat = new THREE.MeshBasicMaterial({
-      map: this.placeholderTex,
-      toneMapped: false,
-    });
     this.fallbackMat = createCrispScreenMaterial(options.sharpness ?? 0.45);
     // Alpha-0 depth-writing hole material for XRQuadLayer underlay punch-through.
     this.punchThroughMat = new THREE.MeshBasicMaterial({
@@ -214,21 +204,19 @@ export class VirtualScreen {
       toneMapped: false,
     });
 
-    this.screenMesh = new THREE.Mesh(screenGeo, this.placeholderMat);
+    this.screenMesh = new THREE.Mesh(screenGeo, this.fallbackMat);
     this.screenMesh.name = `virtual-screen-${options.label}`;
+    this.screenMesh.visible = false;
     this.group.add(this.screenMesh);
 
-    const hintCanvas = document.createElement('canvas');
-    hintCanvas.width = 1536;
-    hintCanvas.height = 72;
-    this.hintTex = new THREE.CanvasTexture(hintCanvas);
-    this.hintTex.colorSpace = THREE.SRGBColorSpace;
-    this.hintMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, hintCanvas.height / hintCanvas.width),
-      new THREE.MeshBasicMaterial({ map: this.hintTex, transparent: true, toneMapped: false }),
-    );
-    this.hintMesh.visible = false;
-    this.group.add(this.hintMesh);
+    this.hint = new Tag({ size: HINT_LETTER_M, px: 36, face: 'pill', wrapEm: 48, maxLines: 2 });
+    this.hintHolder.add(this.hint.mesh);
+    this.hintHolder.visible = false;
+    this.group.add(this.hintHolder);
+
+    // Waiting screen is painted lazily so live screens never allocate a texture.
+    this.waiting = new StatusScreen(this.widthM);
+    this.group.add(this.waiting.mesh);
     this.layoutMeshes();
   }
 
@@ -236,9 +224,10 @@ export class VirtualScreen {
     const w = this.widthM;
     const h = this.heightM;
     this.screenMesh.scale.set(w, h, 1);
+    this.waiting.resize(w, h);
     this.bezelMesh.scale.set(w + 0.07, h + 0.07, 1);
     if (this.chrome) {
-      this.chrome.grip.position.set(w / 2 + GRIP * 0.65, -h / 2 - GRIP * 0.4, 0.01);
+      this.chrome.grip.mesh.position.set(w / 2 + GRIP * 0.65, -h / 2 - GRIP * 0.4, 0.01);
       this.layoutMark();
     }
     this.layoutHint();
@@ -246,10 +235,12 @@ export class VirtualScreen {
   }
 
   private layoutHint(): void {
-    const width = Math.min(this.widthM, DEFAULT_WIDTH_M);
-    const top = this.heightM / 2 + 0.05;
-    this.hintMesh.scale.setScalar(width);
-    this.hintMesh.position.set(0, -top - (width * 72) / 1536 / 2, 0);
+    const w = this.hint.mesh.scale.x;
+    const h = this.hint.mesh.scale.y;
+    const maxW = Math.min(this.widthM, DEFAULT_WIDTH_M);
+    const scale = w > maxW && w > 0 ? maxW / w : 1;
+    this.hintHolder.scale.setScalar(scale);
+    this.hintHolder.position.set(0, -this.heightM / 2 - 0.05 - (h * scale) / 2, 0);
   }
 
   /** Sets the picture's width in metres; the height follows its shape. */
@@ -273,20 +264,19 @@ export class VirtualScreen {
     if (!chrome) {
       if (!this.chrome) return;
       const { grip, mark, holder } = this.chrome;
-      this.group.remove(grip, holder);
+      this.group.remove(grip.mesh, holder);
+      grip.dispose();
       mark.dispose();
-      grip.geometry.dispose();
-      (grip.material as THREE.Material).dispose();
       this.chrome = null;
       return;
     }
     if (!this.chrome) {
-      const corner = new THREE.Shape([new THREE.Vector2(-GRIP / 2, -GRIP / 2), new THREE.Vector2(GRIP / 2, -GRIP / 2), new THREE.Vector2(GRIP / 2, GRIP / 2)]);
-      const grip = new THREE.Mesh(new THREE.ShapeGeometry(corner), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, toneMapped: false }));
+      const grip = new Tag({ size: GRIP, px: 76, face: 'plate' });
+      grip.show({ glyph: 'resize', color: PALETTE.accent, edge: PALETTE.edge });
       const mark = new Tag({ size: MARK_LETTER_M, face: 'pill' });
       const holder = new THREE.Group();
       holder.add(mark.mesh);
-      this.group.add(grip, holder);
+      this.group.add(grip.mesh, holder);
       this.chrome = { ...chrome, grip, mark, holder };
       this.layoutMeshes();
     }
@@ -312,25 +302,10 @@ export class VirtualScreen {
     const key = `${enabled ? 1 : 0}|${text ?? ''}`;
     if (key === this.hintKey) return;
     this.hintKey = key;
-    this.hintMesh.visible = text !== null;
-    if (text === null) return;
-    const canvas = this.hintTex.image as HTMLCanvasElement;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = enabled ? 'rgba(6, 46, 30, 0.9)' : 'rgba(40, 28, 8, 0.9)';
-    ctx.beginPath();
-    ctx.roundRect(4, 4, canvas.width - 8, canvas.height - 8, 20);
-    ctx.fill();
-    ctx.strokeStyle = enabled ? '#4ade80' : '#fbbf24';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.fillStyle = enabled ? '#bbf7d0' : '#fde68a';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = '500 30px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 1, canvas.width - 48);
-    this.hintTex.needsUpdate = true;
+    const tone = enabled ? PALETTE.good : PALETTE.warn;
+    const shown = this.hint.show({ text: text ?? '', color: tone, edge: tone });
+    this.hintHolder.visible = shown;
+    if (shown) this.layoutHint();
   }
 
   get isSharing(): boolean {
@@ -339,10 +314,6 @@ export class VirtualScreen {
 
   get isUsingXRLayer(): boolean {
     return this.usingUnderlay && this.xrLayer !== null;
-  }
-
-  get resolution(): { width: number; height: number } {
-    return { width: this.sourceWidth, height: this.sourceHeight };
   }
 
   setStream(stream: MediaStream | null, label?: string): void {
@@ -356,9 +327,11 @@ export class VirtualScreen {
       this.videoTex = null;
       this.fallbackMat.uniforms.uMap.value = null;
       this.usingUnderlay = false;
-      this.screenMesh.material = this.placeholderMat;
+      this.screenMesh.material = this.fallbackMat;
+      this.screenMesh.visible = false;
+      this.waiting.mesh.visible = true;
       this.setAspect(16 / 9);
-      this.drawPlaceholder(this.label, 'No shared Steam window yet');
+      this.waiting.show({ tone: 'accent', title: this.label, text: this.statusText });
       return;
     }
 
@@ -379,6 +352,8 @@ export class VirtualScreen {
     this.fallbackMat.uniforms.uMap.value = tex;
     this.fallbackMat.uniforms.uTexSize.value.set(this.sourceWidth, this.sourceHeight);
     this.screenMesh.material = this.usingUnderlay ? this.punchThroughMat : this.fallbackMat;
+    this.screenMesh.visible = true;
+    this.waiting.mesh.visible = false;
     this.frameDirty = true;
     this.scheduleRvfc();
   }
@@ -394,35 +369,10 @@ export class VirtualScreen {
   }
 
   setStatusText(subtitle: string): void {
+    this.statusText = subtitle;
     if (!this.hasStream) {
-      this.drawPlaceholder(this.label, subtitle);
+      this.waiting.show({ tone: 'accent', title: this.label, text: subtitle });
     }
-  }
-
-  private drawPlaceholder(title: string, subtitle: string): void {
-    const canvas = this.placeholderTex.image as HTMLCanvasElement;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-    grad.addColorStop(0, '#0d192b');
-    grad.addColorStop(1, '#10273f');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.25)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
-
-    ctx.fillStyle = '#e6f1fc';
-    ctx.textAlign = 'center';
-    ctx.font = '600 42px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(title, canvas.width / 2, canvas.height / 2 - 22);
-
-    ctx.fillStyle = 'rgba(186, 214, 240, 0.78)';
-    ctx.font = '400 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(subtitle, canvas.width / 2, canvas.height / 2 + 34);
-    this.placeholderTex.needsUpdate = true;
   }
 
   private scheduleRvfc(): void {
@@ -496,7 +446,7 @@ export class VirtualScreen {
     (this.xrLayer as { destroy?: () => void } | null)?.destroy?.();
     this.xrLayer = null;
     this.usingUnderlay = false;
-    this.screenMesh.material = this.hasStream ? this.fallbackMat : this.placeholderMat;
+    this.screenMesh.material = this.fallbackMat;
   }
 
   /**
@@ -651,13 +601,10 @@ export class VirtualScreen {
     }
     this.video.srcObject = null;
     this.videoTex?.dispose();
-    this.hintTex.dispose();
-    this.hintMesh.geometry.dispose();
-    (this.hintMesh.material as THREE.Material).dispose();
-    this.placeholderTex.dispose();
+    this.hint.dispose();
+    this.waiting.dispose();
     this.fallbackMat.dispose();
     this.punchThroughMat.dispose();
-    this.placeholderMat.dispose();
     this.screenMesh.geometry.dispose();
     this.bezelMesh.geometry.dispose();
     if (this.bezelMesh.material instanceof THREE.Material) {

@@ -24,7 +24,7 @@ use components and to build missing ones as components (2026-12-29).
 - A video in a window is a mesh over the canvas, not drawn on it (`ui/videoPlayer.ts`). A picture made from a
   window's canvas needs `UiWindow.drawVideos`, which leaves screens out. Agents' pictures of the room show screens
   and videos (the project owner's decision, 2026-12-29).
-- Names, labels, signs, the shelf's screen and cartridge fronts are `ui/tag.ts` and `ui/picture.ts` (2026-12-29). Every
+- Names, labels, signs, the shelf's screen, cartridge fronts, and `virtualScreen.ts` (waiting screen, hint strip, and resize corner; moved 2026-12-29) are `ui/tag.ts` and `ui/picture.ts`, leaving zero hand-drawn UI elements outside `src/ui/`. Every
   `Surface` shares one plane geometry; never dispose `surface.mesh.geometry` or walk over it in a `traverse` that does.
 - To look at elements like these without a bridge or a second page: a temporary page under `web/` that imports the
   classes, served by `vite` (dev), with IWER injected. Seen in the emulator 2026-12-29.

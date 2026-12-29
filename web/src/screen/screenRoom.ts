@@ -1,6 +1,6 @@
 /**
  * The screens in the room: any number of each player's. It owns their meshes, where they stand, what a ray
- * is on and the layers the headset composes them in. Each side with no screen shows one placeholder.
+ * is on and the layers the headset composes them in.
  */
 import * as THREE from 'three';
 import { SHARED_EYE_HEIGHT_M } from '../avatar/spatialTemplate.ts';
@@ -26,7 +26,6 @@ export interface RoomScreen {
 
 export interface ScreenTarget {
   owner: ScreenOwner;
-  /** Empty for a placeholder. */
   id: string;
   part: ScreenPart;
   u: number;
@@ -43,7 +42,6 @@ export interface ScreenHold {
 
 /** A headset composes only so many layers; screens beyond these are drawn with the room. */
 const MAX_QUAD_LAYERS = 8;
-const PLACEHOLDER_LABEL: Record<ScreenOwner, string> = { local: 'My Steam Window', remote: 'Friend Steam Window' };
 
 interface Entry {
   owner: ScreenOwner;
@@ -88,8 +86,6 @@ export class ScreenRoom implements VideoSources {
     private readonly sharpness = 0.45,
   ) {
     this.maxAnisotropy = maxAnisotropy;
-    this.set('local', []);
-    this.set('remote', []);
   }
 
   setSeat(seatIndex: number, layout: LobbyLayout): void {
@@ -101,8 +97,7 @@ export class ScreenRoom implements VideoSources {
   /** Replaces one side's screens. Those that stay keep their mesh and their video. */
   set(owner: ScreenOwner, list: readonly RoomScreen[]): void {
     const before = new Map(this.screens[owner].map((e) => [e.id, e]));
-    const wanted: readonly RoomScreen[] = list.length > 0 ? list : [{ id: '', stream: null, label: PLACEHOLDER_LABEL[owner], placement: null }];
-    this.screens[owner] = wanted.map((want) => {
+    this.screens[owner] = list.map((want) => {
       let entry = before.get(want.id);
       before.delete(want.id);
       if (!entry) {
@@ -123,7 +118,7 @@ export class ScreenRoom implements VideoSources {
         this.layersDirty = true;
       }
       if (want.aspect) entry.screen.setAspect(want.aspect);
-      entry.screen.setStatusText(want.id === '' ? 'No shared Steam window yet' : want.label);
+      entry.screen.setStatusText(want.stream ? want.label : 'Waiting for video…');
       entry.screen.setChrome(want.chrome ?? null);
       entry.placement = want.placement;
       return entry;
@@ -316,8 +311,11 @@ export class ScreenRoom implements VideoSources {
   }
 
   /** World positions of the first screen of each side, for automated tests. */
-  positions(): Record<ScreenOwner, number[]> {
-    return { local: this.screens.local[0].screen.group.position.toArray(), remote: this.screens.remote[0].screen.group.position.toArray() };
+  positions(): Record<ScreenOwner, number[] | null> {
+    return {
+      local: this.screens.local[0]?.screen.group.position.toArray() ?? null,
+      remote: this.screens.remote[0]?.screen.group.position.toArray() ?? null,
+    };
   }
 
   dispose(): void {

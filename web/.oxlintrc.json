@@ -67,14 +67,6 @@
       }
     },
     {
-      "files": ["src/agentUi/layout.ts"],
-      "rules": {
-        "eslint/max-lines": ["error", { "max": 1078, "skipBlankLines": true, "skipComments": true }],
-        "eslint/max-depth": ["error", { "max": 5 }],
-        "eslint/complexity": ["error", { "max": 107 }]
-      }
-    },
-    {
       "files": ["src/world/rules/workerShim.js"],
       "rules": {
         "eslint/max-depth": ["error", { "max": 5 }]

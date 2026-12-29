@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Tag } from './tag.ts';
+import { PALETTE } from './theme.ts';
 
 /** A canvas that takes every call and draws nothing. Text is measured as 20 wide a character. */
 const ctx = new Proxy(
@@ -53,5 +54,15 @@ describe('Tag', () => {
     tag.mesh.geometry.addEventListener('dispose', plane);
     tag.dispose();
     expect([freed.mock.calls.length, plane.mock.calls.length, room.children.length]).toEqual([1, 0, 0]);
+  });
+
+  it('draws the resize glyph and skips repainting identical content', () => {
+    const tag = new Tag({ size: 0.12, px: 76, face: 'plate' });
+    expect(tag.show({ glyph: 'resize', color: PALETTE.accent, edge: PALETTE.edge })).toBe(true);
+    expect(tag.mesh.visible).toBe(true);
+    const painted = texture(tag).version;
+    expect(tag.show({ glyph: 'resize', color: PALETTE.accent, edge: PALETTE.edge })).toBe(true);
+    expect(texture(tag).version).toBe(painted);
+    tag.dispose();
   });
 });

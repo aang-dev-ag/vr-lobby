@@ -239,8 +239,8 @@ export function paintClose(ctx: Ctx2D, r: Rect, state: Pick<ControlState, 'hover
 }
 
 /** The grip in the lower right corner of what can be pulled larger; `right`,`bottom`: that corner. */
-export function paintGrip(ctx: Ctx2D, right: number, bottom: number, lit: boolean): void {
-  ctx.strokeStyle = lit ? PALETTE.accent : PALETTE.muted;
+export function paintGrip(ctx: Ctx2D, right: number, bottom: number, lit: boolean, color?: string): void {
+  ctx.strokeStyle = color ?? (lit ? PALETTE.accent : PALETTE.muted);
   ctx.lineWidth = 5;
   ctx.lineCap = 'round';
   ctx.beginPath();
