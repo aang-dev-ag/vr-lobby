@@ -6,13 +6,24 @@ use serde_json::{Value, json};
 
 use super::*;
 
+/// The gate's word for a script of a sandboxed runtime.
+fn sandboxed() -> crate::ext::trust::Cleared {
+    use crate::ext::trust::{Origin, clear};
+    clear(Confinement::Sandboxed, &Origin::ThisPc, false).unwrap()
+}
+
 fn rhai(source: &str) -> Box<dyn Program> {
     runtime("rhai").unwrap().load(source).unwrap()
 }
 
 /// Scripts in which each function `a_b` takes the action `a.b`.
 fn scripts(source: &str, actions: &[&str]) -> Scripts {
-    let script = Script::new("extensions/test/test.rhai".into(), rhai(source), false);
+    let script = Script::new(
+        "extensions/test/test.rhai".into(),
+        rhai(source),
+        false,
+        sandboxed(),
+    );
     Scripts::of(vec![(
         script,
         actions.iter().map(|a| (*a).to_owned()).collect(),
@@ -212,8 +223,18 @@ impl Program for Deaf {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_full_queue_refuses_at_once_and_a_thread_that_is_lost_is_replaced() {
     let let_go = Arc::new(AtomicBool::new(false));
-    let deaf = Script::new("deaf".into(), Box::new(Deaf(let_go.clone())), false);
-    let fine = Script::new("fine".into(), rhai("fn t_fine(ctx) { \"fine\" }"), false);
+    let deaf = Script::new(
+        "deaf".into(),
+        Box::new(Deaf(let_go.clone())),
+        false,
+        sandboxed(),
+    );
+    let fine = Script::new(
+        "fine".into(),
+        rhai("fn t_fine(ctx) { \"fine\" }"),
+        false,
+        sandboxed(),
+    );
     let scripts = Arc::new(Scripts::of(vec![
         (deaf, vec!["t.deaf".into()]),
         (fine, vec!["t.fine".into()]),
@@ -277,6 +298,8 @@ async fn a_call_is_there_and_back_in_a_few_milliseconds() {
     eprintln!("a script call, there and back: {} µs", each.as_micros());
     assert!(each < Duration::from_millis(20), "{each:?}");
 }
+
+mod sandbox;
 
 #[test]
 fn names_of_actions_and_handlers() {

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::Seen;
+use super::trust::Origin;
 
 pub const DIR: &str = "extensions";
 pub const MANIFEST_FILE: &str = "extensions.toml";
@@ -83,6 +84,8 @@ struct ExtensionFile {
 pub struct Extension {
     pub name: String,
     pub dir: PathBuf,
+    /// How its files reached this bridge, as whoever read them said. Never from the files.
+    pub origin: Origin,
     provides: Vec<Kind>,
     pub scripts: Vec<ScriptEntry>,
 }
@@ -107,7 +110,12 @@ fn parse<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
     toml::from_str(text).map_err(|e| e.message().to_owned())
 }
 
-fn extension(dir: &Path, name: &str, seen: &mut Seen) -> Result<Extension, String> {
+fn extension(
+    dir: &Path,
+    name: &str,
+    origin: &Origin,
+    seen: &mut Seen,
+) -> Result<Extension, String> {
     if !is_name(name) {
         return Err("a folder's name is of a-z, 0-9, - and _".into());
     }
@@ -148,6 +156,7 @@ fn extension(dir: &Path, name: &str, seen: &mut Seen) -> Result<Extension, Strin
     Ok(Extension {
         name: name.to_owned(),
         dir,
+        origin: origin.clone(),
         provides: file.provides,
         scripts: file.script,
     })
@@ -155,7 +164,15 @@ fn extension(dir: &Path, name: &str, seen: &mut Seen) -> Result<Extension, Strin
 
 /// The extensions in use, lowest layer first. What is wrong with the manifest or with one of
 /// them is added to `wrong`.
-pub fn read(dir: &Path, seen: &mut Seen, wrong: &mut Vec<String>) -> Vec<Extension> {
+///
+/// `origin`: how the files below `dir` reached this bridge. Whoever calls this has to say it;
+/// a source of files from outside says [`Origin::Elsewhere`], whatever the files claim.
+pub fn read(
+    dir: &Path,
+    origin: &Origin,
+    seen: &mut Seen,
+    wrong: &mut Vec<String>,
+) -> Vec<Extension> {
     let manifest = seen
         .read(&dir.join(MANIFEST_FILE))
         .and_then(|text| text.map_or(Ok(Manifest::default()), |t| parse(&t)))
@@ -179,7 +196,7 @@ pub fn read(dir: &Path, seen: &mut Seen, wrong: &mut Vec<String>) -> Vec<Extensi
         if extensions.iter().any(|e| &e.name == name) {
             continue;
         }
-        match extension(dir, name, seen) {
+        match extension(dir, name, origin, seen) {
             Ok(extension) => extensions.push(extension),
             Err(why) => wrong.push(format!("{DIR}/{name}: skipped: {why}")),
         }

@@ -22,6 +22,7 @@
 //! them, `overrides/`. Only `overrides/tools.toml` says what a hosted agent uses without asking:
 //! an extension cannot.
 
+pub mod approve;
 pub mod commands;
 mod manifest;
 pub mod phrases;
@@ -29,6 +30,7 @@ pub mod script;
 mod scripts;
 pub mod strings;
 mod tools;
+pub mod trust;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, RwLock};
@@ -38,6 +40,7 @@ use self::commands::Commands;
 use self::manifest::{Extension, Kind};
 use self::script::Scripts;
 use self::strings::Strings;
+use self::trust::{Approvals, Blocked, Origin};
 use crate::host_commands;
 use crate::mcp::ToolSet;
 use crate::overrides;
@@ -90,6 +93,10 @@ pub struct Loaded {
     /// For `config check`: what is in use, and what is wrong with the rest.
     pub used: Vec<String>,
     pub wrong: Vec<String>,
+    /// Scripts that do not run until the owner approves them ([`trust`]).
+    pub blocked: Vec<Blocked>,
+    /// Scripts that run without a sandbox, each with why it may.
+    pub unsandboxed: Vec<String>,
     seen: Seen,
 }
 
@@ -104,6 +111,8 @@ impl Loaded {
             behavior_dirs: Vec::new(),
             used: Vec::new(),
             wrong: Vec::new(),
+            blocked: Vec::new(),
+            unsandboxed: Vec::new(),
             seen: Seen::default(),
         }
     }
@@ -219,17 +228,43 @@ impl Gathered {
     }
 }
 
+/// The scripts the owner approved. A file that cannot be read approves nothing.
+fn approvals(paths: &Paths, seen: &mut Seen, wrong: &mut Vec<String>) -> Approvals {
+    let read = seen
+        .read(&paths.approved_scripts())
+        .and_then(|text| text.map_or(Ok(Approvals::default()), |t| Approvals::parse(&t)));
+    read.unwrap_or_else(|why| {
+        wrong.push(format!(
+            "{}: {why}; no script counts as approved",
+            trust::APPROVALS_FILE
+        ));
+        Approvals::default()
+    })
+}
+
 /// Reads all of it. Never fails: what cannot be used is in [`Loaded::wrong`].
+///
+/// This is the one place that reads extensions today, and what it reads is the configuration
+/// directory of this computer: [`Origin::ThisPc`]. A source of extensions from outside (a
+/// fetched pack, files delivered through the page) reads through [`load_as`] and says
+/// [`Origin::Elsewhere`]; there is no way to read an extension without saying one.
 pub fn load(paths: &Paths) -> Loaded {
+    load_as(paths, &Origin::ThisPc, &script::runtime)
+}
+
+/// [`load`], for files that reached this bridge as `origin` says, with these runtimes.
+fn load_as(paths: &Paths, origin: &Origin, runtimes: script::Runtimes) -> Loaded {
     let mut seen = Seen::default();
     let (mut used, mut wrong) = (Vec::new(), Vec::new());
     let mut gathered = Gathered::default();
-    let extensions = manifest::read(&paths.extensions(), &mut seen, &mut wrong);
+    let extensions = manifest::read(&paths.extensions(), origin, &mut seen, &mut wrong);
+    let approvals = approvals(paths, &mut seen, &mut wrong);
     // The scripts first: a command may name an action that a script of any of them takes.
-    let (scripts, counts) = scripts::read(&extensions, &mut seen, &mut wrong);
-    let scripts = Scripts::of(scripts);
+    let read = scripts::read(&extensions, runtimes, &approvals, &mut seen, &mut wrong);
+    let (blocked, unsandboxed) = (read.blocked, read.unsandboxed);
+    let scripts = Scripts::of(read.scripts);
     let action = |name: &str| for_files(name) || scripts.takes(name);
-    for (extension, scripts) in extensions.iter().zip(counts) {
+    for (extension, scripts) in extensions.iter().zip(read.counts) {
         let mut provided = gathered.take(extension, &mut seen, &mut wrong, &action);
         if extension.provides(Kind::Scripts) {
             provided.push(format!("{scripts} scripts"));
@@ -283,6 +318,8 @@ pub fn load(paths: &Paths) -> Loaded {
         behavior_dirs,
         used,
         wrong,
+        blocked,
+        unsandboxed,
         seen,
     }
 }
@@ -334,6 +371,12 @@ impl Extensions {
         let loaded = Arc::new(load(paths));
         for why in &loaded.wrong {
             tracing::warn!("{why}; it is left out");
+        }
+        for blocked in &loaded.blocked {
+            tracing::warn!("{}", blocked.line());
+        }
+        for note in &loaded.unsandboxed {
+            tracing::warn!("{note}");
         }
         if !loaded.tools.from_files().is_empty() {
             tracing::info!("tools from files: {}", loaded.tools.from_files().join(", "));

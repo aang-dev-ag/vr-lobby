@@ -53,3 +53,10 @@
   ancestor of the run's commit. GitHub's default queue keeps one pending run per group and cancels the rest.
 - Building on Windows with 16 jobs ran out of page file ("paging file is too small", os error 1455) on a PC with 32 GB
   and a nearly full disk (2026-12-29); `cargo test -j 4` got through. A test build is 3.6 GB.
+- Script trust gate (2026-12-29, `ext/trust.rs`): built before anything can trigger it, at the owner's wish, so it is
+  not forgotten later. Keep it fail-closed. A new `Runtime` must answer `confinement()`; one that says `Sandboxed`
+  goes into the list in `ext/script/tests/sandbox.rs` with a pin of its own. A new source of extensions must pass an
+  `Origin` to `ext::load_as`; a signed pack from `main` is `Elsewhere` (both players' agents push to `main`). Never add
+  a second writer of `approved-scripts.toml` (only `ext/approve.rs`, from the CLI, at a terminal), and never let
+  auto-approve answer it. The pin test reads `rhai_lang.rs` and `Cargo.toml` as text: changing how the engine is set
+  up or the `rhai` features fails it on purpose. Still open: the question is not shown in the lobby or tray.

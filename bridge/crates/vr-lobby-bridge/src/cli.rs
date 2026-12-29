@@ -107,6 +107,9 @@ pub enum Command {
     /// Seed, check, locate or edit config.toml.
     #[command(subcommand)]
     Config(ConfigCommand),
+    /// Scripts of extensions that wait for your approval, and approving one.
+    #[command(subcommand)]
+    Scripts(crate::ext::approve::ScriptsCommand),
     /// Manage the ACP providers in config.toml.
     #[command(subcommand)]
     Providers(ProviderCommand),
@@ -581,6 +584,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::TtsCheck(check) => tts_check(&paths, &check),
         Command::Pair { new_token } => pair(&paths, new_token),
         Command::Config(command) => config(&paths, command),
+        Command::Scripts(command) => crate::ext::approve::run(&paths, command),
         Command::Providers(command) => providers(&paths, command),
         Command::Secret(command) => secret(command),
         Command::Video(command) => video_command(&paths, command),
@@ -723,12 +727,19 @@ fn config(paths: &Paths, command: ConfigCommand) -> Result<()> {
             if loaded.wrong.is_empty() && paths.overrides().join(overrides::TOOLS_FILE).exists() {
                 used.push(format!("{}/{}", overrides::DIR, overrides::TOOLS_FILE));
             }
+            // First, and also when something else is wrong: these are waiting for an answer.
+            for blocked in &loaded.blocked {
+                println!("needs your approval: {}", blocked.line());
+            }
             if !wrong.is_empty() {
                 bail!("{}", wrong.join("\n"));
             }
             let config = Config::load(paths)?;
             for file in used {
                 println!("in use: {file}");
+            }
+            for note in &loaded.unsandboxed {
+                println!("note: {note}");
             }
             println!(
                 "ok: {} providers, {} agents, {}",

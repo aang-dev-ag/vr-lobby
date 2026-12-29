@@ -170,6 +170,14 @@ in use. What a folder may hold, the `run` forms of a tool, and what such a file 
 [docs/BRIDGE-EXTENSIONS.md](../docs/BRIDGE-EXTENSIONS.md). A tool from a file is asked about until
 `overrides/tools.toml` lists it as `unasked`. Keep this folder out of `node.projects` too.
 
+Scripts run in a sandbox, and all of them are files of this computer. The bridge checks both for
+every script all the same: one that is **not sandboxed and did not come from this PC** does not
+run until you approve exactly that text, with `vr-lobby-bridge scripts blocked` and
+`vr-lobby-bridge scripts approve <hash>` at a terminal. `config check` names what waits and what
+runs without a sandbox. Nothing can be in either state today; the rule, what "sandboxed" means and
+where the approvals are kept:
+[docs/BRIDGE-EXTENSIONS.md](../docs/BRIDGE-EXTENSIONS.md#which-scripts-run).
+
 ## Auto-approve
 
 With it on, the hosted agent is allowed what it asks for without you being asked: commands and file

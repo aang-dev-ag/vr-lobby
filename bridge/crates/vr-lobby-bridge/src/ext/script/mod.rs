@@ -221,14 +221,45 @@ pub trait Program: Send + Sync {
     fn call(&self, handler: &str, input: &Value, within: Within) -> Result<Returned, Failure>;
 }
 
+/// Whether a runtime confines the scripts it runs. Every [`Runtime`] has to say; there is no
+/// default, so that adding one forces the answer.
+///
+/// A runtime may say [`Confinement::Sandboxed`] only when all of this holds for every script it
+/// can be given, whatever the script contains:
+///
+/// 1. **Nothing reaches outside.** The script has no way to files, the network, processes, the
+///    environment or the clock, and none to load more code (`import`, `eval`, native libraries).
+/// 2. **Effects go through the host API only.** All a script can cause is what it asks the
+///    bridge for ([`Asked`]), which the bridge checks and carries out itself, and its answer.
+/// 3. **It is bounded.** Steps, depth of calls and the size of every value are limited, and a
+///    call keeps nothing for the next.
+/// 4. **It can be stopped.** The runtime looks at the call's [`Ctl`] often enough that a call
+///    ends soon after it is told to, with no step that waits (no `sleep`, no blocking input).
+///
+/// A runtime that cannot show all four says [`Confinement::Unsandboxed`], and its scripts pass
+/// the gate of [`crate::ext::trust`]. For a runtime that claims the sandbox, a test pins what
+/// the claim rests on (`script/tests/sandbox.rs`) and fails when its set-up is loosened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confinement {
+    Sandboxed,
+    Unsandboxed,
+}
+
 /// A language that scripts can be written in. Adding one means building it into the bridge
-/// behind this, with the same sandbox and the same things to ask for.
+/// behind this, with the same things to ask for, and saying whether it has the sandbox.
 pub trait Runtime: Send + Sync {
     fn language(&self) -> &'static str;
+
+    /// Whether scripts of this runtime are confined, as [`Confinement`] defines it. A runtime
+    /// that is not sure says [`Confinement::Unsandboxed`].
+    fn confinement(&self) -> Confinement;
 
     /// Reads a script. `Err`: why it cannot be used.
     fn load(&self, source: &str) -> Result<Box<dyn Program>, String>;
 }
+
+/// Finds the runtime of a language. The bridge's own is [`runtime`].
+pub type Runtimes<'a> = &'a dyn Fn(&str) -> Option<&'static dyn Runtime>;
 
 /// The languages this bridge has.
 pub fn languages() -> Vec<&'static str> {

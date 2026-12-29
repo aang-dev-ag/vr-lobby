@@ -17,8 +17,8 @@ use rhai::{AST, CallFnOptions, Dynamic, Engine, EvalAltResult, Scope};
 use serde_json::Value;
 
 use super::{
-    Asked, Ctl, Failure, MAX_ASKED, MAX_SOURCE_BYTES, MAX_TEXT, Program, Returned, Runtime, Why,
-    Within,
+    Asked, Confinement, Ctl, Failure, MAX_ASKED, MAX_SOURCE_BYTES, MAX_TEXT, Program, Returned,
+    Runtime, Why, Within,
 };
 use crate::text::clip;
 
@@ -202,6 +202,14 @@ pub fn runtime() -> &'static Rhai {
 impl Runtime for Rhai {
     fn language(&self) -> &'static str {
         LANGUAGE
+    }
+
+    /// Sandboxed, as [`engine`] sets it up: an empty engine with the packages for numbers,
+    /// texts, lists and maps, no modules, no clock, no `eval`, every limit set and the switch
+    /// asked on every step. Whoever changes that set-up changes this answer too;
+    /// `script/tests/sandbox.rs` fails until both agree.
+    fn confinement(&self) -> Confinement {
+        Confinement::Sandboxed
     }
 
     fn load(&self, source: &str) -> Result<Box<dyn Program>, String> {

@@ -8,6 +8,7 @@ else.
 ```text
 <config dir>/
   config.toml
+  approved-scripts.toml   scripts you approved (only if you ever did; see "Which scripts run")
   overrides/              your own word on what is built in (bridge/README.md)
   extensions/
     extensions.toml       the manifest: which folders beside it are in use
@@ -325,6 +326,78 @@ what bounds such a step. If the script thread ever did not come back from a call
 ms after its time, it is left behind and another takes its place (four times at most; after that no
 script is called and everything does what is compiled in).
 
+### Which scripts run
+
+Before a script is given to its runtime, the bridge asks two things about it. Neither answer is
+taken from the script, from `extension.toml` or from anything else that came with it.
+
+**Is it sandboxed?** Every runtime built into the bridge has to say (`Runtime::confinement` in
+`ext/script/mod.rs`; there is no default, so a new runtime does not compile without an answer). A
+runtime may say yes only when all four hold for any script it can be given:
+
+1. Nothing reaches outside: no files, network, processes, environment or clock, and no way to
+   load more code.
+2. Effects go through the host API only: all a script can cause is the wishes above, which the
+   bridge checks and carries out itself, and its answer.
+3. It is bounded: steps, depth of calls and the size of every value are limited, and a call keeps
+   nothing for the next.
+4. It can be stopped: a call ends soon after the bridge says so, and has no step that waits.
+
+Rhai, set up as [above](#the-sandbox), says yes. `ext/script/tests/sandbox.rs` pins what that rests
+on (the packages the engine is given, the list of host functions, the features the crate is built
+with, `eval` off, every limit) and fails when the set-up is loosened, for example when a package
+with file or `sleep` functions is registered. Whoever loosens it either takes that back or has
+Rhai say no, and then the rule below applies to every Rhai script.
+
+**Where is it from?** The bridge records an origin for every extension when it reads it, by how
+the files reached this bridge:
+
+- **this PC**: found in this computer's configuration directory, where you or your agents put it.
+- **elsewhere**: anything that arrives from outside: a fetched pack, a file delivered through the
+  page, the other player.
+
+Only the first exists today: the one reader of extensions (`ext::load`) reads the configuration
+directory and says "this PC". A source of extensions from outside has to pass its origin to the
+reader (`ext::load_as`, `manifest::read`); there is no default and no key in a file that sets it.
+A signature on a shared pack will say that the pack was published from the repository's `main`,
+not who wrote it, and the other player and their agents can push to `main` too. So a pack with a
+valid signature is still from elsewhere.
+
+| | from this PC | from elsewhere |
+|---|---|---|
+| **sandboxed** | runs | runs |
+| **not sandboxed** | runs; `config check` and the log say so | **does not run until you approve exactly it** |
+
+Today every script is sandboxed and from this PC, so nothing is ever held back. The check is
+there now so that it is not forgotten on the day one of the two changes.
+
+A script that is held back is left out as if it were not there (an action of the bridge's own
+does what is compiled in; a `commands.toml` that names an action only it takes is left out, as
+for any action that is not there). The log
+and `vr-lobby-bridge config check` name it, and:
+
+```sh
+vr-lobby-bridge scripts blocked           # what waits: file, extension, origin, language, hash
+vr-lobby-bridge scripts approve <hash>    # shows it again and asks you to type "approve"
+vr-lobby-bridge scripts approved          # what you approved
+vr-lobby-bridge scripts revoke <hash>
+```
+
+An approval is for one exact text (its SHA-256) in one language: a script that changes by one
+character is asked about again. It takes effect at the next conversation or reload, as any
+changed file does. The approvals are in `approved-scripts.toml` in the configuration directory,
+beside `config.toml` and outside `extensions/`. That file is never part of an extension or a pack
+(one found inside `extensions/` is not looked at), and `scripts approve` is the only code that
+writes it: no script function, no key of an extension's files, no message of the page and no agent
+tool leads to it. `approve` refuses unless it is run at a terminal and the word is typed, so a
+program that only starts the command approves nothing. Auto-approve is about a hosted agent's
+tools and has no part in this. As with `overrides/`, a program that can already write files in
+your configuration directory is on this PC and is not what this guards against: keep the folder
+out of `node.projects`.
+
+The question is asked through the command line only. It does not appear in the lobby or the tray
+yet.
+
 ### Languages
 
 Each script says its language, and the bridge runs it with the runtime it has for that language.
@@ -333,8 +406,9 @@ There is one now: `rhai`. A script in a language this bridge does not have is le
 
 **Writing or changing a script needs no release. A new language does**: it has to be built into
 the bridge behind the same small interface (`ext/script/mod.rs`: read a script, call a handler with
-data, stop it) with the same sandbox and the same list of wishes. Nothing starts a program to run a
-script, and there is no way to plug in a runtime from a file.
+data, stop it, and say whether it is sandboxed) with the same list of wishes. A runtime that
+cannot show the four properties [above](#which-scripts-run) says it is not sandboxed. Nothing
+starts a program to run a script, and there is no way to plug in a runtime from a file.
 
 A change to a script is taken like any other file: at the next list of tools or new conversation,
 or at a reload of the configuration.

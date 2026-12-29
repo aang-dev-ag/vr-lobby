@@ -15,6 +15,7 @@ use super::{
     handler_of,
 };
 use crate::ext::strings::Strings;
+use crate::ext::trust::Cleared;
 
 /// Deep calls of a script are counted and refused long before this is used up.
 const STACK_BYTES: usize = 16 * 1024 * 1024;
@@ -31,16 +32,25 @@ pub struct Script {
     pub program: Box<dyn Program>,
     /// The agent is asked for its list of conversations before the script is called.
     pub fresh_list: bool,
+    /// Why it may run: what the gate said when it was read.
+    pub cleared: Cleared,
     /// Calls in a row that had to be stopped.
     strikes: AtomicU32,
 }
 
 impl Script {
-    pub fn new(name: String, program: Box<dyn Program>, fresh_list: bool) -> Self {
+    /// `cleared`: the gate's word ([`crate::ext::trust::clear`]). There is no script without it.
+    pub fn new(
+        name: String,
+        program: Box<dyn Program>,
+        fresh_list: bool,
+        cleared: Cleared,
+    ) -> Self {
         Self {
             name,
             program,
             fresh_list,
+            cleared,
             strikes: AtomicU32::new(0),
         }
     }

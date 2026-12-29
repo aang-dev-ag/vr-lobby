@@ -59,6 +59,12 @@ impl Paths {
         self.dir.join(crate::ext::DIR)
     }
 
+    /// The scripts the owner approved on this computer ([`crate::ext::trust`]). Beside
+    /// `config.toml`, never below `extensions/`.
+    pub fn approved_scripts(&self) -> PathBuf {
+        self.dir.join(crate::ext::trust::APPROVALS_FILE)
+    }
+
     pub fn token(&self) -> PathBuf {
         self.dir.join("token")
     }
