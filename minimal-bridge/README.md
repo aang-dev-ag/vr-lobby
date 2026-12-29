@@ -51,16 +51,29 @@ hooks, auto-memory, and project `.claude/` / `.mcp.json` files are disabled by d
 
 1. Install Node.js 22+.
 2. Create an existing workspace folder, e.g. `mkdir $HOME\vr-lobby-workspace`.
-3. Sign in once **inside the sandbox config dir** (leaves your default Claude Code and Claude Desktop untouched):
+3. Sign in once **inside the sandbox** (leaves your default Claude Code and Claude Desktop untouched):
    ```powershell
-   $cfg = "$(vr-lobby-minimal-bridge config path | Split-Path)\claude-isolated\config"
-   $env:CLAUDE_CONFIG_DIR = $cfg
+   $base = "$(vr-lobby-minimal-bridge config path | Split-Path)\claude-isolated"
+   $env:CLAUDE_CONFIG_DIR = "$base\config"
+   $env:HOME = "$base\home"
+   $env:USERPROFILE = "$base\home"
+   $env:APPDATA = "$base\appdata"
+   $env:LOCALAPPDATA = "$base\local-appdata"
    npx -y @agentclientprotocol/claude-agent-acp --cli auth login
+   npx -y @agentclientprotocol/claude-agent-acp --cli auth status
    ```
-   (On macOS/Linux: `CLAUDE_CONFIG_DIR="$HOME/Library/Application Support/vr-lobby-minimal-bridge/claude-isolated/config" npx -y @agentclientprotocol/claude-agent-acp --cli auth login`.)
+   `auth login` uses your Claude subscription by default (`--claudeai`); pass `--console` for Anthropic Console API billing. Confirm `auth status` prints `"loggedIn": true` with `configDirectory` pointing to `claude-isolated\config` (credentials are stored in `claude-isolated\config\.credentials.json`).
+
+   On macOS/Linux, also set `HOME` to the isolated home folder during login — on macOS, leaving `HOME` unset/default stores credentials in your system Login Keychain, which the sandboxed bridge cannot read because `env_paths` overrides `HOME`:
+   ```sh
+   base="$HOME/Library/Application Support/vr-lobby-minimal-bridge/claude-isolated"
+   mkdir -p "$base/config" "$base/home"
+   HOME="$base/home" CLAUDE_CONFIG_DIR="$base/config" npx -y @agentclientprotocol/claude-agent-acp --cli auth login
+   HOME="$base/home" CLAUDE_CONFIG_DIR="$base/config" npx -y @agentclientprotocol/claude-agent-acp --cli auth status
+   ```
 4. Optional — add a sandbox-only MCP server (for example `t3-code`):
    ```powershell
-   $env:CLAUDE_CONFIG_DIR = $cfg
+   $env:CLAUDE_CONFIG_DIR = "$base\config"
    npx -y @agentclientprotocol/claude-agent-acp --cli mcp add --transport http --scope user t3-code http://127.0.0.1:3773/mcp
    ```
 5. Run `vr-lobby-minimal-bridge config init`, then edit the config (`vr-lobby-minimal-bridge config path`):
@@ -84,9 +97,43 @@ env_paths = { CLAUDE_CONFIG_DIR = "claude-isolated/config", HOME = "claude-isola
 
 ## Sandboxed OpenCode
 
-To match the same isolation for OpenCode, point `env_paths` at `opencode-isolated/`, symlink only
-your `auth.json` into `opencode-isolated/xdg/data/opencode/auth.json`, and deny all tools except
-workspace file tools, `vr-lobby_*`, and any MCP server defined inline inside `OPENCODE_CONFIG_CONTENT`:
+To match the same isolation for OpenCode, point `env_paths` at `opencode-isolated/` and deny all tools except
+workspace file tools, `vr-lobby_*`, and any MCP server defined inline inside `OPENCODE_CONFIG_CONTENT`.
+
+OpenCode v2 (`2.7+`) stores live credentials in its SQLite database (`opencode.db`), not in the legacy `auth.json`
+file. Do **not** symlink legacy `auth.json` (it can hold an expired API key). Instead, authenticate inside the sandbox
+environment using `--standalone` (which avoids colliding with your default OpenCode background service on port `49374`):
+
+```sh
+base="$HOME/Library/Application Support/vr-lobby-minimal-bridge/opencode-isolated"
+iso_env=(
+  PATH="/opt/homebrew/bin:$HOME/.opencode/bin:/usr/bin:/bin"
+  HOME="$base/home"
+  XDG_CONFIG_HOME="$base/xdg/config"
+  XDG_DATA_HOME="$base/xdg/data"
+  XDG_CACHE_HOME="$base/xdg/cache"
+  XDG_STATE_HOME="$base/xdg/state"
+  TMPDIR="$base/tmp"
+  OPENCODE_CONFIG_DIR="$base/config"
+  OPENCODE_DISABLE_PROJECT_CONFIG=1
+  OPENCODE_CONFIG_PROJECT_DISABLE=1
+  OPENCODE_DISABLE_CLAUDE_CODE=1
+  OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1
+  OPENCODE_DISABLE_CLAUDE_CODE_PROMPT=1
+  OPENCODE_DISABLE_AUTOUPDATE=1
+)
+
+# Fresh sign-in inside the sandbox:
+env -i "${iso_env[@]}" opencode --standalone auth login
+
+# Or copy active credentials from an existing OpenCode v2 install (without touching legacy auth.json):
+opencode auth export \
+  | python3 -c 'import json,sys; print(json.dumps([e for e in json.load(sys.stdin) if e.get("active") is True]))' \
+  | env -i "${iso_env[@]}" opencode --standalone auth import
+
+# Verify:
+env -i "${iso_env[@]}" opencode --standalone auth list
+```
 
 ```toml
 [[features.executables]]
