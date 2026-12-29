@@ -273,8 +273,7 @@ interface PointerSource {
   control: ScreenTarget | null;
   hitPoint: THREE.Vector3;
   rayOrigin: THREE.Vector3;
-  /** Its ray's start is where the controller is now. */
-  tracked?: boolean;
+  tracked?: boolean; // Its ray's start is where the controller is now.
   rayDir: THREE.Vector3;
   /** Pointing at the wrist menu, which then takes this hand's buttons. */
   onMenu: boolean;
@@ -1313,9 +1312,8 @@ export class LobbyScene {
     const laser = this.lasers[side];
     const rayPose = frame.getPose(source.targetRaySpace, refSpace);
     ps.onMenu = false;
-    ps.onPanel = false;
+    ps.onPanel = ps.tracked = false;
     ps.control = null;
-    ps.tracked = false;
     // The hand wearing the open menu is turned to the face, so its own ray points nowhere useful.
     if (!rayPose || this.wristMenu.side === side) {
       this.wristMenu.clearAim(side);
