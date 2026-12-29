@@ -34,6 +34,8 @@ struct Defs {
 
 /// The hosted agent is shown under the name it was started by.
 const NOT_HOSTED: &str = "lobby_set_name";
+/// Offered only where a puppet can have a voice of its own.
+const NEEDS_VOICES: &str = "puppet_voice";
 
 static DEFS: LazyLock<Defs> = LazyLock::new(|| {
     // The asset is compiled in and the tests read all of it.
@@ -78,17 +80,28 @@ pub fn instructions(hosted: bool) -> &'static str {
     }
 }
 
-pub fn tools(hosted: bool) -> Vec<Tool> {
-    if hosted {
+/// `voices`: what there is to say of the voices a puppet can be given, where it can be given one.
+pub fn tools(hosted: bool, voices: Option<&str>) -> Vec<Tool> {
+    let mut list = if hosted {
         DEFS.hosted.clone()
     } else {
         DEFS.pulling.clone()
+    };
+    match voices {
+        Some(choice) => {
+            for t in list.iter_mut().filter(|t| t.name == NEEDS_VOICES) {
+                let description = t.description.as_deref().unwrap_or_default();
+                t.description = Some(format!("{description}{choice}").into());
+            }
+        }
+        None => list.retain(|t| t.name != NEEDS_VOICES),
     }
+    list
 }
 
-pub fn has(name: &str, hosted: bool) -> bool {
+pub fn has(name: &str, hosted: bool, voices: bool) -> bool {
     let list = if hosted { &DEFS.hosted } else { &DEFS.pulling };
-    list.iter().any(|t| t.name == name)
+    (voices || name != NEEDS_VOICES) && list.iter().any(|t| t.name == name)
 }
 
 /// What is wrong with `args`, at most three findings.
@@ -129,19 +142,33 @@ mod tests {
     use serde_json::json;
 
     fn names(hosted: bool) -> Vec<String> {
-        tools(hosted).iter().map(|t| t.name.to_string()).collect()
+        let tools = tools(hosted, Some(""));
+        tools.iter().map(|t| t.name.to_string()).collect()
     }
 
     #[test]
-    fn seventeen_room_tools_and_the_panel_ones_for_the_hosted_agent() {
-        assert_eq!(names(false).len(), 17);
-        assert_eq!(names(true).len(), 16 + 8);
+    fn all_room_tools_and_the_panel_ones_for_the_hosted_agent() {
+        assert_eq!(names(false).len(), 32);
+        assert_eq!(names(true).len(), 31 + 8);
         assert!(!names(true).contains(&NOT_HOSTED.to_owned()));
         assert!(!names(false).iter().any(|n| n.starts_with("ui_")));
         assert!(instructions(true).contains("ui_get_guide"));
         for name in names(true).iter().chain(&names(false)) {
             assert!(DEFS.validators.contains_key(name), "{name}");
         }
+    }
+
+    #[test]
+    fn puppet_voice_is_offered_with_voices_only_and_names_them() {
+        let voice = |choice| {
+            tools(false, choice)
+                .into_iter()
+                .find(|t| t.name == NEEDS_VOICES)
+        };
+        assert!(voice(None).is_none());
+        assert!(!has(NEEDS_VOICES, false, false) && has(NEEDS_VOICES, false, true));
+        let described = voice(Some(" The voices: a, b.")).and_then(|t| t.description);
+        assert!(described.unwrap().ends_with("as voice. The voices: a, b."));
     }
 
     #[test]

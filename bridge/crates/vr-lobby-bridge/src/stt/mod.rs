@@ -12,7 +12,7 @@ mod deepgram;
 mod realtime;
 mod serve;
 mod utterance;
-mod wyoming;
+pub(crate) mod wyoming;
 
 use std::collections::VecDeque;
 use std::sync::Arc;

@@ -27,6 +27,7 @@ use crate::stt::{self, SttRouter};
 use crate::tray;
 use crate::update;
 use crate::video;
+use crate::voice::{self, Speaker, TtsProtocol, TtsSection};
 #[cfg(windows)]
 use crate::{autostart, instance, platform};
 
@@ -93,6 +94,8 @@ pub enum Command {
     },
     /// Try a speech backend with a recording.
     SttCheck(SttCheck),
+    /// Try a text-to-speech backend with a sentence.
+    TtsCheck(TtsCheck),
     /// Print the pairing link to this terminal (never to a log or a pipe).
     Pair {
         /// Make a new token: pages paired before have to be paired again.
@@ -144,6 +147,27 @@ pub struct SttCheck {
     pub fast: bool,
 }
 
+#[derive(clap::Args)]
+pub struct TtsCheck {
+    /// A server (tcp://, http://), a command with {file}, or `config` for [tts] of config.toml.
+    pub target: String,
+    /// What to say.
+    pub text: String,
+    /// openai, wyoming or cmd; by default told from the target.
+    #[arg(long)]
+    pub protocol: Option<String>,
+    #[arg(long)]
+    pub voice: Option<String>,
+    #[arg(long)]
+    pub model: Option<String>,
+    /// keyring:<name>, file:<path> or env:<VAR>.
+    #[arg(long)]
+    pub secret_ref: Option<String>,
+    /// Where the sound is written; without it, it is only described.
+    #[arg(long)]
+    pub out: Option<PathBuf>,
+}
+
 /// The `[stt]` that `stt-check` tries.
 fn stt_section(paths: &Paths, check: &SttCheck) -> Result<SttSection> {
     if check.target == "config" {
@@ -183,6 +207,69 @@ fn stt_section(paths: &Paths, check: &SttCheck) -> Result<SttSection> {
     };
     section.check()?;
     Ok(section)
+}
+
+/// The `[tts]` that `tts-check` tries, and the configuration's secrets to keep from a program.
+fn tts_section(paths: &Paths, check: &TtsCheck) -> Result<(TtsSection, Vec<String>)> {
+    if check.target == "config" {
+        let config = Config::load(paths)?;
+        let strip = config.secret_env_names();
+        let mut section = config
+            .tts
+            .ok_or_else(|| anyhow!("config.toml has no [tts]"))?;
+        if let Some(voice) = &check.voice {
+            section.voice = Some(voice.clone());
+        }
+        return Ok((section, strip));
+    }
+    let target = check.target.as_str();
+    let guess = match target.split_once("://") {
+        Some(("tcp", _)) => "wyoming",
+        Some(("http" | "https", _)) => "openai",
+        _ => "cmd",
+    };
+    let protocol = check.protocol.as_deref().unwrap_or(guess);
+    let protocol: TtsProtocol = serde_json::from_value(protocol.into())
+        .map_err(|_| anyhow!("--protocol \"{protocol}\" is not one of the choices; see --help"))?;
+    let cmd = protocol == TtsProtocol::Cmd;
+    let section = TtsSection {
+        protocol,
+        url: (!cmd).then(|| target.to_owned()),
+        cmd: cmd.then(|| target.to_owned()),
+        secret_ref: check.secret_ref.clone(),
+        model: check.model.clone(),
+        voice: check.voice.clone(),
+        voices: None,
+    };
+    section.check()?;
+    Ok((section, Vec::new()))
+}
+
+/// One sentence through a backend, the way what an agent says goes.
+fn tts_check(paths: &Paths, check: &TtsCheck) -> Result<()> {
+    let (section, strip) = tts_section(paths, check)?;
+    let speaker =
+        Speaker::new(&section, strip, paths, &OsKeyStore).map_err(|e| anyhow!("voice: {e}"))?;
+    println!("{}", speaker.about());
+    let words = voice::spoken_text(&check.text);
+    if words.is_empty() {
+        bail!("there is nothing to say in that text");
+    }
+    let started = std::time::Instant::now();
+    let sound = runtime()?
+        .block_on(speaker.synthesize(&words, speaker.usual()))
+        .map_err(|e| anyhow!(e))?;
+    println!(
+        "{} bytes of {} in {:.2}s",
+        sound.audio.len(),
+        sound.mime,
+        started.elapsed().as_secs_f64()
+    );
+    if let Some(out) = &check.out {
+        std::fs::write(out, &sound.audio)
+            .with_context(|| format!("cannot write {}", out.display()))?;
+    }
+    Ok(())
 }
 
 fn stt_check(paths: &Paths, check: &SttCheck) -> Result<()> {
@@ -489,6 +576,7 @@ fn run(cli: Cli) -> Result<()> {
             })
         }
         Command::SttCheck(check) => stt_check(&paths, &check),
+        Command::TtsCheck(check) => tts_check(&paths, &check),
         Command::Pair { new_token } => pair(&paths, new_token),
         Command::Config(command) => config(&paths, command),
         Command::Providers(command) => providers(&paths, command),

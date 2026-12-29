@@ -183,6 +183,7 @@ impl ServerHandler for McpSession {
         self.bind(&context.extensions);
         Ok(ListToolsResult::with_all_items(defs::tools(
             self.hosted().is_some(),
+            self.hub.voices.choice().as_deref(),
         )))
     }
 
@@ -204,7 +205,8 @@ impl ServerHandler for McpSession {
         };
         let name = request.name.as_ref();
         let args = request.arguments.unwrap_or_default();
-        if !defs::has(name, panel.is_some()) {
+        let voices = self.hub.voices.choice().is_some();
+        if !defs::has(name, panel.is_some(), voices) {
             return Err(ErrorData::invalid_params(
                 format!("unknown tool \"{name}\""),
                 None,

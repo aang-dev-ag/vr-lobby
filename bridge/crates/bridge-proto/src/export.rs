@@ -123,6 +123,7 @@ pub fn typescript() -> String {
         ListenEvent,
         EndpointAgent,
         SttInfo,
+        TtsInfo,
         EndpointInfo,
     );
     while out.ends_with("\n\n") {

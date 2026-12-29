@@ -112,11 +112,13 @@ impl Hosted {
         if spoke || state.closed || !self.connected() || stopped {
             return;
         }
+        let text = clip(text, MAX_SAY_CHARS);
         self.hub.page.notify(&BridgeMessage::ConvoReply {
             convo: key.to_owned(),
-            agent,
-            text: clip(text, MAX_SAY_CHARS),
+            agent: agent.clone(),
+            text: text.clone(),
         });
+        crate::voice::aloud(&self.hub, &text, agent, Some(key.to_owned()));
     }
 
     pub(super) fn on_past(&self, state: &mut State, key: &str, past: Vec<PastLine>) {

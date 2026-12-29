@@ -36,6 +36,7 @@ vr-lobby-bridge pair               # prints the pairing link, to a terminal only
 | `serve` | `/v2/page` for the lobby page, `/mcp` for agents |
 | `serve --stdio` | the same, and MCP on stdin and stdout; ends when the agent leaves |
 | `stt-check <url\|cmd> <wav>` | tries a speech backend with a recording |
+| `tts-check <url\|cmd> <text>` | tries a [voice](#voices) with a sentence |
 | `mcp-stdio --url <url>` | passes MCP on between stdin/stdout and a running bridge |
 | `run-example <files>` | carries out Agent World example files |
 | `config init\|check\|path\|edit` | the configuration |
@@ -121,6 +122,7 @@ catalog = "claude"          # or command = "…", or command_glob = "~/tools/ope
 # url = "http://127.0.0.1:3773/mcp"
 
 # [stt]                     # optional: this computer writes down speech for the node
+# [tts]                     # optional: this computer speaks for the node, see Voices
 ```
 
 On the VR computer, after `vr-lobby-bridge secret set endpoint_token`:
@@ -136,7 +138,18 @@ secret_ref = "keyring:endpoint_token"
 protocol = "deepgram"
 url = "ws://vr-lobby-<computer>.local:47820/v1/listen"
 secret_ref = "keyring:endpoint_token"
+
+[tts]
+protocol = "openai"
+url = "http://vr-lobby-<computer>.local:47820/v1/audio/speech"
+secret_ref = "keyring:endpoint_token"
 ```
+
+For voices, the endpoint has a `[tts]` of its own, of [any protocol](#voices), and offers it as
+OpenAI's `/v1/audio/speech` (WAV only). So the node is configured the same way whatever speaks over
+there. The node's `voice` and `voices` are sent on; its `model` is ignored, and a voice that the
+endpoint's own `voices` does not list is refused. An endpoint from before this answers 404, which
+the node's log says.
 
 The node opens the connection; the VR computer needs no open port. The agent's workspace is on the
 endpoint (`<config dir>/agents/<id>/workspace`), and the room's tools reach back through the same
@@ -190,6 +203,112 @@ url = "http://127.0.0.1:47733/v1/audio/transcriptions"
   partial is another upload.
 
 `web/scripts/check-listen.mjs` checks the whole way in a real Chromium.
+
+## Voices
+
+With `[tts]`, what an agent says (`lobby_say`, the HTTP `say`, a hosted agent's answer) is also
+said aloud. It is shown in writing first, then turned into sound, and the page plays it from where
+the agent's body has its head. Each player hears it only after turning voices on in the page. Without
+`[tts]` it is only written.
+
+The bridge makes no speech itself. `[tts]` names what does:
+
+| `protocol` | `url` or `cmd` | For example |
+| --- | --- | --- |
+| `openai` | `http[s]://…/v1/audio/speech` | Kokoro-FastAPI, Speaches, LocalAI, OpenAI, an [endpoint](#agents-and-speech-on-another-computer) |
+| `wyoming` | `tcp://host:port` | wyoming-piper |
+| `cmd` | a program with `{file}`, where it writes the sound; the text is on its standard input; no shell | macOS `say`, Windows System.Speech |
+
+`voice` is the usual voice. `voices` lists those an agent can give a puppet of its own with
+`puppet_voice`; without the list any name is tried. A `cmd` has such voices only if it takes
+`{voice}`. `openai` also takes `model` and `secret_ref`. A WAV, MP3 or Ogg of at most 4 MiB is
+taken. What is said aloud is at most 600 characters, without markup and addresses; one thing is made
+at a time, at most three wait, and one that takes over 30 seconds or fails is only logged.
+
+```sh
+vr-lobby-bridge tts-check config "Can you hear me?" --out hello.wav
+```
+
+### Piper (runs natively)
+
+[wyoming-piper](https://github.com/OHF-Voice/wyoming-piper) with [uv](https://docs.astral.sh/uv/):
+
+```sh
+uvx --python 3.13 --from "wyoming-piper>=2" wyoming-piper --voice en_US-lessac-medium --uri tcp://127.0.0.1:10200 --data-dir piper-voices --download-dir piper-voices
+```
+
+Without uv, with Python 3.10 to 3.14: `python3 -m venv piper`, `piper/bin/pip install "wyoming-piper>=2"`,
+then `piper/bin/wyoming-piper` with the same arguments (on Windows `piper\Scripts\`, not tried). Keep
+the `>=2`: where no current release fits the Python, pip otherwise takes an old one that does not
+start.
+
+```toml
+[tts]
+protocol = "wyoming"
+url = "tcp://127.0.0.1:10200"
+voices = ["en_US-lessac-medium", "en_US-amy-medium", "en_GB-alan-medium"]
+```
+
+[Listen to the voices](https://rhasspy.github.io/piper-samples/). One that is not there yet is
+downloaded when first asked for, and that first sentence may be too late to be heard. Wyoming has no
+key and no encryption: use it on this computer or a private network.
+
+### Kokoro (Docker, OpenAI's API)
+
+[Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI), about 1.5 GB to download:
+
+```sh
+docker run -p 127.0.0.1:8880:8880 ghcr.io/remsky/kokoro-fastapi-cpu:latest
+```
+
+```toml
+[tts]
+protocol = "openai"
+url = "http://127.0.0.1:8880/v1/audio/speech"
+voice = "af_heart"
+voices = ["af_heart", "af_bella", "am_michael"]
+```
+
+[Speaches](https://speaches.ai/) and [LocalAI](https://localai.io/) offer the same API and need
+`model` (not tried). So does OpenAI, with `model`, `voice` and `secret_ref` (not tried); what
+agents say then goes to them.
+
+### macOS `say` (nothing to install)
+
+```toml
+[tts]
+protocol = "cmd"
+cmd = "say -v {voice} --data-format=LEI16@22050 -o {file} -f -"
+voice = "Samantha"
+voices = ["Samantha", "Daniel", "Karen"]
+```
+
+`say -v '?'` lists the voices; `say` speaks a name it does not have in the system's voice, without
+saying so. A puppet's voice has to be a name without spaces.
+
+### Windows System.Speech (nothing to install; not tried)
+
+Save as `C:\Tools\speak.ps1`:
+
+```powershell
+param([string]$Out, [string]$Voice)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Speech
+$text = (New-Object IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8)).ReadToEnd()
+$speech = New-Object System.Speech.Synthesis.SpeechSynthesizer
+if ($Voice) { $speech.SelectVoice("Microsoft $Voice Desktop") }
+$speech.SetOutputToWaveFile($Out)
+$speech.Speak($text)
+$speech.Dispose()
+```
+
+```toml
+[tts]
+protocol = "cmd"
+cmd = 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\Tools\speak.ps1 {file} {voice}'
+voice = "Zira"
+voices = ["Zira", "David"]
+```
 
 ## Video
 
@@ -246,6 +365,8 @@ picture on to friends and to a headset is not done.
 
 Only test releases have been made, and an update from one to the next has not been done. Nothing
 has been run on a headset. Video and the mouse have been tried with Apollo on Windows, not with
-Sunshine. Endpoint mode has been tested between a Mac and a Windows PC. The tray menu has been
+Sunshine. Voices have been made with wyoming-piper, Kokoro-FastAPI and macOS `say`, through an
+endpoint on the same computer and to a stand-in page: not yet between two computers, and not heard
+in the lobby. Endpoint mode has been tested between a Mac and a Windows PC. The tray menu has been
 used on Windows; it has not been clicked through on macOS or run on a Linux desktop.
 `service install` and start at login have been run on Windows only.

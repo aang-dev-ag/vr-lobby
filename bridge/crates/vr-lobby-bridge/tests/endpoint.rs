@@ -79,6 +79,7 @@ impl Rig {
                 strip_env: Vec::new(),
             },
             stt,
+            tts: None,
             tls,
             shim: BRIDGE.into(),
         })

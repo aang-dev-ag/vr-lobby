@@ -1,7 +1,7 @@
-//! `vr-lobby-bridge endpoint`: one port on a computer that runs agents and writes down speech for
-//! a VR node elsewhere. `GET /info`, `GET /bridge`, `/agents/{id}/acp` for other ACP clients,
-//! and the node's own speech routes. Every request needs the token, and none may come from a web
-//! page.
+//! `vr-lobby-bridge endpoint`: one port on a computer that runs agents, writes down speech and
+//! speaks for a VR node elsewhere. `GET /info`, `GET /bridge`, `/agents/{id}/acp` for other ACP
+//! clients, the node's own speech-to-text routes and `/v1/audio/speech`. Every request needs the
+//! token, and none may come from a web page.
 
 pub mod agents;
 mod bridge;
@@ -16,6 +16,7 @@ use std::time::Duration;
 use agent_client_protocol::{Agent, ByteStreams, Client, ConnectTo};
 use agent_client_protocol_http::{AcpHttpServer, ServerOptions};
 use axum::Router;
+use axum::body::Bytes;
 use axum::extract::multipart::MultipartRejection;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{DefaultBodyLimit, Multipart, Request, State};
@@ -28,7 +29,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_rustls::TlsAcceptor;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use tokio_util::sync::CancellationToken;
-use vr_lobby_bridge_proto::discovery::{BRIDGE_PATH, EndpointInfo, INFO_PATH};
+use vr_lobby_bridge_proto::discovery::{BRIDGE_PATH, EndpointInfo, INFO_PATH, SPEECH_PATH};
 use vr_lobby_bridge_proto::{LISTEN_PATH, PROTOCOL_VERSION, TRANSCRIPTIONS_PATH};
 
 use self::agents::{Agents, Started};
@@ -38,11 +39,14 @@ use crate::security::{api_token, subprotocol_token, token_matches};
 use crate::stt::{self, SttRouter};
 use crate::swap::Swappable;
 use crate::tls::Listener;
+use crate::voice::{self, Speaker};
 
 /// Agent processes at one time, for every node and client together.
 const MAX_AGENTS: usize = 16;
 const MAX_AUDIO_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_UPLOAD_BYTES: usize = 512 * 1024 * 1024;
+/// Of a `/v1/audio/speech` request: text only.
+const MAX_SPEECH_BYTES: usize = 64 * 1024;
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
 
 pub struct EndpointOptions {
@@ -52,6 +56,7 @@ pub struct EndpointOptions {
     pub name: String,
     pub agents: Agents,
     pub stt: Option<Arc<SttRouter>>,
+    pub tts: Option<Arc<Speaker>>,
     pub tls: Option<TlsAcceptor>,
     /// This program, for an agent that only takes MCP servers on stdin and stdout.
     pub shim: PathBuf,
@@ -62,6 +67,7 @@ struct App {
     name: String,
     agents: Agents,
     stt: Option<Arc<SttRouter>>,
+    tts: Option<Arc<Speaker>>,
     shim: PathBuf,
     slots: Arc<Semaphore>,
     stop: CancellationToken,
@@ -78,12 +84,19 @@ pub struct Endpoint {
 impl Endpoint {
     /// Takes a changed name, agents and speech without closing the tunnels that are open. A client
     /// of `/agents/{id}/acp` has to initialize again.
-    pub fn reconfigure(&mut self, name: String, agents: Agents, stt: Option<Arc<SttRouter>>) {
+    pub fn reconfigure(
+        &mut self,
+        name: String,
+        agents: Agents,
+        stt: Option<Arc<SttRouter>>,
+        tts: Option<Arc<Speaker>>,
+    ) {
         self.app = Arc::new(App {
             token: self.app.token.clone(),
             name,
             agents,
             stt,
+            tts,
             shim: self.app.shim.clone(),
             slots: self.app.slots.clone(),
             stop: self.stop.clone(),
@@ -119,6 +132,7 @@ pub async fn start(options: EndpointOptions) -> std::io::Result<Endpoint> {
         name: options.name,
         agents: options.agents,
         stt: options.stt,
+        tts: options.tts,
         shim: options.shim,
         slots: Arc::new(Semaphore::new(MAX_AGENTS)),
         stop: stop.clone(),
@@ -150,6 +164,10 @@ fn router(app: Arc<App>) -> Router {
         .route(
             TRANSCRIPTIONS_PATH,
             post(transcribe).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
+        )
+        .route(
+            SPEECH_PATH,
+            post(speak).layer(DefaultBodyLimit::max(MAX_SPEECH_BYTES)),
         )
         .with_state(app.clone());
     for agent in &app.agents.list {
@@ -190,8 +208,13 @@ async fn info(State(app): State<Arc<App>>) -> Response {
         protocol_version: PROTOCOL_VERSION,
         agents: app.agents.described(),
         stt: app.stt.as_ref().map(|s| s.described()),
+        tts: app.tts.as_ref().map(|s| s.described()),
     })
     .into_response()
+}
+
+async fn speak(State(app): State<Arc<App>>, body: Bytes) -> Response {
+    voice::speech(app.tts.clone(), body).await
 }
 
 async fn listen(

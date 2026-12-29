@@ -201,23 +201,7 @@ pub fn setup(
     }
     let workspace = config.workspace(paths);
     create_private_dir(&workspace)?;
-    let secrets = config
-        .stt
-        .iter()
-        .filter_map(|s| s.secret_ref.as_ref())
-        .chain(
-            config
-                .providers
-                .iter()
-                .filter_map(|p| p.secret_ref.as_ref()),
-        )
-        .chain([&config.endpoint.secret_ref]);
-    let strip_env = secrets
-        .filter_map(|r| match r.parse() {
-            Ok(SecretRef::Env(name)) => Some(name),
-            _ => None,
-        })
-        .collect();
+    let strip_env = config.secret_env_names();
     let minutes = config.node.slot_idle_timeout_min;
     let desktop = config
         .features

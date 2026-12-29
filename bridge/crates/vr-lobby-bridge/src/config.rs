@@ -17,6 +17,7 @@ use crate::paths::Paths;
 use crate::secrets::SecretRef;
 use crate::security::{DEFAULT_PAGES, Page, parse_page};
 use crate::text::clean_line;
+pub use crate::voice::section::{TtsProtocol, TtsSection};
 
 pub const MAX_CONFIG_BYTES: usize = 256 * 1024;
 /// Folders of the player's the hosted agent may be given beside its workspace.
@@ -321,6 +322,7 @@ pub struct Config {
     pub node: NodeSection,
     pub tray: TraySection,
     pub stt: Option<SttSection>,
+    pub tts: Option<TtsSection>,
     pub providers: Vec<ProviderSection>,
     pub video: VideoSection,
     pub features: Features,
@@ -332,7 +334,10 @@ pub struct Config {
 #[error("{0}")]
 pub struct ConfigError(pub String);
 
-fn fail<T>(key: impl std::fmt::Display, why: impl std::fmt::Display) -> Result<T, ConfigError> {
+pub(crate) fn fail<T>(
+    key: impl std::fmt::Display,
+    why: impl std::fmt::Display,
+) -> Result<T, ConfigError> {
     Err(ConfigError(format!("{key}: {why}")))
 }
 
@@ -347,7 +352,7 @@ fn is_slug(id: &str) -> bool {
 
 const SLUG: &str = "must be 1 to 32 of a-z, 0-9, _ and -, starting with a letter or digit";
 
-fn check_url(key: &str, value: &str, schemes: &[&str]) -> Result<(), ConfigError> {
+pub(crate) fn check_url(key: &str, value: &str, schemes: &[&str]) -> Result<(), ConfigError> {
     match url::Url::parse(value) {
         Ok(url) if schemes.contains(&url.scheme()) && url.has_host() => {
             if url.password().is_some() || !url.username().is_empty() {
@@ -366,14 +371,14 @@ fn check_url(key: &str, value: &str, schemes: &[&str]) -> Result<(), ConfigError
     }
 }
 
-fn check_secret_ref(key: &str, value: &str) -> Result<(), ConfigError> {
+pub(crate) fn check_secret_ref(key: &str, value: &str) -> Result<(), ConfigError> {
     value
         .parse::<SecretRef>()
         .map(drop)
         .or_else(|why| fail(key, why))
 }
 
-fn short(key: &str, value: &Option<String>, max: usize) -> Result<(), ConfigError> {
+pub(crate) fn short(key: &str, value: &Option<String>, max: usize) -> Result<(), ConfigError> {
     match value {
         Some(v) if v.trim().is_empty() || v.len() > max => {
             fail(key, format!("must be 1 to {max} characters"))
@@ -427,6 +432,21 @@ impl Config {
         Ok(config)
     }
 
+    /// The variables that hold secrets of the bridge's: no program it starts gets them.
+    pub fn secret_env_names(&self) -> Vec<String> {
+        self.providers
+            .iter()
+            .filter_map(|p| p.secret_ref.as_ref())
+            .chain(self.stt.iter().filter_map(|s| s.secret_ref.as_ref()))
+            .chain(self.tts.iter().filter_map(|t| t.secret_ref.as_ref()))
+            .chain([&self.endpoint.secret_ref])
+            .filter_map(|r| match r.parse() {
+                Ok(SecretRef::Env(name)) => Some(name),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The settings that the types cannot express.
     fn check(&self) -> Result<(), ConfigError> {
         if self.schema_version != 1 {
@@ -435,6 +455,9 @@ impl Config {
         self.node.check()?;
         if let Some(stt) = &self.stt {
             stt.check()?;
+        }
+        if let Some(tts) = &self.tts {
+            tts.check()?;
         }
         if self.providers.len() > MAX_PROVIDERS {
             return fail("providers", format!("at most {MAX_PROVIDERS}"));
@@ -816,10 +839,10 @@ pub fn template(role: Role) -> String {
     let common = "# vr-lobby-bridge. See bridge/README.md. No secret belongs in this file: secret_ref names\n# keyring:<name> (store it with `vr-lobby-bridge secret set <name>`), file:<path> or env:<VAR>.\nschema_version = 1\n";
     match role {
         Role::Node => format!(
-            "{common}role = \"node\"\n# default_provider = \"claude\"\n\n[node]\nbind = \"127.0.0.1:{DEFAULT_NODE_PORT}\"\n# Lobby pages that may connect, beside the local dev servers.\n# origins = [\"https://<owner>.github.io/vr-lobby/\"]\n# projects = []\n\n# [stt]\n# protocol = \"deepgram\"   # deepgram | openai-realtime | openai-batch | wyoming | cmd\n# url = \"ws://<endpoint-host>.local:{DEFAULT_ENDPOINT_PORT}/v1/listen\"\n# secret_ref = \"keyring:endpoint_token\"\n# partials = true           # openai-batch: text while speaking, by sending the audio again\n\n# [[providers]]\n# id = \"claude\"\n# command = \"claude\"      # opencode | claude | codex | pi | cursor | copilot | qwen | antigravity, or a command\n\n# [[providers]]\n# id = \"mac-opencode\"\n# endpoint = \"ws://<endpoint-host>.local:{DEFAULT_ENDPOINT_PORT}\"\n# agent = \"opencode\"\n# secret_ref = \"keyring:endpoint_token\"\n"
+            "{common}role = \"node\"\n# default_provider = \"claude\"\n\n[node]\nbind = \"127.0.0.1:{DEFAULT_NODE_PORT}\"\n# Lobby pages that may connect, beside the local dev servers.\n# origins = [\"https://<owner>.github.io/vr-lobby/\"]\n# projects = []\n\n# [stt]\n# protocol = \"deepgram\"   # deepgram | openai-realtime | openai-batch | wyoming | cmd\n# url = \"ws://<endpoint-host>.local:{DEFAULT_ENDPOINT_PORT}/v1/listen\"\n# secret_ref = \"keyring:endpoint_token\"\n# partials = true           # openai-batch: text while speaking, by sending the audio again\n\n# [tts]                     # the agents' voice; without it, what they say is only written\n# protocol = \"wyoming\"    # openai | wyoming | cmd\n# url = \"tcp://127.0.0.1:10200\"\n\n# [[providers]]\n# id = \"claude\"\n# command = \"claude\"      # opencode | claude | codex | pi | cursor | copilot | qwen | antigravity, or a command\n\n# [[providers]]\n# id = \"mac-opencode\"\n# endpoint = \"ws://<endpoint-host>.local:{DEFAULT_ENDPOINT_PORT}\"\n# agent = \"opencode\"\n# secret_ref = \"keyring:endpoint_token\"\n"
         ),
         Role::Endpoint => format!(
-            "{common}role = \"endpoint\"\n\n[endpoint]\nbind = \"0.0.0.0:{DEFAULT_ENDPOINT_PORT}\"   # or interface:en0:{DEFAULT_ENDPOINT_PORT}, or tailscale:{DEFAULT_ENDPOINT_PORT}\nmdns = true\nsecret_ref = \"keyring:endpoint_token\"\n# extra_path = [\"/opt/homebrew/bin\", \"~/.local/bin\"]\n\n# [stt]\n# protocol = \"openai-realtime\"\n# url = \"ws://127.0.0.1:8000/v1/realtime?intent=transcription\"\n\n[[agents]]\nid = \"claude\"\ncatalog = \"claude\"\n"
+            "{common}role = \"endpoint\"\n\n[endpoint]\nbind = \"0.0.0.0:{DEFAULT_ENDPOINT_PORT}\"   # or interface:en0:{DEFAULT_ENDPOINT_PORT}, or tailscale:{DEFAULT_ENDPOINT_PORT}\nmdns = true\nsecret_ref = \"keyring:endpoint_token\"\n# extra_path = [\"/opt/homebrew/bin\", \"~/.local/bin\"]\n\n# [stt]\n# protocol = \"openai-realtime\"\n# url = \"ws://127.0.0.1:8000/v1/realtime?intent=transcription\"\n\n# [tts]                     # this computer speaks for the node\n# protocol = \"wyoming\"\n# url = \"tcp://127.0.0.1:10200\"\n\n[[agents]]\nid = \"claude\"\ncatalog = \"claude\"\n"
         ),
     }
 }
@@ -924,6 +947,43 @@ host = "laptop.local"
                 "default_provider",
             ),
             (("stt", "[stt]\nprotocol = \"cmd\"\ncmd = \"x\""), "stt.cmd"),
+            (("tts", "[tts]\nprotocol = \"cmd\"\ncmd = \"x\""), "tts.cmd"),
+            (("tts url", "[tts]\nprotocol = \"openai\""), "tts.url"),
+            (
+                (
+                    "tts port",
+                    "[tts]\nprotocol = \"wyoming\"\nurl = \"tcp://h\"",
+                ),
+                "tts.url",
+            ),
+            (
+                (
+                    "tts key",
+                    "[tts]\nprotocol = \"wyoming\"\nurl = \"tcp://h:1\"\nsecret_ref = \"env:K\"",
+                ),
+                "tts.secret_ref",
+            ),
+            (
+                (
+                    "tts one voice",
+                    "[tts]\nprotocol = \"cmd\"\ncmd = \"x {file}\"\nvoice = \"a\"",
+                ),
+                "tts.voice",
+            ),
+            (
+                (
+                    "tts no usual voice",
+                    "[tts]\nprotocol = \"cmd\"\ncmd = \"x {voice} {file}\"",
+                ),
+                "tts.voice",
+            ),
+            (
+                (
+                    "tts voices",
+                    "[tts]\nprotocol = \"openai\"\nurl = \"http://h\"\nvoices = [\"../a\"]",
+                ),
+                "tts.voices",
+            ),
             (
                 (
                     "mcp",

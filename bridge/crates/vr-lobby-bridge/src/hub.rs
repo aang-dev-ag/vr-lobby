@@ -22,6 +22,7 @@ use crate::host_commands;
 use crate::page_link::{OP_TIMEOUT, PageError, PageLink};
 use crate::queues::{Drained, EventRing, MAX_EVENTS, MAX_QUEUED_REQUESTS, Pushed, RequestQueue};
 use crate::ui::Panels;
+use crate::voice::{self, Voices};
 
 /// An agent that was killed never says goodbye: it stops counting after this long without a sign
 /// of life.
@@ -122,6 +123,7 @@ pub struct Hub {
     pub page: PageLink,
     pub behaviors: Behaviors,
     pub panels: Panels,
+    pub voices: Voices,
     state: Mutex<State>,
     /// Never called while `state` is locked.
     control: Mutex<Option<Weak<dyn HostedControl>>>,
@@ -149,6 +151,7 @@ impl Default for Hub {
             page: PageLink::default(),
             behaviors: Behaviors::default(),
             panels: Panels::default(),
+            voices: Voices::default(),
             state: Mutex::new(State {
                 chats: BTreeMap::new(),
                 bucket: String::new(),
@@ -495,9 +498,10 @@ impl Hub {
 
     // --- Speaking ---
 
-    /// What an agent tells the player: shown by the page, then kept in the conversation.
+    /// What an agent tells the player: shown by the page, then kept in the conversation, and
+    /// said aloud where there is a voice.
     pub async fn say(
-        &self,
+        self: &Arc<Self>,
         agent: &str,
         text: &str,
         convo: Option<String>,
@@ -516,17 +520,16 @@ impl Hub {
             args["convo"] = json!(convo);
         }
         let result = self.page.request("room_caption", args, OP_TIMEOUT).await?;
-        let mut state = self.lock();
-        self.record(
-            &mut state,
+        self.add_line(
             ChatFrom::Agent,
             NewLine {
                 text: text.to_owned(),
-                agent: Some(agent),
-                convo,
+                agent: Some(agent.clone()),
+                convo: convo.clone(),
                 ..NewLine::default()
             },
         );
+        voice::aloud(self, text, agent, convo);
         Ok(result)
     }
 

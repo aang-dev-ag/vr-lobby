@@ -23,7 +23,7 @@ const MAX_LINE: u64 = 64 * 1024;
 const MAX_DATA: u64 = 1024 * 1024;
 const MAX_PAYLOAD: u64 = 4 * 1024 * 1024;
 
-async fn write(
+pub(crate) async fn write(
     out: &mut (impl AsyncWrite + Unpin),
     kind: &str,
     data: Value,
@@ -41,8 +41,11 @@ async fn write(
     out.write_all(&message).await
 }
 
-/// The next event: its type and data. Its sound, if any, is skipped. None at the end.
-async fn read(input: &mut (impl AsyncBufRead + Unpin)) -> io::Result<Option<(String, Value)>> {
+/// An event's type, its data, and its sound, empty where it has none.
+pub(crate) type Event = (String, Value, Vec<u8>);
+
+/// The next event; None at the end.
+pub(crate) async fn read(input: &mut (impl AsyncBufRead + Unpin)) -> io::Result<Option<Event>> {
     let bad = |what| io::Error::new(io::ErrorKind::InvalidData, what);
     let mut line = Vec::new();
     (&mut *input)
@@ -67,12 +70,10 @@ async fn read(input: &mut (impl AsyncBufRead + Unpin)) -> io::Result<Option<(Str
         input.read_exact(&mut bytes).await?;
         data.extend(serde_json::from_slice::<Map<String, Value>>(&bytes)?);
     }
-    let payload_length = length("payload_length", MAX_PAYLOAD)?;
-    if payload_length > 0 {
-        io::copy_buf(&mut (&mut *input).take(payload_length), &mut io::sink()).await?;
-    }
+    let mut payload = vec![0; length("payload_length", MAX_PAYLOAD)? as usize];
+    input.read_exact(&mut payload).await?;
     let kind = header["type"].as_str().unwrap_or_default().to_owned();
-    Ok(Some((kind, Value::Object(data))))
+    Ok(Some((kind, Value::Object(data), payload)))
 }
 
 pub(super) async fn attempt(
@@ -152,7 +153,7 @@ pub(super) async fn attempt(
                 }
             },
             event = received.recv() => {
-                let (kind, data) = match event {
+                let (kind, data, _) = match event {
                     Some(event) => event.map_err(gone)?,
                     None => return Err(SttError::transient("the server closed the connection")),
                 };
@@ -189,7 +190,14 @@ mod tests {
         bytes.extend_from_slice(b"{\"type\":\"transcript\",\"data\":{\"text\":\"hi\"}}\n");
         let mut input = BufReader::new(bytes.as_slice());
         let chunk = read(&mut input).await.unwrap().unwrap();
-        assert_eq!(chunk, ("audio-chunk".into(), json!({ "rate": 16000 })));
+        assert_eq!(
+            chunk,
+            (
+                "audio-chunk".into(),
+                json!({ "rate": 16000 }),
+                vec![1, 2, 3]
+            )
+        );
         let transcript = read(&mut input).await.unwrap().unwrap();
         assert_eq!(transcript.1["text"], "hi");
         assert!(read(&mut input).await.unwrap().is_none());

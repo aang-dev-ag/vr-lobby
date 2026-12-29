@@ -53,7 +53,8 @@ async fn an_agent_builds_listens_and_speaks() {
     let client = mcp_client(&mcp_url(&node)).await;
 
     let tools = client.list_all_tools().await.unwrap();
-    assert_eq!(tools.len(), 32);
+    // Every room tool but puppet_voice: no voice is configured.
+    assert_eq!(tools.len(), 31);
     let joined = page.frame("acp.agents").await;
     let joined = if joined["count"] == 0 {
         page.frame("acp.agents").await
@@ -359,7 +360,7 @@ async fn the_hosted_agent_writes_a_panel_and_the_player_uses_it() {
         .iter()
         .map(|t| t.name.to_string())
         .collect();
-    assert_eq!(tools.len(), 39);
+    assert_eq!(tools.len(), 38);
     assert!(text(&call(&agent, "ui_get_guide", json!({})).await).contains("ui_put_widget"));
     assert!(
         text(&call(&agent, "ui_get_recipe", json!({ "name": "counter" })).await)

@@ -271,4 +271,14 @@ protocol: string,
  */
 streaming: boolean, model?: string, };
 
-export type EndpointInfo = { name: string, version: string, protocol_version: number, agents: Array<EndpointAgent>, stt?: SttInfo, };
+export type TtsInfo = { 
+/**
+ * What speaks behind `/v1/audio/speech`: `openai`, `wyoming` or `cmd`.
+ */
+protocol: string, model?: string, 
+/**
+ * The voices it is configured to offer.
+ */
+voices?: Array<string>, };
+
+export type EndpointInfo = { name: string, version: string, protocol_version: number, agents: Array<EndpointAgent>, stt?: SttInfo, tts?: TtsInfo, };

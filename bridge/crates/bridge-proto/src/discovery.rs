@@ -10,6 +10,8 @@ pub const MDNS_SERVICE_TYPE: &str = "_vr-lobby._tcp.local.";
 
 pub const INFO_PATH: &str = "/info";
 pub const BRIDGE_PATH: &str = "/bridge";
+/// An endpoint's text-to-speech, in the shape of OpenAI's API.
+pub const SPEECH_PATH: &str = "/v1/audio/speech";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 pub struct EndpointAgent {
@@ -40,6 +42,19 @@ pub struct SttInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct TtsInfo {
+    /// What speaks behind `/v1/audio/speech`: `openai`, `wyoming` or `cmd`.
+    pub protocol: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub model: Option<String>,
+    /// The voices it is configured to offer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub voices: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 pub struct EndpointInfo {
     pub name: String,
     pub version: String,
@@ -48,6 +63,9 @@ pub struct EndpointInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub stt: Option<SttInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tts: Option<TtsInfo>,
 }
 
 #[cfg(test)]

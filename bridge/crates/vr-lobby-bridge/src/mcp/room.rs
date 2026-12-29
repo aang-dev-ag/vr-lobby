@@ -249,6 +249,8 @@ pub(super) async fn call(name: &str, call: &Call<'_>) -> ToolOutcome {
         "rules_load" => call.load_rules().await,
         "rules_unload" => call.page("rules_unload", args()).await,
         "rules_list" => call.page("rules_list", json!({})).await,
+        "puppet_list" => crate::voice::puppet_list(call).await,
+        "puppet_voice" => crate::voice::puppet_voice(call).await,
         other => Err(PageError::new("unknown_op", format!("no tool {other}"))),
     }
 }

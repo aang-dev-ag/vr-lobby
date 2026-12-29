@@ -34,6 +34,7 @@ pub mod tunnel;
 pub mod ui;
 pub mod update;
 pub mod video;
+pub mod voice;
 
 /// The version of this build; a release build sets it to its tag's.
 pub const VERSION: &str = match option_env!("VR_LOBBY_BRIDGE_VERSION") {

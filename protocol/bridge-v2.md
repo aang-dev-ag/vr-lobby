@@ -167,9 +167,10 @@ taken.
 
 | Address | What |
 |---|---|
-| `GET /info` | name, version, `protocol_version`, the agents, the speech backend |
+| `GET /info` | name, version, `protocol_version`, the agents, the speech-to-text and text-to-speech backends |
 | `WS /bridge?agent=<id>[&auto=1]` | starts that agent and carries it: a [yamux](https://github.com/hashicorp/yamux) stream over the WebSocket. The first stream, opened by the node, is ACP, one message a line; every stream the endpoint opens after it is one connection of the agent to the node's `/mcp` |
 | `/agents/{id}/acp` | ACP over HTTP or WebSocket, for other clients |
 | `WS /v1/listen`, `POST /v1/audio/transcriptions` | §5 |
+| `POST /v1/audio/speech` | text to speech in the shape of OpenAI's API: JSON `{input, voice?, response_format?: "wav"}`, other fields ignored, answered with the sound (`Content-Type` says which kind) or `{error: {code, message}}`. A node that asks an endpoint without it gets 404 and says nothing aloud |
 
 It is advertised over mDNS as `_vr-lobby._tcp.local.`.

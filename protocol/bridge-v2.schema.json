@@ -1857,6 +1857,16 @@
               "type": "null"
             }
           ]
+        },
+        "tts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TtsInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -1924,6 +1934,34 @@
       "required": [
         "protocol",
         "streaming"
+      ]
+    },
+    "TtsInfo": {
+      "type": "object",
+      "properties": {
+        "protocol": {
+          "type": "string",
+          "description": "What speaks behind `/v1/audio/speech`: `openai`, `wyoming` or `cmd`."
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "voices": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "The voices it is configured to offer."
+        }
+      },
+      "required": [
+        "protocol"
       ]
     }
   }

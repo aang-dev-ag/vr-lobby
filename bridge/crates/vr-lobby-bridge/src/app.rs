@@ -22,6 +22,7 @@ use crate::security;
 use crate::stt::SttRouter;
 use crate::tls;
 use crate::video::{self, Forwarder, VideoOptions};
+use crate::voice::Speaker;
 
 /// What the command line says instead of the configuration.
 #[derive(Debug, Clone, Default)]
@@ -108,10 +109,22 @@ fn speech(config: &Config, paths: &Paths) -> Result<Option<Arc<SttRouter>>> {
     Ok(Some(stt))
 }
 
+/// The voice of `[tts]`, if there is one.
+fn speaker(config: &Config, paths: &Paths) -> Result<Option<Arc<Speaker>>> {
+    let Some(section) = &config.tts else {
+        return Ok(None);
+    };
+    let speaker = Speaker::new(section, config.secret_env_names(), paths, &OsKeyStore)
+        .map_err(|e| anyhow!("voice: {e}"))?;
+    tracing::info!("{}", speaker.about());
+    Ok(Some(speaker))
+}
+
 /// A node's settings, all of them checked.
 struct NodePlan {
     listen: Listen,
     options: NodeOptions,
+    speaker: Option<Arc<Speaker>>,
 }
 
 async fn node_plan(paths: &Paths, config: &Config, overrides: &Overrides) -> Result<NodePlan> {
@@ -136,6 +149,7 @@ async fn node_plan(paths: &Paths, config: &Config, overrides: &Overrides) -> Res
     let token = security::load_token(paths, false)?;
     let (tls, files) = certificate(paths, &config.node.tls_cert, &config.node.tls_key)?;
     Ok(NodePlan {
+        speaker: speaker(config, paths)?,
         listen: listen_key(bind, &token, &files),
         options: NodeOptions {
             bind,
@@ -164,6 +178,7 @@ fn hosted_inputs(config: &Config) -> impl PartialEq + '_ {
         config.node.slot_idle_timeout_min,
         config.features.claude_desktop_handoff,
         config.stt.as_ref().and_then(|s| s.secret_ref.as_ref()),
+        config.tts.as_ref().and_then(|t| t.secret_ref.as_ref()),
         &config.endpoint.secret_ref,
     )
 }
@@ -180,10 +195,15 @@ fn start_hosted(node: &Node, mut setup: HostedSetup) -> Arc<Hosted> {
 }
 
 async fn start_node(paths: &Paths, config: &Config, overrides: &Overrides) -> Result<NodeRun> {
-    let NodePlan { listen, options } = node_plan(paths, config, overrides).await?;
+    let NodePlan {
+        listen,
+        options,
+        speaker,
+    } = node_plan(paths, config, overrides).await?;
     let bind = options.bind;
     let hub = Arc::new(Hub::default());
     hub.behaviors.keep_in(paths.dir.join("behaviors"));
+    hub.voices.set_speaker(speaker);
     let node = http::start(hub, options).await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::AddrInUse {
             anyhow!(
@@ -233,6 +253,7 @@ async fn reload_node(
         options.stt,
         new.video.sources.clone(),
     );
+    run.node.hub.voices.set_speaker(plan.speaker);
     if changed_hosted {
         if let Some(hosted) = run.hosted.take() {
             hosted.retire().await;
@@ -269,13 +290,8 @@ async fn endpoint_plan(
         anyhow!("endpoint.secret_ref: {e}. An endpoint serves nobody without a token; `vr-lobby-bridge secret new endpoint_token` makes and stores one")
     })?;
     if config.agents.is_empty() {
-        tracing::warn!("config.toml has no [[agents]]: this endpoint only writes down speech");
+        tracing::warn!("config.toml has no [[agents]]: this endpoint only handles speech");
     }
-    let secret_refs = config
-        .stt
-        .iter()
-        .filter_map(|s| s.secret_ref.as_ref())
-        .chain([&section.secret_ref]);
     let agents = Agents {
         list: config.agents.clone(),
         paths: paths.clone(),
@@ -284,12 +300,7 @@ async fn endpoint_plan(
             .iter()
             .map(|p| paths.resolve(p))
             .collect(),
-        strip_env: secret_refs
-            .filter_map(|r| match r.parse() {
-                Ok(SecretRef::Env(name)) => Some(name),
-                _ => None,
-            })
-            .collect(),
+        strip_env: config.secret_env_names(),
     };
     let (tls, files) = certificate(paths, &section.tls_cert, &section.tls_key)?;
     Ok(EndpointPlan {
@@ -300,6 +311,7 @@ async fn endpoint_plan(
             name: section.name.clone(),
             agents,
             stt: speech(config, paths)?,
+            tts: speaker(config, paths)?,
             tls,
             shim: std::env::current_exe()?,
         },
@@ -355,13 +367,20 @@ fn reload_endpoint(
     new: &Config,
     plan: EndpointPlan,
 ) -> Reloaded {
-    let served = |c: &Config| (c.endpoint.clone(), c.agents.clone(), c.stt.clone());
+    let served = |c: &Config| {
+        (
+            c.endpoint.clone(),
+            c.agents.clone(),
+            c.stt.clone(),
+            c.tts.clone(),
+        )
+    };
     if served(old) == served(new) {
         return Reloaded::Unchanged;
     }
     let options = plan.options;
     run.endpoint
-        .reconfigure(options.name, options.agents, options.stt);
+        .reconfigure(options.name, options.agents, options.stt, options.tts);
     if (&old.endpoint.name, old.endpoint.mdns) != (&new.endpoint.name, new.endpoint.mdns) {
         // The old record goes first: it may have the same name.
         run.advertised = None;
@@ -391,6 +410,7 @@ impl Run {
     async fn stop(self) {
         match self {
             Self::Node(run) => {
+                run.node.hub.voices.set_speaker(None);
                 if let Some(hosted) = run.hosted {
                     hosted.close().await;
                 }
@@ -567,6 +587,7 @@ impl Service {
                         options.stt,
                         new.video.sources.clone(),
                     );
+                    run.node.hub.voices.set_speaker(plan.speaker);
                     Reloaded::Unchanged
                 } else {
                     reload_node(run, &self.paths, &self.config, &new, plan).await?
