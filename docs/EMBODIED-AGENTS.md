@@ -12,7 +12,7 @@ appears over its head, and its eyes show what the agent is doing. Puppets are ad
 player's place.
 
 It builds on what exists: the agent world ([AGENT-WORLD.md](AGENT-WORLD.md)), the bridge and its tools
-([tools/lobby-bridge/README.md](../tools/lobby-bridge/README.md)), and the hosted agent with a window per conversation
+([bridge/README.md](../bridge/README.md)), and the hosted agent with a window per conversation
 ([ACP-AGENT-UI.md](ACP-AGENT-UI.md)).
 
 ## Status
@@ -330,7 +330,7 @@ last question, so that a world with no curious puppet pays nothing ([`senses.ts`
 after that it, or any other agent of the player, starts it with `rules_load {"behavior": "follow"}` and a few variables.
 They are files in the bridge's config directory, so they outlast the agent that wrote them, and a player can read
 them. `follow` and `keeper` come with the bridge, written only with `world.puppet.sense` and the calls of §4
-([`behaviors.js`](../tools/lobby-bridge/src/behaviors.js), [`behaviors/`](../tools/lobby-bridge/behaviors)). The bridge keeps
+([`behaviors.rs`](../bridge/crates/vr-lobby-bridge/src/behaviors.rs), [`behaviors/`](../bridge/crates/vr-lobby-bridge/assets/behaviors)). The bridge keeps
 them and not the page, because they belong to the player's agents and not to a room; and not the hosted agent's
 workspace, because agents that connect by themselves have none.
 
@@ -448,12 +448,12 @@ API when a second game wants one.
 | Two pages in emulated headsets | [`web/scripts/check-agent-puppets.mjs`](../web/scripts/check-agent-puppets.mjs) |
 | The view `puppet` | [`web/src/scene/sceneCapture.ts`](../web/src/scene/sceneCapture.ts) |
 | Messages | [`web/src/world/messages.ts`](../web/src/world/messages.ts), `WorldMsgActor` in [`protocol/schema.json`](../protocol/schema.json) |
-| Wake-ups | `wakeAgent` in `web/src/main.ts`, `sendWake` in [`agentLink.ts`](../web/src/world/agentLink.ts), `readWake` in [`protocol.js`](../tools/lobby-bridge/src/protocol.js), `ask` in `bridge.js` and `hosted.js` |
+| Wake-ups | `wakeAgent` in `web/src/main.ts`, `sendWake` in [`agentLink.ts`](../web/src/world/agentLink.ts), `PageWake` in [`v2_page.rs`](../bridge/crates/bridge-proto/src/v2_page.rs), [`hub.rs`](../bridge/crates/vr-lobby-bridge/src/hub.rs), and [`hosted/player.rs`](../bridge/crates/vr-lobby-bridge/src/hosted/player.rs) |
 | Voice | [`voice/`](../bridge/crates/vr-lobby-bridge/src/voice/mod.rs) in the bridge; [`agentVoice.ts`](../web/src/world/agentVoice.ts), [`voiceShare.ts`](../web/src/world/voiceShare.ts) for the friend, and `speakOp` and `setVoices` in `web/src/main.ts`; the `Voices` button in [`wristMenu.ts`](../web/src/xr/wristMenu.ts) |
 | Senses | [`senses.ts`](../web/src/world/senses.ts), `sensePuppet` in `web/src/main.ts` |
-| Behaviors | [`behaviors.js`](../tools/lobby-bridge/src/behaviors.js) and the `behavior_*` tools in [`rulesTools.js`](../tools/lobby-bridge/src/rulesTools.js); built-in ones in [`behaviors/`](../tools/lobby-bridge/behaviors), run by `web/src/world/examples.test.ts` |
+| Behaviors | [`behaviors.rs`](../bridge/crates/vr-lobby-bridge/src/behaviors.rs) and the `behavior_*` tools in [`mcp/room.rs`](../bridge/crates/vr-lobby-bridge/src/mcp/room.rs); built-in ones in [`behaviors/`](../bridge/crates/vr-lobby-bridge/assets/behaviors), run by `web/src/world/examples.test.ts` |
 | Script calls | `PUPPET_OPS` in [`scriptSet.ts`](../web/src/world/rules/scriptSet.ts), `world.puppet` in [`workerShim.js`](../web/src/world/rules/workerShim.js) |
-| Tools | [`tools/lobby-bridge/src/tools.js`](../tools/lobby-bridge/src/tools.js), from "Puppets" |
+| Tools | [`bridge/crates/vr-lobby-bridge/assets/tools.json`](../bridge/crates/vr-lobby-bridge/assets/tools.json) and [`mcp/puppets.rs`](../bridge/crates/vr-lobby-bridge/src/mcp/puppets.rs) |
 
 In the code and on the wire a puppet is an *actor* (`world_actor`, `Actors`): the name from before step 1.5, kept so
 that the wire format did not change twice in a day.

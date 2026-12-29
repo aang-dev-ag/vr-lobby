@@ -11,7 +11,7 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 | [agent-world.md](agent-world.md) | Touching `web/src/world/`, the lobby bridge, their docs, or anything named "agent" in `main.ts` |
 | [embodied-agents.md](embodied-agents.md) | Touching `web/src/world/actors.ts`, `actorView.ts`, the `puppet_*` tools, `world.puppet` in scripts, or anything about puppets and agents' bodies |
 | [testing-web-rendering.md](testing-web-rendering.md) | Checking a visual or WebXR change without a headset |
-| [fluidvoice-local-api.md](fluidvoice-local-api.md) | Speech to text with a FluidVoice app, or `--stt-url` / `stt-relay.js` |
+| [fluidvoice-local-api.md](fluidvoice-local-api.md) | Speech to text with a FluidVoice app, or `openai-batch` STT in `bridge/` |
 | [common-ui.md](common-ui.md) | Touching `web/src/ui/`, windows, `world_build`, or adding a UI element |
 | [rust-bridge.md](rust-bridge.md) | Building, linting or changing `bridge/`, or the page's or `frame/`'s side of its protocol |
 

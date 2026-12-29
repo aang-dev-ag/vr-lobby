@@ -30,7 +30,7 @@ export type AgentState = 'off' | 'connecting' | 'ready' | 'error';
 export const AGENT_SHELF_VERSION = 3;
 
 /** The helper version published with this page: `$ProtocolVersion` in desktop-agent.ps1. */
-export const AGENT_LATEST_VERSION = 8;
+export const AGENT_LATEST_VERSION = 9;
 
 /** First helper version that types dictated text. An older one is never sent any. */
 export const AGENT_TEXT_VERSION = 8;

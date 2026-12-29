@@ -8,6 +8,7 @@ the code and git history do not show.
 
 - **Stabilize the web client (`web/`) first.** The native Rust Steam Frame client (`frame/`) is on the back burner until `web/` is solid.
 - Do **not** proactively port features to `frame/`, enforce `frame/` parity, or block `web/` changes on `frame/` unless explicitly asked.
+- **Lobby bridge is Rust-only (`bridge/`).** The previous JavaScript/Node-based lobby bridge (`tools/lobby-bridge/`, including its Node `acp-relay`, `stt-relay`, `config.json`, `/page` v1 protocol, and the desktop helper's `bridge.json` launcher) is **deprecated, removed, and no longer exists**. Do **not** reference, rely on, or attempt to recreate it; all bridge work is done exclusively in `bridge/` (`vr-lobby-bridge`, protocol v2).
 
 ## Guardrail: versioned protocols, one version back
 
@@ -41,7 +42,7 @@ is not the player it is from, add `Player: <name>`. Trailers go in the last para
   use and examples [docs/AGENT-WORLD-GUIDE.md](docs/AGENT-WORLD-GUIDE.md), engines
   [docs/WORLD-PHYSICS.md](docs/WORLD-PHYSICS.md), wire format [protocol/world.md](protocol/world.md), bridge
   [bridge/README.md](bridge/README.md) and its protocol with the page [protocol/bridge-v2.md](protocol/bridge-v2.md)
-  (the older Node bridge in `tools/lobby-bridge/` is no longer spoken to by the page)
+  (the old JS/Node bridge in `tools/lobby-bridge/` is deprecated and removed; do not rely on it)
 - Puppets and embodied agents (heads in the room that agents and scripts move and see from; one can be an agent's body; steps towards agents
   that play games): design, status and research [docs/EMBODIED-AGENTS.md](docs/EMBODIED-AGENTS.md), wire format
   [protocol/world.md §8](protocol/world.md#puppets)
@@ -51,7 +52,7 @@ is not the player it is from, add `Player: <name>`. Trailers go in the last para
 ## Setup (fresh clone, worktree, or cloud environment)
 
 - Enable Git hooks once per clone or cloud session: `./scripts/install-hooks.sh` (sets `core.hooksPath=.githooks`, shared across local worktrees via `.git/config`; Claude Code / Claude Cloud runs it automatically on `SessionStart` via `.claude/settings.json`).
-- Install dependencies in a fresh worktree or cloud container before checking/editing: `(cd web && pnpm install --frozen-lockfile)` (add `--offline` if cached) for `web/`, and `(cd tools/lobby-bridge && npm ci --ignore-scripts)` for `tools/lobby-bridge/`.
+- Install dependencies in a fresh worktree or cloud container before checking/editing: `(cd web && pnpm install --frozen-lockfile)` (add `--offline` if cached) for `web/`.
 
 Before pushing changes to `main`: run `node scripts/check-hygiene.mjs` from the repo root.
 Before pushing changes to `web/`: `pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps && pnpm build` (run in `web/`).
@@ -59,6 +60,5 @@ Before pushing changes to `bridge/`: `cargo clippy --all-targets -- -D warnings 
 there; format as [its README](bridge/README.md#build-and-test) says), `node scripts/check-rust-bridge.mjs` from the repo
 root, and `pnpm test` in `web/` if you touched its protocol types, its limits, the examples or the guide, which are
 tested from there.
-Before pushing changes to `tools/lobby-bridge/`: `npm test && npm run typecheck` (run there).
 After changing the script sandbox (`web/src/world/rules/`): `node scripts/check-rules-sandbox.mjs` in `web/` (needs Playwright), which is not part
 of `pnpm test`.

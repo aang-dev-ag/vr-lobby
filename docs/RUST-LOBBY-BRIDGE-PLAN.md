@@ -4,7 +4,7 @@
 
 *Companion to [IDEAS.md](IDEAS.md) (`IDEA-02`), [2026-12-28-idea02-windows-probes.md](probes/2026-12-28-idea02-windows-probes.md), [AGENT-WORLD.md](AGENT-WORLD.md), [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md), [ACP-AGENT-UI.md](ACP-AGENT-UI.md), [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md), [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md), [protocol/world.md](../protocol/world.md), and [protocol/agent-ui.md](../protocol/agent-ui.md).*
 
-This document defines the **clean-sheet v2 architecture** for `vr-lobby-bridge`: a single cross-platform Rust binary (plus a thin Windows GUI tray launcher `vr-lobby-bridge-tray.exe`) that replaces the experimental Node.js [`tools/lobby-bridge/`](../tools/lobby-bridge/) package and provides a durable, standards-based backbone for VR client control, hosted & remote ACP coding agents, streaming speech-to-text, cross-machine video forwarding, and unprivileged self-updates.
+This document defines the **clean-sheet v2 architecture** for `vr-lobby-bridge`: a single cross-platform Rust binary (plus a thin Windows GUI tray launcher `vr-lobby-bridge-tray.exe`) that replaces the deprecated, removed Node.js `tools/lobby-bridge/` package and provides a durable, standards-based backbone for VR client control, hosted & remote ACP coding agents, streaming speech-to-text, cross-machine video forwarding, and unprivileged self-updates.
 
 ---
 

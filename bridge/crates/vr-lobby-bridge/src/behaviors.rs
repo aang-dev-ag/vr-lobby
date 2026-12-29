@@ -353,16 +353,4 @@ mod tests {
             assert!(behaviors.save("n", about, script, Some(&vars)).is_err());
         }
     }
-
-    /// The Node bridge keeps its own copies; while it is in the tree the two stay the same.
-    #[test]
-    fn the_built_in_ones_are_those_of_the_node_bridge() {
-        let node =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tools/lobby-bridge/behaviors");
-        for (name, text) in BUILT_IN {
-            if let Ok(theirs) = std::fs::read_to_string(node.join(format!("{name}.js"))) {
-                assert_eq!(text.replace('\r', ""), theirs.replace('\r', ""), "{name}");
-            }
-        }
-    }
 }

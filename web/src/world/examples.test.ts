@@ -13,7 +13,7 @@ import { RULES_MAX_SOURCE_BYTES, type RulesHost } from './rules/types.ts';
 import type { EntityPatch, EntitySpec, PhysicsConfig, WorldStore } from './types.ts';
 import { createWorldStore } from './worldStore.ts';
 
-// Only this test reads from tools/ and docs/; the page itself must not import from there.
+// Only this test reads from bridge/, protocol/, and docs/; the page itself must not import from there.
 interface Step {
   op: string;
   args: Record<string, unknown>;
@@ -24,10 +24,10 @@ const examples = import.meta.glob<{ title: string; steps: Step[] }>('../../../pr
   import: 'default',
 });
 
-/** The behaviors that come with the bridge: scripts under a header of comment lines (tools/lobby-bridge/src/behaviors.js). */
-const behaviors = import.meta.glob<string>('../../../tools/lobby-bridge/behaviors/*.js', { eager: true, import: 'default', query: '?raw' });
+/** The behaviors that come with the bridge: scripts under a header of comment lines (bridge/crates/vr-lobby-bridge/src/behaviors.rs). */
+const behaviors = import.meta.glob<string>('../../../bridge/crates/vr-lobby-bridge/assets/behaviors/*.js', { eager: true, import: 'default', query: '?raw' });
 const behavior = (name: string): { script: string; vars: Record<string, string | number | boolean> } => {
-  const text = behaviors[`../../../tools/lobby-bridge/behaviors/${name}.js`];
+  const text = behaviors[`../../../bridge/crates/vr-lobby-bridge/assets/behaviors/${name}.js`];
   const [about, vars, ...script] = text.split('\n');
   expect(about).toMatch(/^\/\/ about: \S/);
   return { script: script.join('\n'), vars: JSON.parse(vars.replace(/^\/\/ vars: /, '')) };

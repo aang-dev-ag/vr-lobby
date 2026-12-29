@@ -1391,7 +1391,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // --- The player's own AI agent, through the lobby bridge. Not the desktop helper (`agent`). ---
 
   const handedPairing = handoff?.state.aiAgent?.pairing;
-  // A pairing handed over by a build that spoke to the older bridge is of no use.
+  // Ignore a handed-over pairing whose URL path is not the current v2 page socket.
   let aiPairing: AgentPairing | null = handedPairing && isCurrentPairing(handedPairing) ? handedPairing : loadAgentPairing(aiStorage());
   let aiOn = handoff?.state.aiAgent?.on ?? readStored(AI_AGENT_ON_KEY) === '1';
   /** Another tab took the bridge over; it says so only by closing the connection. */

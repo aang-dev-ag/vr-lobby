@@ -98,24 +98,14 @@ fi
 node scripts/check-hygiene.mjs
 
 check_web=0
-check_node_bridge=0
-check_node_bridge_direct=0
 check_rust_bridge=0
 
 if [ "$check_all" -eq 1 ]; then
   check_web=1
-  check_node_bridge=1
-  check_node_bridge_direct=0
   check_rust_bridge=1
 else
   if printf '%s\n' "$changed_files" | grep -qE '^(web|protocol)/'; then
     check_web=1
-  fi
-  if printf '%s\n' "$changed_files" | grep -qE '^tools/lobby-bridge/'; then
-    check_node_bridge=1
-    check_node_bridge_direct=1
-  elif printf '%s\n' "$changed_files" | grep -qE '^protocol/'; then
-    check_node_bridge=1
   fi
   if printf '%s\n' "$changed_files" | grep -qE '^(bridge|protocol|frame/crates/proto)/'; then
     check_rust_bridge=1
@@ -129,18 +119,6 @@ if [ "$check_web" -eq 1 ]; then
   fi
   echo "pre-push: running web test, typecheck, lint, check:deps, and build..."
   (cd web && pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps && pnpm build)
-fi
-
-if [ "$check_node_bridge" -eq 1 ] && [ -f tools/lobby-bridge/package.json ]; then
-  if [ -d tools/lobby-bridge/node_modules ]; then
-    echo "pre-push: running tools/lobby-bridge test and typecheck..."
-    (cd tools/lobby-bridge && npm test && npm run typecheck)
-  elif [ "$check_node_bridge_direct" -eq 1 ]; then
-    echo "pre-push: tools/lobby-bridge/node_modules is missing; run \`(cd tools/lobby-bridge && npm ci --ignore-scripts)\` first." >&2
-    exit 1
-  else
-    echo "pre-push: skipping tools/lobby-bridge checks (only protocol/ changed and tools/lobby-bridge/node_modules is not installed)."
-  fi
 fi
 
 if [ "$check_rust_bridge" -eq 1 ] && [ -f bridge/Cargo.toml ]; then

@@ -4,7 +4,7 @@ What goes between a lobby client and [`vr-lobby-bridge`](../bridge/README.md). N
 the shape of every frame is generated from the Rust types in
 [`bridge/crates/bridge-proto`](../bridge/crates/bridge-proto/src) into
 [`bridge-v2.schema.json`](bridge-v2.schema.json) and [`web/src/world/bridgeV2.ts`](../web/src/world/bridgeV2.ts).
-There is no compatibility with the Node bridge's protocol (`tools/lobby-bridge/`).
+There is no compatibility with the deprecated, removed JavaScript/Node bridge's protocol.
 
 Nothing here goes to the friend. World data (entities, patches, physics, assets, rule sets) is
 described by [world.md](world.md) and the panel an agent writes by [agent-ui.md](agent-ui.md); the

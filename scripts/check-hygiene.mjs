@@ -22,7 +22,7 @@ export const REQUIRED_TSCONFIG_FLAGS = [
   'exactOptionalPropertyTypes',
 ];
 
-const CODE_FILE_RE = /^(web\/src\/|tools\/lobby-bridge\/(src|bin|test)\/).*\.(ts|tsx|js|mjs|cjs)$/;
+const CODE_FILE_RE = /^web\/src\/.*\.(ts|tsx|js|mjs|cjs)$/;
 const TEST_FILE_RE = /\.test\./;
 const VENDOR_SKIP_RE = /^sidecars\/[^/]+\/vendor\//;
 
@@ -147,9 +147,9 @@ export function runSelfTest() {
   // Construct synthetic violations dynamically so this script never triggers its own scan.
   const cases = [
     ['suppression', 'web/src/a.ts', '// ' + '@ts-' + 'ignore'],
-    ['suppression', 'tools/lobby-bridge/src/a.js', '// ' + 'eslint-' + 'disable-next-line'],
+    ['suppression', 'web/src/b.js', '// ' + 'eslint-' + 'disable-next-line'],
     ['test-skip', 'web/src/a.test.ts', 'it.' + 'skip("x", () => {});'],
-    ['test-skip', 'tools/lobby-bridge/test/a.test.js', 'test.' + 'only("x", () => {});'],
+    ['test-skip', 'web/src/b.test.ts', 'test.' + 'only("x", () => {});'],
     ['secret:private-key', 'docs/a.md', '-----BEGIN ' + 'PRIVATE KEY-----'],
     ['secret:gh-token', 'docs/a.md', 'ghp_' + 'a'.repeat(36)],
     ['secret:anthropic-key', 'docs/a.md', 'sk-ant-' + 'a'.repeat(24)],

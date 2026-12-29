@@ -25,7 +25,7 @@
   Chromium (`channel: 'chromium'`; H.264 works there, on macOS in hardware). str0m is ICE-lite and offers one
   `127.0.0.1` candidate; that connects also with the microphone granted, on macOS.
 - The lobby page (`web/`) and `frame/` speak only this bridge's protocol (`protocol/bridge-v2.md`) as of 2026-12-28.
-  `tools/lobby-bridge/` is kept for the way back until this one has run on Windows, a Mac–Windows pair and a headset.
+  The old JavaScript/Node bridge (`tools/lobby-bridge/`) is deprecated and removed (2026-12-29); do not rely on it or recreate it — all bridge work lives in `bridge/`.
 - `frame/`'s daemon and XR app build on Linux only: an image of `frame/Dockerfile.dev`, with the repository mounted whole
   (`frame/crates/rules` depends on `bridge/crates/bridge-proto` by path). `vr-lobby-rules` also tests on macOS.
 - No macOS job in CI or releases since 2026-12-28: GitHub's macOS runners never picked up a job for this repository, so

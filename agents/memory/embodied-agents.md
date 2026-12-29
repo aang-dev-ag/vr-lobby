@@ -48,13 +48,13 @@ the code unless it says otherwise.
   no event for the talk control. Seen in two headless pages with the IWER emulator, not in a headset.
 - **Three ways in, one place.** Agents' ops (`puppetOps`), scripts' calls (`puppetAct`) and the player's button
   (`callBody`, which only moves a body) are all in `main.ts` and all end in `Actors`. A new ability has to be added to the first two, to
-  `PUPPET_OPS` in `scriptSet.ts`, to `world.puppet` in `workerShim.js`, to `tools.js`, and to the words in
-  `rulesTools.js` and the guide.
+  `PUPPET_OPS` in `scriptSet.ts`, to `world.puppet` in `workerShim.js`, to `bridge/crates/vr-lobby-bridge/assets/tools.json`,
+  and to the handlers in `bridge/crates/vr-lobby-bridge/src/mcp/puppets.rs` / `src/mcp/room.rs` and the guide.
 - **Limits and names exist twice**: `WORLD_MAX_ACTORS`, the name length and the states in `web/src/world/types.ts` and
-  `protocol/schema.json` (compared by `messages.test.ts`); speed, the 32 and the view `puppet` in `actors.ts` /
-  `captureTypes.ts` and `tools/lobby-bridge/src/tools.js` (compared by nothing).
+  `protocol/schema.json` (compared by `messages.test.ts`); speed and the 32 in `actors.ts` vs. `bridge/crates/vr-lobby-bridge/assets/tools.json`
+  (while `bridgeV2Parity.test.ts` checks `captureTypes.ts` views against `tools.json`).
 - **`puppet_move`, `puppet_grab` and `puppet_release` may take 12 s**; the bridge gives those ops 15 s where the
-  default is 5. A longer wait in `actors.ts` needs a longer one in `tools.js`.
+  default is 5. A longer wait in `actors.ts` needs a longer one in `bridge/crates/vr-lobby-bridge/src/mcp/puppets.rs`.
 - **Hands hold things as a player does**: `Actors` is given `world` (in `main.ts`), which ends in `WorldRuntime.grab`,
   `moveHeld` and `release`. So `actors.update` runs **before** `world.runtime.step` in the frame, beside
   `world.interact.update`. The runtime knows one holder a side: who of player and puppets has a thing is kept apart by
@@ -78,11 +78,9 @@ the code unless it says otherwise.
   be fine on a real machine. Step the clock (`page.clock`) for anything that has to be exact.
 - **They are called behaviors, not skills**: the player asked on 2026-12-28, so that a puppet's scripts kept by name
   are not mixed up with an agent's own skills. Keep the word out of tool names, files and docs for this.
-- **A built-in behavior is tested from `web/`** (`examples.test.ts` runs `tools/lobby-bridge/behaviors/*.js` in the script
-  sandbox with a made-up puppet), and its two header lines (`// about:`, `// vars:`) are read by `behaviors.js` and by
-  that test. Run `pnpm test` in `web/` after touching one.
-- **`node --test` runs every `.js` under `test/`, fixtures too.** A fixture that waits on standard input hangs the
-  whole run (cost six minutes on 2026-12-28): `fake-tts.js` exits when started without arguments.
+- **A built-in behavior is tested from `web/`** (`examples.test.ts` runs `bridge/crates/vr-lobby-bridge/assets/behaviors/*.js`
+  in the script sandbox with a made-up puppet), and its two header lines (`// about:`, `// vars:`) are read by
+  `bridge/crates/vr-lobby-bridge/src/behaviors.rs` and by that test. Run `pnpm test` in `web/` after touching one.
 - **Voices are muted by default, with one switch for all** (`vr-lobby.agentVoices` in local storage, `setVoices` in
   `main.ts`): the player asked for that on 2026-12-28 when asking for a voice both players hear. It mutes the
   player's own agents too; whether that is wanted was my reading, not said.

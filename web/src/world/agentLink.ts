@@ -924,7 +924,7 @@ function parseBridgeAddress(text: string): AgentPairing | null {
   }
   const token = url.searchParams.get('token')?.trim();
   if (!token || url.protocol !== 'ws:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return null;
-  // The link of an older bridge leads nowhere now.
+  // Reject any URL whose path is not the v2 page socket.
   if (url.pathname !== BRIDGE_PAGE_PATH) return null;
   return { url: `ws://${url.host}${url.pathname}`, token };
 }
@@ -957,7 +957,7 @@ export function parseAgentPairing(text: string): AgentPairing | null {
   return hashAt >= 0 ? parseAgentFragment(trimmed.slice(hashAt)) : parseBridgeAddress(trimmed);
 }
 
-/** False for a pairing kept from the older bridge, which this page no longer speaks to. */
+/** False for a pairing whose URL path is not the current v2 page socket. */
 export function isCurrentPairing({ url }: AgentPairing): boolean {
   try {
     return new URL(url).pathname === BRIDGE_PAGE_PATH;

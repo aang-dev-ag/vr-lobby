@@ -50,8 +50,8 @@ vr-lobby/
 │       ├── audio/             # WebAudio PannerNode HRTF + Opus track management; recorder for speech to the AI agent (clip*.ts, outside v1)
 │       ├── world/             # Experimental agent world (outside core v1 milestones): replicated entities, swappable physics engines (physics/), models/pictures/sounds (assets/), rule sets and script sandbox (rules/), bridge link, push-to-talk (docs/AGENT-WORLD.md)
 │       └── scene/             # Procedural sky backdrops (backdrops.ts), 2 seats, locomotion, recalibration, flatscreen dev mode; pictures of the room for the AI agent (sceneCapture.ts, outside v1)
+├── bridge/                    # Experimental (outside core v1 milestones): Rust vr-lobby-bridge workspace — MCP + HTTP for AI agents, /v2/page WebSocket, /v1/listen speech, video forwarding, hosted ACP agents
 ├── tools/
-│   ├── lobby-bridge/          # Experimental (outside core v1 milestones): local Node program, MCP + plain HTTP for the player's AI agent, WebSocket for their page, speech handed to a local transcriber
 │   └── desktop-agent/         # Experimental (Windows-only, outside core v1 milestones): desktop-agent.ps1 + setup-template.ps1 (assembled into vr-lobby-helper-setup.cmd by web/vite.config.ts and checked by CI)
 └── frame/                     # Rust workspace (aarch64-unknown-linux-gnu, glibc 2.39 baseline)
     └── crates/

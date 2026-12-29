@@ -1,12 +1,10 @@
 # vr-lobby-bridge
 
 The lobby's local bridge as one Rust program: the lobby page and the Steam Frame client speak to it
-as [protocol v2](../protocol/bridge-v2.md) says. It replaces the Node bridge in
-[`tools/lobby-bridge/`](../tools/lobby-bridge/README.md), which neither speaks to any more; that one
-is kept until this one has been run on real hardware. Plan:
+as [protocol v2](../protocol/bridge-v2.md) says. It replaces the deprecated, removed JavaScript/Node
+bridge (`tools/lobby-bridge/`), and all bridge work lives here. Plan:
 [docs/RUST-LOBBY-BRIDGE-PLAN.md](../docs/RUST-LOBBY-BRIDGE-PLAN.md). Using it, step by step:
-[the guide](../docs/AGENT-WORLD-GUIDE.md). Coming from the Node bridge:
-[moving over](../docs/MIGRATING-LOBBY-BRIDGE.md).
+[the guide](../docs/AGENT-WORLD-GUIDE.md).
 
 ## Build and test
 

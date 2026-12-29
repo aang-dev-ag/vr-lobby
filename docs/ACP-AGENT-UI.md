@@ -1,6 +1,8 @@
 # ACP-Hosted Agents & Self-Authored VR UI — Research and Integration Plan
 
-*Status, 2026-12-27: **M1–M3 are implemented** in the bridge (`tools/lobby-bridge/src/acp/`, `src/ui/`, `src/hosted.js`) and the web client (`web/src/agentUi/`); see [Implementation status](#implementation-status). Companion to [AGENT-WORLD.md](AGENT-WORLD.md), [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md).*
+> **Note (2026-12-29):** The bridge implementation now lives exclusively in [`bridge/`](../bridge/README.md) (Rust, protocol v2). The earlier Node bridge (`tools/lobby-bridge/`) referenced in the 2026-12-27 design notes below is deprecated and removed.
+
+*Status, 2026-12-27: **M1–M3 are implemented** in the bridge (originally `tools/lobby-bridge/`, now replaced by `bridge/`) and the web client (`web/src/agentUi/`); see [Implementation status](#implementation-status). Companion to [AGENT-WORLD.md](AGENT-WORLD.md), [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md).*
 
 ## Implementation status
 
@@ -12,7 +14,7 @@
 | M4, native Frame | Not started. `frame/crates/ui`, `frame/crates/rules` and `docs/FRAME-PARITY-PLAN.md`, which this document cites, are **not in this tree**. |
 | M5 | Not started. |
 
-Where this document and [protocol/agent-ui.md](../protocol/agent-ui.md) differ, the contract holds: the shapes in §7.2 and §9 were a proposal. How to use it: [bridge README](../tools/lobby-bridge/README.md#host-an-agent-acp).
+Where this document and [protocol/agent-ui.md](../protocol/agent-ui.md) differ, the contract holds: the shapes in §7.2 and §9 were a proposal. How to use it: [bridge README](../bridge/README.md#the-hosted-agent).
 
 Decisions taken since:
 
@@ -36,7 +38,7 @@ Known gaps:
 
 - No real agent has used the room's tools, asked a permission or written a widget. Whether a real one asks for every MCP tool is unknown.
 - Windows: the launch of `.cmd` files and `taskkill` are unit-tested on Linux only.
-- Setting the mode was tried with the scripted agent only. For the real ones the modes are known from `session/new` (Claude, OpenCode) or from their source (Codex, Qwen Code); Copilot's and Cursor's are not known. Table: [bridge README](../tools/lobby-bridge/README.md#host-an-agent-acp).
+- Setting the mode was tried with the scripted agent only. For the real ones the modes are known from `session/new` (Claude, OpenCode) or from their source (Codex, Qwen Code); Copilot's and Cursor's are not known. Table: [bridge README](../bridge/README.md#the-hosted-agent).
 - Pi asks for no permission at all, and has no mode in which it would.
 - Codex in `read-only` may be asked about every edit, also of `ui/` if it says more about it than the classifier knows. How that feels is unknown.
 - Auto-approve cannot be switched on the wrist menu; it is on the panel, which the wrist menu opens.
@@ -140,7 +142,7 @@ ACP's trust model is explicit and matters for our design:
 
 | Piece | Where | What it gives us | Gap for this plan |
 |---|---|---|---|
-| **Bridge** | [`tools/lobby-bridge/src/bridge.js`](../tools/lobby-bridge/src/bridge.js), `tools.js`, `protocol.js`, `pageLink.js`, `queues.js`, `transcribe.js` | Node ≥20.3, loopback-only (`127.0.0.1`), token-paired `/page` WebSocket, MCP `/mcp` (Streamable HTTP or `--stdio`), plain HTTP `/api`, `RequestQueue` that MCP agents pull with `lobby_next_request`, speech → request via `--stt-cmd`/`--stt-url`, captions via `lobby_say`. One page at a time. | No ACP client, no agent process launched by the bridge, no file workspace, no host state/timers, no UI document or events. Requests are pull-only; the bridge cannot start an agent turn itself (noted as an open item in [AGENT-WORLD.md](AGENT-WORLD.md) §9). |
+| **Bridge** | Retired Node bridge (`tools/lobby-bridge/src/bridge.js`, replaced by [`bridge/`](../bridge/README.md)) | Node ≥20.3, loopback-only (`127.0.0.1`), token-paired `/page` WebSocket, MCP `/mcp` (Streamable HTTP or `--stdio`), plain HTTP `/api`, `RequestQueue` that MCP agents pull with `lobby_next_request`, speech → request via `--stt-cmd`/`--stt-url`, captions via `lobby_say`. One page at a time. | No ACP client, no agent process launched by the bridge, no file workspace, no host state/timers, no UI document or events. Requests are pull-only; the bridge cannot start an agent turn itself (noted as an open item in [AGENT-WORLD.md](AGENT-WORLD.md) §9). |
 | **Web client** | [`web/src/world/agentLink.ts`](../web/src/world/agentLink.ts), `web/src/main.ts`, `web/src/world/captionPanel.ts`, `web/src/xr/wristMenu.ts`, `web/src/scene/lobbyScene.ts` | Bridge ops on `WorldStore`, typed `PageOps`/`BridgeMessage`/`PageMessage`; VR-visible surfaces built as Three.js meshes with `CanvasTexture` (`WristMenu` 960×1056, `CaptionPanel`, talk indicator, world labels); ray/pinch hit-testing in `LobbyScene`; HTML drawers exist only in flatscreen (`index.html`: `ai-drawer`, etc.). | No ACP chat stream, permission modal, host-state panel or agent-authored UI surface. VR cannot see the HTML `ai-drawer`. |
 | **Native Frame client** | [`frame/crates/ui/`](../frame/crates/ui/) (`canvas.rs`, `input.rs`, `lobby_drawer.rs`, `wrist_menu.rs`, `overlays.rs`), `frame/crates/xr-app/src/main.rs`, `frame/crates/xr-app/src/vk_renderer.rs`, `frame/crates/rules/src/bridge.rs` | `vr-lobby-ui` already renders crisp RGBA8 canvases with `tiny-skia` + `fontdue` + embedded DejaVu, dirty hashes, hit regions, ray `aim`/`press`. `LobbyDrawer` is a 1280×860 canvas shown 0.8 m wide, 1.15 m ahead, 0.06 m below eye level; quads are uploaded as `DynamicTexture` and drawn in the main Vulkan pass. Bridge protocol types and boundary checks exist in `frame/crates/rules`, and `xr-app` handles bridge ops in its IPC loop. | No UI schema/renderer, no agent panel. Note: in the current tree the daemon side does not yet spawn `AgentLink` (the Frame bridge integration is tracked by [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md)); and the bridge is loopback-only, so a native Frame needs a reachable, authenticated link (existing open question in [AGENT-WORLD.md](AGENT-WORLD.md) §14). |
 
@@ -513,4 +515,4 @@ Each milestone ends with something visible in the room and tests that run withou
 
 - Baby Menu: <https://github.com/kunchenguid/baby-menu> (v0.1.25, `d52a7f1`), `docs/architecture.md`, `docs/configuration.md`, `docs/recipes.md`, `extensions/AGENTS.md`.
 - Agent Client Protocol: <https://agentclientprotocol.com/> — v1 overview, initialization, session setup, prompt turn, tool calls, file system, transports, security; v2 overview/migration (Preview); TS SDK 2.16.1 README (`@agentclientprotocol/sdk`, stable v1 default, `experimental/v2` entrypoint); npm `acpx` 0.27.4.
-- vr-lobby: [AGENT-WORLD.md](AGENT-WORLD.md), [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md), [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md), [tools/lobby-bridge/README.md](../tools/lobby-bridge/README.md), [protocol/world.md](../protocol/world.md).
+- vr-lobby: [AGENT-WORLD.md](AGENT-WORLD.md), [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md), [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md), [bridge/README.md](../bridge/README.md), [protocol/world.md](../protocol/world.md).

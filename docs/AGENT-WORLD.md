@@ -7,9 +7,8 @@ included.** What has been checked, and how, is in §13.*
 *This is outside the v1 milestones in [ARCHITECTURE.md](ARCHITECTURE.md) and changes none of them.*
 
 *Since 2026-12-28 the bridge is [`bridge/`](../bridge/README.md), in Rust, and page and bridge speak
-[protocol v2](../protocol/bridge-v2.md). The Node bridge this document was written with (`tools/lobby-bridge/`) is kept
-until the new one has been run on real hardware; the page no longer speaks to it. What §13 says was checked, was
-checked with the Node bridge.*
+[protocol v2](../protocol/bridge-v2.md). The earlier Node bridge (`tools/lobby-bridge/`) is deprecated and removed;
+all bridge work lives in `bridge/`. What §13 says was checked on 2026-12-27 was originally checked with that retired Node bridge.*
 
 This document holds the design: what the parts are, the rules, and why. Everything else has its own place:
 
@@ -449,7 +448,7 @@ plain HTTP:
 |---|---|---|
 | Phases 1 and 2 | Pairing, a ball falling and resting at the same place on both pages, the live swap to `rapier`, drag and throw, a typed request, captions, a grab in emulated VR, reloads of either side, a live update with objects in flight. The bridge also with a real MCP SDK client and a fake page | |
 | Assets | Upload of a generated GLB, PNG and WAV; transfer to the other page, with exactly the files' bytes crossing and nothing before an entity needed them; model and texture in screenshots; the cache reused after a reload; a live update in mid-transfer; GPU memory back to its start after a clear | Models from real authoring tools; JPEG, WebP, MP3 and OGG in a browser; transparent textures; what a sound is like to hear |
-| Started by the helper | With a stand-in for the helper, written in Node, that starts the real bridge from a real link: paired without a link, an op, reload, live update, the helper restarting for an update, a crashed bridge, a second tab, off; nothing linked, an old helper, a wrong `--origin`, Node missing; no contact for a player who never used the helper | The helper itself was run separately, on one Windows 11 PC with Windows PowerShell 5.1, by the [checklist](../tools/desktop-agent/TESTING-bridge.md): start in 0.8 s, quoting, every way of stopping, a hand-started bridge left alone, damaged links refused. Not checked: PowerShell 7; an installed helper with a real page; the browser's prompt for the helper's link |
+| Started by the helper | With a stand-in for the helper, written in Node, that starts the real bridge from a real link: paired without a link, an op, reload, live update, the helper restarting for an update, a crashed bridge, a second tab, off; nothing linked, an old helper, a wrong `--origin`, Node missing; no contact for a player who never used the helper | Historical (retired in 2026-12-29 along with the Node bridge and helper launcher). Originally run on one Windows 11 PC with Windows PowerShell 5.1 (`tools/desktop-agent/TESTING-bridge.md`, removed): start in 0.8 s, quoting, every way of stopping, a hand-started bridge left alone, damaged links refused |
 | Rule sets | A label changed by a table on both pages 54 to 152 ms after the `enter`, at frames of about 100 ms; a script's motion on both pages; an endless loop stopped after about 2.5 s; the Stop button; a live update. The sandbox as in §8 | Browsers other than Chromium |
 | Speech | With a stand-in for the transcriber: every hold arrived as a spoken request; an analyser on the friend's page read exactly 0 during each hold and normal levels before and after, for the button, the V key and the emulated VR button; muted; the 30 s limit; no recording left over | A real speech model; real controllers; tracked hands; touch; a `--stt-url` other than a local stub |
 | Screenshots | With a magenta test picture on both screens, no magenta pixel in any of the three views, in flat mode and emulated VR | Screens drawn as XR composition layers, except in a unit test, as the emulator has none; what a picture costs on a real GPU |
