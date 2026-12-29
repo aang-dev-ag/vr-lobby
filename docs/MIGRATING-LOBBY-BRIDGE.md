@@ -70,10 +70,10 @@ pgrep -fl 'lobby-bridge|acp-relay|stt-relay'
 | macOS | `~/Library/Application Support/vr-lobby-bridge` |
 | Linux | `$XDG_CONFIG_HOME/vr-lobby-bridge`, by default `~/.config/vr-lobby-bridge` |
 
-**`config.json`** may hold tokens. Show it only like this:
+**`config.json`** may hold tokens. Show it only like this (in a shell or PowerShell):
 
 ```sh
-node -e 'const c=require(require("path").resolve(process.argv[1]));console.log(JSON.stringify(c,(k,v)=>(k==="env"||k==="headers")&&v?Object.keys(v):/(token|secret|authorization)$|^key$/i.test(k)&&typeof v==="string"?"<hidden>":v,2))' <path to config.json>
+node -e 'const c=require(require(`path`).resolve(process.argv[1]));console.log(JSON.stringify(c,(k,v)=>(k===`env`||k===`headers`)&&v?Object.keys(v):/(token|secret|authorization)$|^key$/i.test(k)&&typeof v===`string`?`hidden`:v,2))' <path to config.json>
 ```
 
 **Environment variables.** Note which of `LOBBY_STT_KEY`, `LOBBY_TTS_KEY`, `LOBBY_ACP_KEY` and
@@ -203,9 +203,14 @@ printf '%s' "$LOBBY_STT_KEY" | vr-lobby-bridge secret set stt_key
 [Environment]::GetEnvironmentVariable('LOBBY_STT_KEY','User') | & vr-lobby-bridge secret set stt_key
 ```
 
-A token written into `config.json` can be piped the same way, from a `node -e` that writes only
-that value to standard output. If you cannot, ask your player to run
-`vr-lobby-bridge secret set <name>` and paste it there.
+A token written into `config.json` goes the same way (change `providers[0].token` to the one you
+mean; in a shell or PowerShell):
+
+```sh
+node -e 'process.stdout.write(require(require(`path`).resolve(process.argv[1])).providers[0].token)' <path to config.json> | vr-lobby-bridge secret set endpoint_token
+```
+
+If you cannot, ask your player to run `vr-lobby-bridge secret set <name>` and paste it there.
 
 ### `--stt-module`
 
