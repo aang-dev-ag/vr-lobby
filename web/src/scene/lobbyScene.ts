@@ -8,7 +8,6 @@ import {
   moveRig,
   recenterRig,
   rigToWorld,
-  turnRigAround,
   yawFromQuat,
   type RigPose,
 } from '../avatar/spatialTemplate.ts';
@@ -22,6 +21,9 @@ import {
 import { VirtualScreen } from '../screen/virtualScreen.ts';
 import { HandVisual, jointsRelativeToWrist, type HandPose, type Handedness } from '../xr/hands.ts';
 import { nextTalkButton, readTalkButton } from '../xr/talkButton.ts';
+import type { ComfortSettings } from '../xr/comfort.ts';
+import { Locomotion } from './locomotion.ts';
+import { nextTriggerState, readThumbstick, readTrigger } from '../xr/gamepad.ts';
 import { WristMenu, type MenuState, type MenuTarget } from '../xr/wristMenu.ts';
 import { Backdrop } from './backdrops.ts';
 import {
@@ -109,19 +111,10 @@ export interface ScenePanel {
   scroll(dy: number): void;
 }
 
-const MOVE_SPEED_MPS = 2.0;
-const STICK_DEADZONE = 0.18;
-const SNAP_TURN_RAD = Math.PI / 6;
-const SNAP_TURN_ARM = 0.6;
-const SNAP_TURN_REARM = 0.3;
 const SCROLL_NOTCHES_PER_SEC = 12;
 /** Of the panel's pixels, 1024 across, with the stick pushed all the way. */
 const PANEL_SCROLL_PX_PER_SEC = 1100;
 const PANEL_SCROLL_PX_PER_NOTCH = 100;
-/** Trigger pull (0..1) that counts as a press, short of the physical click at the very end. */
-const TRIGGER_PRESS = 0.7;
-/** Pull below which it counts as let go; the gap keeps a wavering finger from dropping a drag. */
-const TRIGGER_RELEASE = 0.55;
 export const RECENTER_HOLD_SEC = 0.5;
 /**
  * How far (radians, seen from the hand) the ray may stray from where a button went down on a screen
@@ -257,41 +250,9 @@ export async function captureThreeXRSessionEnd<T>(
   return { result, detach };
 }
 
-/** Thumbstick axes of an xr-standard gamepad (axes 2/3), falling back to the first axis pair. */
-export function readThumbstick(axes: ReadonlyArray<number> | undefined): { x: number; y: number } {
-  if (!axes || axes.length < 2) return { x: 0, y: 0 };
-  const base = axes.length >= 4 ? 2 : 0;
-  const x = axes[base] ?? 0;
-  const y = axes[base + 1] ?? 0;
-  const mag = Math.hypot(x, y);
-  if (mag < STICK_DEADZONE) return { x: 0, y: 0 };
-  // Rescale so motion ramps smoothly from the edge of the deadzone.
-  const scale = Math.min(1, (mag - STICK_DEADZONE) / (1 - STICK_DEADZONE)) / mag;
-  return { x: x * scale, y: y * scale };
-}
+export { nextTriggerState, readThumbstick, readTrigger };
 
-/**
- * Analog trigger pull (0..1) of a controller, or null for tracked hands and sources without a
- * trigger, whose pinch / select events are used as they are.
- */
-export function readTrigger(source: {
-  profiles?: ReadonlyArray<string> | undefined;
-  gamepad?: { buttons: ReadonlyArray<{ value: number }> } | null | undefined;
-}): number | null {
-  // `source.hand` cannot tell them apart: SteamVR also gives held controllers a hand skeleton.
-  if (source.profiles?.some((p) => p.includes('hand'))) return null;
-  return source.gamepad?.buttons[0]?.value ?? null;
-}
-
-/**
- * Next pressed state for a trigger pull. `null` means the trigger has not been seen let go yet,
- * so one still held from before (e.g. clicking Enter VR) does not count as a new press.
- */
-export function nextTriggerState(prev: boolean | null, pull: number): boolean | null {
-  if (pull < TRIGGER_RELEASE) return false;
-  if (prev === false && pull >= TRIGGER_PRESS) return true;
-  return prev;
-}
+const otherHand = (side: Handedness): Handedness => (side === 'left' ? 'right' : 'left');
 
 export function hasXRLayerFeature(session: { enabledFeatures?: Iterable<string> }): boolean {
   const enabled = session.enabledFeatures;
@@ -424,7 +385,9 @@ export class LobbyScene {
   private needsRecenter = false;
   private readonly headLocalPos = new THREE.Vector3();
   private readonly headLocalQuat = new THREE.Quaternion();
-  private snapTurnArmed = true;
+  private readonly locomotion = new Locomotion();
+  /** Which way the walking hand points, in the rig's frame; null while it has no ray. */
+  private moveHandYaw: number | null = null;
   private recenterHoldSec = 0;
   private recenterTriggered = false;
   private scrollAccum = 0;
@@ -550,7 +513,8 @@ export class LobbyScene {
     this.wristMenu = new WristMenu(this.backdrop.id, this.backdrop.thumbnails, (target) =>
       this.callbacks.onWristMenu?.(target),
     );
-    this.xrRig.add(this.wristMenu.object);
+    this.xrRig.add(this.wristMenu.object, this.locomotion.veil);
+    this.scene.add(this.locomotion.aim);
 
     this.applyLayout('co-watch');
 
@@ -719,6 +683,16 @@ export class LobbyScene {
     return { left: convert(this.localHands.left), right: convert(this.localHands.right) };
   }
 
+  setComfort(settings: Readonly<ComfortSettings>): void {
+    const raisedM = (settings.heightCm - this.locomotion.settings.heightCm) / 100;
+    this.locomotion.settings = { ...settings };
+    // In VR a change of height shows at once; otherwise it waits for the next time the head is placed.
+    if (raisedM !== 0 && this.xrSession && !this.needsRecenter) {
+      this.rigPose = moveRig(this.rigPose, [0, raisedM, 0]);
+      this.applyRig();
+    }
+  }
+
   setWristMenuState(state: MenuState): void {
     this.wristMenu.setState(state);
   }
@@ -758,7 +732,11 @@ export class LobbyScene {
       return this.sceneCapture.capture(this.renderer, this.scene, {
         ...request,
         // The menu on the wrist is turned to the player; from elsewhere it is in the way.
-        hide: request.view === 'player' && !noMenu ? request.hide : [...request.hide, this.wristMenu.object],
+        hide: [
+          ...(request.view === 'player' && !noMenu ? request.hide : [...request.hide, this.wristMenu.object]),
+          this.locomotion.veil,
+          this.locomotion.aim,
+        ],
         head: { position: pos.clone(), quaternion: this.xrRig.quaternion.clone().multiply(this.headLocalQuat) },
         ...(eye ? { eye: { position: new THREE.Vector3().fromArray(eye.pos), quaternion: new THREE.Quaternion().fromArray(eye.rot) } } : {}),
         blankScreens: () => {
@@ -1000,6 +978,7 @@ export class LobbyScene {
 
   private clearXRInputState(): void {
     this.wristMenu.hide();
+    this.locomotion.reset();
     this.recenterHoldSec = 0;
     this.recenterTriggered = false;
     for (const side of ['left', 'right'] as const) {
@@ -1159,6 +1138,7 @@ export class LobbyScene {
           [t.position.x, t.position.y, t.position.z],
           yawFromQuat([t.orientation.x, t.orientation.y, t.orientation.z, t.orientation.w]),
         );
+        this.rigPose = moveRig(this.rigPose, [0, this.locomotion.settings.heightCm / 100, 0]);
         this.needsRecenter = false;
         this.applyRig();
       }
@@ -1174,6 +1154,9 @@ export class LobbyScene {
     let turnX = 0;
     let scrollY = 0;
     let recenterButton = false;
+    const moveSide = this.locomotion.settings.sticks;
+    const turnSide = otherHand(moveSide);
+    this.moveHandYaw = null;
     const grouped = selectXRInputSources(session.inputSources);
 
     for (const side of ['left', 'right'] as const) {
@@ -1233,14 +1216,14 @@ export class LobbyScene {
         this.setLeftInput(side, { pulled: null, selected: false });
       }
 
-      // Left stick walks. Right stick snap-turns (X) and, while the right hand is aimed at a
-      // screen or either hand at the agent's panel, acts as its scroll wheel (Y). Keeping the two axes on separate jobs
+      // One stick walks or teleports (the left one, unless swapped). The other turns (X) and, while its
+      // hand is aimed at a screen or either hand at the agent's panel, acts as its scroll wheel (Y). Keeping the two axes on separate jobs
       // means resting a controller that happens to point at a screen never blocks movement.
       // Holding either thumbstick in (xr-standard button 3) for ~0.5 s recalibrates height + seat in VR.
       if (gamepadSource?.gamepad?.buttons[3]?.pressed) recenterButton = true;
       this.setTalkButton(side, readTalkButton(gamepadSource));
       const stick = readThumbstick(gamepadSource?.gamepad?.axes);
-      if (side === 'left') {
+      if (side === moveSide) {
         moveX += stick.x;
         moveY += stick.y;
       } else {
@@ -1249,7 +1232,7 @@ export class LobbyScene {
       }
     }
     const onPanel = this.updatePanelPointer();
-    if (onPanel && !this.pointerSources.right.hit && scrollY !== 0) {
+    if (onPanel && !this.pointerSources[turnSide].hit && scrollY !== 0) {
       this.agentPanel?.scroll(scrollY * PANEL_SCROLL_PX_PER_SEC * dtSec);
     }
 
@@ -1261,8 +1244,8 @@ export class LobbyScene {
       this.callbacks.onXRReset?.();
     }
 
-    this.applyLocomotion(moveX, moveY, turnX, dtSec);
-    this.updatePointerOutput(scrollY, dtSec);
+    this.applyLocomotion(moveSide, moveX, moveY, turnX, dtSec);
+    this.updatePointerOutput(turnSide, scrollY, dtSec);
 
     if (this.layerSyncedRigVersion !== this.rigVersion) {
       const refFromWorld = this.tmpMat.copy(this.xrRig.matrixWorld).invert();
@@ -1379,6 +1362,7 @@ export class LobbyScene {
     }
     const p = rayPose.transform.position;
     const o = rayPose.transform.orientation;
+    if (side === this.locomotion.settings.sticks) this.moveHandYaw = yawFromQuat([o.x, o.y, o.z, o.w]);
     ps.rayOrigin.set(p.x, p.y, p.z);
     this.tmpDir.set(0, 0, -1).applyQuaternion(this.tmpQuat.set(o.x, o.y, o.z, o.w));
     // The wrist menu lives in the tracking frame; the rest of the room is in world space.
@@ -1464,38 +1448,29 @@ export class LobbyScene {
     return best;
   }
 
-  private applyLocomotion(moveX: number, moveY: number, turnX: number, dtSec: number): void {
-    let changed = false;
-
-    if (Math.abs(turnX) > SNAP_TURN_ARM && this.snapTurnArmed) {
-      this.snapTurnArmed = false;
-      const head = this.getSeatLocalHead().position;
-      // Pushing the stick right turns the player right (clockwise seen from above = negative yaw).
-      this.rigPose = turnRigAround(this.rigPose, head, turnX > 0 ? -SNAP_TURN_RAD : SNAP_TURN_RAD);
-      changed = true;
-    } else if (Math.abs(turnX) < SNAP_TURN_REARM) {
-      this.snapTurnArmed = true;
-    }
-
-    if (moveX !== 0 || moveY !== 0) {
-      const q = this.headLocalQuat;
-      const yaw = this.rigPose.yawRad + yawFromQuat([q.x, q.y, q.z, q.w]);
-      const step = MOVE_SPEED_MPS * dtSec;
-      // Stick forward is -Y; move along where the head is looking, projected onto the floor.
-      const fwd = -Math.max(-1, Math.min(1, moveY)) * step;
-      const strafe = Math.max(-1, Math.min(1, moveX)) * step;
-      this.rigPose = moveRig(this.rigPose, [
-        -Math.sin(yaw) * fwd + Math.cos(yaw) * strafe,
-        0,
-        -Math.cos(yaw) * fwd - Math.sin(yaw) * strafe,
-      ]);
-      changed = true;
-    }
-
-    if (changed) this.applyRig();
+  private applyLocomotion(side: Handedness, moveX: number, moveY: number, turnX: number, dtSec: number): void {
+    const { rayOrigin, rayDir } = this.pointerSources[side];
+    const yaw = this.moveHandYaw;
+    // A hand that wears the menu or carries something is not for pointing.
+    const free = this.wristMenu.side !== side && !this.handBusy(side);
+    const rig = this.locomotion.update({
+      rig: this.rigPose,
+      headPos: this.headLocalPos,
+      headQuat: this.headLocalQuat,
+      rigMatrix: this.xrRig.matrixWorld,
+      seatYaw: getSeatAnchor(this.currentLayout, this.localSeatIndex).yawRad,
+      moveX,
+      moveY,
+      turnX,
+      hand: yaw === null ? null : { origin: rayOrigin, direction: rayDir, yaw, free },
+      dtSec,
+    });
+    if (!rig) return;
+    this.rigPose = rig;
+    this.applyRig();
   }
 
-  private updatePointerOutput(scrollY: number, dtSec: number): void {
+  private updatePointerOutput(scrollSide: Handedness, scrollY: number, dtSec: number): void {
     // Prefer a hand that is holding a button, then the right hand.
     let active: Handedness | null = null;
     for (const side of ['right', 'left'] as const) {
@@ -1510,7 +1485,7 @@ export class LobbyScene {
     const hit = active ? this.pointerSources[active].hit : null;
     this.emitPointer(hit);
 
-    const scrollHit = this.pointerSources.right.hit;
+    const scrollHit = this.pointerSources[scrollSide].hit;
     if (scrollHit && scrollY !== 0) {
       this.scrollAccum += -scrollY * SCROLL_NOTCHES_PER_SEC * dtSec;
       if (Math.abs(this.scrollAccum) >= 0.25) {
@@ -1867,6 +1842,7 @@ export class LobbyScene {
     this.localScreen.dispose();
     this.remoteScreen.dispose();
     this.wristMenu.dispose();
+    this.locomotion.dispose();
     this.sceneCapture?.dispose();
     this.backdrop.dispose();
     this.handVisuals.left.dispose();

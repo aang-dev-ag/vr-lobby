@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { EMPTY_VIEW, type DiagTab, type DiagView } from '../diag/diagnostics.ts';
 import { BACKDROPS } from '../scene/backdrops.ts';
-import { LEVEL_COLORS, diagTargets, drawDiagnosticsDrawer, type DiagFrame } from './diagDrawer.ts';
+import { LEVEL_COLORS, diagTargets, type DiagFrame } from './diagDrawer.ts';
+import { DEFAULT_COMFORT, type ComfortSettings } from './comfort.ts';
+import { drawSettingsDrawer, settingsTargets, type SettingsFrame, type SettingsTab, type SettingsTarget } from './settingsDrawer.ts';
+import { drawScreenDrawer, screenDrawerTargets, screenPageOf, type ScreenFrame, type ScreenMenu } from './screenDrawer.ts';
 import type { HandPose, Handedness } from './hands.ts';
 
 /** Width of the menu itself in metres; a drawer adds to it on the right. */
@@ -24,7 +27,8 @@ const TABLE_W_PX = 330;
 const DRAWER_BUTTON_H_PX = 104;
 const SCREEN_H_PX = 96;
 const DIAG_H_PX = 96;
-const CANVAS_H = CONTROL_TOP_PX + CONTROL_H_PX + HELPER_H_PX + TALK_H_PX + AGENT_H_PX + PICTURE_H_PX + DRAWER_BUTTON_H_PX + SCREEN_H_PX + DIAG_H_PX + 7 * GAP_PX + MARGIN_PX;
+const SETTINGS_H_PX = 96;
+const CANVAS_H = CONTROL_TOP_PX + CONTROL_H_PX + HELPER_H_PX + TALK_H_PX + AGENT_H_PX + PICTURE_H_PX + DRAWER_BUTTON_H_PX + SCREEN_H_PX + DIAG_H_PX + SETTINGS_H_PX + 8 * GAP_PX + MARGIN_PX;
 const METRES_PER_PX = PANEL_W / MAIN_W_PX;
 const TOTAL_W = CANVAS_W * METRES_PER_PX;
 const PANEL_H = CANVAS_H * METRES_PER_PX;
@@ -69,9 +73,9 @@ const FOLLOW_RATE = 14;
 const DRAWER_SLIDE_SEC = 0.16;
 
 /** The drawers of the menu: one at most is out. */
-export type MenuDrawer = 'games' | 'backgrounds' | 'agent' | 'screen' | 'diagnostics';
+export type MenuDrawer = 'games' | 'backgrounds' | 'agent' | 'screen' | 'diagnostics' | 'settings';
 
-/** Something on the menu that can be pressed. The `drawer:`, `agent_tab:`, `agent_page:`, `screen_page:` and `diag_tab:` buttons stay inside the menu. */
+/** Something on the menu that can be pressed. The `drawer:`, `agent_tab:`, `agent_page:`, `screen_page:` `diag_tab:` and `settings_tab:` buttons stay inside the menu. */
 export type MenuTarget =
   | 'game_table'
   | 'load_games'
@@ -100,6 +104,7 @@ export type MenuTarget =
   | 'diag_report'
   | 'diag_audio'
   | 'diag_reset'
+  | SettingsTarget
   | `saved_game:${number}`
   | `background:${string}`;
 
@@ -113,16 +118,7 @@ export interface AgentMenuConfig {
   busy: boolean;
 }
 
-/** The screens the player's lobby bridge forwards, and the switch for the mouse on them. */
-export interface ScreenMenu {
-  /** In words: what is shown, or what is missing. */
-  status: string;
-  sources: ReadonlyArray<{ id: string; label: string; state: 'off' | 'starting' | 'shown' }>;
-  /** The player lets their pointer move the mouse of a forwarded computer. */
-  mouse: boolean;
-  /** In words: what that switch does for the screen that is shown. */
-  mouseStatus: string;
-}
+export type { ScreenMenu };
 
 /** What the menu shows besides the backgrounds; the app keeps it up to date. */
 export interface MenuState {
@@ -156,6 +152,7 @@ export interface MenuState {
   diagnostics: DiagView;
   /** Opens and closes the board of changes. */
   changes: { open: boolean; unread: boolean };
+  settings: Readonly<ComfortSettings>;
 }
 
 interface Rect {
@@ -216,6 +213,7 @@ const SCREEN_RECT: Rect = { x: MARGIN_PX, y: DRAWER_BUTTON_Y + DRAWER_BUTTON_H_P
 const CHANGES_W_PX = 290;
 const DIAG_RECT: Rect = { x: MARGIN_PX, y: SCREEN_RECT.y + SCREEN_H_PX + GAP_PX, w: MAIN_INNER_W - CHANGES_W_PX - GAP_PX, h: DIAG_H_PX };
 const CHANGES_RECT: Rect = { ...DIAG_RECT, x: DIAG_RECT.x + DIAG_RECT.w + GAP_PX, w: CHANGES_W_PX };
+const SETTINGS_RECT: Rect = { x: MARGIN_PX, y: DIAG_RECT.y + DIAG_H_PX + GAP_PX, w: MAIN_INNER_W, h: SETTINGS_H_PX };
 /** With an Agent config drawer available, the row of drawer buttons holds three drawer buttons. */
 const TRIPLE_DRAWER_W = (MAIN_INNER_W - 2 * GAP_PX) / 3;
 const AGENT_DRAWER_RECT: Rect = { x: MARGIN_PX, y: DRAWER_BUTTON_Y, w: TRIPLE_DRAWER_W, h: DRAWER_BUTTON_H_PX };
@@ -309,34 +307,27 @@ const DIAG_FRAME: DiagFrame = {
   bottom: CANVAS_H - MARGIN_PX,
 };
 
-/** The Screen drawer: the mouse switch, then the screens to choose from, paged like the Agent drawer. */
-const MOUSE_RECT: Rect = { x: DRAWER_X_PX + MARGIN_PX, y: DRAWER_TITLE_PX, w: DRAWER_INNER_W, h: 120 };
-const SCREEN_LIST_TOP = MOUSE_RECT.y + MOUSE_RECT.h + 14;
-const SCREEN_ROWS_PER_PAGE = 5;
-const SCREEN_ROW_H = Math.floor((AGENT_PAGE_Y - MARGIN_PX - SCREEN_LIST_TOP - (SCREEN_ROWS_PER_PAGE - 1) * AGENT_ROW_GAP) / SCREEN_ROWS_PER_PAGE);
-const screenRowRect = (index: number): Rect => ({
+/** Where the Settings drawer lays itself out. */
+const SETTINGS_FRAME: SettingsFrame = {
   x: DRAWER_X_PX + MARGIN_PX,
-  y: SCREEN_LIST_TOP + index * (SCREEN_ROW_H + AGENT_ROW_GAP),
   w: DRAWER_INNER_W,
-  h: SCREEN_ROW_H,
-});
+  tabY: AGENT_TAB_Y,
+  tabH: AGENT_TAB_H,
+  listTop: AGENT_LIST_TOP,
+  bottom: CANVAS_H - MARGIN_PX,
+};
 
-function screenPageOf(sources: ScreenMenu['sources'], page: number): { page: number; pages: number; shown: ScreenMenu['sources'] } {
-  const pages = Math.max(1, Math.ceil(sources.length / SCREEN_ROWS_PER_PAGE));
-  const at = Math.min(pages - 1, Math.max(0, page));
-  return { page: at, pages, shown: sources.slice(at * SCREEN_ROWS_PER_PAGE, (at + 1) * SCREEN_ROWS_PER_PAGE) };
-}
+/** Where the Screen drawer lays itself out. */
+const SCREEN_FRAME: ScreenFrame = {
+  x: DRAWER_X_PX + MARGIN_PX,
+  w: DRAWER_INNER_W,
+  top: DRAWER_TITLE_PX,
+  pageY: AGENT_PAGE_Y,
+  prev: AGENT_PREV_RECT,
+  next: AGENT_NEXT_RECT,
+};
 
 type Target = { target: MenuTarget; rect: Rect };
-
-function screenDrawerTargets(sources: ScreenMenu['sources'], wanted: number): Target[] {
-  const { page, pages, shown } = screenPageOf(sources, wanted);
-  const out: Target[] = [{ target: 'mouse_control', rect: MOUSE_RECT }];
-  shown.forEach((s, i) => out.push({ target: `screen_source:${s.id}`, rect: screenRowRect(i) }));
-  if (page > 0) out.push({ target: 'screen_page:prev', rect: AGENT_PREV_RECT });
-  if (page < pages - 1) out.push({ target: 'screen_page:next', rect: AGENT_NEXT_RECT });
-  return out;
-}
 
 const MAIN_TARGETS: readonly Target[] = [
   { target: 'game_table', rect: TABLE_RECT },
@@ -352,6 +343,7 @@ const MAIN_TARGETS: readonly Target[] = [
   { target: 'drawer:screen', rect: SCREEN_RECT },
   { target: 'drawer:diagnostics', rect: DIAG_RECT },
   { target: 'changes', rect: CHANGES_RECT },
+  { target: 'drawer:settings', rect: SETTINGS_RECT },
 ];
 const STATIC_DRAWER_TARGETS: Readonly<Record<'games' | 'backgrounds', readonly Target[]>> = {
   games: Array.from({ length: GAME_SLOTS }, (_, i) => ({ target: `saved_game:${i}` as const, rect: gameRect(i) })),
@@ -369,6 +361,8 @@ function targets(
   screenPage = 0,
   withDictation = false,
   diagTab: DiagTab = 'overview',
+  settingsTab: SettingsTab = 'moving',
+  settings: Readonly<ComfortSettings> = DEFAULT_COMFORT,
 ): readonly Target[] {
   const showAgentDrawer = hasAgentConfig(agentConfig);
   const main = MAIN_TARGETS.map((t) => {
@@ -384,7 +378,8 @@ function targets(
   if (showAgentDrawer) main.push({ target: 'drawer:agent', rect: AGENT_DRAWER_RECT });
   if (!drawer) return main;
   if (drawer === 'agent') return [...main, ...agentDrawerTargets(agentConfig, agentTab, agentPage)];
-  if (drawer === 'screen') return [...main, ...screenDrawerTargets(screens, screenPage)];
+  if (drawer === 'screen') return [...main, ...screenDrawerTargets(SCREEN_FRAME, screens, screenPage)];
+  if (drawer === 'settings') return [...main, ...settingsTargets(SETTINGS_FRAME, settingsTab, settings)];
   if (drawer === 'diagnostics') return [...main, ...diagTargets(DIAG_FRAME, diagTab)];
   return [...main, ...STATIC_DRAWER_TARGETS[drawer]];
 }
@@ -405,10 +400,12 @@ export function targetAt(
   screenPage = 0,
   withDictation = false,
   diagTab: DiagTab = 'overview',
+  settingsTab: SettingsTab = 'moving',
+  settings: Readonly<ComfortSettings> = DEFAULT_COMFORT,
 ): MenuTarget | null {
   const px = u * CANVAS_W;
   const py = v * CANVAS_H;
-  const hit = targets(drawer, withPanel, agentConfig, agentTab, agentPage, screens, screenPage, withDictation, diagTab).find(
+  const hit = targets(drawer, withPanel, agentConfig, agentTab, agentPage, screens, screenPage, withDictation, diagTab, settingsTab, settings).find(
     ({ rect: r }) => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h,
   );
   return hit?.target ?? null;
@@ -426,8 +423,10 @@ export function targetCenter(
   screenPage = 0,
   withDictation = false,
   diagTab: DiagTab = 'overview',
+  settingsTab: SettingsTab = 'moving',
+  settings: Readonly<ComfortSettings> = DEFAULT_COMFORT,
 ): { u: number; v: number } | null {
-  const r = targets(drawer, withPanel, agentConfig, agentTab, agentPage, screens, screenPage, withDictation, diagTab).find((t) => t.target === target)?.rect;
+  const r = targets(drawer, withPanel, agentConfig, agentTab, agentPage, screens, screenPage, withDictation, diagTab, settingsTab, settings).find((t) => t.target === target)?.rect;
   return r ? { u: (r.x + r.w / 2) / CANVAS_W, v: (r.y + r.h / 2) / CANVAS_H } : null;
 }
 
@@ -500,6 +499,7 @@ export class WristMenu {
   private agentPage = 0;
   private screenPage = 0;
   private diagTab: DiagTab = 'overview';
+  private settingsTab: SettingsTab = 'moving';
   private state: MenuState = {
     gameTable: true,
     gamesLabel: 'Load my games',
@@ -519,9 +519,11 @@ export class WristMenu {
     screen: { status: '', sources: [], mouse: true, mouseStatus: '' },
     diagnostics: EMPTY_VIEW,
     changes: { open: false, unread: false },
+    settings: DEFAULT_COMFORT,
   };
   private selectedId: string;
   private drawnKey = '';
+  private drawDiag: typeof import('./diagDraw.ts').drawDiagnosticsDrawer | null = null;
 
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
@@ -580,7 +582,7 @@ export class WristMenu {
 
   /** Where a target is right now in the rig's frame, for automated tests; null while it cannot be pressed. */
   targetPosition(target: MenuTarget): number[] | null {
-    const c = targetCenter(target, this.openDrawer, this.state.panelLabel !== null, this.state.agentConfig, this.agentTab, this.agentPage, this.state.screen.sources, this.screenPage, Boolean(this.state.dictation), this.diagTab);
+    const c = targetCenter(target, this.openDrawer, this.state.panelLabel !== null, this.state.agentConfig, this.agentTab, this.agentPage, this.state.screen.sources, this.screenPage, Boolean(this.state.dictation), this.diagTab, this.settingsTab, this.state.settings);
     if (!c || !this.openSide) return null;
     this.panel.updateMatrix();
     return new THREE.Vector3(c.u * TOTAL_W - PANEL_W / 2, (0.5 - c.v) * PANEL_H, 0).applyMatrix4(this.panel.matrix).toArray();
@@ -652,7 +654,7 @@ export class WristMenu {
     const v = 0.5 - (o.y + d.y * dist) / PANEL_H;
     // Right of the menu there is nothing to point at unless a drawer is out.
     if (u < 0 || u > (this.openDrawer ? 1 : MENU_EDGE_U) || v < 0 || v > 1) return null;
-    this.hovered = targetAt(u, v, this.openDrawer, this.state.panelLabel !== null, this.state.agentConfig, this.agentTab, this.agentPage, this.state.screen.sources, this.screenPage, Boolean(this.state.dictation), this.diagTab);
+    this.hovered = targetAt(u, v, this.openDrawer, this.state.panelLabel !== null, this.state.agentConfig, this.agentTab, this.agentPage, this.state.screen.sources, this.screenPage, Boolean(this.state.dictation), this.diagTab, this.settingsTab, this.state.settings);
     return dist;
   }
 
@@ -691,6 +693,10 @@ export class WristMenu {
       this.diagTab = target.slice('diag_tab:'.length) as DiagTab;
       return;
     }
+    if (target.startsWith('settings_tab:')) {
+      this.settingsTab = target.slice('settings_tab:'.length) as SettingsTab;
+      return;
+    }
     if (target === 'screen_page:prev' || target === 'screen_page:next') {
       const step = target === 'screen_page:next' ? 1 : -1;
       this.screenPage = screenPageOf(this.state.screen.sources, this.screenPage + step).page;
@@ -706,6 +712,17 @@ export class WristMenu {
       this.drawer = drawer;
       if (drawer === 'agent') this.centerAgentPage();
       this.drawerWanted = true;
+      if (drawer === 'diagnostics') void this.loadDiagDraw();
+    }
+  }
+
+  /** Until it is here the drawer shows its title only. */
+  private async loadDiagDraw(): Promise<void> {
+    try {
+      this.drawDiag ??= (await import('./diagDraw.ts')).drawDiagnosticsDrawer;
+      this.drawnKey = '';
+    } catch (err) {
+      console.warn('[vr-lobby] Could not load the diagnostics drawer:', err);
     }
   }
 
@@ -744,7 +761,7 @@ export class WristMenu {
     const out = Math.round(this.drawerOut * 24) / 24;
     // The measurements change once a second and carry a count of that; writing them out every frame would cost more.
     const state = JSON.stringify(this.state, (name, value: unknown) => (name === 'diagnostics' ? (value as DiagView).revision : value));
-    const key = [this.hovered, this.selectedId, this.thumbnails.size, this.drawer, this.drawerWanted, out, this.agentTab, this.agentPage, this.screenPage, this.diagTab, state].join('|');
+    const key = [this.hovered, this.selectedId, this.thumbnails.size, this.drawer, this.drawerWanted, out, this.agentTab, this.agentPage, this.screenPage, this.diagTab, this.settingsTab, state].join('|');
     if (key === this.drawnKey) return;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return;
@@ -764,8 +781,12 @@ export class WristMenu {
       this.panelBackground(ctx, DRAWER_X_PX, DRAWER_W_PX);
       if (this.drawer === 'games') this.drawSavedGames(ctx);
       else if (this.drawer === 'agent') this.drawAgentConfig(ctx);
-      else if (this.drawer === 'screen') this.drawScreens(ctx);
+      else if (this.drawer === 'screen') {
+        this.drawerTitle(ctx, 'Screens', this.state.screen.sources.length ? 'press to show or hide' : '');
+        drawScreenDrawer(ctx, SCREEN_FRAME, this.state.screen, this.screenPage, this.hovered);
+      }
       else if (this.drawer === 'diagnostics') this.drawDiagnostics(ctx);
+      else if (this.drawer === 'settings') this.drawSettings(ctx);
       else this.drawBackgrounds(ctx);
       ctx.restore();
     }
@@ -961,74 +982,15 @@ export class WristMenu {
     }
   }
 
-  /** The drawer of forwarded screens: the mouse switch, then a button for each screen, lit while it is shown. */
-  private drawScreens(ctx: CanvasRenderingContext2D): void {
-    const { sources, mouse, mouseStatus } = this.state.screen;
-    this.drawerTitle(ctx, 'Screens', sources.length ? 'press to show or hide' : '');
-    const button = (r: Rect, target: MenuTarget, fill: string, lit: boolean): void => {
-      const hovered = this.hovered === target;
-      ctx.beginPath();
-      ctx.roundRect(r.x, r.y, r.w, r.h, 14);
-      ctx.fillStyle = hovered ? '#24405c' : fill;
-      ctx.fill();
-      if (!hovered && !lit) return;
-      ctx.strokeStyle = hovered ? '#ffffff' : '#34d399';
-      ctx.lineWidth = hovered ? 6 : 4;
-      ctx.stroke();
-    };
-    const text = (value: string, x: number, y: number, font: string, color: string, width: number): void => {
-      ctx.font = `${font} "Segoe UI", system-ui, sans-serif`;
-      ctx.fillStyle = color;
-      ctx.fillText(value, x, y, width);
-    };
-    ctx.textAlign = 'left';
-
-    const m = MOUSE_RECT;
-    button(m, 'mouse_control', '#152438', false);
-    text(`Mouse control: ${mouse ? 'on' : 'off'}`, m.x + 150, m.y + 42, '600 32px', '#eaf3fc', m.w - 170);
-    text(mouseStatus, m.x + 150, m.y + 86, '25px', 'rgba(206, 226, 246, 0.95)', m.w - 170);
-    ctx.beginPath();
-    ctx.roundRect(m.x + 24, m.y + 36, 96, 48, 24);
-    ctx.fillStyle = mouse ? '#34d399' : '#475569';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(m.x + 24 + (mouse ? 72 : 24), m.y + 60, 19, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fill();
-
-    if (sources.length === 0) {
-      ctx.textAlign = 'center';
-      text(this.state.screen.status, DRAWER_X_PX + DRAWER_W_PX / 2, SCREEN_LIST_TOP + 100, '28px', 'rgba(186, 212, 238, 0.85)', DRAWER_INNER_W);
-      return;
-    }
-    const { page, pages, shown } = screenPageOf(sources, this.screenPage);
-    shown.forEach((source, i) => {
-      const r = screenRowRect(i);
-      const on = source.state !== 'off';
-      button(r, `screen_source:${source.id}`, on ? '#14532d' : '#152438', on);
-      text(source.label, r.x + 22, r.y + r.h / 2, '600 28px', '#eaf3fc', r.w - 200);
-      ctx.textAlign = 'right';
-      if (on) text(source.state === 'shown' ? 'shown' : 'starting…', r.x + r.w - 22, r.y + r.h / 2, '24px', '#86efac', 150);
-      ctx.textAlign = 'left';
-    });
-    if (pages > 1) {
-      ctx.textAlign = 'center';
-      if (page > 0) {
-        button(AGENT_PREV_RECT, 'screen_page:prev', '#152438', false);
-        text('◀ Prev', AGENT_PREV_RECT.x + AGENT_PREV_RECT.w / 2, AGENT_PAGE_Y + AGENT_PAGE_H / 2, '600 26px', '#eaf3fc', AGENT_PREV_RECT.w - 16);
-      }
-      text(`${page + 1} / ${pages}`, DRAWER_X_PX + DRAWER_W_PX / 2, AGENT_PAGE_Y + AGENT_PAGE_H / 2, '600 26px', 'rgba(186, 212, 238, 0.9)', 100);
-      if (page < pages - 1) {
-        button(AGENT_NEXT_RECT, 'screen_page:next', '#152438', false);
-        text('Next ▶', AGENT_NEXT_RECT.x + AGENT_NEXT_RECT.w / 2, AGENT_PAGE_Y + AGENT_PAGE_H / 2, '600 26px', '#eaf3fc', AGENT_NEXT_RECT.w - 16);
-      }
-    }
+  private drawSettings(ctx: CanvasRenderingContext2D): void {
+    this.drawerTitle(ctx, 'Settings', 'only for you, kept here');
+    drawSettingsDrawer(ctx, SETTINGS_FRAME, this.settingsTab, this.state.settings, this.hovered);
   }
 
   private drawDiagnostics(ctx: CanvasRenderingContext2D): void {
     const view = this.state.diagnostics;
     this.drawerTitle(ctx, 'Diagnostics', view.level === 'ok' ? 'all good' : `${view.problems.length} to check`);
-    drawDiagnosticsDrawer(ctx, DIAG_FRAME, view, this.diagTab, this.hovered);
+    this.drawDiag?.(ctx, DIAG_FRAME, view, this.diagTab, this.hovered);
   }
 
   /** The game table switch, the button that loads this player's games onto it, the helper's, the agent's, and the two that open the drawers. */
@@ -1126,6 +1088,12 @@ export class WristMenu {
       ctx.fillStyle = '#fbbf24';
       ctx.fill();
     }
+    const { turn, snapDeg, move } = this.state.settings;
+    box(SETTINGS_RECT, 'drawer:settings', this.openDrawer === 'settings' ? '#0c4a6e' : '#152438');
+    const settingsHalf = SETTINGS_RECT.w * 0.36;
+    text('Settings ▸', { ...SETTINGS_RECT, w: settingsHalf }, 50, '600 32px', '#eaf3fc');
+    const turning = turn === 'snap' ? `snap ${snapDeg}°` : turn;
+    text(`Turn: ${turning} · walk: ${move}`, { ...SETTINGS_RECT, x: SETTINGS_RECT.x + settingsHalf, w: SETTINGS_RECT.w - settingsHalf }, 50, '27px', 'rgba(206, 226, 246, 0.95)');
 
     box(agentRect, 'agent_target', '#152438');
     text(agentTarget, agentRect, 50, '600 32px', '#eaf3fc');

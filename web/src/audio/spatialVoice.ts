@@ -20,6 +20,7 @@ export class SpatialVoiceEngine {
   private readonly peers = new Map<string, RemoteVoiceEntry>();
   private readonly meterBuf = new Float32Array(256);
   private silenced = false;
+  private volume = 1;
 
   get audioContext(): AudioContext | null {
     return this.ctx;
@@ -60,7 +61,7 @@ export class SpatialVoiceEngine {
     panner.coneOuterAngle = 360;
 
     const gain = ctx.createGain();
-    gain.gain.value = this.silenced ? 0 : 1;
+    gain.gain.value = this.silenced ? 0 : this.volume;
 
     source.connect(analyser);
     analyser.connect(panner);
@@ -74,9 +75,20 @@ export class SpatialVoiceEngine {
   setSilenced(silenced: boolean): void {
     if (silenced === this.silenced) return;
     this.silenced = silenced;
+    this.applyGain();
+  }
+
+  /** How loud peers are, 1 being as sent. */
+  setVolume(volume: number): void {
+    if (volume === this.volume) return;
+    this.volume = volume;
+    this.applyGain();
+  }
+
+  private applyGain(): void {
     if (!this.ctx) return;
     for (const { gain } of this.peers.values()) {
-      gain.gain.setTargetAtTime(silenced ? 0 : 1, this.ctx.currentTime, 0.05);
+      gain.gain.setTargetAtTime(this.silenced ? 0 : this.volume, this.ctx.currentTime, 0.05);
     }
   }
 

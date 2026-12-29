@@ -91,6 +91,7 @@ import { FriendLog } from './diag/friendLog.ts';
 import { readStored, writeStored } from './storedSettings.ts';
 import { DiagnosticsMonitor } from './diag/monitor.ts';
 import { ChangeBoard } from './changes/board.ts';
+import { PERSONAL_SPACE_M, comfortStore } from './xr/comfort.ts';
 import type { AgentMenuConfig, MenuState, MenuTarget } from './xr/wristMenu.ts';
 import { createRequestPicture } from './world/requestPicture.ts';
 import { createShotTally } from './world/shotTally.ts';
@@ -259,6 +260,8 @@ const BACKDROP_KEY = 'vr-lobby.backdrop';
 const AI_AGENT_ON_KEY = 'vr-lobby.ai.on';
 /** When the friend joined and left, for the Diagnostics drawer. */
 const FRIEND_LOG_KEY = 'vr-lobby.friendLog';
+/** The settings drawer of the wrist menu (xr/comfort.ts). */
+const COMFORT_KEY = 'vr-lobby.comfort';
 /** A request is about what the mouse rested on at most this long before the player went to type it. */
 const AI_POINTED_WITHIN_MS = 10_000;
 
@@ -1081,6 +1084,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       else if (target === 'agent_panel') toggleAiPanel();
       else if (target === 'changes') changeBoard.toggle();
       else if (target === 'mouse_control') forwarded.toggleMouse();
+      else if (target === 'comfort_recenter') btnRecenter.click();
+      else if (target === 'comfort_reset' || target.startsWith('setting:')) comfort.choose(target);
       else if (target === 'diag_report' || target === 'diag_audio' || target === 'diag_reset') monitor.press(target);
       else if (target.startsWith('screen_source:')) forwarded.toggleSource(target.slice('screen_source:'.length));
       else if (target.startsWith('provider:')) aiHosted.onSelectProvider(target.slice('provider:'.length));
@@ -1095,6 +1100,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       // Players who do not use an agent press this button too, and need not hear about it.
       else if (aiOn) void agentTalk.press(`vr-${side}`);
     },
+  });
+
+  const comfort = comfortStore(readStored(COMFORT_KEY), (settings) => {
+    lobbyScene.setComfort(settings);
+    voiceEngine.setVolume(Number(settings.voice) / 100);
+    writeStored(COMFORT_KEY, JSON.stringify(settings));
   });
 
   for (const def of BACKDROPS) backdropSelect.append(new Option(def.name, def.id));
@@ -2890,7 +2901,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     remoteAvatar.getMouthWorldPosition(tmpMouthPos);
     voiceEngine.setPeerPosition(`peer-${remotePeerId}`, tmpMouthPos);
 
+    const tooClose =
+      Math.hypot(remotePose.position[0] - listener.pos.x, remotePose.position[2] - listener.pos.z) < PERSONAL_SPACE_M;
+    remoteAvatar.object.visible = !(comfort.settings.space === 'on' && tooClose);
+
     lobbyScene.setWristMenuState({
+      settings: comfort.settings,
       gameTable: gameTableOn,
       voices: voicesOn,
       ...gamesMenuText(),
