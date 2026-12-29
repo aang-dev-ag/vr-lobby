@@ -1,6 +1,7 @@
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
+import { CHANGE_LIMIT, CHANGE_PATHS, LOG_FORMAT, parseChanges, type Change } from './src/changes/log.ts';
 
 /**
  * Unique id for this build. The deployed page polls `version.json` and, when the id changes,
@@ -15,6 +16,19 @@ function resolveBuildId(): string {
     // not a git checkout
   }
   return `${sha}-${Date.now().toString(36)}`;
+}
+
+/** The latest changes to the page, for the board in the room (src/changes/). */
+function resolveChanges(): Change[] {
+  try {
+    const log = execFileSync('git', ['log', `-${CHANGE_LIMIT}`, `--format=${LOG_FORMAT}`, '--', ...CHANGE_PATHS], {
+      cwd: new URL('../', import.meta.url),
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return parseChanges(log.toString());
+  } catch {
+    return [];
+  }
 }
 
 function versionManifest(buildId: string): Plugin {
@@ -147,6 +161,7 @@ export default defineConfig(({ command }) => {
     assetsInclude: ['**/*.bin', '**/*.glb'],
     define: {
       __BUILD_ID__: JSON.stringify(buildId),
+      __CHANGES__: JSON.stringify(resolveChanges()),
     },
     plugins: [versionManifest(buildId), liveUpdateExports(), helperInstaller(), lfRawImportsInTests()],
     build: {

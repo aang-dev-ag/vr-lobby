@@ -58,7 +58,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-29` | `TBD` | Saved places for puppets: send an agent's body back to a spot such as "next to my screen" from the wrist menu | `Idea` | `web/src/world/`, `web/src/xr/`, `web/src/main.ts`, `IDEA-25` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-30` | `TBD` | Replay a proud shot in the redneck golf game (`rgolf`) as a ghost for both players | `Idea` | `rgolf` saved game (rule script), `web/src/world/rules/` if made general | [AGENT-WORLD.md §8](AGENT-WORLD.md) |
 | `IDEA-31` | `TBD` | Puppet voices follow your gaze: full when you look towards the puppet, quiet when you look away | `In Progress` | `web/src/world/agentVoice.ts`, `web/src/main.ts` | [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md) |
-| `IDEA-32` | `TBD` | In-room change board: after a live update, show both players what changed, when, what to try and who pushed it | `Idea` | `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `.github/workflows/deploy-pages.yml` | [hotUpdate.ts](../web/src/live/hotUpdate.ts) |
+| `IDEA-32` | `TBD` | In-room change board: after a live update, show both players what changed, when, what to try and who pushed it | `In Progress` | `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `.github/workflows/deploy-pages.yml` | [board.ts](../web/src/changes/board.ts) |
 | `IDEA-33` | `TBD` | Tell the player when T3 Code threads the lobby agent started have finished, and talk over what next | `Idea` | `bridge/`, T3 Code MCP tools, `IDEA-07` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
 | `IDEA-34` | `TBD` | Remove the desktop helper's mouse forwarding for the shared browser screen, now that Moonlight control works | `Idea` | `tools/desktop-agent/`, `web/src/screen/`, `web/src/main.ts`, `IDEA-01` | [desktop-agent README](../tools/desktop-agent/README.md), [bridge video](../bridge/README.md#video) |
 | `IDEA-35` | `TBD` | Portals that let the players step into other rooms | `Idea` | `web/`, `protocol/`, `IDEA-03` | [AGENT-WORLD.md](AGENT-WORLD.md) |
@@ -849,24 +849,18 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 ### `IDEA-32` — In-Room Change Board for Live Updates
 
 - **Priority:** `TBD`
-- **Status:** `Idea`
+- **Status:** `In Progress` *(2026-12-29: first version built; not yet looked at on a headset)*
 - **Scope:** `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `web/src/main.ts`, `.github/workflows/deploy-pages.yml`. Not `frame/`.
 - **Proposed Goal:** The page updates itself when new work is pushed, but players cannot tell what arrived. A separate panel or board in the room, seen by both players, lists the new changes: what changed, when, a short summary of what to expect or try, and which player pushed it.
 - **Current State & Links:**
-  - **Live update** ([hotUpdate.ts](../web/src/live/hotUpdate.ts)): the page polls `version.json` and, when the build id changes, loads the new build into the same page. The handoff records the build it came from (`fromBuild`).
-  - **No change data is published.** `version.json` holds the build id only, which [vite.config.ts](../web/vite.config.ts) takes from the Git commit.
-  - **Deployment** ([deploy-pages.yml](../.github/workflows/deploy-pages.yml)) runs on pushes to `main` that can change the site. Docs-only pushes do not deploy.
-- **Research Notes & Constraints:**
-  - **One way:** the build writes a list of recent commits (hash, time, author, message) next to `version.json`, and the page shows those since the build it had. The checkout in the workflow then needs more history than the latest commit.
-  - **Summaries:** commit subjects are written for developers. "What to try" needs text written for players, such as a trailer line in the commit message or a small changelog file that each change adds to.
-  - **Who pushed it:** the commit author is not always the player, as agents and merges commit under other names. It needs a mapping from accounts to players, or an explicit line in the change.
-  - **Public output:** what the build publishes can be read by anyone, so no email addresses or private details.
-  - **Both players** load the same site, so each page can draw the board itself with no protocol change. Their builds can differ for a short while during an update.
+  - **Built:** [vite.config.ts](../web/vite.config.ts) bakes the last 30 commits that touch the page into each build, and [board.ts](../web/src/changes/board.ts) shows them on a board to the left of where the player looks. A live update therefore brings its own list, with no fetch and no protocol change.
+  - **Opening:** by itself in VR while there is something the player has not closed it on; else from **What's new** on the wrist menu or the page.
+  - **Text and player:** the commit subject, plus optional `Try:` and `Player:` trailers ([AGENTS.md](../AGENTS.md)).
+  - **History:** the deploy checks out 300 commits.
 - **Probes & Planning Questions:**
-  1. Where does the board stand, does it open by itself after an update, and how is it closed and reopened?
-  2. How far back does it go: since this player last looked, or the last few updates?
-  3. Who writes the player-facing summary, and is it required for every change?
-  4. Should a change to the lobby bridge, which is released separately, appear too?
+  1. Are its place, size and text right on the headset?
+  2. Is opening by itself welcome, or should a dot on the wrist menu be enough?
+  3. Should a change to the lobby bridge, which is released separately, appear too?
 
 ---
 

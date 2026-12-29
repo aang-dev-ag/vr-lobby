@@ -49,6 +49,9 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The page lists its latest changes (web/src/changes/), which takes some history.
+          fetch-depth: 300
 
       # The bundle depends only on the commit pinned in the build script, so cache
       # the finished files and skip the whole Rust/LLVM toolchain on a hit.

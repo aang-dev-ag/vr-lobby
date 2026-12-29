@@ -14,7 +14,7 @@ describe('backdrops', () => {
 });
 
 describe('wrist menu layout', () => {
-  const main: MenuTarget[] = ['game_table', 'load_games', 'update_helper', 'talk_to_agent', 'agent_voices', 'agent_target', 'agent_chat', 'drawer:games', 'drawer:backgrounds', 'drawer:screen', 'drawer:diagnostics'];
+  const main: MenuTarget[] = ['game_table', 'load_games', 'update_helper', 'talk_to_agent', 'agent_voices', 'agent_target', 'agent_chat', 'drawer:games', 'drawer:backgrounds', 'drawer:screen', 'drawer:diagnostics', 'changes'];
   const games: MenuTarget[] = Array.from({ length: GAME_SLOTS }, (_, i) => `saved_game:${i}` as const);
   const backgrounds: MenuTarget[] = BACKDROPS.map((b) => `background:${b.id}` as const);
 

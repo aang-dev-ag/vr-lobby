@@ -26,6 +26,13 @@ programs that update separately: peer to peer, page to lobby bridge, page to des
 
 Details for peers: [protocol/README.md](protocol/README.md#versioning).
 
+## Telling the players what changed
+
+The room has a **What's new** board that lists the latest commits touching `web/` or `tools/desktop-agent/`
+([web/src/changes/](web/src/changes/log.ts)). The subject line is the entry, so write it so a player can follow it.
+Where there is something to try, add a trailer `Try: <one sentence for a player>`; where the commit's author
+is not the player it is from, add `Player: <name>`. Trailers go in the last paragraph, beside `Co-Authored-By`.
+
 - What to build and the guardrails: [REQUIREMENTS.md](REQUIREMENTS.md)
 - Platform traps and dated history: [NOTES.md](NOTES.md)
 - Design and milestones: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

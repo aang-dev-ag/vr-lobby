@@ -84,6 +84,7 @@ export type MenuTarget =
   | 'agent_target'
   | 'agent_chat'
   | 'agent_panel'
+  | 'changes'
   | `drawer:${MenuDrawer}`
   | `agent_tab:${AgentConfigTab}`
   | 'agent_page:prev'
@@ -153,6 +154,8 @@ export interface MenuState {
   agentConfig?: AgentMenuConfig;
   screen: ScreenMenu;
   diagnostics: DiagView;
+  /** Opens and closes the board of changes. */
+  changes: { open: boolean; unread: boolean };
 }
 
 interface Rect {
@@ -209,7 +212,10 @@ const DRAWER_BUTTON_Y = AGENT_RECT.y + AGENT_H_PX + GAP_PX;
 const GAMES_BUTTON_RECT: Rect = { x: MARGIN_PX, y: DRAWER_BUTTON_Y, w: DRAWER_BUTTON_W, h: DRAWER_BUTTON_H_PX };
 const BACKGROUNDS_BUTTON_RECT: Rect = { ...GAMES_BUTTON_RECT, x: MARGIN_PX + DRAWER_BUTTON_W + GAP_PX };
 const SCREEN_RECT: Rect = { x: MARGIN_PX, y: DRAWER_BUTTON_Y + DRAWER_BUTTON_H_PX + GAP_PX, w: MAIN_INNER_W, h: SCREEN_H_PX };
-const DIAG_RECT: Rect = { x: MARGIN_PX, y: SCREEN_RECT.y + SCREEN_H_PX + GAP_PX, w: MAIN_INNER_W, h: DIAG_H_PX };
+/** The board of changes has its button at the right of the diagnostics' row. */
+const CHANGES_W_PX = 290;
+const DIAG_RECT: Rect = { x: MARGIN_PX, y: SCREEN_RECT.y + SCREEN_H_PX + GAP_PX, w: MAIN_INNER_W - CHANGES_W_PX - GAP_PX, h: DIAG_H_PX };
+const CHANGES_RECT: Rect = { ...DIAG_RECT, x: DIAG_RECT.x + DIAG_RECT.w + GAP_PX, w: CHANGES_W_PX };
 /** With an Agent config drawer available, the row of drawer buttons holds three drawer buttons. */
 const TRIPLE_DRAWER_W = (MAIN_INNER_W - 2 * GAP_PX) / 3;
 const AGENT_DRAWER_RECT: Rect = { x: MARGIN_PX, y: DRAWER_BUTTON_Y, w: TRIPLE_DRAWER_W, h: DRAWER_BUTTON_H_PX };
@@ -345,6 +351,7 @@ const MAIN_TARGETS: readonly Target[] = [
   { target: 'drawer:backgrounds', rect: BACKGROUNDS_BUTTON_RECT },
   { target: 'drawer:screen', rect: SCREEN_RECT },
   { target: 'drawer:diagnostics', rect: DIAG_RECT },
+  { target: 'changes', rect: CHANGES_RECT },
 ];
 const STATIC_DRAWER_TARGETS: Readonly<Record<'games' | 'backgrounds', readonly Target[]>> = {
   games: Array.from({ length: GAME_SLOTS }, (_, i) => ({ target: `saved_game:${i}` as const, rect: gameRect(i) })),
@@ -511,6 +518,7 @@ export class WristMenu {
     savedGames: [],
     screen: { status: '', sources: [], mouse: true, mouseStatus: '' },
     diagnostics: EMPTY_VIEW,
+    changes: { open: false, unread: false },
   };
   private selectedId: string;
   private drawnKey = '';
@@ -1108,6 +1116,16 @@ export class WristMenu {
     const diagHalf = DIAG_RECT.w * 0.36;
     text('Diagnostics ▸', { ...DIAG_RECT, x: DIAG_RECT.x + 36, w: diagHalf - 36 }, 50, '600 32px', '#eaf3fc');
     text(diagnostics.summary, { ...DIAG_RECT, x: DIAG_RECT.x + diagHalf, w: DIAG_RECT.w - diagHalf }, 50, '27px', 'rgba(206, 226, 246, 0.95)');
+
+    const { changes } = this.state;
+    box(CHANGES_RECT, 'changes', changes.open ? '#0c4a6e' : '#152438');
+    text('What’s new', CHANGES_RECT, 50, '600 32px', '#eaf3fc');
+    if (changes.unread) {
+      ctx.beginPath();
+      ctx.arc(CHANGES_RECT.x + CHANGES_RECT.w - 24, CHANGES_RECT.y + 24, 11, 0, Math.PI * 2);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fill();
+    }
 
     box(agentRect, 'agent_target', '#152438');
     text(agentTarget, agentRect, 50, '600 32px', '#eaf3fc');

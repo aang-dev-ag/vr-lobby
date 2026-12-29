@@ -50,8 +50,14 @@
     {
       "files": ["src/main.ts"],
       "rules": {
-        "eslint/max-lines": ["error", { "max": 3639, "skipBlankLines": true, "skipComments": true }],
+        "eslint/max-lines": ["error", { "max": 3648, "skipBlankLines": true, "skipComments": true }],
         "eslint/complexity": ["error", { "max": 99 }]
+      }
+    },
+    {
+      "files": ["src/xr/wristMenu.ts"],
+      "rules": {
+        "eslint/max-lines": ["error", { "max": 1011, "skipBlankLines": true, "skipComments": true }]
       }
     },
     {
