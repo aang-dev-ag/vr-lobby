@@ -407,6 +407,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const btnConnectInvite = $<HTMLButtonElement>('btn-connect-invite');
   const rmsMeter = $<HTMLDivElement>('rms-meter');
   const driverLabel = $<HTMLSpanElement>('driver-label');
+  let lastRmsPct = -1;
+  let lastDriverMode = '';
+  let lastTelemetryHtml = '';
   const buildLabel = $<HTMLSpanElement>('build-label');
   const canvas = $<HTMLCanvasElement>('scene-canvas');
 
@@ -995,6 +998,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       btnEnterVR.textContent = active ? 'Exit VR' : 'Enter VR';
       btnEnterVR.classList.toggle('active', active);
       if (active) setXrBanner(null);
+      else {
+        lastRmsPct = -1;
+        lastDriverMode = '';
+        lastTelemetryHtml = '';
+      }
       cancelTalk(active ? 'VR started' : 'VR ended');
       // Behind the headset nobody looks at the page; what the panel does there has to be seen in the room.
       if (active) aiAskToShow = askKey(aiLink.hostedAgent);
@@ -2768,8 +2776,17 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       sendScreenLimits();
     }
     const localFace = faceDriver.update(dtSec * 1000, nowMs);
-    rmsMeter.style.width = `${Math.round(localFace.rms * 100)}%`;
-    driverLabel.textContent = `driver: ${faceDriver.mode}`;
+    if (!lobbyScene.inVR) {
+      const rmsPct = Math.round(localFace.rms * 100);
+      if (rmsPct !== lastRmsPct) {
+        lastRmsPct = rmsPct;
+        rmsMeter.style.width = `${rmsPct}%`;
+      }
+      if (faceDriver.mode !== lastDriverMode) {
+        lastDriverMode = faceDriver.mode;
+        driverLabel.textContent = `driver: ${faceDriver.mode}`;
+      }
+    }
 
     const remoteSeatIdx = role === 'host' ? 1 : 0;
 
@@ -2898,21 +2915,23 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           'Not started on this PC: the helper is not running (Desktop Control → Start helper), so start it yourself.';
       }
     }
-    gameDesk.setHeads(listener.pos, remoteAvatar.object.position);
-    gameDesk.setTv(
-      describeTv({
-        nowMs,
-        flow: consoleFlow,
-        local: localGames,
-        remote: remoteGames,
-        friendName: remoteDisplayName,
-        friendConnected: peer?.connectionState === 'connected',
-        canLaunchHere: agent.shelfReady,
-        launchProblem,
-        focus: gameDesk.focus,
-      }),
-    );
-    gameDesk.update(dtSec);
+    if (gameDesk.group.visible) {
+      gameDesk.setHeads(listener.pos, remoteAvatar.object.position);
+      gameDesk.setTv(
+        describeTv({
+          nowMs,
+          flow: consoleFlow,
+          local: localGames,
+          remote: remoteGames,
+          friendName: remoteDisplayName,
+          friendConnected: peer?.connectionState === 'connected',
+          canLaunchHere: agent.shelfReady,
+          launchProblem,
+          focus: gameDesk.focus,
+        }),
+      );
+      gameDesk.update(dtSec);
+    }
 
     // The clock that arriving body states are stamped with, which a headset's frame time may not be.
     const worldMs = performance.now();
@@ -4145,8 +4164,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const telemetryTimer = window.setInterval(async () => {
     if (!peer) {
       void monitor.sample(null);
-      telemetryHud.innerHTML =
-        `<span>Avatar: 0/0 pps</span><span>Voice: ${gameVoice.paused ? 'paused for game' : micMuted ? 'muted' : 'ready'}</span><span>Video: —</span><span>RTT: —</span>`;
+      if (!lobbyScene.inVR) {
+        const html = `<span>Avatar: 0/0 pps</span><span>Voice: ${gameVoice.paused ? 'paused for game' : micMuted ? 'muted' : 'ready'}</span><span>Video: —</span><span>RTT: —</span>`;
+        if (html !== lastTelemetryHtml) {
+          lastTelemetryHtml = html;
+          telemetryHud.innerHTML = html;
+        }
+      }
       return;
     }
     // The shared window may have been resized. Limits are repeated because a friend whose page has
@@ -4155,6 +4179,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (remoteSharing && ++limitsAge % 5 === 0) sendScreenLimits();
     const t = await peer.getTelemetry();
     void monitor.sample(t);
+    if (lobbyScene.inVR) return;
     const rtt = t.rttMs !== null ? `${t.rttMs} ms` : '—';
     const voiceStr = gameVoice.paused
       ? 'paused for game'
@@ -4170,12 +4195,16 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         : t.videoTxKbps !== null
           ? `tx ${t.videoTxKbps}k`
           : '—';
-    telemetryHud.innerHTML =
+    const html =
       `<span>Avatar: ${Math.round(t.avatarTxPps)}/${Math.round(t.avatarRxPps)} pps</span>` +
       `<span>Voice: ${voiceStr}</span>` +
       `<span>ICE: ${t.candidatePair}</span>` +
       `<span>Video: ${vid}</span>` +
       `<span>RTT: ${rtt}</span>`;
+    if (html !== lastTelemetryHtml) {
+      lastTelemetryHtml = html;
+      telemetryHud.innerHTML = html;
+    }
   }, 1000);
   cleanups.push(() => window.clearInterval(telemetryTimer));
 

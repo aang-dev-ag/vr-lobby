@@ -853,6 +853,7 @@ export class GameDesk {
   }
 
   update(dtSec: number): void {
+    if (!this.group.visible) return;
     const highlighted = new Set<Cart>();
     for (const aim of this.aims.values()) if (aim.cart) highlighted.add(aim.cart);
     for (const hand of ['left', 'right'] as const) {
