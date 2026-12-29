@@ -43,6 +43,11 @@ export interface AgentTalkOptions<Context> {
 
 /** Recordings that could not be written down yet; the oldest goes when there are more. */
 export const MAX_KEPT = 5;
+/**
+ * How long the recording goes on after the control is let go. People let go while they finish the
+ * last word, and the microphone's sound reaches the page a little after it was spoken.
+ */
+export const RELEASE_TAIL_MS = 400;
 /** Failures that another try cannot cure. */
 const HOPELESS = ['bad_token', 'stt_not_configured'];
 
@@ -173,8 +178,10 @@ export class AgentTalk<Context> {
     this.letGo();
     if (!recorder || !current) return this.report({ kind: 'hint', text: 'Hold it a moment longer, and speak once it is listening.' });
     this.waiting++;
-    this.report();
     const generation = this.generation;
+    await new Promise((resolve) => setTimeout(resolve, RELEASE_TAIL_MS));
+    // Told only now, so that the chime that says "stopped" is not in the recording.
+    this.report();
     let samples: Float32Array;
     try {
       samples = await recorder.stop();
@@ -184,7 +191,7 @@ export class AgentTalk<Context> {
     }
     if (generation !== this.generation) return current.stream.cancel();
     const nothing: TalkNote | null =
-      samples.length < CLIP_MIN_SEC * CLIP_RATE
+      samples.length < (CLIP_MIN_SEC + RELEASE_TAIL_MS / 1000) * CLIP_RATE
         ? { kind: 'hint', text: 'That was too short. Hold it while you speak.' }
         : isSilent(samples)
           ? { kind: 'problem', text: 'I heard nothing. Is your microphone on?' }

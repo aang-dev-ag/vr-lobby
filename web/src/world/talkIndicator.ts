@@ -14,7 +14,7 @@ const LINE_PX = 38;
 const TEXT_X = 100;
 const FOLLOW_RATE = 6;
 /** How long what was heard stays after it has been sent. */
-export const HEARD_SEC = 1.5;
+export const HEARD_SEC = 3;
 /** How high each bar of the meter goes, from the left. */
 const BARS = [0.55, 0.8, 1, 0.8, 0.55];
 const METER_STEPS = 8;

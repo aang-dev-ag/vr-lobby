@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLIP_RATE } from '../audio/clip.ts';
 import type { ClipRecorder } from '../audio/clipRecorder.ts';
-import { AgentTalk, MAX_KEPT, type AgentTalkOptions, type TalkNote, type TalkStream } from './agentTalk.ts';
+import { AgentTalk, MAX_KEPT, RELEASE_TAIL_MS, type AgentTalkOptions, type TalkNote, type TalkStream } from './agentTalk.ts';
 
 const speech = (sec: number): Float32Array => Float32Array.from({ length: CLIP_RATE * sec }, (_, i) => 0.3 * Math.sin(i / 5));
 
@@ -69,13 +69,14 @@ function setup(over: Partial<AgentTalkOptions<string>> = {}) {
   const say = async (): Promise<Stream> => {
     await talk.press('key');
     talk.release('key');
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(RELEASE_TAIL_MS);
     return streams.at(-1)!;
   };
   return { talk, recorders, streams, notes, states, send, say };
 }
 
-const settle = () => vi.advanceTimersByTimeAsync(0);
+/** Long enough for a release to have ended the recording. */
+const settle = () => vi.advanceTimersByTimeAsync(RELEASE_TAIL_MS);
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
@@ -207,6 +208,22 @@ describe('AgentTalk', () => {
     expect(stream.cancelled).toBe(true);
     expect(notes.at(-1)).toEqual({ kind: 'problem', text: 'It failed (stt_failed). Nothing was typed.' });
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('goes on recording for a moment after release, so that the last word is not cut off', async () => {
+    const { talk, recorders, streams, states } = setup();
+    await talk.press('key');
+    const stop = vi.spyOn(recorders[0], 'stop');
+    talk.release('key');
+    await vi.advanceTimersByTimeAsync(RELEASE_TAIL_MS - 1);
+    expect(stop).not.toHaveBeenCalled();
+    // The chime waits too: it would be in the recording.
+    expect(states.at(-1)).toBe('listening');
+    recorders[0].hear(speech(0.1));
+    expect(streams[0].pushed).toBe(CLIP_RATE * 0.1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(stop).toHaveBeenCalled();
+    expect(states.at(-1)).toBe('waiting');
   });
 
   it('listens to one control at a time, and only its own release ends it', async () => {
