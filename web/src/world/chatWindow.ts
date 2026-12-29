@@ -37,7 +37,7 @@ export interface ChatWindowView {
   canDesktop?: boolean;
   /** The desktop app has it: nothing can be asked in it here until that lets it go. */
   desktop?: boolean;
-  /** Its agent has a body in the room (actors.ts): the bar's button takes it away again. */
+  /** Lights the bar's button, which calls the agent's puppet to where the window stands. Not set since every agent has one. */
   embodied?: boolean;
   /** Another player's window, shown here because they share it: their name. It is read, not talked to or moved. */
   owner?: string;
@@ -497,7 +497,7 @@ class ChatWindow implements ScenePanel {
     }
     ctx.textAlign = 'right';
     ctx.font = `600 ${em * 0.7}px ${FAMILY}`;
-    const tag = theirs ? `shared by ${view.owner}` : view.selected ? 'talking to this' : this.over === 'body' ? 'press to talk to this' : this.over === 'share' ? (view.shared ? 'press to hide it from others' : 'press to show it to others') : this.over === 'embody' ? (view.embodied ? 'press to take its body away' : 'press to give it a body') : this.over === 'desktop' ? (view.desktop ? 'archive it there to have it back' : 'press to open it in the Claude app') : view.mark;
+    const tag = theirs ? `shared by ${view.owner}` : view.selected ? 'talking to this' : this.over === 'body' ? 'press to talk to this' : this.over === 'share' ? (view.shared ? 'press to hide it from others' : 'press to show it to others') : this.over === 'embody' ? 'press to call its puppet here' : this.over === 'desktop' ? (view.desktop ? 'archive it there to have it back' : 'press to open it in the Claude app') : view.mark;
     ctx.fillStyle = theirs ? '#c4b5fd' : view.selected ? '#38bdf8' : view.mark === 'asks you' && this.over !== 'body' ? '#fbbf24' : 'rgba(186, 212, 238, 0.75)';
     const tagW = tag ? ctx.measureText(tag).width + em * 0.8 : 0;
     if (tag) ctx.fillText(tag, W - closeW, em * 1.28);

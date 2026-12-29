@@ -24,3 +24,15 @@
   `AnalyserNode` instead.
 - `__vrLobbyDiag().applyUpdate()` resolves only once nothing is held or pressed, and the wrist menu is closed, so do not await it while
   the script itself holds something.
+- Two connected pages without a second machine: `?transport=local&room=<id>&role=host` and `&role=guest` in one browser
+  context (they find each other over a BroadcastChannel, so one origin). A bridge can be played with Playwright's
+  `context.routeWebSocket` on the address in `#agent=ws://127.0.0.1:<port>/v2/page?token=<43 letters>`; give each page
+  its own port. `web/scripts/check-agent-puppets.mjs` does both, with IWER headsets (turn one with
+  `__dev.quaternion.set`, press the talk button with `__dev.controllers.left.updateButtonValue('x-button', 1)`), and
+  serves a second build from the same origin (`OLD_DIST`) to run this build against the one before. Run on 2026-12-28
+  with Playwright 1.66 and Chromium 1223 on Windows; `pnpm` there has to be 12 (`corepack pnpm@12.28.0`), as 9 refuses
+  `pnpm-workspace.yaml`.
+- `pnpm lint` on Windows reports `no-static-three-examples` for `modelLoader.ts` (the rule compares a path with `/`);
+  it does not on CI's Linux. Seen 2026-12-28.
+- `worldStore.test.ts`'s seeded test ("random changes on both sides") timed out once at 5 s in a full `pnpm test` on a
+  busy Windows PC and passed alone and on the next full run (2026-12-28).

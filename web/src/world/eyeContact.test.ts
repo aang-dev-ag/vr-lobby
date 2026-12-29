@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Actors, angleBetween, lookRotation } from './actors.ts';
+import { ACTOR_RETELL_MS, Actors, angleBetween, lookRotation } from './actors.ts';
 import { EyeContact } from './eyeContact.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import type { WorldActorMessage } from './types.ts';
@@ -164,7 +164,7 @@ describe('eye contact', () => {
     expect(r.mine.get('loose')!.rot).toBe(looseBefore);
   });
 
-  it('holds for as long as the button does, and tells the friend nothing while nothing moves', () => {
+  it('holds for as long as the button does, and tells the friend nothing new while nothing moves', () => {
     const r = room();
     r.mine.spawn({ id: 'body', pos: EYES, agent: true });
     const before = r.mine.get('body')!.rot;
@@ -173,7 +173,9 @@ describe('eye contact', () => {
     // Ten minutes, the player's head never quite still.
     ms = run(r, 600, (t) => ({ body: 'body', head: [2 + 0.0005 * Math.sin(t * 7), 1.7, 0] }), ms);
     expect(off(r.mine, 'body', [2, 1.7, 0])).toBeLessThan(0.02);
-    expect(r.sent.length).toBe(told);
+    // Only what every unchanging puppet is told again (`ACTOR_RETELL_MS`), and the same each time.
+    expect(r.sent.length - told).toBeLessThanOrEqual(600_000 / ACTOR_RETELL_MS);
+    for (const again of r.sent.slice(told)) expect(again).toEqual(r.sent[told - 1]);
     run(r, 1.5, still(null), ms);
     expect(r.mine.get('body')!.rot).toEqual(before);
   });
