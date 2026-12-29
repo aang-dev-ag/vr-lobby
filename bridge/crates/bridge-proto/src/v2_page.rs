@@ -568,7 +568,8 @@ pub enum BridgeMessage {
     Error { code: String, message: String },
     /// An op for the page to carry out and answer with `sys.result`: `spawn`, `update`,
     /// `remove`, `clear`, `get`, `set_physics`, `room_caption`, `asset_put`, `asset_list`,
-    /// `play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`, `ui_screenshot`.
+    /// `play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`, `window_help`,
+    /// `window_show`, `window_patch`, `window_close`, `window_list`, `world_build`, `ui_screenshot`.
     #[serde(rename = "sys.op")]
     Op {
         #[ts(type = "number")]

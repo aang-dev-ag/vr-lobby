@@ -1,7 +1,31 @@
 # Common UI in VR — research and plan (`IDEA-22`)
 
-*Draft for discussion, 2026-12-29. Nothing here is built. Scope: every UI element drawn in the room, in `web/`;
+*Plan of 2026-12-29, with the first slice built the same day. Scope: every UI element drawn in the room, in `web/`;
 `frame/` follows later ([AGENTS.md](../AGENTS.md)).*
+
+## Status
+
+Checked with unit tests and in headless Chromium with the IWER headset emulator and a stand-in bridge.
+**Not yet seen in a headset.**
+
+| Built | Where |
+|---|---|
+| Theme, text measuring and wrapping (also used by the agent panel now), element types with typed builders, layout, drawing | [web/src/ui/](../web/src/ui/elements.ts) |
+| Windows: move, resize, close, scroll, stand above a thing; at most 8 | [window.ts](../web/src/ui/window.ts), [windows.ts](../web/src/ui/windows.ts) |
+| Notices: status lines of the page are shown in VR | [notices.ts](../web/src/ui/notices.ts) |
+| Agents write windows in OpenUI Lang: `window_help`, `window_show`, `window_patch`, `window_close`, `window_list` | [ui/openui/](../web/src/ui/openui/windowLibrary.ts) |
+| Object prototypes, written the same way: `world_build` with a `Scene` library | [world/prototypes/](../web/src/world/prototypes/builders.ts) |
+| Things to try with no agent: **Try things** on the wrist menu | [roomUiExamples.ts](../web/src/world/roomUiExamples.ts) |
+
+Not built: bubbles, nameplates, menus and lists as library elements; moving the conversation windows, agent panel,
+wrist menu, talk strip, captions, names and screen texts onto it (§6 step 3); sharing a window with the friend
+(step 5); Markdown, images and screens in windows (step 6); a preview page; a way to open the examples on the flat
+page.
+
+The language (`lang-core`, `zod`) and the windows are fetched only when first needed: the page's first chunk grew by
+a few KiB, the two lazy chunks are about 11 and 66 KiB gzipped. `lang-core` is pinned at 1.4.0, as 1.4.3 was still
+inside the workspace's minimum release age. An OpenUI program can grow without bound when evaluated (a string or tree
+that doubles itself), so the page sizes a program before it runs it ([program.ts](../web/src/ui/openui/program.ts)).
 
 ## 1. Recommendation
 
@@ -135,9 +159,9 @@ ui.show('build', Window('Build', [Status('running', 'cargo test'), Text(summary)
 
 As the world tools work today: the bridge passes an operation to the player's page, and the page checks it.
 
-1. `ui_help` returns the instructions generated from the library **of the running page**, so they always match.
-2. `ui_show`, `ui_patch`, `ui_close` carry OpenUI Lang as text. The page parses it, draws it, and returns what it
-   dropped and why, so the agent can correct itself.
+1. `window_help` returns the instructions generated from the library **of the running page**, so they always match.
+2. `window_show`, `window_patch`, `window_close` carry OpenUI Lang as text (`ui_*` was taken by the hosted agent's
+   panel). The page parses it, draws it, and returns what it dropped and why, so the agent can correct itself.
 3. A press on an `@ToAssistant` button becomes a request to the agent, under the limits of today's panel `prompt`
    action.
 
@@ -211,8 +235,8 @@ Later: the agent panel's format, and `frame/`.
 
 | # | Question | Suggested answer |
 |---|---|---|
-| 1 | OpenUI itself, or only its idea with our own format? | OpenUI itself, proven in step 1 |
-| 2 | Should agents make 3D objects through this library too? | No: objects stay world entities, UI attaches to them |
+| 1 | OpenUI itself, or only its idea with our own format? | OpenUI itself (built this way) |
+| 2 | Should agents make 3D objects through this library too? | Objects stay world entities. A second, small library (`Scene`) writes ready-made ones in the same language (built) |
 | 3 | Is the flat web page in scope? | Not yet: room UI first; the page shares the colours |
 | 4 | Agent panel: keep its JSON for now? | Yes |
 | 5 | What is "typing status": your words typed into a computer, an agent writing, or your friend typing? | All three; the friend's last, as it needs a new message |

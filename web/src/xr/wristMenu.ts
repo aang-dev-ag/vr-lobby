@@ -5,6 +5,7 @@ import { LEVEL_COLORS, diagTargets, type DiagFrame } from './diagDrawer.ts';
 import { DEFAULT_COMFORT, type ComfortSettings } from './comfort.ts';
 import { drawSettingsDrawer, settingsTargets, type SettingsFrame, type SettingsTab, type SettingsTarget } from './settingsDrawer.ts';
 import { drawScreenDrawer, screenDrawerTargets, screenPageOf, type ScreenFrame, type ScreenMenu } from './screenDrawer.ts';
+import { drawTryDrawer, tryTargets, type TryTarget } from './tryDrawer.ts';
 import type { HandPose, Handedness } from './hands.ts';
 
 /** Width of the menu itself in metres; a drawer adds to it on the right. */
@@ -73,7 +74,7 @@ const FOLLOW_RATE = 14;
 const DRAWER_SLIDE_SEC = 0.16;
 
 /** The drawers of the menu: one at most is out. */
-export type MenuDrawer = 'games' | 'backgrounds' | 'agent' | 'screen' | 'diagnostics' | 'settings';
+export type MenuDrawer = 'games' | 'backgrounds' | 'agent' | 'screen' | 'diagnostics' | 'settings' | 'try';
 
 /** Something on the menu that can be pressed. The `drawer:`, `agent_tab:`, `agent_page:`, `screen_page:` `diag_tab:` and `settings_tab:` buttons stay inside the menu. */
 export type MenuTarget =
@@ -104,6 +105,7 @@ export type MenuTarget =
   | 'diag_audio'
   | 'diag_reset'
   | SettingsTarget
+  | TryTarget
   | `saved_game:${number}`
   | `background:${string}`;
 
@@ -207,7 +209,10 @@ const GAMES_BUTTON_RECT: Rect = { x: MARGIN_PX, y: DRAWER_BUTTON_Y, w: DRAWER_BU
 const BACKGROUNDS_BUTTON_RECT: Rect = { ...GAMES_BUTTON_RECT, x: MARGIN_PX + DRAWER_BUTTON_W + GAP_PX };
 const SCREEN_RECT: Rect = { x: MARGIN_PX, y: DRAWER_BUTTON_Y + DRAWER_BUTTON_H_PX + GAP_PX, w: MAIN_INNER_W, h: SCREEN_H_PX };
 const DIAG_RECT: Rect = { x: MARGIN_PX, y: SCREEN_RECT.y + SCREEN_H_PX + GAP_PX, w: MAIN_INNER_W, h: DIAG_H_PX };
-const SETTINGS_RECT: Rect = { x: MARGIN_PX, y: DIAG_RECT.y + DIAG_H_PX + GAP_PX, w: MAIN_INNER_W, h: SETTINGS_H_PX };
+/** Settings and the things to try share the last row. */
+const TRY_W_PX = 290;
+const SETTINGS_RECT: Rect = { x: MARGIN_PX, y: DIAG_RECT.y + DIAG_H_PX + GAP_PX, w: MAIN_INNER_W - TRY_W_PX - GAP_PX, h: SETTINGS_H_PX };
+const TRY_RECT: Rect = { ...SETTINGS_RECT, x: SETTINGS_RECT.x + SETTINGS_RECT.w + GAP_PX, w: TRY_W_PX };
 /** With an Agent config drawer available, the row of drawer buttons holds three drawer buttons. */
 const TRIPLE_DRAWER_W = (MAIN_INNER_W - 2 * GAP_PX) / 3;
 const AGENT_DRAWER_RECT: Rect = { x: MARGIN_PX, y: DRAWER_BUTTON_Y, w: TRIPLE_DRAWER_W, h: DRAWER_BUTTON_H_PX };
@@ -337,8 +342,10 @@ const MAIN_TARGETS: readonly Target[] = [
   { target: 'drawer:screen', rect: SCREEN_RECT },
   { target: 'drawer:diagnostics', rect: DIAG_RECT },
   { target: 'drawer:settings', rect: SETTINGS_RECT },
+  { target: 'drawer:try', rect: TRY_RECT },
 ];
-const STATIC_DRAWER_TARGETS: Readonly<Record<'games' | 'backgrounds', readonly Target[]>> = {
+const STATIC_DRAWER_TARGETS: Readonly<Record<'games' | 'backgrounds' | 'try', readonly Target[]>> = {
+  try: tryTargets(DRAWER_X_PX + MARGIN_PX, DRAWER_TITLE_PX, DRAWER_INNER_W),
   games: Array.from({ length: GAME_SLOTS }, (_, i) => ({ target: `saved_game:${i}` as const, rect: gameRect(i) })),
   backgrounds: BACKDROPS.map((b, i) => ({ target: `background:${b.id}` as const, rect: tileRect(i) })),
 };
@@ -779,6 +786,10 @@ export class WristMenu {
       }
       else if (this.drawer === 'diagnostics') this.drawDiagnostics(ctx);
       else if (this.drawer === 'settings') this.drawSettings(ctx);
+      else if (this.drawer === 'try') {
+        this.drawerTitle(ctx, 'Try things', 'no agent needed');
+        drawTryDrawer(ctx, STATIC_DRAWER_TARGETS.try, this.hovered);
+      }
       else this.drawBackgrounds(ctx);
       ctx.restore();
     }
@@ -1077,6 +1088,8 @@ export class WristMenu {
     text('Settings ▸', { ...SETTINGS_RECT, w: settingsHalf }, 50, '600 32px', '#eaf3fc');
     const turning = turn === 'snap' ? `snap ${snapDeg}°` : turn;
     text(`Turn: ${turning} · walk: ${move}`, { ...SETTINGS_RECT, x: SETTINGS_RECT.x + settingsHalf, w: SETTINGS_RECT.w - settingsHalf }, 50, '27px', 'rgba(206, 226, 246, 0.95)');
+    box(TRY_RECT, 'drawer:try', this.openDrawer === 'try' ? '#0c4a6e' : '#152438');
+    text('Try things ▸', TRY_RECT, 50, '600 32px', '#eaf3fc');
 
     box(agentRect, 'agent_target', '#152438');
     text(agentTarget, agentRect, 50, '600 32px', '#eaf3fc');

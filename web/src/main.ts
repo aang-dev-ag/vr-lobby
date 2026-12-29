@@ -136,6 +136,9 @@ import { HostedSection } from './agentUi/hostedSection.ts';
 import { LiveReply, PanelNews, askKey, canRestart, type AutoApproveWish } from './agentUi/hostedView.ts';
 import { blobToBase64 } from './world/base64.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
+import { createRoomUi } from './world/roomUi.ts';
+import { agentLinkText } from './world/agentLinkText.ts';
+import type { Example } from './world/roomUiTypes.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
 import { encodeBodyStatePackets } from './world/stateCodec.ts';
 import { TalkIndicator } from './world/talkIndicator.ts';
@@ -321,8 +324,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     xrBanner.className = `xr-banner ${level}`;
   }
 
+  /** A player in VR cannot see the page: the room says it to them (world/roomUi.ts, once it is there). */
+  let roomNote: (text: string) => void = () => {};
+
   function setStatus(text: string, state?: 'idle' | 'connecting' | 'connected'): void {
     statusText.textContent = text;
+    roomNote(text);
     if (state === 'connected') connDot.className = 'dot connected';
     else if (state === 'connecting') connDot.className = 'dot connecting';
     else if (state === 'idle') connDot.className = 'dot';
@@ -1050,6 +1057,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       else if (target === 'mouse_control') forwarded.toggleMouse();
       else if (target === 'comfort_recenter') btnRecenter.click();
       else if (target === 'comfort_reset' || target.startsWith('setting:')) comfort.choose(target);
+      else if (target.startsWith('try:')) roomUi.example(target.slice('try:'.length) as Example);
       else if (target === 'diag_report' || target === 'diag_audio' || target === 'diag_reset') monitor.press(target);
       else if (target.startsWith('screen_source:')) forwarded.toggleSource(target.slice('screen_source:'.length));
       else if (target.startsWith('provider:')) aiHosted.onSelectProvider(target.slice('provider:'.length));
@@ -1311,6 +1319,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let captionTimer = 0;
   const captionPanel = new CaptionPanel(lobbyScene.graphics);
   lobbyScene.scene.add(captionPanel.group);
+  // Windows, ready-made objects and notices in the room; what an agent's window asks goes to that agent.
+  const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}));
+  roomNote = roomUi.note;
   /** The one agent the player talks to; null for whichever agent asks first. The name is for when it has left. */
   let aiTarget: AgentRef | null = handoff?.state.aiAgent?.target ?? null;
   const chatPanel = new ChatWindows(lobbyScene.graphics, {
@@ -1755,7 +1766,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const changes = new DeferredChangeBoard(handoff !== null, lobbyScene.scene, {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   });
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, ...(changes.board ? [changes.board] : [])]);
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, ...(changes.board ? [changes.board] : []), roomUi.panel]);
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
 
@@ -1939,7 +1950,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       store: world.store,
       getPlayers: describePlayers,
       listEngines: listPhysicsEngines,
-      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...puppetOps, speak: speakOp },
+      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...puppetOps, speak: speakOp, ...roomUi.ops },
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: showCaption,
       takeScreenshot,
@@ -2009,6 +2020,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (aiOn && aiPairing) {
       // An agent may name assets from an earlier visit; know them before it asks.
       void assetCache.ready;
+      roomUi.preload();
       aiLink.connect(aiPairing.url, aiPairing.token);
     }
     else aiLink.disconnect();
@@ -2035,31 +2047,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function aiStatusText(state: AgentLinkState): string {
     if (aiReplaced) return 'Off here: another lobby tab is using your agent. Turn it on to use it in this one.';
     if (!aiPairing) return 'Not paired. Start the lobby bridge on this PC and open the pairing link it gives, or paste it here.';
-    return aiLinkText(state);
-  }
-
-  function aiLinkText(state: AgentLinkState): string {
-    switch (state) {
-      case 'off':
-        return 'Off. Paired and ready: turn the agent on to let it into the room.';
-      case 'connecting':
-        return 'Connecting to the bridge on this PC… If your browser asks for local network access, allow it.';
-      case 'connected': {
-        const n = aiLink.agents;
-        if (n === 0) return 'Connected to the bridge, but no agent has joined it yet. Add the bridge to your agent as an MCP server.';
-        const names = aiLink.agentList.map((a) => `${a.name} (${agentActivity(a, aiLink.hostedAgent?.status)})`).join(', ');
-        // Nobody would take a request.
-        const next = n === 1 && aiLink.hostedAgent && canRestart(aiLink.hostedAgent) ? 'Restart it below.' : 'Ask for something below.';
-        return `Connected with ${n} agent${n === 1 ? '' : 's'}${names ? `: ${names}` : ''}. ${next}`;
-      }
-      case 'unauthorized':
-        return 'Wrong pairing token. Paste the link or token the bridge gives now; the page then connects by itself.';
-      case 'unreachable':
-        return (
-          'Bridge not reachable. Check that an up-to-date bridge is running on this PC, that it lists ' +
-          `${window.location.origin} in node.origins, and that your browser may use the local network.`
-        );
-    }
+    return agentLinkText(state, aiLink, window.location.origin);
   }
 
   function renderAiAgent(): void {
@@ -2604,7 +2592,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       width,
       ...(self ? { eye: { pos: self.pos, rot: self.rot } } : {}),
       // Put there for the player to read, and in front of everything else; and the head the picture is taken from.
-      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talkIndicator.group, ...own],
+      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talkIndicator.group, roomUi.hidden, ...own],
       faceLabels: (eye) => {
         world.view.update(0, eye);
         actorView.update(actors.shown(), eye, performance.now());
@@ -2970,6 +2958,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       for (const { key, up } of friendChats.takeScrolls(performance.now())) peer.sendControl({ type: 'chat_scroll', peer_id: localPeerId, owner: remotePeerId, key, up });
     }
     captionPanel.update(worldMs, aiPanel.obstacle);
+    roomUi.update(dtSec);
     if (talkShown !== 'idle' || talkIndicator.group.visible) {
       const { pos, forward } = lobbyScene.getListenerPose();
       talkIndicator.update(lobbyScene.inVR ? talkText(talkShown) : null, talkShown, agentTalk.level, dtSec, pos, forward);
@@ -3802,6 +3791,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     disposeWorld(world);
     assetCache.close();
     captionPanel.dispose();
+    roomUi.dispose();
     chatPanel.dispose();
     friendChats.dispose();
     aiPanel.dispose();
@@ -4225,6 +4215,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     closeAiLink();
     disposeWorld(world);
     captionPanel.dispose();
+    roomUi.dispose();
     chatPanel.dispose();
     friendChats.dispose();
     aiPanel.dispose();

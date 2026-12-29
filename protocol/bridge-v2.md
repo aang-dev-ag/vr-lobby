@@ -81,6 +81,7 @@ A frame the bridge cannot use is answered with `sys.error { code, message }`; th
 
 `op` is one of `spawn`, `update`, `remove`, `clear`, `get`, `set_physics`, `room_caption`,
 `asset_put`, `asset_list`, `play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`,
+`window_help`, `window_show`, `window_patch`, `window_close`, `window_list`, `world_build`,
 `ui_screenshot`, `speak`, and the puppet ops `puppet_list`, `puppet_spawn`, `puppet_move`, `puppet_look`,
 `puppet_remove`, `puppet_grab`, `puppet_release`, `puppet_throw`, `puppet_reach`, `puppet_catch` and
 `puppet_sense`. `room_caption { text, agent, convo? }` shows words to both players. `speak { audio_b64, mime, agent,
@@ -90,6 +91,12 @@ whose that is, in theirs and in `screenshot`'s: `by`, the id of the agent that c
 `convo`, its conversation. `by` was added on 2026-12-28 without a new protocol number, as neither end needs it: a
 page from before does not look at it, and a page that gets none (an older bridge) takes the only agent that
 connected by itself, or else the one its player last talked to.
+
+The `window_*` ops and `world_build` were added on 2026-12-29, also without a new number: a page from before
+answers each with an error saying that it does not know it and may need a reload. `window_show` carries `by`, so
+that what the player presses in the window is sent to that agent. What these ops take is in
+[COMMON-UI.md](../docs/COMMON-UI.md); the language of `code` is described by the page itself (`window_help`,
+`world_build` without `code`), so it is never newer than the page that reads it.
 
 The client has 5 s to answer an op, 30 s for `asset_put` and 15 s for `puppet_move`,
 `puppet_grab` and `puppet_release`, which answer when the puppet has got there. An agent is told `timeout` after that, and

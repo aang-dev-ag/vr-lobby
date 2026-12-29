@@ -31,6 +31,10 @@ Your room tools stay available while you work on the panel: `world_*` (spawn, up
 sounds, physics, rule sets), `lobby_say`, `lobby_screenshot` and the others. The panel does not
 replace them. A button can call some of them for the player (`world.invoke`, below).
 
+`window_show` and the other `window_*` tools are not the panel: they open small windows that stand in
+the room and are gone with the page, for something to show or choose right now. The panel is kept
+with the conversation. `world_build` puts ready-made objects (a table, a tower, pins) into the room.
+
 ## Tools
 
 | Tool | What it does |

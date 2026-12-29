@@ -4,4 +4,6 @@
 # - Deny dependency lifecycle/build scripts unless explicitly allowlisted below.
 minimumReleaseAge: 4320
 blockExoticSubdeps: true
-allowBuilds: {}
+allowBuilds:
+  # Its postinstall only sends install telemetry. Named so that it is refused without failing the install.
+  '@openuidev/lang-core': false

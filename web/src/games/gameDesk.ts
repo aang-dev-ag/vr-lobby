@@ -63,6 +63,8 @@ const DESK_TOP_Y = 0.92;
 const DESK_CENTER_Z = 1.2;
 const DESK_WIDTH = 2.3;
 const DESK_DEPTH = 0.72;
+/** The floor the game table covers. World objects pass through it, so what is put into the room keeps clear. */
+export const DESK_FOOTPRINT = { halfWidth: DESK_WIDTH / 2, minZ: DESK_CENTER_Z - DESK_DEPTH / 2, maxZ: DESK_CENTER_Z + DESK_DEPTH / 2 } as const;
 
 const CART_W = 0.07;
 const CART_H = 0.105;

@@ -839,7 +839,7 @@
             "op",
             "args"
           ],
-          "description": "An op for the page to carry out and answer with `sys.result`: `spawn`, `update`,\n`remove`, `clear`, `get`, `set_physics`, `room_caption`, `asset_put`, `asset_list`,\n`play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`, `ui_screenshot`."
+          "description": "An op for the page to carry out and answer with `sys.result`: `spawn`, `update`,\n`remove`, `clear`, `get`, `set_physics`, `room_caption`, `asset_put`, `asset_list`,\n`play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`, `window_help`,\n`window_show`, `window_patch`, `window_close`, `window_list`, `world_build`, `ui_screenshot`."
         },
         {
           "type": "object",

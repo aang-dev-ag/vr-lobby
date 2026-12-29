@@ -1,0 +1,57 @@
+/**
+ * The one look of everything drawn in the room: colours named by what they mean, the type scale and
+ * the spacing. Lengths are logical pixels on a canvas `WINDOW_PX` across, which is `WINDOW_M` wide
+ * in the room, seen from about 1.15 m: body text is then 24 mm per metre of distance, and nothing is
+ * under 20 (docs/COMMON-UI.md §5.4).
+ */
+
+export const FONT_FAMILY = '-apple-system, "Segoe UI", Roboto, sans-serif';
+
+export const WINDOW_PX = 1024;
+export const WINDOW_M = 0.75;
+
+export const PALETTE = {
+  ink: '#eaf3fc',
+  muted: 'rgba(186, 212, 238, 0.85)',
+  accent: '#7dd3fc',
+  good: '#34d399',
+  warn: '#fbbf24',
+  bad: '#f87171',
+  panel: 'rgba(10, 18, 30, 0.96)',
+  card: '#152438',
+  button: '#22384f',
+  primary: '#0c5d8a',
+  dangerFill: '#8f2424',
+  hover: '#2f5273',
+  pressed: '#3d6f9a',
+  line: 'rgba(186, 212, 238, 0.25)',
+  track: '#475569',
+  outline: '#ffffff',
+  scrim: 'rgba(5, 10, 18, 0.86)',
+  modal: '#101d30',
+} as const;
+
+/** How something is coloured, by what it says. */
+export type Tone = 'plain' | 'muted' | 'accent' | 'good' | 'warn' | 'bad';
+
+export const TONES: readonly Tone[] = ['plain', 'muted', 'accent', 'good', 'warn', 'bad'];
+
+export const toneColor = (tone: Tone): string => (tone === 'plain' ? PALETTE.ink : PALETTE[tone]);
+
+export interface Font {
+  size: number;
+  weight: number;
+  line: number;
+}
+
+export const TYPE = {
+  /** The smallest there is. */
+  small: { size: 32, weight: 500, line: 42 },
+  label: { size: 34, weight: 600, line: 44 },
+  body: { size: 38, weight: 500, line: 50 },
+  button: { size: 38, weight: 600, line: 50 },
+  title: { size: 46, weight: 600, line: 58 },
+  value: { size: 88, weight: 600, line: 98 },
+} as const satisfies Record<string, Font>;
+
+export const SPACE = { pad: 36, gap: 18, cardPad: 26, radius: 22, panelRadius: 36, button: 92, row: 76 } as const;

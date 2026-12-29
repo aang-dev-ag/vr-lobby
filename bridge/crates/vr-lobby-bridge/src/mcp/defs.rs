@@ -148,8 +148,8 @@ mod tests {
 
     #[test]
     fn all_room_tools_and_the_panel_ones_for_the_hosted_agent() {
-        assert_eq!(names(false).len(), 32);
-        assert_eq!(names(true).len(), 31 + 8);
+        assert_eq!(names(false).len(), 38);
+        assert_eq!(names(true).len(), 37 + 8);
         assert!(!names(true).contains(&NOT_HOSTED.to_owned()));
         assert!(!names(false).iter().any(|n| n.starts_with("ui_")));
         assert!(instructions(true).contains("ui_get_guide"));

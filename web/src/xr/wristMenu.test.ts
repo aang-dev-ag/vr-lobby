@@ -14,7 +14,7 @@ describe('backdrops', () => {
 });
 
 describe('wrist menu layout', () => {
-  const main: MenuTarget[] = ['game_table', 'load_games', 'update_helper', 'talk_to_agent', 'agent_voices', 'agent_target', 'agent_chat', 'drawer:games', 'drawer:backgrounds', 'drawer:screen', 'drawer:diagnostics', 'drawer:settings'];
+  const main: MenuTarget[] = ['game_table', 'load_games', 'update_helper', 'talk_to_agent', 'agent_voices', 'agent_target', 'agent_chat', 'drawer:games', 'drawer:backgrounds', 'drawer:screen', 'drawer:diagnostics', 'drawer:settings', 'drawer:try'];
   const games: MenuTarget[] = Array.from({ length: GAME_SLOTS }, (_, i) => `saved_game:${i}` as const);
   const backgrounds: MenuTarget[] = BACKDROPS.map((b) => `background:${b.id}` as const);
 
@@ -200,5 +200,16 @@ describe('wrist menu gesture', () => {
     // Palm towards the face, or held normally: closed.
     expect(backTurnedToFace('left', pose(new Euler(tilt, 0, Math.PI / 2), false), head)).toBe(false);
     expect(backTurnedToFace('left', pose(new Euler(0, 0, 0), false), head)).toBe(false);
+  });
+});
+
+describe('wrist menu try drawer', () => {
+  it('has the examples, only while it is out', () => {
+    for (const target of ['try:table', 'try:bowling', 'try:window', 'try:clear'] as const) {
+      const c = targetCenter(target, 'try')!;
+      expect(c.u).toBeGreaterThan(MENU_EDGE_U);
+      expect(targetAt(c.u, c.v, 'try')).toBe(target);
+      expect(targetCenter(target)).toBeNull();
+    }
   });
 });

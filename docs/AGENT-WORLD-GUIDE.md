@@ -342,6 +342,12 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Only your player sees it, under your name, and can read it back later. If the player gave the bridge [a voice](../bridge/README.md#a-voice-for-agents), it is also spoken, from where your body stands, for both players if they turned voices on |
 | `lobby_set_name` | none | `{"name":"Builder"}`, at most 24 characters: what your player calls you |
 | `lobby_screenshot` | `screenshot` | `{}`, or `{"view":"overview","width":1024}`: [look at the room](#looking-at-the-room) |
+| `window_help` | MCP only | `{}`: how to [write a window](#windows-and-ready-made-objects) |
+| `window_show` | MCP only | `{"id":"build","code":"root = Window(…)"}`, with `"on":"ball"` to stand it above a thing, or `"place":"left"` |
+| `window_patch` | MCP only | `{"id":"build","code":"state = Status(\"success\")"}`: only the statements that change |
+| `window_close` | MCP only | `{"id":"build"}`, or `{}` for every agent window |
+| `window_list` | MCP only | `{}` |
+| `world_build` | MCP only | `{}` for the language, `{"code":"root = Scene(…)"}` to build |
 | `puppet_list` | none | `{}`: the [puppets](#puppets-and-a-body-in-the-room), and which is your body |
 | `puppet_spawn` | none | `{"pos":[0,1.2,-0.3]}`, or with `"id":"scout"`, `"name":"Scout"`, `"look_at":[0,0.9,0.6]` |
 | `puppet_move_to` | none | `{"pos":[0.8,1.3,0.4]}` for your own body, or with `"id":"scout"`, `"speed":1.5` |
@@ -491,6 +497,40 @@ To save it as a file:
 SHOT='{"view":"overview","width":1024}'
 api screenshot "$SHOT" | node -e 'process.stdin.toArray().then((c) => process.stdout.write(Buffer.from(JSON.parse(Buffer.concat(c)).result.data_b64, "base64")))' > room.jpg
 ```
+
+### Windows and ready-made objects
+
+A window stands in the room in front of your player, who reads, presses, moves, resizes and closes it. Use one for
+what does not fit a caption: a status, a list, numbers, a choice. You write its content in
+[OpenUI Lang](https://github.com/thesysdev/openui); `window_help` gives the components of the page that is running,
+so read it rather than relying on this example:
+
+```
+root = Window("Build", [state, log, row])
+state = Status("running", "cargo test")
+log = Text("212 of 215 passed")
+row = Row([stop, more])
+stop = Button("Stop", @ToAssistant("stop the tests"), "danger")
+more = Button("Show failures", @ToAssistant("show the failing tests"), "primary")
+```
+
+A press on an `@ToAssistant` button reaches you as your player's request. `window_patch` changes some statements and
+leaves the window where it is. `window_show` returns `problems`: what was left out and why. Only your player sees your
+windows, and they are gone when the page is reloaded. These are not the hosted agent's panel (`ui_*`).
+
+`world_build` puts usual things into the room without working out sizes and weights: tables, balls, blocks, towers,
+dominoes, pins, lamps and signs. They are ordinary entities that both players can pick up. Without `code` it answers
+with the language:
+
+```
+root = Scene([table, ball, tower])
+table = Table([0, 0, 0.35])
+ball = Ball([-0.25, 0.75, 0.35], "#22c55e")
+tower = Tower([0.2, 0.75, 0.35], 5)
+```
+
+Each is named by its statement, and building a name again sets that thing up anew. The room's game table in front of
+the players (top at y = 0.92, z = 0.85 to 1.55) is not solid: put your own table beyond it.
 
 ### Puppets and a body in the room
 

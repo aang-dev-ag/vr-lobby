@@ -14,9 +14,15 @@ importers:
       '@met4citizen/headaudio':
         specifier: ^1.1.0
         version: 1.1.0
+      '@openuidev/lang-core':
+        specifier: 1.4.0
+        version: 1.4.0(zod@4.6.7)
       three:
         specifier: ^0.188.0
         version: 0.188.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/three':
         specifier: ^0.188.0
@@ -57,6 +63,15 @@ packages:
 
   '@met4citizen/headaudio@1.1.0':
     resolution: {integrity: sha512-jd2uxvYa0i96og74TZ08QYD5OH0TJvZiFdUl/Kf0pn0s1BYWXu0iVtvDU2ircuJtH1snv0v6DRahjNOMyfUhUw==}
+
+  '@openuidev/lang-core@1.4.0':
+    resolution: {integrity: sha512-iIscjPjLae1Ed0DpFb7OC1GCLmsgvymdDeILJRfgRIj0WTAe4YtmF3SnmsXGGAYxaqiEkQVqvSQ4s6sXs3KeLQ==}
+    peerDependencies:
+      '@modelcontextprotocol/sdk': '>=1.0.0'
+      zod: ^3.25.0 || ^4.0.0
+    peerDependenciesMeta:
+      '@modelcontextprotocol/sdk':
+        optional: true
 
   '@oxc-project/types@0.164.0':
     resolution: {integrity: sha512-1JjEcP70HexWwqyVcprAljkmeuPuX455ayiUrqnbXEt3NeN/N0+qxCkln3Gywccyd625TfmrqY3nwoLyKO6r6g==}
@@ -802,6 +817,9 @@ packages:
     engines: {node: '>=20.11'}
     hasBin: true
 
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
+
 snapshots:
 
   '@dimforge/rapier3d-compat@0.21.0': {}
@@ -816,6 +834,10 @@ snapshots:
       '@jridgewell/sourcemap-codec': 1.6.0
 
   '@met4citizen/headaudio@1.1.0': {}
+
+  '@openuidev/lang-core@1.4.0(zod@4.6.7)':
+    dependencies:
+      zod: 4.6.7
 
   '@oxc-project/types@0.164.0': {}
 
@@ -1329,3 +1351,5 @@ snapshots:
   watskeburt@6.0.0: {}
 
   why-is-node-running@3.2.1: {}
+
+  zod@4.6.7: {}

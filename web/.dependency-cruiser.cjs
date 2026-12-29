@@ -54,6 +54,20 @@ module.exports = {
       to: { path: '^src/(?:world|games|agentUi|net|audio|live)/|^src/main\\.ts$' },
     },
     {
+      name: 'ui-is-leaf',
+      severity: 'error',
+      comment: 'src/ui/ is the common UI library (docs/COMMON-UI.md): it imports no feature. From scene/ only the pointer stack and types.',
+      from: { path: '^src/ui/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
+      to: { path: '^src/', pathNot: ['^src/ui/', '^src/scene/panelStack\\.ts$'], dependencyTypesNot: ['type-only'] },
+    },
+    {
+      name: 'ui-behind-its-own-door',
+      severity: 'error',
+      comment: 'Only src/ui/ and the prototype language use @openuidev/lang-core, so that the basis can be replaced.',
+      from: { path: '^src/', pathNot: ['^src/ui/openui/', '^src/world/prototypes/sceneLibrary\\.ts$', '\\.(?:test|testhelper)\\.ts$'] },
+      to: { path: '@openuidev' },
+    },
+    {
       name: 'xr-no-feature-leak',
       severity: 'error',
       comment: 'src/xr/ must not import world/, games/, agentUi/, net/, audio/, screen/, live/, or main.ts.',

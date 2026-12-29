@@ -161,6 +161,13 @@ impl Call<'_> {
         self.page("rules_load", Value::Object(args)).await
     }
 
+    /// `window_show`, saying whose it is: what is pressed in it is sent to that agent.
+    async fn show_window(&self) -> ToolOutcome {
+        let mut args = self.args.clone();
+        args.insert("by".into(), json!(self.agent));
+        self.page("window_show", Value::Object(args)).await
+    }
+
     async fn screenshot(&self) -> ToolOutcome {
         let mut args = json!({
             "view": self.str("view").unwrap_or("player"),
@@ -237,6 +244,10 @@ pub(super) async fn call(name: &str, call: &Call<'_>) -> ToolOutcome {
             call.hub.rename(call.agent, name);
             Ok(json_result(&json!({ "id": call.agent, "name": name })))
         }
+        "window_help" | "window_patch" | "window_close" | "window_list" | "world_build" => {
+            call.page(name, args()).await
+        }
+        "window_show" => call.show_window().await,
         "world_upload_asset" => call.upload().await,
         "world_assets" => call.page("asset_list", json!({})).await,
         "world_play_sound" => call.page("play_sound", args()).await,

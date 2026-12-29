@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { canvasMeasure, dirtyKey, drawPanel } from './draw.ts';
-import type { Measure, PanelLayout } from './layout.ts';
+import { canvasMeasure, roughMeasure } from '../ui/fonts.ts';
+import { dirtyKey, drawPanel } from './draw.ts';
+import type { PanelLayout } from './layout.ts';
 import { PanelModel, type PanelCallbacks } from './panelModel.ts';
 import { PANEL_WIDTH } from './types.ts';
 
@@ -40,9 +41,6 @@ export interface PanelPlace {
   head: [number, number, number];
   forward: [number, number, number];
 }
-
-/** Without a canvas (a test in Node) text is taken to be this wide, so that the model still works. */
-const roughMeasure: Measure = (text, style) => text.length * style.size * 0.5;
 
 /**
  * The panel a player's agent wrote for them, as a thing in the room and as a canvas for the page.

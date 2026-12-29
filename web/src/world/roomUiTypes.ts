@@ -1,0 +1,34 @@
+import type * as THREE from 'three';
+import type { ScenePanel } from '../scene/lobbyScene.ts';
+
+/** What `roomUi.ts`, the small door in the page, and `roomUiImpl.ts` behind it share. */
+
+/** Things to try from the wrist menu or the page, without an agent. */
+export type Example = 'table' | 'bowling' | 'window' | 'clear';
+
+/** What of the room's scene it needs. */
+export interface RoomUiStage {
+  scene: THREE.Scene;
+  getListenerPose(): { pos: THREE.Vector3; forward: THREE.Vector3 };
+  readonly inVR: boolean;
+}
+
+export const OPS = ['window_help', 'window_show', 'window_patch', 'window_close', 'window_list', 'world_build'] as const;
+export type Op = (args: Record<string, unknown>) => Promise<unknown>;
+export type RoomUiOps = Record<(typeof OPS)[number], Op>;
+
+export interface RoomUiImpl {
+  /** Takes the pointer, with the room's other panels. */
+  readonly panel: ScenePanel;
+  readonly ops: RoomUiOps;
+  readonly note: (text: string) => void;
+  example(which: Example): void;
+  preload(): void;
+  update(dtSec: number): void;
+  dispose(): void;
+}
+
+export interface RoomUi extends RoomUiImpl {
+  /** Left out of the agent's pictures of the room: what the page tells the player. */
+  readonly hidden: THREE.Object3D;
+}

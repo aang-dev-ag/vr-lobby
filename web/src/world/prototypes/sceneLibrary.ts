@@ -1,0 +1,112 @@
+import { createLibrary, defineComponent, isElementNode, type ElementNode } from '@openuidev/lang-core';
+import { z } from 'zod/v4';
+import type { Vec3Tuple } from '../../protocol/packets.ts';
+import { promptFor } from '../../ui/openui/prompt.ts';
+import { Program, ProgramError } from '../../ui/openui/program.ts';
+import type { Thing } from './build.ts';
+import * as make from './builders.ts';
+
+/**
+ * The prototypes as an agent writes them: the same language as the windows, with things that stand in the
+ * room instead of elements on a window. Arguments are by position, so only append.
+ */
+
+const at = z.array(z.number()).describe('[x, y, z] in metres of the point it stands on');
+const color = z.string().optional().describe('"#rrggbb"');
+const define = (name: string, description: string, props: z.ZodObject) => defineComponent({ name, description, props, component: null });
+
+export const sceneLibrary = createLibrary({
+  root: 'Scene',
+  components: [
+    define('Scene', 'What to put into the room', z.object({ things: z.array(z.any()) })),
+    define('Table', 'A table 0.75 m high that stays put', z.object({ at, width: z.number().optional(), color })),
+    define('Ball', 'A bouncy ball to throw', z.object({ at, color, radius: z.number().optional() })),
+    define('Block', 'A cube to pick up', z.object({ at, color, size: z.number().optional() })),
+    define('Tower', 'Cubes stacked up, to knock over or take apart', z.object({ at, blocks: z.number().optional(), color })),
+    define('Dominoes', 'A row from left to right that falls when the first is pushed', z.object({ at, count: z.number().optional(), color })),
+    define('Pins', 'Skittles in a triangle, to bowl at', z.object({ at, rows: z.number().optional(), color })),
+    define('Lamp', 'A small glowing lamp', z.object({ at, color })),
+    define('Sign', 'A post with words above it', z.object({ at, text: z.string(), color })),
+  ],
+});
+
+const INTRO = `You put ready-made objects into a VR room, written in openui-lang: \`root = Scene([...])\`. They are ordinary entities with physics that both players can pick up; world_get shows them, world_update and world_remove change them.`;
+
+const RULES = [
+  'Metres, +Y up, the floor at y = 0. The players stand near x = -0.6 and x = 0.6, z = 1.9, facing -Z towards the screens at z = -0.4.',
+  'A game table usually stands in front of them (top at y = 0.92, z = 0.85 to 1.55, x = -1.15 to 1.15) and things pass through it. Put a table of your own beyond it, at z = 0.35, and what needs floor to a side, past x = -1.6 or 1.6.',
+  'A thing is named by its statement. Building a name that exists replaces that thing, which sets it up anew.',
+  'To stand something on a table, give it the table\'s x and z and y = 0.75.',
+];
+
+const EXAMPLES = [
+  `root = Scene([table, ball, tower])
+table = Table([0, 0, 0.35])
+ball = Ball([-0.25, 0.75, 0.35], "#22c55e")
+tower = Tower([0.2, 0.75, 0.35], 5)`,
+  `root = Scene([pins, ball, sign])
+pins = Pins([-3, 0, 2.1], 4)
+ball = Ball([-1.5, 0, 2.1], "#a855f7", 0.09)
+sign = Sign([-3, 0, 1.2], "Bowling")`,
+];
+
+export const SCENE_EXAMPLES: readonly string[] = EXAMPLES;
+
+export const scenePrompt = (): string => promptFor(sceneLibrary, INTRO, RULES, EXAMPLES);
+
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+
+function position(v: unknown, who: string): Vec3Tuple {
+  if (!Array.isArray(v) || v.length !== 3 || !v.every((n) => typeof n === 'number' && Number.isFinite(n))) {
+    throw new ProgramError(`${who}: \`at\` is [x, y, z] in metres`);
+  }
+  return [v[0] as number, v[1] as number, v[2] as number];
+}
+
+function specs(node: ElementNode): Thing['specs'] {
+  const p = node.props;
+  const where = position(p.at, node.typeName);
+  switch (node.typeName) {
+    case 'Table':
+      return make.table(where, num(p.width), str(p.color));
+    case 'Ball':
+      return make.ball(where, str(p.color), num(p.radius));
+    case 'Block':
+      return make.block(where, str(p.color), num(p.size));
+    case 'Tower':
+      return make.tower(where, num(p.blocks), str(p.color));
+    case 'Dominoes':
+      return make.dominoes(where, num(p.count), str(p.color));
+    case 'Pins':
+      return make.pins(where, num(p.rows), str(p.color));
+    case 'Lamp':
+      return make.lamp(where, str(p.color));
+    case 'Sign':
+      return make.sign(where, str(p.text) ?? '', str(p.color));
+    default:
+      throw new ProgramError(`${node.typeName} cannot be put into the room`);
+  }
+}
+
+const MAX_THINGS = 40;
+
+/** What a program asks to be built. Throws a `ProgramError` for one that asks for nothing that can be. */
+export function readScene(source: string): { things: Thing[]; problems: string[] } {
+  const program = new Program({ library: sceneLibrary, root: 'Scene' });
+  try {
+    const { root, problems } = program.load(source);
+    const listed = root && Array.isArray(root.props.things) ? root.props.things : [];
+    const nodes = listed.filter(isElementNode);
+    if (nodes.length === 0) throw new ProgramError(`there is nothing to build${problems.length > 0 ? `: ${problems.join('; ')}` : ''}`);
+    if (nodes.length > MAX_THINGS) throw new ProgramError(`at most ${MAX_THINGS} things at a time`);
+    const things = nodes.map((node) => ({
+      // Its statement's name; one written in place has `root.1` or the like.
+      name: node.statementId && node.statementId !== 'root' ? node.statementId : node.typeName,
+      specs: specs(node),
+    }));
+    return { things, problems };
+  } finally {
+    program.dispose();
+  }
+}

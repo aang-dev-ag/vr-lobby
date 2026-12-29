@@ -1,0 +1,101 @@
+import * as THREE from 'three';
+
+/**
+ * A canvas as a flat thing in the room: the plane it is drawn on, and where a ray meets it. It is painted
+ * and uploaded again only when its caller says that what it shows has changed.
+ */
+
+export interface SurfaceHit {
+  /** Along the ray, in metres. */
+  dist: number;
+  /** Where on the plane, 0..1 from its top left; outside that range beyond its edges. */
+  u: number;
+  v: number;
+}
+
+export interface SurfaceOptions {
+  /** Seen through whatever stands in between, drawn in this order: for what has to be read, such as a notice. */
+  overlay?: number;
+}
+
+export class Surface {
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly canvas: HTMLCanvasElement | null;
+  private texture: THREE.CanvasTexture | null = null;
+  private drawn: string | null = null;
+  private readonly tmpA = new THREE.Vector3();
+  private readonly tmpB = new THREE.Vector3();
+  private readonly tmpC = new THREE.Vector3();
+  private readonly tmpD = new THREE.Vector3();
+
+  constructor(options: SurfaceOptions = {}) {
+    this.canvas = typeof document === 'undefined' ? null : document.createElement('canvas');
+    const over = options.overlay !== undefined;
+    this.mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      // Its clear corners write no depth, so what is behind them still shows.
+      new THREE.MeshBasicMaterial({ transparent: true, alphaTest: over ? 0 : 0.5, toneMapped: false, depthTest: !over, depthWrite: !over }),
+    );
+    if (over) this.mesh.renderOrder = options.overlay!;
+  }
+
+  /** Width and height in the room. */
+  get size(): { w: number; h: number } {
+    return { w: this.mesh.scale.x, h: this.mesh.scale.y };
+  }
+
+  /** Makes the plane `w` by `h` metres. */
+  resize(w: number, h: number): void {
+    this.mesh.scale.set(w, h, 1);
+  }
+
+  /**
+   * Draws unless `key` says that it shows this already. `w`,`h`: the canvas in pixels. True when it painted.
+   */
+  paint(key: string, w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): boolean {
+    const canvas = this.canvas;
+    if (!canvas || key === this.drawn) return false;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+    this.drawn = key;
+    const cw = Math.max(1, Math.round(w));
+    const ch = Math.max(1, Math.round(h));
+    if (canvas.width !== cw || canvas.height !== ch || !this.texture) {
+      // A canvas that changed size needs a texture of its own.
+      canvas.width = cw;
+      canvas.height = ch;
+      this.texture?.dispose();
+      this.texture = new THREE.CanvasTexture(canvas);
+      this.texture.colorSpace = THREE.SRGBColorSpace;
+      this.texture.anisotropy = 4;
+      this.mesh.material.map = this.texture;
+      this.mesh.material.needsUpdate = true;
+    }
+    ctx.clearRect(0, 0, cw, ch);
+    draw(ctx);
+    this.texture.needsUpdate = true;
+    return true;
+  }
+
+  /** Where a ray with `direction` of length 1 meets the plane from its front, also beyond its edges; else null. */
+  hit(origin: THREE.Vector3, direction: THREE.Vector3): SurfaceHit | null {
+    this.mesh.updateWorldMatrix(true, false);
+    const m = this.mesh.matrixWorld;
+    const right = this.tmpA.setFromMatrixColumn(m, 0);
+    const up = this.tmpB.setFromMatrixColumn(m, 1);
+    const normal = this.tmpC.setFromMatrixColumn(m, 2).normalize();
+    const offset = this.tmpD.setFromMatrixPosition(m).sub(origin);
+    const facing = direction.dot(normal);
+    const dist = facing < -1e-4 ? offset.dot(normal) / facing : -1;
+    if (dist <= 0) return null;
+    offset.multiplyScalar(-1).addScaledVector(direction, dist);
+    return { dist, u: offset.dot(right) / right.lengthSq() + 0.5, v: 0.5 - offset.dot(up) / up.lengthSq() };
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    this.texture?.dispose();
+    this.mesh.removeFromParent();
+  }
+}
