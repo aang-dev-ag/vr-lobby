@@ -20,3 +20,25 @@ export function rayHoldsAnchor(
   if (len === 0) return true;
   return (dx * direction.x + dy * direction.y + dz * direction.z) / len >= Math.cos(maxRad);
 }
+
+/**
+ * How far (radians, seen from the hand) the ray may move without moving the pointer on a screen: the
+ * shake of a hand, which would else jiggle the mouse of the computer that is shown.
+ */
+export const TREMOR_RAD = (0.3 * Math.PI) / 180;
+
+/**
+ * The direction to point in from `origin`: still at `held` while unit `direction` is within TREMOR_RAD of
+ * it, else trailing `direction` by that much, so the pointer never jumps. Written into `out`.
+ */
+export function steadyAim(
+  origin: THREE.Vector3,
+  direction: THREE.Vector3,
+  held: THREE.Vector3,
+  out: THREE.Vector3,
+): THREE.Vector3 {
+  out.subVectors(held, origin).normalize();
+  const angle = out.angleTo(direction);
+  if (angle > TREMOR_RAD) out.lerp(direction, 1 - TREMOR_RAD / angle).normalize();
+  return out;
+}

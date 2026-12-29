@@ -9,7 +9,7 @@ import {
   selectXRInputSources,
   stepHoldTrigger,
 } from './scene/xrInputs.ts';
-import { CLICK_HOLD_RAD, rayHoldsAnchor } from './scene/rayHold.ts';
+import { CLICK_HOLD_RAD, rayHoldsAnchor, steadyAim, TREMOR_RAD } from './scene/rayHold.ts';
 import { describeCaptureTarget, encodeAgentInput } from './screen/desktopAgent.ts';
 import { ScrollLock, nextTriggerState, readThumbstick, readTrigger } from './xr/gamepad.ts';
 import { handPoseToWire, jointsRelativeToWrist, wireToHandPose } from './xr/hands.ts';
@@ -58,6 +58,28 @@ describe('click hold', () => {
 
   it('lets a deliberate move become a drag', () => {
     expect(rayHoldsAnchor(origin, aim(CLICK_HOLD_RAD * 1.2), anchor)).toBe(false);
+  });
+});
+
+describe('tremor', () => {
+  const origin = new Vector3(0, 1.4, 2);
+  const aim = (offRad: number) => new Vector3(Math.sin(offRad), 0, -Math.cos(offRad));
+  const held = aim(0).multiplyScalar(2.4).add(origin);
+  const offOf = (direction: Vector3) => Math.atan2(direction.x, -direction.z);
+  const steady = (offRad: number) => offOf(steadyAim(origin, aim(offRad), held, new Vector3()));
+
+  it('does not move the pointer while the hand only shakes', () => {
+    expect(steady(TREMOR_RAD * 0.9)).toBeCloseTo(0, 9);
+    expect(steady(-TREMOR_RAD * 0.9)).toBeCloseTo(0, 9);
+  });
+
+  it('follows a deliberate move from behind, without a jump', () => {
+    expect(steady(TREMOR_RAD * 1.1)).toBeCloseTo(TREMOR_RAD * 0.1, 5);
+    expect(steady(-0.5)).toBeCloseTo(-0.5 + TREMOR_RAD, 3);
+  });
+
+  it('points along the ray when nothing was held', () => {
+    expect(offOf(steadyAim(origin, aim(0.2), origin, new Vector3()))).toBeCloseTo(0.2, 9);
   });
 });
 

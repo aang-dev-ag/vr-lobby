@@ -6,7 +6,7 @@ import type { Handedness } from '../xr/hands.ts';
 import { nextTalkButton } from '../xr/talkButton.ts';
 import type { WristMenu } from '../xr/wristMenu.ts';
 import { makeLaser } from './pointerMeshes.ts';
-import { rayHoldsAnchor } from './rayHold.ts';
+import { rayHoldsAnchor, steadyAim } from './rayHold.ts';
 import type { LobbySceneCallbacks, SceneGizmos, SceneInteractable, ScenePanel, ScreenButton, ScreenHit } from './types.ts';
 import { otherHand, resolveHandedness } from './xrInputs.ts';
 
@@ -31,6 +31,8 @@ interface PointerSource {
    * CLICK_HOLD_RAD around it: the pointer is held there so the release lands on the same spot.
    */
   anchor: { hit: ScreenHit; point: THREE.Vector3 } | null;
+  /** Where the ray last pointed among the screens; it stays there while the hand only shakes. */
+  steady: THREE.Vector3;
 }
 
 export interface XRPointersHost {
@@ -55,8 +57,8 @@ export interface XRPointersHost {
 export class XRPointers {
   readonly lasers: Record<Handedness, THREE.Line>;
   readonly sources: Record<Handedness, PointerSource> = {
-    left: { hit: null, control: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), rayDir: new THREE.Vector3(), onMenu: false, onPanel: false, anchor: null },
-    right: { hit: null, control: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), rayDir: new THREE.Vector3(), onMenu: false, onPanel: false, anchor: null },
+    left: { hit: null, control: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), rayDir: new THREE.Vector3(), onMenu: false, onPanel: false, anchor: null, steady: new THREE.Vector3() },
+    right: { hit: null, control: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), rayDir: new THREE.Vector3(), onMenu: false, onPanel: false, anchor: null, steady: new THREE.Vector3() },
   };
   /** Buttons currently held on a grabbable object rather than on a screen (`side:button`). */
   readonly grabs = new Set<string>();
@@ -72,6 +74,7 @@ export class XRPointers {
   private scrollAccum = 0;
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpAim = new THREE.Vector3();
 
   constructor(private readonly host: XRPointersHost) {
     this.lasers = { left: makeLaser(), right: makeLaser() };
@@ -418,10 +421,11 @@ export class XRPointers {
 
   /** What on the screens the pointer's ray (`tmpDir`, in the world) reaches. */
   private aimAtScreens(ps: PointerSource): void {
-    const target = this.host.screens.hitTest(ps.rayOrigin, this.tmpDir);
+    const aim = steadyAim(ps.rayOrigin, this.tmpDir, ps.steady, this.tmpAim);
+    const target = this.host.screens.hitTest(ps.rayOrigin, aim);
     ps.hit = target?.part === 'body' ? { screen: target.owner, id: target.id, u: target.u, v: target.v } : null;
     ps.control = target && target.part !== 'body' ? target : null;
-    if (target) ps.hitPoint.copy(this.tmpDir).multiplyScalar(target.distance).add(ps.rayOrigin);
+    if (target) ps.hitPoint.copy(aim).multiplyScalar(target.distance).add(ps.rayOrigin);
     // A button just went down on a screen: hold the pointer there until the hand clearly moves away.
     if (ps.anchor) {
       if (rayHoldsAnchor(ps.rayOrigin, this.tmpDir, ps.anchor.point)) {
@@ -432,6 +436,8 @@ export class XRPointers {
         ps.anchor = null;
       }
     }
+    if (target || ps.anchor) ps.steady.copy(ps.hitPoint);
+    else ps.steady.copy(aim).add(ps.rayOrigin);
   }
 
   private drawLaser(side: Handedness): void {
