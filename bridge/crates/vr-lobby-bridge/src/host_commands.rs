@@ -31,6 +31,9 @@ pub const ACTIONS: [&str; 6] = [
 /// file does not add a way to it.
 pub const NOT_FOR_FILES: &str = "auto_approve.on";
 
+/// Whether an agent's tools are approved unasked is not for a script to say, either way.
+pub const OWN_ONLY: [&str; 2] = ["auto_approve.on", "auto_approve.off"];
+
 /// Whether the action is nothing without the number that was said.
 pub fn needs_number(action: &str) -> bool {
     action == "conversation.open"

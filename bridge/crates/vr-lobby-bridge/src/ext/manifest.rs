@@ -10,8 +10,11 @@ use super::Seen;
 pub const DIR: &str = "extensions";
 pub const MANIFEST_FILE: &str = "extensions.toml";
 pub const EXTENSION_FILE: &str = "extension.toml";
-/// What this bridge can run. An extension made for a later one is left out.
-pub const API: u32 = 1;
+/// What this bridge can run. An extension made for a later one is left out. 2: scripts.
+pub const API: u32 = 2;
+/// The first that has scripts.
+const API_SCRIPTS: u32 = 2;
+const MAX_SCRIPTS: usize = 16;
 const MAX_EXTENSIONS: usize = 32;
 
 /// `extensions.toml`. It is the owner's own and of this computer: nothing that arrives from
@@ -42,6 +45,24 @@ pub enum Kind {
     Recipes,
     /// `behaviors/<name>.js`.
     Behaviors,
+    /// The files its `[[script]]` entries name: what conversation actions do.
+    Scripts,
+}
+
+/// A `[[script]]` of `extension.toml`: a file beside it, and what it is called for.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScriptEntry {
+    pub file: String,
+    /// The language it is written in. Without it, the ending of the file's name says it.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// The actions it takes. For `conversation.archive_this` it has a function
+    /// `conversation_archive_this`.
+    pub actions: Vec<String>,
+    /// Ask the agent for its list of conversations first.
+    #[serde(default)]
+    pub fresh_list: bool,
 }
 
 /// `extension.toml`. A key or a kind that this bridge does not know means that the extension was
@@ -49,19 +70,21 @@ pub enum Kind {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ExtensionFile {
-    #[expect(dead_code, reason = "looked at before the rest is read")]
     api: u32,
     /// For the owner to read.
     #[serde(default)]
     #[expect(dead_code, reason = "a note for whoever reads the file")]
     about: String,
     provides: Vec<Kind>,
+    #[serde(default)]
+    script: Vec<ScriptEntry>,
 }
 
 pub struct Extension {
     pub name: String,
     pub dir: PathBuf,
     provides: Vec<Kind>,
+    pub scripts: Vec<ScriptEntry>,
 }
 
 impl Extension {
@@ -108,14 +131,25 @@ fn extension(dir: &Path, name: &str, seen: &mut Seen) -> Result<Extension, Strin
                 "it is made for api {api}, and this bridge has {API}: update the bridge"
             ));
         }
-        Some(0) | None => return Err("it needs api = 1".into()),
+        Some(0) | None => return Err(format!("it needs an api, such as api = {API}")),
         Some(_) => {}
     }
     let file: ExtensionFile = parse(&text)?;
+    let scripts = file.provides.contains(&Kind::Scripts);
+    if scripts && file.api < API_SCRIPTS {
+        return Err(format!("scripts need api = {API_SCRIPTS}"));
+    }
+    if scripts == file.script.is_empty() {
+        return Err("\"scripts\" in provides and [[script]] entries go together".into());
+    }
+    if file.script.len() > MAX_SCRIPTS {
+        return Err(format!("at most {MAX_SCRIPTS} scripts"));
+    }
     Ok(Extension {
         name: name.to_owned(),
         dir,
         provides: file.provides,
+        scripts: file.script,
     })
 }
 

@@ -194,6 +194,16 @@ impl Hosted {
         let heard = spoken
             .then(|| self.hub.ext.current().commands.read(&request.text))
             .flatten();
+        // A script of an extension does it, where one takes the action; only for the player's
+        // own words, never for the other player's or a rule set's.
+        let own = friend.is_none() && wake.is_none();
+        if let Some(heard) = heard
+            .as_ref()
+            .filter(|h| own && self.hub.ext.current().scripts.takes(&h.action))
+        {
+            let said_in = Some(state.front.clone()).filter(|key| !key.is_empty());
+            return self.scripted(heard.clone(), request.text, said_in);
+        }
         if let Some(command) = heard.and_then(|h| host_commands::builtin(&h.action, &h.taken)) {
             // A command is a line of the conversation it was said in, and so is the lobby's answer
             // to it, also when it brings another one to the front. With none in front they are

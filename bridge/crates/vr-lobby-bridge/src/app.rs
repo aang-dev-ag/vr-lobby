@@ -442,6 +442,7 @@ impl Run {
         match self {
             Self::Node(run) => {
                 run.node.hub.voices.set_speaker(None);
+                run.node.hub.ext.shut();
                 run.stage.close().await;
                 run.node.shutdown().await;
             }

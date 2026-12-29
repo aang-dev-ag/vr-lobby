@@ -1,0 +1,17 @@
+# How the actions of more.rhai are said. The whole of what was said has to fit one pattern.
+# {session} and {sessions} are lists that come with the bridge; {text} is the rest of what was said.
+
+[[command]]
+action = "conversation.archive_this"
+say = [
+  "archive (this|it|(this|the) {session})",
+  "put (this|it|(this|the) {session}) away",
+]
+
+[[command]]
+action = "conversation.park_others"
+say = ["park [all] [the] (others|other {sessions})"]
+
+[[command]]
+action = "conversation.rename"
+say = ["(call|name|rename) (this|it|(this|the) {session}) [to] {text}"]

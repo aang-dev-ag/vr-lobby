@@ -2,6 +2,8 @@
 # Linux media dependencies and does not use frame/'s panic=abort profile.
 [workspace]
 members = ["crates/*"]
+# Stand-ins for dependencies, see [patch.crates-io] below.
+exclude = ["patches"]
 resolver = "3"
 
 [workspace.package]
@@ -21,6 +23,12 @@ indexmap = { version = "2", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
+
+# Rhai (the scripts of extensions) names `smartstring`, which is MPL-2.0, as a dependency whatever
+# its features. With `compact_str` it does not use it, so an empty crate takes its place and no
+# copyleft code is built in. See patches/smartstring/Cargo.toml.
+[patch.crates-io]
+smartstring = { path = "patches/smartstring" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

@@ -96,7 +96,7 @@ impl Hosted {
                 .as_ref()?
                 .iter()
                 .find(|s| s.id == id)
-                .map(|s| s.title.clone())
+                .map(|s| state.title(&s.id, &s.title))
         });
         match title.filter(|t| !t.is_empty()) {
             Some(title) => format!("\"{}\"", clip(&title, 40)),
@@ -145,7 +145,7 @@ impl Hosted {
             .filter(|s| !state.archived.contains(&s.id))
             .map(|s| SessionRow {
                 id: s.id.clone(),
-                title: s.title.clone(),
+                title: state.title(&s.id, &s.title),
                 changed_ms: s.changed_ms,
                 state: state
                     .slots
@@ -213,7 +213,7 @@ impl Hosted {
                 let known = || {
                     let mut all = state.known.iter().flatten();
                     all.find(|k| Some(&k.id) == id.as_ref())
-                        .map(|k| k.title.clone())
+                        .map(|k| state.title(&k.id, &k.title))
                 };
                 let title = slot
                     .running()
@@ -246,7 +246,7 @@ impl Hosted {
             .take(MAX_SESSIONS_LISTED)
             .map(|s| SessionRow {
                 id: s.id.clone(),
-                title: s.title.clone(),
+                title: state.title(&s.id, &s.title),
                 changed_ms: s.changed_ms,
                 state: None,
             })

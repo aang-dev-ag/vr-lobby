@@ -79,7 +79,7 @@ fn what_cannot_be_used_is_named_and_left_out() {
         ("extensions/good/tools.toml", FOG),
         (
             "extensions/newer/extension.toml",
-            "api = 2\nprovides = [\"holograms\"]",
+            "api = 3\nprovides = [\"holograms\"]",
         ),
         (
             "extensions/odd/extension.toml",
@@ -99,7 +99,7 @@ fn what_cannot_be_used_is_named_and_left_out() {
     assert!(loaded.tools.exists("world_fog"));
     let wrong = loaded.wrong.join("\n");
     for expected in [
-        "extensions/newer: skipped: it is made for api 2",
+        "extensions/newer: skipped: it is made for api 3",
         "extensions/odd: skipped: unknown field `run`",
         "extensions/broken/tools.toml: tool \"lobby_say\"",
         "extensions/gone: skipped: there is no such folder",
@@ -323,6 +323,7 @@ fn the_built_in_texts_are_all_there() {
         include_str!("../../hosted/handoff.rs"),
         include_str!("../../hosted/view.rs"),
         include_str!("../../hosted/events.rs"),
+        include_str!("../../hosted/scripted.rs"),
     ];
     for source in sources {
         // Every second piece between quotation marks is the inside of a string.
@@ -346,3 +347,5 @@ fn the_built_in_texts_are_all_there() {
         "Conversations: 1. A. Say \"conversation\" and its number, or \"new conversation\"."
     );
 }
+
+mod scripts;

@@ -12,12 +12,15 @@ else.
   extensions/
     extensions.toml       the manifest: which folders beside it are in use
     <name>/
-      extension.toml      its api and what it provides
+      extension.toml      its api, what it provides, and its scripts
       tools.toml          tools that the page carries out
       strings.toml        what the lobby says
       commands.toml       what the player can say to the lobby
       prompt.md  guide.md  recipes/<name>.md  behaviors/<name>.js
+      <name>.rhai         what a conversation action does
 ```
+
+Examples to copy: [docs/extensions/](extensions/README.md).
 
 ## Layers
 
@@ -47,7 +50,7 @@ this bridge does not know makes the manifest unusable, and then no extension is 
 `extensions/<name>/extension.toml`:
 
 ```toml
-api = 1
+api = 2                      # 1 is enough for an extension without scripts
 about = "Fog and rain."      # optional, for whoever reads the file
 provides = ["tools"]
 ```
@@ -65,6 +68,7 @@ run instead of running part of it.
 | `prompt` | `prompt.md` | What a hosted agent is told first, as `overrides/prompt.md` |
 | `guide` | `guide.md` | The panel guide, as `overrides/guide.md` |
 | `recipes` | `recipes/<name>.md` | Panel recipes, as `overrides/recipes/` |
+| `scripts` | the files its `[[script]]` entries name | [Scripts](#scripts): what a conversation action does. Needs `api = 2`. |
 | `behaviors` | `behaviors/<name>.js` | Rule scripts kept by name. One an agent saved (`behaviors/` in the config directory) comes before one of an extension, and that before a built-in one. |
 
 A file that is named and missing, or that cannot be used, is left out by itself and named in
@@ -198,6 +202,139 @@ then in the order they are written.
 | `conversation.open` | goes to the one of that number; its patterns need `{number}` |
 | `conversation.desktop` | hands the one in front to the Claude desktop app |
 | `auto_approve.off` | turns auto-approve off |
+| an action of a [script](#scripts) | what the script says |
 
 `auto_approve.on` is said in the words that come with the bridge and in no others: a file cannot
 add a way to it, and saying it still only asks you to confirm on the panel.
+
+## Scripts
+
+What a conversation action does can be a file too. A script is a set of functions in
+[Rhai](https://rhai.rs/book/), each taking one action; `commands.toml` says how the action is said.
+
+```toml
+# extensions/mine/extension.toml
+api = 2
+provides = ["commands", "scripts"]
+
+[[script]]
+file = "tidy.rhai"            # beside this file; a plain name, no path
+language = "rhai"             # optional when the name ends in .rhai
+actions = ["conversation.archive_this"]
+# fresh_list = true           # ask the agent for its conversations before each call
+```
+
+```rust
+// extensions/mine/tidy.rhai
+fn conversation_archive_this(ctx) {
+    let c = ctx.front;
+    if c == () || c.id == () || c.title == "" { return "there is nothing here to archive yet"; }
+    archive(c.id);
+    `archiving ${c.title}`
+}
+```
+
+```toml
+# extensions/mine/commands.toml
+[[command]]
+action = "conversation.archive_this"
+say = ["archive (this|it)"]
+```
+
+The function for an action has the action's name with `_` for each `.`, and one parameter. What it
+returns, if a text, is the lobby's answer to what was said. A new action needs no change to the
+bridge: its name is words of `a-z`, `0-9` and `_` with dots between.
+
+A script may also take an action the bridge has (`conversation.new`, `.list`, `.open`,
+`.desktop`): then the script is called instead, and **if it fails, is stopped or takes too long,
+the bridge does its own**. [docs/extensions/conversations/builtin.rhai](extensions/conversations/builtin.rhai)
+is the bridge's own behaviour written out, to start from. `auto_approve.on` and `auto_approve.off`
+are never a script's.
+
+### What a script is told
+
+`ctx` is a map. A conversation in it is `#{ id, key, title, state, open, front, persona }`: `key`
+(`c2`) is there while it is open, `state` is `"working"`, `"asking"`, `"starting"`, `"ready"`,
+`"error"` or `"desktop"`.
+
+| | |
+|---|---|
+| `ctx.action`, `ctx.said` | the action, and what was said |
+| `ctx.number`, `ctx.text` | what `{number}` and `{text}` of the pattern took, or `()` |
+| `ctx.front` | the conversation in front, or `()` |
+| `ctx.conversations` | the earlier and open conversations as the page lists them, newest first |
+| `ctx.numbered` | those last read out: what "conversation two" counts in |
+| `ctx.max_open` | how many can be open at once |
+
+It is told nothing else: no folders, no commands that start agents, no tokens.
+
+### What a script can ask for
+
+A script changes nothing by itself. These functions only note a wish; the bridge carries them out
+after the script has returned, in order, **each only if it is allowed**. `which` is a
+conversation's `key` or `id`.
+
+| | |
+|---|---|
+| `new_conversation()` | start a new one and bring it to the front |
+| `open(which)` | bring one to the front; an earlier one is opened |
+| `then_note(ready, failed)` | once the one just asked for is up say `ready`, or `failed` if it does not come up |
+| `park(which)` | end the process of one that is idle and not in front, until it is chosen again |
+| `archive(which)`, `unarchive(id)` | put one away, or back; refused, with a word to the player, while it is at work |
+| `rename(which, title)` | give it a name of the player's own (kept in `.titles.json` in the agent's workspace); `""` gives back the agent's |
+| `desktop(which)` | hand it to the Claude desktop app |
+| `note(text)`, `note_in(which, text)` | a word of the lobby, in the conversation the command was said in or in another |
+| `numbered(ids)` | say which conversations the numbers the player says next count in |
+| `text(name)`, `text(name, #{ key: value })` | [what the lobby says](#what-the-lobby-says) under that name; this one answers at once |
+| `clip(text, max)` | the text cut to so many characters |
+| `log(text)` | a line in the bridge's log |
+
+At most 16 wishes a call, each text at most 400 characters. A script acts on the player's own
+conversations only. It cannot touch a persona's conversation, another player's, which tools an
+agent uses unasked, auto-approve, or how an agent is started; there is no function for any of that,
+and what it names is checked again when the wish is carried out.
+
+### The sandbox
+
+Scripts run inside the bridge, in an engine set up to do nothing but compute:
+
+- **Nothing reaches outside.** No files, no network, no processes, no environment, no clock, no
+  `import`, no `eval`, no `sleep`. Only numbers, texts, lists, maps and the functions above. A
+  script cannot read its own folder either.
+- **It cannot hold the bridge up.** Scripts run on a thread of their own, one call at a time, never
+  on the threads that serve the page, speech, video, panels, tools and agents. A call waits in a
+  queue of 16; one more is not taken. Whoever called waits at most 400 ms and then does what is
+  compiled in.
+- **The bridge can stop it.** The engine asks on every step whether to go on. A call is stopped
+  when it has run 100 ms, when the files are read anew, when its conversation is closed and when
+  the bridge stops. A stopped call leaves nothing behind: every call starts from nothing, and the
+  next one works.
+- **Limits**: 20 million steps a call (the clock ends a call long before), calls 24 deep,
+  expressions nested 64 deep (32 inside a function), texts of 32 KiB, lists of 1024 items, maps of
+  256, 128 variables, 64 functions and 64 KiB a file. A script that goes over one is stopped and
+  the action does what is compiled in.
+- **Three in a row**: a script that had to be stopped three times running is not called again
+  until its files are read anew. The log says which and why; an action of the bridge's own then
+  just does what is compiled in.
+- A function has no closures that capture variables (`|x| x + n` with `n` from outside): write a
+  loop. What stands outside the functions of a file is never run.
+
+One thing a script inside the bridge can in principle do is make a single built-in step long (a
+text or list operation at its size limit), which is not interrupted half-way; the size limits are
+what bounds such a step. If the script thread ever did not come back from a call 250
+ms after its time, it is left behind and another takes its place (four times at most; after that no
+script is called and everything does what is compiled in).
+
+### Languages
+
+Each script says its language, and the bridge runs it with the runtime it has for that language.
+There is one now: `rhai`. A script in a language this bridge does not have is left out, and
+`config check` says so (`this bridge has no language "lua" (it has: rhai)`); nothing of it runs.
+
+**Writing or changing a script needs no release. A new language does**: it has to be built into
+the bridge behind the same small interface (`ext/script/mod.rs`: read a script, call a handler with
+data, stop it) with the same sandbox and the same list of wishes. Nothing starts a program to run a
+script, and there is no way to plug in a runtime from a file.
+
+A change to a script is taken like any other file: at the next list of tools or new conversation,
+or at a reload of the configuration.

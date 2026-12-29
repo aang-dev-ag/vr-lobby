@@ -13,6 +13,9 @@ auto_off = "auto-approve is off"
 auto_on_already = "auto-approve is on already"
 auto_confirm = "auto-approve: confirm it on the panel"
 auto_not_running = "auto-approve needs a running agent"
+# For an action that a script of an extension carries out and that says nothing of its own.
+done = "done"
+script_failed = "that did not work"
 
 # What the lobby says, as a caption and a line of the conversation.
 [note]

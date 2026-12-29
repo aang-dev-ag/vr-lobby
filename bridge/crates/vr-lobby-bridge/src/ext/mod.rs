@@ -6,11 +6,12 @@
 //!   extensions/
 //!     extensions.toml     which of the folders beside it are in use, lowest first
 //!     <name>/
-//!       extension.toml    its `api` and what it provides
+//!       extension.toml    its `api`, what it provides, and its scripts
 //!       tools.toml        tools that the page carries out
 //!       strings.toml      what the lobby says
 //!       commands.toml     what the player can say to the lobby
 //!       prompt.md, guide.md, recipes/, behaviors/
+//!       <name>.rhai       what a conversation action does ([`script`])
 //! ```
 //!
 //! All of it is read into one [`Loaded`], which takes the place of the one before as a whole. A
@@ -24,6 +25,8 @@
 pub mod commands;
 mod manifest;
 pub mod phrases;
+pub mod script;
+mod scripts;
 pub mod strings;
 mod tools;
 
@@ -33,6 +36,7 @@ use std::time::SystemTime;
 
 use self::commands::Commands;
 use self::manifest::{Extension, Kind};
+use self::script::Scripts;
 use self::strings::Strings;
 use crate::host_commands;
 use crate::mcp::ToolSet;
@@ -74,7 +78,9 @@ impl Seen {
 pub struct Loaded {
     pub tools: Arc<ToolSet>,
     /// What the lobby says.
-    pub strings: Strings,
+    pub strings: Arc<Strings>,
+    /// What conversation actions do, where a file says it.
+    pub scripts: Scripts,
     /// What the player can say to the lobby.
     pub commands: Commands,
     /// The prompt, the panel guide and the recipes.
@@ -91,7 +97,8 @@ impl Loaded {
     fn as_built() -> Self {
         Self {
             tools: ToolSet::as_built(),
-            strings: Strings::default(),
+            strings: Arc::default(),
+            scripts: Scripts::default(),
             commands: Commands::built_in(),
             texts: overrides::Files::default(),
             behavior_dirs: Vec::new(),
@@ -126,6 +133,7 @@ impl Gathered {
         extension: &Extension,
         seen: &mut Seen,
         wrong: &mut Vec<String>,
+        action: &dyn Fn(&str) -> bool,
     ) -> Vec<String> {
         let name = &extension.name;
         let dir = &extension.dir;
@@ -155,7 +163,7 @@ impl Gathered {
         }
         if extension.provides(Kind::Commands) {
             let read = seen.read(&dir.join(commands::FILE)).and_then(needed);
-            match read.and_then(|text| commands::parse(&text, &for_files)) {
+            match read.and_then(|text| commands::parse(&text, action)) {
                 Ok(layer) => {
                     provided.push(format!("{} commands", layer.len()));
                     self.commands.push(layer);
@@ -216,8 +224,16 @@ pub fn load(paths: &Paths) -> Loaded {
     let mut seen = Seen::default();
     let (mut used, mut wrong) = (Vec::new(), Vec::new());
     let mut gathered = Gathered::default();
-    for extension in manifest::read(&paths.extensions(), &mut seen, &mut wrong) {
-        let provided = gathered.take(&extension, &mut seen, &mut wrong);
+    let extensions = manifest::read(&paths.extensions(), &mut seen, &mut wrong);
+    // The scripts first: a command may name an action that a script of any of them takes.
+    let (scripts, counts) = scripts::read(&extensions, &mut seen, &mut wrong);
+    let scripts = Scripts::of(scripts);
+    let action = |name: &str| for_files(name) || scripts.takes(name);
+    for (extension, scripts) in extensions.iter().zip(counts) {
+        let mut provided = gathered.take(extension, &mut seen, &mut wrong, &action);
+        if extension.provides(Kind::Scripts) {
+            provided.push(format!("{scripts} scripts"));
+        }
         used.push(format!("{DIR}/{}: {}", extension.name, provided.join(", ")));
     }
     let Gathered {
@@ -260,7 +276,8 @@ pub fn load(paths: &Paths) -> Loaded {
     }
     Loaded {
         tools: Arc::new(tools),
-        strings: Strings::with(strings),
+        strings: Arc::new(Strings::with(strings)),
+        scripts,
         commands: Commands::with(commands),
         texts: overrides::Files::with(texts),
         behavior_dirs,
@@ -321,8 +338,19 @@ impl Extensions {
         if !loaded.tools.from_files().is_empty() {
             tracing::info!("tools from files: {}", loaded.tools.from_files().join(", "));
         }
-        *self.now.write().unwrap_or_else(|e| e.into_inner()) = loaded.clone();
+        let before = {
+            let mut now = self.now.write().unwrap_or_else(|e| e.into_inner());
+            std::mem::replace(&mut *now, loaded.clone())
+        };
+        // Whoever is in the middle of something still holds the old set: its scripts are
+        // stopped here, not when the last of them lets go.
+        before.scripts.stop(script::Why::Reload);
         loaded
+    }
+
+    /// Stops every script, for good: the bridge is stopping.
+    pub fn shut(&self) {
+        self.current().scripts.stop(script::Why::Shutdown);
     }
 }
 

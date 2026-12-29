@@ -12,6 +12,7 @@ mod events;
 mod handoff;
 mod player;
 mod provider;
+mod scripted;
 mod slots;
 mod stage;
 mod trace;
@@ -342,6 +343,8 @@ struct State {
     /// The page was last told that there are conversations to choose from.
     offered: bool,
     archived: IndexSet<String>,
+    /// The names the player gave, by id ([`scripted`]).
+    titles: IndexMap<String, String>,
     /// Where each conversation the agent listed lives.
     where_of: HashMap<String, PathBuf>,
     in_folder: HashMap<PathBuf, Vec<SessionInfo>>,
@@ -516,6 +519,8 @@ impl Hosted {
         let archived: Vec<String> =
             read_json(&setup.workspace.join(ARCHIVE_FILE)).unwrap_or_default();
         let skip = archived.len().saturating_sub(MAX_ARCHIVED);
+        let titles: IndexMap<String, String> =
+            read_json(&setup.workspace.join(scripted::TITLES_FILE)).unwrap_or_default();
         let panel_names: IndexMap<String, String> =
             read_json(&setup.panels_dir.join(PANEL_INDEX)).unwrap_or_default();
         let state = State {
@@ -536,6 +541,7 @@ impl Hosted {
                 .skip(skip)
                 .filter(|id| !id.is_empty() && id.len() <= 512)
                 .collect(),
+            titles,
             where_of: HashMap::new(),
             in_folder: HashMap::new(),
             panel_names,

@@ -619,6 +619,8 @@ impl Hosted {
 
     /// Ends a conversation's process for good. The handle resolves once it is gone.
     pub(super) fn close_slot(&self, state: &mut State, key: &str) -> Option<JoinHandle<()>> {
+        // A script that was called for it has nothing left to act on.
+        self.hub.ext.current().scripts.conversation_ended(key);
         self.give_up(state, key);
         let at = state.slots.iter().position(|s| s.key == key)?;
         let slot = state.slots.remove(at);
@@ -652,6 +654,42 @@ impl Hosted {
         }))
     }
 
+    /// Whether a conversation's process can be ended without losing anything of it. Not the
+    /// one in front: whoever asks sees to that.
+    pub(super) fn can_park(&self, state: &State, s: &Slot) -> bool {
+        // A persona stands in the room to be spoken to.
+        s.persona.is_none()
+            && !s.parked
+            && !s.paused
+            && !s.interrupted
+            && s.desktop.is_none()
+            && s.launching.is_none()
+            && s.waiting.is_empty()
+            && self.status_of(state, s) == AgentStatus::Idle
+            // Ending the process of an agent that cannot load its session would lose
+            // the conversation.
+            && s.host.as_ref().is_some_and(Host::can_resume)
+            && s.memory.wanted().is_some()
+    }
+
+    /// Ends a conversation's process until it is chosen again.
+    pub(super) fn park(&self, state: &mut State, key: &str) {
+        let Some(slot) = state.slot_mut(key) else {
+            return;
+        };
+        // Its lines here have all that was said in it.
+        slot.past_told = true;
+        slot.parked = true;
+        slot.generation += 1;
+        let host = slot.host.take();
+        if let Some(nonce) = slot.nonce.take() {
+            self.hub.panels.unregister(&nonce);
+        }
+        if let Some(host) = host {
+            tokio::spawn(async move { host.close().await });
+        }
+    }
+
     pub(super) fn park_idle(&self, after: Duration) {
         let mut state = self.lock();
         let now = Instant::now();
@@ -660,20 +698,8 @@ impl Hosted {
             .iter()
             .filter(|s| {
                 s.key != state.front
-                    // A persona stands in the room to be spoken to.
-                    && s.persona.is_none()
-                    && !s.parked
-                    && !s.paused
-                    && !s.interrupted
-                    && s.desktop.is_none()
-                    && s.launching.is_none()
-                    && s.waiting.is_empty()
                     && now.saturating_duration_since(s.active_at.max(s.used_at)) >= after
-                    && self.status_of(&state, s) == AgentStatus::Idle
-                    // Ending the process of an agent that cannot load its session would lose
-                    // the conversation.
-                    && s.host.as_ref().is_some_and(Host::can_resume)
-                    && s.memory.wanted().is_some()
+                    && self.can_park(&state, s)
             })
             .map(|s| s.key.clone())
             .collect();
@@ -683,20 +709,7 @@ impl Hosted {
                 "{} sat idle; its agent's process is ended until it is chosen again",
                 title.unwrap_or_default()
             );
-            let Some(slot) = state.slot_mut(&key) else {
-                continue;
-            };
-            // Its lines here have all that was said in it.
-            slot.past_told = true;
-            slot.parked = true;
-            slot.generation += 1;
-            let host = slot.host.take();
-            if let Some(nonce) = slot.nonce.take() {
-                self.hub.panels.unregister(&nonce);
-            }
-            if let Some(host) = host {
-                tokio::spawn(async move { host.close().await });
-            }
+            self.park(&mut state, &key);
         }
     }
 }

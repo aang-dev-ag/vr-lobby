@@ -26,3 +26,24 @@ Read from the code and its tests unless it says otherwise; nothing here was trie
   `host_commands.rs` are the fixture: they list what is and is not a command, and were kept unchanged when the
   hand-written matcher became data (2026-12-29).
 - `auto_approve.on` can only be said in the built-in words (`host_commands::NOT_FOR_FILES`).
+- **Scripts (Rhai, `ext/script/`) never run on a tokio thread and never hold `Hosted`'s lock.** `Scripts::call` hands
+  the call to the one `scripts` thread through a bounded queue and waits at most `WAIT_LIMIT`; the caller in
+  `hosted/scripted.rs` builds the input under the lock, lets go, awaits, then locks again to carry out what was asked.
+  Keep that order. Nothing that runs per audio chunk, frame or panel tick may call a script.
+- **A host function of a script only pushes an `Asked`** (or reads a string). Never add one that waits, locks
+  something of the bridge's, reads a file or returns live state: the script thread must stay stoppable, and what a
+  script may do is decided in `Hosted::carry_out`, not in the function.
+- **Rhai's own `LanguageCorePackage` is left out on purpose**: it has `sleep`, which blocks where `on_progress`
+  cannot reach. The crate is built with `no_closure` because captured variables are shared values behind locks with
+  retry sleeps. Never enable `unchecked`. A test (`ext/script/tests`) lists what must not be callable; add to it when
+  adding a package.
+- **Rhai names `smartstring` (MPL-2.0) as a dependency whatever its features.** With `compact_str` it does not use
+  it, so `bridge/patches/smartstring` is an empty crate patched in over it and `deny.toml` is unchanged. On a Rhai
+  upgrade the build fails there if that stops being true; do not answer that by allowing MPL.
+- **Extension `api` is 2 since scripts.** An older bridge says "update the bridge" for `api = 2`; scripts with
+  `api = 1` are refused so that this stays true.
+- Another script language means a new `Runtime` in `ext/script/` and a bridge release; there is deliberately no
+  out-of-process runtime. Example scripts live in `docs/extensions/` (outside `bridge/`, so editing them publishes
+  nothing) and are run by `tests/scripts.rs`.
+- `tests/hosted.rs` is near the 1000-line limit: tests of scripted actions go in `tests/scripts.rs`, which has a
+  small rig of its own.
