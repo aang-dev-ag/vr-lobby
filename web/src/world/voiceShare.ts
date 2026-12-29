@@ -4,7 +4,9 @@
  * (protocol/world.md §8, docs/EMBODIED-AGENTS.md §5).
  *
  * Nobody is sent a voice they would not hear: each page says whether its player listens
- * (`world_voice_hears`), and voices are muted until the player turns them on.
+ * (`world_voice_hears`), and voices are muted until the player turns them on. It says so again every
+ * few seconds: a page that has just updated itself kept the connection, but has forgotten what it
+ * was told, and nobody says hello twice.
  *
  * The pieces go a few a frame, so that a voice does not hold up the world behind it. The channel
  * drops a message it cannot take; a voice with a piece missing is not played.
@@ -18,6 +20,8 @@ export const VOICE_PARTS_A_FRAME = 2;
 export const VOICE_SEND_WAITING = 3;
 /** A voice whose next piece does not come within this is given up. */
 export const VOICE_PART_TIMEOUT_MS = 10_000;
+/** Whether this player listens is said again this often, for a friend whose page has forgotten it. */
+export const VOICE_HEARS_REPEAT_MS = 5_000;
 
 export interface VoiceShareOptions {
   send: (message: WorldVoiceMessage) => void;
@@ -38,6 +42,7 @@ export class VoiceShare {
   private friendHears = false;
   private open = false;
   private said = 0;
+  private toldMs = 0;
   private readonly outgoing: Array<{ actor: string; say: number; bytes: Uint8Array; part: number; parts: number }> = [];
   private incoming: { actor: string; say: number; parts: number; pieces: Uint8Array[]; bytes: number; atMs: number } | null = null;
   private readonly now: () => number;
@@ -46,9 +51,17 @@ export class VoiceShare {
     this.now = opts.now ?? (() => performance.now());
   }
 
-  /** The friend said hello: tell them whether this player listens. */
+  /**
+   * The friend said hello, or this page took the connection over from the build before it, which heard
+   * the hello: tell them whether this player listens.
+   */
   peerJoined(): void {
     this.open = true;
+    this.tell();
+  }
+
+  private tell(): void {
+    this.toldMs = this.now();
     this.opts.send({ type: 'world_voice_hears', on: this.opts.hears() });
   }
 
@@ -62,7 +75,7 @@ export class VoiceShare {
   /** The player muted or unmuted voices. */
   hearsChanged(): void {
     if (!this.opts.hears()) this.incoming = null;
-    if (this.open) this.opts.send({ type: 'world_voice_hears', on: this.opts.hears() });
+    if (this.open) this.tell();
   }
 
   /** Whether the friend would hear a voice now. */
@@ -84,6 +97,7 @@ export class VoiceShare {
 
   /** Once a frame. */
   update(): void {
+    if (this.open && this.now() - this.toldMs >= VOICE_HEARS_REPEAT_MS) this.tell();
     for (let sent = 0; sent < VOICE_PARTS_A_FRAME && this.outgoing.length > 0; sent++) {
       const voice = this.outgoing[0];
       const from = voice.part * WORLD_VOICE_PART_BYTES;
