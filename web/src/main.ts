@@ -1777,7 +1777,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   aiPanel.model.setClosable(false);
   lobbyScene.scene.add(aiPanel.group);
   // The agent's panel and the conversations' windows share the one pointer the scene gives to a panel.
-  const changeBoard = new ChangeBoard(handoff !== null, () => lobbyScene.getListenerPose());
+  const changeBoard = new ChangeBoard(handoff !== null, () => lobbyScene.getListenerPose(), {
+    announce: { audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
+  });
   lobbyScene.scene.add(changeBoard.group);
   lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, changeBoard]);
   $<HTMLButtonElement>('btn-changes').onclick = () => changeBoard.toggle();
@@ -2960,7 +2962,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       openAiPanel();
     }
     aiPanel.update(worldMs);
-    changeBoard.update(lobbyScene.inVR && lobbyScene.xrFramesRendered > 5);
+    changeBoard.update(lobbyScene.inVR, lobbyScene.xrFramesRendered > 5, worldMs);
     chatPanel.update();
     friendChats.update();
     actorView.update(actors.shown(), listener.pos, worldMs);

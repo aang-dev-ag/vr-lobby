@@ -23,8 +23,8 @@ function store(seen?: string) {
 describe('the board of changes', () => {
   it('stays closed on a first visit and remembers where the news starts', () => {
     const storage = store();
-    const board = new ChangeBoard(false, pose, changes, storage);
-    board.update(true);
+    const board = new ChangeBoard(false, pose, { changes, storage });
+    board.update(true, true, 0);
     expect(board.visible).toBe(false);
     expect(board.unread).toBe(false);
     expect(storage.getItem(SEEN_KEY)).toBe('c2');
@@ -32,27 +32,27 @@ describe('the board of changes', () => {
 
   it('opens by itself for news once the player is in VR, and only until it is closed', () => {
     const storage = store('c1');
-    const board = new ChangeBoard(false, pose, changes, storage);
+    const board = new ChangeBoard(false, pose, { changes, storage });
     expect(board.unread).toBe(true);
-    board.update(false);
+    board.update(false, false, 0);
     expect(board.visible).toBe(false);
-    board.update(true);
+    board.update(true, true, 0);
     expect(board.visible).toBe(true);
     board.hide();
-    board.update(true);
+    board.update(true, true, 0);
     expect(board.visible).toBe(false);
     expect(board.unread).toBe(false);
     expect(storage.getItem(SEEN_KEY)).toBe('c2');
   });
 
   it('opens after a live update for a player with nothing remembered', () => {
-    const board = new ChangeBoard(true, pose, changes, store());
-    board.update(true);
+    const board = new ChangeBoard(true, pose, { changes, storage: store() });
+    board.update(true, true, 0);
     expect(board.visible).toBe(true);
   });
 
   it('is met by a ray only while it is open', () => {
-    const board = new ChangeBoard(false, pose, changes, store('c2'));
+    const board = new ChangeBoard(false, pose, { changes, storage: store('c2') });
     const { pos } = pose();
     const at = () => board.intersect(pos, board.group.children[0].position.clone().sub(pos).normalize());
     board.show();

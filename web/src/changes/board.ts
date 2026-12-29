@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
 import { wrapLabel } from '../world/worldView.ts';
+import { Announcer, type AnnouncerOptions } from './announcer.ts';
 import { unseenChanges, type Change } from './log.ts';
 
 declare const __CHANGES__: readonly Change[] | undefined;
@@ -62,7 +63,16 @@ function lines(ctx: CanvasRenderingContext2D, change: Change, fresh: boolean): L
   ];
 }
 
+export interface BoardOptions {
+  changes?: readonly Change[];
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
+  /** Given, a live update that brings changes is also announced aloud. */
+  announce?: AnnouncerOptions;
+}
+
 export class ChangeBoard implements ScenePanel {
+  private readonly changes: readonly Change[];
+  private readonly storage: Pick<Storage, 'getItem' | 'setItem'> | null;
   readonly group = new THREE.Group();
   private readonly canvas = document.createElement('canvas');
   private readonly texture: THREE.CanvasTexture;
@@ -75,14 +85,17 @@ export class ChangeBoard implements ScenePanel {
   private fresh = 0;
   /** Waiting for a moment to open by itself. */
   private pending: boolean;
+  private readonly announcer: Announcer | null;
 
   /** `updated`: this build took over from an older one, so there is news even to a player never seen before. */
   constructor(
     updated: boolean,
     private readonly pose: () => { pos: THREE.Vector3; forward: THREE.Vector3 },
-    private readonly changes: readonly Change[] = BUILD_CHANGES,
-    private readonly storage: Pick<Storage, 'getItem' | 'setItem'> | null = safeStorage(),
+    { changes = BUILD_CHANGES, storage = safeStorage(), announce }: BoardOptions = {},
   ) {
+    this.changes = changes;
+    this.storage = storage;
+    this.announcer = announce ? new Announcer(updated, changes[0], announce, storage) : null;
     this.group.name = 'change-board';
     this.group.visible = false;
     this.canvas.width = W;
@@ -155,9 +168,10 @@ export class ChangeBoard implements ScenePanel {
     else this.show();
   }
 
-  /** Once a frame; `ready` once the player is in VR and at their seat. */
-  update(ready: boolean): void {
-    if (ready && this.pending) this.show();
+  /** Once a frame; `seated`: false in the first frames of VR, before the player is at their seat. */
+  update(inVR: boolean, seated: boolean, nowMs: number): void {
+    this.announcer?.update(!inVR || seated, nowMs);
+    if (inVR && seated && this.pending) this.show();
   }
 
   /** Where the ray meets the board, in its pixels. */

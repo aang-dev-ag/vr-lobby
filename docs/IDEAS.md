@@ -854,6 +854,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Proposed Goal:** The page updates itself when new work is pushed, but players cannot tell what arrived. A separate panel or board in the room, seen by both players, lists the new changes: what changed, when, a short summary of what to expect or try, and which player pushed it.
 - **Current State & Links:**
   - **Built:** [vite.config.ts](../web/vite.config.ts) bakes the last 30 commits that touch the page into each build, and [board.ts](../web/src/changes/board.ts) shows them on a board to the left of where the player looks. A live update therefore brings its own list, with no fetch and no protocol change.
+  - **Announcement:** a live update that brings changes plays a chime and a recorded line through a loudspeaker-like filter ([announcer.ts](../web/src/changes/announcer.ts)) and captions the newest change. It waits while the player's voice is handed to a game.
   - **Opening:** by itself in VR while there is something the player has not closed it on; else from **What's new** on the wrist menu or the page.
   - **Text and player:** the commit subject, plus optional `Try:` and `Player:` trailers ([AGENTS.md](../AGENTS.md)).
   - **History:** the deploy checks out 300 commits.
