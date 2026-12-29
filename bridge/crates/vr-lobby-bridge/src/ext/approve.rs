@@ -1,10 +1,13 @@
-//! `vr-lobby-bridge scripts …`: how the owner sees the scripts the gate holds back and approves
-//! one ([`super::trust`]).
+//! What the owner said about the scripts the gate holds back ([`super::trust`]), written down,
+//! and `vr-lobby-bridge scripts …`, which shows it and takes it back.
 //!
-//! This is the only code that writes the approvals. It is reached from the command line alone:
-//! no tool of an agent, no message of the page and no script leads here, and approving asks for
-//! a word typed at a terminal, so a program that merely starts the command approves nothing.
-//! Auto-approve, which is about the tools of a hosted agent, has no part in it.
+//! This is the only code that writes the approvals. Two things lead here. The question in the
+//! lobby ([`super::ask`]) is the usual one: [`write_answer`] is called with the owner's answer to
+//! exactly the question that was shown, and with nothing else. The command line is the other,
+//! for when no lobby page is at hand: approving there asks for a word typed at a terminal, so a
+//! program that merely starts the command approves nothing. No tool of an agent, no script and
+//! no message of the other player leads here, and auto-approve, which is about the tools of a
+//! hosted agent, has no part in it.
 
 use std::io::{BufRead, IsTerminal, Write};
 
@@ -32,7 +35,9 @@ pub enum ScriptsCommand {
     },
     /// The scripts you approved.
     Approved,
-    /// Take an approval back, by its hash.
+    /// The scripts you refused: they stay blocked and the lobby does not ask about them again.
+    Refused,
+    /// Take an approval or a refusal back, by its hash. The lobby then asks you again.
     Revoke { hash: String },
 }
 
@@ -45,7 +50,7 @@ fn read(paths: &Paths) -> Result<Approvals> {
 
 fn write(paths: &Paths, approvals: &Approvals) -> Result<()> {
     let file = paths.approved_scripts();
-    if approvals.approved.is_empty() {
+    if approvals.is_empty() {
         return match std::fs::remove_file(&file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
             _ => Ok(()),
@@ -94,7 +99,28 @@ pub fn approve(
     Ok(script.clone())
 }
 
-/// Takes back the approvals of the hash that `hash` is or begins.
+/// Writes down the owner's answer to the question about `asked`: run it, or do not. `blocked`
+/// is what the gate holds back as the files are right now; a script that is no longer among
+/// them as it was asked about (changed, moved, gone) is not decided, and the answer is void.
+pub(super) fn write_answer(
+    paths: &Paths,
+    blocked: &[Blocked],
+    asked: &Blocked,
+    run: bool,
+) -> Result<()> {
+    let Some(script) = blocked.iter().find(|b| b.same_as(asked)) else {
+        bail!("the script is not what it was when the question was asked");
+    };
+    let mut approvals = read(paths)?;
+    if run {
+        approvals.add(script);
+    } else {
+        approvals.refuse(script);
+    }
+    write(paths, &approvals)
+}
+
+/// Takes back the approvals and refusals of the hash that `hash` is or begins.
 pub fn revoke(paths: &Paths, hash: &str) -> Result<usize> {
     let hash = hash.trim().to_ascii_lowercase();
     if hash.len() < MIN_PREFIX {
@@ -104,6 +130,7 @@ pub fn revoke(paths: &Paths, hash: &str) -> Result<usize> {
     let full: Vec<String> = approvals
         .approved
         .iter()
+        .chain(&approvals.refused)
         .filter(|a| a.hash.starts_with(&hash))
         .map(|a| a.hash.clone())
         .collect();
@@ -140,10 +167,19 @@ pub fn run(paths: &Paths, command: ScriptsCommand) -> Result<()> {
             }
             for script in &loaded.blocked {
                 println!("{script}\n");
-                println!(
-                    "To let it run: vr-lobby-bridge scripts approve {}\n",
-                    script.hash
-                );
+                if script.refused {
+                    println!(
+                        "You refused it. To be asked again in the lobby: vr-lobby-bridge \
+                         scripts revoke {}\n",
+                        script.hash
+                    );
+                } else {
+                    println!(
+                        "The lobby asks you about it when its page is open. Without a page: \
+                         vr-lobby-bridge scripts approve {}\n",
+                        script.hash
+                    );
+                }
             }
         }
         ScriptsCommand::Approve { hash } => {
@@ -164,9 +200,21 @@ pub fn run(paths: &Paths, command: ScriptsCommand) -> Result<()> {
                 println!("{}  {}  {}", approval.hash, approval.runtime, approval.name);
             }
         }
+        ScriptsCommand::Refused => {
+            let approvals = read(paths)?;
+            if approvals.refused.is_empty() {
+                println!("no script is refused");
+            }
+            for refusal in &approvals.refused {
+                println!("{}  {}  {}", refusal.hash, refusal.runtime, refusal.name);
+            }
+        }
         ScriptsCommand::Revoke { hash } => match revoke(paths, &hash)? {
-            0 => bail!("no approval has that hash"),
-            _ => println!("revoked; the script is blocked again once the files are read anew"),
+            0 => bail!("no approval or refusal has that hash"),
+            _ => println!(
+                "taken back; the script is blocked, and the lobby asks you about it again \
+                 once the files are read anew"
+            ),
         },
     }
     Ok(())

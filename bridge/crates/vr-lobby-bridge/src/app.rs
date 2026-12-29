@@ -219,6 +219,8 @@ async fn start_node(
     let bind = options.bind;
     let hub = Arc::new(Hub::default());
     hub.behaviors.keep_in(paths.dir.join("behaviors"));
+    // Before the files are first read: what they hold back is asked about in the lobby.
+    crate::ext::ask::watch(&hub);
     hub.ext.keep_in(paths.clone());
     hub.voices.set_speaker(speaker);
     hub.settings.keep_in(paths.clone(), reload_asked.clone());

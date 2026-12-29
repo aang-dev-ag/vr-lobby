@@ -40,7 +40,8 @@ async fn the_page_handshake_and_its_refusals() {
             "personas",
             "settings",
             "links",
-            "convo_control"
+            "convo_control",
+            "script_approval"
         ])
     );
     assert_eq!(
@@ -793,4 +794,53 @@ required = ["density"]
         .await;
     assert!(gone.is_err());
     node.shutdown().await;
+}
+
+/// The question about a script (`script.prompt`, `script.answer`) as a bridge of today meets it:
+/// nothing is held back, because every runtime is sandboxed and every file is from this PC.
+#[tokio::test]
+async fn a_bridge_that_holds_no_script_back_asks_nothing_and_takes_no_answer() {
+    let node = common::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    node.hub.ext.keep_in(Paths::new(dir.path()));
+    let mut socket = connect_page(&node, TOKEN, Some(ORIGIN)).await.unwrap();
+    let mut hello = hello();
+    hello["capabilities"] = json!(["script_approval"]);
+    send(&mut socket, hello).await;
+    let welcome = next(&mut socket).await;
+    assert_eq!(welcome["type"], "sys.welcome");
+    let said = welcome["capabilities"].as_array().unwrap();
+    assert!(said.contains(&json!("script_approval")), "{said:?}");
+    // An answer to a question that was never asked, however it is worded, does nothing.
+    for answer in [
+        json!({ "id": "", "hash": "", "runtime": "rhai", "run": true }),
+        json!({ "id": "0".repeat(32), "hash": "0".repeat(64), "runtime": "rhai", "run": true }),
+    ] {
+        send(
+            &mut socket,
+            json!({ "type": "script.answer", "answer": answer }),
+        )
+        .await;
+    }
+    // Frames are taken in order: the first complaint is about the frame sent after them.
+    send(&mut socket, json!({ "type": "no.such.frame" })).await;
+    loop {
+        let frame = next(&mut socket).await;
+        assert_ne!(frame["type"], "script.prompt", "{frame}");
+        if frame["type"] == "sys.error" {
+            let message = frame["message"].as_str().unwrap_or_default();
+            assert!(message.contains("unusable frame"), "{frame}");
+            break;
+        }
+    }
+    assert!(!dir.path().join("approved-scripts.toml").exists());
+    assert_eq!(node.hub.script_asks.pending(), 0);
+    // No tool an agent is offered is about it.
+    let client = mcp_client(&common::mcp_url(&node)).await;
+    let tools = client.list_all_tools().await.unwrap();
+    assert!(!tools.is_empty());
+    for tool in tools {
+        let text = format!("{} {}", tool.name, tool.description.unwrap_or_default());
+        assert!(!text.contains("approv"), "{text}");
+    }
 }

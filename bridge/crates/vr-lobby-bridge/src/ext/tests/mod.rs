@@ -348,5 +348,6 @@ fn the_built_in_texts_are_all_there() {
     );
 }
 
+mod ask;
 mod scripts;
 mod trust;

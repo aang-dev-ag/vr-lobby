@@ -143,7 +143,7 @@ import { LiveReply, PanelNews, askKey, canRestart, type AutoApproveWish } from '
 import { blobToBase64 } from './world/base64.ts';
 import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { createRoomUi } from './world/roomUi.ts';
-import { createPersonaDoor } from './persona/door.ts';
+import { createOwnerQuestions } from './approval/ownerQuestions.ts';
 import { agentLinkText } from './world/agentLinkText.ts';
 import type { Example } from './world/roomUiTypes.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
@@ -1383,8 +1383,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const openOwnLink = (href: string, label: string): void => linkViewer.open(href, label, { allowLocal: true });
   const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), openOwnLink);
   roomNote = roomUi.note;
-  // Personas (docs/PERSONAS.md): custom agents the two players set up together.
-  const personas = createPersonaDoor({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: aiStorage(), friendName: () => remoteDisplayName, say: (text) => showCaption(text) });
+  // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
+  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: aiStorage(), friendName: () => remoteDisplayName, say: (text) => showCaption(text) });
   /** The one agent the player talks to; null for whichever agent asks first. The name is for when it has left. */
   let aiTarget: AgentRef | null = handoff?.state.aiAgent?.target ?? null;
   // The conversations' windows, each owned by its agent's body (world/agentWindows.ts).
@@ -1818,7 +1818,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   }, () => room.apply());
   lobbyScene.screens.elements = sharedElements;
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, linkViewer.panel, actorView, ...changes.panels(), roomUi.panel, personas.panel], personas.question, (panel) => {
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, linkViewer.panel, actorView, ...changes.panels(), roomUi.panel, personas.panel], questions.question, (panel) => {
     if (panel !== personas.panel) personas.blur();
   });
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
@@ -2020,7 +2020,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: personas.hears(showCaption),
-      ...personas.link,
+      ...questions.link,
       takeScreenshot,
       onVideo: (video) => screenControls.onBridgeVideo(video),
       rules: {
@@ -2511,7 +2511,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       width,
       ...(self ? { eye: { pos: self.pos, rot: self.rot } } : {}),
       // Put there for the player to read, and in front of everything else; and the head the picture is taken from.
-      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talk.group, roomUi.hidden, ...personas.groups(), ...own],
+      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talk.group, roomUi.hidden, ...questions.groups(), ...own],
       faceLabels: (eye) => {
         world.view.update(0, eye);
         actorView.update(actors.shown(), eye, performance.now());
@@ -2880,7 +2880,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     roomUi.update(dtSec);
     linkViewer.update();
     if (sharedElements.update(worldMs)) screenControls.share();
-    personas.update();
+    questions.update();
     talk.update(dtSec);
   }
 
@@ -3721,7 +3721,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     assetCache.close();
     captionPanel.dispose();
     roomUi.dispose();
-    personas.dispose();
+    questions.dispose();
     chatPanel.dispose();
     friendChats.dispose();
     linkViewer.dispose();
@@ -4159,7 +4159,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     disposeWorld(world);
     captionPanel.dispose();
     roomUi.dispose();
-    personas.dispose();
+    questions.dispose();
     chatPanel.dispose();
     friendChats.dispose();
     linkViewer.dispose();

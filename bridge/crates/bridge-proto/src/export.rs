@@ -7,6 +7,7 @@ use ts_rs::{Config, TS};
 
 use crate::discovery::*;
 use crate::persona::*;
+use crate::script_ask::{ScriptAnswer, ScriptPrompt};
 use crate::settings::{BridgeFact, BridgeSetting, SettingOption};
 use crate::stt::*;
 use crate::v2_page::*;
@@ -106,6 +107,8 @@ pub fn typescript() -> String {
         RunningPersona,
         LendCall,
         Lent,
+        ScriptPrompt,
+        ScriptAnswer,
         ConfigKind,
         ChangeAction,
         BridgeFact,

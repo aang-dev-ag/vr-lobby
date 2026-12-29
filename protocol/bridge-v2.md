@@ -64,7 +64,8 @@ Capabilities of the bridge: `mcp_ui_tools`, `streaming_stt` (speech is set up), 
 `personas` (the `persona.*` frames),
 `settings` (the page may see and change the configuration),
 `links` (the bridge fetches web/local links for reader panels and opens `http(s)` links in the desktop browser);
-`convo_control` (`acp.cancel` accepts `key` and `pause`, `acp.restart` accepts `key`, and `acp.resume` is supported).
+`convo_control` (`acp.cancel` accepts `key` and `pause`, `acp.restart` accepts `key`, and `acp.resume` is supported);
+`script_approval` (the bridge asks its player about a script with `script.prompt`, [§3.2](#32-the-question-about-a-script)).
 Unknown names are ignored.
 
 A frame the bridge cannot use is answered with `sys.error { code, message }`; the connection stays.
@@ -85,6 +86,7 @@ A frame the bridge cannot use is answered with `sys.error { code, message }`; th
 | `video.sources`, `video.offer`, `video.state` | §6 |
 | `link.result { id, ok, kind?, title?, final_url?, body?, truncated?, error? }` | answer to `link.fetch` (`kind`: `markdown`, `html`, `text`, `video`, `image`) |
 | `persona.offers`, `persona.state`, `persona.prompt`, `persona.borrow`, `persona.lent`, `persona.notice` | personas, [PERSONAS.md §6](../docs/PERSONAS.md#6-page-to-bridge) |
+| `script.prompt { prompt? }` | ask the player whether a script may run; none: no script waits, [§3.2](#32-the-question-about-a-script) |
 
 `op` is one of `spawn`, `update`, `remove`, `clear`, `get`, `set_physics`, `room_caption`,
 `asset_put`, `asset_list`, `play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`,
@@ -124,6 +126,7 @@ that the op may still be carried out.
 | `video.start`, `video.stop`, `video.answer`, `video.keyframe`, `video.pointer`, `video.keyboard` | §6 |
 | `link.fetch { id, url, allow_local? }`, `link.open { url }` | sent only to a bridge that advertises `links`; older pages ignore `links` |
 | `persona.people`, `persona.ask`, `persona.answer`, `persona.revoke`, `persona.start`, `persona.stop`, `persona.say`, `persona.lend`, `persona.borrowed` | [PERSONAS.md §6](../docs/PERSONAS.md#6-page-to-bridge) |
+| `script.answer { answer }` | the player pressed a button of the question about a script, [§3.2](#32-the-question-about-a-script) |
 
 The `persona.*` frames were added on 2026-12-29 without a new number: each end sends them only to one that named
 `personas` in its capabilities (the page in `sys.hello`, the bridge in `sys.welcome`).
@@ -158,6 +161,37 @@ change was not taken. A configured agent, and the voice of `[tts]`, can be offer
 persona still needs its owner's approval ([PERSONAS.md](../docs/PERSONAS.md)). Commands, addresses, secrets, folders,
 origins, offered MCP servers, whether a screen's mouse may be used and auto-approve cannot be changed this way, and no
 address, host name or folder is shown.
+
+### 3.2 The question about a script
+
+A script that is not sandboxed and did not come from the bridge's own computer does not run until the bridge's player
+approves exactly it ([BRIDGE-EXTENSIONS.md](../docs/BRIDGE-EXTENSIONS.md#which-scripts-run)). The bridge asks through
+the page:
+
+- `script.prompt { prompt: { id, name, extension, origin, runtime, hash, waiting } }`: the one question that is up.
+  `id` is 32 hex characters the bridge made at random for this question on this connection; `name` is the file
+  (`extensions/<folder>/<file>`), `origin` where it came from in the bridge's words, `runtime` its language, `hash`
+  the SHA-256 of its text in hex, `waiting` how many more wait behind it. The same `id` sent again is the same
+  question (only `waiting` may differ). `script.prompt { prompt: null }` or no `prompt`: nothing is asked.
+- `script.answer { answer: { id, hash, runtime, run } }`: the player pressed **Run it** (`run: true`) or **Do not
+  run it** (`false`). `id`, `hash` and `runtime` are those of the question that was shown.
+
+The client words and draws the question itself, in a window no agent can make, change, cover or press, and sends an
+answer only from a press of the player on one of its two buttons. It sends none by itself, on a timer, or for a
+question it did not show. Closing the window sends nothing; the bridge asks again on the next connection. Nothing of
+the question or the answer goes to the friend.
+
+The bridge takes an answer only over the connection it sent the question on, only once, only with the `id`, `hash`
+and `runtime` it sent, for a yes no sooner than one second after the question, and only if the script is unchanged.
+Any other `script.answer` is dropped without an error frame, ends the question that is up, and has it asked again
+under a new `id`. After an answer the bridge sends the next question or `prompt: null`.
+
+Added on 2026-12-29 without a new number, behind the capability `script_approval`, which each end names if it knows
+the two frames: the page in `sys.hello`, the bridge in `sys.welcome`. A bridge sends `script.prompt` only to a page
+that named it, so with an older page the script waits, blocked. A page listens to `script.prompt` and sends
+`script.answer` only with a bridge that named it; an older bridge never asks. An older page that were sent the frame
+would ignore it (it does not know the type), and an older bridge that were sent an answer would say `sys.error` and
+change nothing.
 
 ## 4. Constants
 

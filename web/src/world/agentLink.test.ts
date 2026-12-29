@@ -911,6 +911,43 @@ describe('a hosted agent', () => {
     expect(last().sent).toMatchObject([{ type: 'sys.result', id: 1, ok: false, error: { code: 'unknown_op' } }]);
   });
 
+  it('says it knows the question about a script only when it can show it, and listens and answers only to a bridge that asks', () => {
+    const prompt = { id: 'a'.repeat(32), name: 'extensions/x/y.lua', extension: 'x', origin: 'elsewhere', runtime: 'lua', hash: 'b'.repeat(64), waiting: 0 };
+    const answer = { id: prompt.id, hash: prompt.hash, runtime: 'lua', run: true };
+    const capabilitiesOf = (socket: FakeSocket): string[] => (socket.hello as { capabilities: string[] }).capabilities;
+
+    // A page without the question says nothing of it, and a frame it does not know does nothing.
+    const plain = hosted();
+    expect(capabilitiesOf(last())).not.toContain('script_approval');
+    last().receive({ type: 'sys.welcome', protocol_version: 2, server_version: 't', capabilities: ['script_approval'] });
+    last().receive({ type: 'script.prompt', prompt });
+    expect(last().sent).toEqual([]);
+    plain.link.disconnect();
+
+    // This page with a bridge from before: it never asks, a frame that claims to is not shown, and no answer leaves.
+    const onScriptPrompt = vi.fn();
+    const { link } = hosted({ onScriptPrompt });
+    const old = last();
+    expect(capabilitiesOf(old)).toContain('script_approval');
+    old.receive({ type: 'script.prompt', prompt });
+    expect(onScriptPrompt).not.toHaveBeenCalledWith(prompt);
+    expect(link.answerScript(answer)).toBe(false);
+    expect(old.sent).toEqual([]);
+
+    // A bridge that asks: the question is passed on, the answer goes out as one frame, and the question goes with the bridge.
+    old.receive({ type: 'sys.welcome', protocol_version: 2, server_version: 't', capabilities: ['script_approval'] });
+    old.receive({ type: 'script.prompt', prompt });
+    expect(onScriptPrompt).toHaveBeenLastCalledWith(prompt);
+    old.receive({ type: 'script.prompt', prompt: null });
+    expect(onScriptPrompt).toHaveBeenLastCalledWith(null);
+    expect(link.answerScript(answer)).toBe(true);
+    expect(old.sent).toEqual([{ type: 'script.answer', answer }]);
+    onScriptPrompt.mockClear();
+    old.end();
+    expect(onScriptPrompt).toHaveBeenCalledWith(null);
+    expect(link.answerScript(answer)).toBe(false);
+  });
+
   it('fetches links only when the bridge advertises links capability and settles pending calls on disconnect', async () => {
     const { link } = hosted();
     const socket = last();

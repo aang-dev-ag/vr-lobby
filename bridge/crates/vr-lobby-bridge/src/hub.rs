@@ -133,6 +133,8 @@ pub struct Hub {
     pub behaviors: Behaviors,
     /// The tools and the rest of what the owner's files say, as last read.
     pub ext: crate::ext::Extensions,
+    /// The questions to the owner about scripts the gate holds back.
+    pub script_asks: crate::ext::ask::Asks,
     pub panels: Panels,
     pub voices: Voices,
     pub personas: Personas,
@@ -167,6 +169,7 @@ impl Default for Hub {
             page: PageLink::default(),
             behaviors: Behaviors::default(),
             ext: crate::ext::Extensions::default(),
+            script_asks: crate::ext::ask::Asks::default(),
             panels: Panels::default(),
             voices: Voices::default(),
             personas: Personas::default(),

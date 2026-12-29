@@ -785,6 +785,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
             Some(capability::SETTINGS),
             Some(capability::LINKS),
             Some(capability::CONVO_CONTROL),
+            Some(capability::SCRIPT_APPROVAL),
             app.stt.is_some().then_some(capability::STREAMING_STT),
             hub.control().is_some().then_some(capability::HOSTED_AGENT),
             video.then_some(capability::VIDEO_WEBRTC),
@@ -803,6 +804,9 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
     if client.iter().any(|c| c == capability::PERSONAS) {
         hub.page.set_takes_personas(serial);
     }
+    if client.iter().any(|c| c == capability::SCRIPT_APPROVAL) {
+        hub.page.set_asks_scripts(serial);
+    }
     hub.announce(true);
     hub.page.notify(&BridgeMessage::ChatHistory {
         messages: hub.chat_history(),
@@ -813,6 +817,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
         None => Panels::bring(hub, hub.panels.front()),
     }
     hub.personas.tell(hub);
+    hub.script_asks.page_came(hub);
     if let Some(video) = &app.video {
         video.page_gone();
         video.greet();
@@ -831,6 +836,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
                     close(socket, code, reason).await;
                     hub.page.detach(serial);
                     hub.personas.page_gone();
+                    hub.script_asks.page_gone(serial);
                     if let Some(control) = hub.control() {
                         control.page_gone();
                     }
@@ -842,7 +848,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Text(text))) => {
                     if hub.page.is_current(serial) {
-                        dispatch(&app, &text);
+                        dispatch(&app, serial, &text);
                     }
                 }
                 Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
@@ -857,6 +863,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
             video.page_gone();
         }
     }
+    hub.script_asks.page_gone(serial);
     if let Some(control) = hub.control() {
         control.page_gone();
     }
@@ -871,7 +878,7 @@ fn unusable(hub: &Hub, code: &str, message: impl Into<String>) {
 
 /// One frame of the page. What takes long runs beside the reading, which must go on for its
 /// answers to arrive.
-fn dispatch(app: &App, text: &str) {
+fn dispatch(app: &App, serial: u64, text: &str) {
     let hub = &app.hub;
     let message: PageMessage = match serde_json::from_str(text) {
         Ok(message) => message,
@@ -895,6 +902,11 @@ fn dispatch(app: &App, text: &str) {
         | PageMessage::PersonaSay { .. }
         | PageMessage::PersonaLend { .. }
         | PageMessage::PersonaBorrowed { .. }) => Personas::frame(hub, frame),
+        // The owner's word on a script, from the page this connection is: the one caller of
+        // `Asks::answer`.
+        PageMessage::ScriptAnswer { answer } => {
+            hub.script_asks.answer(hub, serial, &answer);
+        }
         PageMessage::Wake { wake } => hub.wake(wake),
         PageMessage::SettingsGet => hub.settings.show(&hub.page, None),
         PageMessage::SettingsSet { key, value } => hub.settings.set(&hub.page, &key, &value),

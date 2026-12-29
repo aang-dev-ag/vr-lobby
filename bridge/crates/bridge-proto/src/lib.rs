@@ -6,6 +6,7 @@
 pub mod discovery;
 pub mod export;
 pub mod persona;
+pub mod script_ask;
 pub mod settings;
 pub mod stt;
 pub mod v2_page;

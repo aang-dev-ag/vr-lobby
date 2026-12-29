@@ -14,6 +14,7 @@ const head = new THREE.Vector3(0, 1.6, 0);
 
 async function page() {
   const sent: PageMessage[] = [];
+  const questions: boolean[] = [];
   let time = 0;
   const personas = createPersonas({
     scene: new THREE.Scene(),
@@ -26,6 +27,7 @@ async function page() {
     friendName: () => 'Ann',
     sendBridge: (frame) => sent.push(frame) > 0,
     say: () => {},
+    onQuestion: (up) => questions.push(up),
     now: () => time,
   });
   await personas.ready;
@@ -34,7 +36,7 @@ async function page() {
     for (let i = 0; i < 3; i++) personas.update();
   };
   const answers = (): PageMessage[] => sent.filter((f) => f.type === 'persona.answer');
-  return { personas, frames, answers };
+  return { personas, frames, answers, questions };
 }
 
 /** A ray from the head at the `index`th button of the question. */
@@ -71,6 +73,22 @@ describe('pressing the approval question', () => {
     t.personas.question.aim(...ray);
     t.personas.question.release();
     expect(t.answers()).toEqual([{ type: 'persona.answer', id: 7, allow, session }]);
+  });
+
+  it('tells the page when its question comes up and goes, so that another question waits its turn', async () => {
+    const t = await page();
+    t.personas.frame({ type: 'persona.prompt', prompt: PROMPT });
+    expect(t.questions.at(-1)).toBe(true);
+    t.frames(ARM_MS);
+    const ray = rayAt(t.personas.question, 2);
+    t.personas.question.aim(...ray);
+    t.personas.question.press();
+    t.personas.question.release();
+    expect(t.questions.at(-1)).toBe(false);
+    t.personas.frame({ type: 'persona.prompt', prompt: { ...PROMPT, id: 8 } });
+    expect(t.questions.at(-1)).toBe(true);
+    t.personas.bridge(false);
+    expect(t.questions.at(-1)).toBe(false);
   });
 
   it('ignores a press that began before the buttons armed', async () => {

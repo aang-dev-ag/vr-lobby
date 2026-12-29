@@ -19,8 +19,10 @@
 //! An approval ([`Approvals`]) names a script by the hash of its text and its language, so a
 //! script that changed is a script that was not approved. The approvals are a file of this
 //! computer's configuration directory, beside `config.toml` and outside `extensions/`: nothing
-//! that arrives from elsewhere contains it, and nothing in the bridge writes it but the command
-//! the owner types at a terminal ([`super::approve`]).
+//! that arrives from elsewhere contains it, and one module writes it ([`super::approve`]), for
+//! two askers: the question in the lobby that only the owner's own page answers
+//! ([`super::ask`]), and the command the owner types at a terminal. A refusal is kept the same
+//! way, so that the owner is not asked about the same text again.
 
 use std::fmt;
 
@@ -113,6 +115,9 @@ pub struct Blocked {
     pub origin: Origin,
     pub language: String,
     pub hash: String,
+    /// The owner said no to exactly this text: it stays blocked and is not asked about again
+    /// until the refusal is taken back ([`Approvals::remove`]).
+    pub refused: bool,
 }
 
 /// What "not sandboxed" means, in the words the owner is asked with.
@@ -134,11 +139,26 @@ impl fmt::Display for Blocked {
 impl Blocked {
     /// One line, for the log and `config check`.
     pub fn line(&self) -> String {
+        let state = if self.refused {
+            "You refused it; `vr-lobby-bridge scripts revoke` has you asked again"
+        } else {
+            "It waits for your approval, which the lobby asks you for"
+        };
         format!(
-            "{}: not run: it is not sandboxed and came from {}. It waits for your approval; \
-             see `vr-lobby-bridge scripts blocked` (hash {})",
+            "{}: not run: it is not sandboxed and came from {}. {state}; see \
+             `vr-lobby-bridge scripts blocked` (hash {})",
             self.name, self.origin, self.hash
         )
+    }
+
+    /// Whether this is the same script, as the owner was asked about it: the same text in the
+    /// same language, in the same place, from the same source.
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.hash == other.hash
+            && self.language == other.language
+            && self.name == other.name
+            && self.extension == other.extension
+            && self.origin == other.origin
     }
 }
 
@@ -153,12 +173,15 @@ pub struct Approval {
     pub name: String,
 }
 
-/// What the owner approved on this computer.
+/// What the owner approved on this computer, and what they refused.
 #[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Approvals {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub approved: Vec<Approval>,
+    /// Said no to: blocked like any script that is not approved, and not asked about again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<Approval>,
 }
 
 impl Approvals {
@@ -172,29 +195,57 @@ impl Approvals {
         self.approved.iter().any(|a| same(&a))
     }
 
-    pub fn add(&mut self, blocked: &Blocked) {
-        if !self.has(&blocked.hash, &blocked.language) {
-            self.approved.push(Approval {
-                hash: blocked.hash.clone(),
-                runtime: blocked.language.clone(),
-                name: blocked.name.clone(),
-            });
+    /// Whether the owner said no to exactly this text in this language.
+    pub fn is_refused(&self, hash: &str, runtime: &str) -> bool {
+        let same = |a: &&Approval| a.hash == hash && a.runtime == runtime;
+        self.refused.iter().any(|a| same(&a))
+    }
+
+    fn entry(blocked: &Blocked) -> Approval {
+        Approval {
+            hash: blocked.hash.clone(),
+            runtime: blocked.language.clone(),
+            name: blocked.name.clone(),
         }
     }
 
-    /// Takes back every approval of this hash. How many there were.
+    /// Approves it. The last word counts: a refusal of the same text is gone.
+    pub fn add(&mut self, blocked: &Blocked) {
+        let same = |a: &Approval| a.hash == blocked.hash && a.runtime == blocked.language;
+        self.refused.retain(|a| !same(a));
+        if !self.has(&blocked.hash, &blocked.language) {
+            self.approved.push(Self::entry(blocked));
+        }
+    }
+
+    /// Refuses it. The last word counts: an approval of the same text is gone.
+    pub fn refuse(&mut self, blocked: &Blocked) {
+        let same = |a: &Approval| a.hash == blocked.hash && a.runtime == blocked.language;
+        self.approved.retain(|a| !same(a));
+        if !self.is_refused(&blocked.hash, &blocked.language) {
+            self.refused.push(Self::entry(blocked));
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.approved.is_empty() && self.refused.is_empty()
+    }
+
+    /// Takes back every approval and every refusal of this hash. How many there were.
     pub fn remove(&mut self, hash: &str) -> usize {
-        let before = self.approved.len();
+        let before = self.approved.len() + self.refused.len();
         self.approved.retain(|a| a.hash != hash);
-        before - self.approved.len()
+        self.refused.retain(|a| a.hash != hash);
+        before - self.approved.len() - self.refused.len()
     }
 
     pub fn to_toml(&self) -> Result<String, String> {
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
         Ok(format!(
-            "# Scripts that are not sandboxed and did not come from this PC, which you approved\n\
-             # with `vr-lobby-bridge scripts approve`. Each is one exact text: a changed script\n\
-             # is asked about again.\n{text}"
+            "# Scripts that are not sandboxed and did not come from this PC, and what you said\n\
+             # when the lobby asked you about each: approved, or refused. Each is one exact\n\
+             # text: a changed script is asked about again. `vr-lobby-bridge scripts revoke`\n\
+             # takes an answer back.\n{text}"
         ))
     }
 }

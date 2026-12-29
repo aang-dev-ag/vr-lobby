@@ -14,6 +14,7 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use crate::persona::{Grant, LendCall, Lent, Offers, Person, Persona, Prompt, RunningPersona};
+use crate::script_ask::{ScriptAnswer, ScriptPrompt};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
@@ -40,6 +41,10 @@ pub mod capability {
     pub const LINKS: &str = "links";
     /// `acp.cancel` accepts `key` and `pause`, `acp.restart` accepts `key`, and `acp.resume` is supported.
     pub const CONVO_CONTROL: &str = "convo_control";
+    /// `script.prompt` and `script.answer`: the question about a script that is not sandboxed
+    /// and not from this computer. A bridge asks only a page that said this, and a page answers
+    /// only a bridge that said it.
+    pub const SCRIPT_APPROVAL: &str = "script_approval";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
@@ -169,6 +174,10 @@ pub enum PageMessage {
         #[serde(default)]
         session: bool,
     },
+    /// This player pressed a button of the question about a script. Sent only to a bridge that
+    /// has [`capability::SCRIPT_APPROVAL`], and only from a press on that question.
+    #[serde(rename = "script.answer")]
+    ScriptAnswer { answer: ScriptAnswer },
     #[serde(rename = "persona.revoke")]
     PersonaRevoke {
         persona_id: String,
@@ -709,6 +718,10 @@ pub enum BridgeMessage {
     /// Ask the player; without a prompt: take it away.
     #[serde(rename = "persona.prompt")]
     PersonaPrompt { prompt: Option<Prompt> },
+    /// Ask the player whether a script may run; without a prompt: no script waits. Sent only to
+    /// a page that has [`capability::SCRIPT_APPROVAL`].
+    #[serde(rename = "script.prompt")]
+    ScriptPrompt { prompt: Option<ScriptPrompt> },
     #[serde(rename = "persona.borrow")]
     PersonaBorrow {
         req: String,

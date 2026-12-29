@@ -3,7 +3,7 @@ import { readTrace, type TracePiece } from './agentTrace.ts';
 import { readBridgeConfig, type BridgeConfig } from './bridgeSettings.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets';
 import { createBridgeVideo, type BridgeVideoState } from './bridgeVideo.ts';
-import { BRIDGE_LISTEN_PATH, BRIDGE_PAGE_PATH, BRIDGE_PROTOCOL_VERSION, type BridgeMessage, type LinkContentKind, type PageMessage, type Picture } from './bridgeV2.ts';
+import { BRIDGE_LISTEN_PATH, BRIDGE_PAGE_PATH, BRIDGE_PROTOCOL_VERSION, type BridgeMessage, type LinkContentKind, type PageMessage, type Picture, type ScriptAnswer } from './bridgeV2.ts';
 import type { AssetInfo, AssetListing } from './assets/worldAssets';
 import {
   CAPTURE_DEFAULT_WIDTH,
@@ -250,6 +250,11 @@ export interface AgentLinkOptions {
   onPersona?: (frame: BridgeMessage) => void;
   /** A bridge that knows personas connected, or it is gone. */
   onPersonaBridge?: (up: boolean) => void;
+  /**
+   * The bridge asks whether a script may run (`script.prompt`), or no longer asks: `null`, also when the
+   * bridge is gone. With it the page says that it knows the question.
+   */
+  onScriptPrompt?: (prompt: unknown) => void;
   /** Rule sets; without it the page does not know their ops. */
   rules?: Pick<RulesHost, 'load' | 'unload' | 'list' | 'friendSets'> & {
     /** Saved games (world/rules/savedGames.ts); without these the page keeps none. */
@@ -363,6 +368,8 @@ export interface AgentLink {
   resumeConvo(key?: string, fallbackRestart?: boolean): boolean;
   /** False when no bridge that knows personas is connected. */
   sendPersona(frame: PageMessage): boolean;
+  /** The player's answer to the bridge's question about a script. False when no bridge that asks is connected. */
+  answerScript(answer: ScriptAnswer): boolean;
   /** Switches to another configured ACP provider. */
   selectProvider(id: string): boolean;
   /** Changes the active session's model or effort/thought level. */
@@ -469,7 +476,11 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     if (uiGone) opts.onUi?.({ revision: 0, panel: null, state: {}, errors: [] });
     if (personasCame) opts.onPersonaBridge?.(true);
     if (personasGone) opts.onPersonaBridge?.(false);
-    if (gone) video.reset();
+    if (gone) {
+      video.reset();
+      // A question of the bridge's about a script goes with it.
+      opts.onScriptPrompt?.(null);
+    }
   };
 
   const send = (msg: PageMessage): void => {
@@ -671,6 +682,10 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       capabilities = Array.isArray(msg.capabilities) ? msg.capabilities.filter((c): c is string => typeof c === 'string') : [];
       if (capabilities.includes('settings')) send({ type: 'sys.settings_get' });
     },
+    'script.prompt': (msg) => {
+      // Only a bridge that said it asks is listened to, as only such a one is answered.
+      if (capabilities.includes('script_approval')) opts.onScriptPrompt?.(msg.prompt ?? null);
+    },
     'sys.settings': (msg) => {
       bridgeConfig = readBridgeConfig(msg);
     },
@@ -815,6 +830,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
           'streaming_stt',
           ...(opts.createPeer || typeof RTCPeerConnection === 'function' ? ['video_webrtc'] : []),
           ...(opts.onPersona ? ['personas'] : []),
+          ...(opts.onScriptPrompt ? ['script_approval'] : []),
         ],
       });
     };
@@ -1017,6 +1033,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       });
     },
     sendPersona: (frame) => capabilities.includes('personas') && sendNow(frame),
+    answerScript: (answer) => capabilities.includes('script_approval') && sendNow({ type: 'script.answer', answer }),
     selectProvider: (id) => sendNow({ type: 'acp.provider_select', id }),
     setAgentConfig: (kind, value) => sendNow({ type: 'acp.config', kind, value }),
     answerPermission: (id, optionId) =>

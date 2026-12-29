@@ -23,6 +23,7 @@
 //! an extension cannot.
 
 pub mod approve;
+pub mod ask;
 pub mod commands;
 mod manifest;
 pub mod phrases;
@@ -324,11 +325,24 @@ fn load_as(paths: &Paths, origin: &Origin, runtimes: script::Runtimes) -> Loaded
     }
 }
 
+/// The runtimes of a test, as a plain function: it is kept where every thread can reach it.
+#[cfg(test)]
+pub(crate) type TestRuntimes = fn(&str) -> Option<&'static dyn script::Runtime>;
+
+/// Told of every set as it comes into use.
+type Watcher = Box<dyn Fn(&Loaded) + Send + Sync>;
+
 /// The set in use, which a change to the files replaces.
 pub struct Extensions {
     /// Without it there is only what is built in.
     paths: OnceLock<Paths>,
     now: RwLock<Arc<Loaded>>,
+    /// Who asks the owner about the scripts a set holds back ([`ask`]).
+    watcher: OnceLock<Watcher>,
+    /// The tests' stand-in for files that came from elsewhere and a runtime without a sandbox.
+    /// The bridge itself has neither, and this field is not in a build of it.
+    #[cfg(test)]
+    source: OnceLock<(Origin, TestRuntimes)>,
 }
 
 impl Default for Extensions {
@@ -336,6 +350,9 @@ impl Default for Extensions {
         Self {
             paths: OnceLock::new(),
             now: RwLock::new(Arc::new(Loaded::as_built())),
+            watcher: OnceLock::new(),
+            #[cfg(test)]
+            source: OnceLock::new(),
         }
     }
 }
@@ -345,6 +362,34 @@ impl Extensions {
         if self.paths.set(paths).is_ok() {
             self.reload();
         }
+    }
+
+    /// Where the files are, once [`Extensions::keep_in`] said so.
+    pub fn paths(&self) -> Option<&Paths> {
+        self.paths.get()
+    }
+
+    /// Has `watcher` told of every set from now on. Set once, before the files are first read.
+    pub fn watch(&self, watcher: impl Fn(&Loaded) + Send + Sync + 'static) {
+        let _ = self.watcher.set(Box::new(watcher));
+    }
+
+    /// Has the files read as ones that reached this bridge as `origin` says, with these
+    /// runtimes.
+    #[cfg(test)]
+    pub(crate) fn read_as(&self, origin: Origin, runtimes: TestRuntimes) {
+        let _ = self.source.set((origin, runtimes));
+    }
+
+    /// Reads the files as they are now, without putting what they say into use: for whoever has
+    /// to know what is there at this moment.
+    pub fn read_now(&self) -> Option<Loaded> {
+        let paths = self.paths.get()?;
+        #[cfg(test)]
+        if let Some((origin, runtimes)) = self.source.get() {
+            return Some(load_as(paths, origin, runtimes));
+        }
+        Some(load(paths))
     }
 
     /// What was last read. Costs nothing: for every call of a tool and every word of the player.
@@ -365,10 +410,10 @@ impl Extensions {
 
     /// Reads everything again, as a reload of the configuration does.
     pub fn reload(&self) -> Arc<Loaded> {
-        let Some(paths) = self.paths.get() else {
+        let Some(loaded) = self.read_now() else {
             return self.current();
         };
-        let loaded = Arc::new(load(paths));
+        let loaded = Arc::new(loaded);
         for why in &loaded.wrong {
             tracing::warn!("{why}; it is left out");
         }
@@ -388,6 +433,9 @@ impl Extensions {
         // Whoever is in the middle of something still holds the old set: its scripts are
         // stopped here, not when the last of them lets go.
         before.scripts.stop(script::Why::Reload);
+        if let Some(watcher) = self.watcher.get() {
+            watcher(&loaded);
+        }
         loaded
     }
 

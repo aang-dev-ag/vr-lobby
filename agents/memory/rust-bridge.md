@@ -56,7 +56,15 @@
 - Script trust gate (2026-12-29, `ext/trust.rs`): built before anything can trigger it, at the owner's wish, so it is
   not forgotten later. Keep it fail-closed. A new `Runtime` must answer `confinement()`; one that says `Sandboxed`
   goes into the list in `ext/script/tests/sandbox.rs` with a pin of its own. A new source of extensions must pass an
-  `Origin` to `ext::load_as`; a signed pack from `main` is `Elsewhere` (both players' agents push to `main`). Never add
-  a second writer of `approved-scripts.toml` (only `ext/approve.rs`, from the CLI, at a terminal), and never let
-  auto-approve answer it. The pin test reads `rhai_lang.rs` and `Cargo.toml` as text: changing how the engine is set
-  up or the `rhai` features fails it on purpose. Still open: the question is not shown in the lobby or tray.
+  `Origin` to `ext::load_as`; a signed pack from `main` is `Elsewhere` (both players' agents push to `main`). The pin
+  test reads `rhai_lang.rs` and `Cargo.toml` as text: changing how the engine is set up or the `rhai` features fails
+  it on purpose.
+- The owner approves a blocked script in the lobby (2026-12-29, the owner's decision: a pop-up, no terminal):
+  `ext/ask.rs` asks through `script.prompt` and takes `script.answer`, the page draws it in `web/src/approval/`
+  (the `approval` window set, as for personas). Keep these: `Asks::answer` is called from the page socket's reader
+  in `http.rs` only; `ext/approve.rs` stays the only writer of `approved-scripts.toml`; never let auto-approve, an
+  MCP tool, a script host function or a peer message answer it. `ext/tests/ask.rs` and
+  `web/src/approval/scriptQuestion.test.ts` read the sources to pin that, and fail on a second caller. The gate can
+  only be triggered in unit tests (`Extensions::read_as`, `cfg(test)`): the tests' runtime without a sandbox and
+  their origin "elsewhere" are not in a release build. Not tried in a headset as of 2026-12-29. The page is the
+  trusted part: a page changed on `main` could send the answer; the log line and tray notice are what tells the owner.

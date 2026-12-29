@@ -19,6 +19,8 @@ export interface PersonaPage {
   storage: Storage;
   friendName: () => string;
   say: (text: string) => void;
+  /** The approval question came up, or went. */
+  onQuestion?: (up: boolean) => void;
 }
 
 export function createPersonaDoor(page: PersonaPage) {
@@ -43,6 +45,7 @@ export function createPersonaDoor(page: PersonaPage) {
           friendName: page.friendName,
           sendBridge: (frame) => page.link().sendPersona(frame),
           say: page.say,
+          ...(page.onQuestion ? { onQuestion: page.onQuestion } : {}),
         });
         return impl;
       },

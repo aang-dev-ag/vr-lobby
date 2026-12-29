@@ -55,6 +55,8 @@ pub enum Outbound {
 struct Connection {
     serial: u64,
     personas: bool,
+    /// It said `script_approval`: it knows the question about a script.
+    script_asks: bool,
     tx: mpsc::Sender<Outbound>,
 }
 
@@ -112,6 +114,7 @@ impl PageLink {
             serial,
             tx,
             personas: false,
+            script_asks: false,
         }) {
             inner.fail_pending("Another lobby page connected before this one answered. Try again.");
             let _ = old.tx.try_send(Outbound::Close(
@@ -133,6 +136,22 @@ impl PageLink {
             && connection.serial == serial
         {
             connection.personas = true;
+        }
+    }
+
+    /// The connection that is the page, if it said it knows the question about a script
+    /// (`script.prompt`): only such a page is asked, and only it is listened to for the answer.
+    pub fn asks_scripts(&self) -> Option<u64> {
+        let inner = self.lock();
+        let connection = inner.connection.as_ref()?;
+        connection.script_asks.then_some(connection.serial)
+    }
+
+    pub fn set_asks_scripts(&self, serial: u64) {
+        if let Some(connection) = &mut self.lock().connection
+            && connection.serial == serial
+        {
+            connection.script_asks = true;
         }
     }
 

@@ -37,6 +37,8 @@ export interface PersonaOptions {
   sendBridge: (frame: PageMessage) => boolean;
   /** Words for this player: a caption, also in VR. */
   say: (text: string) => void;
+  /** The approval question came up, or went: the page asks one question of its player at a time. */
+  onQuestion?: (up: boolean) => void;
   now?: () => number;
 }
 
@@ -111,6 +113,7 @@ export function createPersonas(opts: PersonaOptions) {
     opts.sendBridge({ type: 'persona.answer', id: to.id, allow, session });
     prompt = null;
     prompts.close(PROMPT);
+    opts.onQuestion?.(false);
   };
 
   const tellPeople = (): void => {
@@ -437,6 +440,7 @@ export function createPersonas(opts: PersonaOptions) {
         model.approvals = [];
         prompt = null;
         prompts.close(PROMPT);
+        opts.onQuestion?.(false);
         peer?.send({ t: 'offers', offers: null });
         tellFriendState();
       }
@@ -458,6 +462,7 @@ export function createPersonas(opts: PersonaOptions) {
           const fresh = next !== null && next.id !== prompt?.id;
           const same = next !== null && !fresh;
           prompt = next;
+          opts.onQuestion?.(next !== null);
           // Told again about the question that is up: making it again would drop a press that is under way.
           if (same) return;
           if (fresh) {

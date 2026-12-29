@@ -172,10 +172,12 @@ in use. What a folder may hold, the `run` forms of a tool, and what such a file 
 
 Scripts run in a sandbox, and all of them are files of this computer. The bridge checks both for
 every script all the same: one that is **not sandboxed and did not come from this PC** does not
-run until you approve exactly that text, with `vr-lobby-bridge scripts blocked` and
-`vr-lobby-bridge scripts approve <hash>` at a terminal. `config check` names what waits and what
-runs without a sandbox. Nothing can be in either state today; the rule, what "sandboxed" means and
-where the approvals are kept:
+run until you approve exactly that text. The lobby asks you: a window that is part of the bridge and
+the page, which no extension, script or agent can change or answer, with **Run it** and **Do not
+run it**. `vr-lobby-bridge scripts blocked`, `approved`, `refused` and `revoke` show and undo your
+answers, and `scripts approve <hash>` at a terminal is there for when no page is open.
+`config check` names what waits and what runs without a sandbox. Nothing can be in either state
+today; the rule, what "sandboxed" means, who can answer and what a changed page could do:
 [docs/BRIDGE-EXTENSIONS.md](../docs/BRIDGE-EXTENSIONS.md#which-scripts-run).
 
 ## Auto-approve

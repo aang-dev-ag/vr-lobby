@@ -56,7 +56,7 @@ impl Runtime for Plain {
 }
 
 /// The bridge's own runtimes, and the one without a sandbox.
-fn with_plain(language: &str) -> Option<&'static dyn Runtime> {
+pub(super) fn with_plain(language: &str) -> Option<&'static dyn Runtime> {
     if language == "plain" {
         return Some(&PLAIN);
     }
@@ -64,14 +64,14 @@ fn with_plain(language: &str) -> Option<&'static dyn Runtime> {
 }
 
 const RUNTIMES: Runtimes = &with_plain;
-const ACT: &str = "extensions/shared/act.plain";
+pub(super) const ACT: &str = "extensions/shared/act.plain";
 
-fn elsewhere() -> Origin {
+pub(super) fn elsewhere() -> Origin {
     Origin::Elsewhere("a pack of the tests".into())
 }
 
 /// An extension `shared` with one script, in the language without a sandbox.
-fn shared(text: &str) -> (tempfile::TempDir, Paths) {
+pub(super) fn shared(text: &str) -> (tempfile::TempDir, Paths) {
     config_dir(&[
         ("extensions/extensions.toml", "use = [\"shared\"]"),
         (

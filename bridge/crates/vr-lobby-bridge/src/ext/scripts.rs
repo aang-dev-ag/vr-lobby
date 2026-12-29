@@ -11,7 +11,7 @@ enum Skipped {
     /// It cannot be used as it is.
     Wrong(String),
     /// The gate holds it back until the owner approves it.
-    Blocked(Blocked),
+    Blocked(Box<Blocked>),
 }
 
 impl<T: Into<String>> From<T> for Skipped {
@@ -78,13 +78,14 @@ fn one(
     let approved = approvals.has(&hash, language);
     let cleared = trust::clear(runtime.confinement(), &extension.origin, approved).map_err(
         |trust::Held| {
-            Skipped::Blocked(Blocked {
+            Skipped::Blocked(Box::new(Blocked {
                 name: name.clone(),
                 extension: extension.name.clone(),
                 origin: extension.origin.clone(),
                 language: language.to_owned(),
+                refused: approvals.is_refused(&hash, language),
                 hash,
-            })
+            }))
         },
     )?;
     let program = runtime.load(&source)?;
@@ -141,7 +142,7 @@ pub fn read(
                     read.unsandboxed.extend(unsandboxed(&script.0));
                     read.scripts.push(script);
                 }
-                Err(Skipped::Blocked(blocked)) => read.blocked.push(blocked),
+                Err(Skipped::Blocked(blocked)) => read.blocked.push(*blocked),
                 Err(Skipped::Wrong(why)) => wrong.push(format!(
                     "{DIR}/{}/{}: skipped: {why}",
                     extension.name, entry.file

@@ -8,7 +8,7 @@ else.
 ```text
 <config dir>/
   config.toml
-  approved-scripts.toml   scripts you approved (only if you ever did; see "Which scripts run")
+  approved-scripts.toml   scripts you approved or refused (only if you ever did; see "Which scripts run")
   overrides/              your own word on what is built in (bridge/README.md)
   extensions/
     extensions.toml       the manifest: which folders beside it are in use
@@ -366,37 +366,102 @@ valid signature is still from elsewhere.
 | | from this PC | from elsewhere |
 |---|---|---|
 | **sandboxed** | runs | runs |
-| **not sandboxed** | runs; `config check` and the log say so | **does not run until you approve exactly it** |
+| **not sandboxed** | runs; `config check` and the log say so | **does not run until you approve exactly it, in the lobby** |
 
 Today every script is sandboxed and from this PC, so nothing is ever held back. The check is
 there now so that it is not forgotten on the day one of the two changes.
 
 A script that is held back is left out as if it were not there (an action of the bridge's own
 does what is compiled in; a `commands.toml` that names an action only it takes is left out, as
-for any action that is not there). The log
-and `vr-lobby-bridge config check` name it, and:
+for any action that is not there). The log and `vr-lobby-bridge config check` name it, and **the
+lobby asks you**.
+
+#### The question in the lobby
+
+A window comes up straight ahead of you, in VR and on the flat page, titled "Your approval". It
+says which script it is and which extension it belongs to, where it came from, that it is NOT
+sandboxed and what that allows (whatever the bridge itself can do on this computer: read and
+change your files, start programs, use the network and your accounts), and the first eight
+characters of its SHA-256 as a fingerprint. Two buttons: **Do not run it** and **Run it**.
+
+- **Nothing answers but you.** No button works for the first moment, nothing is chosen for you,
+  and no time limit ever approves. Closing the window decides nothing: the script stays blocked
+  and you are asked again when the page next connects to the bridge.
+- **One at a time.** Several scripts are asked about one after the other, and a script's question
+  waits while a persona's approval is asked.
+- **Run it** writes the approval down and puts the script into use at once, without a restart.
+  **Do not run it** leaves it blocked and is remembered for that exact text, so you are not asked
+  about it at every reload. To be asked again, take the answer back with
+  `vr-lobby-bridge scripts revoke <hash>`; a script that changes is asked about anyway.
+- **No page, or an older page.** The script waits, blocked, and is asked about when a page that
+  knows the question connects.
+
+The question is a fixed part of the bridge and of the page. Its facts are made by compiled bridge
+code from what the bridge found out itself (`ext/ask.rs`), and its window is drawn by the page's
+own code (`web/src/approval/`). Nothing that can be loaded has a hand in it: no extension, pack,
+`overrides/` file, script or agent panel can word it, restyle it, hide it, answer it or keep it
+from being asked. The names of the file and its folder are the only text in it that came with the
+pack, and those are held to plain letters, digits, `-`, `_` and `.`.
+
+Who can answer:
+
+| | |
+|---|---|
+| You, on the page paired with this bridge | **Yes**: a press on one of the two buttons, with a controller ray, a pinch or the mouse |
+| The other player | No. Nothing of the question or its answer is sent to them, and no message of theirs is an answer: the bridge takes one only from its own page's connection |
+| An agent | No. There is no tool for it (`/mcp`), no ACP action, and auto-approve is about a hosted agent's tools only. An agent's windows are another set: its window ops cannot make, change, close or cover the question, and a look-alike's buttons go to that agent, never to the bridge |
+| A script | No. A bridge script has no function for it, and a rule script of the room runs in a worker without the page |
+| An extension or a pack | No. No file of one is read for it |
+
+An answer counts only if it came over the connection the question was sent on; names the id the
+bridge made for that question on that connection (128 random bits, used once) and the hash and
+language that were shown; arrives no sooner than a second after the question, for a yes; and the
+script is still there, word for word, when it arrives. Anything else is ignored, ends that
+question, and has you asked again under a new id.
+
+**How to tell the real one.** It is drawn over everything else in the room, through whatever
+stands before it, with a wide warning-coloured frame that only this set of windows can have, and
+it takes your pointer first wherever your ray meets it. An agent can build a window with the same
+words, but not one drawn over the real question, and pressing a look-alike approves nothing. It is
+left out of the pictures agents take of the room.
+
+**What this does not hold back.** The page is code published from the repository's `main`, which
+the other player and both players' coding agents can push to. A page that was changed there could
+send the answer itself, after waiting the second; the bridge cannot tell that from your press,
+because your press reaches it only through the page. What limits it: the answer still has to be
+for the exact text the bridge holds back, so a changed page can approve only a script that is
+already on your computer as a blocked one; every approval is written to the bridge's log and, with
+the tray, shown in a notice on the desktop that names the script, where the page has no hand; and
+`scripts approved` and `scripts revoke` show and undo it. That notice comes after the script may
+already have run. If you do not want the page to be able to do this at all, do not use packs from
+elsewhere with runtimes that are not sandboxed; none exists today.
+
+A stronger design, not built: the bridge draws the question itself, as a SteamVR overlay or a
+window of its own that the page cannot press, and takes the answer from the controller through
+OpenVR. Then no web code is trusted with the answer. It would cost a native overlay per platform
+(SteamVR on Windows and Linux first; the Steam Frame standalone and a flat browser without
+SteamVR would fall back to a desktop dialog), and a second input path to keep working.
+
+#### At a terminal
 
 ```sh
-vr-lobby-bridge scripts blocked           # what waits: file, extension, origin, language, hash
-vr-lobby-bridge scripts approve <hash>    # shows it again and asks you to type "approve"
+vr-lobby-bridge scripts blocked           # what is held back: file, extension, origin, language, hash, and whether you refused it
 vr-lobby-bridge scripts approved          # what you approved
-vr-lobby-bridge scripts revoke <hash>
+vr-lobby-bridge scripts refused           # what you refused
+vr-lobby-bridge scripts revoke <hash>     # take an approval or a refusal back; the lobby asks again
+vr-lobby-bridge scripts approve <hash>    # without a page: shows it and asks you to type "approve"
 ```
 
 An approval is for one exact text (its SHA-256) in one language: a script that changes by one
-character is asked about again. It takes effect at the next conversation or reload, as any
-changed file does. The approvals are in `approved-scripts.toml` in the configuration directory,
-beside `config.toml` and outside `extensions/`. That file is never part of an extension or a pack
-(one found inside `extensions/` is not looked at), and `scripts approve` is the only code that
-writes it: no script function, no key of an extension's files, no message of the page and no agent
-tool leads to it. `approve` refuses unless it is run at a terminal and the word is typed, so a
-program that only starts the command approves nothing. Auto-approve is about a hosted agent's
-tools and has no part in this. As with `overrides/`, a program that can already write files in
-your configuration directory is on this PC and is not what this guards against: keep the folder
-out of `node.projects`.
-
-The question is asked through the command line only. It does not appear in the lobby or the tray
-yet.
+character is asked about again. The answers are in `approved-scripts.toml` in the configuration
+directory, beside `config.toml` and outside `extensions/`. That file is never part of an
+extension or a pack (one found inside `extensions/` is not looked at), and one module writes it
+(`ext/approve.rs`), for the question in the lobby and for `scripts approve`: no script function,
+no key of an extension's files and no agent tool leads to it. `scripts approve` refuses unless it
+is run at a terminal and the word is typed, so a program that only starts the command approves
+nothing. Auto-approve is about a hosted agent's tools and has no part in this. As with
+`overrides/`, a program that can already write files in your configuration directory is on this
+PC and is not what this guards against: keep the folder out of `node.projects`.
 
 ### Languages
 

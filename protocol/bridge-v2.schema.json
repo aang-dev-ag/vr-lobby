@@ -96,6 +96,23 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "script.answer"
+            },
+            "answer": {
+              "$ref": "#/$defs/ScriptAnswer"
+            }
+          },
+          "required": [
+            "type",
+            "answer"
+          ],
+          "description": "This player pressed a button of the question about a script. Sent only to a bridge that\nhas [`capability::SCRIPT_APPROVAL`], and only from a press on that question."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "persona.revoke"
             },
             "persona_id": {
@@ -980,6 +997,33 @@
         "tools"
       ]
     },
+    "ScriptAnswer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "[`ScriptPrompt::id`] of the question that was shown."
+        },
+        "hash": {
+          "type": "string",
+          "description": "[`ScriptPrompt::hash`] and [`ScriptPrompt::runtime`] as they were shown: the answer is\nfor that text in that language, and for nothing else."
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "run": {
+          "type": "boolean",
+          "description": "Run it from now on, or do not run it."
+        }
+      },
+      "required": [
+        "id",
+        "hash",
+        "runtime",
+        "run"
+      ],
+      "description": "What the player chose."
+    },
     "LendCall": {
       "oneOf": [
         {
@@ -1381,6 +1425,29 @@
             "type"
           ],
           "description": "Ask the player; without a prompt: take it away."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "script.prompt"
+            },
+            "prompt": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ScriptPrompt"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "Ask the player whether a script may run; without a prompt: no script waits. Sent only to\na page that has [`capability::SCRIPT_APPROVAL`]."
         },
         {
           "type": "object",
@@ -2240,6 +2307,51 @@
           "description": "Allow one call of a borrowed tool."
         }
       ]
+    },
+    "ScriptPrompt": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Made by the bridge for this question on this connection, at random. The answer names it,\nand it is used once."
+        },
+        "name": {
+          "type": "string",
+          "description": "The file as the owner knows it: `extensions/shared/tidy.lua`."
+        },
+        "extension": {
+          "type": "string",
+          "description": "The extension it belongs to."
+        },
+        "origin": {
+          "type": "string",
+          "description": "Where it came from, in the bridge's words."
+        },
+        "runtime": {
+          "type": "string",
+          "description": "The language it is in, which is also the runtime that would run it."
+        },
+        "hash": {
+          "type": "string",
+          "description": "SHA-256 of its text, in hex. The answer names it too."
+        },
+        "waiting": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "How many more wait behind this one."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "extension",
+        "origin",
+        "runtime",
+        "hash",
+        "waiting"
+      ],
+      "description": "One script that waits for the player's word."
     },
     "BridgeFact": {
       "type": "object",

@@ -39,6 +39,8 @@ pub enum Command {
     /// Pair with the host of one of [`View::video`].
     PairVideo(usize),
     PairingPin(String),
+    /// Something the bridge has to tell the owner on the desktop, in its own words.
+    Say(String),
     PairingDone(Result<(), String>),
     OpenLogs,
     CheckForUpdates,
@@ -222,6 +224,7 @@ impl Controller {
             Ok(service) => {
                 self.service = Some(service);
                 self.failure = None;
+                self.hear_notices();
             }
             Err(error) => {
                 tracing::error!("{error:#}");
@@ -233,6 +236,17 @@ impl Controller {
         let wanted = self.config().is_some_and(|c| c.tray.check_updates_on_start);
         if wanted {
             self.look_for_updates(false);
+        }
+    }
+
+    /// Has the bridge say on the desktop what the owner has to hear of outside the lobby: a
+    /// script that was approved there ([`crate::ext::ask`]).
+    fn hear_notices(&self) {
+        if let Some(hub) = self.service.as_ref().and_then(Service::hub) {
+            let commands = self.commands.clone();
+            hub.script_asks.set_notice(move |said| {
+                let _ = commands.send(Command::Say(said.to_owned()));
+            });
         }
     }
 
@@ -331,7 +345,10 @@ impl Controller {
             }
             return;
         };
-        match service.reload().await {
+        let reloaded = service.reload().await;
+        // A reload may have started the bridge anew.
+        self.hear_notices();
+        match reloaded {
             Ok(reloaded) => {
                 if asked {
                     self.desktop.notify(match reloaded {
@@ -486,6 +503,7 @@ impl Controller {
             Command::PairingPin(pin) => self.desktop.notify(&format!(
                 "Enter the PIN {pin} in the web page of the video host (port 47990)."
             )),
+            Command::Say(said) => self.desktop.notify(&said),
             Command::PairingDone(done) => self.desktop.notify(&match done {
                 Ok(()) => "Paired with the video host.".to_owned(),
                 Err(why) => format!("Pairing failed: {why}"),
