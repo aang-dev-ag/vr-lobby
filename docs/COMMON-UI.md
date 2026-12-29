@@ -17,11 +17,12 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | `Html` in a window: HTML, CSS and inline SVG drawn as an inert still picture | [html.ts](../web/src/ui/html.ts), [htmlClean.ts](../web/src/ui/htmlClean.ts) |
 | Object prototypes, written the same way: `world_build` with a `Scene` library | [world/prototypes/](../web/src/world/prototypes/builders.ts) |
 | Markdown in windows: `marked`'s lexer, our own drawing; links, images and HTML are text | [markdown.ts](../web/src/ui/markdown.ts) |
+| `Video` in a window: shared and forwarded screens by name, `https` videos after a press; blank in agents' pictures | [video.ts](../web/src/ui/video.ts), [videoPlayer.ts](../web/src/ui/videoPlayer.ts) |
 | Things to try with no agent: **Play ▸ Try without an agent** on the wrist menu | [roomUiExamples.ts](../web/src/world/roomUiExamples.ts) |
 
 Not built: bubbles, nameplates, menus and lists as library elements; moving the conversation windows, agent panel,
 wrist menu, talk strip, captions, names and screen texts onto it (§6 step 3); sharing a window with the friend
-(step 5); images and screens in windows (step 6); a preview page; a way to open the examples on the flat
+(step 5); images in windows (step 6); a preview page; a way to open the examples on the flat
 page.
 
 The language (`lang-core`, `zod`) and the windows are fetched only when first needed: the page's first chunk grew by

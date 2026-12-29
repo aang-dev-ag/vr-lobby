@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
+import type { VideoSources } from '../ui/video.ts';
 
 /** What `roomUi.ts`, the small door in the page, and `roomUiImpl.ts` behind it share. */
 
@@ -11,6 +12,8 @@ export interface RoomUiStage {
   scene: THREE.Scene;
   getListenerPose(): { pos: THREE.Vector3; forward: THREE.Vector3 };
   readonly inVR: boolean;
+  /** The screens a window can show by name. */
+  readonly screens?: VideoSources;
 }
 
 export const OPS = ['window_help', 'window_show', 'window_patch', 'window_close', 'window_list', 'world_build'] as const;

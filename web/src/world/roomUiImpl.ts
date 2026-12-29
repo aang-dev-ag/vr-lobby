@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Vec3Tuple } from '../protocol/packets.ts';
 import { Notices } from '../ui/notices.ts';
 import type { Program } from '../ui/openui/program.ts';
+import { videoProblems } from '../ui/video.ts';
 import { UiWindows, MAX_WINDOWS, type Place } from '../ui/windows.ts';
 import type { Anchor } from '../ui/window.ts';
 import { buildThings, removeThings, type BuildStore } from './prototypes/build.ts';
@@ -34,7 +35,7 @@ export function createRoomUiImpl(
   sendRequest: (text: string, to: string | undefined) => boolean,
   now: () => number = () => performance.now(),
 ): RoomUiImpl {
-  const windows = new UiWindows();
+  const windows = new UiWindows(undefined, stage.screens ? { sources: stage.screens } : undefined);
   const notices = new Notices();
   stage.scene.add(windows.group);
   hidden.add(notices.group);
@@ -115,7 +116,7 @@ export function createRoomUiImpl(
       onClose: () => forget(id),
     });
     if (!shown) throw new WorldError('limit', `there are ${MAX_WINDOWS} windows open already; close one first`);
-    return problems;
+    return [...problems, ...videoProblems(content, stage.screens)];
   };
 
   const open = (l: Lang, id: string, by: string | undefined): AgentWindow => {
@@ -131,7 +132,7 @@ export function createRoomUiImpl(
   };
 
   const ops: RoomUiOps = {
-    window_help: () => withLang((l) => ({ help: l.windowPrompt(), open: windows.list(), max: MAX_WINDOWS })),
+    window_help: () => withLang((l) => ({ help: l.windowPrompt(), open: windows.list(), max: MAX_WINDOWS, videos: stage.screens?.videoNames() ?? [] })),
     window_show: (args) =>
       withLang((l) => {
         const id = windowId(args.id);

@@ -95,6 +95,10 @@ export class SceneCapture {
 
   private draw(renderer: CaptureRenderer, scene: THREE.Scene, target: THREE.WebGLRenderTarget, request: CaptureRequest): void {
     const hidden = request.hide.filter((object) => object.visible);
+    // What marks itself as private, wherever it is: the videos in windows.
+    scene.traverseVisible((object) => {
+      if (object.userData.captureHidden) hidden.push(object);
+    });
     // Inside a WebXR frame the renderer is already pointed at the headset; put it back after.
     const before = renderer.getRenderTarget();
     const face = renderer.getActiveCubeFace();

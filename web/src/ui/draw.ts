@@ -200,6 +200,8 @@ function drawOp(ctx: Ctx2D, op: Op, hover: number, pressed: number): void {
     case 'image':
       ctx.drawImage(op.image, op.x, op.y, op.w, op.h);
       return;
+    case 'live':
+      return;
   }
 }
 

@@ -40,7 +40,7 @@ export const windowLibrary = createLibrary({
     define('Status', 'What somebody or something is doing, with an icon', z.object({ activity: z.string().describe(STATUS_ACTIVITIES.join(', ')), detail: z.string().optional() })),
     define('Markdown', 'A document in Markdown: headings, lists, task lists, emphasis, code, quotes, simple tables. Links and images are shown as text', z.object({ text: z.string() })),
     define('Html', 'HTML with CSS and inline SVG, drawn as a still picture 476 CSS px wide on the dark window (text 19px, never under 16px): no scripts, clicks, links, forms, animation, shadows, filters or anything loaded from elsewhere. height, if given, is twice the CSS px', z.object({ html: z.string(), height: z.number().optional() })),
-    define('Video', 'A video or a live picture', z.object({ source: z.string(), caption: z.string().optional() })),
+    define('Video', 'A video or a screen. source: an https:// address of a video file, which the player presses a button to load, or a screen by name: my-screen, friend-screen, or one of `videos` in window_help', z.object({ source: z.string(), caption: z.string().optional() })),
   ],
 });
 

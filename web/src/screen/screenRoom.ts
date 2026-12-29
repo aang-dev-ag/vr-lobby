@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { SHARED_EYE_HEIGHT_M } from '../avatar/spatialTemplate.ts';
 import type { LobbyLayout } from '../protocol/packets.ts';
+import type { VideoSources } from '../ui/video.ts';
 import { aboveFloor, clampPlacement, defaultPlacement, facing, resizedWidth, tilted, type Placement } from './layout.ts';
 import { BAR_GAP, BAR_H, barButtons, VirtualScreen, type ScreenChrome, type ScreenPart } from './virtualScreen.ts';
 
@@ -55,7 +56,24 @@ interface Entry {
   placement: Placement | null;
 }
 
-export class ScreenRoom {
+/**
+ * What the screens that show something are called where a window asks for a video (`ui/video.ts`):
+ * `my-screen` and `friend-screen` for the first of each, `my-screen:<id>`, `friend-screen:<id>`, and
+ * `bridge:<source>` for one the lobby bridge forwards. Agents are told these, so no title is in them, and
+ * an id of a friend's that is not a plain one is left out.
+ */
+export function screenVideoNames<T extends { id: string }>(local: readonly T[], remote: readonly T[]): Array<[string, T]> {
+  const named = (screens: readonly T[], owner: 'my-screen' | 'friend-screen'): Array<[string, T]> =>
+    screens.flatMap((screen, i): Array<[string, T]> => {
+      const first: Array<[string, T]> = i === 0 ? [[owner, screen]] : [];
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(screen.id)) return first;
+      const forwarded = owner === 'my-screen' && screen.id.startsWith('b-');
+      return [...first, [forwarded ? `bridge:${screen.id.slice(2)}` : `${owner}:${screen.id}`, screen]];
+    });
+  return [...named(local, 'my-screen'), ...named(remote, 'friend-screen')];
+}
+
+export class ScreenRoom implements VideoSources {
   readonly group = new THREE.Group();
   /** Ids of one's own screens that take clicks. */
   readonly controllable = new Set<string>();
@@ -149,6 +167,19 @@ export class ScreenRoom {
   private *all(): Iterable<Entry> {
     yield* this.screens.remote;
     yield* this.screens.local;
+  }
+
+  private named(): Array<[string, Entry]> {
+    const showing = (owner: ScreenOwner): Entry[] => this.screens[owner].filter((e) => e.screen.isSharing);
+    return screenVideoNames(showing('local'), showing('remote'));
+  }
+
+  videoNames(): string[] {
+    return this.named().map(([name]) => name);
+  }
+
+  videoNamed(name: string): HTMLVideoElement | null {
+    return this.named().find(([n]) => n === name)?.[1].screen.video ?? null;
   }
 
   /** Where a screen stands now. */

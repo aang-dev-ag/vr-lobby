@@ -7,6 +7,7 @@ import { hitAt, layoutElements, slideTo, type Hit, type Layout } from './layout.
 import { Surface } from './surface.ts';
 import { fitText, type Measure } from './text.ts';
 import { PALETTE, SPACE, TYPE, WINDOW_M, WINDOW_PX } from './theme.ts';
+import { VideoSet, type LiveOp, type VideoFrame, type VideoOptions } from './videoPlayer.ts';
 
 /**
  * A window in the room. The host's frame is its bar with the title and the close button, and the grip in
@@ -44,6 +45,8 @@ export interface UiWindowOptions {
   onClose: () => void;
   /** Without a canvas (a test in Node) text is measured roughly. */
   measure?: Measure;
+  /** What a `Video` element can show. */
+  videos?: VideoOptions;
 }
 
 export class UiWindow implements ScenePanel {
@@ -71,12 +74,16 @@ export class UiWindow implements ScenePanel {
   /** Where it was put, it hangs no lower than this when it grows, as when a picture has arrived. */
   private floor = -Infinity;
   private dirty = true;
+  private readonly videos: VideoSet;
+  /** Where the layout left room for videos. */
+  private slots: LiveOp[] = [];
   private readonly tmp = new THREE.Vector3();
   private readonly tmpRight = new THREE.Vector3();
 
   constructor(private readonly options: UiWindowOptions) {
     this.measure = options.measure ?? defaultMeasure();
-    this.group.add(this.surface.mesh);
+    this.videos = new VideoSet(options.videos ?? {}, () => this.relayout());
+    this.group.add(this.surface.mesh, this.videos.group);
     this.setContent({ title: '', children: [] });
   }
 
@@ -111,7 +118,16 @@ export class UiWindow implements ScenePanel {
   private readonly relayout = (): void => {
     if (this.disposed) return;
     const before = this.surface.size.h;
-    this.layout = layoutElements(this.content.children, WINDOW_PX - SPACE.pad * 2, this.measure, this.relayout);
+    const was = typeof this.pressed?.part === 'number' ? this.layout.hits[this.pressed.part] : undefined;
+    this.videos.begin();
+    this.layout = layoutElements(this.content.children, WINDOW_PX - SPACE.pad * 2, this.measure, this.relayout, this.videos);
+    this.videos.end();
+    this.slots = this.layout.ops.filter((op): op is LiveOp => op.op === 'live');
+    // A press is dropped when something else has come under it, so that it never does what was not aimed at.
+    if (was && typeof this.pressed?.part === 'number') {
+      const is = this.layout.hits[this.pressed.part];
+      if (!is || is.x !== was.x || is.y !== was.y || is.w !== was.w || is.h !== was.h) this.pressed = null;
+    }
     this.revision++;
     this.scrollY = Math.min(this.scrollY, this.maxScroll);
     // A slider that is held goes on with the new content's way to set it.
@@ -149,6 +165,8 @@ export class UiWindow implements ScenePanel {
   /** Call once a frame: follows its thing and paints what changed. */
   update(head: THREE.Vector3): void {
     if (!this.drag && !this.sizing) this.track(head);
+    this.videos.tick();
+    this.placeVideos();
     if (!this.dirty) return;
     this.dirty = false;
     const h = this.heightPx;
@@ -156,6 +174,33 @@ export class UiWindow implements ScenePanel {
     const pressed = typeof this.pressed?.part === 'number' ? this.pressed.part : -1;
     const key = `${this.version} ${this.revision} ${h} ${this.scrollY} ${String(this.over)} ${String(this.pressed?.part ?? '')}`;
     this.surface.paint(key, WINDOW_PX, h, (ctx) => this.draw(ctx, h, hover, pressed));
+  }
+
+  /** Where the content is on the canvas now, for the videos over it. */
+  private videoFrame(): VideoFrame {
+    const height = this.heightPx;
+    return {
+      width: WINDOW_PX,
+      height,
+      left: SPACE.pad,
+      top: HEADER_PX - this.scrollY,
+      clipTop: HEADER_PX,
+      clipBottom: height - SPACE.pad / 2,
+      metres: (WINDOW_M / WINDOW_PX) * this.scale,
+    };
+  }
+
+  private placeVideos(): void {
+    if (this.slots.length > 0) this.videos.place(this.slots, this.videoFrame());
+  }
+
+  /**
+   * For a picture of this window made from its canvas, which has no videos on it: draws their current
+   * frames into `ctx`, in the canvas's pixels and cut off as they are in the room. Screens are never
+   * drawn, so that passing a window on can not pass on a screen.
+   */
+  drawVideos(ctx: Ctx2D): void {
+    this.videos.draw(ctx, this.slots, this.videoFrame());
   }
 
   private draw(ctx: Ctx2D, h: number, hover: number, pressed: number): void {
@@ -324,6 +369,7 @@ export class UiWindow implements ScenePanel {
 
   dispose(): void {
     this.disposed = true;
+    this.videos.dispose();
     this.surface.dispose();
     this.group.removeFromParent();
   }

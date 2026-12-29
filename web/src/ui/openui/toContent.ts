@@ -124,7 +124,7 @@ function build(walk: Walk, node: ElementNode, depth: number): UiElement | null {
     case 'Html':
       return ui.Html(str(walk, p.html, MAX_DOCUMENT), Math.min(MAX_HTML_HEIGHT, Math.max(0, num(walk, p.height, 0))));
     case 'Video':
-      return ui.Video(str(walk, p.source, 500), str(walk, p.caption, MAX_LABEL));
+      return ui.Video(str(walk, p.source), str(walk, p.caption, MAX_LABEL));
     default:
       // The parser already drops what the library does not have; a Window inside a window ends up here.
       walk.problems.add(`${node.typeName} cannot be used inside a window`);

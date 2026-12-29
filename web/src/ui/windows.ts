@@ -4,6 +4,7 @@ import { openSpot } from '../scene/openSpot.ts';
 import { PanelStack } from '../scene/panelStack.ts';
 import type { UiContent } from './elements.ts';
 import type { Measure } from './text.ts';
+import type { VideoOptions } from './videoPlayer.ts';
 import { UiWindow, type Anchor } from './window.ts';
 
 /** The windows open in the room, and where new ones go. To the scene they are one panel. */
@@ -44,7 +45,10 @@ export class UiWindows implements ScenePanel {
   private readonly head = new THREE.Vector3();
   private readonly tmp = new THREE.Vector3();
 
-  constructor(private readonly measure?: Measure) {
+  constructor(
+    private readonly measure?: Measure,
+    private readonly videos?: VideoOptions,
+  ) {
     this.group.name = 'ui-windows';
   }
 
@@ -65,7 +69,11 @@ export class UiWindows implements ScenePanel {
     const fresh = !entry;
     if (!entry) {
       if (this.open.size >= MAX_WINDOWS) return false;
-      const window = new UiWindow({ onClose: () => this.close(id, true), ...(this.measure ? { measure: this.measure } : {}) });
+      const window = new UiWindow({
+        onClose: () => this.close(id, true),
+        ...(this.measure ? { measure: this.measure } : {}),
+        ...(this.videos ? { videos: this.videos } : {}),
+      });
       entry = { window, turn: null, onClose: options.onClose };
       this.open.set(id, entry);
       this.group.add(window.group);

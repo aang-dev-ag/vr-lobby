@@ -43,3 +43,6 @@
   init script. A guest joins only with `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream
   --autoplay-policy=no-user-gesture-required`. With two pages in software rendering a VR frame can take half a second: wait for
   `xrFramesRendered` to advance, not for a time. Seen on macOS, 2026-12-29.
+- A second page in the same context also pairs with the stand-in bridge (stored pairing) and then gets the ops, so
+  windows "vanish" from the first page's view. Give the guest `page.routeWebSocket(…, (ws) => ws.close())`. Playwright's
+  `route.fulfill` adds a CORS header by itself; to test a refusal, send one for another origin. Seen 2026-12-29.

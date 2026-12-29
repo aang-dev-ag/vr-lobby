@@ -1,5 +1,6 @@
 import type { StatusIcon } from './status.ts';
 import type { Measure } from './text.ts';
+import type { VideoSlots } from './video.ts';
 
 /** What a layout is made of. Apart from layout.ts, so that an element with a module of its own can add to it. */
 
@@ -13,7 +14,9 @@ export type Op =
   | { op: 'slider'; x: number; y: number; w: number; frac: number }
   | { op: 'icon'; x: number; y: number; size: number; icon: StatusIcon; color: string }
   /** A picture that is ready to be drawn. */
-  | { op: 'image'; x: number; y: number; w: number; h: number; image: CanvasImageSource };
+  | { op: 'image'; x: number; y: number; w: number; h: number; image: CanvasImageSource }
+  /** A place the window lays something of its own over, such as a video; nothing is drawn for it. */
+  | { op: 'live'; x: number; y: number; w: number; h: number; slot: string };
 
 export interface Hit {
   x: number;
@@ -43,4 +46,6 @@ export interface Pass {
    * was loaded is kept by the module that loaded it, so that the next layout finds it.
    */
   changed: () => void;
+  /** The window's videos; none where elements are laid out without one. */
+  videos?: VideoSlots | undefined;
 }

@@ -20,7 +20,7 @@ same ones in OpenUI Lang (`window_show`; [windowLibrary.ts](../web/src/ui/openui
 | `Status` | What somebody or something is doing |
 | `Markdown` | A formatted document ([markdown.ts](../web/src/ui/markdown.ts)) |
 | `Html` | HTML and CSS as a still picture; no script, nothing loaded ([html.ts](../web/src/ui/html.ts)) |
-| `Video` | A video or live picture ([video.ts](../web/src/ui/video.ts)) |
+| `Video` | A screen by name (`my-screen`, `friend-screen`, `bridge:<id>`), or an `https` video the player presses to load ([video.ts](../web/src/ui/video.ts)) |
 
 A short message in view is [notices.ts](../web/src/ui/notices.ts).
 

@@ -158,6 +158,22 @@ describe('SceneCapture', () => {
     expect(current()).toBe('headset');
   });
 
+  // A screen shown in a window is the same desktop again (ui/videoPlayer.ts).
+  it('never draws what marks itself as private, and shows it again afterwards', async () => {
+    const { renderer, calls } = fakeRenderer();
+    const { scene, request } = room('texture');
+    const videos = new THREE.Group();
+    videos.userData.captureHidden = true;
+    const video = { play: async () => {} } as unknown as HTMLVideoElement;
+    videos.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: new THREE.VideoTexture(video) })));
+    const window = new THREE.Group();
+    window.add(videos);
+    scene.add(window);
+    await new SceneCapture().capture(renderer, scene, request);
+    expect(calls[0]!.video).toBe(false);
+    expect(videos.visible).toBe(true);
+  });
+
   it('turns the picture the right way up', () => {
     const px = (n: number): number[] => [n, n, n, 255];
     expect([...flipRows(Uint8Array.from([...px(1), ...px(2), ...px(3), ...px(4)]), 2, 2)]).toEqual([...px(3), ...px(4), ...px(1), ...px(2)]);

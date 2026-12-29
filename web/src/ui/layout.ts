@@ -5,7 +5,7 @@ import type { Hit, Layout, Op, Pass } from './ops.ts';
 import { statusLook } from './status.ts';
 import { fitText, wrapText, type Measure } from './text.ts';
 import { PALETTE, SPACE, TYPE, toneColor, type Font } from './theme.ts';
-import { layoutVideo } from './video.ts';
+import { layoutVideo, type VideoSlots } from './video.ts';
 
 export type { Hit, Layout, Op, Pass };
 
@@ -252,8 +252,8 @@ function slider(p: Pass, el: Extract<UiElement, { type: 'Slider' }>, x: number, 
 }
 
 /** The elements one under another, `width` across, from 0,0. */
-export function layoutElements(children: readonly UiElement[], width: number, measure: Measure, changed: () => void = () => {}): Layout {
-  const p: Pass = { measure, ops: [], hits: [], changed };
+export function layoutElements(children: readonly UiElement[], width: number, measure: Measure, changed: () => void = () => {}, videos?: VideoSlots): Layout {
+  const p: Pass = { measure, ops: [], hits: [], changed, videos };
   const height = stack(p, children, 0, 0, width, SPACE.gap);
   return { width, height, ops: p.ops, hits: p.hits };
 }
