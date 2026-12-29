@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { HostedAgent } from '../agentUi/types.ts';
+import type { Movable } from '../ui/movable.ts';
 import { chatOfAgent, HOSTED_AGENT_ID, sessionStateWord, type AgentRef } from './agentChat.ts';
+import { agentGizmoKey, agentMovable, type AgentChoices } from './agentGizmo.ts';
 import { AgentTraces, type TracePiece } from './agentTrace.ts';
 import type { ActorView } from './actorView.ts';
 import type { Actors } from './actors.ts';
@@ -11,8 +13,8 @@ import { ChatWindows, type ChatWindowView } from './chatWindow.ts';
 
 /**
  * What ties an agent's body to its conversation window and its panel (docs/EMBODIED-AGENTS.md §3b): the body owns
- * them. Coming near one shows a talk icon, touching or pointing at it opens the window beside the body, and from the
- * window the body is called over and its panel opened.
+ * them. Coming near one stands its gizmo over it (agentGizmo.ts), which moves the body and opens its menu: the
+ * conversation, the panel, calling it over.
  */
 export interface AgentWindowsOptions {
   scene: {
@@ -23,9 +25,11 @@ export interface AgentWindowsOptions {
   /** Looked up at each use: the link is made anew when the pairing changes. */
   link(): AgentLink;
   on(): boolean;
-  actors: Pick<Actors, 'get' | 'has' | 'moveTo' | 'lookAt'>;
-  view(): Pick<ActorView, 'iconPoint' | 'setIcons'>;
-  bodies(): Pick<AgentBodies, 'bodyOf' | 'keyOf' | 'entries' | 'recall'>;
+  actors: Pick<Actors, 'get' | 'has' | 'moveTo' | 'lookAt' | 'setPose' | 'remove'>;
+  view(): Pick<ActorView, 'signPoint'>;
+  bodies(): Pick<AgentBodies, 'bodyOf' | 'keyOf' | 'entries' | 'recall' | 'dismiss'>;
+  /** Opens or puts away the menu of a gizmo (place/arranger.ts), by its key. */
+  toggleMenu(key: string): void;
   talkable(): Talkable[];
   talkKey(): string | null;
   talkTo(key: string): Talkable | null;
@@ -52,7 +56,9 @@ export class AgentWindows {
   private stale = false;
   private refreshedMs = 0;
   private readonly touch = new BodyTouch();
-  private pressedMs = -Infinity;
+  /** The bodies whose gizmo stands now. */
+  private near = new Set<string>();
+  private readonly gizmos = new Map<string, Movable>();
   /** A new conversation was asked for: its body is called over as soon as it is there. */
   private awaited: { known: ReadonlySet<string>; untilMs: number } | null = null;
   /** The agent whose window the panel was opened from: it goes when another conversation comes to the front. */
@@ -190,22 +196,10 @@ export class AgentWindows {
     this.windows.open(key, { head: pos, forward, anchor: this.anchorOf(key) });
   }
 
-  /**
-   * The body was pressed, by the pointer or by a fingertip on its icon: it is the one talked to, and its conversation
-   * opens beside it. The icon of an open one puts it away.
-   */
-  pressBody(puppet: string, icon: boolean): boolean {
+  /** The body was pressed with the pointer: it is the one talked to, and its conversation opens beside it. */
+  pressBody(puppet: string): boolean {
     const key = this.o.bodies().keyOf(puppet);
-    if (key === undefined) return false;
-    // A pinch at the icon is a press and a touch at once: one of them.
-    const now = performance.now();
-    if (now - this.pressedMs < 400) return true;
-    this.pressedMs = now;
-    if (icon && this.windows.isOpen(key)) {
-      this.windows.close(key);
-      return true;
-    }
-    if (!this.o.talkTo(key)) return false;
+    if (key === undefined || !this.o.talkTo(key)) return false;
     this.open(key);
     return true;
   }
@@ -280,12 +274,75 @@ export class AgentWindows {
     this.panelFront = front;
   }
 
-  /** For the checks in a browser: which windows show, where the icons are and what the hands can touch with. */
-  diag(): { open: string[]; icons: Record<string, [number, number, number] | null>; tips: Array<number[] | null> } {
+  // --- The gizmos of the bodies.
+
+  /** What the player moves the bodies by, and tells their agents things with. */
+  movables(): Movable[] {
+    const here = this.o.bodies().entries();
+    for (const key of this.gizmos.keys()) if (!here.some(([k]) => k === key)) this.gizmos.delete(key);
+    return here.map(([key]) => {
+      let movable = this.gizmos.get(key);
+      if (!movable) this.gizmos.set(key, (movable = this.gizmoOf(key)));
+      return movable;
+    });
+  }
+
+  private gizmoOf(key: string): Movable {
+    const puppet = (): string => this.o.bodies().bodyOf(key) ?? '';
+    return agentMovable({
+      key,
+      pose: () => this.o.actors.get(puppet()),
+      put: (pos, rot) => void this.o.actors.setPose(puppet(), pos, rot),
+      spot: () => this.o.view().signPoint(puppet()),
+      sign: () => ({ asking: this.o.actors.get(puppet())?.state === 'asking', near: this.near.has(puppet()) }),
+      choices: () => this.choicesOf(key),
+      chosen: () => void this.o.talkTo(key),
+    });
+  }
+
+  private choicesOf(key: string): AgentChoices {
+    const { panel } = this.o;
+    const link = this.o.link();
+    const all = link.sessions;
+    const t = this.o.talkable().find((x) => x.key === key);
+    const hosted = t !== undefined && t.to === undefined;
+    const inFront = t?.convo === undefined || t.convo === all?.front;
+    const open = all?.open.find((x) => x.key === t?.convo);
+    const show = this.windows.showOf(key);
+    const shows = this.windows.isOpen(key);
+    const set = (which: 'thoughts' | 'log') => (on: boolean): void => {
+      this.windows.setShow(key, which, on);
+      // Asked to see it: the window it is in comes.
+      if (on) this.open(key);
+    };
+    return {
+      name: t?.name || 'Agent',
+      state: t?.state ?? 'idle',
+      conversation: { open: shows, toggle: () => (shows ? this.windows.close(key) : this.open(key)) },
+      callHere: () => this.callBody(key),
+      ...(hosted && link.hostedAgent
+        ? { panel: { open: panel.visible() && this.panelOwner === key, unread: inFront && panel.unread(), toggle: () => this.togglePanel(key) } }
+        : {}),
+      thoughts: { on: show.thoughts, set: set('thoughts') },
+      log: { on: show.log, set: set('log') },
+      ...(shows ? { shared: { on: this.windows.isShared(key), set: (on: boolean) => this.windows.setShared(key, on) } } : {}),
+      ...(open?.canDesktop ? { desktop: { has: open.state === 'desktop', open: () => void link.desktopConvo(key) } } : {}),
+      ...(hosted && all?.can ? { newAgent: () => this.newAgent() } : {}),
+      putAway: () => {
+        const body = this.o.bodies().bodyOf(key);
+        if (body === undefined) return;
+        this.o.bodies().dismiss(body);
+        this.o.actors.remove(body);
+      },
+    };
+  }
+
+  /** For the checks in a browser: which windows show, where the gizmos are and what the hands can touch with. */
+  diag(): { open: string[]; signs: Record<string, [number, number, number] | null>; tips: Array<number[] | null> } {
     const bodies = this.o.bodies().entries();
     return {
       open: bodies.map(([key]) => key).filter((key) => this.windows.isOpen(key)),
-      icons: Object.fromEntries(bodies.map(([key, puppet]) => [key, this.o.view().iconPoint(puppet)])),
+      signs: Object.fromEntries(bodies.map(([key, puppet]) => [key, this.o.view().signPoint(puppet)])),
       tips: this.o.scene.touchTips().map((tip) => tip?.toArray() ?? null),
     };
   }
@@ -293,20 +350,24 @@ export class AgentWindows {
   // --- Once a frame.
 
   /**
-   * The talk icons over the bodies the player is near, what their fingertips touch, and a new agent that has arrived.
+   * The bodies the player is near enough to for their gizmos to stand, what their fingertips touch, and a new agent
+   * that has arrived.
    */
   update(): void {
     const { pos } = this.o.scene.getListenerPose();
     const view = this.o.view();
     const bodies = this.o.scene.inVR
-      ? this.o.bodies().entries().flatMap(([key, puppet]) => {
-          const icon = view.iconPoint(puppet);
-          return icon ? [{ id: puppet, icon, asking: this.o.actors.get(puppet)?.state === 'asking', open: this.windows.isOpen(key) }] : [];
+      ? this.o.bodies().entries().flatMap(([, puppet]) => {
+          const sign = view.signPoint(puppet);
+          return sign ? [{ id: puppet, sign, asking: this.o.actors.get(puppet)?.state === 'asking' }] : [];
         })
       : [];
-    const { icons, pressed } = this.touch.update(pos, bodies, this.o.scene.touchTips());
-    view.setIcons(icons);
-    for (const puppet of pressed) this.pressBody(puppet, true);
+    const { shown, pressed } = this.touch.update(pos, bodies, this.o.scene.touchTips());
+    this.near = shown;
+    for (const puppet of pressed) {
+      const key = this.o.bodies().keyOf(puppet);
+      if (key !== undefined) this.o.toggleMenu(agentGizmoKey(key));
+    }
     const now = performance.now();
     if (this.stale && now - this.refreshedMs > 200) this.refresh();
     this.windows.update();

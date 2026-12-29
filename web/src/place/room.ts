@@ -7,7 +7,7 @@ import { PlacementBook } from './placements.ts';
 import type { RoomPlacementOptions } from './roomArranger.ts';
 
 /** The gizmo once it is here; until then there are none. */
-function lazyArranger(load: Promise<Arranger | null>): SceneGizmos & { update(nowMs: number): void; dispose(): void } {
+function lazyArranger(load: Promise<Arranger | null>): SceneGizmos & { toggleMenu(key: string): void; readonly menuFor: string | null; update(nowMs: number): void; dispose(): void } {
   let arranger: Arranger | null = null;
   let disposed = false;
   void load.then((made) => {
@@ -28,6 +28,10 @@ function lazyArranger(load: Promise<Arranger | null>): SceneGizmos & { update(no
     stick: (source, x, y, dtSec) => arranger?.stick(source, x, y, dtSec) ?? false,
     pull: (key) => arranger?.pull(key),
     carry: (source, origin, point) => arranger?.carry(source, origin, point) ?? false,
+    toggleMenu: (key) => arranger?.toggleMenu(key),
+    get menuFor() {
+      return arranger?.menuFor ?? null;
+    },
     update: (nowMs) => arranger?.update(nowMs),
     dispose() {
       disposed = true;

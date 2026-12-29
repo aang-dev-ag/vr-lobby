@@ -1,6 +1,6 @@
 /**
  * The small menu a gizmo opens beside itself: a window (window.ts) with who sees the thing first, then
- * what the thing itself offers (movable.ts).
+ * what the thing itself offers (movable.ts), with the menus under it on pages of their own.
  */
 import * as THREE from 'three';
 import { Button, Divider, Label, Row, Slider, Toggle, Window, type UiContent, type UiElement } from './elements.ts';
@@ -22,15 +22,29 @@ const presence = (_key: string, value: unknown): unknown => (typeof value === 'f
 
 function sharingElements({ sharing, private: own }: Movable): UiElement[] {
   if (own) return [Label('Only you see this.')];
-  if (sharing === 'both') return [{ type: 'Toggle', label: 'Shared', on: true, key: 'share' }, Label('You both see this.')];
+  if (sharing === 'both' || sharing === 'seen') return [{ type: 'Toggle', label: 'Shared', on: true, key: 'share' }, Label('You both see this.')];
   const shared = sharing.shared();
   const toggle = Toggle(shared ? 'Shared' : 'Private', shared, (on) => sharing.set(on));
   return [{ ...toggle, key: 'share' } as UiElement, Label(shared ? 'Your friend sees this.' : 'Only you see this.')];
 }
 
-function element(option: ThingOption): UiElement {
+/** What the menu does of its own for a press: go to a page, or put itself away. */
+export interface MenuActions {
+  open(id: string): void;
+  back(): void;
+  close(): void;
+}
+
+const INERT: MenuActions = { open: () => {}, back: () => {}, close: () => {} };
+
+function element(option: ThingOption, actions: MenuActions): UiElement {
   if (option.kind === 'note') return Label(option.label);
-  if (option.kind === 'button') return { ...Button(option.label, option.press, option.style), key: option.id } as UiElement;
+  if (option.kind === 'menu') return { ...Button(`${option.label} ›`, () => actions.open(option.id)), key: option.id } as UiElement;
+  if (option.kind === 'button') {
+    const { press, closes } = option;
+    const pressed = press && closes ? () => (press(), actions.close()) : press;
+    return { ...Button(option.label, pressed, option.style), key: option.id } as UiElement;
+  }
   if (option.kind === 'toggle') return { ...Toggle(option.label, option.value, option.set), key: option.id } as UiElement;
   return {
     ...Slider(option.label, option.value, option.min, option.max, option.set),
@@ -40,20 +54,37 @@ function element(option: ThingOption): UiElement {
   } as UiElement;
 }
 
-export function menuContent(thing: Movable): UiContent {
-  const own = thing.options?.() ?? [];
+function elementsOf(own: readonly ThingOption[], actions: MenuActions): UiElement[] {
   const elements: UiElement[] = [];
   for (let i = 0; i < own.length; i++) {
     const option = own[i]!;
     const row = option.kind === 'button' ? option.row : undefined;
     if (row === undefined) {
-      elements.push(element(option));
+      elements.push(element(option, actions));
       continue;
     }
     const beside = own.slice(i).findIndex((o) => o.kind !== 'button' || o.row !== row);
     const end = beside < 0 ? own.length : i + beside;
-    elements.push(Row(own.slice(i, end).map(element)));
+    elements.push(Row(own.slice(i, end).map((o) => element(o, actions))));
     i = end - 1;
+  }
+  return elements;
+}
+
+/** `path`: the ids of the menus gone into. One that is no longer offered is left again. */
+export function menuContent(thing: Movable, path: readonly string[] = [], actions: MenuActions = INERT): UiContent {
+  let own = thing.options?.() ?? [];
+  const names: string[] = [];
+  for (const id of path) {
+    const under = own.find((o) => o.kind === 'menu' && o.id === id);
+    if (under?.kind !== 'menu') break;
+    names.push(under.label);
+    own = under.options;
+  }
+  const elements = elementsOf(own, actions);
+  if (names.length > 0) {
+    const back = { ...Button('‹ Back', () => actions.back()), key: 'back' } as UiElement;
+    return Window(`${thing.title} · ${names.join(' · ')}`, [back, Divider(), ...elements]);
   }
   return Window(thing.title, [...sharingElements(thing), ...(elements.length > 0 ? [Divider(), ...elements] : [])]);
 }
@@ -61,6 +92,11 @@ export function menuContent(thing: Movable): UiContent {
 export class OptionsMenu {
   private readonly window: UiWindow;
   private signature = '';
+  /** The menus gone into. */
+  private readonly path: string[] = [];
+  /** Its upper edge stays here as its pages make it taller or shorter. */
+  private topY = 0;
+  private readonly actions: MenuActions;
 
   constructor(
     thing: Movable,
@@ -70,6 +106,7 @@ export class OptionsMenu {
     close: () => void,
     measure?: Measure,
   ) {
+    this.actions = { open: (id) => void this.path.push(id), back: () => void this.path.pop(), close };
     const distance = Math.hypot(at.x - head.x, at.z - head.z);
     const scale = Math.min(SIZES[1], Math.max(SIZES[0], distance / READ_AT_M));
     this.window = new UiWindow({
@@ -98,15 +135,17 @@ export class OptionsMenu {
     spot.addScaledVector(forward, -Math.min(NEARER_M * scale, distance / 2));
     spot.y = Math.max(this.window.heightM / 2, at.y + 0.08 * scale - this.window.heightM / 2);
     this.window.placeAt(spot, head);
+    this.topY = spot.y + this.window.heightM / 2;
   }
 
   /** Once a frame: shows how the thing stands now, painting only what changed. */
   refresh(thing: Movable): void {
-    const content = menuContent(thing);
+    const content = menuContent(thing, this.path, this.actions);
     const signature = JSON.stringify(content, presence);
     if (signature !== this.signature) {
       this.signature = signature;
       this.window.setContent(content);
+      if (this.topY > 0) this.window.group.position.y = Math.max(this.window.heightM / 2, this.topY - this.window.heightM / 2);
     }
     // It follows nothing, so where the head is does not matter.
     this.window.update(this.window.group.position);

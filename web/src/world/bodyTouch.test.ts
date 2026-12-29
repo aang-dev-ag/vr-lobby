@@ -1,24 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { BodyTouch, FAR_M, NEAR_M, type TouchableBody } from './bodyTouch.ts';
 
-const body = (x: number, more: Partial<TouchableBody> = {}): TouchableBody => ({ id: 'p1', icon: [x, 1.6, 0], asking: false, open: false, ...more });
+const body = (x: number, more: Partial<TouchableBody> = {}): TouchableBody => ({ id: 'p1', sign: [x, 1.6, 0], asking: false, ...more });
 const head = { x: 0, y: 1.6, z: 0 };
 const at = (x: number) => ({ x, y: 1.6, z: 0 });
 
 describe('touching an agent’s body', () => {
-  it('shows the icon when the player is near, and holds it a little further', () => {
+  it('stands the gizmo when the player is near, and holds it a little further', () => {
     const touch = new BodyTouch();
-    const kind = (x: number) => touch.update(head, [body(x)], [null, null]).icons.get('p1');
-    expect(kind(NEAR_M + 0.1)).toBeUndefined();
-    expect(kind(NEAR_M - 0.1)).toBe('talk');
-    expect(kind(NEAR_M + 0.1)).toBe('talk');
-    expect(kind(FAR_M + 0.1)).toBeUndefined();
-    expect(kind(NEAR_M + 0.1)).toBeUndefined();
-    expect(touch.update(head, [body(1, { open: true })], []).icons.get('p1')).toBe('open');
+    const shown = (x: number) => touch.update(head, [body(x)], [null, null]).shown.has('p1');
+    expect([NEAR_M + 0.1, NEAR_M - 0.1, NEAR_M + 0.1, FAR_M + 0.1, NEAR_M + 0.1].map(shown)).toEqual([false, true, true, false, false]);
   });
 
-  it('shows one that asks from anywhere', () => {
-    expect(new BodyTouch().update(head, [body(9, { asking: true })], []).icons.get('p1')).toBe('asks');
+  it('stands the one of an agent that asks, from anywhere', () => {
+    expect(new BodyTouch().update(head, [body(9, { asking: true })], []).shown.has('p1')).toBe(true);
   });
 
   it('presses once for each touch of a tip, and not for both hands twice', () => {
@@ -33,7 +28,7 @@ describe('touching an agent’s body', () => {
     expect(press(null, 1)).toEqual(['p1']);
   });
 
-  it('cannot be touched while its icon is not shown', () => {
+  it('cannot be touched while its gizmo does not stand', () => {
     expect(new BodyTouch().update(head, [body(5)], [at(5), null]).pressed).toEqual([]);
   });
 });

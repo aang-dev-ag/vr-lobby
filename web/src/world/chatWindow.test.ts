@@ -120,7 +120,7 @@ describe('chat windows', () => {
     const [moving] = windows.movables();
     expect([moving!.key, moving!.faces]).toEqual(['chat:c1', true]);
     const sharing = moving!.sharing;
-    if (sharing === 'both') throw new Error('a conversation is its player’s own');
+    if (typeof sharing === 'string') throw new Error('a conversation is its player’s own');
     sharing.set(true);
     sharing.set(true);
     expect([sharing.shared(), windows.sharedNow().map((w) => w.key)]).toEqual([true, ['c1']]);

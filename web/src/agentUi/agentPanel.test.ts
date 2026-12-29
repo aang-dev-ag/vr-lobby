@@ -178,7 +178,7 @@ describe('AgentPanel', () => {
     expect(ui.obstacle!.position.toArray()).toEqual([0.2, 1.5, 0.5]);
 
     const sharing = moving!.sharing;
-    if (sharing === 'both') throw new Error('the panel is its player’s own');
+    if (typeof sharing === 'string') throw new Error('the panel is its player’s own');
     expect(ui.elements()).toEqual([]);
     sharing.set(true);
     expect(ui.elements()).toHaveLength(1);

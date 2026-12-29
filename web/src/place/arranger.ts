@@ -1,16 +1,18 @@
 /**
  * The gizmo: the one handle of everything a player can move (ui/movable.ts). Point at a thing and a knob in
- * a ring appears above it; point at that and it says what can be done. Held with the trigger (a pinch, the
- * mouse) the thing follows the ray, the stick forward and back bringing it nearer or further and sideways
- * turning it; a thing that faces its player keeps doing that. The grip (a short pinch, a right click) opens
- * the thing's menu (ui/optionsMenu.ts): who sees it, and what else it can be told. What both players see by
- * nature is remembered in the `PlacementBook` and told to the other; nothing else is.
+ * a ring appears above it; point at that and it says what can be done. Held with the grip the thing follows
+ * the ray, the stick forward and back bringing it nearer or further and sideways turning it; a thing that
+ * faces its player keeps doing that. The trigger opens the thing's menu (ui/optionsMenu.ts): who sees it,
+ * and what else it can be told. A bare hand and the mouse have one press for both: let go at once it opens
+ * the menu, dragged it moves. A thing with a sign (an agent) wears that in place of the knob, and its gizmo
+ * may stand without being pointed at. What both players see by nature is remembered in the `PlacementBook`
+ * and told to the other; nothing else is.
  */
 import * as THREE from 'three';
 import type { PlacementItem, Vec3Tuple } from '../protocol/packets.ts';
 import type { SceneGizmos, ScreenButton } from '../scene/lobbyScene.ts';
 import { LAYERS } from '../ui/layers.ts';
-import type { Movable } from '../ui/movable.ts';
+import type { GizmoSign, Movable } from '../ui/movable.ts';
 import { OptionsMenu } from '../ui/optionsMenu.ts';
 import { Tag } from '../ui/tag.ts';
 import type { Measure } from '../ui/text.ts';
@@ -29,6 +31,9 @@ const LINGER_MS = 1500;
 const HANDLE_LIFT_M = 0.14;
 const HANDLE_AIM_M = 0.08;
 const HANDLE_REACH_M = 0.12;
+/** A sign is this wide, and the ring sits this far under its middle. */
+const SIGN_M = 0.09;
+const SIGN_RING_M = 0.055;
 /** Seen from further than this, a gizmo and its words grow, so that they can still be read and hit. */
 const FULL_SIZE_M = 2.5;
 /** The words' letters are this tall to the eye from `WORDS_AT_M`, and as large to it from nearer or further: over 1°. */
@@ -45,16 +50,16 @@ const MIN_DIST_M = 0.3;
 const MAX_DIST_M = 12;
 /** How often the other side hears where a thing being carried is. */
 const SEND_MS = 66;
-/** A pinch this short, of a hand that hardly moved, opens the menu in place of moving the thing. */
+/** A pinch or a click this short, that hardly moved, opens the menu in place of moving the thing. */
 const TAP_MS = 600;
 const TAP_TURN_RAD = 0.05;
 const TAP_MOVE_M = 0.06;
 
 /** What the gizmo says, by what points at it. */
 export const GIZMO_WORDS = {
-  controller: 'Trigger: move · Grip: options',
-  hand: 'Pinch and drag: move · Pinch: options',
-  mouse: 'Drag: move · Right click: options',
+  controller: 'Grip: move · Trigger: options',
+  hand: 'Pinch: options · Pinch and drag: move',
+  mouse: 'Click: options · Drag: move',
 } as const;
 
 interface Hold {
@@ -66,8 +71,10 @@ interface Hold {
   yaw: number;
   from: Vec3Tuple;
   sentMs: number;
-  /** A bare hand that has not yet moved: let go now, it was a tap. */
-  tap: { atMs: number; origin: THREE.Vector3; direction: THREE.Vector3 } | null;
+  /** The button that holds it. */
+  button: ScreenButton;
+  /** A bare hand or the mouse that has not yet moved: let go now, it was a tap. `open`: its menu was up. */
+  tap: { atMs: number; origin: THREE.Vector3; direction: THREE.Vector3; open: boolean } | null;
 }
 
 interface Pointer {
@@ -107,6 +114,10 @@ export class Arranger implements SceneGizmos {
   private readonly idle = handleMaterial(0x7dd3fc);
   private readonly lit = handleMaterial(0xffffff);
   private readonly floorMark: THREE.Mesh;
+  /** The gizmos that stand with nothing pointing at them, by what they are of. */
+  private readonly standing = new Map<string, THREE.Group>();
+  /** One sign of each look, made when first worn; what a gizmo wears is a copy of its mesh. */
+  private readonly signs = new Map<string, Tag>();
   /** The open menu, and whose it is. */
   private menu: { of: Movable; view: OptionsMenu } | null = null;
   private menuAim: Source | null = null;
@@ -159,7 +170,7 @@ export class Arranger implements SceneGizmos {
 
   private handleSpot(movable: Movable): THREE.Vector3 {
     const at = movable.top(this.tmp);
-    at.y += HANDLE_LIFT_M;
+    at.y += movable.lift ?? HANDLE_LIFT_M;
     return at;
   }
 
@@ -191,13 +202,14 @@ export class Arranger implements SceneGizmos {
     // A gizmo that shows, whichever pointer called it up, is taken by any.
     let best: Movable | null = null;
     let bestDist = Infinity;
-    for (const source of SOURCES) {
-      const shown = this.pointers[source].shown;
-      const dist = shown ? this.handleDistance(shown, p) : null;
-      if (dist === null || dist >= bestDist) continue;
-      best = shown;
+    const take = (movable: Movable | null): void => {
+      const dist = movable ? this.handleDistance(movable, p) : null;
+      if (dist === null || dist >= bestDist) return;
+      best = movable;
       bestDist = dist;
-    }
+    };
+    for (const source of SOURCES) take(this.pointers[source].shown);
+    for (const movable of this.options.movables()) if (movable.sign?.().standing) take(movable);
     if (best) p.onHandle = true;
     else {
       for (const movable of this.options.movables()) {
@@ -274,6 +286,7 @@ export class Arranger implements SceneGizmos {
     const view = new OptionsMenu(movable, this.handleSpot(movable).clone(), this.options.head().clone(), () => this.closeMenu(), this.options.measure);
     this.menu = { of: movable, view };
     this.group.add(view.group);
+    movable.opened?.();
   }
 
   private closeMenu(): void {
@@ -281,6 +294,15 @@ export class Arranger implements SceneGizmos {
     this.menu = null;
     this.menuAim = this.menuHeld = null;
     for (const source of SOURCES) this.pointers[source].onMenu = false;
+  }
+
+  /** Opens or puts away the menu of the thing `key`, for what does so without a press: a fingertip in its sign. */
+  toggleMenu(key: string): void {
+    const movable = this.find(key);
+    if (!movable || this.holdsKey(key)) return;
+    const open = this.menu?.of.key === key;
+    this.closeMenu();
+    if (!open) this.openMenu(movable);
   }
 
   /** The key of the thing whose menu is open, or null. */
@@ -315,34 +337,36 @@ export class Arranger implements SceneGizmos {
       this.closeMenu();
       return false;
     }
-    if (button === 'right') {
+    // A gizmo that a hand is on was touched open, perhaps: a press there does not put its menu away.
+    const open = !near && this.menu?.of.key === current.key;
+    const tapOrDrag = source === 'flat' || p.bare;
+    this.closeMenu();
+    if (!tapOrDrag && button === 'left') {
       this.used.add(id);
-      const again = this.menu?.of.key === current.key;
-      this.closeMenu();
-      if (!again) this.openMenu(current);
+      if (!open) this.openMenu(current);
       return true;
     }
-    this.closeMenu();
     const spot = this.handleSpot(current).clone();
     // The point of the ray that has it, so that nothing jumps as it is taken.
     const along = THREE.MathUtils.clamp(spot.clone().sub(p.origin).dot(p.direction), MIN_DIST_M, MAX_DIST_M);
     const dist = near ? Math.max(MIN_DIST_M, spot.distanceTo(p.origin)) : along;
-    const at = near ? spot : p.origin.clone().addScaledVector(p.direction, dist);
-    if (!this.take(source, current, dist, at)) return false;
+    // Also for one a hand is on, whose ray does not pass through its gizmo.
+    const at = p.origin.clone().addScaledVector(p.direction, dist);
+    if (!this.take(source, current, dist, at, button)) return false;
     this.used.add(id);
-    if (p.bare && source !== 'flat') this.holds.get(source)!.tap = { atMs: this.nowMs, origin: p.origin.clone(), direction: p.direction.clone() };
+    if (tapOrDrag) this.holds.get(source)!.tap = { atMs: this.nowMs, origin: p.origin.clone(), direction: p.direction.clone(), open };
     return true;
   }
 
   /** `source` takes `movable`, which its ray has at `at`, `dist` along it. */
-  private take(source: Source, movable: Movable, dist: number, at: THREE.Vector3): boolean {
+  private take(source: Source, movable: Movable, dist: number, at: THREE.Vector3, button: ScreenButton): boolean {
     if (this.holdsKey(movable.key) || (movable.grab && !movable.grab())) return false;
     const base = movable.base(new THREE.Vector3());
     const yaw = movable.yaw();
     const offset = base.clone().sub(at);
     if (movable.faces) offset.applyAxisAngle(UP, -yaw);
     const recorded = movable.sharing === 'both' ? this.options.book.get(movable.key)?.from : undefined;
-    this.holds.set(source, { movable, dist, offset, yaw, from: (recorded ?? base.toArray()) as Vec3Tuple, sentMs: -Infinity, tap: null });
+    this.holds.set(source, { movable, dist, offset, yaw, from: (recorded ?? base.toArray()) as Vec3Tuple, sentMs: -Infinity, button, tap: null });
     this.pointers[source].shown = movable;
     return true;
   }
@@ -360,7 +384,7 @@ export class Arranger implements SceneGizmos {
     const p = this.pointers[source];
     p.origin.copy(origin);
     p.direction.copy(point).sub(origin).normalize();
-    if (!this.take(source, movable, THREE.MathUtils.clamp(origin.distanceTo(point), MIN_DIST_M, MAX_DIST_M), this.handleSpot(movable).clone())) return false;
+    if (!this.take(source, movable, THREE.MathUtils.clamp(origin.distanceTo(point), MIN_DIST_M, MAX_DIST_M), this.handleSpot(movable).clone(), 'left')) return false;
     this.used.add(`${source}:left`);
     return true;
   }
@@ -384,11 +408,10 @@ export class Arranger implements SceneGizmos {
 
   release(source: Source, button: ScreenButton): boolean {
     if (!this.used.delete(`${source}:${button}`)) return false;
-    if (button !== 'left') return true;
-    if (this.menuHeld === source) {
+    if (this.menuHeld === source && button === 'left') {
       this.menuHeld = null;
       this.menu?.view.release();
-    } else this.letGo(source);
+    } else if (this.holds.get(source)?.button === button) this.letGo(source);
     return true;
   }
 
@@ -400,7 +423,7 @@ export class Arranger implements SceneGizmos {
     this.holds.delete(source);
     hold.movable.drop?.();
     this.pointers[source].untilMs = this.nowMs + LINGER_MS;
-    if (tapped) this.openMenu(hold.movable);
+    if (tapped && !hold.tap!.open) this.openMenu(hold.movable);
   }
 
   releaseAll(): void {
@@ -414,7 +437,7 @@ export class Arranger implements SceneGizmos {
     this.pulled = null;
   }
 
-  /** A bare hand meant to move it after all; it goes on from where the thing is. */
+  /** A bare hand or the mouse meant to move it after all; it goes on from where the thing is. */
   private moveOff(source: Source, hold: Hold): void {
     if (!hold.tap) return;
     hold.tap = null;
@@ -476,6 +499,63 @@ export class Arranger implements SceneGizmos {
       }
       this.draw(source, p, hold);
     }
+    this.drawStanding();
+  }
+
+  private drawStanding(): void {
+    const taken = new Set(SOURCES.map((source) => (this.holds.get(source)?.movable ?? this.pointers[source].shown)?.key));
+    const standing = this.options.movables().filter((m) => !taken.has(m.key) && m.sign?.().standing);
+    for (const [key, handle] of this.standing) {
+      if (standing.some((m) => m.key === key)) continue;
+      handle.removeFromParent();
+      this.standing.delete(key);
+    }
+    for (const movable of standing) {
+      let handle = this.standing.get(movable.key);
+      if (!handle) this.standing.set(movable.key, (handle = this.addHandle()));
+      this.dress(handle, movable, this.options.head(), false, false);
+    }
+  }
+
+  private addHandle(): THREE.Group {
+    const handle = this.makeHandle();
+    this.group.add(handle);
+    return handle;
+  }
+
+  /** Puts a gizmo over `movable` as it is to look now. */
+  private dress(handle: THREE.Group, movable: Movable, from: THREE.Vector3, lit: boolean, held: boolean): void {
+    const spot = this.handleSpot(movable);
+    const size = this.size(spot, from);
+    const sign = movable.sign?.();
+    handle.visible = true;
+    handle.position.copy(spot);
+    // A sign has no second material to light up, so it grows a little.
+    handle.scale.setScalar(sign && lit ? size * 1.2 : size);
+    handle.rotation.y = sign || held ? 0 : this.nowMs / 700;
+    const material = lit ? this.lit : this.idle;
+    const [knob, ring] = handle.children as [THREE.Mesh, THREE.Mesh];
+    knob.material = ring.material = material;
+    knob.visible = !sign;
+    ring.position.y = sign ? -SIGN_RING_M : 0;
+    this.wear(handle, sign);
+    handle.children[2]?.lookAt(this.options.head());
+  }
+
+  private wear(handle: THREE.Group, sign: GizmoSign | undefined): void {
+    const look = sign ? `${sign.glyph} ${sign.color}` : '';
+    if ((handle.userData.look ?? '') === look) return;
+    handle.userData.look = look;
+    handle.children[2]?.removeFromParent();
+    if (!sign) return;
+    let tag = this.signs.get(look);
+    if (!tag) {
+      tag = new Tag({ size: SIGN_M, px: 128, face: 'disc', layer: LAYERS.arrange });
+      tag.show({ glyph: sign.glyph, color: sign.color });
+      tag.mesh.material.depthTest = false;
+      this.signs.set(look, tag);
+    }
+    handle.add(tag.mesh.clone());
   }
 
   private draw(source: Source, p: Pointer, hold: Hold | undefined): void {
@@ -485,15 +565,11 @@ export class Arranger implements SceneGizmos {
       if (p.words) p.words.group.visible = false;
       return;
     }
-    if (!p.handle) this.group.add((p.handle = this.makeHandle()));
-    const spot = this.handleSpot(shown);
+    p.handle ??= this.addHandle();
+    const spot = this.handleSpot(shown).clone();
     const size = this.size(spot, p.origin);
-    p.handle.visible = true;
-    p.handle.position.copy(spot);
-    p.handle.scale.setScalar(size);
-    p.handle.rotation.y = hold ? hold.yaw : this.nowMs / 700;
-    const material = hold || p.onHandle ? this.lit : this.idle;
-    for (const part of p.handle.children) (part as THREE.Mesh).material = material;
+    this.dress(p.handle, shown, p.origin, hold !== undefined || p.onHandle, hold !== undefined);
+    if (hold && !shown.sign) p.handle.rotation.y = hold.yaw;
 
     const say = !hold && p.onHandle && this.menu?.of.key !== shown.key;
     if (say && !p.words) p.words = this.makeWords();
@@ -531,6 +607,7 @@ export class Arranger implements SceneGizmos {
     this.closeMenu();
     this.group.removeFromParent();
     for (const source of SOURCES) this.pointers[source].words?.tag.dispose();
+    for (const sign of this.signs.values()) sign.dispose();
     this.knob.dispose();
     this.ring.dispose();
     this.floorMark.geometry.dispose();

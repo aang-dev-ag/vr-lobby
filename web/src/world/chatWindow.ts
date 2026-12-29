@@ -168,6 +168,25 @@ export class ChatWindows implements ScenePanel {
     }
   }
 
+  isShared(key: string): boolean {
+    return this.sharedKeys.has(key);
+  }
+
+  setShared(key: string, on: boolean): void {
+    if (on !== this.sharedKeys.has(key)) this.toggleShared(key);
+  }
+
+  /** What of the agent's own business the window of `key` shows, or will when it opens. */
+  showOf(key: string): { thoughts: boolean; log: boolean } {
+    return this.windows.find((w) => w.key === key)?.show ?? this.shows.get(key) ?? { thoughts: false, log: false };
+  }
+
+  setShow(key: string, which: 'thoughts' | 'log', on: boolean): void {
+    const open = this.windows.find((w) => w.key === key);
+    if (open) open.setShow(which, on);
+    else this.shows.set(key, { ...this.showOf(key), [which]: on });
+  }
+
   /** What the player moves them by. */
   movables(): Movable[] {
     return this.windows.map((w) => {
@@ -182,12 +201,7 @@ export class ChatWindows implements ScenePanel {
     return windowMovable(w.window, {
       key: `chat:${key}`,
       title: () => w.title,
-      sharing: {
-        shared: () => this.sharedKeys.has(key),
-        set: (on) => {
-          if (on !== this.sharedKeys.has(key)) this.toggleShared(key);
-        },
-      },
+      sharing: { shared: () => this.isShared(key), set: (on) => this.setShared(key, on) },
       options: () => [{ kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => this.close(key) }],
       // Taking it says "this one" as well as pressing it does.
       moved: () => this.selected(key),

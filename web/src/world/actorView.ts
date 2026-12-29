@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
 import { LAYERS } from '../ui/layers.ts';
-import { Tag, type TagContent } from '../ui/tag.ts';
+import { Tag } from '../ui/tag.ts';
 import { PALETTE } from '../ui/theme.ts';
-import type { IconKind } from './bodyTouch.ts';
 import { handsOf } from './actors.ts';
 import type { WorldActor, WorldActorState } from './types.ts';
 
@@ -23,20 +22,12 @@ const HEAD_M = 0.1;
 /** Around the eyes, what a ray has to meet to point at one. */
 const HIT_M = 0.19;
 const NAME_GAP_M = 0.2;
-/** The talk icon: how wide, how far above what else is over the head, and what a ray has to meet to point at it. */
-const ICON_M = 0.1;
-const ICON_GAP_M = 0.05;
-const ICON_HIT_M = 0.075;
+/** An agent's gizmo stands with its middle this far above what else is over the head. */
+const SIGN_GAP_M = 0.1;
 const SAID_MS = 8000;
 /** A name, and what is said: how high a letter is, and where lines break. */
 const NAME = { size: 0.04, wrapEm: 16, maxLines: 8, layer: LAYERS.nameplate } as const;
 const SAID = { size: 0.034, wrapEm: 22, maxLines: 8 } as const;
-const SIGNS: Record<IconKind, TagContent> = {
-  talk: { glyph: 'talk', color: PALETTE.accent },
-  open: { glyph: 'cross', color: PALETTE.accent },
-  asks: { glyph: 'question', color: PALETTE.warn },
-};
-
 /** The shell's glow while its agent is being spoken to. */
 const HEARS = 0x2f7fb0;
 
@@ -50,10 +41,8 @@ interface Figure {
   namePlate: Tag | null;
   said: { tag: Tag; untilMs: number } | null;
   hands: THREE.Mesh[];
-  /** The talk icon over it, when one is shown. */
-  icon: { kind: IconKind; mesh: THREE.Mesh } | null;
-  /** Where the icon is, or would be: above the name and what it says. */
-  iconAt: THREE.Vector3;
+  /** Where its gizmo stands: above the name and what it says. */
+  signAt: THREE.Vector3;
   /** The puppet's id among its side's, and whether that side is this player's. */
   id: string;
   own: boolean;
@@ -78,15 +67,11 @@ export class ActorView implements ScenePanel {
   private readonly ray = new THREE.Ray();
   private readonly hit = new THREE.Vector3();
   private aimed: string | null = null;
-  private aimedAtIcon = false;
   private heard: string | null = null;
   private heardLive = false;
-  private icons: ReadonlyMap<string, IconKind> = new Map();
-  /** One sign of each kind, made when first shown; what is over a head is a copy of its mesh. */
-  private readonly signs = new Map<IconKind, Tag>();
 
-  /** `onPress`: the player pressed one of their own, or (`icon`) the talk icon over it; false when nothing came of it. */
-  constructor(private readonly onPress: (id: string, icon: boolean) => boolean) {
+  /** `onPress`: the player pressed one of their own; false when nothing came of it. */
+  constructor(private readonly onPress: (id: string) => boolean) {
     this.group.name = 'agent-actors';
   }
 
@@ -117,10 +102,7 @@ export class ActorView implements ScenePanel {
         y += tag.height + 0.02;
       }
       if (figure.said && nowMs >= figure.said.untilMs) this.unsay(figure);
-      figure.iconAt.set(actor.pos[0], y + ICON_GAP_M + ICON_M / 2, actor.pos[2]);
-      this.showIcon(figure, own ? (this.icons.get(actor.id) ?? null) : null);
-      figure.icon?.mesh.position.copy(figure.iconAt);
-      figure.icon?.mesh.lookAt(viewer);
+      figure.signAt.set(actor.pos[0], y + SIGN_GAP_M, actor.pos[2]);
     }
     for (const [id, figure] of this.figures) {
       if (seen.has(id)) continue;
@@ -129,31 +111,10 @@ export class ActorView implements ScenePanel {
     }
   }
 
-  /** Which of this player's puppets have a talk icon over them, and which one. Shown at the next `update`. */
-  setIcons(icons: ReadonlyMap<string, IconKind>): void {
-    this.icons = icons;
-  }
-
-  /** Where the icon of one of this player's puppets is, or would be. Null when it is not drawn. */
-  iconPoint(id: string): [number, number, number] | null {
-    const at = this.figures.get(`own:${id}`)?.iconAt;
+  /** Where the gizmo of one of this player's puppets stands. Null when it is not drawn. */
+  signPoint(id: string): [number, number, number] | null {
+    const at = this.figures.get(`own:${id}`)?.signAt;
     return at ? [at.x, at.y, at.z] : null;
-  }
-
-  private showIcon(figure: Figure, kind: IconKind | null): void {
-    if (figure.icon?.kind === kind) return;
-    figure.icon?.mesh.removeFromParent();
-    figure.icon = null;
-    if (kind === null) return;
-    let sign = this.signs.get(kind);
-    if (!sign) {
-      sign = new Tag({ size: ICON_M, px: 128, face: 'disc' });
-      sign.show(SIGNS[kind]);
-      this.signs.set(kind, sign);
-    }
-    const mesh = sign.mesh.clone();
-    this.group.add(mesh);
-    figure.icon = { kind, mesh };
   }
 
   /** What one of this player's puppets says, over its head for a while. False when it is not drawn. */
@@ -187,7 +148,6 @@ export class ActorView implements ScenePanel {
   aim(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
     const hit = this.nearest(origin, direction);
     this.aimed = hit?.id ?? null;
-    this.aimedAtIcon = hit?.icon ?? false;
     return hit?.dist ?? null;
   }
 
@@ -196,7 +156,7 @@ export class ActorView implements ScenePanel {
   }
 
   press(): boolean {
-    return this.aimed !== null && this.onPress(this.aimed, this.aimedAtIcon);
+    return this.aimed !== null && this.onPress(this.aimed);
   }
 
   release(): void {}
@@ -219,23 +179,19 @@ export class ActorView implements ScenePanel {
     this.figures.clear();
     for (const g of [this.head, this.visor, this.eye, this.body, this.top, this.collar, this.hand]) g.dispose();
     for (const m of [this.dark, this.mine, this.friends]) m.dispose();
-    for (const sign of this.signs.values()) sign.dispose();
     this.group.removeFromParent();
   }
 
-  private nearest(origin: THREE.Vector3, direction: THREE.Vector3): { id: string; dist: number; icon: boolean } | null {
+  private nearest(origin: THREE.Vector3, direction: THREE.Vector3): { id: string; dist: number } | null {
     this.ray.set(origin, direction);
-    let best: { id: string; dist: number; icon: boolean } | null = null;
+    let best: { id: string; dist: number } | null = null;
     for (const figure of this.figures.values()) {
       // Only an agent's body is something to point at: it is how the player says "you".
       if (!figure.own || !figure.agent) continue;
-      for (const [center, radius] of [[figure.group.position, HIT_M], ...(figure.icon ? [[figure.iconAt, ICON_HIT_M] as const] : [])] as const) {
-        this.sphere.center.copy(center);
-        this.sphere.radius = radius;
-        if (!this.ray.intersectSphere(this.sphere, this.hit)) continue;
-        const dist = this.hit.distanceTo(origin);
-        if (!best || dist < best.dist) best = { id: figure.id, dist, icon: radius === ICON_HIT_M };
-      }
+      this.sphere.center.copy(figure.group.position);
+      if (!this.ray.intersectSphere(this.sphere, this.hit)) continue;
+      const dist = this.hit.distanceTo(origin);
+      if (!best || dist < best.dist) best = { id: figure.id, dist };
     }
     return best;
   }
@@ -272,7 +228,7 @@ export class ActorView implements ScenePanel {
       if (!agent) hand.scale.setScalar(0.75);
       this.group.add(hand);
     }
-    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, hands, icon: null, iconAt: new THREE.Vector3(), id: actor.id, own, agent };
+    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, hands, signAt: new THREE.Vector3(), id: actor.id, own, agent };
     this.figures.set(id, figure);
     this.group.add(group);
     return figure;
@@ -297,6 +253,5 @@ export class ActorView implements ScenePanel {
     figure.shell.dispose();
     figure.namePlate?.dispose();
     this.unsay(figure);
-    figure.icon?.mesh.removeFromParent();
   }
 }

@@ -1382,7 +1382,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     scene: lobbyScene,
     link: () => aiLink,
     on: () => aiOn,
-    actors: { get: (id) => actors.get(id), has: (id) => actors.has(id), moveTo: (id, to, speed) => actors.moveTo(id, to, speed), lookAt: (id, at) => actors.lookAt(id, at) },
+    actors: { get: (id) => actors.get(id), has: (id) => actors.has(id), moveTo: (id, to, speed) => actors.moveTo(id, to, speed), lookAt: (id, at) => actors.lookAt(id, at), setPose: (id, pos, rot) => actors.setPose(id, pos, rot), remove: (id) => actors.remove(id) },
+    toggleMenu: (key) => room.arranger.toggleMenu(key),
     view: () => actorView,
     bodies: () => agentBodies,
     talkable: () => talkableNow(),
@@ -1518,7 +1519,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return talkChoiceOf(talkPick, lobbyScene.inVR ? { head: pos.toArray(), forward: forward.toArray() } : null, actors.shown(), actorView.aimedId, (puppet) => agentBodies.keyOf(puppet));
   }
 
-  const actorView = new ActorView((puppet, icon) => agentWindows.pressBody(puppet, icon));
+  const actorView = new ActorView((puppet) => agentWindows.pressBody(puppet));
   lobbyScene.scene.add(actorView.group);
   /** What the build that takes over in a live update gets: the agents' bodies and the friend's puppets. The player's other puppets are lost. */
   let puppetsHanded: { bodies: BodyRecord[]; theirs: WorldActor[] } | undefined;
@@ -1812,7 +1813,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, ...changes.panels(), roomUi.panel, personas.panel], personas.question);
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
-  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...personas.movables(), ...chatPanel.movables(), ...aiPanel.movables()];
+  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...personas.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
 
   /** Stands the agent's panel where it floats, as a screen of the room that stays there across reloads. */
   function keepAiPanel(): void {
@@ -4148,7 +4149,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       link: { state: aiLink.state, agents: aiLink.agents, list: aiLink.agentList, target: aiTarget, pick: talkPick, nextPick: cycleAiTarget },
       chat: { messages: aiLink.chat, panel: chatPanel.visible },
       /** Agents with a body, and the means to give the conversation that is talked to one, for automated tests. */
-      actors: { shown: actors.shown(), bodies: Object.fromEntries(agentBodies.entries()), without: agentBodies.without, eyeContact: eyeContact.with, windows: agentWindows.diag(), call: () => agentWindows.callBody(frontKey()) },
+      actors: { shown: actors.shown(), bodies: Object.fromEntries(agentBodies.entries()), without: agentBodies.without, eyeContact: eyeContact.with, windows: agentWindows.diag(), menu: room.arranger.menuFor, call: () => agentWindows.callBody(frontKey()) },
       voice: { speaking: agentVoice.speaking, context: voiceEngine.audioContext?.state ?? null, on: voicesOn, friendListens: voiceShare.friendListens },
       hosted: { agent: aiLink.hostedAgent, change: aiLink.agentChange, panel: aiPanel.visible, unread: aiPanelNews.unread },
       video: { sources: aiLink.video.sources.map((s) => s.id), wanted: aiLink.video.wanted, shown: localScreens.all.some((s) => s.forwarded) },

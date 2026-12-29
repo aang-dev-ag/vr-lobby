@@ -138,11 +138,11 @@ const flat = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 const errors = [];
 
 /**
- * Puts the right controller into the icon over Builder's body and takes it out again, twice. The hosted agent's frames
- * are not needed for it: the window shows the stand-in's chat.
+ * Puts the right controller into the gizmo over Builder's body and takes it out again, twice, for its menu; then
+ * carries the body by the grip and back.
  */
-async function touchIcon(page, bridge, diag, until) {
-  const icon = (d) => d.windows.icons.a1;
+async function touchGizmo(page, diag, until) {
+  const sign = (d) => d.windows.signs.a1;
   const home = await page.evaluate(() => ({ head: window.__dev.position.toArray?.() ?? [window.__dev.position.x, window.__dev.position.y, window.__dev.position.z], hand: [window.__dev.controllers.right.position.x, window.__dev.controllers.right.position.y, window.__dev.controllers.right.position.z] }));
   const hand = (p) => page.evaluate((q) => window.__dev.controllers.right.position.set(...q), p);
   // The room is the tracking frame turned about the vertical and moved: three places of the hand say how.
@@ -159,19 +159,34 @@ async function touchIcon(page, bridge, diag, until) {
     return [cos * dx + sin * dz, 1 + dy, -sin * dx + cos * dz];
   };
   await hand(home.hand);
-  bridge.socket.send(JSON.stringify({ type: 'acp.convo_message', message: { id: 1, at_ms: Date.now(), from: 'agent', agent: { id: 'a1', name: 'Builder' }, text: 'I put the lamp on the table. Where should the second one go?' } }));
-  await until(page, 'an agent within reach has an icon over it', (d) => icon(d) !== null && d.windows.open.length === 0);
+  await until(page, 'an agent within reach has its gizmo over it', (d) => sign(d) !== null && d.menu === null);
   const shots = process.env.SHOTS;
-  const at = tracked(icon(await diag(page)));
+  const at = tracked(sign(await diag(page)));
   await hand(at);
-  await until(page, 'a controller’s tip put into the icon opens its conversation', (d) => d.windows.open.join() === 'a1' && d.target?.id === 'a1');
+  await until(page, 'a controller’s tip put into the gizmo opens the agent’s menu', (d) => d.menu === 'agent:a1' && d.target?.id === 'a1');
   await page.waitForTimeout(800);
-  await until(page, 'and staying in it does not close it again', (d) => d.windows.open.join() === 'a1');
+  await until(page, 'and staying in it does not close it again', (d) => d.menu === 'agent:a1');
+  if (shots) await page.screenshot({ path: join(shots, 'agent-menu.png') });
   await hand(home.hand);
-  if (shots) await page.screenshot({ path: join(shots, 'bubble.png') });
   await page.waitForTimeout(600);
-  await hand(tracked(icon(await diag(page))));
-  await until(page, 'touched again, it closes', (d) => d.windows.open.length === 0);
+  await hand(tracked(sign(await diag(page))));
+  await until(page, 'touched again, it closes', (d) => d.menu === null);
+
+  const bodyAt = (d) => d.shown.find((p) => p.own && p.actor.id === d.bodies.a1).actor.pos;
+  const squeeze = (value) => page.evaluate((v) => window.__dev.controllers.right.updateButtonValue('squeeze', v), value);
+  const before = bodyAt(await diag(page));
+  await hand(home.hand);
+  await page.waitForTimeout(600);
+  const grip = tracked(sign(await diag(page)));
+  await hand(grip);
+  await page.waitForTimeout(400);
+  await squeeze(1);
+  await page.waitForTimeout(400);
+  await hand([grip[0] + 0.3, grip[1], grip[2]]);
+  await until(page, 'the grip on the gizmo carries the body', (d) => flat(bodyAt(d), before) > 0.15);
+  await hand(grip);
+  await until(page, 'and carries it back', (d) => flat(bodyAt(d), before) < 0.08);
+  await squeeze(0);
   await hand(home.hand);
 }
 
@@ -199,7 +214,7 @@ async function run(friendBuild) {
     page.evaluate(() => {
       const d = window.__vrLobbyDiag();
       const { actors, link } = d.world;
-      return { inVR: d.inVR, peer: d.peerState, link: link.state, pick: link.pick, target: link.target, shown: actors.shown, bodies: actors.bodies, without: actors.without, eyes: actors.eyeContact, talk: d.world.talk, voice: d.world.voice, head: d.headWorld, forward: d.headForward, windows: actors.windows, status: document.getElementById('ai-talk-status')?.textContent ?? '' };
+      return { inVR: d.inVR, peer: d.peerState, link: link.state, pick: link.pick, target: link.target, shown: actors.shown, bodies: actors.bodies, without: actors.without, eyes: actors.eyeContact, menu: actors.menu, talk: d.world.talk, voice: d.world.voice, head: d.headWorld, forward: d.headForward, windows: actors.windows, status: document.getElementById('ai-talk-status')?.textContent ?? '' };
     });
   const until = async (page, what, probe, ms = 30000) => {
     const end = Date.now() + ms;
@@ -257,7 +272,7 @@ async function run(friendBuild) {
   await until(b, 'for the friend as well', (d) => friends(d).some((p) => p.name === 'Painter') && friends(d).length === 2);
 
   // --- Coming up to a body and touching the icon over it opens its conversation.
-  if (!older) await touchIcon(a, mine, diag, until);
+  if (!older) await touchGizmo(a, diag, until);
 
   // --- Facing chooses.
   let yaw = 0;

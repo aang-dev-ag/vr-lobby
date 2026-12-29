@@ -156,13 +156,19 @@ eyes, and goes at 1.6 m/s. What it holds is held as a player holds it: not simul
 ## 3b. A body owns its conversation
 
 Asked for by the player on 2026-12-29: agent bodies are the main way to start something to interact with, each owns
-its conversation panel, and one walks up to it, gets an icon over it, and interacts with that to see the history and,
-if wanted, the agent's thoughts and logs. Built the same day ([`agentWindows.ts`](../web/src/world/agentWindows.ts)).
+its conversation panel, and one walks up to it and interacts with what is over it to see the history and, if wanted,
+the agent's thoughts and logs. First an icon; the same day the player asked for it to be the body's gizmo, which also
+carries it ([`agentGizmo.ts`](../web/src/world/agentGizmo.ts), [`agentWindows.ts`](../web/src/world/agentWindows.ts)).
 
-- **The icon** ([`bodyTouch.ts`](../web/src/world/bodyTouch.ts)) shows over a body within 1.8 m of the player's head
-  on the floor plan, and goes beyond 2.2 m. One whose agent waits for an answer shows a `?` from any distance.
-- **Touching it** with the tip of an index finger or of a controller, or pointing at it (or the body) and pressing,
-  makes that agent the one talked to and opens its window beside the body. The icon is then a cross that puts it away.
+- **The gizmo** ([UI-COMPONENTS](UI-COMPONENTS.md#moving-a-thing-and-its-settings-the-gizmo)) wears a talk sign and
+  stands over a body within 1.8 m of the player's head on the floor plan, going beyond 2.2 m
+  ([`bodyTouch.ts`](../web/src/world/bodyTouch.ts)). One whose agent waits for an answer wears a `?` and stands at any
+  distance. Further off, pointing at the body brings it.
+- **Grip** on it carries the body, which goes on looking at the player; its place is kept as any body's is.
+- **Trigger** on it, or the tip of an index finger or of a controller put into it, opens the agent's menu and makes
+  that agent the one talked to: open or close the conversation, call it here, its panel, a `Conversation` page
+  (thoughts, log, sharing the window, the desktop app), a new agent, putting the puppet away.
+- **Pointing at the body itself and pressing** still opens its window beside it.
 - **The window** is one agent's: its lines only. It stays where it is in the room when the body moves, and can be carried elsewhere by its handle.
   Its buttons: `thoughts` and `log` show what the agent thought and did between the lines; `call here` calls the body
   over and leaves the window where it is; `panel` (hosted agent) opens the panel the agent wrote, toward the body; `to desktop` where that exists.
@@ -175,8 +181,9 @@ if wanted, the agent's thoughts and logs. Built the same day ([`agentWindows.ts`
   `Conversation` and `Panel` buttons it had are gone.
 
 Checked on 2026-12-29 in emulated headsets ([`check-agent-puppets.mjs`](../web/scripts/check-agent-puppets.mjs):
-icon, touch to open and close; a new agent and the trace rows once by hand with a stand-in). **Not seen in a real
-headset**: the distances, the size of the icon, whether a fingertip finds it, and where the window stands.
+the sign, touch to open and close its menu, grip to carry the body; a new agent and the trace rows once by hand with
+a stand-in). **Not seen in a real headset**: the distances, the size of the sign, whether a fingertip finds it, and
+where the window stands.
 
 ## 3a. Every agent is a puppet
 
@@ -464,7 +471,7 @@ API when a second game wants one.
 | What hands take hold of (`world` of `Actors`), and the player's hand winning (`onGrab`) | `web/src/main.ts`, [`worldInteract.ts`](../web/src/world/worldInteract.ts) |
 | Drawing, names, what is said, the pointer | [`web/src/world/actorView.ts`](../web/src/world/actorView.ts) |
 | Eye contact while the player speaks to it | [`web/src/world/eyeContact.ts`](../web/src/world/eyeContact.ts), `setGaze` in `actors.ts`, `eyeContact.update` in the frame loop of `web/src/main.ts` |
-| Icon, touch, windows and panel of a body (§3b) | [`agentWindows.ts`](../web/src/world/agentWindows.ts), [`bodyTouch.ts`](../web/src/world/bodyTouch.ts), [`chatWindow.ts`](../web/src/world/chatWindow.ts) |
+| Gizmo, touch, windows and panel of a body (§3b) | [`agentWindows.ts`](../web/src/world/agentWindows.ts), [`agentGizmo.ts`](../web/src/world/agentGizmo.ts), [`bodyTouch.ts`](../web/src/world/bodyTouch.ts), [`chatWindow.ts`](../web/src/world/chatWindow.ts) |
 | Who gets a body, where it stands, which puppet is whose, which a call means | [`web/src/world/agentBodies.ts`](../web/src/world/agentBodies.ts), tests beside it |
 | Whom the talk button addresses, and the wrist list as the way back | [`web/src/world/talkAim.ts`](../web/src/world/talkAim.ts), tests beside it |
 | Wiring of both, the ops, talk, captions, the picture from a puppet | `web/src/main.ts`, from "Puppets, and the agents whose body one is" |

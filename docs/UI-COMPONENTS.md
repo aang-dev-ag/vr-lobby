@@ -81,14 +81,21 @@ starts as the trigger goes down.
 A thing that can be moved uses **the gizmo** ([arranger.ts](../web/src/place/arranger.ts)) and declares its options
 there; never draw a handle or bar of its own. There is one interface for it, `Movable`
 ([movable.ts](../web/src/ui/movable.ts)): where the thing is, how it is moved, who sees it (`sharing`) and what it
-can be told (`options()`). The gizmo shows above a thing that is pointed at, says what can be done, moves it with the
-trigger, and opens its menu ([optionsMenu.ts](../web/src/ui/optionsMenu.ts)) with the grip: sharing first, then the
-thing's own `ThingOption`s (button, toggle, slider, note).
+can be told (`options()`). The gizmo shows above a thing that is pointed at and says what can be done:
+
+- **Grip** moves the thing. **Trigger** opens its menu ([optionsMenu.ts](../web/src/ui/optionsMenu.ts)): sharing
+  first, then the thing's own `ThingOption`s (button, toggle, slider, note, and `menu` for a page of its own under
+  this one).
+- A bare hand and the mouse have one press for both: let go at once it opens the menu, dragged it moves.
+- A thing with something to say wears a sign in place of the knob (`sign()`), and its gizmo can stand with nothing
+  pointing at it. An agent's does both ([agentGizmo.ts](../web/src/world/agentGizmo.ts)): it shows that the agent can
+  be talked to or asks something, and a fingertip put into it opens its menu.
 
 - A window of the lobby's: `windowMovable(window, …)`, and hand it to the gizmo in `own` of
   [room.ts](../web/src/place/room.ts) (`main.ts` collects them).
 - `sharing: 'both'` for what both see by nature: its place is recorded and told to the other player, and the menu shows
-  it as shared and locked. Otherwise it is its player's own: its place is told to nobody, and only the player's own
+  it as shared and locked. `'seen'` is shown the same, for what tells the other player its place itself (a puppet).
+  Otherwise it is its player's own: its place is told to nobody, and only the player's own
   press in the menu calls `set`.
 - What is shared says so without the menu: a window in its title bar, a screen above it.
 - A wrist panel that is pulled off is carried on by its gizmo (`pull`, `carry`).

@@ -231,13 +231,18 @@ export class ChatWindow {
     this.window.setContent(contentOf(this.view, this.show, (chip) => this.press(chip)));
   }
 
+  /** Shows or hides what the agent thought, or did. */
+  setShow(which: 'thoughts' | 'log', on: boolean): void {
+    if (this.show[which] === on) return;
+    this.show[which] = on;
+    this.refresh();
+    // What was asked for is at the end, where it is looked at.
+    this.setScroll(0);
+  }
+
   private press(chip: ChipId): void {
-    if (chip === 'thoughts' || chip === 'log') {
-      this.show[chip] = !this.show[chip];
-      this.refresh();
-      // What was asked for is at the end, where it is looked at.
-      this.setScroll(0);
-    } else if (chip === 'come') this.host.onCome(this.key);
+    if (chip === 'thoughts' || chip === 'log') this.setShow(chip, !this.show[chip]);
+    else if (chip === 'come') this.host.onCome(this.key);
     else if (chip === 'panel') this.host.onPanel(this.key);
     else this.host.onDesktop(this.key);
   }
