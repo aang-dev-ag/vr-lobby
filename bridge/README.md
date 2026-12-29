@@ -19,6 +19,23 @@ cargo fmt -p vr-lobby-agent-ui -p vr-lobby-bridge-proto -p vr-lobby-bridge -p vr
 
 Do not run `cargo fmt --all`: it also reformats `frame/`, because this workspace uses its `proto` crate.
 
+CI runs the tests with [cargo-nextest](https://nexte.st) (`cargo nextest run`, settings in
+`.config/nextest.toml`): every test in a process of its own, all of them side by side, which is
+quicker than `cargo test`. Both must pass, so a test may not lean on another one having run before
+it, nor share a port, a file or a variable of the environment with one.
+
+### What CI and a release do
+
+- `.github/workflows/bridge-ci.yml`: lint and tests on Windows and Linux ARM, and the license check.
+  The compiled tests are kept under a key made of everything they are compiled from (`bridge/`,
+  `frame/crates/proto/`, `protocol/`), so a run that changes none of it compiles nothing. A test
+  that includes a file from another folder needs that folder added to the key there.
+- `.github/workflows/release-bridge.yml`: a push to `main` that changes what the bridge is built
+  from is release `0.2.<run number>`. Runs for pushes close together build and test side by side.
+  Only publishing waits its turn, and a run whose turn comes after a newer commit's release is out
+  does not publish, so releases appear in the order of the commits and the newest commit always
+  gets one. `vr-lobby-bridge update` installs the highest version, not the latest published.
+
 After a change to the wire types, regenerate the schema and the TypeScript mirror:
 `cargo run -p vr-lobby-bridge-proto --bin export_schema`.
 

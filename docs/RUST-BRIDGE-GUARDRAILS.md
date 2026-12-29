@@ -129,7 +129,7 @@ on:
   workflow_dispatch:
 ```
 
-Inside the `test` job (after `cargo test --locked` and `export_schema --check`):
+Inside the `test` job (after the tests; `cargo nextest run` since 2026-12-29, which include the check that the generated protocol files are current):
 
 ```yaml
       - name: Check repo hygiene and Rust bridge boundaries/ratchets
