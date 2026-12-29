@@ -56,6 +56,11 @@ export class UiWindows implements ScenePanel {
     return this.open.has(id);
   }
 
+  /** Every window, for showing those its player shares to the friend (share.ts). */
+  *elements(): Iterable<UiWindow> {
+    for (const { window } of this.open.values()) yield window;
+  }
+
   list(): Array<{ id: string; title: string }> {
     return [...this.open].map(([id, o]) => ({ id, title: o.window.title }));
   }

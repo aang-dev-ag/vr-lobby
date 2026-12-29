@@ -189,6 +189,7 @@ export function createRoomUiImpl(
 
   return {
     panel: windows,
+    elements: () => windows.elements(),
     ops,
     note,
     preload: () => void load().catch((err: unknown) => console.warn('[vr-lobby] could not load the UI language:', err)),

@@ -5,9 +5,10 @@
 import type { WebRTCPeer } from '../net/webrtcPeer.ts';
 import type { LobbyScene, ScreenHit } from '../scene/lobbyScene.ts';
 import type { BridgeVideoState } from '../world/bridgeVideo.ts';
+import type { SharedElement } from '../ui/share.ts';
 import { describeCaptureTarget, type AgentInput, type DesktopAgentClient } from './desktopAgent.ts';
 import { createForwardedScreens, type ForwardedScreensOptions } from './forwardedScreens.ts';
-import type { Placement } from './layout.ts';
+import { MAX_SCREENS, type Placement } from './layout.ts';
 import { bridgeScreenId, type LocalScreen, type LocalScreens } from './localScreens.ts';
 import { startSteamWindowCapture } from './screenCapture.ts';
 
@@ -18,6 +19,8 @@ export interface LocalScreenControlsOptions {
   peer: () => WebRTCPeer | null;
   /** The bridge, as far as screens go. */
   bridge: Omit<ForwardedScreensOptions, 'onChoose' | 'onMouseChange'>;
+  /** What else the friend is to see: elements of the room their player shares (ui/share.ts). */
+  elements: () => readonly SharedElement[];
   /** Why clicks need the helper to be set up first; false when it has not been. */
   helperConnects: () => boolean;
   /** Connects to the helper, or lets go of it, as the screens now need. */
@@ -74,13 +77,12 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
 
   /** What the friend is to see: our shared screens, where they stand. */
   function share(): void {
-    void opts.peer()?.setScreens(
-      screens.shared.flatMap((s) => {
-        const placement = opts.scene.screens.placementOf('local', s.id);
-        const { width = s.width, height = s.height } = s.track.getSettings();
-        return placement ? [{ id: s.id, track: s.track, forwarded: s.forwarded === true, label: s.label, width, height, placement }] : [];
-      }),
-    );
+    const own = screens.shared.flatMap((s) => {
+      const placement = opts.scene.screens.placementOf('local', s.id);
+      const { width = s.width, height = s.height } = s.track.getSettings();
+      return placement ? [{ id: s.id, track: s.track, forwarded: s.forwarded === true, label: s.label, width, height, placement }] : [];
+    });
+    void opts.peer()?.setScreens([...own, ...opts.elements()].slice(0, MAX_SCREENS));
   }
 
   /** Each player can click only the screens they share themselves; says on each whether that works. */

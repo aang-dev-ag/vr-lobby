@@ -83,6 +83,8 @@ export class ScreenRoom implements VideoSources {
   private readonly maxAnisotropy: number;
   /** Screens came or went since the layers were made. */
   layersDirty = false;
+  /** Elements the friend is shown as screens, so that where they point shows on them. */
+  elements: { placeDot(dot: THREE.Object3D, id: string, u: number, v: number): boolean } | null = null;
 
   constructor(
     maxAnisotropy: number,
@@ -260,7 +262,8 @@ export class ScreenRoom implements VideoSources {
   placeDot(dot: THREE.Object3D, owner: ScreenOwner, id: string, u: number, v: number): boolean {
     // A friend on an older build names no screen: it is their first.
     const screen = (this.find(owner, id) ?? (id === '' ? this.screens[owner][0] : undefined))?.screen;
-    if (!screen) return false;
+    // What is not a screen here may be one of our elements the friend sees as one.
+    if (!screen) return owner === 'local' && this.elements?.placeDot(dot, id, u, v) === true;
     dot.position.set((u - 0.5) * screen.widthM, (0.5 - v) * screen.heightM, 0.015);
     screen.group.updateMatrixWorld(true);
     screen.group.localToWorld(dot.position);

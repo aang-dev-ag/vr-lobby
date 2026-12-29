@@ -19,9 +19,6 @@ const TO_BE_MOVED = [
   'world/talkIndicator.ts',
   'world/worldView.ts',
   'xr/wristMenu.ts',
-  // Arrived from another task while this list was written; that task moves them into the library.
-  'agentUi/pullHandle.ts',
-  'screen/pinnedPanels.ts',
 ];
 
 const DRAWS = /\bCanvasTexture\b|createElement\(\s*['"]canvas['"]\s*\)|new OffscreenCanvas\b/;

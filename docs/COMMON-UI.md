@@ -12,6 +12,7 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 |---|---|
 | Theme, text measuring and wrapping (also used by the agent panel now), element types with typed builders, layout, drawing | [web/src/ui/](../web/src/ui/elements.ts) |
 | Windows: move, resize, close, scroll, stand above a thing; at most 8 | [window.ts](../web/src/ui/window.ts), [windows.ts](../web/src/ui/windows.ts) |
+| Showing an element to the friend: a **Private** / **Shared** switch in every window's bar, private at first. What is shared goes as video, one more screen over the channel screens already use, so it works for anything drawn and needs no new protocol. Pulled wrist panels use the same copy | [share.ts](../web/src/ui/share.ts), [mirror.ts](../web/src/ui/mirror.ts) |
 | Notices: status lines of the page are shown in VR | [notices.ts](../web/src/ui/notices.ts) |
 | Agents write windows in OpenUI Lang: `window_help`, `window_show`, `window_patch`, `window_close`, `window_list` | [ui/openui/](../web/src/ui/openui/windowLibrary.ts) |
 | `Html` in a window: HTML, CSS and inline SVG drawn as an inert still picture | [html.ts](../web/src/ui/html.ts), [htmlClean.ts](../web/src/ui/htmlClean.ts) |
@@ -21,8 +22,8 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | Things to try with no agent: **Play ▸ Try without an agent** on the wrist menu | [roomUiExamples.ts](../web/src/world/roomUiExamples.ts) |
 
 Not built: bubbles, nameplates, menus and lists as library elements; moving the conversation windows, agent panel,
-wrist menu, talk strip, captions, names and screen texts onto it (§6 step 3); sharing a window with the friend
-(step 5); images in windows (step 6); a preview page; a way to open the examples on the flat
+wrist menu, talk strip, captions, names and screen texts onto it (§6 step 3); pressing a friend's shared window;
+images in windows (step 6); a preview page; a way to open the examples on the flat
 page.
 
 The language (`lang-core`, `zod`) and the windows are fetched only when first needed: the page's first chunk grew by
@@ -221,7 +222,8 @@ Each is its own change with tests, checked in the IWER emulator
 3. **Move every element**, deleting the old drawing code each time: status and notices (players in VR finally see
    problems); bubbles and names; windows (conversations, agent panel); wrist menu; shelf and screen texts.
 4. **Agents build UI**: the tools of §5.3 in the bridge and the page.
-5. **Share with the friend**: a window goes as its source text; the friend's page parses it with its own library.
+5. **Share with the friend**: done as video (the status table above). Sending the source text instead, so that the
+   friend's page draws and presses it itself, stays open for later.
 6. **Rich content** in windows: Markdown (`IDEA-23`), images, screens; probe HTML.
 
 Later: the agent panel's format, and `frame/`.

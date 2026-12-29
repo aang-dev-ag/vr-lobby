@@ -260,6 +260,11 @@ export class VideoSet implements VideoSlots {
     }
   }
 
+  /** True while a video that goes into a copy of the window runs. */
+  get playing(): boolean {
+    return [...this.players.values()].some((p) => p.forwardable?.paused === false);
+  }
+
   /** Once a frame. */
   tick(): void {
     for (const player of this.players.values()) player.tick();

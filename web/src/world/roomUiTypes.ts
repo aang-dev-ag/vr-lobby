@@ -1,3 +1,4 @@
+import type { Shareable } from '../ui/share.ts';
 import type * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
 import type { VideoSources } from '../ui/video.ts';
@@ -27,6 +28,8 @@ export interface RoomUiImpl {
   readonly note: (text: string) => void;
   example(which: Example): void;
   preload(): void;
+  /** What of it the friend can be shown (ui/share.ts). */
+  elements(): Iterable<Shareable>;
   update(dtSec: number): void;
   dispose(): void;
 }

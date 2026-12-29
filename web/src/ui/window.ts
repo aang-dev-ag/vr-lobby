@@ -1,9 +1,12 @@
 import * as THREE from 'three';
+import type { Placement } from '../protocol/packets.ts';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
 import { drawOps, roundRect, type Ctx2D } from './draw.ts';
 import type { UiContent } from './elements.ts';
 import { defaultMeasure, fontString } from './fonts.ts';
 import { hitAt, layoutElements, slideTo, type Hit, type Layout } from './layout.ts';
+import type { Picture } from './mirror.ts';
+import { drawShareSwitch, SHARE_SWITCH_PX, type Shareable } from './share.ts';
 import { Surface } from './surface.ts';
 import { fitText, type Measure } from './text.ts';
 import { PALETTE, SPACE, TYPE, WINDOW_M, WINDOW_PX } from './theme.ts';
@@ -12,13 +15,16 @@ import { VideoSet, type LiveOp, type VideoFrame, type VideoOptions } from './vid
 /**
  * A window in the room. The host's frame is its bar with the title and the close button, and the grip in
  * its corner; what is inside is a list of elements. It is moved by its bar, made larger or smaller by the
- * grip, and scrolled with the stick while pointing at it.
+ * grip, and scrolled with the stick while pointing at it. Its player shows it to the friend with the
+ * switch in its bar (share.ts).
  */
 
 export const HEADER_PX = 116;
 /** At most this much of the content shows; the rest scrolls. */
 export const VIEW_PX = 960;
 const CLOSE_PX = 84;
+/** Where the share switch starts, left of the close button. */
+const SHARE_X = WINDOW_PX - CLOSE_PX - 16 - SPACE.gap - SHARE_SWITCH_PX.w;
 const GRIP_PX = 76;
 const MIN_BODY_PX = 90;
 export const MIN_SCALE = 0.5;
@@ -26,11 +32,14 @@ export const MAX_SCALE = 1.8;
 /** Between the top of a thing and the window that belongs to it. */
 const ANCHOR_GAP_M = 0.08;
 
-export type WindowPart = 'close' | 'bar' | 'resize' | 'body' | number;
+export type WindowPart = 'close' | 'share' | 'bar' | 'resize' | 'body' | number;
 
 /** The part of a window at `x`,`y` (canvas pixels) that is `height` high. */
-export function windowPartAt(x: number, y: number, height: number, layout: Layout, scrollY: number): WindowPart {
-  if (y < HEADER_PX) return x >= WINDOW_PX - CLOSE_PX - 24 ? 'close' : 'bar';
+export function windowPartAt(x: number, y: number, height: number, layout: Layout, scrollY: number, shareable = true): WindowPart {
+  if (y < HEADER_PX) {
+    if (x >= WINDOW_PX - CLOSE_PX - 24) return 'close';
+    return shareable && x >= SHARE_X ? 'share' : 'bar';
+  }
   if (x >= WINDOW_PX - GRIP_PX && y >= height - GRIP_PX) return 'resize';
   if (y >= height - SPACE.pad) return 'body';
   const i = hitAt(layout.hits, x - SPACE.pad, y - HEADER_PX + scrollY);
@@ -47,9 +56,11 @@ export interface UiWindowOptions {
   measure?: Measure;
   /** What a `Video` element can show. */
   videos?: VideoOptions;
+  /** False for a window that is nobody's business but its player's. */
+  shareable?: boolean;
 }
 
-export class UiWindow implements ScenePanel {
+export class UiWindow implements ScenePanel, Shareable {
   readonly group = new THREE.Group();
   private readonly surface = new Surface();
   private readonly measure: Measure;
@@ -77,6 +88,10 @@ export class UiWindow implements ScenePanel {
   private readonly videos: VideoSet;
   /** Where the layout left room for videos. */
   private slots: LiveOp[] = [];
+  private sharing = false;
+  /** Both are only for reading a pose out. */
+  private readonly tmpTurn = new THREE.Quaternion();
+  private readonly tmpEuler = new THREE.Euler();
   private readonly tmp = new THREE.Vector3();
   private readonly tmpRight = new THREE.Vector3();
 
@@ -102,6 +117,27 @@ export class UiWindow implements ScenePanel {
 
   get title(): string {
     return this.content.title;
+  }
+
+  get shared(): boolean {
+    return this.sharing;
+  }
+
+  get paints(): number {
+    return this.surface.paints;
+  }
+
+  picture(): Picture | null {
+    const canvas = this.surface.picture;
+    // The canvas has no videos on it; a copy of the window gets them drawn over.
+    return canvas && { canvas, over: (ctx) => this.drawVideos(ctx), moving: this.videos.playing };
+  }
+
+  placement(): Placement {
+    this.group.updateWorldMatrix(true, false);
+    const at = this.group.getWorldPosition(this.tmp);
+    const turn = this.tmpEuler.setFromQuaternion(this.group.getWorldQuaternion(this.tmpTurn), 'YXZ');
+    return { pos: [at.x, at.y, at.z], yaw: turn.y, pitch: turn.x, size: this.widthM };
   }
 
   private get maxScroll(): number {
@@ -172,7 +208,7 @@ export class UiWindow implements ScenePanel {
     const h = this.heightPx;
     const hover = typeof this.over === 'number' ? this.over : -1;
     const pressed = typeof this.pressed?.part === 'number' ? this.pressed.part : -1;
-    const key = `${this.version} ${this.revision} ${h} ${this.scrollY} ${String(this.over)} ${String(this.pressed?.part ?? '')}`;
+    const key = `${this.version} ${this.revision} ${h} ${this.scrollY} ${String(this.over)} ${String(this.pressed?.part ?? '')} ${this.sharing}`;
     this.surface.paint(key, WINDOW_PX, h, (ctx) => this.draw(ctx, h, hover, pressed));
   }
 
@@ -215,7 +251,10 @@ export class UiWindow implements ScenePanel {
     ctx.textAlign = 'left';
     ctx.font = fontString(TYPE.title);
     ctx.fillStyle = PALETTE.ink;
-    ctx.fillText(fitText(this.content.title, TYPE.title, WINDOW_PX - CLOSE_PX - SPACE.pad * 2 - 24, this.measure), SPACE.pad, HEADER_PX / 2);
+    const shareable = this.options.shareable !== false;
+    const titleW = shareable ? SHARE_X - SPACE.pad - SPACE.gap : WINDOW_PX - CLOSE_PX - SPACE.pad * 2 - 24;
+    ctx.fillText(fitText(this.content.title, TYPE.title, titleW, this.measure), SPACE.pad, HEADER_PX / 2);
+    if (shareable) drawShareSwitch(ctx, SHARE_X, (HEADER_PX - SHARE_SWITCH_PX.h) / 2, this.sharing, this.over === 'share');
     const closeX = WINDOW_PX - CLOSE_PX - 16;
     const closeY = (HEADER_PX - CLOSE_PX) / 2;
     roundRect(ctx, closeX, closeY, CLOSE_PX, CLOSE_PX, SPACE.radius);
@@ -285,7 +324,7 @@ export class UiWindow implements ScenePanel {
     if (dist === null) this.setOver(null);
     else {
       this.lastDist = dist;
-      this.setOver(windowPartAt(this.hitX, this.hitY, this.heightPx, this.layout, this.scrollY));
+      this.setOver(windowPartAt(this.hitX, this.hitY, this.heightPx, this.layout, this.scrollY, this.options.shareable !== false));
     }
     return dist;
   }
@@ -357,6 +396,7 @@ export class UiWindow implements ScenePanel {
     // A button does what it says when the trigger is let go over it, and only as long as it is still that button.
     if (!was || slid || was.part !== this.over) return;
     if (was.part === 'close') this.options.onClose();
+    else if (was.part === 'share') this.sharing = !this.sharing;
     else if (typeof was.part === 'number' && was.version === this.version) this.layout.hits[was.part]?.press?.();
   }
 

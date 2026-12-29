@@ -94,9 +94,10 @@ import { createRoomPlacements } from './place/room.ts';
 import { PERSONAL_SPACE_M, comfortStore } from './xr/comfort.ts';
 import type { AgentMenuConfig, MenuState, MenuTarget } from './xr/wristMenu.ts';
 import { menuPanel, migratePinnedViews, pressMenu, type MenuActions } from './xr/menu/wiring.ts';
-import { createPinnedPanels, panelWidth, type PanelSource } from './screen/pinnedPanels.ts';
+import { createPinnedPanels, panelWidth } from './screen/pinnedPanels.ts';
 import { facing as facingHead } from './screen/layout.ts';
-import { PullHandle } from './agentUi/pullHandle.ts';
+import { PullHandle } from './ui/handle.ts';
+import { SharedElements } from './ui/share.ts';
 import { createRequestPicture } from './world/requestPicture.ts';
 import { createShotTally } from './world/shotTally.ts';
 import {
@@ -135,6 +136,7 @@ import { EyeContact } from './world/eyeContact.ts';
 import { AgentBodies, type BodyRecord, bodyOfCaller, calledTo, callerOf, freeSpot, frontOf, surroundingsOf, talkKeyOf, talkables, type Surroundings, type Talkable } from './world/agentBodies.ts';
 import { friendsAgentText, heardOf, listenerName, nextTalkPick, readTalkPick, talkChoiceOf, type TalkChoice, type TalkPick } from './world/talkAim.ts';
 import { PanelStack } from './scene/panelStack.ts';
+import { hostedPanelSource } from './agentUi/hostedPanelSource.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
 import { HostedSection } from './agentUi/hostedSection.ts';
 import { LiveReply, PanelNews, askKey, canRestart, type AutoApproveWish } from './agentUi/hostedView.ts';
@@ -937,6 +939,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
   }
 
+  // `roomUi` is made below; nothing is asked of it before the first frame.
+  const sharedElements = new SharedElements(() => roomUi.elements(), () => peer?.connectionState === 'connected');
   const screenControls = createLocalScreenControls({
     screens: localScreens,
     // Made below; nothing here is reached before it is.
@@ -955,6 +959,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       storedMouse: readStored(FORWARDED_MOUSE_KEY),
       storeMouse: (value) => writeStored(FORWARDED_MOUSE_KEY, value),
     },
+    elements: () => sharedElements.screens,
     helperConnects: () => getHelperPlan().connect,
     syncHelper: () => syncAgentConnection(),
     status: (text) => setStatus(text),
@@ -1101,40 +1106,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     changed: () => screenControls.render(),
     source: (view) =>
       view === 'hosted'
-        ? hostedPanelSource()
+        ? hostedPanelSource(aiPanel)
         : menuPanel(view, { backdrop: () => lobbyScene.backdropId, thumbnails: lobbyScene.thumbnails, state: () => menuState, press: pressWristMenu }),
     needsKeepalive: (id) => peer?.connectionState === 'connected' && localScreens.prefs(id).shared,
     read: () => migratePinnedViews(readStored(PINNED_KEY)),
     store: (value) => writeStored(PINNED_KEY, value),
   });
-
-  function hostedPanelSource(): PanelSource | null {
-    const canvas = aiPanel.flatCanvas;
-    if (!canvas) return null;
-    aiPanel.mirrored = true;
-    let painted = -1;
-    let aimed = false;
-    return {
-      title: 'Agent panel',
-      canvas,
-      render: () => {
-        aiPanel.update();
-        const changed = painted !== aiPanel.paints;
-        painted = aiPanel.paints;
-        return changed;
-      },
-      point: (at) => {
-        // Only its own pointer is taken off: the page may have one on the same panel.
-        if (at) aiPanel.aimUv({ x: at.u, y: 1 - at.v });
-        else if (aimed) aiPanel.clearAim();
-        aimed = at !== null;
-      },
-      down: () => void aiPanel.press(),
-      up: () => aiPanel.release(),
-      scroll: (dy) => aiPanel.scroll(dy * 100),
-      dispose: () => (aiPanel.mirrored = false),
-    };
-  }
 
   /** Stands `view` at `at`, facing the player, for the press that pulled it to carry. */
   function pullPanel(view: string, at: Vector3 | null): boolean {
@@ -1832,10 +1809,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const changes = new DeferredChangeBoard(handoff !== null, lobbyScene.scene, {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   }, () => room.apply());
-  const aiPullHandle = new PullHandle(aiPanel.mesh, () => aiPanel.visible, () => {
+  const aiPullHandle = new PullHandle(aiPanel.mesh, '⠿  Pull to keep it here and show your friend', () => aiPanel.visible, () => {
     if (pullPanel('hosted', aiPanel.mesh.position.clone())) closeAiPanel();
   });
   lobbyScene.scene.add(aiPullHandle.mesh);
+  lobbyScene.screens.elements = sharedElements;
   lobbyScene.agentPanel = new PanelStack(() => [aiPanel, aiPullHandle, chatPanel, friendChats, actorView, ...changes.panels(), roomUi.panel]);
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
@@ -3039,6 +3017,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
     captionPanel.update(worldMs, aiPanel.obstacle);
     roomUi.update(dtSec);
+    if (sharedElements.update(worldMs)) screenControls.share();
     if (talkShown !== 'idle' || talkIndicator.group.visible) {
       const { pos, forward } = lobbyScene.getListenerPose();
       talkIndicator.update(lobbyScene.inVR ? talkText(talkShown) : null, talkShown, agentTalk.level, dtSec, pos, forward);
@@ -3876,6 +3855,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     chatPanel.dispose();
     friendChats.dispose();
     pinned.dispose();
+    sharedElements.dispose();
     aiPullHandle.dispose();
     aiPanel.dispose();
     changes.dispose();
@@ -4140,6 +4120,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     layout,
     backdrop: lobbyScene.backdropId, backdropBaked: lobbyScene.backdropBaked,
     wristMenu: lobbyScene.wristMenuSide,
+    elements: [...roomUi.elements()].map((e) => ({ title: e.title, shared: e.shared, placement: e.placement(), canvas: [e.picture()?.canvas.width ?? 0, e.picture()?.canvas.height ?? 0] })),
     role,
     gameShelf: {
       wanted: gamesWanted,

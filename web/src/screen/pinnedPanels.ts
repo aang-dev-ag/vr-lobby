@@ -3,6 +3,7 @@
  * one of the player's screens whose picture is the panel, so it is moved, resized, shown to the friend and
  * remembered as any screen is. Only its owner can press it; the friend sees the picture.
  */
+import { Mirror, type Picture } from '../ui/mirror.ts';
 import type { LocalScreens } from './localScreens.ts';
 import type { Placement } from './layout.ts';
 
@@ -10,11 +11,8 @@ import type { Placement } from './layout.ts';
 export type PanelView = string;
 
 /** What draws a panel and takes what is done to it. */
-export interface PanelSource {
+export interface PanelSource extends Picture {
   title: string;
-  /** What the panel is a picture of: all of it, or `area`. */
-  canvas: HTMLCanvasElement;
-  area?: { x: number; y: number; w: number; h: number };
   /** Paints `canvas` if something changed; true when it did. */
   render(): boolean;
   /** `u`,`v` from the top left of the panel; null: nothing points at it. */
@@ -39,31 +37,13 @@ export interface PinnedPanelsDeps {
 
 /** How wide a panel is when it is pulled off: the wrist menu and its pages keep one size of text. */
 export const panelWidth = (view: PanelView): number => (view === 'hosted' ? 0.8 : 0.56);
-/** A still picture is painted again this often: a friend who joins needs a frame. */
-const REPAINT_MS = 500;
 
 export const panelScreenId = (view: PanelView): string => `w-${view}`;
 
 export function createPinnedPanels(deps: PinnedPanelsDeps) {
-  const open = new Map<string, { view: PanelView; source: PanelSource; canvas: HTMLCanvasElement; paintedMs: number }>();
+  const open = new Map<string, { view: PanelView; source: PanelSource; mirror: Mirror }>();
 
   const remember = (): void => deps.store(JSON.stringify([...open.values()].map((p) => p.view)));
-
-  function paint(panel: { source: PanelSource; canvas: HTMLCanvasElement }): void {
-    const { source, canvas } = panel;
-    const { x, y, w, h } = source.area ?? { x: 0, y: 0, w: source.canvas.width, h: source.canvas.height };
-    if (w <= 0 || h <= 0) return;
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w;
-      canvas.height = h;
-    }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    // Video has no transparency: the panel's clear corners would come out black.
-    ctx.fillStyle = '#0a121e';
-    ctx.fillRect(0, 0, w, h);
-    ctx.drawImage(source.canvas, x, y, w, h, 0, 0, w, h);
-  }
 
   /** Stands `view` in the room; `placement` null: where it last stood. Returns its screen's id, or null. */
   function pin(view: PanelView, placement: Placement | null): string | null {
@@ -76,32 +56,26 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
     if (deps.screens.full) return null;
     const source = deps.source(view);
     if (!source) return null;
-    const canvas = document.createElement('canvas');
-    const panel = { view, source, canvas, paintedMs: 0 };
     source.render();
-    paint(panel);
-    const stream = canvas.captureStream?.();
-    const track = stream?.getVideoTracks()[0];
-    if (!stream || !track) {
+    const mirror = Mirror.of(source);
+    if (!mirror) {
       source.dispose();
       return null;
     }
-    track.contentHint = 'text';
+    const { stream, track } = mirror;
     if (placement) deps.screens.place(id, placement, true);
     const stop = (): void => {
       const gone = open.get(id);
       if (!gone) return;
       open.delete(id);
       gone.source.dispose();
-      track.stop();
+      gone.mirror.dispose();
       // Pulled off again, it is private until the player says otherwise.
       deps.screens.forget(id);
       remember();
     };
-    open.set(id, panel);
-    deps.screens.add({ id, stream, track, width: canvas.width, height: canvas.height, label: source.title, stop, panel: true });
-    // Capturing starts with the next painting.
-    paint(panel);
+    open.set(id, { view, source, mirror });
+    deps.screens.add({ id, stream, track, width: mirror.width, height: mirror.height, label: source.title, stop, panel: true });
     remember();
     deps.changed();
     return id;
@@ -127,20 +101,11 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
     },
     /** Call once a frame. */
     update(nowMs: number): void {
-      for (const [id, panel] of open) {
-        const keepalive = (deps.needsKeepalive?.(id) ?? true) && nowMs - panel.paintedMs >= REPAINT_MS;
-        if (!panel.source.render() && !keepalive) continue;
-        panel.paintedMs = nowMs;
-        paint(panel);
-      }
+      for (const [id, { source, mirror }] of open) mirror.refresh(source, source.render(), nowMs, deps.needsKeepalive?.(id) ?? true);
     },
     /** Repaints one open panel (or all of them) so a newly joined or toggled viewer gets a frame right away. */
     repaint(id?: string): void {
-      const targets = id === undefined ? open.values() : open.has(id) ? [open.get(id)!] : [];
-      for (const panel of targets) {
-        panel.paintedMs = 0;
-        paint(panel);
-      }
+      for (const [other, { source, mirror }] of open) if (id === undefined || id === other) mirror.repaint(source);
     },
     /** The pointer is on the panel `id` at `u`,`v`, or on none of them. */
     point(id: string | null, u = 0, v = 0): void {
@@ -160,7 +125,8 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
     dispose(): void {
       for (const [id, panel] of open) {
         panel.source.dispose();
-        deps.screens.remove(id)?.track.stop();
+        deps.screens.remove(id);
+        panel.mirror.dispose();
       }
       open.clear();
     },

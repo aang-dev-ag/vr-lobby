@@ -66,6 +66,7 @@ export function createRoomUi(stage: RoomUiStage, store: () => BuildStore, sendRe
       release: () => impl?.panel.release(),
       scroll: (dy) => impl?.panel.scroll(dy),
     },
+    elements: () => impl?.elements() ?? [],
     note: (text) => {
       if (stage.inVR) then((ui) => ui.note(text));
     },

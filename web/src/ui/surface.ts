@@ -24,6 +24,7 @@ export class Surface {
   private readonly canvas: HTMLCanvasElement | null;
   private texture: THREE.CanvasTexture | null = null;
   private drawn: string | null = null;
+  private painted = 0;
   private readonly tmpA = new THREE.Vector3();
   private readonly tmpB = new THREE.Vector3();
   private readonly tmpC = new THREE.Vector3();
@@ -47,6 +48,16 @@ export class Surface {
   /** Width and height in the room. */
   get size(): { w: number; h: number } {
     return { w: this.mesh.scale.x, h: this.mesh.scale.y };
+  }
+
+  /** The canvas it shows; null until it was painted. For copies of it (mirror.ts). */
+  get picture(): HTMLCanvasElement | null {
+    return this.painted > 0 ? this.canvas : null;
+  }
+
+  /** Changes with every painting. */
+  get paints(): number {
+    return this.painted;
   }
 
   /** Makes the plane `w` by `h` metres. */
@@ -76,6 +87,7 @@ export class Surface {
     ctx.clearRect(0, 0, cw, ch);
     draw(ctx);
     this.texture.needsUpdate = true;
+    this.painted++;
     return true;
   }
 
