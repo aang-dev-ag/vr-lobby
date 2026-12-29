@@ -35,7 +35,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-06` | `TBD` | Configuration engine & pluggable feature flags (realtime VR wrist config, P2P sync protocol & static bridge config) | `Idea` | `protocol/`, `web/`, `frame/`, `bridge/` | [config.js](../tools/lobby-bridge/src/config.js), [wristMenu.ts](../web/src/xr/wristMenu.ts) |
 | `IDEA-07` | `TBD` | ACP agent as T3 Code MCP orchestrator (self-evolution coding harness for `vr-lobby`) | `Idea` | `tools/lobby-bridge/` / `bridge/`, `docs/ACP-AGENT-UI.md`, `IDEA-06` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
 | `IDEA-08` | `TBD` | Core vs. pluggable architecture split (hardened hangout core + fault-isolated feature plugins) | `Idea` | `protocol/`, `web/`, `frame/`, `bridge/` | [protocol/README.md](../protocol/README.md), [hotUpdate.ts](../web/src/live/hotUpdate.ts) |
-| `IDEA-09` | **`P0 (Highest — Tonight)`** | Install & run `kunchenguid/vision` skill to establish `VISION.md` (shared session) | `Idea` | Repo skills, `VISION.md`, `AGENTS.md` | [kunchenguid/vision](https://github.com/kunchenguid/vision) |
+| `IDEA-09` | **`P0 (Highest — Tonight)`** | Install & run `kunchenguid/vision` skill to establish `VISION.md` (shared session) | `In Progress` | Repo skills, `VISION.md`, `AGENTS.md` | [kunchenguid/vision](https://github.com/kunchenguid/vision) |
 | `IDEA-10` | `TBD` | `kunchenguid/lavish-axi` presentation layer & shared interactive VR HTML review board | `Idea` | Repo skills, `AGENTS.md`, `tools/lobby-bridge/` / `bridge/`, `web/`, `frame/`, `protocol/` | [kunchenguid/lavish-axi](https://github.com/kunchenguid/lavish-axi), [chatWindow.ts](../web/src/world/chatWindow.ts) |
 | `IDEA-11` | `TBD` | `kunchenguid/chrome-devtools-axi` skill & live Chrome DevTools wiring for agent debugging | `Idea` | Repo skills, `AGENTS.md`, `web/`, Windows VR Chrome setup | [kunchenguid/chrome-devtools-axi](https://github.com/kunchenguid/chrome-devtools-axi) |
 | `IDEA-12` | `TBD` | Universal context-aware VR speech-to-text (targeted dictation, drag-select voice editing & clear) | `Idea` | `web/src/audio/`, `web/src/world/`, `web/src/scene/`, `frame/`, `tools/lobby-bridge/` / `bridge/` | [clipRecorder.ts](../web/src/audio/clipRecorder.ts), [agentLink.ts](../web/src/world/agentLink.ts) |
@@ -275,7 +275,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 ### `IDEA-09` — Install & Run `kunchenguid/vision` Skill to Establish `VISION.md` (Highest Priority — Tonight's Shared Session)
 
 - **Priority:** **`P0 (Highest — execute tonight in a shared session)`**
-- **Status:** `Idea` *(ready to execute)*
+- **Status:** `In Progress` *(2026-12-28: skill installed in `.claude/skills/vision`; first draft and 11 hypotheticals on the review board, waiting for verdicts)*
 - **Scope:** Repo skills, `VISION.md`, [AGENTS.md](../AGENTS.md)
 - **Proposed Goal:** Install the [`kunchenguid/vision`](https://github.com/kunchenguid/vision) Agent Skill and run `/vision` together in tonight's shared session to mine `vr-lobby`'s real git history, work through 8–12 fault-line hypotheticals on an interactive review board, and commit a concrete, testable `VISION.md` ("what does `vr-lobby` refuse to become?") that guides all future human and agent decisions (including `IDEA-03`, `IDEA-04`, and `IDEA-08`).
 - **Research Notes & Constraints:**

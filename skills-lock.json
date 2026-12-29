@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "vision": {
+      "commit": "acf4d656188e55ce9633774e4d0c848e9ae49a02",
+      "computedHash": "c6107c75746afa7188b53e1dba08ee03a5ca5625a294eef943af0213919f502c",
+      "skillPath": "skills/vision/SKILL.md",
+      "source": "kunchenguid/vision",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
