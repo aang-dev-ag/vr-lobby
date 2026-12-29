@@ -59,8 +59,8 @@ const mayRetry = (): boolean => !loading && performance.now() - failedAt > RETRY
 
 /**
  * The conversations with the player's agents as windows in the room, for VR, where the page around the canvas
- * cannot be seen. Each belongs to one agent: it opens beside that agent's body, goes where the body goes, and can
- * be carried elsewhere by its bar.
+ * cannot be seen. Each belongs to one agent: it opens beside that agent's body, stays where it is in the room when
+ * the body moves, and can be carried elsewhere by its bar.
  */
 export class ChatWindows implements ScenePanel {
   readonly group = new THREE.Group();
@@ -162,14 +162,6 @@ export class ChatWindows implements ScenePanel {
       const view = views.find((v) => v.key === w.key);
       if (!view) this.close(w.key);
       else w.set(view);
-    }
-  }
-
-  /** Once a frame: each window goes where its body went. */
-  follow(anchorOf: (key: string) => THREE.Vector3 | null, head: THREE.Vector3): void {
-    for (const w of this.windows) {
-      const anchor = anchorOf(w.key);
-      if (anchor) w.window.goAlong(anchor, head);
     }
   }
 

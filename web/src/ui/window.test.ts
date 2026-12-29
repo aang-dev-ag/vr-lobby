@@ -172,14 +172,10 @@ describe('what a window can have besides', () => {
     expect(window.picture()).toBeNull();
   });
 
-  it('goes along with the body it stands beside', () => {
+  it('opens beside a body, clear of it', () => {
     const window = open(Window('W', []));
-    const body = new THREE.Vector3(0, 1.5, -1.5);
-    window.beside(body, head);
-    const before = window.group.position.clone();
-    expect(before.x).toBeGreaterThan(window.widthM / 2);
-    window.goAlong(body.clone().setX(0.5), head);
-    expect(window.group.position.x).toBeCloseTo(before.x + 0.5);
+    window.beside(new THREE.Vector3(0, 1.5, -1.5), head);
+    expect(window.group.position.x).toBeGreaterThan(window.widthM / 2);
   });
 
   it('stands on posts down to the floor and takes them with it', () => {

@@ -121,8 +121,6 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   private sizing = false;
   private carried = false;
   private anchor: Anchor | null = null;
-  /** Where the body it stands beside was, when it last went along with it. */
-  private companion: THREE.Vector3 | null = null;
   /** Where it was put, it hangs no lower than this when it grows, as when a picture has arrived. */
   private floor = -Infinity;
   private standing = false;
@@ -453,8 +451,8 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   }
 
   /**
-   * Beside the body at `body`, turned to the player, on the side away from `taken`; `goAlong` then keeps
-   * it there as the body moves, also after the player moved it.
+   * Beside the body at `body`, turned to the player, on the side away from `taken`. It stays there, also when
+   * the body moves on.
    */
   beside(body: THREE.Vector3, head: THREE.Vector3, taken: ReadonlyArray<THREE.Vector3> = []): void {
     const dx = body.x - head.x;
@@ -466,18 +464,6 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
       new THREE.Vector3(body.x - (dz / len) * s * (half + BESIDE_M) - (dx / len) * NEARER_M, y, body.z + (dx / len) * s * (half + BESIDE_M) - (dz / len) * NEARER_M);
     const right = side(1);
     this.placeAt(taken.some((p) => Math.hypot(p.x - right.x, p.z - right.z) < half) ? side(-1) : right, head);
-    this.companion = body.clone();
-  }
-
-  /** Goes where its body went, and turns to the player again. While it is carried, it stays in the hand. */
-  goAlong(body: THREE.Vector3, head: THREE.Vector3): void {
-    const before = this.companion;
-    if (!before) return;
-    if (!this.carried && body.distanceToSquared(before) > 1e-8) {
-      this.group.position.add(this.at.subVectors(body, before));
-      this.group.lookAt(head.x, this.group.position.y, head.z);
-    }
-    before.copy(body);
   }
 
   /**

@@ -213,22 +213,21 @@ export class AgentWindows {
   // --- Calling a body over.
 
   /**
-   * Calls the body of an agent ('' for the one talked to) a step in front of the player. With `open`, or when its
-   * window shows, that comes to stand beside it there.
+   * Calls the body of an agent ('' for the one talked to) a step in front of the player. Its window stays where it
+   * is, unless `open` asks for it to come to stand beside the body there.
    */
   callBody(agentKey: string, open = false): void {
     const key = agentKey || this.o.talkKey() || '';
     const puppet = this.o.bodies().bodyOf(key);
     // One that was taken out of the room is made again when it is called.
     if (puppet === undefined) return this.o.status(this.o.bodies().recall(key) ? 'That agent’s puppet is back' : 'That agent has no puppet in the room yet');
-    const reopen = open || this.windows.isOpen(key);
     const { actors } = this.o;
     const { place, face } = calledTo(this.o.scene.getListenerPose());
     // At 1.5 m/s, and turned to where the player was once it is there, unless it was sent elsewhere meanwhile or is gone.
     void actors.moveTo(puppet, place, 1.5).then((moved) => {
       if (!moved.arrived || !actors.has(puppet)) return;
       actors.lookAt(puppet, face);
-      if (!reopen) return;
+      if (!open) return;
       this.windows.close(key);
       this.open(key);
     }, () => undefined);
@@ -294,8 +293,7 @@ export class AgentWindows {
   // --- Once a frame.
 
   /**
-   * The talk icons over the bodies the player is near, what their fingertips touch, the windows that go along with
-   * their bodies, and a new agent that has arrived.
+   * The talk icons over the bodies the player is near, what their fingertips touch, and a new agent that has arrived.
    */
   update(): void {
     const { pos } = this.o.scene.getListenerPose();
@@ -309,7 +307,6 @@ export class AgentWindows {
     const { icons, pressed } = this.touch.update(pos, bodies, this.o.scene.touchTips());
     view.setIcons(icons);
     for (const puppet of pressed) this.pressBody(puppet, true);
-    this.windows.follow(this.anchorOf, pos);
     const now = performance.now();
     if (this.stale && now - this.refreshedMs > 200) this.refresh();
     this.windows.update();
