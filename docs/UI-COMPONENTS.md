@@ -82,7 +82,8 @@ starts as the trigger goes down.
 A thing that can be moved uses **the gizmo** ([arranger.ts](../web/src/place/arranger.ts)) and declares its options
 there; never draw a handle or bar of its own. There is one interface for it, `Movable`
 ([movable.ts](../web/src/ui/movable.ts)): where the thing is, how it is moved, who sees it (`sharing`) and what it
-can be told (`options()`). The gizmo shows above a thing that is pointed at and says what can be done:
+can be told (`options()`). A panel also gives `face()`: the grip anywhere on it then moves it as on the gizmo,
+except where the grip has its own use (a screen whose mouse it right-clicks). The gizmo shows above a thing that is pointed at and says what can be done:
 
 - **Grip** moves the thing. **Trigger** opens its menu ([optionsMenu.ts](../web/src/ui/optionsMenu.ts)): sharing
   first, then the thing's own `ThingOption`s (button, toggle, slider, note, and `menu` for a page of its own under

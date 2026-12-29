@@ -288,8 +288,7 @@ export class XRPointers {
 
   onXRButton(side: Handedness, button: ScreenButton, down: boolean): void {
     const key = `xr:${side}:${button}`;
-    if (down && this.host.gizmos()?.press(side, button)) return;
-    if (down && this.pressOnMenuOrPanel(side, button)) return;
+    if (down && this.pressOnGizmoMenuOrPanel(side, button)) return;
     if (!down && button === 'left') this.host.wristMenu.release(side);
     if (!down && this.host.gizmos()?.release(side, button)) return;
     if (!down && button === 'left' && this.host.getPanelHeld() === side) {
@@ -447,6 +446,21 @@ export class XRPointers {
     attr.setXYZ(1, hitPoint.x, hitPoint.y, hitPoint.z);
     attr.needsUpdate = true;
     this.lasers[side].visible = true;
+  }
+
+  /** What a button that went down is used by before anything in the room; false when by none of these. */
+  private pressOnGizmoMenuOrPanel(side: Handedness, button: ScreenButton): boolean {
+    if (this.host.gizmos()?.press(side, button)) return true;
+    if (button === 'right' && this.gripPanel(side)) return true;
+    return this.pressOnMenuOrPanel(side, button);
+  }
+
+  /** The grip on a panel or a screen that has no use of its own for it moves it, as on its gizmo. */
+  private gripPanel(side: Handedness): boolean {
+    const ps = this.sources[side];
+    // A hand busy elsewhere takes nothing; off a panel and a screen there is no face to take.
+    if (this.handBusy(side) || this.host.wristMenu.side === side || (!ps.onPanel && !ps.hit)) return false;
+    return this.host.gizmos()?.grip(side, ps.rayOrigin, ps.rayDir, ps.hitPoint.distanceTo(ps.rayOrigin)) === true;
   }
 
   /** A button that went down on the wrist menu or on a panel in the room; false when it is for neither. */

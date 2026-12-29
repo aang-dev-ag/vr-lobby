@@ -21,6 +21,7 @@ function lazyArranger(load: Promise<Arranger | null>): SceneGizmos & { toggleMen
     press: (source, button) => arranger?.press(source, button) ?? false,
     release: (source, button) => arranger?.release(source, button) ?? false,
     releaseAll: () => arranger?.releaseAll(),
+    grip: (source, origin, direction, dist) => arranger?.grip(source, origin, direction, dist) ?? false,
     isHolding: (source) => arranger?.isHolding(source) ?? false,
     get busy() {
       return arranger?.busy ?? false;

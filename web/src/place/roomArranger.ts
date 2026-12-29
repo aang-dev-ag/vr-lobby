@@ -47,6 +47,12 @@ export function createRoomArranger(options: RoomPlacementOptions, book: Placemen
   let boardMovable: Movable | null = null;
   let summaryMovable: Movable | null = null;
 
+  /** A board is a panel on posts: the grip on its face moves it too. */
+  const boardOnPosts = (key: string, board: StandingBoard, box: THREE.Box3): Movable => ({
+    ...furniture(key, board.title, board.group, new THREE.Vector3(), box),
+    face: (origin, direction) => board.intersect(origin, direction),
+  });
+
   interface Known {
     entities: Map<string, Movable>;
     groups: Map<string, { members: WorldEntity[]; movable: Movable }>;
@@ -56,9 +62,9 @@ export function createRoomArranger(options: RoomPlacementOptions, book: Placemen
   function movables(): Movable[] {
     const list: Movable[] = [...options.own()];
     const board = options.board();
-    if (board) list.push((boardMovable ??= furniture('board', board.title, board.group, new THREE.Vector3(), standing(BOARD_BOUNDS))));
+    if (board) list.push((boardMovable ??= boardOnPosts('board', board, standing(BOARD_BOUNDS))));
     const summary = options.summaryBoard?.();
-    if (summary) list.push((summaryMovable ??= furniture(SUMMARY_PLACEMENT_KEY, summary.title, summary.group, new THREE.Vector3(), standing(SUMMARY_BOARD_BOUNDS))));
+    if (summary) list.push((summaryMovable ??= boardOnPosts(SUMMARY_PLACEMENT_KEY, summary, standing(SUMMARY_BOARD_BOUNDS))));
     if (options.deskShown()) list.push(deskMovable);
     const world = options.world();
     const deps = { ...world, book, onGrab: options.onGrab };

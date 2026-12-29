@@ -66,6 +66,35 @@ function setupWindow() {
 }
 
 describe('the gizmo', () => {
+  it('takes a panel by the grip anywhere on its face, and carries it until the grip is let go', () => {
+    const { arranger, window, point } = setupWindow();
+    const direction = toward(0.1, 1.4, 0);
+    const dist = window.intersect(HEAD, direction)!;
+    expect(point(direction)).toBeNull();
+    expect(arranger.grip('right', HEAD, direction, dist)).toBe(true);
+    const before = window.group.position.clone();
+    point(toward(0.8, 1.4, 0));
+    expect(window.group.position.x).toBeGreaterThan(before.x + 0.3);
+    expect(arranger.release('right', 'right')).toBe(true);
+    expect(arranger.isHolding('right')).toBe(false);
+  });
+
+  it('leaves the grip to a screen that uses it, also where another panel crosses it', () => {
+    const window = setupWindow();
+    const clicked: Movable = { ...window.movable, key: 'screen:clicked', face: () => null };
+    const { arranger } = setupWith(() => [window.movable, clicked]);
+    const direction = toward(0, 1.4, 0);
+    expect(arranger.grip('right', HEAD, direction, window.window.intersect(HEAD, direction)!)).toBe(false);
+  });
+
+  it('leaves the grip to what is in front of a panel, and to what is moved by its gizmo only', () => {
+    const own = setupWindow();
+    const direction = toward(0, 1.4, 0);
+    expect(own.arranger.grip('right', HEAD, direction, own.window.intersect(HEAD, direction)! - 0.5)).toBe(false);
+    const thing = setup();
+    expect(thing.arranger.grip('right', HEAD, toward(0, 1, 0), thing.movable.intersect(HEAD, toward(0, 1, 0))!)).toBe(false);
+  });
+
   it('shows for what is pointed at, and takes it only by the gizmo', () => {
     const { arranger, point } = setup();
     expect(point(toward(0, 1, 0))).toBeNull();

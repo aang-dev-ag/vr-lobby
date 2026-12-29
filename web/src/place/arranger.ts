@@ -6,7 +6,8 @@
  * and what else it can be told. A bare hand and the mouse have one press for both: let go at once it opens
  * the menu, dragged it moves. A thing with a sign (an agent) wears that in place of the knob, and its gizmo
  * may stand without being pointed at. What both players see by nature is remembered in the `PlacementBook`
- * and told to the other; nothing else is.
+ * and told to the other; nothing else is. A panel is also taken by the grip anywhere on its face, where the
+ * grip does nothing else there (`Movable.face`).
  */
 import * as THREE from 'three';
 import type { PlacementItem, Vec3Tuple } from '../protocol/packets.ts';
@@ -34,6 +35,8 @@ const HANDLE_REACH_M = 0.12;
 /** A sign is this wide, and the ring sits this far under its middle. */
 const SIGN_M = 0.09;
 const SIGN_RING_M = 0.055;
+/** A panel's face this near to where the laser ends is what the laser is on. */
+const SAME_DIST_M = 0.01;
 /** Seen from further than this, a gizmo and its words grow, so that they can still be read and hit. */
 const FULL_SIZE_M = 2.5;
 /** The words' letters are this tall to the eye from `WORDS_AT_M`, and as large to it from nearer or further: over 1°. */
@@ -355,6 +358,30 @@ export class Arranger implements SceneGizmos {
     if (!this.take(source, current, dist, at, button)) return false;
     this.used.add(id);
     if (tapOrDrag) this.holds.get(source)!.tap = { atMs: this.nowMs, origin: p.origin.clone(), direction: p.direction.clone(), open };
+    return true;
+  }
+
+  /**
+   * The grip went down with the laser on a panel, `dist` along the ray: takes the panel whose face is there,
+   * to be held as by its gizmo. False when the grip does not move what is there.
+   */
+  grip(source: Hand, origin: THREE.Vector3, direction: THREE.Vector3, dist: number): boolean {
+    const there = (at: number | null): boolean => at !== null && Math.abs(at - dist) < SAME_DIST_M;
+    let movable: Movable | undefined;
+    for (const m of this.options.movables()) {
+      if (!m.face) continue;
+      if (there(m.face(origin, direction))) movable ??= m;
+      // Something there has its own use for the grip: no panel that crosses it takes the grip from it.
+      else if (there(m.intersect(origin, direction))) return false;
+    }
+    if (!movable) return false;
+    const p = this.pointers[source];
+    p.origin.copy(origin);
+    p.direction.copy(direction);
+    this.closeMenu();
+    const held = THREE.MathUtils.clamp(dist, MIN_DIST_M, MAX_DIST_M);
+    if (!this.take(source, movable, held, origin.clone().addScaledVector(direction, held), 'right')) return false;
+    this.used.add(`${source}:right`);
     return true;
   }
 

@@ -78,6 +78,14 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
   /** It is a window of this PC and the local agent is connected, or the bridge forwards it and its computer takes the mouse. */
   const controllable = (screen: LocalScreen): boolean => !screen.panel && (screen.forwarded ? forwarded.controllable(screen.sourceId ?? '') : agent.ready);
 
+  /**
+   * Whether the grip on it is a right click on a computer. Judged for that screen itself: `controllable` goes by
+   * the focused one, which can be the screen under the other hand.
+   */
+  const takesGrip = (screen: LocalScreen): boolean =>
+    !screen.panel &&
+    (screen.forwarded ? controllable(screen) : agent.canPoint(describeCaptureTarget(screen.track.label, screen.track.getSettings())));
+
   /** A panel of the wrist menu is never typed into or clicked on a computer. */
   const windows = (): LocalScreen[] => screens.all.filter((s) => !s.panel);
   const focused = (): LocalScreen | undefined => windows().find((s) => s.id === focusedScreen) ?? windows()[0];
@@ -232,6 +240,11 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       intersect: (origin, direction) => {
         const hit = screen()?.intersectRay(origin, direction);
         return hit?.part === 'body' ? hit.distance : null;
+      },
+      face(origin, direction) {
+        // Where its pointer reaches a computer, the grip is the right mouse button there.
+        const now = screens.get(id);
+        return now && takesGrip(now) ? null : this.intersect(origin, direction);
       },
       top: (out) => {
         const now = screen();

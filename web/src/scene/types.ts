@@ -88,6 +88,8 @@ export interface SceneGizmos {
   /** True when its press had been used. */
   release(source: Handedness | 'flat', button: ScreenButton): boolean;
   releaseAll(): void;
+  /** The grip with the laser on a panel, `dist` along the ray: true when that took the panel. */
+  grip(source: Handedness, origin: THREE.Vector3, direction: THREE.Vector3, dist: number): boolean;
   /** `source` carries something, or holds something on a menu. */
   isHolding(source: Handedness | 'flat'): boolean;
   readonly busy: boolean;

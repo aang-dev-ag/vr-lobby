@@ -53,6 +53,12 @@ export interface Movable {
   readonly faces?: boolean;
   /** How far along the ray it is, or null. */
   intersect(origin: THREE.Vector3, direction: THREE.Vector3): number | null;
+  /**
+   * A panel: how far along the ray its face is, where the grip anywhere on it moves it as on its gizmo. Null
+   * off the face, and where the grip does something there itself (a screen whose mouse it clicks). Not given
+   * by what is moved by its gizmo only.
+   */
+  face?(origin: THREE.Vector3, direction: THREE.Vector3): number | null;
   /** The middle of its top, above which its gizmo stands. */
   top(out: THREE.Vector3): THREE.Vector3;
   /** How far above `top` the gizmo stands; a little where this is not given. */
@@ -94,6 +100,7 @@ export function windowMovable(window: UiWindow, of: WindowMovable): Movable {
     ...(of.private ? { private: true } : {}),
     faces: true,
     intersect: (origin, direction) => window.intersect(origin, direction),
+    face: (origin, direction) => window.intersect(origin, direction),
     top: (out) => out.set(0, window.heightM / 2, 0).applyQuaternion(window.group.quaternion).add(window.group.position),
     base: (out) => out.copy(window.group.position),
     yaw: () => new THREE.Euler().setFromQuaternion(window.group.quaternion, 'YXZ').y,

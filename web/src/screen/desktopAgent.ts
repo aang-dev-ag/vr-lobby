@@ -210,6 +210,11 @@ export class DesktopAgentClient {
     return this._state === 'ready' && t !== null && isMappableTarget(t);
   }
 
+  /** Whether the pointer would reach `target` if it were focused (pure, as `ready` is for the focused one). */
+  canPoint(target: CaptureTarget): boolean {
+    return this._state === 'ready' && isMappableTarget(target);
+  }
+
   /** Whether the connected helper version supports typing dictated or pasted text. */
   get textSupported(): boolean {
     return this.version >= AGENT_TEXT_VERSION;
