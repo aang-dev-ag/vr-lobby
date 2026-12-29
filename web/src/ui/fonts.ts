@@ -32,3 +32,13 @@ export function canvasMeasure(ctx: CanvasRenderingContext2D | OffscreenCanvasRen
 
 /** Without a canvas (a test in Node) text is taken to be this wide. */
 export const roughMeasure: Measure = (text, style) => text.length * style.size * 0.5;
+
+let sharedMeasure: Measure | null = null;
+/** Shared canvas text measurer when a DOM canvas is available, otherwise `roughMeasure`. */
+export function defaultMeasure(): Measure {
+  if (sharedMeasure) return sharedMeasure;
+  const ctx = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+  if (!ctx) return roughMeasure;
+  sharedMeasure = canvasMeasure(ctx);
+  return sharedMeasure;
+}

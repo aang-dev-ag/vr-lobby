@@ -1221,6 +1221,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     desk: gameDesk,
     deskShown: () => gameTableOn,
     board: () => changes.board,
+    summaryBoard: () => changes.summaryBoard,
     localPeerId: () => localPeerId,
     world: () => world,
     onGrab: (id) => actors.taken(id),
@@ -1853,7 +1854,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (pullPanel('hosted', aiPanel.mesh.position.clone())) closeAiPanel();
   });
   lobbyScene.scene.add(aiPullHandle.mesh);
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, aiPullHandle, chatPanel, friendChats, actorView, ...(changes.board ? [changes.board] : []), roomUi.panel]);
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, aiPullHandle, chatPanel, friendChats, actorView, ...changes.panels(), roomUi.panel]);
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
 
@@ -4175,6 +4176,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     wristMenuTarget: (target: MenuTarget) => lobbyScene.wristMenuTarget(target),
     /** The hosted agent's panel, for finding its buttons from automated tests. */
     aiPanel,
+    summaryBoard: changes.summaryBoard,
     /** The desk itself, for driving grabs from automated tests. */
     gameDesk,
     world: {

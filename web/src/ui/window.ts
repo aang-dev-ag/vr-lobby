@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
 import { drawOps, roundRect, type Ctx2D } from './draw.ts';
 import type { UiContent } from './elements.ts';
-import { canvasMeasure, fontString, roughMeasure } from './fonts.ts';
+import { defaultMeasure, fontString } from './fonts.ts';
 import { hitAt, layoutElements, slideTo, type Hit, type Layout } from './layout.ts';
 import { Surface } from './surface.ts';
 import { fitText, type Measure } from './text.ts';
@@ -44,13 +44,6 @@ export interface UiWindowOptions {
   onClose: () => void;
   /** Without a canvas (a test in Node) text is measured roughly. */
   measure?: Measure;
-}
-
-let sharedMeasure: Measure | null = null;
-function defaultMeasure(): Measure {
-  const ctx = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
-  sharedMeasure ??= ctx ? canvasMeasure(ctx) : roughMeasure;
-  return sharedMeasure;
 }
 
 export class UiWindow implements ScenePanel {
