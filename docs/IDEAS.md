@@ -58,6 +58,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-29` | `TBD` | Saved places for puppets: send an agent's body back to a spot such as "next to my screen" from the wrist menu | `Idea` | `web/src/world/`, `web/src/xr/`, `web/src/main.ts`, `IDEA-25` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-30` | `TBD` | Replay a proud shot in the redneck golf game (`rgolf`) as a ghost for both players | `Idea` | `rgolf` saved game (rule script), `web/src/world/rules/` if made general | [AGENT-WORLD.md §8](AGENT-WORLD.md) |
 | `IDEA-31` | `TBD` | Puppet voices follow your gaze: full when you look towards the puppet, quiet when you look away | `In Progress` | `web/src/world/agentVoice.ts`, `web/src/main.ts` | [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md) |
+| `IDEA-32` | `TBD` | In-room change board: after a live update, show both players what changed, when, what to try and who pushed it | `Idea` | `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `.github/workflows/deploy-pages.yml` | [hotUpdate.ts](../web/src/live/hotUpdate.ts) |
 
 ---
 
@@ -827,6 +828,30 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   3. With several puppets in view, should the one nearest the centre be favoured over the others?
   4. Should puppet voices also duck while either player is talking?
   5. Should a puppet that is asking for something, or that was just spoken to, stay at full volume even when not looked at?
+
+---
+
+### `IDEA-32` — In-Room Change Board for Live Updates
+
+- **Priority:** `TBD`
+- **Status:** `Idea`
+- **Scope:** `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `web/src/main.ts`, `.github/workflows/deploy-pages.yml`. Not `frame/`.
+- **Proposed Goal:** The page updates itself when new work is pushed, but players cannot tell what arrived. A separate panel or board in the room, seen by both players, lists the new changes: what changed, when, a short summary of what to expect or try, and which player pushed it.
+- **Current State & Links:**
+  - **Live update** ([hotUpdate.ts](../web/src/live/hotUpdate.ts)): the page polls `version.json` and, when the build id changes, loads the new build into the same page. The handoff records the build it came from (`fromBuild`).
+  - **No change data is published.** `version.json` holds the build id only, which [vite.config.ts](../web/vite.config.ts) takes from the Git commit.
+  - **Deployment** ([deploy-pages.yml](../.github/workflows/deploy-pages.yml)) runs on pushes to `main` that can change the site. Docs-only pushes do not deploy.
+- **Research Notes & Constraints:**
+  - **One way:** the build writes a list of recent commits (hash, time, author, message) next to `version.json`, and the page shows those since the build it had. The checkout in the workflow then needs more history than the latest commit.
+  - **Summaries:** commit subjects are written for developers. "What to try" needs text written for players, such as a trailer line in the commit message or a small changelog file that each change adds to.
+  - **Who pushed it:** the commit author is not always the player, as agents and merges commit under other names. It needs a mapping from accounts to players, or an explicit line in the change.
+  - **Public output:** what the build publishes can be read by anyone, so no email addresses or private details.
+  - **Both players** load the same site, so each page can draw the board itself with no protocol change. Their builds can differ for a short while during an update.
+- **Probes & Planning Questions:**
+  1. Where does the board stand, does it open by itself after an update, and how is it closed and reopened?
+  2. How far back does it go: since this player last looked, or the last few updates?
+  3. Who writes the player-facing summary, and is it required for every change?
+  4. Should a change to the lobby bridge, which is released separately, appear too?
 
 ---
 
