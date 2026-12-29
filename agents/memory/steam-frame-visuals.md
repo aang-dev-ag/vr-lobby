@@ -12,9 +12,12 @@ A Frame streaming from a PC runs the page on the PC and correctly gets `full`.
 - **Eye resolution:** the Frame's browser was measured defaulting to 1440 per eye (Chromium 156,
   2026-09), the bare minimum, so `steam-frame` targets 1728 px. On 2026-12-29 a Windows RTX 3060
   Laptop running SteamVR at 150% supersampling gave Chrome a `6072×3036` WebGL buffer (1.44 GB Chrome
-  GPU VRAM and 100% GDDR6 bus load), so `full` now caps per-eye width at 2160 px (`maxEyeWidthPx`)
-  without shrinking smaller buffers. WebXR takes only a factor of the browser's default, so a
-  throwaway `XRWebGLLayer` (without antialias/depth/stencil) reveals it and computes the factor.
+  GPU VRAM and 100% GDDR6 bus load). Capping `full` at 2160 px undersampled below SteamVR's ~2480 px
+  distortion-compensated 100% baseline and made desktop stream text unreadable, so `full` now keeps
+  `maxEyeWidthPx: null`, disables fixed foveation (`foveation: 0`), keeps skies baked (`2048 px`),
+  and uses 16× anisotropy plus a linear-light RGSS + CAS shader on `VirtualScreen`. WebXR takes only
+  a factor of the browser's default, so a throwaway `XRWebGLLayer` (without antialias/depth/stencil)
+  reveals it and computes the factor.
 - **Skies are baked** (`skyBaker.ts`): on both `steam-frame` (1536 px) and `full` (2048 px), the
   noise-heavy skies are drawn once into a cube map, one face per frame, then cost one texture read
   per pixel. They stand still as a result. Night Void is cheap and stays live (`cheapSky`). Mark a

@@ -14,14 +14,40 @@ export interface GraphicsProfile {
   readonly bakeSkies: boolean;
   /** Cube face width (px) when baking skies. */
   readonly skyFacePx: number;
+  /** WebXR fixed foveation level (0 = none, 1 = maximum). */
+  readonly foveation: number;
+  /** Upper cap on anisotropic filtering for virtual screens. */
+  readonly maxAnisotropy: number;
+  /** Mild CAS sharpening strength (0..1) applied to virtual screens. */
+  readonly screenSharpness: number;
   /** Where the friend's shared screen starts in SHARE_TIERS; it steps down by itself if needed. */
   readonly shareTier: number;
 }
 
 export const GRAPHICS_PROFILES: Record<GraphicsProfileId, GraphicsProfile> = {
-  full: { id: 'full', eyeWidthPx: null, maxEyeWidthPx: 2160, bakeSkies: true, skyFacePx: 2048, shareTier: 0 },
+  full: {
+    id: 'full',
+    eyeWidthPx: null,
+    maxEyeWidthPx: null,
+    bakeSkies: true,
+    skyFacePx: 2048,
+    foveation: 0,
+    maxAnisotropy: 16,
+    screenSharpness: 0.45,
+    shareTier: 0,
+  },
   // 1728 is Valve's per-eye baseline for the Frame; its browser was measured defaulting to 1440.
-  'steam-frame': { id: 'steam-frame', eyeWidthPx: 1728, maxEyeWidthPx: null, bakeSkies: true, skyFacePx: 1536, shareTier: 1 },
+  'steam-frame': {
+    id: 'steam-frame',
+    eyeWidthPx: 1728,
+    maxEyeWidthPx: null,
+    bakeSkies: true,
+    skyFacePx: 1536,
+    foveation: 1,
+    maxAnisotropy: 4,
+    screenSharpness: 0.3,
+    shareTier: 1,
+  },
 };
 
 /**

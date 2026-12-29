@@ -442,6 +442,7 @@ export class LobbyScene {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.xr.enabled = true;
     this.renderer.xr.setReferenceSpaceType('local-floor');
+    this.renderer.xr.setFoveation(this.graphics.foveation);
     // Opaque sky clear alpha=1.0 so XRProjectionLayer blendTextureSourceAlpha punch-through works cleanly.
     this.renderer.setClearColor(0x07101c, 1);
 
@@ -455,7 +456,10 @@ export class LobbyScene {
 
     this.buildEnvironment();
 
-    this.screens = new ScreenRoom(this.renderer.capabilities.getMaxAnisotropy());
+    this.screens = new ScreenRoom(
+      Math.min(this.graphics.maxAnisotropy, this.renderer.capabilities.getMaxAnisotropy()),
+      this.graphics.screenSharpness,
+    );
     this.scene.add(this.screens.group);
     this.holds = new ScreenHolds(this.screens, () => this.getListenerPose().pos, {
       placed: (id, placement, done) => this.callbacks.onScreenPlaced?.(id, placement, done),

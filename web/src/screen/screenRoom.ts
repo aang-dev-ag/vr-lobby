@@ -66,7 +66,10 @@ export class ScreenRoom {
   /** Screens came or went since the layers were made. */
   layersDirty = false;
 
-  constructor(maxAnisotropy: number) {
+  constructor(
+    maxAnisotropy: number,
+    private readonly sharpness = 0.45,
+  ) {
     this.maxAnisotropy = maxAnisotropy;
     this.set('local', []);
     this.set('remote', []);
@@ -86,7 +89,13 @@ export class ScreenRoom {
       let entry = before.get(want.id);
       before.delete(want.id);
       if (!entry) {
-        const screen = new VirtualScreen({ label: want.label, widthM: 1.92, heightM: 1.08, maxAnisotropy: this.maxAnisotropy });
+        const screen = new VirtualScreen({
+          label: want.label,
+          widthM: 1.92,
+          heightM: 1.08,
+          maxAnisotropy: this.maxAnisotropy,
+          sharpness: this.sharpness,
+        });
         this.group.add(screen.group);
         entry = { owner, id: want.id, screen, stream: null, placement: null };
         this.layersDirty = true;

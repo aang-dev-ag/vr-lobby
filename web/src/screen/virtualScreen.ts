@@ -61,6 +61,81 @@ export interface VirtualScreenOptions {
   widthM: number;
   heightM: number;
   maxAnisotropy: number;
+  /** Mild CAS sharpening strength (0..1) for the eye-buffer fallback shader. */
+  sharpness?: number;
+}
+
+const CRISP_SCREEN_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const CRISP_SCREEN_FRAG = /* glsl */ `
+  precision highp float;
+  uniform sampler2D uMap;
+  uniform vec2 uTexSize;
+  uniform float uSharpness;
+  varying vec2 vUv;
+
+  vec3 toLinear(vec3 s) {
+    return mix(pow(s * 0.9478672986 + vec3(0.0521327014), vec3(2.4)), s * 0.0773993808, step(s, vec3(0.04045)));
+  }
+  vec3 toSrgb(vec3 l) {
+    return mix(pow(max(l, vec3(0.0)), vec3(0.4166666667)) * 1.055 - vec3(0.055), l * 12.92, step(l, vec3(0.0031308)));
+  }
+
+  void main() {
+    vec2 dx = dFdx(vUv);
+    vec2 dy = dFdy(vUv);
+    vec2 texel = 1.0 / max(uTexSize, vec2(1.0));
+    // 4-tap rotated-grid supersampling at -1.0 mip bias in linear light so thin text strokes keep contrast.
+    vec3 lin = (
+      toLinear(texture2D(uMap, vUv + 0.375 * dx + 0.125 * dy, -1.0).rgb) +
+      toLinear(texture2D(uMap, vUv - 0.375 * dx - 0.125 * dy, -1.0).rgb) +
+      toLinear(texture2D(uMap, vUv - 0.125 * dx + 0.375 * dy, -1.0).rgb) +
+      toLinear(texture2D(uMap, vUv + 0.125 * dx - 0.375 * dy, -1.0).rgb)
+    ) * 0.25;
+    vec3 c = toSrgb(lin);
+
+    // Mild perceptual FidelityFX CAS along the screen-pixel step to pre-compensate lens warp and streaming blur.
+    if (uSharpness > 0.001) {
+      float lx = length(dx);
+      float ly = length(dy);
+      vec2 stepX = lx > 1e-6 ? dx * max(1.0, texel.x / lx) : vec2(texel.x, 0.0);
+      vec2 stepY = ly > 1e-6 ? dy * max(1.0, texel.y / ly) : vec2(0.0, texel.y);
+      vec3 n = texture2D(uMap, vUv + stepY, -0.5).rgb;
+      vec3 s = texture2D(uMap, vUv - stepY, -0.5).rgb;
+      vec3 e = texture2D(uMap, vUv + stepX, -0.5).rgb;
+      vec3 w = texture2D(uMap, vUv - stepX, -0.5).rgb;
+      vec3 mn = min(min(min(n, s), min(e, w)), c);
+      vec3 mx = max(max(max(n, s), max(e, w)), c);
+      vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, vec3(1e-4)), 0.0, 1.0));
+      float peak = -1.0 / mix(8.0, 5.0, uSharpness);
+      vec3 wgt = amp * peak;
+      c = clamp((c + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt), 0.0, 1.0);
+    }
+
+    gl_FragColor = vec4(toLinear(c), 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+/** Creates the eye-buffer video material: linear-light RGSS sampling with optional mild CAS sharpening. */
+export function createCrispScreenMaterial(sharpness = 0.45): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    name: 'virtual-screen-crisp',
+    toneMapped: false,
+    uniforms: {
+      uMap: { value: null as THREE.Texture | null },
+      uTexSize: { value: new THREE.Vector2(1920, 1080) },
+      uSharpness: { value: Math.min(1, Math.max(0, sharpness)) },
+    },
+    vertexShader: CRISP_SCREEN_VERT,
+    fragmentShader: CRISP_SCREEN_FRAG,
+  });
 }
 
 const DEFAULT_WIDTH_M = 1.92;
@@ -99,7 +174,7 @@ function blankTexture(): THREE.CanvasTexture {
  * Virtual floating Steam screen supporting:
  * 1. Chrome 147+ WebXR XRQuadLayer underlay + alpha punch-through (single-resample crisp text),
  *    uploading video frames strictly on requestVideoFrameCallback().
- * 2. Three.js VideoTexture eye-buffer fallback (sRGB, mipmaps regenerated on rvfc, 4x anisotropy).
+ * 2. VideoTexture eye-buffer fallback (sRGB, mipmaps on rvfc, up to 16x anisotropy, linear-light RGSS + CAS).
  */
 export class VirtualScreen {
   readonly group = new THREE.Group();
@@ -109,7 +184,7 @@ export class VirtualScreen {
 
   private readonly bezelMesh: THREE.Mesh;
   private readonly screenMesh: THREE.Mesh;
-  private readonly fallbackMat: THREE.MeshBasicMaterial;
+  private readonly fallbackMat: THREE.ShaderMaterial;
   private readonly punchThroughMat: THREE.MeshBasicMaterial;
   private readonly placeholderMat: THREE.MeshBasicMaterial;
   private readonly placeholderTex: THREE.CanvasTexture;
@@ -146,7 +221,7 @@ export class VirtualScreen {
     this.label = options.label;
     this.widthM = options.widthM;
     this.heightM = options.heightM;
-    this.maxAnisotropy = Math.min(4, Math.max(1, options.maxAnisotropy));
+    this.maxAnisotropy = Math.min(16, Math.max(1, options.maxAnisotropy));
 
     this.video = document.createElement('video');
     this.video.muted = true;
@@ -180,10 +255,7 @@ export class VirtualScreen {
       map: this.placeholderTex,
       toneMapped: false,
     });
-    this.fallbackMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      toneMapped: false,
-    });
+    this.fallbackMat = createCrispScreenMaterial(options.sharpness ?? 0.45);
     // Alpha-0 depth-writing hole material for XRQuadLayer underlay punch-through.
     this.punchThroughMat = new THREE.MeshBasicMaterial({
       color: 0x000000,
@@ -371,6 +443,7 @@ export class VirtualScreen {
       this.video.srcObject = null;
       this.videoTex?.dispose();
       this.videoTex = null;
+      this.fallbackMat.uniforms.uMap.value = null;
       this.usingUnderlay = false;
       this.screenMesh.material = this.placeholderMat;
       this.setAspect(16 / 9);
@@ -392,8 +465,8 @@ export class VirtualScreen {
     tex.anisotropy = this.maxAnisotropy;
     tex.generateMipmaps = true; // THREE.VideoTexture updates via requestVideoFrameCallback
     this.videoTex = tex;
-    this.fallbackMat.map = tex;
-    this.fallbackMat.needsUpdate = true;
+    this.fallbackMat.uniforms.uMap.value = tex;
+    this.fallbackMat.uniforms.uTexSize.value.set(this.sourceWidth, this.sourceHeight);
     this.screenMesh.material = this.usingUnderlay ? this.punchThroughMat : this.fallbackMat;
     this.frameDirty = true;
     this.scheduleRvfc();
@@ -459,6 +532,7 @@ export class VirtualScreen {
         if (this.video.videoWidth > 0 && this.video.videoHeight > 0) {
           this.sourceWidth = this.video.videoWidth;
           this.sourceHeight = this.video.videoHeight;
+          this.fallbackMat.uniforms.uTexSize.value.set(this.sourceWidth, this.sourceHeight);
           this.setAspect(this.sourceWidth / this.sourceHeight);
         }
         this.scheduleRvfc();
