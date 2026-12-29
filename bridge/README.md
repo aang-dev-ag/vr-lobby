@@ -120,7 +120,7 @@ place of what is compiled into the bridge. Without them everything is as built.
 |---|---|
 | `prompt.md` | What a hosted agent is told first. Its opening sentence stays, and so does the note about your project folders. |
 | `guide.md` | The panel guide (`ui_get_guide`). |
-| `recipes/<name>.md` | Replaces the recipe of that name, or adds one. `recipes/README.md` replaces the list. |
+| `recipes/<name>.md` | Replaces the recipe of that name, or adds one, which the guide and the list then name with its first heading. `recipes/README.md` replaces the list. |
 | `tools.toml` | Tool descriptions, the server's instructions, and which room tools a hosted agent asks about. |
 | `agents.json` | The agent catalog: an entry of a known name changes the fields it gives, another name adds an agent. |
 

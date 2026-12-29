@@ -110,8 +110,37 @@ impl Files {
         self.text(PROMPT_FILE)
     }
 
-    pub fn guide(&self, built_in: &str) -> String {
-        self.text(GUIDE_FILE).unwrap_or_else(|| built_in.to_owned())
+    /// The guide, which also names the recipes the owner added: an agent that reads it need not
+    /// ask for the list, and would not learn of them otherwise.
+    pub fn guide(&self, built_in: &str, recipes: &[(&str, &str)]) -> String {
+        let guide = self.text(GUIDE_FILE).unwrap_or_else(|| built_in.to_owned());
+        self.with_added(guide, recipes)
+    }
+
+    /// `text` with the recipes the owner added named below it, each with its heading.
+    fn with_added(&self, text: String, recipes: &[(&str, &str)]) -> String {
+        let added: Vec<String> = self
+            .own_recipes()
+            .into_iter()
+            .filter(|n| !recipes.iter().any(|(b, _)| b == n))
+            .map(|name| {
+                let recipe = self.text(&format!("{RECIPES_DIR}/{name}.md"));
+                let heading = recipe
+                    .as_deref()
+                    .and_then(|r| r.lines().next()?.strip_prefix('#'));
+                match heading {
+                    Some(h) => format!("- `{name}`: {}", h.trim_start_matches('#').trim()),
+                    None => format!("- `{name}`"),
+                }
+            })
+            .collect();
+        if added.is_empty() {
+            return text;
+        }
+        format!(
+            "{text}\n## Your player's own recipes\n\nRead one with `ui_get_recipe`.\n\n{}\n",
+            added.join("\n")
+        )
     }
 
     /// The names of the recipes added or replaced.
@@ -153,20 +182,7 @@ impl Files {
         if let Some(own) = self.text(&format!("{RECIPES_DIR}/{INDEX_NAME}.md")) {
             return own;
         }
-        let added: Vec<String> = self
-            .own_recipes()
-            .into_iter()
-            .filter(|n| !recipes.iter().any(|(b, _)| b == n))
-            .map(|n| format!("- {n}"))
-            .collect();
-        if added.is_empty() {
-            built_in.to_owned()
-        } else {
-            format!(
-                "{built_in}\n## Your player's own recipes\n\n{}\n",
-                added.join("\n")
-            )
-        }
+        self.with_added(built_in.to_owned(), recipes)
     }
 
     /// `Err`: there is a `tools.toml` and it cannot be used.
@@ -287,7 +303,7 @@ mod tests {
     fn without_files_everything_is_as_built_in() {
         for files in [Files::default(), files(&[]).1] {
             assert_eq!(files.prompt(), None);
-            assert_eq!(files.guide("g"), "g");
+            assert_eq!(files.guide("g", &RECIPES), "g");
             assert_eq!(files.recipe("counter", &RECIPES).unwrap(), "built in");
             assert_eq!(files.recipe_index("list", &RECIPES), "list");
             assert_eq!(files.unasked(&["a"]), ["a"]);
@@ -299,20 +315,33 @@ mod tests {
         let (dir, files) = files(&[
             ("guide.md", "\u{feff}mine"),
             ("recipes/counter.md", "my counter"),
-            ("recipes/clock.md", "my clock"),
+            ("recipes/clock.md", "# A clock\nmy clock"),
             ("tools.toml", "ask = [\"a\"]\nunasked = [\"c\"]\n"),
         ]);
-        assert_eq!(files.guide("g"), "mine");
+        let added = "- `clock`: A clock\n";
+        let guide = files.guide("g", &RECIPES);
+        assert!(
+            guide.starts_with("mine\n") && guide.ends_with(added),
+            "{guide}"
+        );
         assert_eq!(files.recipe("counter", &RECIPES).unwrap(), "my counter");
-        assert_eq!(files.recipe("clock", &RECIPES).unwrap(), "my clock");
+        assert!(
+            files
+                .recipe("clock", &RECIPES)
+                .unwrap()
+                .ends_with("my clock")
+        );
         assert_eq!(
             files.recipe("../guide", &RECIPES).unwrap_err(),
             ["counter", "clock"]
         );
-        assert!(files.recipe_index("list", &RECIPES).ends_with("- clock\n"));
+        assert!(files.recipe_index("list", &RECIPES).ends_with(added));
         assert_eq!(files.unasked(&["a", "b"]), ["b", "c"]);
         std::fs::write(dir.path().join("guide.md"), "  \n").unwrap();
-        assert_eq!(files.guide("g"), "g", "an empty file is left out");
+        assert!(
+            files.guide("g", &RECIPES).starts_with("g\n"),
+            "an empty file is left out"
+        );
     }
 
     #[test]

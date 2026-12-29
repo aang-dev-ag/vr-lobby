@@ -128,7 +128,7 @@ pub(super) async fn call(name: &str, panel: &Arc<Panel>, call: &Call<'_>) -> Too
     let doc = || call.args.get("doc").cloned().unwrap_or(Value::Null);
     let id = call.str("id").unwrap_or_default();
     match name {
-        "ui_get_guide" => Ok(text_result(call.hub.overrides.guide(GUIDE))),
+        "ui_get_guide" => Ok(text_result(call.hub.overrides.guide(GUIDE, &RECIPES))),
         "ui_list_recipes" => Ok(text_result(
             call.hub.overrides.recipe_index(RECIPE_INDEX, &RECIPES),
         )),
