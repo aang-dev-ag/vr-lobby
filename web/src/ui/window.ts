@@ -1,118 +1,143 @@
 import * as THREE from 'three';
 import type { Placement } from '../protocol/packets.ts';
-import type { ScenePanel } from '../scene/lobbyScene.ts';
-import { drawOps, roundRect, type Ctx2D } from './draw.ts';
-import type { UiContent } from './elements.ts';
-import { defaultMeasure, fontString } from './fonts.ts';
+import { openSpot } from '../scene/openSpot.ts';
+import { drawOps, type Ctx2D } from './draw.ts';
+import type { BarButton, UiContent } from './elements.ts';
+import { FlatPanel, type Aim, type Grip } from './flatPanel.ts';
+import { defaultMeasure } from './fonts.ts';
+import { CHIPS_PX, frameOf, framePartAt, GRIP_PX, HEADER_PX, inside, paintFrame, type Frame } from './frame.ts';
 import { hitAt, layoutElements, slideTo, type Hit, type Layout } from './layout.ts';
+import type { Mark } from './ops.ts';
 import type { Picture } from './mirror.ts';
-import { drawShareSwitch, SHARE_SWITCH_PX, type Shareable } from './share.ts';
-import { Surface } from './surface.ts';
-import { fitText, type Measure } from './text.ts';
+import { paintGrip, paintPanel, paintScrollbar, roundRect, thumbLength, type Rect } from './paint.ts';
+import type { Shareable } from './share.ts';
+import { makeStand, type Stand } from './stand.ts';
+import type { Measure } from './text.ts';
 import { PALETTE, SPACE, TYPE, WINDOW_M, WINDOW_PX } from './theme.ts';
 import { VideoSet, type LiveOp, type VideoFrame, type VideoOptions } from './videoPlayer.ts';
 
 /**
- * A window in the room. The host's frame is its bar with the title and the close button, and the grip in
- * its corner; what is inside is a list of elements. It is moved by its bar, made larger or smaller by the
- * grip, and scrolled with the stick while pointing at it. Its player shows it to the friend with the
- * switch in its bar (share.ts).
+ * A window in the room. The host's frame is its bar with the title and its buttons, and the grip in its
+ * corner (frame.ts); what is inside is a list of elements. It is moved by its bar, made larger or smaller
+ * by the grip, and scrolled with the stick while pointing at it, or by its scrollbar. Its player shows it
+ * to the friend with the switch in its bar (share.ts). How it answers the pointer: flatPanel.ts.
  */
 
-export const HEADER_PX = 116;
+export { HEADER_PX, CHIPS_PX };
 /** At most this much of the content shows; the rest scrolls. */
 export const VIEW_PX = 960;
-const CLOSE_PX = 84;
-/** Where the share switch starts, left of the close button. */
-const SHARE_X = WINDOW_PX - CLOSE_PX - 16 - SPACE.gap - SHARE_SWITCH_PX.w;
-const GRIP_PX = 76;
 const MIN_BODY_PX = 90;
 export const MIN_SCALE = 0.5;
 export const MAX_SCALE = 1.8;
 /** Between the top of a thing and the window that belongs to it. */
 const ANCHOR_GAP_M = 0.08;
+/** A window beside a body: its near edge this far from it, and this much nearer the player. */
+const BESIDE_M = 0.22;
+const NEARER_M = 0.1;
+const BESIDE_BELOW_EYES_M = 0.12;
+/** A window that reflows is as wide and tall as these allow, unless it says otherwise. */
+const LIMITS = { width: [560, 1600], view: [200, 1400] } as const;
 
-export type WindowPart = 'close' | 'share' | 'bar' | 'resize' | 'body' | number;
-
-/** The part of a window at `x`,`y` (canvas pixels) that is `height` high. */
-export function windowPartAt(x: number, y: number, height: number, layout: Layout, scrollY: number, shareable = true): WindowPart {
-  if (y < HEADER_PX) {
-    if (x >= WINDOW_PX - CLOSE_PX - 24) return 'close';
-    return shareable && x >= SHARE_X ? 'share' : 'bar';
-  }
-  if (x >= WINDOW_PX - GRIP_PX && y >= height - GRIP_PX) return 'resize';
-  if (y >= height - SPACE.pad) return 'body';
-  const i = hitAt(layout.hits, x - SPACE.pad, y - HEADER_PX + scrollY);
-  return i < 0 ? 'body' : i;
-}
+/** A number is the content's; `foot:` and `ask:` are the footer's and the dialog's; `scroll` is the scrollbar. */
+export type WindowPart = 'close' | 'share' | 'bar' | 'resize' | 'body' | 'scroll' | `bar:${string}` | `chip:${string}` | `foot:${number}` | `ask:${number}` | number;
 
 /** Where a thing is, for a window that stands above it: writes its top into `out`, or returns false when it is gone. */
 export type Anchor = (out: THREE.Vector3) => boolean;
 
 export interface UiWindowOptions {
-  /** The player pressed the close button. */
-  onClose: () => void;
+  /** The player pressed the close button. Without it there is none. */
+  onClose?: () => void;
   /** Without a canvas (a test in Node) text is measured roughly. */
   measure?: Measure;
   /** What a `Video` element can show. */
   videos?: VideoOptions;
   /** False for a window that is nobody's business but its player's. */
   shareable?: boolean;
+  /**
+   * Who keeps whether it is shared and does it, where that is not the window itself. Such a window has no
+   * picture, so that it is never also mirrored as video (share.ts): what it sends is its owner's to choose.
+   */
+  sharing?: { shared(): boolean; toggle(): void };
+  /** False for one that stays where it was put. */
+  movable?: boolean;
+  /**
+   * What the grip does: `scale` makes all of it larger, `reflow` gives the content more room. `false`:
+   * there is no grip.
+   */
+  resizable?: 'scale' | 'reflow' | false;
+  /** How wide its canvas is, and how much of the content shows at most. */
+  widthPx?: number;
+  viewPx?: number;
+  /** The content always has `viewPx` of room. */
+  fixedHeight?: boolean;
+  /** For a transcript: it opens at the end, goes with what is added while there, and else stays at what is read. */
+  stickToEnd?: boolean;
+  /** The content is also scrolled by pulling it. */
+  dragScroll?: boolean;
+  /** Metres to a canvas pixel at its ordinary size. */
+  metresPerPx?: number;
+  limits?: { width: readonly [number, number]; view: readonly [number, number] };
+  /** It was pressed where there is no control, or taken by its bar. */
+  onSelect?: () => void;
+  /** The player scrolled it. */
+  onScroll?: () => void;
+  /** The player pulled it to another size. */
+  onResize?: () => void;
 }
 
-export class UiWindow implements ScenePanel, Shareable {
-  readonly group = new THREE.Group();
-  private readonly surface = new Surface();
+const EMPTY: Layout = { width: 0, height: 0, ops: [], hits: [] };
+
+export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   private readonly measure: Measure;
   private content: UiContent = { title: '', children: [] };
-  private layout: Layout = { width: 0, height: 0, ops: [], hits: [] };
+  private layout: Layout = EMPTY;
+  private foot: Layout = EMPTY;
+  private ask: Layout | null = null;
+  private frame!: Frame;
   /** Changes with the content, so that a press that began on another content does nothing. */
   private version = 0;
+  private pressedVersion = 0;
   /** Changes when the same content is laid out again, because something of it has arrived. */
   private revision = 0;
   private disposed = false;
   private scale = 1;
+  private widthPx: number;
+  private viewPx: number;
   private scrollY = 0;
-  private over: WindowPart | null = null;
-  private pressed: { part: WindowPart; version: number } | null = null;
-  private drag: { dist: number; x: number; y: number } | null = null;
   private sizing = false;
-  private sliding: NonNullable<Hit['slide']> | null = null;
-  private lastDist = 1;
-  private hitX = 0;
-  private hitY = 0;
+  private carried = false;
   private anchor: Anchor | null = null;
+  /** Where the body it stands beside was, when it last went along with it. */
+  private companion: THREE.Vector3 | null = null;
   /** Where it was put, it hangs no lower than this when it grows, as when a picture has arrived. */
   private floor = -Infinity;
-  private dirty = true;
+  private standing = false;
+  private stand: Stand | null = null;
+  private standSize = '';
   private readonly videos: VideoSet;
   /** Where the layout left room for videos. */
   private slots: LiveOp[] = [];
-  private sharing = false;
+  private sharingSelf = false;
+  private drawnShared = false;
   /** Both are only for reading a pose out. */
   private readonly tmpTurn = new THREE.Quaternion();
   private readonly tmpEuler = new THREE.Euler();
-  private readonly tmp = new THREE.Vector3();
-  private readonly tmpRight = new THREE.Vector3();
+  private readonly at = new THREE.Vector3();
+  private readonly right = new THREE.Vector3();
 
   constructor(private readonly options: UiWindowOptions) {
+    super();
     this.measure = options.measure ?? defaultMeasure();
+    this.widthPx = options.widthPx ?? WINDOW_PX;
+    this.viewPx = options.viewPx ?? VIEW_PX;
     this.videos = new VideoSet(options.videos ?? {}, () => this.relayout());
-    this.group.add(this.surface.mesh, this.videos.group);
+    this.group.add(this.videos.group);
     this.setContent({ title: '', children: [] });
   }
 
   /** Height of the whole window in canvas pixels. */
   get heightPx(): number {
-    return HEADER_PX + Math.min(VIEW_PX, Math.max(MIN_BODY_PX, this.layout.height)) + SPACE.pad;
-  }
-
-  get widthM(): number {
-    return this.surface.size.w;
-  }
-
-  get heightM(): number {
-    return this.surface.size.h;
+    return this.frame.height;
   }
 
   get title(): string {
@@ -120,14 +145,16 @@ export class UiWindow implements ScenePanel, Shareable {
   }
 
   get shared(): boolean {
-    return this.sharing;
+    return this.options.sharing ? this.options.sharing.shared() : this.sharingSelf;
   }
 
-  get paints(): number {
-    return this.surface.paints;
+  /** How wide its canvas is, and how much room its content has, as the player pulled it. */
+  get size(): { widthPx: number; viewPx: number } {
+    return { widthPx: this.widthPx, viewPx: this.viewPx };
   }
 
   picture(): Picture | null {
+    if (this.options.sharing) return null;
     const canvas = this.surface.picture;
     // The canvas has no videos on it; a copy of the window gets them drawn over.
     return canvas && { canvas, over: (ctx) => this.drawVideos(ctx), moving: this.videos.playing };
@@ -135,48 +162,168 @@ export class UiWindow implements ScenePanel, Shareable {
 
   placement(): Placement {
     this.group.updateWorldMatrix(true, false);
-    const at = this.group.getWorldPosition(this.tmp);
+    const at = this.group.getWorldPosition(this.at);
     const turn = this.tmpEuler.setFromQuaternion(this.group.getWorldQuaternion(this.tmpTurn), 'YXZ');
     return { pos: [at.x, at.y, at.z], yaw: turn.y, pitch: turn.x, size: this.widthM };
   }
 
+  // --- Scrolling.
+
   private get maxScroll(): number {
-    return Math.max(0, this.layout.height - VIEW_PX);
+    return Math.max(0, this.layout.height - this.frame.body.h);
   }
 
-  /** Its top edge stays where it is when it grows or shrinks. */
+  /** How far down the content the top of what shows is, in canvas pixels. */
+  get scrollTop(): number {
+    return this.scrollY;
+  }
+
+  set scrollTop(y: number) {
+    const next = Math.min(this.maxScroll, Math.max(0, y));
+    if (next === this.scrollY) return;
+    this.scrollY = next;
+    this.dirty = true;
+  }
+
+  /** How far the end of the content is below what shows. */
+  get scrollFromEnd(): number {
+    return this.maxScroll - this.scrollY;
+  }
+
+  set scrollFromEnd(y: number) {
+    this.scrollTop = this.maxScroll - y;
+  }
+
+  /** The `id` of the transcript's message at the top of what shows. */
+  get topMark(): number | null {
+    return (this.readMark() ?? this.layout.marks?.[0])?.id ?? null;
+  }
+
+  /** The last mark at or above the top of what shows. */
+  private readMark(): Mark | undefined {
+    let found: Mark | undefined;
+    for (const mark of this.layout.marks ?? []) {
+      if (mark.y > this.scrollY) break;
+      found = mark;
+    }
+    return found;
+  }
+
+  private scrollBy(y: number): void {
+    const before = this.scrollY;
+    this.scrollTop = y;
+    if (this.scrollY !== before) this.options.onScroll?.();
+  }
+
+  override scroll(dy: number): void {
+    this.scrollBy(this.scrollY + dy);
+  }
+
+  /** A short transcript stands at the bottom of its room. */
+  private get lead(): number {
+    return this.options.stickToEnd && this.layout.marks?.length ? Math.max(0, this.frame.body.h - this.layout.height) : 0;
+  }
+
+  // --- The content.
+
+  /**
+   * Its top edge stays where it is when it grows or shrinks. Call only when something changed: each call
+   * paints it again.
+   */
   setContent(content: UiContent): void {
     this.content = content;
     this.version++;
     this.relayout();
   }
 
-  private readonly relayout = (): void => {
+  private readonly relayout = (keep: 'top' | 'middle' = 'top'): void => {
     if (this.disposed) return;
     const before = this.surface.size.h;
-    const was = typeof this.pressed?.part === 'number' ? this.layout.hits[this.pressed.part] : undefined;
+    const pressed = this.pressed;
+    const was = pressed === null ? undefined : this.regionOf(pressed);
+    // What a reader looks at: the end, or the message at the top and how far into it.
+    const atEnd = this.options.stickToEnd === true && (this.revision === 0 || this.scrollY >= this.maxScroll - 1);
+    const read = this.readMark();
+
+    const inner = this.widthPx - SPACE.pad * 2;
     this.videos.begin();
-    this.layout = layoutElements(this.content.children, WINDOW_PX - SPACE.pad * 2, this.measure, this.relayout, this.videos);
+    this.layout = layoutElements(this.content.children, inner, this.measure, this.arrived, this.videos);
     this.videos.end();
     this.slots = this.layout.ops.filter((op): op is LiveOp => op.op === 'live');
+    this.foot = this.content.footer ? layoutElements(this.content.footer, inner, this.measure, this.arrived) : EMPTY;
+    this.ask = this.content.dialog ? layoutElements(this.content.dialog, inner - SPACE.cardPad * 2, this.measure, this.arrived) : null;
+
+    let viewH = this.options.fixedHeight ? this.viewPx : Math.min(this.viewPx, Math.max(MIN_BODY_PX, this.layout.height));
+    // A question is there whole, whatever the content under it takes.
+    if (this.ask) viewH = Math.max(viewH, this.ask.height + SPACE.cardPad * 2 - (this.foot.height > 0 ? this.foot.height + SPACE.gap : 0));
+    this.frame = frameOf({
+      width: this.widthPx,
+      viewH,
+      footerH: this.foot.height,
+      closable: this.options.onClose !== undefined,
+      shareable: this.options.shareable !== false,
+      resizable: this.options.resizable !== false,
+      bar: this.content.bar ?? [],
+      chips: this.content.chips ?? [],
+      measure: this.measure,
+    });
+
     // A press is dropped when something else has come under it, so that it never does what was not aimed at.
-    if (was && typeof this.pressed?.part === 'number') {
-      const is = this.layout.hits[this.pressed.part];
-      if (!is || is.x !== was.x || is.y !== was.y || is.w !== was.w || is.h !== was.h) this.pressed = null;
+    if (was && pressed !== null) {
+      const is = this.regionOf(pressed);
+      if (!is || is.x !== was.x || is.y !== was.y || is.w !== was.w || is.h !== was.h) this.dropPress();
     }
     this.revision++;
-    this.scrollY = Math.min(this.scrollY, this.maxScroll);
-    // A slider that is held goes on with the new content's way to set it.
-    if (this.sliding && typeof this.pressed?.part === 'number') this.sliding = this.layout.hits[this.pressed.part]?.slide ?? null;
+    const same = read && this.layout.marks?.find((m) => m.id === read.id);
+    if (atEnd) this.scrollY = this.maxScroll;
+    else if (this.options.stickToEnd && read && same) this.scrollY = same.y + (this.scrollY - read.y);
+    this.scrollY = Math.min(Math.max(0, this.scrollY), this.maxScroll);
     this.fit();
-    if (this.revision > 1) this.group.position.y = Math.max(this.group.position.y + (before - this.surface.size.h) / 2, this.floor + this.surface.size.h / 2);
+    if (this.revision > 1 && keep === 'top') this.group.position.y = Math.max(this.group.position.y + (before - this.surface.size.h) / 2, this.floor + this.surface.size.h / 2);
+    this.standUp();
     this.dirty = true;
   };
 
-  private fit(): void {
-    const metres = (WINDOW_M / WINDOW_PX) * this.scale;
-    this.surface.resize(WINDOW_PX * metres, this.heightPx * metres);
+  private readonly arrived = (): void => this.relayout();
+
+  /** Where on the canvas, or in its own list, a thing of the content is. */
+  private regionOf(part: WindowPart): Hit | undefined {
+    if (typeof part === 'number') return this.layout.hits[part];
+    if (part.startsWith('foot:')) return this.foot.hits[Number(part.slice(5))];
+    if (part.startsWith('ask:')) return this.ask?.hits[Number(part.slice(4))];
+    return undefined;
   }
+
+  private buttonOf(part: WindowPart): BarButton | undefined {
+    if (typeof part !== 'string') return undefined;
+    if (part.startsWith('bar:')) return this.content.bar?.find((b) => b.id === part.slice(4));
+    if (part.startsWith('chip:')) return this.content.chips?.find((b) => b.id === part.slice(5));
+    return undefined;
+  }
+
+  private get mpp(): number {
+    return (this.options.metresPerPx ?? WINDOW_M / WINDOW_PX) * this.scale;
+  }
+
+  private fit(): void {
+    this.surface.resize(this.frame.width * this.mpp, this.frame.height * this.mpp);
+  }
+
+  /** Pulled to another size: its canvas `widthPx` across with `viewPx` of room for the content. Its middle stays. */
+  resize(widthPx: number, viewPx: number): boolean {
+    const [minW, maxW] = this.options.limits?.width ?? LIMITS.width;
+    const [minV, maxV] = this.options.limits?.view ?? LIMITS.view;
+    const within = (n: number, lo: number, hi: number, or: number): number => (Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : or);
+    const w = within(widthPx, minW, maxW, this.widthPx);
+    const v = within(viewPx, minV, maxV, this.viewPx);
+    if (w === this.widthPx && v === this.viewPx) return false;
+    this.widthPx = w;
+    this.viewPx = v;
+    this.relayout('middle');
+    return true;
+  }
+
+  // --- Where it stands.
 
   /** Puts its middle at `at`, facing `head`; it stands upright. It no longer follows a thing. */
   placeAt(at: THREE.Vector3, head: THREE.Vector3, floor = -Infinity): void {
@@ -186,6 +333,30 @@ export class UiWindow implements ScenePanel, Shareable {
     this.group.lookAt(head.x, at.y, head.z);
   }
 
+  /**
+   * Opens it in front of the player, `turn` radians to their right of `forward`, where nothing else
+   * stands: its middle `below` the eyes, and no part of it lower than `lowest` below them.
+   */
+  openIn(head: THREE.Vector3, forward: THREE.Vector3, turn: number, { distance = 1.15, below = 0.1, lowest = 0.4 } = {}): void {
+    const flat = Math.hypot(forward.x, forward.z);
+    const x = flat > 1e-3 ? forward.x / flat : 0;
+    const z = flat > 1e-3 ? forward.z / flat : -1;
+    const floor = head.y - lowest;
+    const y = Math.max(head.y - below, floor + this.heightM / 2);
+    const spot = openSpot(this.group, { head, forward, turn, distance, y, width: this.widthM, height: this.heightM });
+    const cos = Math.cos(spot.turn);
+    const sin = Math.sin(spot.turn);
+    this.at.set(head.x + (x * cos - z * sin) * spot.distance, y, head.z + (x * sin + z * cos) * spot.distance);
+    this.placeAt(this.at, head, floor);
+  }
+
+  setPose(pos: readonly [number, number, number], yaw: number): void {
+    this.anchor = null;
+    this.floor = -Infinity;
+    this.group.position.set(pos[0], pos[1], pos[2]);
+    this.group.rotation.set(0, yaw, 0);
+  }
+
   /** Stands above a thing and goes with it, until the player moves it. */
   follow(anchor: Anchor, head: THREE.Vector3): void {
     this.anchor = anchor;
@@ -193,37 +364,88 @@ export class UiWindow implements ScenePanel, Shareable {
   }
 
   private track(head: THREE.Vector3): void {
-    if (!this.anchor || !this.anchor(this.tmp)) return;
-    this.group.position.set(this.tmp.x, this.tmp.y + ANCHOR_GAP_M + this.surface.size.h / 2, this.tmp.z);
+    if (!this.anchor || !this.anchor(this.at)) return;
+    this.group.position.set(this.at.x, this.at.y + ANCHOR_GAP_M + this.surface.size.h / 2, this.at.z);
     this.group.lookAt(head.x, this.group.position.y, head.z);
   }
 
+  /**
+   * Beside the body at `body`, turned to the player, on the side away from `taken`; `goAlong` then keeps
+   * it there as the body moves, also after the player moved it.
+   */
+  beside(body: THREE.Vector3, head: THREE.Vector3, taken: ReadonlyArray<THREE.Vector3> = []): void {
+    const dx = body.x - head.x;
+    const dz = body.z - head.z;
+    const len = Math.hypot(dx, dz) || 1;
+    const half = this.widthM / 2;
+    const y = head.y - BESIDE_BELOW_EYES_M;
+    const side = (s: 1 | -1): THREE.Vector3 =>
+      new THREE.Vector3(body.x - (dz / len) * s * (half + BESIDE_M) - (dx / len) * NEARER_M, y, body.z + (dx / len) * s * (half + BESIDE_M) - (dz / len) * NEARER_M);
+    const right = side(1);
+    this.placeAt(taken.some((p) => Math.hypot(p.x - right.x, p.z - right.z) < half) ? side(-1) : right, head);
+    this.companion = body.clone();
+  }
+
+  /** Goes where its body went, and turns to the player again. While it is carried, it stays in the hand. */
+  goAlong(body: THREE.Vector3, head: THREE.Vector3): void {
+    const before = this.companion;
+    if (!before) return;
+    if (!this.carried && body.distanceToSquared(before) > 1e-8) {
+      this.group.position.add(this.at.subVectors(body, before));
+      this.group.lookAt(head.x, this.group.position.y, head.z);
+    }
+    before.copy(body);
+  }
+
+  /**
+   * Stands it on the floor on two posts, its middle at `position` above the floor, turned by `yaw`. The
+   * group's parent has its origin on the floor.
+   */
+  standAt(position: readonly [number, number, number], yaw: number): void {
+    this.setPose(position, yaw);
+    this.standing = true;
+    this.standUp();
+    this.dirty = true;
+  }
+
+  /** The posts and the back are made anew when the size or the height they are for has changed. */
+  private standUp(): void {
+    if (!this.standing) return;
+    const size = `${this.widthM} ${this.heightM} ${this.group.position.y}`;
+    if (size === this.standSize) return;
+    this.standSize = size;
+    this.stand?.dispose();
+    this.stand = makeStand(this.widthM, this.heightM, this.group.position.y);
+    this.group.add(this.stand.group);
+  }
+
+  // --- Once a frame.
+
   /** Call once a frame: follows its thing and paints what changed. */
   update(head: THREE.Vector3): void {
-    if (!this.drag && !this.sizing) this.track(head);
+    if (!this.carried && !this.sizing) this.track(head);
     this.videos.tick();
+    this.videos.group.visible = !this.ask;
     this.placeVideos();
+    if (this.shared !== this.drawnShared) this.dirty = true;
     if (!this.dirty) return;
     this.dirty = false;
-    const h = this.heightPx;
-    const hover = typeof this.over === 'number' ? this.over : -1;
-    const pressed = typeof this.pressed?.part === 'number' ? this.pressed.part : -1;
-    const key = `${this.version} ${this.revision} ${h} ${this.scrollY} ${String(this.over)} ${String(this.pressed?.part ?? '')} ${this.sharing}`;
-    this.surface.paint(key, WINDOW_PX, h, (ctx) => this.draw(ctx, h, hover, pressed));
+    this.drawnShared = this.shared;
+    const { width, height } = this.frame;
+    const key = `${this.version} ${this.revision} ${width} ${height} ${this.scrollY} ${String(this.over)} ${String(this.pressed)} ${this.drawnShared} ${this.carried} ${this.sizing}`;
+    this.surface.paint(key, width, height, (ctx) => this.draw(ctx));
+  }
+
+  /** How far down the canvas the content may show: a little into the space under it. */
+  private get clipBottom(): number {
+    const { body } = this.frame;
+    return body.y + body.h + (this.foot.height > 0 ? 0 : SPACE.pad / 2);
   }
 
   /** Where the content is on the canvas now, for the videos over it. */
   private videoFrame(): VideoFrame {
-    const height = this.heightPx;
-    return {
-      width: WINDOW_PX,
-      height,
-      left: SPACE.pad,
-      top: HEADER_PX - this.scrollY,
-      clipTop: HEADER_PX,
-      clipBottom: height - SPACE.pad / 2,
-      metres: (WINDOW_M / WINDOW_PX) * this.scale,
-    };
+    const { width, height, body } = this.frame;
+    return { width, height, left: body.x, top: body.y + this.lead - this.scrollY, clipTop: body.y, clipBottom: this.clipBottom, metres: this.mpp };
   }
 
   private placeVideos(): void {
@@ -236,181 +458,253 @@ export class UiWindow implements ScenePanel, Shareable {
    * drawn, so that passing a window on can not pass on a screen.
    */
   drawVideos(ctx: Ctx2D): void {
-    this.videos.draw(ctx, this.slots, this.videoFrame());
+    if (!this.ask) this.videos.draw(ctx, this.slots, this.videoFrame());
   }
 
-  private draw(ctx: Ctx2D, h: number, hover: number, pressed: number): void {
-    roundRect(ctx, 1.5, 1.5, WINDOW_PX - 3, h - 3, SPACE.panelRadius);
-    ctx.fillStyle = PALETTE.panel;
-    ctx.fill();
-    ctx.strokeStyle = this.drag ? PALETTE.accent : PALETTE.line;
-    ctx.lineWidth = 3;
-    ctx.stroke();
+  /** Which of `part`'s list is lit; -1: none. */
+  private litIn(part: WindowPart | null, list: 'foot' | 'ask' | 'body'): number {
+    if (list === 'body') return typeof part === 'number' ? part : -1;
+    return typeof part === 'string' && part.startsWith(`${list}:`) ? Number(part.slice(list.length + 1)) : -1;
+  }
 
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    ctx.font = fontString(TYPE.title);
-    ctx.fillStyle = PALETTE.ink;
-    const shareable = this.options.shareable !== false;
-    const titleW = shareable ? SHARE_X - SPACE.pad - SPACE.gap : WINDOW_PX - CLOSE_PX - SPACE.pad * 2 - 24;
-    ctx.fillText(fitText(this.content.title, TYPE.title, titleW, this.measure), SPACE.pad, HEADER_PX / 2);
-    if (shareable) drawShareSwitch(ctx, SHARE_X, (HEADER_PX - SHARE_SWITCH_PX.h) / 2, this.sharing, this.over === 'share');
-    const closeX = WINDOW_PX - CLOSE_PX - 16;
-    const closeY = (HEADER_PX - CLOSE_PX) / 2;
-    roundRect(ctx, closeX, closeY, CLOSE_PX, CLOSE_PX, SPACE.radius);
-    ctx.fillStyle = this.over === 'close' ? PALETTE.dangerFill : PALETTE.button;
-    ctx.fill();
-    ctx.strokeStyle = PALETTE.ink;
-    ctx.lineWidth = 6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    for (const [x1, y1, x2, y2] of [[28, 28, 56, 56], [56, 28, 28, 56]] as const) {
-      ctx.moveTo(closeX + x1, closeY + y1);
-      ctx.lineTo(closeX + x2, closeY + y2);
-    }
-    ctx.stroke();
+  private draw(ctx: Ctx2D): void {
+    const { frame, content, over, pressed } = this;
+    const { width, height, body, footer, grip } = frame;
+    const hovered = over === null ? undefined : (this.buttonOf(over)?.hint ?? (over === 'body' ? content.hint : undefined));
+    paintFrame(ctx, frame, {
+      title: content.title,
+      subtitle: content.subtitle ?? '',
+      tag: hovered === undefined ? (content.tag ?? null) : { text: hovered },
+      shared: this.drawnShared,
+      over,
+      pressed,
+      edge: content.edge ?? null,
+      carried: this.carried,
+      solid: this.standing,
+      measure: this.measure,
+    });
 
+    const top = body.y + this.lead - this.scrollY;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(0, HEADER_PX, WINDOW_PX, h - HEADER_PX - SPACE.pad / 2);
+    ctx.rect(0, body.y, width, this.clipBottom - body.y);
     ctx.clip();
-    ctx.translate(SPACE.pad, HEADER_PX - this.scrollY);
-    drawOps(ctx, this.layout.ops, hover, pressed);
+    ctx.translate(body.x, top);
+    drawOps(ctx, this.layout.ops, this.litIn(over, 'body'), this.litIn(pressed, 'body'), [body.y - top, this.clipBottom - top]);
     ctx.restore();
 
-    if (this.maxScroll > 0) {
-      const track = h - HEADER_PX - SPACE.pad - GRIP_PX;
-      const bar = Math.max(60, (track * VIEW_PX) / this.layout.height);
-      roundRect(ctx, WINDOW_PX - 20, HEADER_PX + ((track - bar) * this.scrollY) / this.maxScroll, 8, bar, 4);
-      ctx.fillStyle = PALETTE.muted;
-      ctx.fill();
+    if (this.foot.height > 0) {
+      ctx.save();
+      ctx.translate(footer.x, footer.y);
+      drawOps(ctx, this.foot.ops, this.litIn(over, 'foot'), this.litIn(pressed, 'foot'));
+      ctx.restore();
     }
-    ctx.strokeStyle = this.over === 'resize' || this.sizing ? PALETTE.accent : PALETTE.muted;
-    ctx.lineWidth = 5;
+
+    if (this.ask) this.drawDialog(ctx, this.ask);
+    else if (this.maxScroll > 0) paintScrollbar(ctx, this.scrollTrack(), body.h, this.layout.height, this.scrollY, over === 'scroll' || pressed === 'scroll');
+    if (grip) paintGrip(ctx, width, height, over === 'resize' || this.sizing);
+  }
+
+  /** Where the scrollbar's thumb runs; it ends above the grip. */
+  private scrollTrack(): Rect {
+    const { width, body, grip } = this.frame;
+    return { x: width - 20, y: body.y, w: 8, h: body.h - (grip && this.foot.height === 0 ? GRIP_PX : 0) };
+  }
+
+  /** Where the dialog's card is on the canvas. */
+  private card(ask: Layout): { x: number; y: number; w: number; h: number } {
+    const { body, footer } = this.frame;
+    const h = ask.height + SPACE.cardPad * 2;
+    return { x: body.x, y: body.y + Math.max(0, (footer.y + footer.h - body.y - h) / 2), w: body.w, h };
+  }
+
+  private drawDialog(ctx: Ctx2D, ask: Layout): void {
+    const { width, height, body } = this.frame;
+    // Over all under the bar and the chips.
+    ctx.save();
     ctx.beginPath();
-    for (const inset of [22, 40]) {
-      ctx.moveTo(WINDOW_PX - inset, h - 14);
-      ctx.lineTo(WINDOW_PX - 14, h - inset);
+    ctx.rect(0, body.y, width, height - body.y);
+    ctx.clip();
+    roundRect(ctx, 3, 3, width - 6, height - 6, SPACE.panelRadius);
+    ctx.fillStyle = PALETTE.scrim;
+    ctx.fill();
+    ctx.restore();
+    const card = this.card(ask);
+    ctx.save();
+    ctx.translate(card.x, card.y);
+    paintPanel(ctx, card.w, card.h, { fill: PALETTE.modal, radius: SPACE.radius });
+    ctx.translate(SPACE.cardPad, SPACE.cardPad);
+    drawOps(ctx, ask.ops, this.litIn(this.over, 'ask'), this.litIn(this.pressed, 'ask'));
+    ctx.restore();
+  }
+
+  // --- The pointer.
+
+  protected canvasSize(): { w: number; h: number } {
+    return { w: this.frame.width, h: this.frame.height };
+  }
+
+  protected partAt(x: number, y: number): WindowPart {
+    const part = framePartAt(this.frame, x, y);
+    // Under a question the chips and the content do not answer.
+    if (this.ask) {
+      if (part.startsWith('chip:')) return 'body';
+      if (part !== 'body') return part;
+      const card = this.card(this.ask);
+      const i = hitAt(this.ask.hits, x - card.x - SPACE.cardPad, y - card.y - SPACE.cardPad);
+      return i < 0 ? 'body' : `ask:${i}`;
     }
-    ctx.stroke();
-  }
-
-  private setOver(part: WindowPart | null): void {
-    if (part === this.over) return;
-    this.over = part;
-    this.dirty = true;
-  }
-
-  intersect(origin: THREE.Vector3, direction: THREE.Vector3, holding = false): number | null {
-    if (!this.group.visible) return null;
-    if (holding && this.drag) return this.drag.dist;
-    if (holding && (this.sizing || this.sliding)) return this.lastDist;
-    const hit = this.surface.hit(origin, direction);
-    if (!hit || hit.u < 0 || hit.u > 1 || hit.v < 0 || hit.v > 1) return null;
-    this.hitX = hit.u * WINDOW_PX;
-    this.hitY = hit.v * this.heightPx;
-    return hit.dist;
-  }
-
-  aim(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
-    if (this.drag) return this.carry(origin, direction);
-    if (this.sizing) return this.stretch(origin, direction);
-    if (this.sliding) {
-      const hit = this.surface.hit(origin, direction);
-      if (hit) this.sliding.set(slideTo(this.sliding, hit.u * WINDOW_PX - SPACE.pad));
-      return this.lastDist;
+    if (part !== 'body') return part;
+    const { body, footer, width } = this.frame;
+    if (this.maxScroll > 0 && x >= width - SPACE.pad && y >= body.y && y < body.y + body.h) return 'scroll';
+    if (inside(footer, x, y)) {
+      const i = hitAt(this.foot.hits, x - footer.x, y - footer.y);
+      return i < 0 ? 'body' : `foot:${i}`;
     }
-    const dist = this.intersect(origin, direction);
-    if (dist === null) this.setOver(null);
-    else {
-      this.lastDist = dist;
-      this.setOver(windowPartAt(this.hitX, this.hitY, this.heightPx, this.layout, this.scrollY, this.options.shareable !== false));
-    }
-    return dist;
+    if (y < body.y || y >= body.y + body.h) return 'body';
+    const i = hitAt(this.layout.hits, x - body.x, y - body.y - this.lead + this.scrollY);
+    return i < 0 ? 'body' : i;
   }
 
-  /** Carried at the distance it was taken at, upright, and turned to whoever carries it. */
-  private carry(origin: THREE.Vector3, direction: THREE.Vector3): number {
-    const drag = this.drag!;
-    const grab = this.tmp.copy(origin).addScaledVector(direction, drag.dist);
-    this.group.position.copy(grab);
-    this.group.lookAt(origin.x, grab.y, origin.z);
-    this.group.updateMatrixWorld(true);
-    const right = this.tmpRight.setFromMatrixColumn(this.group.matrixWorld, 0).normalize();
-    this.group.position.addScaledVector(right, -drag.x);
-    this.group.position.y -= drag.y;
-    return drag.dist;
+  protected override grab(part: WindowPart, at: Aim): Grip<WindowPart> | null {
+    this.pressedVersion = this.version;
+    if (part === 'resize') return this.stretch();
+    if (part === 'bar') return this.takeBar(at);
+    if (part === 'scroll') return this.takeScrollbar(at);
+    const slide = this.regionOf(part)?.slide;
+    if (slide) return this.takeSlider(part, at, slide);
+    if (part === 'body' && this.options.dragScroll && this.maxScroll > 0) return this.takeContent(at);
+    return null;
+  }
+
+  private takeBar(at: Aim): Grip<WindowPart> {
+    if (this.options.movable === false) {
+      return {
+        move: () => at.dist,
+        release: (over) => {
+          if (over === 'bar') this.options.onSelect?.();
+        },
+      };
+    }
+    this.anchor = null;
+    this.floor = -Infinity;
+    this.carried = true;
+    const carry = this.carry(at);
+    let moved = false;
+    return {
+      move: (to, ray) => {
+        moved = true;
+        return carry.move(to, ray);
+      },
+      // Taking it by the bar says "this one" as well as pressing it does.
+      release: (over) => {
+        this.carried = false;
+        if (moved || over === 'bar') this.options.onSelect?.();
+      },
+    };
+  }
+
+  private takeScrollbar(at: Aim): Grip<WindowPart> {
+    const to = (y: number): void => {
+      const track = this.scrollTrack();
+      const thumb = thumbLength(track, this.frame.body.h, this.layout.height);
+      this.scrollBy(((y - track.y - thumb / 2) / Math.max(1, track.h - thumb)) * this.maxScroll);
+    };
+    to(at.y);
+    return {
+      move: (p) => {
+        if (p) to(p.y);
+        return at.dist;
+      },
+    };
+  }
+
+  private takeContent(at: Aim): Grip<WindowPart> {
+    const from = this.scrollY;
+    let moved = false;
+    return {
+      move: (p) => {
+        if (p && Math.abs(p.y - at.y) > TYPE.body.size / 2) moved = true;
+        if (p && moved) this.scrollBy(from + at.y - p.y);
+        return at.dist;
+      },
+      release: (over) => {
+        if (!moved && over === 'body') this.options.onSelect?.();
+      },
+    };
+  }
+
+  private takeSlider(part: WindowPart, at: Aim, slide: NonNullable<Hit['slide']>): Grip<WindowPart> {
+    const left = (): number => (this.ask && this.litIn(part, 'ask') >= 0 ? this.card(this.ask).x + SPACE.cardPad : this.frame.body.x);
+    // A slider that is held goes on with the new content's way to set it.
+    const set = (x: number): void => {
+      const now = this.regionOf(part)?.slide ?? slide;
+      now.set(slideTo(now, x - left()));
+    };
+    set(at.x);
+    return {
+      move: (p) => {
+        if (p) set(p.x);
+        return at.dist;
+      },
+    };
   }
 
   /** The corner goes where the pointer is, also beyond the edge; the corner opposite stays. */
-  private stretch(origin: THREE.Vector3, direction: THREE.Vector3): number {
-    const hit = this.surface.hit(origin, direction);
-    if (!hit) return this.lastDist;
+  private stretch(): Grip<WindowPart> {
+    this.anchor = null;
+    this.floor = -Infinity;
+    this.sizing = true;
+    const dist = this.lastDist;
+    return {
+      move: (at) => {
+        if (at) this.pull(at);
+        return dist;
+      },
+      release: () => {
+        this.sizing = false;
+        this.options.onResize?.();
+      },
+    };
+  }
+
+  private pull(at: Aim): void {
     const { w, h } = this.surface.size;
-    const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, (hit.u * w) / WINDOW_M));
-    if (Math.abs(scale - this.scale) < 0.01) return this.lastDist;
-    this.scale = scale;
-    this.fit();
-    const right = this.tmpRight.set(1, 0, 0).applyQuaternion(this.group.quaternion);
+    if (this.options.resizable === 'reflow') {
+      // In whole letters and rows, so that the canvas is not made anew with every movement.
+      const letter = TYPE.body.size;
+      const across = Math.round((at.x - SPACE.pad * 2) / letter) * letter + SPACE.pad * 2;
+      const down = Math.round((at.y - (this.frame.height - this.frame.body.h)) / TYPE.body.line) * TYPE.body.line;
+      if (!this.resize(across, down)) return;
+    } else {
+      const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, (this.scale * at.x) / this.frame.width));
+      if (Math.abs(scale - this.scale) < 0.01) return;
+      this.scale = scale;
+      this.fit();
+      this.dirty = true;
+    }
+    const right = this.right.set(1, 0, 0).applyQuaternion(this.group.quaternion);
     this.group.position.addScaledVector(right, (this.surface.size.w - w) / 2);
     this.group.position.y -= (this.surface.size.h - h) / 2;
-    return this.lastDist;
   }
 
-  clearAim(): void {
-    this.setOver(null);
-  }
-
-  press(): boolean {
-    const part = this.over;
-    if (part === null) return false;
-    this.pressed = { part, version: this.version };
-    this.dirty = true;
-    if (part === 'resize') {
-      this.sizing = true;
-      this.anchor = null;
-      this.floor = -Infinity;
-    } else if (part === 'bar') {
-      const { w, h } = this.surface.size;
-      this.drag = { dist: this.lastDist, x: (this.hitX / WINDOW_PX - 0.5) * w, y: (0.5 - this.hitY / this.heightPx) * h };
-      this.anchor = null;
-      this.floor = -Infinity;
-    } else if (typeof part === 'number') {
-      const slide = this.layout.hits[part]?.slide;
-      if (slide) {
-        this.sliding = slide;
-        slide.set(slideTo(slide, this.hitX - SPACE.pad));
-      }
+  protected activate(part: WindowPart): void {
+    if (part === 'close') this.options.onClose?.();
+    else if (part === 'share') {
+      if (this.options.sharing) this.options.sharing.toggle();
+      else this.sharingSelf = !this.sharingSelf;
+    } else if (part === 'body') this.options.onSelect?.();
+    else {
+      const button = this.buttonOf(part);
+      if (button) button.press?.();
+      else if (this.pressedVersion === this.version) this.regionOf(part)?.press?.();
     }
-    return true;
   }
 
-  release(): void {
-    const was = this.pressed;
-    const slid = this.sliding !== null;
-    this.pressed = null;
-    this.drag = null;
-    this.sizing = false;
-    this.sliding = null;
-    this.dirty = true;
-    // A button does what it says when the trigger is let go over it, and only as long as it is still that button.
-    if (!was || slid || was.part !== this.over) return;
-    if (was.part === 'close') this.options.onClose();
-    else if (was.part === 'share') this.sharing = !this.sharing;
-    else if (typeof was.part === 'number' && was.version === this.version) this.layout.hits[was.part]?.press?.();
-  }
-
-  scroll(dy: number): void {
-    const next = Math.min(this.maxScroll, Math.max(0, this.scrollY + dy));
-    if (next === this.scrollY) return;
-    this.scrollY = next;
-    this.dirty = true;
-  }
-
-  dispose(): void {
+  override dispose(): void {
     this.disposed = true;
     this.videos.dispose();
-    this.surface.dispose();
-    this.group.removeFromParent();
+    this.stand?.dispose();
+    super.dispose();
   }
 }

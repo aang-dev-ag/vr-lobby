@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
-import { openSpot } from '../scene/openSpot.ts';
 import { PanelStack } from '../scene/panelStack.ts';
 import type { UiContent } from './elements.ts';
 import type { Measure } from './text.ts';
@@ -10,10 +9,6 @@ import { UiWindow, type Anchor } from './window.ts';
 /** The windows open in the room, and where new ones go. To the scene they are one panel. */
 
 export const MAX_WINDOWS = 8;
-const DISTANCE_M = 1.15;
-const BELOW_EYES_M = 0.1;
-/** A tall window hangs no lower than this below the eyes, clear of what stands on the game table. */
-const LOWEST_BELOW_EYES_M = 0.4;
 
 export type Place = 'front' | 'left' | 'right';
 /** Turns from straight ahead, positive to the player's right. */
@@ -43,7 +38,6 @@ export class UiWindows implements ScenePanel {
   private readonly open = new Map<string, Open>();
   private readonly stack = new PanelStack(() => [...this.open.values()].map((o) => o.window));
   private readonly head = new THREE.Vector3();
-  private readonly tmp = new THREE.Vector3();
 
   constructor(
     private readonly measure?: Measure,
@@ -92,23 +86,11 @@ export class UiWindows implements ScenePanel {
     } else if (fresh || options.place) {
       const taken = new Set([...this.open.values()].filter((o) => o !== entry).map((o) => o.turn));
       entry.turn = options.place ? TURNS[options.place] : (FREE.find((t) => !taken.has(t)) ?? 0);
-      this.place(entry.window, entry.turn, options.head, options.forward);
+      // A tall window hangs no lower than clear of what stands on the game table.
+      entry.window.openIn(options.head, options.forward, entry.turn);
     }
     entry.window.update(options.head);
     return true;
-  }
-
-  private place(window: UiWindow, turn: number, head: THREE.Vector3, forward: THREE.Vector3): void {
-    const flat = Math.hypot(forward.x, forward.z);
-    const x = flat > 1e-3 ? forward.x / flat : 0;
-    const z = flat > 1e-3 ? forward.z / flat : -1;
-    const floor = head.y - LOWEST_BELOW_EYES_M;
-    const y = Math.max(head.y - BELOW_EYES_M, floor + window.heightM / 2);
-    const spot = openSpot(window.group, { head, forward, turn, distance: DISTANCE_M, y, width: window.widthM, height: window.heightM });
-    const cos = Math.cos(spot.turn);
-    const sin = Math.sin(spot.turn);
-    this.tmp.set(head.x + (x * cos - z * sin) * spot.distance, y, head.z + (x * sin + z * cos) * spot.distance);
-    window.placeAt(this.tmp, head, floor);
   }
 
   close(id: string, byPlayer = false): boolean {

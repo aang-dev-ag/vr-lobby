@@ -5,10 +5,8 @@
  */
 import type * as THREE from 'three';
 import type { Placement } from '../protocol/packets.ts';
-import { roundRect, type Ctx2D } from './draw.ts';
-import { fontString } from './fonts.ts';
 import { Mirror, type Picture } from './mirror.ts';
-import { PALETTE, SPACE, TYPE } from './theme.ts';
+import { paintChip, type Ctx2D } from './paint.ts';
 
 export interface Shareable {
   readonly title: string;
@@ -126,16 +124,5 @@ export const SHARE_SWITCH_PX = { w: 210, h: 84 } as const;
 
 /** The switch every shareable element has: who sees it, and pressing changes that. */
 export function drawShareSwitch(ctx: Ctx2D, x: number, y: number, shared: boolean, over: boolean): void {
-  roundRect(ctx, x, y, SHARE_SWITCH_PX.w, SHARE_SWITCH_PX.h, SPACE.radius);
-  ctx.fillStyle = shared ? PALETTE.accent : PALETTE.button;
-  ctx.fill();
-  ctx.strokeStyle = over ? PALETTE.ink : PALETTE.line;
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  ctx.font = fontString(TYPE.label);
-  ctx.fillStyle = shared ? PALETTE.panel : PALETTE.ink;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(shared ? 'Shared' : 'Private', x + SHARE_SWITCH_PX.w / 2, y + SHARE_SWITCH_PX.h / 2);
-  ctx.textAlign = 'left';
+  paintChip(ctx, { x, y, ...SHARE_SWITCH_PX }, shared ? 'Shared' : 'Private', { on: shared, hover: over });
 }

@@ -1,8 +1,8 @@
 /** A strip above a panel that does one thing when pressed, such as pulling the panel into the room. */
 import type * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
-import { roundRect } from './draw.ts';
 import { fontString } from './fonts.ts';
+import { roundRect } from './paint.ts';
 import { Surface } from './surface.ts';
 import { PALETTE, SPACE, TYPE } from './theme.ts';
 

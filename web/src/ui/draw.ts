@@ -1,20 +1,11 @@
 import type { Op } from './layout.ts';
 import type { StatusIcon } from './status.ts';
 import { fontString } from './fonts.ts';
-import { PALETTE } from './theme.ts';
+import { paintFace, paintProgress, paintSlider, paintToggle, roundRect, type Ctx2D } from './paint.ts';
 
 /** Paints a layout onto a 2D canvas. Every string goes through `fillText`: nothing is ever markup. */
 
-export type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
-
-export function roundRect(ctx: Ctx2D, x: number, y: number, w: number, h: number, r: number): void {
-  const cw = Math.max(0, w);
-  const ch = Math.max(0, h);
-  const cr = Math.max(0, Math.min(r, cw / 2, ch / 2));
-  ctx.beginPath();
-  if (cr > 0) ctx.roundRect(x, y, cw, ch, cr);
-  else ctx.rect(x, y, cw, ch);
-}
+export { roundRect, type Ctx2D };
 
 function line(ctx: Ctx2D, points: ReadonlyArray<readonly [number, number]>): void {
   ctx.beginPath();
@@ -132,30 +123,10 @@ export function drawIcon(ctx: Ctx2D, icon: StatusIcon, x: number, y: number, siz
   ctx.restore();
 }
 
-function drawBox(ctx: Ctx2D, op: Extract<Op, { op: 'box' }>, hover: number, pressed: number): void {
-  const isPressed = op.hit >= 0 && op.hit === pressed;
-  const isHover = op.hit >= 0 && op.hit === hover;
-  const bare = op.fill === 'transparent';
-  roundRect(ctx, op.x, op.y, op.w, op.h, op.r);
-  if (isPressed || isHover) ctx.fillStyle = bare ? `rgba(125, 211, 252, ${isPressed ? 0.24 : 0.12})` : isPressed ? PALETTE.pressed : PALETTE.hover;
-  else ctx.fillStyle = bare ? 'rgba(0, 0, 0, 0)' : op.fill;
-  ctx.fill();
-  if (isHover || isPressed) {
-    ctx.strokeStyle = PALETTE.outline;
-    ctx.lineWidth = 4;
-    roundRect(ctx, op.x + 2, op.y + 2, op.w - 4, op.h - 4, Math.max(0, op.r - 2));
-    ctx.stroke();
-  } else if (op.stroke !== '') {
-    ctx.strokeStyle = op.stroke;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-  }
-}
-
 function drawOp(ctx: Ctx2D, op: Op, hover: number, pressed: number): void {
   switch (op.op) {
     case 'box':
-      return drawBox(ctx, op, hover, pressed);
+      return paintFace(ctx, op, op.r, op.fill, { hover: op.hit >= 0 && op.hit === hover, pressed: op.hit >= 0 && op.hit === pressed }, op.stroke);
     case 'text':
       ctx.font = fontString(op);
       ctx.textAlign = op.align;
@@ -164,37 +135,11 @@ function drawOp(ctx: Ctx2D, op: Op, hover: number, pressed: number): void {
       ctx.fillText(op.text, op.x, op.y);
       return;
     case 'bar':
-      roundRect(ctx, op.x, op.y, op.w, op.h, op.h / 2);
-      ctx.fillStyle = PALETTE.track;
-      ctx.fill();
-      if (op.frac <= 0) return;
-      roundRect(ctx, op.x, op.y, Math.max(op.h, op.w * op.frac), op.h, op.h / 2);
-      ctx.fillStyle = op.color;
-      ctx.fill();
-      return;
-    case 'switch': {
-      const r = op.h / 2;
-      roundRect(ctx, op.x, op.y, op.w, op.h, r);
-      ctx.fillStyle = op.on ? PALETTE.good : PALETTE.track;
-      ctx.fill();
-      circle(ctx, op.on ? op.x + op.w - r : op.x + r, op.y + r, r - 5);
-      ctx.fillStyle = PALETTE.outline;
-      ctx.fill();
-      return;
-    }
-    case 'slider': {
-      const knob = op.x + op.w * op.frac;
-      roundRect(ctx, op.x - 6, op.y - 7, op.w + 12, 14, 7);
-      ctx.fillStyle = PALETTE.track;
-      ctx.fill();
-      roundRect(ctx, op.x - 6, op.y - 7, knob - op.x + 6, 14, 7);
-      ctx.fillStyle = PALETTE.accent;
-      ctx.fill();
-      circle(ctx, knob, op.y, 24);
-      ctx.fillStyle = PALETTE.outline;
-      ctx.fill();
-      return;
-    }
+      return paintProgress(ctx, op, op.frac, op.color);
+    case 'switch':
+      return paintToggle(ctx, op, op.on);
+    case 'slider':
+      return paintSlider(ctx, op.x, op.y, op.w, op.frac);
     case 'icon':
       return drawIcon(ctx, op.icon, op.x, op.y, op.size, op.color);
     case 'image':
@@ -205,7 +150,16 @@ function drawOp(ctx: Ctx2D, op: Op, hover: number, pressed: number): void {
   }
 }
 
-/** Draws `ops` at the current origin. */
-export function drawOps(ctx: Ctx2D, ops: readonly Op[], hover = -1, pressed = -1): void {
-  for (const op of ops) drawOp(ctx, op, hover, pressed);
+/** Whether any of `op` is between the heights `from` and `to`; text is placed by its middle. */
+function shows(op: Op, from: number, to: number): boolean {
+  const reach = op.op === 'text' ? op.size : op.op === 'slider' ? 24 : op.op === 'icon' ? op.size : 0;
+  return op.y - reach <= to && op.y + reach + ('h' in op ? op.h : 0) >= from;
+}
+
+/** Draws `ops` at the current origin. `between`: the heights that show, so that the rest is not drawn. */
+export function drawOps(ctx: Ctx2D, ops: readonly Op[], hover = -1, pressed = -1, between?: readonly [number, number]): void {
+  for (const op of ops) {
+    if (between && !shows(op, between[0], between[1])) continue;
+    drawOp(ctx, op, hover, pressed);
+  }
 }

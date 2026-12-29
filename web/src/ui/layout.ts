@@ -5,6 +5,8 @@ import type { Hit, Layout, Op, Pass } from './ops.ts';
 import { statusLook } from './status.ts';
 import { fitText, wrapText, type Measure } from './text.ts';
 import { PALETTE, SPACE, TYPE, toneColor, type Font } from './theme.ts';
+import { layoutTranscript } from './transcript.ts';
+import { CONTROL_FILL } from './paint.ts';
 import { layoutVideo, type VideoSlots } from './video.ts';
 
 export type { Hit, Layout, Op, Pass };
@@ -121,6 +123,8 @@ function place(p: Pass, el: UiElement, x: number, y: number, w: number): number 
       return layoutHtml(p, el, x, y, w);
     case 'Video':
       return layoutVideo(p, el, x, y, w);
+    case 'Transcript':
+      return layoutTranscript(p, el, x, y, w);
   }
 }
 
@@ -223,7 +227,7 @@ function item(p: Pass, el: Extract<UiElement, { type: 'Item' }>, x: number, y: n
 function button(p: Pass, el: Extract<UiElement, { type: 'Button' }>, x: number, y: number, w: number): number {
   const h = SPACE.button;
   const region = hit(p, { x, y, w, h, ...(el.press ? { press: el.press } : {}) });
-  const fill = el.style === 'primary' ? PALETTE.primary : el.style === 'danger' ? PALETTE.dangerFill : PALETTE.button;
+  const fill = CONTROL_FILL[el.on ? 'on' : el.style === 'normal' ? 'plain' : el.style];
   box(p, x, y, w, h, SPACE.radius, fill, region);
   text(p, x + w / 2, y + h / 2 + 1, fitText(el.label, TYPE.button, w - 32, p.measure), TYPE.button, el.press ? PALETTE.ink : PALETTE.muted, 'center');
   return h;
@@ -253,9 +257,9 @@ function slider(p: Pass, el: Extract<UiElement, { type: 'Slider' }>, x: number, 
 
 /** The elements one under another, `width` across, from 0,0. */
 export function layoutElements(children: readonly UiElement[], width: number, measure: Measure, changed: () => void = () => {}, videos?: VideoSlots): Layout {
-  const p: Pass = { measure, ops: [], hits: [], changed, videos };
+  const p: Pass = { measure, ops: [], hits: [], marks: [], changed, videos };
   const height = stack(p, children, 0, 0, width, SPACE.gap);
-  return { width, height, ops: p.ops, hits: p.hits };
+  return { width, height, ops: p.ops, hits: p.hits, marks: p.marks! };
 }
 
 /** The region at `x`,`y`, the topmost where they lie over each other, or -1. */

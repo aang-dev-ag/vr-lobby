@@ -28,11 +28,18 @@ export interface Hit {
   slide?: { trackX: number; trackW: number; min: number; max: number; set: (value: number) => void };
 }
 
+/** Where something with an identity starts, so that a reader can be kept looking at it. */
+export interface Mark {
+  id: number;
+  y: number;
+}
+
 export interface Layout {
   width: number;
   height: number;
   ops: Op[];
   hits: Hit[];
+  marks?: Mark[];
 }
 
 /** What an element that lays itself out in a module of its own adds to. */
@@ -40,6 +47,7 @@ export interface Pass {
   measure: Measure;
   ops: Op[];
   hits: Hit[];
+  marks?: Mark[];
   /**
    * Call when something that was not there yet has arrived, such as a picture that was loading: the
    * elements are laid out again. Never during the layout itself, and only once for one arrival; what

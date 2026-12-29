@@ -65,6 +65,11 @@ export class Surface {
     return this.painted > 0 ? this.canvas : null;
   }
 
+  /** The canvas itself, painted or not, for a page that shows it flat; null where there is no DOM. */
+  get element(): HTMLCanvasElement | null {
+    return this.canvas;
+  }
+
   /** Changes with every painting. */
   get paints(): number {
     return this.painted;

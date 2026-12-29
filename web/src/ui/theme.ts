@@ -37,6 +37,20 @@ export const PALETTE = {
   /** Whose something is: this player's, or the friend's. */
   own: '#9fe3ff',
   friend: '#d6c8ff',
+  /** Over a control that has no face of its own: pointed at, and held. */
+  tint: 'rgba(125, 211, 252, 0.12)',
+  tintStrong: 'rgba(125, 211, 252, 0.24)',
+  /** The face of a control while what it stands for goes on. */
+  on: '#14532d',
+  /** What stands on the floor is solid: nothing shows through it. */
+  board: '#0a121e',
+  post: '#1e3a56',
+  /** In a conversation: who speaks, and what an agent thought. */
+  agentName: '#5eead4',
+  userName: '#93c5fd',
+  thought: 'rgba(196, 181, 253, 0.85)',
+  /** What is another player's. */
+  other: '#c4b5fd',
 } as const;
 
 /** How something is coloured, by what it says. */

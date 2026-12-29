@@ -3,6 +3,8 @@
  * transparency, so clear corners get the room's dark behind them.
  */
 
+import { PALETTE } from './theme.ts';
+
 /** What a thing looks like now: all of `canvas`, or `area` of it. */
 export interface Picture {
   canvas: HTMLCanvasElement;
@@ -16,7 +18,6 @@ export interface Picture {
 /** A still picture is painted again this often: a friend who joins needs a frame. */
 const REPAINT_MS = 500;
 const MOVING_MS = 1000 / 15;
-const BEHIND = '#0a121e';
 
 export class Mirror {
   private paintedMs = -Infinity;
@@ -78,7 +79,7 @@ function draw(canvas: HTMLCanvasElement, { canvas: source, area, over }: Picture
   }
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  ctx.fillStyle = BEHIND;
+  ctx.fillStyle = PALETTE.board;
   ctx.fillRect(0, 0, w, h);
   ctx.drawImage(source, x, y, w, h, 0, 0, w, h);
   if (!over) return;

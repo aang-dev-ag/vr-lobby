@@ -28,3 +28,7 @@ use components and to build missing ones as components (2026-12-29).
   `Surface` shares one plane geometry; never dispose `surface.mesh.geometry` or walk over it in a `traverse` that does.
 - To look at elements like these without a bridge or a second page: a temporary page under `web/` that imports the
   classes, served by `vite` (dev), with IWER injected. Seen in the emulator 2026-12-29.
+- `UiWindow`'s look can be checked pixel by pixel against an earlier commit without the app: `git archive <rev>
+  web/src` into a temp folder beside a copy of the new `src`, serve both with Vite, make the same window from each and
+  compare the canvases of `picture()`. Used 2026-12-29: the move onto `flatPanel`/`frame`/`paint` changed no pixel.
+- `web/`'s TypeScript `lib` has no `findLast` (below ES2023).

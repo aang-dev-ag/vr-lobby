@@ -13,7 +13,7 @@ same ones in OpenUI Lang (`window_show`; [windowLibrary.ts](../web/src/ui/openui
 
 | Component | For |
 |---|---|
-| `Window` | The frame: title, move, resize, close, scroll |
+| `Window` | The frame: title, move, resize, close, share, scroll |
 | `Column`, `Row`, `Card`, `List`, `Divider`, `Spacer` | Layout |
 | `Title`, `Text`, `Label`, `Badge`, `Value`, `Progress` | Text shown as it is, numbers, bars |
 | `Item`, `Button`, `Toggle`, `Slider` | Pressing and setting |
@@ -21,6 +21,7 @@ same ones in OpenUI Lang (`window_show`; [windowLibrary.ts](../web/src/ui/openui
 | `Markdown` | A formatted document ([markdown.ts](../web/src/ui/markdown.ts)) |
 | `Html` | HTML and CSS as a still picture; no script, nothing loaded ([html.ts](../web/src/ui/html.ts)) |
 | `Video` | A screen by name (`my-screen`, `friend-screen`, `bridge:<id>`), or an `https` video the player presses to load ([video.ts](../web/src/ui/video.ts)) |
+| `Transcript` | A conversation or a log, a row to a line ([transcript.ts](../web/src/ui/transcript.ts)). The lobby's own code only |
 
 A short thing in view that follows the head is a `HudPanel` ([hud.ts](../web/src/ui/hud.ts)): it draws the box, follows,
 fades, and keeps clear of the others. Captions, the talk strip and short messages ([notices.ts](../web/src/ui/notices.ts))
@@ -48,6 +49,65 @@ name.show({ text: 'Builder', color: PALETTE.own }); // paints only when this cha
 name.face(viewer);
 ```
 
+#### What the lobby's own windows can have besides
+
+Fields of the content (`UiContent` in [elements.ts](../web/src/ui/elements.ts)), which agents do not write:
+
+| Field | For |
+|---|---|
+| `subtitle` | A second line in the bar |
+| `tag`, `hint` | Words at the right of the bar; `hint` shows while the background is pointed at |
+| `bar`, `chips` | Small buttons in the bar, or in a row under it (`{ id, label, on, tone, hint, press }`) |
+| `footer` | Elements that stay under the scrolled content |
+| `dialog` | A question over the content; until it goes, only it and the bar answer |
+| `edge` | `selected`, or `other` for another player's |
+
+Options of a `UiWindow` ([window.ts](../web/src/ui/window.ts)):
+
+| Option | For |
+|---|---|
+| `onClose` | Has a close button; without it there is none |
+| `shareable`, `sharing` | No share switch; or a switch whose state and effect are the caller's (the window then has no picture to mirror) |
+| `movable`, `resizable` | `resizable`: `'scale'` (all gets larger), `'reflow'` (more room for the content), or `false` |
+| `widthPx`, `viewPx`, `fixedHeight`, `limits`, `metresPerPx` | Its size |
+| `stickToEnd`, `dragScroll` | A transcript; content that is also scrolled by pulling it |
+| `onSelect`, `onScroll`, `onResize` | It was pressed where no control is, scrolled, or pulled to another size |
+
+Where it stands: `placeAt`, `openIn` (in front of the player, where nothing else is), `setPose`, `follow` (above a
+thing), `beside` and `goAlong` (beside a body), `standAt` (on two posts on the floor).
+
+#### The parts under a window
+
+For what draws its own content. All colours and fonts come from [theme.ts](../web/src/ui/theme.ts), the draw order from
+[layers.ts](../web/src/ui/layers.ts).
+
+| Module | Holds |
+|---|---|
+| [flatPanel.ts](../web/src/ui/flatPanel.ts) | The one pointer behaviour: hit testing in canvas pixels, hover, press, fire on release over the same thing, grips for what is held, carrying. `pointAt` takes a mouse on the page |
+| [paint.ts](../web/src/ui/paint.ts) | The one set of control painters: button, chip, tab, switch, slider, progress, scrollbar, close, grip, panel background |
+| [frame.ts](../web/src/ui/frame.ts) | Where a window's bar, buttons, content, footer and grip are, and how the bar looks |
+| [stand.ts](../web/src/ui/stand.ts) | The posts and back of what stands on the floor |
+
+#### Moving a hand-drawn panel onto these
+
+1. Make it a `UiWindow` and turn what it draws into elements. Keep the class's outside (its methods and callbacks)
+   and put a window inside it, so that the callers and tests stay.
+2. Call `setContent` only when something it shows changed: every call paints and uploads again. A press on content is
+   dropped by it; a press on a `bar` or `chips` button survives, found by its `id`.
+3. Call `update(head)` once a frame. It is a `ScenePanel` already; several go behind one
+   [PanelStack](../web/src/scene/panelStack.ts).
+4. Where an element cannot do what was drawn by hand, add an argument to the element, or a new element, in `ui/`.
+   Arguments of the agents' language are only appended.
+5. Where it cannot be a window (a menu on the wrist), extend `FlatPanel` and paint with `paint.ts`.
+6. Take its file off the list in [reuse.test.ts](../web/src/ui/reuse.test.ts), delete the old drawing, and compare it
+   before and after in the [emulator](../agents/memory/testing-web-rendering.md).
+
+| Today | Becomes |
+|---|---|
+| Conversation window | `Transcript` in a window with `chips`, `tag`, `edge`; `stickToEnd`, `fixedHeight`, `resizable: 'reflow'`, `sharing`, `onSelect`; `beside` and `goAlong`. A row is `TRANSCRIPT_ROW_PX` (scroll in rows: `scrollFromEnd / TRANSCRIPT_ROW_PX`; the message at the top: `topMark`). The friend's: no `onClose`, `movable: false`, `resizable: false`, `shareable: false`, `edge: 'other'`, `setPose` |
+| Agent panel | A window with `subtitle`, `bar` (auto-approve), `chips` (selectors), `footer` (Keep and Undo, errors), `dialog` (permission question, pickers) |
+| Board | A window with no `onClose`, `movable: false`, `resizable: false`, `shareable: false`, `fixedHeight`, `dragScroll`, `tag` (the page), `footer` (buttons); `standAt` |
+| Wrist menu | `FlatPanel` for the pulled copies, `paint.ts` for every widget |
 ### Objects: things in the room
 
 Ordinary world entities with sizes and weights that work: [builders.ts](../web/src/world/prototypes/builders.ts), and for

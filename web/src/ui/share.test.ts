@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { layoutElements } from './layout.ts';
 import { SharedElements, type Shareable } from './share.ts';
 import { roughMeasure } from './fonts.ts';
-import { windowPartAt, UiWindow } from './window.ts';
+import { frameOf, framePartAt } from './frame.ts';
+import { UiWindow } from './window.ts';
 
 const picture = { canvas: {} as HTMLCanvasElement };
 
@@ -93,12 +93,13 @@ describe('SharedElements', () => {
 });
 
 describe('the share switch of a window', () => {
-  const empty = layoutElements([], 900, roughMeasure);
+  const frame = (shareable: boolean) =>
+    frameOf({ width: 1024, viewH: 248, footerH: 0, closable: true, shareable, resizable: true, bar: [], chips: [], measure: roughMeasure });
 
   it('is in the bar of every window unless it is not shareable', () => {
-    expect(windowPartAt(750, 50, 400, empty, 0)).toBe('share');
-    expect(windowPartAt(750, 50, 400, empty, 0, false)).toBe('bar');
-    expect(windowPartAt(100, 50, 400, empty, 0)).toBe('bar');
+    expect(framePartAt(frame(true), 750, 50)).toBe('share');
+    expect(framePartAt(frame(false), 750, 50)).toBe('bar');
+    expect(framePartAt(frame(true), 100, 50)).toBe('bar');
   });
 
   it('is private at first and switches when pressed', () => {
