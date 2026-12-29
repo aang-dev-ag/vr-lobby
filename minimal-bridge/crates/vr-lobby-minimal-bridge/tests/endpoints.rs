@@ -427,7 +427,9 @@ async fn file_read_stays_inside_the_roots() {
     assert_eq!(body_b64.as_deref(), Some("aGk="));
     assert_eq!(size_bytes, Some(2));
 
-    let mut refused = vec![outside.clone(), root.join("../out.txt"), root.clone()];
+    let refused = [outside.clone(), root.join("../out.txt"), root.clone()];
+    #[cfg(unix)]
+    let mut refused = Vec::from(refused);
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
