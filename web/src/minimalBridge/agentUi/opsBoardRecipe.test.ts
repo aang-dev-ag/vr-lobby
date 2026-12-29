@@ -38,6 +38,12 @@ describe('GUPPI ops board recipe', () => {
     expect(result.panel).not.toBeNull();
     expect(result.nodeCount).toBe(22);
     expect(result.actions.size).toBe(5);
+    expect(result.actions.get('ops/timer-start')?.action).toEqual({
+      kind: 'timer.start',
+      key: 'timer',
+      seconds: 300,
+      wake: 'Ops countdown finished. Report status concisely and ask for next orders.',
+    });
   });
 
   it('matches recipe formatting, embeds OPS_BOARD_WIDGET, and names only real ui_* tools', () => {

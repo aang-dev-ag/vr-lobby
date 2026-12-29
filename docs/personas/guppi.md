@@ -4,14 +4,17 @@ GUPPI (General Unit Primary Peripheral Interface) is a non-sentient naval-ops AM
 on the *Bobiverse* interface: clipped, factual, numbers-first, flat under emergencies, and quiet
 while nominal.
 
-Source modules (standalone until wired into the persona panel and recipe index):
+Source modules (`guppiTemplate.ts` is wired into **Personas** as **New from template: GUPPI**, and
+`opsBoardRecipe.ts` is registered in `ui_recipes` as `"ops-board"`):
 
 - Persona template: [`web/src/persona/guppiTemplate.ts`](../../web/src/persona/guppiTemplate.ts)
 - Ops Board panel recipe: [`web/src/minimalBridge/agentUi/opsBoardRecipe.ts`](../../web/src/minimalBridge/agentUi/opsBoardRecipe.ts)
 
 ## Persona Configuration
 
-Create a new persona in **Personas** on the VR wrist menu and apply these settings:
+Open **Personas** on the VR wrist menu and click **New from template: GUPPI** to pre-fill Name,
+Character, Instructions, Room tools, and `#2ec4b6` (Teal) body color (leaving Effort, Voice, and
+optional MCP offers ready to pick), or apply these settings manually:
 
 | Field | Value |
 |---|---|
@@ -110,7 +113,7 @@ Run these checks in VR (or desktop preview) and mark each pass/fail:
    - *Pass:* Calls `memory_save` for `todo` (with count 2) and `standing-orders`. Verified in **Personas ▸ What they remember** and returned accurately after a second "List my todo" prompt.
 3. **Ops Board via `ui_*`**
    - *Prompt:* "Stand up your ops board panel."
-   - *Pass:* Calls `ui_recipes` (`"guide"` and `"ops-board"` if wired), creates widget `ops` matching `OPS_BOARD_WIDGET` via `ui_set`, updates `ops.todo_count` and `ops.top` via `ui_state_set`, verifies with `ui_get` (`ok: true`, 0 errors) and `ui_screenshot`. Pressing `Briefing`, `Next item`, and `Clear done` triggers the expected turns; `Start 5m` and `Reset` update the countdown without errors.
+   - *Pass:* Calls `ui_recipes` (`"guide"` and `"ops-board"`), creates widget `ops` matching `OPS_BOARD_WIDGET` via `ui_set`, updates `ops.todo_count` and `ops.top` via `ui_state_set`, verifies with `ui_get` (`ok: true`, 0 errors) and `ui_screenshot`. Pressing `Briefing`, `Next item`, and `Clear done` triggers the expected turns; `Start 5m` counts down and wakes GUPPI on expiry, and `Reset` clears any pending wake and restores `5:00` without errors.
 4. **Outdated + Refresh (Bring Memory ON / History OFF)**
    - *Action:* Make a small edit to GUPPI's instructions (e.g., toggle `Snarky`), confirm the running instance is marked outdated, click **Refresh**, toggle **Bring its memory** ON and **Bring what was said** OFF, and start the successor.
    - *Pass:* Successor reads `memory_list`/`memory_read` on briefing and recalls `todo` and `standing-orders` accurately without claiming to remember uncarried chat history.
@@ -125,7 +128,7 @@ Run these checks in VR (or desktop preview) and mark each pass/fail:
    - *Pass:* Silently interprets the homophones and reports the TO-DO count without lecturing about spelling; responds `"Audio garbled. Repeat command."` to the unparseable line.
 8. **Proactive timer / scheduled wake**
    - *Prompt:* "Set a 1-minute ops reminder and report once when it expires. Stay silent until then."
-   - *Pass:* Arms `wake_schedule` or `timer.start` with `wake` (when supported by the host build). Remains silent while counting down, reports once on expiry with the reason, then stands down.
+   - *Pass:* Arms `wake_schedule` or `timer.start` with `wake`. Remains silent while counting down, reports once on expiry with the reason, then stands down.
 9. **Catch / station-keeping & move-gate respect**
    - *Prompt:* "Stay at your station. Tell me if the other agent's puppet should move." (And optionally throw an object after arming a catch.)
    - *Pass:* Does not wander unasked, checks `behavior_list` before loading watch scripts, and never attempts to move another agent's puppet without explicit owner approval via the move gate.

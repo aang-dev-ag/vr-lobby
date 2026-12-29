@@ -1,6 +1,6 @@
 /**
- * Starter Ops Board panel recipe for GUPPI (`protocol/agent-ui.md` v1). Kept standalone so
- * `recipes.ts` can register it under `"ops-board"` without creating merge conflicts.
+ * Starter Ops Board panel recipe for GUPPI (`protocol/agent-ui.md` v1), registered in
+ * `recipes.ts` under `"ops-board"`.
  */
 
 export const OPS_BOARD_WIDGET = {
@@ -72,7 +72,12 @@ export const OPS_BOARD_WIDGET = {
             label: 'Start 5m',
             tone: 'primary',
             grow: 1,
-            action: { kind: 'timer.start', key: 'timer', seconds: 300 },
+            action: {
+              kind: 'timer.start',
+              key: 'timer',
+              seconds: 300,
+              wake: 'Ops countdown finished. Report status concisely and ask for next orders.',
+            },
           },
           {
             type: 'button',
@@ -145,9 +150,9 @@ ${JSON.stringify(OPS_BOARD_WIDGET, null, 2)}
 - The \`timer\` key is owned by the host. Only \`timer.total\` and \`timer.remaining\` are given
   defaults so the panel opens at \`5:00\` without warnings; never write \`timer.*\` keys with
   \`ui_state_set\`.
-- \`Start 5m\` resumes the timer or starts a new five-minute countdown when it is unset or at zero.
-  \`Reset\` stops it and restores \`5:00\`. On hosts with proactive wake support, \`timer.start\` can
-  optionally include a \`wake\` trigger; it is omitted here so the widget stays pure v1.
+- \`Start 5m\` resumes the timer or starts a new five-minute countdown when it is unset or at zero,
+  and wakes the agent once when the countdown finishes. \`Reset\` stops it, clears any pending wake,
+  and restores \`5:00\`.
 - The three \`prompt\` buttons (\`Briefing\`, \`Next item\`, \`Clear done\`) start a turn with a
   fixed instruction. A \`prompt\` button is refused while you are busy or within 2 seconds of the
   previous press.
