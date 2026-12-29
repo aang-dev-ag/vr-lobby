@@ -1,0 +1,365 @@
+import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
+import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentSessions } from './agentChat.ts';
+import { WORLD_MAX_ACTORS, type WorldActorState } from './types.ts';
+
+/**
+ * Every agent the player can talk to has a puppet in the room, which is its body (docs/EMBODIED-AGENTS.md §3a).
+ * The page makes it when the agent's session appears and takes it away when the session has ended, so that an agent
+ * has to do nothing for it. Here: who those agents are, which puppet is whose, and where a new one stands. Knows
+ * nothing of the scene or the bridge.
+ */
+
+/** Something the player can talk to: an agent session, or an open conversation of the hosted agent. */
+export interface Talkable {
+  /** The conversation's key (`c1`) or the agent's id (`a1`, `acp`). The two never look alike. */
+  key: string;
+  /** What its puppet is called. */
+  name: string;
+  state: Exclude<WorldActorState, 'looking'>;
+  /** The one agent a request for it names; absent for the hosted agent, which takes what is for nobody else. */
+  to?: AgentRef;
+  /** The hosted agent's conversation that has to be in front for it. */
+  convo?: string;
+}
+
+/** A caller of the bridge's HTTP API is listed as an agent while it calls, yet is no session to talk to. */
+const API_AGENT_ID = 'api';
+
+/** The conversation of the hosted agent that is talked to, by its key; '' where it has no conversations of its own. */
+export function frontOf(sessions: AgentSessions | null): string {
+  return sessions?.can && sessions.front !== null && sessions.open.length > 0 ? sessions.front : '';
+}
+
+/**
+ * Where a body goes when it is called: to its window, or else a good step in front of the player at the height of
+ * their eyes; and the point it then turns to, which is the player at the body's own height.
+ */
+export function calledTo({ pos: head, forward }: { pos: { x: number; y: number; z: number }; forward: { x: number; z: number } }, window?: readonly [number, number, number]): { place: [number, number, number]; face: [number, number, number] } {
+  const flat = Math.hypot(forward.x, forward.z) || 1;
+  const place: [number, number, number] = window ? [window[0], window[1], window[2]] : [head.x + (forward.x / flat) * 1.2, head.y, head.z + (forward.z / flat) * 1.2];
+  return { place, face: [head.x, place[1], head.z] };
+}
+
+/**
+ * Who the player can talk to now. Each agent that connected by itself is one; the hosted agent is one for each of
+ * its open conversations, which have an agent process each, and one in all where it has no such thing.
+ */
+export function talkables(agents: readonly AgentInfo[], sessions: AgentSessions | null, hostedStatus?: string): Talkable[] {
+  const list: Talkable[] = [];
+  for (const agent of agents) {
+    if (agent.id === API_AGENT_ID) continue;
+    if (agent.id !== HOSTED_AGENT_ID) {
+      // Not waiting for a request, and heard from lately: it is at work.
+      list.push({ key: agent.id, name: agent.name, state: agent.listening || agent.silent ? 'idle' : 'working', to: { id: agent.id, name: agent.name } });
+      continue;
+    }
+    if (!sessions || frontOf(sessions) === '') {
+      list.push({ key: agent.id, name: agent.name, state: hostedStatus === 'working' || hostedStatus === 'starting' ? 'working' : hostedStatus === 'waiting-permission' ? 'asking' : 'idle' });
+      continue;
+    }
+    for (const o of sessions.open) {
+      const state = o.state === 'working' || o.state === 'starting' ? 'working' : o.state === 'asking' ? 'asking' : 'idle';
+      list.push({ key: o.key, name: o.title || agent.name, state, convo: o.key });
+    }
+  }
+  return list;
+}
+
+/** A body whose session is gone waits this long for it to come back before it leaves. */
+export const BODY_GRACE_MS = 8000;
+/** Bodies take at most this many of a side's puppets, so that agents and scripts keep room for theirs. */
+export const MAX_BODIES = 12;
+
+// --- Where a new body stands.
+
+/** From the player, metres. */
+const RINGS_M = [1.1, 1.7, 2.3];
+/** From straight ahead towards the outer side, degrees: beside the player first, never between them and the screens. */
+const ANGLES_DEG = [60, 90, 120, 35];
+/** As near as a new body comes to a puppet and to a player's head, on the floor plan. */
+export const CLEAR_OF_PUPPET_M = 0.45;
+export const CLEAR_OF_PLAYER_M = 0.6;
+const HEIGHT_M = { min: 1.0, max: 1.7 };
+
+export interface Surroundings {
+  /** The owner's head. */
+  head: Vec3Tuple;
+  /** Where the room faces from the owner's seat (towards the screens), on the floor plan. */
+  forward: readonly [number, number];
+  /** 1: the friend's seat is to the owner's left, so bodies stand to the right; -1 the other way. */
+  outward: 1 | -1;
+  /** Heads of the players. */
+  players: readonly Vec3Tuple[];
+  /** The eyes of every puppet in the room, of both players. */
+  puppets: readonly Vec3Tuple[];
+}
+
+/**
+ * A free place for a new body: on an arc beside its owner, on the side away from the friend, at the height of the
+ * owner's eyes. The first place that is clear of players and puppets; the last one tried when none is.
+ */
+export function freeSpot(around: Surroundings): Vec3Tuple {
+  const [fx, fz] = around.forward;
+  const len = Math.hypot(fx, fz) || 1;
+  const f = [fx / len, fz / len];
+  // To the right of forward, on the floor plan.
+  const r = [-f[1] * around.outward, f[0] * around.outward];
+  const y = Math.min(HEIGHT_M.max, Math.max(HEIGHT_M.min, around.head[1]));
+  const clear = (at: Vec3Tuple, of: readonly Vec3Tuple[], by: number): boolean => of.every((p) => Math.hypot(p[0] - at[0], p[2] - at[2]) >= by);
+  let spot: Vec3Tuple = [around.head[0], y, around.head[2]];
+  for (const ring of RINGS_M) {
+    for (const deg of ANGLES_DEG) {
+      const a = (deg * Math.PI) / 180;
+      spot = [around.head[0] + ring * (Math.cos(a) * f[0] + Math.sin(a) * r[0]), y, around.head[2] + ring * (Math.cos(a) * f[1] + Math.sin(a) * r[1])];
+      if (clear(spot, around.puppets, CLEAR_OF_PUPPET_M) && clear(spot, around.players, CLEAR_OF_PLAYER_M)) return spot;
+    }
+  }
+  return spot;
+}
+
+/**
+ * The room as a new body of the player in seat `seat` (0 or 1) finds it. `inRoom`: a point given from a seat, in the
+ * room's frame. `heads`: the players', the owner's first. `puppets`: the eyes of every puppet in the room.
+ */
+export function surroundingsOf(seat: number, inRoom: (seat: number, pos: Vec3Tuple) => readonly number[], heads: ReadonlyArray<readonly number[]>, puppets: readonly Vec3Tuple[]): Surroundings {
+  const tuple = (pos: readonly number[]): Vec3Tuple => [pos[0], pos[1], pos[2]];
+  const own = inRoom(seat, [0, 0, 0]);
+  const ahead = inRoom(seat, [0, 0, -1]);
+  const other = inRoom(seat === 0 ? 1 : 0, [0, 0, 0]);
+  const forward: [number, number] = [ahead[0] - own[0], ahead[2] - own[2]];
+  // To the right of forward on the floor plan is (-z, x).
+  const right = (own[0] - other[0]) * -forward[1] + (own[2] - other[2]) * forward[0];
+  return { head: tuple(heads[0]), forward, outward: right < 0 ? -1 : 1, players: heads.map(tuple), puppets };
+}
+
+// --- Whom a call or a press means.
+
+/** The agent that gets what is said next without a new choice: its key, or null for whichever asks first. */
+export function talkKeyOf(target: string | undefined, front: string, list: readonly Talkable[]): string | null {
+  if (target !== undefined && target !== HOSTED_AGENT_ID) return target;
+  if (front !== '') return front;
+  if (list.some((t) => t.key === HOSTED_AGENT_ID)) return HOSTED_AGENT_ID;
+  return list.length === 1 ? list[0].key : null;
+}
+
+/** Who an op of the bridge is from: `by`, or the `agent` that `speak` and `room_caption` name, and `convo`. */
+export function callerOf(args: Record<string, unknown>): { convo?: string; by?: string } {
+  const agent = args.agent as { id?: unknown } | null | undefined;
+  const by = typeof args.by === 'string' ? args.by : typeof agent === 'object' && agent !== null && typeof agent.id === 'string' ? agent.id : '';
+  return { ...(typeof args.convo === 'string' && /^c\d{1,9}$/.test(args.convo) ? { convo: args.convo } : {}), ...(by !== '' ? { by } : {}) };
+}
+
+/**
+ * The body of the agent an op comes from, if it has one. `convo`: as the bridge names a conversation of the hosted
+ * agent. `by`: the id of the agent that calls. A bridge from before it said `by` leaves it out for agents that
+ * connected by themselves: then the only such agent is meant, or else the one the player chose (`target`).
+ * `front`: the key of the hosted agent's conversation in front, '' where it has none.
+ */
+export function bodyOfCaller(caller: { convo?: string; by?: string }, bodies: Pick<AgentBodies, 'bodyOf'>, front: string, list: readonly Talkable[], target: string | undefined): string | undefined {
+  const { convo, by } = caller;
+  // The hosted agent: its conversation's body, or for one that has none of its own, that of the one in front.
+  if (convo !== undefined || by === HOSTED_AGENT_ID) return (convo !== undefined ? bodies.bodyOf(convo) : undefined) ?? bodies.bodyOf(front || HOSTED_AGENT_ID);
+  if (by !== undefined) return bodies.bodyOf(by);
+  const selfConnected = list.filter((t) => t.to !== undefined);
+  const meant = selfConnected.length === 1 ? selfConnected[0].key : target;
+  return meant === undefined ? undefined : bodies.bodyOf(meant);
+}
+
+// --- Which puppet is whose.
+
+/** What it needs of `Actors`. */
+export interface BodyActors {
+  spawn(spec: { id?: string; name: string; pos: Vec3Tuple; look_at?: Vec3Tuple; rot?: QuatTuple; agent: true }): { id: string };
+  get(id: string): { pos: Vec3Tuple; rot: QuatTuple } | null;
+  remove(id: string): boolean;
+  rename(id: string, name: string): void;
+  setState(id: string, state: Exclude<WorldActorState, 'looking'>): void;
+  has(id: string): boolean;
+  /** This side's puppets. */
+  list(): ReadonlyArray<unknown>;
+}
+
+/** A body as one build of the page hands it to the next in a live update: whose it is, and where it stands. */
+export interface BodyRecord {
+  key: string;
+  puppet: string;
+  name: string;
+  pos: Vec3Tuple;
+  rot: QuatTuple;
+}
+
+/** What a page that took over in a live update needs to put the puppets back. */
+export interface LiveUpdate {
+  /** From the build before, and so of any shape: `bodies` (`BodyRecord[]`) and `theirs`, the friend's puppets as last heard. */
+  handed: unknown;
+  /** To the friend. */
+  send: (message: { type: 'world_actor_gone'; id: string }) => void;
+  /** As if the friend had sent it. */
+  receive: (message: unknown) => void;
+}
+
+const numbers = (v: unknown, n: number): boolean => Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+
+interface Body {
+  puppet: string;
+  name: string;
+  /** When its session was first missed; null while it is there. */
+  goneMs: number | null;
+}
+
+export class AgentBodies {
+  private readonly bodies = new Map<string, Body>();
+  private bodiless: string[] = [];
+  /** Nothing was known of the sessions at the last look. */
+  private waited = false;
+
+  /** The page took over from another build, and has not yet put the puppets back. */
+  private updated: boolean;
+
+  /** `around`: the room now, asked once for each body that is made. `update`: this page took over in a live update. */
+  constructor(private readonly opts: { actors: BodyActors; around: () => Surroundings; graceMs?: number; max?: number; update?: LiveUpdate | undefined }) {
+    this.updated = opts.update !== undefined;
+  }
+
+  /** The puppet that is this agent's body. */
+  bodyOf(key: string): string | undefined {
+    return this.bodies.get(key)?.puppet;
+  }
+
+  /** Whose body a puppet is: the key of a `Talkable`. */
+  keyOf(puppet: string): string | undefined {
+    for (const [key, body] of this.bodies) if (body.puppet === puppet) return key;
+    return undefined;
+  }
+
+  get size(): number {
+    return this.bodies.size;
+  }
+
+  /** Agents that are there and have no body, as there are too many puppets. */
+  get without(): readonly string[] {
+    return this.bodiless;
+  }
+
+  entries(): Array<[key: string, puppet: string]> {
+    return [...this.bodies].map(([key, body]) => [key, body.puppet]);
+  }
+
+  /**
+   * Once a frame. `list`: who can be talked to; null while that is not known (the bridge is away for a moment), when
+   * every body waits as it is. A new one gets a body, one that is back within `graceMs` finds its own where it left
+   * it, and one that is gone for longer loses it.
+   */
+  sync(list: readonly Talkable[] | null, nowMs: number): void {
+    this.takeHanded();
+    if (list === null) {
+      this.waited = true;
+      return;
+    }
+    const grace = this.opts.graceMs ?? BODY_GRACE_MS;
+    const { actors } = this.opts;
+    // A body that something else took away is made again below.
+    for (const [key, body] of this.bodies) if (!actors.has(body.puppet)) this.bodies.delete(key);
+    const here = new Set(list.map((t) => t.key));
+    for (const [key, body] of this.bodies) {
+      if (here.has(key)) body.goneMs = null;
+      // The time the bridge was away does not count against it.
+      else if (body.goneMs === null || this.waited) body.goneMs = nowMs;
+    }
+    this.waited = false;
+    this.bodiless = [];
+    for (const t of list) {
+      let body = this.bodies.get(t.key);
+      if (!body) {
+        // A session that ended and came back under a new id, by its name: it takes the body that waits.
+        const waiting = [...this.bodies].filter(([key, b]) => !here.has(key) && b.name === t.name);
+        if (waiting.length === 1) {
+          body = { ...waiting[0][1], goneMs: null };
+          this.bodies.delete(waiting[0][0]);
+          this.bodies.set(t.key, body);
+        }
+      }
+      body ??= this.make(t);
+      if (!body) {
+        this.bodiless.push(t.key);
+        continue;
+      }
+      body.name = t.name;
+      actors.rename(body.puppet, t.name);
+      actors.setState(body.puppet, t.state);
+    }
+    for (const [key, body] of this.bodies) {
+      if (body.goneMs === null || nowMs - body.goneMs < grace) continue;
+      this.bodies.delete(key);
+      actors.remove(body.puppet);
+    }
+  }
+
+  /** Every body as it is now, for the build that takes over in a live update. */
+  snapshot(): BodyRecord[] {
+    const records: BodyRecord[] = [];
+    for (const [key, body] of this.bodies) {
+      const actor = this.opts.actors.get(body.puppet);
+      if (actor) records.push({ key, puppet: body.puppet, name: body.name, pos: actor.pos, rot: actor.rot });
+    }
+    return records;
+  }
+
+  /**
+   * Once, at the first look after a live update, when the friend can be told things: the puppets are as they were.
+   * The bodies are put back; the friend's puppets are known again, which the friend tells only when they change. A
+   * build from before any of this left its own puppets with the friend without a word: those are taken back by the
+   * ids such a build gave them. That part can go once no such build is left to update.
+   */
+  private takeHanded(): void {
+    const update = this.updated ? this.opts.update : undefined;
+    this.updated = false;
+    if (!update) return;
+    const handed = (update.handed ?? {}) as { bodies?: unknown; theirs?: unknown };
+    if (handed.bodies === undefined) for (let i = 1; i <= WORLD_MAX_ACTORS; i++) update.send({ type: 'world_actor_gone', id: `p${i}` });
+    this.restore(handed.bodies);
+    for (const actor of Array.isArray(handed.theirs) ? handed.theirs.slice(0, WORLD_MAX_ACTORS) : []) update.receive({ ...(actor as object), type: 'world_actor' });
+  }
+
+  /**
+   * Puts the bodies back that the build before handed over, each with the id and in the place it had, so that
+   * neither player sees them go and come. `records` is another build's: what is not a record is left out. Whether
+   * their sessions are still there shows at the next `sync`, from which the wait counts.
+   */
+  restore(records: unknown): void {
+    for (const raw of Array.isArray(records) ? records.slice(0, this.opts.max ?? MAX_BODIES) : []) {
+      const r = raw as Partial<BodyRecord> | null;
+      if (!r || typeof r.key !== 'string' || typeof r.puppet !== 'string' || typeof r.name !== 'string' || !numbers(r.pos, 3) || !numbers(r.rot, 4) || this.bodies.has(r.key)) continue;
+      try {
+        const { id } = this.opts.actors.spawn({ id: r.puppet, name: r.name, pos: r.pos!, rot: r.rot!, agent: true });
+        this.bodies.set(r.key, { puppet: id, name: r.name, goneMs: null });
+      } catch {
+        // An id that is no id, or taken: that agent gets a new body at the next look.
+      }
+    }
+    this.waited = true;
+  }
+
+  /** The agents were turned off: every body goes now. */
+  clear(): void {
+    this.takeHanded();
+    for (const body of this.bodies.values()) this.opts.actors.remove(body.puppet);
+    this.bodies.clear();
+    this.bodiless = [];
+  }
+
+  private make(t: Talkable): Body | undefined {
+    const { actors } = this.opts;
+    if (this.bodies.size >= (this.opts.max ?? MAX_BODIES) || actors.list().length >= WORLD_MAX_ACTORS) return undefined;
+    const around = this.opts.around();
+    const pos = freeSpot(around);
+    try {
+      const { id } = actors.spawn({ name: t.name, pos, look_at: [around.head[0], pos[1], around.head[2]], agent: true });
+      const body: Body = { puppet: id, name: t.name, goneMs: null };
+      this.bodies.set(t.key, body);
+      return body;
+    } catch {
+      return undefined;
+    }
+  }
+}

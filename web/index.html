@@ -136,7 +136,7 @@
         <div id="ai-chat" class="ai-chat" role="log" aria-label="Conversation with your agents" tabindex="0"></div>
         <div class="ai-row">
           <label for="ai-target" class="ai-target-label">To</label>
-          <select id="ai-target" title="Which of your agents gets what you type or say. Any agent: whichever asks first. An agent names itself; until then it is Agent 1, Agent 2, … in the order they joined." disabled><option value="">Any agent</option></select>
+          <select id="ai-target" title="Which of your agents gets what you type or say. In VR the talk button is for the agent whose puppet you face instead, unless you switch to this list on your wrist menu. Any agent: whichever asks first. An agent names itself; until then it is Agent 1, Agent 2, … in the order they joined." disabled><option value="">Any agent</option></select>
           <input id="ai-request" type="text" maxlength="4000" placeholder="Ask your agent, e.g. put a red ball on the floor" title="Enter sends it. Point the mouse at an object first and your agent is told which one you mean." autocomplete="off" />
           <button id="btn-ai-send">Send</button>
         </div>
@@ -150,7 +150,7 @@
         <div class="ai-row">
           <span id="ai-world" class="status"></span>
           <span id="ai-assets" class="status hidden" title="Models, pictures and sounds the agents have brought into the room"></span>
-          <button id="btn-ai-body" disabled title="Gives the agent you are talking to a head and body in the room, which you and your friend both see. It can move, look around and see from there. In VR: the body button on its conversation window.">Give it a body</button>
+          <button id="btn-ai-body" disabled title="Every agent you can talk to has a puppet in the room, which you and your friend both see. This calls the puppet of the agent you are talking to over, a step in front of you. In VR: the body button on its conversation window.">Call its puppet here</button>
           <button id="btn-ai-clear" title="Removes every object the agents have put in the room, for both of you">Clear world</button>
         </div>
         <div id="ai-rules" class="ai-rules hidden" title="Rules and scripts that agents run in the room. Yours run in this page."></div>

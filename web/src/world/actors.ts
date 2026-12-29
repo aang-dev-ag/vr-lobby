@@ -26,6 +26,11 @@ export const ACTOR_HEIGHT = { min: 0.3, max: 2.5 } as const;
 const TURN_RAD_S = 3.5;
 /** While it moves or turns, the other side is told this often. */
 export const ACTOR_SEND_MS = 100;
+/**
+ * A puppet that does not change is told of again this often, whole. The other side's page may have lost what it knew
+ * without saying so (it updated itself live from a build that did not hand its puppets over), and has no way to ask.
+ */
+export const ACTOR_RETELL_MS = 5000;
 /** How long the eyes stay lit after a picture. */
 export const ACTOR_LOOK_MS = 900;
 /** A `moveTo` answers by then, wherever its actor is. */
@@ -861,7 +866,7 @@ export class Actors {
         o.actor = { ...o.actor, state };
         // What it does is told at once: a flash that comes late says nothing.
         this.tell(o, nowMs);
-      } else if (o.dirty && nowMs - o.sentMs >= ACTOR_SEND_MS) this.tell(o, nowMs);
+      } else if ((o.dirty && nowMs - o.sentMs >= ACTOR_SEND_MS) || nowMs - o.sentMs >= ACTOR_RETELL_MS) this.tell(o, nowMs);
     }
     const t = 1 - Math.exp(-FOLLOW_PER_S * Math.max(0, dtSec));
     for (const their of this.theirs.values()) {

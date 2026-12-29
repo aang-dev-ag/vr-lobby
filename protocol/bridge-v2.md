@@ -84,8 +84,11 @@ A frame the bridge cannot use is answered with `sys.error { code, message }`; th
 `puppet_remove`, `puppet_grab`, `puppet_release`, `puppet_throw`, `puppet_reach`, `puppet_catch` and
 `puppet_sense`. `room_caption { text, agent, convo? }` shows words to both players. `speak { audio_b64, mime, agent,
 convo? }` plays what an agent just said from where its body is. The puppet ops move heads in the room
-([world.md §8](world.md#puppets)); `convo` in their arguments, and in `screenshot`'s, names the hosted agent's
-conversation whose body is meant where no puppet is named.
+([world.md §8](world.md#puppets)). Where no puppet is named the caller's own body is meant, and two arguments say
+whose that is, in theirs and in `screenshot`'s: `by`, the id of the agent that calls, and for the hosted agent
+`convo`, its conversation. `by` was added on 2026-12-28 without a new protocol number, as neither end needs it: a
+page from before does not look at it, and a page that gets none (an older bridge) takes the only agent that
+connected by itself, or else the one its player last talked to.
 
 The client has 5 s to answer an op, 30 s for `asset_put` and 15 s for `puppet_move`,
 `puppet_grab` and `puppet_release`, which answer when the puppet has got there. An agent is told `timeout` after that, and

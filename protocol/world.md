@@ -542,6 +542,9 @@ does not know them drops them as unknown types and shows no puppets.
 - `world_actor_gone` removes the puppet of that `id`; one for an `id` the receiver does not have is ignored.
 - The sender sends every puppet again whenever a peer's `world_hello` has arrived on a new channel. A receiver drops
   all of the sender's puppets when the channel closes.
+- A sender may send a puppet that has not changed again at any time; the web client does so every 5 s since
+  2026-12-28, because a page that updates itself may have forgotten the other side's puppets and there is no message
+  to ask for them. A receiver takes it as any other `world_actor`. A `world_actor_gone` that is lost is not repeated.
 
 A puppet may have a **voice**: the sound of what the agent whose body it is just said, made on that player's computer.
 Both players can hear it, each from where the puppet's head is, and each only if they have turned voices on.

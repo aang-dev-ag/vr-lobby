@@ -1,0 +1,418 @@
+import { describe, expect, it } from 'vitest';
+import { Actors } from './actors.ts';
+import { AgentBodies, BODY_GRACE_MS, CLEAR_OF_PLAYER_M, CLEAR_OF_PUPPET_M, MAX_BODIES, bodyOfCaller, calledTo, callerOf, freeSpot, frontOf, surroundingsOf, talkKeyOf, talkables, type Surroundings, type Talkable } from './agentBodies.ts';
+import type { AgentInfo, AgentSessions } from './agentChat.ts';
+import type { Vec3Tuple } from '../protocol/packets.ts';
+import { WORLD_MAX_ACTORS, type WorldActorMessage } from './types.ts';
+
+const agent = (id: string, name: string, more: Partial<AgentInfo> = {}): AgentInfo => ({ id, name, listening: true, ...more });
+const sessions = (open: Array<{ key: string; title: string; state?: 'working' | 'asking' | 'ready' }>, front: string | null = open[0]?.key ?? null): AgentSessions => ({
+  sessions: [],
+  current: null,
+  can: true,
+  open: open.map((o) => ({ key: o.key, id: null, title: o.title, state: o.state ?? 'ready', canDesktop: false })),
+  front,
+  archived: [],
+  canArchive: true,
+});
+
+/** The first player's seat: the friend sits to the left, the screens are towards -Z. */
+const HEAD: Vec3Tuple = [0.6, 1.5, 1.9];
+const FRIEND: Vec3Tuple = [-0.6, 1.5, 1.9];
+
+function room(more: Partial<Surroundings> = {}) {
+  const sent: WorldActorMessage[] = [];
+  const actors = new Actors({ send: (m) => sent.push(m) });
+  const around = (): Surroundings => ({ head: HEAD, forward: [0, -1], outward: 1, players: [HEAD, FRIEND], puppets: actors.list().map((a) => a.pos), ...more });
+  const bodies = new AgentBodies({ actors, around });
+  return { actors, bodies, sent, around };
+}
+
+const flat = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0] - b[0], a[2] - b[2]);
+const one = (key: string, name: string, more: Partial<Talkable> = {}): Talkable => ({ key, name, state: 'idle', to: { id: key, name }, ...more });
+
+describe('talkables', () => {
+  it('is every agent that connected by itself, by its id and name', () => {
+    expect(talkables([agent('a1', 'Builder'), agent('a2', 'Agent 2', { listening: false })], null)).toEqual([
+      { key: 'a1', name: 'Builder', state: 'idle', to: { id: 'a1', name: 'Builder' } },
+      { key: 'a2', name: 'Agent 2', state: 'working', to: { id: 'a2', name: 'Agent 2' } },
+    ]);
+  });
+
+  it('shows an agent that went silent as idle, and leaves out a caller of the HTTP API', () => {
+    expect(talkables([agent('a1', 'Builder', { listening: false, silent: true }), agent('api', 'Script')], null).map((t) => [t.key, t.state])).toEqual([['a1', 'idle']]);
+  });
+
+  it('is the hosted agent once where it has no conversations to tell apart', () => {
+    expect(talkables([agent('acp', 'Lobby assistant')], null, 'working')).toEqual([{ key: 'acp', name: 'Lobby assistant', state: 'working' }]);
+    expect(talkables([agent('acp', 'Lobby assistant')], { ...sessions([]), can: false }, 'waiting-permission')[0].state).toBe('asking');
+  });
+
+  it('is the hosted agent once for each open conversation, which has an agent process of its own', () => {
+    const list = talkables([agent('acp', 'Lobby assistant'), agent('a1', 'Builder')], sessions([{ key: 'c1', title: 'Chess', state: 'working' }, { key: 'c2', title: '' }, { key: 'c3', title: 'Darts', state: 'asking' }]));
+    expect(list).toEqual([
+      { key: 'c1', name: 'Chess', state: 'working', convo: 'c1' },
+      { key: 'c2', name: 'Lobby assistant', state: 'idle', convo: 'c2' },
+      { key: 'c3', name: 'Darts', state: 'asking', convo: 'c3' },
+      { key: 'a1', name: 'Builder', state: 'idle', to: { id: 'a1', name: 'Builder' } },
+    ]);
+  });
+});
+
+describe('freeSpot', () => {
+  const base: Surroundings = { head: HEAD, forward: [0, -1], outward: 1, players: [HEAD, FRIEND], puppets: [] };
+
+  it('is beside the player, on the side away from the friend, at the height of their eyes', () => {
+    const spot = freeSpot(base);
+    expect(spot[0]).toBeGreaterThan(HEAD[0] + 0.5);
+    expect(spot[1]).toBe(1.5);
+    expect(flat(spot, HEAD)).toBeCloseTo(1.1, 5);
+    // Not between the player and the screens, which are near z = -0.4.
+    expect(spot[2]).toBeGreaterThan(1);
+    const mirrored = freeSpot({ ...base, head: FRIEND, outward: -1, players: [FRIEND, HEAD] });
+    expect(mirrored[0]).toBeCloseTo(-spot[0], 5);
+    expect(mirrored[2]).toBeCloseTo(spot[2], 5);
+  });
+
+  it('gives a dozen bodies a place each, clear of each other and of both players', () => {
+    const puppets: Vec3Tuple[] = [];
+    for (let i = 0; i < MAX_BODIES; i++) {
+      const spot = freeSpot({ ...base, puppets });
+      for (const other of puppets) expect(flat(spot, other)).toBeGreaterThanOrEqual(CLEAR_OF_PUPPET_M);
+      for (const player of base.players) expect(flat(spot, player)).toBeGreaterThanOrEqual(CLEAR_OF_PLAYER_M);
+      expect(spot[0]).toBeGreaterThan(HEAD[0]);
+      puppets.push(spot);
+    }
+  });
+
+  it('keeps away from a friend who has walked over, and from the friend\'s puppets', () => {
+    const first = freeSpot(base);
+    expect(freeSpot({ ...base, players: [HEAD, [first[0], 1.6, first[2] + 0.1]] })).not.toEqual(first);
+    expect(freeSpot({ ...base, puppets: [[first[0] + 0.1, 1.2, first[2]]] })).not.toEqual(first);
+  });
+
+  it('follows the seat when it is turned, and keeps the height within reason', () => {
+    const spot = freeSpot({ ...base, head: [0, 0.2, 0], forward: [2, 0], players: [] });
+    // Forward is +X, so the right of it is +Z.
+    expect(spot[2]).toBeGreaterThan(0.5);
+    expect(spot[1]).toBe(1);
+    expect(freeSpot({ ...base, head: [0, 2.4, 0] })[1]).toBe(1.7);
+  });
+});
+
+describe('AgentBodies', () => {
+  it('gives each agent a body when its session appears, named after it, and marks it as an agent\'s', () => {
+    const { actors, bodies, sent } = room();
+    bodies.sync([one('a1', 'Builder')], 0);
+    const puppet = bodies.bodyOf('a1')!;
+    expect(actors.get(puppet)).toMatchObject({ name: 'Builder', agent: true, state: 'idle' });
+    expect(bodies.keyOf(puppet)).toBe('a1');
+    // The friend's page is told, as of every puppet.
+    expect(sent).toEqual([expect.objectContaining({ type: 'world_actor', id: puppet, name: 'Builder', agent: true })]);
+    bodies.sync([one('a1', 'Builder'), { key: 'c1', name: 'Chess', convo: 'c1', state: 'working' }], 16);
+    expect(actors.list()).toHaveLength(2);
+    expect(actors.get(bodies.bodyOf('c1')!)!.name).toBe('Chess');
+    // Each faces its player from a place of its own.
+    const [a, b] = actors.list();
+    expect(flat(a.pos, b.pos)).toBeGreaterThanOrEqual(CLEAR_OF_PUPPET_M);
+  });
+
+  it('does not make a second body for an agent that has one', () => {
+    const { actors, bodies } = room();
+    for (let frame = 0; frame < 5; frame++) bodies.sync([one('a1', 'Builder')], frame * 16);
+    expect(actors.list()).toHaveLength(1);
+    expect(bodies.entries()).toEqual([['a1', actors.list()[0].id]]);
+  });
+
+  it('follows the name an agent takes, and what it is doing', () => {
+    const { actors, bodies } = room();
+    bodies.sync([one('a1', 'Agent 1')], 0);
+    const puppet = bodies.bodyOf('a1')!;
+    bodies.sync([one('a1', 'Chess coach', { state: 'working' })], 16);
+    actors.update(0.016, 16);
+    expect(actors.get(puppet)).toMatchObject({ name: 'Chess coach', state: 'working' });
+    expect(bodies.bodyOf('a1')).toBe(puppet);
+  });
+
+  it('takes the body away when the session has ended, after a wait', () => {
+    const { actors, bodies, sent } = room();
+    bodies.sync([one('a1', 'Builder'), one('a2', 'Painter')], 0);
+    const gone = bodies.bodyOf('a2')!;
+    bodies.sync([one('a1', 'Builder')], 1000);
+    bodies.sync([one('a1', 'Builder')], 1000 + BODY_GRACE_MS - 1);
+    expect(actors.has(gone)).toBe(true);
+    bodies.sync([one('a1', 'Builder')], 1000 + BODY_GRACE_MS);
+    expect(actors.has(gone)).toBe(false);
+    expect(bodies.bodyOf('a2')).toBeUndefined();
+    expect(sent.at(-1)).toEqual({ type: 'world_actor_gone', id: gone });
+    expect(actors.list()).toHaveLength(1);
+  });
+
+  it('keeps the body where it is for a session that is back within the wait', () => {
+    const { actors, bodies } = room();
+    bodies.sync([one('a1', 'Builder')], 0);
+    const puppet = bodies.bodyOf('a1')!;
+    actors.setPose(puppet, [2, 1.4, 0]);
+    bodies.sync([], 100);
+    bodies.sync([one('a1', 'Builder')], 100 + BODY_GRACE_MS - 1);
+    bodies.sync([one('a1', 'Builder')], 100 + BODY_GRACE_MS * 3);
+    expect(bodies.bodyOf('a1')).toBe(puppet);
+    expect(actors.get(puppet)!.pos).toEqual([2, 1.4, 0]);
+    expect(actors.list()).toHaveLength(1);
+  });
+
+  it('hands the waiting body to a session that comes back under a new id with the same name', () => {
+    const { actors, bodies } = room();
+    bodies.sync([one('a1', 'Builder'), one('a2', 'Painter')], 0);
+    const puppet = bodies.bodyOf('a1')!;
+    bodies.sync([one('a2', 'Painter')], 100);
+    bodies.sync([one('a2', 'Painter'), one('a3', 'Builder')], 2000);
+    expect(bodies.bodyOf('a3')).toBe(puppet);
+    expect(bodies.bodyOf('a1')).toBeUndefined();
+    bodies.sync([one('a2', 'Painter'), one('a3', 'Builder')], 2000 + BODY_GRACE_MS * 2);
+    expect(actors.has(puppet)).toBe(true);
+    expect(actors.list()).toHaveLength(2);
+  });
+
+  it('does not hand a body to a namesake while its own session is there', () => {
+    const { actors, bodies } = room();
+    bodies.sync([one('a1', 'Builder')], 0);
+    bodies.sync([one('a1', 'Builder'), one('a2', 'Builder')], 16);
+    expect(bodies.bodyOf('a2')).not.toBe(bodies.bodyOf('a1'));
+    expect(actors.list()).toHaveLength(2);
+  });
+
+  it('lets every body wait while the bridge is away, and does not count that time', () => {
+    const { actors, bodies } = room();
+    bodies.sync([one('a1', 'Builder')], 0);
+    const puppet = bodies.bodyOf('a1')!;
+    bodies.sync(null, 1000);
+    bodies.sync(null, 1000 + BODY_GRACE_MS * 10);
+    expect(actors.has(puppet)).toBe(true);
+    // The bridge is back and knows of no agent yet: the wait starts now.
+    const back = 1000 + BODY_GRACE_MS * 10 + 16;
+    bodies.sync([], back);
+    bodies.sync([], back + BODY_GRACE_MS - 1);
+    expect(actors.has(puppet)).toBe(true);
+    bodies.sync([one('a1', 'Builder')], back + BODY_GRACE_MS);
+    expect(bodies.bodyOf('a1')).toBe(puppet);
+  });
+
+  it('takes all bodies away at once when the agents are turned off, and leaves other puppets', () => {
+    const { actors, bodies } = room();
+    const loose = actors.spawn({ pos: [0, 1, 0] }).id;
+    bodies.sync([one('a1', 'Builder'), one('a2', 'Painter')], 0);
+    bodies.clear();
+    expect(actors.list().map((a) => a.id)).toEqual([loose]);
+    expect(bodies.size).toBe(0);
+  });
+
+  it('makes a body again that something else took away', () => {
+    const { actors, bodies } = room();
+    bodies.sync([one('a1', 'Builder')], 0);
+    actors.remove(bodies.bodyOf('a1')!);
+    bodies.sync([one('a1', 'Builder')], 16);
+    expect(actors.has(bodies.bodyOf('a1')!)).toBe(true);
+    expect(actors.list()).toHaveLength(1);
+  });
+
+  it('gives no more bodies than its share of the puppets, and says who went without', () => {
+    const { actors, bodies } = room();
+    const many = Array.from({ length: MAX_BODIES + 2 }, (_, i) => one(`a${i + 1}`, `Agent ${i + 1}`));
+    bodies.sync(many, 0);
+    expect(actors.list()).toHaveLength(MAX_BODIES);
+    expect(bodies.without).toEqual([`a${MAX_BODIES + 1}`, `a${MAX_BODIES + 2}`]);
+    // One leaves for good: the next in line gets a body.
+    const fewer = many.slice(1);
+    bodies.sync(fewer, 100);
+    bodies.sync(fewer, 100 + BODY_GRACE_MS);
+    bodies.sync(fewer, 116 + BODY_GRACE_MS);
+    expect(bodies.without).toEqual([`a${MAX_BODIES + 2}`]);
+    expect(bodies.bodyOf(`a${MAX_BODIES + 1}`)).toBeDefined();
+  });
+
+  it('hands its bodies to the build that takes over, which has them by the same ids in the same places', () => {
+    const before = room();
+    before.bodies.sync([one('a1', 'Builder'), one('c1', 'Chess')], 0);
+    before.actors.setPose(before.bodies.bodyOf('c1')!, [2, 1.3, -1]);
+    const handed = JSON.parse(JSON.stringify(before.bodies.snapshot()));
+    expect(handed).toHaveLength(2);
+
+    const after = room();
+    after.bodies.restore(handed);
+    expect(after.bodies.entries()).toEqual(before.bodies.entries());
+    for (const [, puppet] of after.bodies.entries()) {
+      const [was, is] = [before.actors.get(puppet)!, after.actors.get(puppet)!];
+      expect(is.agent).toBe(true);
+      // What is handed over went through JSON, which knows no -0.
+      [...was.pos, ...was.rot].forEach((n, i) => expect([...is.pos, ...is.rot][i]).toBeCloseTo(n, 12));
+    }
+    // The friend is told of the same puppets again, not of new ones.
+    expect(after.sent.map((m) => (m as { id: string }).id).sort()).toEqual(before.bodies.entries().map(([, id]) => id).sort());
+    // Its sessions are still there: nothing is made, nothing goes.
+    after.bodies.sync([one('a1', 'Builder'), one('c1', 'Chess')], 0);
+    after.bodies.sync([one('a1', 'Builder'), one('c1', 'Chess')], BODY_GRACE_MS * 2);
+    expect(after.actors.list()).toHaveLength(2);
+    // A puppet made after them does not take a body's id.
+    expect(after.bodies.entries().map(([, id]) => id)).not.toContain(after.actors.spawn({ pos: [0, 1, 0] }).id);
+  });
+
+  it('lets a handed-over body whose session is not there any more wait, and then go', () => {
+    const before = room();
+    before.bodies.sync([one('a1', 'Builder')], 0);
+    const after = room();
+    after.bodies.restore(before.bodies.snapshot());
+    after.bodies.sync(null, 5);
+    after.bodies.sync([], 1000);
+    after.bodies.sync([], 1000 + BODY_GRACE_MS - 1);
+    expect(after.actors.list()).toHaveLength(1);
+    after.bodies.sync([], 1000 + BODY_GRACE_MS);
+    expect(after.actors.list()).toHaveLength(0);
+  });
+
+  it('takes from another build only what is a body', () => {
+    const { actors, bodies } = room();
+    const good = { key: 'a1', puppet: 'p7', name: 'Builder', pos: [1, 1.4, 1], rot: [0, 0, 0, 1] };
+    bodies.restore([null, 7, { key: 'a2' }, { ...good, key: 'a3', pos: [1, 'x', 1] }, { ...good, key: 'a4', puppet: 'Not An Id' }, good, { ...good, key: 'a5' }, good]);
+    expect(bodies.entries()).toEqual([['a1', 'p7']]);
+    expect(actors.list()).toHaveLength(1);
+    bodies.restore('nonsense');
+    bodies.restore(undefined);
+    expect(bodies.size).toBe(1);
+  });
+
+  it('after a live update puts the bodies and the friend\'s puppets back at the first look, once', () => {
+    const before = room();
+    before.bodies.sync([one('a1', 'Builder')], 0);
+    const theirs = [{ id: 'p1', name: 'Scout', pos: [1, 1.5, 1], rot: [0, 0, 0, 1], state: 'idle', agent: true }];
+    const handed = JSON.parse(JSON.stringify({ on: true, bodies: before.bodies.snapshot(), theirs }));
+
+    const sent: unknown[] = [];
+    const heard: unknown[] = [];
+    const actors = new Actors({ send: () => undefined });
+    const bodies = new AgentBodies({ actors, around: before.around, update: { handed, send: (m) => sent.push(m), receive: (m) => heard.push(m) } });
+    expect(actors.list()).toHaveLength(0);
+    bodies.sync(null, 0);
+    expect(bodies.entries()).toEqual(before.bodies.entries());
+    expect(heard).toEqual([{ ...theirs[0], type: 'world_actor' }]);
+    // Nothing is taken back from the friend: the bodies are the ones they know.
+    expect(sent).toEqual([]);
+    bodies.sync([one('a1', 'Builder')], 16);
+    bodies.clear();
+    bodies.sync([one('a1', 'Builder')], 32);
+    expect(heard).toHaveLength(1);
+    expect(actors.list()).toHaveLength(1);
+  });
+
+  it('after a live update from a build that handed no puppets over, takes its leftovers back from the friend', () => {
+    for (const handed of [undefined, { on: true, pairing: null }]) {
+      const sent: Array<{ type: string; id: string }> = [];
+      const actors = new Actors({ send: () => undefined });
+      const bodies = new AgentBodies({ actors, around: room().around, update: { handed, send: (m) => sent.push(m), receive: () => undefined } });
+      bodies.sync([one('a1', 'Builder')], 0);
+      expect(sent).toHaveLength(WORLD_MAX_ACTORS);
+      expect(sent[0]).toEqual({ type: 'world_actor_gone', id: 'p1' });
+      expect(sent.at(-1)).toEqual({ type: 'world_actor_gone', id: `p${WORLD_MAX_ACTORS}` });
+      // And only then makes its own, which the friend is told of after.
+      expect(bodies.bodyOf('a1')).toBe('p1');
+      bodies.sync([one('a1', 'Builder')], 16);
+      expect(sent).toHaveLength(WORLD_MAX_ACTORS);
+    }
+  });
+
+  it('on a page that was loaded, not updated, takes nothing back and puts nothing back', () => {
+    const { bodies, sent } = room();
+    bodies.sync([], 0);
+    expect(sent).toEqual([]);
+  });
+
+  it('makes none when the room is full of puppets, and makes it once there is room', () => {
+    const { actors, bodies } = room();
+    for (let i = 0; i < WORLD_MAX_ACTORS; i++) actors.spawn({ pos: [i * 0.5, 1, -3] });
+    bodies.sync([one('a1', 'Builder')], 0);
+    expect(bodies.bodyOf('a1')).toBeUndefined();
+    expect(bodies.without).toEqual(['a1']);
+    actors.remove('p1');
+    bodies.sync([one('a1', 'Builder')], 16);
+    expect(bodies.bodyOf('a1')).toBeDefined();
+    expect(bodies.without).toEqual([]);
+  });
+});
+
+describe('surroundingsOf', () => {
+  /** The room's two seats, side by side and facing -Z. */
+  const inRoom = (seat: number, pos: Vec3Tuple): number[] => [(seat === 0 ? -0.6 : 0.6) + pos[0], pos[1], 1.9 + pos[2]];
+
+  it('puts the bodies of each player on the side away from the other', () => {
+    const right = surroundingsOf(1, inRoom, [[0.6, 1.5, 1.9], [-0.6, 1.5, 1.9]], []);
+    expect(right).toMatchObject({ head: [0.6, 1.5, 1.9], forward: [0, -1], outward: 1 });
+    expect(right.players).toHaveLength(2);
+    const left = surroundingsOf(0, inRoom, [[-0.6, 1.5, 1.9]], [[1, 1, 1]]);
+    expect(left).toMatchObject({ outward: -1, players: [[-0.6, 1.5, 1.9]], puppets: [[1, 1, 1]] });
+    expect(freeSpot(left)[0]).toBeLessThan(-1.1);
+    expect(freeSpot(right)[0]).toBeGreaterThan(1.1);
+  });
+});
+
+describe('whom a call means', () => {
+  const list: Talkable[] = [{ key: 'c1', name: 'Chess', state: 'idle', convo: 'c1' }, { key: 'c2', name: 'Darts', state: 'idle', convo: 'c2' }, one('a1', 'Builder'), one('a2', 'Painter')];
+  const bodies = { bodyOf: (key: string): string | undefined => ({ c1: 'p1', a1: 'p3', a2: 'p4', acp: 'p9' })[key] };
+
+  it('reads who calls: the agent, and the hosted agent\'s conversation', () => {
+    expect(callerOf({ by: 'a1', pos: [0, 1, 0] })).toEqual({ by: 'a1' });
+    expect(callerOf({ by: 'acp', convo: 'c2' })).toEqual({ by: 'acp', convo: 'c2' });
+    // `speak` and `room_caption` named the agent before `by` was there.
+    expect(callerOf({ agent: { id: 'a2', name: 'Painter' } })).toEqual({ by: 'a2' });
+    expect(callerOf({ convo: 'nonsense', agent: 'a2', by: 7 })).toEqual({});
+  });
+
+  it('is the body of the agent that calls', () => {
+    expect(bodyOfCaller({ by: 'a2' }, bodies, 'c1', list, 'a1')).toBe('p4');
+    expect(bodyOfCaller({ by: 'acp', convo: 'c1' }, bodies, 'c2', list, undefined)).toBe('p1');
+  });
+
+  it('is the body of the conversation in front for a conversation that has none', () => {
+    expect(bodyOfCaller({ by: 'acp', convo: 'c2' }, bodies, 'c1', list, undefined)).toBe('p1');
+    // The hosted agent without conversations has one body.
+    expect(bodyOfCaller({ by: 'acp' }, bodies, '', [], undefined)).toBe('p9');
+  });
+
+  it('is none for an agent that went without a body, not somebody else\'s', () => {
+    expect(bodyOfCaller({ by: 'a7' }, bodies, 'c1', list, 'a1')).toBeUndefined();
+  });
+
+  it('with a bridge that does not say who calls, is the only agent that connected by itself, or the chosen one', () => {
+    expect(bodyOfCaller({}, bodies, 'c1', list.slice(0, 3), undefined)).toBe('p3');
+    expect(bodyOfCaller({}, bodies, 'c1', list, 'a2')).toBe('p4');
+    expect(bodyOfCaller({}, bodies, 'c1', list, undefined)).toBeUndefined();
+    // The hosted agent always names its conversation, also with such a bridge.
+    expect(bodyOfCaller({ convo: 'c1' }, bodies, 'c2', list, 'a2')).toBe('p1');
+  });
+
+  it('knows who is talked to without a new choice', () => {
+    expect(talkKeyOf('a2', 'c1', list)).toBe('a2');
+    expect(talkKeyOf(undefined, 'c2', list)).toBe('c2');
+    expect(talkKeyOf('acp', 'c2', list)).toBe('c2');
+    expect(talkKeyOf(undefined, '', [{ key: 'acp', name: 'Lobby assistant', state: 'idle' }, one('a1', 'Builder')])).toBe('acp');
+    expect(talkKeyOf(undefined, '', [one('a1', 'Builder')])).toBe('a1');
+    // Several, and none chosen: whichever asks first.
+    expect(talkKeyOf(undefined, '', [one('a1', 'Builder'), one('a2', 'Painter')])).toBeNull();
+    expect(talkKeyOf(undefined, '', [])).toBeNull();
+  });
+});
+
+describe('calling a body', () => {
+  it('knows the conversation that is talked to, and none where the hosted agent has no conversations', () => {
+    expect(frontOf(null)).toBe('');
+    expect(frontOf(sessions([]))).toBe('');
+    expect(frontOf(sessions([{ key: 'c1', title: 'One' }, { key: 'c2', title: 'Two' }], 'c2'))).toBe('c2');
+    expect(frontOf({ ...sessions([{ key: 'c1', title: 'One' }]), can: false })).toBe('');
+  });
+
+  it('sends it to its window, or a step in front of the player, and turns it to the player at its own height', () => {
+    expect(calledTo({ pos: { x: 1, y: 1.6, z: 2 }, forward: { x: 0, z: -2 } })).toEqual({ place: [1, 1.6, 0.8], face: [1, 1.6, 2] });
+    expect(calledTo({ pos: { x: 1, y: 1.6, z: 2 }, forward: { x: 0, z: -1 } }, [3, 1.2, 0])).toEqual({ place: [3, 1.2, 0], face: [1, 1.2, 2] });
+    // Looking straight down: still a place.
+    expect(calledTo({ pos: { x: 0, y: 1.6, z: 0 }, forward: { x: 0, z: 0 } }).place).toEqual([0, 1.6, 0]);
+  });
+});
