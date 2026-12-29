@@ -27,10 +27,13 @@ if (new URLSearchParams(location.search).has('long')) {
 let front = 'c1';
 /** Those that were handed to the Claude desktop app: here the button alone does it, and again takes it back. */
 const onDesktop = new Set<string>();
+const working = new Set<string>(['c2']);
+const paused = new Set<string>();
+const controlOf = (key: string): Pick<ChatWindowView, 'control'> => (onDesktop.has(key) ? {} : working.has(key) ? { control: 'stop' } : paused.has(key) ? { control: 'resume' } : {});
 const views = (): ChatWindowView[] => [
-  { key: 'c1', title: 'Message queuing for verbal commands', mark: onDesktop.has('c1') ? 'on desktop' : '', selected: front === 'c1', chat: chats.c1, canDesktop: true, desktop: onDesktop.has('c1') },
-  { key: 'c2', title: 'Kitchen timer panel', mark: 'working', selected: front === 'c2', chat: chats.c2, panel: 'changed', trace: [{ seq: 1, at_ms: 1, kind: 'thought', text: 'A timer needs a widget and a button.' }, { seq: 2, at_ms: 2, kind: 'tool', text: 'Write ui/widgets/timer.json · completed' }], canDesktop: true, desktop: onDesktop.has('c2') },
-  { key: 'c3', title: 'New conversation', mark: 'asks you', selected: front === 'c3', chat: chats.c3 },
+  { key: 'c1', title: 'Message queuing for verbal commands', mark: onDesktop.has('c1') ? 'on desktop' : paused.has('c1') ? 'paused' : '', ...controlOf('c1'), selected: front === 'c1', chat: chats.c1, canDesktop: true, desktop: onDesktop.has('c1') },
+  { key: 'c2', title: 'Kitchen timer panel', mark: working.has('c2') ? 'working' : paused.has('c2') ? 'paused' : '', ...controlOf('c2'), selected: front === 'c2', chat: chats.c2, panel: 'changed', trace: [{ seq: 1, at_ms: 1, kind: 'thought', text: 'A timer needs a widget and a button.' }, { seq: 2, at_ms: 2, kind: 'tool', text: 'Write ui/widgets/timer.json · completed' }], canDesktop: true, desktop: onDesktop.has('c2') },
+  { key: 'c3', title: 'New conversation', mark: paused.has('c3') ? 'paused' : 'asks you', ...controlOf('c3'), selected: front === 'c3', chat: chats.c3 },
 ];
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -44,6 +47,16 @@ camera.position.set(0, 1.5, 0.35);
 const windows = new ChatWindows({
   onSelect: (key) => {
     front = key;
+    windows.set(views());
+  },
+  onStop: (key) => {
+    working.delete(key);
+    paused.add(key);
+    windows.set(views());
+  },
+  onResume: (key) => {
+    paused.delete(key);
+    working.add(key);
     windows.set(views());
   },
   onDesktop: (key) => {

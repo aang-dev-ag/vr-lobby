@@ -1,9 +1,10 @@
 import { AskGuard } from './askGuard.ts';
-import { askKey, autoApproveAsk, canAutoApprove, canRestart, canStop, hostedStatusText, type AutoApproveWish, type LiveReply } from './hostedView.ts';
+import { askKey, autoApproveAsk, canAutoApprove, canRestart, canResume, canStop, hostedStatusText, type AutoApproveWish, type LiveReply } from './hostedView.ts';
 import type { AgentConfigSelector, Change, HostedAgent, ProvidersState } from './types.ts';
 
 export interface HostedSectionCallbacks {
   onStop(): void;
+  onResume?(): void;
   onRestart(): void;
   onPermission(id: string, optionId: string | undefined): void;
   onChangeAction(action: 'keep' | 'undo'): void;
@@ -33,6 +34,8 @@ export class HostedSection {
       return el;
     };
     this.part('stop').onclick = () => callbacks.onStop();
+    const resume = root.querySelector<HTMLElement>('[data-part="resume"]');
+    if (resume) resume.onclick = () => callbacks.onResume?.();
     this.part('restart').onclick = () => callbacks.onRestart();
     this.part('auto').onclick = () => callbacks.onAutoApprove({ on: !this.autoApprove });
     this.part('keep').onclick = () => callbacks.onChangeAction('keep');
@@ -59,6 +62,8 @@ export class HostedSection {
     this.part('status').textContent = agent ? hostedStatusText(agent) : '';
     this.root.dataset.status = agent?.status ?? '';
     this.part('stop').classList.toggle('hidden', !agent || !canStop(agent));
+    const resume = this.root.querySelector<HTMLElement>('[data-part="resume"]');
+    if (resume) resume.classList.toggle('hidden', !agent || !canResume(agent));
     this.part('restart').classList.toggle('hidden', !agent || !canRestart(agent));
     (this.part('restart') as HTMLButtonElement).disabled = restarting;
     this.autoApprove = agent?.auto_approve === true;

@@ -816,6 +816,54 @@ describe('a hosted agent', () => {
     expect(link.answerPermission('p1', 'allow')).toBe(false);
   });
 
+  it('uses convo_control frames when supported and falls back on older bridges', () => {
+    const modern = hosted();
+    const s1 = last();
+    s1.accept(1, ['streaming_stt', 'convo_control']);
+    s1.sent = [];
+    expect(modern.link.canControlConvo).toBe(true);
+    expect(modern.link.stopConvo('c2')).toBe(true);
+    expect(modern.link.stopConvo()).toBe(true);
+    expect(modern.link.resumeConvo('c2')).toBe(true);
+    expect(modern.link.resumeConvo()).toBe(true);
+    expect(s1.sent).toEqual([
+      { type: 'acp.cancel', key: 'c2', pause: true },
+      { type: 'acp.cancel', pause: true },
+      { type: 'acp.resume', key: 'c2' },
+      { type: 'acp.resume' },
+    ]);
+    s1.end();
+    expect(modern.link.canControlConvo).toBe(false);
+    expect(modern.link.stopConvo('c2')).toBe(false);
+    expect(modern.link.resumeConvo('c2')).toBe(false);
+
+    const legacy = hosted();
+    const s2 = last();
+    s2.receive({
+      type: 'acp.sessions',
+      sessions: [],
+      current: null,
+      can: true,
+      front: 'c1',
+      open: [
+        { key: 'c1', id: 's1', title: 'One', state: 'ready' },
+        { key: 'c2', id: 's2', title: 'Two', state: 'working' },
+      ],
+    });
+    s2.sent = [];
+    expect(legacy.link.canControlConvo).toBe(false);
+    expect(legacy.link.stopConvo('c2')).toBe(true);
+    expect(legacy.link.resumeConvo('c2', true)).toBe(true);
+    expect(legacy.link.resumeConvo('c1', false)).toBe(true);
+    expect(s2.sent).toMatchObject([
+      { type: 'acp.session_open', key: 'c2' },
+      { type: 'acp.cancel' },
+      { type: 'acp.session_open', key: 'c2' },
+      { type: 'acp.restart' },
+      { type: 'acp.request', request: { text: 'Continue where you left off.', source: 'typed' } },
+    ]);
+  });
+
   it('tracks configured providers and sends the choice of one and of its settings', () => {
     const onProviders = vi.fn();
     const { link } = hosted({ onProviders });
@@ -861,5 +909,28 @@ describe('a hosted agent', () => {
     hosted();
     last().receive({ type: 'sys.op', id: 1, op: 'ui_screenshot', args: {} });
     expect(last().sent).toMatchObject([{ type: 'sys.result', id: 1, ok: false, error: { code: 'unknown_op' } }]);
+  });
+
+  it('fetches links only when the bridge advertises links capability and settles pending calls on disconnect', async () => {
+    const { link } = hosted();
+    const socket = last();
+    expect(link.canFetchLinks).toBe(false);
+    expect(await link.fetchLink('https://example.org', false)).toEqual({ ok: false, error: 'Bridge does not support reading links.' });
+    expect(link.openLinkExternal('https://example.org')).toBe(false);
+
+    socket.receive({ type: 'sys.welcome', protocol_version: 2, server_version: '0.2.0', capabilities: ['links'] });
+    expect(link.canFetchLinks).toBe(true);
+    const first = link.fetchLink('README.md', true);
+    const sent = socket.sent.at(-1) as { type: string; id: number; url: string; allow_local: boolean };
+    expect(sent).toEqual({ type: 'link.fetch', id: 1, url: 'README.md', allow_local: true });
+    socket.receive({ type: 'link.result', id: 1, ok: true, kind: 'markdown', title: 'README', body: '# Hi' });
+    expect(await first).toEqual({ ok: true, kind: 'markdown', title: 'README', body: '# Hi' });
+
+    expect(link.openLinkExternal('https://example.org')).toBe(true);
+    expect(socket.sent.at(-1)).toEqual({ type: 'link.open', url: 'https://example.org' });
+
+    const dangling = link.fetchLink('https://example.org/slow', false);
+    socket.end();
+    expect(await dangling).toEqual({ ok: false, error: 'Bridge disconnected.' });
   });
 });

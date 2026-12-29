@@ -10,29 +10,31 @@ impl Hosted {
             return bare(&name, AgentStatus::Stopped, id, None);
         }
         let status = slot.host.as_ref().map(Host::status);
-        if slot.between
+        let mut agent = if slot.between
             || (slot.launching.is_some()
                 && !state.closed
                 && status
                     .as_ref()
                     .is_some_and(|s| s.status == AgentStatus::Error))
         {
-            return bare(&name, AgentStatus::Starting, id, None);
-        }
-        if slot.parked {
-            return bare(&name, AgentStatus::Idle, id, None);
-        }
-        match status {
-            Some(status) => status,
-            None => {
-                let status = if state.failure.is_some() {
-                    AgentStatus::Error
-                } else {
-                    AgentStatus::Stopped
-                };
-                bare(&name, status, id, state.failure.clone())
+            bare(&name, AgentStatus::Starting, id, None)
+        } else if slot.parked {
+            bare(&name, AgentStatus::Idle, id, None)
+        } else {
+            match status {
+                Some(status) => status,
+                None => {
+                    let status = if state.failure.is_some() {
+                        AgentStatus::Error
+                    } else {
+                        AgentStatus::Stopped
+                    };
+                    bare(&name, status, id, state.failure.clone())
+                }
             }
-        }
+        };
+        agent.paused = slot.paused;
+        agent
     }
 
     pub(super) fn status_of(&self, state: &State, slot: &Slot) -> AgentStatus {
@@ -72,7 +74,7 @@ impl Hosted {
     pub(super) fn list_self(&self, state: &State) {
         let listening = state
             .front_slot()
-            .is_some_and(|s| self.status_of(state, s) == AgentStatus::Idle);
+            .is_some_and(|s| !s.paused && self.status_of(state, s) == AgentStatus::Idle);
         self.hub.set_hosted(Some(AgentInfo {
             id: HOSTED_AGENT_ID.into(),
             name: state.name_in(&state.front),
@@ -223,6 +225,7 @@ impl Hosted {
                     title,
                     can_desktop,
                     persona: slot.running().is_some(),
+                    paused: slot.paused,
                 })
             })
             .collect();

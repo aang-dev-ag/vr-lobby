@@ -849,6 +849,7 @@ impl Inner {
                 id,
                 kind: ConfirmKind::AutoApprove,
             }),
+            paused: false,
         }
     }
 

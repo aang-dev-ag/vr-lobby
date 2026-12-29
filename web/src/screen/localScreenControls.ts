@@ -14,6 +14,23 @@ import { MAX_SCREENS, type Placement } from './layout.ts';
 import { bridgeScreenId, type LocalScreen, type LocalScreens } from './localScreens.ts';
 import { startSteamWindowCapture } from './screenCapture.ts';
 
+export interface PasteShareTarget {
+  key: object;
+  label: string;
+  keyboard: {
+    typeable(): boolean;
+    type(text: string): boolean;
+    erase(count: number): boolean;
+    clearField(): boolean;
+  };
+  prepare?: () => void;
+}
+
+export interface PasteShareResult {
+  target: PasteShareTarget | null;
+  note: string;
+}
+
 export interface LocalScreenControlsOptions {
   screens: LocalScreens;
   scene: LobbyScene;
@@ -253,6 +270,40 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     };
   }
 
+  function pasteShareNote(first: LocalScreen | undefined): string {
+    if (!first) return 'Click a text field or open a controllable screen';
+    if (first.forwarded) {
+      return !forwarded.mouseOn && forwarded.hostTakesKeyboard(first.sourceId ?? '')
+        ? 'Turn on Mouse control under Screens'
+        : `${first.label || 'That screen'} does not accept keyboard input`;
+    }
+    const cap = describeCaptureTarget(first.track.label, first.track.getSettings());
+    if (cap.surface === 'browser') return 'Browser tabs cannot be typed into; share a window or monitor';
+    if (agent.state === 'ready' && !agent.textSupported) return 'Update Desktop helper to paste into screens';
+    return 'Start Desktop helper to paste into this screen';
+  }
+
+  /** Pure lookup of the first open non-panel screen that accepts keyboard input right now. */
+  function pasteShare(): PasteShareResult {
+    const first = focused();
+    const candidates = first ? [first, ...windows().filter((s) => s !== first)] : windows();
+    for (const s of candidates) {
+      const prepare = s !== first ? { prepare: () => focus(s.id) } : {};
+      if (s.forwarded) {
+        const sourceId = s.sourceId ?? '';
+        if (forwarded.typeable(sourceId)) {
+          return { target: { key: s, label: s.label || 'your screen', keyboard: forwarded.keyboardOf(sourceId), ...prepare }, note: '' };
+        }
+        continue;
+      }
+      const ready = s === first ? agent.typeable() : agent.canType(describeCaptureTarget(s.track.label, s.track.getSettings()));
+      if (ready) {
+        return { target: { key: s, label: s.label || 'your screen', keyboard: agent, ...prepare }, note: '' };
+      }
+    }
+    return { target: null, note: pasteShareNote(first) };
+  }
+
   return {
     forwarded,
     render,
@@ -262,6 +313,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     syncTarget,
     focus,
     focused,
+    pasteShare,
     control,
     bindSink,
     placed,

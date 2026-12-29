@@ -34,6 +34,8 @@ function everyLayout(): Array<{ name: string; view: MenuView; widgets: Widget[] 
     { pick: 'model' },
     { pick: 'model', pickPage: 1 },
     { screenPage: 1 },
+    { clipboardPage: 1 },
+    { clipboardView: 'h0' },
     { settingsTab: 'comfort' },
     { settingsTab: 'sound' },
     { bridgeTab: 'configure' },
@@ -86,7 +88,7 @@ describe('wrist menu layout', () => {
   it('has the tabs, the status line, the mic and the talk button on every page', () => {
     for (const page of [...TAB_PAGES, 'status'] as const) {
       const found = targets(layout('menu', menuState(), { page }));
-      for (const target of ['tab:play', 'tab:screens', 'tab:room', 'tab:agent', 'tab:bridge', 'tab:settings', 'tab:status', 'mic', 'talk_to_agent', 'pull:menu', `pull:${page}`] as const) {
+      for (const target of ['tab:play', 'tab:screens', 'tab:room', 'tab:agent', 'tab:clipboard', 'tab:bridge', 'tab:settings', 'tab:status', 'mic', 'talk_to_agent', 'pull:menu', `pull:${page}`] as const) {
         expect(found, page).toContain(target);
       }
     }
@@ -155,6 +157,29 @@ describe('wrist menu layout', () => {
     const found = targets(layout('play', menuState(), {}, false));
     expect(found.some((t) => t.startsWith('pull:') || t.startsWith('tab:'))).toBe(false);
     expect(found).toContain('game_table');
+  });
+
+  it('pages through clipboard history and falls back to the list if the viewed item is deleted', () => {
+    const state = fullMenuState();
+    const first = targets(layout('clipboard', state));
+    expect(first).toContain('clipboard_view:h0');
+    expect(first).toContain('clipboard_paste:h0');
+    expect(first).toContain('clipboard_delete:h0');
+    expect(first).toContain('clipboard_clear');
+    expect(first).toContain('clipboard_page:next');
+    expect(first).not.toContain('clipboard_view:h5');
+    expect(first).not.toContain('clipboard_page:prev');
+
+    const second = targets(layout('clipboard', state, { clipboardPage: 1 }));
+    expect(second).toContain('clipboard_view:h5');
+    expect(second).toContain('clipboard_page:prev');
+    expect(second).not.toContain('clipboard_page:next');
+
+    const detail = targets(layout('clipboard', state, { clipboardView: 'h0' }));
+    expect(detail).toEqual(['pull:clipboard', 'clipboard_back', 'clipboard_paste:h0', 'clipboard_delete:h0']);
+
+    const withoutH0 = { ...state, clipboard: { ...state.clipboard, items: state.clipboard.items.slice(1) } };
+    expect(targets(layout('clipboard', withoutH0, { clipboardView: 'h0' }))).toContain('clipboard_view:h1');
   });
 });
 
@@ -304,6 +329,44 @@ describe('wrist menu in use', () => {
     press('mic');
     press('pull:agent');
     expect(pressed).toEqual(['screen_source:s6', 'model:m7', 'mic', 'pull:agent']);
+    menu.dispose();
+  });
+
+  it('navigates clipboard history and emits paste, delete, and clear actions', () => {
+    const pressed: MenuTarget[] = [];
+    const { menu, press } = open(fullMenuState(), pressed);
+    press('tab:clipboard');
+    expect(menu.page).toBe('clipboard');
+    press('clipboard_page:next');
+    expect(menu.targetPosition('clipboard_view:h5')).not.toBeNull();
+    press('clipboard_page:prev');
+    press('clipboard_view:h0');
+    expect(menu.targetPosition('clipboard_back')).not.toBeNull();
+    press('clipboard_paste:h0');
+    press('clipboard_delete:h0');
+    press('clipboard_back');
+    press('clipboard_clear');
+    expect(pressed).toEqual(['clipboard_paste:h0', 'clipboard_delete:h0', 'clipboard_clear']);
+    menu.dispose();
+  });
+
+  it('runs the clipboard page standalone when pulled off the wrist', () => {
+    stubCanvas();
+    const pressed: MenuTarget[] = [];
+    const menu = new WristMenu(DEFAULT_BACKDROP_ID, new Map(), (t) => pressed.push(t), false);
+    menu.setState(fullMenuState());
+    menu.renderView('clipboard');
+    const found = layout('clipboard', fullMenuState(), {}, false);
+    expect(found.some((w) => w.target?.startsWith('pull:') || w.target?.startsWith('tab:'))).toBe(false);
+    const paste = found.find((w) => w.target === 'clipboard_paste:h0')!;
+    const area = viewRect('clipboard');
+    menu.pointAtView('clipboard', {
+      u: (paste.rect.x + paste.rect.w / 2 - area.x) / area.w,
+      v: (paste.rect.y + paste.rect.h / 2 - area.y) / area.h,
+    });
+    menu.press();
+    menu.release();
+    expect(pressed).toEqual(['clipboard_paste:h0']);
     menu.dispose();
   });
 

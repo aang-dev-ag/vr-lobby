@@ -17,6 +17,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 export interface AgentChoices {
   name: string;
   state: Exclude<WorldActorState, 'looking'>;
+  paused?: boolean;
+  stop?(): void;
+  resume?(): void;
   conversation: { open: boolean; toggle(): void };
   callHere(): void;
   /** The panel the agent wrote itself. */
@@ -35,9 +38,11 @@ const STATES: Record<AgentChoices['state'], string> = { idle: 'Waiting for you.'
 export function agentOptions(a: AgentChoices): ThingOption[] {
   const { conversation, panel, shared, desktop } = a;
   return [
-    { kind: 'note', id: 'state', label: STATES[a.state] },
+    { kind: 'note', id: 'state', label: a.paused ? 'Paused.' : STATES[a.state] },
     { kind: 'button', id: 'talk', label: conversation.open ? 'Close conversation' : 'Open conversation', style: 'primary', closes: true, press: () => conversation.toggle() },
     { kind: 'button', id: 'come', label: 'Call here', closes: true, press: () => a.callHere() },
+    ...(a.stop ? [{ kind: 'button', id: 'stop', label: 'Stop agent', style: 'danger', closes: true, press: () => a.stop?.() } as const] : []),
+    ...(a.resume ? [{ kind: 'button', id: 'resume', label: 'Resume agent', style: 'primary', closes: true, press: () => a.resume?.() } as const] : []),
     ...(panel
       ? [{ kind: 'button', id: 'panel', label: panel.open ? 'Close panel' : panel.unread ? '● Open panel' : 'Open panel', closes: true, press: () => panel.toggle() } as const]
       : []),

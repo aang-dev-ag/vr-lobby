@@ -25,7 +25,7 @@ export type Widget = { rect: Rect; target?: MenuTarget } & (
   | { kind: 'chip'; label: string; detail: string; level: Level }
   /** The strip that a page, or the whole menu, is pulled off the wrist by. */
   | { kind: 'grip'; label: string; hint?: string }
-  | { kind: 'text'; text: string; style: 'heading' | 'note' | 'label' }
+  | { kind: 'text'; text: string; style: 'heading' | 'note' | 'label' | 'body' }
   /** What the status page shows under its tabs; drawn by diagDraw.ts. */
   | { kind: 'diag'; tab: DiagTab; view: DiagView; ready: boolean }
 );
@@ -61,7 +61,7 @@ export function widgetKey(w: Widget): string {
     case 'grip':
       return `${at},${w.label},${w.hint ?? ''},${w.target ?? ''}`;
     case 'text':
-      return `${at},${w.text}`;
+      return `${at},${w.style},${w.text}`;
     case 'diag':
       return `${at},${w.tab},${w.view.revision},${w.view.note},${w.ready ? 1 : 0}`;
   }

@@ -283,6 +283,10 @@ struct Slot {
     desktop: Option<AtDesktop>,
     /// The desktop app was seen to have a process for it since it was handed over.
     held: bool,
+    /// The player stopped this conversation; queued prompts and wakes wait until it is resumed.
+    paused: bool,
+    /// A turn was stopped or failed, so Resume should ask the agent to continue.
+    interrupted: bool,
 }
 
 impl Slot {
@@ -398,6 +402,9 @@ impl AgentControl for FromPanel {
     fn prompt(&self, convo: &str, text: &str) -> Result<(), String> {
         let hosted = self.0.upgrade().ok_or("the agent is not running")?;
         let mut state = hosted.lock();
+        if state.slot(convo).is_some_and(|s| s.paused) {
+            return Err("That conversation is paused. Resume it first.".into());
+        }
         hosted
             .prompt_slot(&mut state, convo, text, None, None)
             .map_err(|(_, why)| why)?;
@@ -445,6 +452,7 @@ fn bare(
         effort: None,
         auto_approve: false,
         confirm: None,
+        paused: false,
     }
 }
 

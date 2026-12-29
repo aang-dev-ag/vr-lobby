@@ -281,8 +281,31 @@ impl Hosted {
         let Some(slot) = state.slot(&key) else {
             return refused(line, agent);
         };
-        // Never ahead of one that waits already.
-        if slot.waiting.is_empty() && (!self.is_down(state, slot) || slot.only_when_told) {
+        let can_unpause = slot.paused
+            && wake.is_none()
+            && friend.is_none()
+            && slot.waiting.is_empty()
+            && !busy(self.status_of(state, slot))
+            && !self.is_down(state, slot);
+        if can_unpause {
+            if let Some(slot) = state.slot_mut(&key) {
+                slot.paused = false;
+                slot.interrupted = false;
+            }
+            self.list_self(state);
+            self.send_sessions(state);
+            if key == state.front {
+                self.notify_front_agent(state);
+            }
+        }
+        let Some(slot) = state.slot(&key) else {
+            return refused(line, agent);
+        };
+        // Never ahead of one that waits already, nor while paused.
+        if !slot.paused
+            && slot.waiting.is_empty()
+            && (!self.is_down(state, slot) || slot.only_when_told)
+        {
             let picture = request.picture.as_ref();
             match self.prompt_slot(state, &key, &request.text, context.as_deref(), picture) {
                 Ok(()) => {
@@ -321,18 +344,178 @@ impl Hosted {
         self.drain(state, &key);
     }
 
+    fn stop_slot(&self, state: &mut State, key: &str, pause: bool) {
+        let Some(slot) = state.slot(key) else {
+            self.send_sessions(state);
+            return;
+        };
+        let host = slot.host.clone();
+        if !pause {
+            if let Some(host) = host {
+                host.cancel();
+            }
+            return;
+        }
+        if slot.desktop.is_some() || self.is_down(state, slot) {
+            self.send_sessions(state);
+            if key == state.front {
+                self.notify_front_agent(state);
+            }
+            return;
+        }
+        let status = self.status_of(state, slot);
+        let turn_active = matches!(
+            status,
+            AgentStatus::Working | AgentStatus::WaitingPermission
+        ) || host.as_ref().is_some_and(Host::busy);
+        if let Some(slot) = state.slot_mut(key) {
+            slot.paused = true;
+            if turn_active {
+                slot.interrupted = true;
+                voice::hush(&self.hub, slot.speech.id());
+            }
+        }
+        if let Some(host) = host {
+            host.cancel();
+        }
+        self.list_self(state);
+        self.send_sessions(state);
+        if key == state.front {
+            self.notify_front_agent(state);
+        }
+    }
+
+    fn resume_slot(&self, state: &mut State, key: &str) {
+        let Some(slot) = state.slot(key) else {
+            self.send_sessions(state);
+            return;
+        };
+        if let Some(at_desktop) = slot.desktop {
+            let free = slot
+                .id()
+                .is_some_and(|id| self.setup.desktop.as_ref().is_some_and(|d| !d.holds(&id)));
+            if at_desktop == AtDesktop::Open && free {
+                if let Some(slot) = state.slot_mut(key) {
+                    slot.paused = false;
+                    slot.interrupted = false;
+                }
+                self.come_back(state, key);
+            } else {
+                let note = Self::with_desktop(state, slot);
+                self.note_in(state, note, Some(key.to_owned()));
+                self.send_sessions(state);
+            }
+            if key == state.front {
+                self.notify_front_agent(state);
+            }
+            return;
+        }
+        let status = self.status_of(state, slot);
+        let was_paused = slot.paused;
+        let was_interrupted = slot.interrupted;
+        let is_down = self.is_down(state, slot);
+        let is_parked = slot.parked;
+        let has_history = slot.prompted || slot.opened.is_some();
+        let has_waiting = !slot.waiting.is_empty();
+        if let Some(slot) = state.slot_mut(key) {
+            slot.paused = false;
+            slot.only_when_told = false;
+        }
+        if busy(status) {
+            if was_paused && !has_waiting && was_interrupted {
+                self.queue_continue(state, key);
+                if let Some(slot) = state.slot_mut(key) {
+                    slot.interrupted = false;
+                }
+            }
+            self.list_self(state);
+            self.send_sessions(state);
+            if key == state.front {
+                self.notify_front_agent(state);
+            }
+            return;
+        }
+        if has_waiting {
+            if let Some(slot) = state.slot_mut(key) {
+                slot.interrupted = false;
+            }
+            if is_parked {
+                self.launch(state, key);
+            }
+            self.list_self(state);
+            self.send_sessions(state);
+            if key == state.front {
+                self.notify_front_agent(state);
+            }
+            if !is_parked {
+                self.drain(state, key);
+            }
+            return;
+        }
+        if is_down || (is_parked && was_interrupted) {
+            let should_continue = was_interrupted || (is_down && has_history);
+            if let Some(slot) = state.slot_mut(key) {
+                slot.interrupted = false;
+            }
+            let restarted = self.restart(state, key);
+            self.list_self(state);
+            self.send_sessions(state);
+            if key == state.front {
+                self.notify_front_agent(state);
+            }
+            if should_continue && let Some(restarted) = restarted {
+                let me = self.me.clone();
+                let key = key.to_owned();
+                tokio::spawn(async move {
+                    if !restarted.await.unwrap_or(false) {
+                        return;
+                    }
+                    let Some(me) = me.upgrade() else { return };
+                    let mut state = me.lock();
+                    if state.closed {
+                        return;
+                    }
+                    let ready = state.slot(&key).is_some_and(|s| {
+                        !s.paused
+                            && s.waiting.is_empty()
+                            && me.status_of(&state, s) == AgentStatus::Idle
+                    });
+                    if ready {
+                        me.continue_slot(&mut state, &key);
+                    }
+                });
+            }
+            return;
+        }
+        let should_continue = was_interrupted;
+        if let Some(slot) = state.slot_mut(key) {
+            slot.interrupted = false;
+        }
+        if should_continue {
+            self.continue_slot(state, key);
+        }
+        self.list_self(state);
+        self.send_sessions(state);
+        if key == state.front {
+            self.notify_front_agent(state);
+        }
+    }
+
     pub(super) fn receive(&self, state: &mut State, message: PageMessage) {
         let key = state.front.clone();
         let host = state.front_slot().and_then(|s| s.host.clone());
         let persona = state.front_slot().is_some_and(|s| s.persona.is_some());
         match message {
-            PageMessage::Cancel => {
-                if let Some(host) = host {
-                    host.cancel();
-                }
+            PageMessage::Cancel { key: target, pause } => {
+                let target = target.unwrap_or(key);
+                self.stop_slot(state, &target, pause);
             }
-            PageMessage::Restart => {
-                let Some(slot) = state.slot(&key) else { return };
+            PageMessage::Restart { key: target } => {
+                let target = target.unwrap_or_else(|| key.clone());
+                let Some(slot) = state.slot(&target) else {
+                    self.send_sessions(state);
+                    return;
+                };
                 if let Some(at_desktop) = slot.desktop {
                     // Restart is the player's wish to have it here again; the app may not have
                     // let go of it.
@@ -340,16 +523,39 @@ impl Hosted {
                         self.setup.desktop.as_ref().is_some_and(|d| !d.holds(&id))
                     });
                     if at_desktop == AtDesktop::Open && free {
-                        self.come_back(state, &key);
+                        if let Some(slot) = state.slot_mut(&target) {
+                            slot.paused = false;
+                        }
+                        self.come_back(state, &target);
                     } else {
-                        self.note(state, Self::with_desktop(state, slot));
+                        let note = Self::with_desktop(state, slot);
+                        self.note_in(state, note, Some(target.clone()));
+                        self.send_sessions(state);
                     }
-                    self.notify_front_agent(state);
+                    if target == state.front {
+                        self.notify_front_agent(state);
+                    }
                 } else if self.is_down(state, slot) {
-                    self.restart(state, &key);
+                    if let Some(slot) = state.slot_mut(&target) {
+                        slot.paused = false;
+                    }
+                    self.restart(state, &target);
+                    self.send_sessions(state);
+                    if target == state.front {
+                        self.notify_front_agent(state);
+                    }
                 } else {
-                    self.notify_agent(state, slot);
+                    self.send_sessions(state);
+                    if target == state.front
+                        && let Some(slot) = state.slot(&target)
+                    {
+                        self.notify_agent(state, slot);
+                    }
                 }
+            }
+            PageMessage::Resume { key: target } => {
+                let target = target.unwrap_or(key);
+                self.resume_slot(state, &target);
             }
             PageMessage::SessionBrowse => self.browse(),
             // Whatever becomes of it, the page is not left showing a choice that was not taken.

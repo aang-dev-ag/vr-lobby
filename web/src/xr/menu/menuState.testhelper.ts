@@ -26,6 +26,7 @@ export function menuState(more: Partial<MenuState> = {}): MenuState {
     newLabel: null,
     savedGames: [],
     agentConfig: { providers: [{ id: 'p1', name: 'One', active: true }], busy: false },
+    clipboard: { target: null, note: 'Click a text field or open a controllable screen', items: [] },
     screen: { status: '', sources: [], mouse: true, mouseStatus: '' },
     diagnostics: EMPTY_VIEW,
     settings: DEFAULT_COMFORT,
@@ -59,6 +60,24 @@ export function fullMenuState(): MenuState {
       model: { current: 'm7', currentLabel: 'm 7', options: options('m') },
       effort: { current: 'e0', currentLabel: 'e 0', options: options('e') },
       busy: false,
+    },
+    clipboard: {
+      target: 'Work PC',
+      note: '',
+      items: [
+        {
+          id: 'h0',
+          text: 'Please review the longer dictated message carefully so we can verify that word wrapping across multiple lines stays cleanly inside the detail view without clipping buttons or overflowing the wrist panel canvas.',
+          where: 'Work PC',
+          at: '10:42',
+        },
+        ...Array.from({ length: 6 }, (_, i) => ({
+          id: `h${i + 1}`,
+          text: `Dictated entry ${i + 1}`,
+          where: 'Agent',
+          at: `10:3${i}`,
+        })),
+      ],
     },
     screen: { status: 'Choose a screen', sources: Array.from({ length: 7 }, (_, i) => ({ id: `s${i}`, label: `Screen ${i}`, state: 'off' as const })), mouse: true, mouseStatus: 'On' },
   });

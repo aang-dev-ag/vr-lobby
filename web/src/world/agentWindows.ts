@@ -16,6 +16,43 @@ import { ChatWindows, type ChatWindowView } from './chatWindow.ts';
  * them. Coming near one stands its gizmo over it (agentGizmo.ts), which moves the body and opens its menu: the
  * conversation, the panel, calling it over.
  */
+const isOpenActive = (state: string): boolean => state === 'working' || state === 'asking' || state === 'starting';
+const isAgentActive = (status: HostedAgent['status'] | undefined): boolean =>
+  status === 'working' || status === 'waiting-permission' || status === 'starting';
+
+const HOSTED_MARK: Partial<Record<HostedAgent['status'], string>> = {
+  working: 'working',
+  'waiting-permission': 'asks you',
+  starting: 'starting',
+  error: 'stopped',
+  stopped: 'stopped',
+};
+
+const SIMPLE_MARK = { idle: '', asking: 'asks you', working: 'working' } as const;
+
+function baseMark(open: { state: string } | undefined, agent: HostedAgent | null, fallback: Talkable['state']): string {
+  if (open) return open.state === 'ready' ? '' : sessionStateWord(open.state as 'working' | 'asking' | 'starting' | 'ready' | 'error' | 'desktop');
+  if (agent) return HOSTED_MARK[agent.status] ?? '';
+  return SIMPLE_MARK[fallback];
+}
+
+function controlFor(opts: {
+  desktop: boolean;
+  isResuming: boolean;
+  stoppingNow: boolean;
+  paused: boolean;
+  down: boolean;
+  canPauseIdle: boolean;
+  active: boolean;
+}): ChatWindowView['control'] {
+  if (opts.desktop) return undefined;
+  if (opts.isResuming) return 'resuming';
+  if (opts.stoppingNow) return 'stopping';
+  if (opts.paused || opts.down) return 'resume';
+  if (opts.active || opts.canPauseIdle) return 'stop';
+  return undefined;
+}
+
 export interface AgentWindowsOptions {
   scene: {
     readonly inVR: boolean;
@@ -43,6 +80,7 @@ export interface AgentWindowsOptions {
     close(): void;
   };
   status(text: string): void;
+  onLink?(href: string, label: string): void;
 }
 
 export class AgentWindows {
@@ -64,15 +102,22 @@ export class AgentWindows {
   /** The agent whose window the panel was opened from: it goes when another conversation comes to the front. */
   private panelOwner: string | null = null;
   private panelFront: string | null = null;
+  /** Transient button states until the bridge replies; `localPaused` is only for bridges without `convo_control`. */
+  private readonly stopping = new Set<string>();
+  private readonly resuming = new Set<string>();
+  private readonly localPaused = new Set<string>();
 
   constructor(private readonly o: AgentWindowsOptions) {
     this.windows = new ChatWindows({
       // Pressing a window makes its agent the one that is talked to; a conversation goes on with what it is doing.
       onSelect: (key) => void o.talkTo(key),
+      onStop: (key) => this.stopAgent(key),
+      onResume: (key) => this.resumeAgent(key),
       // The Claude desktop app goes on with it; the bridge says what came of that, and when it is back.
       onDesktop: (key) => void o.link().desktopConvo(key),
       onCome: (key) => this.callBody(key),
       onPanel: (key) => this.togglePanel(key),
+      ...(o.onLink ? { onLink: (href, label) => o.onLink?.(href, label) } : {}),
     });
   }
 
@@ -102,7 +147,85 @@ export class AgentWindows {
       this.traces.add(this.traceKey(), 'tool', agent.activity, Date.now());
     }
     this.activityLogged = agent?.activity ?? '';
+    this.syncTransient();
     this.stale = true;
+  }
+
+  sessionsChanged(): void {
+    this.syncTransient();
+    this.stale = true;
+  }
+
+  private convoState(t: Talkable, link: AgentLink) {
+    const all = link.sessions;
+    const open = all?.open.find((x) => x.key === t.convo);
+    const isFront = t.convo === undefined || t.convo === all?.front;
+    const agent = isFront ? link.hostedAgent : null;
+    const active = open ? isOpenActive(open.state) : isAgentActive(agent?.status);
+    const down = open ? open.state === 'error' : agent?.status === 'error' || agent?.status === 'stopped';
+    const paused = open?.paused === true || (isFront && link.hostedAgent?.paused === true);
+    return { open, agent, active, down, desktop: open?.state === 'desktop', paused };
+  }
+
+  private syncTransient(): void {
+    const link = this.o.link();
+    if (link.state !== 'connected') {
+      this.stopping.clear();
+      this.resuming.clear();
+      this.localPaused.clear();
+      return;
+    }
+    if (link.canControlConvo) this.localPaused.clear();
+    for (const t of this.o.talkable()) {
+      if (t.to !== undefined) continue;
+      const { active, paused } = this.convoState(t, link);
+      if (!active || paused) this.stopping.delete(t.key);
+      if (!paused) this.resuming.delete(t.key);
+    }
+  }
+
+  private convoControl(t: Talkable, link: AgentLink): { mark: string; control: ChatWindowView['control']; paused: boolean; openState: { canDesktop: boolean; desktop: boolean } | undefined } {
+    const { open, agent, active, down, desktop, paused: bridgePaused } = this.convoState(t, link);
+    const openState = open ? { canDesktop: open.canDesktop, desktop } : undefined;
+    if (t.to !== undefined) return { mark: SIMPLE_MARK[t.state], control: undefined, paused: false, openState };
+    const paused = bridgePaused || (!link.canControlConvo && this.localPaused.has(t.key));
+    const isResuming = this.resuming.has(t.key);
+    const stoppingNow = active && (this.stopping.has(t.key) || paused);
+    const control = controlFor({
+      desktop,
+      isResuming,
+      stoppingNow,
+      paused,
+      down,
+      active,
+      canPauseIdle: link.canControlConvo && (agent !== null || open !== undefined),
+    });
+    const mark = isResuming ? 'resuming…' : stoppingNow ? 'stopping…' : paused ? 'paused' : baseMark(open, agent, t.state);
+    return { mark, control, paused, openState };
+  }
+
+  private stopAgent(key: string): void {
+    const link = this.o.link();
+    const t = this.o.talkable().find((x) => x.key === key);
+    if (!t || t.to !== undefined) return;
+    const { active } = this.convoState(t, link);
+    if (!link.stopConvo(t.convo)) return;
+    if (!link.canControlConvo) this.localPaused.add(key);
+    if (active) this.stopping.add(key);
+    this.resuming.delete(key);
+    this.refresh();
+  }
+
+  private resumeAgent(key: string): void {
+    const link = this.o.link();
+    const t = this.o.talkable().find((x) => x.key === key);
+    if (!t || t.to !== undefined) return;
+    const { down } = this.convoState(t, link);
+    if (!link.resumeConvo(t.convo, down)) return;
+    this.localPaused.delete(key);
+    this.stopping.delete(key);
+    this.resuming.add(key);
+    this.refresh();
   }
 
   /** One that connected by itself says things only here: kept in its log. */
@@ -153,22 +276,22 @@ export class AgentWindows {
     const selected = this.o.talkKey();
     const { panel } = this.o;
     return this.o.talkable().map((t) => {
-      const open = all?.open.find((x) => x.key === t.convo);
       const hosted = t.to === undefined;
-      const doing = open ? (open.state === 'ready' ? '' : sessionStateWord(open.state)) : t.state === 'idle' ? '' : t.state === 'asking' ? 'asks you' : 'working';
+      const { mark, control, openState } = this.convoControl(t, link);
       const isSelected = t.key === selected;
       const inFront = t.convo === undefined || t.convo === front;
       return {
         key: t.key,
         title: t.name || 'New conversation',
-        mark: doing,
+        mark,
+        ...(control !== undefined ? { control } : {}),
         selected: isSelected,
         chat: chatOfAgent(link.chat, { convo: t.convo, id: t.to?.id ?? HOSTED_AGENT_ID }, isSelected, front),
         trace: this.traces.get(t.convo ?? (hosted ? this.traceKey() : t.key)),
         ...(hosted
           ? { panel: panel.visible() && inFront ? ('open' as const) : panel.unread() && inFront ? ('changed' as const) : ('closed' as const) }
           : { noThoughts: true }),
-        ...(open ? { canDesktop: open.canDesktop, desktop: open.state === 'desktop' } : {}),
+        ...openState,
       };
     });
   }
@@ -315,9 +438,13 @@ export class AgentWindows {
       // Asked to see it: the window it is in comes.
       if (on) this.open(key);
     };
+    const { paused, control } = t ? this.convoControl(t, link) : { paused: false, control: undefined };
     return {
       name: t?.name || 'Agent',
       state: t?.state ?? 'idle',
+      ...(paused ? { paused: true } : {}),
+      ...(control === 'stop' ? { stop: () => this.stopAgent(key) } : {}),
+      ...(control === 'resume' ? { resume: () => this.resumeAgent(key) } : {}),
       conversation: { open: shows, toggle: () => (shows ? this.windows.close(key) : this.open(key)) },
       callHere: () => this.callBody(key),
       ...(hosted && link.hostedAgent

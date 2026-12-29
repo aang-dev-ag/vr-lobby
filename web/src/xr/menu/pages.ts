@@ -4,6 +4,7 @@ import { BACKDROPS } from '../../scene/backdrops.ts';
 import type { ComfortSettings } from '../comfort.ts';
 import { bridgePage, type BridgeUi } from './bridgePage.ts';
 import { BODY_BOTTOM, BODY_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_H, PAGE_Y, TITLE_H, button, cell, clampPage, heading, note, pageCount, pager, pickList, row } from './cells.ts';
+import { clipboardPage, type ClipboardUi } from './clipboardPage.ts';
 import {
   TAB_PAGES,
   VIEW_TITLES,
@@ -31,7 +32,7 @@ export const PICKS_PER_PAGE = 6;
 
 export { MENU_H, MENU_W, pageCount };
 
-const TAB_ICONS: Readonly<Record<(typeof TAB_PAGES)[number], IconName>> = { play: 'play', screens: 'screens', room: 'room', agent: 'agent', bridge: 'bridge', settings: 'settings' };
+const TAB_ICONS: Readonly<Record<(typeof TAB_PAGES)[number], IconName>> = { play: 'play', screens: 'screens', room: 'room', agent: 'agent', clipboard: 'clipboard', bridge: 'bridge', settings: 'settings' };
 
 const DIAG_TABS: ReadonlyArray<{ id: DiagTab; label: string }> = [
   { id: 'overview', label: 'Overview' },
@@ -48,7 +49,7 @@ const DIAG_ACTIONS: ReadonlyArray<{ target: MenuTarget; label: string }> = [
 ];
 
 /** What the menu itself keeps: which page it shows and where it is within it. */
-export interface MenuUi extends BridgeUi {
+export interface MenuUi extends BridgeUi, ClipboardUi {
   page: MenuPage;
   settingsTab: SettingsTab;
   diagTab: DiagTab;
@@ -58,7 +59,7 @@ export interface MenuUi extends BridgeUi {
   screenPage: number;
 }
 
-export const INITIAL_UI: Readonly<MenuUi> = { page: 'play', settingsTab: 'moving', diagTab: 'overview', pick: null, pickPage: 0, screenPage: 0, bridgeTab: 'status', bridgePick: null, bridgePage: 0 };
+export const INITIAL_UI: Readonly<MenuUi> = { page: 'play', settingsTab: 'moving', diagTab: 'overview', pick: null, pickPage: 0, screenPage: 0, clipboardPage: 0, clipboardView: null, bridgeTab: 'status', bridgePick: null, bridgePage: 0 };
 
 export interface LayoutOptions {
   /** Worn on the wrist: what can be pulled off has a grip. */
@@ -280,6 +281,7 @@ function pageHint(page: MenuPage, state: MenuState): string {
   if (page === 'screens') return state.screen.sources.length ? 'from your lobby bridge' : '';
   if (page === 'room') return 'the place and the two of you';
   if (page === 'agent') return 'yours alone';
+  if (page === 'clipboard') return state.clipboard.items.length ? `${state.clipboard.items.length} saved` : 'what you dictated';
   if (page === 'bridge') return 'the program on your PC';
   if (page === 'settings') return 'only for you, kept here';
   const { level, problems } = state.diagnostics;
@@ -291,6 +293,7 @@ function pageBody(page: MenuPage, ui: MenuUi, state: MenuState, backdrop: string
   if (page === 'screens') return screensPage(state, ui);
   if (page === 'room') return roomPage(state, backdrop);
   if (page === 'agent') return agentPage(state, ui);
+  if (page === 'clipboard') return clipboardPage(state, ui);
   if (page === 'bridge') return bridgePage(state, ui);
   if (page === 'settings') return settingsPage(state, ui);
   return statusPage(state, ui, options);

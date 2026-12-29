@@ -84,13 +84,13 @@ type ElementKind =
       key?: string;
     }
   /** A document in Markdown (markdown.ts). */
-  | { type: 'Markdown'; source: string }
+  | { type: 'Markdown'; source: string; baseUrl?: string; allowLocalLinks?: boolean }
   /** HTML and CSS drawn as a still picture (html.ts). `height`: logical pixels, 0 to fit the content. */
   | { type: 'Html'; source: string; height: number }
   /** A film or a live picture, by the name the lobby knows it under or by its address (video.ts). */
   | { type: 'Video'; source: string; caption: string }
   /** A conversation or a log, a row to a line (transcript.ts). The lobby's own: agents do not write it. */
-  | { type: 'Transcript'; lines: readonly TranscriptLine[]; empty: string };
+  | { type: 'Transcript'; lines: readonly TranscriptLine[]; empty: string; allowLocalLinks?: boolean };
 
 export interface TranscriptLine {
   /** `who`: a name over what was said; `thought` and `log`: what an agent thought and did. */
@@ -102,6 +102,8 @@ export interface TranscriptLine {
   id?: number;
   /** Of a long one only this many of its last rows. */
   keep?: number;
+  /** Lay `text` out as Markdown (markdown.ts) instead of plain text. */
+  markdown?: boolean;
 }
 
 /** A small button of a window's bar, or of the row under it. */
@@ -204,7 +206,17 @@ export const Field = (label: string, value: string, active: boolean, press?: () 
   ...(press ? { press } : {}),
   ...options,
 });
-export const Markdown = (source: string): UiElement => ({ type: 'Markdown', source });
+export const Markdown = (source: string, options?: { baseUrl?: string | undefined; allowLocalLinks?: boolean | undefined }): UiElement => ({
+  type: 'Markdown',
+  source,
+  ...(options?.baseUrl ? { baseUrl: options.baseUrl } : {}),
+  ...(options?.allowLocalLinks ? { allowLocalLinks: true } : {}),
+});
 export const Html = (source: string, height = 0): UiElement => ({ type: 'Html', source, height });
 export const Video = (source: string, caption = ''): UiElement => ({ type: 'Video', source, caption });
-export const Transcript = (lines: readonly TranscriptLine[], empty = ''): UiElement => ({ type: 'Transcript', lines, empty });
+export const Transcript = (lines: readonly TranscriptLine[], empty = '', allowLocalLinks = false): UiElement => ({
+  type: 'Transcript',
+  lines,
+  empty,
+  ...(allowLocalLinks ? { allowLocalLinks: true } : {}),
+});

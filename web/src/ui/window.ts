@@ -93,6 +93,8 @@ export interface UiWindowOptions {
   onScroll?: () => void;
   /** The player pulled it to another size. */
   onResize?: () => void;
+  /** The player activated a clickable link in `Markdown` or `Transcript`. */
+  onLink?: (href: string, label: string) => void;
 }
 
 const EMPTY: Layout = { width: 0, height: 0, ops: [], hits: [] };
@@ -284,11 +286,11 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
 
     const inner = this.widthPx - SPACE.pad * 2;
     this.videos.begin();
-    this.layout = layoutElements(this.content.children, inner, this.measure, this.arrived, this.videos);
+    this.layout = layoutElements(this.content.children, inner, this.measure, this.arrived, this.videos, this.options.onLink);
     this.videos.end();
     this.slots = this.layout.ops.filter((op): op is LiveOp => op.op === 'live');
-    this.foot = this.content.footer ? layoutElements(this.content.footer, inner, this.measure, this.arrived) : EMPTY;
-    this.ask = this.content.dialog ? layoutElements(this.content.dialog, inner - SPACE.cardPad * 2, this.measure, this.arrived) : null;
+    this.foot = this.content.footer ? layoutElements(this.content.footer, inner, this.measure, this.arrived, undefined, this.options.onLink) : EMPTY;
+    this.ask = this.content.dialog ? layoutElements(this.content.dialog, inner - SPACE.cardPad * 2, this.measure, this.arrived, undefined, this.options.onLink) : null;
     this.head = this.content.header ? layoutElements(this.content.header, inner, this.measure, this.arrived) : EMPTY;
 
     let viewH = this.options.fixedHeight ? this.viewPx : Math.min(this.viewPx, Math.max(MIN_BODY_PX, this.layout.height));
@@ -587,7 +589,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   private draw(ctx: Ctx2D, over: WindowPart | null = this.over, pressed: WindowPart | null = this.pressed): void {
     const { frame, content } = this;
     const { width, height, body, footer, grip } = frame;
-    const hovered = over === null ? undefined : (this.buttonOf(over)?.hint ?? (over === 'body' ? content.hint : undefined));
+    const hovered = over === null ? undefined : (this.buttonOf(over)?.hint ?? (over === 'body' ? content.hint : this.regionOf(over)?.hint));
     paintFrame(ctx, frame, {
       title: content.title,
       subtitle: content.subtitle ?? '',

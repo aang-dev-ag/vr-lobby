@@ -16,6 +16,8 @@ export interface RoomUiStage {
   readonly inVR: boolean;
   /** The screens a window can show by name. */
   readonly screens?: VideoSources;
+  /** Called when the player presses a clickable link inside a room window. */
+  readonly onLink?: (href: string, label: string) => void;
 }
 
 export const OPS = ['window_help', 'window_show', 'window_patch', 'window_close', 'window_list', 'world_build'] as const;

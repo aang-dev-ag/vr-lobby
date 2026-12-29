@@ -150,6 +150,7 @@ impl Hosted {
                     self.come_back(&mut state, &key);
                 }
             } else if slot.desktop.is_none()
+                && !slot.paused
                 && slot.host.is_some()
                 && slot.waiting.is_empty()
                 && self.status_of(&state, slot) == AgentStatus::Idle

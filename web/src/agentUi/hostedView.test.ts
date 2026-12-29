@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LIVE_REPLY_MAX, LiveReply, PanelNews, askKey, autoApproveAsk, canRestart, canStop, hostedStatusText } from './hostedView.ts';
+import { LIVE_REPLY_MAX, LiveReply, PanelNews, askKey, autoApproveAsk, canRestart, canResume, canStop, hostedStatusText } from './hostedView.ts';
 import { PERMISSION_AGENT, TIMER_PANEL } from './samples.ts';
 import { readAgent } from './types.ts';
 
@@ -41,6 +41,12 @@ describe('stopping and restarting', () => {
       (['starting', 'idle', 'working', 'waiting-permission', 'error', 'stopped'] as const).filter((status) => test({ name: 'A', status }));
     expect(of(canRestart)).toEqual(['error', 'stopped']);
     expect(of(canStop)).toEqual(['working', 'waiting-permission']);
+    expect(hostedStatusText({ name: 'A', status: 'working', paused: true })).toBe('stopping…');
+    expect(hostedStatusText({ name: 'A', status: 'idle', paused: true })).toBe('paused');
+    expect(canStop({ name: 'A', status: 'working', paused: true })).toBe(false);
+    expect(canResume({ name: 'A', status: 'idle', paused: true })).toBe(true);
+    expect(canResume({ name: 'A', status: 'working', paused: true })).toBe(false);
+    expect(canResume({ name: 'A', status: 'idle' })).toBe(false);
   });
 });
 

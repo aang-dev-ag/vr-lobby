@@ -62,7 +62,9 @@ source, `video.sources`.
 Capabilities of the bridge: `mcp_ui_tools`, `streaming_stt` (speech is set up), `hosted_agent`,
 `video_webrtc`, `video_webcodecs` (there is a video source), `request_picture` (a request may carry a picture),
 `personas` (the `persona.*` frames),
-`settings` (the page may see and change the configuration).
+`settings` (the page may see and change the configuration),
+`links` (the bridge fetches web/local links for reader panels and opens `http(s)` links in the desktop browser);
+`convo_control` (`acp.cancel` accepts `key` and `pause`, `acp.restart` accepts `key`, and `acp.resume` is supported).
 Unknown names are ignored.
 
 A frame the bridge cannot use is answered with `sys.error { code, message }`; the connection stays.
@@ -81,6 +83,7 @@ A frame the bridge cannot use is answered with `sys.error { code, message }`; th
 | `acp.providers`, `acp.agent`, `acp.reply`, `acp.sessions` | the hosted agent, [agent-ui.md §7](agent-ui.md) |
 | `ui.change`, `ui.panel` | its panel, [agent-ui.md](agent-ui.md) |
 | `video.sources`, `video.offer`, `video.state` | §6 |
+| `link.result { id, ok, kind?, title?, final_url?, body?, truncated?, error? }` | answer to `link.fetch` (`kind`: `markdown`, `html`, `text`, `video`, `image`) |
 | `persona.offers`, `persona.state`, `persona.prompt`, `persona.borrow`, `persona.lent`, `persona.notice` | personas, [PERSONAS.md §6](../docs/PERSONAS.md#6-page-to-bridge) |
 
 `op` is one of `spawn`, `update`, `remove`, `clear`, `get`, `set_physics`, `room_caption`,
@@ -116,13 +119,19 @@ that the op may still be carried out.
 | `world.notice { change }` | something that happened in the world, [world.md](world.md) |
 | `acp.request { request }` | something the player typed or said |
 | `acp.wake { wake }` | a rule set asks an agent to take a turn (`world.wake`): `{ text, rules, peer_id, at_ms, convo?, to? }`. The agent is told it is not the player's; the chat line and `lobby_next_request` carry `rules` |
-| `acp.cancel`, `acp.restart`, `acp.permission_answer`, `acp.auto_approve`, `acp.session_browse`, `acp.session_open`, `acp.session_archive`, `acp.session_desktop`, `acp.provider_select`, `acp.config` | the hosted agent, [agent-ui.md §7](agent-ui.md) |
+| `acp.cancel`, `acp.restart`, `acp.resume`, `acp.permission_answer`, `acp.auto_approve`, `acp.session_browse`, `acp.session_open`, `acp.session_archive`, `acp.session_desktop`, `acp.provider_select`, `acp.config` | the hosted agent, [agent-ui.md §7](agent-ui.md) |
 | `ui.input`, `ui.change_action` | the panel, [agent-ui.md](agent-ui.md) |
 | `video.start`, `video.stop`, `video.answer`, `video.keyframe`, `video.pointer`, `video.keyboard` | §6 |
+| `link.fetch { id, url, allow_local? }`, `link.open { url }` | sent only to a bridge that advertises `links`; older pages ignore `links` |
 | `persona.people`, `persona.ask`, `persona.answer`, `persona.revoke`, `persona.start`, `persona.stop`, `persona.say`, `persona.lend`, `persona.borrowed` | [PERSONAS.md §6](../docs/PERSONAS.md#6-page-to-bridge) |
 
 The `persona.*` frames were added on 2026-12-29 without a new number: each end sends them only to one that named
 `personas` in its capabilities (the page in `sys.hello`, the bridge in `sys.welcome`).
+
+`acp.resume`, `key`/`pause` on `acp.cancel`, `key` on `acp.restart`, and `paused` on `HostedAgent` and `OpenConvo` were
+added on 2026-12-29 without a new number: a page sends them only to a bridge that names `convo_control` in
+`sys.welcome`, falling back to focusing the conversation and sending bare `acp.cancel`, `acp.restart`, or a
+continue prompt to older bridges.
 
 `request` is `{ text, peer_id, at_ms, pointing_at?, head?, to?, source?, picture? }`. `text` is at most
 100 000 characters. `to` is the id of one agent; without it, whichever asks first, and with a hosted

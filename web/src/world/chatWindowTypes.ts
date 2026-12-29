@@ -12,6 +12,8 @@ export interface ChatWindowView {
   title: string;
   /** What its agent is doing, in a word or two; may be empty. */
   mark: string;
+  /** The host control button shown in this window's title bar (own hosted conversations only). */
+  control?: 'stop' | 'stopping' | 'resume' | 'resuming';
   /** The player talks to this one. */
   selected: boolean;
   chat: readonly ChatMessage[];

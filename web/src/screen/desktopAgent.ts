@@ -92,6 +92,14 @@ export function describeCaptureTarget(
 
 const clamp01 = (n: number): number => (n < 0 ? 0 : n > 1 ? 1 : n);
 
+/**
+ * A window can only be mapped to desktop pixels when its native handle is known; a browser
+ * tab capture cannot be mapped at all.
+ */
+function isMappableTarget(t: CaptureTarget): boolean {
+  return t.surface === 'monitor' || t.surface === 'unknown' || (t.surface === 'window' && t.nativeId !== null);
+}
+
 /** Serialises one input event for the agent, clamping everything to safe ranges. */
 export function encodeAgentInput(input: AgentInput): string {
   const base = { u: clamp01(input.u), v: clamp01(input.v) };
@@ -199,10 +207,22 @@ export class DesktopAgentClient {
 
   get ready(): boolean {
     const t = this.target;
-    if (this._state !== 'ready' || !t) return false;
-    // A window can only be mapped to desktop pixels when its native handle is known; a browser
-    // tab capture cannot be mapped at all.
-    return t.surface === 'monitor' || t.surface === 'unknown' || (t.surface === 'window' && t.nativeId !== null);
+    return this._state === 'ready' && t !== null && isMappableTarget(t);
+  }
+
+  /** Whether the connected helper version supports typing dictated or pasted text. */
+  get textSupported(): boolean {
+    return this.version >= AGENT_TEXT_VERSION;
+  }
+
+  /** Whether `target` could be typed into if focused right now (pure, no side effects). */
+  canType(target: CaptureTarget): boolean {
+    return (
+      this._state === 'ready' &&
+      this.version >= AGENT_TEXT_VERSION &&
+      this.ws?.readyState === WebSocket.OPEN &&
+      isMappableTarget(target)
+    );
   }
 
   get enabled(): boolean {

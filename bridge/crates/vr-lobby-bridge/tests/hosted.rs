@@ -807,3 +807,219 @@ async fn the_auto_approve_switch_is_saved_and_taken_up_again() {
     assert_eq!(agent["auto_approve"], true);
     world.end().await;
 }
+
+async fn agent_where(page: &mut FakePage, wanted: impl Fn(&Value) -> bool) -> Value {
+    loop {
+        let frame = page.frame("acp.agent").await;
+        if wanted(&frame["agent"]) {
+            return frame["agent"].clone();
+        }
+    }
+}
+
+#[tokio::test]
+async fn stop_with_pause_holds_queued_requests_and_wakes_until_resume() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+    world.page.request("slow");
+    status(&mut world.page, "working").await;
+
+    world.page.request("say:queued-one");
+    let queued = world.line(|m| m["text"] == "say:queued-one").await;
+    assert!(queued.get("taken_by").is_none() && queued.get("undelivered").is_none());
+
+    world.send(json!({ "type": "acp.cancel", "pause": true }));
+    agent_where(&mut world.page, |a| {
+        a["paused"] == true && a["status"] == "idle"
+    })
+    .await;
+    world
+        .sessions(|s| {
+            s["open"]
+                .as_array()
+                .is_some_and(|open| open[0]["paused"] == true)
+        })
+        .await;
+
+    world.send(json!({
+        "type": "acp.wake",
+        "wake": { "text": "echo", "rules": "oxo", "convo": "c1", "peer_id": 0, "at_ms": 1 }
+    }));
+    let woken = world.line(|m| m["rules"] == "oxo").await;
+    assert!(woken.get("taken_by").is_none() && woken.get("undelivered").is_none());
+
+    world.page.request("say:queued-two");
+    let queued_two = world.line(|m| m["text"] == "say:queued-two").await;
+    assert!(queued_two.get("taken_by").is_none() && queued_two.get("undelivered").is_none());
+
+    // Still held while paused.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let held: Vec<_> = world
+        .node
+        .hub
+        .chat_history()
+        .into_iter()
+        .filter(|m| m.id == queued["id"] || m.id == woken["id"] || m.id == queued_two["id"])
+        .collect();
+    assert_eq!(held.len(), 3, "{held:?}");
+    assert!(held.iter().all(|m| m.taken_by.is_none()), "{held:?}");
+
+    world.send(json!({ "type": "acp.resume" }));
+    agent_where(&mut world.page, |a| a.get("paused").is_none()).await;
+    world
+        .line(|m| m["id"] == queued["id"] && !m["taken_by"].is_null())
+        .await;
+    assert_eq!(world.answer().await, "queued-one");
+    world
+        .line(|m| m["id"] == woken["id"] && !m["taken_by"].is_null())
+        .await;
+    assert!(world.answer().await.contains("The rule set \"oxo\""));
+    world
+        .line(|m| m["id"] == queued_two["id"] && !m["taken_by"].is_null())
+        .await;
+    assert_eq!(world.answer().await, "queued-two");
+    world.end().await;
+}
+
+#[tokio::test]
+async fn resume_after_pause_with_empty_queue_sends_continue() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+    world.page.request("slow");
+    status(&mut world.page, "working").await;
+
+    world.send(json!({ "type": "acp.cancel", "pause": true }));
+    agent_where(&mut world.page, |a| {
+        a["paused"] == true && a["status"] == "idle"
+    })
+    .await;
+
+    world.send(json!({ "type": "acp.resume" }));
+    let continued = world
+        .line(|m| m["from"] == "player" && m["text"] == "Continue where you left off.")
+        .await;
+    assert_eq!(continued["taken_by"]["id"], "acp");
+    assert_eq!(continued["convo"], "c1");
+    agent_where(&mut world.page, |a| {
+        a.get("paused").is_none() && a["status"] == "idle"
+    })
+    .await;
+    world.end().await;
+}
+
+#[tokio::test]
+async fn pause_and_resume_while_idle_does_not_send_continue() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+
+    world.send(json!({ "type": "acp.cancel", "pause": true }));
+    agent_where(&mut world.page, |a| {
+        a["paused"] == true && a["status"] == "idle"
+    })
+    .await;
+
+    world.send(json!({ "type": "acp.resume" }));
+    agent_where(&mut world.page, |a| {
+        a.get("paused").is_none() && a["status"] == "idle"
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let continues = world
+        .node
+        .hub
+        .chat_history()
+        .into_iter()
+        .filter(|m| m.text == "Continue where you left off.")
+        .count();
+    assert_eq!(continues, 0);
+    world.end().await;
+}
+
+#[tokio::test]
+async fn resume_after_crash_restarts_and_continues_and_direct_message_unpauses() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+    assert_eq!(world.ask("say:setup").await, "setup");
+
+    world.page.request("crash");
+    status(&mut world.page, "error").await;
+
+    world.send(json!({ "type": "acp.resume" }));
+    let continued = world
+        .line(|m| m["from"] == "player" && m["text"] == "Continue where you left off.")
+        .await;
+    assert_eq!(continued["taken_by"]["id"], "acp");
+    ready(&mut world.page).await;
+
+    // A direct player message to a paused empty-queue conversation unpauses and runs at once.
+    world.page.request("slow");
+    status(&mut world.page, "working").await;
+    world.send(json!({ "type": "acp.cancel", "pause": true }));
+    agent_where(&mut world.page, |a| {
+        a["paused"] == true && a["status"] == "idle"
+    })
+    .await;
+
+    world.page.request("say:new-direction");
+    agent_where(&mut world.page, |a| a.get("paused").is_none()).await;
+    loop {
+        if world.answer().await == "new-direction" {
+            break;
+        }
+    }
+    world.end().await;
+}
+
+#[tokio::test]
+async fn stop_and_resume_target_background_conversation_without_changing_front() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+    assert_eq!(world.ask("say:first").await, "first");
+
+    world.send(json!({ "type": "acp.session_open" }));
+    ready(&mut world.page).await;
+    world.sessions(|s| s["front"] == "c2").await;
+    world.page.request("slow");
+    status(&mut world.page, "working").await;
+
+    world.send(json!({ "type": "acp.session_open", "key": "c1" }));
+    ready(&mut world.page).await;
+
+    world.send(json!({ "type": "acp.cancel", "key": "c2", "pause": true }));
+    world
+        .sessions(|s| {
+            s["front"] == "c1"
+                && s["open"].as_array().is_some_and(|open| {
+                    open.iter().any(|o| o["key"] == "c2" && o["paused"] == true)
+                        && open
+                            .iter()
+                            .any(|o| o["key"] == "c1" && o.get("paused").is_none())
+                })
+        })
+        .await;
+    world
+        .sessions(|s| {
+            s["front"] == "c1"
+                && s["open"].as_array().is_some_and(|open| {
+                    open.iter()
+                        .any(|o| o["key"] == "c2" && o["state"] == "ready" && o["paused"] == true)
+                })
+        })
+        .await;
+
+    world.send(json!({ "type": "acp.resume", "key": "c2" }));
+    let continued = world
+        .line(|m| m["convo"] == "c2" && m["text"] == "Continue where you left off.")
+        .await;
+    assert_eq!(continued["taken_by"]["id"], "acp");
+    world
+        .sessions(|s| {
+            s["front"] == "c1"
+                && s["open"].as_array().is_some_and(|open| {
+                    open.iter()
+                        .any(|o| o["key"] == "c2" && o.get("paused").is_none())
+                })
+        })
+        .await;
+    world.end().await;
+}

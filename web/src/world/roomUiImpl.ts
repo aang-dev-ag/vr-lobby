@@ -34,8 +34,9 @@ export function createRoomUiImpl(
   store: () => BuildStore,
   sendRequest: (text: string, to: string | undefined) => boolean,
   now: () => number = () => performance.now(),
+  onLink?: (href: string, label: string) => void,
 ): RoomUiImpl {
-  const windows = new UiWindows(undefined, stage.screens ? { sources: stage.screens } : undefined);
+  const windows = new UiWindows(undefined, stage.screens ? { sources: stage.screens } : undefined, undefined, onLink ?? stage.onLink);
   const notices = new Notices();
   stage.scene.add(windows.group);
   hidden.add(notices.group);

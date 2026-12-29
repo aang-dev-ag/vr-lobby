@@ -349,6 +349,9 @@ describe('pressing the agent panel', () => {
     expect(s.calls.onInput).not.toHaveBeenCalled();
     s.model.setChange(null);
     expect(s.keys()).not.toContain('host:keep');
+    s.model.setAgent(readAgent({ name: 'A', status: 'idle', paused: true }));
+    s.click('host:resume');
+    expect(s.calls.onResume).toHaveBeenCalledTimes(1);
   });
 
   it('asks for a restart once, until the bridge has news of the agent', async () => {

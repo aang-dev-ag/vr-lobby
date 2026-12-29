@@ -27,12 +27,15 @@ impl Hosted {
         }
     }
 
-    pub(super) fn tell_status(&self, state: &mut State, key: &str, agent: HostedAgent) {
+    pub(super) fn tell_status(&self, state: &mut State, key: &str, mut agent: HostedAgent) {
         // It may have introduced itself.
         let name = clip(&agent.name, MAX_AGENT_NAME_CHARS);
         let own = state.slot(key).is_some_and(|s| s.persona.is_none());
         if own && !name.is_empty() {
             state.name = name;
+        }
+        if let Some(slot) = state.slot(key) {
+            agent.paused = slot.paused;
         }
         let front = key == state.front;
         let status = agent.status;
@@ -46,6 +49,13 @@ impl Hosted {
         };
         let was = slot.seen.replace(status);
         if was != Some(status) {
+            if matches!(
+                was,
+                Some(AgentStatus::Working | AgentStatus::WaitingPermission)
+            ) && status == AgentStatus::Error
+            {
+                slot.interrupted = true;
+            }
             // Why it stopped, and the last it wrote of its own accord, for whoever looks into it.
             if status == AgentStatus::Error {
                 let said = slot.host.as_ref().map(Host::stderr).unwrap_or_default();
@@ -116,6 +126,11 @@ impl Hosted {
             return;
         }
         slot.last_reply = Some(reply.clone());
+        match reply.stop.as_deref() {
+            Some("cancelled") => {}
+            Some("error") => slot.interrupted = true,
+            _ => slot.interrupted = false,
+        }
         let spoke = slot.spoke();
         let mut speech = std::mem::take(&mut slot.speech);
         self.record_panel(state, key);

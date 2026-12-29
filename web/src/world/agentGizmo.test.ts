@@ -26,6 +26,13 @@ describe('an agent’s menu', () => {
     expect(ids(all)).toEqual(['state', 'talk', 'come', 'panel', 'conversation', 'new', 'away']);
     const under = agentOptions(all).find((o) => o.kind === 'menu');
     expect(under?.kind === 'menu' && under.options.map((o) => o.id)).toEqual(['thoughts', 'log', 'friend', 'desktop']);
+
+    const paused = agentOptions(choices({ paused: true, resume: () => {} }));
+    expect(paused[0]).toMatchObject({ kind: 'note', id: 'state', label: 'Paused.' });
+    expect(paused.map((o) => o.id)).toContain('resume');
+
+    const active = agentOptions(choices({ state: 'working', stop: () => {} }));
+    expect(active.map((o) => o.id)).toContain('stop');
   });
 });
 

@@ -3,7 +3,7 @@ import { readTrace, type TracePiece } from './agentTrace.ts';
 import { readBridgeConfig, type BridgeConfig } from './bridgeSettings.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets';
 import { createBridgeVideo, type BridgeVideoState } from './bridgeVideo.ts';
-import { BRIDGE_LISTEN_PATH, BRIDGE_PAGE_PATH, BRIDGE_PROTOCOL_VERSION, type BridgeMessage, type PageMessage, type Picture } from './bridgeV2.ts';
+import { BRIDGE_LISTEN_PATH, BRIDGE_PAGE_PATH, BRIDGE_PROTOCOL_VERSION, type BridgeMessage, type LinkContentKind, type PageMessage, type Picture } from './bridgeV2.ts';
 import type { AssetInfo, AssetListing } from './assets/worldAssets';
 import {
   CAPTURE_DEFAULT_WIDTH,
@@ -156,6 +156,17 @@ export interface UiFrame {
   errors?: unknown;
 }
 
+/** Result of asking the bridge to fetch a web URL or local file for a reader panel. */
+export interface LinkFetchResult {
+  ok: boolean;
+  kind?: LinkContentKind | undefined;
+  title?: string | undefined;
+  final_url?: string | undefined;
+  body?: string | undefined;
+  truncated?: boolean | undefined;
+  error?: string | undefined;
+}
+
 /** What the player did on the agent's panel: a press (no `value`), a toggle or a slider let go. */
 export interface UiInput {
   revision: number;
@@ -299,6 +310,10 @@ export interface AgentLink {
   readonly canListen: boolean;
   /** The bridge passes a request's picture on to the agent. False unless connected. */
   readonly canSendPictures: boolean;
+  /** The bridge fetches web/local links for VR reader panels and opens external links. */
+  readonly canFetchLinks: boolean;
+  fetchLink(url: string, allowLocal: boolean): Promise<LinkFetchResult>;
+  openLinkExternal(url: string): boolean;
   /**
    * A new recording for the bridge to write down while it is spoken (audio/listenStream.ts), or null
    * when it cannot. It keeps what it was given until the text is there, also across a lost connection.
@@ -336,10 +351,16 @@ export interface AgentLink {
   desktopConvo(key: string): boolean;
   // What the player does with it. Each is false unless connected: none is kept for later.
   sendUiInput(input: UiInput): boolean;
+  /** The bridge supports per-conversation pause/stop (`acp.cancel` with `key`/`pause`), `acp.restart` with `key`, and `acp.resume`. */
+  readonly canControlConvo: boolean;
   /** Stops the hosted agent's turn. */
   cancelAgent(): boolean;
   /** Starts the hosted agent again after it has ended. */
   restartAgent(): boolean;
+  /** Stops a conversation (cancels its active turn and pauses queued prompts/wakes). Falls back on older bridges. */
+  stopConvo(key?: string): boolean;
+  /** Resumes a paused, stopped, or errored conversation. Falls back on older bridges. */
+  resumeConvo(key?: string, fallbackRestart?: boolean): boolean;
   /** False when no bridge that knows personas is connected. */
   sendPersona(frame: PageMessage): boolean;
   /** Switches to another configured ACP provider. */
@@ -368,6 +389,8 @@ const RETRY_MAX_MS = 30_000;
 const MAX_WAITING_REQUESTS = 10;
 /** World notices are dropped while this much is unsent; replies and requests never are. */
 const MAX_BUFFERED_BYTES = 1024 * 1024;
+const LINK_FETCH_TIMEOUT_MS = 15_000;
+const LINK_KINDS: readonly string[] = ['markdown', 'html', 'text', 'video', 'image'];
 
 type OpResult = PageOps[keyof PageOps]['result'];
 
@@ -400,6 +423,16 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
   let uiShown = false;
   let sessions: AgentSessions | null = null;
   let bridgeConfig: BridgeConfig | null = null;
+  let linkSerial = 0;
+  const pendingLinks = new Map<number, { resolve: (result: LinkFetchResult) => void; timer: ReturnType<typeof setTimeout> }>();
+
+  const settleLinks = (error: string): void => {
+    for (const entry of pendingLinks.values()) {
+      clearTimeout(entry.timer);
+      entry.resolve({ ok: false, error });
+    }
+    pendingLinks.clear();
+  };
 
   const setStatus = (next: AgentLinkState, count = 0, list: AgentInfo[] = []): void => {
     const changed = next !== state || count !== agents;
@@ -425,6 +458,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       uiShown = false;
       sessions = null;
       bridgeConfig = null;
+      settleLinks('Bridge disconnected.');
     }
     if (changed) opts.onStatus(state, agents);
     if (listChanged) opts.onAgents?.(agentList);
@@ -640,6 +674,23 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     'sys.settings': (msg) => {
       bridgeConfig = readBridgeConfig(msg);
     },
+    'link.result': (msg) => {
+      if (typeof msg.id !== 'number') return;
+      const pending = pendingLinks.get(msg.id);
+      if (!pending) return;
+      pendingLinks.delete(msg.id);
+      clearTimeout(pending.timer);
+      const kind = typeof msg.kind === 'string' && LINK_KINDS.includes(msg.kind) ? (msg.kind as LinkContentKind) : undefined;
+      pending.resolve({
+        ok: msg.ok === true,
+        ...(kind ? { kind } : {}),
+        ...(typeof msg.title === 'string' ? { title: cleanText(msg.title, 120) } : {}),
+        ...(typeof msg.final_url === 'string' ? { final_url: msg.final_url.slice(0, 4096) } : {}),
+        ...(typeof msg.body === 'string' ? { body: msg.body } : {}),
+        ...(msg.truncated === true ? { truncated: true } : {}),
+        ...(typeof msg.error === 'string' ? { error: cleanText(msg.error, 300) } : {}),
+      });
+    },
     'sys.error': (msg) => console.warn(`[vr-lobby] the bridge could not use a message: ${cleanText(msg.message, 300)}`),
     'sys.op': (msg) => {
       if (typeof msg.id === 'number') answer(msg.id, msg.op, isObject(msg.args) ? msg.args : {});
@@ -848,6 +899,24 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     get canSendPictures() {
       return state === 'connected' && capabilities.includes('request_picture');
     },
+    get canFetchLinks() {
+      return state === 'connected' && capabilities.includes('links');
+    },
+    fetchLink(url, allowLocal) {
+      if (state !== 'connected' || !capabilities.includes('links') || ws?.readyState !== OPEN) {
+        return Promise.resolve({ ok: false, error: 'Bridge does not support reading links.' });
+      }
+      const id = ++linkSerial;
+      return new Promise<LinkFetchResult>((resolve) => {
+        const timer = setTimeout(() => {
+          pendingLinks.delete(id);
+          resolve({ ok: false, error: 'Timed out waiting for the bridge to load this link.' });
+        }, LINK_FETCH_TIMEOUT_MS);
+        pendingLinks.set(id, { resolve, timer });
+        send({ type: 'link.fetch', id, url, allow_local: allowLocal });
+      });
+    },
+    openLinkExternal: (url) => capabilities.includes('links') && sendNow({ type: 'link.open', url }),
     get canListen() {
       return state === 'connected' && capabilities.includes('streaming_stt');
     },
@@ -920,8 +989,33 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
 
     sendUiInput: ({ revision, widget, node, value }) =>
       sendNow({ type: 'ui.input', revision, widget, node, ...(value !== undefined ? { value } : {}) }),
+    get canControlConvo() {
+      return state === 'connected' && capabilities.includes('convo_control');
+    },
     cancelAgent: () => sendNow({ type: 'acp.cancel' }),
     restartAgent: () => sendNow({ type: 'acp.restart' }),
+    stopConvo(key) {
+      if (state !== 'connected' || ws?.readyState !== OPEN) return false;
+      const convo = key !== undefined && CONVO_KEY.test(key) ? key : undefined;
+      if (capabilities.includes('convo_control')) {
+        return sendNow({ type: 'acp.cancel', ...(convo ? { key: convo } : {}), pause: true });
+      }
+      if (convo && convo !== sessions?.front) sendNow({ type: 'acp.session_open', key: convo });
+      return sendNow({ type: 'acp.cancel' });
+    },
+    resumeConvo(key, fallbackRestart = false) {
+      if (state !== 'connected' || ws?.readyState !== OPEN) return false;
+      const convo = key !== undefined && CONVO_KEY.test(key) ? key : undefined;
+      if (capabilities.includes('convo_control')) {
+        return sendNow({ type: 'acp.resume', ...(convo ? { key: convo } : {}) });
+      }
+      if (convo && convo !== sessions?.front) sendNow({ type: 'acp.session_open', key: convo });
+      if (fallbackRestart) return sendNow({ type: 'acp.restart' });
+      return sendNow({
+        type: 'acp.request',
+        request: { text: 'Continue where you left off.', peer_id: store.localPeerId, at_ms: Date.now(), source: 'typed' },
+      });
+    },
     sendPersona: (frame) => capabilities.includes('personas') && sendNow(frame),
     selectProvider: (id) => sendNow({ type: 'acp.provider_select', id }),
     setAgentConfig: (kind, value) => sendNow({ type: 'acp.config', kind, value }),
@@ -943,6 +1037,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
 
     dispose() {
       disposed = true;
+      settleLinks('Bridge disconnected.');
       unsubscribe();
       stop('off');
     },

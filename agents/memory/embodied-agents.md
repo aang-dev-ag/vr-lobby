@@ -16,10 +16,10 @@ the code unless it says otherwise.
   decided in two places that must agree: the bridge adds `by` (the caller's id) and `convo` (the hosted agent's
   slot) to the puppet ops, `screenshot` and `speak` (`own_args` in `mcp/puppets.rs`, `of_caller` in `voice/mod.rs`),
   and `bodyOfCaller` looks it up. A bridge from before `by` sends none: keep that fallback until no such bridge runs.
-- **Whom the talk button is for** is settled once, at the press, in `agentTalk`'s `context` (`main.ts`), by
-  `talkAim.ts`: pointer on a body, else the faced body (VR only), else the last one. `unavailable` refuses a press
-  that faces the friend's agent, before anything is recorded. What the strip says comes from `talkHeard`, set there
-  too; do not read `aiTarget` for it afterwards, as that may have changed by the time the text is sent.
+- **Whom the talk button is for** is settled once, at the press, by `address` (in `main.ts`, asked by
+  `world/talkControl.ts`), with `talkAim.ts`: pointer on a body, else the faced body (VR only), else the last one. `unavailable` refuses a press
+  that faces the friend's agent, before anything is recorded. What the strip says comes from the `heard` it returns, kept by
+  `talkControl.ts`; do not read `aiTarget` for it afterwards, as that may have changed by the time the text is sent.
 - **The wrist list is kept on purpose** (`vr-lobby.talkPick`, `nextTalkPick`), as the way back until the player has
   tried facing in a headset. `docs/EMBODIED-AGENTS.md` §3a says what to take out then. Do not remove it unasked.
 - **Puppets through a live update (2026-12-28).** Bodies are handed over with ids and places (`aiAgent.bodies` in
@@ -43,7 +43,7 @@ the code unless it says otherwise.
   control is let go. So while it is held, `actor.rot` (what `puppet_list`, `world_get`, a script's `world.puppet` and
   the picture from its eyes use) is the look at the player, not what the agent asked for. Anything new that writes a
   puppet's `rot` has to write `gaze.under` when there is a gaze. `main.ts` says every frame who is spoken to
-  (`eyeContact.update` in the frame loop, before `actors.update`: the body settled at the press, `talkHeardBody`); nothing is remembered, so it ends with the talk, the body or the agent.
+  (`eyeContact.update` in the frame loop, before `actors.update`: the body settled at the press, `talk.spokenTo`); nothing is remembered, so it ends with the talk, the body or the agent.
   The friend's page is told nothing new: it sees the turn in `world_actor`, whatever its build. Scripts still have
   no event for the talk control. Seen in two headless pages with the IWER emulator, not in a headset.
 - **Three ways in, one place.** Agents' ops (`puppetOps`), scripts' calls (`puppetAct`) and the player's button

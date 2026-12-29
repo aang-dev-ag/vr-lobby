@@ -8,6 +8,7 @@ import { DEFAULT_COMFORT } from './comfort.ts';
 import type { HandPose, Handedness } from './hands.ts';
 import { navigateBridge } from './menu/bridgePage.ts';
 import { MENU_H, MENU_W, pageCount } from './menu/cells.ts';
+import { navigateClipboard } from './menu/clipboardPage.ts';
 import { INITIAL_UI, PICKS_PER_PAGE, SCREENS_PER_PAGE, layoutMenu, picksOf, viewRect, widgetAt, type MenuUi } from './menu/pages.ts';
 import type { AgentConfigKind, MenuPage, MenuState, MenuTarget, MenuView, SettingsTab } from './menu/types.ts';
 import { paintWidgets, radiusOf, widgetKey, type Painters, type Widget } from './menu/widgets.ts';
@@ -58,6 +59,7 @@ const EMPTY_STATE: MenuState = {
   callLabel: 'Call agent',
   newLabel: null,
   savedGames: [],
+  clipboard: { target: null, note: '', items: [] },
   screen: { status: '', sources: [], mouse: true, mouseStatus: '' },
   diagnostics: EMPTY_VIEW,
   settings: DEFAULT_COMFORT,
@@ -307,6 +309,7 @@ export class WristMenu {
     // It opens again on the same page, but not in the middle of a list.
     this.ui.pick = null;
     this.ui.bridgePick = null;
+    this.ui.clipboardView = null;
     this.laid = null;
     this.face.group.visible = false;
     this.dwell.left = this.dwell.right = 0;
@@ -380,6 +383,8 @@ export class WristMenu {
       ui.pick = null;
       ui.bridgePick = null;
       ui.bridgePage = 0;
+      ui.clipboardView = null;
+      ui.clipboardPage = 0;
       this.loadDiag('menu');
     } else if (kind === 'settings_tab') {
       ui.settingsTab = value as SettingsTab;
@@ -399,7 +404,7 @@ export class WristMenu {
       const last = pageCount(this.state.screen.sources.length, SCREENS_PER_PAGE) - 1;
       ui.screenPage = Math.min(last, Math.max(0, ui.screenPage + (value === 'next' ? 1 : -1)));
     } else {
-      return navigateBridge(target, ui, this.state);
+      return navigateBridge(target, ui, this.state) || navigateClipboard(target, ui, this.state);
     }
     return true;
   }

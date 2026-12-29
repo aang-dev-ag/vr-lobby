@@ -22,6 +22,8 @@ export interface PanelCallbacks {
   onInput(input: { revision: number; widget: string; node: string; value?: boolean | number }): void;
   /** Stop the agent's turn. */
   onCancel(): void;
+  /** Resume a paused or stopped conversation. */
+  onResume?(): void;
   /** Start the agent again; asked once until the bridge says something about the agent. */
   onRestart(): void;
   /** Without `optionId`: cancelled. */
@@ -358,6 +360,8 @@ export class PanelModel {
     switch (target) {
       case 'stop':
         return cb.onCancel?.();
+      case 'resume':
+        return cb.onResume?.();
       case 'restart':
         this.restartSent();
         return cb.onRestart?.();

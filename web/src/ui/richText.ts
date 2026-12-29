@@ -8,8 +8,11 @@ import { head, type Measure, type TextStyle } from './text.ts';
 export interface RunStyle extends TextStyle {
   color: string;
   strike?: boolean;
+  underline?: boolean;
   /** Inline code: it stands on a background. */
   code?: boolean;
+  /** Clickable destination for this run, when the window handles links. */
+  link?: { href: string; label: string; display: string };
 }
 
 export interface Run {
@@ -58,7 +61,15 @@ export const firstLength = (text: string): number => (text.codePointAt(0)! > 0xf
 
 const sameStyle = (a: RunStyle, b: RunStyle): boolean =>
   a === b ||
-  (a.size === b.size && a.weight === b.weight && a.italic === b.italic && a.mono === b.mono && a.color === b.color && a.strike === b.strike && a.code === b.code);
+  (a.size === b.size &&
+    a.weight === b.weight &&
+    a.italic === b.italic &&
+    a.mono === b.mono &&
+    a.color === b.color &&
+    a.strike === b.strike &&
+    a.underline === b.underline &&
+    a.code === b.code &&
+    a.link?.href === b.link?.href);
 
 /**
  * The runs broken into lines of at most `maxW`, at spaces where it can and inside a word where it must, at

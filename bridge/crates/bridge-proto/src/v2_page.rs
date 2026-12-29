@@ -36,6 +36,10 @@ pub mod capability {
     pub const PERSONAS: &str = "personas";
     /// The bridge answers `sys.settings_get`. A page asks only one that says so.
     pub const SETTINGS: &str = "settings";
+    /// The bridge answers `link.fetch` and `link.open`. A page asks only one that says so.
+    pub const LINKS: &str = "links";
+    /// `acp.cancel` accepts `key` and `pause`, `acp.restart` accepts `key`, and `acp.resume` is supported.
+    pub const CONVO_CONTROL: &str = "convo_control";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
@@ -227,16 +231,48 @@ pub enum PageMessage {
     /// Reads `config.toml` again.
     #[serde(rename = "sys.reload")]
     Reload,
+    /// Fetches a web link or reads a local file inside the workspace/project folders.
+    #[serde(rename = "link.fetch")]
+    LinkFetch {
+        #[ts(type = "number")]
+        id: u64,
+        url: String,
+        #[serde(default)]
+        allow_local: bool,
+    },
+    /// Opens an `http(s)` link in the player's default desktop browser.
+    #[serde(rename = "link.open")]
+    LinkOpen { url: String },
     #[serde(rename = "acp.request")]
     Request { request: PageRequest },
     #[serde(rename = "acp.wake")]
     Wake { wake: PageWake },
-    /// Stop the turn of the hosted agent in front.
+    /// Stop the turn of the hosted agent in front, or of `key`. With `pause`, also hold queued
+    /// prompts and wakes until resumed.
     #[serde(rename = "acp.cancel")]
-    Cancel,
+    Cancel {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        key: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<bool>")]
+        pause: bool,
+    },
     /// Honoured while the hosted agent's status is `error` or `stopped`.
     #[serde(rename = "acp.restart")]
-    Restart,
+    Restart {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        key: Option<String>,
+    },
+    /// Unpause a conversation, restart it if stopped or errored, and drain held requests or
+    /// prompt it to continue where it left off.
+    #[serde(rename = "acp.resume")]
+    Resume {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        key: Option<String>,
+    },
     /// Without `option_id`: the question was dismissed.
     #[serde(rename = "acp.permission_answer")]
     PermissionAnswer {
@@ -547,6 +583,10 @@ pub struct HostedAgent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub confirm: Option<Confirm>,
+    /// The player stopped this conversation; queued prompts and wakes wait until it is resumed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub paused: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -621,6 +661,10 @@ pub struct OpenConvo {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub persona: bool,
+    /// The player stopped this conversation; queued prompts and wakes wait until it is resumed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub paused: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -639,6 +683,16 @@ pub struct ProviderInfo {
     pub id: String,
     pub name: String,
     pub transport: ProviderTransport,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkContentKind {
+    Markdown,
+    Html,
+    Text,
+    Video,
+    Image,
 }
 
 /// Bridge → client.
@@ -794,6 +848,31 @@ pub enum BridgeMessage {
         #[ts(optional)]
         detail: Option<String>,
     },
+    /// Answer to `link.fetch`.
+    #[serde(rename = "link.result")]
+    LinkResult {
+        #[ts(type = "number")]
+        id: u64,
+        ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        kind: Option<LinkContentKind>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        title: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        final_url: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        body: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        truncated: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        error: Option<String>,
+    },
 }
 
 /// A `panel` that is there stays `Some`, also when it is `null` (there is no panel).
@@ -820,8 +899,40 @@ mod tests {
     fn frames_are_named_by_domain() {
         let hello = json!({ "type": "sys.hello", "protocol_version": 2, "client_kind": "web" });
         assert!(serde_json::from_value::<PageMessage>(hello).is_ok());
-        let cancel = serde_json::to_value(PageMessage::Cancel).unwrap();
+        let cancel = serde_json::to_value(PageMessage::Cancel {
+            key: None,
+            pause: false,
+        })
+        .unwrap();
         assert_eq!(cancel, json!({ "type": "acp.cancel" }));
+        assert_eq!(
+            serde_json::from_value::<PageMessage>(json!({ "type": "acp.cancel" })).unwrap(),
+            PageMessage::Cancel {
+                key: None,
+                pause: false
+            }
+        );
+        assert_eq!(
+            serde_json::from_value::<PageMessage>(json!({ "type": "acp.restart" })).unwrap(),
+            PageMessage::Restart { key: None }
+        );
+        assert_eq!(
+            serde_json::from_value::<PageMessage>(
+                json!({ "type": "acp.cancel", "key": "c2", "pause": true })
+            )
+            .unwrap(),
+            PageMessage::Cancel {
+                key: Some("c2".into()),
+                pause: true
+            }
+        );
+        assert_eq!(
+            serde_json::from_value::<PageMessage>(json!({ "type": "acp.resume", "key": "c2" }))
+                .unwrap(),
+            PageMessage::Resume {
+                key: Some("c2".into())
+            }
+        );
         let archive = json!({ "type": "acp.session_archive", "session": "s" });
         assert_eq!(
             serde_json::from_value::<PageMessage>(archive).unwrap(),

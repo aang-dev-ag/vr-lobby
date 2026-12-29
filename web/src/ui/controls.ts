@@ -86,9 +86,10 @@ export function paintTitleStrip(ctx: Ctx2D, r: Rect, title: string, look: { hint
   if (look.hint) paintLabel(ctx, look.hint, DENSE_TYPE.small, PALETTE.muted, { x: r.x + r.w * 0.55 - 8, y: r.y, w: r.w * 0.45, h: r.h }, 'right');
 }
 
-/** A line that is only read: a `heading` over a group, the `label` of a row of choices, a `note` in the middle. */
-export function paintLine(ctx: Ctx2D, r: Rect, text: string, style: 'heading' | 'label' | 'note'): void {
+/** A line that is only read: a `heading` over a group, the `label` of a row of choices, a `note` in the middle, or `body` text. */
+export function paintLine(ctx: Ctx2D, r: Rect, text: string, style: 'heading' | 'label' | 'note' | 'body'): void {
   if (style === 'heading') paintLabel(ctx, text.toUpperCase(), DENSE_TYPE.heading, PALETTE.accent, { ...r, x: r.x + 4 }, 'left');
   else if (style === 'label') paintLabel(ctx, text, DENSE_TYPE.small, PALETTE.muted, { ...r, x: r.x + 4 }, 'left');
+  else if (style === 'body') paintLabel(ctx, text, DENSE_TYPE.choice, PALETTE.ink, { ...r, x: r.x + 4 }, 'left');
   else paintLabel(ctx, text, DENSE_TYPE.small, PALETTE.muted, r);
 }

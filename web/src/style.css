@@ -623,6 +623,104 @@ button.danger {
   white-space: pre-wrap;
 }
 
+.ai-chat-line .text.md {
+  white-space: normal;
+}
+
+.ai-chat-line .text p,
+.ai-chat-line .text ul,
+.ai-chat-line .text ol,
+.ai-chat-line .text blockquote,
+.ai-chat-line .text pre,
+.ai-chat-line .text table,
+.ai-chat-line .text h1,
+.ai-chat-line .text h2,
+.ai-chat-line .text h3,
+.ai-chat-line .text h4 {
+  margin: 0 0 6px;
+}
+
+.ai-chat-line .text > :last-child {
+  margin-bottom: 0;
+}
+
+.ai-chat-line .text h1,
+.ai-chat-line .text h2,
+.ai-chat-line .text h3,
+.ai-chat-line .text h4 {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.ai-chat-line .text h1 {
+  font-size: 15px;
+}
+
+.ai-chat-line .text h2 {
+  font-size: 14px;
+}
+
+.ai-chat-line .text a {
+  color: #7dd3fc;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ai-chat-line .text code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(34, 56, 79, 0.85);
+}
+
+.ai-chat-line .text pre {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(5, 10, 18, 0.85);
+  overflow-x: auto;
+  white-space: pre-wrap;
+}
+
+.ai-chat-line .text pre code {
+  padding: 0;
+  background: none;
+}
+
+.ai-chat-line .text ul,
+.ai-chat-line .text ol {
+  padding-left: 18px;
+}
+
+.ai-chat-line .text blockquote {
+  padding-left: 8px;
+  border-left: 3px solid #7dd3fc;
+  color: var(--muted);
+}
+
+.ai-chat-line .text hr {
+  border: 0;
+  border-top: 1px solid rgba(186, 212, 238, 0.25);
+  margin: 6px 0;
+}
+
+.ai-chat-line .text table {
+  border-collapse: collapse;
+  max-width: 100%;
+}
+
+.ai-chat-line .text th,
+.ai-chat-line .text td {
+  padding: 2px 6px;
+  border-bottom: 1px solid rgba(186, 212, 238, 0.25);
+  text-align: left;
+}
+
+.ai-chat-line .text .md-cut {
+  font-style: italic;
+  color: var(--muted);
+}
+
 .ai-chat-line.failed .text {
   opacity: 0.65;
 }

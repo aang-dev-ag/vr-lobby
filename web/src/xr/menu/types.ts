@@ -10,7 +10,7 @@ import type { DiagTab, DiagView } from '../../diag/diagnostics.ts';
 import type { ComfortSettings } from '../comfort.ts';
 
 /** The pages with a tab, in the order of the tabs. */
-export const TAB_PAGES = ['play', 'screens', 'room', 'agent', 'bridge', 'settings'] as const;
+export const TAB_PAGES = ['play', 'screens', 'room', 'agent', 'clipboard', 'bridge', 'settings'] as const;
 /** `status` (connection and performance) has no tab: it is opened from the line at the top. */
 export type MenuPage = (typeof TAB_PAGES)[number] | 'status';
 
@@ -23,6 +23,7 @@ export const VIEW_TITLES: Readonly<Record<MenuView, string>> = {
   screens: 'Screens',
   room: 'Room',
   agent: 'Agent',
+  clipboard: 'Clipboard',
   bridge: 'Bridge',
   settings: 'Settings',
   status: 'Connection & performance',
@@ -44,6 +45,10 @@ export type MenuNavTarget =
   | 'bridge_back'
   | 'bridge_page:prev'
   | 'bridge_page:next'
+  | `clipboard_view:${string}`
+  | 'clipboard_back'
+  | 'clipboard_page:prev'
+  | 'clipboard_page:next'
   | `agent_pick:${AgentConfigKind}`
   | 'agent_back'
   | 'pick_page:prev'
@@ -87,6 +92,10 @@ export type MenuTarget =
   | 'bridge_reload'
   /** `<key>=<value>`, as the bridge offered them. */
   | `bridge_set:${string}`
+  // Clipboard
+  | `clipboard_paste:${string}`
+  | `clipboard_delete:${string}`
+  | 'clipboard_clear'
   // Status
   | 'diag_report'
   | 'diag_audio'
@@ -138,6 +147,21 @@ export interface BridgeMenu {
   config: { facts: ReadonlyArray<{ label: string; value: string }>; settings: readonly BridgeChoice[]; problem: string } | null;
 }
 
+/** One saved dictation shown in the wrist menu's Clipboard page. */
+export interface ClipboardEntry {
+  readonly id: string;
+  readonly text: string;
+  readonly where: string;
+  readonly at: string;
+}
+
+/** What the Clipboard page knows about the active paste destination and saved history. */
+export interface ClipboardMenu {
+  target: string | null;
+  note: string;
+  items: readonly ClipboardEntry[];
+}
+
 /** What the menu shows; the app keeps it up to date. */
 export interface MenuState {
   /** `paused`: a game on this PC has taken the microphone over. */
@@ -172,6 +196,7 @@ export interface MenuState {
   savedGames: ReadonlyArray<{ title: string; running: boolean }>;
   /** Configured ACP provider, model, and effort options. */
   agentConfig?: AgentMenuConfig;
+  clipboard: ClipboardMenu;
   screen: ScreenMenu;
   diagnostics: DiagView;
   settings: Readonly<ComfortSettings>;

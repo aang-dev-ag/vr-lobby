@@ -24,7 +24,7 @@ pub use self::section::{TtsProtocol, TtsSection};
 pub use self::sentences::Sentences;
 pub use self::serve::speech;
 pub use self::speaker::{MAX_VOICE_BYTES, Sound, Speaker};
-pub use self::text::{MAX_SPOKEN_CHARS, spoken_text};
+pub use self::text::{MAX_SPOKEN_CHARS, contains_link, spoken_text};
 use crate::hub::Hub;
 use crate::mcp::{Call, ToolOutcome, json_result};
 use crate::page_link::{OP_TIMEOUT, PageError};

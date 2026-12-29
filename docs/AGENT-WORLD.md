@@ -55,6 +55,7 @@ Inside `web/src/world/`:
 | `rules/` | Rule sets: tables, scripts and their sandbox, the list in the drawer (§8) |
 | `agentLink.ts` | The page's end of the bridge; pairing |
 | `agentTalk.ts` | Push-to-talk (§10); the recorder is `web/src/audio/clipRecorder.ts` and `clip.ts` |
+| `talkControl.ts` | Wires push-to-talk and dictation to the page, the controllers and the wrist menu |
 
 Screenshots (§11) are drawn by `web/src/scene/sceneCapture.ts`.
 

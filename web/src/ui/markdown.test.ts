@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Markdown, Row, Text } from './elements.ts';
 import { roughMeasure } from './fonts.ts';
 import { layoutElements, type Layout, type Op } from './layout.ts';
 import { MAX_LINES, MAX_OPS, MAX_SOURCE } from './markdown.ts';
 import { wrapRuns } from './richText.ts';
 import type { Measure } from './text.ts';
+import { PALETTE } from './theme.ts';
 
 const W = 952;
 const lay = (source: string, w = W, measure: Measure = roughMeasure): Layout => layoutElements([Markdown(source)], w, measure);
@@ -127,6 +128,39 @@ describe('markdown', () => {
     expect(reads(layout)).toContain('<script>alert(1)</script>');
     expect(layout.ops.some((op) => op.op === 'image')).toBe(false);
     expect(layout.hits).toEqual([]);
+  });
+
+  it('emits clickable link hits with accent color, underline, hint, and respects allowLocalLinks and baseUrl', () => {
+    const onLink = vi.fn();
+    const layout = layoutElements(
+      [
+        Markdown('[docs](https://example.org/docs) [rel](../api.html) [bad](javascript:alert(1)) [local](file:///abs/a.ts)', {
+          baseUrl: 'https://example.org/guide/index.html',
+          allowLocalLinks: true,
+        }),
+      ],
+      W,
+      roughMeasure,
+      () => undefined,
+      undefined,
+      onLink,
+    );
+    expect(find(layout, 'docs').color).toBe(PALETTE.accent);
+    expect(layout.ops.some((op) => op.op === 'box' && op.h === 2.5 && op.fill === PALETTE.accent)).toBe(true);
+    // Relative resolved against baseUrl; javascript and local (with baseUrl set) are ignored.
+    expect(layout.hits).toHaveLength(2);
+    expect(layout.hits[0]!.hint).toBe('example.org/docs');
+    expect(layout.hits[1]!.hint).toBe('example.org/api.html');
+    layout.hits[0]!.press!();
+    layout.hits[1]!.press!();
+    expect(onLink).toHaveBeenNthCalledWith(1, 'https://example.org/docs', 'docs');
+    expect(onLink).toHaveBeenNthCalledWith(2, 'https://example.org/api.html', 'rel');
+
+    const onLocal = vi.fn();
+    const localLayout = layoutElements([Markdown('[a.ts](/abs/a.ts)', { allowLocalLinks: true })], W, roughMeasure, () => undefined, undefined, onLocal);
+    expect(localLayout.hits).toHaveLength(1);
+    localLayout.hits[0]!.press!();
+    expect(onLocal).toHaveBeenCalledWith('/abs/a.ts', 'a.ts');
   });
 
   it('reads character references outside code', () => {

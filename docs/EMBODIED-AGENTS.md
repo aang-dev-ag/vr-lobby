@@ -166,11 +166,14 @@ carries it ([`agentGizmo.ts`](../web/src/world/agentGizmo.ts), [`agentWindows.ts
   distance. Further off, pointing at the body brings it.
 - **Grip** on it carries the body, which goes on looking at the player; its place is kept as any body's is.
 - **Trigger** on it, or the tip of an index finger or of a controller put into it, opens the agent's menu and makes
-  that agent the one talked to: open or close the conversation, call it here, its panel, a `Conversation` page
+  that agent the one talked to: open or close the conversation, call it here, stop or resume the agent (for the hosted
+  agent), its panel, a `Conversation` page
   (thoughts, log, sharing the window, the desktop app), a new agent, putting the puppet away.
 - **Pointing at the body itself and pressing** still opens its window beside it.
 - **The window** is one agent's: its lines only. It stays where it is in the room when the body moves, and can be carried elsewhere by its handle.
-  Its buttons: `thoughts` and `log` show what the agent thought and did between the lines; `call here` calls the body
+  Its buttons: `Stop` and `Resume` in the title bar (for the hosted agent: `Stop` cancels the turn and holds queued
+  prompts and wakes; `Resume` restarts if needed and continues where it left off or drains the held queue); `thoughts`
+  and `log` show what the agent thought and did between the lines; `call here` calls the body
   over and leaves the window where it is; `panel` (hosted agent) opens the panel the agent wrote, toward the body; `to desktop` where that exists.
 - **Thoughts and logs** of the hosted agent come from the bridge for every open conversation (`acp.trace`,
   [agent-ui.md §7](../protocol/agent-ui.md)). With a bridge from before it, the page notes what it hears of the one in
@@ -474,7 +477,8 @@ API when a second game wants one.
 | Gizmo, touch, windows and panel of a body (§3b) | [`agentWindows.ts`](../web/src/world/agentWindows.ts), [`agentGizmo.ts`](../web/src/world/agentGizmo.ts), [`bodyTouch.ts`](../web/src/world/bodyTouch.ts), [`chatWindow.ts`](../web/src/world/chatWindow.ts) |
 | Who gets a body, where it stands, which puppet is whose, which a call means | [`web/src/world/agentBodies.ts`](../web/src/world/agentBodies.ts), tests beside it |
 | Whom the talk button addresses, and the wrist list as the way back | [`web/src/world/talkAim.ts`](../web/src/world/talkAim.ts), tests beside it |
-| Wiring of both, the ops, talk, captions, the picture from a puppet | `web/src/main.ts`, from "Puppets, and the agents whose body one is" |
+| Wiring of both, the ops, captions, the picture from a puppet | `web/src/main.ts`, from "Puppets, and the agents whose body one is" |
+| Push-to-talk and dictation: the press, the page's and wrist's texts, the strip in view | [`web/src/world/talkControl.ts`](../web/src/world/talkControl.ts), tests beside it |
 | Two pages in emulated headsets | [`web/scripts/check-agent-puppets.mjs`](../web/scripts/check-agent-puppets.mjs) |
 | The view `puppet` | [`web/src/scene/sceneCapture.ts`](../web/src/scene/sceneCapture.ts) |
 | Messages | [`web/src/world/messages.ts`](../web/src/world/messages.ts), `WorldMsgActor` in [`protocol/schema.json`](../protocol/schema.json) |

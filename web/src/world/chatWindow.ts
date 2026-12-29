@@ -79,7 +79,15 @@ export class ChatWindows implements ScenePanel {
   private readonly moving = new WeakMap<ChatWindow, Movable>();
   private readonly selected: (key: string) => void;
 
-  constructor(callbacks: { onSelect(key: string): void; onDesktop?(key: string): void; onCome?(key: string): void; onPanel?(key: string): void }) {
+  constructor(callbacks: {
+    onSelect(key: string): void;
+    onStop?(key: string): void;
+    onResume?(key: string): void;
+    onDesktop?(key: string): void;
+    onCome?(key: string): void;
+    onPanel?(key: string): void;
+    onLink?(href: string, label: string): void;
+  }) {
     this.group.name = 'agent-chats';
     this.group.visible = false;
     this.selected = (key) => callbacks.onSelect(key);
@@ -87,10 +95,13 @@ export class ChatWindows implements ScenePanel {
       shared: (key) => this.sharedKeys.has(key),
       onSelect: (key) => callbacks.onSelect(key),
       onClose: (key) => this.close(key),
+      onStop: (key) => callbacks.onStop?.(key),
+      onResume: (key) => callbacks.onResume?.(key),
       onDesktop: (key) => callbacks.onDesktop?.(key),
       onCome: (key) => callbacks.onCome?.(key),
       onPanel: (key) => callbacks.onPanel?.(key),
       onScroll: () => undefined,
+      ...(callbacks.onLink ? { onLink: (href, label) => callbacks.onLink?.(href, label) } : {}),
     };
   }
 
@@ -305,17 +316,20 @@ export class FriendChatWindows implements ScenePanel {
   private toldAt = -Infinity;
   private readonly host: ChatWindowHost;
 
-  constructor() {
+  constructor(callbacks: { onLink?(href: string, label: string): void } = {}) {
     this.group.name = 'friend-chats';
     const none = (): void => undefined;
     this.host = {
       shared: () => false,
       onSelect: none,
       onClose: none,
+      onStop: none,
+      onResume: none,
       onDesktop: none,
       onCome: none,
       onPanel: none,
       onScroll: (key, up) => this.scrolled.set(key, up),
+      ...(callbacks.onLink ? { onLink: (href, label) => callbacks.onLink?.(href, label) } : {}),
     };
   }
 

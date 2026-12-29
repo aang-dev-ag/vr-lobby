@@ -3,7 +3,8 @@
 //! One lock guards it all and is never held across an `await`; what waits, waits on a channel.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use indexmap::IndexMap;
@@ -138,6 +139,7 @@ pub struct Hub {
     pub personas: Personas,
     pub pictures: crate::pictures::PictureStore,
     pub settings: settings::Keeper,
+    link_roots: RwLock<Vec<PathBuf>>,
     state: Mutex<State>,
     /// Never called while `state` is locked.
     control: Mutex<Option<Weak<dyn HostedControl>>>,
@@ -171,6 +173,7 @@ impl Default for Hub {
             personas: Personas::default(),
             pictures: crate::pictures::PictureStore::default(),
             settings: settings::Keeper::default(),
+            link_roots: RwLock::new(Vec::new()),
             state: Mutex::new(State {
                 chats: BTreeMap::new(),
                 bucket: String::new(),
@@ -546,6 +549,17 @@ impl Hub {
 
     // --- Speaking ---
 
+    pub fn set_link_roots(&self, roots: Vec<PathBuf>) {
+        *self.link_roots.write().unwrap_or_else(|e| e.into_inner()) = roots;
+    }
+
+    pub fn link_roots(&self) -> Vec<PathBuf> {
+        self.link_roots
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     /// What an agent tells the player: shown by the page, then kept in the conversation, and
     /// said aloud where there is a voice.
     pub async fn say(
@@ -559,6 +573,11 @@ impl Hub {
             return Err(PageError::invalid(format!(
                 "text must have 1 to {MAX_SAY_CHARS} characters"
             )));
+        }
+        if voice::contains_link(text) {
+            return Err(PageError::invalid(
+                "lobby_say must not include links or URLs; say it in plain words and put clickable links in your written reply or a window instead",
+            ));
         }
         let mut agent = self
             .reference(agent)
@@ -936,5 +955,23 @@ mod tests {
         assert!(hub.list_agents()[0].silent);
         tokio::time::advance(AGENT_QUIET).await;
         assert!(hub.list_agents().is_empty());
+    }
+
+    #[tokio::test]
+    async fn say_refuses_links_and_urls() {
+        let hub = Arc::new(Hub::default());
+        let agent = hub.admit(Reach::Http, None);
+        for text in [
+            "Check https://example.org/docs",
+            "See http://example.org",
+            "Open file:///tmp/file.rs",
+            "Visit www.example.org/page",
+            "Read [the guide](https://example.org)",
+            "See [hub.rs](/abs/hub.rs)",
+        ] {
+            let err = hub.say(&agent, text, None).await.unwrap_err();
+            assert_eq!(err.code, "invalid", "{text}");
+            assert!(err.message.contains("links"), "{text}: {}", err.message);
+        }
     }
 }

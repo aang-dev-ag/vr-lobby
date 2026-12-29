@@ -346,6 +346,50 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "link.fetch"
+            },
+            "id": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "url": {
+              "type": "string"
+            },
+            "allow_local": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "url"
+          ],
+          "description": "Fetches a web link or reads a local file inside the workspace/project folders."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "link.open"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url"
+          ],
+          "description": "Opens an `http(s)` link in the player's default desktop browser."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "acp.request"
             },
             "request": {
@@ -379,12 +423,21 @@
             "type": {
               "type": "string",
               "const": "acp.cancel"
+            },
+            "key": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "pause": {
+              "type": "boolean"
             }
           },
           "required": [
             "type"
           ],
-          "description": "Stop the turn of the hosted agent in front."
+          "description": "Stop the turn of the hosted agent in front, or of `key`. With `pause`, also hold queued\nprompts and wakes until resumed."
         },
         {
           "type": "object",
@@ -392,12 +445,37 @@
             "type": {
               "type": "string",
               "const": "acp.restart"
+            },
+            "key": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "type"
           ],
           "description": "Honoured while the hosted agent's status is `error` or `stopped`."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "acp.resume"
+            },
+            "key": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "Unpause a conversation, restart it if stopped or errored, and drain held requests or\nprompt it to continue where it left off."
         },
         {
           "type": "object",
@@ -1829,6 +1907,69 @@
             "source_id",
             "state"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "link.result"
+            },
+            "id": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "ok": {
+              "type": "boolean"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LinkContentKind"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "final_url": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "body": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "truncated": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "error": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "ok"
+          ],
+          "description": "Answer to `link.fetch`."
         }
       ],
       "description": "Bridge → client."
@@ -2422,6 +2563,10 @@
             }
           ],
           "description": "The player is to confirm that auto-approve goes on."
+        },
+        "paused": {
+          "type": "boolean",
+          "description": "The player stopped this conversation; queued prompts and wakes wait until it is resumed."
         }
       },
       "required": [
@@ -2689,6 +2834,10 @@
         "persona": {
           "type": "boolean",
           "description": "It is a persona's: not one of the agent's own conversations, which `sessions` lists."
+        },
+        "paused": {
+          "type": "boolean",
+          "description": "The player stopped this conversation; queued prompts and wakes wait until it is resumed."
         }
       },
       "required": [
@@ -2808,6 +2957,16 @@
         "starting",
         "live",
         "error"
+      ]
+    },
+    "LinkContentKind": {
+      "type": "string",
+      "enum": [
+        "markdown",
+        "html",
+        "text",
+        "video",
+        "image"
       ]
     },
     "ListenControl": {

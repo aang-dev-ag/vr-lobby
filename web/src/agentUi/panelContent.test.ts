@@ -250,9 +250,13 @@ describe('the frame', () => {
   const content = (agent: unknown, extra: Record<string, unknown> = {}) => contentOf(TIMER_PANEL, TIMER_STATE, { agent: agent === null ? null : readAgent(agent), ...extra });
   const of = (status: string, extra: Record<string, unknown> = {}) => content({ name: 'A', status, ...extra });
 
-  it('offers Stop only while the agent works, and Restart only once it has ended', () => {
+  it('offers Stop only while the agent works, Resume while paused and idle, and Restart only once it has ended', () => {
     for (const status of ['starting', 'idle', 'error', 'stopped']) expect(of(status).bar!.some((b) => b.id === 'stop')).toBe(false);
     expect(of('working').bar!.map((b) => b.id)).toEqual(['stop']);
+    expect(of('working', { paused: true }).bar!.some((b) => b.id === 'stop')).toBe(false);
+    expect(of('working', { paused: true }).tag).toEqual({ text: 'stopping…', tone: 'warn' });
+    expect(of('idle', { paused: true }).bar).toMatchObject([{ id: 'resume', press: expect.any(Function) }]);
+    expect(of('idle', { paused: true }).tag).toEqual({ text: 'paused', tone: 'warn' });
     for (const status of ['starting', 'idle', 'working', 'waiting-permission']) expect(of(status).bar!.some((b) => b.id === 'restart')).toBe(false);
     for (const status of ['error', 'stopped']) expect(of(status).bar).toMatchObject([{ id: 'restart', press: expect.any(Function) }]);
     // Pressed: still there to see, and not to press.

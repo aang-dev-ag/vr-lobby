@@ -1,7 +1,7 @@
 import type { BarButton, UiContent, UiElement } from '../ui/elements.ts';
 import { fitText, type Measure } from '../ui/text.ts';
 import { SPACE, TYPE, type Tone } from '../ui/theme.ts';
-import { autoApproveAsk, canAutoApprove, canRestart } from './hostedView.ts';
+import { autoApproveAsk, canAutoApprove, canRestart, canResume } from './hostedView.ts';
 import {
   PANEL_WIDTH,
   formatValue,
@@ -52,6 +52,7 @@ export type SessionsMode = 'pick' | 'archive' | 'restore';
 /** Something of the host's own that was pressed. */
 export type HostTarget =
   | 'stop'
+  | 'resume'
   | 'restart'
   | 'keep'
   | 'undo'
@@ -432,6 +433,23 @@ function footer(input: ContentInput, acts: PanelActs): UiElement[] {
 /** Whether the line over the content shows all of `text`, not cut to fit. */
 export const statusWhole = (text: string, measure: Measure): boolean => fitText(text, TYPE.body, INNER_PX, measure) === text;
 
+function statusWordOf(agent: HostedAgent | null): { text: string; tone: Tone } {
+  if (!agent) return { text: 'not connected', tone: 'muted' };
+  if (agent.paused) {
+    if (agent.status === 'working' || agent.status === 'waiting-permission' || agent.status === 'starting') return { text: 'stopping…', tone: 'warn' };
+    if (agent.status === 'idle') return { text: 'paused', tone: 'warn' };
+  }
+  return STATUS_WORDS[agent.status];
+}
+
+function barButtons(hasDialog: boolean, agent: HostedAgent | null, restarting: boolean | undefined, acts: PanelActs): BarButton[] {
+  if (hasDialog || !agent) return [];
+  if (!agent.paused && agent.status === 'working') return [{ id: 'stop', label: 'Stop', style: 'danger', press: () => acts.host('stop') }];
+  if (canResume(agent)) return [{ id: 'resume', label: 'Resume', style: 'primary', press: () => acts.host('resume') }];
+  if (canRestart(agent)) return [{ id: 'restart', label: 'Restart', style: 'primary', ...(restarting ? {} : { press: () => acts.host('restart') }) }];
+  return [];
+}
+
 /** The whole panel: frame and content. Deterministic; the same input gives the same content. */
 export function panelContent(input: ContentInput, measure: Measure, acts: PanelActs): UiContent {
   const { panel, agent, sessions } = input;
@@ -439,13 +457,8 @@ export function panelContent(input: ContentInput, measure: Measure, acts: PanelA
   // A question goes before the list, which goes before the pickers: it waits for an answer.
   const dialog = permission ?? (sessions?.open ? sessionList(agent, sessions, acts, measure) : picking(input, acts));
   const ask = agent?.confirm ? ` ${agent.confirm.id} ${agent.permission?.id ?? ''}` : agent?.permission ? ` ${agent.permission.id}` : '';
-  const word = agent ? STATUS_WORDS[agent.status] : { text: 'not connected', tone: 'muted' as const };
-
-  const bar: BarButton[] = [];
-  if (!dialog && agent?.status === 'working') bar.push({ id: 'stop', label: 'Stop', style: 'danger', press: () => acts.host('stop') });
-  else if (!dialog && agent && canRestart(agent)) {
-    bar.push({ id: 'restart', label: 'Restart', style: 'primary', ...(input.restarting ? {} : { press: () => acts.host('restart') }) });
-  }
+  const word = statusWordOf(agent);
+  const bar = barButtons(dialog !== null, agent, input.restarting, acts);
 
   const status = input.status && input.status.text !== '' ? input.status : null;
   const header = status

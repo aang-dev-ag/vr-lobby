@@ -276,8 +276,15 @@ function slider(p: Pass, el: Extract<UiElement, { type: 'Slider' }>, x: number, 
 }
 
 /** The elements one under another, `width` across, from 0,0. */
-export function layoutElements(children: readonly UiElement[], width: number, measure: Measure, changed: () => void = () => {}, videos?: VideoSlots): Layout {
-  const p: Pass = { measure, ops: [], hits: [], marks: [], changed, videos };
+export function layoutElements(
+  children: readonly UiElement[],
+  width: number,
+  measure: Measure,
+  changed: () => void = () => {},
+  videos?: VideoSlots,
+  onLink?: (href: string, label: string) => void,
+): Layout {
+  const p: Pass = { measure, ops: [], hits: [], marks: [], changed, videos, onLink };
   const height = stack(p, children, 0, 0, width, SPACE.gap);
   return { width, height, ops: p.ops, hits: p.hits, marks: p.marks! };
 }

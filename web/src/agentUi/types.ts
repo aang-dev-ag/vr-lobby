@@ -230,6 +230,8 @@ export interface HostedAgent {
   auto_approve?: true;
   /** The player is to confirm that auto-approve goes on. */
   confirm?: { id: string; kind: 'auto_approve' };
+  /** The player stopped this conversation; queued prompts and wakes wait until it is resumed. */
+  paused?: true;
 }
 
 export interface Change {
@@ -635,6 +637,7 @@ export function readAgent(raw: unknown): HostedAgent | null {
     else if (isObj(raw.confirm) && raw.confirm.kind === 'auto_approve' && typeof raw.confirm.id === 'string' && raw.confirm.id !== '' && raw.confirm.id.length <= 200) {
       agent.confirm = { id: raw.confirm.id, kind: 'auto_approve' };
     }
+    if (raw.paused === true) agent.paused = true;
     return agent;
   } catch {
     return null;

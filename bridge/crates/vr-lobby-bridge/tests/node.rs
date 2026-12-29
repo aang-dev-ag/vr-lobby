@@ -33,7 +33,14 @@ async fn the_page_handshake_and_its_refusals() {
     assert_eq!(welcome["protocol_version"], 2);
     assert_eq!(
         welcome["capabilities"],
-        json!(["mcp_ui_tools", "request_picture", "personas", "settings"])
+        json!([
+            "mcp_ui_tools",
+            "request_picture",
+            "personas",
+            "settings",
+            "links",
+            "convo_control"
+        ])
     );
     assert_eq!(
         next(&mut first).await,
@@ -693,5 +700,31 @@ async fn recent_pictures_can_be_listed_fetched_and_isolated() {
     hosted.cancel().await.unwrap();
     outsider.cancel().await.unwrap();
     client.cancel().await.unwrap();
+    node.shutdown().await;
+}
+
+#[tokio::test]
+async fn link_fetch_round_trips_over_page_socket() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("note.md"), "# Note\n\nBody").unwrap();
+    let node = start().await;
+    node.hub.set_link_roots(vec![dir.path().to_path_buf()]);
+    let mut page = FakePage::connect(&node).await;
+
+    page.out
+        .send(json!({ "type": "link.fetch", "id": 7, "url": "note.md", "allow_local": true }))
+        .unwrap();
+    let reply = page.frame("link.result").await;
+    assert_eq!(reply["id"], 7);
+    assert_eq!(reply["ok"], true);
+    assert_eq!(reply["kind"], "markdown");
+    assert_eq!(reply["body"], "# Note\n\nBody");
+
+    page.out
+        .send(json!({ "type": "link.fetch", "id": 8, "url": "http://127.0.0.1:1/x", "allow_local": false }))
+        .unwrap();
+    let blocked = page.frame("link.result").await;
+    assert_eq!(blocked["id"], 8);
+    assert_eq!(blocked["ok"], false);
     node.shutdown().await;
 }

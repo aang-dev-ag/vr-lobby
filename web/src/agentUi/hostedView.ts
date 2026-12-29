@@ -14,13 +14,22 @@ const STATUS_TEXT: Readonly<Record<AgentStatus, string>> = {
 
 /** How the hosted agent is, in words, with what it is doing. */
 export function hostedStatusText(agent: HostedAgent): string {
+  if (agent.paused) {
+    if (agent.status === 'working' || agent.status === 'waiting-permission' || agent.status === 'starting') return 'stopping…';
+    if (agent.status === 'idle') return 'paused';
+  }
   const text = STATUS_TEXT[agent.status];
   return agent.activity && agent.status === 'working' ? `${text} ${agent.activity}` : text;
 }
 
 /** A turn is under way that can be stopped. */
 export function canStop(agent: HostedAgent): boolean {
-  return agent.status === 'working' || agent.status === 'waiting-permission';
+  return !agent.paused && (agent.status === 'working' || agent.status === 'waiting-permission');
+}
+
+/** The conversation was paused and is ready to be resumed. */
+export function canResume(agent: HostedAgent): boolean {
+  return agent.paused === true && agent.status === 'idle';
 }
 
 /** It has ended, and only the player can have it started again. Never together with `canStop`. */

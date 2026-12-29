@@ -84,7 +84,10 @@ impl Hosted {
             let idle = state
                 .own_slots()
                 .filter(|s| {
-                    s.key != state.front && s.waiting.is_empty() && !busy(self.status_of(state, s))
+                    !s.paused
+                        && s.key != state.front
+                        && s.waiting.is_empty()
+                        && !busy(self.status_of(state, s))
                 })
                 .min_by_key(|s| s.used_at)
                 .map(|s| s.key.clone());

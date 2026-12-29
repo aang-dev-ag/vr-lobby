@@ -11,7 +11,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::post;
 use base64::Engine;
-use common::{FakePage, TOKEN, call, mcp_client, mcp_url, ok, until};
+use common::{FakePage, TOKEN, call, mcp_client, mcp_url, ok, text, until};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -182,7 +182,7 @@ async fn what_is_said_is_written_first_and_then_heard() {
     tts.model = Some("kokoro".into());
     tts.voice = Some("af_heart".into());
     node.hub.voices.set_speaker(Some(speaker(&tts, &paths)));
-    let text = "**Done**, see https://example.org/x";
+    let text = "**Done**, the _ball_ is `red`.";
     ok(&agent, "lobby_say", json!({ "text": text })).await;
     until(|| !heard(&page).is_empty()).await;
 
@@ -191,15 +191,15 @@ async fn what_is_said_is_written_first_and_then_heard() {
     assert_eq!(key.as_deref(), Some("Bearer sk-test"));
     assert_eq!(
         asked,
-        json!({ "input": "Done, see", "response_format": "wav", "model": "kokoro", "voice": "af_heart" })
+        json!({ "input": "Done, the ball is red.", "response_format": "wav", "model": "kokoro", "voice": "af_heart" })
     );
     let (sound, args) = heard(&page).remove(0);
     assert_eq!(args["mime"], "audio/wav");
     assert_eq!(args["agent"]["name"], "Agent 1");
     assert!(args.get("convo").is_none());
-    assert_eq!(words(&sound), "Done, see");
+    assert_eq!(words(&sound), "Done, the ball is red.");
     // The lengths a streaming server cannot know are filled in.
-    assert_eq!(sound[40..44], 9u32.to_le_bytes());
+    assert_eq!(sound[40..44], 22u32.to_le_bytes());
     node.shutdown().await;
 }
 
@@ -570,4 +570,25 @@ async fn a_program_gets_the_words_and_the_voice_and_no_secret() {
     let speaker = Speaker::new(&broken, Vec::new(), &nowhere(), &OsKeyStore).unwrap();
     let error = speaker.synthesize("hello", None).await.unwrap_err();
     assert!(error.contains("ended with"), "{error}");
+}
+
+#[tokio::test]
+async fn lobby_say_rejects_links_over_mcp() {
+    let node = common::start().await;
+    let _page = FakePage::connect(&node).await;
+    let agent = mcp_client(&mcp_url(&node)).await;
+    for bad in [
+        "See https://example.org/docs",
+        "Read [the guide](https://example.org)",
+        "Open file:///tmp/notes.md",
+    ] {
+        let result = call(&agent, "lobby_say", json!({ "text": bad })).await;
+        assert_eq!(result.is_error, Some(true), "{bad}");
+        assert!(
+            text(&result).contains("invalid"),
+            "{bad}: {}",
+            text(&result)
+        );
+    }
+    node.shutdown().await;
 }

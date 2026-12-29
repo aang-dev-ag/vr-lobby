@@ -142,6 +142,7 @@ pub fn typescript() -> String {
         KeyboardAction,
         PointerButton,
         VideoSource,
+        LinkContentKind,
         BridgeMessage,
         ListenControl,
         Alternative,

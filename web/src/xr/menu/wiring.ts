@@ -6,8 +6,8 @@ type Plain = Exclude<MenuTarget, `${string}:${string}`>;
 type Kind = Extract<MenuTarget, `${string}:${string}`> extends `${infer K}:${string}` ? K : never;
 
 /** Presses the menu passes on: one with no value of its own, or a kind with what comes after its colon. */
-export type MenuActions = Record<Exclude<Plain, 'agent_back' | 'bridge_back'>, () => void> &
-  Record<Extract<Kind, 'pull' | 'saved_game' | 'try' | 'screen_source' | 'layout' | 'bridge_set' | 'background' | 'provider' | 'model' | 'effort'>, (value: string) => void> & {
+export type MenuActions = Record<Exclude<Plain, 'agent_back' | 'bridge_back' | 'clipboard_back'>, () => void> &
+  Record<Extract<Kind, 'pull' | 'saved_game' | 'try' | 'screen_source' | 'layout' | 'bridge_set' | 'background' | 'provider' | 'model' | 'effort' | 'clipboard_paste' | 'clipboard_delete'>, (value: string) => void> & {
     /** `setting:<key>:<value>`, with the whole target. */
     setting: (target: MenuTarget) => void;
   };

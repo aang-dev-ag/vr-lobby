@@ -39,11 +39,15 @@ export function createForwardedScreens(opts: ForwardedScreensOptions) {
   /** The bridge and the computer of that screen let us use its mouse. */
   const hostTakesMouse = (id: string): boolean => shownSource(id)?.pointer === true;
 
+  /** The bridge and the computer of that screen accept keyboard input. */
+  const hostTakesKeyboard = (id: string): boolean => shownSource(id)?.keyboard === true;
+
   /** The same for its keyboard; the mouse switch covers both. */
-  const typeable = (id: string): boolean => mouse && shownSource(id)?.keyboard === true;
+  const typeable = (id: string): boolean => mouse && hostTakesKeyboard(id);
 
   return {
     typeable,
+    hostTakesKeyboard,
     /** The keyboard of one screen's computer, for dictation. */
     keyboardOf: (id: string) => ({
       typeable: (): boolean => typeable(id),

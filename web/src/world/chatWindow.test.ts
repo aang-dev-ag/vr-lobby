@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { PanelStack } from '../scene/panelStack.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
@@ -21,6 +21,8 @@ function held(of: ChatWindowView) {
     shared: () => false,
     onSelect: note('select'),
     onClose: note('close'),
+    onStop: note('stop'),
+    onResume: note('resume'),
     onDesktop: note('desktop'),
     onCome: note('come'),
     onPanel: note('panel'),
@@ -55,10 +57,47 @@ describe('chat windows', () => {
     ];
     const said = (thoughts: boolean, log: boolean, of = trace) => windowLines(chat, of, { thoughts, log }).filter((l) => l.kind !== 'who').map((l) => l.text);
     expect(said(false, false)).toEqual(['go', 'done']);
-    expect(said(true, false)).toEqual(['go', 'hm\nso', 'done']);
-    expect(said(true, true)).toEqual(['go', 'hm\nso', 'Read', 'done']);
+    expect(said(true, false)).toEqual(['go', 'hm\n\nso', 'done']);
+    expect(said(true, true)).toEqual(['go', 'hm\n\nso', 'Read', 'done']);
     expect(said(false, true, [])).toEqual(['go', 'done', 'Nothing in the log yet.']);
     expect(windowLines(chat, trace, { thoughts: false, log: true }).find((l) => l.kind === 'log')?.tone).toBe('warn');
+    expect(windowLines(chat, trace, { thoughts: true, log: false }).find((l) => l.kind === 'thought')?.markdown).toBe(true);
+    expect(windowLines(chat, trace, { thoughts: false, log: false }).filter((l) => l.kind === 'text').map((l) => l.markdown)).toEqual([undefined, true]);
+  });
+
+  it('forwards clickable links and blocks local file links in friend-shared windows', () => {
+    const onLink = vi.fn();
+    const host: ChatWindowHost = {
+      shared: () => false,
+      onSelect: () => undefined,
+      onClose: () => undefined,
+      onDesktop: () => undefined,
+      onCome: () => undefined,
+      onStop: () => undefined,
+      onResume: () => undefined,
+      onPanel: () => undefined,
+      onScroll: () => undefined,
+      onLink,
+    };
+    const own = new ChatWindow(
+      view({ chat: [{ id: 1, at_ms: 1, from: 'agent', text: '[docs](https://example.org/a) [file](/abs/a.ts)' }] }),
+      host,
+    );
+    const ownHits = (own.window as unknown as { layout: { hits: Array<{ press?: () => void }> } }).layout.hits;
+    expect(ownHits).toHaveLength(2);
+    ownHits[0]!.press!();
+    ownHits[1]!.press!();
+    expect(onLink).toHaveBeenNthCalledWith(1, 'https://example.org/a', 'docs');
+    expect(onLink).toHaveBeenNthCalledWith(2, '/abs/a.ts', 'file');
+
+    const friend = new ChatWindow(
+      view({ owner: 'Bob', chat: [], lines: [{ agent: true, who: 'Agent', text: '[docs](https://example.org/b) [file](/abs/b.ts)', id: 1 }] }),
+      host,
+    );
+    const friendHits = (friend.window as unknown as { layout: { hits: Array<{ press?: () => void }> } }).layout.hits;
+    expect(friendHits).toHaveLength(1);
+    friendHits[0]!.press!();
+    expect(onLink).toHaveBeenNthCalledWith(3, 'https://example.org/b', 'docs');
   });
 
   it('asks for what its buttons stand for', () => {
@@ -98,7 +137,54 @@ describe('chat windows', () => {
     expect(laid).toBe(0);
     made.set(view({ mark: 'working' }));
     made.set(view({ mark: 'working', chat: [chat[0]!] }));
-    expect(laid).toBe(2);
+    made.set(view({ mark: 'working', chat: [chat[0]!], control: 'stop' }));
+    expect(laid).toBe(3);
+  });
+
+  it('shows Stop and Resume in the bar, disables transient states, and omits them on friend windows', () => {
+    const barOf = (w: ChatWindow) => {
+      const bars: string[] = [];
+      for (let x = 0; x < 1100; x += 6) {
+        w.window.pointAt({ x, y: HEADER_PX / 2 });
+        const over = String((w.window as unknown as { over: unknown }).over);
+        if (over.startsWith('bar:') && !bars.includes(over)) bars.push(over);
+      }
+      return bars;
+    };
+    const pressBar = (w: ChatWindow, target: string): void => {
+      for (let x = 0; x < 1100; x += 4) {
+        w.window.pointAt({ x, y: HEADER_PX / 2 });
+        if ((w.window as unknown as { over: unknown }).over === target) {
+          w.window.press();
+          w.window.release();
+          return;
+        }
+      }
+      throw new Error(`bar button ${target} not found`);
+    };
+
+    const stoppable = held(view({ mark: 'working', control: 'stop' }));
+    expect(barOf(stoppable.made)).toEqual(['bar:stop']);
+    pressBar(stoppable.made, 'bar:stop');
+    expect(stoppable.asked).toEqual(['stop c1']);
+
+    const resumable = held(view({ mark: 'paused', control: 'resume' }));
+    expect(barOf(resumable.made)).toEqual(['bar:resume']);
+    pressBar(resumable.made, 'bar:resume');
+    expect(resumable.asked).toEqual(['resume c1']);
+
+    const stopping = held(view({ mark: 'stopping…', control: 'stopping' }));
+    expect(barOf(stopping.made)).toEqual(['bar:stopping']);
+    pressBar(stopping.made, 'bar:stopping');
+    expect(stopping.asked).toEqual([]);
+
+    const resuming = held(view({ mark: 'resuming…', control: 'resuming' }));
+    expect(barOf(resuming.made)).toEqual(['bar:resuming']);
+    pressBar(resuming.made, 'bar:resuming');
+    expect(resuming.asked).toEqual([]);
+
+    const friend = held(view({ owner: 'Abe', mark: 'working', control: 'stop' }));
+    expect(barOf(friend.made)).toEqual([]);
   });
 
   it('tells the other player what the agent of the one talked to is doing', () => {

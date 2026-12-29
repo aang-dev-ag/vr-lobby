@@ -196,6 +196,15 @@ struct NodeRun {
     listen: Listen,
 }
 
+/// The workspace and configured project folders that local link reader panels may read.
+fn link_roots(config: &Config, paths: &Paths) -> Vec<std::path::PathBuf> {
+    std::iter::once(config.workspace(paths))
+        .chain(config.projects(paths))
+        .filter(|dir| dir.is_dir())
+        .map(|dir| std::fs::canonicalize(&dir).unwrap_or(dir))
+        .collect()
+}
+
 async fn start_node(
     paths: &Paths,
     config: &Config,
@@ -213,6 +222,7 @@ async fn start_node(
     hub.overrides.keep_in(paths.overrides());
     hub.voices.set_speaker(speaker);
     hub.settings.keep_in(paths.clone(), reload_asked.clone());
+    hub.set_link_roots(link_roots(config, paths));
     let node = http::start(hub, options).await.map_err(|e| {
         if e.kind() == std::io::ErrorKind::AddrInUse {
             anyhow!(
@@ -270,6 +280,7 @@ async fn reload_node(
         new.video.sources.clone(),
     );
     run.node.hub.voices.set_speaker(plan.speaker);
+    run.node.hub.set_link_roots(link_roots(new, paths));
     run.stage.set_auto_approve(new.node.auto_approve);
     // A persona that runs ends with any change of what it is made of.
     let changed_offers = old.offers != new.offers

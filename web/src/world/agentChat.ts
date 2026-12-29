@@ -189,6 +189,8 @@ export interface OpenConvo {
   canDesktop: boolean;
   /** A persona's: it is not among the agent's own conversations. */
   persona?: boolean;
+  /** The player stopped this conversation; queued prompts and wakes wait until it is resumed. */
+  paused?: true;
 }
 
 export interface AgentSessions {
@@ -260,7 +262,15 @@ export function readSessions(raw: Record<string, unknown>): AgentSessions {
     if (!isObject(item) || typeof item.key !== 'string' || !CONVO_KEY.test(item.key) || open.some((o) => o.key === item.key)) continue;
     const title = typeof item.title === 'string' ? item.title.replace(/\s+/g, ' ').trim().slice(0, MAX_SESSION_TITLE_CHARS) : '';
     const state = typeof item.state === 'string' && SESSION_STATES.includes(item.state) ? (item.state as SessionState) : 'ready';
-    open.push({ key: item.key, id: typeof item.id === 'string' && item.id.length <= 512 ? item.id : null, title, state, canDesktop: item.can_desktop === true, ...(item.persona === true ? { persona: true } : {}) });
+    open.push({
+      key: item.key,
+      id: typeof item.id === 'string' && item.id.length <= 512 ? item.id : null,
+      title,
+      state,
+      canDesktop: item.can_desktop === true,
+      ...(item.persona === true ? { persona: true } : {}),
+      ...(item.paused === true ? { paused: true as const } : {}),
+    });
   }
   const front = typeof raw.front === 'string' && open.some((o) => o.key === raw.front) ? raw.front : null;
   return { sessions, current, can: raw.can === true, open, front, archived: rowsOf(raw.archived).filter((a) => !sessions.some((s) => s.id === a.id)), canArchive: Array.isArray(raw.archived) };

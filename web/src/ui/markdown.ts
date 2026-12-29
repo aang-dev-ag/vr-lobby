@@ -1,5 +1,6 @@
 import { Lexer, type Token, type Tokens } from 'marked';
 import type { UiElement } from './elements.ts';
+import { parseLinkTarget } from './links.ts';
 import type { Pass } from './ops.ts';
 import { firstLength, prefixThatFits, wrapRuns, type Run, type RunStyle, type Segment } from './richText.ts';
 import { head } from './text.ts';
@@ -40,6 +41,12 @@ const MIN_W = 260;
 const HEADINGS: readonly Font[] = [
   { size: 56, weight: 700, line: 72 },
   { size: 46, weight: 700, line: 60 },
+  { size: 40, weight: 700, line: 52 },
+  { size: 38, weight: 700, line: 50 },
+];
+const COMPACT_HEADINGS: readonly Font[] = [
+  { size: 48, weight: 700, line: 62 },
+  { size: 44, weight: 700, line: 56 },
   { size: 40, weight: 700, line: 52 },
   { size: 38, weight: 700, line: 50 },
 ];
@@ -121,10 +128,13 @@ function readOnce(source: string): Read {
   if (doc) return doc;
   const part = share(source);
   doc = { tokens: lex(part.replace(DEEP_MARKS, '$2 …')), cut: part.length < source.length };
-  if (read.size >= 16) read.delete(read.keys().next().value!);
+  if (read.size >= 256) read.delete(read.keys().next().value!);
   read.set(source, doc);
   return doc;
 }
+
+/** Lexes Markdown safely with bounded depth and work, cached for reuse across renders. */
+export const lexMarkdown = (source: string): { tokens: Token[]; cut: boolean } => readOnce(source);
 
 const ENTITIES: Record<string, string> = {
   amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', copy: '©', reg: '®', trade: '™', hellip: '…',
@@ -143,22 +153,55 @@ function decode(text: string): string {
 const oneLine = (text: string): string => text.replace(/[\t\n\r]/g, ' ');
 const withoutComments = (html: string): string => html.replace(/<!--[\s\S]*?(-->|$)/g, '');
 
+function plainTextOf(tokens: readonly Token[] | undefined): string {
+  let out = '';
+  for (const token of tokens ?? []) {
+    if ('tokens' in token && Array.isArray(token.tokens) && token.tokens.length > 0) {
+      out += plainTextOf(token.tokens as Token[]);
+    } else if ('text' in token && typeof token.text === 'string') {
+      out += decode(oneLine(token.text));
+    } else {
+      out += decode(oneLine(token.raw));
+    }
+  }
+  return out;
+}
+
+interface LinkOpts {
+  enabled: boolean;
+  baseUrl?: string | undefined;
+  allowLocalLinks?: boolean | undefined;
+}
+
 /** The spans of a block, as runs of text in their styles. */
-function runsOf(tokens: readonly Token[] | undefined, style: RunStyle, out: Run[] = []): Run[] {
+function runsOf(tokens: readonly Token[] | undefined, style: RunStyle, out: Run[] = [], links: LinkOpts = { enabled: false }): Run[] {
   for (const token of tokens ?? []) {
     switch (token.type) {
       case 'strong':
-        runsOf((token as Tokens.Strong).tokens, { ...style, weight: 700 }, out);
+        runsOf((token as Tokens.Strong).tokens, { ...style, weight: 700 }, out, links);
         break;
       case 'em':
-        runsOf((token as Tokens.Em).tokens, { ...style, italic: true }, out);
+        runsOf((token as Tokens.Em).tokens, { ...style, italic: true }, out, links);
         break;
       case 'del':
-        runsOf((token as Tokens.Del).tokens, { ...style, strike: true }, out);
+        runsOf((token as Tokens.Del).tokens, { ...style, strike: true }, out, links);
         break;
-      case 'link':
-        runsOf((token as Tokens.Link).tokens, style, out);
+      case 'link': {
+        const linkToken = token as Tokens.Link;
+        const parsed = links.enabled ? parseLinkTarget(linkToken.href, { baseUrl: links.baseUrl, allowLocal: links.allowLocalLinks }) : null;
+        if (parsed) {
+          const label = plainTextOf(linkToken.tokens).trim() || linkToken.text || parsed.display;
+          runsOf(
+            linkToken.tokens,
+            { ...style, color: PALETTE.accent, underline: true, link: { href: parsed.href, label, display: parsed.display } },
+            out,
+            links,
+          );
+        } else {
+          runsOf(linkToken.tokens, style, out, links);
+        }
         break;
+      }
       case 'codespan':
         out.push({ text: (token as Tokens.Codespan).text, style: { ...style, mono: true, code: true, size: Math.min(style.size, Math.max(CODE.size, style.size - 4)) } });
         break;
@@ -177,12 +220,23 @@ function runsOf(tokens: readonly Token[] | undefined, style: RunStyle, out: Run[
         break;
       default: {
         const text = token as Tokens.Text;
-        if (text.tokens && text.tokens.length > 0) runsOf(text.tokens, style, out);
+        if (text.tokens && text.tokens.length > 0) runsOf(text.tokens, style, out, links);
         else out.push({ text: decode(oneLine(text.text ?? token.raw)), style });
       }
     }
   }
   return out;
+}
+
+export interface MarkdownLayoutOptions {
+  color?: string | undefined;
+  font?: Font | undefined;
+  italic?: boolean | undefined;
+  maxLines?: number | undefined;
+  maxOps?: number | undefined;
+  compact?: boolean | undefined;
+  baseUrl?: string | undefined;
+  allowLocalLinks?: boolean | undefined;
 }
 
 interface Doc {
@@ -191,10 +245,16 @@ interface Doc {
   y: number;
   lines: number;
   opsFrom: number;
+  maxLines: number;
+  maxOps: number;
+  bodyFont: Font;
+  italic: boolean;
+  compact: boolean;
+  links: LinkOpts;
   cut: boolean;
 }
 
-const linesLeft = (doc: Doc): number => (doc.p.ops.length - doc.opsFrom >= MAX_OPS ? 0 : Math.max(0, MAX_LINES - doc.lines));
+const linesLeft = (doc: Doc): number => (doc.p.ops.length - doc.opsFrom >= doc.maxOps ? 0 : Math.max(0, doc.maxLines - doc.lines));
 
 function box(doc: Doc, x: number, y: number, w: number, h: number, r: number, fill: string, stroke = ''): { h: number } {
   const op = { op: 'box' as const, x, y, w, h, r, fill, stroke, hit: -1 };
@@ -203,8 +263,22 @@ function box(doc: Doc, x: number, y: number, w: number, h: number, r: number, fi
 }
 
 /** One line of segments, its middle at `y`. */
-function drawLine(doc: Doc, segments: readonly Segment[], x: number, y: number): void {
+function drawLine(doc: Doc, segments: readonly Segment[], x: number, y: number, lineH: number): void {
+  const onLink = doc.p.onLink;
   for (const { text, style, x: dx, w } of segments) {
+    if (style.link && onLink) {
+      const { link } = style;
+      const hitIndex = doc.p.hits.length;
+      doc.p.hits.push({
+        x: x + dx - 4,
+        y: y - lineH / 2,
+        w: w + 8,
+        h: lineH,
+        press: () => onLink(link.href, link.label),
+        hint: link.display,
+      });
+      doc.p.ops.push({ op: 'box', x: x + dx - 4, y: y - lineH / 2 + 2, w: w + 8, h: Math.max(1, lineH - 4), r: 8, fill: 'transparent', stroke: '', hit: hitIndex });
+    }
     if (style.code) box(doc, x + dx - 4, y - style.size * 0.66, w + 8, style.size * 1.32, 8, PALETTE.button);
     doc.p.ops.push({
       op: 'text',
@@ -218,6 +292,7 @@ function drawLine(doc: Doc, segments: readonly Segment[], x: number, y: number):
       ...(style.italic ? { italic: true } : {}),
       ...(style.mono ? { mono: true } : {}),
     });
+    if (style.underline) box(doc, x + dx, y + style.size * 0.48, w, 2.5, 1, style.color);
     if (style.strike) box(doc, x + dx, y - 1, w, 3, 1.5, style.color);
   }
 }
@@ -226,7 +301,7 @@ function paragraph(doc: Doc, runs: readonly Run[], line: number, x: number, w: n
   const wrapped = wrapRuns(runs, w, linesLeft(doc), doc.p.measure);
   for (const segments of wrapped.lines) {
     if (linesLeft(doc) === 0) break;
-    drawLine(doc, segments, x, doc.y + line / 2);
+    drawLine(doc, segments, x, doc.y + line / 2, line);
     doc.y += line;
     doc.lines++;
   }
@@ -287,7 +362,7 @@ function columnWidths(natural: readonly number[], w: number): number[] {
 function table(doc: Doc, token: Tokens.Table, x: number, w: number, color: string): void {
   const columns = Math.max(1, Math.min(token.header.length, MAX_COLUMNS, Math.floor(w / 110)));
   const rows = [token.header, ...token.rows.slice(0, linesLeft(doc))];
-  const cells = rows.map((row, r) => row.slice(0, columns).map((cell) => runsOf(cell.tokens, { ...CELL, weight: r === 0 ? 700 : 500, color })));
+  const cells = rows.map((row, r) => row.slice(0, columns).map((cell) => runsOf(cell.tokens, { ...CELL, weight: r === 0 ? 700 : 500, color }, [], doc.links)));
   const natural = Array.from({ length: columns }, (_, i) => {
     let most = 40;
     // Wider than the table makes no difference, so only the start of a long cell is measured.
@@ -312,7 +387,7 @@ function table(doc: Doc, token: Tokens.Table, x: number, w: number, color: strin
         const free = inner - (last ? last.x + last.w : 0);
         const align = token.align[c];
         const dx = align === 'right' ? free : align === 'center' ? free / 2 : 0;
-        drawLine(doc, segments, cx + CELL_PAD + Math.max(0, dx), doc.y + 8 + CELL.line * (i + 0.5));
+        drawLine(doc, segments, cx + CELL_PAD + Math.max(0, dx), doc.y + 8 + CELL.line * (i + 0.5), CELL.line);
       });
       if (wrapped.cut) doc.p.ops.push({ op: 'text', x: cx + widths[c]! - 4, y: doc.y + 8 + CELL.line * (wrapped.lines.length - 0.5), text: '…', size: CELL.size, weight: CELL.weight, color, align: 'right' });
       tallest = Math.max(tallest, wrapped.lines.length);
@@ -331,7 +406,7 @@ function table(doc: Doc, token: Tokens.Table, x: number, w: number, color: strin
 function note(doc: Doc, text: string, x: number, w: number): void {
   const style = { ...TYPE.small, italic: true, color: PALETTE.muted };
   for (const segments of wrapRuns([{ text, style }], w, 3, doc.p.measure).lines) {
-    drawLine(doc, segments, x, doc.y + TYPE.small.line / 2);
+    drawLine(doc, segments, x, doc.y + TYPE.small.line / 2, TYPE.small.line);
     doc.y += TYPE.small.line;
   }
 }
@@ -354,25 +429,26 @@ function mark(doc: Doc, item: Tokens.ListItem, number: string, depth: number, x:
 function list(doc: Doc, token: Tokens.List, x: number, w: number, depth: number, color: string): void {
   const start = typeof token.start === 'number' ? token.start : 1;
   const widest = token.ordered ? `${start + token.items.length - 1}.` : '';
-  const wanted = token.ordered ? Math.max(INDENT, doc.p.measure(widest, TYPE.body) + 24) : INDENT;
+  const wanted = token.ordered ? Math.max(INDENT, doc.p.measure(widest, doc.bodyFont) + 24) : INDENT;
   const indent = w - wanted >= MIN_W ? wanted : Math.min(wanted, INDENT);
   token.items.forEach((item, i) => {
     if (linesLeft(doc) === 0) {
       doc.cut = true;
       return;
     }
-    if (i > 0) doc.y += token.loose ? SPACE.gap : 8;
+    if (i > 0) doc.y += token.loose ? (doc.compact ? 12 : SPACE.gap) : 8;
     const top = doc.y;
-    mark(doc, item, token.ordered ? `${start + i}.` : '', depth, x + indent, top + TYPE.body.line / 2, color);
+    mark(doc, item, token.ordered ? `${start + i}.` : '', depth, x + indent, top + doc.bodyFont.line / 2, color);
     blocks(doc, item.tokens, x + indent, Math.max(1, w - indent), depth + 1, color, 8);
     // An item without text still has its line.
-    if (doc.y === top) doc.y += TYPE.body.line;
+    if (doc.y === top) doc.y += doc.bodyFont.line;
   });
 }
 
 /** The blocks one under another from `doc.y`, `gap` apart. */
 function blocks(doc: Doc, tokens: readonly Token[], x: number, w: number, depth: number, color: string, gap: number): void {
-  const style: RunStyle = { ...TYPE.body, color };
+  const style: RunStyle = { ...doc.bodyFont, color, ...(doc.italic ? { italic: true } : {}) };
+  const headings = doc.compact ? COMPACT_HEADINGS : HEADINGS;
   let drawn = false;
   for (const token of tokens) {
     if (token.type === 'space' || token.type === 'def' || token.type === 'checkbox') continue;
@@ -381,13 +457,13 @@ function blocks(doc: Doc, tokens: readonly Token[], x: number, w: number, depth:
       doc.cut = true;
       return;
     }
-    if (drawn) doc.y += token.type === 'heading' ? gap + 14 : gap;
+    if (drawn) doc.y += token.type === 'heading' ? gap + (doc.compact ? 8 : 14) : gap;
     drawn = true;
     switch (token.type) {
       case 'heading': {
         const heading = token as Tokens.Heading;
-        const font = HEADINGS[Math.min(heading.depth, HEADINGS.length) - 1]!;
-        paragraph(doc, runsOf(heading.tokens, { ...font, color: heading.depth > 3 ? PALETTE.muted : color }), font.line, x, w);
+        const font = headings[Math.min(heading.depth, headings.length) - 1]!;
+        paragraph(doc, runsOf(heading.tokens, { ...font, color: heading.depth > 3 ? PALETTE.muted : color }, [], doc.links), font.line, x, w);
         if (heading.depth === 1) {
           box(doc, x, doc.y + 4, w, 3, 1.5, PALETTE.line);
           doc.y += 7;
@@ -396,7 +472,7 @@ function blocks(doc: Doc, tokens: readonly Token[], x: number, w: number, depth:
       }
       case 'paragraph':
       case 'text':
-        paragraph(doc, runsOf([token], style), TYPE.body.line, x, w);
+        paragraph(doc, runsOf([token], style, [], doc.links), doc.bodyFont.line, x, w);
         break;
       case 'code':
         codeBlock(doc, (token as Tokens.Code).text, x, w);
@@ -414,7 +490,7 @@ function blocks(doc: Doc, tokens: readonly Token[], x: number, w: number, depth:
         const top = doc.y;
         const bar = box(doc, x, top, 7, 0, 3.5, PALETTE.accent);
         blocks(doc, (token as Tokens.Blockquote).tokens, x + indent, Math.max(1, w - indent), depth, PALETTE.muted, gap);
-        if (doc.y === top) doc.y += TYPE.body.line;
+        if (doc.y === top) doc.y += doc.bodyFont.line;
         bar.h = doc.y - top;
         break;
       }
@@ -425,19 +501,37 @@ function blocks(doc: Doc, tokens: readonly Token[], x: number, w: number, depth:
         table(doc, token as Tokens.Table, x, w, color);
         break;
       default:
-        paragraph(doc, [{ text: token.raw, style }], TYPE.body.line, x, w);
+        paragraph(doc, [{ text: token.raw, style }], doc.bodyFont.line, x, w);
     }
   }
 }
 
-/** Lays the element out in a column at `x`,`y`, `w` across, and returns its height. */
-export function layoutMarkdown(p: Pass, el: Extract<UiElement, { type: 'Markdown' }>, x: number, y: number, w: number): number {
-  const { tokens, cut } = readOnce(el.source);
-  const doc: Doc = { p, y, lines: 0, opsFrom: p.ops.length, cut };
-  blocks(doc, tokens, x, Math.max(1, w), 0, PALETTE.ink, SPACE.gap);
+/** Lays Markdown blocks out at `x`,`y`, `w` across, returning their height. */
+export function layoutMarkdownBlocks(p: Pass, source: string, x: number, y: number, w: number, opts: MarkdownLayoutOptions = {}): number {
+  const { tokens, cut } = readOnce(source);
+  const compact = opts.compact === true;
+  const doc: Doc = {
+    p,
+    y,
+    lines: 0,
+    opsFrom: p.ops.length,
+    maxLines: opts.maxLines ?? MAX_LINES,
+    maxOps: opts.maxOps ?? MAX_OPS,
+    bodyFont: opts.font ?? TYPE.body,
+    italic: opts.italic === true,
+    compact,
+    links: { enabled: p.onLink !== undefined, baseUrl: opts.baseUrl, allowLocalLinks: opts.allowLocalLinks },
+    cut,
+  };
+  blocks(doc, tokens, x, Math.max(1, w), 0, opts.color ?? PALETTE.ink, compact ? 12 : SPACE.gap);
   if (doc.cut) {
-    doc.y += SPACE.gap;
+    doc.y += compact ? 12 : SPACE.gap;
     note(doc, 'The rest of this document is not shown.', x, Math.max(1, w));
   }
   return doc.y - y;
+}
+
+/** Lays the element out in a column at `x`,`y`, `w` across, and returns its height. */
+export function layoutMarkdown(p: Pass, el: Extract<UiElement, { type: 'Markdown' }>, x: number, y: number, w: number): number {
+  return layoutMarkdownBlocks(p, el.source, x, y, w, { baseUrl: el.baseUrl, allowLocalLinks: el.allowLocalLinks });
 }

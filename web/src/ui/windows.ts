@@ -49,6 +49,7 @@ export class UiWindows implements ScenePanel {
     private readonly videos?: VideoOptions,
     /** For sets that are the player's alone, never shared; `approval` for a question only they may answer. */
     private readonly own?: { frame?: 'approval' },
+    private readonly onLink?: (href: string, label: string) => void,
   ) {
     this.group.name = 'ui-windows';
   }
@@ -95,6 +96,7 @@ export class UiWindows implements ScenePanel {
         onSelect: () => this.open.get(id)?.onSelect?.(),
         ...(this.measure ? { measure: this.measure } : {}),
         ...(this.videos ? { videos: this.videos } : {}),
+        ...(this.onLink ? { onLink: this.onLink } : {}),
         ...this.own,
       });
       entry = { window, movable: this.movableOf(id, window), turn: null, onClose: options.onClose, onSelect: options.onSelect };

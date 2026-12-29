@@ -38,7 +38,7 @@ function messageLines(message: ChatMessage): TranscriptLine[] {
   const { id } = message;
   return [
     { kind: 'who', text: line.status ? `${line.who} · ${line.status}` : line.who, tone: line.failed ? 'warn' : message.from === 'agent' ? 'agent' : 'user', id },
-    { kind: 'text', text: line.text, ...(line.failed ? { tone: 'muted' as const } : {}), id },
+    { kind: 'text', text: line.text, ...(line.failed ? { tone: 'muted' as const } : {}), ...(message.from === 'agent' ? { markdown: true } : {}), id },
   ];
 }
 
@@ -50,8 +50,17 @@ export function windowLines(chat: readonly ChatMessage[], trace: readonly TraceE
   const upTo = (atMs: number): void => {
     for (; next < shown.length && shown[next]!.at_ms <= atMs; next++) {
       const e = shown[next]!;
-      const text = e.text.split('\n').filter((line) => line.trim()).join('\n');
-      lines.push({ kind: e.kind === 'thought' ? 'thought' : 'log', text, keep: TRACE_ROWS, ...(e.kind === 'error' ? { tone: 'warn' as const } : {}) });
+      const thought = e.kind === 'thought';
+      const text = thought
+        ? e.text.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+        : e.text.split('\n').filter((line) => line.trim()).join('\n');
+      lines.push({
+        kind: thought ? 'thought' : 'log',
+        text,
+        keep: TRACE_ROWS,
+        ...(thought ? { markdown: true } : {}),
+        ...(e.kind === 'error' ? { tone: 'warn' as const } : {}),
+      });
     }
   };
   for (const message of chat) {
@@ -72,7 +81,10 @@ export function windowLines(chat: readonly ChatMessage[], trace: readonly TraceE
 const sentLines = (lines: readonly ChatWindowLine[]): TranscriptLine[] =>
   lines.flatMap(({ agent, who, text, id }) => {
     const mark = id === undefined ? {} : { id };
-    return [{ kind: 'who' as const, text: who, tone: agent ? ('agent' as const) : ('user' as const), ...mark }, { kind: 'text' as const, text, ...mark }];
+    return [
+      { kind: 'who' as const, text: who, tone: agent ? ('agent' as const) : ('user' as const), ...mark },
+      { kind: 'text' as const, text, ...(agent ? { markdown: true } : {}), ...mark },
+    ];
   });
 
 type ChipId = 'thoughts' | 'log' | 'come' | 'panel' | 'desktop';
@@ -93,36 +105,69 @@ function chipsOf(view: ChatWindowView, show: { thoughts: boolean; log: boolean }
   ];
 }
 
-function contentOf(view: ChatWindowView, show: { thoughts: boolean; log: boolean }, press: (chip: ChipId) => void): UiContent {
+function barOf(view: ChatWindowView, onBar: { stop(): void; resume(): void }): BarButton[] {
+  switch (view.control) {
+    case 'stop':
+      return [{ id: 'stop', label: 'Stop', style: 'danger', hint: 'stop the agent and hold queued turns', press: () => onBar.stop() }];
+    case 'stopping':
+      return [{ id: 'stopping', label: 'Stopping…', style: 'danger', hint: 'stopping the current turn' }];
+    case 'resume':
+      return [{ id: 'resume', label: 'Resume', style: 'primary', hint: 'continue where the agent left off', press: () => onBar.resume() }];
+    case 'resuming':
+      return [{ id: 'resuming', label: 'Resuming…', style: 'primary', hint: 'resuming the agent' }];
+    default:
+      return [];
+  }
+}
+
+function contentOf(
+  view: ChatWindowView,
+  show: { thoughts: boolean; log: boolean },
+  press: (chip: ChipId) => void,
+  onBar: { stop(): void; resume(): void },
+): UiContent {
   const theirs = view.owner !== undefined;
   const lines = view.lines ? sentLines(view.lines) : windowLines(view.chat, view.trace ?? [], show, view.noThoughts);
   const empty = theirs ? 'Nothing said here yet.' : 'Nothing said here yet. Hold A or X and speak,\nor talk from the wrist menu.';
-  const content = Window(view.title, [Transcript(lines, empty)]);
+  const content = Window(view.title, [Transcript(lines, empty, !theirs)]);
   if (theirs) return { ...content, tag: { text: `shared by ${view.owner}`, tone: 'other' }, edge: 'other' };
+  const tagTone =
+    view.mark === 'asks you' || view.mark === 'paused' || view.mark === 'stopping…'
+      ? 'warn'
+      : view.mark === 'stopped'
+        ? 'bad'
+        : view.mark === 'working'
+          ? 'accent'
+          : 'muted';
   return {
     ...content,
+    bar: barOf(view, onBar),
     chips: chipsOf(view, show, press),
     ...(view.selected
       ? // Under the name, which then has the bar's whole width: the one looked for is told apart by its edge.
         { subtitle: view.mark ? `talking to this · ${view.mark}` : 'talking to this', edge: 'selected' }
-      : { tag: { text: view.mark, tone: view.mark === 'asks you' ? 'warn' : 'muted' }, hint: 'press to talk to this' }),
+      : { tag: { text: view.mark, tone: tagTone }, hint: 'press to talk to this' }),
   };
 }
 
 const sameItems = <T>(a: readonly T[] = [], b: readonly T[] = []): boolean => a === b || (a.length === b.length && a.every((item, i) => item === b[i]));
 /** What of a view shows besides what is said. */
-const SHOWN = ['title', 'mark', 'selected', 'owner', 'desktop', 'canDesktop', 'panel', 'noThoughts'] as const;
+const SHOWN = ['title', 'mark', 'control', 'selected', 'owner', 'desktop', 'canDesktop', 'panel', 'noThoughts'] as const;
 
 /** What a window asks of who holds it. Another player's window only tells of its scrolling. */
 export interface ChatWindowHost {
   shared(key: string): boolean;
   onSelect(key: string): void;
   onClose(key: string): void;
+  onStop(key: string): void;
+  onResume(key: string): void;
   onDesktop(key: string): void;
   onCome(key: string): void;
   onPanel(key: string): void;
   /** The reader scrolled it; `up`: rows from the newest line. */
   onScroll(key: string, up: number): void;
+  /** The reader pressed a clickable link in the conversation. */
+  onLink?(href: string, label: string): void;
 }
 
 /** What the player made of a window, which it has again when it comes back. */
@@ -151,6 +196,7 @@ export class ChatWindow {
         width: [widthPxOf(CHAT_WINDOW_COLS[0]), widthPxOf(CHAT_WINDOW_COLS[1])],
         view: [CHAT_WINDOW_ROWS[0] * TRANSCRIPT_ROW_PX, CHAT_WINDOW_ROWS[1] * TRANSCRIPT_ROW_PX],
       },
+      ...(host.onLink ? { onLink: (href: string, label: string) => host.onLink?.(href, label) } : {}),
       ...(view.owner === undefined
         ? {
             resizable: 'reflow',
@@ -228,7 +274,12 @@ export class ChatWindow {
   }
 
   private refresh(): void {
-    this.window.setContent(contentOf(this.view, this.show, (chip) => this.press(chip)));
+    this.window.setContent(
+      contentOf(this.view, this.show, (chip) => this.press(chip), {
+        stop: () => this.host.onStop(this.key),
+        resume: () => this.host.onResume(this.key),
+      }),
+    );
   }
 
   /** Shows or hides what the agent thought, or did. */

@@ -19,7 +19,12 @@ const RETRY_MS = 30_000;
  * @param store The world of the room as it is now: a rejoin makes another.
  * @param sendRequest Sends the agent what a button of its window said; false when it could not be sent.
  */
-export function createRoomUi(stage: RoomUiStage, store: () => BuildStore, sendRequest: (text: string, to: string | undefined) => boolean): RoomUi {
+export function createRoomUi(
+  stage: RoomUiStage,
+  store: () => BuildStore,
+  sendRequest: (text: string, to: string | undefined) => boolean,
+  onLink?: (href: string, label: string) => void,
+): RoomUi {
   const hidden = new THREE.Group();
   hidden.name = 'ui-private';
   stage.scene.add(hidden);
@@ -31,7 +36,7 @@ export function createRoomUi(stage: RoomUiStage, store: () => BuildStore, sendRe
   const load = (): Promise<RoomUiImpl> => {
     loading ??= import('./roomUiImpl.ts').then(
       (module) => {
-        impl = module.createRoomUiImpl(stage, hidden, store, sendRequest);
+        impl = module.createRoomUiImpl(stage, hidden, store, sendRequest, undefined, onLink);
         if (disposed) impl.dispose();
         return impl;
       },

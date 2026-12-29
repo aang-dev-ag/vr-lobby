@@ -66,6 +66,7 @@ export async function harness(panel?: unknown, state?: unknown) {
   const calls = {
     onInput: vi.fn<PanelCallbacks['onInput']>(),
     onCancel: vi.fn<PanelCallbacks['onCancel']>(),
+    onResume: vi.fn<NonNullable<PanelCallbacks['onResume']>>(),
     onRestart: vi.fn<PanelCallbacks['onRestart']>(),
     onPermission: vi.fn<PanelCallbacks['onPermission']>(),
     onChangeAction: vi.fn<PanelCallbacks['onChangeAction']>(),

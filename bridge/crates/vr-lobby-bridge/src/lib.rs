@@ -14,6 +14,8 @@ pub mod hosted;
 pub mod http;
 pub mod hub;
 pub mod instance;
+pub mod link;
+mod link_html;
 pub mod logging;
 pub mod mcp;
 pub mod overrides;

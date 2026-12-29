@@ -36,6 +36,8 @@ export interface Hit {
   };
   /** The element's `key`. */
   key?: string;
+  /** Shown in the window bar while hovered, e.g. a link destination. */
+  hint?: string;
 }
 
 export interface Size {
@@ -71,6 +73,8 @@ export interface Pass {
   changed: () => void;
   /** The window's videos; none where elements are laid out without one. */
   videos?: VideoSlots | undefined;
+  /** Called when the player activates a clickable link inside `Markdown` or `Transcript`. */
+  onLink?: ((href: string, label: string) => void) | undefined;
   /** What `flex.ts` measured, by element and width, so that nothing is measured twice. */
   sizes?: Map<UiElement, Map<number, Readonly<Size>>>;
 }

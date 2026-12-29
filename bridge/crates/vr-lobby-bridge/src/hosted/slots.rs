@@ -13,6 +13,11 @@ struct NewSlot {
     persona: Option<Arc<HostedSetup>>,
 }
 
+/// Sent when the player presses Resume on a stopped or interrupted conversation with nothing queued.
+const CONTINUE_TEXT: &str = "Continue where you left off.";
+const CONTINUE_CONTEXT: &str =
+    "(From the lobby: The player pressed Resume. Continue from where you left off.)";
+
 impl Hosted {
     pub(super) fn store(&self, provider: &ProviderSection) -> SessionStore {
         Self::store_in(&self.setup.workspace, provider)
@@ -198,6 +203,8 @@ impl Hosted {
             parked: false,
             desktop: None,
             held: false,
+            paused: false,
+            interrupted: false,
         });
         key
     }
@@ -468,7 +475,7 @@ impl Hosted {
             let Some(next) = slot.waiting.front() else {
                 return;
             };
-            if state.closed {
+            if state.closed || slot.paused {
                 return;
             }
             if slot.desktop.is_some() {
@@ -520,6 +527,56 @@ impl Hosted {
             if delivered {
                 return;
             }
+        }
+    }
+
+    /// Prompts a conversation to continue where it left off, and records the line in its chat.
+    pub(super) fn continue_slot(&self, state: &mut State, key: &str) -> bool {
+        if self
+            .prompt_slot(state, key, CONTINUE_TEXT, Some(CONTINUE_CONTEXT), None)
+            .is_err()
+        {
+            return false;
+        }
+        let agent = Self::reference(state, key);
+        self.hub.add_line(
+            ChatFrom::Player,
+            NewLine {
+                text: CONTINUE_TEXT.to_owned(),
+                agent: Some(agent.clone()),
+                taken_by: Some(agent),
+                convo: Some(key.to_owned()),
+                ..NewLine::default()
+            },
+        );
+        true
+    }
+
+    /// Queues a continue prompt behind a turn that is still winding down.
+    pub(super) fn queue_continue(&self, state: &mut State, key: &str) {
+        if state
+            .slot(key)
+            .is_none_or(|s| s.waiting.len() >= MAX_WAITING)
+        {
+            return;
+        }
+        let agent = Self::reference(state, key);
+        let line = self.hub.add_line(
+            ChatFrom::Player,
+            NewLine {
+                text: CONTINUE_TEXT.to_owned(),
+                agent: Some(agent),
+                convo: Some(key.to_owned()),
+                ..NewLine::default()
+            },
+        );
+        if let Some(slot) = state.slot_mut(key) {
+            slot.waiting.push_back(Waiting {
+                text: CONTINUE_TEXT.to_owned(),
+                context: Some(CONTINUE_CONTEXT.to_owned()),
+                picture: None,
+                line,
+            });
         }
     }
 
@@ -603,6 +660,8 @@ impl Hosted {
                     // A persona stands in the room to be spoken to.
                     && s.persona.is_none()
                     && !s.parked
+                    && !s.paused
+                    && !s.interrupted
                     && s.desktop.is_none()
                     && s.launching.is_none()
                     && s.waiting.is_empty()

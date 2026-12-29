@@ -20,10 +20,10 @@ same ones in OpenUI Lang (`window_show`; [windowLibrary.ts](../web/src/ui/openui
 | `Field` | Text the player types or dictates, with drag-to-select and inline `Clear`/`Done` controls ([field.ts](../web/src/ui/field.ts)); the page puts a real text field behind it ([persona/field.ts](../web/src/persona/field.ts)). The game's own code only |
 | `Status` | What somebody or something is doing |
 | `Flex` | A row or column that says where things stand: gaps, padding, alignment, spare room by `sizing.grow`, sizes of its own ([flex.ts](../web/src/ui/flex.ts)). The lobby's own code only |
-| `Markdown` | A formatted document ([markdown.ts](../web/src/ui/markdown.ts)) |
+| `Markdown` | A formatted document with clickable links ([markdown.ts](../web/src/ui/markdown.ts)) |
 | `Html` | HTML and CSS as a still picture; no script, nothing loaded ([html.ts](../web/src/ui/html.ts)) |
 | `Video` | A screen by name (`my-screen`, `friend-screen`, `bridge:<id>`), or an `https` video the player presses to load ([video.ts](../web/src/ui/video.ts)) |
-| `Transcript` | A conversation or a log, a row to a line ([transcript.ts](../web/src/ui/transcript.ts)). The lobby's own code only |
+| `Transcript` | A conversation or a log, with optional Markdown rows and clickable links ([transcript.ts](../web/src/ui/transcript.ts)). The lobby's own code only |
 
 A short thing in view that follows the head is a `HudPanel` ([hud.ts](../web/src/ui/hud.ts)): it draws the box, follows,
 fades, and keeps clear of the others. Captions, the talk strip and short messages ([notices.ts](../web/src/ui/notices.ts))
@@ -125,7 +125,7 @@ Options of a `UiWindow` ([window.ts](../web/src/ui/window.ts)):
 | `widthPx`, `viewPx`, `fixedHeight`, `limits`, `metresPerPx` | Its size |
 | `canvas`, `pressable` | The canvas to paint on, for a page that shows it flat; asked as a press begins, false for a question that has only just come up |
 | `stickToEnd`, `dragScroll` | A transcript; content that is also scrolled by pulling it |
-| `onSelect`, `onScroll`, `onResize` | It was pressed where no control is, scrolled, or pulled to another size |
+| `onSelect`, `onScroll`, `onResize`, `onLink` | It was pressed where no control is, scrolled, pulled to another size, or a link was pressed |
 
 Where it stands: `placeAt`, `openIn` (in front of the player, where nothing else is), `setPose`, `follow` (above a
 thing), `beside` and `goAlong` (beside a body), `standAt` (on two posts on the floor).
