@@ -4005,6 +4005,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         recoverSession();
       } else {
         peer.announceAdopted();
+        // The friend's hello came to the build before this one: what it knew of who listens is asked for by saying it.
+        if (peerEngines(world.store) !== null) voiceShare.peerJoined();
         world.media.assets.resume(h.state.worldAssets?.serving ?? []);
       }
       btnCopyInvite.disabled = !signaling.inviteUrl;

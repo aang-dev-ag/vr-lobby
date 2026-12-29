@@ -544,8 +544,10 @@ A puppet may have a **voice**: the sound of what the agent whose body it is just
 Both players can hear it, each from where the puppet's head is, and each only if they have turned voices on.
 
 - `world_voice_hears` says whether the sender's player listens. A side sends it when a peer's `world_hello` has
-  arrived and whenever the player changes it. Until a side has said `on: true` it is sent no `world_voice`, and after
-  `on: false` what was on its way may stop in the middle. A page starts with voices muted.
+  arrived and whenever the player changes it, and repeats it every few seconds (the page: every 5), because a page
+  that replaced itself with a newer build keeps the channel but not what it was told. Until a side has said
+  `on: true` it is sent no `world_voice`, and after `on: false` what was on its way may stop in the middle. A page
+  starts with voices muted.
 - `world_voice` carries the sound in parts of at most 9000 bytes, as base64 in `data`. `say` numbers the things said
   by the sender; the parts of one come in order, `part` from 0 to `parts - 1`, and nothing else of that sender's voices
   comes between them. The whole is a WAV, MP3 or Ogg file of at most 2 MiB (2097152 bytes); a receiver decides by the

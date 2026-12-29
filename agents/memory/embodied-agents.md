@@ -54,6 +54,11 @@ the code unless it says otherwise.
 - **Voices are muted by default, with one switch for all** (`vr-lobby.agentVoices` in local storage, `setVoices` in
   `main.ts`): the player asked for that on 2026-12-28 when asking for a voice both players hear. It mutes the
   player's own agents too; whether that is wanted was my reading, not said.
+- **`VoiceShare` is not in the handoff of a live update**, and no hello comes twice. So `world_voice_hears` is
+  repeated every 5 s and `adoptHandoff` calls `voiceShare.peerJoined()`; before 2026-12-28 a page that had updated
+  itself never sent its puppets' voices to the friend again until the two reconnected (seen with two headless
+  Chromium pages and `applyUpdate()`, not in a headset; nobody listened). Anything else a page learns from one
+  message of the friend's needs the same thought.
 - **A muted page is sent no voice**: `world_voice_hears` gates `world_voice`. Keep that when touching
   `voiceShare.ts`; it is why a friend's agent cannot push sound at a player who did not ask for it.
 - **A puppet's voice of its own lives in the bridge only** (`bridge/crates/vr-lobby-bridge/src/voice/`, tool
