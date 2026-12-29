@@ -36,8 +36,13 @@ async fn puppet_tools_become_page_ops() {
         ("puppet_remove", json!({ "id": "p1" }), "puppet_remove"),
     ] {
         ok(&client, tool, args.clone()).await;
-        // An agent that is not hosted names no conversation: its arguments go as they are.
-        assert_eq!(last_op(&page), (op.to_owned(), args), "{tool}");
+        // An agent that is not hosted names no conversation. The ops that can mean its own body
+        // say who calls; the others go as they are.
+        let mut sent = args;
+        if !matches!(tool, "puppet_spawn" | "puppet_remove") {
+            sent["by"] = json!("a1");
+        }
+        assert_eq!(last_op(&page), (op.to_owned(), sent), "{tool}");
     }
 
     let sent = page.ops.lock().unwrap().len();
@@ -52,7 +57,13 @@ async fn puppet_tools_become_page_ops() {
     assert!(text(&shot).contains("from the eyes of the puppet"));
     assert_eq!(
         last_op(&page).1,
-        json!({ "view": "puppet", "puppet": "p1", "width": 768 })
+        json!({ "view": "puppet", "puppet": "p1", "width": 768, "by": "a1" })
+    );
+    // The body's voice is looked up for the agent that speaks.
+    ok(&client, "puppet_list", json!({})).await;
+    assert_eq!(
+        last_op(&page),
+        ("puppet_list".to_owned(), json!({ "by": "a1" }))
     );
     node.shutdown().await;
 }

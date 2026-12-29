@@ -145,8 +145,10 @@ async fn say_all(hub: Arc<Hub>) {
     }
 }
 
-/// The arguments of an op, with the conversation of the agent whose body it means.
-fn of_convo(mut args: Value, convo: Option<&str>) -> Value {
+/// The arguments of an op, with the agent whose body it means: its id as `by`, and for the hosted
+/// agent its conversation.
+fn of_caller(mut args: Value, agent: &str, convo: Option<&str>) -> Value {
+    args["by"] = json!(agent);
     if let Some(convo) = convo {
         args["convo"] = json!(convo);
     }
@@ -166,7 +168,7 @@ async fn say(hub: &Hub, said: Said) {
     // The speaker's body may have a voice of its own. Which puppet that is, only the page knows.
     let mut own = None;
     if speaker.per_puppet() && !hub.voices.puppets().is_empty() {
-        let args = of_convo(json!({}), convo);
+        let args = of_caller(json!({}), &agent.id, convo);
         if let Ok(list) = hub.page.request("puppet_list", args, OP_TIMEOUT).await {
             hub.voices.keep(&list);
             own = list["yours"]
@@ -191,7 +193,7 @@ async fn say(hub: &Hub, said: Said) {
         "mime": sound.mime,
         "agent": agent,
     });
-    let args = of_convo(args, convo);
+    let args = of_caller(args, &agent.id, convo);
     if let Err(error) = hub.page.request("speak", args, OP_TIMEOUT).await {
         tracing::info!("the page could not play what was said: {}", error.message);
     }
@@ -199,7 +201,7 @@ async fn say(hub: &Hub, said: Said) {
 
 async fn puppets_of(call: &Call<'_>) -> Result<Value, PageError> {
     let convo = call.panel.map(|p| p.convo.as_str());
-    let args = of_convo(json!({}), convo);
+    let args = of_caller(json!({}), call.agent, convo);
     call.hub.page.request("puppet_list", args, OP_TIMEOUT).await
 }
 
