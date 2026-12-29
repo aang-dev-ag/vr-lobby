@@ -281,6 +281,21 @@ describe('the Minimal Bridge link', () => {
     expect(link.sendRequest('nobody hears')).toBe(false);
   });
 
+  it('takes a screen asked for again as soon as the bridge lists it, as after an update', async () => {
+    let link: AgentLink | null = null;
+    let resume = false;
+    const onVideo = (): void => {
+      if (resume && link!.video.sources.some((s) => s.id === 'mac')) resume = !link!.startVideo('mac');
+    };
+    const made = await setup({ onVideo });
+    link = made.link;
+    link.disconnect();
+    resume = true;
+    link.connect('ws://127.0.0.1:47815/minimal/v1', 'token');
+    await vi.waitFor(() => expect(made.bridge.sent.some((f) => f.type === 'video.start')).toBe(true));
+    expect(link.video.wanted).toEqual(['mac']);
+  });
+
   it('tears everything down on dispose', async () => {
     const { bridge, link, close, listeners, onStatus, agent } = await setup();
     await agent();

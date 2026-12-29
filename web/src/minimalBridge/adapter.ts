@@ -430,7 +430,8 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     get video() {
       return hosts?.video.state ?? EMPTY_VIDEO;
     },
-    startVideo: (sourceId) => live()?.video.start(sourceId) ?? false,
+    // Not `live()`: what was watched is asked for again as soon as the screens are listed, before the agent is taken up.
+    startVideo: (sourceId) => hosts?.video.start(sourceId) ?? false,
     stopVideo: (sourceId) => hosts?.video.stop(sourceId),
     videoPointer: (sourceId, input) => live()?.video.pointer(sourceId, input) ?? false,
     videoKeyboard: (sourceId, input) => live()?.video.keyboard(sourceId, input) ?? false,
