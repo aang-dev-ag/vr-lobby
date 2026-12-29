@@ -716,7 +716,13 @@ fn config(paths: &Paths, command: ConfigCommand) -> Result<()> {
             println!("{}", paths.config().display());
         }
         ConfigCommand::Check => {
-            let (used, wrong) = overrides::check(&paths.overrides(), crate::mcp::is_tool);
+            let (mut used, mut wrong) = overrides::check(&paths.overrides());
+            let loaded = crate::ext::load(paths);
+            used.extend(loaded.used.iter().cloned());
+            wrong.extend(loaded.wrong.iter().cloned());
+            if loaded.wrong.is_empty() && paths.overrides().join(overrides::TOOLS_FILE).exists() {
+                used.push(format!("{}/{}", overrides::DIR, overrides::TOOLS_FILE));
+            }
             if !wrong.is_empty() {
                 bail!("{}", wrong.join("\n"));
             }

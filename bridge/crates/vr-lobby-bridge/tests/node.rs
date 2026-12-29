@@ -6,6 +6,7 @@ use std::path::Path;
 
 use common::*;
 use serde_json::{Value, json};
+use vr_lobby_bridge::paths::Paths;
 use vr_lobby_bridge::ui::Panels;
 use vr_lobby_bridge_proto::v2_page::ChangeAction;
 
@@ -526,7 +527,7 @@ async fn every_example_runs() {
 async fn the_owners_files_change_what_agents_are_told_without_a_restart() {
     let node = start().await;
     let dir = tempfile::tempdir().unwrap();
-    node.hub.overrides.keep_in(dir.path().to_owned());
+    node.hub.ext.keep_in(Paths::new(dir.path()));
     let client = mcp_client(&mcp_url(&node)).await;
     let describe = async || {
         let tools = client.list_all_tools().await.unwrap();
@@ -535,7 +536,8 @@ async fn the_owners_files_change_what_agents_are_told_without_a_restart() {
     };
     let built_in = describe().await;
 
-    let file = dir.path().join("tools.toml");
+    std::fs::create_dir(dir.path().join("overrides")).unwrap();
+    let file = dir.path().join("overrides/tools.toml");
     std::fs::write(&file, "[descriptions]\nworld_spawn = \"Make a thing.\"\n").unwrap();
     assert_eq!(describe().await, "Make a thing.");
     std::fs::remove_file(&file).unwrap();
@@ -693,5 +695,69 @@ async fn recent_pictures_can_be_listed_fetched_and_isolated() {
     hosted.cancel().await.unwrap();
     outsider.cancel().await.unwrap();
     client.cancel().await.unwrap();
+    node.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_tool_from_a_file_is_listed_and_carried_out_by_the_page_without_a_restart() {
+    let node = start().await;
+    let page = FakePage::connect(&node).await;
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| {
+        let file = dir.path().join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    node.hub.ext.keep_in(Paths::new(dir.path()));
+    let client = mcp_client(&mcp_url(&node)).await;
+    let listed = async || {
+        let tools = client.list_all_tools().await.unwrap();
+        tools.iter().any(|t| t.name == "world_fog")
+    };
+    assert!(!listed().await);
+
+    write("extensions/extensions.toml", "use = [\"weather\"]");
+    write(
+        "extensions/weather/extension.toml",
+        "api = 1\nprovides = [\"tools\"]",
+    );
+    write(
+        "extensions/weather/tools.toml",
+        r#"
+[[tool]]
+name = "world_fog"
+description = "Sets the fog."
+run = { page = "set_fog", under = "fog", caller = "agent" }
+[tool.schema]
+type = "object"
+properties = { density = { type = "number", minimum = 0 } }
+required = ["density"]
+"#,
+    );
+    assert!(listed().await);
+    let refused = call(&client, "world_fog", json!({ "density": -1 })).await;
+    assert!(text(&refused).contains("Input validation error"));
+    ok(
+        &client,
+        "world_fog",
+        json!({ "density": 0.5, "by": "someone" }),
+    )
+    .await;
+    let ops = page.ops.lock().unwrap().clone();
+    let (op, args) = ops.last().unwrap();
+    assert_eq!(op, "set_fog");
+    assert_eq!(args["fog"], json!({ "density": 0.5 }));
+    assert!(
+        args["by"].as_str().is_some_and(|by| by != "someone"),
+        "{args}"
+    );
+
+    // Taken out again, it is gone at the next list, and a call of it is refused.
+    write("extensions/extensions.toml", "use = []");
+    assert!(!listed().await);
+    let gone = client
+        .call_tool(rmcp::model::CallToolRequestParams::new("world_fog"))
+        .await;
+    assert!(gone.is_err());
     node.shutdown().await;
 }

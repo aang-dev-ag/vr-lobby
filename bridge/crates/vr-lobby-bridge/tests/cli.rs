@@ -261,6 +261,37 @@ async fn config_check_reads_the_owners_catalog_and_names_broken_overrides() {
     assert!(good.status.success(), "{good:?}");
     assert!(said.contains("in use: overrides/agents.json"), "{said}");
 
+    // An extension's tool is in use, and one made for a later bridge is named and left out.
+    write("extensions/extensions.toml", "use = [\"weather\"]");
+    write(
+        "extensions/weather/extension.toml",
+        "api = 1\nprovides = [\"tools\"]",
+    );
+    write(
+        "extensions/weather/tools.toml",
+        "[[tool]]\nname = \"world_fog\"\ndescription = \"Fog.\"\nrun = { page = \"set_fog\" }\n",
+    );
+    write("overrides/tools.toml", "unasked = [\"world_fog\"]");
+    let good = check().await;
+    let said = String::from_utf8_lossy(&good.stdout);
+    assert!(good.status.success(), "{good:?}");
+    assert!(
+        said.contains("in use: extensions/weather: 1 tools"),
+        "{said}"
+    );
+    assert!(said.contains("in use: overrides/tools.toml"), "{said}");
+    write(
+        "extensions/weather/extension.toml",
+        "api = 9\nprovides = []",
+    );
+    let bad = check().await;
+    let said = String::from_utf8_lossy(&bad.stderr);
+    assert!(
+        !bad.status.success() && said.contains("extensions/weather: skipped"),
+        "{said}"
+    );
+    std::fs::remove_dir_all(dir.path().join("extensions")).unwrap();
+
     write("overrides/tools.toml", "ask = [\"no_such_tool\"]");
     let bad = check().await;
     let said = String::from_utf8_lossy(&bad.stderr);
