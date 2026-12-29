@@ -60,6 +60,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-31` | `TBD` | Puppet voices follow your gaze: full when you look towards the puppet, quiet when you look away | `In Progress` | `web/src/world/agentVoice.ts`, `web/src/main.ts` | [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md) |
 | `IDEA-32` | `TBD` | In-room change board: after a live update, show both players what changed, when, what to try and who pushed it | `Idea` | `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `.github/workflows/deploy-pages.yml` | [hotUpdate.ts](../web/src/live/hotUpdate.ts) |
 | `IDEA-33` | `TBD` | Tell the player when T3 Code threads the lobby agent started have finished, and talk over what next | `Idea` | `bridge/`, T3 Code MCP tools, `IDEA-07` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
+| `IDEA-34` | `TBD` | Remove the desktop helper's mouse forwarding for the shared browser screen, now that Moonlight control works | `Idea` | `tools/desktop-agent/`, `web/src/screen/`, `web/src/main.ts`, `IDEA-01` | [desktop-agent README](../tools/desktop-agent/README.md), [bridge video](../bridge/README.md#video) |
 
 ---
 
@@ -880,6 +881,34 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   2. What deserves an interruption by voice: every finish, or only when the player is needed?
   3. Should threads the player started by hand be watched too?
   4. First step: option A, tried with one launched thread.
+
+---
+
+### `IDEA-34` — Remove the Helper's Mouse Forwarding for Browser Screen Sharing
+
+- **Priority:** `TBD`
+- **Status:** `Idea` *(waiting: see the prerequisite)*
+- **Scope:** `tools/desktop-agent/`, `web/src/screen/desktopAgent.ts`, `web/src/main.ts`, docs. Related: `IDEA-01`.
+- **Proposed Goal:** Moonlight control of a computer works for one player (reported 2026-12-28). Once it works for both, remove the custom mouse forwarding that was built for the browser's screen share.
+- **Prerequisite:** the other player confirms that Moonlight mouse and keyboard control works for them. Nothing is removed before that.
+- **What Replaces It:** the lobby bridge's [forwarded screen](../bridge/README.md#video) (Sunshine or Apollo through `vr-lobby-moonlight`), where clicking, dragging and scrolling move the computer's mouse.
+- **To Remove (mouse forwarding only):**
+  - **Helper** ([desktop-agent.ps1](../tools/desktop-agent/desktop-agent.ps1)): the target messages and window or monitor mapping (`Set-Target`, `Get-TargetRect` and the two rect functions), and the input injection (`Send-Mouse`, `Send-MouseAt`, `Move-Pointer`, `Focus-Target`, `Release-Buttons`).
+  - **Page** ([desktopAgent.ts](../web/src/screen/desktopAgent.ts)): `describeCaptureTarget`, `encodeAgentInput` and sending input. In [main.ts](../web/src/main.ts): `syncAgentTarget`, the helper branch of `routeScreenInput`, and starting the helper just because a screen is shared.
+  - **Tests and docs** of those parts.
+- **To Keep:**
+  - **The helper itself.** It also serves the game shelf (listing and starting games and programs), notices a game using the microphone, updates itself and can start a bridge. So its installer and update path stay.
+  - **`routeScreenInput` for forwarded screens**, and the `pointer` message that shows where a player points.
+  - **Screen sharing to the friend.** Only controlling your own shared screen goes.
+- **Research Notes & Constraints:**
+  - **The forwarded screen is local only:** the friend does not see it, a headset on another computer cannot watch it, and it has no sound yet. The browser share stays for showing a screen.
+  - **It needs more setup:** a lobby bridge, the sidecar and Sunshine or Apollo, paired, on each computer to be controlled.
+  - **Keyboard:** the forwarded screen has none ([bridge README](../bridge/README.md#video)), and neither has the helper. Keyboard control checked in a Moonlight app does not mean the lobby has it.
+  - **Versioning:** installed helpers update separately from the page. Follow the [one-version-back rule](../AGENTS.md): a page one version old must not break against the trimmed helper, nor the new page against an old helper.
+- **Probes & Planning Questions:**
+  1. Was it tested through the lobby's forwarded screen or a Moonlight app? The first is what replaces the helper.
+  2. Does anyone still need to click on a screen they are sharing through the browser?
+  3. Does the helper's bridge-starting part still serve anything, now that the page no longer speaks to the Node bridge?
 
 ---
 
