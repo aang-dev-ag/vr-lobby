@@ -11,7 +11,7 @@ the code and git history do not show.
 
 ## Guardrail: versioned protocols, one version back
 
-Everything ships continuously from `main` (the page to GitHub Pages, the Steam Frame client as a GitHub Release),
+Everything ships continuously from `main` (the page to GitHub Pages, the lobby bridge as a GitHub Release),
 with no stable channel, so the two ends of a connection are often on different builds. **A protocol at version N
 must keep working with version N-1, and that compatibility is handled in code.** This covers every protocol between
 programs that update separately: peer to peer, page to lobby bridge, page to desktop helper.

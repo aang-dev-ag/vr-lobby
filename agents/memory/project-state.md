@@ -123,7 +123,8 @@
   rejects symlinks/special files via `symlink_metadata`, verifies SHA-256 and strict Ed25519
   signatures when `VR_LOBBY_RELEASE_PUBKEY`/`--public-key` is set (never executes unsigned staged
   binaries unless `--allow-unsigned-exec`), installs atomically via `MoveAll`, and restarts an
-  active daemon. Since 2026-12-28 `.github/workflows/release-frame.yml` publishes a signed release
+  active daemon. On 2026-12-28 the Frame release workflow was removed (the project owner: no Actions on the client for now).
+  Before that, `release-frame.yml` published a signed release
   from every push to `main` that touches the client (no tags made by hand, no stable channel; the
   project owner's choice while development is early). The signing secret and public key variable are
   set on GitHub. Installing on the Frame is still manual. Verified in the ARM64 container with `16/16` tests, `clippy -D warnings`,
