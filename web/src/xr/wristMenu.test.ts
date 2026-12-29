@@ -14,7 +14,7 @@ describe('backdrops', () => {
 });
 
 describe('wrist menu layout', () => {
-  const main: MenuTarget[] = ['game_table', 'load_games', 'update_helper', 'talk_to_agent', 'agent_voices', 'agent_target', 'agent_chat', 'drawer:games', 'drawer:backgrounds'];
+  const main: MenuTarget[] = ['game_table', 'load_games', 'update_helper', 'talk_to_agent', 'agent_voices', 'agent_target', 'agent_chat', 'drawer:games', 'drawer:backgrounds', 'drawer:screen'];
   const games: MenuTarget[] = Array.from({ length: GAME_SLOTS }, (_, i) => `saved_game:${i}` as const);
   const backgrounds: MenuTarget[] = BACKDROPS.map((b) => `background:${b.id}` as const);
 
@@ -104,6 +104,29 @@ describe('wrist menu layout', () => {
     // Effort options disabled while busy
     const busyCfg = { ...agentConfig, busy: true };
     expect(targetCenter('effort:low', 'agent', false, busyCfg, 'effort', 0)).toBeNull();
+  });
+});
+
+describe('wrist menu screen drawer', () => {
+  const sources = Array.from({ length: 7 }, (_, i) => ({ id: `s${i}`, label: `Screen ${i}`, state: 'off' as const }));
+  const at = (target: MenuTarget, page = 0) => targetCenter(target, 'screen', false, undefined, 'provider', 0, sources, page);
+  const hit = (c: { u: number; v: number }, page = 0) => targetAt(c.u, c.v, 'screen', false, undefined, 'provider', 0, sources, page);
+
+  it('has the mouse switch and the screens, in pages', () => {
+    for (const [target, page] of [['mouse_control', 0], ['screen_source:s0', 0], ['screen_source:s4', 0], ['screen_page:next', 0], ['screen_source:s6', 1], ['screen_page:prev', 1]] as const) {
+      const c = at(target, page)!;
+      expect(c.u).toBeGreaterThan(MENU_EDGE_U);
+      expect(c.v).toBeLessThan(1);
+      expect(hit(c, page)).toBe(target);
+    }
+    expect(at('screen_source:s5')).toBeNull();
+    expect(at('screen_page:prev')).toBeNull();
+  });
+
+  it('presses nothing of it while the drawer is in', () => {
+    expect(targetCenter('mouse_control')).toBeNull();
+    const c = at('mouse_control')!;
+    expect(targetAt(c.u, c.v)).toBeNull();
   });
 });
 

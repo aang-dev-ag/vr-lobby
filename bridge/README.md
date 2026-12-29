@@ -349,6 +349,9 @@ Clicking, dragging and scrolling on the forwarded screen in the room move that c
 An Apollo host has to allow this for the paired device (Mouse Input, among the device's
 permissions in Apollo's web page); Sunshine allows it by default. There is no keyboard.
 
+In VR, **Screen & mouse** on the wrist menu lists the sources, shows or hides one, and has a **Mouse control**
+switch. The page has the same switch beside its **Show** buttons. It is remembered in that browser.
+
 Pictures reach the page over WebRTC on `127.0.0.1`, so only a browser on the node's computer can
 watch; `/v2/video/ws?source=<id>` is the fallback for WebCodecs. There is no sound yet. Passing the
 picture on to friends and to a headset is not done.

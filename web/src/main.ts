@@ -81,6 +81,7 @@ import {
   waitForHelper,
   type AgentInput,
 } from './screen/desktopAgent.ts';
+import { createForwardedScreens } from './screen/forwardedScreens.ts';
 import { startSteamWindowCapture, type ScreenShareHandle } from './screen/screenCapture.ts';
 import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScene.ts';
 import { ShareGovernor } from './screen/shareQuality.ts';
@@ -231,6 +232,7 @@ const OLD_GAME_SHELF_CHOICES_KEY = 'vr-lobby.gameShelfChoices';
 const GAME_TABLE_KEY = 'vr-lobby.tool.gameTable';
 /** '1': the player hears puppets' voices. Anything else, and at first: muted. */
 const AGENT_VOICES_KEY = 'vr-lobby.agentVoices';
+const FORWARDED_MOUSE_KEY = 'vr-lobby.forwardedMouse';
 const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
 const BACKDROP_KEY = 'vr-lobby.backdrop';
 /** The player turned their AI agent on. The pairing itself is kept by world/agentLink.ts. */
@@ -913,13 +915,25 @@ export function mountApp(handoff: AppHandoff | null = null): void {
    */
   function localScreenControllable(): boolean {
     if (screenHandle === null) return false;
-    return screenHandle.forwarded ? forwardedControllable() : agent.ready;
+    return screenHandle.forwarded ? forwarded.controllable() : agent.ready;
   }
 
-  function forwardedControllable(): boolean {
-    const { sources, wanted } = aiLink.video;
-    return sources.some((s) => s.id === wanted && s.pointer);
-  }
+  const forwarded = createForwardedScreens({
+    video: () => aiLink.video,
+    start: (id) => aiLink.startVideo(id),
+    stop: () => aiLink.stopVideo(),
+    pointer: (event) => aiLink.videoPointer(event),
+    agentOn: () => aiOn,
+    storedMouse: readStored(FORWARDED_MOUSE_KEY),
+    storeMouse: (value) => writeStored(FORWARDED_MOUSE_KEY, value),
+    onChoose: () => {
+      aiVideoResume = null;
+    },
+    onMouseChange: () => {
+      refreshControl();
+      renderAiVideo(aiLink.video);
+    },
+  });
 
   function sendScreenState(): void {
     peer?.sendControl({
@@ -940,8 +954,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // Say on the screens themselves whether clicking works, and what is missing if it doesn't.
     if (!screenHandle) {
       lobbyScene.localScreen.setControlHint(null);
-    } else if (screenHandle.forwarded && !forwardedControllable()) {
-      lobbyScene.localScreen.setControlHint('View only — this screen comes from your lobby bridge');
+    } else if (screenHandle.forwarded && !forwarded.controllable()) {
+      lobbyScene.localScreen.setControlHint(
+        forwarded.hostTakesMouse() ? 'View only — mouse control is off (wrist menu)' : 'View only — this screen comes from your lobby bridge',
+      );
     } else if (localScreenControllable()) {
       lobbyScene.localScreen.setControlHint('Click enabled — only you can control your screen', true);
     } else if (agent.state === 'ready') {
@@ -976,7 +992,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function routeScreenInput(hit: ScreenHit, input: Omit<AgentInput, 'u' | 'v'>): void {
     if (hit.screen !== 'local' || !localScreenControllable()) return;
     const event = { ...input, u: hit.u, v: hit.v };
-    if (screenHandle?.forwarded) aiLink.videoPointer(event);
+    if (screenHandle?.forwarded) forwarded.pointer(event);
     else agent.send(event);
   }
 
@@ -1048,6 +1064,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       else if (target === 'agent_target') cycleAiTarget();
       else if (target === 'agent_chat') toggleChatPanel();
       else if (target === 'agent_panel') toggleAiPanel();
+      else if (target === 'mouse_control') forwarded.toggleMouse();
+      else if (target.startsWith('screen_source:')) forwarded.toggleSource(target.slice('screen_source:'.length));
       else if (target.startsWith('provider:')) aiHosted.onSelectProvider(target.slice('provider:'.length));
       else if (target.startsWith('model:')) aiHosted.onSetConfig('model', target.slice('model:'.length));
       else if (target.startsWith('effort:')) aiHosted.onSetConfig('effort', target.slice('effort:'.length));
@@ -2809,6 +2827,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       ...helperMenuText(),
       ...talkMenuText(),
       savedGames: savedGamesMenu(),
+      screen: forwarded.menu(),
     });
 
     // Game shelf: covers trickle out to the friend; the console counts down and launches.
@@ -3540,20 +3559,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function renderAiVideo(video: BridgeVideoState): void {
     if (handedOver) return;
     aiVideo.classList.toggle('hidden', video.sources.length === 0);
-    aiVideoList.replaceChildren(
-      ...video.sources.map((source) => {
-        const shown = video.wanted === source.id;
-        const button = document.createElement('button');
-        button.textContent = shown ? `${video.picture ? 'Hide' : 'Starting'} ${source.label}` : `Show ${source.label}`;
-        button.classList.toggle('active', shown);
-        button.onclick = () => {
-          aiVideoResume = null;
-          if (shown) aiLink.stopVideo();
-          else aiLink.startVideo(source.id);
-        };
-        return button;
-      }),
-    );
+    aiVideoList.replaceChildren(...forwarded.pageButtons());
   }
 
   btnLayout.onclick = () => {
