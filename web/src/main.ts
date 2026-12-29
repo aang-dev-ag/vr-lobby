@@ -1401,7 +1401,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
    * A puppet knows nothing of this.
    */
   // After a live update the puppets are put back as they were (the friend's too), at the first frame.
-  const agentBodies = new AgentBodies({ actors, around: bodySurroundings, update: handoff ? { handed: handoff.state.aiAgent, send: sendActor, receive: (m: unknown) => actors.handleMessage(m) } : undefined });
+  const agentBodies = new AgentBodies({ actors, around: bodySurroundings, seat: () => localPeerId, update: handoff ? { handed: handoff.state.aiAgent, send: sendActor, receive: (m: unknown) => actors.handleMessage(m) } : undefined });
   const talkableNow = (): Talkable[] => talkables(aiLink.agentList, aiLink.sessions, aiLink.hostedAgent?.status);
 
   /** The room as a new body finds it: it stands beside its player, on the side away from the friend's seat. */

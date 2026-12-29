@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Actors } from './actors.ts';
 import { AgentBodies, BODY_GRACE_MS, CLEAR_OF_PLAYER_M, CLEAR_OF_PUPPET_M, MAX_BODIES, bodyOfCaller, calledTo, callerOf, freeSpot, frontOf, surroundingsOf, talkKeyOf, talkables, type Surroundings, type Talkable } from './agentBodies.ts';
 import type { AgentInfo, AgentSessions } from './agentChat.ts';
+import { MAX_BODY_PLACES, bodyPlaces } from './bodyPlaces.ts';
 import type { Vec3Tuple } from '../protocol/packets.ts';
 import { WORLD_MAX_ACTORS, type WorldActorMessage } from './types.ts';
 
@@ -34,8 +35,8 @@ const one = (key: string, name: string, more: Partial<Talkable> = {}): Talkable 
 describe('talkables', () => {
   it('is every agent that connected by itself, by its id and name', () => {
     expect(talkables([agent('a1', 'Builder'), agent('a2', 'Agent 2', { listening: false })], null)).toEqual([
-      { key: 'a1', name: 'Builder', state: 'idle', to: { id: 'a1', name: 'Builder' } },
-      { key: 'a2', name: 'Agent 2', state: 'working', to: { id: 'a2', name: 'Agent 2' } },
+      { key: 'a1', name: 'Builder', state: 'idle', to: { id: 'a1', name: 'Builder' }, home: 'agent:Builder' },
+      { key: 'a2', name: 'Agent 2', state: 'working', to: { id: 'a2', name: 'Agent 2' }, home: 'agent:Agent 2' },
     ]);
   });
 
@@ -54,7 +55,7 @@ describe('talkables', () => {
       { key: 'c1', name: 'Chess', state: 'working', convo: 'c1' },
       { key: 'c2', name: 'Lobby assistant', state: 'idle', convo: 'c2' },
       { key: 'c3', name: 'Darts', state: 'asking', convo: 'c3' },
-      { key: 'a1', name: 'Builder', state: 'idle', to: { id: 'a1', name: 'Builder' } },
+      { key: 'a1', name: 'Builder', state: 'idle', to: { id: 'a1', name: 'Builder' }, home: 'agent:Builder' },
     ]);
   });
 });
@@ -414,5 +415,87 @@ describe('calling a body', () => {
     expect(calledTo({ pos: { x: 1, y: 1.6, z: 2 }, forward: { x: 0, z: -1 } }, [3, 1.2, 0])).toEqual({ place: [3, 1.2, 0], face: [1, 1.2, 2] });
     // Looking straight down: still a place.
     expect(calledTo({ pos: { x: 0, y: 1.6, z: 0 }, forward: { x: 0, z: 0 } }).place).toEqual([0, 1.6, 0]);
+  });
+});
+
+describe('where a body was left', () => {
+  const chess: Talkable = { key: 'c1', name: 'Chess', state: 'idle', convo: 'c1', home: 'convo:s-chess' };
+  const darts: Talkable = { key: 'c2', name: 'Darts', state: 'idle', convo: 'c2', home: 'convo:s-darts' };
+
+  /** One load of the page: its own puppets, on the storage that stays. */
+  function load(kept: { value: string | null }, seat = () => 0) {
+    const actors = new Actors({ send: () => undefined });
+    const places = bodyPlaces({ read: () => kept.value, write: (v) => (kept.value = v) });
+    const around = (): Surroundings => ({ head: HEAD, forward: [0, -1], outward: 1, players: [HEAD], puppets: actors.list().map((a) => a.pos) });
+    const bodies = new AgentBodies({ actors, around, places, seat });
+    const at = (key: string): Vec3Tuple => actors.get(bodies.bodyOf(key)!)!.pos;
+    const put = (key: string, pos: Vec3Tuple): unknown => actors.setPose(bodies.bodyOf(key)!, pos);
+    return { actors, bodies, at, put };
+  }
+
+  it('is where it is again after the page was loaded anew', () => {
+    const kept = { value: null as string | null };
+    const before = load(kept);
+    before.bodies.sync([chess], 0);
+    before.put('c1', [-1, 1.3, 0.5]);
+    before.bodies.sync([chess], 2000);
+    const after = load(kept);
+    after.bodies.sync([chess], 0);
+    expect(after.at('c1')).toEqual([-1, 1.3, 0.5]);
+  });
+
+  it('goes by the conversation, as a restarted bridge numbers them anew', () => {
+    const kept = { value: null as string | null };
+    const { bodies, at, put, actors } = load(kept);
+    bodies.sync([chess, darts], 0);
+    put('c1', [-1, 1.3, 0.5]);
+    put('c2', [1, 1.3, 0.5]);
+    bodies.sync([chess, darts], 2000);
+    bodies.sync(null, 3000);
+    bodies.sync([{ ...darts, key: 'c1', convo: 'c1' }, { ...chess, key: 'c2', convo: 'c2' }], 4000);
+    expect(at('c1')).toEqual([1, 1.3, 0.5]);
+    expect(at('c2')).toEqual([-1, 1.3, 0.5]);
+    expect(actors.list()).toHaveLength(2);
+  });
+
+  it('lets the body of a conversation that did not come back leave after the wait, and keeps its place', () => {
+    const kept = { value: null as string | null };
+    const { bodies, actors, at, put } = load(kept);
+    bodies.sync([chess, darts], 0);
+    put('c2', [1, 1.3, 0.5]);
+    bodies.sync([chess, darts], 2000);
+    const reopened = { ...darts, key: 'c1', convo: 'c1' };
+    bodies.sync([reopened], 3000);
+    expect(at('c1')).toEqual([1, 1.3, 0.5]);
+    bodies.sync([reopened], 3001);
+    bodies.sync([reopened], 3001 + BODY_GRACE_MS);
+    expect(actors.list()).toHaveLength(1);
+    bodies.sync([reopened, { ...chess, key: 'c2', convo: 'c2' }], 30_000);
+    expect(actors.list()).toHaveLength(2);
+  });
+
+  it('is kept for each seat, as a place is in the room', () => {
+    const kept = { value: null as string | null };
+    let seat = 1;
+    const before = load(kept, () => seat);
+    before.bodies.sync([chess], 0);
+    before.put('c1', [-1, 1.3, 0.5]);
+    before.bodies.sync([chess], 2000);
+    seat = 0;
+    const after = load(kept, () => seat);
+    after.bodies.sync([chess], 0);
+    expect(after.at('c1')).not.toEqual([-1, 1.3, 0.5]);
+    seat = 1;
+    after.bodies.sync([chess], 16);
+    expect(after.at('c1')).toEqual([-1, 1.3, 0.5]);
+  });
+
+  it('keeps the places written last, and takes nothing from what it cannot read', () => {
+    const kept = { value: 'not json' as string | null };
+    const places = bodyPlaces({ read: () => kept.value, write: (v) => (kept.value = v) });
+    for (let i = 0; i <= MAX_BODY_PLACES; i++) places.set(0, `convo:${i}`, { pos: [0, 1, 0], rot: [0, 0, 0, 1] });
+    const again = bodyPlaces({ read: () => kept.value, write: () => undefined });
+    expect(again.get(0, 'convo:0')).toBeUndefined();
+    expect(again.get(0, `convo:${MAX_BODY_PLACES}`)).toBeDefined();
   });
 });

@@ -186,6 +186,7 @@ impl Hosted {
         if state.closed || !state.offered {
             return;
         }
+        self.remember_open(state);
         state.listed = self.rows(state);
         let keys: Vec<String> = state.slots.iter().map(|s| s.key.clone()).collect();
         let open = keys

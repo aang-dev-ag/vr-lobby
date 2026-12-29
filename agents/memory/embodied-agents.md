@@ -129,3 +129,8 @@ the code unless it says otherwise.
   beside the player are reasoned from the room's size, not felt.
 - In a picture that is not from a puppet's eyes, names and speech plates are turned to the camera by calling
   `actorView.update` from `faceLabels`; a new kind of plate has to be turned there too.
+- **A body's place outlives the page and the bridge** (`world/bodyPlaces.ts`, localStorage, per seat). It goes by
+  `Talkable.home` (`convo:<session id>`, or `agent:<name>`), never by `key`: a restarted bridge numbers `c1`… anew.
+  The bridge reopens what was open (`.open.<provider>.json` in the workspace), all but the front one parked. Puppets
+  that are nobody's body are still only in page memory. Seen in headless Chromium with the real bridge and
+  `acp_mock_agent`, 2026-12-29; not on the headset.

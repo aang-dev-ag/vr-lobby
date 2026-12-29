@@ -30,8 +30,49 @@ impl Hosted {
             slot.memory.remember.store(true, Ordering::Relaxed);
             Panels::bring(&self.hub, Some(slot.panel.clone()));
         }
+        self.reopen(state);
         self.list_self(state);
         self.launch(state, &key);
+    }
+
+    /// Opens the other conversations that were open before, each without a process until the
+    /// player chooses it.
+    fn reopen(&self, state: &mut State) {
+        let conversations = self.setup.workspace.join(CONVERSATIONS_DIR);
+        let projects = projects_of(&self.setup.providers[state.active], &self.setup);
+        for (id, dir) in self.store(state.active).load_open() {
+            let allowed = dir == self.setup.workspace
+                || projects.contains(&dir)
+                || (dir.parent() == Some(conversations.as_path())
+                    && !dir.ends_with("..")
+                    && dir.is_dir());
+            if state.slots.len() >= MAX_OPEN
+                || !allowed
+                || state.archived.contains(&id)
+                || state.slots.iter().any(|s| s.id().as_ref() == Some(&id))
+            {
+                continue;
+            }
+            let key = self.make_slot(state, Some(id), dir, false);
+            if let Some(slot) = state.slot_mut(&key) {
+                slot.parked = true;
+            }
+        }
+    }
+
+    /// Writes down what is open now, for the next start.
+    pub(super) fn remember_open(&self, state: &State) {
+        // None at all only while the provider is being changed: what was open stays.
+        if state.slots.is_empty() {
+            return;
+        }
+        let open: Vec<(String, PathBuf)> = state
+            .slots
+            .iter()
+            .filter(|s| !s.untouched())
+            .filter_map(|s| Some((s.id()?, s.dir.clone())))
+            .collect();
+        self.store(state.active).save_open(&open);
     }
 
     pub(super) fn make_slot(

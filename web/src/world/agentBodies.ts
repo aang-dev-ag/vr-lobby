@@ -1,5 +1,6 @@
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentSessions } from './agentChat.ts';
+import { bodyPlaces, type BodyPlaces } from './bodyPlaces.ts';
 import { WORLD_MAX_ACTORS, type WorldActorState } from './types.ts';
 
 /**
@@ -20,6 +21,8 @@ export interface Talkable {
   to?: AgentRef;
   /** The hosted agent's conversation that has to be in front for it. */
   convo?: string;
+  /** What it is still known by after a reload or a restart of the bridge, which `key` is not: its place goes by it. */
+  home?: string;
 }
 
 /** A caller of the bridge's HTTP API is listed as an agent while it calls, yet is no session to talk to. */
@@ -50,7 +53,7 @@ export function talkables(agents: readonly AgentInfo[], sessions: AgentSessions 
     if (agent.id === API_AGENT_ID) continue;
     if (agent.id !== HOSTED_AGENT_ID) {
       // Not waiting for a request, and heard from lately: it is at work.
-      list.push({ key: agent.id, name: agent.name, state: agent.listening || agent.silent ? 'idle' : 'working', to: { id: agent.id, name: agent.name } });
+      list.push({ key: agent.id, name: agent.name, state: agent.listening || agent.silent ? 'idle' : 'working', to: { id: agent.id, name: agent.name }, home: `agent:${agent.name}` });
       continue;
     }
     if (!sessions || frontOf(sessions) === '') {
@@ -59,7 +62,7 @@ export function talkables(agents: readonly AgentInfo[], sessions: AgentSessions 
     }
     for (const o of sessions.open) {
       const state = o.state === 'working' || o.state === 'starting' ? 'working' : o.state === 'asking' ? 'asking' : 'idle';
-      list.push({ key: o.key, name: o.title || agent.name, state, convo: o.key });
+      list.push({ key: o.key, name: o.title || agent.name, state, convo: o.key, ...(o.id !== null ? { home: `convo:${o.id}` } : {}) });
     }
   }
   return list;
@@ -176,7 +179,10 @@ export interface BodyActors {
   setState(id: string, state: Exclude<WorldActorState, 'looking'>): void;
   has(id: string): boolean;
   /** This side's puppets. */
-  list(): ReadonlyArray<unknown>;
+  list(): ReadonlyArray<{ pos: Vec3Tuple }>;
+  setPose(id: string, pos: Vec3Tuple, rot: QuatTuple): unknown;
+  /** Its head follows something for now, so how it is turned is not where it was left. */
+  gazing(id: string): boolean;
 }
 
 /** A body as one build of the page hands it to the next in a live update: whose it is, and where it stands. */
@@ -205,7 +211,11 @@ interface Body {
   name: string;
   /** When its session was first missed; null while it is there. */
   goneMs: number | null;
+  home?: string | undefined;
 }
+
+/** A body that moves has its place written down this often. */
+export const PLACE_SAVE_MS = 1000;
 
 export class AgentBodies {
   private readonly bodies = new Map<string, Body>();
@@ -215,10 +225,28 @@ export class AgentBodies {
 
   /** The page took over from another build, and has not yet put the puppets back. */
   private updated: boolean;
+  private savedMs = -Infinity;
+  /** What was last written down of each, by `home`. */
+  private readonly saved = new Map<string, string>();
+  /** The seat the bodies were last looked at from. */
+  private seat: number | null = null;
+  private readonly places: BodyPlaces;
 
   /** `around`: the room now, asked once for each body that is made. `update`: this page took over in a live update. */
-  constructor(private readonly opts: { actors: BodyActors; around: () => Surroundings; graceMs?: number; max?: number; update?: LiveUpdate | undefined }) {
+  constructor(
+    private readonly opts: {
+      actors: BodyActors;
+      around: () => Surroundings;
+      graceMs?: number;
+      max?: number;
+      update?: LiveUpdate | undefined;
+      /** Where bodies stood before (the browser's storage without one), and the seat their player has now. */
+      places?: BodyPlaces;
+      seat?: () => number;
+    },
+  ) {
     this.updated = opts.update !== undefined;
+    this.places = opts.places ?? bodyPlaces();
   }
 
   /** The puppet that is this agent's body. */
@@ -267,7 +295,9 @@ export class AgentBodies {
       else if (body.goneMs === null || this.waited) body.goneMs = nowMs;
     }
     this.waited = false;
+    this.follow(list);
     this.bodiless = [];
+    this.reseat(list);
     for (const t of list) {
       let body = this.bodies.get(t.key);
       if (!body) {
@@ -285,6 +315,8 @@ export class AgentBodies {
         continue;
       }
       body.name = t.name;
+      body.home = t.home;
+      body.goneMs = null;
       actors.rename(body.puppet, t.name);
       actors.setState(body.puppet, t.state);
     }
@@ -292,6 +324,55 @@ export class AgentBodies {
       if (body.goneMs === null || nowMs - body.goneMs < grace) continue;
       this.bodies.delete(key);
       actors.remove(body.puppet);
+    }
+    this.save(nowMs);
+  }
+
+  /**
+   * A restarted bridge numbers its conversations anew, so a key may now be another's. A body goes to whoever has its
+   * `home`; one that is in the way of that waits under no one's key.
+   */
+  private follow(list: readonly Talkable[]): void {
+    const keys = new Map(list.flatMap((t) => (t.home ? [[t.home, t.key] as const] : [])));
+    const moved: Array<[string, Body]> = [];
+    for (const [key, body] of this.bodies) {
+      const to = body.home === undefined ? undefined : keys.get(body.home);
+      if (to === undefined || to === key) continue;
+      this.bodies.delete(key);
+      moved.push([to, body]);
+    }
+    for (const [key, body] of moved) {
+      const there = this.bodies.get(key);
+      if (there) this.bodies.set(`gone:${there.puppet}`, { ...there, goneMs: there.goneMs ?? 0 });
+      this.bodies.set(key, body);
+    }
+  }
+
+  /** The player sits elsewhere than before: each body goes where it was left as seen from there. */
+  private reseat(list: readonly Talkable[]): void {
+    const seat = this.opts.seat?.() ?? 0;
+    const before = this.seat;
+    this.seat = seat;
+    if (before === null || before === seat) return;
+    this.saved.clear();
+    for (const t of list) {
+      const body = this.bodies.get(t.key);
+      const place = t.home ? this.places.get(seat, t.home) : undefined;
+      if (body && place) this.opts.actors.setPose(body.puppet, place.pos, place.rot);
+    }
+  }
+
+  private save(nowMs: number): void {
+    const { actors } = this.opts;
+    if (nowMs - this.savedMs < PLACE_SAVE_MS) return;
+    this.savedMs = nowMs;
+    for (const body of this.bodies.values()) {
+      const actor = body.home === undefined || body.goneMs !== null || actors.gazing(body.puppet) ? null : actors.get(body.puppet);
+      if (!actor) continue;
+      const now = JSON.stringify([actor.pos, actor.rot]);
+      if (this.saved.get(body.home!) === now) continue;
+      this.saved.set(body.home!, now);
+      this.places.set(this.seat ?? 0, body.home!, { pos: actor.pos, rot: actor.rot });
     }
   }
 
@@ -351,11 +432,19 @@ export class AgentBodies {
   private make(t: Talkable): Body | undefined {
     const { actors } = this.opts;
     if (this.bodies.size >= (this.opts.max ?? MAX_BODIES) || actors.list().length >= WORLD_MAX_ACTORS) return undefined;
-    const around = this.opts.around();
-    const pos = freeSpot(around);
+    const left = t.home ? this.places.get(this.seat ?? 0, t.home) : undefined;
+    // Where it was left, unless another puppet is there by now.
+    const free = left && actors.list().every((a) => Math.hypot(a.pos[0] - left.pos[0], a.pos[1] - left.pos[1], a.pos[2] - left.pos[2]) > 0.1);
+    let spec: Parameters<BodyActors['spawn']>[0];
+    if (left && free) spec = { name: t.name, pos: left.pos, rot: left.rot, agent: true };
+    else {
+      const around = this.opts.around();
+      const pos = freeSpot(around);
+      spec = { name: t.name, pos, look_at: [around.head[0], pos[1], around.head[2]], agent: true };
+    }
     try {
-      const { id } = actors.spawn({ name: t.name, pos, look_at: [around.head[0], pos[1], around.head[2]], agent: true });
-      const body: Body = { puppet: id, name: t.name, goneMs: null };
+      const { id } = actors.spawn(spec);
+      const body: Body = { puppet: id, name: t.name, goneMs: null, home: t.home };
       this.bodies.set(t.key, body);
       return body;
     } catch {

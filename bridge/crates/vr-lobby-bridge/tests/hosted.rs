@@ -595,6 +595,38 @@ async fn the_next_start_goes_on_with_the_last_conversation_and_its_panel() {
 }
 
 #[tokio::test]
+async fn the_next_start_opens_every_conversation_that_was_open() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+    assert_eq!(world.ask("say:first").await, "first");
+    world.send(json!({ "type": "acp.session_open" }));
+    ready(&mut world.page).await;
+    assert_eq!(world.ask("say:second").await, "second");
+    let ids = |sessions: &Value| -> Vec<String> {
+        let mut ids: Vec<String> = sessions["open"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|o| o["id"].as_str().map(str::to_owned))
+            .collect();
+        ids.sort();
+        ids
+    };
+    let both = |s: &Value| s["open"].as_array().is_some_and(|o| o.len() == 2) && ids(s).len() == 2;
+    let before = ids(&world.sessions(both).await);
+    world.end().await;
+
+    let mut world = rig.start("--http").await;
+    let after = world.sessions(both).await;
+    assert_eq!(ids(&after), before);
+    // The one that is not in front answers when the player chooses it.
+    world.send(json!({ "type": "acp.session_open", "key": "c2" }));
+    ready(&mut world.page).await;
+    assert_eq!(world.ask("say:third").await, "third");
+    world.end().await;
+}
+
+#[tokio::test]
 async fn each_provider_has_a_conversation_of_its_own() {
     let rig = Rig::new();
     let providers = [
