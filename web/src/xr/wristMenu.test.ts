@@ -14,7 +14,7 @@ describe('backdrops', () => {
 });
 
 describe('wrist menu layout', () => {
-  const main: MenuTarget[] = ['game_table', 'load_games', 'update_helper', 'talk_to_agent', 'agent_voices', 'agent_target', 'agent_chat', 'drawer:games', 'drawer:backgrounds', 'drawer:screen'];
+  const main: MenuTarget[] = ['game_table', 'load_games', 'update_helper', 'talk_to_agent', 'agent_voices', 'agent_target', 'agent_chat', 'drawer:games', 'drawer:backgrounds', 'drawer:screen', 'drawer:diagnostics'];
   const games: MenuTarget[] = Array.from({ length: GAME_SLOTS }, (_, i) => `saved_game:${i}` as const);
   const backgrounds: MenuTarget[] = BACKDROPS.map((b) => `background:${b.id}` as const);
 
@@ -72,6 +72,21 @@ describe('wrist menu layout', () => {
         expect(targetAt(c.u, c.v, drawer, true)).toBe(target);
       }
     }
+  });
+
+  it('has the tabs of the diagnostics in their drawer, and the buttons on the last one only', () => {
+    const at = (target: MenuTarget, tab: 'overview' | 'fix') =>
+      targetCenter(target, 'diagnostics', false, undefined, 'provider', 0, [], 0, false, tab);
+    const actions: MenuTarget[] = ['diag_audio', 'diag_report', 'diag_reset'];
+    for (const tab of ['overview', 'fix'] as const) {
+      for (const target of ['diag_tab:overview', 'diag_tab:network', 'diag_tab:voice', 'diag_tab:fix', ...(tab === 'fix' ? actions : [])] as MenuTarget[]) {
+        const c = at(target, tab)!;
+        expect(c.u).toBeGreaterThan(MENU_EDGE_U);
+        expect(c.v).toBeLessThan(1);
+        expect(targetAt(c.u, c.v, 'diagnostics', false, undefined, 'provider', 0, [], 0, false, tab)).toBe(target);
+      }
+    }
+    for (const target of actions) expect(at(target, 'overview')).toBeNull();
   });
 
   it('presses nothing between the controls or outside the panel', () => {

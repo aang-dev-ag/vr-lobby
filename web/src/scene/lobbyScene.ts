@@ -58,6 +58,8 @@ export interface SceneHandoff {
 
 export interface LobbySceneCallbacks {
   onFrame: (dtSec: number, nowMs: number, xrFrame: XRFrame | null, binding: XRWebGLBinding | null) => void;
+  /** After the frame is drawn, with the time the page spent on it and the headset's refresh rate if it says. */
+  onFrameDone?: (timeMs: number, cpuMs: number, refreshHz: number | null) => void;
   onXRVisibilityChange?: (state: XRVisibilityState) => void;
   onXRSessionChange?: (active: boolean) => void;
   onXRStatus?: (message: string, level: 'info' | 'warn' | 'error') => void;
@@ -1115,6 +1117,7 @@ export class LobbyScene {
   }
 
   private renderFrame(timeMs: number, xrFrame?: XRFrame | null): void {
+    const startMs = performance.now();
     const dtSec = Math.min(0.1, Math.max(0.001, (timeMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = timeMs;
 
@@ -1135,6 +1138,7 @@ export class LobbyScene {
     this.backdrop.update(dtSec, this.renderer);
     if (!this.renderer.xr.isPresenting && !this.enteringVR) this.backdrop.renderNextThumbnail(this.renderer);
     this.renderer.render(this.scene, this.camera);
+    this.callbacks.onFrameDone?.(timeMs, performance.now() - startMs, xrFrame?.session.frameRate ?? null);
     this.afterFrame?.();
   }
 

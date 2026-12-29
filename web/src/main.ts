@@ -87,6 +87,7 @@ import { LobbyScene, type SceneHandoff, type ScreenHit } from './scene/lobbyScen
 import { ShareGovernor } from './screen/shareQuality.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
+import { DiagnosticsMonitor } from './diag/monitor.ts';
 import type { AgentMenuConfig, MenuState, MenuTarget } from './xr/wristMenu.ts';
 import {
   createAgentLink,
@@ -1037,6 +1038,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // A live update replaces the page markup, so this build always renders into the canvas it found.
   const lobbyScene = new LobbyScene(canvas, {
     onFrame: (dtSec, nowMs) => tick(dtSec, nowMs),
+    onFrameDone: (timeMs, cpuMs, refreshHz) => monitor.frame(timeMs, cpuMs, refreshHz),
     onXRVisibilityChange: (vis) => {
       setStatus(`WebXR visibility: ${vis} (session & WebRTC kept alive)`);
       // Buttons are not reported while SteamVR's own menu is in front, so a release would be missed.
@@ -1084,6 +1086,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       else if (target === 'agent_chat') toggleChatPanel();
       else if (target === 'agent_panel') toggleAiPanel();
       else if (target === 'mouse_control') forwarded.toggleMouse();
+      else if (target === 'diag_report' || target === 'diag_audio' || target === 'diag_reset') monitor.press(target);
       else if (target.startsWith('screen_source:')) forwarded.toggleSource(target.slice('screen_source:'.length));
       else if (target.startsWith('provider:')) aiHosted.onSelectProvider(target.slice('provider:'.length));
       else if (target.startsWith('model:')) aiHosted.onSetConfig('model', target.slice('model:'.length));
@@ -2456,7 +2459,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     openMic: openTalkMic,
     record: async (track, onSamples) => recordClip(track, await voiceEngine.ensureContext(), { onSamples }),
-    listen: (onText) => aiLink.listen(onText),
+    listen: (onText) => monitor.timed(aiLink.listen(onText)),
     context: (source) => {
       typingInto = dictation.target((source.startsWith('vr-') ? talkAim : (pointerHit?.screen ?? null)) === 'local');
       if (typingInto) return ((talkHeard = talkHeardBody = null), { typeInto: typingInto });
@@ -2773,6 +2776,17 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   );
 
   const shareGovernor = new ShareGovernor(lobbyScene.graphics.shareTier);
+  const monitor: DiagnosticsMonitor = new DiagnosticsMonitor({
+    scene: () => lobbyScene,
+    peer: () => peer,
+    audio: () => voiceEngine.audioContext,
+    ensureAudio: () => voiceEngine.ensureContext(),
+    read: () => ({
+      build: BUILD_ID,
+      mic: gameVoice.paused ? 'paused' : micMuted ? 'muted' : localMicTrack ? 'sending' : 'none',
+      bridge: aiOn ? aiLink.state : null,
+    }),
+  });
 
   /** Tells the friend how much video this machine can take. */
   function sendScreenLimits(): void {
@@ -2888,6 +2902,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       ...talkMenuText(),
       savedGames: savedGamesMenu(),
       screen: forwarded.menu(),
+      diagnostics: monitor.view,
     });
 
     // Game shelf: covers trickle out to the friend; the console counts down and launches.
@@ -4206,6 +4221,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     screenLimits: shareGovernor.limits,
     getTelemetry: () => peer?.getTelemetry() ?? null,
+    diagnostics: () => monitor.view,
     applyUpdate,
   });
 
@@ -4243,6 +4259,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let limitsAge = 0;
   const telemetryTimer = window.setInterval(async () => {
     if (!peer) {
+      void monitor.sample(null);
       telemetryHud.innerHTML =
         `<span>Avatar: 0/0 pps</span><span>Voice: ${gameVoice.paused ? 'paused for game' : micMuted ? 'muted' : 'ready'}</span><span>Video: —</span><span>RTT: —</span>`;
       return;
@@ -4252,6 +4269,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     peer.refreshScreenTuning();
     if (remoteSharing && ++limitsAge % 5 === 0) sendScreenLimits();
     const t = await peer.getTelemetry();
+    void monitor.sample(t);
     const rtt = t.rttMs !== null ? `${t.rttMs} ms` : '—';
     const voiceStr = gameVoice.paused
       ? 'paused for game'

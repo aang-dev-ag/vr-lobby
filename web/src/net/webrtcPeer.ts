@@ -811,6 +811,17 @@ export class WebRTCPeer {
     return this.assetsOpen && this.worldOpen;
   }
 
+  /** The browser's own reports about this connection, as they are; empty when there is none. */
+  async getStatsReports(): Promise<Record<string, unknown>[]> {
+    const reports: Record<string, unknown>[] = [];
+    try {
+      (await this.pc?.getStats())?.forEach((report: Record<string, unknown>) => reports.push(report));
+    } catch {
+      // a closed connection has nothing to tell
+    }
+    return reports;
+  }
+
   async getTelemetry(): Promise<PeerTelemetry> {
     const now = performance.now();
     const elapsedSec = Math.max(0.25, (now - this.lastRateSampleMs) / 1000);
