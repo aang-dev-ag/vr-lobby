@@ -1,6 +1,8 @@
 # Common UI and OpenUI (`web/src/ui/`)
 
-As of 2026-12-29. Design and what is built: [docs/COMMON-UI.md](../../docs/COMMON-UI.md).
+As of 2026-12-29. Design and what is built: [docs/COMMON-UI.md](../../docs/COMMON-UI.md). Catalog and how to add a
+component: [docs/UI-COMPONENTS.md](../../docs/UI-COMPONENTS.md). The user wants every agent, coding or in the room, to
+use components and to build missing ones as components (2026-12-29).
 
 - Component arguments in an OpenUI library are positional: only append. A new enum value makes an older page drop
   the whole element, so sets that may grow are strings. (Probed in Node with `lang-core`.)

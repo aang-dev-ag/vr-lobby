@@ -500,6 +500,10 @@ api screenshot "$SHOT" | node -e 'process.stdin.toArray().then((c) => process.st
 
 ### Windows and ready-made objects
 
+**Always prefer these over making your own**: a window for anything to read, watch or press, and `world_build` for usual
+objects. Where no part does what you need, make yours so that it can be used again and tell your player which part
+was missing ([the components](UI-COMPONENTS.md)).
+
 A window stands in the room in front of your player, who reads, presses, moves, resizes and closes it. Use one for
 what does not fit a caption: a status, a list, numbers, a choice. You write its content in
 [OpenUI Lang](https://github.com/thesysdev/openui); `window_help` gives the components of the page that is running,

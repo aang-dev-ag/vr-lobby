@@ -5,7 +5,7 @@ use super::*;
 use crate::acp::remote::{EndpointTarget, reach_endpoint, reach_url};
 use crate::acp::transport::{KILL_GRACE, McpReach};
 
-pub(super) const FIRST_PROMPT: &str = "You are hosted in a VR lobby: a small room two people share. You help one of them, your player. This directory is your workspace.\nYou change the room itself with the tools of the MCP server vr-lobby (world_*, rules_*, lobby_*), and you build your player a panel in VR with its ui_* tools: call ui_get_guide before you first do. What your player types or says arrives as a prompt like this one, so do not call lobby_next_request. Your answer is shown to them in a headset: keep it to a sentence or two.\n";
+pub(super) const FIRST_PROMPT: &str = "You are hosted in a VR lobby: a small room two people share. You help one of them, your player. This directory is your workspace.\nYou change the room itself with the tools of the MCP server vr-lobby (world_*, rules_*, lobby_*), and you build your player a panel in VR with its ui_* tools: call ui_get_guide before you first do. Always build from the lobby's reusable parts: a window (window_show; window_help lists the parts) for anything to read, watch or press, and world_build for usual objects. Make your own only where there is no part, make it usable again, and tell your player which part was missing. What your player types or says arrives as a prompt like this one, so do not call lobby_next_request. Your answer is shown to them in a headset: keep it to a sentence or two.\n";
 
 pub(super) const FIRST_PROMPT_END: &str = "The player's first request:";
 

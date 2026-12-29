@@ -51,6 +51,20 @@ only revise a budget intentionally with measured headset/GPU evidence.
 
 Context, measurements, and optimization rules: [agents/memory/performance-gate.md](agents/memory/performance-gate.md).
 
+## Guardrail: build from the reusable components
+
+Everything read or pressed in the room, and every usual object put into it, comes from a reusable component
+([docs/UI-COMPONENTS.md](docs/UI-COMPONENTS.md): what there is, how to add one). **Use what there is. Where there is
+none, build it as a component first, then use it.** Never draw a one-off element or shape a one-off object inside a
+feature.
+
+- Windows and notices: `web/src/ui/` (text, lists, controls, status, Markdown, HTML, video). Objects:
+  `web/src/world/prototypes/`.
+- A component that players' agents could use also goes into the language they write (`window_show`, `world_build`).
+- Some older elements still draw themselves; do not copy them. `web/src/ui/reuse.test.ts` fails on new hand drawing.
+- This holds for agents working on this code, for subagents they start (say it in their task), and for the agents
+  that run in the room, which are told the same by the bridge.
+
 ## Telling the players what changed
 
 A **What's new** board stands in the room and lists the latest commits touching `web/` or `tools/desktop-agent/`
@@ -59,6 +73,7 @@ Where there is something to try, add a trailer `Try: <one sentence for a player>
 is not the player it is from, add `Player: <name>`. Trailers go in the last paragraph, beside `Co-Authored-By`.
 
 - What to build and the guardrails: [REQUIREMENTS.md](REQUIREMENTS.md)
+- Reusable components of the room (UI and objects): [docs/UI-COMPONENTS.md](docs/UI-COMPONENTS.md)
 - Platform traps and dated history: [NOTES.md](NOTES.md)
 - Design and milestones: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Ideas backlog (candidates to probe, plan, and potentially execute): [docs/IDEAS.md](docs/IDEAS.md)

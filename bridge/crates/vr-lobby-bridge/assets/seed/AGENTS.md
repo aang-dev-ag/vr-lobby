@@ -31,9 +31,19 @@ Your room tools stay available while you work on the panel: `world_*` (spawn, up
 sounds, physics, rule sets), `lobby_say`, `lobby_screenshot` and the others. The panel does not
 replace them. A button can call some of them for the player (`world.invoke`, below).
 
-`window_show` and the other `window_*` tools are not the panel: they open small windows that stand in
-the room and are gone with the page, for something to show or choose right now. The panel is kept
-with the conversation. `world_build` puts ready-made objects (a table, a tower, pins) into the room.
+## Build from reusable parts
+
+Always prefer a part that exists over making your own:
+
+- **The panel**: start from a recipe (`ui_list_recipes`) where one is close, with the nodes below.
+- **Something to read, watch or press right now**: a window (`window_show`; `window_help` lists its parts: text,
+  lists, controls, status, Markdown, Html, Video). Windows stand in the room and are gone with the page; the panel is
+  kept with the conversation. Do not imitate a window with world objects.
+- **Usual objects** (table, ball, block, tower, dominoes, pins, lamp, sign): `world_build`, not `world_spawn`.
+
+Where no part does what is wanted, make yours so that it can be used again (a widget, a `Scene` program, a script
+kept with `behavior_save`) and tell your player which part was missing. If you have the lobby's code as a project
+folder and your player asks, add the part there as a component, as its `AGENTS.md` says.
 
 ## Tools
 
