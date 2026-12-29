@@ -73,6 +73,8 @@ export type MenuTarget =
   | 'load_games'
   | 'update_helper'
   | 'talk_to_agent'
+  | 'dictation_undo'
+  | 'dictation_clear'
   | 'agent_voices'
   | 'agent_target'
   | 'agent_chat'
@@ -121,6 +123,8 @@ export interface MenuState {
   helperStatus: string;
   talkLabel: string;
   talkStatus: string;
+  /** Set once something was dictated: the talk row then has Undo and Clear. */
+  dictation?: { canUndo: boolean } | null;
   /** Puppets' voices are heard. Off until the player turns them on. */
   voices: boolean;
   /** Which agent the player talks to; pressing it moves on to the next. */
@@ -173,6 +177,11 @@ const HELPER_RECT: Rect = { x: MARGIN_PX, y: CONTROL_TOP_PX + CONTROL_H_PX + GAP
 const VOICES_W_PX = 250;
 const TALK_RECT: Rect = { x: MARGIN_PX, y: HELPER_RECT.y + HELPER_H_PX + GAP_PX, w: MAIN_INNER_W - VOICES_W_PX - GAP_PX, h: TALK_H_PX };
 const VOICES_RECT: Rect = { ...TALK_RECT, x: TALK_RECT.x + TALK_RECT.w + GAP_PX, w: VOICES_W_PX };
+/** After a dictation the talk button makes room for Undo and Clear. */
+const DICTATION_W_PX = 130;
+const NARROW_TALK_RECT: Rect = { ...TALK_RECT, w: TALK_RECT.w - 2 * (DICTATION_W_PX + GAP_PX) };
+const UNDO_RECT: Rect = { ...TALK_RECT, x: NARROW_TALK_RECT.x + NARROW_TALK_RECT.w + GAP_PX, w: DICTATION_W_PX };
+const CLEAR_RECT: Rect = { ...UNDO_RECT, x: UNDO_RECT.x + DICTATION_W_PX + GAP_PX };
 const DRAWER_BUTTON_W = (MAIN_INNER_W - GAP_PX) / 2;
 const AGENT_W_PX = (MAIN_INNER_W - GAP_PX) * 0.6;
 const AGENT_RECT: Rect = { x: MARGIN_PX, y: TALK_RECT.y + TALK_H_PX + GAP_PX, w: AGENT_W_PX, h: AGENT_H_PX };
@@ -322,6 +331,7 @@ function targets(
   agentPage = 0,
   screens: ScreenMenu['sources'] = [],
   screenPage = 0,
+  withDictation = false,
 ): readonly Target[] {
   const showAgentDrawer = hasAgentConfig(agentConfig);
   const main = MAIN_TARGETS.map((t) => {
@@ -329,8 +339,10 @@ function targets(
     if (withPanel && t.target === 'agent_chat') return { ...t, rect: NARROW_CHAT_RECT };
     if (showAgentDrawer && t.target === 'drawer:games') return { ...t, rect: GAMES_TRIPLE_RECT };
     if (showAgentDrawer && t.target === 'drawer:backgrounds') return { ...t, rect: BACKGROUNDS_TRIPLE_RECT };
+    if (withDictation && t.target === 'talk_to_agent') return { ...t, rect: NARROW_TALK_RECT };
     return t;
   });
+  if (withDictation) main.push({ target: 'dictation_undo', rect: UNDO_RECT }, { target: 'dictation_clear', rect: CLEAR_RECT });
   if (withPanel) main.push({ target: 'agent_panel', rect: PANEL_RECT });
   if (showAgentDrawer) main.push({ target: 'drawer:agent', rect: AGENT_DRAWER_RECT });
   if (!drawer) return main;
@@ -353,10 +365,11 @@ export function targetAt(
   agentPage = 0,
   screens: ScreenMenu['sources'] = [],
   screenPage = 0,
+  withDictation = false,
 ): MenuTarget | null {
   const px = u * CANVAS_W;
   const py = v * CANVAS_H;
-  const hit = targets(drawer, withPanel, agentConfig, agentTab, agentPage, screens, screenPage).find(
+  const hit = targets(drawer, withPanel, agentConfig, agentTab, agentPage, screens, screenPage, withDictation).find(
     ({ rect: r }) => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h,
   );
   return hit?.target ?? null;
@@ -372,8 +385,9 @@ export function targetCenter(
   agentPage = 0,
   screens: ScreenMenu['sources'] = [],
   screenPage = 0,
+  withDictation = false,
 ): { u: number; v: number } | null {
-  const r = targets(drawer, withPanel, agentConfig, agentTab, agentPage, screens, screenPage).find((t) => t.target === target)?.rect;
+  const r = targets(drawer, withPanel, agentConfig, agentTab, agentPage, screens, screenPage, withDictation).find((t) => t.target === target)?.rect;
   return r ? { u: (r.x + r.w / 2) / CANVAS_W, v: (r.y + r.h / 2) / CANVAS_H } : null;
 }
 
@@ -521,7 +535,7 @@ export class WristMenu {
 
   /** Where a target is right now in the rig's frame, for automated tests; null while it cannot be pressed. */
   targetPosition(target: MenuTarget): number[] | null {
-    const c = targetCenter(target, this.openDrawer, this.state.panelLabel !== null, this.state.agentConfig, this.agentTab, this.agentPage, this.state.screen.sources, this.screenPage);
+    const c = targetCenter(target, this.openDrawer, this.state.panelLabel !== null, this.state.agentConfig, this.agentTab, this.agentPage, this.state.screen.sources, this.screenPage, Boolean(this.state.dictation));
     if (!c || !this.openSide) return null;
     this.panel.updateMatrix();
     return new THREE.Vector3(c.u * TOTAL_W - PANEL_W / 2, (0.5 - c.v) * PANEL_H, 0).applyMatrix4(this.panel.matrix).toArray();
@@ -593,7 +607,7 @@ export class WristMenu {
     const v = 0.5 - (o.y + d.y * dist) / PANEL_H;
     // Right of the menu there is nothing to point at unless a drawer is out.
     if (u < 0 || u > (this.openDrawer ? 1 : MENU_EDGE_U) || v < 0 || v > 1) return null;
-    this.hovered = targetAt(u, v, this.openDrawer, this.state.panelLabel !== null, this.state.agentConfig, this.agentTab, this.agentPage, this.state.screen.sources, this.screenPage);
+    this.hovered = targetAt(u, v, this.openDrawer, this.state.panelLabel !== null, this.state.agentConfig, this.agentTab, this.agentPage, this.state.screen.sources, this.screenPage, Boolean(this.state.dictation));
     return dist;
   }
 
@@ -1005,10 +1019,20 @@ export class WristMenu {
     const rest = { ...HELPER_RECT, x: HELPER_RECT.x + half, w: HELPER_RECT.w - half };
     text(helperStatus, rest, 50, '27px', 'rgba(206, 226, 246, 0.95)');
 
-    box(TALK_RECT, 'talk_to_agent', '#152438');
-    const talkHalf = TALK_RECT.w * 0.42;
-    text(talkLabel, { ...TALK_RECT, w: talkHalf }, 50, '600 32px', '#eaf3fc');
-    text(talkStatus, { ...TALK_RECT, x: TALK_RECT.x + talkHalf, w: TALK_RECT.w - talkHalf }, 50, '27px', 'rgba(206, 226, 246, 0.95)');
+    const { dictation } = this.state;
+    if (dictation) {
+      box(NARROW_TALK_RECT, 'talk_to_agent', '#152438');
+      text(talkLabel, NARROW_TALK_RECT, 50, '600 32px', '#eaf3fc');
+      box(UNDO_RECT, 'dictation_undo', '#0c4a6e');
+      text('Undo', UNDO_RECT, 50, '600 30px', dictation.canUndo ? '#eaf3fc' : 'rgba(186, 212, 238, 0.5)');
+      box(CLEAR_RECT, 'dictation_clear', '#0c4a6e');
+      text('Clear', CLEAR_RECT, 50, '600 30px', '#eaf3fc');
+    } else {
+      box(TALK_RECT, 'talk_to_agent', '#152438');
+      const talkHalf = TALK_RECT.w * 0.42;
+      text(talkLabel, { ...TALK_RECT, w: talkHalf }, 50, '600 32px', '#eaf3fc');
+      text(talkStatus, { ...TALK_RECT, x: TALK_RECT.x + talkHalf, w: TALK_RECT.w - talkHalf }, 50, '27px', 'rgba(206, 226, 246, 0.95)');
+    }
     box(VOICES_RECT, 'agent_voices', voices ? '#0c4a6e' : '#152438');
     text(voices ? 'Voices: on' : 'Voices: muted', VOICES_RECT, 50, '600 30px', voices ? '#eaf3fc' : 'rgba(186, 212, 238, 0.95)');
 

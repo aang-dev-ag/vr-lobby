@@ -29,6 +29,18 @@ describe('wrist menu layout', () => {
     }
   });
 
+  it('has Undo and Clear beside the talk button once something was dictated', () => {
+    const at = (target: MenuTarget) => targetCenter(target, null, false, undefined, 'provider', 0, [], 0, true);
+    expect(targetCenter('dictation_undo')).toBeNull();
+    const row = (['talk_to_agent', 'dictation_undo', 'dictation_clear', 'agent_voices'] as const).map((t) => at(t)!);
+    expect(row.map((c) => c.u)).toEqual([...row.map((c) => c.u)].sort((a, b) => a - b));
+    expect(new Set(row.map((c) => c.v)).size).toBe(1);
+    for (const t of ['talk_to_agent', 'dictation_undo', 'dictation_clear', 'agent_voices'] as const) {
+      const c = at(t)!;
+      expect(targetAt(c.u, c.v, null, false, undefined, 'provider', 0, [], 0, true)).toBe(t);
+    }
+  });
+
   it('has the saved games and the backgrounds each in a drawer, right of the menu', () => {
     for (const [drawer, inside, other] of [['games', games, backgrounds], ['backgrounds', backgrounds, games]] as const) {
       for (const target of inside) {

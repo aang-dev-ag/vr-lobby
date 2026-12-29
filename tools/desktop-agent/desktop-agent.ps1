@@ -102,7 +102,7 @@ $ErrorActionPreference = 'Stop'
 # 7: starts and stops the lobby bridge linked on this PC, for the page's AI agent (bridge).
 # Raise this with EVERY change to this script, together with AGENT_LATEST_VERSION in
 # web/src/screen/desktopAgent.ts: it is how the page and the helper tell that an update exists.
-$ProtocolVersion = 7
+$ProtocolVersion = 8
 
 $IsWin = $true
 if ($PSVersionTable.PSVersion.Major -ge 6) { $IsWin = $IsWindows }
@@ -131,6 +131,19 @@ public static class VrLobbyNative {
 
   [DllImport("user32.dll", SetLastError = true)]
   public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+  // The padding makes it as large as MOUSEINPUT on both x86 and x64, so that INPUT's size is right.
+  [StructLayout(LayoutKind.Sequential)]
+  public struct KEYBDINPUT {
+    public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo;
+    public uint pad1; public uint pad2;
+  }
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct KINPUT { public uint type; public KEYBDINPUT ki; }
+
+  [DllImport("user32.dll", EntryPoint = "SendInput", SetLastError = true)]
+  public static extern uint SendKeyInput(uint nInputs, KINPUT[] pInputs, int cbSize);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
@@ -140,6 +153,16 @@ public static class VrLobbyNative {
   [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
   [DllImport("dwmapi.dll")]
   public static extern int DwmGetWindowAttribute(IntPtr hWnd, int attr, out RECT rect, int size);
+
+  // One key going down or up: a virtual key, or with KEYEVENTF_UNICODE (4) a UTF-16 unit in $scan.
+  public static uint Key(ushort vk, ushort scan, uint flags) {
+    KINPUT[] inputs = new KINPUT[1];
+    inputs[0].type = 1; // INPUT_KEYBOARD
+    inputs[0].ki.wVk = vk;
+    inputs[0].ki.wScan = scan;
+    inputs[0].ki.dwFlags = flags;
+    return SendKeyInput(1, inputs, Marshal.SizeOf(typeof(KINPUT)));
+  }
 
   public static uint Mouse(int dx, int dy, uint data, uint flags) {
     INPUT[] inputs = new INPUT[1];
@@ -315,6 +338,57 @@ function Release-Buttons {
     Send-Mouse 0 0 0 $ButtonFlags[$name].up "button $name up (release)"
   }
   $script:Held = @{}
+}
+
+# --- Dictated text. Control characters go as spaces, so that nothing presses Enter. ---
+
+$MaxTyped = 2000
+$KEYEVENTF_KEYUP = 0x0002
+$KEYEVENTF_UNICODE = 0x0004
+
+# $Vk is a virtual key, or 0 with KEYEVENTF_UNICODE and a UTF-16 unit in $Scan.
+function Send-Key([int]$Vk, [int]$Scan, [int]$Flags) {
+  [void][VrLobbyNative]::Key([uint16]$Vk, [uint16]$Scan, [uint32]$Flags)
+}
+
+function Send-Tap([int]$Vk) {
+  Send-Key $Vk 0 0
+  Send-Key $Vk 0 $KEYEVENTF_KEYUP
+}
+
+# True when there is a shared window or monitor to type into; a shared window is brought forward.
+function Test-CanType {
+  if ($null -eq (Get-TargetRect)) { return $false }
+  Focus-Target
+  return $true
+}
+
+function Send-Typed([string]$Text) {
+  $clean = [regex]::Replace($Text, '\p{Cc}', ' ')
+  if ($clean.Length -gt $MaxTyped) { $clean = $clean.Substring(0, $MaxTyped) }
+  if ($clean.Length -eq 0 -or -not (Test-CanType)) { return }
+  if ($DryRun) { Write-Log "DRYRUN type $($clean.Length) characters"; return }
+  foreach ($unit in $clean.ToCharArray()) {
+    Send-Key 0 ([int]$unit) $KEYEVENTF_UNICODE
+    Send-Key 0 ([int]$unit) ($KEYEVENTF_UNICODE -bor $KEYEVENTF_KEYUP)
+  }
+}
+
+function Send-Erase([int]$Count) {
+  $n = [Math]::Min($MaxTyped, $Count)
+  if ($n -le 0 -or -not (Test-CanType)) { return }
+  if ($DryRun) { Write-Log "DRYRUN backspace x$n"; return }
+  for ($i = 0; $i -lt $n; $i++) { Send-Tap 0x08 }
+}
+
+# Ctrl+A, then Backspace.
+function Send-ClearField {
+  if (-not (Test-CanType)) { return }
+  if ($DryRun) { Write-Log 'DRYRUN clear field'; return }
+  Send-Key 0x11 0 0
+  Send-Tap 0x41
+  Send-Key 0x11 0 $KEYEVENTF_KEYUP
+  Send-Tap 0x08
 }
 
 # --- Game shelf: installed Steam games, their covers, and starting one ---
@@ -1288,6 +1362,9 @@ function Invoke-Input($Msg, $Socket) {
       if ($ExitAfterIdle -gt 0) { $script:QuitRequested = $true }
       return
     }
+    'text' { Send-Typed ([string]$Msg.text); return }
+    'erase' { Send-Erase ([int]$Msg.count); return }
+    'clear' { Send-ClearField; return }
     'move' { [void](Move-Pointer ([double]$Msg.u) ([double]$Msg.v)); return }
     'button' {
       $name = [string]$Msg.button

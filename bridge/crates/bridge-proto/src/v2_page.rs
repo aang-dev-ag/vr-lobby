@@ -248,6 +248,19 @@ pub enum PageMessage {
         #[ts(optional)]
         dy: Option<f64>,
     },
+    /// Words the player dictated to the computer that is shown, and taking them back. Sent only to
+    /// a source that says `keyboard`.
+    #[serde(rename = "video.keyboard")]
+    VideoKeyboard {
+        source_id: String,
+        action: crate::video::KeyboardAction,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        count: Option<u32>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

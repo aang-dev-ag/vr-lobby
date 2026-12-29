@@ -102,7 +102,7 @@ that the op may still be carried out.
 | `acp.wake { wake }` | a rule set asks an agent to take a turn (`world.wake`): `{ text, rules, peer_id, at_ms, convo?, to? }`. The agent is told it is not the player's; the chat line and `lobby_next_request` carry `rules` |
 | `acp.cancel`, `acp.restart`, `acp.permission_answer`, `acp.auto_approve`, `acp.session_browse`, `acp.session_open`, `acp.session_archive`, `acp.session_desktop`, `acp.provider_select`, `acp.config` | the hosted agent, [agent-ui.md §7](agent-ui.md) |
 | `ui.input`, `ui.change_action` | the panel, [agent-ui.md](agent-ui.md) |
-| `video.start`, `video.stop`, `video.answer`, `video.keyframe`, `video.pointer` | §6 |
+| `video.start`, `video.stop`, `video.answer`, `video.keyframe`, `video.pointer`, `video.keyboard` | §6 |
 
 `request` is `{ text, peer_id, at_ms, pointing_at?, head?, to?, source? }`. `text` is at most
 100 000 characters. `to` is the id of one agent; without it, whichever asks first, and with a hosted
@@ -128,7 +128,8 @@ one with `from_finalize` is the last of a recording. Or `Error { code, message }
 A recording has **no length limit**. The client keeps what it recorded until the result marked
 `from_finalize` arrives: after an `Error` or a lost link it sends the whole recording again on a new
 connection, and drops what it had received for it. The words are then sent to the agent as an
-`acp.request` with `source: "voice"`.
+`acp.request` with `source: "voice"`, or, where the player dictated into a text field, typed there
+(on a forwarded screen with `video.keyboard`, §6).
 
 ## 6. Forwarded video
 
@@ -148,8 +149,13 @@ fps, state, pointer }`, with `state` one of `idle`, `starting`, `live`, `error`.
    `dy` is in notches of the wheel, up positive. It is taken only from the page that watches the
    source. `pointer` becomes true when the stream is live, unless the source has `control = false`
    or the host does not let the bridge use its mouse (Apollo gives each paired device its own
-   permissions). The bridge lets go of held buttons when the page stops watching. There is no
-   keyboard.
+   permissions). The bridge lets go of held buttons when the page stops watching.
+5. While a source says `keyboard`, `video.keyboard { source_id, action, text?, count? }` types on
+   that computer what the player dictated: `action` is `text` (types `text`), `erase` (Backspace,
+   `count` times) or `clear` (Ctrl+A, then Backspace). The bridge takes at most 2000 characters or
+   presses at once and turns control characters into spaces, so nothing presses Enter. It is taken
+   as `video.pointer` is, with `control = false` refusing both. A bridge from before this says no
+   `keyboard` and is never sent the message, so the protocol keeps its number.
 
 A client that would rather decode itself (WebCodecs) opens `/v2/video/ws?source=<id>` instead: a
 text frame `{"type":"config","codec":…}`, then one binary frame per picture: its time in

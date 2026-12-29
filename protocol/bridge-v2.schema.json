@@ -482,6 +482,41 @@
             "v"
           ],
           "description": "The player's pointer on the picture: `u` and `v` are 0 to 1 from its top left, `dy` is\nin notches of the wheel, up positive."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "video.keyboard"
+            },
+            "source_id": {
+              "type": "string"
+            },
+            "action": {
+              "$ref": "#/$defs/KeyboardAction"
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "count": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "source_id",
+            "action"
+          ],
+          "description": "Words the player dictated to the computer that is shown, and taking them back. Sent only to\na source that says `keyboard`."
         }
       ],
       "description": "Client → bridge."
@@ -680,6 +715,26 @@
         "right",
         "middle"
       ]
+    },
+    "KeyboardAction": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "text",
+          "description": "Types `text`."
+        },
+        {
+          "type": "string",
+          "const": "erase",
+          "description": "Presses Backspace `count` times."
+        },
+        {
+          "type": "string",
+          "const": "clear",
+          "description": "Selects all of the focused field and deletes it."
+        }
+      ],
+      "description": "What `video.keyboard` does."
     },
     "BridgeMessage": {
       "oneOf": [
@@ -1671,6 +1726,11 @@
         "pointer": {
           "type": "boolean",
           "description": "Whether `video.pointer` moves the mouse of the computer that is shown."
+        },
+        "keyboard": {
+          "type": "boolean",
+          "description": "Whether `video.keyboard` types on it. A bridge from before it does not say.",
+          "default": false
         }
       },
       "required": [

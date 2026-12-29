@@ -168,6 +168,16 @@ game is closed. It never opens the microphone itself.
 - If the helper stops while a game is running, the lobby's voice comes back after about 20 seconds,
   since nothing would notice the game closing.
 
+## Dictation
+
+Helper version 8 types what the player dictates into the shared window or monitor: point at your own
+screen and hold A/X (in a browser, hold V with the mouse over it). The words go to whatever has the
+keyboard there, so click the text field first. Enter is never pressed. **Undo** takes the last
+dictation back with Backspace (until you click or scroll on the screen), and **Clear** presses Ctrl+A
+and Backspace. An older helper is not sent any of this, and the words go to the agent as before.
+
+Messages: `{t:'text', text}`, `{t:'erase', count}`, `{t:'clear'}`.
+
 ## The lobby bridge of your AI agent
 
 > **No longer used by the lobby page (2026-12-28).** The page speaks only to [`bridge/`](../../bridge/README.md),

@@ -257,6 +257,18 @@ async fn a_page_watches_a_source_over_webrtc() {
         .logged("pointer Wheel { x: 65535, y: 65535, amount: -120 }", 1)
         .await;
 
+    assert_eq!(listed["sources"][0]["keyboard"], true);
+    for message in [
+        json!({ "type": "video.keyboard", "source_id": "desk", "action": "text", "text": "hi\nžluť" }),
+        json!({ "type": "video.keyboard", "source_id": "desk", "action": "erase", "count": 3 }),
+    ] {
+        page.out.send(message).unwrap();
+    }
+    video
+        .logged(r#"keyboard Text { text: "hi žluť" }"#, 1)
+        .await;
+    video.logged("keyboard Erase { count: 3 }", 1).await;
+
     let asked = video.log().matches("keyframe").count();
     browser.ask_keyframe();
     let until = Instant::now() + Duration::from_secs(10);

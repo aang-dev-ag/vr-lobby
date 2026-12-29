@@ -7,6 +7,7 @@
 mod h264;
 mod identity;
 mod ipc;
+mod keyboard;
 mod pointer;
 
 use std::path::{Path, PathBuf};
@@ -367,7 +368,12 @@ async fn main() -> Result<()> {
             // Apollo says what this client may do; Sunshine has no such limits.
             let takes_mouse = info
                 .apollo_permissions
+                .as_ref()
                 .is_none_or(|p| p.contains(ApolloPermissions::INPUT_MOUSE));
+            let takes_keyboard = info
+                .apollo_permissions
+                .as_ref()
+                .is_none_or(|p| p.contains(ApolloPermissions::INPUT_KEYBOARD));
             let stream_label = label.unwrap_or_else(|| format!("{}: {}", info.host_name, selected_app.title));
 
             let mut settings = MoonlightStreamSettings {
@@ -445,6 +451,7 @@ async fn main() -> Result<()> {
                     fps: video_setup.redraw_rate,
                     label: stream_label.clone(),
                     pointer: takes_mouse,
+                    keyboard: takes_keyboard,
                 })?;
                 let _ = tx.send(started).await;
                 info!(sock = %sock_path.display(), label = %stream_label, "connected to vr-lobby-daemon");
@@ -497,6 +504,13 @@ async fn main() -> Result<()> {
                                 for packet in pointer.packets(input) {
                                     if let Err(e) = stream.send_raw(packet) {
                                         warn!("the pointer could not be sent: {e}");
+                                    }
+                                }
+                            }
+                            Some(DaemonToSidecar::Keyboard(input)) => {
+                                for packet in keyboard::packets(input) {
+                                    if let Err(e) = stream.send_raw(packet) {
+                                        warn!("what was typed could not be sent: {e}");
                                     }
                                 }
                             }

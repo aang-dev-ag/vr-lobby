@@ -70,7 +70,7 @@ export interface LobbySceneCallbacks {
   /** The player pressed something on their wrist menu. */
   onWristMenu?: (target: MenuTarget) => void;
   /** The face button that is held to talk to the player's agent (see xr/talkButton.ts). */
-  onTalkButton?: (side: Handedness, down: boolean) => void;
+  onTalkButton?: (side: Handedness, down: boolean, aimed: ScreenHit['screen'] | null) => void;
 }
 
 /**
@@ -1562,7 +1562,7 @@ export class LobbyScene {
     const was = this.talkButton[side];
     const now = nextTalkButton(was, pressed);
     this.talkButton[side] = now;
-    if ((now === true) !== (was === true)) this.callbacks.onTalkButton?.(side, now === true);
+    if ((now === true) !== (was === true)) this.callbacks.onTalkButton?.(side, now === true, this.pointerSources[side].hit?.screen ?? null);
   }
 
   private onXRButton(side: Handedness, button: ScreenButton, down: boolean): void {

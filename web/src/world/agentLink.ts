@@ -45,6 +45,7 @@ import {
 import type { SavedGameInfo } from './rules/savedGames';
 import type { RuleSetInfo, RulesHost, RulesLoadArgs } from './rules/types';
 import type { AgentInput } from '../screen/desktopAgent.ts';
+import type { KeyboardInput } from '../screen/forwardedScreens.ts';
 
 /**
  * The page's end of the lobby bridge (bridge/), the local program through which the player's own AI
@@ -295,6 +296,8 @@ export interface AgentLink {
   stopVideo(): void;
   /** The player's pointer on the picture of the source that plays. False when none does. */
   videoPointer(input: AgentInput): boolean;
+  /** Types on the computer of the source that plays. False when none does. */
+  videoKeyboard(input: KeyboardInput): boolean;
   /**
    * A rule set in the room asks an agent to take a turn. `convo`: the hosted agent's open conversation it is for;
    * `to`: the one agent. False when the link is not up: a wake does not wait.
@@ -820,6 +823,10 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     videoPointer: (input) => {
       const id = video.state.wanted;
       return id !== null && sendNow({ type: 'video.pointer', source_id: id, ...input });
+    },
+    videoKeyboard: (input) => {
+      const id = video.state.wanted;
+      return id !== null && sendNow({ type: 'video.keyboard', source_id: id, ...input });
     },
 
     connect(url, token) {

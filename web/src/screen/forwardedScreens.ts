@@ -12,6 +12,8 @@ export interface ForwardedScreensOptions {
   start: (sourceId: string) => void;
   stop: () => void;
   pointer: (event: AgentInput) => void;
+  /** Types on the computer of the screen that is shown. False when it could not be sent. */
+  keyboard: (input: KeyboardInput) => boolean;
   /** The player's agent is turned on, so there can be a bridge. */
   agentOn: () => boolean;
   /** 'off' when the player switched the mouse off before; anything else is on. */
@@ -21,6 +23,8 @@ export interface ForwardedScreensOptions {
   onChoose: () => void;
   onMouseChange: () => void;
 }
+
+export type KeyboardInput = { action: 'text'; text: string } | { action: 'erase'; count: number } | { action: 'clear' };
 
 export function createForwardedScreens(opts: ForwardedScreensOptions) {
   let mouse = opts.storedMouse !== 'off';
@@ -33,7 +37,18 @@ export function createForwardedScreens(opts: ForwardedScreensOptions) {
     return sources.some((s) => s.id === wanted && s.pointer);
   };
 
+  /** The same for its keyboard; the mouse switch covers both. */
+  const typeable = (): boolean => {
+    const { sources, wanted } = opts.video();
+    return mouse && sources.some((s) => s.id === wanted && s.keyboard);
+  };
+
   return {
+    typeable,
+    type: (text: string): boolean => typeable() && opts.keyboard({ action: 'text', text }),
+    erase: (count: number): boolean => typeable() && opts.keyboard({ action: 'erase', count }),
+    clearField: (): boolean => typeable() && opts.keyboard({ action: 'clear' }),
+
     get mouseOn(): boolean {
       return mouse;
     },
@@ -76,7 +91,7 @@ export function createForwardedScreens(opts: ForwardedScreensOptions) {
       let mouseStatus: string;
       if (!mouse) mouseStatus = 'Pointing does not move that computer’s mouse';
       else if (!picture) mouseStatus = 'Applies to the screen you show';
-      else if (hostTakesMouse()) mouseStatus = 'Aim at your screen: trigger clicks, grip right-clicks';
+      else if (hostTakesMouse()) mouseStatus = typeable() ? 'Aim at your screen: trigger clicks, hold A/X to dictate' : 'Aim at your screen: trigger clicks, grip right-clicks';
       else mouseStatus = 'That computer does not allow it (view only)';
       return {
         status,

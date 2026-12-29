@@ -15,8 +15,10 @@ use tokio::sync::{broadcast, mpsc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use vr_lobby_bridge_proto::v2_page::BridgeMessage;
-use vr_lobby_bridge_proto::video::{PointerAction, PointerButton, StreamState, VideoSource};
-use vr_lobby_proto::ipc::{self, PointerInput};
+use vr_lobby_bridge_proto::video::{
+    KeyboardAction, PointerAction, PointerButton, StreamState, VideoSource,
+};
+use vr_lobby_proto::ipc::{self, DaemonToSidecar, KeyboardInput, PointerInput};
 
 use crate::config::{SourceKind, VideoSourceSection};
 use crate::hub::Hub;
@@ -45,7 +47,8 @@ struct Stream {
     serial: u64,
     units: broadcast::Sender<Arc<AccessUnit>>,
     keyframes: mpsc::Sender<()>,
-    pointer: mpsc::UnboundedSender<PointerInput>,
+    /// The pointer and the keyboard, in the order they were used.
+    input: mpsc::UnboundedSender<DaemonToSidecar>,
     stop: CancellationToken,
     task: JoinHandle<()>,
 }
@@ -58,6 +61,8 @@ struct Source {
     size: Option<(u32, u32, u32)>,
     /// Whether the running stream's host takes our mouse.
     takes_mouse: bool,
+    /// And our keyboard.
+    takes_keyboard: bool,
     stream: Option<Stream>,
     /// Kept running with nobody watching, because it was started by hand.
     pinned: bool,
@@ -75,6 +80,7 @@ impl Source {
             detail: None,
             size: None,
             takes_mouse: false,
+            takes_keyboard: false,
             stream: None,
             pinned: false,
             sockets: 0,
@@ -93,6 +99,7 @@ impl Source {
             fps,
             state: self.state,
             pointer: self.controllable(),
+            keyboard: self.typeable(),
         }
     }
 
@@ -100,12 +107,18 @@ impl Source {
         self.config.control && self.takes_mouse
     }
 
+    fn typeable(&self) -> bool {
+        self.config.control && self.takes_keyboard
+    }
+
     /// The page stops watching: nothing it held stays down.
     fn drop_peer(&mut self) {
         if self.peer.take().is_some()
             && let Some(stream) = &self.stream
         {
-            let _ = stream.pointer.send(PointerInput::Release);
+            let _ = stream
+                .input
+                .send(DaemonToSidecar::Pointer(PointerInput::Release));
         }
     }
 
@@ -121,6 +134,7 @@ impl Source {
         self.detail = None;
         self.size = None;
         self.takes_mouse = false;
+        self.takes_keyboard = false;
         Some(stream.task)
     }
 }
@@ -252,7 +266,7 @@ impl Forwarder {
         }
         let (units, first) = broadcast::channel(BEHIND);
         let (keyframes, asked) = mpsc::channel(1);
-        let (pointer, moved) = mpsc::unbounded_channel();
+        let (input, typed) = mpsc::unbounded_channel();
         let stop = CancellationToken::new();
         let task = tokio::spawn({
             let me = self.me.clone();
@@ -266,16 +280,22 @@ impl Forwarder {
             async move {
                 let mut parameters = Parameters::default();
                 let result =
-                    sidecar::run(&program, &identities, &config, asked, moved, stop, |said| {
+                    sidecar::run(&program, &identities, &config, asked, typed, stop, |said| {
                         match said {
                             sidecar::Said::Started {
                                 width,
                                 height,
                                 fps,
                                 pointer,
+                                keyboard,
                             } => {
                                 if let Some(me) = me.upgrade() {
-                                    me.started(&id, serial, (width, height, fps), pointer);
+                                    me.started(
+                                        &id,
+                                        serial,
+                                        (width, height, fps),
+                                        (pointer, keyboard),
+                                    );
                                 }
                             }
                             sidecar::Said::Video {
@@ -298,7 +318,7 @@ impl Forwarder {
             serial,
             units,
             keyframes: keyframes.clone(),
-            pointer,
+            input,
             stop,
             task,
         });
@@ -311,7 +331,13 @@ impl Forwarder {
         })
     }
 
-    fn started(&self, id: &str, serial: u64, size: (u32, u32, u32), takes_mouse: bool) {
+    fn started(
+        &self,
+        id: &str,
+        serial: u64,
+        size: (u32, u32, u32),
+        (takes_mouse, takes_keyboard): (bool, bool),
+    ) {
         let mut inner = self.lock();
         if let Some(source) = inner.sources.get_mut(id)
             && source.stream.as_ref().is_some_and(|s| s.serial == serial)
@@ -319,6 +345,7 @@ impl Forwarder {
             source.state = StreamState::Live;
             source.size = Some(size);
             source.takes_mouse = takes_mouse;
+            source.takes_keyboard = takes_keyboard;
             if source.config.control && !takes_mouse {
                 tracing::info!(
                     "video source {id}: its host does not let the bridge use the mouse (Apollo: the device's permissions)"
@@ -342,6 +369,7 @@ impl Forwarder {
             source.pinned = false;
             source.size = None;
             source.takes_mouse = false;
+            source.takes_keyboard = false;
             if let Some(why) = &why {
                 tracing::warn!("video source {id}: {why}");
             }
@@ -472,7 +500,27 @@ impl Forwarder {
             return Ok(());
         };
         if let Some(input) = pointer_input(action, u, v, button, dy) {
-            let _ = stream.pointer.send(input);
+            let _ = stream.input.send(DaemonToSidecar::Pointer(input));
+        }
+        Ok(())
+    }
+
+    /// What the page types on the computer whose picture it watches.
+    pub fn page_keyboard(
+        &self,
+        id: &str,
+        action: KeyboardAction,
+        text: Option<String>,
+        count: Option<u32>,
+    ) -> Result<()> {
+        let mut inner = self.lock();
+        let source = Self::source(&mut inner, id)?;
+        let (true, true, Some(stream)) = (source.typeable(), source.peer.is_some(), &source.stream)
+        else {
+            return Ok(());
+        };
+        if let Some(input) = keyboard_input(action, text, count) {
+            let _ = stream.input.send(DaemonToSidecar::Keyboard(input));
         }
         Ok(())
     }
@@ -520,6 +568,32 @@ impl Forwarder {
         for task in tasks {
             let _ = task.await;
         }
+    }
+}
+
+/// Characters typed, or taken back, by one message at most.
+const MAX_TYPED: usize = 2000;
+
+/// Nothing for nothing to type. Control characters go as spaces: dictation never presses Enter.
+fn keyboard_input(
+    action: KeyboardAction,
+    text: Option<String>,
+    count: Option<u32>,
+) -> Option<KeyboardInput> {
+    match action {
+        KeyboardAction::Text => {
+            let text: String = text?
+                .chars()
+                .take(MAX_TYPED)
+                .map(|c| if c.is_control() { ' ' } else { c })
+                .collect();
+            (!text.is_empty()).then_some(KeyboardInput::Text { text })
+        }
+        KeyboardAction::Erase => {
+            let count = count?.min(MAX_TYPED as u32) as u16;
+            (count > 0).then_some(KeyboardInput::Erase { count })
+        }
+        KeyboardAction::Clear => Some(KeyboardInput::Clear),
     }
 }
 
@@ -580,6 +654,23 @@ impl Drop for Watching {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dictation_never_presses_enter() {
+        let typed = |text: &str| keyboard_input(KeyboardAction::Text, Some(text.into()), None);
+        assert_eq!(
+            typed("a\nb\tc"),
+            Some(KeyboardInput::Text {
+                text: "a b c".into()
+            })
+        );
+        assert_eq!(typed(""), None);
+        assert_eq!(
+            keyboard_input(KeyboardAction::Erase, None, Some(1_000_000)),
+            Some(KeyboardInput::Erase { count: 2000 })
+        );
+        assert_eq!(keyboard_input(KeyboardAction::Erase, None, Some(0)), None);
+    }
 
     #[test]
     fn the_pointer_stays_on_the_picture() {

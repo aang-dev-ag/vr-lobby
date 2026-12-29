@@ -187,6 +187,28 @@ describe('AgentTalk', () => {
     expect(talk.state).toBe('idle');
   });
 
+  it('asks who the words are for with the control that was held, and says why they were not taken', async () => {
+    const context = vi.fn((source: string) => source);
+    const { say, send, notes } = setup({ context });
+    send.mockReturnValue('Not typed: gone.' as never);
+    const stream = await say();
+    stream.answer('hello');
+    await settle();
+    expect(context).toHaveBeenCalledWith('key');
+    expect(notes.at(-1)).toEqual({ kind: 'problem', text: 'Not typed: gone.' });
+  });
+
+  it('does not keep for later what is not to be sent late', async () => {
+    const { talk, say, notes, send } = setup({ keep: () => false });
+    const stream = await say();
+    stream.fail('stt_failed');
+    await settle();
+    expect(talk.keptCount).toBe(0);
+    expect(stream.cancelled).toBe(true);
+    expect(notes.at(-1)).toEqual({ kind: 'problem', text: 'It failed (stt_failed). Nothing was typed.' });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('listens to one control at a time, and only its own release ends it', async () => {
     const { talk, recorders } = setup();
     talk.toggle('menu');

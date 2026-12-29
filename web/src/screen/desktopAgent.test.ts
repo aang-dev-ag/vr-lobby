@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { waitForHelper } from './desktopAgent';
+import { DesktopAgentClient, waitForHelper } from './desktopAgent';
 
 describe('waitForHelper', () => {
   beforeEach(() => void vi.useFakeTimers());
@@ -28,5 +28,48 @@ describe('waitForHelper', () => {
     await vi.advanceTimersByTimeAsync(600);
     expect(await result).toBe(false);
     expect(probe).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('typing through the helper', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  function connected(version: number) {
+    const sent: string[] = [];
+    const sockets: Array<{ onmessage: (ev: { data: string }) => void }> = [];
+    class Socket {
+      static readonly OPEN = 1;
+      readyState = 1;
+      onmessage: (ev: { data: string }) => void = () => {};
+      constructor() {
+        sockets.push(this);
+      }
+      send(data: string): void {
+        sent.push(data);
+      }
+      close(): void {}
+    }
+    vi.stubGlobal('WebSocket', Socket);
+    const agent = new DesktopAgentClient(() => {});
+    agent.connect('ws://localhost:47800', '');
+    sockets[0].onmessage({ data: JSON.stringify({ t: 'hello', version }) });
+    agent.setTarget({ surface: 'monitor', nativeId: null, width: 100, height: 100 });
+    sent.length = 0;
+    return { agent, sent };
+  }
+
+  it('sends text, backspaces and clearing to a helper that types', () => {
+    const { agent, sent } = connected(8);
+    expect(agent.type('hi')).toBe(true);
+    agent.erase(2);
+    agent.clearField();
+    expect(sent.map((s) => JSON.parse(s))).toEqual([{ t: 'text', text: 'hi' }, { t: 'erase', count: 2 }, { t: 'clear' }]);
+  });
+
+  it('sends an older helper nothing of it', () => {
+    const { agent, sent } = connected(7);
+    expect(agent.typeable()).toBe(false);
+    expect(agent.type('hi')).toBe(false);
+    expect(sent).toEqual([]);
   });
 });

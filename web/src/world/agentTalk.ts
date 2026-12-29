@@ -30,10 +30,14 @@ export interface AgentTalkOptions<Context> {
   record: (track: MediaStreamTrack, onSamples: (samples: Float32Array) => void) => Promise<ClipRecorder>;
   /** A new recording for the bridge; null when it cannot write one down. */
   listen: (onText: (text: string) => void) => TalkStream | null;
-  /** What "this" means: read when the player starts to speak. */
-  context: () => Context;
-  /** The text to the agent. False when there is no agent to give it to. */
-  send: (text: string, context: Context) => boolean;
+  /**
+   * Who the words are for and what "this" means: read when the player starts to speak with `source`.
+   */
+  context: (source: string) => Context;
+  /** The text to whoever it is for. False when there is no agent to give it to; a string says why not. */
+  send: (text: string, context: Context) => boolean | string;
+  /** Whether a recording that could not be written down is tried again later. Without it, every one is. */
+  keep?: (context: Context) => boolean;
   onChange: (state: TalkState, note?: TalkNote) => void;
 }
 
@@ -107,7 +111,7 @@ export class AgentTalk<Context> {
     let stream: TalkStream | null = null;
     let context: Context;
     try {
-      context = this.opts.context();
+      context = this.opts.context(source);
       const mic = await this.opts.openMic();
       if (hold !== this.hold) return;
       stream = this.opts.listen((text) => {
@@ -196,8 +200,9 @@ export class AgentTalk<Context> {
       if ('text' in result) {
         const text = result.text.trim();
         if (!text) return this.settle(generation, { kind: 'problem', text: 'I heard nothing that could be written down.' });
-        if (!this.opts.send(text, utterance.context)) {
-          return this.settle(generation, { kind: 'problem', text: 'Not sent: your AI agent is off.' });
+        const sent = this.opts.send(text, utterance.context);
+        if (sent !== true) {
+          return this.settle(generation, { kind: 'problem', text: sent || 'Not sent: your AI agent is off.' });
         }
         this.settle(generation, { kind: 'heard', text });
         // The bridge writes down speech again: now is the time for what it could not.
@@ -208,6 +213,11 @@ export class AgentTalk<Context> {
       if (typeof code === 'string' && HOPELESS.includes(code)) {
         utterance.stream.cancel();
         return this.settle(generation, { kind: 'problem', text: words(result.error) });
+      }
+      // Words for a text field are not typed later, when the player is elsewhere.
+      if (this.opts.keep && !this.opts.keep(utterance.context)) {
+        utterance.stream.cancel();
+        return this.settle(generation, { kind: 'problem', text: `${words(result.error)} Nothing was typed.` });
       }
       this.kept.push(utterance);
       while (this.kept.length > MAX_KEPT) this.kept.shift()?.stream.cancel();

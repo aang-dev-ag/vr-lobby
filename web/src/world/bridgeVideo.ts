@@ -66,6 +66,7 @@ export function readVideoSources(raw: unknown): VideoSource[] {
       fps: size(item.fps),
       state: STATES.includes(item.state as StreamState) ? (item.state as StreamState) : 'idle',
       pointer: item.pointer === true,
+      keyboard: item.keyboard === true,
     });
   }
   return sources;

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BridgeVideoState } from '../world/bridgeVideo.ts';
 import { createForwardedScreens } from './forwardedScreens.ts';
 
-const source = (id: string, pointer = true) => ({ id, label: id.toUpperCase(), width: 1, height: 1, fps: 1, state: 'live' as const, pointer });
+const source = (id: string, pointer = true) => ({ id, label: id.toUpperCase(), width: 1, height: 1, fps: 1, state: 'live' as const, pointer, keyboard: pointer });
 
 function setup(video: Partial<BridgeVideoState> = {}, storedMouse = '') {
   const state: BridgeVideoState = { sources: [source('a'), source('b')], wanted: 'a', picture: null, ...video };
@@ -11,6 +11,7 @@ function setup(video: Partial<BridgeVideoState> = {}, storedMouse = '') {
     start: vi.fn(),
     stop: vi.fn(),
     pointer: vi.fn(),
+    keyboard: vi.fn(() => true),
     agentOn: () => true,
     storedMouse,
     storeMouse: vi.fn(),
@@ -41,6 +42,16 @@ describe('forwarded screens', () => {
     screens.toggleMouse();
     expect(screens.controllable()).toBe(true);
     expect(opts.pointer).toHaveBeenCalledTimes(2);
+  });
+
+  it('types only while the mouse is on and the host takes the keyboard', () => {
+    const { opts, screens } = setup();
+    expect(screens.type('hi')).toBe(true);
+    expect(opts.keyboard).toHaveBeenLastCalledWith({ action: 'text', text: 'hi' });
+    screens.toggleMouse();
+    expect(screens.clearField()).toBe(false);
+    expect(opts.keyboard).toHaveBeenCalledTimes(1);
+    expect(setup({ sources: [source('a', false)] }).screens.typeable()).toBe(false);
   });
 
   it('keeps the mouse off when it was left off', () => {

@@ -38,7 +38,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-09` | **`P0 (Highest — Tonight)`** | Install & run `kunchenguid/vision` skill to establish `VISION.md` (shared session) | `In Progress` | Repo skills, `VISION.md`, `AGENTS.md` | [kunchenguid/vision](https://github.com/kunchenguid/vision) |
 | `IDEA-10` | `TBD` | `kunchenguid/lavish-axi` presentation layer & shared interactive VR HTML review board | `Idea` | Repo skills, `AGENTS.md`, `tools/lobby-bridge/` / `bridge/`, `web/`, `frame/`, `protocol/` | [kunchenguid/lavish-axi](https://github.com/kunchenguid/lavish-axi), [chatWindow.ts](../web/src/world/chatWindow.ts) |
 | `IDEA-11` | `TBD` | `kunchenguid/chrome-devtools-axi` skill & live Chrome DevTools wiring for agent debugging | `Idea` | Repo skills, `AGENTS.md`, `web/`, Windows VR Chrome setup | [kunchenguid/chrome-devtools-axi](https://github.com/kunchenguid/chrome-devtools-axi) |
-| `IDEA-12` | `TBD` | Universal context-aware VR speech-to-text (targeted dictation, drag-select voice editing & clear) | `Idea` | `web/src/audio/`, `web/src/world/`, `web/src/scene/`, `frame/`, `tools/lobby-bridge/` / `bridge/` | [clipRecorder.ts](../web/src/audio/clipRecorder.ts), [agentLink.ts](../web/src/world/agentLink.ts) |
+| `IDEA-12` | `TBD` | Universal context-aware VR speech-to-text (targeted dictation, drag-select voice editing & clear) | `In progress` | `web/src/audio/`, `web/src/world/`, `web/src/scene/`, `frame/`, `tools/lobby-bridge/` / `bridge/` | [clipRecorder.ts](../web/src/audio/clipRecorder.ts), [agentLink.ts](../web/src/world/agentLink.ts) |
 | `IDEA-13` | `TBD` | Voice-driven shared-desktop control via `walidboulanouar/freefall` (instant commands & fast model) | `Idea` | `tools/lobby-bridge/` / `bridge/`, `web/`, `frame/`, `IDEA-01`, `IDEA-12` | [walidboulanouar/freefall](https://github.com/walidboulanouar/freefall) |
 | `IDEA-14` | `TBD` | Shared cinema / living room mode (synchronized video streaming with DRM playback) | `Idea` | `web/`, `frame/`, `protocol/`, `bridge/`, `IDEA-01`, `IDEA-08` | [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md) |
 | `IDEA-15` | `Contingent` | Self-hosted ephemeral GitHub Actions runners via `kunchenguid/runner-up` (if Actions limits hit) | `Parked` | `.github/workflows/`, local Mac/Windows/Linux CI hosts | [kunchenguid/runner-up](https://github.com/kunchenguid/runner-up), [release-frame.yml](../.github/workflows/release-frame.yml) |
@@ -338,7 +338,16 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 ### `IDEA-12` — Universal Context-Aware VR Speech-to-Text (Targeted Dictation, Drag-Select Voice Editing & Clear)
 
 - **Priority:** `TBD`
-- **Status:** `Idea`
+- **Status:** `In progress`
+- **Built (2026-12-28, web and bridge):** push-to-talk dictates into the page's focused text field (flatscreen; the
+  agent's message box only once it has text) or, aimed at your own shared screen, types into that computer (Windows
+  helper 8, or a bridge-forwarded screen whose Apollo device has Keyboard Input), with Undo and Clear on the page and
+  the wrist menu. Otherwise the words go to the agent as before. No new transcribe op was needed: `/v1/listen` already
+  returns the text to the page. Code: [dictation.ts](../web/src/audio/dictation.ts),
+  [dictationControl.ts](../web/src/audio/dictationControl.ts).
+- **Not built:** drag-highlighting with word snapping in our own VR text boxes (there are none yet; on a shared screen
+  a trigger drag selects and dictation replaces the selection), `IDEA-10` boards, ducking room voice, `frame/`,
+  latency measurements, and a headset or Windows run.
 - **Scope:** `web/src/audio/`, `web/src/world/`, `web/src/scene/`, `frame/crates/{voice,ui,xr-app}/`, `tools/lobby-bridge/` / `bridge/`, `IDEA-01`, `IDEA-10`
 - **Proposed Goal:** Evolve Speech-to-Text (STT) from an agent-only voice prompt channel into a **universal, intuitive VR dictation and voice-editing input method** that targets whatever surface the player is aiming at or has focused — AI agents, shared desktops (`IDEA-01`), interactive VR HTML boards (`IDEA-10`), and in-VR text fields — supporting pointer-to-dictate insertion, an **Edit Mode** where drag-highlighting a span lets speech replace only that selection, and quick **Clear / Delete** (plus Undo) controls.
 - **Current State & Links:**

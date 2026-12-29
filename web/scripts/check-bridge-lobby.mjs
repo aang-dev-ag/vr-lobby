@@ -13,7 +13,7 @@
  * origins).
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { createServer as createNetServer } from 'node:net';
@@ -165,10 +165,67 @@ try {
     w.chat.messages.some((m) => m.from === 'player' && m.text === SPOKEN && m.spoken));
   await until('and is answered', said('hello from my voice', 'agent'));
 
+  // With the caret in a field, the same button types there, and nothing goes to the agent.
+  const spokenLines = async () => (await diag()).chat.messages.filter((m) => m.from === 'player' && m.spoken).length;
+  const before = await spokenLines();
+  await until('the agent is idle before dictation', idle);
+  await page.fill('#ai-request', 'note:');
+  await page.mouse.move(talk.x + talk.width / 2, talk.y + talk.height / 2);
+  const button = await page.locator('#btn-ai-talk').boundingBox();
+  await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(2000);
+  await page.mouse.up();
+  await page.waitForFunction((text) => document.querySelector('#ai-request').value === `note: ${text}`, SPOKEN);
+  check((await spokenLines()) === before, 'dictation into a field stays out of the conversation');
+  await page.click('#btn-ai-undo');
+  check((await page.inputValue('#ai-request')) === 'note:', 'and is undone');
+  await page.fill('#ai-request', '');
+  await page.evaluate(() => document.activeElement?.blur());
+
   await until('the screen of the bridge is offered', (w) => w.video.sources.includes('screen'));
   await page.click('#ai-video-list button');
   await until('it is shown', (w) => w.video.shown);
   check((await page.textContent('#ai-video-list button')) === 'Hide Test screen', 'its button hides it');
+
+  // Pointing at the own screen, V types on the computer it shows. The mouse looks for the screen.
+  // The page's controls lie over the room: out of the way for this.
+  const overlay = await page.addStyleTag({ content: 'body * { pointer-events: none !important } canvas { pointer-events: auto !important }' });
+  const canvas = await page.locator('canvas').first().boundingBox();
+  let found = false;
+  for (let row = 2; row < 10 && !found; row++) {
+    for (let column = 1; column < 20 && !found; column++) {
+      await page.mouse.move(canvas.x + (canvas.width * column) / 20, canvas.y + (canvas.height * row) / 12);
+      await page.keyboard.down('KeyV');
+      // The status names the target once the recorder runs.
+      await page.waitForFunction(() => document.querySelector('#ai-talk-status').textContent.includes('…') && !document.querySelector('#ai-talk-status').textContent.startsWith('Starting'));
+      found = (await page.textContent('#ai-talk-status')).includes('your screen');
+      if (!found) {
+        await page.keyboard.up('KeyV');
+        await page.waitForTimeout(150);
+      }
+    }
+  }
+  check(found, 'pointing at the own screen, the words are for it');
+  await page.waitForTimeout(2000);
+  await page.keyboard.up('KeyV');
+  // The stand-in sidecar notes what it is told, under the bridge's own directory.
+  const sidecarSaid = () =>
+    readdirSync(dir, { recursive: true })
+      .filter((name) => name.endsWith('mock.log'))
+      .map((name) => readFileSync(join(dir, name), 'utf8'))
+      .join('');
+  const sidecarLog = async (line) => {
+    for (let i = 0; i < 100; i++) {
+      if (sidecarSaid().includes(line)) return true;
+      await page.waitForTimeout(100);
+    }
+    return false;
+  };
+  check(await sidecarLog(`keyboard Text { text: "${SPOKEN}" }`), 'and are typed on the computer that is shown');
+  await overlay.evaluate((style) => style.remove());
+  await page.click('#btn-ai-undo');
+  check(await sidecarLog(`keyboard Erase { count: ${SPOKEN.length} }`), 'Undo takes them back');
 
   await stopBridge(bridge);
   await until('the screen goes with the bridge', (w) => w.link.state !== 'connected' && !w.video.shown);

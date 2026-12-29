@@ -110,6 +110,9 @@ import { createWorldAssets, touchesAssets, type WorldAssets } from './world/asse
 import { WorldSounds, type WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
 import { CaptureRefused, type CaptureView } from './scene/captureTypes.ts';
 import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
+import type { TextTarget } from './audio/dictation.ts';
+import { createDictation } from './audio/dictationControl.ts';
+import { talkStatusText, wireTalkControls } from './audio/talkControls.ts';
 import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, chatOf, currentSessionName, nextTarget, sessionName, sessionStateWord, talkBodyKey, talkTargetName, type AgentRef, type SessionInfo } from './world/agentChat.ts';
 import { ChatShareSender } from './world/chatShare.ts';
 import { ChatWindows, FriendChatWindows, type ChatWindowView } from './world/chatWindow.ts';
@@ -924,6 +927,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     start: (id) => aiLink.startVideo(id),
     stop: () => aiLink.stopVideo(),
     pointer: (event) => aiLink.videoPointer(event),
+    keyboard: (input) => aiLink.videoKeyboard(input),
     agentOn: () => aiOn,
     storedMouse: readStored(FORWARDED_MOUSE_KEY),
     storeMouse: (value) => writeStored(FORWARDED_MOUSE_KEY, value),
@@ -1051,9 +1055,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (visibilityChanged) flushPointer(performance.now(), true);
     },
     onScreenButton: (hit, button, down) => {
+      if (down && hit.screen === 'local') dictation.screenTouched();
       routeScreenInput(hit, { action: down ? 'down' : 'up', button });
     },
     onScreenScroll: (hit, dy) => {
+      if (hit.screen === 'local') dictation.screenTouched();
       routeScreenInput(hit, { action: 'scroll', dy });
     },
     onWristMenu: (target) => {
@@ -1062,6 +1068,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       else if (target === 'load_games') void loadGames();
       else if (target === 'update_helper') void updateHelper();
       else if (target === 'talk_to_agent') agentTalk.toggle('menu');
+      else if (target === 'dictation_undo') dictation.undo();
+      else if (target === 'dictation_clear') dictation.clear();
       else if (target === 'agent_target') cycleAiTarget();
       else if (target === 'agent_chat') toggleChatPanel();
       else if (target === 'agent_panel') toggleAiPanel();
@@ -1073,7 +1081,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       else if (target.startsWith('saved_game:')) toggleSavedGame(Number(target.slice('saved_game:'.length)));
       else changeBackdrop(target.slice('background:'.length));
     },
-    onTalkButton: (side, down) => {
+    onTalkButton: (side, down, aimed) => {
+      if (down) talkAim = aimed;
       if (!down) agentTalk.release(`vr-${side}`);
       // Players who do not use an agent press this button too, and need not hear about it.
       else if (aiOn) void agentTalk.press(`vr-${side}`);
@@ -1554,7 +1563,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** The window of the body that was pointed at when the player began to speak, if one was. */
   let talkAimed: string | undefined;
   function syncEyeContact(): void {
-    const key = agentTalk.holding ? talkBodyKey(frontKey(), aiTarget, talkAimed) : null;
+    const key = agentTalk.holding && !typingInto ? talkBodyKey(frontKey(), aiTarget, talkAimed) : null;
     eyeContact.update(key === null ? null : (bodies.get(key) ?? null), localHeadInRoom().pos as [number, number, number]);
   }
 
@@ -2393,7 +2402,25 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   // --- Talking to the agent (world/agentTalk.ts), and the pictures it takes of the room ---
 
-  const agentTalk: AgentTalk<RequestContext> = new AgentTalk<RequestContext>({
+  // --- Dictation: push-to-talk into a text field instead of to the agent (audio/dictationControl.ts) ---
+
+  /** A recording goes to the agent, unless it is to be typed somewhere. */
+  type TalkContext = RequestContext & { typeInto?: TextTarget };
+  /** Where the recording that is held, or was last, is typed; null for the agent. */
+  let typingInto: TextTarget | null = null;
+  /** The screen the hand of the talk button pointed at when it was pressed. */
+  let talkAim: ScreenHit['screen'] | null = null;
+
+  const dictation = createDictation({
+    focused: () => (lobbyScene.inVR ? null : document.activeElement),
+    share: () => screenHandle && { key: screenHandle, keyboard: screenHandle.forwarded ? forwarded : agent },
+    say: (text) => showCaption((aiTalkStatus.textContent = text)),
+    screenHint: (text) => (text === null ? refreshControl() : lobbyScene.localScreen.setControlHint(text, true)),
+    undoButton: $<HTMLButtonElement>('btn-ai-undo'),
+    clearButton: $<HTMLButtonElement>('btn-ai-clear-field'),
+  });
+
+  const agentTalk: AgentTalk<TalkContext> = new AgentTalk<TalkContext>({
     unavailable: () => {
       if (!aiOn) return 'Your AI agent is off. Turn it on under "AI Agent" on the page to talk to it.';
       if (aiLink.state !== 'connected') return 'Your agent cannot hear you: the lobby bridge is not connected.';
@@ -2402,7 +2429,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     openMic: openTalkMic,
     record: async (track, onSamples) => recordClip(track, await voiceEngine.ensureContext(), { onSamples }),
     listen: (onText) => aiLink.listen(onText),
-    context: () => {
+    context: (source) => {
+      typingInto = dictation.target((source.startsWith('vr-') ? talkAim : (pointerHit?.screen ?? null)) === 'local');
+      if (typingInto) return { typeInto: typingInto };
       // Spoken while pointing at a body: it is for that one.
       const aimed = actorView.aimedId === null ? undefined : convoOf(actorView.aimedId);
       if (aimed !== undefined) selectConvo(aimed);
@@ -2415,7 +2444,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         head: { pos: head.pos as [number, number, number], rot: head.rot as [number, number, number, number] },
       };
     },
-    send: (text, context) => aiLink.sendRequest(text, { ...context, source: 'voice' }),
+    send: (text, context) => {
+      if (!context.typeInto) return aiLink.sendRequest(text, { ...context, source: 'voice' });
+      // The words name their own target; a later press may have replaced the one shown.
+      return dictation.type((typingInto = context.typeInto), text);
+    },
+    keep: (context) => !context.typeInto,
     onChange: renderTalk,
   });
   const talkIndicator = new TalkIndicator();
@@ -2437,16 +2471,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function talkText(state: TalkState): string {
-    switch (state) {
-      case 'idle':
-        return 'Your friend hears what you say to your agent too.';
-      case 'starting':
-        return 'Starting the microphone…';
-      case 'listening':
-        return `${aiTargetText()} is listening… ${agentTalk.heldBy === 'menu' ? 'stop on your wrist menu' : 'let go to send'}`;
-      case 'waiting':
-        return 'Writing down what you said…';
-    }
+    return talkStatusText(state, { agent: aiTargetText(), heldByMenu: agentTalk.heldBy === 'menu', typingInto: typingInto?.label ?? null });
   }
 
   function renderTalk(state: TalkState, note?: TalkNote): void {
@@ -2460,13 +2485,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     talkShown = state;
     btnAiTalk.classList.toggle('listening', agentTalk.holding);
     btnAiTalk.textContent = agentTalk.holding ? 'Listening…' : 'Hold to talk';
-    const text = note?.kind === 'heard' ? `You said: ${note.text}` : note?.kind === 'partial' ? `Hearing: ${note.text}` : note?.text;
+    // The status strip of the screen says where the words will land.
+    dictation.show(typingInto, state);
+    const text = note?.kind === 'heard' ? `${typingInto ? `Typed into ${typingInto.label}` : 'You said'}: ${note.text}` : note?.kind === 'partial' ? `Hearing: ${note.text}` : note?.text;
     aiTalkStatus.textContent = text ?? talkText(state);
     if (text && note?.kind !== 'hint' && note?.kind !== 'partial') showCaption(text);
   }
 
   /** The wrist menu's agent button and Agent config drawer. */
-  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'agentTarget' | 'chatLabel' | 'panelLabel' | 'panelUnread' | 'agentConfig'> {
+  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'dictation' | 'agentTarget' | 'chatLabel' | 'panelLabel' | 'panelUnread' | 'agentConfig'> {
     const hosted = aiLink.hostedAgent !== null;
     const providers = aiLink.providers;
     const agent = aiLink.hostedAgent;
@@ -2493,6 +2520,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       : undefined;
     const rest = {
       agentTarget: `To: ${aiTargetText()}`,
+      dictation: dictation.menu(),
       // With a third button in its row there is only room for the short form.
       chatLabel: chatPanel.visible ? (hosted ? 'Hide chat' : 'Hide conversation') : 'Conversation',
       panelLabel: hosted ? (aiPanel.visible ? 'Hide panel' : 'Panel') : null,
@@ -2505,31 +2533,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Press, speak, then press again' };
   }
 
-  btnAiTalk.onpointerdown = (ev) => {
-    if (ev.button !== 0) return;
-    // The release counts wherever the finger or the mouse is by then.
-    btnAiTalk.setPointerCapture(ev.pointerId);
-    void agentTalk.press('button');
-  };
-  btnAiTalk.onpointerup = btnAiTalk.onpointercancel = btnAiTalk.onlostpointercapture = () => agentTalk.release('button');
-  btnAiTalk.oncontextmenu = (ev) => ev.preventDefault(); // a long touch
-  btnAiTalk.onkeydown = (ev) => {
-    if (ev.repeat || (ev.key !== ' ' && ev.key !== 'Enter')) return;
-    ev.preventDefault();
-    void agentTalk.press('button-key');
-  };
-  btnAiTalk.onkeyup = btnAiTalk.onblur = () => agentTalk.release('button-key');
-  listen('keydown', (ev) => {
-    if (ev.code !== 'KeyV' || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey || !aiOn || lobbyScene.inVR) return;
-    if ((ev.target as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable]')) return;
-    void agentTalk.press('key');
-  });
-  listen('keyup', (ev) => {
-    if (ev.code === 'KeyV') agentTalk.release('key');
-  });
-  // The key-up goes elsewhere when the window loses focus.
-  listen('blur', () => {
-    if (agentTalk.heldBy === 'key') cancelTalk('the page lost the keyboard');
+  wireTalkControls({
+    button: btnAiTalk,
+    talk: agentTalk,
+    listen,
+    keyWorks: () => aiOn && !lobbyScene.inVR,
+    onKeyLost: () => cancelTalk('the page lost the keyboard'),
   });
   const onTalkHidden = (): void => {
     // In VR the page behind it may well be hidden.

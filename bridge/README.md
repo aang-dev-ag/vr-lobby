@@ -347,7 +347,12 @@ for a picture that is not scaled, and more `bitrate_kbps` with it.
 
 Clicking, dragging and scrolling on the forwarded screen in the room move that computer's mouse.
 An Apollo host has to allow this for the paired device (Mouse Input, among the device's
-permissions in Apollo's web page); Sunshine allows it by default. There is no keyboard.
+permissions in Apollo's web page); Sunshine allows it by default.
+
+Aim at the forwarded screen and hold A/X to dictate into whatever has the keyboard there; click the text
+field first. It needs the Keyboard Input permission in Apollo, and follows the same **Mouse control**
+switch. Undo and Clear appear beside the talk button. Only dictation is typed: there is no keyboard
+otherwise.
 
 In VR, **Screen & mouse** on the wrist menu lists the sources, shows or hides one, and has a **Mouse control**
 switch. The page has the same switch beside its **Show** buttons. It is remembered in that browser.
