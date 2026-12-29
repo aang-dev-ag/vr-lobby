@@ -47,6 +47,7 @@ interface Figure {
   id: string;
   own: boolean;
   agent: boolean;
+  color: string | undefined;
 }
 
 export class ActorView implements ScenePanel {
@@ -97,6 +98,10 @@ export class ActorView implements ScenePanel {
       figure.group.quaternion.fromArray(actor.rot);
       const pulse = actor.state === 'working' ? 0.6 + 0.4 * Math.sin(nowMs / 160) : 1;
       figure.eyes.color.setHex(EYES[actor.state]).multiplyScalar(pulse);
+      if (figure.agent && figure.color !== actor.color) {
+        figure.color = actor.color;
+        figure.shell.color.set(actor.color ?? 0xdfe6ee);
+      }
       figure.shell.emissive.setHex(!own ? 0x000000 : actor.id === this.heard && this.heardLive ? HEARS : actor.id === this.aimed || actor.id === this.heard ? 0x1c3a52 : 0x000000);
       // Only for its owner: the friend is told the plain name.
       const name = own && this.outdated(actor.id) ? `${actor.name} · outdated` : actor.name;
@@ -208,7 +213,7 @@ export class ActorView implements ScenePanel {
     const group = new THREE.Group();
     const agent = actor.agent === true;
     // A puppet that is nobody's body is grey and smaller.
-    const shell = new THREE.MeshStandardMaterial({ color: agent ? 0xdfe6ee : 0x8d97a3, roughness: 0.5, metalness: 0.1 });
+    const shell = new THREE.MeshStandardMaterial({ color: agent ? (actor.color ?? 0xdfe6ee) : 0x8d97a3, roughness: 0.5, metalness: 0.1 });
     if (!agent) group.scale.setScalar(0.75);
     const eyes = new THREE.MeshBasicMaterial({ color: EYES.idle });
     group.add(new THREE.Mesh(this.head, shell), new THREE.Mesh(this.visor, this.dark));
@@ -236,7 +241,7 @@ export class ActorView implements ScenePanel {
       if (!agent) hand.scale.setScalar(0.75);
       this.group.add(hand);
     }
-    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, hands, signAt: new THREE.Vector3(), id: actor.id, own, agent };
+    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, hands, signAt: new THREE.Vector3(), id: actor.id, own, agent, color: actor.color };
     this.figures.set(id, figure);
     this.group.add(group);
     return figure;

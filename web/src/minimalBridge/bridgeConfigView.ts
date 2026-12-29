@@ -24,6 +24,8 @@ const SWITCH: SettingOption[] = [
 ];
 
 const REMOTE_KEY = 'remote.';
+const MCP_OFFER_KEY = 'mcp.';
+const VOICE_OFFER_KEY = 'voice.';
 
 /** The endpoints of the first bridge that are spoken to as further bridges. */
 const tunnels = (remotes: readonly RemoteBridge[]): Set<string> =>
@@ -114,6 +116,20 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
   if (stt.length > 0) settings.push({ key: 'stt', label: 'Speech to text', value: choiceValue(prefs.stt), options: speechOptions(stt) });
   const tts = ttsChoices(manifest);
   if (tts.length > 0) settings.push({ key: 'tts', label: 'Agent voice', value: choiceValue(prefs.tts), options: speechOptions(tts) });
+  if (tts.length > 1) {
+    const extraVoices = new Set((prefs.voice_offers ?? []).map((v) => `${v.protocol}:${v.source}`));
+    for (const choice of tts) {
+      const id = choiceValue(choice);
+      if (prefs.tts && choiceValue(prefs.tts) === id) continue;
+      settings.push({ key: `${VOICE_OFFER_KEY}${id}`, label: `Persona voice: ${choice.source}`, value: extraVoices.has(id) ? ON : OFF, options: SWITCH });
+    }
+  }
+  const speechEndpoints = new Set([prefs.stt?.source, prefs.tts?.source].filter(Boolean));
+  const mcpOffered = new Set(prefs.mcp_offers ?? []);
+  for (const { id, protocol } of manifest.endpoints) {
+    if (protocol !== 'http' || speechEndpoints.has(id)) continue;
+    settings.push({ key: `${MCP_OFFER_KEY}${id}`, label: `MCP tools: ${id}`, value: mcpOffered.has(id) ? ON : OFF, options: SWITCH });
+  }
   const bridges = tunnels(prefs.remotes);
   for (const { id, protocol } of primary.endpoints) {
     if (protocol !== 'ws') continue;
@@ -135,6 +151,23 @@ export function prefsChange(key: string, value: string, manifest: Manifest): ((p
     if (value !== ON) return (prefs) => ({ ...prefs, remotes: others(prefs) });
     // The first bridge puts the other's secret into the stream itself.
     return (prefs) => ({ ...prefs, remotes: [...others(prefs), { id, kind: 'tunneled', endpoint_id: id, token: '' }] });
+  }
+  if (key.startsWith(MCP_OFFER_KEY)) {
+    const id = key.slice(MCP_OFFER_KEY.length);
+    if (!manifest.endpoints.some((e) => e.id === id && e.protocol === 'http')) return null;
+    return (prefs) => {
+      const others = (prefs.mcp_offers ?? []).filter((x) => x !== id);
+      return { ...prefs, mcp_offers: value === ON ? [...others, id] : others };
+    };
+  }
+  if (key.startsWith(VOICE_OFFER_KEY)) {
+    const id = key.slice(VOICE_OFFER_KEY.length);
+    const found = ttsChoices(manifest).find((c) => choiceValue(c) === id);
+    if (!found) return null;
+    return (prefs) => {
+      const others = (prefs.voice_offers ?? []).filter((x) => choiceValue(x) !== id);
+      return { ...prefs, voice_offers: value === ON ? [...others, found] : others };
+    };
   }
   if (key === 'lend') return (prefs) => ({ ...prefs, lend: value === ON });
   if (key === 'video.quality') {

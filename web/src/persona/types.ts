@@ -4,6 +4,8 @@
  * keep the page's own copies sane.
  */
 import type { LendCall, Lent, McpPick, Offers, Persona } from '../world/bridgeV2.ts';
+import { normalizePersonaColor } from './colors.ts';
+import type { OffersV2, PersonaV2 } from './instances.ts';
 
 export const MAX_PERSONAS = 24;
 export const MAX_NAME = 24;
@@ -16,20 +18,20 @@ export interface Tombstone {
   rev: number;
   deleted: true;
 }
-export type Entry = Persona | Tombstone;
+export type Entry = PersonaV2 | Tombstone;
 export const isDeleted = (e: Entry): e is Tombstone => 'deleted' in e;
 
 /** The messages between the two pages (docs/PERSONAS.md §5). */
 export type PeerMessage =
   | { t: 'hello'; v: number; key: string; nonce: string }
   | { t: 'proof'; sig: string }
-  | { t: 'offers'; offers: Offers | null }
+  | { t: 'offers'; offers: OffersV2 | null }
   | { t: 'def'; persona: Entry }
   | { t: 'state'; running: Array<{ id: string; name: string; rev: number }>; granted: Array<{ id: string; rev: number }> }
-  | { t: 'ask'; persona: Persona }
+  | { t: 'ask'; persona: PersonaV2 }
   | { t: 'say'; id: string; text: string }
   | { t: 'line'; id: string; name: string; text: string }
-  | { t: 'borrow'; req: string; persona: Persona; call: LendCall }
+  | { t: 'borrow'; req: string; persona: PersonaV2; call: LendCall }
   | ({ t: 'lent' } & Lent);
 
 type Raw = Record<string, unknown>;
@@ -47,7 +49,24 @@ export function readEntry(v: unknown): Entry | null {
   return readPersona(v);
 }
 
-export function readPersona(v: unknown): Persona | null {
+export const isEffort = (v: unknown): v is string => typeof v === 'string' && v !== '' && v.length <= 64 && !/\p{Cc}/u.test(v);
+
+/** Strip protocol-2-only fields so a v1 peer or legacy bridge sees the exact v1 shape and digest. */
+export function downgradePersonaV1(p: PersonaV2): Persona {
+  const { effort: _effort, ...agent } = p.agent;
+  const { color: _color, ...rest } = p;
+  return { ...rest, agent };
+}
+
+/** Strip protocol-2-only `efforts` from agent offers for v1 peers. */
+export function downgradeOffersV1(o: OffersV2): Offers {
+  return {
+    ...o,
+    agents: o.agents.map(({ efforts: _efforts, ...agent }) => agent),
+  };
+}
+
+export function readPersona(v: unknown): PersonaV2 | null {
   if (!isObject(v) || !plain(v.id, 24) || !revision(v.rev)) return null;
   const { agent, voice, room_tools: room, mcp, name, instructions } = v;
   if (typeof name !== 'string' || typeof instructions !== 'string') return null;
@@ -61,14 +80,22 @@ export function readPersona(v: unknown): Persona | null {
     picks.push({ owner: pick.owner, offer: pick.offer, tools: [...pick.tools] as string[] });
   }
   const model = typeof agent.model === 'string' && agent.model !== '' && agent.model.length <= 160 ? agent.model : undefined;
-  const persona: Persona = {
+  const effort = isEffort(agent.effort) ? agent.effort : undefined;
+  const color = normalizePersonaColor(v.color);
+  const persona: PersonaV2 = {
     id: v.id,
     rev: v.rev,
     name: line(name, MAX_NAME) || 'Persona',
     instructions: block(instructions, MAX_INSTRUCTIONS),
-    agent: { owner: agent.owner, offer: agent.offer, ...(model !== undefined ? { model } : {}) },
+    agent: {
+      owner: agent.owner,
+      offer: agent.offer,
+      ...(model !== undefined ? { model } : {}),
+      ...(effort !== undefined ? { effort } : {}),
+    },
     room_tools: [...room] as string[],
     mcp: picks,
+    ...(color !== undefined ? { color } : {}),
   };
   if (v.auto_approve === true) persona.auto_approve = true;
   if (isObject(voice) && plain(voice.owner, 44) && plain(voice.offer, 24)) {
@@ -77,7 +104,7 @@ export function readPersona(v: unknown): Persona | null {
   return persona;
 }
 
-export function readOffers(v: unknown): Offers | null {
+export function readOffers(v: unknown): OffersV2 | null {
   if (!isObject(v)) return null;
   const list = (x: unknown): Raw[] => (Array.isArray(x) ? x.filter(isObject).slice(0, 16) : []);
   const names = (x: unknown): string[] => (Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string' && s.length <= 160).slice(0, 256) : []);
@@ -86,7 +113,9 @@ export function readOffers(v: unknown): Offers | null {
   return {
     agents: list(v.agents).flatMap((o) => {
       const h = head(o);
-      return h ? [{ ...h, models: names(o.models) }] : [];
+      if (!h) return [];
+      const efforts = names(o.efforts).filter(isEffort);
+      return [{ ...h, models: names(o.models), ...(efforts.length > 0 ? { efforts } : {}) }];
     }),
     voices: list(v.voices).flatMap((o) => {
       const h = head(o);

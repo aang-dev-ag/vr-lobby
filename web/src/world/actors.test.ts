@@ -472,3 +472,18 @@ describe('throwVelocity', () => {
     expect(throwVelocity([0, 1, 0], [0, 3, 0], 9.81, undefined, 10).velocity[1]).toBeGreaterThan(6.2);
   });
 });
+
+describe('puppet colours', () => {
+  it('normalizes optional #rrggbb color on spawn and setColor, and clears it with undefined', () => {
+    const r = room({});
+    r.a.spawn({ id: 'guppi', pos: [0, 1.4, 0], agent: true, color: '#2EC4B6' });
+    expect(r.a.get('guppi')?.color).toBe('#2ec4b6');
+    r.a.setColor('guppi', '#FFD166');
+    expect(r.a.get('guppi')?.color).toBe('#ffd166');
+    r.a.setColor('guppi', 'not-a-hex');
+    expect(r.a.get('guppi')?.color).toBeUndefined();
+    r.a.setColor('guppi', '#2ec4b6');
+    r.a.setColor('guppi', undefined);
+    expect('color' in r.a.get('guppi')!).toBe(false);
+  });
+});

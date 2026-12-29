@@ -11,10 +11,20 @@ import { MAX_OWN_CHARACTER, readInstructions, writeInstructions, type Instructio
 import type { FieldInput } from './field.ts';
 import type { PersonKey } from './identity.ts';
 import { ASSISTANT_ID } from './instances.ts';
-import type { ForgetFrame, InstanceState, StartFrame, StartWish, StopFrame } from './instances.ts';
+import type {
+  AnswerFrame,
+  ApprovalPromptExt,
+  ForgetFrame,
+  InstanceState,
+  PersonaV2,
+  SetAutoApproveFrame,
+  StartFrame,
+  StartWish,
+  StopFrame,
+} from './instances.ts';
 import { createPersonaPeer, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import { PersonaStore, type Storage } from './store.ts';
-import { block, line, MAX_INSTRUCTIONS, MAX_NAME, MAX_SAY, readEntry, readOffers, readPersona, type PeerMessage } from './types.ts';
+import { block, downgradeOffersV1, downgradePersonaV1, line, MAX_INSTRUCTIONS, MAX_NAME, MAX_SAY, readEntry, readOffers, readPersona, type PeerMessage } from './types.ts';
 import { approvalWindow, personaPanel, type FieldId, type PanelActions, type PanelModel } from './view.ts';
 
 /** The prompt's buttons work only after this long, so that a press that was on its way does nothing. */
@@ -67,7 +77,8 @@ export function createPersonas(opts: PersonaOptions) {
   let peer: PersonaPeer | null = null;
   let connected = false;
   let armedAt = Infinity;
-  let prompt: Prompt | null = null;
+  let prompt: (Prompt & ApprovalPromptExt) | null = null;
+  let promptAutoApprove = false;
   const model: PanelModel = {
     screen: { at: 'list' },
     me: null,
@@ -99,11 +110,25 @@ export function createPersonas(opts: PersonaOptions) {
     if (windows.has(PANEL)) windows.show(PANEL, personaPanel(model, actions), { ...headNow(), onSelect: () => commitField() });
   };
 
+  const forBridge = (p: PersonaV2): Persona => (model.putAway === null ? downgradePersonaV1(p) : p);
+  const forPeer = (p: PersonaV2): PersonaV2 => (peer?.version === 1 ? downgradePersonaV1(p) : p);
+  const forPeerOffers = () => (model.mine && peer?.version === 1 ? downgradeOffersV1(model.mine) : model.mine);
+
   const renderPrompt = (fresh = false): void => {
     if (!prompt) return void prompts.close(PROMPT);
     const shown = prompt;
     const armed = now() >= armedAt;
-    const content = approvalWindow(shown, armed ? (allow, session) => answer(shown, allow, session) : undefined);
+    const autoControl = shown.can_auto_approve
+      ? {
+          on: promptAutoApprove,
+          set: (on: boolean) => {
+            if (!armed) return;
+            promptAutoApprove = on;
+            renderPrompt();
+          },
+        }
+      : undefined;
+    const content = approvalWindow(shown, armed ? (allow, session) => answer(shown, allow, session) : undefined, autoControl);
     prompts.show(PROMPT, content, {
       ...headNow(),
       ...(fresh ? { place: 'front' as const } : {}),
@@ -112,12 +137,20 @@ export function createPersonas(opts: PersonaOptions) {
     });
   };
 
-  const answer = (to: Prompt, allow: boolean, session: boolean): void => {
+  const answer = (to: Prompt & ApprovalPromptExt, allow: boolean, session: boolean): void => {
     if (prompt?.id !== to.id) return;
     // The close button is not held back: a no does no harm.
     if (allow && now() < armedAt) return;
-    opts.sendBridge({ type: 'persona.answer', id: to.id, allow, session });
+    const frame: AnswerFrame = {
+      type: 'persona.answer',
+      id: to.id,
+      allow,
+      session,
+      ...(allow && to.can_auto_approve && promptAutoApprove ? { auto_approve: true } : {}),
+    };
+    opts.sendBridge(frame);
     prompt = null;
+    promptAutoApprove = false;
     prompts.close(PROMPT);
     opts.onQuestion?.(false);
   };
@@ -139,8 +172,8 @@ export function createPersonas(opts: PersonaOptions) {
   };
 
   const sendEverything = (): void => {
-    peer?.send({ t: 'offers', offers: model.mine });
-    for (const persona of store.all()) peer?.send({ t: 'def', persona });
+    peer?.send({ t: 'offers', offers: forPeerOffers() });
+    for (const entry of store.all()) peer?.send({ t: 'def', persona: 'deleted' in entry ? entry : forPeer(entry) });
     tellFriendState();
   };
 
@@ -171,10 +204,10 @@ export function createPersonas(opts: PersonaOptions) {
     save({ ...persona, instructions });
   };
 
-  const save = (persona: Persona): void => {
+  const save = (persona: PersonaV2): void => {
     // Stored first: with no friend there is nobody to send to, and `peer?.` skips its arguments too.
     const stored = store.put(persona);
-    peer?.send({ t: 'def', persona: stored });
+    peer?.send({ t: 'def', persona: forPeer(stored) });
   };
 
   /** How much the field of a part of the instructions takes: what the other part leaves of the whole. */
@@ -306,7 +339,7 @@ export function createPersonas(opts: PersonaOptions) {
       model.notice = '';
       // One that was put away comes back as it was; else the persona as it is now.
       const latest = wish.instance !== undefined ? persona : (store.get(persona.id) ?? persona);
-      const frame: StartFrame = { type: 'persona.start', persona: latest, ...wish };
+      const frame: StartFrame = { type: 'persona.start', persona: forBridge(latest), ...wish };
       if (!opts.sendBridge(frame)) note('Your lobby bridge is not connected.');
     },
     stop(id, instance) {
@@ -319,11 +352,11 @@ export function createPersonas(opts: PersonaOptions) {
     },
     allowFriend(persona) {
       commitField();
-      if (!opts.sendBridge({ type: 'persona.ask', persona: store.get(persona.id) ?? persona, for_friend: true })) note('Your lobby bridge is not connected.');
+      if (!opts.sendBridge({ type: 'persona.ask', persona: forBridge(store.get(persona.id) ?? persona), for_friend: true })) note('Your lobby bridge is not connected.');
     },
     askFriend(persona) {
       commitField();
-      peer?.send({ t: 'ask', persona: store.get(persona.id) ?? persona });
+      peer?.send({ t: 'ask', persona: forPeer(store.get(persona.id) ?? persona) });
       note(`Asked ${model.friend?.name ?? 'your friend'}.`);
     },
     send(persona) {
@@ -336,6 +369,10 @@ export function createPersonas(opts: PersonaOptions) {
     },
     revoke(grant: Grant) {
       opts.sendBridge({ type: 'persona.revoke', persona_id: grant.persona_id, digest: grant.digest, peer: grant.peer });
+    },
+    setAutoApprove(grant: Grant, on: boolean) {
+      const frame: SetAutoApproveFrame = { type: 'persona.auto_approve', persona_id: grant.persona_id, digest: grant.digest, peer: grant.peer, on };
+      opts.sendBridge(frame as unknown as PageMessage);
     },
     forget(instance, note) {
       const frame: ForgetFrame = { type: 'persona.forget', instance, note };
@@ -367,7 +404,7 @@ export function createPersonas(opts: PersonaOptions) {
         if (!persona || persona.id === ASSISTANT_ID) return;
         store.merge(persona);
         // The own bridge makes the question, from this persona: what is allowed is what is shown.
-        opts.sendBridge({ type: 'persona.ask', persona, for_friend: true });
+        opts.sendBridge({ type: 'persona.ask', persona: forBridge(persona), for_friend: true });
         break;
       }
       case 'say':
@@ -385,7 +422,7 @@ export function createPersonas(opts: PersonaOptions) {
       case 'borrow': {
         const persona = readPersona(message.persona);
         if (!persona || typeof message.req !== 'string') return;
-        const sent = opts.sendBridge({ type: 'persona.lend', req: message.req, persona, call: message.call });
+        const sent = opts.sendBridge({ type: 'persona.lend', req: message.req, persona: forBridge(persona), call: message.call });
         if (!sent) peer?.send({ t: 'lent', req: message.req, ok: false, error: 'their lobby bridge is not connected' });
         return;
       }
@@ -519,7 +556,7 @@ export function createPersonas(opts: PersonaOptions) {
       switch (message.type) {
         case 'persona.offers':
           model.mine = readOffers(message.offers);
-          peer?.send({ t: 'offers', offers: model.mine });
+          peer?.send({ t: 'offers', offers: forPeerOffers() });
           break;
         case 'persona.state':
           model.running = message.running;
@@ -539,13 +576,14 @@ export function createPersonas(opts: PersonaOptions) {
           if (same) return;
           if (fresh) {
             armedAt = now() + ARM_MS;
+            promptAutoApprove = false;
             opts.say(`Your approval is asked: ${next.title}`);
           }
           renderPrompt(fresh);
           return;
         }
         case 'persona.borrow':
-          if (model.friend) peer?.send({ t: 'borrow', req: message.req, persona: message.persona, call: message.call });
+          if (model.friend) peer?.send({ t: 'borrow', req: message.req, persona: forPeer(message.persona), call: message.call });
           return;
         case 'persona.lent':
           peer?.send({ t: 'lent', ...message.lent });

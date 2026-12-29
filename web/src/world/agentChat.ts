@@ -191,6 +191,8 @@ export interface OpenConvo {
   canDesktop: boolean;
   /** A persona's: it is not among the agent's own conversations. */
   persona?: boolean;
+  /** Optional `#rrggbb` body colour for this instance's puppet. */
+  color?: string;
   /** What it is known by after a reload, where its key is its own for good; else it goes by `id`. */
   home?: string;
   /** The player stopped this conversation; queued prompts and wakes wait until it is resumed. */
@@ -273,6 +275,7 @@ export function readSessions(raw: Record<string, unknown>): AgentSessions {
       state,
       canDesktop: item.can_desktop === true,
       ...(item.persona === true ? { persona: true } : {}),
+      ...(typeof item.color === 'string' && /^#[0-9a-f]{6}$/i.test(item.color) ? { color: item.color.toLowerCase() } : {}),
       ...(item.paused === true ? { paused: true as const } : {}),
     });
   }

@@ -195,6 +195,13 @@ Personas window lists it too); it stands in the room and asks what to change.
 - It is the owner's alone. It is not stored with the shared personas, the other player cannot be lent it or talk to it,
   a copy of it from their page is ignored, and a rule set cannot wake it. What it says aloud is heard in the room like
   any agent's answer.
+- On the Minimal Bridge, persona protocol 2 adds discovered models and efforts across all agents, multiple voice
+  sources (including Wyoming `describe` and HTTP `/voices` discovery), opted-in HTTP MCP tool offers (toggled under
+  **Bridge ▸ Configure**), per-persona **Effort**, and per-persona body **Colour** (the collar keeps the owner's hue).
+  Peers still on v1 and legacy bridges receive downgraded v1 payloads.
+- On the Minimal Bridge, **Auto-approve** belongs to the owner's approval rather than the shared recipe: it is toggled
+  in the armed approval window or under **What I allowed** (turning it off applies immediately; turning it on asks for
+  confirmation). A friend-triggered turn uses auto-approve only when both the owner's and friend's grants allow it.
 - Its instructions are [template.ts](../web/src/minimalBridge/assistant/template.ts), and only the page words them.
 
 ## 8. Built in three stages

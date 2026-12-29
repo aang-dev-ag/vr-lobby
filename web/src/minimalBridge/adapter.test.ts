@@ -145,7 +145,17 @@ describe('the Minimal Bridge link', () => {
     expect(config.facts.find((f) => f.label === 'Endpoints')?.value).toBe('whisper (http)');
     expect(config.facts.find((f) => f.label === 'Screens')?.value).toBe('mac (control)');
     expect(config.facts.find((f) => f.label === 'MCP address')?.value).toBe(FULL.mcp_ingress?.url);
-    expect(config.settings.map((s) => s.key)).toEqual(['agent', 'video.quality', 'stt', 'tts', 'lend', 'auto_approve']);
+    expect(config.settings.map((s) => s.key)).toEqual([
+      'agent',
+      'video.quality',
+      'stt',
+      'tts',
+      'voice.openai-http:whisper',
+      'voice.oneshot-file:say',
+      'mcp.whisper',
+      'lend',
+      'auto_approve',
+    ]);
     expect(link.video.sources.map((s) => s.id)).toEqual(['mac']);
     expect(link.desktopConvo('c1')).toBe(false);
     expect(link.answerScript({ id: 1, allow: true } as never)).toBe(false);

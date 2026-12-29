@@ -147,6 +147,21 @@ def handler(engine: Engine, port: int):
         # One request at a time, so a client that stalls must not hold the others for ever.
         timeout = 30
 
+        def do_GET(self):
+            if self.headers.get("Origin") or self.headers.get("Host") not in hosts:
+                return self.answer(403, {"error": "not for web pages"})
+            if self.path not in ("/v1/audio/voices", "/v1/audio/speech/voices", "/voices"):
+                return self.answer(404, {"error": "no such path"})
+            if engine.name == "kokoro":
+                voices = list(KOKORO_VOICES)
+            elif engine.name == "qwen":
+                voices = list(SPEAKERS)
+            elif engine.voices.is_dir():
+                voices = sorted(p.stem for p in engine.voices.glob("*.wav") if re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", p.stem))
+            else:
+                voices = []
+            self.answer(200, {"voices": voices})
+
         def do_POST(self):
             # A web page the player visits can reach loopback too; it names its origin.
             if self.headers.get("Origin") or self.headers.get("Host") not in hosts:

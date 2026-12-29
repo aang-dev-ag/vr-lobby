@@ -6,7 +6,8 @@ import { PERSONA_CHUNK_CHARS } from '../protocol/packets.ts';
 import { proofText, personId, verifyProof, base64url, type PersonKey } from './identity.ts';
 import { isObject, type PeerMessage } from './types.ts';
 
-export const PERSONA_PROTOCOL = 1;
+export const PERSONA_PROTOCOL = 2;
+const MIN_PERSONA_PROTOCOL = PERSONA_PROTOCOL - 1;
 export const CHUNK_CHARS = PERSONA_CHUNK_CHARS;
 const MAX_MESSAGE_CHARS = 8 * 1024 * 1024;
 const MAX_PARTS = Math.ceil(MAX_MESSAGE_CHARS / CHUNK_CHARS);
@@ -23,6 +24,8 @@ export interface PersonaChunk {
 export interface Friend {
   /** Their person key id. */
   key: string;
+  /** The negotiated persona protocol version (1 or 2). */
+  version: number;
 }
 
 export interface PersonaPeerOptions {
@@ -38,7 +41,8 @@ export interface PersonaPeerOptions {
 export function createPersonaPeer(opts: PersonaPeerOptions) {
   let serial = 0;
   const nonce = base64url(crypto.getRandomValues(new Uint8Array(32)));
-  let theirs: { key: string; nonce: string } | null = null;
+  let theirs: { key: string; nonce: string; version: number } | null = null;
+  let version = PERSONA_PROTOCOL;
   let proven = false;
   let greeted = false;
   const pending = new Map<number, { parts: string[]; got: number; size: number }>();
@@ -68,12 +72,14 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
 
   const take = async (message: PeerMessage): Promise<void> => {
     if (message.t === 'hello') {
-      if (typeof message.key !== 'string' || typeof message.nonce !== 'string' || !(message.v >= 1)) return;
+      if (typeof message.key !== 'string' || typeof message.nonce !== 'string' || typeof message.v !== 'number' || !Number.isFinite(message.v) || message.v < MIN_PERSONA_PROTOCOL) return;
       // Once per connection: a second key is not believed.
       if (theirs && theirs.key !== message.key) return;
       // A new nonce: their page was renewed and knows nothing any more, so both prove themselves again.
       if (theirs && theirs.nonce !== message.nonce) greeted = proven = false;
-      theirs = { key: message.key, nonce: message.nonce };
+      const peerVersion = Math.floor(message.v);
+      version = Math.min(PERSONA_PROTOCOL, peerVersion);
+      theirs = { key: message.key, nonce: message.nonce, version: peerVersion };
       if (!greeted) hello();
       await prove();
       return;
@@ -83,7 +89,7 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
       if (proven || !theirs || prints.length === 0 || typeof message.sig !== 'string') return;
       if (!(await verifyProof(theirs.key, proofText(nonce, prints, theirs.key), message.sig))) return;
       proven = true;
-      opts.onProven({ key: await personId(theirs.key) });
+      opts.onProven({ key: await personId(theirs.key), version });
       return;
     }
     if (proven) opts.onMessage(message);
@@ -92,6 +98,9 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
   return {
     get proven(): boolean {
       return proven;
+    },
+    get version(): number {
+      return version;
     },
     /** Starts, or starts again after this page was renewed. */
     hello,

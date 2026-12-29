@@ -3,7 +3,7 @@
  * says and takes, on top of the `persona.*` frames. A legacy bridge runs each persona once: it says
  * nothing of the kind, and is sent nothing of it.
  */
-import type { BridgeMessage, PageMessage, Persona } from '../world/bridgeV2.ts';
+import type { AgentOffer, AgentPick, BridgeMessage, Offers, PageMessage, Persona } from '../world/bridgeV2.ts';
 
 /** What a refreshed instance takes along from the one it replaces. */
 export interface Bring {
@@ -31,11 +31,42 @@ export interface StartWish {
   bring?: Bring;
 }
 
+/**
+ * Step 7 / persona protocol 2 extensions (`docs/AGENT-LAYERS.md` §8). Kept here rather than editing the
+ * generated legacy `world/bridgeV2.ts` types.
+ */
+export interface AgentOfferExt {
+  efforts?: string[];
+}
+
+export interface AgentPickExt {
+  effort?: string;
+}
+
+export interface PersonaV2Fields {
+  color?: string;
+}
+
+export type AgentOfferV2 = AgentOffer & AgentOfferExt;
+export type AgentPickV2 = AgentPick & AgentPickExt;
+export type PersonaV2 = Omit<Persona, 'agent'> & { agent: AgentPickV2 } & PersonaV2Fields;
+export type OffersV2 = Omit<Offers, 'agents'> & { agents: AgentOfferV2[] };
+
+export interface ApprovalPromptExt {
+  /** Whether the owner can toggle auto-approve right in the approval window. */
+  can_auto_approve?: true;
+}
+
+export interface AutoApproveGrant {
+  /** Whether the owner granted auto-approve for this persona + person. */
+  auto_approve?: true;
+}
+
 /** One that was put away, to be brought back. */
 export interface PutAway {
   instance: string;
   /** As it was spawned, which is what comes back. */
-  persona: Persona;
+  persona: PersonaV2;
   name: string;
   /** What its conversation is about. */
   title: string;
@@ -52,7 +83,7 @@ export interface InstanceMemory {
 export interface InstanceState {
   put_away?: PutAway[];
   /** The default assistant as it would be started now; absent while there is no agent for it. */
-  assistant?: Persona;
+  assistant?: PersonaV2;
   memories?: InstanceMemory[];
 }
 
@@ -67,6 +98,7 @@ export interface MoveGrant {
 }
 
 export type StartFrame = Extract<PageMessage, { type: 'persona.start' }> & StartWish;
+export type AnswerFrame = Extract<PageMessage, { type: 'persona.answer' }> & { auto_approve?: boolean };
 /** Without `instance`, all of the persona's. */
 export type StopFrame = Extract<PageMessage, { type: 'persona.stop' }> & { instance?: string };
 export type StateMessage = Extract<BridgeMessage, { type: 'persona.state' }> & InstanceState;
@@ -75,6 +107,14 @@ export interface ForgetFrame {
   type: 'persona.forget';
   instance: string;
   note: string;
+}
+/** The owner switches auto-approve on or off on an existing persona grant. */
+export interface SetAutoApproveFrame {
+  type: 'persona.auto_approve';
+  persona_id: string;
+  digest: string;
+  peer: string;
+  on: boolean;
 }
 
 /** "Scout", "Scout 2": instances of one persona are told apart by their number. */

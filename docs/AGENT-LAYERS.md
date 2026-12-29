@@ -1,6 +1,6 @@
 # Agents, personas and puppets: clean layers (proposal)
 
-*2026-12-29. Design agreed with the player; steps 1 to 6 of §8 are built, step 7 is not. It describes the
+*2026-12-29. Design agreed with the player; steps 1 to 7 of §8 are built. It describes the
 [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) page code; legacy `bridge/` is left as it is.*
 
 ## 1. Short answer
@@ -212,12 +212,12 @@ Each step ships alone. New product code goes in `web/`, per [AGENTS.md](../AGENT
 | 4 | **Done 2026-12-29.** A conversation in the room is an instance, of a persona you made or of an agent's plain one, and several of one persona can stand. Instances are numbered ("Scout 2") and keep their names whatever the conversation is called; one limit of 8 counts them all; changing your agent closes nothing ([slots.ts](../web/src/minimalBridge/acp/slots.ts), [instances.ts](../web/src/persona/instances.ts)). Not built: naming an instance by hand (rule 3) | none |
 | 5 | **Done 2026-12-29.** The gate of §5, for tools and for rule sets ([moveGate.ts](../web/src/minimalBridge/moveGate.ts)) | none |
 | 6 | **Done 2026-12-29.** §6: memory tools; outdated mark and refresh, bringing memory and history ([memory.ts](../web/src/minimalBridge/mcp/memory.ts), [slots.ts](../web/src/minimalBridge/acp/slots.ts)) | none |
-| 7 | Persona editor offers every agent's models, voices and tools; effort; colour; auto-approve moves into the approval | persona protocol 2 |
+| 7 | **Done 2026-12-29.** Persona editor offers every agent's models/efforts, multiple voice sources, and opted-in HTTP MCP tools; effort; body colour; auto-approve moved into owner approvals with N-1 downgrade for v1 peers and legacy bridges ([offerCatalog.ts](../web/src/minimalBridge/offerCatalog.ts), [mcpClient.ts](../web/src/minimalBridge/mcpClient.ts), [colors.ts](../web/src/persona/colors.ts), [peer.ts](../web/src/persona/peer.ts), [personas.ts](../web/src/minimalBridge/personas.ts)) | persona protocol 2 (v1 compatible) |
 
-Step 7 needs a new number because today's reader drops fields it does not know
-([types.ts](../web/src/persona/types.ts)), so the two players would compute different digests
-([versioning](../protocol/README.md#versioning)). The other player is told of each running persona once, so a page from
-before instances sees what it saw. `slots.ts` is large (912 code lines of 1000); a step that takes it past its limit
-needs the reorganization [AGENTS.md](../AGENTS.md#guardrail-file-length-limits) asks for.
+Step 7 uses persona protocol 2 because v1 readers drop unknown fields ([types.ts](../web/src/persona/types.ts)), which
+would produce different digests between players ([versioning](../protocol/README.md#versioning)). Connections negotiate
+down to `min(local, peer)` (`1` with a v1 page, stripping `agent.effort`, `color`, and `offers.agents[].efforts`). The
+same downgrade applies when talking to a legacy bridge. `slots.ts` was split with
+[slotLifecycle.ts](../web/src/minimalBridge/acp/slotLifecycle.ts) to stay comfortably under the file length limit.
 
 The legacy bridge keeps its current persona behavior until it is removed.

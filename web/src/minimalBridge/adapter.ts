@@ -143,6 +143,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     if (at !== generation || disposed || primary.state !== 'connected') return;
     setStatus('connected', current.mcp.hub.agents());
     current.personas?.refresh();
+    void current.refreshOffers().catch((error: unknown) => console.warn('[vr-lobby] offers could not be refreshed', error));
     opts.onPersonaBridge?.(true);
     chat = current.chat();
     if (chat.length) opts.onChat?.(chat);
@@ -336,6 +337,9 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     const change = prefsChange(key, value, manifest);
     if (!change) return false;
     savePrefs(change);
+    if (key.startsWith('mcp.') || key.startsWith('voice.') || key === 'tts') {
+      void current.refreshOffers().catch((error: unknown) => console.warn('[vr-lobby] offers could not be refreshed', error));
+    }
     if (key.startsWith('remote.')) {
       const id = key.slice('remote.'.length);
       const remote = prefs.remotes.find((r) => r.id === id);

@@ -185,6 +185,8 @@ export interface WorldActor {
   state: WorldActorState;
   /** It is the body of one of its side's agents; without it, a puppet that is nobody's body. */
   agent?: true;
+  /** Optional `#rrggbb` shell colour for an agent's body; the collar keeps the owner's colour. */
+  color?: string;
   /** Its left and right hand, in the room frame, while either is away from its side. Without it: both by its sides. */
   hands?: [Vec3Tuple, Vec3Tuple];
 }

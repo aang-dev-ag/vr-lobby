@@ -1,7 +1,7 @@
 /** One open conversation, an instance in the room (docs/AGENT-LAYERS.md), and how it looks to the page. */
 import type { HostedAgent } from '../../agentUi/types.ts';
+import type { PersonaV2 } from '../../persona/instances.ts';
 import { instanceName } from '../../persona/instances.ts';
-import type { Persona } from '../../world/bridgeV2.ts';
 import type { AgentRef, OpenConvo, SessionState } from '../../world/agentChat.ts';
 import type { AgentReply } from '../../world/agentLink.ts';
 import type { ExecChannel } from './client.ts';
@@ -19,9 +19,12 @@ export interface PersonaTalk {
   name: string;
   instructions: string;
   model?: string | undefined;
-  autoApprove: boolean;
+  effort?: string | undefined;
+  color?: string | undefined;
+  /** Static flag or live callback resolved against owner approvals. */
+  autoApprove: boolean | (() => boolean);
   /** The persona itself, kept with the instance so that it comes back as it was spawned. */
-  recipe?: Persona | undefined;
+  recipe?: PersonaV2 | undefined;
 }
 
 export interface Slot {
@@ -143,6 +146,7 @@ export function openConvo(slot: Slot, title: string): OpenConvo {
     canDesktop: false,
     home: slot.place ?? `instance:${slot.key}`,
     ...(slot.persona ? { persona: true } : {}),
+    ...(slot.persona?.color ? { color: slot.persona.color } : {}),
     ...(slot.paused ? { paused: true as const } : {}),
   };
 }

@@ -120,6 +120,8 @@ export interface StoredApproval {
   /** Of what was approved: a changed persona is asked about again. */
   digest: string;
   at_ms: number;
+  /** Owner-granted auto-approve for this persona + person (step 7). */
+  auto_approve?: boolean;
 }
 
 export interface StoredSession {
@@ -186,6 +188,15 @@ export interface MinimalBridgePrefs {
   video: Record<string, VideoStreamPrefs>;
   stt?: SpeechToTextPrefs;
   tts?: TextToSpeechPrefs;
+  /** Additional TTS sources offered to personas beyond `tts`. */
+  voice_offers?: Array<Pick<TextToSpeechPrefs, 'protocol' | 'source' | 'model'>>;
+  /** Manifest `http` endpoint ids opted in as MCP tool offers for personas. */
+  mcp_offers?: string[];
+  /** Discovered models, efforts, and voices across agents/sources so non-active ones remain pickable. */
+  catalog?: {
+    agents?: Record<string, { models: string[]; efforts: string[] }>;
+    voices?: Record<string, string[]>;
+  };
   /** The executable or endpoint of the hosted agent. */
   agent?: string;
   model?: string;

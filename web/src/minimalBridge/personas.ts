@@ -9,9 +9,25 @@
  * call a tool) is handed in as `PersonaStage` and `PersonaLender`.
  */
 import { ASSISTANT_ID } from '../persona/instances.ts';
-import type { ForgetFrame, MoveGrant, MoveQuestion, PutAway, StartFrame, StartWish, StateMessage, StopFrame } from '../persona/instances.ts';
-import { line, MAX_INSTRUCTIONS, MAX_NAME } from '../persona/types.ts';
-import type { BridgeMessage, Grant, LendCall, Lent, Offers, PageMessage, Persona, Person, Prompt, ToolGroup, ToolOffer } from '../world/bridgeV2.ts';
+import type {
+  AnswerFrame,
+  ApprovalPromptExt,
+  AutoApproveGrant,
+  ForgetFrame,
+  MoveGrant,
+  MoveQuestion,
+  OffersV2,
+  PersonaV2,
+  PutAway,
+  SetAutoApproveFrame,
+  StartFrame,
+  StartWish,
+  StateMessage,
+  StopFrame,
+} from '../persona/instances.ts';
+import { normalizePersonaColor } from '../persona/colors.ts';
+import { isEffort, line, MAX_INSTRUCTIONS, MAX_NAME } from '../persona/types.ts';
+import type { BridgeMessage, Grant, LendCall, Lent, PageMessage, Persona, Person, Prompt, ToolGroup, ToolOffer } from '../world/bridgeV2.ts';
 import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from './contracts.ts';
 import type { MemoryStore } from './mcp/memory.ts';
 import { createMoveGate, type MoveGate } from './moveGate.ts';
@@ -54,7 +70,7 @@ export function hasRoomTool(picked: readonly string[], name: string): boolean {
 const plain = (v: string, max: number): boolean => v.length <= max && /^[A-Za-z0-9_-]+$/.test(v);
 
 /** Why the persona is refused, or null. Nothing is silently cut, as the owner approves what they read. */
-export function checkPersona(p: Persona): string | null {
+export function checkPersona(p: PersonaV2): string | null {
   if (!plain(p.id, 24) || p.id !== p.id.toLowerCase()) return "the persona's id is not one";
   if (p.name === '' || line(p.name, MAX_NAME) !== p.name) return `its name must be 1 to ${MAX_NAME} characters`;
   if ([...p.instructions].length > MAX_INSTRUCTIONS || /[^\P{Cc}\n\t]/u.test(p.instructions)) {
@@ -63,6 +79,8 @@ export function checkPersona(p: Persona): string | null {
   const { agent, voice } = p;
   if (!plain(agent.owner, 44) || !plain(agent.offer, 24)) return 'it names no agent';
   if (agent.model !== undefined && (agent.model === '' || agent.model.length > 160 || /\p{Cc}/u.test(agent.model))) return 'its model is not one';
+  if (agent.effort !== undefined && !isEffort(agent.effort)) return 'its effort is not one';
+  if (p.color !== undefined && normalizePersonaColor(p.color) === undefined) return 'its colour is not one';
   if (voice && (!plain(voice.owner, 44) || !plain(voice.offer, 24) || (voice.voice !== undefined && !plain(voice.voice, 64)))) {
     return 'its voice is not one';
   }
@@ -89,12 +107,19 @@ function canonical(value: unknown): string {
 }
 
 /** SHA-256 of everything in the persona but its revision, in one order. An approval is for this. */
-export async function personaDigest(p: Persona): Promise<string> {
+export async function personaDigest(p: PersonaV2): Promise<string> {
+  const color = normalizePersonaColor(p.color);
   const same = {
     id: p.id,
     name: p.name,
     instructions: p.instructions,
-    agent: p.agent,
+    agent: {
+      owner: p.agent.owner,
+      offer: p.agent.offer,
+      ...(p.agent.model !== undefined ? { model: p.agent.model } : {}),
+      ...(p.agent.effort !== undefined ? { effort: p.agent.effort } : {}),
+    },
+    ...(color !== undefined ? { color } : {}),
     voice: p.voice,
     room_tools: sortedSet(p.room_tools),
     mcp: p.mcp
@@ -109,7 +134,7 @@ export async function personaDigest(p: Persona): Promise<string> {
 // --- What the personas need from the rest of the page.
 
 export interface RunningRecipe {
-  persona: Persona;
+  persona: PersonaV2;
   digest: string;
 }
 
@@ -143,7 +168,7 @@ export interface PersonaHostOptions {
   storage: MinimalStorage;
   callbacks: PersonaCallbacks;
   /** What this player can lend; the room's tool groups are added here. */
-  offers?: () => Pick<Offers, 'agents' | 'voices' | 'mcp'>;
+  offers?: () => Pick<OffersV2, 'agents' | 'voices' | 'mcp'>;
   /** The default assistant on the agent in use; null while there is none. */
   assistant?: (roomTools: Persona['room_tools']) => Persona | null;
   stage?: PersonaStage;
@@ -166,6 +191,10 @@ export interface MinimalPersonaHost extends PersonaHost {
   tools(convo: string): McpToolDefinition[];
   /** Null when `name` is not one of those tools. */
   callTool(convo: string, name: string, args: Record<string, unknown>): Promise<McpToolResult> | null;
+  /** Whether owner approvals currently auto-approve tool calls for this running instance's active turn. */
+  autoApproves(convo: string): boolean;
+  /** Marks who triggered the current turn (`SELF` when omitted, e.g. on turn end). */
+  setTurnBy(convo: string, by?: string): void;
 }
 
 /** As kept in the `approvals` store: what the frozen record has, and what the panel shows. */
@@ -202,24 +231,25 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   let friend: Person | null = null;
   let serial = 0;
   let disposed = false;
-  const prompts: Array<{ prompt: Prompt; waits: Waits }> = [];
+  const prompts: Array<{ prompt: Prompt & ApprovalPromptExt; waits: Waits }> = [];
   const running: Running[] = [];
   const grants = new Map<string, Approval & { session: boolean }>();
   const borrows = new Map<string, (lent: Lent) => void>();
+  const turnBy = new Map<string, string>();
 
   const emit = (message: BridgeMessage): void => {
     if (!disposed) opts.callbacks.onPersona?.(message);
   };
   const notice = (text: string): void => emit({ type: 'persona.notice', text });
   const ours = (owner: string): boolean => owner === own || owner === SELF;
-  const offered = (): Offers => ({
+  const offered = (): OffersV2 => ({
     ...(opts.offers?.() ?? { agents: [], voices: [], mcp: [] }),
     room_tools: roomToolGroups(),
   });
 
   const assistant = (): Persona | null => opts.assistant?.(roomToolGroups().map((g) => g.id)) ?? null;
   /** Whatever a frame says the assistant is, it is this page's own: nobody else words what it does. */
-  const ownRecipe = (persona: Persona): Persona | null => (persona.id === ASSISTANT_ID ? assistant() : persona);
+  const ownRecipe = (persona: PersonaV2): PersonaV2 | null => (persona.id === ASSISTANT_ID ? assistant() : persona);
 
   const lending = async (): Promise<boolean> => {
     try {
@@ -243,7 +273,13 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     }
   };
 
-  const grant = async (persona: Pick<Persona, 'id' | 'name' | 'rev'>, digest: string, peer: Person, session: boolean): Promise<void> => {
+  const grant = async (
+    persona: Pick<Persona, 'id' | 'name' | 'rev'>,
+    digest: string,
+    peer: Person,
+    session: boolean,
+    autoApprove = false,
+  ): Promise<void> => {
     const approval: Approval = {
       peer_key: peer.key,
       persona_id: persona.id,
@@ -252,6 +288,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       persona_name: persona.name,
       rev: persona.rev,
       peer_name: line(peer.name, 40),
+      ...(autoApprove && !digest.startsWith(movesDigest('')) ? { auto_approve: true } : {}),
     };
     const key = approvalKey(peer.key, persona.id, digest);
     grants.delete(key);
@@ -302,7 +339,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       ...(putAway ? { put_away: putAway } : {}),
       ...(opts.memory ? { memories: opts.memory.all().map((m) => ({ instance: m.convo, name: m.name, notes: m.notes })) } : {}),
       approvals: [...grants.values()].map(
-        (g): Grant & MoveGrant => ({
+        (g): Grant & MoveGrant & AutoApproveGrant => ({
           persona_id: g.persona_id,
           persona_name: g.persona_name ?? g.persona_id,
           rev: g.rev ?? 0,
@@ -311,6 +348,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
           peer_name: g.peer_name ?? g.peer_key.slice(0, 6),
           session: g.session,
           ...(g.digest.startsWith(movesDigest('')) ? { moves: true as const } : {}),
+          ...(g.auto_approve === true ? { auto_approve: true as const } : {}),
         }),
       ),
     };
@@ -351,7 +389,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     tellState();
   };
 
-  const start = async (wanted: Persona, front: boolean, wish: StartWish = {}): Promise<void> => {
+  const start = async (wanted: PersonaV2, front: boolean, wish: StartWish = {}): Promise<void> => {
     const persona = ownRecipe(wanted);
     if (!persona) return notice('Not started: turn your agent on first.');
     const why = checkPersona(persona);
@@ -364,8 +402,11 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     if (there) return;
     if (!allowedHere(persona.id, digest)) return ask(persona, false, wish);
     const offer = offered().agents.find((a) => a.id === persona.agent.offer);
-    const model = persona.agent.model;
+    const { model, effort } = persona.agent;
     if (!offer || (model !== undefined && !offer.models.includes(model))) return notice('Not started: that agent or model is not offered.');
+    if (effort !== undefined && offer.efforts && offer.efforts.length > 0 && !offer.efforts.includes(effort)) {
+      return notice('Not started: that effort is not offered.');
+    }
     if (!opts.stage) return notice('Not started: this bridge hosts no agent.');
     const replaced = wish.refresh === undefined ? undefined : running.find((r) => r.convo === wish.refresh);
     // Gone by now, as after a second press: there is nothing to succeed.
@@ -382,24 +423,26 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   const usesOurs = (p: Persona): boolean => ours(p.agent.owner) || (p.voice !== undefined && ours(p.voice.owner)) || p.mcp.some((m) => ours(m.owner));
 
   /** What the owner reads before they allow it, made from the persona and the offers alone. Throws why not. */
-  const describe = (persona: Persona, peer: Person): Prompt => {
+  const describe = (persona: PersonaV2, peer: Person): Prompt & ApprovalPromptExt => {
     const offers = offered();
     const lines = [peer.key === SELF ? 'For: you.' : `For: ${friendName(peer)}, who may then talk to it.`];
     const warnings: string[] = [];
-    if (ours(persona.agent.owner)) {
+    const canAutoApprove = ours(persona.agent.owner);
+    if (canAutoApprove) {
       const offer = offers.agents.find((a) => a.id === persona.agent.offer);
       if (!offer) throw new Error('this bridge does not offer that agent');
-      const model = persona.agent.model;
+      const { model, effort } = persona.agent;
       if (model !== undefined && !offer.models.includes(model)) throw new Error('the agent is not offered with that model');
-      lines.push(`Runs: ${line(offer.name, 80)} with ${model ?? 'its usual model'}.`);
+      if (effort !== undefined && offer.efforts && offer.efforts.length > 0 && !offer.efforts.includes(effort)) {
+        throw new Error('the agent is not offered with that effort');
+      }
+      const effortText = effort !== undefined ? ` (effort: ${effort})` : '';
+      lines.push(`Runs: ${line(offer.name, 80)} with ${model ?? 'its usual model'}${effortText}.`);
+      const color = normalizePersonaColor(persona.color);
+      if (color) lines.push(`Colour: ${color}.`);
       const groups = GROUPS.filter((g) => persona.room_tools.includes(g.id)).map((g) => g.label.toLowerCase());
       lines.push(groups.length === 0 ? 'Room tools: none but talking.' : `Room tools: ${groups.join(', ')}.`);
-      if (persona.auto_approve === true) {
-        const also = peer.key === SELF ? '' : ` Also when ${friendName(peer)} asks it.`;
-        warnings.push(
-          `It approves by itself: whatever its agent asks to do, commands and file changes on this computer too, is allowed without asking you.${also}`,
-        );
-      } else warnings.push('Its own shell and file tools are held back only as far as it asks permission.');
+      warnings.push('Its own shell and file tools are held back only as far as it asks permission, unless you enable auto-approve below.');
     }
     const voice = persona.voice;
     if (voice && ours(voice.owner)) {
@@ -415,7 +458,15 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       if (missing !== undefined) throw new Error(`${missing} is not on offer from ${found.name}`);
       lines.push(`Tools of ${line(found.name, 80)}: ${pick.tools.join(', ')}.`);
     }
-    return { id: 0, kind: 'persona', title: `Allow the persona "${persona.name}"?`, lines, detail: persona.instructions, warnings };
+    return {
+      id: 0,
+      kind: 'persona',
+      title: `Allow the persona "${persona.name}"?`,
+      lines,
+      detail: persona.instructions,
+      warnings,
+      ...(canAutoApprove ? { can_auto_approve: true as const } : {}),
+    };
   };
 
   const pushPrompt = (prompt: Prompt, waits: Waits): number => {
@@ -459,7 +510,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     tellPrompt();
   }
 
-  const answer = async (id: number, allow: boolean, session: boolean): Promise<void> => {
+  const answer = async (id: number, allow: boolean, session: boolean, autoApprove = false): Promise<void> => {
     // Only the one that is shown: a press that was meant for another does nothing.
     if (prompts[0]?.prompt.id !== id) {
       tellState();
@@ -468,11 +519,39 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     const { waits } = prompts.shift()!;
     if (waits.kind === 'call') waits.answer(allow, session);
     else if (allow) {
-      await grant(waits.persona, waits.digest, waits.peer, session);
+      await grant(waits.persona, waits.digest, waits.peer, session, autoApprove && ours(waits.persona.agent.owner));
       if (ours(waits.persona.agent.owner)) await start(waits.persona, waits.peer.key === SELF, waits.wish);
     }
     tellState();
     tellPrompt();
+  };
+
+  const setGrantAutoApprove = async (frame: SetAutoApproveFrame): Promise<void> => {
+    const key = approvalKey(frame.peer, frame.persona_id, frame.digest);
+    const existing = grants.get(key);
+    if (!existing || existing.digest.startsWith(movesDigest(''))) return;
+    const apply = async (on: boolean): Promise<void> => {
+      const current = grants.get(key);
+      if (!current) return;
+      const { auto_approve: _prev, ...rest } = current;
+      const updated = on ? { ...rest, auto_approve: true as const } : rest;
+      grants.set(key, updated);
+      if (!updated.session) {
+        const { session: _session, ...record } = updated;
+        await stored(() => opts.storage.put('approvals', key, record));
+      }
+      tellState();
+    };
+    if (!frame.on) return apply(false);
+    const { allow } = await askCall({
+      id: 0,
+      kind: 'call',
+      title: `Allow auto-approve for "${existing.persona_name ?? existing.persona_id}"?`,
+      lines: [existing.peer_key === SELF ? 'For: you.' : `For: ${existing.peer_name ?? existing.peer_key.slice(0, 6)}.`],
+      detail: 'Commands and file changes this persona asks for will run without asking you.',
+      warnings: ['Turn it off any time under What I allowed.'],
+    });
+    if (allow) await apply(true);
   };
 
   const people = (self: string, peer: Person | undefined): void => {
@@ -499,7 +578,10 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     if (!found || !friend) {
       return notice('What the other player said to the persona was not passed on: you have not allowed them.');
     }
-    if (found.convo !== undefined) opts.stage?.say(found.convo, text, line(friend.name, 40));
+    if (found.convo !== undefined) {
+      turnBy.set(found.convo, friend.key);
+      opts.stage?.say(found.convo, text, line(friend.name, 40));
+    }
   };
 
   // --- What the friend's persona borrows from here.
@@ -604,10 +686,15 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   const handle = async (frame: PageMessage): Promise<void> => {
     if (disposed) return;
     // Only this page's own window sends it, which the legacy protocol knows nothing of.
-    const { type, instance, note } = frame as unknown as ForgetFrame;
-    if (type === 'persona.forget') {
+    const raw = frame as unknown as ForgetFrame | SetAutoApproveFrame;
+    if (raw.type === 'persona.forget') {
       // Gone already is as good: the notes' change tells the page.
-      if (opts.memory?.all().some((m) => m.convo === instance && m.notes.some((n) => n.name === note))) opts.memory.remove(instance, note);
+      if (opts.memory?.all().some((m) => m.convo === raw.instance && m.notes.some((n) => n.name === raw.note))) opts.memory.remove(raw.instance, raw.note);
+      return;
+    }
+    if (raw.type === 'persona.auto_approve') {
+      // Not awaited: turning it on waits for a press that arrives as a later frame on this queue.
+      void setGrantAutoApprove(raw);
       return;
     }
     switch (frame.type) {
@@ -616,7 +703,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       case 'persona.ask':
         return ask(frame.persona, frame.for_friend);
       case 'persona.answer':
-        return answer(frame.id, frame.allow, frame.session);
+        return answer(frame.id, frame.allow, frame.session, (frame as AnswerFrame).auto_approve === true);
       case 'persona.revoke': {
         const key = approvalKey(frame.peer, frame.persona_id, frame.digest);
         grants.delete(key);
@@ -729,6 +816,21 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
         return Promise.resolve(failed('that tool is not on offer'));
       }
       return lender.tool(offer, tool, args).then(succeeded, failed);
+    },
+
+    autoApproves(convo) {
+      const entry = of(convo);
+      if (!entry) return false;
+      const selfGrant = grants.get(approvalKey(SELF, entry.persona.id, entry.digest));
+      if (selfGrant?.auto_approve !== true) return false;
+      const speaker = turnBy.get(convo) ?? SELF;
+      if (speaker === SELF) return true;
+      return grants.get(approvalKey(speaker, entry.persona.id, entry.digest))?.auto_approve === true;
+    },
+
+    setTurnBy(convo, by = SELF) {
+      if (by === SELF) turnBy.delete(convo);
+      else turnBy.set(convo, by);
     },
 
     dispose() {

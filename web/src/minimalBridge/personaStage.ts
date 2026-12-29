@@ -4,10 +4,12 @@
  * borrows no MCP tools here: the manifest does not say which endpoint speaks MCP, so none is offered.
  */
 import { ASSISTANT_ID } from '../persona/instances.ts';
-import type { Offers } from '../world/bridgeV2.ts';
+import type { OffersV2 } from '../persona/instances.ts';
 import type { MinimalAcpHost } from './acp/slots.ts';
 import { ASSISTANT_GREETING } from './assistant/template.ts';
 import type { MinimalBridgePrefs, MinimalTransport } from './contracts.ts';
+import { offerId, type OfferCatalog } from './offerCatalog.ts';
+export { offerId };
 import type { PersonaLender, PersonaStage } from './personas.ts';
 import type { SpeechDsp } from './speech/dsp.ts';
 import { synthesize } from './speech/ttsClient.ts';
@@ -18,25 +20,15 @@ export interface PersonaStageOptions {
   heard: (convo: string, text: string, from: string) => number;
   /** That line was not delivered. */
   lost: (line: number) => void;
+  /** Live check against owner-grant auto-approve for this running instance. */
+  autoApproves?: (convo: string) => boolean;
 }
 
-/**
- * The id a persona names an agent or a voice by. Personas take letters, digits, - and _, at most 24
- * (persona/types.ts, here and on the other player's page), and those of another computer are
- * `mac-bridge/opencode`: they go by their end and a hash of the whole.
- */
-export function offerId(source: string): string {
-  if (/^[A-Za-z0-9_-]{1,24}$/.test(source)) return source;
-  // FNV-1a.
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 0x01000193) >>> 0;
-  return `${source.replace(/[^A-Za-z0-9_-]+/g, '-').slice(-15)}-${hash.toString(16).padStart(8, '0')}`;
-}
-
-export function createPersonaStage({ acp, heard, lost }: PersonaStageOptions): PersonaStage {
+export function createPersonaStage({ acp, heard, lost, autoApproves }: PersonaStageOptions): PersonaStage {
   return {
     async start({ persona, digest }, front, wish) {
       const { offer } = persona.agent;
+      let activeConvo: string | undefined;
       const convo = await acp.openPersona(
         acp.providers.providers.find((p) => offerId(p.id) === offer)?.id ?? offer,
         {
@@ -45,12 +37,15 @@ export function createPersonaStage({ acp, heard, lost }: PersonaStageOptions): P
           name: persona.name,
           instructions: persona.instructions,
           model: persona.agent.model,
-          autoApprove: persona.auto_approve === true,
+          effort: persona.agent.effort,
+          color: persona.color,
+          autoApprove: () => activeConvo !== undefined && (autoApproves?.(activeConvo) ?? false),
           recipe: persona,
         },
         front,
         wish,
       );
+      activeConvo = convo;
       if (persona.id === ASSISTANT_ID) acp.prompt(ASSISTANT_GREETING, { convo });
       return convo;
     },
@@ -69,10 +64,17 @@ export function createPersonaStage({ acp, heard, lost }: PersonaStageOptions): P
 export function personaOffers(
   agents: readonly string[],
   prefs: MinimalBridgePrefs,
-): Pick<Offers, 'agents' | 'voices' | 'mcp'> {
-  const { tts, model } = prefs;
+  catalog?: OfferCatalog,
+): Pick<OffersV2, 'agents' | 'voices' | 'mcp'> {
+  if (catalog) return catalog.offers(agents);
+  const { tts, model, effort } = prefs;
   return {
-    agents: agents.map((id) => ({ id: offerId(id), name: id, models: id === prefs.agent && model !== undefined ? [model] : [] })),
+    agents: agents.map((id) => ({
+      id: offerId(id),
+      name: id,
+      models: id === prefs.agent && model !== undefined ? [model] : [],
+      ...(id === prefs.agent && effort !== undefined ? { efforts: [effort] } : {}),
+    })),
     voices: tts ? [{ id: offerId(tts.source), name: tts.source, voices: tts.voice !== undefined ? [tts.voice] : [] }] : [],
     mcp: [],
   };
@@ -82,15 +84,19 @@ export function createPersonaLender(options: {
   transport: MinimalTransport;
   dsp: SpeechDsp;
   prefs: () => MinimalBridgePrefs;
+  catalog?: OfferCatalog;
 }): PersonaLender {
   return {
     async speak(offer, voice, text) {
+      const fromCatalog = options.catalog?.voicePrefs(offer);
       const { tts } = options.prefs();
-      if (!tts || offerId(tts.source) !== offer) throw new Error('that voice is not offered');
-      return synthesize({ transport: options.transport, dsp: options.dsp, prefs: tts, text, voice: voice ?? tts.voice });
+      const target = fromCatalog ?? (tts && offerId(tts.source) === offer ? tts : null);
+      if (!target) throw new Error('that voice is not offered');
+      return synthesize({ transport: options.transport, dsp: options.dsp, prefs: target, text, voice: voice ?? target.voice });
     },
-    async tool() {
-      throw new Error('no tools are offered here');
+    async tool(offer, tool, args) {
+      if (!options.catalog) throw new Error('no tools are offered here');
+      return options.catalog.callMcpTool(offer, tool, args);
     },
   };
 }

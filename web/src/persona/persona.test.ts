@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { normalizePersonaColor } from './colors.ts';
 import { fingerprintsOf, loadPersonKey, proofText, verifyProof, type KeyStorage, type PersonKey } from './identity.ts';
-import { CHUNK_CHARS, createPersonaPeer, type PersonaChunk, type PersonaPeer } from './peer.ts';
+import { CHUNK_CHARS, createPersonaPeer, PERSONA_PROTOCOL, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import { PersonaStore, type Storage } from './store.ts';
-import type { PeerMessage } from './types.ts';
+import { downgradeOffersV1, downgradePersonaV1, readOffers, readPersona, type PeerMessage } from './types.ts';
 import { isControlMessage } from '../protocol/packets.ts';
 import type { Persona } from '../world/bridgeV2.ts';
 
@@ -115,5 +116,63 @@ describe('the shared personas', () => {
     expect(new PersonaStore(storage).list()).toEqual([]);
     theirs.merge(gone);
     expect(theirs.list()).toEqual([]);
+  });
+});
+
+describe('persona protocol v2 and v1 compatibility', () => {
+  it('negotiates down to v1 with an older peer and refuses versions below v1', async () => {
+    const t = await twoPages();
+    const versions: number[] = [];
+    const peer0 = createPersonaPeer({
+      key: t.keys[0],
+      send: (chunk) => {
+        if (chunk.part === 0) {
+          const parsed = JSON.parse(chunk.data) as PeerMessage;
+          if (parsed.t === 'hello') expect(parsed.v).toBe(PERSONA_PROTOCOL);
+        }
+        void t.peers[1]!.receive(chunk);
+      },
+      fingerprints: () => PRINTS,
+      onProven: (friend) => versions.push(friend.version),
+      onMessage: () => {},
+    });
+    t.peers[0] = peer0;
+    peer0.hello();
+    // Simulate a v1 peer replying with v: 1.
+    const v1Hello: PeerMessage = { t: 'hello', v: 1, key: t.keys[1].publicKey, nonce: 'n1' };
+    await peer0.receive({ type: 'persona', id: 1, part: 0, parts: 1, data: JSON.stringify(v1Hello) });
+    expect(peer0.version).toBe(1);
+    // Versions below N-1 are ignored.
+    await peer0.receive({ type: 'persona', id: 2, part: 0, parts: 1, data: JSON.stringify({ t: 'hello', v: 0, key: t.keys[1].publicKey, nonce: 'n0' }) });
+    expect(peer0.version).toBe(1);
+  });
+
+  it('reads and downgrades effort, color, and efforts cleanly', () => {
+    expect(normalizePersonaColor('#2EC4B6')).toBe('#2ec4b6');
+    expect(normalizePersonaColor('teal')).toBeUndefined();
+    const v2 = readPersona({
+      id: 'guppi',
+      rev: 3,
+      name: 'GUPPI',
+      instructions: 'Hold station.',
+      agent: { owner: 'o1', offer: 'claude', model: 'sonnet', effort: 'high' },
+      room_tools: ['world'],
+      mcp: [],
+      color: '#2EC4B6',
+    });
+    expect(v2?.agent.effort).toBe('high');
+    expect(v2?.color).toBe('#2ec4b6');
+    const v1 = downgradePersonaV1(v2!);
+    expect('effort' in v1.agent).toBe(false);
+    expect('color' in v1).toBe(false);
+
+    const offers = readOffers({
+      agents: [{ id: 'claude', name: 'Claude', models: ['sonnet'], efforts: ['low', 'high'] }],
+      voices: [],
+      mcp: [],
+      room_tools: [],
+    });
+    expect(offers?.agents[0]?.efforts).toEqual(['low', 'high']);
+    expect('efforts' in downgradeOffersV1(offers!).agents[0]!).toBe(false);
   });
 });

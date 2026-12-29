@@ -402,3 +402,43 @@ describe('refreshing an instance', () => {
     expect(t.last('persona.notice')!.text).toContain('not offered');
   });
 });
+
+describe('step 7: effort, colour, and owner-owned auto-approve', () => {
+  it('changes the digest when effort or colour changes and enforces effort offers', async () => {
+    const base = persona({ mcp: [] });
+    const withEffort = { ...base, agent: { ...base.agent, effort: 'high' } };
+    const withColor = { ...base, color: '#2ec4b6' };
+    expect(await personaDigest(withEffort)).not.toBe(await personaDigest(base));
+    expect(await personaDigest(withColor)).not.toBe(await personaDigest(base));
+    expect(checkPersona({ ...base, color: 'teal' })).not.toBeNull();
+    expect(checkPersona(withColor)).toBeNull();
+  });
+
+  it('stores auto-approve on the owner grant and checks friend turns', async () => {
+    const t = setup();
+    await t.join();
+    await t.send({ type: 'persona.start', persona: persona({ mcp: [], auto_approve: true }) });
+    const prompt = t.last('persona.prompt')!.prompt as { id: number; can_auto_approve?: true };
+    expect(prompt.can_auto_approve).toBe(true);
+    // Answering without auto_approve keeps it off even if the recipe requested it.
+    await t.send({ type: 'persona.answer', id: prompt.id, allow: true, session: false });
+    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+
+    // Turning on from "What I allowed" asks the owner to confirm.
+    const [grant] = t.last('persona.state')!.approvals;
+    await t.send({ type: 'persona.auto_approve', persona_id: grant!.persona_id, digest: grant!.digest, peer: grant!.peer, on: true } as never);
+    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    await t.allow();
+    expect(t.host.autoApproves('convo-abcd1234')).toBe(true);
+
+    // Friend-triggered turn requires friend's grant to allow auto-approve too.
+    t.host.setTurnBy('convo-abcd1234', ANN.key);
+    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+    t.host.setTurnBy('convo-abcd1234');
+    expect(t.host.autoApproves('convo-abcd1234')).toBe(true);
+
+    // Turning off takes effect immediately without a confirmation prompt.
+    await t.send({ type: 'persona.auto_approve', persona_id: grant!.persona_id, digest: grant!.digest, peer: grant!.peer, on: false } as never);
+    expect(t.host.autoApproves('convo-abcd1234')).toBe(false);
+  });
+});

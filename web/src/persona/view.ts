@@ -3,9 +3,21 @@
  * pressing them asks for. Every string from a persona, an offer or the other player is drawn as text.
  */
 import { Badge, Button, Card, Divider, Item, Label, Row, Text, Title, Toggle, Window, Field, type UiContent, type UiElement } from '../ui/elements.ts';
-import type { Grant, Offers, Persona, Prompt, RunningPersona } from '../world/bridgeV2.ts';
+import type { Grant, Prompt, RunningPersona } from '../world/bridgeV2.ts';
 import { CHARACTER_PRESETS, readInstructions } from './character.ts';
-import type { Bring, InstanceMemory, MoveGrant, MoveQuestion, PutAway, StartWish } from './instances.ts';
+import { PERSONA_COLORS } from './colors.ts';
+import type {
+  ApprovalPromptExt,
+  AutoApproveGrant,
+  Bring,
+  InstanceMemory,
+  MoveGrant,
+  MoveQuestion,
+  OffersV2,
+  PersonaV2,
+  PutAway,
+  StartWish,
+} from './instances.ts';
 
 export type Screen =
   | { at: 'list' }
@@ -23,11 +35,11 @@ export interface PanelModel {
   friend: { key: string; name: string } | null;
   /** The bridge is connected and knows personas. */
   bridge: boolean;
-  mine: Offers | null;
-  theirs: Offers | null;
+  mine: OffersV2 | null;
+  theirs: OffersV2 | null;
   /** The default persona every player has; null where there is none. */
-  assistant: Persona | null;
-  personas: readonly Persona[];
+  assistant: PersonaV2 | null;
+  personas: readonly PersonaV2[];
   /** The personas the own bridge runs, each with a body in the room; several where it knows of instances. */
   running: readonly RunningPersona[];
   /** The instances that can be brought back; null where the bridge runs each persona once. */
@@ -48,22 +60,24 @@ export interface PanelModel {
 export interface PanelActions {
   open(screen: Screen): void;
   create(): void;
-  edit(persona: Persona): void;
+  edit(persona: PersonaV2): void;
   /** Gives a persona a ready-made trait, or takes it away. */
   trait(id: string, preset: string, on: boolean): void;
   remove(id: string): void;
   field(id: FieldId, value: string, selection?: readonly [number, number]): void;
   clearField(id: FieldId): void;
   doneField(): void;
-  start(persona: Persona, wish?: StartWish): void;
+  start(persona: PersonaV2, wish?: StartWish): void;
   /** Puts away one instance by the key of its conversation, or all of the persona's. */
   stop(id: string, instance?: string): void;
   /** Lets the other player talk to it, or use what of ours it uses. */
-  allowFriend(persona: Persona): void;
+  allowFriend(persona: PersonaV2): void;
   /** Asks the other player for what of theirs it uses. */
-  askFriend(persona: Persona): void;
-  send(persona: Persona): void;
+  askFriend(persona: PersonaV2): void;
+  send(persona: PersonaV2): void;
   revoke(grant: Grant): void;
+  /** Turns auto-approve on or off on an existing grant (Minimal Bridge). */
+  setAutoApprove(grant: Grant, on: boolean): void;
   /** Deletes a note of an instance. */
   forget(instance: string, note: string): void;
   /** Starts the default assistant. */
@@ -77,8 +91,8 @@ interface Owned<T> {
 }
 
 /** The offers of both players, each with whose it is. */
-function offered<K extends 'agents' | 'voices' | 'mcp'>(m: PanelModel, kind: K): Array<Owned<Offers[K][number]>> {
-  const of = (offers: Offers | null, owner: string | null, whose: string): Array<Owned<Offers[K][number]>> =>
+function offered<K extends 'agents' | 'voices' | 'mcp'>(m: PanelModel, kind: K): Array<Owned<OffersV2[K][number]>> {
+  const of = (offers: OffersV2 | null, owner: string | null, whose: string): Array<Owned<OffersV2[K][number]>> =>
     owner === null ? [] : (offers?.[kind] ?? []).map((offer) => ({ owner, whose, offer }));
   return [...of(m.mine, m.me, 'yours'), ...of(m.theirs, m.friend?.key ?? null, `${m.friend?.name ?? 'friend'}'s`)];
 }
@@ -97,12 +111,12 @@ function field(m: PanelModel, a: PanelActions, id: FieldId, label: string, value
   });
 }
 
-function summary(m: PanelModel, p: Persona): string {
+function summary(m: PanelModel, p: PersonaV2): string {
   const agent = offered(m, 'agents').find((o) => o.owner === p.agent.owner && o.offer.id === p.agent.offer);
   return agent ? `${agent.offer.name} (${agent.whose})` : 'its agent is not on offer here';
 }
 
-function status(m: PanelModel, p: Persona): UiElement[] {
+function status(m: PanelModel, p: PersonaV2): UiElement[] {
   const out: UiElement[] = [];
   const here = m.running.filter((r) => r.id === p.id);
   const earlier = here.every((r) => r.rev !== p.rev) ? 'An earlier version runs here' : 'Running here';
@@ -127,7 +141,7 @@ function list(m: PanelModel, a: PanelActions): UiElement[] {
   return out;
 }
 
-function voiceChoices(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
+function voiceChoices(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   const out: UiElement[] = [];
   const voices = offered(m, 'voices');
   if (voices.length > 0) {
@@ -152,7 +166,7 @@ function voiceChoices(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
 const STANDS = 'It stands in the room. Face it, or its window, to talk to it.';
 
 /** Where the bridge runs a persona once. */
-function single(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
+function single(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   const here = m.running.find((r) => r.id === p.id);
   return [
     ...(here?.rev !== p.rev ? [Button('Start it', () => a.start(p), 'primary')] : []),
@@ -161,7 +175,7 @@ function single(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
 }
 
 /** Where it has instances: those in the room, those put away, and one more. */
-function instances(m: PanelModel, a: PanelActions, p: Persona, putAway: readonly PutAway[]): UiElement[] {
+function instances(m: PanelModel, a: PanelActions, p: PersonaV2, putAway: readonly PutAway[]): UiElement[] {
   const here = m.running.filter((r) => r.id === p.id);
   const away = putAway.filter((x) => x.persona.id === p.id);
   const out: UiElement[] = [];
@@ -187,7 +201,7 @@ function instances(m: PanelModel, a: PanelActions, p: Persona, putAway: readonly
 }
 
 /** Starting it, asking for it and talking to it. */
-function running(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
+function running(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   const out: UiElement[] = [];
   const mineRuns = p.agent.owner === m.me;
   const theirsRuns = m.friend !== null && p.agent.owner === m.friend.key;
@@ -212,7 +226,7 @@ function running(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
   return out;
 }
 
-function edit(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
+function edit(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   const agents = offered(m, 'agents');
   const agent = agents.find((o) => o.owner === p.agent.owner && o.offer.id === p.agent.offer);
   const said = readInstructions(p.instructions);
@@ -237,8 +251,23 @@ function edit(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
       ...agent.offer.models.map((model) => chosen(p.agent.model === model, model, '', () => a.edit({ ...p, agent: { ...usual, model } }))),
     ]));
   }
+  if (agent && agent.offer.efforts && agent.offer.efforts.length > 0) {
+    const { effort: _, ...usualEffort } = p.agent;
+    out.push(Card('Effort', [
+      chosen(p.agent.effort === undefined, 'Its usual effort', '', () => a.edit({ ...p, agent: usualEffort })),
+      ...agent.offer.efforts.map((effort) => chosen(p.agent.effort === effort, effort, '', () => a.edit({ ...p, agent: { ...usualEffort, effort } }))),
+    ]));
+  }
 
   out.push(...voiceChoices(m, a, p));
+
+  if (m.putAway !== null) {
+    const { color: _, ...plainColor } = p;
+    out.push(Card('Colour', [
+      chosen(p.color === undefined, 'Default', '', () => a.edit(plainColor)),
+      ...PERSONA_COLORS.map((swatch) => chosen(p.color === swatch.hex, swatch.label, swatch.hex, () => a.edit({ ...plainColor, color: swatch.hex }))),
+    ]));
+  }
 
   const groups = (p.agent.owner === m.me ? m.mine : m.theirs)?.room_tools ?? m.mine?.room_tools ?? [];
   if (groups.length > 0) {
@@ -261,9 +290,13 @@ function edit(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
     ]));
   }
   out.push(Label('Room and offered tools are limited to what is picked here. The agent’s own shell and file tools are held back only as far as it asks permission.', 'warn'));
-  const { auto_approve: auto, ...asking } = p;
-  out.push(Toggle('Auto-approve', auto === true, (on) => a.edit(on ? { ...asking, auto_approve: true } : asking)));
-  if (auto) out.push(Label('It does what it asks to without asking, once its owner has allowed it so: commands and file changes on their computer too.', 'warn'));
+  if (m.putAway === null) {
+    const { auto_approve: auto, ...asking } = p;
+    out.push(Toggle('Auto-approve', auto === true, (on) => a.edit(on ? { ...asking, auto_approve: true } : asking)));
+    if (auto) out.push(Label('It does what it asks to without asking, once its owner has allowed it so: commands and file changes on their computer too.', 'warn'));
+  } else {
+    out.push(Label('Auto-approve is chosen by the owner when allowing this persona, or under What I allowed.', 'muted'));
+  }
   out.push(Divider());
 
   out.push(...running(m, a, p));
@@ -274,20 +307,29 @@ function edit(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
 
 function approvals(m: PanelModel, a: PanelActions): UiElement[] {
   return [
-    ...m.approvals.flatMap((g) => [
-      Title(g.persona_name),
-      Text(
-        `${(g as Grant & MoveGrant).moves ? 'May move the bodies of other agents. ' : ''}For ${g.peer === 'self' ? 'you' : g.peer_name}${g.session ? ', this session' : ', until revoked'}.`,
-        'muted',
-      ),
-      Button('Revoke', () => a.revoke(g), 'danger'),
-    ]),
+    ...m.approvals.flatMap((g) => {
+      const ext = g as Grant & MoveGrant & AutoApproveGrant;
+      const autoOn = ext.auto_approve === true;
+      return [
+        Title(g.persona_name),
+        Text(
+          `${ext.moves ? 'May move the bodies of other agents. ' : ''}${autoOn ? 'Auto-approve is on. ' : ''}For ${g.peer === 'self' ? 'you' : g.peer_name}${g.session ? ', this session' : ', until revoked'}.`,
+          'muted',
+        ),
+        Row([
+          ...(!ext.moves && m.putAway !== null
+            ? [Button(autoOn ? 'Turn off auto-approve' : 'Allow auto-approve', () => a.setAutoApprove(g, !autoOn))]
+            : []),
+          Button('Revoke', () => a.revoke(g), 'danger'),
+        ]),
+      ];
+    }),
     ...(m.approvals.length === 0 ? [Text('You have not allowed any persona to use what you offer.', 'muted')] : []),
     Button('Back', () => a.open({ at: 'list' })),
   ];
 }
 
-function refreshing(a: PanelActions, at: Extract<Screen, { at: 'refresh' }>, p: Persona): UiElement[] {
+function refreshing(a: PanelActions, at: Extract<Screen, { at: 'refresh' }>, p: PersonaV2): UiElement[] {
   const bring = (part: Partial<Bring>): void => a.open({ ...at, bring: { ...at.bring, ...part } });
   return [
     Text(`A new ${at.name} is made from the persona as it is now, in the same spot. The one there now is put away, so you can bring it back.`),
@@ -352,7 +394,11 @@ export function wholeText(text: string): string[] {
 }
 
 /** The question the owner's bridge asks. `answer` is absent while the buttons are not yet armed. */
-export function approvalWindow(prompt: Prompt & MoveQuestion, answer?: (allow: boolean, session: boolean) => void): UiContent {
+export function approvalWindow(
+  prompt: Prompt & MoveQuestion & ApprovalPromptExt,
+  answer?: (allow: boolean, session: boolean) => void,
+  autoApprove?: { on: boolean; set: (on: boolean) => void },
+): UiContent {
   const press = (allow: boolean, session: boolean): (() => void) | undefined => (answer ? () => answer(allow, session) : undefined);
   if (prompt.moves) {
     return Window('Your approval', [
@@ -371,10 +417,20 @@ export function approvalWindow(prompt: Prompt & MoveQuestion, answer?: (allow: b
           Button('Allow for this session', press(true, true)),
           Button('No', press(false, false), 'danger'),
         ];
+  const autoControls: UiElement[] =
+    prompt.can_auto_approve && autoApprove
+      ? [
+          Toggle('Auto-approve its tool calls', autoApprove.on, answer ? autoApprove.set : undefined),
+          ...(autoApprove.on
+            ? [Label('Commands and file changes it asks for will run without asking you.', 'warn')]
+            : []),
+        ]
+      : [];
   return Window('Your approval', [
     Title(prompt.title, 'warn'),
     ...prompt.lines.map((l) => Text(l)),
     ...prompt.warnings.map((w) => Text(w, 'warn')),
+    ...autoControls,
     ...buttons,
     Divider(),
     Label(prompt.kind === 'call' ? 'With:' : 'Its instructions, in full:'),

@@ -23,6 +23,8 @@ export interface Talkable {
   convo?: string;
   /** What it is still known by after a reload or a restart of the bridge, which `key` is not: its place goes by it. */
   home?: string;
+  /** Optional `#rrggbb` shell colour for its puppet. */
+  color?: string;
 }
 
 /** A caller of the bridge's HTTP API is listed as an agent while it calls, yet is no session to talk to. */
@@ -63,7 +65,7 @@ export function talkables(agents: readonly AgentInfo[], sessions: AgentSessions 
     for (const o of sessions.open) {
       const state = o.state === 'working' || o.state === 'starting' ? 'working' : o.state === 'asking' ? 'asking' : 'idle';
       const home = o.home ?? (o.id !== null ? `convo:${o.id}` : undefined);
-      list.push({ key: o.key, name: o.name ?? (o.title || agent.name), state, convo: o.key, ...(home !== undefined ? { home } : {}) });
+      list.push({ key: o.key, name: o.name ?? (o.title || agent.name), state, convo: o.key, ...(home !== undefined ? { home } : {}), ...(o.color ? { color: o.color } : {}) });
     }
   }
   return list;
@@ -235,11 +237,12 @@ export function targetOp(puppetOf: (args: Record<string, unknown>) => string, de
 
 /** What it needs of `Actors`. */
 export interface BodyActors {
-  spawn(spec: { id?: string; name: string; pos: Vec3Tuple; look_at?: Vec3Tuple; rot?: QuatTuple; agent: true }): { id: string };
-  get(id: string): { pos: Vec3Tuple; rot: QuatTuple } | null;
+  spawn(spec: { id?: string; name: string; pos: Vec3Tuple; look_at?: Vec3Tuple; rot?: QuatTuple; agent: true; color?: string }): { id: string };
+  get(id: string): { pos: Vec3Tuple; rot: QuatTuple; color?: string } | null;
   remove(id: string): boolean;
   rename(id: string, name: string): void;
   setState(id: string, state: Exclude<WorldActorState, 'looking'>): void;
+  setColor?(id: string, color: string | undefined): void;
   has(id: string): boolean;
   /** This side's puppets. */
   list(): ReadonlyArray<{ pos: Vec3Tuple }>;
@@ -255,6 +258,7 @@ export interface BodyRecord {
   name: string;
   pos: Vec3Tuple;
   rot: QuatTuple;
+  color?: string;
 }
 
 /** What a page that took over in a live update needs to put the puppets back. */
@@ -405,6 +409,7 @@ export class AgentBodies {
       body.goneMs = null;
       actors.rename(body.puppet, t.name);
       actors.setState(body.puppet, t.state);
+      actors.setColor?.(body.puppet, t.color);
     }
     for (const [key, body] of this.bodies) {
       if (body.goneMs === null || nowMs - body.goneMs < grace) continue;
@@ -467,7 +472,7 @@ export class AgentBodies {
     const records: BodyRecord[] = [];
     for (const [key, body] of this.bodies) {
       const actor = this.opts.actors.get(body.puppet);
-      if (actor) records.push({ key, puppet: body.puppet, name: body.name, pos: actor.pos, rot: actor.rot });
+      if (actor) records.push({ key, puppet: body.puppet, name: body.name, pos: actor.pos, rot: actor.rot, ...(actor.color ? { color: actor.color } : {}) });
     }
     return records;
   }
@@ -498,7 +503,7 @@ export class AgentBodies {
       const r = raw as Partial<BodyRecord> | null;
       if (!r || typeof r.key !== 'string' || typeof r.puppet !== 'string' || typeof r.name !== 'string' || !numbers(r.pos, 3) || !numbers(r.rot, 4) || this.bodies.has(r.key)) continue;
       try {
-        const { id } = this.opts.actors.spawn({ id: r.puppet, name: r.name, pos: r.pos!, rot: r.rot!, agent: true });
+        const { id } = this.opts.actors.spawn({ id: r.puppet, name: r.name, pos: r.pos!, rot: r.rot!, agent: true, ...(typeof r.color === 'string' ? { color: r.color } : {}) });
         this.bodies.set(r.key, { puppet: id, name: r.name, goneMs: null });
       } catch {
         // An id that is no id, or taken: that agent gets a new body at the next look.
@@ -522,11 +527,11 @@ export class AgentBodies {
     // Where it was left, unless another puppet is there by now.
     const free = left && actors.list().every((a) => Math.hypot(a.pos[0] - left.pos[0], a.pos[1] - left.pos[1], a.pos[2] - left.pos[2]) > 0.1);
     let spec: Parameters<BodyActors['spawn']>[0];
-    if (left && free) spec = { name: t.name, pos: left.pos, rot: left.rot, agent: true };
+    if (left && free) spec = { name: t.name, pos: left.pos, rot: left.rot, agent: true, ...(t.color ? { color: t.color } : {}) };
     else {
       const around = this.opts.around();
       const pos = freeSpot(around);
-      spec = { name: t.name, pos, look_at: [around.head[0], pos[1], around.head[2]], agent: true };
+      spec = { name: t.name, pos, look_at: [around.head[0], pos[1], around.head[2]], agent: true, ...(t.color ? { color: t.color } : {}) };
     }
     try {
       const { id } = actors.spawn(spec);

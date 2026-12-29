@@ -470,6 +470,35 @@ function parseMime(v: unknown, path: string): WorldAssetMime {
   return v as WorldAssetMime;
 }
 
+function parseWorldActor(m: Obj): WorldMessage {
+  const { name, state } = m;
+  if (typeof name !== 'string' || name.length === 0 || [...name].length > WORLD_MAX_ACTOR_NAME_CHARS) {
+    fail('name', `must be text of 1 to ${WORLD_MAX_ACTOR_NAME_CHARS} characters`);
+  }
+  if (!WORLD_ACTOR_STATES.includes(state as WorldActorState)) fail('state', `must be one of ${WORLD_ACTOR_STATES.join(', ')}, got ${show(state)}`);
+  const color =
+    m.color === undefined
+      ? undefined
+      : typeof m.color === 'string' && /^#[0-9a-f]{6}$/i.test(m.color)
+        ? m.color.toLowerCase()
+        : fail('color', 'must be a #rrggbb hex colour');
+  return {
+    type: 'world_actor',
+    id: parseId(m.id, 'id'),
+    name: name as string,
+    pos: parseVec3(m.pos, 'pos', WORLD_BOUNDS_M),
+    rot: parseQuat(m.rot, 'rot'),
+    state: state as WorldActorState,
+    ...(m.agent === undefined ? {} : { agent: m.agent === true ? (true as const) : fail('agent', 'must be true where it is given') }),
+    ...(color !== undefined ? { color } : {}),
+    ...(m.hands === undefined
+      ? {}
+      : Array.isArray(m.hands) && m.hands.length === 2
+        ? { hands: [parseVec3(m.hands[0], 'hands[0]', WORLD_BOUNDS_M), parseVec3(m.hands[1], 'hands[1]', WORLD_BOUNDS_M)] as [Vec3Tuple, Vec3Tuple] }
+        : fail('hands', 'must be the positions of the left and the right hand')),
+  };
+}
+
 function parseMessageBody(m: Obj): WorldMessage {
   switch (m.type) {
     case 'world_engines':
@@ -545,27 +574,8 @@ function parseMessageBody(m: Obj): WorldMessage {
     case 'world_talk':
       if (typeof m.on !== 'boolean') fail('on', `must be true or false, got ${show(m.on)}`);
       return { type: 'world_talk', on: m.on as boolean };
-    case 'world_actor': {
-      const { name, state } = m;
-      if (typeof name !== 'string' || name.length === 0 || [...name].length > WORLD_MAX_ACTOR_NAME_CHARS) {
-        fail('name', `must be text of 1 to ${WORLD_MAX_ACTOR_NAME_CHARS} characters`);
-      }
-      if (!WORLD_ACTOR_STATES.includes(state as WorldActorState)) fail('state', `must be one of ${WORLD_ACTOR_STATES.join(', ')}, got ${show(state)}`);
-      return {
-        type: 'world_actor',
-        id: parseId(m.id, 'id'),
-        name: name as string,
-        pos: parseVec3(m.pos, 'pos', WORLD_BOUNDS_M),
-        rot: parseQuat(m.rot, 'rot'),
-        state: state as WorldActorState,
-        ...(m.agent === undefined ? {} : { agent: m.agent === true ? (true as const) : fail('agent', 'must be true where it is given') }),
-        ...(m.hands === undefined
-          ? {}
-          : Array.isArray(m.hands) && m.hands.length === 2
-            ? { hands: [parseVec3(m.hands[0], 'hands[0]', WORLD_BOUNDS_M), parseVec3(m.hands[1], 'hands[1]', WORLD_BOUNDS_M)] as [Vec3Tuple, Vec3Tuple] }
-            : fail('hands', 'must be the positions of the left and the right hand')),
-      };
-    }
+    case 'world_actor':
+      return parseWorldActor(m);
     case 'world_actor_gone':
       return { type: 'world_actor_gone', id: parseId(m.id, 'id') };
     case 'world_voice_hears':

@@ -22,6 +22,7 @@ import type { PlayerMessage, Wake } from './mcp/sessions.ts';
 import { pictureOwner } from './mcp/tools.ts';
 import { moverOf, type Mover, type MoveTarget } from './moveGate.ts';
 import type { PageOpsRunner } from './pageOps.ts';
+import { createOfferCatalog } from './offerCatalog.ts';
 import { createPersonaLender, createPersonaStage, offerId, personaOffers } from './personaStage.ts';
 import { createPersonaHost, hasRoomTool, type MinimalPersonaHost } from './personas.ts';
 import { fromBase64 } from './speech/bytes.ts';
@@ -63,6 +64,8 @@ export interface Hosts {
   request(request: PlayerMessage): void;
   /** Whether a rule script of `caller`'s may move another agent's body now; a false answer asks the player. */
   mayMove(caller: OpCaller, target: MoveTarget): boolean;
+  /** Re-probes configured voice sources and opted-in MCP endpoints. */
+  refreshOffers(): Promise<void>;
   chat(): readonly ChatMessage[];
   /** The bridge is gone: what was shown of it goes. */
   gone(): void;
@@ -95,6 +98,12 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   };
 
   const speech = createSpeechHost({ transport: federated, prefs, play, dsp });
+  const catalog = createOfferCatalog({
+    transport: federated,
+    storage,
+    prefs,
+    onChange: () => personas?.refresh(),
+  });
 
   /** In the persona's own voice where it has one, else in the usual one. */
   const aloud = (text: string, agent: AgentRef, convo?: string): void => {
@@ -194,6 +203,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       const lines = bring.history ? chat.carry(from, to, hostedRef(to)) : [];
       mcp.memory.carry(from, to, name, bring.memory, lines.map((m) => ({ from: m.from, text: m.text })));
     },
+    onCatalog: (source, discovered) => catalog.recordAgentOptions(source, discovered),
     onManifest: (listener) => federated.onManifest(listener),
     retired: (source) => federated.retired(source),
     storage,
@@ -235,7 +245,10 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       if (phase === 'begin') {
         said.delete(convo);
         agentUi.beginTurn(convo);
-      } else agentUi.endTurn(convo);
+      } else {
+        personas?.setTurnBy(convo);
+        agentUi.endTurn(convo);
+      }
     },
     onPast: (convo, lines) => {
       // What the lobby heard itself is here already.
@@ -336,13 +349,14 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         const agent = hosted.providers.active;
         return agent === null ? null : assistantPersona(offerId(agent), roomTools);
       },
-      offers: () => personaOffers(hosted.providers.providers.map((p) => p.id), prefs()),
+      offers: () => personaOffers(hosted.providers.providers.map((p) => p.id), prefs(), catalog),
       stage: createPersonaStage({
         acp: hosted,
         heard: (convo, text, from) => chat.add({ from: 'player', text: `${from}: ${text}`, agent: hostedRef(convo), convo }),
         lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
+        autoApproves: (convo) => personas?.autoApproves(convo) ?? false,
       }),
-      lender: createPersonaLender({ transport: federated, dsp, prefs }),
+      lender: createPersonaLender({ transport: federated, dsp, prefs, catalog }),
     });
   }
 
@@ -373,6 +387,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       const who = mover(caller);
       return who !== null && personas !== null && personas.moves.now(who, target);
     },
+    refreshOffers: () => catalog.refresh(),
     chat: () => chat.history(),
     gone() {
       speech.stopSpeaking();

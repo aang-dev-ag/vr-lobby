@@ -330,3 +330,57 @@ describe('outdated instances and their notes', () => {
     expect(t.sent.at(-1)).toEqual({ type: 'persona.forget', instance: 'c1', note: 'games' });
   });
 });
+
+describe('step 7 UI controls on minimal bridge', () => {
+  it('shows effort and colour choices, hides recipe auto-approve, and toggles it on approval and grants', async () => {
+    const t = await page();
+    t.personas.frame({
+      type: 'persona.offers',
+      offers: { agents: [{ id: 'oc', name: 'OpenCode', models: ['m1'], efforts: ['low', 'high'] } as never], voices: [], mcp: [], room_tools: [] },
+    });
+    t.personas.frame({
+      type: 'persona.state',
+      running: [],
+      put_away: [],
+      approvals: [
+        { persona_id: 'p1', persona_name: 'GUPPI', rev: 1, digest: 'd1', peer: 'self', peer_name: 'you', session: false, auto_approve: true } as never,
+      ],
+    } as StateMessage);
+    t.personas.open();
+    press('personas', 'New persona');
+    // Recipe auto-approve toggle is hidden on Minimal Bridge.
+    expect(toggle('Auto-approve')).toBeUndefined();
+    const cardItems = () =>
+      (shown.get('personas')!.content as UiContent).children
+        .flatMap((e) => (e.type === 'Card' ? e.children : []))
+        .filter((e): e is Extract<UiElement, { type: 'Item' }> => e.type === 'Item');
+    cardItems().find((i) => i.title === 'high')?.press?.();
+    cardItems().find((i) => i.title === 'Teal')?.press?.();
+    const saved = t.personas.store.list()[0]! as { agent: { effort?: string }; color?: string };
+    expect(saved.agent.effort).toBe('high');
+    expect(saved.color).toBe('#2ec4b6');
+
+    // Armed approval window lets owner toggle auto-approve right in the prompt.
+    t.personas.frame({
+      type: 'persona.prompt',
+      prompt: { id: 9, kind: 'persona', title: 'Allow GUPPI?', lines: [], detail: '', warnings: [], can_auto_approve: true } as Prompt,
+    });
+    t.pass(ARM_MS);
+    const approvalToggle = toggles((shown.get('approval')!.content as UiContent).children).find((x) => x.label === 'Auto-approve its tool calls');
+    expect(approvalToggle).toBeDefined();
+    approvalToggle!.set!(true);
+    press('approval', 'Allow until I revoke it');
+    expect(t.sent.filter((f) => f.type === 'persona.answer').at(-1)).toEqual({
+      type: 'persona.answer',
+      id: 9,
+      allow: true,
+      session: false,
+      auto_approve: true,
+    });
+
+    // "What I allowed" exposes Turn off auto-approve.
+    t.personas.actions.open({ at: 'approvals' });
+    press('personas', 'Turn off auto-approve');
+    expect(t.sent.at(-1)).toEqual({ type: 'persona.auto_approve', persona_id: 'p1', digest: 'd1', peer: 'self', on: false });
+  });
+});

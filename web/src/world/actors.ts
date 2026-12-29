@@ -208,6 +208,8 @@ export interface PuppetSpec {
   look_at?: unknown;
   /** It is the body of an agent. */
   agent?: boolean;
+  /** Optional `#rrggbb` shell colour for an agent's body. */
+  color?: string;
 }
 
 export interface MoveResult {
@@ -338,7 +340,8 @@ export class Actors {
       const at = checkPoint(spec.look_at, 'look_at');
       rot = lookRotation([at[0] - pos[0], at[1] - pos[1], at[2] - pos[2]]) ?? rot;
     }
-    const actor: WorldActor = { id, name: nameOf(spec.name ?? id), pos, rot, state: 'idle', ...(spec.agent ? { agent: true as const } : {}) };
+    const color = typeof spec.color === 'string' && /^#[0-9a-f]{6}$/i.test(spec.color) ? spec.color.toLowerCase() : undefined;
+    const actor: WorldActor = { id, name: nameOf(spec.name ?? id), pos, rot, state: 'idle', ...(spec.agent ? { agent: true as const } : {}), ...(color ? { color } : {}) };
     const hand = (name: HandName): Hand => ({ pos: handRest(pos, rot, name), target: null, home: true, hold: null, catching: false });
     const o: Own = {
       actor,
@@ -393,6 +396,20 @@ export class Actors {
   setState(id: string, state: Exclude<WorldActorState, 'looking'>): void {
     const o = this.own.get(id);
     if (o) o.base = state;
+  }
+
+  /** Updates the optional `#rrggbb` body colour (undefined restores the default). */
+  setColor(id: string, color: string | undefined): void {
+    const o = this.own.get(id);
+    const next = typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color.toLowerCase() : undefined;
+    if (!o || o.actor.color === next) return;
+    if (next) o.actor = { ...o.actor, color: next };
+    else {
+      const { color: _color, ...rest } = o.actor;
+      o.actor = rest;
+    }
+    o.dirty = true;
+    this.opts.onChange?.();
   }
 
   /** A picture is taken from its eyes now: they light up for a moment, for both players to see. */

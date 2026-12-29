@@ -426,3 +426,12 @@ describe('protocol/schema.json', () => {
     });
   });
 });
+
+describe('world_actor color', () => {
+  it('accepts valid #rrggbb hex colours normalized to lower case and rejects invalid ones', () => {
+    const base = { type: 'world_actor', id: 'p1', name: 'GUPPI', pos: [0, 1.4, 0], rot: [0, 0, 0, 1], state: 'idle', agent: true };
+    const parsed = parseWorldMessage({ ...base, color: '#2EC4B6' });
+    expect(parsed).toMatchObject({ type: 'world_actor', color: '#2ec4b6' });
+    expect(() => parseWorldMessage({ ...base, color: 'teal' })).toThrow(/hex colour/);
+  });
+});
