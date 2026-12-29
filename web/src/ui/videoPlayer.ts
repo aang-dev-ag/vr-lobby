@@ -228,8 +228,6 @@ export class VideoSet implements VideoSlots {
     private readonly changed: () => void,
   ) {
     this.group.name = 'ui-videos';
-    // Never in a picture for an agent: it may be somebody's desktop (scene/sceneCapture.ts).
-    this.group.userData.captureHidden = true;
   }
 
   /** Before a layout. */

@@ -193,7 +193,7 @@ impl Call<'_> {
         };
         let view = shot["view"].as_str().unwrap_or_default();
         let text = format!(
-            "The room {}, {} x {}. Left out: what is on the shared screens (blank panels), captions, and your own player, except for their hands in VR.",
+            "The room {}, {} x {}. Left out: captions, and your own player, except for their hands in VR.",
             view_text(view),
             shot["width"],
             shot["height"],

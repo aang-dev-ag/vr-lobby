@@ -21,6 +21,6 @@ use components and to build missing ones as components (2026-12-29).
   `blob:` one taints it and WebGL refuses it. Nothing in it ran or loaded in a test with a logging server.
 - Painting it blocks the main thread and cannot be stopped: CSS blurs took 41 s and stacked box shadows 143 s in
   software rendering. `htmlClean.ts` takes shadows and filters out; 900 full-size layers still take about 7 s.
-- A video in a window is a mesh over the canvas, not drawn on it (`ui/videoPlayer.ts`). `userData.captureHidden`
-  keeps it out of agents' pictures; a picture made from a window's canvas needs `UiWindow.drawVideos`, which leaves
-  screens out.
+- A video in a window is a mesh over the canvas, not drawn on it (`ui/videoPlayer.ts`). A picture made from a
+  window's canvas needs `UiWindow.drawVideos`, which leaves screens out. Agents' pictures of the room show screens
+  and videos (the project owner's decision, 2026-12-29).

@@ -276,8 +276,8 @@ export class ScreenRoom implements VideoSources {
     return this.screens.remote.some((e) => e.screen.isSharing);
   }
 
-  blankForCapture(): () => void {
-    const undo = [...this.all()].map((e) => e.screen.blankForCapture());
+  drawInScene(): () => void {
+    const undo = [...this.all()].map((e) => e.screen.drawInScene());
     return () => undo.forEach((fn) => fn());
   }
 

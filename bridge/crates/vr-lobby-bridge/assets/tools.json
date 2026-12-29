@@ -947,7 +947,7 @@
   {
    "name": "lobby_screenshot",
    "title": "Take a picture of the room",
-   "description": "Returns a picture of the room as it is now, to check how something you built looks. Shared screens are blank panels in it, and of your own player only the hands are there. For exact positions use world_get. At most 3 a second; the player is told. With view \"puppet\" the eyes of that puppet light up for a moment, so both players see that something looks out of them.",
+   "description": "Returns a picture of the room as it is now, to check how something you built looks. Of your own player only the hands are there. For exact positions use world_get. At most 3 a second; the player is told. With view \"puppet\" the eyes of that puppet light up for a moment, so both players see that something looks out of them.",
    "inputSchema": {
     "type": "object",
     "properties": {

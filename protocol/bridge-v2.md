@@ -120,8 +120,8 @@ that the op may still be carried out.
 agent always that one (`acp`). `source` is `typed` or `voice`: a spoken one may be misheard, and may
 as a whole be a command for the lobby itself ([agent-ui.md](agent-ui.md)).
 
-`picture` is `{ mime: "image/jpeg", data_b64 }`, at most 2 MiB of base64: what the player saw, with
-the shared screens blank. The client sends it only to a bridge that says `request_picture`, since one
+`picture` is `{ mime: "image/jpeg", data_b64 }`, at most 2 MiB of base64: what the player saw.
+The client sends it only to a bridge that says `request_picture`, since one
 from before would drop it unsaid, so the protocol keeps its number. The hosted agent gets it as an
 image of its prompt, another one as an image beside the result of `lobby_next_request`. The chat line
 of such a request has `picture: true`. A command for the lobby uses no picture.

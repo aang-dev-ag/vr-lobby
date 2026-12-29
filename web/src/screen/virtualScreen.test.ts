@@ -44,8 +44,8 @@ describe('VirtualScreen crisp fallback material', () => {
     expect((mat.uniforms.uMap.value as THREE.VideoTexture).anisotropy).toBe(16);
     expect(mat.uniforms.uSharpness.value).toBeCloseTo(0.45);
 
-    const restore = screen.blankForCapture();
-    expect(mesh.material).not.toBe(mat);
+    const restore = screen.drawInScene();
+    expect(mesh.material).toBe(mat);
     restore();
     expect(mesh.material).toBe(mat);
 

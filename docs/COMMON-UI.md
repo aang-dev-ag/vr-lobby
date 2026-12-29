@@ -17,7 +17,7 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | `Html` in a window: HTML, CSS and inline SVG drawn as an inert still picture | [html.ts](../web/src/ui/html.ts), [htmlClean.ts](../web/src/ui/htmlClean.ts) |
 | Object prototypes, written the same way: `world_build` with a `Scene` library | [world/prototypes/](../web/src/world/prototypes/builders.ts) |
 | Markdown in windows: `marked`'s lexer, our own drawing; links, images and HTML are text | [markdown.ts](../web/src/ui/markdown.ts) |
-| `Video` in a window: shared and forwarded screens by name, `https` videos after a press; blank in agents' pictures | [video.ts](../web/src/ui/video.ts), [videoPlayer.ts](../web/src/ui/videoPlayer.ts) |
+| `Video` in a window: shared and forwarded screens by name, `https` videos after a press | [video.ts](../web/src/ui/video.ts), [videoPlayer.ts](../web/src/ui/videoPlayer.ts) |
 | Things to try with no agent: **Play ▸ Try without an agent** on the wrist menu | [roomUiExamples.ts](../web/src/world/roomUiExamples.ts) |
 
 Not built: bubbles, nameplates, menus and lists as library elements; moving the conversation windows, agent panel,
@@ -52,7 +52,7 @@ agents ── OpenUI Lang ── lang-core ─────┘    (one library)  
 |---|---|
 | `IDEA-22` | One standard framework of composable primitives that agents build with easily. Windows that are spawned and resized, with any 2D content in them; standard bubbles and status. Model: OpenUI. |
 | [REQUIREMENTS.md](../REQUIREMENTS.md) §1, §4 | Calm and lightweight. At least 72 fps on the Frame; text legible there and on the Index; small footprint. |
-| §3.4, §3.5 | A screenshot never shows a shared screen. Agents and peers send data, never code or markup to run. |
+| §3.4, §3.5 | Agents and peers send data, never code or markup to run. |
 | [AGENTS.md](../AGENTS.md) | Every protocol keeps working with the version one back. |
 | `IDEA-08`, `IDEA-04`, `IDEA-18` | A fault in an optional feature must not stop the core; less code in `main.ts`; use what exists before writing our own. |
 

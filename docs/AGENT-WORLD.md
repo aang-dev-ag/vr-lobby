@@ -395,9 +395,7 @@ The messages are in [protocol/bridge-v2.md](../protocol/bridge-v2.md), the contr
 An agent that places things blindly gets them wrong. `lobby_screenshot` gives it a JPEG of the room, from the player's
 eyes, from above and behind the seats, or straight down.
 
-- **Shared screens are never in it.** What is on them is somebody's desktop, often the friend's, who did not turn this
-  agent on. Both screens are drawn as blank panels for the picture, whether or not something is being shared. If any
-  video would remain, no picture is taken, and the agent is told `unavailable`: a refusal, not a fault.
+- The shared screens and videos in windows are in it, as the player sees them.
 - Captions, the talk indicator and the player's own figure are left out as well, as they would be in the way, and so
   is the glow on what the player points at. The friend's avatar is in it.
 - **The player is told, not asked.** The drawer counts the pictures and gives the time of the last. Turning the agent on
@@ -405,7 +403,7 @@ eyes, from above and behind the seats, or straight down.
 - The picture is drawn right after a normal frame into a target of its own, on the page's renderer, also during a VR
   session. At most three a second.
 
-The friend is not told that a picture was taken. It shows what the player sees anyway, without the screens.
+The friend is not told that a picture was taken. It shows what the player sees anyway.
 
 ## 12. Security model
 
@@ -419,7 +417,7 @@ The friend is not told that a picture was taken. It shows what the player sees a
 | Agent → player's PC | The bridge can read one kind of file: an asset by path, bounded as in §9. It writes only its token and temporary recordings, and starts only the transcriber the player named. It has no tool for the desktop or the page itself. What the agent can do *besides* is set by the agent's own permissions |
 | Agent's script → page | The sandbox of §8 and a check of every message. A script crosses to the friend only when the agent loads it as shared (next row) |
 | Friend's agent's script → my page | **A script that the friend's agent loads as shared runs in my page**, without my being asked. It runs in the sandbox of §8, as my own agent's scripts do, and every message from it is checked the same way. What that still rules out: any request to the network, storage, `eval` and imports, the page, the pairing token, the bridge and my agent, the microphone, the shared screens and the PC. What it can do: whatever a rule set can do in the room, which is what the friend's agent can already do from its own side through the replicated world (spawn, change, move and remove entities, set the physics, emit events, start sounds), with two additions: it can show me a caption (`world.say`), and it can do these things at once and as my side of the room, so entities it spawns are counted as made here. What it costs: my processor and memory, within the limits of any script (200 calls a second, stopped after 2 s without yielding or 20 errors in a row, cut off when it floods the port; 64 KiB of text, 8 copies). As for any script, the time it uses below those limits is not bounded, so a copy that keeps a core busy slows this PC until it is stopped. The drawer lists every copy with **Stop**, which ends it here at once; it starts again only when the friend's side sends it again. There is no setting that refuses copies altogether, and nothing is shown in VR when one starts |
-| Room → agent | A screenshot goes to the agent, and with it to whoever runs the agent's model. Shared screens are blanked. The friend's avatar and name can be in it |
+| Room → agent | A screenshot goes to the agent, and with it to whoever runs the agent's model. What is on the shared screens, the friend's included, and the friend's avatar and name can be in it |
 | Voice → transcriber | Only while the player holds the control. The program is run without a shell, with the recording as one argument. A key for `--stt-url` is taken from the environment, is never logged and is not passed to `--stt-cmd` |
 | Player → agent | **A request typed or spoken in the lobby reaches the agent as an instruction**, with whatever permissions it has on the PC |
 | Friend → my agent | Labels, tags, ids, event names and pictures can come from the friend's side. The bridge tells the agent that they are content, not instructions. That is advice to a model, not a guarantee |
@@ -451,8 +449,8 @@ plain HTTP:
 | Started by the helper | With a stand-in for the helper, written in Node, that starts the real bridge from a real link: paired without a link, an op, reload, live update, the helper restarting for an update, a crashed bridge, a second tab, off; nothing linked, an old helper, a wrong `--origin`, Node missing; no contact for a player who never used the helper | Historical (retired in 2026-12-29 along with the Node bridge and helper launcher). Originally run on one Windows 11 PC with Windows PowerShell 5.1 (`tools/desktop-agent/TESTING-bridge.md`, removed): start in 0.8 s, quoting, every way of stopping, a hand-started bridge left alone, damaged links refused |
 | Rule sets | A label changed by a table on both pages 54 to 152 ms after the `enter`, at frames of about 100 ms; a script's motion on both pages; an endless loop stopped after about 2.5 s; the Stop button; a live update. The sandbox as in §8 | Browsers other than Chromium |
 | Speech | With a stand-in for the transcriber: every hold arrived as a spoken request; an analyser on the friend's page read exactly 0 during each hold and normal levels before and after, for the button, the V key and the emulated VR button; muted; the 30 s limit; no recording left over | A real speech model; real controllers; tracked hands; touch; a `--stt-url` other than a local stub |
-| Screenshots | With a magenta test picture on both screens, no magenta pixel in any of the three views, in flat mode and emulated VR | Screens drawn as XR composition layers, except in a unit test, as the emulator has none; what a picture costs on a real GPU |
-| All together | All eight examples in sequence; a rule and a script playing an uploaded sound and spawning a model on both pages; `setPose` moving a model; screenshots with a model, a texture, a label and a script's mover in them and the screens blank, also during a hold and a transfer; a spoken request that names the model pointed at, while a world sound plays on; live updates with a transfer in flight; reloads from the cache; a clear; emulated VR; a friend who reloads hearing a loop that was started by hand | The player with the agent reloading as host, which the two-tab transport cannot do |
+| Screenshots | A model, a texture and a label, in all three views, in flat mode and emulated VR | Shared screens and videos in a picture, except in a unit test; what a picture costs on a real GPU |
+| All together | All eight examples in sequence; a rule and a script playing an uploaded sound and spawning a model on both pages; `setPose` moving a model; screenshots with a model, a texture, a label and a script's mover in them, also during a hold and a transfer; a spoken request that names the model pointed at, while a world sound plays on; live updates with a transfer in flight; reloads from the cache; a clear; emulated VR; a friend who reloads hearing a loop that was started by hand | The player with the agent reloading as host, which the two-tab transport cannot do |
 
 None of it was checked on a headset, in real WebXR, between two machines, or with an AI agent. An emulator and software
 rendering say nothing about comfort or frame rate.

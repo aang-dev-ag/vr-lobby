@@ -383,7 +383,7 @@ Proposed v1 vocabulary (keep it closed; extend only with recipes + both renderer
 ### 8.3 Privacy and screenshots
 
 - **Local-only in v1.** The panel doc, state, permissions and screenshots stay between the player's bridge and the player's client. Nothing goes to the friend's client or the P2P data channels; the friend does not know the panel's contents (they may see the owner's hand/avatar interacting, as with any UI). This matches the existing rule that the player's agent is not a third peer.
-- **Room screenshots** (`lobby_screenshot`) still blank shared screens and omit captions/wrist menu; keep omitting the agent panel so the agent sees the room, not its own surface. `ui_screenshot` returns only the owner's panel surface, and its count is shown in the drawer next to room screenshot counts (consent already established by turning the agent/ACP host on).
+- **Room screenshots** (`lobby_screenshot`) omit captions/wrist menu; keep omitting the agent panel so the agent sees the room, not its own surface. `ui_screenshot` returns only the owner's panel surface, and its count is shown in the drawer next to room screenshot counts (consent already established by turning the agent/ACP host on).
 - **Agent-authored text** is untrusted: rendered as plain text (or a tightly whitelisted Markdown subset — no HTML, no scripts, no auto-fetched images/links), truncated, with bidi/zero-width/control characters stripped or revealed. Images only by uploaded asset hash, never remote URLs (`Data crosses the wire, code does not`).
 
 ### 8.4 Legibility and performance

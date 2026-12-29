@@ -119,7 +119,7 @@ export function createRequestPicture(lobby: {
     actors: Pick<Actors, 'shown'>;
     actorView: Pick<ActorView, 'update'>;
   };
-  /** Left out of the picture, as the shared screens and the wrist menu are. */
+  /** Left out of the picture, as the wrist menu is. */
   hidden(): THREE.Object3D[];
 }): RequestPicture {
   return new RequestPicture({

@@ -118,7 +118,7 @@ import { createAssetCache, indexedDbStorage, type AssetMeta } from './world/asse
 import { createAssetOps } from './world/assets/assetOps.ts';
 import type { WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
 import { createWorldMedia, type WorldMedia } from './world/worldMedia.ts';
-import { CaptureRefused, type CaptureView } from './scene/captureTypes.ts';
+import type { CaptureView } from './scene/captureTypes.ts';
 import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
 import type { TextTarget } from './audio/dictation.ts';
 import { createDictation } from './audio/dictationControl.ts';
@@ -2649,7 +2649,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return shot;
   }
 
-  /** A picture of the room for the agent. What is on the shared screens is never in it. */
+  /** A picture of the room for the agent. */
   async function takeScreenshot(view: CaptureView, width: number, who: Record<string, unknown> = {}): Promise<Screenshot> {
     const from = view === 'puppet' ? puppetOf(who, who.puppet) : null;
     const self = from === null ? null : actors.get(from);
@@ -2669,8 +2669,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       },
       // What the player points at is lit up for the player, not for the agent.
       plain: () => world.view.withoutHighlights(),
-    }).catch((err: unknown) => {
-      throw err instanceof CaptureRefused ? new WorldError('unavailable', err.message) : err;
     });
     const data_b64 = await blobToBase64(shot.jpeg);
     shotTally.room(view, shot.drawMs, shot.encodeMs);

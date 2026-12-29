@@ -86,7 +86,7 @@ export interface PageOps {
   play_sound: { args: { id: string; stop?: boolean }; result: Record<string, never> };
   /** The sound of what an agent just said, made by the bridge: played from its body's head (world/agentVoice.ts). */
   speak: { args: { audio_b64: string; mime: string; agent?: AgentRef; convo?: string }; result: { seconds: number; from: 'body' | 'nowhere'; waiting: number } };
-  /** `view` defaults to `player`, `width` (256 to 1024, 4:3) to 768. Shared screens are blank in it. */
+  /** `view` defaults to `player`, `width` (256 to 1024, 4:3) to 768. */
   screenshot: { args: { view?: CaptureView; width?: number }; result: Screenshot };
   // Puppets (main.ts `puppetOps`, passed via `asyncOps`; docs/EMBODIED-AGENTS.md).
   puppet_list: { args: { convo?: string }; result: { puppets: unknown[]; yours: string | null } };

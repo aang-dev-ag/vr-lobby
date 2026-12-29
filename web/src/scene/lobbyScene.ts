@@ -671,7 +671,7 @@ export class LobbyScene {
   // --- Pictures of the room for the player's AI agent (scene/sceneCapture.ts) ---
 
   /**
-   * Draws the room, without what is on the shared screens, right after a frame. One at a time. When no
+   * Draws the room right after a frame. One at a time. When no
    * frames come (a hidden tab, a headset that was taken off) it draws by itself.
    */
   captureRoom({ eye, noMenu, ...request }: Pick<CaptureRequest, 'view' | 'width' | 'hide' | 'faceLabels' | 'plain'> & { eye?: { pos: readonly number[]; rot: readonly number[] }; noMenu?: boolean }): Promise<Capture> {
@@ -688,7 +688,7 @@ export class LobbyScene {
         ],
         head: { position: pos.clone(), quaternion: this.xrRig.quaternion.clone().multiply(this.headLocalQuat) },
         ...(eye ? { eye: { position: new THREE.Vector3().fromArray(eye.pos), quaternion: new THREE.Quaternion().fromArray(eye.rot) } } : {}),
-        blankScreens: () => this.screens.blankForCapture(),
+        showScreens: () => this.screens.drawInScene(),
       });
     };
     if (!this.xrSession && document.hidden) return draw();

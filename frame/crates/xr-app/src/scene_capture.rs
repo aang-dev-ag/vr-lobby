@@ -1,11 +1,10 @@
-//! Privacy-safe single-view 4:3 offscreen Vulkan screenshot capture (`CaptureView::{Player, Overview, Top}`).
+//! Single-view 4:3 offscreen Vulkan screenshot capture (`CaptureView::{Player, Overview, Top}`).
 //!
 //! Matches `web/src/scene/sceneCapture.ts`.
 //!
-//! **STRICT PRIVACY INVARIANT:** This module has no access to `VideoLayer`, `VideoQuadInput`,
-//! or `video_pipe` — it is structurally impossible for a shared screen video frame to appear in
-//! any captured screenshot. Callers additionally draw both virtual screens as blank idle panels
-//! and hide `CaptionPanel`, `TalkIndicator`, hover highlights, and (for non-`Player` views)
+//! Unlike the web client, this does not draw video yet: it has no access to `VideoLayer`,
+//! `VideoQuadInput` or `video_pipe`, and callers draw both virtual screens as idle panels.
+//! They also hide `CaptionPanel`, `TalkIndicator`, hover highlights, and (for non-`Player` views)
 //! `WristMenu` / `LobbyDrawer`.
 
 use std::sync::mpsc::{self, Receiver, Sender};

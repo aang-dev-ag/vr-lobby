@@ -37,9 +37,8 @@ This document plans how to bring the native Rust Steam Frame client ([`frame/`](
    - **Floating Lobby & Settings Drawer** (summoned from the Wrist Menu, tabs: `Session`, `Games`, `AI & Rules`, ideally rendered onto an OpenXR `CompositionLayerQuad` for 20 PPD legibility).
    - Optional lightweight **localhost/tailnet companion web UI** served by `vr-lobby-daemon` for pasting invite links, TURN credentials, or bridge pairing tokens without typing in VR.
 
-3. **Screenshot Privacy Invariant**
-   - `xr-app` is transitioning shared-screen video from OpenXR Quad underlays to inline Vulkan `VideoQuadInput` + `shaders/video.frag`.
-   - Therefore P5's offscreen `SceneCapture` pass MUST explicitly pass an empty video slice (`videos: &[]`) and render idle blank panels so no shared desktop/Steam frame can ever appear in an agent screenshot. Hide captions, talk indicator, hover highlights, and (for non-player views) the Wrist Menu.
+3. **Screenshots**
+   - P5's offscreen `SceneCapture` pass shows the room with the shared screens in it. Hide captions, talk indicator, hover highlights, and (for non-player views) the Wrist Menu.
 
 4. **Native ABI & Performance Strategy (`glibc 2.39`, Adreno 750)**
    - Keep all new Rust crates (`tiny-skia`, `fontdue`, `dejavu`, `qrcode`, `rapier3d`, `sha2`, `image`, `gltf`, `symphonia`, `tokio-tungstenite`) pure Rust, or statically linked C (QuickJS via `rquickjs`), so no new dynamic `.so` dependencies are required on SteamOS `0.5.12`.
@@ -109,7 +108,7 @@ This document plans how to bring the native Rust Steam Frame client ([`frame/`](
   - `src/sandbox.rs`: Embedded **QuickJS** (`rquickjs`) worker-thread sandbox loading the `workerShim.js` API with zero host FS/network/eval globals, hard `32 MiB` memory limit, stack limit, message rate caps (`500/s`, `2 MiB/s`), and native `set_interrupt_handler` `2000 ms` watchdog.
   - `src/host.rs`: Exact port of `web/src/world/rules/rulesHost.ts` (up to 8 mixed sets, timers, `30 Hz` ticks, `200 calls/s`, `8`-level cascade cap, `100`-line ring log, `stop`/`unload`/`list`/`friend_sets`, `rules` announcements).
   - `src/bridge.rs`: `AgentLink` protocol types + `tokio-tungstenite` WS client matching `agentLink.ts` and `tools/lobby-bridge/README.md` (14 ops, `1 MiB` notice drop, `4401`/`4409` non-retrying close codes, exponential backoff, loopback + explicit opt-in tailnet pairing parser, 48 kHz → 16 kHz mono 16-bit WAV speech clip encoder).
-- **Wave 2 Integration:** Daemon `AgentLink` WS + PipeWire speech clip recorder (muting friend voice during hold), `xr-app` `TalkIndicator` + `CaptionPanel` + offscreen 4:3 `SceneCapture` (always `videos: &[]` and idle blank panels) with background JPEG encode (`3/s`), `AI & Rules` drawer Stop buttons.
+- **Wave 2 Integration:** Daemon `AgentLink` WS + PipeWire speech clip recorder (muting friend voice during hold), `xr-app` `TalkIndicator` + `CaptionPanel` + offscreen 4:3 `SceneCapture` with background JPEG encode (`3/s`), `AI & Rules` drawer Stop buttons.
 - **Verification:** Tests mirroring `tableRules.test.ts` and `rulesHost.test.ts`, QuickJS watchdog/isolation/memory-cap tests, `08-orbit-script.json` script execution, bridge protocol tests; live run of all 8 `protocol/examples/`.
 
 ### Milestone P6 — M4 Polish, Adaptive Share Quality, TURN & Full Worn Parity Verification

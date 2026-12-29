@@ -223,7 +223,8 @@ The drawer shows what the agents do in the room:
 
 **Pictures.** Your agent can take a picture of the room to check its work: what you see, a view from above and behind the
 seats, or one straight down. In it are the room, what was built, your friend's avatar and, in VR, your hands.
-**The shared screens are always blank**, yours and your friend's. Captions are left out. The picture goes to your
+The shared screens are in it too,
+yours and your friend's, as are videos in windows. Captions are left out. The picture goes to your
 agent, and so to the company or the computer that runs its model. The page does not ask each time. To rule it out, turn
 the agent off.
 
@@ -484,7 +485,7 @@ do not show that a sign faces the wrong way, or that a house stands in the groun
 `width` is 256 to 1024 pixels (default 768); the height is three quarters of it. At most three pictures a second, or the
 call gives `limit`.
 
-- **The shared screens are always blank.** You cannot see what the players watch.
+- The shared screens and videos in windows are in it, as the player sees them.
 - Captions and your own player's figure are left out. The friend's avatar is there, and your player's hands in VR.
 - A model that is still loading shows as its shape. If something looks like a plain box, check `world_assets` and take
   another picture.

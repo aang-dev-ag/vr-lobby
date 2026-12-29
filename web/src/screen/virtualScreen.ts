@@ -131,28 +131,6 @@ export function quadLayerHalfExtents(
   return { width: widthM * 0.5, height: heightM * 0.5 };
 }
 
-/** No name of a window or a player on it. */
-function blankTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 288;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#1b2a3d';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = '#9db4cc';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = '600 34px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText('Screen', canvas.width / 2, canvas.height / 2 - 20);
-    ctx.font = '400 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText('not shown to agents', canvas.width / 2, canvas.height / 2 + 22);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 /**
  * Virtual floating Steam screen supporting:
  * 1. Chrome 147+ WebXR XRQuadLayer underlay + alpha punch-through (single-resample crisp text),
@@ -172,7 +150,6 @@ export class VirtualScreen {
   private readonly placeholderMat: THREE.MeshBasicMaterial;
   private readonly placeholderTex: THREE.CanvasTexture;
   /** Stands in for the screen in pictures for an AI agent; made for the first one. */
-  private blankMat: THREE.MeshBasicMaterial | null = null;
   private videoTex: THREE.VideoTexture | null = null;
   private readonly maxAnisotropy: number;
   private label: string;
@@ -456,23 +433,13 @@ export class VirtualScreen {
   }
 
   /**
-   * Makes the screen a blank panel, whichever way it is being drawn, for a picture that goes to an AI
-   * agent: what is on it is somebody's desktop. The strip below goes too. Call what it returns to go back.
+   * A quad layer is not part of the scene, only the hole that shows it. Puts the video on the mesh
+   * for a picture drawn from the scene. Call what it returns to go back.
    */
-  blankForCapture(): () => void {
-    this.blankMat ??= new THREE.MeshBasicMaterial({ map: blankTexture(), toneMapped: false });
-    const { material } = this.screenMesh;
-    const hint = this.hintMesh.visible;
-    // Its title is the name of a window.
-    const bar = this.chrome?.bar;
-    this.screenMesh.material = this.blankMat;
-    this.hintMesh.visible = false;
-    if (bar) bar.visible = false;
-    return () => {
-      this.screenMesh.material = material;
-      this.hintMesh.visible = hint;
-      if (bar) bar.visible = true;
-    };
+  drawInScene(): () => void {
+    if (this.screenMesh.material !== this.punchThroughMat) return () => {};
+    this.screenMesh.material = this.fallbackMat;
+    return () => void (this.screenMesh.material = this.punchThroughMat);
   }
 
   setStatusText(subtitle: string): void {
@@ -742,8 +709,6 @@ export class VirtualScreen {
     this.hintMesh.geometry.dispose();
     (this.hintMesh.material as THREE.Material).dispose();
     this.placeholderTex.dispose();
-    this.blankMat?.map?.dispose();
-    this.blankMat?.dispose();
     this.fallbackMat.dispose();
     this.punchThroughMat.dispose();
     this.placeholderMat.dispose();
