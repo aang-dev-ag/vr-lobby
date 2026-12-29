@@ -1,3 +1,4 @@
+import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import guide from '../../../docs/AGENT-WORLD-GUIDE.md?raw';
 import { hashAsset } from './assets/chunkCodec.ts';
@@ -144,6 +145,21 @@ describe('docs/AGENT-WORLD-GUIDE.md', () => {
   });
 });
 
+/** Moves and turns a whole set about the middle of the room, as its gizmo does. */
+function moveSet(store: ReturnType<typeof makeStore>, tag: string, yaw: number, dx: number, dz: number) {
+  const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw);
+  const moved = (pos: readonly number[]) => {
+    const at = new Vector3(...(pos as [number, number, number])).applyQuaternion(turn);
+    return [at.x + dx, at.y, at.z + dz] as [number, number, number];
+  };
+  for (const { id, pos, rot, tags } of [...store.entities()]) {
+    if (tags?.includes(tag)) store.update(id, { pos: moved(pos), rot: turn.clone().multiply(new Quaternion(...rot)).toArray() as [number, number, number, number] });
+  }
+  return moved;
+}
+
+const near = (actual: readonly number[], expected: readonly number[]) => expected.forEach((v, i) => expect(actual[i]).toBeCloseTo(v, 1));
+
 describe('the examples with rule sets', () => {
   const FRAME_MS = 1000 / 72;
 
@@ -200,6 +216,31 @@ describe('the examples with rule sets', () => {
     expect(said).toHaveLength(1);
     expect(host.list()[0]).toMatchObject({ state: 'running', vars: { score: 0, held: false }, log: [] });
     host.dispose();
+  });
+
+  it('07: a set the players moved takes the ball\'s place with it', async () => {
+    const { store, frames } = await room('07-goal-rules.json');
+    const moved = moveSet(store, 'g-hoop', Math.PI / 2, 1, 0);
+    store.update('hoop-ball', { pos: [0, 0.5, 0] });
+    store.emit({ name: 'enter', id: 'hoop', other: 'hoop-ball' });
+    await frames(1);
+    near(store.get('hoop-ball')!.pos, moved([0.45, 0.98, 1]));
+  });
+
+  it('09: a board the players moved and turned is played on where it is now', async () => {
+    const { store, host, frames } = await room('09-oxo-puppets.json');
+    await host.load({ ...examples[names.find((n) => n.endsWith('09-oxo-puppets.json'))!].steps.at(-1)!.args, vars: { x: 'player', o: 'player', turn: 'x', moves: 0, over: false } });
+    await frames(2);
+    const moved = moveSet(store, 'g-oxo', Math.PI / 2, 1, 0);
+    store.update('oxo-x1', { pos: moved([-0.14, 0.95, 1.06]) });
+    store.emit({ name: 'release', id: 'oxo-x1', peer_id: 0 });
+    await frames(3);
+    near(store.get('oxo-x1')!.pos, moved([-0.14, 0.93, 1.06]));
+    // Somewhere off the board: it goes back to its square, on the moved board.
+    store.update('oxo-x2', { pos: [0, 1, 0] });
+    store.emit({ name: 'release', id: 'oxo-x2', peer_id: 0 });
+    await frames(3);
+    near(store.get('oxo-x2')!.pos, moved([-0.34, 0.93, 1.1]));
   });
 
   it('08: the planets go round, except one that is held', async () => {

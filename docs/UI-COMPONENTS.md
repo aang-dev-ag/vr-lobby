@@ -92,6 +92,11 @@ can be told (`options()`). The gizmo shows above a thing that is pointed at and 
   pointing at it. An agent's does both ([agentGizmo.ts](../web/src/world/agentGizmo.ts)): it shows that the agent can
   be talked to or asks something, and a fingertip put into it opens its menu.
 
+- World entities that belong together have **one gizmo per set** ([sets.ts](../web/src/world/sets.ts): a tag
+  `g-<name>`; else, for a prototype, per thing), and their parts and pieces have none. It moves them all as they lie
+  ([movables.ts](../web/src/place/movables.ts), `groupMovable`). A set with no scenery, such as a lone ball, has none:
+  hands and physics move it. Never give the single entities of a set a gizmo. Whatever makes several things that are one
+  (an example, a game, a feature, an agent) tags them so.
 - A window of the lobby's: `windowMovable(window, …)`, and hand it to the gizmo in `own` of
   [room.ts](../web/src/place/room.ts) (`main.ts` collects them).
 - `sharing: 'both'` for what both see by nature: its place is recorded and told to the other player, and the menu shows

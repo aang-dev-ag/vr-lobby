@@ -7,7 +7,8 @@ exist in the room, so make those first.
 
 1. Upload each sound with `world_upload_asset` and note its hash.
 2. Spawn one entity per sound that carries it (`world_spawn` with a `sound`; it needs no shape),
-   with ids you choose, for example `sfx-bell` and `sfx-horn`.
+   with ids you choose, for example `sfx-bell` and `sfx-horn`, and tag them all `g-soundboard`, so that the
+   players have one gizmo for them and not one for each.
 3. Check with `world_play_sound` that each one plays.
 
 ## The widget

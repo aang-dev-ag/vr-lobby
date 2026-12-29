@@ -52,6 +52,8 @@ The widget `build`, for `ui_put_widget`:
 | `rules_load` | `{ "name": "…", "rules": [ … ], "vars": { … } }` or with `"script"` | `rules_load` |
 | `rules_unload` | `{ "name": "…" }` | `rules_unload` |
 
+- What a button spawns to stay put and that belongs with other things gets their `g-<name>` tag in its spec, so that
+  the players move them by one gizmo (`world_spawn` says more).
 - Mind `spawn`: the arguments of `world_spawn` go inside `"spec"`. Take the details of a spec, a
   patch and a rule set from the descriptions of those tools, and try each call once yourself with
   the tool before you put it on a button.

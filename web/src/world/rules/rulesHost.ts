@@ -7,7 +7,7 @@
  * runs of the friend's shared scripts are kept apart from its own sets (`copies`): the local agent
  * neither lists nor replaces them, and a set of its own may have the same name.
  */
-import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
+import { poseNow, poseOf, type SetPose } from '../sets.ts';
 import { parseWorldMessage, utf8Length } from '../messages.ts';
 import {
   WORLD_ID_PATTERN,
@@ -50,7 +50,7 @@ const TICK_MS = 1000 / RULES_TICK_HZ;
 const MAX_EVENTS_PER_FRAME = 500;
 const NO_TAGS: readonly string[] = [];
 
-type Pose = [pos: Vec3Tuple, rot: QuatTuple];
+type SavedPose = RulesSnapshot['sets'][number]['poses'][number];
 
 interface RuleSet {
   name: string;
@@ -67,8 +67,8 @@ interface RuleSet {
   timers: Map<number, number>;
   startDue: boolean;
   script: ScriptSet | null;
-  /** Where `reset` puts things: as they were when the set was loaded, or spawned by it. */
-  poses: Map<string, Pose>;
+  /** Where `reset` puts things: as they were when the set was loaded, or spawned by it. A set moved since takes them along. */
+  poses: Map<string, SetPose>;
   log: string[];
   lastLine: string;
   repeats: number;
@@ -182,7 +182,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       case 'spawn': {
         options.requireAssets?.(args.spec);
         const entity = store.spawn(args.spec as EntitySpec);
-        if (set.kind === 'table') set.poses.set(entity.id, [[...entity.pos], [...entity.rot]]);
+        if (set.kind === 'table') set.poses.set(entity.id, poseOf(entity, store));
         return entity;
       }
       case 'update':
@@ -195,7 +195,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         const id = mustExist(args.id);
         const pose = set.poses.get(id);
         if (!pose) throw new WorldError('not_found', `"${id}" was not there when the set was loaded, so it has no place to go back to; use update with a pos`);
-        store.update(id, { pos: [...pose[0]], rot: [...pose[1]], linvel: [0, 0, 0], angvel: [0, 0, 0] });
+        store.update(id, { ...poseNow(pose, store), linvel: [0, 0, 0], angvel: [0, 0, 0] });
         return true;
       }
       case 'physics':
@@ -600,7 +600,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
   }
 
   function rememberPoses(set: RuleSet): void {
-    for (const { id, pos, rot } of store.entities()) set.poses.set(id, [[...pos], [...rot]]);
+    for (const entity of store.entities()) set.poses.set(entity.id, poseOf(entity, store));
   }
 
   /** Puts a set in its place: over one of the same name, or over a dead one if there is no room. */
@@ -759,7 +759,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         ...(set.source === undefined ? {} : { script: set.source }),
         first_vars: Object.fromEntries(set.firstVars),
         vars: Object.fromEntries(set.vars),
-        poses: [...set.poses].map(([id, [pos, rot]]) => [id, pos, rot] as [string, Vec3Tuple, QuatTuple]),
+        poses: [...set.poses].map(([id, { pos, rot, anchor }]) => (anchor ? [id, pos, rot, anchor] : [id, pos, rot]) as SavedPose),
         log: [...set.log],
         age_ms: now() - set.loadedMs,
         ...(set.shared ? { shared: true } : {}),
@@ -786,7 +786,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
           set.firstVars = parseVars(saved.first_vars);
           set.log = saved.log.slice(-RULES_LOG_LINES);
           set.loadedMs = now() - saved.age_ms;
-          set.poses = new Map(saved.poses.map(([id, pos, rot]) => [id, [pos, rot]]));
+          set.poses = new Map(saved.poses.map(([id, pos, rot, anchor]) => [id, { pos, rot, ...(anchor ? { anchor } : {}) }]));
           set.rules = saved.rules;
           if (saved.script !== undefined) set.source = saved.script;
           set.shared = saved.shared === true && saved.kind === 'script';

@@ -8,7 +8,9 @@ import type { LobbyScene } from '../scene/lobbyScene.ts';
 import type { Movable } from '../ui/movable.ts';
 import type { StandingBoard } from '../ui/standingBoard.ts';
 import { Arranger } from './arranger.ts';
-import { furniture, isArrangeable, worldMovable, type WorldMovableDeps } from './movables.ts';
+import type { WorldEntity } from '../world/types.ts';
+import { groupTag, isArrangeable } from '../world/sets.ts';
+import { furniture, groupMovable, worldMovable, type WorldMovableDeps } from './movables.ts';
 import type { PlacementBook } from './placements.ts';
 
 export { replace } from './movables.ts';
@@ -45,8 +47,12 @@ export function createRoomArranger(options: RoomPlacementOptions, book: Placemen
   let boardMovable: Movable | null = null;
   let summaryMovable: Movable | null = null;
 
-  const made = new WeakMap<object, Map<string, Movable>>();
-  /** The furniture, the scenery the agents made, and the player's own things. */
+  interface Known {
+    entities: Map<string, Movable>;
+    groups: Map<string, { members: WorldEntity[]; movable: Movable }>;
+  }
+  const made = new WeakMap<object, Known>();
+  /** The furniture, what the agents and the examples made, and the player's own things. */
   function movables(): Movable[] {
     const list: Movable[] = [...options.own()];
     const board = options.board();
@@ -55,15 +61,28 @@ export function createRoomArranger(options: RoomPlacementOptions, book: Placemen
     if (summary) list.push((summaryMovable ??= furniture(SUMMARY_PLACEMENT_KEY, summary.title, summary.group, new THREE.Vector3(), standing(SUMMARY_BOARD_BOUNDS))));
     if (options.deskShown()) list.push(deskMovable);
     const world = options.world();
+    const deps = { ...world, book, onGrab: options.onGrab };
     let known = made.get(world.store);
-    if (!known) made.set(world.store, (known = new Map()));
+    if (!known) made.set(world.store, (known = { entities: new Map(), groups: new Map() }));
+    for (const group of known.groups.values()) group.members.length = 0;
     for (const entity of world.store.entities()) {
+      const tag = groupTag(entity);
+      if (tag !== null) {
+        let group = known.groups.get(tag);
+        if (!group) {
+          const members: WorldEntity[] = [];
+          known.groups.set(tag, (group = { members, movable: groupMovable(tag, members, deps) }));
+        }
+        group.members.push(entity);
+        continue;
+      }
       if (!isArrangeable(entity)) continue;
-      const { id } = entity;
-      let movable = known.get(id);
-      if (!movable) known.set(id, (movable = worldMovable(id, { ...world, book, onGrab: options.onGrab })));
+      let movable = known.entities.get(entity.id);
+      if (!movable) known.entities.set(entity.id, (movable = worldMovable(entity.id, deps)));
       list.push(movable);
     }
+    // What is all played with, such as a lone ball, has no gizmo: hands and physics move it.
+    for (const { members, movable } of known.groups.values()) if (members.some(isArrangeable)) list.push(movable);
     return list;
   }
 

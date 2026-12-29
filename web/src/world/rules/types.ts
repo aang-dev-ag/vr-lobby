@@ -6,6 +6,7 @@
  *
  * Like the store, everything here but `frameSandbox.ts` and `rulesPanel.ts` is free of the DOM.
  */
+import type { SetPose } from '../sets.ts';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { WorldScriptMessage, WorldStore } from '../types.ts';
 
@@ -135,7 +136,7 @@ export interface RulesSnapshot {
     script?: string;
     first_vars: Record<string, Scalar>;
     vars: Record<string, Scalar>;
-    poses: Array<[id: string, pos: Vec3Tuple, rot: QuatTuple]>;
+    poses: Array<[id: string, pos: Vec3Tuple, rot: QuatTuple, anchor?: SetPose['anchor']]>;
     log: string[];
     /** ms since it was loaded, which the times in the log count from. */
     age_ms: number;

@@ -1,7 +1,7 @@
 /** The gizmo wired to this room: what it moves, and what the two players tell each other about it. */
 import { PLACEMENT_MAX_ITEMS, type PlacementItem } from '../protocol/packets.ts';
 import type { SceneGizmos } from '../scene/types.ts';
-import type { WorldStore } from '../world/types.ts';
+import type { WorldEntity, WorldStore } from '../world/types.ts';
 import type { Arranger } from './arranger.ts';
 import { PlacementBook } from './placements.ts';
 import type { RoomPlacementOptions } from './roomArranger.ts';
@@ -67,11 +67,15 @@ export function createRoomPlacements(options: RoomPlacementOptions) {
     apply: (): void => loaded?.apply(),
     /** Something of this player's made again where it was before goes where the players had put it. */
     watch(store: WorldStore, peerId: number): void {
+      // Gathered until the code runs, so that what was built together goes back together.
+      const made: WorldEntity[] = [];
       store.subscribe((change) => {
-        if (change.kind !== 'spawn' || change.entity.creator !== peerId) return;
-        const { entity } = change;
+        if (change.kind !== 'spawn' || change.entity.creator !== peerId || made.push(change.entity) > 1) return;
         void code.then(({ replace }) => {
-          if (store.get(entity.id) === entity) replace(entity, { store, book });
+          replace(
+            made.splice(0).filter((e) => store.get(e.id) === e),
+            { store, book },
+          );
         }, failed);
       });
     },

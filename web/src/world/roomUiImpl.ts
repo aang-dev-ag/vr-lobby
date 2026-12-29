@@ -179,8 +179,8 @@ export function createRoomUiImpl(
       withLang((l) => {
         const code = str(args.code);
         if (!code) return { help: l.scenePrompt() };
-        const { things, problems } = l.readScene(code);
-        return { built: buildThings(store(), things), problems };
+        const { things, set, problems } = l.readScene(code);
+        return { built: buildThings(store(), things, set), problems };
       }),
   };
 
@@ -213,7 +213,7 @@ export function createRoomUiImpl(
           return;
         }
         const { things, hint } = exampleThings(which, pos, forward);
-        buildThings(store(), things);
+        buildThings(store(), things, which);
         if (hint) note(hint);
       } catch (err) {
         note(err instanceof Error ? err.message : String(err));

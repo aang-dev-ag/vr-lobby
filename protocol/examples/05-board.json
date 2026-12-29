@@ -2,14 +2,14 @@
   "title": "A noughts-and-crosses board",
   "steps": [
     { "op": "set_physics", "args": { "physics": { "engine": "none", "gravity": [0, -9.81, 0] } } },
-    { "op": "spawn", "args": { "spec": { "id": "board", "pos": [0, 0.91, 1.1], "shape": { "kind": "box", "size": [0.48, 0.02, 0.48] }, "material": { "color": "#2f3b4a" } } } },
-    { "op": "spawn", "args": { "spec": { "id": "line-1", "pos": [-0.08, 0.922, 1.1], "shape": { "kind": "box", "size": [0.008, 0.005, 0.46] } } } },
-    { "op": "spawn", "args": { "spec": { "id": "line-2", "pos": [0.08, 0.922, 1.1], "shape": { "kind": "box", "size": [0.008, 0.005, 0.46] } } } },
-    { "op": "spawn", "args": { "spec": { "id": "line-3", "pos": [0, 0.922, 1.02], "shape": { "kind": "box", "size": [0.46, 0.005, 0.008] } } } },
-    { "op": "spawn", "args": { "spec": { "id": "line-4", "pos": [0, 0.922, 1.18], "shape": { "kind": "box", "size": [0.46, 0.005, 0.008] } } } },
-    { "op": "spawn", "args": { "spec": { "id": "nought-1", "pos": [-0.32, 0.93, 1.02], "shape": { "kind": "torus", "size": [0.04, 0.01] }, "material": { "color": "#6fa8dc" }, "grabbable": true, "tags": ["piece", "nought"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "nought-2", "pos": [-0.32, 0.93, 1.18], "shape": { "kind": "torus", "size": [0.04, 0.01] }, "material": { "color": "#6fa8dc" }, "grabbable": true, "tags": ["piece", "nought"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "cross-1", "pos": [0.32, 0.94, 1.02], "shape": { "kind": "box", "size": [0.07, 0.04, 0.07] }, "material": { "color": "#e06666" }, "grabbable": true, "tags": ["piece", "cross"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "cross-2", "pos": [0.32, 0.94, 1.18], "shape": { "kind": "box", "size": [0.07, 0.04, 0.07] }, "material": { "color": "#e06666" }, "grabbable": true, "tags": ["piece", "cross"] } } }
+    { "op": "spawn", "args": { "spec": { "id": "board", "pos": [0, 0.91, 1.1], "shape": { "kind": "box", "size": [0.48, 0.02, 0.48] }, "material": { "color": "#2f3b4a" }, "tags": ["g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "line-1", "pos": [-0.08, 0.922, 1.1], "shape": { "kind": "box", "size": [0.008, 0.005, 0.46] }, "tags": ["g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "line-2", "pos": [0.08, 0.922, 1.1], "shape": { "kind": "box", "size": [0.008, 0.005, 0.46] }, "tags": ["g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "line-3", "pos": [0, 0.922, 1.02], "shape": { "kind": "box", "size": [0.46, 0.005, 0.008] }, "tags": ["g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "line-4", "pos": [0, 0.922, 1.18], "shape": { "kind": "box", "size": [0.46, 0.005, 0.008] }, "tags": ["g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "nought-1", "pos": [-0.32, 0.93, 1.02], "shape": { "kind": "torus", "size": [0.04, 0.01] }, "material": { "color": "#6fa8dc" }, "grabbable": true, "tags": ["piece", "nought", "g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "nought-2", "pos": [-0.32, 0.93, 1.18], "shape": { "kind": "torus", "size": [0.04, 0.01] }, "material": { "color": "#6fa8dc" }, "grabbable": true, "tags": ["piece", "nought", "g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "cross-1", "pos": [0.32, 0.94, 1.02], "shape": { "kind": "box", "size": [0.07, 0.04, 0.07] }, "material": { "color": "#e06666" }, "grabbable": true, "tags": ["piece", "cross", "g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "cross-2", "pos": [0.32, 0.94, 1.18], "shape": { "kind": "box", "size": [0.07, 0.04, 0.07] }, "material": { "color": "#e06666" }, "grabbable": true, "tags": ["piece", "cross", "g-board"] } } }
   ]
 }

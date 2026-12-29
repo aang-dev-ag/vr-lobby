@@ -2,10 +2,10 @@
   "title": "A goal that keeps score by itself",
   "steps": [
     { "op": "set_physics", "args": { "physics": { "engine": "simple", "gravity": [0, -9.81, 0] } } },
-    { "op": "spawn", "args": { "spec": { "id": "hoop-stand", "pos": [0.45, 0.45, 1], "shape": { "kind": "box", "size": [0.3, 0.9, 0.3] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" } } } },
-    { "op": "spawn", "args": { "spec": { "id": "hoop-ball", "pos": [0.45, 0.98, 1], "shape": { "kind": "sphere", "size": [0.08] }, "material": { "color": "#ffb020" }, "body": { "type": "dynamic", "mass": 0.3, "restitution": 0.8 }, "grabbable": true, "tags": ["hoop-ball"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "hoop", "pos": [1.6, 0.6, -1.4], "shape": { "kind": "box", "size": [1.2, 1.2, 0.3] }, "material": { "color": "#44cc88", "opacity": 0.25 }, "body": { "type": "fixed", "sensor": true } } } },
-    { "op": "spawn", "args": { "spec": { "id": "hoop-score", "pos": [1.6, 1.4, -1.4], "label": { "text": "0", "size": 0.2 } } } },
+    { "op": "spawn", "args": { "spec": { "id": "hoop-stand", "pos": [0.45, 0.45, 1], "shape": { "kind": "box", "size": [0.3, 0.9, 0.3] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" }, "tags": ["g-hoop"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "hoop-ball", "pos": [0.45, 0.98, 1], "shape": { "kind": "sphere", "size": [0.08] }, "material": { "color": "#ffb020" }, "body": { "type": "dynamic", "mass": 0.3, "restitution": 0.8 }, "grabbable": true, "tags": ["hoop-ball", "g-hoop"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "hoop", "pos": [1.6, 0.6, -1.4], "shape": { "kind": "box", "size": [1.2, 1.2, 0.3] }, "material": { "color": "#44cc88", "opacity": 0.25 }, "body": { "type": "fixed", "sensor": true }, "tags": ["g-hoop"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "hoop-score", "pos": [1.6, 1.4, -1.4], "label": { "text": "0", "size": 0.2 }, "tags": ["g-hoop"] } } },
     { "op": "rules_load", "args": {
       "name": "hoop-game",
       "vars": { "score": 0, "held": false },

@@ -2,7 +2,7 @@
   "title": "A ball to throw",
   "steps": [
     { "op": "set_physics", "args": { "physics": { "engine": "simple", "gravity": [0, -9.81, 0] } } },
-    { "op": "spawn", "args": { "spec": { "id": "stand", "pos": [0, 0.45, 1.1], "shape": { "kind": "box", "size": [0.3, 0.9, 0.3] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" } } } },
-    { "op": "spawn", "args": { "spec": { "id": "ball", "pos": [0, 0.98, 1.1], "shape": { "kind": "sphere", "size": [0.08] }, "material": { "color": "#ff4444" }, "body": { "type": "dynamic", "mass": 0.3, "restitution": 0.8 }, "grabbable": true, "tags": ["ball"] } } }
+    { "op": "spawn", "args": { "spec": { "id": "stand", "pos": [0, 0.45, 1.1], "shape": { "kind": "box", "size": [0.3, 0.9, 0.3] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" }, "tags": ["g-ball-stand"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "ball", "pos": [0, 0.98, 1.1], "shape": { "kind": "sphere", "size": [0.08] }, "material": { "color": "#ff4444" }, "body": { "type": "dynamic", "mass": 0.3, "restitution": 0.8 }, "grabbable": true, "tags": ["ball", "g-ball-stand"] } } }
   ]
 }

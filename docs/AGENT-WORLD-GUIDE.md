@@ -388,6 +388,27 @@ Five things that surprise:
   size.
 - `linvel` and `angvel` work in `world_update` only, not when spawning, and only on `dynamic` bodies.
 
+#### Gizmos: what the players can move
+
+Players move scenery (no body, or a `fixed` one, and not `grabbable`) by a gizmo that stands above it. What is played
+with has none: hands and physics move it. **Say what belongs together**, or every part gets a gizmo of its own:
+
+| You make | Do | The players get |
+|---|---|---|
+| Several things that are one (a game, a stall, a board and its pieces) | Tag every entity `g-<name>` | One gizmo, which moves all of them as they lie. None on any entity |
+| The same with `world_build` | `Scene([...], "name")` | The same |
+| A thing to be moved by itself | No `g-` tag | A gizmo of its own, if it is scenery |
+
+- `world_spawn` answers with `gizmo`, which says what the players got. A later `g-` tag changes it (`world_update`
+  replaces `tags` whole, so keep the others).
+- A set with no scenery, such as a few loose balls, has no gizmo.
+- Without a `g-` tag, what `world_build` makes has one gizmo for each thing (a table, not its legs).
+- The players can move a set at any time. A table rule's `reset` goes with it. Positions written in a rule or a script
+  do not: work them out from where an entity of the set is now, as [example 9](#9-noughts-and-crosses-that-a-puppet-can-play)
+  does.
+- A set that was moved is made there again only when it is made all at once (`world_build`); one spawned entity by
+  entity appears where you say.
+
 Give entities ids of your own (`goal`, `block-a1`). You can then refer to them without looking them up, and a
 second agent sees what they are.
 
@@ -541,7 +562,9 @@ ball = Ball([-0.25, 0.75, 0.35], "#22c55e")
 tower = Tower([0.2, 0.75, 0.35], 5)
 ```
 
-Each is named by its statement, and building a name again sets that thing up anew. The room's game table in front of
+A second argument of `Scene` names them as one set, which the players move by one [gizmo](#gizmos-what-the-players-can-move):
+`root = Scene([table, ball, tower], "play-table")`. Each is named by its statement, and building a name again sets that
+thing up anew. The room's game table in front of
 the players (top at y = 0.92, z = 0.85 to 1.55) is not solid: put your own table beyond it.
 
 ### Puppets and a body in the room
@@ -699,14 +722,15 @@ closed, so load it again when an expected set is missing from `rules_list`. An u
 variables over. While the page is hidden, rules pause.
 
 **Saving a game for the player.** When the player asks to keep a game, load its set with `save`, for example
-`"save": { "title": "Ring toss", "tag": "ringtoss", "assets": ["<hash>"] }` next to `name` and `script`. The page then
+`"save": { "title": "Ring toss", "tag": "g-ringtoss", "assets": ["<hash>"] }` next to `name` and `script`. The page then
 keeps the set in that browser (not on the friend's side), and the player's wrist menu gets a button on its **Play** page
 that starts and stops it without an agent, also after a reload. A saved game starts in an empty room, so the set has to
-build everything itself: spawn in the script, or in a rule on `start`. Give each of its entities the `tag`: stopping the
-game from the menu unloads the set and removes them. `assets` are the hashes its entities use; their files are stored with
-the game and put back before it starts. There is room for 6 games with titles of up to 28 characters and 3 million
-characters of storage together; saving under a name again replaces that game. `rules_list` gives them as `saved` (name,
-title, running), and `rules_unload` with `"forget": true` deletes one, loaded or not. Do either only when the player asks.
+build everything itself: spawn in the script, or in a rule on `start`. Give each of its entities the `tag` (a `g-` one
+also gives the game [one gizmo](#gizmos-what-the-players-can-move)): stopping the game from the menu unloads the set and
+removes them. `assets` are the hashes its entities use; their files are stored with the game and put back before it
+starts. There is room for 6 games with titles of up to 28 characters and 3 million characters of storage together;
+saving under a name again replaces that game. `rules_list` gives them as `saved` (name, title, running), and
+`rules_unload` with `"forget": true` deletes one, loaded or not. Do either only when the player asks.
 
 #### Behaviors: scripts kept by name
 
@@ -782,7 +806,7 @@ any value (`1` and `"1"` differ), and `<`, `<=`, `>` or `>=` for numbers.
 | `{"update":{"id":"board","patch":{…}}}` | As `world_update` |
 | `{"spawn":{…}}` | As `world_spawn`. Leave out `id` if it can happen more than once |
 | `{"remove":"ball"}` | Removes the entity |
-| `{"reset":"ball"}` | Puts it back, at rest, where it was when the set was loaded, or where this set spawned it |
+| `{"reset":"ball"}` | Puts it back, at rest, where it was when the set was loaded, or where this set spawned it. If the players have [moved its set](#gizmos-what-the-players-can-move) since, it goes back to the same place in the set |
 | `{"physics":{…}}` | As `world_set_physics` |
 | `{"say":"Well done"}` | A caption for your player, 1 to 500 characters. The friend does not see it: use a `label` for both |
 | `{"emit":{"name":"goal","id":"ball","data":{"n":1}}}` | An event of your own, for other rules, scripts, agents and the friend's side. `id`, `other` and `data` are optional. The names in the table above, and `rules`, are refused |
@@ -1075,8 +1099,8 @@ different ids and can be run one after another in the same room. Running one twi
   "title": "A ball to throw",
   "steps": [
     { "op": "set_physics", "args": { "physics": { "engine": "simple", "gravity": [0, -9.81, 0] } } },
-    { "op": "spawn", "args": { "spec": { "id": "stand", "pos": [0, 0.45, 1.1], "shape": { "kind": "box", "size": [0.3, 0.9, 0.3] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" } } } },
-    { "op": "spawn", "args": { "spec": { "id": "ball", "pos": [0, 0.98, 1.1], "shape": { "kind": "sphere", "size": [0.08] }, "material": { "color": "#ff4444" }, "body": { "type": "dynamic", "mass": 0.3, "restitution": 0.8 }, "grabbable": true, "tags": ["ball"] } } }
+    { "op": "spawn", "args": { "spec": { "id": "stand", "pos": [0, 0.45, 1.1], "shape": { "kind": "box", "size": [0.3, 0.9, 0.3] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" }, "tags": ["g-ball-stand"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "ball", "pos": [0, 0.98, 1.1], "shape": { "kind": "sphere", "size": [0.08] }, "material": { "color": "#ff4444" }, "body": { "type": "dynamic", "mass": 0.3, "restitution": 0.8 }, "grabbable": true, "tags": ["ball", "g-ball-stand"] } } }
   ]
 }
 ```
@@ -1097,10 +1121,10 @@ To launch it yourself:
 {
   "title": "A goal with a score board",
   "steps": [
-    { "op": "spawn", "args": { "spec": { "id": "post-left", "pos": [-0.65, 0.5, -1.5], "shape": { "kind": "box", "size": [0.1, 1, 0.1] }, "body": { "type": "fixed" } } } },
-    { "op": "spawn", "args": { "spec": { "id": "post-right", "pos": [0.65, 0.5, -1.5], "shape": { "kind": "box", "size": [0.1, 1, 0.1] }, "body": { "type": "fixed" } } } },
-    { "op": "spawn", "args": { "spec": { "id": "goal", "pos": [0, 0.5, -1.5], "shape": { "kind": "box", "size": [1.2, 1, 0.3] }, "material": { "color": "#44cc88", "opacity": 0.25 }, "body": { "type": "fixed", "sensor": true } } } },
-    { "op": "spawn", "args": { "spec": { "id": "score", "pos": [0, 1.2, -1.5], "label": { "text": "0", "size": 0.2 } } } }
+    { "op": "spawn", "args": { "spec": { "id": "post-left", "pos": [-0.65, 0.5, -1.5], "shape": { "kind": "box", "size": [0.1, 1, 0.1] }, "body": { "type": "fixed" }, "tags": ["g-goal"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "post-right", "pos": [0.65, 0.5, -1.5], "shape": { "kind": "box", "size": [0.1, 1, 0.1] }, "body": { "type": "fixed" }, "tags": ["g-goal"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "goal", "pos": [0, 0.5, -1.5], "shape": { "kind": "box", "size": [1.2, 1, 0.3] }, "material": { "color": "#44cc88", "opacity": 0.25 }, "body": { "type": "fixed", "sensor": true }, "tags": ["g-goal"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "score", "pos": [0, 1.2, -1.5], "label": { "text": "0", "size": 0.2 }, "tags": ["g-goal"] } } }
   ]
 }
 ```
@@ -1135,13 +1159,13 @@ when the score changed:
   "title": "A tower of blocks",
   "steps": [
     { "op": "set_physics", "args": { "physics": { "engine": "rapier", "gravity": [0, -9.81, 0] } } },
-    { "op": "spawn", "args": { "spec": { "id": "table", "pos": [-1.4, 0.35, 0.6], "shape": { "kind": "box", "size": [0.6, 0.7, 0.6] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" } } } },
-    { "op": "spawn", "args": { "spec": { "id": "block-a1", "pos": [-1.4, 0.75, 0.5], "shape": { "kind": "box", "size": [0.3, 0.1, 0.1] }, "material": { "color": "#e0a458" }, "body": { "type": "dynamic", "mass": 0.2, "restitution": 0 }, "grabbable": true, "tags": ["block"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "block-a2", "pos": [-1.4, 0.75, 0.7], "shape": { "kind": "box", "size": [0.3, 0.1, 0.1] }, "material": { "color": "#e0a458" }, "body": { "type": "dynamic", "mass": 0.2, "restitution": 0 }, "grabbable": true, "tags": ["block"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "block-b1", "pos": [-1.5, 0.85, 0.6], "shape": { "kind": "box", "size": [0.1, 0.1, 0.3] }, "material": { "color": "#6fa8dc" }, "body": { "type": "dynamic", "mass": 0.2, "restitution": 0 }, "grabbable": true, "tags": ["block"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "block-b2", "pos": [-1.3, 0.85, 0.6], "shape": { "kind": "box", "size": [0.1, 0.1, 0.3] }, "material": { "color": "#6fa8dc" }, "body": { "type": "dynamic", "mass": 0.2, "restitution": 0 }, "grabbable": true, "tags": ["block"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "block-c1", "pos": [-1.4, 0.95, 0.5], "shape": { "kind": "box", "size": [0.3, 0.1, 0.1] }, "material": { "color": "#e0a458" }, "body": { "type": "dynamic", "mass": 0.2, "restitution": 0 }, "grabbable": true, "tags": ["block"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "block-c2", "pos": [-1.4, 0.95, 0.7], "shape": { "kind": "box", "size": [0.3, 0.1, 0.1] }, "material": { "color": "#e0a458" }, "body": { "type": "dynamic", "mass": 0.2, "restitution": 0 }, "grabbable": true, "tags": ["block"] } } }
+    { "op": "spawn", "args": { "spec": { "id": "table", "pos": [-1.4, 0.35, 0.6], "shape": { "kind": "box", "size": [0.6, 0.7, 0.6] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" }, "tags": ["g-tower"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "block-a1", "pos": [-1.4, 0.75, 0.5], "shape": { "kind": "box", "size": [0.3, 0.1, 0.1] }, "material": { "color": "#e0a458" }, "body": { "type": "dynamic", "mass": 0.2, "restitution": 0 }, "grabbable": true, "tags": ["block", "g-tower"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "block-a2", "pos": [-1.4, 0.75, 0.7], "shape": { "kind": "box", "size": [0.3, 0.1, 0.1] }, "material": { "color": "#e0a458" }, "body": { "type": "dynamic", "mass": 0.2, "restitution": 0 }, "grabbable": true, "tags": ["block", "g-tower"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "block-b1", "pos": [-1.5, 0.85, 0.6], "shape": { "kind": "box", "size": [0.1, 0.1, 0.3] }, "material": { "color": "#6fa8dc" }, "body": { "type": "dynamic", "mass": 0.2, "restitution": 0 }, "grabbable": true, "tags": ["block", "g-tower"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "block-b2", "pos": [-1.3, 0.85, 0.6], "shape": { "kind": "box", "size": [0.1, 0.1, 0.3] }, "material": { "color": "#6fa8dc" }, "body": { "type": "dynamic", "mass": 0.2, "restitution": 0 }, "grabbable": true, "tags": ["block", "g-tower"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "block-c1", "pos": [-1.4, 0.95, 0.5], "shape": { "kind": "box", "size": [0.3, 0.1, 0.1] }, "material": { "color": "#e0a458" }, "body": { "type": "dynamic", "mass": 0.2, "restitution": 0 }, "grabbable": true, "tags": ["block", "g-tower"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "block-c2", "pos": [-1.4, 0.95, 0.7], "shape": { "kind": "box", "size": [0.3, 0.1, 0.1] }, "material": { "color": "#e0a458" }, "body": { "type": "dynamic", "mass": 0.2, "restitution": 0 }, "grabbable": true, "tags": ["block", "g-tower"] } } }
   ]
 }
 ```
@@ -1184,15 +1208,15 @@ after five more, time runs normally.
   "title": "A noughts-and-crosses board",
   "steps": [
     { "op": "set_physics", "args": { "physics": { "engine": "none", "gravity": [0, -9.81, 0] } } },
-    { "op": "spawn", "args": { "spec": { "id": "board", "pos": [0, 0.91, 1.1], "shape": { "kind": "box", "size": [0.48, 0.02, 0.48] }, "material": { "color": "#2f3b4a" } } } },
-    { "op": "spawn", "args": { "spec": { "id": "line-1", "pos": [-0.08, 0.922, 1.1], "shape": { "kind": "box", "size": [0.008, 0.005, 0.46] } } } },
-    { "op": "spawn", "args": { "spec": { "id": "line-2", "pos": [0.08, 0.922, 1.1], "shape": { "kind": "box", "size": [0.008, 0.005, 0.46] } } } },
-    { "op": "spawn", "args": { "spec": { "id": "line-3", "pos": [0, 0.922, 1.02], "shape": { "kind": "box", "size": [0.46, 0.005, 0.008] } } } },
-    { "op": "spawn", "args": { "spec": { "id": "line-4", "pos": [0, 0.922, 1.18], "shape": { "kind": "box", "size": [0.46, 0.005, 0.008] } } } },
-    { "op": "spawn", "args": { "spec": { "id": "nought-1", "pos": [-0.32, 0.93, 1.02], "shape": { "kind": "torus", "size": [0.04, 0.01] }, "material": { "color": "#6fa8dc" }, "grabbable": true, "tags": ["piece", "nought"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "nought-2", "pos": [-0.32, 0.93, 1.18], "shape": { "kind": "torus", "size": [0.04, 0.01] }, "material": { "color": "#6fa8dc" }, "grabbable": true, "tags": ["piece", "nought"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "cross-1", "pos": [0.32, 0.94, 1.02], "shape": { "kind": "box", "size": [0.07, 0.04, 0.07] }, "material": { "color": "#e06666" }, "grabbable": true, "tags": ["piece", "cross"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "cross-2", "pos": [0.32, 0.94, 1.18], "shape": { "kind": "box", "size": [0.07, 0.04, 0.07] }, "material": { "color": "#e06666" }, "grabbable": true, "tags": ["piece", "cross"] } } }
+    { "op": "spawn", "args": { "spec": { "id": "board", "pos": [0, 0.91, 1.1], "shape": { "kind": "box", "size": [0.48, 0.02, 0.48] }, "material": { "color": "#2f3b4a" }, "tags": ["g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "line-1", "pos": [-0.08, 0.922, 1.1], "shape": { "kind": "box", "size": [0.008, 0.005, 0.46] }, "tags": ["g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "line-2", "pos": [0.08, 0.922, 1.1], "shape": { "kind": "box", "size": [0.008, 0.005, 0.46] }, "tags": ["g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "line-3", "pos": [0, 0.922, 1.02], "shape": { "kind": "box", "size": [0.46, 0.005, 0.008] }, "tags": ["g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "line-4", "pos": [0, 0.922, 1.18], "shape": { "kind": "box", "size": [0.46, 0.005, 0.008] }, "tags": ["g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "nought-1", "pos": [-0.32, 0.93, 1.02], "shape": { "kind": "torus", "size": [0.04, 0.01] }, "material": { "color": "#6fa8dc" }, "grabbable": true, "tags": ["piece", "nought", "g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "nought-2", "pos": [-0.32, 0.93, 1.18], "shape": { "kind": "torus", "size": [0.04, 0.01] }, "material": { "color": "#6fa8dc" }, "grabbable": true, "tags": ["piece", "nought", "g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "cross-1", "pos": [0.32, 0.94, 1.02], "shape": { "kind": "box", "size": [0.07, 0.04, 0.07] }, "material": { "color": "#e06666" }, "grabbable": true, "tags": ["piece", "cross", "g-board"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "cross-2", "pos": [0.32, 0.94, 1.18], "shape": { "kind": "box", "size": [0.07, 0.04, 0.07] }, "material": { "color": "#e06666" }, "grabbable": true, "tags": ["piece", "cross", "g-board"] } } }
   ]
 }
 ```
@@ -1220,8 +1244,8 @@ and say why with `lobby_say`.
     { "op": "asset_put", "args": { "file": "assets/house.glb" } },
     { "op": "asset_put", "args": { "file": "assets/planks.png" } },
     { "op": "asset_put", "args": { "file": "assets/chime.wav" } },
-    { "op": "spawn", "args": { "spec": { "id": "plinth", "pos": [0.9, 0.4, 0.4], "shape": { "kind": "box", "size": [0.5, 0.8, 0.5] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" } } } },
-    { "op": "spawn", "args": { "spec": { "id": "house", "pos": [0.9, 0.98, 0.4], "shape": { "kind": "box", "size": [0.24, 0.32, 0.24] }, "model": { "asset": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d", "scale": 0.2, "offset": [0, -0.16, 0] }, "body": { "type": "dynamic", "mass": 0.5, "restitution": 0 }, "grabbable": true } } },
+    { "op": "spawn", "args": { "spec": { "id": "plinth", "pos": [0.9, 0.4, 0.4], "shape": { "kind": "box", "size": [0.5, 0.8, 0.5] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" }, "tags": ["g-house"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "house", "pos": [0.9, 0.98, 0.4], "shape": { "kind": "box", "size": [0.24, 0.32, 0.24] }, "model": { "asset": "7774a6eb49c5ab90152885d15233fb55f134b2f23d98ec59e0eea2a0ef8c110d", "scale": 0.2, "offset": [0, -0.16, 0] }, "body": { "type": "dynamic", "mass": 0.5, "restitution": 0 }, "grabbable": true, "tags": ["g-house"] } } },
     { "op": "spawn", "args": { "spec": { "id": "crate", "pos": [-0.9, 0.2, 0.4], "shape": { "kind": "box", "size": [0.4, 0.4, 0.4] }, "material": { "texture": "63a3e0bc8135c2eda5f3367a0f2e8b67fec11d76e9f4b3859897f423579df7c5", "roughness": 0.9 }, "sound": { "asset": "3069359a5d9ad806a998c57a6fc1e08a0d1d8250a10f50f6767172262220a30a", "volume": 0.6 }, "body": { "type": "dynamic", "mass": 2 }, "grabbable": true } } },
     { "op": "play_sound", "args": { "id": "crate" }, "wait_s": 2 }
   ]
@@ -1243,10 +1267,10 @@ from. The three files were made by [`generate.js`](../protocol/examples/assets/g
   "title": "A goal that keeps score by itself",
   "steps": [
     { "op": "set_physics", "args": { "physics": { "engine": "simple", "gravity": [0, -9.81, 0] } } },
-    { "op": "spawn", "args": { "spec": { "id": "hoop-stand", "pos": [0.45, 0.45, 1], "shape": { "kind": "box", "size": [0.3, 0.9, 0.3] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" } } } },
-    { "op": "spawn", "args": { "spec": { "id": "hoop-ball", "pos": [0.45, 0.98, 1], "shape": { "kind": "sphere", "size": [0.08] }, "material": { "color": "#ffb020" }, "body": { "type": "dynamic", "mass": 0.3, "restitution": 0.8 }, "grabbable": true, "tags": ["hoop-ball"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "hoop", "pos": [1.6, 0.6, -1.4], "shape": { "kind": "box", "size": [1.2, 1.2, 0.3] }, "material": { "color": "#44cc88", "opacity": 0.25 }, "body": { "type": "fixed", "sensor": true } } } },
-    { "op": "spawn", "args": { "spec": { "id": "hoop-score", "pos": [1.6, 1.4, -1.4], "label": { "text": "0", "size": 0.2 } } } },
+    { "op": "spawn", "args": { "spec": { "id": "hoop-stand", "pos": [0.45, 0.45, 1], "shape": { "kind": "box", "size": [0.3, 0.9, 0.3] }, "material": { "color": "#59636e" }, "body": { "type": "fixed" }, "tags": ["g-hoop"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "hoop-ball", "pos": [0.45, 0.98, 1], "shape": { "kind": "sphere", "size": [0.08] }, "material": { "color": "#ffb020" }, "body": { "type": "dynamic", "mass": 0.3, "restitution": 0.8 }, "grabbable": true, "tags": ["hoop-ball", "g-hoop"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "hoop", "pos": [1.6, 0.6, -1.4], "shape": { "kind": "box", "size": [1.2, 1.2, 0.3] }, "material": { "color": "#44cc88", "opacity": 0.25 }, "body": { "type": "fixed", "sensor": true }, "tags": ["g-hoop"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "hoop-score", "pos": [1.6, 1.4, -1.4], "label": { "text": "0", "size": 0.2 }, "tags": ["g-hoop"] } } },
     { "op": "rules_load", "args": {
       "name": "hoop-game",
       "vars": { "score": 0, "held": false },
@@ -1287,11 +1311,11 @@ game. The language: [the table](#the-table).
   "title": "Planets that move by a script",
   "steps": [
     { "op": "set_physics", "args": { "physics": { "engine": "none", "gravity": [0, 0, 0] } } },
-    { "op": "spawn", "args": { "spec": { "id": "orbit-sun", "pos": [0, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.08] }, "material": { "color": "#ffcc33", "emissive": "#aa7700" }, "label": { "text": "Take a planet", "size": 0.05 } } } },
-    { "op": "spawn", "args": { "spec": { "id": "orbit-one", "pos": [0.2, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.02] }, "material": { "color": "#c0a080" }, "body": { "type": "kinematic" }, "grabbable": true, "tags": ["planet"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "orbit-two", "pos": [0.32, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.03] }, "material": { "color": "#6fa8dc" }, "body": { "type": "kinematic" }, "grabbable": true, "tags": ["planet"] } } },
-    { "op": "spawn", "args": { "spec": { "id": "orbit-three", "pos": [0.48, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.04] }, "material": { "color": "#e06666" }, "body": { "type": "kinematic" }, "grabbable": true, "tags": ["planet"] } } },
-    { "op": "rules_load", "args": { "name": "orbit", "vars": { "grabs": 0 }, "script": "const SUN = world.get('orbit-sun').pos;\nconst held = new Set();\n\nworld.on('tick', ({ dt }) => {\n  for (const { id, pos } of world.entities('planet')) {\n    if (held.has(id)) continue;\n    const x = pos[0] - SUN[0];\n    const z = pos[2] - SUN[2];\n    const radius = Math.max(0.15, Math.hypot(x, z));\n    // The further out, the slower, as with real planets.\n    const angle = Math.atan2(z, x) + dt * 0.25 / radius ** 1.5;\n    // One that was put down somewhere else drifts back to the height of the sun.\n    const y = pos[1] + (SUN[1] - pos[1]) * Math.min(1, dt);\n    world.setPose(id, [SUN[0] + radius * Math.cos(angle), y, SUN[2] + radius * Math.sin(angle)]);\n  }\n});\n\nworld.on('grab', async ({ id }) => {\n  if (!world.get(id)?.tags?.includes('planet')) return;\n  held.add(id);\n  world.vars.grabs++;\n  await world.update('orbit-sun', { label: { text: `${world.vars.grabs} grabbed`, size: 0.05 } });\n});\n\nworld.on('release', ({ id }) => held.delete(id));\n" } }
+    { "op": "spawn", "args": { "spec": { "id": "orbit-sun", "pos": [0, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.08] }, "material": { "color": "#ffcc33", "emissive": "#aa7700" }, "label": { "text": "Take a planet", "size": 0.05 }, "tags": ["g-orbit"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "orbit-one", "pos": [0.2, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.02] }, "material": { "color": "#c0a080" }, "body": { "type": "kinematic" }, "grabbable": true, "tags": ["planet", "g-orbit"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "orbit-two", "pos": [0.32, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.03] }, "material": { "color": "#6fa8dc" }, "body": { "type": "kinematic" }, "grabbable": true, "tags": ["planet", "g-orbit"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "orbit-three", "pos": [0.48, 1.2, 0.8], "shape": { "kind": "sphere", "size": [0.04] }, "material": { "color": "#e06666" }, "body": { "type": "kinematic" }, "grabbable": true, "tags": ["planet", "g-orbit"] } } },
+    { "op": "rules_load", "args": { "name": "orbit", "vars": { "grabs": 0 }, "script": "const held = new Set();\n\nworld.on('tick', ({ dt }) => {\n  // The players can move the set.\n  const SUN = world.get('orbit-sun').pos;\n  for (const { id, pos } of world.entities('planet')) {\n    if (held.has(id)) continue;\n    const x = pos[0] - SUN[0];\n    const z = pos[2] - SUN[2];\n    const radius = Math.max(0.15, Math.hypot(x, z));\n    // The further out, the slower, as with real planets.\n    const angle = Math.atan2(z, x) + dt * 0.25 / radius ** 1.5;\n    // One that was put down somewhere else drifts back to the height of the sun.\n    const y = pos[1] + (SUN[1] - pos[1]) * Math.min(1, dt);\n    world.setPose(id, [SUN[0] + radius * Math.cos(angle), y, SUN[2] + radius * Math.sin(angle)]);\n  }\n});\n\nworld.on('grab', async ({ id }) => {\n  if (!world.get(id)?.tags?.includes('planet')) return;\n  held.add(id);\n  world.vars.grabs++;\n  await world.update('orbit-sun', { label: { text: `${world.vars.grabs} grabbed`, size: 0.05 } });\n});\n\nworld.on('release', ({ id }) => held.delete(id));\n" } }
   ]
 }
 ```
@@ -1300,10 +1324,11 @@ With the engine `none` nothing moves by itself, so all motion here is the script
 every `tick` with `world.setPose`. This is how to make physics of your own. The script reads as follows:
 
 ```js
-const SUN = world.get('orbit-sun').pos;
 const held = new Set();
 
 world.on('tick', ({ dt }) => {
+  // The players can move the set.
+  const SUN = world.get('orbit-sun').pos;
   for (const { id, pos } of world.entities('planet')) {
     if (held.has(id)) continue;
     const x = pos[0] - SUN[0];
@@ -1336,22 +1361,22 @@ on every tick. The API: [the script](#the-script).
 {
   "title": "Noughts and crosses that a puppet can play",
   "steps": [
-    {"op": "spawn", "args": {"spec": {"id": "oxo-board", "pos": [0, 0.9, 1.2], "shape": {"kind": "box", "size": [0.44, 0.02, 0.44]}, "material": {"color": "#2f3b4a"}, "tags": ["oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-line-1", "pos": [-0.07, 0.912, 1.2], "shape": {"kind": "box", "size": [0.008, 0.005, 0.42]}, "tags": ["oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-line-2", "pos": [0.07, 0.912, 1.2], "shape": {"kind": "box", "size": [0.008, 0.005, 0.42]}, "tags": ["oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-line-3", "pos": [0, 0.912, 1.13], "shape": {"kind": "box", "size": [0.42, 0.005, 0.008]}, "tags": ["oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-line-4", "pos": [0, 0.912, 1.27], "shape": {"kind": "box", "size": [0.42, 0.005, 0.008]}, "tags": ["oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-sign", "pos": [0, 1.25, 0.95], "label": {"text": "Noughts and crosses", "size": 0.045}, "tags": ["oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-x1", "pos": [-0.34, 0.93, 1.0], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-x2", "pos": [-0.34, 0.93, 1.1], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-x3", "pos": [-0.34, 0.93, 1.2], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-x4", "pos": [-0.34, 0.93, 1.3], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-x5", "pos": [-0.34, 0.93, 1.4], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-o1", "pos": [0.34, 0.93, 1.05], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-o2", "pos": [0.34, 0.93, 1.15], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-o3", "pos": [0.34, 0.93, 1.25], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
-    {"op": "spawn", "args": {"spec": {"id": "oxo-o4", "pos": [0.34, 0.93, 1.35], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "oxo-set"]}}},
-    {"op": "rules_load", "args": {"name": "oxo", "vars": {"x": "player", "o": "player", "turn": "x", "moves": 0, "over": false}, "script": "// Noughts and crosses for players and puppets. A seat (world.vars.x, world.vars.o) is 'player', or the\n// id of a puppet that is an agent's body: that agent is woken when it is its turn.\nconst C = world.get('oxo-board').pos;\nconst CELL = 0.14;\nconst LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];\nconst board = Array(9).fill('');\nconst homes = new Map(world.entities('oxo').map((p) => [p.id, p.pos]));\nconst sideOf = (id) => (id.startsWith('oxo-x') ? 'x' : 'o');\nconst round = (pos) => pos.map((n) => Math.round(n * 100) / 100);\nconst square = (i) => round([C[0] + ((i % 3) - 1) * CELL, C[1] + 0.03, C[2] + (Math.floor(i / 3) - 1) * CELL]);\nconst name = (i) => 'abc'[i % 3] + (Math.floor(i / 3) + 1);\nconst put = (id, pos) => world.update(id, { pos, rot: [0, 0, 0, 1] });\nconst sign = (text) => world.update('oxo-sign', { label: { text, size: 0.045 } });\n\nfunction reset() {\n  board.fill('');\n  for (const [id, pos] of homes) put(id, pos);\n  Object.assign(world.vars, { turn: 'x', moves: 0, over: false });\n  next();\n}\n\n/** Says whose turn it is, and wakes the agent if that seat is a puppet. */\nfunction next() {\n  const side = world.vars.turn;\n  const seat = world.vars[side];\n  const mark = side.toUpperCase();\n  sign(seat === 'player' ? `${mark} to move` : `${mark} to move: ${seat}`);\n  if (seat === 'player') return;\n  const rows = [0, 1, 2].map((r) => [0, 1, 2].map((c) => (board[r * 3 + c] ? sideOf(board[r * 3 + c]).toUpperCase() : '.')).join(' '));\n  const free = board.flatMap((b, i) => (b ? [] : [`${name(i)} [${square(i)}]`]));\n  const piece = [...homes.keys()].find((id) => sideOf(id) === side && !board.includes(id));\n  world\n    .wake(seat, `Noughts and crosses: your turn as ${mark}, with the puppet \"${seat}\". Rows 1 to 3, columns a to c:\\n${rows.join('\\n')}\\n` +\n      `Free: ${free.join(', ')}.\\nTake the piece with puppet_grab {\"entity\":\"${piece}\"} and put it down with puppet_release {\"at\":[x,y,z]} ` +\n      'at the coordinates of a free square. Then stop: you are woken again when it is your turn.')\n    .catch((err) => world.log(`${seat} was not woken: ${err.message}`));\n}\n\nworld.on('release', ({ id, data }) => {\n  if (!homes.has(id)) return;\n  const side = sideOf(id);\n  const who = data?.puppet ?? 'player';\n  const back = (why) => {\n    const at = board.indexOf(id);\n    put(id, at < 0 ? homes.get(id) : square(at));\n    if (why) world.say(why);\n  };\n  if (world.vars.over) return reset();\n  if (board.includes(id)) return back('A piece that is on the board stays there.');\n  if (side !== world.vars.turn) return back(`It is ${world.vars.turn.toUpperCase()}'s turn.`);\n  if (who !== world.vars[side]) return back(`${side.toUpperCase()} is played by ${world.vars[side]}.`);\n  const { pos } = world.get(id);\n  const i = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((n) => !board[n] && Math.hypot(pos[0] - square(n)[0], pos[2] - square(n)[2]) < CELL * 0.6);\n  if (i === undefined) return back('Put it on a free square of the board.');\n  board[i] = id;\n  put(id, square(i));\n  world.vars.moves++;\n  const won = LINES.some((line) => line.every((n) => board[n] && sideOf(board[n]) === side));\n  if (won || world.vars.moves === 9) {\n    world.vars.over = true;\n    sign(won ? `${side.toUpperCase()} wins. Move a piece to play again` : 'A draw. Move a piece to play again');\n    return;\n  }\n  world.vars.turn = side === 'x' ? 'o' : 'x';\n  next();\n});\n\nnext();\n"}}
+    {"op": "spawn", "args": {"spec": {"id": "oxo-board", "pos": [0, 0.9, 1.2], "shape": {"kind": "box", "size": [0.44, 0.02, 0.44]}, "material": {"color": "#2f3b4a"}, "tags": ["g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-line-1", "pos": [-0.07, 0.912, 1.2], "shape": {"kind": "box", "size": [0.008, 0.005, 0.42]}, "tags": ["g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-line-2", "pos": [0.07, 0.912, 1.2], "shape": {"kind": "box", "size": [0.008, 0.005, 0.42]}, "tags": ["g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-line-3", "pos": [0, 0.912, 1.13], "shape": {"kind": "box", "size": [0.42, 0.005, 0.008]}, "tags": ["g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-line-4", "pos": [0, 0.912, 1.27], "shape": {"kind": "box", "size": [0.42, 0.005, 0.008]}, "tags": ["g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-sign", "pos": [0, 1.25, 0.95], "label": {"text": "Noughts and crosses", "size": 0.045}, "tags": ["g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x1", "pos": [-0.34, 0.93, 1.0], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x2", "pos": [-0.34, 0.93, 1.1], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x3", "pos": [-0.34, 0.93, 1.2], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x4", "pos": [-0.34, 0.93, 1.3], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-x5", "pos": [-0.34, 0.93, 1.4], "shape": {"kind": "box", "size": [0.07, 0.04, 0.07]}, "material": {"color": "#e06666"}, "grabbable": true, "tags": ["oxo", "g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-o1", "pos": [0.34, 0.93, 1.05], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-o2", "pos": [0.34, 0.93, 1.15], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-o3", "pos": [0.34, 0.93, 1.25], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "g-oxo"]}}},
+    {"op": "spawn", "args": {"spec": {"id": "oxo-o4", "pos": [0.34, 0.93, 1.35], "shape": {"kind": "torus", "size": [0.035, 0.012]}, "material": {"color": "#6fa8dc"}, "grabbable": true, "tags": ["oxo", "g-oxo"]}}},
+    {"op": "rules_load", "args": {"name": "oxo", "vars": {"x": "player", "o": "player", "turn": "x", "moves": 0, "over": false}, "script": "// Noughts and crosses for players and puppets. A seat (world.vars.x, world.vars.o) is 'player', or the\n// id of a puppet that is an agent's body: that agent is woken when it is its turn.\n// The players can move and turn the set: everything is worked out from where the board is now.\nconst turn = () => 2 * Math.atan2(world.get('oxo-board').rot[1], world.get('oxo-board').rot[3]);\nconst spin = (x, z, by) => [x * Math.cos(by) + z * Math.sin(by), z * Math.cos(by) - x * Math.sin(by)];\nconst fromBoard = ([x, y, z]) => {\n  const at = world.get('oxo-board').pos;\n  const [dx, dz] = spin(x, z, turn());\n  return [at[0] + dx, at[1] + y, at[2] + dz];\n};\nconst CELL = 0.14;\nconst LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];\nconst board = Array(9).fill('');\nconst start = world.get('oxo-board').pos;\nconst homes = new Map(world.entities('oxo').map((p) => {\n  const [x, z] = spin(p.pos[0] - start[0], p.pos[2] - start[2], -turn());\n  return [p.id, [x, p.pos[1] - start[1], z]];\n}));\nconst sideOf = (id) => (id.startsWith('oxo-x') ? 'x' : 'o');\nconst round = (pos) => pos.map((n) => Math.round(n * 100) / 100);\nconst square = (i) => round(fromBoard([((i % 3) - 1) * CELL, 0.03, (Math.floor(i / 3) - 1) * CELL]));\nconst name = (i) => 'abc'[i % 3] + (Math.floor(i / 3) + 1);\nconst put = (id, pos) => world.update(id, { pos, rot: world.get('oxo-board').rot });\nconst sign = (text) => world.update('oxo-sign', { label: { text, size: 0.045 } });\n\nfunction reset() {\n  board.fill('');\n  for (const [id, pos] of homes) put(id, fromBoard(pos));\n  Object.assign(world.vars, { turn: 'x', moves: 0, over: false });\n  next();\n}\n\n/** Says whose turn it is, and wakes the agent if that seat is a puppet. */\nfunction next() {\n  const side = world.vars.turn;\n  const seat = world.vars[side];\n  const mark = side.toUpperCase();\n  sign(seat === 'player' ? `${mark} to move` : `${mark} to move: ${seat}`);\n  if (seat === 'player') return;\n  const rows = [0, 1, 2].map((r) => [0, 1, 2].map((c) => (board[r * 3 + c] ? sideOf(board[r * 3 + c]).toUpperCase() : '.')).join(' '));\n  const free = board.flatMap((b, i) => (b ? [] : [`${name(i)} [${square(i)}]`]));\n  const piece = [...homes.keys()].find((id) => sideOf(id) === side && !board.includes(id));\n  world\n    .wake(seat, `Noughts and crosses: your turn as ${mark}, with the puppet \"${seat}\". Rows 1 to 3, columns a to c:\\n${rows.join('\\n')}\\n` +\n      `Free: ${free.join(', ')}.\\nTake the piece with puppet_grab {\"entity\":\"${piece}\"} and put it down with puppet_release {\"at\":[x,y,z]} ` +\n      'at the coordinates of a free square. Then stop: you are woken again when it is your turn.')\n    .catch((err) => world.log(`${seat} was not woken: ${err.message}`));\n}\n\nworld.on('release', ({ id, data }) => {\n  if (!homes.has(id)) return;\n  const side = sideOf(id);\n  const who = data?.puppet ?? 'player';\n  const back = (why) => {\n    const at = board.indexOf(id);\n    put(id, at < 0 ? fromBoard(homes.get(id)) : square(at));\n    if (why) world.say(why);\n  };\n  if (world.vars.over) return reset();\n  if (board.includes(id)) return back('A piece that is on the board stays there.');\n  if (side !== world.vars.turn) return back(`It is ${world.vars.turn.toUpperCase()}'s turn.`);\n  if (who !== world.vars[side]) return back(`${side.toUpperCase()} is played by ${world.vars[side]}.`);\n  const { pos } = world.get(id);\n  const i = [0, 1, 2, 3, 4, 5, 6, 7, 8].find((n) => !board[n] && Math.hypot(pos[0] - square(n)[0], pos[2] - square(n)[2]) < CELL * 0.6);\n  if (i === undefined) return back('Put it on a free square of the board.');\n  board[i] = id;\n  put(id, square(i));\n  world.vars.moves++;\n  const won = LINES.some((line) => line.every((n) => board[n] && sideOf(board[n]) === side));\n  if (won || world.vars.moves === 9) {\n    world.vars.over = true;\n    sign(won ? `${side.toUpperCase()} wins. Move a piece to play again` : 'A draw. Move a piece to play again');\n    return;\n  }\n  world.vars.turn = side === 'x' ? 'o' : 'x';\n  next();\n});\n\nnext();\n"}}
   ]
 }
 ```
@@ -1369,21 +1394,32 @@ play O, look up its id with `puppet_list` and load the set with `"o"` set to it.
 ```js
 // Noughts and crosses for players and puppets. A seat (world.vars.x, world.vars.o) is 'player', or the
 // id of a puppet that is an agent's body: that agent is woken when it is its turn.
-const C = world.get('oxo-board').pos;
+// The players can move and turn the set: everything is worked out from where the board is now.
+const turn = () => 2 * Math.atan2(world.get('oxo-board').rot[1], world.get('oxo-board').rot[3]);
+const spin = (x, z, by) => [x * Math.cos(by) + z * Math.sin(by), z * Math.cos(by) - x * Math.sin(by)];
+const fromBoard = ([x, y, z]) => {
+  const at = world.get('oxo-board').pos;
+  const [dx, dz] = spin(x, z, turn());
+  return [at[0] + dx, at[1] + y, at[2] + dz];
+};
 const CELL = 0.14;
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
 const board = Array(9).fill('');
-const homes = new Map(world.entities('oxo').map((p) => [p.id, p.pos]));
+const start = world.get('oxo-board').pos;
+const homes = new Map(world.entities('oxo').map((p) => {
+  const [x, z] = spin(p.pos[0] - start[0], p.pos[2] - start[2], -turn());
+  return [p.id, [x, p.pos[1] - start[1], z]];
+}));
 const sideOf = (id) => (id.startsWith('oxo-x') ? 'x' : 'o');
 const round = (pos) => pos.map((n) => Math.round(n * 100) / 100);
-const square = (i) => round([C[0] + ((i % 3) - 1) * CELL, C[1] + 0.03, C[2] + (Math.floor(i / 3) - 1) * CELL]);
+const square = (i) => round(fromBoard([((i % 3) - 1) * CELL, 0.03, (Math.floor(i / 3) - 1) * CELL]));
 const name = (i) => 'abc'[i % 3] + (Math.floor(i / 3) + 1);
-const put = (id, pos) => world.update(id, { pos, rot: [0, 0, 0, 1] });
+const put = (id, pos) => world.update(id, { pos, rot: world.get('oxo-board').rot });
 const sign = (text) => world.update('oxo-sign', { label: { text, size: 0.045 } });
 
 function reset() {
   board.fill('');
-  for (const [id, pos] of homes) put(id, pos);
+  for (const [id, pos] of homes) put(id, fromBoard(pos));
   Object.assign(world.vars, { turn: 'x', moves: 0, over: false });
   next();
 }
@@ -1411,7 +1447,7 @@ world.on('release', ({ id, data }) => {
   const who = data?.puppet ?? 'player';
   const back = (why) => {
     const at = board.indexOf(id);
-    put(id, at < 0 ? homes.get(id) : square(at));
+    put(id, at < 0 ? fromBoard(homes.get(id)) : square(at));
     if (why) world.say(why);
   };
   if (world.vars.over) return reset();

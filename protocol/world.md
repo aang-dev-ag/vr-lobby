@@ -99,7 +99,7 @@ One of each, as sent:
 | `body` | object | See below. Its collider is the `shape`; a sender must not make a body without one |
 | `grabbable` | boolean | A player can pick it up |
 | `label` | object | `text` (1–200 characters), `size` (`0.01..2` m), `color` |
-| `tags` | list | ≤ 8, same pattern as `id` |
+| `tags` | list | ≤ 8, same pattern as `id`. A tag `g-<name>` puts the entity into that set: the page gives the set one gizmo, which moves all of it, and its entities none. To a page that does not know this it is a tag like any other |
 | `model` | object | Drawn in place of the `shape`, see below |
 | `sound` | object | Heard from the entity's position, see below |
 

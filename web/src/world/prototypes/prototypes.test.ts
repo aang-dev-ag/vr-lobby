@@ -3,6 +3,7 @@ import { createWorldStore } from '../worldStore.ts';
 import { WORLD_MAX_ENTITIES } from '../types.ts';
 import { validateEntitySpec } from '../messages.ts';
 import { buildThings, removeThings, thingName } from './build.ts';
+import { groupTag } from '../sets.ts';
 import * as make from './builders.ts';
 import { readScene, SCENE_EXAMPLES, scenePrompt, sceneLibrary } from './sceneLibrary.ts';
 
@@ -71,6 +72,13 @@ describe('a scene program', () => {
     expect(things.map((t) => [t.name, t.specs.length])).toEqual([['desk', 5], ['Ball', 1]]);
   });
 
+  it('puts what is given a set name into one set', () => {
+    const { things, set } = readScene('root = Scene([desk, Ball([0, 1, 1])], "Play area")\ndesk = Table([0, 0, 1])');
+    const world = store();
+    buildThings(world, things, set);
+    expect(new Set([...world.entities()].map((e) => groupTag(e)))).toEqual(new Set(['g-play-area']));
+  });
+
   it('says why it cannot build', () => {
     expect(() => readScene('root = Scene([a])\na = Ball("here")')).toThrow(/nothing to build|\[x, y, z\]/);
     expect(() => readScene('root = Scene([])')).toThrow(/nothing to build/);
@@ -81,7 +89,8 @@ describe('a scene program', () => {
     for (const name of Object.keys(sceneLibrary.components)) expect(scenePrompt()).toContain(`${name}(`);
     for (const source of SCENE_EXAMPLES) {
       const world = store();
-      const { things, problems } = readScene(source);
+      const { things, set, problems } = readScene(source);
+      expect(set).toBeDefined();
       expect(problems).toEqual([]);
       expect(buildThings(world, things).length).toBe(things.length);
     }

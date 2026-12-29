@@ -1,9 +1,9 @@
 {
   "title": "A goal with a score board",
   "steps": [
-    { "op": "spawn", "args": { "spec": { "id": "post-left", "pos": [-0.65, 0.5, -1.5], "shape": { "kind": "box", "size": [0.1, 1, 0.1] }, "body": { "type": "fixed" } } } },
-    { "op": "spawn", "args": { "spec": { "id": "post-right", "pos": [0.65, 0.5, -1.5], "shape": { "kind": "box", "size": [0.1, 1, 0.1] }, "body": { "type": "fixed" } } } },
-    { "op": "spawn", "args": { "spec": { "id": "goal", "pos": [0, 0.5, -1.5], "shape": { "kind": "box", "size": [1.2, 1, 0.3] }, "material": { "color": "#44cc88", "opacity": 0.25 }, "body": { "type": "fixed", "sensor": true } } } },
-    { "op": "spawn", "args": { "spec": { "id": "score", "pos": [0, 1.2, -1.5], "label": { "text": "0", "size": 0.2 } } } }
+    { "op": "spawn", "args": { "spec": { "id": "post-left", "pos": [-0.65, 0.5, -1.5], "shape": { "kind": "box", "size": [0.1, 1, 0.1] }, "body": { "type": "fixed" }, "tags": ["g-goal"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "post-right", "pos": [0.65, 0.5, -1.5], "shape": { "kind": "box", "size": [0.1, 1, 0.1] }, "body": { "type": "fixed" }, "tags": ["g-goal"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "goal", "pos": [0, 0.5, -1.5], "shape": { "kind": "box", "size": [1.2, 1, 0.3] }, "material": { "color": "#44cc88", "opacity": 0.25 }, "body": { "type": "fixed", "sensor": true }, "tags": ["g-goal"] } } },
+    { "op": "spawn", "args": { "spec": { "id": "score", "pos": [0, 1.2, -1.5], "label": { "text": "0", "size": 0.2 }, "tags": ["g-goal"] } } }
   ]
 }

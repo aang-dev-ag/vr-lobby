@@ -18,7 +18,7 @@ const define = (name: string, description: string, props: z.ZodObject) => define
 export const sceneLibrary = createLibrary({
   root: 'Scene',
   components: [
-    define('Scene', 'What to put into the room', z.object({ things: z.array(z.any()) })),
+    define('Scene', 'What to put into the room', z.object({ things: z.array(z.any()), set: z.string().optional().describe('a name, when the things make one set that the players move as a whole') })),
     define('Table', 'A table 0.75 m high that stays put', z.object({ at, width: z.number().optional(), color })),
     define('Ball', 'A bouncy ball to throw', z.object({ at, color, radius: z.number().optional() })),
     define('Block', 'A cube to pick up', z.object({ at, color, size: z.number().optional() })),
@@ -36,15 +36,16 @@ const RULES = [
   'Metres, +Y up, the floor at y = 0. The players stand near x = -0.6 and x = 0.6, z = 1.9, facing -Z towards the screens at z = -0.4.',
   'A game table usually stands in front of them (top at y = 0.92, z = 0.85 to 1.55, x = -1.15 to 1.15) and things pass through it. Put a table of your own beyond it, at z = 0.35, and what needs floor to a side, past x = -1.6 or 1.6.',
   'A thing is named by its statement. Building a name that exists replaces that thing, which sets it up anew.',
+  'The players move what is built by a gizmo, never its parts or pieces. Things that belong together (a game, a lane, a set table) need a set name, `Scene([...], "bowling")`, for one gizmo over all of them. Without it each thing has its own: use that only for things to be moved apart, in calls of their own.',
   'To stand something on a table, give it the table\'s x and z and y = 0.75.',
 ];
 
 const EXAMPLES = [
-  `root = Scene([table, ball, tower])
+  `root = Scene([table, ball, tower], "play-table")
 table = Table([0, 0, 0.35])
 ball = Ball([-0.25, 0.75, 0.35], "#22c55e")
 tower = Tower([0.2, 0.75, 0.35], 5)`,
-  `root = Scene([pins, ball, sign])
+  `root = Scene([pins, ball, sign], "bowling")
 pins = Pins([-3, 0, 2.1], 4)
 ball = Ball([-1.5, 0, 2.1], "#a855f7", 0.09)
 sign = Sign([-3, 0, 1.2], "Bowling")`,
@@ -92,7 +93,7 @@ function specs(node: ElementNode): Thing['specs'] {
 const MAX_THINGS = 40;
 
 /** What a program asks to be built. Throws a `ProgramError` for one that asks for nothing that can be. */
-export function readScene(source: string): { things: Thing[]; problems: string[] } {
+export function readScene(source: string): { things: Thing[]; set?: string; problems: string[] } {
   const program = new Program({ library: sceneLibrary, root: 'Scene' });
   try {
     const { root, problems } = program.load(source);
@@ -105,7 +106,8 @@ export function readScene(source: string): { things: Thing[]; problems: string[]
       name: node.statementId && node.statementId !== 'root' ? node.statementId : node.typeName,
       specs: specs(node),
     }));
-    return { things, problems };
+    const set = str(root!.props.set);
+    return { things, ...(set ? { set } : {}), problems };
   } finally {
     program.dispose();
   }

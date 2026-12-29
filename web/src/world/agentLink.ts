@@ -1,6 +1,7 @@
 import { ListenStream, type ListenOptions } from '../audio/listenStream.ts';
 import { readTrace, type TracePiece } from './agentTrace.ts';
 import { readBridgeConfig, type BridgeConfig } from './bridgeSettings.ts';
+import { gizmoNote } from './sets.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets';
 import { createBridgeVideo, type BridgeVideoState } from './bridgeVideo.ts';
 import { BRIDGE_LISTEN_PATH, BRIDGE_PAGE_PATH, BRIDGE_PROTOCOL_VERSION, type BridgeMessage, type LinkContentKind, type PageMessage, type Picture, type ScriptAnswer } from './bridgeV2.ts';
@@ -537,10 +538,12 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     if (ruled) return ruled;
     if (op === 'ui_screenshot' && opts.takeUiScreenshot) return uiScreenshot(args.width ?? CAPTURE_DEFAULT_WIDTH);
     switch (op) {
-      case 'spawn':
+      case 'spawn': {
         if (!isObject(args.spec)) throw new WorldError('invalid', 'spec must be an object');
         opts.requireAssets?.(args.spec);
-        return { entity: store.spawn(args.spec as EntitySpec) };
+        const entity = store.spawn(args.spec as EntitySpec);
+        return { entity, ...gizmoNote(entity) };
+      }
       case 'update':
         if (!isObject(args.patch)) throw new WorldError('invalid', 'patch must be an object');
         opts.requireAssets?.(args.patch);
