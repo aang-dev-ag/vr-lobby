@@ -7,7 +7,7 @@ import type { ControlMessage, PlacementItem } from '../protocol/packets.ts';
 import type { LobbyScene } from '../scene/lobbyScene.ts';
 import type { MarkdownBoard } from '../ui/markdownBoard.ts';
 import { Arranger } from './arranger.ts';
-import { furniture, worldMovable, type Movable, type WorldMovableDeps } from './movables.ts';
+import { furniture, isArrangeable, worldMovable, type Movable, type WorldMovableDeps } from './movables.ts';
 import type { PlacementBook } from './placements.ts';
 
 export { replace } from './movables.ts';
@@ -39,7 +39,7 @@ export function createRoomArranger(options: RoomPlacementOptions, book: Placemen
   let summaryMovable: Movable | null = null;
 
   const made = new WeakMap<object, Map<string, Movable>>();
-  /** The furniture and everything the agents made. */
+  /** The furniture and the scenery the agents made. */
   function movables(): Movable[] {
     const list: Movable[] = [];
     const board = options.board();
@@ -50,7 +50,9 @@ export function createRoomArranger(options: RoomPlacementOptions, book: Placemen
     const world = options.world();
     let known = made.get(world.store);
     if (!known) made.set(world.store, (known = new Map()));
-    for (const { id } of world.store.entities()) {
+    for (const entity of world.store.entities()) {
+      if (!isArrangeable(entity)) continue;
+      const { id } = entity;
       let movable = known.get(id);
       if (!movable) known.set(id, (movable = worldMovable(id, { ...world, book, onGrab: options.onGrab })));
       list.push(movable);

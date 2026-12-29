@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createFakeStore, encodeFake } from '../world/fakeStore.testhelper.ts';
 import { createWorldRuntime } from '../world/worldRuntime.ts';
 import { WorldView } from '../world/worldView.ts';
-import { replace, worldMovable } from './movables.ts';
+import { isArrangeable, replace, worldMovable } from './movables.ts';
 import { PlacementBook } from './placements.ts';
 
 async function makeRoom() {
@@ -27,6 +27,15 @@ async function makeRoom() {
 const PILLAR = { id: 'pillar', pos: [0, 0.5, 0] as [number, number, number], shape: { kind: 'box' as const, size: [0.2, 1, 0.2] } };
 
 describe('a thing of the agent world', () => {
+  it('has a handle only when it is scenery, not when it is played with', () => {
+    expect(isArrangeable({})).toBe(true);
+    expect(isArrangeable({ body: { type: 'fixed' } })).toBe(true);
+    expect(isArrangeable({ grabbable: true })).toBe(false);
+    expect(isArrangeable({ body: { type: 'dynamic' } })).toBe(false);
+    expect(isArrangeable({ body: { type: 'kinematic' } })).toBe(false);
+    expect(isArrangeable({ body: { type: 'fixed', sensor: true } })).toBe(false);
+  });
+
   it('is moved and turned whether or not it can be picked up, and goes there when made again', async () => {
     const { store, view, runtime, book, frame } = await makeRoom();
     store.spawn({ ...PILLAR });

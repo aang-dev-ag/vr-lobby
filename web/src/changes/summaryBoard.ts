@@ -18,7 +18,7 @@ export const SUMMARY_MARKDOWN = `# New VR features summary
 
 ### 📌 Pull Off Any Panel & Rearrange the Room
 - **Detachable, shareable panels:** Grab the **⠿** strip on your wrist menu, on any of its pages (Play, Screens, Room, Agent, Settings, the status line), or your agent panel and drag it right into the room. It stays pinned across reloads, and hitting **Private → Shared** on any panel or window lets us both see it.
-- **Move & spin room objects together:** Point at the game table, the What's New board, or anything an agent builds — grab the handle above it, move it anywhere (snaps to the floor), and push the stick sideways to rotate. It syncs for both of us!
+- **Move & spin room objects together:** Point at the game table, the What's New board, or scenery an agent builds (not things you play with) — grab the handle above it, move it anywhere (snaps to the floor), and push the stick sideways to rotate. It syncs for both of us!
 
 ### 🤖 Next-Level AI Agents
 - **Rich VR agent windows:** Agents can now spawn interactive windows right in the room with formatted **Markdown**, styled **HTML** cards/reports, and **embedded video** — all shareable between us.

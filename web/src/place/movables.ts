@@ -148,12 +148,20 @@ export function worldMovable(id: string, deps: WorldMovableDeps): Movable {
   };
 }
 
+/**
+ * Whether an entity is scenery, which the players arrange by its handle. What is played with is not: what a
+ * hand can pick up, what physics or a script moves, and what only notices overlaps (a goal).
+ */
+export function isArrangeable({ grabbable, body }: Pick<WorldEntity, 'grabbable' | 'body'>): boolean {
+  return !grabbable && (!body || (body.type === 'fixed' && !body.sensor));
+}
+
 /** How near a new thing has to be to where the old one was made to count as the same. */
 const SAME_SPOT_M = 0.05;
 
 /** A thing was made: if the players had moved it from this spot before, it goes there again. */
 export function replace(entity: WorldEntity, { store, book }: Pick<WorldMovableDeps, 'store' | 'book'>): void {
-  const item = book.get(worldKey(entity.id));
+  const item = isArrangeable(entity) ? book.get(worldKey(entity.id)) : undefined;
   if (!item?.from || Math.hypot(...entity.pos.map((v, i) => v - item.from![i])) > SAME_SPOT_M) return;
   const half = halfExtents(entity, turned(item.yaw, entity.rot));
   const [x, y, z] = item.pos;
