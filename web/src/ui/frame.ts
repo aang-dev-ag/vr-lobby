@@ -1,6 +1,5 @@
 import type { BarButton } from './elements.ts';
-import { CONTROL_FILL, paintChip, paintClose, paintLabel, paintPanel, type Ctx2D, type Rect } from './paint.ts';
-import { drawShareSwitch, SHARE_SWITCH_PX } from './share.ts';
+import { CONTROL_FILL, paintChip, paintClose, paintLabel, paintPanel, roundRect, type Ctx2D, type Rect } from './paint.ts';
 import { fitText, type Measure } from './text.ts';
 import { PALETTE, SPACE, toneColor, TYPE, type Tone } from './theme.ts';
 
@@ -15,6 +14,8 @@ export const CHIPS_PX = 80;
 export const GRIP_PX = 76;
 const CLOSE_PX = 84;
 const BUTTON_GAP = 12;
+/** The mark of a window the friend sees. */
+const SHARED_PX = { w: 170, h: 56 } as const;
 /** A word this much wider than its button is squeezed into it whole, as in a narrow row; a longer one is cut. */
 const SQUEEZE = 1.6;
 
@@ -28,7 +29,8 @@ export interface FrameSpec {
   closable: boolean;
   /** The close button is not there, but its room stays. */
   closeGone?: boolean;
-  shareable: boolean;
+  /** The friend sees it: the bar says so. */
+  shared?: boolean;
   resizable: boolean;
   bar: readonly BarButton[];
   chips: readonly BarButton[];
@@ -46,7 +48,8 @@ export interface Frame {
   width: number;
   height: number;
   close: { hit: Rect; face: Rect } | null;
-  share: { hit: Rect; face: Rect } | null;
+  /** Where the bar says that the friend sees it; nothing to press. */
+  shared: Rect | null;
   bar: FrameButton[];
   chips: FrameButton[];
   /** The title and what goes with it end here. */
@@ -57,7 +60,7 @@ export interface Frame {
   grip: Rect | null;
 }
 
-export type FramePart = 'close' | 'share' | 'bar' | 'resize' | 'body' | `bar:${string}` | `chip:${string}`;
+export type FramePart = 'close' | 'bar' | 'resize' | 'body' | `bar:${string}` | `chip:${string}`;
 
 export function frameOf(spec: FrameSpec): Frame {
   const { width, measure } = spec;
@@ -67,17 +70,14 @@ export function frameOf(spec: FrameSpec): Frame {
         face: { x: width - CLOSE_PX - 16, y: (HEADER_PX - CLOSE_PX) / 2, w: CLOSE_PX, h: CLOSE_PX },
       }
     : null;
-  let share: Frame['share'] = null;
-  if (spec.shareable) {
-    const x = (close ? close.face.x - SPACE.gap : width - 16) - SHARE_SWITCH_PX.w;
-    share = {
-      hit: { x, y: 0, w: (close ? close.hit.x : width) - x, h: HEADER_PX },
-      face: { x, y: (HEADER_PX - SHARE_SWITCH_PX.h) / 2, ...SHARE_SWITCH_PX },
-    };
+  let shared: Frame['shared'] = null;
+  if (spec.shared) {
+    const x = (close ? close.face.x - SPACE.gap : width - 16) - SHARED_PX.w;
+    shared = { x, y: (HEADER_PX - SHARED_PX.h) / 2, ...SHARED_PX };
   }
   const widthOf = (b: BarButton): number => measure(b.label, TYPE.label) + 48;
 
-  let right = share ? share.face.x - BUTTON_GAP : close ? close.face.x - BUTTON_GAP : width - 16;
+  let right = shared ? shared.x - BUTTON_GAP : close ? close.face.x - BUTTON_GAP : width - 16;
   const bar: FrameButton[] = [];
   for (const button of [...spec.bar].reverse()) {
     const w = widthOf(button);
@@ -85,7 +85,7 @@ export function frameOf(spec: FrameSpec): Frame {
     bar.unshift({ button, face, hit: { x: face.x - BUTTON_GAP / 2, y: 0, w: w + BUTTON_GAP, h: HEADER_PX } });
     right = face.x - BUTTON_GAP;
   }
-  const titleRight = bar.length > 0 ? bar[0]!.face.x - SPACE.gap : share ? share.face.x - SPACE.gap : close ? width - CLOSE_PX - SPACE.pad - 24 : width - SPACE.pad;
+  const titleRight = bar.length > 0 ? bar[0]!.face.x - SPACE.gap : shared ? shared.x - SPACE.gap : close ? width - CLOSE_PX - SPACE.pad - 24 : width - SPACE.pad;
 
   const chips: FrameButton[] = [];
   const rows: BarButton[][] = [];
@@ -116,7 +116,7 @@ export function frameOf(spec: FrameSpec): Frame {
   const footer = { x: SPACE.pad, y: body.y + body.h + (spec.footerH > 0 ? SPACE.gap : 0), w: body.w, h: spec.footerH };
   const height = footer.y + footer.h + SPACE.pad;
   const grip = spec.resizable ? { x: width - GRIP_PX, y: height - GRIP_PX, w: GRIP_PX, h: GRIP_PX } : null;
-  return { width, height, close: spec.closeGone ? null : close, share, bar, chips, titleRight, header, body, footer, grip };
+  return { width, height, close: spec.closeGone ? null : close, shared, bar, chips, titleRight, header, body, footer, grip };
 }
 
 export const inside = (r: Rect, x: number, y: number): boolean => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
@@ -124,7 +124,6 @@ export const inside = (r: Rect, x: number, y: number): boolean => x >= r.x && x 
 export function framePartAt(frame: Frame, x: number, y: number): FramePart {
   if (y < HEADER_PX) {
     if (frame.close && x >= frame.close.hit.x) return 'close';
-    if (frame.share && inside(frame.share.hit, x, y)) return 'share';
     const button = frame.bar.find((b) => !b.button.gone && inside(b.hit, x, y));
     return button ? `bar:${button.button.id}` : 'bar';
   }
@@ -137,7 +136,6 @@ export interface FrameLook {
   title: string;
   subtitle: string;
   tag: { text: string; tone?: Tone | 'other' | undefined } | null;
-  shared: boolean;
   /** What is pointed at and held. */
   over: unknown;
   pressed: unknown;
@@ -174,7 +172,16 @@ export function paintFrame(ctx: Ctx2D, frame: Frame, look: FrameLook): void {
     paintLabel(ctx, look.subtitle, TYPE.small, PALETTE.muted, { ...title, y: 10 + TYPE.title.line, h: TYPE.small.line }, 'left', measure);
   }
 
-  if (frame.share) drawShareSwitch(ctx, frame.share.face.x, frame.share.face.y, look.shared, look.over === 'share');
+  if (frame.shared) {
+    const { x, y, w, h } = frame.shared;
+    roundRect(ctx, x, y, w, h, h / 2);
+    ctx.fillStyle = PALETTE.on;
+    ctx.fill();
+    ctx.strokeStyle = PALETTE.good;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    paintLabel(ctx, '● Shared', TYPE.small, PALETTE.ink, frame.shared, 'center');
+  }
   for (const [part, buttons] of [['bar', frame.bar], ['chip', frame.chips]] as const) {
     for (const { button, face } of buttons) {
       if (button.gone) continue;

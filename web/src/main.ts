@@ -96,7 +96,7 @@ import type { AgentMenuConfig, MenuState, MenuTarget } from './xr/wristMenu.ts';
 import { menuPanel, migratePinnedViews, pressMenu, type MenuActions } from './xr/menu/wiring.ts';
 import { createPinnedPanels, panelWidth } from './screen/pinnedPanels.ts';
 import { facing as facingHead } from './screen/layout.ts';
-import { PullHandle } from './ui/handle.ts';
+import type { Movable } from './ui/movable.ts';
 import { SharedElements } from './ui/share.ts';
 import { createRequestPicture } from './world/requestPicture.ts';
 import { createShotTally } from './world/shotTally.ts';
@@ -941,7 +941,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   // `roomUi` is made below; nothing is asked of it before the first frame.
-  const sharedElements = new SharedElements(() => roomUi.elements(), () => peer?.connectionState === 'connected');
+  const sharedElements = new SharedElements(() => [...roomUi.elements(), ...aiPanel.elements()], () => peer?.connectionState === 'connected');
   const screenControls = createLocalScreenControls({
     screens: localScreens,
     // Made below; nothing here is reached before it is.
@@ -961,6 +961,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       storeMouse: (value) => writeStored(FORWARDED_MOUSE_KEY, value),
     },
     elements: () => sharedElements.screens,
+    // A pulled panel is painted again with who sees it.
+    shareChanged: (id) => {
+      if (pinned.has(id)) pinned.repaint(id);
+    },
     helperConnects: () => getHelperPlan().connect,
     syncHelper: () => syncAgentConnection(),
     status: (text) => setStatus(text),
@@ -1053,7 +1057,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       screenControls.input(hit, { action: 'scroll', dy });
     },
     onScreenPlaced: (id, placement, done) => screenControls.placed(id, placement, done),
-    onScreenControl: (id, control) => { screenControls.control(id, control); if (control === 'share' && pinned.has(id)) pinned.repaint(id); },
     onWristMenu: (target) => pressWristMenu(target),
     onTalkButton: (side, down, aimed) => {
       if (down) talkAim = aimed;
@@ -1118,7 +1121,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function pullPanel(view: string, at: Vector3 | null): boolean {
     if (!at) return false;
     const pos = at.toArray();
-    // Upright, as a screen that is moved stays; its bar has the buttons that tilt it.
+    // Upright, as a screen that is moved stays; its menu can tilt it.
     const { yaw } = facingHead(pos, lobbyScene.getListenerPose().pos.toArray());
     const id = pinned.pin(view, { pos, yaw, pitch: 0, size: panelWidth(view) });
     if (id) lobbyScene.pullScreen(id);
@@ -1172,12 +1175,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   });
   lobbyScene.scene.add(gameDesk.group);
 
-  // Anything in the room can be moved by its handle, and stays there for both players (place/).
+  // Everything the player can move has one gizmo, with its menu (place/). What both see stays where either put it.
+  let ownMovables = (): readonly Movable[] => [];
   const room = createRoomPlacements({
     storage: { getItem: readStored, setItem: writeStored },
     scene: lobbyScene,
     desk: gameDesk,
     deskShown: () => gameTableOn,
+    putDeskAway: () => toggleGameTable(),
+    own: () => ownMovables(),
     board: () => changes.board,
     summaryBoard: () => changes.summaryBoard,
     localPeerId: () => localPeerId,
@@ -1185,6 +1191,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     onGrab: (id) => actors.taken(id),
     send: (msg) => peer?.sendControl(msg),
   });
+  lobbyScene.gizmos = room.arranger;
 
   // --- Agent world: the objects the players' AI agents build in the room (docs/AGENT-WORLD.md) ---
 
@@ -1340,7 +1347,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** The table while it is there, and whatever the agents made: both can be pointed at and grabbed. */
   function setInteractable(): void {
-    lobbyScene.interactable = gameTableOn ? combineInteractables(room.arranger, gameDesk, world.interact) : combineInteractables(room.arranger, world.interact);
+    lobbyScene.interactable = gameTableOn ? combineInteractables(gameDesk, world.interact) : world.interact;
   }
 
   function isHoldingWorldObject(): boolean {
@@ -1790,21 +1797,27 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     onCancel: aiHosted.onStop,
     onInput: (input) => void aiLink.sendUiInput(input),
     onClose: closeAiPanel,
-  });
+  }, { keep: keepAiPanel });
   aiPanel.model.setClosable(false);
   lobbyScene.scene.add(aiPanel.group);
   // The agent's panel and the conversations' windows share the one pointer the scene gives to a panel.
   const changes = new DeferredChangeBoard(handoff !== null, lobbyScene.scene, {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   }, () => room.apply());
-  const aiPullHandle = new PullHandle(() => aiPanel.mesh, '⠿  Pull to keep it here and show your friend', () => aiPanel.visible, () => {
-    if (pullPanel('hosted', aiPanel.mesh?.getWorldPosition(new Vector3()) ?? null)) closeAiPanel();
-  });
-  lobbyScene.scene.add(aiPullHandle.group);
   lobbyScene.screens.elements = sharedElements;
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, aiPullHandle, chatPanel, friendChats, actorView, ...changes.panels(), roomUi.panel]);
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, ...changes.panels(), roomUi.panel]);
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
+  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...chatPanel.movables(), ...aiPanel.movables()];
+
+  /** Stands the agent's panel where it floats, as a screen of the room that stays there across reloads. */
+  function keepAiPanel(): void {
+    const shared = aiPanel.elements().length > 0;
+    if (!pullPanel('hosted', aiPanel.mesh?.getWorldPosition(new Vector3()) ?? null)) return;
+    // Who saw it keeps seeing it.
+    if (shared !== localScreens.prefs('w-hosted').shared) screenControls.control('w-hosted', 'share');
+    closeAiPanel();
+  }
 
   function answerAiPermission(id: string, optionId: string | undefined): void {
     if (id === aiAnswered || !aiLink.answerPermission(id, optionId)) return;
@@ -2968,7 +2981,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       openAiPanel();
     }
     aiPanel.update(worldMs);
-    aiPullHandle.update();
     pinned.update(worldMs);
     changes.update(!lobbyScene.inVR || lobbyScene.xrFramesRendered > 5, worldMs);
     agentWindows.update();
@@ -3821,7 +3833,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     friendChats.dispose();
     pinned.dispose();
     sharedElements.dispose();
-    aiPullHandle.dispose();
     aiPanel.dispose();
     changes.dispose();
     room.arranger.dispose();

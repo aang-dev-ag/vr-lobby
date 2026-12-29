@@ -41,8 +41,6 @@ export abstract class FlatPanel<Part extends string | number> implements ScenePa
   protected lastDist = 1;
   /** Where the pointer was last seen on the canvas. */
   private aimed: Aim | null = null;
-  private readonly tmp = new THREE.Vector3();
-  private readonly tmpRight = new THREE.Vector3();
 
   constructor(options: SurfaceOptions = {}) {
     this.surface = new Surface(options);
@@ -175,30 +173,6 @@ export abstract class FlatPanel<Part extends string | number> implements ScenePa
   }
 
   scroll(_dy: number): void {}
-
-  /**
-   * Takes the panel by the place `at`: it is carried at the distance it was taken at, upright, and turned
-   * to whoever carries it. The group's middle has to be the middle of the panel.
-   */
-  protected carry(at: Aim): Grip<Part> {
-    const { w, h } = this.canvasSize();
-    const size = this.surface.size;
-    const x = (at.x / w - 0.5) * size.w;
-    const y = (0.5 - at.y / h) * size.h;
-    return {
-      move: (_at, ray) => {
-        if (!ray) return at.dist;
-        const grab = this.tmp.copy(ray.origin).addScaledVector(ray.direction, at.dist);
-        this.group.position.copy(grab);
-        this.group.lookAt(ray.origin.x, grab.y, ray.origin.z);
-        this.group.updateMatrixWorld(true);
-        const right = this.tmpRight.setFromMatrixColumn(this.group.matrixWorld, 0).normalize();
-        this.group.position.addScaledVector(right, -x);
-        this.group.position.y -= y;
-        return at.dist;
-      },
-    };
-  }
 
   dispose(): void {
     this.surface.dispose();

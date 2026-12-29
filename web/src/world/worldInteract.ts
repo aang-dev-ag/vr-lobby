@@ -402,13 +402,7 @@ export function combineInteractables(...list: SceneInteractable[]): SceneInterac
     for (const item of list) if (item !== keep) item.clearAim(source);
   };
   return {
-    look(source, origin, direction) {
-      for (const item of list) item.look?.(source, origin, direction);
-    },
     isHolding: (source) => list.some((item) => item.isHolding?.(source)),
-    stick(source, x, y, dtSec) {
-      return list.some((item) => item.stick?.(source, x, y, dtSec));
-    },
     aim(source, origin, direction) {
       aimed.delete(source);
       const holder = holderOf(source);

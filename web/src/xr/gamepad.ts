@@ -35,6 +35,11 @@ export class ScrollLock {
   }
 }
 
+/** A tracked hand with no controller in it. `source.hand` cannot tell: SteamVR also gives held controllers a skeleton. */
+export function isBareHand(source: { profiles?: ReadonlyArray<string> | undefined }): boolean {
+  return source.profiles?.some((p) => p.includes('hand')) === true;
+}
+
 /**
  * Analog trigger pull (0..1) of a controller, or null for tracked hands and sources without a
  * trigger, whose pinch / select events are used as they are.
@@ -43,8 +48,7 @@ export function readTrigger(source: {
   profiles?: ReadonlyArray<string> | undefined;
   gamepad?: { buttons: ReadonlyArray<{ value: number }> } | null | undefined;
 }): number | null {
-  // `source.hand` cannot tell them apart: SteamVR also gives held controllers a hand skeleton.
-  if (source.profiles?.some((p) => p.includes('hand'))) return null;
+  if (isBareHand(source)) return null;
   return source.gamepad?.buttons[0]?.value ?? null;
 }
 

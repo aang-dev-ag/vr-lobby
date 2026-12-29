@@ -1,3 +1,4 @@
+import type { Movable } from '../ui/movable.ts';
 import type { Shareable } from '../ui/share.ts';
 import type * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
@@ -30,6 +31,8 @@ export interface RoomUiImpl {
   preload(): void;
   /** What of it the friend can be shown (ui/share.ts). */
   elements(): Iterable<Shareable>;
+  /** Its windows, for their gizmos (place/). */
+  movables(): readonly Movable[];
   update(dtSec: number): void;
   dispose(): void;
 }

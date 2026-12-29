@@ -18,9 +18,10 @@ import { VideoSet, type LiveOp, type VideoFrame, type VideoOptions } from './vid
 
 /**
  * A window in the room. The host's frame is its bar with the title and its buttons, and the grip in its
- * corner (frame.ts); what is inside is a list of elements. It is moved by its bar, made larger or smaller
- * by the grip, and scrolled with the stick while pointing at it, or by its scrollbar. Its player shows it
- * to the friend with the switch in its bar (share.ts). How it answers the pointer: flatPanel.ts.
+ * corner (frame.ts); what is inside is a list of elements. It is made larger or smaller by the grip, and
+ * scrolled with the stick while pointing at it, or by its scrollbar. It is moved and shown to the friend by
+ * its gizmo (movable.ts, share.ts), and its bar says when the friend sees it. How it answers the pointer:
+ * flatPanel.ts.
  */
 
 export { HEADER_PX, CHIPS_PX };
@@ -42,7 +43,7 @@ const LIMITS = { width: [560, 1600], view: [200, 1400] } as const;
  * A number is the content's; `foot:` and `ask:` are the footer's and the dialog's; `key:` is an element
  * that says which it is, wherever it stands; `scroll` is the scrollbar.
  */
-export type WindowPart = 'close' | 'share' | 'bar' | 'resize' | 'body' | 'scroll' | `bar:${string}` | `chip:${string}` | `foot:${number}` | `ask:${number}` | `key:${string}` | number;
+export type WindowPart = 'close' | 'bar' | 'resize' | 'body' | 'scroll' | `bar:${string}` | `chip:${string}` | `foot:${number}` | `ask:${number}` | `key:${string}` | number;
 
 /** Where a thing is, for a window that stands above it: writes its top into `out`, or returns false when it is gone. */
 export type Anchor = (out: THREE.Vector3) => boolean;
@@ -54,15 +55,11 @@ export interface UiWindowOptions {
   measure?: Measure;
   /** What a `Video` element can show. */
   videos?: VideoOptions;
-  /** False for a window that is nobody's business but its player's. */
-  shareable?: boolean;
   /**
-   * Who keeps whether it is shared and does it, where that is not the window itself. Such a window has no
-   * picture, so that it is never also mirrored as video (share.ts): what it sends is its owner's to choose.
+   * Who keeps whether it is shared, where that is not the window itself. Such a window has no picture, so
+   * that it is never also mirrored as video (share.ts): what it sends is its owner's to choose.
    */
-  sharing?: { shared(): boolean; toggle(): void };
-  /** False for one that stays where it was put. */
-  movable?: boolean;
+  sharing?: { shared(): boolean };
   /**
    * What the grip does: `scale` makes all of it larger, `reflow` gives the content more room. `false`:
    * there is no grip.
@@ -84,7 +81,7 @@ export interface UiWindowOptions {
   /** Metres to a canvas pixel at its ordinary size. */
   metresPerPx?: number;
   limits?: { width: readonly [number, number]; view: readonly [number, number] };
-  /** It was pressed where there is no control, or taken by its bar. */
+  /** It was pressed where there is no control. */
   onSelect?: () => void;
   /** The player scrolled it. */
   onScroll?: () => void;
@@ -130,6 +127,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   /** Where the layout left room for videos. */
   private slots: LiveOp[] = [];
   private sharingSelf = false;
+  /** Whether the bar as laid out says it is shared. */
   private drawnShared = false;
   /** Both are only for reading a pose out. */
   private readonly tmpTurn = new THREE.Quaternion();
@@ -158,6 +156,11 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
 
   get shared(): boolean {
     return this.options.sharing ? this.options.sharing.shared() : this.sharingSelf;
+  }
+
+  /** Its player shows it to the friend, or no longer does. Never an agent's or a program's doing. */
+  share(on: boolean): void {
+    this.sharingSelf = on;
   }
 
   /** How wide its canvas is, and how much room its content has, as the player pulled it. */
@@ -290,7 +293,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
       headerH: this.head.height,
       closable: this.options.onClose !== undefined,
       closeGone: this.content.noClose === true,
-      shareable: this.options.shareable !== false,
+      shared: (this.drawnShared = this.shared),
       resizable: this.options.resizable !== false,
       bar: this.content.bar ?? [],
       chips: this.content.chips ?? [],
@@ -406,6 +409,20 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
 
   // --- Where it stands.
 
+  /** Taken by its gizmo: it no longer follows a thing, and stays in the hand while its body moves. */
+  take(): void {
+    this.anchor = null;
+    this.floor = -Infinity;
+    this.carried = true;
+    this.dirty = true;
+  }
+
+  /** Let go of. */
+  putDown(): void {
+    this.carried = false;
+    this.dirty = true;
+  }
+
   /** Puts its middle at `at`, facing `head`; it stands upright. It no longer follows a thing. */
   placeAt(at: THREE.Vector3, head: THREE.Vector3, floor = -Infinity): void {
     this.anchor = null;
@@ -496,10 +513,9 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     this.videos.tick();
     this.videos.group.visible = !this.ask;
     this.placeVideos();
-    if (this.shared !== this.drawnShared) this.dirty = true;
+    if (this.shared !== this.drawnShared) this.relayout();
     if (!this.dirty) return;
     this.dirty = false;
-    this.drawnShared = this.shared;
     const { width, height } = this.frame;
     const key = `${this.version} ${this.revision} ${width} ${height} ${this.scrollY} ${String(this.over)} ${String(this.pressed)} ${this.drawnShared} ${this.carried} ${this.sizing}`;
     this.surface.paint(key, width, height, (ctx) => this.draw(ctx));
@@ -565,7 +581,6 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
       title: content.title,
       subtitle: content.subtitle ?? '',
       tag: hovered === undefined ? (content.tag ?? null) : { text: hovered },
-      shared: this.drawnShared,
       over,
       pressed,
       edge: content.edge ?? null,
@@ -672,39 +687,11 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
       return null;
     }
     if (part === 'resize') return this.stretch();
-    if (part === 'bar') return this.takeBar(at);
     if (part === 'scroll') return this.takeScrollbar(at);
     const slide = this.regionOf(part)?.slide;
     if (slide) return this.takeSlider(part, at, slide);
     if (part === 'body' && this.options.dragScroll && this.maxScroll > 0) return this.takeContent(at);
     return null;
-  }
-
-  private takeBar(at: Aim): Grip<WindowPart> {
-    if (this.options.movable === false) {
-      return {
-        move: () => at.dist,
-        release: (over) => {
-          if (over === 'bar') this.options.onSelect?.();
-        },
-      };
-    }
-    this.anchor = null;
-    this.floor = -Infinity;
-    this.carried = true;
-    const carry = this.carry(at);
-    let moved = false;
-    return {
-      move: (to, ray) => {
-        moved = true;
-        return carry.move(to, ray);
-      },
-      // Taking it by the bar says "this one" as well as pressing it does.
-      release: (over) => {
-        this.carried = false;
-        if (moved || over === 'bar') this.options.onSelect?.();
-      },
-    };
   }
 
   private takeScrollbar(at: Aim): Grip<WindowPart> {
@@ -800,10 +787,7 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
 
   protected activate(part: WindowPart): void {
     if (part === 'close') this.options.onClose?.();
-    else if (part === 'share') {
-      if (this.options.sharing) this.options.sharing.toggle();
-      else this.sharingSelf = !this.sharingSelf;
-    } else if (part === 'body') this.options.onSelect?.();
+    else if (part === 'body' || part === 'bar') this.options.onSelect?.();
     else {
       const button = this.buttonOf(part);
       if (button) button.press?.();

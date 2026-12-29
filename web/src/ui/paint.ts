@@ -133,7 +133,7 @@ export interface ChipLook extends Omit<ControlState, 'style'> {
   measure?: Measure | undefined;
 }
 
-/** A small button that may stay switched on: the share switch, the buttons of a window's bar. */
+/** A small button that may stay switched on: the buttons of a window's bar. */
 export function paintChip(ctx: Ctx2D, r: Rect, label: string, look: ChipLook = {}): void {
   const off = look.disabled === true;
   roundRect(ctx, r.x, r.y, r.w, r.h, SPACE.radius);

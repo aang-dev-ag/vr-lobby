@@ -126,7 +126,7 @@ export interface UiContent {
   tag?: { text: string; tone?: Tone | 'other' };
   /** Said in place of the tag while the window's background is pointed at. */
   hint?: string;
-  /** Buttons in the bar, left of the share switch. */
+  /** Buttons in the bar, left of the close button. */
   bar?: readonly BarButton[];
   /** A row of buttons under the bar. */
   chips?: readonly BarButton[];

@@ -118,7 +118,6 @@ export interface ChatWindowHost {
   shared(key: string): boolean;
   onSelect(key: string): void;
   onClose(key: string): void;
-  onShare(key: string): void;
   onDesktop(key: string): void;
   onCome(key: string): void;
   onPanel(key: string): void;
@@ -155,15 +154,13 @@ export class ChatWindow {
       ...(view.owner === undefined
         ? {
             resizable: 'reflow',
-            sharing: { shared: () => host.shared(key), toggle: () => host.onShare(key) },
+            sharing: { shared: () => host.shared(key) },
             onClose: () => host.onClose(key),
             onSelect: () => host.onSelect(key),
           }
         : {
             // Theirs: read and scrolled here, and where they put it.
-            movable: false,
             resizable: false,
-            shareable: false,
             onScroll: () => {
               this.scrolledAt = performance.now();
               host.onScroll(key, this.scrollUp);

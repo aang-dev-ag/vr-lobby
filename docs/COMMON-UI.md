@@ -13,7 +13,7 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | Theme, text measuring and wrapping (also used by the agent panel now), element types with typed builders, layout, drawing | [web/src/ui/](../web/src/ui/elements.ts) |
 | Windows: move, resize, close, scroll, stand above a thing; at most 8 | [window.ts](../web/src/ui/window.ts), [windows.ts](../web/src/ui/windows.ts) |
 | What a window is made of, for every flat panel to use: one pointer behaviour, one frame, one set of control painters ([UI-COMPONENTS.md](UI-COMPONENTS.md)) | [flatPanel.ts](../web/src/ui/flatPanel.ts), [frame.ts](../web/src/ui/frame.ts), [paint.ts](../web/src/ui/paint.ts) |
-| Showing an element to the friend: a **Private** / **Shared** switch in every window's bar, private at first. What is shared goes as video, one more screen over the channel screens already use, so it works for anything drawn and needs no new protocol. Pulled wrist panels use the same copy | [share.ts](../web/src/ui/share.ts), [mirror.ts](../web/src/ui/mirror.ts) |
+| Showing an element to the friend: a **Private** / **Shared** switch in the menu of every window's gizmo, private at first; a shared one says so in its bar. What is shared goes as video, one more screen over the channel screens already use, so it works for anything drawn and needs no new protocol. Pulled wrist panels use the same copy | [share.ts](../web/src/ui/share.ts), [mirror.ts](../web/src/ui/mirror.ts) |
 | Names, puppet speech and icons, object labels, the game table's plates, keys, screen and cartridge fronts | [tag.ts](../web/src/ui/tag.ts), [picture.ts](../web/src/ui/picture.ts) |
 | Notices: status lines of the page are shown in VR | [notices.ts](../web/src/ui/notices.ts) |
 | In view: captions, the talk strip and notices are one component that follows, fades and keeps them apart | [hud.ts](../web/src/ui/hud.ts) |
@@ -72,7 +72,7 @@ Read from the code at `4b0cbca`.
 
 | Element today | Code | Becomes |
 |---|---|---|
-| Conversation windows: title bar, buttons, move, resize, share | [chatWindow.ts](../web/src/world/chatWindow.ts) | `Window` + `MessageList` |
+| Conversation windows: title bar, buttons, resize, gizmo | [chatWindow.ts](../web/src/world/chatWindow.ts) | `Window` + `MessageList` |
 | Agent panel: rows, text, buttons, toggles, sliders, progress | [agentUi/](../web/src/agentUi/panelContent.ts) (moved, 2026-12-29) | `Window` + the basic components |
 | Wrist menu and its pages | [xr/menu/](../web/src/xr/menu/pages.ts) | `Menu`, `Tabs`, `List`, `Button` |
 | Talk and dictation strip | [talkIndicator.ts](../web/src/world/talkIndicator.ts) | `Status` |
@@ -126,7 +126,7 @@ Not tried: anything in a browser or headset, and drawing the tree.
 
 | Group | Components |
 |---|---|
-| Frames | `Window` (title bar, move, resize, close, share), `Menu`, `Drawer` |
+| Frames | `Window` (title bar, resize, close), `Menu`, `Drawer` |
 | Layout | `Column`, `Row`, `Card`, `Divider`, `Spacer`, `List`, `ListItem` |
 | Content | `Title`, `Text`, `Label`, `Value`, `Badge`, `Progress`, `Markdown`, `Image`, `Screen`, `MessageList` |
 | Controls | `Button`, `Toggle`, `Slider` |

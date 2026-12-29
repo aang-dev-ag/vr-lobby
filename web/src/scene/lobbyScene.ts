@@ -28,7 +28,7 @@ import type { ComfortSettings } from '../xr/comfort.ts';
 import { Locomotion } from './locomotion.ts';
 import { resolveHandedness, selectXRInputSources, stepHoldTrigger } from './xrInputs.ts';
 export { RECENTER_HOLD_SEC, resolveHandedness, selectXRInputSources, stepHoldTrigger, type SelectedXRInputSide } from './xrInputs.ts';
-import { ScrollLock, nextTriggerState, readThumbstick, readTrigger } from '../xr/gamepad.ts';
+import { ScrollLock, nextTriggerState, readThumbstick, readTrigger, isBareHand } from '../xr/gamepad.ts';
 import { WristMenu, type MenuState, type MenuTarget } from '../xr/wristMenu.ts';
 import { Backdrop } from './backdrops.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
@@ -81,10 +81,8 @@ export interface LobbySceneCallbacks {
   onScreenButton?: (hit: ScreenHit, button: ScreenButton, down: boolean) => void;
   /** `dy` is in wheel notches; positive scrolls the content up. */
   onScreenScroll?: (hit: ScreenHit, dy: number) => void;
-  /** The player moved or resized one of their screens. */
+  /** The player resized one of their screens. */
   onScreenPlaced?: (id: string, placement: Placement, done: boolean) => void;
-  /** They pressed the share switch or the close button on one. */
-  onScreenControl?: (id: string, control: 'share' | 'close') => void;
   /** The player pressed something on their wrist menu. */
   onWristMenu?: (target: MenuTarget) => void;
   /** The face button that is held to talk to the player's agent (see xr/talkButton.ts). */
@@ -106,11 +104,35 @@ export interface SceneInteractable {
   press(source: Handedness | 'flat'): boolean;
   release(source: Handedness | 'flat'): void;
   releaseAll(): void;
-  /** The pointer's ray this frame, also while something else (a panel, the wrist menu) takes it. */
-  look?(source: Handedness | 'flat', origin: THREE.Vector3, direction: THREE.Vector3): void;
   isHolding?(source: Handedness | 'flat'): boolean;
+}
+
+/**
+ * The handles of what a player can move, and their menus (place/arranger.ts). They are drawn over what is
+ * behind them, so they also go before the panels, the screens and what can be grabbed; only the wrist
+ * menu goes before them.
+ */
+export interface SceneGizmos {
+  /** Each frame, for each pointer: how far along its ray a gizmo or its menu takes it, or null. */
+  aim(source: Handedness | 'flat', origin: THREE.Vector3, direction: THREE.Vector3): number | null;
+  /** The pointer is on something else, or gone. */
+  clearAim(source: Handedness | 'flat'): void;
+  /** `bare`: a hand with no controller in it. */
+  setLocalHand(hand: Handedness, position: THREE.Vector3 | null, bare: boolean): void;
+  /** A button went down; true when it was used. One pressed elsewhere puts an open menu away. */
+  press(source: Handedness | 'flat', button: ScreenButton): boolean;
+  /** True when its press had been used. */
+  release(source: Handedness | 'flat', button: ScreenButton): boolean;
+  releaseAll(): void;
+  /** `source` carries something, or holds something on a menu. */
+  isHolding(source: Handedness | 'flat'): boolean;
+  readonly busy: boolean;
   /** The stick of a hand that carries something (the mouse: wheel notches in `y`); true when used. */
-  stick?(source: Handedness | 'flat', x: number, y: number, dtSec: number): boolean;
+  stick(source: Handedness | 'flat', x: number, y: number, dtSec: number): boolean;
+  /** The press being handled pulled the thing `key` into the room (null: forget any before it). */
+  pull(key: string | null): void;
+  /** `source` carries what was pulled, by its gizmo at `point`; false when nothing was. */
+  carry(source: Handedness | 'flat', origin: THREE.Vector3, point: THREE.Vector3): boolean;
 }
 
 export type { ScenePanel };
@@ -119,8 +141,6 @@ const SCROLL_NOTCHES_PER_SEC = 12;
 /** Of the panel's pixels, 1024 across, with the stick pushed all the way. */
 const PANEL_SCROLL_PX_PER_SEC = 1100;
 const PANEL_SCROLL_PX_PER_NOTCH = 100;
-/** A held screen, pushed or pulled with the turning stick all the way. */
-const SCREEN_PUSH_MPS = 2.5;
 /**
  * Captures Three.js WebXRManager's internal `'end'` listener registered during `setSession()`,
  * letting `detachForHandoff()` cleanly unhook Three.js listeners and cancel its XR rAF loop
@@ -256,7 +276,7 @@ interface XRHandFrame {
 
 interface PointerSource {
   hit: ScreenHit | null;
-  /** A control of one of our screens (bar, share, close, corner) that the ray is on. */
+  /** The corner of one of our screens that the ray is on. */
   control: ScreenTarget | null;
   hitPoint: THREE.Vector3;
   rayOrigin: THREE.Vector3;
@@ -292,6 +312,8 @@ export class LobbyScene {
   readonly pointerDot: THREE.Mesh;
   /** Grabbable objects in the room (set by the app). */
   interactable: SceneInteractable | null = null;
+  /** The handles of what can be moved (set by the app). */
+  gizmos: SceneGizmos | null = null;
   /** The panel of the player's agent (set by the app). */
   agentPanel: ScenePanel | null = null;
 
@@ -380,7 +402,6 @@ export class LobbyScene {
   private readonly tmpUp = new THREE.Vector3();
   private readonly tmpFwd = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
-  private readonly tmpRayDir = new THREE.Vector3();
   private readonly tmpMat = new THREE.Matrix4();
   private readonly tmpHandPos = new THREE.Vector3();
   private readonly tmpHandQuat = new THREE.Quaternion();
@@ -431,10 +452,7 @@ export class LobbyScene {
       this.graphics.screenSharpness,
     );
     this.scene.add(this.screens.group);
-    this.holds = new ScreenHolds(this.screens, () => this.getListenerPose().pos, {
-      placed: (id, placement, done) => this.callbacks.onScreenPlaced?.(id, placement, done),
-      control: (id, control) => this.callbacks.onScreenControl?.(id, control),
-    });
+    this.holds = new ScreenHolds(this.screens, { placed: (id, placement, done) => this.callbacks.onScreenPlaced?.(id, placement, done) });
 
     this.pointerDot = makePointerDot(0xa78bfa);
     this.localPointerDot = makePointerDot(0x7dd3fc);
@@ -470,7 +488,7 @@ export class LobbyScene {
 
   /** The press that is being handled pulled the screen `id` into the room: it is carried until let go. */
   pullScreen(id: string): void {
-    this.holds.pull(id);
+    this.gizmos?.pull(`screen:${id}`);
   }
 
   /** Where the open wrist menu is, in the room. */
@@ -674,7 +692,7 @@ export class LobbyScene {
 
   /** The player is in the middle of something a live update would cut off. */
   get isInteracting(): boolean {
-    if (this.pressed.size > 0 || this.holds.size > 0 || this.grabs.size > 0 || this.keys.size > 0 || this.panelHeld) return true;
+    if (this.pressed.size > 0 || this.holds.size > 0 || this.grabs.size > 0 || this.keys.size > 0 || this.panelHeld || this.gizmos?.busy) return true;
     if (this.dragging || this.flatGrab || this.enteringVR || this.wristMenuSide) return true;
     for (const source of this.xrSession?.inputSources ?? []) {
       const pad = source.gamepad;
@@ -893,7 +911,8 @@ export class LobbyScene {
       this.pointerSources[side].onPanel = false;
       this.pointerSources[side].anchor = null;
       this.interactable?.clearAim(side);
-      this.interactable?.setLocalHand(side, null, null);
+      this.gizmos?.clearAim(side);
+      this.placeHand(side, null, false);
       this.leftInput[side] = { pulled: null, selected: false };
       // Not a release: the app is told that the session ended.
       this.talkButton[side] = null;
@@ -904,6 +923,7 @@ export class LobbyScene {
     this.panelHeld = null;
     this.grabs.clear();
     this.holds.releaseAll();
+    this.gizmos?.releaseAll();
     this.interactable?.releaseAll();
     for (const [key, hit] of this.pressed) {
       if (key.startsWith('xr:')) {
@@ -1066,55 +1086,16 @@ export class LobbyScene {
     for (const side of ['left', 'right'] as const) {
       const { handSource, gamepadSource, pointerSource } = grouped[side];
 
-      if (handSource) {
-        const hand = this.readHand(frame, handSource, refSpace, side);
-        this.localHands[side] = hand;
-        if (hand) {
-          this.handVisuals[side].setPose(hand);
-          if (this.interactable) {
-            this.interactable.setLocalHand(
-              side,
-              this.tmpHandPos
-                .set(hand.wristPos[0], hand.wristPos[1], hand.wristPos[2])
-                .applyMatrix4(this.xrRig.matrixWorld),
-              this.tmpHandQuat
-                .set(hand.wristQuat[0], hand.wristQuat[1], hand.wristQuat[2], hand.wristQuat[3])
-                .premultiply(this.xrRig.quaternion),
-            );
-          }
-        } else {
-          this.handVisuals[side].hide();
-          this.interactable?.setLocalHand(side, null, null);
-        }
-      } else {
-        this.localHands[side] = null;
-        this.handVisuals[side].hide();
-        this.interactable?.setLocalHand(side, null, null);
-      }
+      const hand = handSource ? this.readHand(frame, handSource, refSpace, side) : null;
+      this.localHands[side] = hand;
+      if (hand) this.handVisuals[side].setPose(hand);
+      else this.handVisuals[side].hide();
+      this.placeHand(side, hand, pointerSource !== null && isBareHand(pointerSource));
 
-      if (pointerSource) {
-        this.updatePointerSource(frame, pointerSource, refSpace, side);
-      } else {
-        this.lasers[side].visible = false;
-        this.pointerSources[side].tracked = false;
-        this.pointerSources[side].hit = null;
-        this.pointerSources[side].control = null;
-        this.pointerSources[side].onMenu = false;
-        this.pointerSources[side].onPanel = false;
-        this.wristMenu.clearAim(side);
-        this.interactable?.clearAim(side);
-      }
-
-      if (!handSource && !pointerSource) {
-        // A controller that vanished can no longer be holding anything.
-        for (const key of [...this.grabs]) {
-          if (!key.startsWith(`${side}:`)) continue;
-          this.grabs.delete(key);
-          this.interactable?.release(side);
-        }
-        this.holds.letGo(`${side}:left`);
-        this.holds.letGo(`${side}:right`);
-      }
+      if (pointerSource) this.updatePointerSource(frame, pointerSource, refSpace, side);
+      else this.dropPointer(side);
+      // A controller that vanished can no longer be holding anything.
+      if (!handSource && !pointerSource) this.letGoWithHand(side);
 
       const triggerSrc = gamepadSource ?? pointerSource ?? handSource;
       if (triggerSrc) {
@@ -1153,7 +1134,7 @@ export class LobbyScene {
       this.callbacks.onXRReset?.();
     }
 
-    this.dragHeldScreens(turnSide, scrollY * SCREEN_PUSH_MPS * dtSec);
+    this.dragHeldScreens();
     this.applyLocomotion(moveSide, moveX, moveY, turnX, dtSec);
     this.updatePointerOutput(turnSide, this.holds.has(turnSide) ? 0 : scrollY, dtSec);
 
@@ -1161,13 +1142,11 @@ export class LobbyScene {
     this.layerSyncedRigVersion = this.rigVersion;
   }
 
-  /** `push`: the turning stick, which takes a screen that hand holds further or brings it nearer. */
-  private dragHeldScreens(pushSide: Handedness, push: number): void {
+  private dragHeldScreens(): void {
     for (const side of ['left', 'right'] as const) {
       const ps = this.pointerSources[side];
       for (const button of ['left', 'right'] as const) {
-        // Pushing the stick forward is -Y.
-        const distance = this.holds.drag(`${side}:${button}`, ps.rayOrigin, ps.rayDir, side === pushSide ? -push : 0);
+        const distance = this.holds.drag(`${side}:${button}`, ps.rayOrigin, ps.rayDir);
         if (distance === null) continue;
         ps.hitPoint.copy(ps.rayDir).multiplyScalar(distance).add(ps.rayOrigin);
         this.drawLaser(side);
@@ -1175,9 +1154,22 @@ export class LobbyScene {
     }
   }
 
-  /** A stick of a hand that carries something turns that, and does not also walk or turn the player. */
+  /** A stick of a hand that carries something turns or pushes that, and does not also walk or turn the player. */
   private freeStick(side: Handedness, stick: { x: number; y: number }, dtSec: number): { x: number; y: number } {
-    return this.interactable?.stick?.(side, stick.x, stick.y, dtSec) ? { x: 0, y: 0 } : stick;
+    return this.gizmos?.stick(side, stick.x, stick.y, dtSec) ? { x: 0, y: 0 } : stick;
+  }
+
+  /** Where the hand is, for what can be taken or touched. */
+  private placeHand(side: Handedness, hand: HandPose | null, bare: boolean): void {
+    if (!hand) {
+      this.interactable?.setLocalHand(side, null, null);
+      this.gizmos?.setLocalHand(side, null, bare);
+      return;
+    }
+    const at = this.tmpHandPos.set(hand.wristPos[0], hand.wristPos[1], hand.wristPos[2]).applyMatrix4(this.xrRig.matrixWorld);
+    const turn = this.tmpHandQuat.set(hand.wristQuat[0], hand.wristQuat[1], hand.wristQuat[2], hand.wristQuat[3]).premultiply(this.xrRig.quaternion);
+    this.gizmos?.setLocalHand(side, at, bare);
+    this.interactable?.setLocalHand(side, at, turn);
   }
 
   private readHand(
@@ -1261,7 +1253,31 @@ export class LobbyScene {
   private handBusy(side: Handedness): boolean {
     if (this.panelHeld === side) return true;
     if (this.pressed.has(`xr:${side}:left`) || this.pressed.has(`xr:${side}:right`)) return true;
-    return this.holds.has(side) || this.grabs.has(`${side}:left`) || this.grabs.has(`${side}:right`);
+    return this.holds.has(side) || this.gizmos?.isHolding(side) === true || this.grabs.has(`${side}:left`) || this.grabs.has(`${side}:right`);
+  }
+
+  /** A hand that points at nothing this frame. */
+  private dropPointer(side: Handedness): void {
+    const ps = this.pointerSources[side];
+    this.lasers[side].visible = false;
+    ps.tracked = ps.onMenu = ps.onPanel = false;
+    ps.hit = null;
+    ps.control = null;
+    this.wristMenu.clearAim(side);
+    this.interactable?.clearAim(side);
+    this.gizmos?.clearAim(side);
+  }
+
+  private letGoWithHand(side: Handedness): void {
+    for (const key of [...this.grabs]) {
+      if (!key.startsWith(`${side}:`)) continue;
+      this.grabs.delete(key);
+      this.interactable?.release(side);
+    }
+    for (const button of ['left', 'right'] as const) {
+      this.holds.letGo(`${side}:${button}`);
+      this.gizmos?.release(side, button);
+    }
   }
 
   private updatePointerSource(
@@ -1282,6 +1298,7 @@ export class LobbyScene {
       ps.hit = null;
       laser.visible = false;
       this.interactable?.clearAim(side);
+      this.gizmos?.clearAim(side);
       return;
     }
     const p = rayPose.transform.position;
@@ -1290,11 +1307,6 @@ export class LobbyScene {
     ps.rayOrigin.set(p.x, p.y, p.z);
     ps.tracked = true;
     this.tmpDir.set(0, 0, -1).applyQuaternion(this.tmpQuat.set(o.x, o.y, o.z, o.w));
-    this.interactable?.look?.(
-      side,
-      this.tmpHandPos.copy(ps.rayOrigin).applyMatrix4(this.xrRig.matrixWorld),
-      this.tmpRayDir.copy(this.tmpDir).applyQuaternion(this.xrRig.quaternion),
-    );
     // The wrist menu lives in the tracking frame; the rest of the room is in world space.
     let menuDist: number | null = null;
     if (this.handBusy(side)) this.wristMenu.clearAim(side);
@@ -1307,9 +1319,11 @@ export class LobbyScene {
       ps.hit = null;
       ps.hitPoint.copy(this.tmpDir).multiplyScalar(menuDist).add(ps.rayOrigin);
       this.interactable?.clearAim(side);
+      this.gizmos?.clearAim(side);
       this.drawLaser(side);
       return;
     }
+    if (this.aimAtGizmo(side, ps)) return;
     // The agent's panel is drawn through whatever stands in front of it, so it is also hit through that.
     // A hand that carries something, or drags on a screen, goes on doing so; one that holds the panel
     // reaches nothing else until it lets go.
@@ -1327,12 +1341,30 @@ export class LobbyScene {
       }
       return;
     }
-    // A hand that holds a screen reaches nothing else until it lets go.
+    // A hand that holds a screen's corner reaches nothing else until it lets go.
     if (this.holds.has(side)) {
       ps.hit = null;
       this.interactable?.clearAim(side);
       return;
     }
+    this.aimAtRoom(side, ps);
+  }
+
+  /** A gizmo and its menu go before what is behind them. A hand busy elsewhere reaches neither. */
+  private aimAtGizmo(side: Handedness, ps: (typeof this.pointerSources)[Handedness]): boolean {
+    let distance: number | null = null;
+    if (this.gizmos?.isHolding(side) || !this.handBusy(side)) distance = this.gizmos?.aim(side, ps.rayOrigin, this.tmpDir) ?? null;
+    else this.gizmos?.clearAim(side);
+    if (distance === null) return false;
+    ps.hit = null;
+    ps.hitPoint.copy(this.tmpDir).multiplyScalar(distance).add(ps.rayOrigin);
+    this.interactable?.clearAim(side);
+    this.drawLaser(side);
+    return true;
+  }
+
+  /** The screens, and what can be grabbed: whichever of the two is nearer. */
+  private aimAtRoom(side: Handedness, ps: (typeof this.pointerSources)[Handedness]): void {
     this.aimAtScreens(ps);
 
     // A cartridge (or, while carrying one, the console) nearer than the screen takes the pointer.
@@ -1350,7 +1382,7 @@ export class LobbyScene {
     }
 
     if (ps.hit !== null || ps.control !== null || onObject) this.drawLaser(side);
-    else laser.visible = false;
+    else this.lasers[side].visible = false;
   }
 
   /** What on the screens the pointer's ray (`tmpDir`, in the world) reaches. */
@@ -1474,13 +1506,12 @@ export class LobbyScene {
   /** A button that went down on the wrist menu or on a panel in the room; false when it is for neither. */
   private pressOnMenuOrPanel(side: Handedness, button: ScreenButton): boolean {
     const ps = this.pointerSources[side];
-    const key = `${side}:${button}`;
     // The wrist menu takes the buttons of the hand pointing at it, and of the hand wearing it.
     if (ps.onMenu || this.wristMenu.side === side) {
       if (ps.onMenu && button === 'left') {
-        this.holds.pull(null);
+        this.gizmos?.pull(null);
         this.wristMenu.press();
-        this.holds.carry(key, ps.rayOrigin, ps.hitPoint);
+        this.gizmos?.carry(side, ps.rayOrigin, ps.hitPoint);
       }
       return true;
     }
@@ -1489,20 +1520,17 @@ export class LobbyScene {
     if (button === 'left' && this.panelHeld === null) {
       this.panelHeld = side;
       this.agentPanel.aim(ps.rayOrigin, ps.rayDir);
-      this.holds.pull(null);
       this.agentPanel.press();
-      if (this.holds.carry(key, ps.rayOrigin, ps.hitPoint)) {
-        this.panelHeld = null;
-        this.agentPanel.release();
-      }
     }
     return true;
   }
 
   private onXRButton(side: Handedness, button: ScreenButton, down: boolean): void {
     const key = `xr:${side}:${button}`;
+    if (down && this.gizmos?.press(side, button)) return;
     if (down && this.pressOnMenuOrPanel(side, button)) return;
     if (!down && button === 'left') this.wristMenu.release(side);
+    if (!down && this.gizmos?.release(side, button)) return;
     if (!down && button === 'left' && this.panelHeld === side) {
       this.panelHeld = null;
       this.agentPanel?.release();
@@ -1597,11 +1625,15 @@ export class LobbyScene {
     return hit.screen === 'local' && this.screens.controllable.has(hit.id);
   }
 
+  /** Points the mouse at the gizmos and their menu; true when it is on one. */
+  private flatAimGizmo(e: { clientX: number; clientY: number }): boolean {
+    return this.flatRay(e) && (this.gizmos?.aim('flat', this.tmpVec, this.tmpDir) ?? null) !== null;
+  }
+
   /** Points the mouse at the grabbable objects; true when it is on one. */
   private flatAimObjects(e: { clientX: number; clientY: number }): boolean {
     if (!this.interactable) return false;
     if (this.flatRay(e)) {
-      this.interactable.look?.('flat', this.tmpVec, this.tmpDir);
       const distance = this.interactable.aim('flat', this.tmpVec, this.tmpDir);
       // As in VR, a screen in front of it gets the pointer.
       if (distance !== null) {
@@ -1644,14 +1676,14 @@ export class LobbyScene {
       e.button === 0 ? 'left' : e.button === 2 ? 'right' : null;
     const onPointerDown = (e: PointerEvent) => {
       if (e.target !== canvas || this.xrSession) return;
+      const pressed = flatButton(e);
+      this.flatAimGizmo(e);
+      if (pressed && this.gizmos?.press('flat', pressed)) {
+        e.preventDefault();
+        return;
+      }
       if (this.flatAimPanel(e)) {
-        this.holds.pull(null);
         if (e.button === 0 && this.agentPanel?.press()) this.panelHeld = 'flat';
-        // A click with the mouse stands a pulled panel where it is; its bar moves it from there.
-        if (this.holds.dropPulled()) {
-          this.panelHeld = null;
-          this.agentPanel?.release();
-        }
         e.preventDefault();
         return;
       }
@@ -1699,8 +1731,21 @@ export class LobbyScene {
         if (this.flatRay(e)) this.holds.drag('flat:left', this.tmpVec, this.tmpDir);
         return;
       }
+      if (this.gizmos?.isHolding('flat')) {
+        this.flatAimGizmo(e);
+        return;
+      }
       if (this.panelHeld === 'flat') {
         this.flatAimPanel(e);
+        return;
+      }
+      if (e.target !== canvas) this.gizmos?.clearAim('flat');
+      else if (this.pressed.size === 0 && !this.flatGrab && this.flatAimGizmo(e)) {
+        this.agentPanel?.clearAim();
+        this.interactable?.clearAim('flat');
+        this.canvas.style.cursor = 'pointer';
+        this.flatHit = null;
+        this.emitPointer(null);
         return;
       }
       if (e.target === canvas && this.pressed.size === 0 && !this.flatGrab && this.flatAimPanel(e)) {
@@ -1720,6 +1765,8 @@ export class LobbyScene {
     const onPointerUp = (e: PointerEvent) => {
       this.dragging = false;
       if ((e.button === 0 || e.type === 'pointercancel') && this.holds.letGo('flat:left')) return;
+      const released = e.type === 'pointercancel' ? 'left' : flatButton(e);
+      if (released && this.gizmos?.release('flat', released)) return;
       if (this.panelHeld === 'flat' && (e.button === 0 || e.type === 'pointercancel')) {
         if (e.type === 'pointercancel') this.agentPanel?.clearAim(); // not a press
         this.panelHeld = null;
@@ -1741,6 +1788,7 @@ export class LobbyScene {
     const onPointerLeave = () => {
       if (!this.xrSession && this.panelHeld === null) this.agentPanel?.clearAim();
       this.interactable?.clearAim('flat');
+      this.gizmos?.clearAim('flat');
       if (this.xrSession || this.pressed.size > 0) return;
       this.flatHit = null;
       this.emitPointer(null);
@@ -1748,7 +1796,7 @@ export class LobbyScene {
     const onWheel = (e: WheelEvent) => {
       if (this.xrSession) return;
       const notches = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? e.deltaY / 100 : e.deltaY / 3;
-      if (this.flatGrab && this.interactable?.stick?.('flat', 0, notches, 0)) {
+      if (this.gizmos?.stick('flat', 0, notches, 0)) {
         e.preventDefault();
         return;
       }
@@ -1757,18 +1805,13 @@ export class LobbyScene {
         this.agentPanel?.scroll((e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? e.deltaY / 100 : e.deltaY / 3) * PANEL_SCROLL_PX_PER_NOTCH);
         return;
       }
-      // While a screen is held by its bar, the wheel takes it further or brings it nearer.
-      if (this.holds.has('flat')) {
-        e.preventDefault();
-        if (this.flatRay(e)) this.holds.drag('flat:left', this.tmpVec, this.tmpDir, -e.deltaY / 500);
-        return;
-      }
       const hit = this.flatHitTest(e);
       if (!hit || !this.takesClicks(hit)) return;
       e.preventDefault();
       this.callbacks.onScreenScroll?.(hit, -notches);
     };
     const onContextMenu = (e: MouseEvent) => {
+      if (this.flatAimGizmo(e)) return e.preventDefault();
       if (this.agentPanel && this.flatRay(e) && this.agentPanel.intersect(this.tmpVec, this.tmpDir) !== null) return e.preventDefault();
       const hit = this.flatHitTest(e);
       if (hit && this.takesClicks(hit)) e.preventDefault();

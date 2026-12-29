@@ -521,7 +521,7 @@ more = Button("Show failures", @ToAssistant("show the failing tests"), "primary"
 
 A press on an `@ToAssistant` button reaches you as your player's request. `window_patch` changes some statements and
 leaves the window where it is. `window_show` returns `problems`: what was left out and why. Only your player sees your
-windows, unless they press **Private** in a window's bar to make it **Shared**: the friend then sees it too and still
+windows, unless they switch one to **Shared** in the menu of its handle: the friend then sees it too and still
 cannot press it. You cannot switch that. Windows are gone when the page is reloaded. These are not the hosted agent's panel (`ui_*`).
 
 `world_build` puts usual things into the room without working out sizes and weights: tables, balls, blocks, towers,

@@ -160,18 +160,33 @@ describe('AgentPanel', () => {
     expect(ui.intersect(origin, at(1.3, v), true)).toBeNull();
   });
 
-  it('is carried by its bar, and no press comes of it', async () => {
+  it('is moved by its gizmo, not by its bar, and shown to the friend only when its player says so', async () => {
     const h = await opened();
     const { ui } = h;
     const before = ui.obstacle!.position.clone();
     const origin = new THREE.Vector3(1, 1.6, 2);
     const bar = pointAt(h, 0.3, 30 / h.window().heightPx);
     ui.aim(origin, bar.clone().sub(origin).normalize());
-    expect(ui.press()).toBe(true);
+    ui.press();
     ui.aim(origin, bar.clone().add(new THREE.Vector3(0.3, 0, 0)).sub(origin).normalize());
     ui.release();
-    expect(ui.obstacle!.position.x).toBeGreaterThan(before.x + 0.2);
+    expect(ui.obstacle!.position).toEqual(before);
     expect(h.calls.onInput).not.toHaveBeenCalled();
+
+    const [moving] = ui.movables();
+    moving!.moveTo(new THREE.Vector3(0.2, 1.5, 0.5), 0.3);
+    expect(ui.obstacle!.position.toArray()).toEqual([0.2, 1.5, 0.5]);
+
+    const sharing = moving!.sharing;
+    if (sharing === 'both') throw new Error('the panel is its player’s own');
+    expect(ui.elements()).toEqual([]);
+    sharing.set(true);
+    expect(ui.elements()).toHaveLength(1);
+    // Closed, it is private again.
+    ui.close();
+    expect([ui.movables(), ui.elements()]).toEqual([[], []]);
+    ui.open(head, new THREE.Vector3(0, 0, -1));
+    expect([sharing.shared(), ui.elements()]).toEqual([false, []]);
   });
 
   it('shows an answer only to a player who stands before it and looks its way', async () => {

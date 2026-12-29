@@ -68,12 +68,12 @@ export function facing(pos: readonly number[], head: readonly number[]): { yaw: 
 
 /** One press of a tilt button. */
 export const TILT_STEP_RAD = Math.PI / 24;
-/** Room under a screen for its bar. */
+/** Room under a screen for the strip that says whether it takes clicks. */
 const FLOOR_GAP_M = 0.2;
 
 /**
- * A screen `heightM` tall tilted one step, `up` to face more upwards. It turns about its bottom edge, so the
- * buttons stay under the ray that presses them, and lands on whole steps, so upright is always reachable.
+ * A screen `heightM` tall tilted one step, `up` to face more upwards. It turns about its bottom edge, and
+ * lands on whole steps, so upright is always reachable.
  */
 export function tilted(p: Placement, up: boolean, heightM: number): Placement {
   const pitch = clamp((Math.round(p.pitch / TILT_STEP_RAD) + (up ? -1 : 1)) * TILT_STEP_RAD, -1.3, 1.3);
@@ -84,7 +84,7 @@ export function tilted(p: Placement, up: boolean, heightM: number): Placement {
   return clampPlacement({ ...p, pos, pitch });
 }
 
-/** Lifts a screen whose bar would be in the floor. */
+/** Lifts a screen so that what is under it stays out of the floor. */
 export function aboveFloor(p: Placement, heightM: number): Placement {
   const lowest = (heightM / 2) * Math.cos(p.pitch) + FLOOR_GAP_M;
   return p.pos[1] >= lowest ? p : clampPlacement({ ...p, pos: [p.pos[0], lowest, p.pos[2]] });

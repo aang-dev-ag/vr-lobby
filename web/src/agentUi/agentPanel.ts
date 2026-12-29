@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { defaultMeasure } from '../ui/fonts.ts';
+import { windowMovable, type Movable, type ThingOption } from '../ui/movable.ts';
+import type { Shareable } from '../ui/share.ts';
 import { spareCanvas } from '../ui/surface.ts';
 import type { UiWindow } from '../ui/window.ts';
 import { PANEL_PX, VIEW_PX } from './panelContent.ts';
@@ -26,6 +28,8 @@ const NO_HEAD = new THREE.Vector3();
 export interface AgentPanelOptions {
   /** Leaves the panel's own close button out. */
   noClose?: boolean;
+  /** Stands a copy in the room that stays there, also after a reload (screen/pinnedPanels.ts). */
+  keep?: () => void;
 }
 
 export interface PanelScreenshot {
@@ -50,8 +54,8 @@ export interface PanelPlace {
  * The window and what lays it out are fetched only once there is something to show, so that a lobby without
  * a hosted agent does not load them. Until they are there nothing is shown and no pointer finds it.
  *
- * In the room it appears in front of the player and stays put there, until they move it by its bar.
- * Only the player whose agent it is has it: nothing here goes to the friend.
+ * In the room it appears in front of the player and stays put there, until they move it by its gizmo.
+ * Only the player whose agent it is has it, until they switch it to Shared: then the friend sees a picture of it.
  */
 export class AgentPanel {
   readonly group = new THREE.Group();
@@ -70,12 +74,15 @@ export class AgentPanel {
   private synced = 0;
   private signature = '';
   private from: PanelPlace | null = null;
+  private readonly keep: (() => void) | undefined;
+  private moving: Movable | null = null;
 
   private readonly tmpNormal = new THREE.Vector3();
   private readonly tmpPos = new THREE.Vector3();
 
   constructor(callbacks: Partial<PanelCallbacks> = {}, options: AgentPanelOptions = {}) {
     this.callbacks = callbacks;
+    this.keep = options.keep;
     this.group.name = 'agent-panel';
     this.group.visible = false;
     this.flatCanvas = spareCanvas();
@@ -94,12 +101,17 @@ export class AgentPanel {
           widthPx: PANEL_PX,
           viewPx: VIEW_PX,
           metresPerPx: METRES_PER_PX,
-          shareable: false,
           resizable: false,
           pressable: () => !this.model.guarded,
           onClose: () => this.callbacks.onClose?.(),
         });
         this.group.add(this.window.group);
+        this.moving = windowMovable(this.window, {
+          key: 'agent-panel',
+          title: () => 'Your agent’s panel',
+          sharing: { shared: () => this.window!.shared, set: (on) => this.window!.share(on) },
+          options: () => this.menuOptions(),
+        });
         if (this.from && this.group.visible) this.stand(this.from);
         this.update();
       },
@@ -110,6 +122,23 @@ export class AgentPanel {
       },
     );
     return this.loading;
+  }
+
+  private menuOptions(): ThingOption[] {
+    const options: ThingOption[] = [];
+    if (this.keep) options.push({ kind: 'button', id: 'keep', label: 'Keep it in the room', press: this.keep });
+    if (!this.model.content().noClose) options.push({ kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => this.callbacks.onClose?.() });
+    return options;
+  }
+
+  /** What the player moves it by, while it is open. */
+  movables(): readonly Movable[] {
+    return this.group.visible && this.moving ? [this.moving] : [];
+  }
+
+  /** It, while the player shows it to the friend (ui/share.ts). */
+  elements(): readonly Shareable[] {
+    return this.group.visible && this.window?.shared ? [this.window] : [];
   }
 
   /** Whether the panel is open in the room. */
@@ -189,6 +218,8 @@ export class AgentPanel {
 
   /** Hides the panel in the room. The agent goes on. */
   close(): void {
+    // Opened again, it is private until the player says otherwise: the agent can open it by itself.
+    this.window?.share(false);
     this.group.visible = false;
     this.clearAim();
     this.release();

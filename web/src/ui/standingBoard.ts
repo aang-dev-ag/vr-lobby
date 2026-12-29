@@ -11,7 +11,7 @@ import { UiWindow } from './window.ts';
  * with no buttons in its bar, whose content scrolls by the stick, by pulling it and by its scrollbar,
  * with Up, Down, Top and its own buttons under it. All boards are one size and look the same.
  *
- * Its group stands on the floor, so that the room's arranger can move it like any furniture.
+ * Its group stands on the floor, so that its gizmo can move it like any furniture (place/).
  */
 
 const HEIGHT_PX = Math.round((BOARD_M.height / BOARD_M.width) * WINDOW_PX);
@@ -52,8 +52,6 @@ export class StandingBoard implements ScenePanel {
     this.group.rotation.y = options.yaw;
     this.window = new UiWindow({
       ...(options.measure ? { measure: options.measure } : {}),
-      shareable: false,
-      movable: false,
       resizable: false,
       viewPx: VIEW_PX,
       fixedHeight: true,

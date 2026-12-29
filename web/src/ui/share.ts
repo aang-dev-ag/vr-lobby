@@ -6,7 +6,6 @@
 import type * as THREE from 'three';
 import type { Placement } from '../protocol/packets.ts';
 import { Mirror, type Picture } from './mirror.ts';
-import { paintChip, type Ctx2D } from './paint.ts';
 
 export interface Shareable {
   readonly title: string;
@@ -117,12 +116,4 @@ export class SharedElements {
     this.entries.clear();
     this.list = [];
   }
-}
-
-/** The size of the switch in a frame's bar. */
-export const SHARE_SWITCH_PX = { w: 210, h: 84 } as const;
-
-/** The switch every shareable element has: who sees it, and pressing changes that. */
-export function drawShareSwitch(ctx: Ctx2D, x: number, y: number, shared: boolean, over: boolean): void {
-  paintChip(ctx, { x, y, ...SHARE_SWITCH_PX }, shared ? 'Shared' : 'Private', { on: shared, hover: over });
 }

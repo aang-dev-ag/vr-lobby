@@ -60,6 +60,9 @@ feature.
 
 - Windows and notices: `web/src/ui/` (text, lists, controls, status, Markdown, HTML, video). Objects:
   `web/src/world/prototypes/`.
+- A thing that can be moved uses the gizmo and declares its options there (`Movable`,
+  [docs/UI-COMPONENTS.md](docs/UI-COMPONENTS.md#moving-a-thing-and-its-settings-the-gizmo)); never draw a handle or bar
+  of its own.
 - A component that players' agents could use also goes into the language they write (`window_show`, `world_build`).
 - Some older elements still draw themselves; do not copy them. `web/src/ui/reuse.test.ts` fails on new hand drawing.
 - This holds for agents working on this code, for subagents they start (say it in their task), and for the agents

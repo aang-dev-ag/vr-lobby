@@ -13,7 +13,7 @@ same ones in OpenUI Lang (`window_show`; [windowLibrary.ts](../web/src/ui/openui
 
 | Component | For |
 |---|---|
-| `Window` | The frame: title, move, resize, close, share, scroll |
+| `Window` | The frame: title, resize, close, scroll, the mark that it is shared |
 | `Column`, `Row`, `Card`, `List`, `Divider`, `Spacer` | Layout |
 | `Title`, `Text`, `Label`, `Badge`, `Value`, `Progress` | Text shown as it is, numbers, bars |
 | `Item`, `Button`, `Toggle`, `Slider` | Pressing and setting |
@@ -66,10 +66,27 @@ own code only.
 | `paintIcon` ([icons.ts](../web/src/ui/icons.ts)) | The signs on tabs |
 | `paintValueRows`, `paintGraphs`, `paintFindings`, `paintEmpty` ([readout.ts](../web/src/ui/readout.ts)) | Numbers, lines over time, what is wrong |
 
-`PullHandle` ([handle.ts](../web/src/ui/handle.ts)) is the strip above a panel that pulls it into the room. A surface
+A surface
 given `hoverCanvasSize` has the GPU light what is pointed at (`light`), so that pointing never paints it again.
-Everything is pressed on release over what was pressed; what is taken hold of (a window's bar, a panel being pulled
-off) starts as the trigger goes down.
+Everything is pressed on release over what was pressed; what is taken hold of (a gizmo, a panel being pulled off)
+starts as the trigger goes down.
+
+### Moving a thing, and its settings: the gizmo
+
+A thing that can be moved uses **the gizmo** ([arranger.ts](../web/src/place/arranger.ts)) and declares its options
+there; never draw a handle or bar of its own. There is one interface for it, `Movable`
+([movable.ts](../web/src/ui/movable.ts)): where the thing is, how it is moved, who sees it (`sharing`) and what it
+can be told (`options()`). The gizmo shows above a thing that is pointed at, says what can be done, moves it with the
+trigger, and opens its menu ([optionsMenu.ts](../web/src/ui/optionsMenu.ts)) with the grip: sharing first, then the
+thing's own `ThingOption`s (button, toggle, slider, note).
+
+- A window of the lobby's: `windowMovable(window, …)`, and hand it to the gizmo in `own` of
+  [room.ts](../web/src/place/room.ts) (`main.ts` collects them).
+- `sharing: 'both'` for what both see by nature: its place is recorded and told to the other player, and the menu shows
+  it as shared and locked. Otherwise it is its player's own: its place is told to nobody, and only the player's own
+  press in the menu calls `set`.
+- What is shared says so without the menu: a window in its title bar, a screen above it.
+- A wrist panel that is pulled off is carried on by its gizmo (`pull`, `carry`).
 
 #### What the lobby's own windows can have besides
 
@@ -91,8 +108,8 @@ Options of a `UiWindow` ([window.ts](../web/src/ui/window.ts)):
 | Option | For |
 |---|---|
 | `onClose` | Has a close button; without it there is none |
-| `shareable`, `sharing` | No share switch; or a switch whose state and effect are the caller's (the window then has no picture to mirror) |
-| `movable`, `resizable` | `resizable`: `'scale'` (all gets larger), `'reflow'` (more room for the content), or `false` |
+| `sharing` | The caller says whether it is shared (the window then has no picture to mirror); without it `share(on)` does |
+| `resizable` | `'scale'` (all gets larger), `'reflow'` (more room for the content), or `false` |
 | `widthPx`, `viewPx`, `fixedHeight`, `limits`, `metresPerPx` | Its size |
 | `canvas`, `pressable` | The canvas to paint on, for a page that shows it flat; asked as a press begins, false for a question that has only just come up |
 | `stickToEnd`, `dragScroll` | A transcript; content that is also scrolled by pulling it |
@@ -151,7 +168,7 @@ agents `world_build` ([sceneLibrary.ts](../web/src/world/prototypes/sceneLibrary
 
 ### Not components yet
 
-The buttons on a shared screen's bar are still drawn by hand
+A shared screen still draws its own resize corner, hint strip and placeholder by hand
 ([virtualScreen.ts](../web/src/screen/virtualScreen.ts)). Everything else is built from the components. A hand-drawn
 thing is not a pattern to copy: when you change one substantially, move it onto
 the library if that is within your task, and otherwise say that it was not moved.

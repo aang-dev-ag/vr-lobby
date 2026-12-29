@@ -31,7 +31,7 @@ export interface TagStyle {
   /** Where words that have no fixed face break, in ems, and after how many lines they are cut. */
   wrapEm?: number;
   maxLines?: number;
-  /** Turns to whoever looks at it, about the vertical only, so that it stays level. */
+  /** Turns to whoever looks at it, about the vertical only, so that it stays level. A scale of its parents is then lost. */
   upright?: boolean;
   /** Its draw order (layers.ts). */
   layer?: number;

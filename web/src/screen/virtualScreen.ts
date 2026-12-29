@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { Tag } from '../ui/tag.ts';
+import { PALETTE } from '../ui/theme.ts';
 
 interface WebXRQuadLayerLike extends XRLayer {
   width: number;
@@ -25,35 +27,17 @@ interface WebXRWebGLBindingExt {
   getSubImage?: (layer: WebXRQuadLayerLike, frame: XRFrame) => { colorTexture: WebGLTexture };
 }
 
-/** What of a screen a ray is on: the picture, or a control of its owner's. */
-export type ScreenPart = 'body' | 'bar' | 'tiltUp' | 'tiltDown' | 'share' | 'close' | 'resize';
+/** What of a screen a ray is on: the picture, or its owner's corner. */
+export type ScreenPart = 'body' | 'resize';
 
+/** What a screen of one's own has besides its picture. */
 export interface ScreenChrome {
-  title: string;
+  /** The friend sees it, which it says. */
   shared: boolean;
 }
 
-/** Metres. The bar is under the picture, within reach however large the screen is. */
-export const BAR_H = 0.09;
-export const BAR_GAP = 0.045;
-/** The bar's buttons, from its right end. */
-const BUTTONS = [
-  ['close', 0.1],
-  ['share', 0.24],
-  ['tiltDown', 0.11],
-  ['tiltUp', 0.11],
-] as const;
-
-/** Where the buttons are on a bar `widthM` wide, from its right end; on a narrow one they shrink. */
-export function barButtons(widthM: number): { part: (typeof BUTTONS)[number][0]; right: number; width: number }[] {
-  const scale = Math.min(1, widthM / 0.75);
-  let right = widthM / 2;
-  return BUTTONS.map(([part, width]) => {
-    const button = { part, right, width: width * scale };
-    right -= button.width;
-    return button;
-  });
-}
+/** The height of a letter of that, on a screen of the usual width. */
+const MARK_LETTER_M = 0.045;
 const GRIP = 0.12;
 
 export interface VirtualScreenOptions {
@@ -172,8 +156,11 @@ export class VirtualScreen {
   private readonly tmpScale = new THREE.Vector3();
   /** Width / height of the picture. */
   private aspect = 16 / 9;
-  /** The owner's controls: a bar to move it by, and a corner to resize it. Null on the friend's screens. */
-  private chrome: (ScreenChrome & { bar: THREE.Mesh; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; grip: THREE.Mesh }) | null = null;
+  /**
+   * The owner's: a corner to resize it, and the mark that it is shared. Null on the friend's screens. It is
+   * moved and set up by its gizmo (place/).
+   */
+  private chrome: (ScreenChrome & { grip: THREE.Mesh; mark: Tag; holder: THREE.Group }) | null = null;
   /** The size or shape changed since the layer was last placed. */
   layoutDirty = false;
 
@@ -251,10 +238,8 @@ export class VirtualScreen {
     this.screenMesh.scale.set(w, h, 1);
     this.bezelMesh.scale.set(w + 0.07, h + 0.07, 1);
     if (this.chrome) {
-      this.chrome.bar.scale.set(w, BAR_H, 1);
-      this.chrome.bar.position.set(0, -h / 2 - BAR_GAP - BAR_H / 2, 0);
       this.chrome.grip.position.set(w / 2 + GRIP * 0.65, -h / 2 - GRIP * 0.4, 0.01);
-      this.drawBar();
+      this.layoutMark();
     }
     this.layoutHint();
     this.layoutDirty = true;
@@ -262,7 +247,7 @@ export class VirtualScreen {
 
   private layoutHint(): void {
     const width = Math.min(this.widthM, DEFAULT_WIDTH_M);
-    const top = this.heightM / 2 + (this.chrome ? BAR_GAP + BAR_H + 0.03 : 0.05);
+    const top = this.heightM / 2 + 0.05;
     this.hintMesh.scale.setScalar(width);
     this.hintMesh.position.set(0, -top - (width * 72) / 1536 / 2, 0);
   }
@@ -283,74 +268,40 @@ export class VirtualScreen {
     this.setWidth(this.widthM);
   }
 
-  /** Where the middle of the owner's bar is, up from the screen's own middle: it lies under the picture. */
-  get barY(): number {
-    return -(this.heightM / 2 + BAR_GAP + BAR_H / 2);
-  }
-
-  /** Shows the owner's controls, or takes them away. */
+  /** Shows the owner's corner and mark, or takes them away. */
   setChrome(chrome: ScreenChrome | null): void {
     if (!chrome) {
       if (!this.chrome) return;
-      const { bar, tex, grip } = this.chrome;
-      this.group.remove(bar, grip);
-      tex.dispose();
-      for (const mesh of [bar, grip]) {
-        mesh.geometry.dispose();
-        (mesh.material as THREE.Material).dispose();
-      }
+      const { grip, mark, holder } = this.chrome;
+      this.group.remove(grip, holder);
+      mark.dispose();
+      grip.geometry.dispose();
+      (grip.material as THREE.Material).dispose();
       this.chrome = null;
-      this.layoutHint();
       return;
     }
-    if (this.chrome) {
-      if (this.chrome.title === chrome.title && this.chrome.shared === chrome.shared) return;
-      Object.assign(this.chrome, chrome);
-      this.drawBar();
-      return;
+    if (!this.chrome) {
+      const corner = new THREE.Shape([new THREE.Vector2(-GRIP / 2, -GRIP / 2), new THREE.Vector2(GRIP / 2, -GRIP / 2), new THREE.Vector2(GRIP / 2, GRIP / 2)]);
+      const grip = new THREE.Mesh(new THREE.ShapeGeometry(corner), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, toneMapped: false }));
+      const mark = new Tag({ size: MARK_LETTER_M, face: 'pill' });
+      const holder = new THREE.Group();
+      holder.add(mark.mesh);
+      this.group.add(grip, holder);
+      this.chrome = { ...chrome, grip, mark, holder };
+      this.layoutMeshes();
     }
-    const canvas = document.createElement('canvas');
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const bar = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
-    const corner = new THREE.Shape([new THREE.Vector2(-GRIP / 2, -GRIP / 2), new THREE.Vector2(GRIP / 2, -GRIP / 2), new THREE.Vector2(GRIP / 2, GRIP / 2)]);
-    const grip = new THREE.Mesh(new THREE.ShapeGeometry(corner), new THREE.MeshBasicMaterial({ color: 0x7dd3fc, toneMapped: false }));
-    this.group.add(bar, grip);
-    this.chrome = { ...chrome, bar, canvas, tex, grip };
-    this.layoutMeshes();
+    this.chrome.shared = chrome.shared;
+    this.chrome.mark.show({ text: chrome.shared ? '● Shared' : '', color: PALETTE.good, edge: PALETTE.good });
+    this.layoutMark();
   }
 
-  private drawBar(): void {
+  /** Over the picture's top left corner, clear of the gizmo over its middle. */
+  private layoutMark(): void {
     if (!this.chrome) return;
-    const { canvas, tex, title, shared } = this.chrome;
-    const px = 96 / BAR_H;
-    const width = Math.round(this.widthM * px);
-    // A canvas of another size needs a new texture on the GPU.
-    if (canvas.width !== width || canvas.height !== 96) tex.dispose();
-    canvas.width = width;
-    canvas.height = 96;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.fillStyle = '#15233a';
-    ctx.fillRect(0, 0, width, 96);
-    ctx.textBaseline = 'middle';
-    ctx.font = '600 40px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    const buttons = barButtons(this.widthM).map((b) => ({ part: b.part, x: width - (this.widthM / 2 - b.right + b.width) * px, w: b.width * px }));
-    ctx.fillStyle = '#e6f1fc';
-    ctx.textAlign = 'left';
-    ctx.fillText(title, 24, 50, Math.max(1, buttons[buttons.length - 1].x - 40));
-    ctx.textAlign = 'center';
-    const labels = { close: ['✕', '#fca5a5'], share: [shared ? 'Shared' : 'Private', shared ? '#bbf7d0' : '#e4e4e7'], tiltDown: ['▼', '#e6f1fc'], tiltUp: ['▲', '#e6f1fc'] };
-    for (const { part, x, w } of buttons) {
-      if (part !== 'close') {
-        ctx.fillStyle = part === 'share' ? (shared ? '#14532d' : '#3f3f46') : '#22385a';
-        ctx.fillRect(x + 6, 10, w - 12, 76);
-      }
-      const [text, color] = labels[part];
-      ctx.fillStyle = color;
-      ctx.fillText(text, x + w / 2, 50, Math.max(1, w - 20));
-    }
-    tex.needsUpdate = true;
+    const { mark, holder } = this.chrome;
+    const scale = Math.min(2, Math.max(0.6, this.widthM / DEFAULT_WIDTH_M));
+    holder.scale.setScalar(scale);
+    holder.position.set(-this.widthM / 2 + (mark.mesh.scale.x * scale) / 2, this.heightM / 2 + 0.04 + (mark.mesh.scale.y * scale) / 2, 0);
   }
 
   /**
@@ -599,13 +550,8 @@ export class VirtualScreen {
   private partAt(x: number, y: number): ScreenPart | null {
     const w = this.widthM / 2;
     const h = this.heightM / 2;
-    if (this.chrome) {
-      if (Math.abs(x) <= w && y <= -h - BAR_GAP && y >= -h - BAR_GAP - BAR_H) {
-        return barButtons(this.widthM).find((button) => x >= button.right - button.width)?.part ?? 'bar';
-      }
-      // The corner lies mostly outside the picture, so it takes few clicks from the desktop.
-      if (x >= w - GRIP * 0.3 && x <= w + GRIP * 1.2 && y <= -h + GRIP * 0.3 && y >= -h - GRIP) return 'resize';
-    }
+    // The corner lies mostly outside the picture, so it takes few clicks from the desktop.
+    if (this.chrome && x >= w - GRIP * 0.3 && x <= w + GRIP * 1.2 && y <= -h + GRIP * 0.3 && y >= -h - GRIP) return 'resize';
     return Math.abs(x) <= w && Math.abs(y) <= h ? 'body' : null;
   }
 

@@ -10,14 +10,14 @@ import { SUMMARY_BOARD_POSITION, SUMMARY_BOARD_YAW_RAD } from './boardBounds.ts'
 export const SUMMARY_TITLE = 'New VR features summary';
 
 export const SUMMARY_MARKDOWN = `### 🖥️ Full Multi-Screen VR Workspace + Voice Typing
-- **Up to 16 movable screens:** Open multiple screens at once, drag them by the **bottom bar**, push/pull depth with the stick, resize from the corner, and tilt them with **▲ / ▼** (and toggle **Private / Shared** per screen).
+- **Up to 16 movable screens:** Open multiple screens at once, move them by the **handle above** (the stick pushes and pulls), resize from the corner, and press **grip** on the handle to tilt them or switch **Private / Shared**.
 - **Moonlight & mouse from your wrist:** Open the **Screens** page of your wrist menu to switch streams and toggle mouse control (trigger/pinch clicks, grip right-clicks, stick scrolls).
 - **Voice keyboard:** Aim at any shared screen and hold push-to-talk to dictate straight into your PC, with live captions and a mic meter floating neatly below your view.
 - **Way smoother & sharper:** Big VR framerate boost plus crisp, readable desktop text on virtual screens.
 
 ### 📌 Pull Off Any Panel & Rearrange the Room
-- **Detachable, shareable panels:** Grab the **⠿** strip on your wrist menu, on any of its pages (Play, Screens, Room, Agent, Settings, the status line), or your agent panel and drag it right into the room. It stays pinned across reloads, and hitting **Private → Shared** on any panel or window lets us both see it.
-- **Move & spin room objects together:** Point at the game table, the What's New board, or scenery an agent builds (not things you play with) — grab the handle above it, move it anywhere (snaps to the floor), and push the stick sideways to rotate. It syncs for both of us!
+- **Detachable, shareable panels:** Grab the **⠿** strip on your wrist menu or on any of its pages (Play, Screens, Room, Agent, Settings, the status line) and drag it right into the room; your agent panel has **Keep it in the room** in its menu. It stays pinned across reloads, and switching any panel or window to **Shared** in its menu lets us both see it.
+- **One handle for everything you can move:** Point at a screen, window, board, the game table, or scenery an agent builds (not things you play with) — hold the trigger on the handle above it to move it, and press grip on it for its menu. Furniture and scenery snap to the floor, turn with the stick sideways, and sync for both of us!
 
 ### 🤖 Next-Level AI Agents
 - **Rich VR agent windows:** Agents can now spawn interactive windows right in the room with formatted **Markdown**, styled **HTML** cards/reports, and **embedded video** — all shareable between us.
@@ -35,8 +35,8 @@ export const SUMMARY_MARKDOWN = `### 🖥️ Full Multi-Screen VR Workspace + Vo
 
 **First 5 things to try when you jump in:**
 1. Open **Play** on your wrist and spawn the **bowling lane** or **example window**.
-2. **Pull your wrist menu off** into mid-air, hit **Shared** on its bar, and show it to me.
-3. Point at the **game table** or **What's new board**, grab the top handle, and move/rotate it with the stick.
+2. **Pull your wrist menu off** into mid-air, press **grip** on its handle, switch it to **Shared**, and show it to me.
+3. Point at the **game table** or **What's new board**, hold the trigger on the top handle, and move/rotate it with the stick.
 4. Aim at a **shared desktop screen** and hold push-to-talk to dictate right into it — and check out how sharp the text looks now!
 5. Walk up to an agent, tap the **icon above its head** to open its chat, or hit **Agent ▸ Show agent** on your wrist to show it what you're looking at.
 

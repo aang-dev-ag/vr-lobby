@@ -1,6 +1,11 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isControlMessage, type PlacementItem } from '../protocol/packets.ts';
+import { roughMeasure } from '../ui/fonts.ts';
+import { windowMovable, type Movable, type ThingOption } from '../ui/movable.ts';
+import { menuContent } from '../ui/optionsMenu.ts';
+import { Window } from '../ui/elements.ts';
+import { UiWindow } from '../ui/window.ts';
 import { Arranger } from './arranger.ts';
 import { furniture } from './movables.ts';
 import { PlacementBook } from './placements.ts';
@@ -8,39 +13,132 @@ import { PlacementBook } from './placements.ts';
 const HEAD = new THREE.Vector3(0, 1.5, 2);
 const toward = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z).sub(HEAD).normalize();
 
-/** A 1 × 2 m panel standing 2 m ahead: its handle is at (0, 2.14, 0). */
-function setup() {
-  const object = new THREE.Group();
-  const box = new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.05), new THREE.Vector3(0.5, 2, 0.05));
-  const movable = furniture('board', object, new THREE.Vector3(), box);
+function setupWith(movables: () => readonly Movable[]) {
   const book = new PlacementBook();
   const sent: Array<{ item: PlacementItem; done: boolean }> = [];
-  const arranger = new Arranger({ book, movables: () => [movable], moved: (item, done) => sent.push({ item, done }) });
+  const arranger = new Arranger({ book, movables, moved: (item, done) => sent.push({ item, done }), head: () => HEAD, measure: roughMeasure });
   let now = 0;
-  const point = (direction: THREE.Vector3): number | null => {
-    arranger.look('right', HEAD, direction);
+  const point = (direction: THREE.Vector3, ms = 100): number | null => {
     const distance = arranger.aim('right', HEAD, direction);
-    arranger.update((now += 100));
+    arranger.update((now += ms));
     return distance;
   };
-  return { object, book, arranger, sent, point };
+  const wait = (ms: number): void => arranger.update((now += ms));
+  return { book, arranger, sent, point, wait };
 }
 
-describe('Arranger', () => {
-  it('shows a handle for what is pointed at, and takes it only by the handle', () => {
+/** A 1 × 2 m panel standing 2 m ahead: its handle is at (0, 2.14, 0). */
+function setup(options?: () => readonly ThingOption[]) {
+  const object = new THREE.Group();
+  const box = new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.05), new THREE.Vector3(0.5, 2, 0.05));
+  const movable = furniture('board', 'Board', object, new THREE.Vector3(), box, undefined, options);
+  const made = setupWith(() => [movable]);
+  /** Points at the thing, then at the gizmo that brings. */
+  const atGizmo = (): void => {
+    made.point(toward(0, 1, 0));
+    made.point(toward(0, 2.14, 0));
+  };
+  return { object, movable, atGizmo, ...made };
+}
+
+/** A window of the player's own, 2 m ahead. */
+function setupWindow() {
+  const window = new UiWindow({ measure: roughMeasure, onClose: () => {} });
+  window.setContent(Window('Mine', []));
+  window.placeAt(new THREE.Vector3(0, 1.4, 0), HEAD);
+  let shared = false;
+  const movable = windowMovable(window, {
+    key: 'window:mine',
+    title: () => 'Mine',
+    sharing: { shared: () => shared, set: (on) => (shared = on) },
+    options: () => [],
+  });
+  const made = setupWith(() => [movable]);
+  const top = (): THREE.Vector3 => {
+    const at = movable.top(new THREE.Vector3());
+    return toward(at.x, at.y + 0.14, at.z);
+  };
+  const atGizmo = (): void => {
+    made.point(toward(0, 1.4, 0));
+    made.point(top());
+  };
+  return { window, movable, top, atGizmo, shared: () => shared, ...made };
+}
+
+describe('the gizmo', () => {
+  it('shows for what is pointed at, and takes it only by the gizmo', () => {
     const { arranger, point } = setup();
     expect(point(toward(0, 1, 0))).toBeNull();
-    expect(arranger.press('right')).toBe(false);
+    expect(arranger.press('right', 'left')).toBe(false);
     expect(point(toward(0, 2.14, 0))).toBeGreaterThan(1.9);
-    expect(arranger.press('right')).toBe(true);
+    expect(arranger.press('right', 'left')).toBe(true);
     expect(arranger.isHolding('right')).toBe(true);
+    expect(arranger.release('right', 'left')).toBe(true);
+    expect(arranger.isHolding('right')).toBe(false);
+    expect(arranger.release('right', 'left')).toBe(false);
+  });
+
+  it('stays while a still pointer is on it, and goes a while after the ray has left the thing', () => {
+    const { arranger, atGizmo, point, wait } = setup();
+    const visible = (): boolean => arranger.group.children.some((c) => c.type === 'Group' && c.visible);
+    atGizmo();
+    wait(10_000);
+    expect(visible()).toBe(true);
+    point(toward(-2, 0, 0));
+    wait(10_000);
+    expect(visible()).toBe(false);
+  });
+
+  it('does not move a thing by the grip, which opens its menu and closes it again', () => {
+    const { object, arranger, atGizmo, point } = setup();
+    atGizmo();
+    expect(arranger.press('right', 'right')).toBe(true);
+    expect([arranger.isHolding('right'), arranger.menuFor]).toEqual([false, 'board']);
+    point(toward(1, 2.14, 0));
+    expect(object.position.length()).toBe(0);
+    expect(arranger.release('right', 'right')).toBe(true);
+    atGizmo();
+    arranger.press('right', 'right');
+    expect(arranger.menuFor).toBeNull();
+  });
+
+  it('closes the menu on a press elsewhere, which that press still does', () => {
+    const { arranger, atGizmo, point } = setup();
+    atGizmo();
+    arranger.press('right', 'right');
+    point(toward(-2, 0, 0));
+    expect(arranger.press('right', 'left')).toBe(false);
+    expect(arranger.menuFor).toBeNull();
+  });
+
+  it('presses what is in the menu, and closes it when the thing goes', () => {
+    const close = vi.fn();
+    let there = true;
+    const object = new THREE.Group();
+    const box = new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.05), new THREE.Vector3(0.5, 2, 0.05));
+    const movable = furniture('board', 'Board', object, new THREE.Vector3(), box, undefined, () => [{ kind: 'button', id: 'close', label: 'Close', press: close }]);
+    const { arranger, point, wait } = setupWith(() => (there ? [movable] : []));
+    point(toward(0, 1, 0));
+    point(toward(0, 2.14, 0));
+    arranger.press('right', 'right');
+    const menu = arranger.group.children.at(-1)!;
+    // Down the menu until its button answers.
+    arranger.group.updateMatrixWorld(true);
+    for (let dy = 0.4; dy > -0.4 && close.mock.calls.length === 0; dy -= 0.01) {
+      const at = menu.position.clone().setY(menu.position.y + dy);
+      if (point(toward(at.x, at.y, at.z)) === null || arranger.menuFor === null) continue;
+      if (arranger.press('right', 'left')) arranger.release('right', 'left');
+    }
+    expect(close).toHaveBeenCalled();
+    there = false;
+    wait(100);
+    expect(arranger.menuFor).toBeNull();
   });
 
   it('does not jump when taken, follows the ray, and stands on the floor when low', () => {
-    const { object, arranger, book, sent, point } = setup();
-    point(toward(0, 1, 0));
-    point(toward(0, 2.14, 0));
-    arranger.press('right');
+    const { object, arranger, book, sent, point, atGizmo } = setup();
+    atGizmo();
+    arranger.press('right', 'left');
     point(toward(0, 2.14, 0));
     expect(object.position.length()).toBeLessThan(0.01);
     point(toward(1, 1.2, 0));
@@ -48,18 +146,17 @@ describe('Arranger', () => {
     expect(object.position.y).toBe(0);
     point(toward(0, 3.5, 0));
     expect(object.position.y).toBeGreaterThan(0.5);
-    arranger.release('right');
+    arranger.release('right', 'left');
     expect(sent.at(-1)!.done).toBe(true);
     expect(book.get('board')!.pos[1]).toBeCloseTo(object.position.y);
     expect(isControlMessage({ type: 'placement', peer_id: 0, items: [sent.at(-1)!.item] })).toBe(true);
   });
 
   it('turns with the stick sideways, and leaves the stick alone when nothing is carried', () => {
-    const { object, arranger, point } = setup();
+    const { object, arranger, point, atGizmo } = setup();
     expect(arranger.stick('right', 1, 0, 0.5)).toBe(false);
-    point(toward(0, 1, 0));
-    point(toward(0, 2.14, 0));
-    arranger.press('right');
+    atGizmo();
+    arranger.press('right', 'left');
     expect(arranger.stick('right', 1, 0, 0.5)).toBe(true);
     point(toward(0, 2.14, 0));
     expect(object.rotation.y).toBeCloseTo(-0.9);
@@ -74,11 +171,10 @@ describe('Arranger', () => {
     const around = new THREE.Group();
     around.position.set(0, 0, 2);
     const ahead = new THREE.Group();
-    const movables = [furniture('desk', around, new THREE.Vector3(), box), furniture('board', ahead, new THREE.Vector3(), box)];
-    const arranger = new Arranger({ book: new PlacementBook(), movables: () => movables, moved: () => {} });
-    arranger.look('right', HEAD, toward(0, 1, 0));
-    arranger.look('right', HEAD, toward(0, 2.14, 0));
-    expect(arranger.aim('right', HEAD, toward(0, 2.14, 0))).not.toBeNull();
+    const movables = [furniture('desk', 'Desk', around, new THREE.Vector3(), box), furniture('board', 'Board', ahead, new THREE.Vector3(), box)];
+    const { point } = setupWith(() => movables);
+    point(toward(0, 1, 0));
+    expect(point(toward(0, 2.14, 0))).not.toBeNull();
   });
 
   it('puts furniture where the record has it', () => {
@@ -87,6 +183,84 @@ describe('Arranger', () => {
     arranger.apply();
     expect(object.position.toArray()).toEqual([1, 0, -1]);
     expect(object.rotation.y).toBeCloseTo(1);
+  });
+});
+
+describe('a window of the player’s own, by its gizmo', () => {
+  it('keeps facing them, and where it stands is neither recorded nor told', () => {
+    const { window, arranger, book, sent, point, atGizmo, top } = setupWindow();
+    atGizmo();
+    arranger.press('right', 'left');
+    point(top());
+    expect(window.group.position.distanceTo(new THREE.Vector3(0, 1.4, 0))).toBeLessThan(0.01);
+    point(toward(1.5, 1.8, 0));
+    expect(window.group.position.x).toBeGreaterThan(1);
+    // Turned towards the head, which the stick sideways does not change.
+    const yaw = Math.atan2(HEAD.x - window.group.position.x, HEAD.z - window.group.position.z);
+    expect(window.group.rotation.y).toBeCloseTo(yaw, 3);
+    arranger.stick('right', 1, 0, 0.5);
+    point(toward(1.5, 1.8, 0));
+    expect(window.group.rotation.y).toBeCloseTo(yaw, 3);
+    arranger.release('right', 'left');
+    expect([book.all(), sent]).toEqual([[], []]);
+  });
+
+  it('is carried on by the press that pulled it into the room, until that press ends', () => {
+    const { window, arranger, point } = setupWindow();
+    const at = window.group.position.clone();
+    // Nothing pulled, nothing carried.
+    arranger.pull(null);
+    expect(arranger.carry('right', HEAD, at)).toBe(false);
+    arranger.pull('window:mine');
+    expect(arranger.carry('right', HEAD, new THREE.Vector3(0, 1.8, 0))).toBe(true);
+    expect(arranger.isHolding('right')).toBe(true);
+    point(toward(1.5, 1.8, 0));
+    expect(window.group.position.x).toBeGreaterThan(at.x + 1);
+    expect(arranger.release('right', 'left')).toBe(true);
+    expect(arranger.isHolding('right')).toBe(false);
+  });
+
+  it('opens its menu on a short pinch of a bare hand, and follows one that moves', () => {
+    const { window, arranger, point, wait, atGizmo } = setupWindow();
+    arranger.setLocalHand('right', new THREE.Vector3(0.3, 1, 1.7), true);
+    atGizmo();
+    const at = window.group.position.clone();
+    arranger.press('right', 'left');
+    wait(100);
+    arranger.release('right', 'left');
+    expect([arranger.menuFor, window.group.position.equals(at)]).toEqual(['window:mine', true]);
+    arranger.releaseAll();
+    atGizmo();
+    arranger.press('right', 'left');
+    // What the hand moved by to show it means to is not a jump of the window.
+    point(toward(0.4, 1.8, 0));
+    expect(window.group.position.equals(at)).toBe(true);
+    point(toward(1, 2, 0));
+    wait(700);
+    arranger.release('right', 'left');
+    expect([arranger.menuFor, window.group.position.equals(at)]).toEqual([null, false]);
+  });
+
+  it('is not moved by a long pinch that stays where it is, and opens nothing', () => {
+    const { window, arranger, wait, atGizmo } = setupWindow();
+    arranger.setLocalHand('right', new THREE.Vector3(0.3, 1, 1.7), true);
+    atGizmo();
+    const at = window.group.position.clone();
+    arranger.press('right', 'left');
+    wait(900);
+    arranger.release('right', 'left');
+    expect([arranger.menuFor, window.group.position.equals(at)]).toEqual([null, true]);
+  });
+});
+
+describe('the menu of a gizmo', () => {
+  const parts = (movable: Movable) => JSON.parse(JSON.stringify(menuContent(movable))) as { children: Array<{ type: string; label?: string; on?: boolean; text?: string }> };
+
+  it('has sharing first: locked on for what both see anyway, a switch for one player’s own', () => {
+    const both = parts(setup().movable).children;
+    expect(both.map((e) => e.label ?? e.text)).toEqual(['Shared', 'You both see this.']);
+    const own = parts(setupWindow().movable).children;
+    expect(own.map((e) => e.label ?? e.text)).toEqual(['Private', 'Only you see this.']);
   });
 });
 

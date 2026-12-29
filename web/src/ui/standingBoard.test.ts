@@ -133,8 +133,8 @@ describe('a standing board', () => {
     const book = new PlacementBook();
     const { width, height, depth } = SUMMARY_BOARD_BOUNDS;
     const box = new Box3(new Vector3(-width / 2, 0, -depth / 2), new Vector3(width / 2, height, depth / 2));
-    const movable = furniture(SUMMARY_PLACEMENT_KEY, board.group, new Vector3(), box);
-    const arranger = new Arranger({ book, movables: () => [movable], moved: () => {} });
+    const movable = furniture(SUMMARY_PLACEMENT_KEY, board.title, board.group, new Vector3(), box);
+    const arranger = new Arranger({ book, movables: () => [movable], moved: () => {}, head: () => new Vector3(0, 1.5, 2), measure: roughMeasure });
     const item = book.set(SUMMARY_PLACEMENT_KEY, [1.25, 0, -0.8], 0.5);
     expect(isControlMessage({ type: 'placement', peer_id: 0, items: [item] })).toBe(true);
     arranger.apply();

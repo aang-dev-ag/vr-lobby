@@ -163,7 +163,7 @@ if wanted, the agent's thoughts and logs. Built the same day ([`agentWindows.ts`
   on the floor plan, and goes beyond 2.2 m. One whose agent waits for an answer shows a `?` from any distance.
 - **Touching it** with the tip of an index finger or of a controller, or pointing at it (or the body) and pressing,
   makes that agent the one talked to and opens its window beside the body. The icon is then a cross that puts it away.
-- **The window** is one agent's: its lines only. It stays where it is in the room when the body moves, and can be carried elsewhere by its bar.
+- **The window** is one agent's: its lines only. It stays where it is in the room when the body moves, and can be carried elsewhere by its handle.
   Its buttons: `thoughts` and `log` show what the agent thought and did between the lines; `call here` calls the body
   over and leaves the window where it is; `panel` (hosted agent) opens the panel the agent wrote, toward the body; `to desktop` where that exists.
 - **Thoughts and logs** of the hosted agent come from the bridge for every open conversation (`acp.trace`,

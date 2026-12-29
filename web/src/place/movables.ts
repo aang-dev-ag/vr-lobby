@@ -1,28 +1,12 @@
-/** What the arranger can move: the room's furniture, and the agent world's entities. */
+/** The room's furniture and the agent world's entities, which both players see, as things their gizmo moves. */
 import * as THREE from 'three';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
+import type { Movable, ThingOption } from '../ui/movable.ts';
 import { shapeHalfExtents } from '../world/shapeMath.ts';
 import type { WorldEntity, WorldStore } from '../world/types.ts';
 import type { WorldRuntime } from '../world/worldRuntime.ts';
 import type { WorldView } from '../world/worldView.ts';
 import type { PlacementBook } from './placements.ts';
-
-export interface Movable {
-  /** Its name in the record of placements, the same on both sides. */
-  readonly key: string;
-  /** How far along the ray it is, or null. */
-  intersect(origin: THREE.Vector3, direction: THREE.Vector3): number | null;
-  /** The middle of its top, above which its handle stands. */
-  top(out: THREE.Vector3): THREE.Vector3;
-  /** The point it stands on. */
-  base(out: THREE.Vector3): THREE.Vector3;
-  /** Its turn about the vertical. */
-  yaw(): number;
-  /** Taken into a hand; false when it cannot be now. */
-  grab?(): boolean;
-  moveTo(base: THREE.Vector3, yaw: number): void;
-  drop?(): void;
-}
 
 const UP = new THREE.Vector3(0, 1, 0);
 /**
@@ -37,17 +21,22 @@ export const INSIDE_DIST_M = 3.4;
  */
 export function furniture(
   key: string,
+  title: string,
   object: THREE.Object3D,
   pivot: THREE.Vector3,
   box: THREE.Box3,
   /** How high above the pivot its handle stands over, where that is not the top of the box. */
   topY = box.max.y,
+  options?: () => readonly ThingOption[],
 ): Movable {
   const ray = new THREE.Ray();
   const hit = new THREE.Vector3();
   const base = (out: THREE.Vector3): THREE.Vector3 => out.copy(pivot).applyAxisAngle(UP, object.rotation.y).add(object.position);
   return {
     key,
+    title,
+    sharing: 'both',
+    ...(options ? { options } : {}),
     base,
     yaw: () => object.rotation.y,
     intersect(origin, direction) {
@@ -117,6 +106,11 @@ export function worldMovable(id: string, deps: WorldMovableDeps): Movable {
   let held: { rot: QuatTuple; yaw: number; height: number } | null = null;
   return {
     key,
+    get title() {
+      const label = store.get(id)?.label;
+      return (typeof label === 'string' ? label : label?.text) || id;
+    },
+    sharing: 'both',
     base: (out) => centre(out).setY(out.y - half().y),
     top: (out) => centre(out).setY(out.y + half().y),
     yaw: () => book.get(key)?.yaw ?? 0,

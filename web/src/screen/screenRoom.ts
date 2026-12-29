@@ -6,8 +6,8 @@ import * as THREE from 'three';
 import { SHARED_EYE_HEIGHT_M } from '../avatar/spatialTemplate.ts';
 import type { LobbyLayout } from '../protocol/packets.ts';
 import type { VideoSources } from '../ui/video.ts';
-import { aboveFloor, clampPlacement, defaultPlacement, facing, resizedWidth, tilted, type Placement } from './layout.ts';
-import { BAR_GAP, BAR_H, barButtons, VirtualScreen, type ScreenChrome, type ScreenPart } from './virtualScreen.ts';
+import { aboveFloor, clampPlacement, defaultPlacement, resizedWidth, tilted, type Placement } from './layout.ts';
+import { VirtualScreen, type ScreenChrome, type ScreenPart } from './virtualScreen.ts';
 
 export type ScreenOwner = 'local' | 'remote';
 
@@ -18,7 +18,7 @@ export interface RoomScreen {
   label: string;
   /** Null: its default place. */
   placement: Placement | null;
-  /** The owner's controls; only for one's own screens. */
+  /** The owner's corner and mark; only for one's own screens. */
   chrome?: ScreenChrome | undefined;
   /** Width / height, where it is known before the picture is. */
   aspect?: number | undefined;
@@ -34,14 +34,11 @@ export interface ScreenTarget {
   distance: number;
 }
 
-/** A screen that is being moved or resized by one ray. */
+/** A screen whose corner one ray holds. */
 export interface ScreenHold {
   id: string;
-  kind: 'move' | 'resize';
-  /** Move: how far along the ray it is held, and where on the screen (metres from its centre). */
+  /** How far along the ray it is. */
   distance: number;
-  x: number;
-  y: number;
 }
 
 /** A headset composes only so many layers; screens beyond these are drawn with the room. */
@@ -201,41 +198,27 @@ export class ScreenRoom implements VideoSources {
     return best;
   }
 
-  /** Takes hold of one's own screen by its bar or its corner; null when `target` is neither. */
+  /** Takes hold of the corner of one's own screen; null when `target` is not one. */
   grab(target: ScreenTarget, origin: THREE.Vector3, direction: THREE.Vector3): ScreenHold | null {
-    if (target.owner !== 'local' || (target.part !== 'bar' && target.part !== 'resize')) return null;
+    if (target.owner !== 'local' || target.part !== 'resize') return null;
     const local = this.get('local', target.id)?.projectRay(origin, direction);
-    if (!local) return null;
-    return { id: target.id, kind: target.part === 'bar' ? 'move' : 'resize', distance: local.distance, x: local.x, y: local.y };
+    return local ? { id: target.id, distance: local.distance } : null;
   }
 
-  /** A hold on the bar of one's own screen, for one that was just pulled into the room `distance` along a ray. */
-  holdByBar(id: string, distance: number): ScreenHold | null {
-    const screen = this.get('local', id);
-    return screen && { id, kind: 'move', distance, x: 0, y: screen.barY };
-  }
-
-  /**
-   * Follows the ray that holds a screen: a moved one turns towards `head`, keeping its tilt, and `push` metres bring it nearer
-   * or take it further. Returns where it stands now, or null when it is gone.
-   */
-  drag(hold: ScreenHold, origin: THREE.Vector3, direction: THREE.Vector3, head: THREE.Vector3, push = 0): Placement | null {
+  /** Follows the ray that holds a screen's corner. Returns where and how large it is now, or null when it is gone. */
+  drag(hold: ScreenHold, origin: THREE.Vector3, direction: THREE.Vector3): Placement | null {
     const entry = this.find('local', hold.id);
     const now = this.placementOf('local', hold.id);
     if (!entry || !now) return null;
-    let next = now;
-    if (hold.kind === 'resize') {
-      const local = entry.screen.projectRay(origin, direction);
-      if (local) next = { ...now, size: resizedWidth(local.x, local.y, now.size / entry.screen.heightM) };
-    } else {
-      hold.distance = Math.min(12, Math.max(0.3, hold.distance + push));
-      const point = direction.clone().multiplyScalar(hold.distance).add(origin);
-      const turn = { yaw: facing(point.toArray(), head.toArray()).yaw, pitch: now.pitch };
-      // The centre lies where the held spot of the bar stays under the ray.
-      const offset = new THREE.Vector3(hold.x, hold.y, 0).applyEuler(new THREE.Euler(turn.pitch, turn.yaw, 0, 'YXZ'));
-      next = aboveFloor({ pos: point.sub(offset).toArray(), ...turn, size: now.size }, entry.screen.heightM);
-    }
-    return this.put(entry, next);
+    const local = entry.screen.projectRay(origin, direction);
+    return this.put(entry, local ? { ...now, size: resizedWidth(local.x, local.y, now.size / entry.screen.heightM) } : now);
+  }
+
+  /** One's own screen moved so that its middle is at `pos`, turned by `yaw`; its tilt and size stay. */
+  moveTo(id: string, pos: Readonly<[number, number, number]>, yaw: number): Placement | null {
+    const entry = this.find('local', id);
+    const now = this.placementOf('local', id);
+    return entry && now ? this.put(entry, aboveFloor({ ...now, pos: [...pos], yaw }, entry.screen.heightM)) : null;
   }
 
   private put(entry: Entry, placement: Placement): Placement {
@@ -309,7 +292,7 @@ export class ScreenRoom implements VideoSources {
     }
   }
 
-  /** What each screen shows and where its controls are, for automated tests. */
+  /** What each screen shows and where its corner is, for automated tests. */
   describe(camera: THREE.Camera, rect: DOMRect): unknown[] {
     return [...this.all()].map(({ owner, id, screen }) => {
       const at = (x: number, y: number): { x: number; y: number } => {
@@ -317,8 +300,6 @@ export class ScreenRoom implements VideoSources {
         const p = screen.group.localToWorld(new THREE.Vector3(x, y, 0)).project(camera);
         return { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
       };
-      const barY = -screen.heightM / 2 - BAR_GAP - BAR_H / 2;
-      const buttons = Object.fromEntries(barButtons(screen.widthM).map((b) => [b.part, at(b.right - b.width / 2, barY)]));
       return {
         owner,
         id,
@@ -328,8 +309,7 @@ export class ScreenRoom implements VideoSources {
         size: [screen.widthM, screen.heightM],
         pos: screen.group.position.toArray(),
         turn: [screen.group.rotation.y, screen.group.rotation.x],
-        bar: at(-screen.widthM / 4, barY),
-        ...buttons,
+        top: at(0, screen.heightM / 2),
         corner: at(screen.widthM / 2 + 0.06, -screen.heightM / 2 - 0.02),
       };
     });
@@ -347,20 +327,16 @@ export class ScreenRoom implements VideoSources {
 
 export interface ScreenHoldCallbacks {
   placed: (id: string, placement: Placement, done: boolean) => void;
-  control: (id: string, control: 'share' | 'close') => void;
 }
 
-/** The screens being moved or resized, by the hand or the mouse that holds each (`side:button`). */
+/** The screens being resized, by the hand or the mouse that holds each corner (`side:button`). */
 export class ScreenHolds {
   private readonly holds = new Map<string, ScreenHold>();
-  /** A screen that was just pulled into the room, for the press that did it to carry. */
-  private pulled: string | null = null;
   /** A screen was put down, so the layers are to be ordered again. */
   moved = false;
 
   constructor(
     private readonly room: ScreenRoom,
-    private readonly head: () => THREE.Vector3,
     private readonly callbacks: ScreenHoldCallbacks,
   ) {}
 
@@ -372,49 +348,17 @@ export class ScreenHolds {
     return this.holds.has(`${source}:left`) || this.holds.has(`${source}:right`);
   }
 
-  /** A button went down on a control of one of our screens. */
+  /** A button went down on the corner of one of our screens. */
   press(key: string, target: ScreenTarget, origin: THREE.Vector3, direction: THREE.Vector3): void {
-    if (target.part === 'share' || target.part === 'close') {
-      this.callbacks.control(target.id, target.part);
-      return;
-    }
-    if (target.part === 'tiltUp' || target.part === 'tiltDown') {
-      const tiltedTo = this.room.tilt(target.id, target.part === 'tiltUp');
-      if (tiltedTo) this.callbacks.placed(target.id, tiltedTo, true);
-      this.moved = true;
-      return;
-    }
     const hold = this.room.grab(target, origin, direction);
     if (hold) this.holds.set(key, hold);
   }
 
-  /** The press being handled pulled the screen `id` into the room; null: forget any before it. */
-  pull(id: string | null): void {
-    this.pulled = id;
-  }
-
-  /** Whether a screen was pulled, which is then forgotten: nothing is to carry it. */
-  dropPulled(): boolean {
-    const was = this.pulled !== null;
-    this.pulled = null;
-    return was;
-  }
-
-  /** `key` carries what was pulled by its bar, at the distance of `point`; false when nothing was. */
-  carry(key: string, origin: THREE.Vector3, point: THREE.Vector3): boolean {
-    const id = this.pulled;
-    this.pulled = null;
-    if (id === null) return false;
-    const hold = this.room.holdByBar(id, origin.distanceTo(point));
-    if (hold) this.holds.set(key, hold);
-    return true;
-  }
-
   /** Moves what `key` holds with its ray; returns how far along the ray it is held, or null. */
-  drag(key: string, origin: THREE.Vector3, direction: THREE.Vector3, push = 0): number | null {
+  drag(key: string, origin: THREE.Vector3, direction: THREE.Vector3): number | null {
     const hold = this.holds.get(key);
     if (!hold) return null;
-    const placement = this.room.drag(hold, origin, direction, this.head(), push);
+    const placement = this.room.drag(hold, origin, direction);
     if (placement) this.callbacks.placed(hold.id, placement, false);
     return this.room.get('local', hold.id)?.projectRay(origin, direction)?.distance ?? null;
   }

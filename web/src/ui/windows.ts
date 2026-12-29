@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
 import { PanelStack } from '../scene/panelStack.ts';
 import type { UiContent } from './elements.ts';
+import { windowMovable, type Movable } from './movable.ts';
 import type { Measure } from './text.ts';
 import type { VideoOptions } from './videoPlayer.ts';
 import { UiWindow, type Anchor } from './window.ts';
@@ -29,6 +30,7 @@ export interface ShowOptions {
 
 interface Open {
   window: UiWindow;
+  movable: Movable;
   turn: number | null;
   onClose: (() => void) | undefined;
 }
@@ -55,6 +57,20 @@ export class UiWindows implements ScenePanel {
     for (const { window } of this.open.values()) yield window;
   }
 
+  /** What the player moves them by. */
+  movables(): Movable[] {
+    return [...this.open.values()].map((o) => o.movable);
+  }
+
+  private movableOf(id: string, window: UiWindow): Movable {
+    return windowMovable(window, {
+      key: `window:${id}`,
+      title: () => window.title,
+      sharing: { shared: () => window.shared, set: (on) => window.share(on) },
+      options: () => [{ kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => this.close(id, true) }],
+    });
+  }
+
   list(): Array<{ id: string; title: string }> {
     return [...this.open].map(([id, o]) => ({ id, title: o.window.title }));
   }
@@ -73,7 +89,7 @@ export class UiWindows implements ScenePanel {
         ...(this.measure ? { measure: this.measure } : {}),
         ...(this.videos ? { videos: this.videos } : {}),
       });
-      entry = { window, turn: null, onClose: options.onClose };
+      entry = { window, movable: this.movableOf(id, window), turn: null, onClose: options.onClose };
       this.open.set(id, entry);
       this.group.add(window.group);
     }

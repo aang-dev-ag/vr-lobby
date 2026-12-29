@@ -92,32 +92,23 @@ describe('SharedElements', () => {
   });
 });
 
-describe('the share switch of a window', () => {
-  const frame = (shareable: boolean) =>
-    frameOf({ width: 1024, viewH: 248, footerH: 0, closable: true, shareable, resizable: true, bar: [], chips: [], measure: roughMeasure });
+describe('a window that can be shown to the friend', () => {
+  const frame = (shared: boolean) =>
+    frameOf({ width: 1024, viewH: 248, footerH: 0, closable: true, shared, resizable: true, bar: [], chips: [], measure: roughMeasure });
 
-  it('is in the bar of every window unless it is not shareable', () => {
-    expect(framePartAt(frame(true), 750, 50)).toBe('share');
-    expect(framePartAt(frame(false), 750, 50)).toBe('bar');
-    expect(framePartAt(frame(true), 100, 50)).toBe('bar');
+  it('says in its bar that it is shared, and has nothing there to press for it', () => {
+    expect(frame(false).shared).toBeNull();
+    const badge = frame(true).shared!;
+    expect(framePartAt(frame(true), badge.x + badge.w / 2, badge.y + badge.h / 2)).toBe('bar');
   });
 
-  it('is private at first and switches when pressed', () => {
+  it('is private until its player says otherwise', () => {
     const window = new UiWindow({ onClose: () => {}, measure: roughMeasure });
     window.placeAt(new THREE.Vector3(0, 1.4, -1), new THREE.Vector3(0, 1.4, 0));
     expect(window.shared).toBe(false);
-    const size = { w: window.widthM, h: window.heightM };
-    // At the switch: canvas pixel 750 of 1024 across, 58 down from the top.
-    const x = (750 / 1024 - 0.5) * size.w;
-    const y = 1.4 + size.h / 2 - (58 / window.heightPx) * size.h;
-    const press = (): void => {
-      window.aim(new THREE.Vector3(x, y, 0), new THREE.Vector3(0, 0, -1));
-      window.press();
-      window.release();
-    };
-    press();
+    window.share(true);
     expect(window.shared).toBe(true);
-    press();
+    window.share(false);
     expect(window.shared).toBe(false);
   });
 });

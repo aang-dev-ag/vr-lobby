@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
 import { PanelStack } from '../scene/panelStack.ts';
+import { windowMovable, type Movable } from '../ui/movable.ts';
 import { CHAT_WINDOW_KEY, type ControlMessage } from '../protocol/packets.ts';
 import { mergeLines, type SharedWindow } from './chatShare.ts';
 import type { ChatWindow, ChatWindowHost } from './chatWindowImpl.ts';
@@ -60,7 +61,7 @@ const mayRetry = (): boolean => !loading && performance.now() - failedAt > RETRY
 /**
  * The conversations with the player's agents as windows in the room, for VR, where the page around the canvas
  * cannot be seen. Each belongs to one agent: it opens beside that agent's body, stays where it is in the room when
- * the body moves, and can be carried elsewhere by its bar.
+ * the body moves, and can be carried elsewhere by its gizmo (place/), whose menu also has its share switch.
  */
 export class ChatWindows implements ScenePanel {
   readonly group = new THREE.Group();
@@ -75,15 +76,17 @@ export class ChatWindows implements ScenePanel {
   private readonly shows = new Map<string, { thoughts: boolean; log: boolean }>();
   private views: readonly ChatWindowView[] = [];
   private readonly host: ChatWindowHost;
+  private readonly moving = new WeakMap<ChatWindow, Movable>();
+  private readonly selected: (key: string) => void;
 
   constructor(callbacks: { onSelect(key: string): void; onDesktop?(key: string): void; onCome?(key: string): void; onPanel?(key: string): void }) {
     this.group.name = 'agent-chats';
     this.group.visible = false;
+    this.selected = (key) => callbacks.onSelect(key);
     this.host = {
       shared: (key) => this.sharedKeys.has(key),
       onSelect: (key) => callbacks.onSelect(key),
       onClose: (key) => this.close(key),
-      onShare: (key) => this.toggleShared(key),
       onDesktop: (key) => callbacks.onDesktop?.(key),
       onCome: (key) => callbacks.onCome?.(key),
       onPanel: (key) => callbacks.onPanel?.(key),
@@ -163,6 +166,32 @@ export class ChatWindows implements ScenePanel {
       if (!view) this.close(w.key);
       else w.set(view);
     }
+  }
+
+  /** What the player moves them by. */
+  movables(): Movable[] {
+    return this.windows.map((w) => {
+      let movable = this.moving.get(w);
+      if (!movable) this.moving.set(w, (movable = this.movableOf(w)));
+      return movable;
+    });
+  }
+
+  private movableOf(w: ChatWindow): Movable {
+    const { key } = w;
+    return windowMovable(w.window, {
+      key: `chat:${key}`,
+      title: () => w.title,
+      sharing: {
+        shared: () => this.sharedKeys.has(key),
+        set: (on) => {
+          if (on !== this.sharedKeys.has(key)) this.toggleShared(key);
+        },
+      },
+      options: () => [{ kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => this.close(key) }],
+      // Taking it says "this one" as well as pressing it does.
+      moved: () => this.selected(key),
+    });
   }
 
   private toggleShared(key: string): void {
@@ -269,7 +298,6 @@ export class FriendChatWindows implements ScenePanel {
       shared: () => false,
       onSelect: none,
       onClose: none,
-      onShare: none,
       onDesktop: none,
       onCome: none,
       onPanel: none,

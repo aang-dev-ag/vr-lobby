@@ -2,9 +2,11 @@
  * What this player does with their own screens: captures a window or takes one the lobby bridge forwards,
  * shares it, moves it, takes it down, and clicks on it. main.ts wires it to the page and the room.
  */
+import * as THREE from 'three';
 import type { WebRTCPeer } from '../net/webrtcPeer.ts';
 import type { LobbyScene, ScreenHit } from '../scene/lobbyScene.ts';
 import type { BridgeVideoState } from '../world/bridgeVideo.ts';
+import type { Movable, ThingOption } from '../ui/movable.ts';
 import type { SharedElement } from '../ui/share.ts';
 import { describeCaptureTarget, type AgentInput, type DesktopAgentClient } from './desktopAgent.ts';
 import { createForwardedScreens, type ForwardedScreensOptions } from './forwardedScreens.ts';
@@ -26,6 +28,8 @@ export interface LocalScreenControlsOptions {
   /** Connects to the helper, or lets go of it, as the screens now need. */
   syncHelper: () => void;
   status: (text: string) => void;
+  /** A screen was shared or taken back. */
+  shareChanged: (id: string) => void;
   /** Where a build's captures report that they ended; they outlive the build across live updates. */
   sink: { onEnded: (id?: string) => void };
   /** Asked for again once the bridge names them. */
@@ -95,7 +99,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       if (screen.panel) {
         // Its owner presses it as on the wrist.
         opts.scene.screens.controllable.add(screen.id);
-        hint = screens.prefs(screen.id).shared ? 'Your friend sees this panel — only you can press it' : 'Only you see this panel — press Private to show it';
+        hint = screens.prefs(screen.id).shared ? 'Your friend sees this panel — only you can press it' : 'Only you see this panel — share it from the handle on top';
       } else if (screen.forwarded && !can) {
         hint = forwarded.hostTakesMouse(screen.sourceId ?? '')
           ? 'View only — mouse control is off (wrist menu)'
@@ -140,7 +144,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       'local',
       screens.all.map((s) => {
         const { shared, placement } = screens.prefs(s.id);
-        return { id: s.id, stream: s.stream, label: s.label, placement, chrome: { title: s.label, shared }, aspect: s.panel ? s.width / s.height : undefined };
+        return { id: s.id, stream: s.stream, label: s.label, placement, chrome: { shared }, aspect: s.panel ? s.width / s.height : undefined };
       }),
     );
     share();
@@ -162,6 +166,78 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       } else screen.stop();
     }
     render();
+    if (what === 'share') opts.shareChanged(id);
+  }
+
+  /** Where a screen stands is the friend's to follow, a few times a second while it moves. */
+  function placed(id: string, placement: Placement, done: boolean): void {
+    screens.place(id, placement, done);
+    const now = performance.now();
+    if (!done && now - lastPlacementTxMs < 100) return;
+    lastPlacementTxMs = now;
+    share();
+  }
+
+  /** Put down or turned: what it covers may be another, so the layers are ordered again. */
+  function settled(id: string, placement: Placement | null): void {
+    if (placement) placed(id, placement, true);
+    opts.scene.screens.layersDirty = true;
+  }
+
+  /** What its gizmo's menu has for a screen, besides sharing. */
+  function optionsOf(id: string): ThingOption[] {
+    const tilt = (up: boolean): ThingOption => ({
+      kind: 'button',
+      id: up ? 'tilt-up' : 'tilt-down',
+      label: up ? 'Tilt ▲' : 'Tilt ▼',
+      row: 'tilt',
+      press: () => settled(id, opts.scene.screens.tilt(id, up)),
+    });
+    return [tilt(true), tilt(false), { kind: 'button', id: 'close', label: 'Close', style: 'danger', press: () => control(id, 'close') }];
+  }
+
+  const moving = new Map<string, Movable>();
+
+  function movableOf(id: string): Movable {
+    const screen = () => opts.scene.screens.get('local', id);
+    return {
+      key: `screen:${id}`,
+      get title() {
+        return screens.get(id)?.label ?? 'Screen';
+      },
+      sharing: {
+        shared: () => screens.prefs(id).shared,
+        set: (on) => {
+          if (on !== screens.prefs(id).shared) control(id, 'share');
+        },
+      },
+      faces: true,
+      intersect: (origin, direction) => {
+        const hit = screen()?.intersectRay(origin, direction);
+        return hit?.part === 'body' ? hit.distance : null;
+      },
+      top: (out) => {
+        const now = screen();
+        return now ? out.set(0, now.heightM / 2, 0).applyQuaternion(now.group.quaternion).add(now.group.position) : out;
+      },
+      base: (out) => out.copy(screen()?.group.position ?? out),
+      yaw: () => screen()?.group.rotation.y ?? 0,
+      moveTo: (to: THREE.Vector3, yaw) => {
+        const placement = opts.scene.screens.moveTo(id, [to.x, to.y, to.z], yaw);
+        if (placement) placed(id, placement, false);
+      },
+      drop: () => settled(id, opts.scene.screens.placementOf('local', id)),
+      options: () => optionsOf(id),
+    };
+  }
+
+  /** Our screens, for their gizmos (place/). */
+  function movables(): Movable[] {
+    return screens.all.map((s) => {
+      let movable = moving.get(s.id);
+      if (!movable) moving.set(s.id, (movable = movableOf(s.id)));
+      return movable;
+    });
   }
 
   function renderBridgeButtons(video: BridgeVideoState = opts.bridge.video()): void {
@@ -188,6 +264,8 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     focused,
     control,
     bindSink,
+    placed,
+    movables,
     /** A window is being picked. */
     get picking(): boolean {
       return picking;
@@ -198,15 +276,6 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     },
     setResume(ids: readonly string[]): void {
       resume = [...new Set(ids)];
-    },
-
-    /** Where a screen stands is the friend's to follow, a few times a second while it moves. */
-    placed(id: string, placement: Placement, done: boolean): void {
-      screens.place(id, placement, done);
-      const now = performance.now();
-      if (!done && now - lastPlacementTxMs < 100) return;
-      lastPlacementTxMs = now;
-      share();
     },
 
     /** Sends one input event, only for a screen of this player: to the desktop agent, or to the bridge. */

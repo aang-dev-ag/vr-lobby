@@ -77,11 +77,11 @@ describe('a window that sticks to its end', () => {
 });
 
 describe('the frame of a window', () => {
-  const spec = { width: 1024, viewH: 400, footerH: 0, closable: true, shareable: true, resizable: true, bar: [], chips: [], measure: roughMeasure };
+  const spec = { width: 1024, viewH: 400, footerH: 0, closable: true, shared: false, resizable: true, bar: [], chips: [], measure: roughMeasure };
 
   it('has only what it was asked for', () => {
-    const bare = frameOf({ ...spec, closable: false, shareable: false, resizable: false });
-    expect([bare.close, bare.share, bare.grip]).toEqual([null, null, null]);
+    const bare = frameOf({ ...spec, closable: false, resizable: false });
+    expect([bare.close, bare.shared, bare.grip]).toEqual([null, null, null]);
     expect(framePartAt(bare, 1000, 50)).toBe('bar');
     expect(framePartAt(bare, 1000, bare.height - 10)).toBe('body');
     expect(framePartAt(frameOf(spec), 1000, 50)).toBe('close');
@@ -155,9 +155,9 @@ describe('what a window can have besides', () => {
     expect(onResize).toHaveBeenCalledOnce();
   });
 
-  it('stays where it is when it may not be moved, and says it was picked', () => {
+  it('is not moved by its bar, which says it was picked', () => {
     const onSelect = vi.fn();
-    const window = open(Window('W', []), { movable: false, onSelect });
+    const window = open(Window('W', []), { onSelect });
     const at = window.group.position.clone();
     drag(window, [200, 50], [220, 60]);
     expect(window.group.position).toEqual(at);
@@ -166,8 +166,8 @@ describe('what a window can have besides', () => {
 
   it('has no picture to mirror when its sharing is somebody else’s', () => {
     let shared = false;
-    const window = open(Window('W', []), { onClose: () => {}, sharing: { shared: () => shared, toggle: () => void (shared = !shared) } });
-    press(window, 750, 58);
+    const window = open(Window('W', []), { onClose: () => {}, sharing: { shared: () => shared } });
+    shared = true;
     expect(window.shared).toBe(true);
     expect(window.picture()).toBeNull();
   });
@@ -180,7 +180,7 @@ describe('what a window can have besides', () => {
 
   it('stands on posts down to the floor and takes them with it', () => {
     const scene = new THREE.Group();
-    const window = open(Window('Board', []), { movable: false, resizable: false, shareable: false });
+    const window = open(Window('Board', []), { resizable: false });
     scene.add(window.group);
     window.standAt([1, 1.45, 0], 0.3);
     const box = new THREE.Box3().setFromObject(window.group);

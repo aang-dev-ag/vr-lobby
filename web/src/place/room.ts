@@ -1,13 +1,13 @@
-/** The arranger wired to this room: what stands in it, and what the two players tell each other about it. */
+/** The gizmo wired to this room: what it moves, and what the two players tell each other about it. */
 import { PLACEMENT_MAX_ITEMS, type PlacementItem } from '../protocol/packets.ts';
-import type { SceneInteractable } from '../scene/lobbyScene.ts';
+import type { SceneGizmos } from '../scene/lobbyScene.ts';
 import type { WorldStore } from '../world/types.ts';
 import type { Arranger } from './arranger.ts';
 import { PlacementBook } from './placements.ts';
 import type { RoomPlacementOptions } from './roomArranger.ts';
 
-/** The arranger once it is here; until then there are no handles. */
-function lazyArranger(load: Promise<Arranger | null>): SceneInteractable & { update(nowMs: number): void; dispose(): void } {
+/** The gizmo once it is here; until then there are none. */
+function lazyArranger(load: Promise<Arranger | null>): SceneGizmos & { update(nowMs: number): void; dispose(): void } {
   let arranger: Arranger | null = null;
   let disposed = false;
   void load.then((made) => {
@@ -17,13 +17,17 @@ function lazyArranger(load: Promise<Arranger | null>): SceneInteractable & { upd
   return {
     aim: (source, origin, direction) => arranger?.aim(source, origin, direction) ?? null,
     clearAim: (source) => arranger?.clearAim(source),
-    setLocalHand: (hand, position) => arranger?.setLocalHand(hand, position),
-    press: (source) => arranger?.press(source) ?? false,
-    release: (source) => arranger?.release(source),
+    setLocalHand: (hand, position, bare) => arranger?.setLocalHand(hand, position, bare),
+    press: (source, button) => arranger?.press(source, button) ?? false,
+    release: (source, button) => arranger?.release(source, button) ?? false,
     releaseAll: () => arranger?.releaseAll(),
-    look: (source, origin, direction) => arranger?.look(source, origin, direction),
     isHolding: (source) => arranger?.isHolding(source) ?? false,
+    get busy() {
+      return arranger?.busy ?? false;
+    },
     stick: (source, x, y, dtSec) => arranger?.stick(source, x, y, dtSec) ?? false,
+    pull: (key) => arranger?.pull(key),
+    carry: (source, origin, point) => arranger?.carry(source, origin, point) ?? false,
     update: (nowMs) => arranger?.update(nowMs),
     dispose() {
       disposed = true;

@@ -17,15 +17,10 @@ const long = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, at_ms: i, from: 
 function held(of: ChatWindowView) {
   const asked: string[] = [];
   const note = (what: string) => (key: string) => void asked.push(`${what} ${key}`);
-  let shared = false;
   const host: ChatWindowHost = {
-    shared: () => shared,
+    shared: () => false,
     onSelect: note('select'),
     onClose: note('close'),
-    onShare: (key) => {
-      shared = !shared;
-      note('share')(key);
-    },
     onDesktop: note('desktop'),
     onCome: note('come'),
     onPanel: note('panel'),
@@ -122,8 +117,17 @@ describe('chat windows', () => {
     const [x, y, z] = windows.poseOf('c1')!.pos;
     expect([x, y, z].map((n) => Math.round(n * 100) / 100)).toEqual([0, 1.48, -1.3]);
     expect(windows.looksAt('c1', place().head, place().forward)).toBe(true);
+    const [moving] = windows.movables();
+    expect([moving!.key, moving!.faces]).toEqual(['chat:c1', true]);
+    const sharing = moving!.sharing;
+    if (sharing === 'both') throw new Error('a conversation is its player’s own');
+    sharing.set(true);
+    sharing.set(true);
+    expect([sharing.shared(), windows.sharedNow().map((w) => w.key)]).toEqual([true, ['c1']]);
+    sharing.set(false);
+    expect(windows.sharedNow()).toEqual([]);
     windows.close('c1');
-    expect([windows.isOpen('c1'), windows.visible, windows.group.visible]).toEqual([false, false, false]);
+    expect([windows.isOpen('c1'), windows.visible, windows.group.visible, windows.movables()]).toEqual([false, false, false, []]);
   });
 
   it('shows what the other player shares, and tells them how far it was scrolled here', () => {
