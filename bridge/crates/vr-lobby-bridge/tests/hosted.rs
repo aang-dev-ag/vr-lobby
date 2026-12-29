@@ -417,6 +417,91 @@ async fn a_new_conversation_does_not_show_what_the_lobby_said_before() {
     world.end().await;
 }
 
+/// The lines of the conversation `key`, as `(text, what the lobby did)`.
+fn lines_of(world: &World, key: &str) -> Vec<(String, Option<String>)> {
+    world
+        .node
+        .hub
+        .chat_history()
+        .into_iter()
+        .filter(|m| m.convo.as_deref() == Some(key))
+        .map(|m| (m.text, m.host))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_conversation_started_by_voice_opens_blank() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+    assert_eq!(world.ask("say:one").await, "one");
+
+    // The command and the lobby's answer to it are lines of the conversation it was said in.
+    world.say("New conversation.");
+    world.sessions(|s| s["front"] == "c2").await;
+    let has = |world: &World, key: &str, wanted: &str| {
+        lines_of(world, key)
+            .iter()
+            .position(|(text, _)| text.starts_with(wanted))
+    };
+    until(|| has(&world, "c1", "A new conversation has started.").is_some()).await;
+    let old = lines_of(&world, "c1");
+    let command = has(&world, "c1", "New conversation.").unwrap();
+    assert_eq!(
+        old[command].1.as_deref(),
+        Some("starting a new conversation")
+    );
+    assert!(command < has(&world, "c1", "A new conversation has started.").unwrap());
+    assert!(lines_of(&world, "c2").is_empty());
+
+    // Going to another one by voice is the same: said in the second, so it stays there.
+    assert_eq!(world.ask("say:two").await, "two");
+    world.say("list conversations");
+    world.caption("Say \"conversation\" and its number").await;
+    let listed = world
+        .captions()
+        .into_iter()
+        .find(|c| c.starts_with("Conversations: "))
+        .unwrap();
+    let number = listed
+        .split(" · ")
+        .position(|row| !row.contains("open now"))
+        .unwrap_or_else(|| panic!("{listed}"))
+        + 1;
+    let said = format!("conversation {number}");
+    world.say(&said);
+    world.sessions(|s| s["front"] == "c1").await;
+    until(|| has(&world, "c2", "Now in: ").is_some()).await;
+    assert!(has(&world, "c2", &said).is_some());
+    assert!(has(&world, "c1", "Now in: ").is_none());
+    assert!(has(&world, "c1", &said).is_none());
+    world.end().await;
+}
+
+#[tokio::test]
+async fn a_conversation_started_by_voice_while_the_agent_answers_opens_blank() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+    assert_eq!(world.ask("say:one").await, "one");
+    world.page.request("slow");
+    status(&mut world.page, "working").await;
+
+    world.say("New conversation.");
+    world.sessions(|s| s["front"] == "c2").await;
+    until(|| {
+        lines_of(&world, "c1")
+            .iter()
+            .any(|(text, _)| text == "A new conversation has started.")
+    })
+    .await;
+    assert!(
+        lines_of(&world, "c1")
+            .iter()
+            .any(|(text, host)| text == "New conversation." && host.is_some())
+    );
+    assert!(lines_of(&world, "c2").is_empty());
+    world.end().await;
+}
+
 #[tokio::test]
 async fn what_is_spoken_to_the_lobby_is_done_by_the_lobby() {
     let rig = Rig::new();

@@ -3,7 +3,15 @@
 use super::*;
 
 impl Hosted {
-    pub(super) fn command(&self, state: &mut State, command: HostCommand) -> String {
+    /// Does what the player told the lobby to do. `said_in` is the conversation that was in front
+    /// when they said it: what the lobby answers later is a line of that one, also when the
+    /// command has brought another one to the front.
+    pub(super) fn command(
+        &self,
+        state: &mut State,
+        command: HostCommand,
+        said_in: Option<String>,
+    ) -> String {
         match command {
             HostCommand::SessionNew => {
                 let opened = self.open_session(state, None);
@@ -23,7 +31,7 @@ impl Hosted {
                     } else {
                         "A new conversation could not be started."
                     };
-                    me.note(&state, said.into());
+                    me.note_in(&state, said.into(), said_in);
                 });
                 "starting a new conversation".into()
             }
@@ -45,7 +53,7 @@ impl Hosted {
                 let me = self.me.clone();
                 tokio::spawn(async move {
                     let Some(me) = me.upgrade() else { return };
-                    me.open_numbered(number).await;
+                    me.open_numbered(number, said_in).await;
                 });
                 format!("opening conversation {number}")
             }
@@ -117,7 +125,7 @@ impl Hosted {
         );
     }
 
-    pub(super) async fn open_numbered(&self, number: usize) {
+    pub(super) async fn open_numbered(&self, number: usize, said_in: Option<String>) {
         let spoken = self.lock().spoken.clone();
         let list = if spoken.is_empty() {
             self.tell_sessions().await
@@ -126,11 +134,12 @@ impl Hosted {
         };
         let Some(chosen) = list.get(number - 1) else {
             let state = self.lock();
-            return self.note(
+            return self.note_in(
                 &state,
                 format!(
                     "There is no conversation {number}. Say \"list conversations\" to hear them."
                 ),
+                said_in,
             );
         };
         let opened = {
@@ -151,9 +160,13 @@ impl Hosted {
             } else {
                 &chosen.title
             };
-            self.note(&state, format!("Now in: {}.", clip(title, 60)));
+            self.note_in(&state, format!("Now in: {}.", clip(title, 60)), said_in);
         } else {
-            self.note(&state, "That conversation could not be opened.".into());
+            self.note_in(
+                &state,
+                "That conversation could not be opened.".into(),
+                said_in,
+            );
         }
     }
 
@@ -163,13 +176,18 @@ impl Hosted {
     pub(super) fn request(&self, state: &mut State, request: PageRequest, wake: Option<Wake>) {
         let spoken = request.source == Some(RequestSource::Voice);
         if spoken && let Some(command) = host_commands::read(&request.text) {
-            let came_of_it = self.command(state, command);
+            // A command is a line of the conversation it was said in, and so is the lobby's answer
+            // to it, also when it brings another one to the front. With none in front they are
+            // lines of no conversation, as before.
+            let said_in = Some(state.front.clone()).filter(|key| !key.is_empty());
+            let came_of_it = self.command(state, command, said_in.clone());
             self.hub.add_line(
                 ChatFrom::Player,
                 NewLine {
                     text: request.text,
                     spoken: true,
                     host: Some(came_of_it),
+                    convo: said_in,
                     ..NewLine::default()
                 },
             );

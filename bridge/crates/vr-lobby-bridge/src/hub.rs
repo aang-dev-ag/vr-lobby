@@ -328,8 +328,10 @@ impl Hub {
         control.as_ref().and_then(Weak::upgrade)
     }
 
-    /// A word of the lobby itself to the player: a caption and a line of the conversation.
-    pub(crate) fn note(self: &Arc<Self>, text: String) {
+    /// A word of the lobby itself to the player: a caption and a line of the conversation. As an
+    /// answer to what was said in the conversation `convo` the line stays there, also when
+    /// another one has come to the front since. `None`: the one in front when it is shown.
+    pub(crate) fn note_in(self: &Arc<Self>, text: String, convo: Option<String>) {
         let hub = self.clone();
         let text = utf16_prefix(&text, MAX_SAY_CHARS).to_owned();
         let agent = AgentRef {
@@ -343,6 +345,7 @@ impl Hub {
                     let line = NewLine {
                         text,
                         agent: Some(agent),
+                        convo,
                         ..NewLine::default()
                     };
                     hub.add_line(ChatFrom::Agent, line);
@@ -810,6 +813,24 @@ mod tests {
                 None
             ]
         );
+    }
+
+    #[test]
+    fn a_line_stays_with_the_conversation_it_was_said_in_when_another_comes_to_the_front() {
+        let hub = Hub::default();
+        let line = |text: &str, convo: Option<&str>| NewLine {
+            text: text.into(),
+            convo: convo.map(Into::into),
+            ..NewLine::default()
+        };
+        hub.set_front("c1");
+        // "New conversation.": the front moves first, then the command and the lobby's answer
+        // to it are recorded, as lines of the one they were said in.
+        hub.set_front("c2");
+        hub.add_line(ChatFrom::Player, line("New conversation.", Some("c1")));
+        hub.add_line(ChatFrom::Agent, line("It has started.", Some("c1")));
+        let convos: Vec<Option<String>> = hub.chat_history().into_iter().map(|m| m.convo).collect();
+        assert_eq!(convos, [Some("c1".into()), Some("c1".into())]);
     }
 
     #[tokio::test]

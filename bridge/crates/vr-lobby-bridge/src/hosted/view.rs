@@ -98,8 +98,15 @@ impl Hosted {
     }
 
     pub(super) fn note(&self, state: &State, text: String) {
+        self.note_in(state, text, None);
+    }
+
+    /// A word of the lobby in answer to what was said in the conversation `convo`. One that is
+    /// not open any more has no window to show it: then it is a line of the one in front.
+    pub(super) fn note_in(&self, state: &State, text: String, convo: Option<String>) {
         if !state.closed {
-            self.hub.note(text);
+            let convo = convo.filter(|key| state.slot(key).is_some());
+            self.hub.note_in(text, convo);
         }
     }
 
