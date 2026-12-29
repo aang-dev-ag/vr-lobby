@@ -116,7 +116,8 @@ room's tools). `node.projects` names up to four folders an agent started here ma
 The wrist menu's **Bridge** tab shows what the node runs with and changes a few things in `config.toml`: which of its
 agents, and whether its voice, are lent to personas (`[offers]`), the usual
 voice (of `tts.voices`), the language spoken, words while speaking, each screen's resolution, frame rate and bitrate,
-and whether the tray looks for updates and takes edits at once. It can also have the file read again
+whether the tray looks for updates and takes edits at once, and whether the shared pack is used
+(it also shows which one is). It can also have the file read again
 ([protocol](../protocol/bridge-v2.md#31-settings)).
 
 ## Changing what is built in
@@ -170,8 +171,18 @@ in use. What a folder may hold, the `run` forms of a tool, and what such a file 
 [docs/BRIDGE-EXTENSIONS.md](../docs/BRIDGE-EXTENSIONS.md). A tool from a file is asked about until
 `overrides/tools.toml` lists it as `unasked`. Keep this folder out of `node.projects` too.
 
-Scripts run in a sandbox, and all of them are files of this computer. The bridge checks both for
-every script all the same: one that is **not sandboxed and did not come from this PC** does not
+**The shared pack** is the same kind of folders for both players: kept in the repository's
+[`pack/`](../pack/README.md), published signed beside the lobby page on every push to `main`, and
+fetched by each released bridge within about a minute while a page is open. It is the lowest layer
+of files, so anything of your own comes before it; its tools are always asked about; and a pack
+that fails a check never replaces the last good one, which the bridge keeps in `pack/` in the
+configuration directory. `[pack] source = "builtin"` in `config.toml`, or the switch in the wrist
+menu's Bridge tab, turns it off, `[pack] pin` holds the bridge to one pack, and `config check`
+shows which pack is in use. What a pack can never do and how it is signed:
+[docs/BRIDGE-EXTENSIONS.md](../docs/BRIDGE-EXTENSIONS.md#the-shared-pack).
+
+Scripts run in a sandbox. The bridge checks that, and where the file came from, for every script
+all the same: one that is **not sandboxed and did not come from this PC** does not
 run until you approve exactly that text. The lobby asks you: a window that is part of the bridge and
 the page, which no extension, script or agent can change or answer, with **Run it** and **Do not
 run it**. `vr-lobby-bridge scripts blocked`, `approved`, `refused` and `revoke` show and undo your
@@ -494,6 +505,11 @@ most 1920x1080, 30 fps and 12 Mbit/s, whatever the source is configured to.
 `bridge-v<version>` tag, and from every push to `main` that changes what the bridge is built from. It refuses to without the repository secret `VR_LOBBY_RELEASE_SIGNING_KEY`
 (`openssl genpkey -algorithm ed25519`) and the variable `VR_LOBBY_RELEASE_PUBKEY`, its public half
 (`openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64`).
+
+A release build also carries `VR_LOBBY_PACK_PUBKEY`, the public half of the key that the shared
+pack is signed with (`VR_LOBBY_PACK_SIGNING_KEY`, used by
+[`deploy-pages.yml`](../.github/workflows/deploy-pages.yml) only). It is a second key on purpose:
+the pack key cannot sign a release.
 
 Releases are for x86-64 Windows and ARM64 Linux. CI neither builds nor tests macOS, because
 GitHub's macOS runners never picked up a job for this repository: on a Mac, build from source as

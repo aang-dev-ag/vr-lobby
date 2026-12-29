@@ -2,8 +2,9 @@
 
 The bridge is built so that most changes to what it offers are a file edit, not a rebuild and a
 release. This page is the reference for those files. They are read from the bridge's own
-configuration directory on this computer (`vr-lobby-bridge config path` shows it), and from nowhere
-else.
+configuration directory on this computer (`vr-lobby-bridge config path` shows it), and from one
+other place: [the shared pack](#the-shared-pack), which is kept in the repository, published with
+the lobby page and fetched by both players' bridges.
 
 ```text
 <config dir>/
@@ -19,20 +20,23 @@ else.
       commands.toml       what the player can say to the lobby
       prompt.md  guide.md  recipes/<name>.md  behaviors/<name>.js
       <name>.rhai         what a conversation action does
+  pack/                   the shared pack as it was last fetched; the bridge's own, not yours to edit
 ```
 
 Examples to copy: [docs/extensions/](extensions/README.md).
 
 ## Layers
 
-Lowest first: what is compiled into the bridge, then the extensions in the order the manifest lists
-them, then `overrides/`. A later layer wins. `overrides/` stays what it was: everything
-[the README](../bridge/README.md#changing-what-is-built-in) says about it still holds.
+Lowest first: what is compiled into the bridge, then [the shared pack](#the-shared-pack), then
+the extensions of this computer in the order the manifest lists them, then `overrides/`. A later
+layer wins, so what is on your computer always comes before what was fetched. `overrides/` stays
+what it was: everything [the README](../bridge/README.md#changing-what-is-built-in) says about it
+still holds.
 
 Only `overrides/tools.toml` says which tools a hosted agent uses without asking you. An extension
-cannot, whatever it contains. That is deliberate: extensions are the layer that may one day arrive
-from elsewhere (a signed pack published with the page, not built yet), and `overrides/` and the
-manifest are the files that only ever exist on your computer.
+cannot, whatever it contains. That is deliberate: extensions are the layer that also arrives from
+elsewhere, in the shared pack, and `overrides/` and the manifest are the files that only ever
+exist on your computer.
 
 ## The manifest
 
@@ -140,6 +144,131 @@ All of it is read into one set, which replaces the one before as a whole. A file
 used is left out, with everything else still taken, and named in the log and by
 `vr-lobby-bridge config check`. One exception, as before: with a broken `overrides/tools.toml` the
 hosted agent asks before every room tool, as the file may have said to ask about one.
+
+## The shared pack
+
+Extensions that both players get. They are files in the repository's [`pack/`](../pack/README.md),
+laid out as `extensions/` is, with an `extensions.toml` of their own. A push to `main` publishes
+them beside the lobby page, signed, and each bridge fetches them. Changing a shared script is a
+commit, not a bridge release, and it is in use about a minute after the page is published while a
+page is open (the bridge asks the site when it starts, when a page connects, every minute while
+one is connected and every hour otherwise).
+
+In the pack today: `conversations`, which adds the spoken command "park the others".
+
+```text
+<site>/bridge-pack/v1/
+  SHA256SUMS        "vr-lobby-pack v1", then `<sha256>  <path>` for every file
+  SHA256SUMS.sig    Ed25519 over SHA256SUMS, base64
+  files/<path>      extensions.toml, <name>/extension.toml, …
+```
+
+A pack's **fingerprint** is the SHA-256 of its `SHA256SUMS`; `config check` and the Bridge tab of
+the wrist menu show its first eight characters.
+
+### What the signature says, and what it does not
+
+The pack is signed with a key of its own, not the key that signs bridge releases: a pack key that
+leaks cannot sign a program. The private half is a secret of the repository's Actions
+(`VR_LOBBY_PACK_SIGNING_KEY`), the public half (`VR_LOBBY_PACK_PUBKEY`) is compiled into released
+bridges. A bridge built without it, such as one you build yourself, has no shared pack.
+
+The signature says that the pack was published from the repository's `main` and was not changed
+on the way. It does **not** say who wrote it: the other player and both players' coding agents
+push to `main`. So everything of a pack is "from elsewhere" ([Which scripts run](#which-scripts-run)),
+and a pack is held to what follows whatever its signature.
+
+### What a pack cannot do
+
+| A pack cannot | Because |
+|---|---|
+| have a tool used without asking | No file of a pack is read for that. A tool whose definition is the pack's is **always asked about**, also a built-in tool that the pack changes, and also when your own `overrides/tools.toml` lists it as `unasked`: what the tool does can change with the next pack. `config check` says so when your list names one. To use such a tool unasked, copy it into an extension of your own. |
+| change how agents are started (the catalog's commands, addresses, environment), or the configuration | There is no kind of extension for either. Those are `overrides/agents.json` and `config.toml`, which are read from your computer only. |
+| bring a runtime or start a program | A script runs in a language that is compiled into the bridge, by its name. No key of any file names a program or an address. |
+| reach anything but an op of the page | `run.builtin`, and the ops the bridge keeps to itself, are refused in a tool from a file. |
+| say who calls a tool | `by` and `convo` are set by the bridge and dropped from what the agent gives. |
+| word, answer, hide or replace the approval window, or approve a script | The question is compiled into the bridge and the page and reads no file. The approvals are a file of your computer. `auto_approve.on` and `.off` are not for a script, and `auto_approve.on` not for a command of a file. |
+| take the place of a file of yours | It is the lowest layer of files. |
+| carry anything else | A file that no reader of extensions takes makes the **whole** pack unusable. |
+
+Scripts of a pack are Rhai like any other and run in [the same sandbox](#the-sandbox) under the
+same limits, without a question. A script in a language without a sandbox, should one ever be
+built in, would wait for your approval in the lobby, because the pack is from elsewhere.
+
+`wants`: a way for a pack to *ask* for a tool to be used unasked, which you would agree to in the
+approval window, is not built. Until it is, a tool of the pack is asked about, or allowed by
+auto-approve like every other tool.
+
+### Before a pack is used
+
+1. The signature over `SHA256SUMS`, with the key compiled into the bridge.
+2. The hash of every file, and the limits: 256 files, 256 KiB a file, 4 MiB together, 64 KiB for
+   the list, and only places a pack has (`extensions.toml`, `<name>/<file>`,
+   `<name>/recipes/<file>`, `<name>/behaviors/<file>`).
+3. The whole pack is read as the bridge would use it. Unlike your own files, where a broken one is
+   left out and the rest taken, **a pack is used whole or not at all**, so that both players have
+   the same one. One exception: an extension with a higher `api` than the bridge's, or a pack
+   whose `extensions.toml` has one, is left out and named as a note. That is how a pack serves
+   bridges of two versions at once: put what needs a newer bridge into an extension of its own.
+4. Only then it is written beside the pack in use and named as the current one, and everything
+   the files say is made anew and replaces the set before as a whole.
+
+A pack that fails any of this never replaces the one in use. The bridge keeps the last good one in
+`<config dir>/pack/`, starts with it when there is no network, and checks its signature and hashes
+again every time it reads it, so that a file changed on disk is not used either. What went wrong
+is in the log and in `config check`.
+
+Nothing waits for the site: the bridge starts and a page connects with the pack that is kept, and
+a task of its own does the fetching. It talks only to the site whose address is compiled into the
+bridge (or `[pack] url`), never to an address the page gives, over HTTPS, follows no redirect to
+another site, and limits the size and time of every answer.
+
+### Turning it off, pinning it, taking it back
+
+```toml
+# config.toml
+[pack]
+source = "builtin"     # no shared pack: only what is built in and your own files
+pin = "3f2a9c1d"       # or: use only the pack whose fingerprint begins like this
+```
+
+The switch **Shared tools, commands and scripts** in the wrist menu's Bridge tab writes `source`,
+so turning the pack off needs no terminal. A single thing of the pack is overridden by a file of
+your own with the same name (a tool, a text, a command's pattern, a script's action).
+
+When a bad pack was published: revert the commit and push. The next page deploy publishes the
+pack before it, and the bridges take it within about a minute; until then a pack that the bridge
+could not use changed nothing, and one that it could use but that misbehaves can be turned off as
+above.
+
+`vr-lobby-bridge config check` shows the layer of everything in use (`pack/…`, `extensions/…`,
+`overrides/…`), the pack's fingerprint, how long it has been in use, when the site last had the
+same one, and why the site's pack is not in use if it is not.
+
+### Publishing
+
+[`deploy-pages.yml`](../.github/workflows/deploy-pages.yml), on every push to `main` that changes
+the page or `pack/`:
+
+- **pack**: lays the pack out (`scripts/build-pack-index.sh`) and has the newest released bridge
+  check it (`vr-lobby-bridge pack check`), the same code a bridge runs on a pack it fetched.
+- **sign**: the only job with the key. It checks nothing out and installs nothing; it is handed
+  the pack as an artifact, finds for itself that the list is what the files are, signs the list
+  with `openssl`, and checks its own signature against the public key before handing it on. The
+  job that runs `pnpm install` and Vite never has the secret. The workflow runs on pushes to
+  `main` and by hand, never for a pull request; on any ref but `main` the job signs with a key it
+  makes up and nothing is published.
+- **deploy**: checks the signed pack once more and puts it beside the page.
+
+A pack that fails never holds the page back: the page then goes out with the pack that is on the
+site already, or with none if that cannot be had, and bridges keep what they have.
+
+`/bridge-pack/v1/` is what bridges that know this format read. A later format gets a new header
+line and is published under another number beside it; `v1` stays for as long as such bridges are
+in use.
+
+Check a change to `pack/` before pushing it: `cargo run -p vr-lobby-bridge -- pack check ../pack`
+in `bridge/`.
 
 ## What the lobby says
 
@@ -353,23 +482,24 @@ Rhai say no, and then the rule below applies to every Rhai script.
 the files reached this bridge:
 
 - **this PC**: found in this computer's configuration directory, where you or your agents put it.
-- **elsewhere**: anything that arrives from outside: a fetched pack, a file delivered through the
-  page, the other player.
+- **elsewhere**: anything that arrives from outside: [the shared pack](#the-shared-pack), a file
+  delivered through the page, the other player.
 
-Only the first exists today: the one reader of extensions (`ext::load`) reads the configuration
-directory and says "this PC". A source of extensions from outside has to pass its origin to the
-reader (`ext::load_as`, `manifest::read`); there is no default and no key in a file that sets it.
-A signature on a shared pack will say that the pack was published from the repository's `main`,
-not who wrote it, and the other player and their agents can push to `main` too. So a pack with a
-valid signature is still from elsewhere.
+The one reader of extensions (`ext::load`) reads the configuration directory as "this PC" and the
+shared pack as "elsewhere". Any other source of extensions from outside has to pass its origin to
+the reader (`manifest::read`); there is no default and no key in a file that sets it. The
+signature on the shared pack says that it was published from the repository's `main`, not who
+wrote it, and the other player and their agents can push to `main` too. So a pack with a valid
+signature is still from elsewhere.
 
 | | from this PC | from elsewhere |
 |---|---|---|
 | **sandboxed** | runs | runs |
 | **not sandboxed** | runs; `config check` and the log say so | **does not run until you approve exactly it, in the lobby** |
 
-Today every script is sandboxed and from this PC, so nothing is ever held back. The check is
-there now so that it is not forgotten on the day one of the two changes.
+Today every script is sandboxed, so nothing is ever held back, also not a script of the shared
+pack. The check is there so that it is not forgotten on the day a language without a sandbox is
+built in.
 
 A script that is held back is left out as if it were not there (an action of the bridge's own
 does what is compiled in; a `commands.toml` that names an action only it takes is left out, as

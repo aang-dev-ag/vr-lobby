@@ -161,7 +161,7 @@ fn ask_at_terminal(script: &Blocked) -> bool {
 pub fn run(paths: &Paths, command: ScriptsCommand) -> Result<()> {
     match command {
         ScriptsCommand::Blocked => {
-            let loaded = super::load(paths);
+            let loaded = super::load(paths, &super::pack::Setting::configured(paths));
             if loaded.blocked.is_empty() {
                 println!("no script waits for approval");
             }
@@ -183,7 +183,7 @@ pub fn run(paths: &Paths, command: ScriptsCommand) -> Result<()> {
             }
         }
         ScriptsCommand::Approve { hash } => {
-            let loaded = super::load(paths);
+            let loaded = super::load(paths, &super::pack::Setting::configured(paths));
             let script = approve(paths, &loaded.blocked, &hash, ask_at_terminal)?;
             println!(
                 "approved: {}. It runs from the next conversation, or when the configuration \

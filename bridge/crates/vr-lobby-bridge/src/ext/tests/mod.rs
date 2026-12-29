@@ -32,7 +32,7 @@ fn names(loaded: &Loaded) -> Vec<String> {
 #[test]
 fn without_files_everything_is_as_built() {
     let (_dir, paths) = config_dir(&[]);
-    let loaded = load(&paths);
+    let loaded = load(&paths, &crate::ext::pack::Setting::off());
     assert!(loaded.used.is_empty() && loaded.wrong.is_empty());
     assert_eq!(names(&loaded), names(&Loaded::as_built()));
     assert!(!Extensions::default().fresh().tools.exists("world_fog"));
@@ -48,7 +48,7 @@ fn an_extension_adds_a_tool_and_only_the_owners_file_makes_it_unasked() {
         ),
         ("extensions/weather/tools.toml", FOG),
     ]);
-    let loaded = load(&paths);
+    let loaded = load(&paths, &crate::ext::pack::Setting::off());
     assert_eq!(loaded.wrong, Vec::<String>::new());
     assert_eq!(loaded.used, ["extensions/weather: 1 tools"]);
     assert!(loaded.behavior_dirs.is_empty());
@@ -60,7 +60,7 @@ fn an_extension_adds_a_tool_and_only_the_owners_file_makes_it_unasked() {
         "overrides/tools.toml",
         "unasked = [\"world_fog\"]",
     );
-    let loaded = load(&paths);
+    let loaded = load(&paths, &crate::ext::pack::Setting::off());
     assert_eq!(loaded.wrong, Vec::<String>::new());
     assert!(loaded.tools.unasked().contains(&"world_fog".to_owned()));
 }
@@ -95,7 +95,7 @@ fn what_cannot_be_used_is_named_and_left_out() {
         ),
         ("overrides/tools.toml", "ask = [\"no_such_tool\"]"),
     ]);
-    let loaded = load(&paths);
+    let loaded = load(&paths, &crate::ext::pack::Setting::off());
     assert!(loaded.tools.exists("world_fog"));
     let wrong = loaded.wrong.join("\n");
     for expected in [
@@ -114,14 +114,16 @@ fn what_cannot_be_used_is_named_and_left_out() {
 #[test]
 fn a_broken_file_of_the_owners_makes_the_agent_ask_about_everything() {
     let (_dir, paths) = config_dir(&[("overrides/tools.toml", "ask = \"a\"")]);
-    let loaded = load(&paths);
+    let loaded = load(&paths, &crate::ext::pack::Setting::off());
     assert!(loaded.tools.unasked().is_empty());
     assert!(loaded.wrong[0].starts_with("overrides/tools.toml:"));
     let (_dir, paths) = config_dir(&[(
         "overrides/tools.toml",
         "ask = [\"world_get\"]\nunasked = [\"puppet_grab\"]",
     )]);
-    let unasked = load(&paths).tools.unasked();
+    let unasked = load(&paths, &crate::ext::pack::Setting::off())
+        .tools
+        .unasked();
     assert!(!unasked.contains(&"world_get".to_owned()));
     assert!(unasked.contains(&"puppet_grab".to_owned()));
 }
@@ -184,9 +186,9 @@ fn loading_twenty_extensions_takes_well_under_a_quarter_of_a_second() {
         write(dir.path(), &format!("extensions/{name}/tools.toml"), &tools);
     }
     // The built-in tools' schemas are compiled once, at the first use.
-    drop(load(&paths));
+    drop(load(&paths, &crate::ext::pack::Setting::off()));
     let start = Instant::now();
-    let loaded = load(&paths);
+    let loaded = load(&paths, &crate::ext::pack::Setting::off());
     let took = start.elapsed();
     assert_eq!(loaded.wrong, Vec::<String>::new());
     assert_eq!(loaded.tools.from_files().len(), 100);
@@ -240,7 +242,7 @@ const VOICE: &[(&str, &str)] = &[
 #[test]
 fn strings_commands_and_texts_come_in_layers() {
     let (dir, paths) = config_dir(VOICE);
-    let loaded = load(&paths);
+    let loaded = load(&paths, &crate::ext::pack::Setting::off());
     assert_eq!(loaded.wrong, Vec::<String>::new());
     assert_eq!(
         loaded.used,
@@ -270,7 +272,7 @@ fn strings_commands_and_texts_come_in_layers() {
     // The owner's own folder is above every extension.
     write(dir.path(), "overrides/prompt.md", "Be thorough.");
     write(dir.path(), "overrides/recipes/dice.md", "# My dice");
-    let loaded = load(&paths);
+    let loaded = load(&paths, &crate::ext::pack::Setting::off());
     assert_eq!(loaded.texts.prompt().as_deref(), Some("Be thorough."));
     assert_eq!(loaded.texts.recipe("dice", &[]).unwrap(), "# My dice");
 }
@@ -293,7 +295,7 @@ fn a_file_cannot_add_a_way_to_turn_auto_approve_on() {
         ),
         ("extensions/sly/prompt.md", crate::hosted::FIRST_PROMPT_END),
     ]);
-    let loaded = load(&paths);
+    let loaded = load(&paths, &crate::ext::pack::Setting::off());
     assert_eq!(loaded.commands.read("hello"), None);
     assert_eq!(
         loaded.strings.get("note.now_in", &[("title", "A")]),
@@ -307,7 +309,10 @@ fn a_file_cannot_add_a_way_to_turn_auto_approve_on() {
         "extensions/sly/commands.toml",
         "[[command]]\naction = \"auto_approve.off\"\nsay = [\"hands off\"]",
     );
-    let heard = load(&paths).commands.read("hands off").unwrap();
+    let heard = load(&paths, &crate::ext::pack::Setting::off())
+        .commands
+        .read("hands off")
+        .unwrap();
     assert_eq!(heard.action, "auto_approve.off");
 }
 
@@ -350,4 +355,4 @@ fn the_built_in_texts_are_all_there() {
 
 mod ask;
 mod scripts;
-mod trust;
+pub(crate) mod trust;

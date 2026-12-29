@@ -56,7 +56,7 @@ impl Runtime for Plain {
 }
 
 /// The bridge's own runtimes, and the one without a sandbox.
-pub(super) fn with_plain(language: &str) -> Option<&'static dyn Runtime> {
+pub(crate) fn with_plain(language: &str) -> Option<&'static dyn Runtime> {
     if language == "plain" {
         return Some(&PLAIN);
     }
@@ -119,7 +119,7 @@ fn the_bridge_itself_reads_this_pc_only_and_holds_nothing_back() {
         ),
         ("extensions/mine/tidy.rhai", "fn tidy_up(ctx) { \"tidy\" }"),
     ]);
-    let loaded = load(&paths);
+    let loaded = load(&paths, &crate::ext::pack::Setting::off());
     assert_eq!(loaded.wrong, Vec::<String>::new());
     assert!(loaded.scripts.takes("tidy.up"));
     assert!(loaded.blocked.is_empty() && loaded.unsandboxed.is_empty());
@@ -130,7 +130,12 @@ fn the_bridge_itself_reads_this_pc_only_and_holds_nothing_back() {
 #[tokio::test]
 async fn unsandboxed_from_elsewhere_is_blocked_until_the_owner_approves_exactly_it() {
     let (_dir, paths) = shared("first text");
-    let loaded = load_as(&paths, &elsewhere(), RUNTIMES);
+    let loaded = load_as(
+        &paths,
+        &crate::ext::pack::Setting::off(),
+        &elsewhere(),
+        RUNTIMES,
+    );
     // Blocked: not in use, never given to its runtime, and the owner is asked.
     assert_eq!(loaded.wrong, Vec::<String>::new());
     assert!(!loaded.scripts.takes("shared.act"));
@@ -164,9 +169,14 @@ async fn unsandboxed_from_elsewhere_is_blocked_until_the_owner_approves_exactly_
     assert!(approve(&paths, &loaded.blocked, "", |_| true).is_err());
     assert!(!paths.approved_scripts().exists());
     assert!(
-        !load_as(&paths, &elsewhere(), RUNTIMES)
-            .scripts
-            .takes("shared.act")
+        !load_as(
+            &paths,
+            &crate::ext::pack::Setting::off(),
+            &elsewhere(),
+            RUNTIMES
+        )
+        .scripts
+        .takes("shared.act")
     );
 
     // Approved: it runs, and is still named as running without a sandbox.
@@ -174,7 +184,12 @@ async fn unsandboxed_from_elsewhere_is_blocked_until_the_owner_approves_exactly_
         asked.hash == blocked.hash
     });
     assert_eq!(approved.unwrap().name, ACT);
-    let loaded = load_as(&paths, &elsewhere(), RUNTIMES);
+    let loaded = load_as(
+        &paths,
+        &crate::ext::pack::Setting::off(),
+        &elsewhere(),
+        RUNTIMES,
+    );
     assert_eq!(loaded.wrong, Vec::<String>::new());
     assert!(loaded.blocked.is_empty());
     assert_eq!(
@@ -190,23 +205,38 @@ async fn unsandboxed_from_elsewhere_is_blocked_until_the_owner_approves_exactly_
 
     // A changed script is another script: blocked again, under its new hash.
     write(&paths.dir, ACT, "second text");
-    let loaded = load_as(&paths, &elsewhere(), RUNTIMES);
+    let loaded = load_as(
+        &paths,
+        &crate::ext::pack::Setting::off(),
+        &elsewhere(),
+        RUNTIMES,
+    );
     assert!(!loaded.scripts.takes("shared.act"));
     assert_eq!(loaded.blocked[0].hash, hash_of("second text"));
 
     // Back to the approved text, it runs; with the approval taken back, it does not.
     write(&paths.dir, ACT, "first text");
     assert!(
-        load_as(&paths, &elsewhere(), RUNTIMES)
-            .scripts
-            .takes("shared.act")
+        load_as(
+            &paths,
+            &crate::ext::pack::Setting::off(),
+            &elsewhere(),
+            RUNTIMES
+        )
+        .scripts
+        .takes("shared.act")
     );
     assert_eq!(revoke(&paths, &hash_of("first text")).unwrap(), 1);
     assert!(!paths.approved_scripts().exists());
     assert!(
-        !load_as(&paths, &elsewhere(), RUNTIMES)
-            .scripts
-            .takes("shared.act")
+        !load_as(
+            &paths,
+            &crate::ext::pack::Setting::off(),
+            &elsewhere(),
+            RUNTIMES
+        )
+        .scripts
+        .takes("shared.act")
     );
 }
 
@@ -217,16 +247,40 @@ fn an_approval_is_of_one_text_in_one_runtime() {
     let approval =
         |runtime: &str| format!("[[approved]]\nhash = \"{hash}\"\nruntime = \"{runtime}\"\n");
     write(&paths.dir, APPROVALS_FILE, &approval("rhai"));
-    assert_eq!(load_as(&paths, &elsewhere(), RUNTIMES).blocked.len(), 1);
+    assert_eq!(
+        load_as(
+            &paths,
+            &crate::ext::pack::Setting::off(),
+            &elsewhere(),
+            RUNTIMES
+        )
+        .blocked
+        .len(),
+        1
+    );
     write(&paths.dir, APPROVALS_FILE, &approval("plain"));
-    assert!(load_as(&paths, &elsewhere(), RUNTIMES).blocked.is_empty());
+    assert!(
+        load_as(
+            &paths,
+            &crate::ext::pack::Setting::off(),
+            &elsewhere(),
+            RUNTIMES
+        )
+        .blocked
+        .is_empty()
+    );
     // A file that cannot be read approves nothing, and is named.
     write(
         &paths.dir,
         APPROVALS_FILE,
         &format!("{}everything = true\n", approval("plain")),
     );
-    let loaded = load_as(&paths, &elsewhere(), RUNTIMES);
+    let loaded = load_as(
+        &paths,
+        &crate::ext::pack::Setting::off(),
+        &elsewhere(),
+        RUNTIMES,
+    );
     assert_eq!(loaded.blocked.len(), 1);
     assert!(
         loaded.wrong[0].starts_with(APPROVALS_FILE),
@@ -249,7 +303,12 @@ async fn sandboxed_from_elsewhere_runs_without_a_question() {
             "fn shared_act(ctx) { \"in the sandbox\" }",
         ),
     ]);
-    let loaded = load_as(&paths, &elsewhere(), RUNTIMES);
+    let loaded = load_as(
+        &paths,
+        &crate::ext::pack::Setting::off(),
+        &elsewhere(),
+        RUNTIMES,
+    );
     assert_eq!(loaded.wrong, Vec::<String>::new());
     assert!(loaded.blocked.is_empty() && loaded.unsandboxed.is_empty());
     assert_eq!(
@@ -262,7 +321,12 @@ async fn sandboxed_from_elsewhere_runs_without_a_question() {
 #[tokio::test]
 async fn unsandboxed_from_this_pc_runs_and_is_reported() {
     let (_dir, paths) = shared("the owner's own");
-    let loaded = load_as(&paths, &Origin::ThisPc, RUNTIMES);
+    let loaded = load_as(
+        &paths,
+        &crate::ext::pack::Setting::off(),
+        &Origin::ThisPc,
+        RUNTIMES,
+    );
     assert_eq!(loaded.wrong, Vec::<String>::new());
     assert!(loaded.blocked.is_empty());
     assert_eq!(
@@ -295,7 +359,17 @@ fn what_arrives_with_an_extension_cannot_approve_or_place_itself() {
         &format!("extensions/{APPROVALS_FILE}"),
         &approval,
     );
-    assert_eq!(load_as(&paths, &elsewhere(), RUNTIMES).blocked.len(), 1);
+    assert_eq!(
+        load_as(
+            &paths,
+            &crate::ext::pack::Setting::off(),
+            &elsewhere(),
+            RUNTIMES
+        )
+        .blocked
+        .len(),
+        1
+    );
 
     // Nor can its files say where they are from, that they are sandboxed, or that they are
     // approved: a key like that leaves the extension out whole.
@@ -308,7 +382,12 @@ fn what_arrives_with_an_extension_cannot_approve_or_place_itself() {
         format!("api = 2\nprovides = [\"scripts\"]\n{entry}origin = \"this-pc\"\n"),
     ] {
         write(&paths.dir, "extensions/shared/extension.toml", &claim);
-        let loaded = load_as(&paths, &elsewhere(), RUNTIMES);
+        let loaded = load_as(
+            &paths,
+            &crate::ext::pack::Setting::off(),
+            &elsewhere(),
+            RUNTIMES,
+        );
         assert!(!loaded.scripts.takes("shared.act"), "{claim}");
         assert!(
             loaded.wrong[0].contains("unknown field"),
@@ -322,7 +401,12 @@ fn what_arrives_with_an_extension_cannot_approve_or_place_itself() {
          [[script]]\nfile = \"../../{APPROVALS_FILE}\"\nlanguage = \"plain\"\nactions = [\"shared.act\"]\n"
     );
     write(&paths.dir, "extensions/shared/extension.toml", &outside);
-    let loaded = load_as(&paths, &elsewhere(), RUNTIMES);
+    let loaded = load_as(
+        &paths,
+        &crate::ext::pack::Setting::off(),
+        &elsewhere(),
+        RUNTIMES,
+    );
     assert!(
         loaded.wrong[0].contains("named by its name alone"),
         "{:?}",

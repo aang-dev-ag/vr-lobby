@@ -59,6 +59,10 @@
   `Origin` to `ext::load_as`; a signed pack from `main` is `Elsewhere` (both players' agents push to `main`). The pin
   test reads `rhai_lang.rs` and `Cargo.toml` as text: changing how the engine is set up or the `rhai` features fails
   it on purpose.
+- The fetch of the shared pack (`ext/pack/fetch.rs`) is one task per node, started in `http::start`. It must never be
+  awaited by start-up, the page socket or a tool call: a page that connects only calls `hub.pack.nudge()`. Tests
+  get no pack unless they call `hub.ext.set_pack` (the default setting is off), and a build without
+  `VR_LOBBY_PACK_PUBKEY` (every local build) has none either.
 - The owner approves a blocked script in the lobby (2026-12-29, the owner's decision: a pop-up, no terminal):
   `ext/ask.rs` asks through `script.prompt` and takes `script.answer`, the page draws it in `web/src/approval/`
   (the `approval` window set, as for personas). Keep these: `Asks::answer` is called from the page socket's reader

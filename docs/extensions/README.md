@@ -16,4 +16,9 @@ To use one, copy its folder and name it in `extensions/extensions.toml`:
 use = ["conversations"]
 ```
 
+What both players should have goes into the repository's [`pack/`](../../pack/README.md) instead:
+the shared pack, which every released bridge fetches. "Park the others" is there; the other
+commands here stayed examples, because "put it away" and "call it …" are things a player may well
+say to their agent.
+
 Then run `vr-lobby-bridge config check`, which says what was taken and what was left out and why.

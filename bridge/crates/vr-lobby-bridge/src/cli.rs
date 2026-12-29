@@ -110,6 +110,9 @@ pub enum Command {
     /// Scripts of extensions that wait for your approval, and approving one.
     #[command(subcommand)]
     Scripts(crate::ext::approve::ScriptsCommand),
+    /// The shared pack that is published with the lobby page: check a folder before it is.
+    #[command(subcommand)]
+    Pack(crate::ext::pack::check::PackCommand),
     /// Manage the ACP providers in config.toml.
     #[command(subcommand)]
     Providers(ProviderCommand),
@@ -585,6 +588,7 @@ fn run(cli: Cli) -> Result<()> {
         Command::Pair { new_token } => pair(&paths, new_token),
         Command::Config(command) => config(&paths, command),
         Command::Scripts(command) => crate::ext::approve::run(&paths, command),
+        Command::Pack(command) => crate::ext::pack::check::run(command),
         Command::Providers(command) => providers(&paths, command),
         Command::Secret(command) => secret(command),
         Command::Video(command) => video_command(&paths, command),
@@ -721,7 +725,8 @@ fn config(paths: &Paths, command: ConfigCommand) -> Result<()> {
         }
         ConfigCommand::Check => {
             let (mut used, mut wrong) = overrides::check(&paths.overrides());
-            let loaded = crate::ext::load(paths);
+            let pack = crate::ext::pack::Setting::configured(paths);
+            let loaded = crate::ext::load(paths, &pack);
             used.extend(loaded.used.iter().cloned());
             wrong.extend(loaded.wrong.iter().cloned());
             if loaded.wrong.is_empty() && paths.overrides().join(overrides::TOOLS_FILE).exists() {
@@ -731,6 +736,10 @@ fn config(paths: &Paths, command: ConfigCommand) -> Result<()> {
             for blocked in &loaded.blocked {
                 println!("needs your approval: {}", blocked.line());
             }
+            let status = crate::ext::pack::Status::read(paths);
+            for line in crate::ext::pack::report(&pack, loaded.pack.as_ref(), &status) {
+                println!("{line}");
+            }
             if !wrong.is_empty() {
                 bail!("{}", wrong.join("\n"));
             }
@@ -738,7 +747,7 @@ fn config(paths: &Paths, command: ConfigCommand) -> Result<()> {
             for file in used {
                 println!("in use: {file}");
             }
-            for note in &loaded.unsandboxed {
+            for note in loaded.unsandboxed.iter().chain(&loaded.notes) {
                 println!("note: {note}");
             }
             println!(

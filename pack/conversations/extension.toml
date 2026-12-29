@@ -1,0 +1,7 @@
+api = 2
+about = "Spoken commands for conversations that both players have"
+provides = ["commands", "scripts"]
+
+[[script]]
+file = "park.rhai"
+actions = ["conversation.park_others"]

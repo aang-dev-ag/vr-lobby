@@ -221,7 +221,12 @@ async fn start_node(
     hub.behaviors.keep_in(paths.dir.join("behaviors"));
     // Before the files are first read: what they hold back is asked about in the lobby.
     crate::ext::ask::watch(&hub);
+    hub.ext
+        .set_pack(crate::ext::pack::Setting::of(&config.pack));
+    // The pack that is kept on this computer, if any: the site is asked later, by a task of
+    // its own, so that neither the start nor a page waits for the network.
     hub.ext.keep_in(paths.clone());
+    crate::ext::pack::fetch::say_at_start(&hub);
     hub.voices.set_speaker(speaker);
     hub.settings.keep_in(paths.clone(), reload_asked.clone());
     hub.set_link_roots(link_roots(config, paths));
@@ -285,7 +290,12 @@ async fn reload_node(
     run.node.hub.set_link_roots(link_roots(new, paths));
     run.stage.set_auto_approve(new.node.auto_approve);
     // The owner's files are read with the configuration.
+    run.node
+        .hub
+        .ext
+        .set_pack(crate::ext::pack::Setting::of(&new.pack));
     run.node.hub.ext.reload();
+    run.node.hub.pack.nudge();
     // A persona that runs ends with any change of what it is made of.
     let changed_offers = old.offers != new.offers
         || old.tts != new.tts

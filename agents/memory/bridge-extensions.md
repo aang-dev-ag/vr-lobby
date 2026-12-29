@@ -45,5 +45,18 @@ Read from the code and its tests unless it says otherwise; nothing here was trie
 - Another script language means a new `Runtime` in `ext/script/` and a bridge release; there is deliberately no
   out-of-process runtime. Example scripts live in `docs/extensions/` (outside `bridge/`, so editing them publishes
   nothing) and are run by `tests/scripts.rs`.
+- **The shared pack (2026-12-29, `ext/pack/`, `pack/` in the repository)** is a layer of extensions below the local
+  ones, fetched from `<site>/bridge-pack/v1/`. Keep these: everything of it is `Origin::Elsewhere` whatever its
+  signature (`pack::origin()`); `ToolSet::build` never puts a tool whose definition is the pack's among the unasked,
+  not even from the owner's list; `pack::validate` refuses the whole pack on any fault and on any file no reader
+  takes (so adding a kind of file to extensions means the pack reader sees it through `Seen`); `pack::in_use`
+  re-checks signature and hashes on every load. The pack key is not the release key. `ext/pack/tests/limits.rs` has
+  one test per thing a pack may not do: add to it when adding a kind or a key.
+- **`pack/` must stay outside the paths of `release-bridge.yml`**, and holds only files of extensions plus
+  `README.md` (not published). `deploy-pages.yml` publishes it; its `pack` job runs the newest *released* bridge's
+  `pack check`, so a pack that needs a bridge feature of the same push is checked by the bridge before it: put such
+  things into an extension with a higher `api`.
+- A new key in an extension's files needs a higher `API` (`ext/manifest.rs`): an older bridge then leaves that
+  extension out of the pack and takes the rest, instead of refusing the whole pack for an unknown field.
 - `tests/hosted.rs` is near the 1000-line limit: tests of scripted actions go in `tests/scripts.rs`, which has a
   small rig of its own.

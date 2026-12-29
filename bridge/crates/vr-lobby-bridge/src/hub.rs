@@ -135,6 +135,8 @@ pub struct Hub {
     pub ext: crate::ext::Extensions,
     /// The questions to the owner about scripts the gate holds back.
     pub script_asks: crate::ext::ask::Asks,
+    /// Fetches the shared pack.
+    pub pack: crate::ext::pack::fetch::Fetcher,
     pub panels: Panels,
     pub voices: Voices,
     pub personas: Personas,
@@ -170,6 +172,7 @@ impl Default for Hub {
             behaviors: Behaviors::default(),
             ext: crate::ext::Extensions::default(),
             script_asks: crate::ext::ask::Asks::default(),
+            pack: crate::ext::pack::fetch::Fetcher::default(),
             panels: Panels::default(),
             voices: Voices::default(),
             personas: Personas::default(),

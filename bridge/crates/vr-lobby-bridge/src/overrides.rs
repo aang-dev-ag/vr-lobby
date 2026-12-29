@@ -107,6 +107,11 @@ pub fn parse_tools(text: &str) -> Result<ToolOverrides, String> {
 }
 
 /// Lower-case letters, digits and `-`, as `ui_get_recipe` takes a name.
+/// What a file of `recipes/` is called, without `.md`: a recipe's name, or the list's.
+pub(crate) fn is_recipe_file(name: &str) -> bool {
+    name == INDEX_NAME || is_recipe_name(name)
+}
+
 fn is_recipe_name(name: &str) -> bool {
     (1..=48).contains(&name.len())
         && name

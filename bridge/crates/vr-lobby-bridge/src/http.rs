@@ -181,6 +181,7 @@ pub async fn start(hub: Arc<Hub>, options: NodeOptions) -> std::io::Result<Node>
     let routes = Swappable::new(router(app.clone(), tools.clone()));
     let router = routes.serving();
     tokio::spawn(crate::hub::recount(hub.clone(), stop.clone()));
+    tokio::spawn(crate::ext::pack::fetch::run(hub.clone(), stop.clone()));
     let server = tokio::spawn({
         let stop = stop.clone();
         async move {
@@ -818,6 +819,8 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
     }
     hub.personas.tell(hub);
     hub.script_asks.page_came(hub);
+    // Only a word to the task that fetches: the page does not wait for the site.
+    hub.pack.nudge();
     if let Some(video) = &app.video {
         video.page_gone();
         video.greet();

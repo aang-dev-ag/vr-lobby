@@ -1,7 +1,7 @@
 //! Reads the scripts that extensions name in their `[[script]]` entries.
 
 use super::Seen;
-use super::manifest::{DIR, Extension};
+use super::manifest::Extension;
 use super::script::{self, Runtimes, Script};
 use super::trust::{self, Approvals, Blocked, Why};
 use crate::host_commands;
@@ -70,7 +70,7 @@ fn one(
     let source = seen
         .read(&file)?
         .ok_or("it is said to be there, and is not")?;
-    let name = format!("{DIR}/{}/{}", extension.name, entry.file);
+    let name = format!("{}/{}", extension.shown(), entry.file);
     // The gate, before the runtime sees a byte of it: reading a script may already run it in a
     // runtime that is not confined. The origin is the one the extension was read with, and the
     // approval is of this very text.
@@ -144,8 +144,9 @@ pub fn read(
                 }
                 Err(Skipped::Blocked(blocked)) => read.blocked.push(*blocked),
                 Err(Skipped::Wrong(why)) => wrong.push(format!(
-                    "{DIR}/{}/{}: skipped: {why}",
-                    extension.name, entry.file
+                    "{}/{}: skipped: {why}",
+                    extension.shown(),
+                    entry.file
                 )),
             }
         }

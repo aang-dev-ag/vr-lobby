@@ -289,6 +289,47 @@ impl Default for EndpointSection {
     }
 }
 
+/// Where the shared pack comes from ([`crate::ext::pack`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PackSource {
+    /// Fetched from the site the lobby page is published on.
+    #[default]
+    Site,
+    /// None: only what is built in and the files of this computer.
+    Builtin,
+}
+
+/// `[pack]`: the extensions that are published with the lobby page for both players.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PackSection {
+    pub source: PackSource,
+    /// Use only the pack whose fingerprint begins like this (`config check` shows it).
+    pub pin: String,
+    /// Where it is published, instead of the address built into the bridge.
+    pub url: String,
+}
+
+impl PackSection {
+    fn check(&self) -> Result<(), ConfigError> {
+        let hex = |c: char| c.is_ascii_hexdigit();
+        if !self.pin.is_empty()
+            && !((8..=64).contains(&self.pin.len()) && self.pin.chars().all(hex))
+        {
+            return fail(
+                "pack.pin",
+                "is the beginning of a pack's fingerprint: 8 to 64 of 0-9 and a-f",
+            );
+        }
+        if !self.url.is_empty() {
+            crate::ext::pack::fetch::base_of(&self.url)
+                .or_else(|why| fail("pack.url", why.trim_start_matches("[pack] url ")))?;
+        }
+        Ok(())
+    }
+}
+
 /// An MCP server of the endpoint's own that an agent gets beside the bridge's.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -335,6 +376,8 @@ pub struct Config {
     pub agents: Vec<AgentSection>,
     /// What may be lent to personas.
     pub offers: OffersSection,
+    /// The shared pack.
+    pub pack: PackSection,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -543,6 +586,7 @@ impl Config {
             }
         }
         self.offers.check(self)?;
+        self.pack.check()?;
         Ok(())
     }
 
@@ -856,7 +900,7 @@ pub fn template(role: Role) -> String {
     let common = "# vr-lobby-bridge. See bridge/README.md. No secret belongs in this file: secret_ref names\n# keyring:<name> (store it with `vr-lobby-bridge secret set <name>`), file:<path> or env:<VAR>.\nschema_version = 1\n";
     match role {
         Role::Node => format!(
-            "{common}role = \"node\"\n# default_provider = \"claude\"\n\n[node]\nbind = \"127.0.0.1:{DEFAULT_NODE_PORT}\"\n# Lobby pages that may connect, beside the local dev servers.\n# origins = [\"https://<owner>.github.io/vr-lobby/\"]\n# projects = []\n# auto_approve = false     # the switch in the lobby sets it: the agent acts without asking\n\n# [stt]\n# protocol = \"deepgram\"   # deepgram | openai-realtime | openai-batch | wyoming | cmd\n# url = \"ws://<endpoint-host>.local:{DEFAULT_ENDPOINT_PORT}/v1/listen\"\n# secret_ref = \"keyring:endpoint_token\"\n# partials = true           # openai-batch: text while speaking, by sending the audio again\n\n# [tts]                     # the agents' voice; without it, what they say is only written\n# protocol = \"wyoming\"    # openai | wyoming | cmd\n# url = \"tcp://127.0.0.1:10200\"\n\n# [[providers]]\n# id = \"claude\"\n# command = \"claude\"      # opencode | claude | codex | pi | cursor | copilot | qwen | antigravity, or a command\n\n# [[providers]]\n# id = \"mac-opencode\"\n# endpoint = \"ws://<endpoint-host>.local:{DEFAULT_ENDPOINT_PORT}\"\n# agent = \"opencode\"\n# secret_ref = \"keyring:endpoint_token\"\n"
+            "{common}role = \"node\"\n# default_provider = \"claude\"\n\n[node]\nbind = \"127.0.0.1:{DEFAULT_NODE_PORT}\"\n# Lobby pages that may connect, beside the local dev servers.\n# origins = [\"https://<owner>.github.io/vr-lobby/\"]\n# projects = []\n# auto_approve = false     # the switch in the lobby sets it: the agent acts without asking\n\n# [pack]                    # tools, commands and scripts published with the lobby page for both players\n# source = \"builtin\"      # none of them: only what is built in and your own files\n# pin = \"\"                # only the pack with this fingerprint (`config check` shows it)\n\n# [stt]\n# protocol = \"deepgram\"   # deepgram | openai-realtime | openai-batch | wyoming | cmd\n# url = \"ws://<endpoint-host>.local:{DEFAULT_ENDPOINT_PORT}/v1/listen\"\n# secret_ref = \"keyring:endpoint_token\"\n# partials = true           # openai-batch: text while speaking, by sending the audio again\n\n# [tts]                     # the agents' voice; without it, what they say is only written\n# protocol = \"wyoming\"    # openai | wyoming | cmd\n# url = \"tcp://127.0.0.1:10200\"\n\n# [[providers]]\n# id = \"claude\"\n# command = \"claude\"      # opencode | claude | codex | pi | cursor | copilot | qwen | antigravity, or a command\n\n# [[providers]]\n# id = \"mac-opencode\"\n# endpoint = \"ws://<endpoint-host>.local:{DEFAULT_ENDPOINT_PORT}\"\n# agent = \"opencode\"\n# secret_ref = \"keyring:endpoint_token\"\n"
         ),
         Role::Endpoint => format!(
             "{common}role = \"endpoint\"\n\n[endpoint]\nbind = \"0.0.0.0:{DEFAULT_ENDPOINT_PORT}\"   # or interface:en0:{DEFAULT_ENDPOINT_PORT}, or tailscale:{DEFAULT_ENDPOINT_PORT}\nmdns = true\nsecret_ref = \"keyring:endpoint_token\"\n# extra_path = [\"/opt/homebrew/bin\", \"~/.local/bin\"]\n\n# [stt]\n# protocol = \"openai-realtime\"\n# url = \"ws://127.0.0.1:8000/v1/realtime?intent=transcription\"\n\n# [tts]                     # this computer speaks for the node\n# protocol = \"wyoming\"\n# url = \"tcp://127.0.0.1:10200\"\n\n[[agents]]\nid = \"claude\"\ncatalog = \"claude\"\n"

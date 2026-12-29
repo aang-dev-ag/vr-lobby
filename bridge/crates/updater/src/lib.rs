@@ -82,6 +82,14 @@ pub fn parse_public_key(text: &str) -> Result<[u8; 32]> {
     Ok(bytes)
 }
 
+/// Whether `signature`, 64 bytes as hex or base64, is the one `key` made over `message`.
+pub fn verify_signature(key: &[u8; 32], message: &[u8], signature: &str) -> Result<()> {
+    let signature = Signature::from_bytes(&decode::<64>(signature).context("the signature")?);
+    VerifyingKey::from_bytes(key)?
+        .verify_strict(message, &signature)
+        .map_err(|_| anyhow!("the signature is not this key's"))
+}
+
 fn decode<const N: usize>(text: &str) -> Result<[u8; N]> {
     let text = text.trim();
     let bytes = if text.len() == 2 * N && text.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -242,9 +250,7 @@ fn fetch(options: &Options, release: &Release, work: &Path, key: [u8; 32]) -> Re
     let sums = read_whole(&sums, MAX_SUMS_BYTES)?;
     let signature = String::from_utf8(read_whole(&signature, MAX_SIGNATURE_BYTES)?)
         .map_err(|_| anyhow!("{SIGNATURE} is not text"))?;
-    let signature = Signature::from_bytes(&decode::<64>(&signature).context(SIGNATURE)?);
-    VerifyingKey::from_bytes(&key)?
-        .verify_strict(&sums, &signature)
+    verify_signature(&key, &sums, &signature)
         .map_err(|_| anyhow!("the release is not signed with this program's key"))?;
     let sums = String::from_utf8(sums).map_err(|_| anyhow!("{CHECKSUMS} is not text"))?;
     let expected = listed(&sums, &name)

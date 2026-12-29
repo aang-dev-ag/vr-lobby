@@ -18,14 +18,16 @@
 //! file that cannot be used is reported and left out; everything else is taken. Nothing here is
 //! read again while its files stay as they are: [`Extensions::fresh`] looks at their dates.
 //!
-//! Layers, lowest first: what is compiled in, the extensions in the order the manifest lists
-//! them, `overrides/`. Only `overrides/tools.toml` says what a hosted agent uses without asking:
-//! an extension cannot.
+//! Layers, lowest first: what is compiled in, the shared pack that is published with the lobby
+//! page ([`pack`]), the extensions in the order the manifest lists them, `overrides/`. Only
+//! `overrides/tools.toml` says what a hosted agent uses without asking: an extension cannot, and
+//! a tool of the pack is asked about whatever that file says.
 
 pub mod approve;
 pub mod ask;
 pub mod commands;
 mod manifest;
+pub mod pack;
 pub mod phrases;
 pub mod script;
 mod scripts;
@@ -76,6 +78,12 @@ impl Seen {
     fn changed(&self) -> bool {
         self.0.iter().any(|(path, was)| stamp(path) != *was)
     }
+
+    /// What was read and was there.
+    fn found(&self) -> impl Iterator<Item = &Path> {
+        let there = self.0.iter().filter(|(_, stamp)| stamp.is_some());
+        there.map(|(path, _)| path.as_path())
+    }
 }
 
 /// Everything the files say, as it was last read.
@@ -98,6 +106,11 @@ pub struct Loaded {
     pub blocked: Vec<Blocked>,
     /// Scripts that run without a sandbox, each with why it may.
     pub unsandboxed: Vec<String>,
+    /// For the owner to know, and nothing wrong with their files: what of the shared pack is
+    /// for a later bridge, and what of their own lists does not reach the pack.
+    pub notes: Vec<String>,
+    /// The shared pack that is in use, if one is.
+    pub pack: Option<pack::InUse>,
     seen: Seen,
 }
 
@@ -114,6 +127,8 @@ impl Loaded {
             wrong: Vec::new(),
             blocked: Vec::new(),
             unsandboxed: Vec::new(),
+            notes: Vec::new(),
+            pack: None,
             seen: Seen::default(),
         }
     }
@@ -145,10 +160,10 @@ impl Gathered {
         wrong: &mut Vec<String>,
         action: &dyn Fn(&str) -> bool,
     ) -> Vec<String> {
-        let name = &extension.name;
+        let name = extension.shown();
         let dir = &extension.dir;
         let mut provided = Vec::new();
-        let mut fail = |file: &str, why: String| wrong.push(format!("{DIR}/{name}/{file}: {why}"));
+        let mut fail = |file: &str, why: String| wrong.push(format!("{name}/{file}: {why}"));
         let needed = |text: Option<String>| {
             text.ok_or_else(|| "it is said to be there, and is not".to_owned())
         };
@@ -156,7 +171,15 @@ impl Gathered {
             match tools::read(dir, seen) {
                 Ok(tools) => {
                     provided.push(format!("{} tools", tools.len()));
-                    self.tools.extend(tools);
+                    // Said here, by where the folder came from: never by the file.
+                    let elsewhere = extension.is_from_elsewhere();
+                    self.tools.extend(tools.into_iter().map(|tool| {
+                        if elsewhere {
+                            tool.as_from_elsewhere()
+                        } else {
+                            tool
+                        }
+                    }));
                 }
                 Err(why) => fail(tools::FILE, why),
             }
@@ -243,22 +266,112 @@ fn approvals(paths: &Paths, seen: &mut Seen, wrong: &mut Vec<String>) -> Approva
     })
 }
 
-/// Reads all of it. Never fails: what cannot be used is in [`Loaded::wrong`].
-///
-/// This is the one place that reads extensions today, and what it reads is the configuration
-/// directory of this computer: [`Origin::ThisPc`]. A source of extensions from outside (a
-/// fetched pack, files delivered through the page) reads through [`load_as`] and says
-/// [`Origin::Elsewhere`]; there is no way to read an extension without saying one.
-pub fn load(paths: &Paths) -> Loaded {
-    load_as(paths, &Origin::ThisPc, &script::runtime)
+/// What the files of a shared pack come to, read by themselves: for whoever has to decide
+/// whether the pack may be used at all ([`pack::validate`]).
+pub(crate) struct PackCheck {
+    /// What it gives, extension by extension.
+    pub used: Vec<String>,
+    /// What of it is made for a later bridge, and left out by this one.
+    pub later: Vec<String>,
+    pub wrong: Vec<String>,
+    /// The files that were read.
+    pub read: Vec<PathBuf>,
+    /// The extensions that provide recipes, and those that provide behaviors: files of those
+    /// folders are read when they are asked for.
+    pub recipes: Vec<String>,
+    pub behaviors: Vec<String>,
 }
 
-/// [`load`], for files that reached this bridge as `origin` says, with these runtimes.
-fn load_as(paths: &Paths, origin: &Origin, runtimes: script::Runtimes) -> Loaded {
+/// Reads the pack in `dir` as the bridge would use it, and uses nothing of it.
+pub(crate) fn check_pack(dir: &Path, runtimes: script::Runtimes) -> PackCheck {
     let mut seen = Seen::default();
-    let (mut used, mut wrong) = (Vec::new(), Vec::new());
+    let (mut used, mut wrong, mut later) = (Vec::new(), Vec::new(), Vec::new());
+    let origin = pack::origin();
+    let extensions = manifest::read(dir, pack::DIR, &origin, &mut seen, &mut wrong, &mut later);
+    // No approval of this computer is looked at: whether the pack is sound is the same
+    // everywhere.
+    let none = Approvals::default();
+    let read = scripts::read(&extensions, runtimes, &none, &mut seen, &mut wrong);
+    let scripts = Scripts::of(read.scripts);
+    let action = |name: &str| for_files(name) || scripts.takes(name);
     let mut gathered = Gathered::default();
-    let extensions = manifest::read(&paths.extensions(), origin, &mut seen, &mut wrong);
+    for (extension, scripts) in extensions.iter().zip(read.counts) {
+        let mut provided = gathered.take(extension, &mut seen, &mut wrong, &action);
+        if extension.provides(Kind::Scripts) {
+            provided.push(format!("{scripts} scripts"));
+        }
+        used.push(format!("{}: {}", extension.shown(), provided.join(", ")));
+    }
+    scripts.stop(script::Why::Reload);
+    let providing = |kind: Kind| -> Vec<String> {
+        let with = extensions.iter().filter(|e| e.provides(kind));
+        with.map(|e| e.name.clone()).collect()
+    };
+    PackCheck {
+        used,
+        later,
+        wrong,
+        read: seen.found().map(Path::to_owned).collect(),
+        recipes: providing(Kind::Recipes),
+        behaviors: providing(Kind::Behaviors),
+    }
+}
+
+/// Reads all of it. Never fails: what cannot be used is in [`Loaded::wrong`].
+///
+/// Two places are read. The configuration directory of this computer is [`Origin::ThisPc`]. The
+/// shared pack that `pack` allows ([`pack::in_use`]) is [`Origin::Elsewhere`], whatever its
+/// signature says: that proves where it was published from, not who wrote it. Any other source
+/// of extensions from outside (files delivered through the page) reads through [`load_as`] and
+/// says [`Origin::Elsewhere`] too; there is no way to read an extension without saying one.
+pub fn load(paths: &Paths, pack: &pack::Setting) -> Loaded {
+    load_as(paths, pack, &Origin::ThisPc, &script::runtime)
+}
+
+/// [`load`], for files of the configuration directory that reached this bridge as `origin`
+/// says, with these runtimes.
+fn load_as(
+    paths: &Paths,
+    pack: &pack::Setting,
+    origin: &Origin,
+    runtimes: script::Runtimes,
+) -> Loaded {
+    let mut seen = Seen::default();
+    let (mut used, mut wrong, mut notes) = (Vec::new(), Vec::new(), Vec::new());
+    let mut gathered = Gathered::default();
+    // The lowest layer of files: the shared pack. A swap to another pack changes this file.
+    seen.folder(&pack::current_file(paths));
+    let mut extensions = Vec::new();
+    let pack = match pack::in_use(paths, pack) {
+        Ok(Some(in_use)) => {
+            // Left out and said, not wrong: a pack is published for bridges of several ages.
+            extensions = manifest::read(
+                &in_use.dir,
+                pack::DIR,
+                &pack::origin(),
+                &mut seen,
+                &mut wrong,
+                &mut notes,
+            );
+            Some(in_use)
+        }
+        Ok(None) => None,
+        Err(why) => {
+            wrong.push(format!("{}: {why}; no shared pack is used", pack::DIR));
+            None
+        }
+    };
+    // Above it, the owner's own. What is too new among those is theirs to put right.
+    let mut later = Vec::new();
+    extensions.extend(manifest::read(
+        &paths.extensions(),
+        DIR,
+        origin,
+        &mut seen,
+        &mut wrong,
+        &mut later,
+    ));
+    wrong.extend(later);
     let approvals = approvals(paths, &mut seen, &mut wrong);
     // The scripts first: a command may name an action that a script of any of them takes.
     let read = scripts::read(&extensions, runtimes, &approvals, &mut seen, &mut wrong);
@@ -270,7 +383,7 @@ fn load_as(paths: &Paths, origin: &Origin, runtimes: script::Runtimes) -> Loaded
         if extension.provides(Kind::Scripts) {
             provided.push(format!("{scripts} scripts"));
         }
-        used.push(format!("{DIR}/{}: {}", extension.name, provided.join(", ")));
+        used.push(format!("{}: {}", extension.shown(), provided.join(", ")));
     }
     let Gathered {
         tools: file_tools,
@@ -302,7 +415,17 @@ fn load_as(paths: &Paths, origin: &Origin, runtimes: script::Runtimes) -> Loaded
             all.cloned().collect::<Vec<_>>()
         })
         .collect();
+    let unasked: Vec<String> = own.iter().flat_map(|own| own.unasked.clone()).collect();
     let tools = ToolSet::build(file_tools, own);
+    for name in unasked.iter().filter(|n| tools.elsewhere().contains(n)) {
+        notes.push(format!(
+            "{}/{}: \"{name}\" is a tool of the shared pack, and those are always asked about: \
+             what it does can change with the next pack. To use it unasked, copy it into an \
+             extension of your own",
+            overrides::DIR,
+            overrides::TOOLS_FILE
+        ));
+    }
     if let Some(unknown) = named.iter().find(|n| !tools.exists(n)) {
         wrong.push(format!(
             "{}/{}: there is no tool \"{unknown}\"",
@@ -321,6 +444,8 @@ fn load_as(paths: &Paths, origin: &Origin, runtimes: script::Runtimes) -> Loaded
         wrong,
         blocked,
         unsandboxed,
+        notes,
+        pack,
         seen,
     }
 }
@@ -337,6 +462,8 @@ pub struct Extensions {
     /// Without it there is only what is built in.
     paths: OnceLock<Paths>,
     now: RwLock<Arc<Loaded>>,
+    /// Whether a shared pack is used, and which: the owner's setting. Off until it is said.
+    pack: RwLock<pack::Setting>,
     /// Who asks the owner about the scripts a set holds back ([`ask`]).
     watcher: OnceLock<Watcher>,
     /// The tests' stand-in for files that came from elsewhere and a runtime without a sandbox.
@@ -350,6 +477,7 @@ impl Default for Extensions {
         Self {
             paths: OnceLock::new(),
             now: RwLock::new(Arc::new(Loaded::as_built())),
+            pack: RwLock::new(pack::Setting::off()),
             watcher: OnceLock::new(),
             #[cfg(test)]
             source: OnceLock::new(),
@@ -362,6 +490,16 @@ impl Extensions {
         if self.paths.set(paths).is_ok() {
             self.reload();
         }
+    }
+
+    /// Says whether a shared pack is used, and which. It counts from the next time the files
+    /// are read.
+    pub fn set_pack(&self, setting: pack::Setting) {
+        *self.pack.write().unwrap_or_else(|e| e.into_inner()) = setting;
+    }
+
+    pub fn pack_setting(&self) -> pack::Setting {
+        self.pack.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Where the files are, once [`Extensions::keep_in`] said so.
@@ -385,11 +523,12 @@ impl Extensions {
     /// to know what is there at this moment.
     pub fn read_now(&self) -> Option<Loaded> {
         let paths = self.paths.get()?;
+        let pack = self.pack_setting();
         #[cfg(test)]
         if let Some((origin, runtimes)) = self.source.get() {
-            return Some(load_as(paths, origin, runtimes));
+            return Some(load_as(paths, &pack, origin, runtimes));
         }
-        Some(load(paths))
+        Some(load(paths, &pack))
     }
 
     /// What was last read. Costs nothing: for every call of a tool and every word of the player.
@@ -422,6 +561,9 @@ impl Extensions {
         }
         for note in &loaded.unsandboxed {
             tracing::warn!("{note}");
+        }
+        for note in &loaded.notes {
+            tracing::info!("{note}");
         }
         if !loaded.tools.from_files().is_empty() {
             tracing::info!("tools from files: {}", loaded.tools.from_files().join(", "));

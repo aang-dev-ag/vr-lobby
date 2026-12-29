@@ -60,7 +60,12 @@ impl Keeper {
             return;
         };
         let (facts, settings, broken) = match Config::load(&paths) {
-            Ok(config) => (facts(&config), settings(&config), None),
+            Ok(config) => {
+                let mut facts = facts(&config);
+                let pack = crate::ext::pack::Setting::of(&config.pack);
+                facts.push(fact("Shared pack", crate::ext::pack::fact(&paths, &pack)));
+                (facts, settings(&config), None)
+            }
             Err(error) => (version(), Vec::new(), Some(error.to_string())),
         };
         page.notify(&BridgeMessage::Settings {
@@ -120,6 +125,10 @@ fn edited(config: &Config, text: &str, key: &str, value: &str) -> Result<String,
             config_store::set_in_section(text, "tray", "check_updates_on_start", switch())
         }
         "auto_reload" => config_store::set_in_section(text, "tray", "auto_reload_config", switch()),
+        "shared_pack" => {
+            let source = if value == "true" { "site" } else { "builtin" };
+            config_store::set_in_section(text, "pack", "source", Some(source.into()))
+        }
         _ => {
             let (id, what) = key
                 .strip_prefix("video.")
@@ -296,6 +305,11 @@ fn settings(config: &Config) -> Vec<BridgeSetting> {
         "Take edits of config.toml at once",
         config.tray.auto_reload_config,
     ));
+    out.push(switch(
+        "shared_pack",
+        "Use the shared pack (tools and commands for both players)",
+        config.pack.source == crate::config::PackSource::Site,
+    ));
     out
 }
 
@@ -432,6 +446,26 @@ mod tests {
         );
         change(&paths, "stt_language", "").unwrap();
         assert_eq!(Config::load(&paths).unwrap().stt.unwrap().language, None);
+    }
+
+    #[test]
+    fn the_shared_pack_is_turned_off_and_on_from_the_lobby() {
+        use crate::config::PackSource;
+        let (_dir, paths) = at(TEXT);
+        assert_eq!(Config::load(&paths).unwrap().pack.source, PackSource::Site);
+        change(&paths, "shared_pack", "false").unwrap();
+        assert_eq!(
+            Config::load(&paths).unwrap().pack.source,
+            PackSource::Builtin
+        );
+        let text = std::fs::read_to_string(paths.config()).unwrap();
+        assert!(text.contains("[pack]\nsource = \"builtin\""), "{text}");
+        change(&paths, "shared_pack", "true").unwrap();
+        assert_eq!(Config::load(&paths).unwrap().pack.source, PackSource::Site);
+        // Where it is fetched from and which one is used are not the page's to say.
+        for key in ["pack.url", "pack_url", "pack.pin", "pack_pin"] {
+            assert!(change(&paths, key, "https://example.invalid/").is_err());
+        }
     }
 
     #[test]

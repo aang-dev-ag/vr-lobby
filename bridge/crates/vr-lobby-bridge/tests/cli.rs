@@ -260,6 +260,8 @@ async fn config_check_reads_the_owners_catalog_and_names_broken_overrides() {
     let said = String::from_utf8_lossy(&good.stdout);
     assert!(good.status.success(), "{good:?}");
     assert!(said.contains("in use: overrides/agents.json"), "{said}");
+    // A build that is not a release has no key for packs, and says so.
+    assert!(said.contains("shared pack: none (this build"), "{said}");
 
     // An extension's tool is in use, and one made for a later bridge is named and left out.
     write("extensions/extensions.toml", "use = [\"weather\"]");
@@ -297,6 +299,47 @@ async fn config_check_reads_the_owners_catalog_and_names_broken_overrides() {
     let said = String::from_utf8_lossy(&bad.stderr);
     assert!(
         !bad.status.success() && said.contains("no_such_tool"),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+async fn pack_check_says_whether_a_folder_is_a_pack_the_bridge_would_use() {
+    let check = async |dir: &std::path::Path| {
+        let args = [
+            std::ffi::OsStr::new("pack"),
+            "check".as_ref(),
+            dir.as_os_str(),
+        ];
+        Command::new(BINARY).args(args).output().await.unwrap()
+    };
+    // The one in the repository, which is published with the page.
+    let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../pack");
+    let good = check(&repository).await;
+    let said = String::from_utf8_lossy(&good.stdout);
+    assert!(good.status.success(), "{good:?}");
+    assert!(said.contains("in use: pack/conversations:"), "{said}");
+
+    // One with a file that no extension reads, and a tool that is not a page's.
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| {
+        let file = dir.path().join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    write("extensions.toml", "use = [\"x\"]");
+    write("x/extension.toml", "api = 2\nprovides = [\"tools\"]");
+    write(
+        "x/tools.toml",
+        "[[tool]]\nname = \"world_fog\"\ndescription = \"Fog.\"\nrun = { builtin = \"lobby_say\" }\n",
+    );
+    write("x/agents.json", "{}");
+    let bad = check(dir.path()).await;
+    let said = String::from_utf8_lossy(&bad.stderr);
+    assert!(!bad.status.success(), "{bad:?}");
+    assert!(said.contains("run.builtin is not for a file"), "{said}");
+    assert!(
+        said.contains("pack/x/agents.json: no extension reads it"),
         "{said}"
     );
 }

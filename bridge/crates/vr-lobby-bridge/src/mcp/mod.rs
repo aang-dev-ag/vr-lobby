@@ -3,7 +3,7 @@
 //! agent's own connection with the `ui_*` tools of its panel.
 
 mod defs;
-pub use defs::{FileTool, FileToolSpec, ToolSet};
+pub use defs::{FileTool, FileToolSpec, Run, ToolSet};
 mod room;
 pub mod sessions;
 pub mod stdio_proxy;

@@ -13,6 +13,8 @@ on:
       - "protocol/**"
       - "web/src/world/bridgeV2.ts"
       - ".github/workflows/bridge-ci.yml"
+      # The shared pack: a test reads it as the bridge would.
+      - "pack/**"
 
 permissions:
   contents: read

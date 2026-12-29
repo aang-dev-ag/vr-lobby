@@ -132,6 +132,8 @@ windows-sys = { version = "0.61", features = [
 
 [dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+# Signs the stand-in packs of the tests (ext/pack/tests).
+ed25519-dalek = "3"
 # Builds the stand-in agent for the tests.
 vr-lobby-bridge = { path = ".", features = ["mock-agent"] }
 tokio = { version = "1", features = ["test-util"] }

@@ -308,11 +308,20 @@ static AS_BUILT: LazyLock<Arc<ToolSet>> =
 /// A tool that a file defines: one the page carries out.
 pub struct FileTool {
     entry: Entry,
+    /// Its file arrived from outside this computer (the shared pack).
+    elsewhere: bool,
 }
 
 impl FileTool {
     pub fn name(&self) -> &str {
         &self.entry.tool.name
+    }
+
+    /// Marks it as one whose file arrived from outside this computer: the owner's `unasked`
+    /// list does not reach it ([`ToolSet::build`]).
+    pub fn as_from_elsewhere(mut self) -> Self {
+        self.elsewhere = true;
+        self
     }
 }
 
@@ -376,6 +385,7 @@ impl FileToolSpec {
                 validator: Arc::new(validator),
                 run,
             },
+            elsewhere: false,
         })
     }
 }
@@ -392,6 +402,8 @@ pub struct ToolSet {
     /// Those the owner described in their own words.
     described: HashSet<String>,
     from_files: Vec<String>,
+    /// Those of them whose definition in use arrived from outside this computer.
+    from_elsewhere: Vec<String>,
     /// The room tools a hosted agent uses without asking.
     unasked: Arc<[String]>,
 }
@@ -408,8 +420,15 @@ impl ToolSet {
     pub fn build(files: Vec<FileTool>, own: Result<ToolOverrides, String>) -> Self {
         let mut room = BUILT_IN.room.clone();
         let mut from_files = Vec::new();
-        for FileTool { entry } in files {
+        let mut from_elsewhere: Vec<String> = Vec::new();
+        for FileTool { entry, elsewhere } in files {
             let name = entry.tool.name.to_string();
+            // The definition in use is the last one: a file of this PC over one of the pack
+            // makes the tool this PC's.
+            from_elsewhere.retain(|n| *n != name);
+            if elsewhere {
+                from_elsewhere.push(name.clone());
+            }
             if !from_files.contains(&name) {
                 from_files.push(name);
             }
@@ -442,7 +461,9 @@ impl ToolSet {
             })
             .collect();
         // A tool that a file defines or changes is asked about, whatever its name: only the
-        // owner's own list takes the question away.
+        // owner's own list takes the question away. Not for a tool whose definition arrived
+        // from elsewhere: what it does can change with the next pack, so a name the owner once
+        // listed says nothing about it. Such a tool is always asked about.
         let unasked: Vec<String> = match &own {
             Ok(own) => crate::hosted::UNASKED_ROOM_TOOLS
                 .iter()
@@ -450,6 +471,7 @@ impl ToolSet {
                 .filter(|n| !from_files.contains(n))
                 .chain(own.unasked.iter().cloned())
                 .filter(|n| !own.ask.contains(n))
+                .filter(|n| !from_elsewhere.contains(n))
                 .collect(),
             Err(_) => Vec::new(),
         };
@@ -468,6 +490,7 @@ impl ToolSet {
             entries,
             described: own.descriptions.keys().cloned().collect(),
             from_files,
+            from_elsewhere,
             unasked: unasked.into(),
         };
         for tool in set.pulling.iter_mut().chain(&mut set.hosted) {
@@ -494,6 +517,12 @@ impl ToolSet {
     /// The names of the tools that files define or change.
     pub fn from_files(&self) -> &[String] {
         &self.from_files
+    }
+
+    /// Those of [`ToolSet::from_files`] whose definition in use arrived from outside this
+    /// computer. Never among [`ToolSet::unasked`].
+    pub fn elsewhere(&self) -> &[String] {
+        &self.from_elsewhere
     }
 
     pub fn unasked(&self) -> Arc<[String]> {

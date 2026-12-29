@@ -1,0 +1,3 @@
+# The shared pack: which of the folders beside this file both players' bridges use, lowest
+# layer first. Published with the lobby page on every push to main; see README.md.
+use = ["conversations"]

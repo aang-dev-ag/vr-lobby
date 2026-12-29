@@ -13,6 +13,9 @@
 # `vr-lobby-bridge update` installs only what is signed, so the release is refused without the
 # key pair: secrets.VR_LOBBY_RELEASE_SIGNING_KEY (Ed25519, PEM) and vars.VR_LOBBY_RELEASE_PUBKEY
 # (the same key's 32 public bytes, hex or base64), which is built into the program.
+# The program also carries vars.VR_LOBBY_PACK_PUBKEY, the public half of another key: the one
+# the shared pack is signed with when the page is published (deploy-pages.yml). This workflow
+# never has that key's secret, and the pack never has this one's.
 
 name: Release lobby bridge
 
@@ -62,6 +65,8 @@ jobs:
       # cargo-xwin would fetch the ARM headers and libraries from Microsoft as well.
       XWIN_ARCH: x86_64
       VR_LOBBY_RELEASE_PUBKEY: ${{ vars.VR_LOBBY_RELEASE_PUBKEY }}
+      # To check the shared pack with. A bridge built without it uses no shared pack.
+      VR_LOBBY_PACK_PUBKEY: ${{ vars.VR_LOBBY_PACK_PUBKEY }}
     defaults:
       run:
         shell: bash
@@ -82,6 +87,9 @@ jobs:
           if [[ -z "${VR_LOBBY_RELEASE_PUBKEY}" ]]; then
             echo "vars.VR_LOBBY_RELEASE_PUBKEY is not set" >&2
             exit 1
+          fi
+          if [[ ! "${VR_LOBBY_PACK_PUBKEY}" =~ ^([0-9a-fA-F]{64}|[A-Za-z0-9+/]{43}=)$ ]]; then
+            echo "::warning::vars.VR_LOBBY_PACK_PUBKEY is not a key: this release uses no shared pack."
           fi
           echo "VR_LOBBY_BRIDGE_VERSION=${version}" >> "$GITHUB_ENV"
 

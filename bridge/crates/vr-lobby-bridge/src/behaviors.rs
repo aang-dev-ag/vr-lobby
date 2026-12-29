@@ -57,7 +57,7 @@ impl Behavior {
 }
 
 /// Lower-case letters, digits, `-` and `_`, at most 48: a file's name and nothing else.
-fn is_name(name: &str) -> bool {
+pub(crate) fn is_name(name: &str) -> bool {
     name.len() <= 48
         && name.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
         && name

@@ -14,7 +14,9 @@ fn wrong(extension: &str, files: &[(&str, &str)]) -> String {
     let mut all = vec![MANIFEST, ("extensions/mine/extension.toml", extension)];
     all.extend_from_slice(files);
     let (_dir, paths) = config_dir(&all);
-    load(&paths).wrong.join("\n")
+    load(&paths, &crate::ext::pack::Setting::off())
+        .wrong
+        .join("\n")
 }
 
 #[test]
@@ -34,7 +36,7 @@ fn a_script_says_its_language_and_the_actions_it_takes() {
             "[[command]]\naction = \"tidy.up\"\nsay = [\"tidy up\"]\n",
         ),
     ]);
-    let loaded = load(&paths);
+    let loaded = load(&paths, &crate::ext::pack::Setting::off());
     assert_eq!(loaded.wrong, Vec::<String>::new());
     assert_eq!(loaded.used, ["extensions/mine: 1 commands, 2 scripts"]);
     assert!(loaded.scripts.takes("tidy.up") && loaded.scripts.takes("tidy.spin"));
@@ -185,9 +187,9 @@ fn loading_forty_scripts_takes_well_under_a_quarter_of_a_second() {
     files.push(("extensions/extensions.toml".into(), manifest));
     let files: Vec<(&str, &str)> = files.iter().map(|(n, t)| (&**n, &**t)).collect();
     let (_dir, paths) = config_dir(&files);
-    drop(load(&paths));
+    drop(load(&paths, &crate::ext::pack::Setting::off()));
     let start = Instant::now();
-    let loaded = load(&paths);
+    let loaded = load(&paths, &crate::ext::pack::Setting::off());
     let took = start.elapsed();
     assert_eq!(loaded.wrong, Vec::<String>::new());
     assert!(loaded.scripts.takes("e9.s3"));
