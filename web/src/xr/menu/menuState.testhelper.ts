@@ -19,6 +19,7 @@ export function menuState(more: Partial<MenuState> = {}): MenuState {
     talking: false,
     pictureLabel: 'Picture',
     pictureStatus: '',
+    pictures: [],
     agent: { on: true, paired: true, link: 'connected', count: 1 },
     voices: false,
     agentTarget: 'Agent',
@@ -79,6 +80,7 @@ export function fullMenuState(): MenuState {
         })),
       ],
     },
+    pictures: Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, at: `10:4${i}`, attached: i === 0 })),
     screen: { status: 'Choose a screen', sources: Array.from({ length: 7 }, (_, i) => ({ id: `s${i}`, label: `Screen ${i}`, state: 'off' as const })), mouse: true, mouseStatus: 'On' },
   });
 }

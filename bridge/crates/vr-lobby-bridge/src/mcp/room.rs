@@ -24,24 +24,28 @@ fn view_text(view: &str) -> &str {
     }
 }
 
-/// `{"request": …}`, with the picture the player sent along as an image of its own.
+/// `{"request": …}`, with each picture the player sent along as an image of its own.
 fn with_picture(
     hub: &crate::hub::Hub,
     owner: PictureOwner,
     mut request: Option<Value>,
 ) -> CallToolResult {
-    let picture = request
-        .as_mut()
-        .and_then(Value::as_object_mut)
-        .and_then(|r| r.remove("picture"));
-    let Some(picture) = picture else {
-        return json_result(&json!({ "request": request }));
-    };
+    let mut pictures = Vec::new();
+    if let Some(r) = request.as_mut().and_then(Value::as_object_mut) {
+        pictures.extend(r.remove("picture"));
+        if let Some(Value::Array(more)) = r.remove("more_pictures") {
+            pictures.extend(more);
+        }
+    }
     let mut result = json_result(&json!({ "request": request }));
-    if let (Some(data), Some(mime)) = (picture["data_b64"].as_str(), picture["mime"].as_str()) {
+    for picture in pictures {
+        let (Some(data), Some(mime)) = (picture["data_b64"].as_str(), picture["mime"].as_str())
+        else {
+            continue;
+        };
         let stored =
             hub.pictures
-                .store_base64(owner, PictureSource::Player, mime, data, None, None);
+                .store_base64(owner.clone(), PictureSource::Player, mime, data, None, None);
         result.content.push(ContentBlock::image(data, mime));
         result
             .content

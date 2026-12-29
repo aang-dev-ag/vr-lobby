@@ -515,14 +515,14 @@ impl Host {
     /// Gives the agent something to do. Does not wait for it: the answer comes as events. One turn
     /// at a time, and nothing is queued.
     pub fn prompt(&self, text: &str) -> Result<u64, (PromptRefusal, String)> {
-        self.prompt_with(text, None)
+        self.prompt_with(text, Vec::new())
     }
 
-    /// [`Self::prompt`], with a picture for an agent that takes them.
+    /// [`Self::prompt`], with pictures for an agent that takes them.
     pub fn prompt_with(
         &self,
         text: &str,
-        picture: Option<Picture>,
+        pictures: Vec<Picture>,
     ) -> Result<u64, (PromptRefusal, String)> {
         let inner = &self.inner;
         if text.trim().is_empty() {
@@ -569,7 +569,7 @@ impl Host {
         state.status = AgentStatus::Working;
         inner.publish(&mut state);
         drop(state);
-        tokio::spawn(inner.clone().run_turn(n, text.to_owned(), picture));
+        tokio::spawn(inner.clone().run_turn(n, text.to_owned(), pictures));
         tokio::spawn(inner.clone().watch_idle(n));
         Ok(n)
     }
@@ -993,7 +993,7 @@ impl Inner {
         self.publish(&mut state);
     }
 
-    async fn run_turn(self: Arc<Self>, n: u64, text: String, picture: Option<Picture>) {
+    async fn run_turn(self: Arc<Self>, n: u64, text: String, pictures: Vec<Picture>) {
         if let Some(panel) = &self.config.panel {
             panel.begin_turn();
         }
@@ -1016,12 +1016,12 @@ impl Inner {
                     _ => text,
                 };
                 let mut prompt = vec![json!({ "type": "text", "text": text })];
-                match picture {
-                    Some(p) if state.takes_images => prompt.push(
-                        json!({ "type": "image", "mimeType": p.mime, "data": p.data_b64 }),
-                    ),
-                    Some(_) => prompt.push(json!({ "type": "text", "text": "(The picture cannot be given to you: you do not take images. Use lobby_screenshot to see the room.)" })),
-                    None => {}
+                if state.takes_images {
+                    prompt.extend(pictures.into_iter().map(
+                        |p| json!({ "type": "image", "mimeType": p.mime, "data": p.data_b64 }),
+                    ));
+                } else if !pictures.is_empty() {
+                    prompt.push(json!({ "type": "text", "text": "(The picture cannot be given to you: you do not take images. Use lobby_screenshot to see the room.)" }));
                 }
                 let params = json!({ "sessionId": session, "prompt": prompt });
                 Some(connection.request("session/prompt", params))

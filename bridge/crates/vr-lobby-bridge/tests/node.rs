@@ -37,6 +37,7 @@ async fn the_page_handshake_and_its_refusals() {
         json!([
             "mcp_ui_tools",
             "request_picture",
+            "request_pictures",
             "personas",
             "settings",
             "links",
@@ -144,7 +145,8 @@ async fn an_agent_builds_listens_and_speaks() {
     page.out
         .send(
             json!({ "type": "acp.request", "request": { "text": "what is this",
-            "picture": { "mime": "image/jpeg", "data_b64": "aGVsbG8=" } } }),
+            "picture": { "mime": "image/jpeg", "data_b64": "aGVsbG8=" },
+            "more_pictures": [{ "mime": "image/jpeg", "data_b64": "d29ybGQ=" }] } }),
         )
         .unwrap();
     until(|| node.hub.has_requests()).await;
@@ -154,9 +156,12 @@ async fn an_agent_builds_listens_and_speaks() {
     let content = serde_json::to_value(&got.content).unwrap();
     assert_eq!(content[1]["type"], "image");
     assert_eq!(content[1]["data"], "aGVsbG8=");
+    // Each with its own note after it.
+    assert_eq!(content[3]["data"], "d29ybGQ=");
     let got: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(got["request"]["text"], "what is this");
     assert!(got["request"].get("picture").is_none());
+    assert!(got["request"].get("more_pictures").is_none());
 
     page.out
         .send(json!({ "type": "world.notice", "change": { "kind": "reset", "source": "local" } }))

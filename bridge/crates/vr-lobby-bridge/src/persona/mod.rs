@@ -765,6 +765,7 @@ impl Personas {
                 to: None,
                 source: Some(RequestSource::Typed),
                 picture: None,
+                more_pictures: Vec::new(),
             },
             name,
             persona_id,

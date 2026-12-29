@@ -60,7 +60,8 @@ export function paintTile(ctx: Ctx2D, r: Rect, label: string, look: TileLook): v
   const thumb = look.picture;
   if (thumb) {
     const sw = Math.min(thumb.width, (thumb.height * r.w) / picH);
-    ctx.drawImage(thumb as CanvasImageSource, (thumb.width - sw) / 2, 0, sw, thumb.height, r.x, r.y, r.w, picH);
+    const sh = Math.min(thumb.height, (sw * picH) / r.w);
+    ctx.drawImage(thumb as CanvasImageSource, (thumb.width - sw) / 2, (thumb.height - sh) / 2, sw, sh, r.x, r.y, r.w, picH);
   } else {
     const swatch = look.swatch ?? [];
     const g = ctx.createLinearGradient(0, r.y, 0, r.y + picH);
@@ -78,6 +79,22 @@ export function paintTile(ctx: Ctx2D, r: Rect, label: string, look: TileLook): v
   }
   // Pointed at, it is tinted and outlined over its picture and its ring.
   paintFace(ctx, r, SPACE.radius, 'transparent', look);
+}
+
+/** A picture as large as it fits in `r`, all of it, in the middle of a card. */
+export function paintPicture(ctx: Ctx2D, r: Rect, picture: { width: number; height: number } | undefined): void {
+  ctx.save();
+  roundRect(ctx, r.x, r.y, r.w, r.h, SPACE.radius);
+  ctx.clip();
+  ctx.fillStyle = PALETTE.card;
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  if (picture) {
+    const scale = Math.min(r.w / picture.width, r.h / picture.height);
+    const w = picture.width * scale;
+    const h = picture.height * scale;
+    ctx.drawImage(picture as CanvasImageSource, r.x + (r.w - w) / 2, r.y + (r.h - h) / 2, w, h);
+  }
+  ctx.restore();
 }
 
 /** The strip with a panel's or a page's title; `grip`: it is taken hold of by it, which the dots show. */

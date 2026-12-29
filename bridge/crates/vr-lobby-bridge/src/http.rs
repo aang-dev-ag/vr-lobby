@@ -782,6 +782,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
         capabilities: [
             Some(capability::MCP_UI_TOOLS),
             Some(capability::REQUEST_PICTURE),
+            Some(capability::REQUEST_PICTURES),
             Some(capability::PERSONAS),
             Some(capability::SETTINGS),
             Some(capability::LINKS),

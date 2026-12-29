@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { COUNTDOWN_S, HOLD_MS, RequestPicture } from './requestPicture.ts';
+import { PictureHistory, memoryPictures } from './pictureHistory.ts';
+import { COUNTDOWN_S, HOLD_MS, MAX_ATTACHED, RequestPicture } from './requestPicture.ts';
 
 const picture = { mime: 'image/jpeg', data_b64: 'aGVsbG8=' };
 
@@ -14,8 +15,9 @@ describe('RequestPicture', () => {
   const make = (why: string | null = null) => {
     const said: string[] = [];
     const take = vi.fn(() => Promise.resolve(picture));
-    const shot = new RequestPicture({ unavailable: () => why, take, say: (t) => said.push(t) });
-    return { shot, take, said };
+    const history = new PictureHistory(Promise.resolve(memoryPictures()), async () => undefined);
+    const shot = new RequestPicture({ unavailable: () => why, several: () => true, take, say: (t) => said.push(t), history });
+    return { shot, take, said, history };
   };
   const countDown = () => vi.advanceTimersByTimeAsync(COUNTDOWN_S * 1000);
 
@@ -24,13 +26,13 @@ describe('RequestPicture', () => {
     shot.press();
     expect(take).not.toHaveBeenCalled();
     await countDown();
-    expect(shot.picture).toBe(picture);
+    expect(shot.pictures).toEqual([picture]);
     expect(shot.send(() => false)).toBe(false);
-    expect(shot.picture).toBe(picture);
+    expect(shot.pictures).toEqual([picture]);
     const request = vi.fn(() => true);
     shot.send(request);
-    expect(request).toHaveBeenCalledWith(picture);
-    expect(shot.picture).toBeUndefined();
+    expect(request).toHaveBeenCalledWith([picture]);
+    expect(shot.pictures).toEqual([]);
   });
 
   it('drops it on a second press, also while counting', async () => {
@@ -42,7 +44,7 @@ describe('RequestPicture', () => {
     shot.press();
     await countDown();
     shot.press();
-    expect(shot.picture).toBeUndefined();
+    expect(shot.pictures).toEqual([]);
   });
 
   it('drops one that nothing was said about', async () => {
@@ -50,7 +52,7 @@ describe('RequestPicture', () => {
     shot.press();
     await countDown();
     await vi.advanceTimersByTimeAsync(HOLD_MS);
-    expect(shot.picture).toBeUndefined();
+    expect(shot.pictures).toEqual([]);
   });
 
   it('says why none can be sent, and takes none', async () => {
@@ -59,5 +61,33 @@ describe('RequestPicture', () => {
     await countDown();
     expect(take).not.toHaveBeenCalled();
     expect(said).toEqual(['Update the lobby bridge']);
+  });
+
+  it('keeps every picture taken, and sends kept ones again, several at once', async () => {
+    const { shot, history } = make();
+    shot.press();
+    await countDown();
+    shot.send(() => true);
+    shot.press();
+    await countDown();
+    shot.send(() => true);
+    expect(history.entries).toHaveLength(2);
+    for (const { id } of history.entries) shot.attach(id);
+    const request = vi.fn(() => true);
+    shot.send(request);
+    expect(request).toHaveBeenCalledWith([picture, picture]);
+    expect(shot.menu().pictures.map((p) => p.attached)).toEqual([false, false]);
+  });
+
+  it('attaches no more than a request carries, and one where the bridge takes one', () => {
+    const { shot, history } = make();
+    for (let i = 0; i <= MAX_ATTACHED; i++) history.add(picture, i);
+    for (const { id } of history.entries) shot.attach(id);
+    expect(shot.pictures).toHaveLength(MAX_ATTACHED);
+    const old = new RequestPicture({ unavailable: () => null, several: () => false, take: () => Promise.resolve(picture), say: () => {}, history });
+    for (const { id } of history.entries) old.attach(id);
+    expect(old.pictures).toHaveLength(1);
+    old.drop();
+    shot.drop();
   });
 });

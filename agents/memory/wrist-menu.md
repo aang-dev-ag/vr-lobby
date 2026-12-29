@@ -12,7 +12,7 @@ The menu is sorted by what the player is trying to do, one page at a time:
 | Screens | What is shown on screens and whether your pointer drives it |
 | Room | The shared place and the other person: seats, background, friend's volume, recentre |
 | Agent | Everything about your own agent |
-| Clipboard | Everything you dictated, with one-click Paste into any active panel/page field or open controllable shared screen (or browser clipboard fallback) |
+| Clipboard | Two lists. Text: everything you dictated, with one-click Paste into any active panel/page field or open controllable shared screen (or browser clipboard fallback). Pictures: every Show agent picture (IndexedDB, `world/pictureHistory.ts`), to attach again, up to 4 a message |
 | Bridge | The program on your PC: updating the PC helper, what the bridge runs with, and what may be changed there (the bridge words and allows it: `bridge/crates/vr-lobby-bridge/src/settings.rs`) |
 | Settings | Set once, only for you: moving, comfort, announcements |
 | Status (top pill) | Numbers and what is wrong. The pill itself shows frame rate and round trip, or the first problem, live: keep that line, the player uses it (lost once in the 2026-12-29 reorganization) |

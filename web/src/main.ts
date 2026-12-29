@@ -101,7 +101,7 @@ import { createPinnedPanels, panelWidth } from './screen/pinnedPanels.ts';
 import { facing as facingHead } from './screen/layout.ts';
 import type { Movable } from './ui/movable.ts';
 import { SharedElements } from './ui/share.ts';
-import { createRequestPicture } from './world/requestPicture.ts';
+import { createRequestPicture, pictureActions } from './world/requestPicture.ts';
 import { createShotTally } from './world/shotTally.ts';
 import {
   createAgentLink,
@@ -1092,7 +1092,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     agent_power: () => btnAiToggle.click(),
     agent_target: () => cycleAiTarget(),
     agent_voices: () => setVoices(!voicesOn),
-    agent_picture: () => requestPicture.press(),
+    ...pictureActions(() => requestPicture),
     agent_call: () => agentWindows.callAgent(),
     agent_new: () => agentWindows.newAgent(),
     agent_personas: () => personas.toggle(),
@@ -2395,8 +2395,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (!text) return;
     const id = pointedAt();
     const head = localHeadInRoom();
-    const sent = requestPicture.send((picture) => aiLink.sendRequest(text, {
-      picture,
+    const sent = requestPicture.send((pictures) => aiLink.sendRequest(text, {
+      pictures,
       ...(aiTarget ? { to: aiTarget.id } : {}),
       ...(id ? { pointing_at: id } : {}),
       head: { pos: head.pos as [number, number, number], rot: head.rot as [number, number, number, number] },
@@ -2447,7 +2447,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       };
     },
     selectConvo,
-    send: (text, context) => requestPicture.send((picture) => aiLink.sendRequest(text, { ...context, source: 'voice', picture })),
+    send: (text, context) => requestPicture.send((pictures) => aiLink.sendRequest(text, { ...context, source: 'voice', pictures })),
     targetName: aiTargetText,
     facing: () => talkPick === 'puppet',
     timed: (stream) => monitor.timed(stream),
@@ -2470,13 +2470,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   });
 
   /** What the wrist menu says about the agent. */
-  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'talking' | 'pictureLabel' | 'pictureStatus' | 'dictation' | 'agent' | 'agentTarget' | 'callLabel' | 'newLabel' | 'agentConfig'> {
+  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'talking' | 'pictureLabel' | 'pictureStatus' | 'pictures' | 'dictation' | 'agent' | 'agentTarget' | 'callLabel' | 'newLabel' | 'agentConfig'> {
     const agentConfig = agentMenuConfig(aiLink.providers, aiLink.hostedAgent);
-    const picture = requestPicture.menu();
     return {
       ...talk.menu(),
-      pictureLabel: picture.label,
-      pictureStatus: picture.status,
+      ...requestPicture.menu(),
       // Facing a puppet chooses; the list is one press away.
       agentTarget: talkPick === 'puppet' ? 'Whoever you face' : aiTargetText(),
       agent: { on: aiOn, paired: Boolean(aiPairing) || getHelperPlan().connect, link: aiLink.state, count: aiLink.agents },

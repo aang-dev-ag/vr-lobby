@@ -45,6 +45,11 @@ export type MenuNavTarget =
   | 'bridge_back'
   | 'bridge_page:prev'
   | 'bridge_page:next'
+  | `clipboard_tab:${ClipboardTab}`
+  | `picture_view:${string}`
+  | 'picture_back'
+  | 'picture_page:prev'
+  | 'picture_page:next'
   | `clipboard_view:${string}`
   | 'clipboard_back'
   | 'clipboard_page:prev'
@@ -96,6 +101,9 @@ export type MenuTarget =
   | `clipboard_paste:${string}`
   | `clipboard_delete:${string}`
   | 'clipboard_clear'
+  | `picture_attach:${string}`
+  | `picture_delete:${string}`
+  | 'picture_clear'
   // Status
   | 'diag_report'
   | 'diag_audio'
@@ -155,6 +163,18 @@ export interface ClipboardEntry {
   readonly at: string;
 }
 
+export type ClipboardTab = 'text' | 'pictures';
+
+/** One picture the player took for their agent. */
+export interface PictureEntry {
+  readonly id: string;
+  readonly at: string;
+  /** Decoded, to draw; absent until it is. */
+  readonly image?: { readonly width: number; readonly height: number } | undefined;
+  /** It goes with what the player says or types next. */
+  readonly attached: boolean;
+}
+
 /** What the Clipboard page knows about the active paste destination and saved history. */
 export interface ClipboardMenu {
   target: string | null;
@@ -181,6 +201,8 @@ export interface MenuState {
   /** The button that shows the agent what the player sees. */
   pictureLabel: string;
   pictureStatus: string;
+  /** Every picture taken, the newest first. */
+  pictures: readonly PictureEntry[];
   /** Set once something was dictated: the talk row then has Undo and Clear. */
   dictation?: { canUndo: boolean } | null;
   agent: AgentState;

@@ -192,6 +192,8 @@ export interface PlayerRequest {
   /** `voice`: written down from speech, so words may be misheard, and it may be a command for the lobby. */
   source?: 'typed' | 'voice';
   picture?: Picture;
+  /** Further ones, for a bridge that takes several. */
+  more_pictures?: Picture[];
 }
 
 /** `source`: an agent's tool call, this player (or their simulation), or the friend's side. */
@@ -293,7 +295,7 @@ export interface RequestContext {
   head?: { pos: Vec3Tuple; rot: QuatTuple };
   source?: 'typed' | 'voice';
   /** What the player saw; dropped for a bridge that does not take pictures (`canSendPictures`). */
-  picture?: Picture | undefined;
+  pictures?: readonly Picture[] | undefined;
 }
 
 export interface AgentLink {
@@ -315,6 +317,8 @@ export interface AgentLink {
   readonly canListen: boolean;
   /** The bridge passes a request's picture on to the agent. False unless connected. */
   readonly canSendPictures: boolean;
+  /** It passes several on with one request; without this only the first goes. */
+  readonly canSendSeveralPictures: boolean;
   /** The bridge fetches web/local links for VR reader panels and opens external links. */
   readonly canFetchLinks: boolean;
   fetchLink(url: string, allowLocal: boolean): Promise<LinkFetchResult>;
@@ -915,6 +919,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     get canSendPictures() {
       return state === 'connected' && capabilities.includes('request_picture');
     },
+    get canSendSeveralPictures() {
+      return state === 'connected' && capabilities.includes('request_pictures');
+    },
     get canFetchLinks() {
       return state === 'connected' && capabilities.includes('links');
     },
@@ -983,7 +990,11 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       if (context.to !== undefined) request.to = context.to;
       if (context.pointing_at !== undefined) request.pointing_at = context.pointing_at;
       if (context.head) request.head = context.head;
-      if (context.picture && capabilities.includes('request_picture')) request.picture = context.picture;
+      const [picture, ...more] = context.pictures ?? [];
+      if (picture && capabilities.includes('request_picture')) {
+        request.picture = picture;
+        if (more.length && capabilities.includes('request_pictures')) request.more_pictures = more;
+      }
       if (state === 'connected' && ws?.readyState === OPEN) {
         send({ type: 'acp.request', request });
       } else {

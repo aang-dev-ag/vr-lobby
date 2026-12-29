@@ -269,7 +269,7 @@ impl Hosted {
         if spoken {
             context.push("This was written down from speech, so words may be misheard.".to_owned());
         }
-        if let Some(picture) = &request.picture {
+        for picture in request.pictures() {
             let stored = self.hub.pictures.store_base64(
                 crate::pictures::PictureOwner::Convo(key.clone()),
                 crate::pictures::PictureSource::Player,
@@ -318,8 +318,8 @@ impl Hosted {
             && slot.waiting.is_empty()
             && (!self.is_down(state, slot) || slot.only_when_told)
         {
-            let picture = request.picture.as_ref();
-            match self.prompt_slot(state, &key, &request.text, context.as_deref(), picture) {
+            let pictures: Vec<_> = request.pictures().cloned().collect();
+            match self.prompt_slot(state, &key, &request.text, context.as_deref(), &pictures) {
                 Ok(()) => {
                     line.agent = addressed.then(|| agent.clone());
                     line.taken_by = Some(agent);
@@ -347,9 +347,9 @@ impl Hosted {
         let line = self.hub.add_line(ChatFrom::Player, line);
         if let Some(slot) = state.slot_mut(&key) {
             slot.waiting.push_back(Waiting {
+                pictures: request.pictures().cloned().collect(),
                 text: request.text,
                 context,
-                picture: request.picture,
                 line,
             });
         }

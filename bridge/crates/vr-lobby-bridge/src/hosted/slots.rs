@@ -509,8 +509,8 @@ impl Hosted {
                 return;
             }
             let (text, context) = (next.text.clone(), next.context.clone());
-            let picture = next.picture.clone();
-            let sent = self.prompt_slot(state, key, &text, context.as_deref(), picture.as_ref());
+            let pictures = next.pictures.clone();
+            let sent = self.prompt_slot(state, key, &text, context.as_deref(), &pictures);
             if matches!(sent, Err((PromptRefusal::Busy, _))) {
                 return; // A button of the panel was first.
             }
@@ -536,7 +536,7 @@ impl Hosted {
     /// Prompts a conversation to continue where it left off, and records the line in its chat.
     pub(super) fn continue_slot(&self, state: &mut State, key: &str) -> bool {
         if self
-            .prompt_slot(state, key, CONTINUE_TEXT, Some(CONTINUE_CONTEXT), None)
+            .prompt_slot(state, key, CONTINUE_TEXT, Some(CONTINUE_CONTEXT), &[])
             .is_err()
         {
             return false;
@@ -577,7 +577,7 @@ impl Hosted {
             slot.waiting.push_back(Waiting {
                 text: CONTINUE_TEXT.to_owned(),
                 context: Some(CONTINUE_CONTEXT.to_owned()),
-                picture: None,
+                pictures: Vec::new(),
                 line,
             });
         }
@@ -590,7 +590,7 @@ impl Hosted {
         key: &str,
         text: &str,
         context: Option<&str>,
-        picture: Option<&Picture>,
+        pictures: &[Picture],
     ) -> Result<(), (PromptRefusal, String)> {
         let name = state.name_in(key);
         let failure = state.failure.clone();
@@ -608,7 +608,7 @@ impl Hosted {
             Some(context) => format!("{text}\n\n{context}"),
             None => text.to_owned(),
         };
-        host.prompt_with(&with_context, picture.cloned())?;
+        host.prompt_with(&with_context, pictures.to_vec())?;
         slot.said = 0;
         slot.speech = Sentences::default();
         slot.prompted = true;

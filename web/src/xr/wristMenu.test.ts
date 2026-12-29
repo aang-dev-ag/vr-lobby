@@ -36,6 +36,9 @@ function everyLayout(): Array<{ name: string; view: MenuView; widgets: Widget[] 
     { screenPage: 1 },
     { clipboardPage: 1 },
     { clipboardView: 'h0' },
+    { clipboardTab: 'pictures' },
+    { clipboardTab: 'pictures', picturePage: 1 },
+    { clipboardTab: 'pictures', pictureView: 's0' },
     { settingsTab: 'comfort' },
     { settingsTab: 'sound' },
     { bridgeTab: 'configure' },
@@ -163,15 +166,16 @@ describe('wrist menu layout', () => {
     const state = fullMenuState();
     const first = targets(layout('clipboard', state));
     expect(first).toContain('clipboard_view:h0');
+    expect(first).toContain('clipboard_tab:pictures');
     expect(first).toContain('clipboard_paste:h0');
     expect(first).toContain('clipboard_delete:h0');
     expect(first).toContain('clipboard_clear');
     expect(first).toContain('clipboard_page:next');
-    expect(first).not.toContain('clipboard_view:h5');
+    expect(first).not.toContain('clipboard_view:h4');
     expect(first).not.toContain('clipboard_page:prev');
 
     const second = targets(layout('clipboard', state, { clipboardPage: 1 }));
-    expect(second).toContain('clipboard_view:h5');
+    expect(second).toContain('clipboard_view:h4');
     expect(second).toContain('clipboard_page:prev');
     expect(second).not.toContain('clipboard_page:next');
 
@@ -338,7 +342,7 @@ describe('wrist menu in use', () => {
     press('tab:clipboard');
     expect(menu.page).toBe('clipboard');
     press('clipboard_page:next');
-    expect(menu.targetPosition('clipboard_view:h5')).not.toBeNull();
+    expect(menu.targetPosition('clipboard_view:h4')).not.toBeNull();
     press('clipboard_page:prev');
     press('clipboard_view:h0');
     expect(menu.targetPosition('clipboard_back')).not.toBeNull();
@@ -347,6 +351,23 @@ describe('wrist menu in use', () => {
     press('clipboard_back');
     press('clipboard_clear');
     expect(pressed).toEqual(['clipboard_paste:h0', 'clipboard_delete:h0', 'clipboard_clear']);
+    menu.dispose();
+  });
+
+  it('shows the pictures on the clipboard page, to attach or delete', () => {
+    const pressed: MenuTarget[] = [];
+    const { menu, press } = open(fullMenuState(), pressed);
+    press('tab:clipboard');
+    press('clipboard_tab:pictures');
+    press('picture_page:next');
+    expect(menu.targetPosition('picture_view:s4')).not.toBeNull();
+    press('picture_page:prev');
+    press('picture_attach:s1');
+    press('picture_view:s0');
+    press('picture_delete:s0');
+    press('picture_back');
+    press('picture_clear');
+    expect(pressed).toEqual(['picture_attach:s1', 'picture_delete:s0', 'picture_clear']);
     menu.dispose();
   });
 

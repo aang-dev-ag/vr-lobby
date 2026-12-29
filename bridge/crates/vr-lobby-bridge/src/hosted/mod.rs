@@ -220,7 +220,7 @@ fn persona_auto_approve(on: bool) -> Option<Arc<dyn AutoApproveMemory>> {
 struct Waiting {
     text: String,
     context: Option<String>,
-    picture: Option<Picture>,
+    pictures: Vec<Picture>,
     line: Line,
 }
 
@@ -409,7 +409,7 @@ impl AgentControl for FromPanel {
             return Err("That conversation is paused. Resume it first.".into());
         }
         hosted
-            .prompt_slot(&mut state, convo, text, None, None)
+            .prompt_slot(&mut state, convo, text, None, &[])
             .map_err(|(_, why)| why)?;
         // Only what was sent: a button pressed again and again while the agent works would fill
         // the conversation.

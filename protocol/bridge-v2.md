@@ -61,6 +61,7 @@ source, `video.sources`.
 
 Capabilities of the bridge: `mcp_ui_tools`, `streaming_stt` (speech is set up), `hosted_agent`,
 `video_webrtc`, `video_webcodecs` (there is a video source), `request_picture` (a request may carry a picture),
+`request_pictures` (or several),
 `personas` (the `persona.*` frames),
 `settings` (the page may see and change the configuration),
 `links` (the bridge fetches web/local links for reader panels and opens `http(s)` links in the desktop browser);
@@ -136,7 +137,7 @@ added on 2026-12-29 without a new number: a page sends them only to a bridge tha
 `sys.welcome`, falling back to focusing the conversation and sending bare `acp.cancel`, `acp.restart`, or a
 continue prompt to older bridges.
 
-`request` is `{ text, peer_id, at_ms, pointing_at?, head?, to?, source?, picture? }`. `text` is at most
+`request` is `{ text, peer_id, at_ms, pointing_at?, head?, to?, source?, picture?, more_pictures? }`. `text` is at most
 100 000 characters. `to` is the id of one agent; without it, whichever asks first, and with a hosted
 agent always that one (`acp`). `source` is `typed` or `voice`: a spoken one may be misheard, and may
 as a whole be a command for the lobby itself ([agent-ui.md](agent-ui.md)).
@@ -146,6 +147,10 @@ The client sends it only to a bridge that says `request_picture`, since one
 from before would drop it unsaid, so the protocol keeps its number. The hosted agent gets it as an
 image of its prompt, another one as an image beside the result of `lobby_next_request`. The chat line
 of such a request has `picture: true`. A command for the lobby uses no picture.
+
+`more_pictures` is up to 3 further pictures of the same form, after `picture`, in the order the player
+attached them. It was added on 2026-12-29 without a new number: the client sends it only to a bridge that
+says `request_pictures`, and to an older one sends one picture a request.
 
 ### 3.1 Settings
 

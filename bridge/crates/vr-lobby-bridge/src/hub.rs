@@ -13,8 +13,8 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use vr_lobby_agent_ui::{utf16_len, utf16_prefix};
 use vr_lobby_bridge_proto::v2_page::{
-    AgentInfo, AgentRef, BridgeMessage, ChatFrom, ChatMessage, PageMessage, PageRequest, PageWake,
-    Picture, RequestSource,
+    AgentInfo, AgentRef, BridgeMessage, ChatFrom, ChatMessage, MAX_MORE_PICTURES, PageMessage,
+    PageRequest, PageWake, Picture, RequestSource,
 };
 use vr_lobby_bridge_proto::{HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_REQUEST_CHARS, MAX_SAY_CHARS};
 
@@ -213,7 +213,15 @@ fn sanitize_request(mut request: PageRequest) -> Option<PageRequest> {
         .to
         .filter(|t| !t.is_empty())
         .map(|t| utf16_prefix(&t, 64).to_owned());
-    request.picture = request.picture.filter(is_picture);
+    let mut pictures = request.picture.take().into_iter();
+    let more = std::mem::take(&mut request.more_pictures);
+    let mut pictures = pictures
+        .by_ref()
+        .chain(more)
+        .filter(is_picture)
+        .take(1 + MAX_MORE_PICTURES);
+    request.picture = pictures.next();
+    request.more_pictures = pictures.collect();
     Some(request)
 }
 
@@ -255,9 +263,12 @@ fn for_agent(queued: &Queued) -> Value {
     if let Some(rules) = &queued.rules {
         out["rules"] = json!(rules);
     }
-    // `lobby_next_request` takes it out and hands it over as an image.
+    // `lobby_next_request` takes them out and hands them over as images.
     if let Some(picture) = &request.picture {
         out["picture"] = json!(picture);
+    }
+    if !request.more_pictures.is_empty() {
+        out["more_pictures"] = json!(request.more_pictures);
     }
     out
 }
@@ -419,6 +430,7 @@ impl Hub {
             to: wake.to,
             source: None,
             picture: None,
+            more_pictures: Vec::new(),
         };
         let rules = wake.rules;
         self.deliver(request, Some(Wake { rules, convo }));
@@ -820,6 +832,7 @@ mod tests {
             peer_id: 0,
             at_ms: 5,
             picture: None,
+            more_pictures: Vec::new(),
             pointing_at: None,
             head: None,
             to: to.map(Into::into),

@@ -4,7 +4,7 @@ import { BACKDROPS } from '../../scene/backdrops.ts';
 import type { ComfortSettings } from '../comfort.ts';
 import { bridgePage, type BridgeUi } from './bridgePage.ts';
 import { BODY_BOTTOM, BODY_Y, GAP, INNER_W, MENU_H, MENU_W, PAD, PAGE_H, PAGE_Y, TITLE_H, button, cell, clampPage, heading, note, pageCount, pager, pickList, row } from './cells.ts';
-import { clipboardPage, type ClipboardUi } from './clipboardPage.ts';
+import { clipboardHint, clipboardPage, type ClipboardUi } from './clipboardPage.ts';
 import {
   TAB_PAGES,
   VIEW_TITLES,
@@ -59,7 +59,7 @@ export interface MenuUi extends BridgeUi, ClipboardUi {
   screenPage: number;
 }
 
-export const INITIAL_UI: Readonly<MenuUi> = { page: 'play', settingsTab: 'moving', diagTab: 'overview', pick: null, pickPage: 0, screenPage: 0, clipboardPage: 0, clipboardView: null, bridgeTab: 'status', bridgePick: null, bridgePage: 0 };
+export const INITIAL_UI: Readonly<MenuUi> = { page: 'play', settingsTab: 'moving', diagTab: 'overview', pick: null, pickPage: 0, screenPage: 0, clipboardTab: 'text', clipboardPage: 0, clipboardView: null, picturePage: 0, pictureView: null, bridgeTab: 'status', bridgePick: null, bridgePage: 0 };
 
 export interface LayoutOptions {
   /** Worn on the wrist: what can be pulled off has a grip. */
@@ -276,12 +276,12 @@ function statusPage(state: MenuState, ui: MenuUi, options: LayoutOptions): Widge
 }
 
 /** The hint beside a page's title. */
-function pageHint(page: MenuPage, state: MenuState): string {
+function pageHint(page: MenuPage, state: MenuState, ui: MenuUi): string {
   if (page === 'play') return 'something to do together';
   if (page === 'screens') return state.screen.sources.length ? 'from your lobby bridge' : '';
   if (page === 'room') return 'the place and the two of you';
   if (page === 'agent') return 'yours alone';
-  if (page === 'clipboard') return state.clipboard.items.length ? `${state.clipboard.items.length} saved` : 'what you dictated';
+  if (page === 'clipboard') return clipboardHint(state, ui);
   if (page === 'bridge') return 'the program on your PC';
   if (page === 'settings') return 'only for you, kept here';
   const { level, problems } = state.diagnostics;
@@ -363,7 +363,7 @@ export function layoutMenu(view: MenuView, ui: MenuUi, state: MenuState, backdro
     kind: 'grip',
     rect: row(PAGE_Y, TITLE_H),
     label: VIEW_TITLES[page],
-    hint: pageHint(page, state),
+    hint: pageHint(page, state, ui),
     ...(options.worn ? { target: `pull:${page}` as const } : {}),
   };
   const body = [title, ...pageBody(page, ui, state, backdrop, options)];

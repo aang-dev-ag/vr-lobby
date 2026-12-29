@@ -1199,6 +1199,13 @@
             }
           ],
           "description": "Sent only to a bridge that has [`capability::REQUEST_PICTURE`]."
+        },
+        "more_pictures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Picture"
+          },
+          "description": "Further ones after `picture`, at most [`MAX_MORE_PICTURES`]. Sent only to a bridge that has\n[`capability::REQUEST_PICTURES`]."
         }
       },
       "required": [

@@ -68,7 +68,7 @@ own code only.
 | Painter | For |
 |---|---|
 | `paintButton` (`status`, `arrow`, `dim`), `paintTab` (`icon`, `edge`), `paintPanel` ([paint.ts](../web/src/ui/paint.ts)) | A thing to do, tabs and one-of-several choices, the background |
-| `paintSwitchRow`, `paintStatusPill`, `paintTile`, `paintTitleStrip`, `paintLine` ([controls.ts](../web/src/ui/controls.ts)) | A card with a switch, a line with a coloured dot, a tile with a picture, a title to take hold of, headings and notes |
+| `paintSwitchRow`, `paintStatusPill`, `paintTile`, `paintPicture` (all of a picture, fitted), `paintTitleStrip`, `paintLine` ([controls.ts](../web/src/ui/controls.ts)) | A card with a switch, a line with a coloured dot, a tile with a picture, a title to take hold of, headings and notes |
 | `paintIcon` ([icons.ts](../web/src/ui/icons.ts)) | The signs on tabs |
 | `paintValueRows`, `paintGraphs`, `paintFindings`, `paintEmpty` ([readout.ts](../web/src/ui/readout.ts)) | Numbers, lines over time, what is wrong |
 

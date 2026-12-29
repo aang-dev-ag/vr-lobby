@@ -53,6 +53,7 @@ const EMPTY_STATE: MenuState = {
   talking: false,
   pictureLabel: 'Show agent',
   pictureStatus: '',
+  pictures: [],
   agent: { on: false, paired: false, link: 'off', count: 0 },
   voices: false,
   agentTarget: 'Whoever you face',
@@ -385,6 +386,8 @@ export class WristMenu {
       ui.bridgePage = 0;
       ui.clipboardView = null;
       ui.clipboardPage = 0;
+      ui.pictureView = null;
+      ui.picturePage = 0;
       this.loadDiag('menu');
     } else if (kind === 'settings_tab') {
       ui.settingsTab = value as SettingsTab;

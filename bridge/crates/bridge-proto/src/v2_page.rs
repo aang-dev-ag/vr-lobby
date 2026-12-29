@@ -33,6 +33,8 @@ pub mod capability {
     pub const HOSTED_AGENT: &str = "hosted_agent";
     /// The bridge passes [`super::PageRequest::picture`] on. One without this would drop it unsaid.
     pub const REQUEST_PICTURE: &str = "request_picture";
+    /// The bridge also passes [`super::PageRequest::more_pictures`] on.
+    pub const REQUEST_PICTURES: &str = "request_pictures";
     /// The `persona.*` frames. Neither end sends them to one that did not say this.
     pub const PERSONAS: &str = "personas";
     /// The bridge answers `sys.settings_get`. A page asks only one that says so.
@@ -129,6 +131,21 @@ pub struct PageRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub picture: Option<Picture>,
+    /// Further ones after `picture`, at most [`MAX_MORE_PICTURES`]. Sent only to a bridge that has
+    /// [`capability::REQUEST_PICTURES`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<Picture>>")]
+    pub more_pictures: Vec<Picture>,
+}
+
+/// How many pictures a request may carry beside its first.
+pub const MAX_MORE_PICTURES: usize = 3;
+
+impl PageRequest {
+    /// All the pictures of the request, in the order the player attached them.
+    pub fn pictures(&self) -> impl Iterator<Item = &Picture> {
+        self.picture.iter().chain(&self.more_pictures)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

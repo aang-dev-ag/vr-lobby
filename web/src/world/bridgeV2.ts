@@ -42,7 +42,12 @@ to?: string, source?: RequestSource,
 /**
  * Sent only to a bridge that has [`capability::REQUEST_PICTURE`].
  */
-picture?: Picture, };
+picture?: Picture, 
+/**
+ * Further ones after `picture`, at most [`MAX_MORE_PICTURES`]. Sent only to a bridge that has
+ * [`capability::REQUEST_PICTURES`].
+ */
+more_pictures?: Array<Picture>, };
 
 /**
  * A rule set asking an agent to take a turn (`world.wake`): the text is not the player's.

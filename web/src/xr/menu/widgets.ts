@@ -4,12 +4,12 @@
  * that one list, so the three cannot disagree. Each kind is painted by a control of ui/.
  */
 import type { DiagTab, DiagView, Level } from '../../diag/diagnostics.ts';
-import { paintLine, paintStatusPill, paintSwitchRow, paintTile, paintTitleStrip } from '../../ui/controls.ts';
+import { paintLine, paintPicture, paintStatusPill, paintSwitchRow, paintTile, paintTitleStrip } from '../../ui/controls.ts';
 import { paintIcon, type IconName } from '../../ui/icons.ts';
 import { paintButton, paintTab, type ControlStyle, type Rect } from '../../ui/paint.ts';
 import { SEVERITY_COLOR } from '../../ui/readout.ts';
 import { DENSE_TYPE, PALETTE, SPACE } from '../../ui/theme.ts';
-import type { MenuTarget } from './types.ts';
+import type { MenuTarget, PictureEntry } from './types.ts';
 
 export type { IconName, Rect };
 
@@ -22,6 +22,8 @@ export type Widget = { rect: Rect; target?: MenuTarget } & (
   | { kind: 'choice'; label: string; selected: boolean }
   | { kind: 'tile'; label: string; selected: boolean; picture: string; swatch: readonly string[] }
   | { kind: 'tab'; label: string; icon: IconName; active: boolean; }
+  /** A picture the player took: a tile to open it by, or (`whole`) all of it. */
+  | { kind: 'shot'; label: string; shot: PictureEntry; whole?: boolean }
   | { kind: 'chip'; label: string; detail: string; level: Level }
   /** The strip that a page, or the whole menu, is pulled off the wrist by. */
   | { kind: 'grip'; label: string; hint?: string }
@@ -58,6 +60,8 @@ export function widgetKey(w: Widget): string {
       return `${at},${w.active ? 1 : 0}`;
     case 'chip':
       return `${at},${w.label},${w.detail},${w.level}`;
+    case 'shot':
+      return `${at},${w.label},${w.shot.id},${w.shot.image ? 1 : 0},${w.shot.attached ? 1 : 0}`;
     case 'grip':
       return `${at},${w.label},${w.hint ?? ''},${w.target ?? ''}`;
     case 'text':
@@ -97,6 +101,10 @@ function paintOne(ctx: CanvasRenderingContext2D, w: Widget, painters: Painters, 
       return paintTile(ctx, r, w.label, { ...look, selected: w.selected, picture: painters.thumbnail(w.picture), swatch: w.swatch });
     case 'tab':
       return paintTab(ctx, r, w.label, { ...look, active: w.active, font: DENSE_TYPE.strong, icon: (c, x, y, color) => paintIcon(c, w.icon, x, y, color) });
+    case 'shot':
+      return w.whole
+        ? paintPicture(ctx, r, w.shot.image)
+        : paintTile(ctx, r, w.label, { ...look, selected: w.shot.attached, picture: w.shot.image, swatch: [PALETTE.card, PALETTE.card] });
     case 'chip':
       return paintStatusPill(ctx, r, w.label, SEVERITY_COLOR[w.level], { ...look, detail: w.detail });
     case 'grip':
