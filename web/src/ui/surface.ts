@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createCanvasMaterial, createCanvasTexture, setCanvasMaterialMap, setCanvasMaterialOpacity } from './canvasMaterial.ts';
+import { createCanvasMaterial, createCanvasTexture, setCanvasMaterialHover, setCanvasMaterialMap, setCanvasMaterialOpacity, type CanvasHoverRect } from './canvasMaterial.ts';
 
 /**
  * A canvas as a flat thing in the room: the plane it is drawn on, and where a ray meets it. It is painted
@@ -22,6 +22,15 @@ export interface SurfaceOptions {
    * and hides nothing. `solid`: it covers the whole plane, as a screen does.
    */
   face?: 'cut' | 'blend' | 'solid';
+  /** Its place in the draw order (layers.ts), for what is hidden by what stands in front of it all the same. */
+  layer?: number;
+  /** The clear part that is left out, in place of what `face` says. */
+  alphaTest?: number;
+  /**
+   * The GPU lights what is pointed at (`light`), so that pointing never paints the canvas again. The canvas's
+   * size in pixels, which then stays.
+   */
+  hoverCanvasSize?: readonly [number, number];
 }
 
 /** Every surface is this square, scaled: one geometry for the whole room, which is never disposed of. */
@@ -45,10 +54,21 @@ export class Surface {
     this.mesh = new THREE.Mesh(
       PLANE,
       // Its clear corners write no depth, so what is behind them still shows.
-      createCanvasMaterial({ alphaTest: over || face !== 'cut' ? 0 : 0.5, depthTest: !over, depthWrite: !over && face !== 'blend' }),
+      createCanvasMaterial({
+        alphaTest: options.alphaTest ?? (over || face !== 'cut' ? 0 : 0.5),
+        depthTest: !over,
+        depthWrite: !over && face !== 'blend',
+        ...(options.hoverCanvasSize ? { hoverCanvasSize: options.hoverCanvasSize } : {}),
+      }),
     );
     if (face === 'solid') this.mesh.material.transparent = false;
-    if (over) this.mesh.renderOrder = options.overlay!;
+    const layer = options.overlay ?? options.layer;
+    if (layer !== undefined) this.mesh.renderOrder = layer;
+  }
+
+  /** Lights `rect` of the canvas, or nothing; only with `hoverCanvasSize`. */
+  light(rect: CanvasHoverRect | null, radius?: number, border?: number): void {
+    setCanvasMaterialHover(this.mesh.material, rect, radius, border);
   }
 
   setOpacity(opacity: number): void {

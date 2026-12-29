@@ -31,6 +31,8 @@ export { RECENTER_HOLD_SEC, resolveHandedness, selectXRInputSources, stepHoldTri
 import { ScrollLock, nextTriggerState, readThumbstick, readTrigger } from '../xr/gamepad.ts';
 import { WristMenu, type MenuState, type MenuTarget } from '../xr/wristMenu.ts';
 import { Backdrop } from './backdrops.ts';
+import type { ScenePanel } from '../ui/scenePanel.ts';
+import { makeLaser, makePointerDot } from './pointerMeshes.ts';
 import {
   chooseGraphicsProfile,
   profileFramebufferScale,
@@ -111,22 +113,7 @@ export interface SceneInteractable {
   stick?(source: Handedness | 'flat', x: number, y: number, dtSec: number): boolean;
 }
 
-/**
- * A panel in the room that is pressed with a ray (the one the player's agent wrote). The wrist menu goes
- * before it; it goes before the screens and everything that can be grabbed. It has one pointer, which the
- * scene gives to one hand, or the mouse, at a time.
- */
-export interface ScenePanel {
-  /** Distance along the ray to the panel, or null; changes nothing. `holding`: this ray's hand holds something on it. */
-  intersect(origin: THREE.Vector3, direction: THREE.Vector3, holding?: boolean): number | null;
-  /** The same, and moves its pointer there, or off it. */
-  aim(origin: THREE.Vector3, direction: THREE.Vector3): number | null;
-  clearAim(): void;
-  press(): boolean;
-  release(): void;
-  /** In the panel's own pixels, positive towards its end. */
-  scroll(dy: number): void;
-}
+export type { ScenePanel };
 
 const SCROLL_NOTCHES_PER_SEC = 12;
 /** Of the panel's pixels, 1024 across, with the stick pushed all the way. */
@@ -449,12 +436,13 @@ export class LobbyScene {
       control: (id, control) => this.callbacks.onScreenControl?.(id, control),
     });
 
-    this.pointerDot = this.makePointerDot(0xa78bfa);
-    this.localPointerDot = this.makePointerDot(0x7dd3fc);
+    this.pointerDot = makePointerDot(0xa78bfa);
+    this.localPointerDot = makePointerDot(0x7dd3fc);
 
     this.handVisuals = { left: new HandVisual(0x7dd3fc), right: new HandVisual(0x7dd3fc) };
     this.xrRig.add(this.handVisuals.left.object, this.handVisuals.right.object);
-    this.lasers = { left: this.makeLaser(), right: this.makeLaser() };
+    this.lasers = { left: makeLaser(), right: makeLaser() };
+    this.scene.add(this.pointerDot, this.localPointerDot, this.lasers.left, this.lasers.right);
     this.wristMenu = new WristMenu(this.backdrop.id, this.backdrop.thumbnails, (target) =>
       this.callbacks.onWristMenu?.(target),
     );
@@ -465,32 +453,6 @@ export class LobbyScene {
 
     this.bindInput(canvas);
     this.renderer.setAnimationLoop((timeMs, xrFrame) => this.renderFrame(timeMs, xrFrame));
-  }
-
-  private makePointerDot(color: number): THREE.Mesh {
-    const dot = new THREE.Mesh(
-      new THREE.SphereGeometry(0.018, 12, 12),
-      new THREE.MeshBasicMaterial({ color, depthTest: false }),
-    );
-    dot.renderOrder = 10;
-    dot.visible = false;
-    this.scene.add(dot);
-    return dot;
-  }
-
-  private makeLaser(): THREE.Line {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-    const line = new THREE.Line(
-      geo,
-      new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.75 }),
-    );
-    line.frustumCulled = false;
-    // After the panels that are drawn through everything (18 to 22): the beam lies in front of them.
-    line.renderOrder = 23;
-    line.visible = false;
-    this.scene.add(line);
-    return line;
   }
 
   private buildEnvironment(): void {
@@ -1540,6 +1502,7 @@ export class LobbyScene {
   private onXRButton(side: Handedness, button: ScreenButton, down: boolean): void {
     const key = `xr:${side}:${button}`;
     if (down && this.pressOnMenuOrPanel(side, button)) return;
+    if (!down && button === 'left') this.wristMenu.release(side);
     if (!down && button === 'left' && this.panelHeld === side) {
       this.panelHeld = null;
       this.agentPanel?.release();

@@ -11,7 +11,6 @@ const NOT_ELEMENTS = ['scene/backdrops.ts', 'scene/sceneCapture.ts', 'screen/vir
 const TO_BE_MOVED = [
   'agentUi/agentPanel.ts',
   'world/chatWindow.ts',
-  'xr/wristMenu.ts',
 ];
 
 const DRAWS = /\bCanvasTexture\b|createElement\(\s*['"]canvas['"]\s*\)|new OffscreenCanvas\b/;
@@ -29,6 +28,10 @@ describe('elements in the room come from src/ui/', () => {
       drawing.filter((path) => !allowed.has(path)),
       'use a component of src/ui/, or add the missing one there (docs/UI-COMPONENTS.md)',
     ).toEqual([]);
+  });
+
+  it('names every place in the draw order (ui/layers.ts)', () => {
+    expect(Object.entries(sources).filter(([, source]) => /renderOrder\s*=\s*-?\d/.test(source)).map(([path]) => path)).toEqual([]);
   });
 
   it('keeps no file on the lists that no longer draws', () => {

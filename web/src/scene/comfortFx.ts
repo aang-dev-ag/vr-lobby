@@ -3,6 +3,7 @@
  * that show where a teleport goes.
  */
 import * as THREE from 'three';
+import { LAYERS } from '../ui/layers.ts';
 
 type Point = [number, number, number];
 
@@ -78,7 +79,7 @@ export class ComfortFx {
       depthWrite: false,
     });
     this.veil = new THREE.Mesh(new THREE.SphereGeometry(0.3, 32, 24), material);
-    this.veil.renderOrder = 30;
+    this.veil.renderOrder = LAYERS.veil;
     this.veil.frustumCulled = false;
     this.veil.visible = false;
 

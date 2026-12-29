@@ -18,6 +18,11 @@ The menu is sorted by what the player is trying to do, one page at a time:
 Every page also has the mic and Talk (the two things needed at any moment). Add to a page; do not add another row
 of buttons outside the pages, and do not bring back side drawers: that is what made the old menu a mess.
 
+Since 2026-12-29 it is a `FlatPanel` painted by the controls of `ui/` (`menu/widgets.ts` says which): it presses on
+release over what was pressed, except `pull:*`, which pulls on the trigger going down so that the same hold carries the
+panel. A new kind of thing to draw goes into `ui/` first. Checked with IWER-style fake WebXR in headless Chromium, not
+on a headset (whether pinches still land well on release is unverified).
+
 ## Adding a button
 
 1. A target name in `web/src/xr/menu/types.ts`.

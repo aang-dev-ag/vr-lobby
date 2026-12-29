@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LAYERS } from '../ui/layers.ts';
 import type { GraphicsProfile } from './graphicsProfile.ts';
 import { SkyBaker } from './skyBaker.ts';
 
@@ -342,7 +343,7 @@ export class Backdrop {
     this.current = findBackdrop(DEFAULT_BACKDROP_ID)!;
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(38, 48, 32), this.materialFor(this.current));
     // Drawn after the other solid objects, so its shader only runs where the sky really shows.
-    this.dome.renderOrder = 1;
+    this.dome.renderOrder = LAYERS.sky;
     this.floor = new THREE.Mesh(
       new THREE.CircleGeometry(14, 64),
       new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0.08 }),

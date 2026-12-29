@@ -1801,7 +1801,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const aiPullHandle = new PullHandle(aiPanel.mesh, '⠿  Pull to keep it here and show your friend', () => aiPanel.visible, () => {
     if (pullPanel('hosted', aiPanel.mesh.position.clone())) closeAiPanel();
   });
-  lobbyScene.scene.add(aiPullHandle.mesh);
+  lobbyScene.scene.add(aiPullHandle.group);
   lobbyScene.screens.elements = sharedElements;
   lobbyScene.agentPanel = new PanelStack(() => [aiPanel, aiPullHandle, chatPanel, friendChats, actorView, ...changes.panels(), roomUi.panel]);
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);

@@ -1,109 +1,22 @@
 /** What the tabs of the wrist menu's status page show. Fetched when the page is first opened. */
-import { HISTORY, type DiagRow, type DiagTab, type DiagView } from '../diag/diagnostics.ts';
-import { LEVEL_DOT as LEVEL_COLORS, type Rect as Area } from './menu/widgets.ts';
-
-const BRIGHT = '#eaf3fc';
-const DIM = 'rgba(186, 212, 238, 0.9)';
-const FONT = '"Segoe UI", system-ui, sans-serif';
-const ROW_H = 46;
-
-function text(
-  ctx: CanvasRenderingContext2D,
-  value: string,
-  x: number,
-  y: number,
-  font: string,
-  color: string,
-  width: number,
-  align: CanvasTextAlign = 'left',
-): void {
-  ctx.font = `${font} ${FONT}`;
-  ctx.fillStyle = color;
-  ctx.textAlign = align;
-  ctx.fillText(value, x, y, width);
-}
-
-function rows(ctx: CanvasRenderingContext2D, list: readonly DiagRow[], area: Area): void {
-  const step = Math.min(ROW_H, area.h / Math.max(1, list.length));
-  list.forEach((row, i) => {
-    const y = area.y + (i + 0.5) * step;
-    const indent = row.label.startsWith('  ') ? 28 : 0;
-    text(ctx, row.label.trim(), area.x + indent, y, '25px', DIM, area.w * 0.44 - indent);
-    const color = row.level && row.level !== 'ok' ? LEVEL_COLORS[row.level] : BRIGHT;
-    text(ctx, row.value, area.x + area.w, y, '600 25px', color, area.w * 0.54, 'right');
-  });
-}
-
-/** A line over the last minute, scaled to its highest value. */
-function graphs(ctx: CanvasRenderingContext2D, view: DiagView, area: Area): void {
-  const gap = 14;
-  const w = (area.w - gap) / 2;
-  const h = (area.h - gap) / 2;
-  view.graphs.forEach((graph, i) => {
-    const x = area.x + (i % 2) * (w + gap);
-    const y = area.y + Math.floor(i / 2) * (h + gap);
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 14);
-    ctx.fillStyle = '#152438';
-    ctx.fill();
-    text(ctx, graph.label, x + 14, y + 26, '23px', DIM, w - 28);
-    text(ctx, graph.value, x + 14, y + 62, '600 32px', BRIGHT, w - 28);
-    const max = Math.max(1, ...graph.points.map((p) => p ?? 0)) * 1.15;
-    const top = y + 86;
-    const bottom = y + h - 12;
-    ctx.beginPath();
-    let drawing = false;
-    graph.points.forEach((p, n) => {
-      if (p === null) {
-        drawing = false;
-        return;
-      }
-      const px = x + 14 + ((HISTORY - graph.points.length + n) / (HISTORY - 1)) * (w - 28);
-      const py = bottom - (p / max) * (bottom - top);
-      if (drawing) ctx.lineTo(px, py);
-      else ctx.moveTo(px, py);
-      drawing = true;
-    });
-    ctx.strokeStyle = '#7dd3fc';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-  });
-}
-
-function problems(ctx: CanvasRenderingContext2D, view: DiagView, area: Area): void {
-  if (view.problems.length === 0) {
-    text(ctx, 'Nothing looks wrong.', area.x + area.w / 2, area.y + 90, '600 32px', LEVEL_COLORS.ok, area.w, 'center');
-  }
-  const each = 100;
-  const fits = Math.max(0, Math.floor(area.h / each));
-  view.problems.slice(0, fits).forEach((p, i) => {
-    const y = area.y + i * each;
-    ctx.beginPath();
-    ctx.roundRect(area.x, y, area.w, each - 10, 14);
-    ctx.fillStyle = '#152438';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(area.x + 28, y + 30, 10, 0, Math.PI * 2);
-    ctx.fillStyle = LEVEL_COLORS[p.level];
-    ctx.fill();
-    text(ctx, p.title, area.x + 52, y + 30, '600 27px', BRIGHT, area.w - 68);
-    text(ctx, p.advice, area.x + 52, y + 66, '23px', DIM, area.w - 68);
-  });
-}
+import { HISTORY, type DiagTab, type DiagView } from '../diag/diagnostics.ts';
+import type { Rect } from '../ui/paint.ts';
+import { paintEmpty, paintFindings, paintGraphs, paintValueRows, SEVERITY_COLOR, VALUE_ROW_PX } from '../ui/readout.ts';
 
 /** What the chosen tab shows, within `area`. The tabs and the last one's buttons are widgets of the menu. */
-export function drawDiagnosticsBody(ctx: CanvasRenderingContext2D, area: Area, view: DiagView, tab: DiagTab): void {
-  if (tab === 'network') rows(ctx, view.network, area);
-  else if (tab === 'voice') rows(ctx, view.voice, area);
+export function drawDiagnosticsBody(ctx: CanvasRenderingContext2D, area: Rect, view: DiagView, tab: DiagTab): void {
+  if (tab === 'network') paintValueRows(ctx, view.network, area);
+  else if (tab === 'voice') paintValueRows(ctx, view.voice, area);
   else if (tab === 'history') {
-    if (view.history.length === 0) text(ctx, 'Nobody has joined yet.', area.x + area.w / 2, area.y + 90, '600 32px', DIM, area.w, 'center');
+    if (view.history.length === 0) paintEmpty(ctx, area, 'Nobody has joined yet.');
     // Older entries than fit are still in the copied report.
-    else rows(ctx, view.history.slice(0, Math.floor(area.h / ROW_H)), area);
+    else paintValueRows(ctx, view.history.slice(0, Math.floor(area.h / VALUE_ROW_PX)), area);
   } else if (tab === 'fix') {
-    problems(ctx, view, area);
+    if (view.problems.length === 0) paintEmpty(ctx, area, 'Nothing looks wrong.', SEVERITY_COLOR.ok);
+    paintFindings(ctx, view.problems, area);
   } else {
     const graphsH = Math.round(area.h * 0.58);
-    graphs(ctx, view, { ...area, h: graphsH });
-    rows(ctx, view.overview, { ...area, y: area.y + graphsH + 10, h: area.h - graphsH - 10 });
+    paintGraphs(ctx, view.graphs, { ...area, h: graphsH }, HISTORY);
+    paintValueRows(ctx, view.overview, { ...area, y: area.y + graphsH + 10, h: area.h - graphsH - 10 });
   }
 }

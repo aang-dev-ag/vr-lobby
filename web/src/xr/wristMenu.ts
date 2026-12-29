@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { EMPTY_VIEW } from '../diag/diagnostics.ts';
-import { createCanvasMaterial, createCanvasTexture, setCanvasMaterialHover } from '../ui/canvasMaterial.ts';
+import { FlatPanel, type Grip } from '../ui/flatPanel.ts';
+import { LAYERS } from '../ui/layers.ts';
+import { paintPanel } from '../ui/paint.ts';
 import { PALETTE } from '../ui/theme.ts';
 import { DEFAULT_COMFORT } from './comfort.ts';
 import type { HandPose, Handedness } from './hands.ts';
@@ -58,6 +60,67 @@ const EMPTY_STATE: MenuState = {
   settings: DEFAULT_COMFORT,
 };
 
+/** What a ray or a mouse does to the menu's canvas: the one pointer behaviour of flat panels. */
+class Face extends FlatPanel<MenuTarget> {
+  constructor(
+    private readonly at: (x: number, y: number) => MenuTarget | null,
+    private readonly does: (target: MenuTarget) => void,
+    worn: boolean,
+  ) {
+    // Over the captions and notices, which are drawn through everything: the menu is nearer to the eye and has
+    // to stay readable in front of them. Only the worn one is lit by the GPU.
+    super({ layer: LAYERS.menu, alphaTest: 0, ...(worn ? { hoverCanvasSize: [MENU_W, MENU_H] } : {}) });
+    this.surface.resize(PANEL_W, PANEL_H);
+  }
+
+  get mesh(): THREE.Mesh {
+    return this.surface.mesh;
+  }
+
+  get target(): MenuTarget | null {
+    return this.over;
+  }
+
+  get down(): MenuTarget | null {
+    return this.pressed;
+  }
+
+  /** Lets go without doing anything. */
+  cancel(): void {
+    this.dropPress();
+    this.release();
+  }
+
+  paint(key: string, draw: (ctx: CanvasRenderingContext2D) => void): boolean {
+    return this.surface.paint(key, MENU_W, MENU_H, draw);
+  }
+
+  light(rect: Widget['rect'] | null, radius?: number): void {
+    this.surface.light(rect, radius, 6);
+  }
+
+  protected canvasSize(): { w: number; h: number } {
+    return { w: MENU_W, h: MENU_H };
+  }
+
+  protected partAt(x: number, y: number): MenuTarget | null {
+    return this.at(x, y);
+  }
+
+  protected activate(target: MenuTarget): void {
+    this.does(target);
+  }
+
+  /** A panel is pulled off as the trigger goes down, so that the same hold carries it away. */
+  protected override grab(target: MenuTarget): Grip<MenuTarget> | null {
+    if (target.startsWith('pull:')) {
+      this.dropPress();
+      this.does(target);
+    }
+    return null;
+  }
+}
+
 /**
  * Direction the back of the hand faces, in the hand's own frame. A tracked wrist joint has +Y out of the
  * back of the hand; a controller grip has +X out of the left palm and into the right one.
@@ -113,18 +176,16 @@ export class WristMenu {
   private readonly worn: boolean;
   private readonly painters: Painters;
   private readonly thumbnails: ReadonlyMap<string, HTMLCanvasElement>;
-  private readonly panel: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-  private readonly canvas = document.createElement('canvas');
-  private readonly texture: THREE.CanvasTexture;
+  private readonly face: Face;
+  /** The view that is painted and pointed at: `menu` on the wrist, maybe a single page in the room. */
+  private view: MenuView = 'menu';
   private readonly bands: Record<Handedness, THREE.Mesh>;
   private readonly bandMaterial = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, toneMapped: false });
   private readonly dwell: Record<Handedness, number> = { left: 0, right: 0 };
   private openSide: Handedness | null = null;
-  private hovered: MenuTarget | null = null;
   private readonly ui: MenuUi = { ...INITIAL_UI };
   private state: MenuState = EMPTY_STATE;
   private selectedId: string;
-  private drawnKey = '';
   /** The widgets as last laid out, for the view they were laid out for. */
   private laid: { view: MenuView; widgets: Widget[] } | null = null;
 
@@ -132,6 +193,7 @@ export class WristMenu {
   private readonly tmpDir = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpMat = new THREE.Matrix4();
+  private readonly tmpOrigin = new THREE.Vector3();
 
   constructor(
     selectedId: string,
@@ -144,20 +206,18 @@ export class WristMenu {
     this.thumbnails = thumbnails;
     this.painters = { thumbnail: (id) => thumbnails.get(id), diag: null };
     this.onPress = onPress;
-    this.canvas.width = MENU_W;
-    this.canvas.height = MENU_H;
-    this.texture = createCanvasTexture(this.canvas, 4);
-    this.panel = new THREE.Mesh(new THREE.PlaneGeometry(PANEL_W, PANEL_H), createCanvasMaterial({ map: this.texture, hoverCanvasSize: [MENU_W, MENU_H] }));
-    // After the agent's panels and captions (18 to 21), which are drawn through everything: the menu is
-    // nearer to the eye and has to stay readable in front of them.
-    this.panel.renderOrder = 22;
-    this.panel.visible = false;
+    this.face = new Face(
+      (x, y) => widgetAt(this.widgets(this.view), x / MENU_W, y / MENU_H)?.target ?? null,
+      (target) => this.act(target),
+      worn,
+    );
+    this.face.group.visible = !worn;
 
     const bandGeo = new THREE.TorusGeometry(0.031, 0.0035, 8, 32);
     this.bands = { left: new THREE.Mesh(bandGeo, this.bandMaterial), right: new THREE.Mesh(bandGeo, this.bandMaterial) };
     this.bands.left.visible = false;
     this.bands.right.visible = false;
-    this.object.add(this.panel, this.bands.left, this.bands.right);
+    this.object.add(this.face.group, this.bands.left, this.bands.right);
   }
 
   /** The hand the menu is open on, or null. */
@@ -183,22 +243,25 @@ export class WristMenu {
 
   /** Where the middle of the open menu is, in the rig's frame; null while it is closed. */
   get position(): THREE.Vector3 | null {
-    return this.openSide ? this.panel.position : null;
+    return this.openSide ? this.face.group.position : null;
   }
 
-  /** What `renderView` paints. */
+  /** What `renderView` paints; there is a canvas wherever there is a page. */
   get picture(): HTMLCanvasElement {
-    return this.canvas;
+    return this.face.canvas!;
   }
 
   /** Where a target is right now in the rig's frame, for automated tests; null while it cannot be pressed. */
   targetPosition(target: MenuTarget): number[] | null {
     const r = this.widgets('menu').find((w) => w.target === target)?.rect;
     if (!r || !this.openSide) return null;
-    this.panel.updateMatrix();
+    const { group, mesh } = this.face;
+    group.updateMatrix();
+    mesh.updateMatrix();
     const u = (r.x + r.w / 2) / MENU_W;
     const v = (r.y + r.h / 2) / MENU_H;
-    return new THREE.Vector3((u - 0.5) * PANEL_W, (0.5 - v) * PANEL_H, 0).applyMatrix4(this.panel.matrix).toArray();
+    // The plane is one unit across, scaled to its size.
+    return new THREE.Vector3(u - 0.5, 0.5 - v, 0).applyMatrix4(mesh.matrix).applyMatrix4(group.matrix).toArray();
   }
 
   /** `busy` hands (holding a cartridge, dragging on a screen) never open the menu. */
@@ -227,7 +290,7 @@ export class WristMenu {
     }
 
     const hand = this.openSide ? hands[this.openSide] : null;
-    this.panel.visible = hand !== null;
+    this.face.group.visible = hand !== null;
     if (!hand) return;
     this.follow(hand, headPos, 1 - Math.exp(-FOLLOW_RATE * dtSec));
     this.syncHover();
@@ -236,11 +299,12 @@ export class WristMenu {
 
   close(): void {
     this.openSide = null;
-    this.hovered = null;
+    this.face.cancel();
+    this.face.clearAim();
     // It opens again on the same page, but not in the middle of a list.
     this.ui.pick = null;
     this.laid = null;
-    this.panel.visible = false;
+    this.face.group.visible = false;
     this.dwell.left = this.dwell.right = 0;
     this.syncHover();
   }
@@ -252,26 +316,15 @@ export class WristMenu {
     this.bands.right.visible = false;
   }
 
-  /** Points `side` at the menu; the distance along the ray when it is on the panel, else null. */
+  /**
+   * Points `side` at the menu with a ray of the rig's frame; the distance along it when it is on the panel,
+   * else null.
+   */
   aim(side: Handedness, origin: THREE.Vector3, direction: THREE.Vector3): number | null {
     if (!this.openSide || side === this.openSide) return null;
-    this.hovered = null;
-    this.panel.updateMatrix();
-    this.tmpMat.copy(this.panel.matrix).invert();
-    const o = this.tmpPos.copy(origin).applyMatrix4(this.tmpMat);
-    const d = this.tmpDir.copy(direction).transformDirection(this.tmpMat);
-    if (d.z > -1e-4 || o.z <= 0) {
-      this.syncHover();
-      return null;
-    }
-    const dist = -o.z / d.z;
-    const u = (o.x + d.x * dist) / PANEL_W + 0.5;
-    const v = 0.5 - (o.y + d.y * dist) / PANEL_H;
-    if (u < 0 || u > 1 || v < 0 || v > 1) {
-      this.syncHover();
-      return null;
-    }
-    this.hovered = widgetAt(this.widgets('menu'), u, v)?.target ?? null;
+    this.object.updateWorldMatrix(true, false);
+    const world = this.object.matrixWorld;
+    const dist = this.face.aim(this.tmpOrigin.copy(origin).applyMatrix4(world), this.tmpDir.copy(direction).transformDirection(world));
     this.syncHover();
     return dist;
   }
@@ -279,39 +332,39 @@ export class WristMenu {
   /** The pointing hand lost tracking. */
   clearAim(side: Handedness): void {
     if (side === this.openSide) return;
-    this.hovered = null;
+    this.face.clearAim();
     this.syncHover();
   }
 
   /** For a menu that is not worn: draws `view` as it is now. True when the picture changed. */
   renderView(view: MenuView): boolean {
+    this.view = view;
     this.loadDiag(view);
     return this.draw(view);
   }
 
   /** Points at `u`,`v` (0..1 from the top left) of a view that stands on its own; null: off it. */
   pointAtView(view: MenuView, at: { u: number; v: number } | null): void {
-    if (!at) {
-      this.hovered = null;
-      return;
-    }
+    this.view = view;
     const r = viewRect(view);
-    const u = (r.x + at.u * r.w) / MENU_W;
-    const v = (r.y + at.v * r.h) / MENU_H;
-    const target = widgetAt(this.widgets(view), u, v)?.target ?? null;
-    // What stands in the room is moved by its bar.
-    this.hovered = target?.startsWith('pull:') ? null : target;
+    this.face.pointAt(at && { x: r.x + at.u * r.w, y: r.y + at.v * r.h });
   }
 
-  /** Presses whatever is being pointed at. What only changes what the menu shows stays inside it. */
+  /** The trigger goes down on what is pointed at. */
   press(): void {
-    const target = this.hovered;
-    if (!target) return;
-    if (this.navigate(target)) {
-      this.laid = null;
-      return;
-    }
-    this.onPress(target);
+    this.face.cancel();
+    this.face.press();
+  }
+
+  /** The trigger is let go: what is pointed at is pressed, if it is still what it went down on. `side`: of that trigger. */
+  release(side?: Handedness): void {
+    if (side === undefined || side !== this.openSide) this.face.release();
+  }
+
+  /** What only changes what the menu shows stays inside it. */
+  private act(target: MenuTarget): void {
+    if (this.navigate(target)) this.laid = null;
+    else this.onPress(target);
   }
 
   /** True when `target` was the menu's own business. */
@@ -365,9 +418,7 @@ export class WristMenu {
   }
 
   dispose(): void {
-    this.panel.geometry.dispose();
-    this.panel.material.dispose();
-    this.texture.dispose();
+    this.face.dispose();
     this.bands.left.geometry.dispose();
     this.bandMaterial.dispose();
   }
@@ -389,41 +440,32 @@ export class WristMenu {
   /** Floats the panel above the hand, turned to the head; `t` = 1 snaps, less eases. */
   private follow(hand: HandPose, headPos: THREE.Vector3, t: number): void {
     this.tmpPos.set(hand.wristPos[0], hand.wristPos[1] + PANEL_RISE, hand.wristPos[2]);
-    this.panel.position.lerp(this.tmpPos, t);
+    const panel = this.face.group;
+    panel.position.lerp(this.tmpPos, t);
     // Object3D.lookAt works in world space; this frame is the rig's, so build the turn by hand.
-    this.tmpMat.lookAt(headPos, this.panel.position, this.panel.up);
-    this.panel.quaternion.setFromRotationMatrix(this.tmpMat);
+    this.tmpMat.lookAt(headPos, panel.position, panel.up);
+    panel.quaternion.setFromRotationMatrix(this.tmpMat);
   }
 
   /** On the wrist the GPU lights what is pointed at, so that pointing never repaints the canvas. */
   private syncHover(): void {
     if (!this.worn) return;
-    const at = this.hovered ? this.widgets('menu').find((w) => w.target === this.hovered) : undefined;
-    if (!at) return setCanvasMaterialHover(this.panel.material, null);
-    setCanvasMaterialHover(this.panel.material, at.rect, radiusOf(at), 6);
+    const target = this.face.target;
+    const at = target ? this.widgets('menu').find((w) => w.target === target) : undefined;
+    if (at) this.face.light(at.rect, radiusOf(at));
+    else this.face.light(null);
   }
 
   /** True when it painted. */
   private draw(view: MenuView): boolean {
     const widgets = this.widgets(view);
-    const lit = this.worn ? null : this.hovered;
-    let key = `${view}|${lit ?? ''}|${this.thumbnails.size}`;
+    const at = this.worn ? { hover: null, pressed: null } : { hover: this.face.target, pressed: this.face.down };
+    let key = `${view}|${at.hover ?? ''}|${at.pressed ?? ''}|${this.thumbnails.size}`;
     for (const w of widgets) key += `|${widgetKey(w)}`;
-    if (key === this.drawnKey) return false;
-    const ctx = this.canvas.getContext('2d');
-    if (!ctx) return false;
-    this.drawnKey = key;
-    const { x, y, w, h } = viewRect(view);
-    ctx.clearRect(x, y, w, h);
-    ctx.fillStyle = PALETTE.panel;
-    ctx.beginPath();
-    ctx.roundRect(x + 2, y + 2, w - 4, h - 4, 36);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    paintWidgets(ctx, widgets, this.painters, lit);
-    this.texture.needsUpdate = true;
-    return true;
+    return this.face.paint(key, (ctx) => {
+      const { x, y, w, h } = viewRect(view);
+      paintPanel(ctx, w, h, { x, y, edge: PALETTE.edge });
+      paintWidgets(ctx, widgets, this.painters, at);
+    });
   }
 }

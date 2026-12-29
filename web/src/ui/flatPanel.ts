@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ScenePanel } from '../scene/lobbyScene.ts';
+import type { ScenePanel } from './scenePanel.ts';
 import { Surface, type SurfaceOptions } from './surface.ts';
 
 /**

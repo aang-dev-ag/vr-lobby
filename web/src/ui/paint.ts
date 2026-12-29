@@ -81,14 +81,22 @@ export interface ButtonLook extends ControlState {
   align?: 'left' | 'center' | undefined;
   radius?: number | undefined;
   measure?: Measure | undefined;
+  /** Its words are faint, though it still answers: what it is for cannot be done just now. */
+  dim?: boolean | undefined;
+  /** A sign at the right that pressing it opens something further. */
+  arrow?: boolean | undefined;
+  /** From its sides to its words. */
+  pad?: number | undefined;
 }
 
 export function paintButton(ctx: Ctx2D, r: Rect, label: string, look: ButtonLook = {}): void {
   const off = look.disabled === true;
   paintFace(ctx, r, look.radius ?? SPACE.radius, CONTROL_FILL[look.style ?? 'plain'], off ? {} : look);
   const font = look.font ?? TYPE.button;
-  const inner = { x: r.x + 16, y: r.y, w: r.w - 32, h: r.h };
-  const color = off ? PALETTE.muted : PALETTE.ink;
+  const pad = look.pad ?? 16;
+  const inner = { x: r.x + pad, y: r.y, w: r.w - 2 * pad - (look.arrow ? ARROW_PX : 0), h: r.h };
+  const color = off || look.dim ? PALETTE.muted : PALETTE.ink;
+  if (look.arrow) paintArrow(ctx, r.x + r.w - 34, r.y + r.h / 2);
   if (!look.status) {
     paintLabel(ctx, label, font, color, inner, look.align ?? 'center', look.measure);
     return;
@@ -97,6 +105,20 @@ export function paintButton(ctx: Ctx2D, r: Rect, label: string, look: ButtonLook
   const top = r.y + (r.h - font.line - small.line) / 2;
   paintLabel(ctx, label, font, color, { ...inner, y: top, h: font.line }, look.align ?? 'center', look.measure);
   paintLabel(ctx, look.status, small, PALETTE.muted, { ...inner, y: top + font.line, h: small.line }, look.align ?? 'center', look.measure);
+}
+
+/** What a button's words keep clear of for its arrow. */
+const ARROW_PX = 36;
+
+/** A sign that something further opens, about `x`,`y`. */
+function paintArrow(ctx: Ctx2D, x: number, y: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x - 7, y - 14);
+  ctx.lineTo(x + 7, y);
+  ctx.lineTo(x - 7, y + 14);
+  ctx.strokeStyle = PALETTE.accent;
+  ctx.lineWidth = 5;
+  ctx.stroke();
 }
 
 export interface ChipLook extends Omit<ControlState, 'style'> {
@@ -126,11 +148,13 @@ export interface TabLook extends Pick<ControlState, 'hover' | 'pressed'> {
   /** Draws a sign in the upper part, about `cx`,`cy`. */
   icon?: ((ctx: Ctx2D, cx: number, cy: number, color: string) => void) | undefined;
   font?: Font | undefined;
+  /** A line round the one that shows. */
+  edge?: string | undefined;
 }
 
-/** One of several pages; the one that shows is filled. */
+/** One of several pages or choices; the one that shows is filled. */
 export function paintTab(ctx: Ctx2D, r: Rect, label: string, look: TabLook): void {
-  paintFace(ctx, r, SPACE.radius, look.active ? PALETTE.primary : PALETTE.card, look);
+  paintFace(ctx, r, SPACE.radius, look.active ? PALETTE.primary : PALETTE.card, look, look.active ? (look.edge ?? '') : '');
   const color = look.active ? PALETTE.ink : PALETTE.muted;
   const font = look.font ?? TYPE.small;
   if (!look.icon) {
@@ -225,16 +249,19 @@ export function paintGrip(ctx: Ctx2D, right: number, bottom: number, lit: boolea
 }
 
 export interface PanelLook {
+  /** Where its corner is, where the panel is a part of its canvas. */
+  x?: number | undefined;
+  y?: number | undefined;
   fill?: string | undefined;
   edge?: string | undefined;
   edgeWidth?: number | undefined;
   radius?: number | undefined;
 }
 
-/** The background of a panel: the whole canvas, `w` by `h`, with round corners and an edge. */
+/** The background of a panel, `w` by `h` (the whole canvas, unless `look` puts it elsewhere), with round corners and an edge. */
 export function paintPanel(ctx: Ctx2D, w: number, h: number, look: PanelLook = {}): void {
   const width = look.edgeWidth ?? 3;
-  roundRect(ctx, width / 2, width / 2, w - width, h - width, look.radius ?? SPACE.panelRadius);
+  roundRect(ctx, (look.x ?? 0) + width / 2, (look.y ?? 0) + width / 2, w - width, h - width, look.radius ?? SPACE.panelRadius);
   ctx.fillStyle = look.fill ?? PALETTE.panel;
   ctx.fill();
   ctx.strokeStyle = look.edge ?? PALETTE.line;

@@ -52,6 +52,24 @@ name.show({ text: 'Builder', color: PALETTE.own }); // paints only when this cha
 name.face(viewer);
 ```
 
+### Dense panels: what draws itself on a `FlatPanel`
+
+For a panel that cannot be a window, such as the wrist menu (and its copies pulled into the room). It decides where
+each thing is and paints it with these; the lettering is `DENSE_TYPE` of [theme.ts](../web/src/ui/theme.ts). The lobby's
+own code only.
+
+| Painter | For |
+|---|---|
+| `paintButton` (`status`, `arrow`, `dim`), `paintTab` (`icon`, `edge`), `paintPanel` ([paint.ts](../web/src/ui/paint.ts)) | A thing to do, tabs and one-of-several choices, the background |
+| `paintSwitchRow`, `paintStatusPill`, `paintTile`, `paintTitleStrip`, `paintLine` ([controls.ts](../web/src/ui/controls.ts)) | A card with a switch, a line with a coloured dot, a tile with a picture, a title to take hold of, headings and notes |
+| `paintIcon` ([icons.ts](../web/src/ui/icons.ts)) | The signs on tabs |
+| `paintValueRows`, `paintGraphs`, `paintFindings`, `paintEmpty` ([readout.ts](../web/src/ui/readout.ts)) | Numbers, lines over time, what is wrong |
+
+`PullHandle` ([handle.ts](../web/src/ui/handle.ts)) is the strip above a panel that pulls it into the room. A surface
+given `hoverCanvasSize` has the GPU light what is pointed at (`light`), so that pointing never paints it again.
+Everything is pressed on release over what was pressed; what is taken hold of (a window's bar, a panel being pulled
+off) starts as the trigger goes down.
+
 #### What the lobby's own windows can have besides
 
 Fields of the content (`UiContent` in [elements.ts](../web/src/ui/elements.ts)), which agents do not write:
@@ -90,6 +108,7 @@ For what draws its own content. All colours and fonts come from [theme.ts](../we
 | [paint.ts](../web/src/ui/paint.ts) | The one set of control painters: button, chip, tab, switch, slider, progress, scrollbar, close, grip, panel background |
 | [frame.ts](../web/src/ui/frame.ts) | Where a window's bar, buttons, content, footer and grip are, and how the bar looks |
 | [stand.ts](../web/src/ui/stand.ts) | The posts and back of what stands on the floor |
+| [scenePanel.ts](../web/src/ui/scenePanel.ts) | What the scene asks of anything pressed with a ray |
 
 #### Moving a hand-drawn panel onto these
 
@@ -109,7 +128,6 @@ For what draws its own content. All colours and fonts come from [theme.ts](../we
 |---|---|
 | Conversation window | `Transcript` in a window with `chips`, `tag`, `edge`; `stickToEnd`, `fixedHeight`, `resizable: 'reflow'`, `sharing`, `onSelect`; `beside` and `goAlong`. A row is `TRANSCRIPT_ROW_PX` (scroll in rows: `scrollFromEnd / TRANSCRIPT_ROW_PX`; the message at the top: `topMark`). The friend's: no `onClose`, `movable: false`, `resizable: false`, `shareable: false`, `edge: 'other'`, `setPose` |
 | Agent panel | A window with `subtitle`, `bar` (auto-approve), `chips` (selectors), `footer` (Keep and Undo, errors), `dialog` (permission question, pickers) |
-| Wrist menu | `FlatPanel` for the pulled copies, `paint.ts` for every widget |
 ### Objects: things in the room
 
 Ordinary world entities with sizes and weights that work: [builders.ts](../web/src/world/prototypes/builders.ts), and for
@@ -118,7 +136,7 @@ agents `world_build` ([sceneLibrary.ts](../web/src/world/prototypes/sceneLibrary
 
 ### Not components yet
 
-The conversation windows, the agent panel and the wrist menu draw
+The conversation windows and the agent panel draw
 themselves. They are not a pattern to copy. When you change one substantially, move it onto
 the library if that is within your task, and otherwise say that it was not moved.
 [reuse.test.ts](../web/src/ui/reuse.test.ts) holds the list, which only gets shorter.

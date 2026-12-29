@@ -78,4 +78,21 @@ export const TYPE = {
   value: { size: 88, weight: 600, line: 98 },
 } as const satisfies Record<string, Font>;
 
+/**
+ * The type of a dense panel held close, such as the wrist menu (960 px across 0.3 m, read from half a
+ * metre): its letters are smaller on the canvas than a window's and as large to the eye.
+ */
+export const DENSE_TYPE = {
+  heading: { size: 22, weight: 700, line: 28 },
+  /** Advice and the names of graphs. */
+  tiny: { size: 24, weight: 500, line: 30 },
+  /** What is going on, under a label; a note. */
+  small: { size: 26, weight: 500, line: 32 },
+  /** A value, the name of a tab or a tile. */
+  strong: { size: 26, weight: 600, line: 40 },
+  choice: { size: 28, weight: 600, line: 34 },
+  label: { size: 32, weight: 600, line: 36 },
+  title: { size: 34, weight: 600, line: 42 },
+} as const satisfies Record<string, Font>;
+
 export const SPACE = { pad: 36, gap: 18, cardPad: 26, radius: 22, panelRadius: 36, button: 92, row: 76 } as const;

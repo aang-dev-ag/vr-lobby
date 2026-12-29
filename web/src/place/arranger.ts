@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import type { PlacementItem, Vec3Tuple } from '../protocol/packets.ts';
 import type { SceneInteractable } from '../scene/lobbyScene.ts';
+import { LAYERS } from '../ui/layers.ts';
 import type { Movable } from './movables.ts';
 import type { PlacementBook } from './placements.ts';
 
@@ -267,7 +268,7 @@ export class Arranger implements SceneInteractable {
     const ring = new THREE.Mesh(this.ring, this.idle);
     ring.rotation.x = Math.PI / 2;
     handle.add(new THREE.Mesh(this.knob, this.idle), ring);
-    for (const part of handle.children) part.renderOrder = 20;
+    for (const part of handle.children) part.renderOrder = LAYERS.arrange;
     return handle;
   }
 

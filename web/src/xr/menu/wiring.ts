@@ -45,7 +45,7 @@ export function menuPanel(name: string, deps: PanelDeps) {
     },
     point: (at: { u: number; v: number } | null) => menu.pointAtView(name, at),
     down: () => menu.press(),
-    up: () => {},
+    up: () => menu.release(),
     dispose: () => menu.dispose(),
   };
 }

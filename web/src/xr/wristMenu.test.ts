@@ -274,10 +274,11 @@ describe('wrist menu in use', () => {
     const press = (target: MenuTarget) => {
       expect(aimAt(target), target).not.toBeNull();
       menu.press();
+      menu.release('right');
       menu.update(0.016, hands, head, idle);
     };
-    const panel = menu.object.children[0] as unknown as { material: ShaderMaterial };
-    return { menu, clearRect, aimAt, press, mat: panel.material };
+    const face = menu.object.children[0]!.children[0] as unknown as { material: ShaderMaterial };
+    return { menu, clearRect, aimAt, press, mat: face.material };
   }
 
   it('changes its page by itself, and passes everything else on', () => {
@@ -338,14 +339,41 @@ describe('wrist menu in use', () => {
     menu.dispose();
   });
 
-  it('repaints a page that stands in the room only when that page changes, clearing only its part', () => {
+  it('presses on release over the same thing, but takes a panel off as the trigger goes down', () => {
+    const pressed: MenuTarget[] = [];
+    const { menu, aimAt } = open(menuState(), pressed);
+    aimAt('mic');
+    menu.press();
+    expect(pressed).toEqual([]);
+    // Let go by the hand that wears the menu, or away from the button, nothing happens.
+    menu.release('left');
+    aimAt('game_table');
+    menu.release('right');
+    expect(pressed).toEqual([]);
+    aimAt('mic');
+    menu.press();
+    menu.release('right');
+    expect(pressed).toEqual(['mic']);
+    aimAt('pull:menu');
+    menu.press();
+    expect(pressed).toEqual(['mic', 'pull:menu']);
+    menu.release('right');
+    aimAt('mic');
+    menu.press();
+    menu.hide();
+    menu.release('right');
+    expect(pressed).toEqual(['mic', 'pull:menu']);
+    menu.dispose();
+  });
+
+  it('repaints a page that stands in the room only when that page changes', () => {
     const { clearRect } = stubCanvas();
     for (const view of TAB_PAGES) {
       clearRect.mockClear();
       const menu = new WristMenu(DEFAULT_BACKDROP_ID, new Map(), () => {}, false);
       menu.setState(menuState());
       expect(menu.renderView(view)).toBe(true);
-      expect(clearRect.mock.calls[0]![1]).toBeGreaterThan(0);
+      expect(clearRect).toHaveBeenCalledTimes(1);
       menu.setState(menuState({ mic: { muted: true, paused: false }, diagnostics: { ...EMPTY_VIEW, revision: 2 } }));
       expect(menu.renderView(view), view).toBe(false);
       menu.dispose();
@@ -368,6 +396,7 @@ describe('wrist menu in use', () => {
       const w = layout('menu', menuState(), { page: menu.page }, false).find((x) => x.target === target)!;
       menu.pointAtView('menu', { u: (w.rect.x + w.rect.w / 2) / MENU_W, v: (w.rect.y + w.rect.h / 2) / MENU_H });
       menu.press();
+      menu.release();
     };
     press('tab:room');
     expect(menu.page).toBe('room');
