@@ -629,17 +629,18 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Status:** `Idea`
 - **Scope:** `web/src/world/`, `tools/lobby-bridge/` / `bridge/`, `protocol/world.md`, `IDEA-25`
 - **Proposed Goal:** Each puppet shows its name above its head. When a puppet is attached to an agent session, what that session is doing (thinking, running commands, searching, writing its answer and so on) appears live in a thought bubble above the head, so the agent's work can be seen in the world.
+- **Decided (2026-12-29):** the friend sees the bubbles too, not only the puppet's owner.
 - **Current State & Links** *(read from the code, 2026-12-29)*:
   - The name over a puppet's head already exists, and so does a plate with what the agent says (`lobby_say` and a turn's answer), shown for 8 seconds to the puppet's owner only ([actorView.ts](../web/src/world/actorView.ts), [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) §3). A body otherwise shows only that it is `working` or `asking`.
   - For a hosted (ACP) session the bridge already receives thought chunks, tool calls with their titles, and answer chunks ([host.js](../tools/lobby-bridge/src/acp/host.js)). Thoughts and answer chunks reach the owner's page as `agent_reply` ([agent-ui.md](../protocol/agent-ui.md)), and the current tool title is kept as the session's `activity`. So the owner's own view may need no new protocol.
 - **Research Notes & Constraints:**
   - **Agents that connect by themselves over MCP** send the bridge only their tool calls to it, not their thoughts, commands or searches. Showing those would need something on the agent's side that reports them (such as harness hooks or a new tool). Not researched.
-  - **What the friend sees is a choice to make.** Thoughts and command lines can hold private paths, file contents or secrets, and today what an agent says over its body is for its owner only. Showing bubbles to both needs a new message, a switch ([EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) §7) and the [one-version-back rule](../protocol/README.md#versioning).
+  - **Showing bubbles to the friend** needs a new message under the [one-version-back rule](../protocol/README.md#versioning). Thoughts and command lines can hold private paths, file contents or secrets, and today what an agent says over its body is for its owner only ([EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) §1 and §7, to be updated when this is built).
   - **A bubble is small.** It needs short lines, a limit on length and update rate, and something sensible with several puppets close together, legible on the headset.
 - **Probes & Planning Questions:**
-  1. Who sees a bubble: the owner only, or both players? If both, is it off until the owner turns it on, and does the friend get full text or only a kind ("searching", "running a command")?
+  1. Does the friend get the same full text as the owner? Is there a switch for the owner to stop sharing, and is anything that looks like a secret removed first?
   2. What goes in it: the latest line only, or a few recent ones? Does the thought bubble look different from the plate for what the agent says?
-  3. First step: draw the hosted session's thoughts and tool titles over its body on the owner's page. Is it readable in a headset?
+  3. First step: draw the hosted session's thoughts and tool titles over its body on the owner's page, then send them to the friend. Is it readable in a headset?
 
 ---
 
