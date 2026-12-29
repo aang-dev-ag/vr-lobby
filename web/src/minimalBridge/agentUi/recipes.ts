@@ -168,7 +168,7 @@ control that was pressed; the host runs what the current widget says.
 
 | \`kind\` | Properties | What it does |
 |---|---|---|
-| \`timer.start\` | \`key\`; \`seconds\` 1–86400 | Starts or resumes the timer. With \`seconds\`, and when the timer is unset or at zero, it is first set to that long. Refused when there is nothing to run. |
+| \`timer.start\` | \`key\`; \`seconds\` 1–86400; \`wake\` (optional, 1–500 chars) | Starts or resumes the timer. With \`seconds\`, and when the timer is unset or at zero, it is first set to that long. With \`wake\`, sends you that text as a proactive wake-up when the timer finishes; cleared on \`timer.reset\` or a \`timer.start\` without \`wake\`. Refused when there is nothing to run. |
 | \`timer.pause\` | \`key\` | Pauses it. |
 | \`timer.reset\` | \`key\`; \`seconds\` | Stops it and puts \`remaining\` back to \`total\`, which becomes \`seconds\` if given. |
 | \`state.set\` | \`key\`, \`value\` (number, text, true/false) | |
@@ -209,8 +209,9 @@ bind to:
 
 Only timer actions change these keys: a \`state.*\` action, a toggle or a slider on one of them is
 refused. Give a timer its length either with \`"seconds"\` on \`timer.start\` / \`timer.reset\`, or with
-defaults for \`<key>.total\` and \`<key>.remaining\` (whole seconds). Nothing happens by itself when a
-timer ends; show \`<key>.done\` with a \`status\` or a \`badge\`.
+defaults for \`<key>.total\` and \`<key>.remaining\` (whole seconds). Show \`<key>.done\` with a \`status\` or a
+\`badge\`, or pass an optional \`"wake"\` text (1–500 characters) on \`timer.start\` to wake yourself when
+the timer reaches zero. A wake is cleared on \`timer.reset\` or when started again without \`wake\`.
 
 ## Limits
 
@@ -347,6 +348,19 @@ new \`"seconds"\`. A preset button:
 { "type": "button", "id": "one-minute", "label": "1 min",
   "action": { "kind": "timer.reset", "key": "countdown", "seconds": 60 } }
 \`\`\`
+
+## Waking up when time is up
+
+To wake yourself when the countdown reaches zero, add an optional \`"wake"\` text (1–500 characters)
+to \`timer.start\`:
+
+\`\`\`json
+{ "type": "button", "id": "start", "label": "start", "tone": "primary",
+  "action": { "kind": "timer.start", "key": "countdown", "seconds": 300,
+    "wake": "The countdown finished. Congratulate the player." } }
+\`\`\`
+
+The wake is cleared by \`timer.reset\` or by starting the timer from a button without \`wake\`.
 
 ## Limits
 

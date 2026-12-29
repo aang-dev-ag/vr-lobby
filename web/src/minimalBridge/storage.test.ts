@@ -155,11 +155,11 @@ describe('IndexedDB storage', () => {
     return openMinimalStorage();
   });
 
-  it('makes every store in version 2 of the database', async () => {
+  it('makes every store in version 3 of the database', async () => {
     const factory = new FakeFactory();
     vi.stubGlobal('indexedDB', factory);
     await openMinimalStorage();
-    expect(factory.opened).toEqual([[MINIMAL_DB_NAME, 2]]);
+    expect(factory.opened).toEqual([[MINIMAL_DB_NAME, 3]]);
     expect([...factory.databases.get(MINIMAL_DB_NAME)!.stores.keys()].sort()).toEqual([
       'approvals',
       'behaviors',
@@ -169,6 +169,7 @@ describe('IndexedDB storage', () => {
       'pictures',
       'prefs',
       'sessions',
+      'wakes',
     ]);
   });
 

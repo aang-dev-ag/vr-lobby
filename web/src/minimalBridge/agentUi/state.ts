@@ -22,6 +22,7 @@ import {
   prefix,
   sanitizeText,
   TIMER_FIELDS,
+  TIMER_WAKE_CHARS,
   WORLD_OPS,
   type ControlSpec,
   type Json,
@@ -62,8 +63,9 @@ export interface Dispatch {
   effect?: { effect: Effect; origin: Origin };
 }
 
-/** By timer key: the deadline while it runs, else null. */
-export type TimerRecord = Record<string, number | null>;
+/** By timer key: the deadline while it runs, else null; optionally paired with wake text. */
+export type TimerEntry = number | null | { deadline: number | null; wake?: string };
+export type TimerRecord = Record<string, TimerEntry>;
 
 interface Ran {
   changed: boolean;
@@ -83,6 +85,17 @@ function wholeSeconds(value: unknown): number | undefined {
 /** Seconds left until `deadline`, rounded up. */
 const secondsLeft = (deadline: number, now: number): number => Math.ceil((deadline - now) / 1000);
 
+/** Reads a stored timer entry in either legacy `number | null` or `{ deadline, wake? }` form. */
+function parseTimerEntry(entry: unknown, latest: number): { deadline: number | null; wake?: string } {
+  if (typeof entry === 'number' && Number.isFinite(entry)) return { deadline: Math.min(entry, latest) };
+  if (!isObject(entry)) return { deadline: null };
+  const raw = entry.deadline;
+  const deadline = typeof raw === 'number' && Number.isFinite(raw) ? Math.min(raw, latest) : null;
+  if (typeof entry.wake !== 'string') return { deadline };
+  const clean = prefix(sanitizeText(entry.wake), TIMER_WAKE_CHARS);
+  return clean.trim() ? { deadline, wake: clean } : { deadline };
+}
+
 /** A refusal that reaches the player: thrown by what runs a press, and caught by it. */
 class Refused extends Error {}
 
@@ -90,6 +103,10 @@ export class PanelStore {
   private values = new Map<string, Scalar>();
   /** Every timer that was ever started or reset; with a deadline while it runs. */
   private readonly timers = new Map<string, number | null>();
+  /** Optional wake text armed on `timer.start` for each timer key. */
+  private readonly timerWakes = new Map<string, string>();
+  /** Timer wakes that fired since the caller last drained them. */
+  private readonly finishedWakes: Array<{ key: string; wake: string }> = [];
   /** What the current panel uses. */
   private declaredKeys: ReadonlySet<string> = new Set();
   private declaredTimers: ReadonlySet<string> = new Set();
@@ -112,10 +129,12 @@ export class PanelStore {
     while (store.values.size > 0 && store.bytes() > LIMITS.state_bytes) store.values.delete([...store.values.keys()].at(-1)!);
     if (isObject(timers)) {
       const latest = now + LIMITS.timer_seconds * 1000;
-      for (const [key, deadline] of Object.entries(timers)) {
+      for (const [key, entry] of Object.entries(timers)) {
         if (store.timers.size >= LIMITS.timers) break;
         if (!isTimerKey(key)) continue;
-        store.timers.set(key, typeof deadline === 'number' && Number.isFinite(deadline) ? Math.min(deadline, latest) : null);
+        const parsed = parseTimerEntry(entry, latest);
+        store.timers.set(key, parsed.deadline);
+        if (parsed.wake !== undefined) store.timerWakes.set(key, parsed.wake);
       }
     }
     for (const [key, deadline] of store.timers) {
@@ -133,7 +152,12 @@ export class PanelStore {
   }
 
   get timerRecord(): TimerRecord {
-    return Object.fromEntries(this.timers);
+    const out: TimerRecord = {};
+    for (const [key, deadline] of this.timers) {
+      const wake = this.timerWakes.get(key);
+      out[key] = wake !== undefined ? { deadline, wake } : deadline;
+    }
+    return out;
   }
 
   get refused(): readonly Refusal[] {
@@ -170,6 +194,7 @@ export class PanelStore {
     for (const [key, deadline] of this.timers) {
       if (deadline !== null || this.declaredTimers.has(key)) continue;
       this.timers.delete(key);
+      this.timerWakes.delete(key);
       for (const field of TIMER_FIELDS) this.values.delete(`${key}.${field}`);
       removed = true;
     }
@@ -240,12 +265,22 @@ export class PanelStore {
   }
 
   private finishTimer(key: string): void {
+    const wake = this.timerWakes.get(key);
+    if (wake !== undefined) {
+      this.timerWakes.delete(key);
+      this.finishedWakes.push({ key, wake });
+    }
     if (this.timers.has(key)) this.timers.set(key, null);
     // Three keys that are there already: there is room.
     this.values.set(`${key}.running`, false);
     this.values.set(`${key}.remaining`, 0);
     this.values.set(`${key}.done`, true);
     this.dirty = true;
+  }
+
+  /** Drains wakes queued by timers that reached zero since the last call. */
+  takeFinishedWakes(): Array<{ key: string; wake: string }> {
+    return this.finishedWakes.length === 0 ? [] : this.finishedWakes.splice(0);
   }
 
   /** Brings every running timer up to the clock. True when the state changed. */
@@ -330,6 +365,13 @@ export class PanelStore {
     if (!left) throw new Refused(`timer "${key}" has nothing to run: it is at zero or was never set; give timer.start "seconds", or reset it first`);
     this.setTimer(key, true, left, total !== undefined && total >= left ? total : left);
     this.timers.set(key, now + left * 1000);
+    if (typeof action.wake === 'string') {
+      const wake = prefix(sanitizeText(action.wake), TIMER_WAKE_CHARS);
+      if (wake.trim()) this.timerWakes.set(key, wake);
+      else this.timerWakes.delete(key);
+    } else {
+      this.timerWakes.delete(key);
+    }
     this.dirty = true;
     return { changed: true };
   }
@@ -356,6 +398,7 @@ export class PanelStore {
     const total = wholeSeconds(action.seconds) || wholeSeconds(this.values.get(`${key}.total`)) || 0;
     this.setTimer(key, false, total, total);
     this.timers.set(key, null);
+    this.timerWakes.delete(key);
     this.dirty = true;
     return { changed: true };
   }

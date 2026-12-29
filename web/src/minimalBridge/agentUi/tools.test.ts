@@ -85,6 +85,22 @@ describe('ui_* tools', () => {
     expect(await h.refusal('ui_recipes', { name: 'constructor' })).toMatch(/^not_found/);
   });
 
+  it('validates optional wake text on timer.start only', async () => {
+    const h = await harness();
+    await h.ok('ui_set', {
+      id: 'w',
+      doc: widget(button('start', { kind: 'timer.start', key: 'tea', seconds: 5, wake: 'Tea\u200b is ready' })),
+    });
+    const widgets = (await h.ok('ui_get')).panel.widgets as Array<{ root: { children: Array<{ action: { wake: string } }> } }>;
+    expect(widgets[0].root.children[0].action.wake).toBe('Tea is ready');
+
+    expect(await h.refusal('ui_set', { id: 'w', doc: widget(button('s', { kind: 'timer.start', key: 'tea', seconds: 5, wake: '  \u200b ' })) })).toContain('wake: must not be empty');
+    expect(await h.refusal('ui_set', { id: 'w', doc: widget(button('s', { kind: 'timer.start', key: 'tea', seconds: 5, wake: 'x'.repeat(501) })) })).toContain('at most 500');
+    expect(await h.refusal('ui_set', { id: 'w', doc: widget(button('s', { kind: 'timer.start', key: 'tea', seconds: 5, wake: 42 })) })).toContain('must be a text');
+    expect(await h.refusal('ui_set', { id: 'w', doc: widget(button('p', { kind: 'timer.pause', key: 'tea', wake: 'no' })) })).toContain('wake: unknown property');
+    expect(await h.refusal('ui_set', { id: 'w', doc: widget(button('r', { kind: 'timer.reset', key: 'tea', wake: 'no' })) })).toContain('wake: unknown property');
+  });
+
   it('ui_screenshot pictures the panel in front, at most twice a second', async () => {
     const takeUiScreenshot = vi.fn((width: number) => ({ mime: 'image/png', data_b64: 'AA==', width, height: 10 }));
     const h = await harness({ takeUiScreenshot });

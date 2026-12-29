@@ -49,6 +49,7 @@ export function createAgentUiHost(opts: AgentUiHostOptions): AgentUiPanels {
     ...(opts.prompt ? { prompt: opts.prompt } : {}),
     ...(opts.cancel ? { cancel: opts.cancel } : {}),
     ...(opts.invoke ? { invoke: opts.invoke } : {}),
+    ...(opts.onTimerWake ? { onTimerWake: opts.onTimerWake } : {}),
     nextRevision: () => ++revision,
     frame: (panel: Panel, frame: UiFrame) => {
       if (shown(panel)) opts.onUi?.(frame);
