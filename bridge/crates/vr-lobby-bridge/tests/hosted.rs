@@ -397,6 +397,27 @@ async fn a_conversation_left_alone_gives_up_its_process_and_comes_back() {
 }
 
 #[tokio::test]
+async fn a_new_conversation_does_not_show_what_the_lobby_said_before() {
+    let rig = Rig::new();
+    let mut world = rig.start("--http").await;
+    assert_eq!(world.ask("say:one").await, "one");
+
+    // A line that is of no conversation is kept with the one in front when it was said.
+    world.say("auto approve off");
+    let line = world.line(|m| m["host"] == "auto-approve is off").await;
+    assert_eq!(line["convo"], "c1");
+
+    world.say("New conversation.");
+    world.caption("A new conversation has started.").await;
+    world.say("auto approve off");
+    let line = world
+        .line(|m| m["host"] == "auto-approve is off" && m["convo"] != "c1")
+        .await;
+    assert!(line["convo"].is_string(), "{line}");
+    world.end().await;
+}
+
+#[tokio::test]
 async fn what_is_spoken_to_the_lobby_is_done_by_the_lobby() {
     let rig = Rig::new();
     let mut world = rig.start("--http").await;

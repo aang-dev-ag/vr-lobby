@@ -107,6 +107,9 @@ struct State {
     chats: BTreeMap<String, Vec<ChatMessage>>,
     /// The hosted agent's provider, or `""`: each has a conversation of its own.
     bucket: String,
+    /// The hosted agent's conversation in front, by its `key`. A line that is of no conversation
+    /// is kept with it, so that it does not follow the player into the next one.
+    front: Option<String>,
     chat_serial: u64,
     agents: IndexMap<String, Agent>,
     agent_serial: u64,
@@ -155,6 +158,7 @@ impl Default for Hub {
             state: Mutex::new(State {
                 chats: BTreeMap::new(),
                 bucket: String::new(),
+                front: None,
                 chat_serial: 0,
                 agents: IndexMap::new(),
                 agent_serial: 0,
@@ -255,7 +259,7 @@ impl Hub {
             host: line.host,
             taken_by: line.taken_by,
             past: line.past,
-            convo: line.convo,
+            convo: line.convo.or_else(|| state.front.clone()),
             undelivered: line.undelivered,
             rules: line.rules,
         };
@@ -301,6 +305,11 @@ impl Hub {
         bucket.clone_into(&mut state.bucket);
         let messages = state.chats.get(bucket).cloned().unwrap_or_default();
         self.page.notify(&BridgeMessage::ChatHistory { messages });
+    }
+
+    /// Which of the hosted agent's conversations is in front; `""` when there is none.
+    pub(crate) fn set_front(&self, key: &str) {
+        self.lock().front = Some(key.to_owned()).filter(|k| !k.is_empty());
     }
 
     pub fn chat_history(&self) -> Vec<ChatMessage> {
@@ -772,6 +781,35 @@ mod tests {
         hub.dismiss(&a1);
         assert!(hub.chat_history()[2].undelivered);
         assert_eq!(hub.list_agents().len(), 1);
+    }
+
+    #[test]
+    fn a_line_of_no_conversation_stays_with_the_one_in_front() {
+        let hub = Hub::default();
+        let line = |text: &str, convo: Option<&str>| NewLine {
+            text: text.into(),
+            convo: convo.map(Into::into),
+            ..NewLine::default()
+        };
+        hub.add_line(ChatFrom::Agent, line("before any", None));
+        hub.set_front("c1");
+        hub.add_line(ChatFrom::Agent, line("a check", None));
+        hub.add_line(ChatFrom::Agent, line("of another", Some("c3")));
+        hub.set_front("c2");
+        hub.add_line(ChatFrom::Agent, line("in the new one", None));
+        hub.set_front("");
+        hub.add_line(ChatFrom::Agent, line("after", None));
+        let convos: Vec<Option<String>> = hub.chat_history().into_iter().map(|m| m.convo).collect();
+        assert_eq!(
+            convos,
+            [
+                None,
+                Some("c1".into()),
+                Some("c3".into()),
+                Some("c2".into()),
+                None
+            ]
+        );
     }
 
     #[tokio::test]

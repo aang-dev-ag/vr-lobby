@@ -9,6 +9,7 @@ impl Hosted {
             return;
         }
         let before = std::mem::replace(&mut state.front, key.to_owned());
+        self.hub.set_front(key);
         state.spoken.clear();
         if let Some(slot) = state.slot(&before) {
             slot.memory.remember.store(false, Ordering::Relaxed);

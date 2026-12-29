@@ -24,6 +24,7 @@ impl Hosted {
         let resume = self.to_resume(state);
         let key = self.make_slot(state, resume, self.setup.workspace.clone(), false);
         state.front.clone_from(&key);
+        self.hub.set_front(&key);
         let remember = state.slot(&key);
         if let Some(slot) = remember {
             slot.memory.remember.store(true, Ordering::Relaxed);
