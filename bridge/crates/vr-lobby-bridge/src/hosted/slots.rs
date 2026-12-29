@@ -377,7 +377,8 @@ impl Hosted {
                 return;
             }
             let (text, context) = (next.text.clone(), next.context.clone());
-            let sent = self.prompt_slot(state, key, &text, context.as_deref());
+            let picture = next.picture.clone();
+            let sent = self.prompt_slot(state, key, &text, context.as_deref(), picture.as_ref());
             if matches!(sent, Err((PromptRefusal::Busy, _))) {
                 return; // A button of the panel was first.
             }
@@ -407,6 +408,7 @@ impl Hosted {
         key: &str,
         text: &str,
         context: Option<&str>,
+        picture: Option<&Picture>,
     ) -> Result<(), (PromptRefusal, String)> {
         let name = state.name.clone();
         let failure = state.failure.clone();
@@ -424,7 +426,7 @@ impl Hosted {
             Some(context) => format!("{text}\n\n{context}"),
             None => text.to_owned(),
         };
-        host.prompt(&with_context)?;
+        host.prompt_with(&with_context, picture.cloned())?;
         slot.spoke = false;
         slot.prompted = true;
         slot.last_asked = Some(utf16_prefix(text.trim(), MAX_REQUEST_CHARS).to_owned());

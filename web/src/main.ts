@@ -89,6 +89,8 @@ import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
 import { DiagnosticsMonitor } from './diag/monitor.ts';
 import type { AgentMenuConfig, MenuState, MenuTarget } from './xr/wristMenu.ts';
+import { createRequestPicture } from './world/requestPicture.ts';
+import { createShotTally } from './world/shotTally.ts';
 import {
   createAgentLink,
   isCurrentPairing,
@@ -1080,6 +1082,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       else if (target === 'load_games') void loadGames();
       else if (target === 'update_helper') void updateHelper();
       else if (target === 'talk_to_agent') agentTalk.toggle('menu');
+      else if (target === 'agent_picture') requestPicture.press();
       else if (target === 'dictation_undo') dictation.undo();
       else if (target === 'dictation_clear') dictation.clear();
       else if (target === 'agent_target') cycleAiTarget();
@@ -2388,6 +2391,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     captionPanel.show(text, pos, forward, performance.now(), aiPanel.obstacle);
   }
   cleanups.push(() => window.clearTimeout(captionTimer));
+  const requestPicture = createRequestPicture({
+    on: () => aiOn,
+    link: () => aiLink,
+    say: (text) => showCaption((aiTalkStatus.textContent = text)),
+    room: () => ({ lobbyScene, world, actors, actorView }),
+    // The panels the player reads stay in: they may be what is meant.
+    hidden: () => [captionPanel.group, friendChats.group, talkIndicator.group],
+  });
+  cleanups.push(() => requestPicture.drop());
 
   /** What the player means by "this": held or pointed at now, or rested on before they went to type. */
   function pointedAt(asideSinceMs = aiRequestFocusMs): string | null {
@@ -2405,11 +2417,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (!text) return;
     const id = pointedAt();
     const head = localHeadInRoom();
-    const sent = aiLink.sendRequest(text, {
+    const sent = requestPicture.send((picture) => aiLink.sendRequest(text, {
+      picture,
       ...(aiTarget ? { to: aiTarget.id } : {}),
       ...(id ? { pointing_at: id } : {}),
       head: { pos: head.pos as [number, number, number], rot: head.rot as [number, number, number, number] },
-    });
+    }));
     if (!sent) {
       setStatus(
         aiLink.state === 'off' || aiLink.state === 'unauthorized'
@@ -2485,7 +2498,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (context.typeInto) return dictation.type((typingInto = context.typeInto), text);
       // The hosted agent's conversation it was said to, though another may have been talked to since.
       if (convo !== undefined) selectConvo(convo);
-      return aiLink.sendRequest(text, { ...context, source: 'voice' });
+      return requestPicture.send((picture) => aiLink.sendRequest(text, { ...context, source: 'voice', picture }));
     },
     keep: (context) => !context.typeInto,
     onChange: renderTalk,
@@ -2535,7 +2548,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   /** The wrist menu's agent button and Agent config drawer. */
-  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'dictation' | 'agentTarget' | 'chatLabel' | 'panelLabel' | 'panelUnread' | 'agentConfig'> {
+  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'pictureLabel' | 'pictureStatus' | 'dictation' | 'agentTarget' | 'chatLabel' | 'panelLabel' | 'panelUnread' | 'agentConfig'> {
     const hosted = aiLink.hostedAgent !== null;
     const providers = aiLink.providers;
     const agent = aiLink.hostedAgent;
@@ -2560,7 +2573,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           busy: agent?.status !== 'idle',
         }
       : undefined;
+    const picture = requestPicture.menu();
     const rest = {
+      pictureLabel: picture.label,
+      pictureStatus: picture.status,
       // Facing a puppet chooses; the list is one press away.
       agentTarget: talkPick === 'puppet' ? 'To: who you face' : `List: ${aiTargetText()}`,
       dictation: dictation.menu(),
@@ -2591,28 +2607,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   cleanups.push(() => document.removeEventListener('visibilitychange', onTalkHidden));
   aiTalkStatus.textContent = talkText('idle');
 
-  const screenshots = { count: 0, panelCount: 0, lastAt: null as string | null, view: null as CaptureView | null, drawMs: 0, encodeMs: 0 };
-
-  /** What the agent has looked at, for the player to know. */
-  function renderAiShots(): void {
-    if (handedOver) return;
-    const { count, panelCount, lastAt } = screenshots;
-    const times = (n: number): string => (n === 1 ? 'once' : `${n} times`);
-    const parts: string[] = [];
-    if (count) {
-      parts.push(`Your agent took ${count} picture${count === 1 ? '' : 's'} of the room, last at ${new Date(lastAt!).toLocaleTimeString()}`);
-    }
-    if (panelCount) parts.push(`${count ? 'it' : 'Your agent'} looked at its panel ${times(panelCount)}`);
-    aiShots.textContent = parts.join(' · ');
-    aiShots.classList.toggle('hidden', parts.length === 0);
-  }
+  const shotTally = createShotTally(aiShots, () => handedOver);
 
   /** A picture of the panel for the agent that wrote it: only what the player sees on it. */
   function takeUiScreenshot(width: number): UiScreenshot | null {
     const shot = aiPanel.screenshot(width);
     if (shot) {
-      screenshots.panelCount++;
-      renderAiShots();
+      shotTally.panel();
     }
     return shot;
   }
@@ -2641,10 +2642,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       throw err instanceof CaptureRefused ? new WorldError('unavailable', err.message) : err;
     });
     const data_b64 = await blobToBase64(shot.jpeg);
-    const now = new Date();
-    screenshots.count++;
-    Object.assign(screenshots, { lastAt: now.toISOString(), view, drawMs: shot.drawMs, encodeMs: shot.encodeMs });
-    renderAiShots();
+    shotTally.room(view, shot.drawMs, shot.encodeMs);
     return { mime: 'image/jpeg', data_b64, width: shot.width, height: shot.height, view };
   }
 
@@ -4206,7 +4204,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         memory: { ...lobbyScene.renderer.info.memory },
       },
       talk: { state: agentTalk.state, heldBy: agentTalk.heldBy, indicator: talkIndicator.group.visible, heard: talkHeard, heardBody: talkHeardBody, choice: talkChoice(), text: talkText(agentTalk.state) },
-      screenshots: { ...screenshots },
+      screenshots: { ...shotTally.shots },
       rules: { sets: rulesHost.list(), friend: rulesHost.friendSets(), copies: rulesHost.copies() },
     },
     /** The world itself, for reading and driving it from automated tests. */

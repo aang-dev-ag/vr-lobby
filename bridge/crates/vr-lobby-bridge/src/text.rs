@@ -40,6 +40,9 @@ pub fn clean_line(value: &str, max: usize) -> String {
     clip(sanitize_text(&line, false).trim(), max)
 }
 
+/// What an agent is told about a picture that comes with a request.
+pub const PICTURE_NOTE: &str = "The attached picture is what the player saw when they took it; words such as \"this\" or \"that\" likely mean something in it. Shared screens are blank in it.";
+
 #[cfg(test)]
 mod tests {
     use super::*;

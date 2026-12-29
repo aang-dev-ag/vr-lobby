@@ -22,6 +22,7 @@ use vr_lobby_agent_ui::utf16_len;
 use vr_lobby_bridge_proto::MAX_AGENT_NAME_CHARS;
 use vr_lobby_bridge_proto::v2_page::{
     AgentStatus, ChatFrom, ConfigKind, Confirm, ConfirmKind, HostError, HostedAgent, Permission,
+    Picture,
 };
 
 use super::failure::{describe, error};
@@ -284,6 +285,8 @@ struct State {
     can_list: bool,
     /// The agent can load a session.
     can_load: bool,
+    /// The agent takes images in a prompt.
+    takes_images: bool,
     turn: Option<Turn>,
     /// Asked in turn: the first is the one shown.
     questions: VecDeque<Question>,
@@ -399,6 +402,7 @@ impl Host {
             opening: false,
             can_list: false,
             can_load: false,
+            takes_images: false,
             turn: None,
             questions: VecDeque::new(),
             page_up: false,
@@ -508,6 +512,15 @@ impl Host {
     /// Gives the agent something to do. Does not wait for it: the answer comes as events. One turn
     /// at a time, and nothing is queued.
     pub fn prompt(&self, text: &str) -> Result<u64, (PromptRefusal, String)> {
+        self.prompt_with(text, None)
+    }
+
+    /// [`Self::prompt`], with a picture for an agent that takes them.
+    pub fn prompt_with(
+        &self,
+        text: &str,
+        picture: Option<Picture>,
+    ) -> Result<u64, (PromptRefusal, String)> {
         let inner = &self.inner;
         if text.trim().is_empty() {
             return Err((PromptRefusal::Invalid, "There is nothing to ask.".into()));
@@ -553,7 +566,7 @@ impl Host {
         state.status = AgentStatus::Working;
         inner.publish(&mut state);
         drop(state);
-        tokio::spawn(inner.clone().run_turn(n, text.to_owned()));
+        tokio::spawn(inner.clone().run_turn(n, text.to_owned(), picture));
         tokio::spawn(inner.clone().watch_idle(n));
         Ok(n)
     }
@@ -1041,7 +1054,7 @@ impl Inner {
         self.publish(&mut state);
     }
 
-    async fn run_turn(self: Arc<Self>, n: u64, text: String) {
+    async fn run_turn(self: Arc<Self>, n: u64, text: String, picture: Option<Picture>) {
         if let Some(panel) = &self.config.panel {
             panel.begin_turn();
         }
@@ -1063,10 +1076,15 @@ impl Inner {
                     Some(first) if !greeted => format!("{first}\n\n{text}"),
                     _ => text,
                 };
-                let params = json!({
-                    "sessionId": session,
-                    "prompt": [{ "type": "text", "text": text }],
-                });
+                let mut prompt = vec![json!({ "type": "text", "text": text })];
+                match picture {
+                    Some(p) if state.takes_images => prompt.push(
+                        json!({ "type": "image", "mimeType": p.mime, "data": p.data_b64 }),
+                    ),
+                    Some(_) => prompt.push(json!({ "type": "text", "text": "(The picture cannot be given to you: you do not take images. Use lobby_screenshot to see the room.)" })),
+                    None => {}
+                }
+                let params = json!({ "sessionId": session, "prompt": prompt });
                 Some(connection.request("session/prompt", params))
             } else {
                 None
@@ -1878,6 +1896,7 @@ impl Inner {
         {
             let mut state = self.lock();
             state.can_load = can_load;
+            state.takes_images = capabilities["promptCapabilities"]["image"] == true;
             state.can_list = can_load && session_capabilities["list"].is_object();
         }
         // Only an agent that says it takes them is given the player's folders; another one asks

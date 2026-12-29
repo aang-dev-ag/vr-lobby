@@ -60,7 +60,8 @@ capabilities }`, then `acp.agents`, `acp.chat_history`, the hosted agent's frame
 source, `video.sources`.
 
 Capabilities of the bridge: `mcp_ui_tools`, `streaming_stt` (speech is set up), `hosted_agent`,
-`video_webrtc`, `video_webcodecs` (there is a video source). Unknown names are ignored.
+`video_webrtc`, `video_webcodecs` (there is a video source), `request_picture` (a request may carry a picture).
+Unknown names are ignored.
 
 A frame the bridge cannot use is answered with `sys.error { code, message }`; the connection stays.
 
@@ -107,10 +108,16 @@ that the op may still be carried out.
 | `ui.input`, `ui.change_action` | the panel, [agent-ui.md](agent-ui.md) |
 | `video.start`, `video.stop`, `video.answer`, `video.keyframe`, `video.pointer`, `video.keyboard` | §6 |
 
-`request` is `{ text, peer_id, at_ms, pointing_at?, head?, to?, source? }`. `text` is at most
+`request` is `{ text, peer_id, at_ms, pointing_at?, head?, to?, source?, picture? }`. `text` is at most
 100 000 characters. `to` is the id of one agent; without it, whichever asks first, and with a hosted
 agent always that one (`acp`). `source` is `typed` or `voice`: a spoken one may be misheard, and may
 as a whole be a command for the lobby itself ([agent-ui.md](agent-ui.md)).
+
+`picture` is `{ mime: "image/jpeg", data_b64 }`, at most 2 MiB of base64: what the player saw, with
+the shared screens blank. The client sends it only to a bridge that says `request_picture`, since one
+from before would drop it unsaid, so the protocol keeps its number. The hosted agent gets it as an
+image of its prompt, another one as an image beside the result of `lobby_next_request`. The chat line
+of such a request has `picture: true`. A command for the lobby uses no picture.
 
 ## 4. Constants
 

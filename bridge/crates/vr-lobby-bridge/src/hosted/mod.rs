@@ -36,7 +36,7 @@ use tokio_util::sync::CancellationToken;
 use vr_lobby_agent_ui::utf16_prefix;
 use vr_lobby_bridge_proto::v2_page::{
     AgentInfo, AgentRef, AgentStatus, BridgeMessage, ChatFrom, ConvoState, HostError, HostedAgent,
-    OpenConvo, PageMessage, PageRequest, ProviderInfo, ProviderTransport, RequestSource,
+    OpenConvo, PageMessage, PageRequest, Picture, ProviderInfo, ProviderTransport, RequestSource,
     SessionRow,
 };
 use vr_lobby_bridge_proto::{
@@ -151,6 +151,7 @@ impl SessionMemory for Memory {
 struct Waiting {
     text: String,
     context: Option<String>,
+    picture: Option<Picture>,
     line: Line,
 }
 
@@ -297,7 +298,7 @@ impl AgentControl for FromPanel {
         let hosted = self.0.upgrade().ok_or("the agent is not running")?;
         let mut state = hosted.lock();
         hosted
-            .prompt_slot(&mut state, convo, text, None)
+            .prompt_slot(&mut state, convo, text, None, None)
             .map_err(|(_, why)| why)?;
         // Only what was sent: a button pressed again and again while the agent works would fill
         // the conversation.

@@ -19,11 +19,12 @@ const CONTROL_H_PX = 168;
 const HELPER_H_PX = 96;
 const TALK_H_PX = 96;
 const AGENT_H_PX = 96;
+const PICTURE_H_PX = 96;
 const TABLE_W_PX = 330;
 const DRAWER_BUTTON_H_PX = 104;
 const SCREEN_H_PX = 96;
 const DIAG_H_PX = 96;
-const CANVAS_H = CONTROL_TOP_PX + CONTROL_H_PX + HELPER_H_PX + TALK_H_PX + AGENT_H_PX + DRAWER_BUTTON_H_PX + SCREEN_H_PX + DIAG_H_PX + 6 * GAP_PX + MARGIN_PX;
+const CANVAS_H = CONTROL_TOP_PX + CONTROL_H_PX + HELPER_H_PX + TALK_H_PX + AGENT_H_PX + PICTURE_H_PX + DRAWER_BUTTON_H_PX + SCREEN_H_PX + DIAG_H_PX + 7 * GAP_PX + MARGIN_PX;
 const METRES_PER_PX = PANEL_W / MAIN_W_PX;
 const TOTAL_W = CANVAS_W * METRES_PER_PX;
 const PANEL_H = CANVAS_H * METRES_PER_PX;
@@ -76,6 +77,7 @@ export type MenuTarget =
   | 'load_games'
   | 'update_helper'
   | 'talk_to_agent'
+  | 'agent_picture'
   | 'dictation_undo'
   | 'dictation_clear'
   | 'agent_voices'
@@ -130,6 +132,9 @@ export interface MenuState {
   helperStatus: string;
   talkLabel: string;
   talkStatus: string;
+  /** The button that shows the agent what the player sees. */
+  pictureLabel: string;
+  pictureStatus: string;
   /** Set once something was dictated: the talk row then has Undo and Clear. */
   dictation?: { canUndo: boolean } | null;
   /** Puppets' voices are heard. Off until the player turns them on. */
@@ -192,7 +197,8 @@ const UNDO_RECT: Rect = { ...TALK_RECT, x: NARROW_TALK_RECT.x + NARROW_TALK_RECT
 const CLEAR_RECT: Rect = { ...UNDO_RECT, x: UNDO_RECT.x + DICTATION_W_PX + GAP_PX };
 const DRAWER_BUTTON_W = (MAIN_INNER_W - GAP_PX) / 2;
 const AGENT_W_PX = (MAIN_INNER_W - GAP_PX) * 0.6;
-const AGENT_RECT: Rect = { x: MARGIN_PX, y: TALK_RECT.y + TALK_H_PX + GAP_PX, w: AGENT_W_PX, h: AGENT_H_PX };
+const PICTURE_RECT: Rect = { x: MARGIN_PX, y: TALK_RECT.y + TALK_H_PX + GAP_PX, w: MAIN_INNER_W, h: PICTURE_H_PX };
+const AGENT_RECT: Rect = { x: MARGIN_PX, y: PICTURE_RECT.y + PICTURE_H_PX + GAP_PX, w: AGENT_W_PX, h: AGENT_H_PX };
 const CHAT_RECT: Rect = { ...AGENT_RECT, x: MARGIN_PX + AGENT_W_PX + GAP_PX, w: MAIN_INNER_W - AGENT_W_PX - GAP_PX };
 /** With a hosted agent its row makes room for a third button. */
 const NARROW_W_PX = (MAIN_INNER_W - 2 * GAP_PX) * 0.3;
@@ -332,6 +338,7 @@ const MAIN_TARGETS: readonly Target[] = [
   { target: 'update_helper', rect: HELPER_RECT },
   { target: 'talk_to_agent', rect: TALK_RECT },
   { target: 'agent_voices', rect: VOICES_RECT },
+  { target: 'agent_picture', rect: PICTURE_RECT },
   { target: 'agent_target', rect: AGENT_RECT },
   { target: 'agent_chat', rect: CHAT_RECT },
   { target: 'drawer:games', rect: GAMES_BUTTON_RECT },
@@ -494,6 +501,8 @@ export class WristMenu {
     helperStatus: '',
     talkLabel: 'Talk to agent',
     talkStatus: '',
+    pictureLabel: 'Show agent',
+    pictureStatus: '',
     voices: false,
     agentTarget: 'To: any agent',
     chatLabel: 'Conversation',
@@ -1016,7 +1025,7 @@ export class WristMenu {
 
   /** The game table switch, the button that loads this player's games onto it, the helper's, the agent's, and the two that open the drawers. */
   private drawControls(ctx: CanvasRenderingContext2D): void {
-    const { gameTable, gamesLabel, gamesStatus, helperLabel, helperStatus, talkLabel, talkStatus, voices, agentTarget, chatLabel, panelLabel, panelUnread, savedGames } = this.state;
+    const { gameTable, gamesLabel, gamesStatus, helperLabel, helperStatus, talkLabel, talkStatus, pictureLabel, pictureStatus, voices, agentTarget, chatLabel, panelLabel, panelUnread, savedGames } = this.state;
     const box = (r: Rect, target: MenuTarget, fill: string): void => {
       const hovered = this.hovered === target;
       ctx.beginPath();
@@ -1076,6 +1085,11 @@ export class WristMenu {
     }
     box(VOICES_RECT, 'agent_voices', voices ? '#0c4a6e' : '#152438');
     text(voices ? 'Voices: on' : 'Voices: muted', VOICES_RECT, 50, '600 30px', voices ? '#eaf3fc' : 'rgba(186, 212, 238, 0.95)');
+
+    box(PICTURE_RECT, 'agent_picture', '#0c4a6e');
+    const pictureHalf = PICTURE_RECT.w * 0.36;
+    text(pictureLabel, { ...PICTURE_RECT, w: pictureHalf }, 50, '600 32px', '#eaf3fc');
+    text(pictureStatus, { ...PICTURE_RECT, x: PICTURE_RECT.x + pictureHalf, w: PICTURE_RECT.w - pictureHalf }, 50, '27px', 'rgba(206, 226, 246, 0.95)');
 
     const agentRect = panelLabel === null ? AGENT_RECT : NARROW_AGENT_RECT;
     const chatRect = panelLabel === null ? CHAT_RECT : NARROW_CHAT_RECT;

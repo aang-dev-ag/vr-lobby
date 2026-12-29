@@ -84,6 +84,7 @@ pub fn typescript() -> String {
         OpError,
         RequestSource,
         Head,
+        Picture,
         PageRequest,
         PageWake,
         ConfigKind,

@@ -41,6 +41,8 @@ export interface ChatMessage {
   spoken?: true;
   /** From the player: started by a button of the hosted agent's panel, whose text this is. */
   panel?: true;
+  /** From the player, with a picture of what they saw. */
+  picture?: true;
   /** From a rule set in the room, by this name, and not from the player. */
   rules?: string;
   /** From the player: the agent that received it. Absent while it waits. */
@@ -105,6 +107,7 @@ export function readChatMessage(raw: unknown): ChatMessage | null {
   if (raw.from === 'player') {
     if (raw.spoken === true) message.spoken = true;
     if (raw.panel === true) message.panel = true;
+    if (raw.picture === true) message.picture = true;
     if (typeof raw.rules === 'string' && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(raw.rules)) message.rules = raw.rules;
     const taker = readAgentRef(raw.taken_by);
     if (taker) message.taken_by = taker;
@@ -285,7 +288,8 @@ export function chatLine(message: ChatMessage): ChatLine {
   const who = agent ? `${from} → ${agent.name}` : from;
   // What was said before is told as it was: who received it then is not known.
   if (message.past) return { who: 'You', text: message.text, status: 'earlier', failed: false };
-  const said = message.panel ? 'from your panel · ' : message.spoken ? 'spoken · ' : '';
+  const how = message.panel ? 'from your panel · ' : message.spoken ? 'spoken · ' : '';
+  const said = message.picture ? `${how}with a picture · ` : how;
   if (message.host) return { who: 'You → lobby', text: message.text, status: `${said}${message.host}`, failed: false };
   if (message.undelivered) {
     const why = agent?.id === HOSTED_AGENT_ID ? `${agent.name} is not running, or too many were waiting` : agent ? `${agent.name} is gone` : 'too many were waiting';

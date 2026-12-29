@@ -733,6 +733,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
         server_version: crate::VERSION.into(),
         capabilities: [
             Some(capability::MCP_UI_TOOLS),
+            Some(capability::REQUEST_PICTURE),
             app.stt.is_some().then_some(capability::STREAMING_STT),
             hub.control().is_some().then_some(capability::HOSTED_AGENT),
             video.then_some(capability::VIDEO_WEBRTC),

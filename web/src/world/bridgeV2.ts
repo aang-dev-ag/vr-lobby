@@ -14,6 +14,15 @@ export type RequestSource = "typed" | "voice";
 export type Head = { pos: [number, number, number], rot: [number, number, number, number], };
 
 /**
+ * What the player saw, sent along with what they typed or said.
+ */
+export type Picture = { 
+/**
+ * `image/jpeg`.
+ */
+mime: string, data_b64: string, };
+
+/**
  * Something the player typed or said.
  */
 export type PageRequest = { text: string, peer_id: number, 
@@ -29,7 +38,11 @@ pointing_at?: string, head?: Head,
  * The id of the one agent this is for. Without it, whichever agent asks first; with a hosted
  * agent, always that one.
  */
-to?: string, source?: RequestSource, };
+to?: string, source?: RequestSource, 
+/**
+ * Sent only to a bridge that has [`capability::REQUEST_PICTURE`].
+ */
+picture?: Picture, };
 
 /**
  * A rule set asking an agent to take a turn (`world.wake`): the text is not the player's.
@@ -99,6 +112,10 @@ host?: string, taken_by?: AgentRef,
  * Said before this conversation was opened, told again from the agent's record.
  */
 past?: boolean, 
+/**
+ * From the player, with a picture of what they saw.
+ */
+picture?: boolean, 
 /**
  * The `key` of the hosted agent's open conversation this belongs to.
  */

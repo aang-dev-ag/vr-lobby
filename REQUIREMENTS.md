@@ -67,7 +67,7 @@ Create a **multiplayer VR environment / pre-game lobby** inspired by the calm, l
 - **Requested by the project owner on 2026-12-27:** players bring their own AI agents, or an agentic platform, into the lobby.
   - **Talk or type:** a button that sends the agent typed text or speech-to-text, so that it can hear a request and work on it. *Built. Speech is written down by a program or server that the player chooses, which can be on their own PC.*
   - **Build without a deploy:** agents spawn objects ("a ball") and put together games from assets and rule sets that the players then interact with, with nothing hard-coded into the static page and nothing pushed to GitHub. *Built: objects, physics, events, assets (models, pictures, sounds) and rule sets (tables and sandboxed scripts). Not built: saving a whole game as one bundle.*
-  - **Let the agent see the room:** screenshots, never with what is on the shared screens. *Built.*
+  - **Let the agent see the room:** screenshots, never with what is on the shared screens. *Built.* The player can also send one of their own view from the wrist menu (asked for on 2026-12-29).
   - **Physics hot-swappable per game:** different games may need different physics. *Built, as engines and as scripts that move things themselves.*
   - **Open protocol:** communication stays open and easy to interact with (MCP, plain HTTP, and a wire format with a specification, schema and test vectors).
   - **Sequence numbers on updates** before the feature is published, so that changes that cross are settled the same way on both sides.

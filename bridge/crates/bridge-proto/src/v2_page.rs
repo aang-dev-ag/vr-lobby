@@ -28,6 +28,8 @@ pub mod capability {
     pub const MCP_UI_TOOLS: &str = "mcp_ui_tools";
     /// The bridge hosts an agent over ACP.
     pub const HOSTED_AGENT: &str = "hosted_agent";
+    /// The bridge passes [`super::PageRequest::picture`] on. One without this would drop it unsaid.
+    pub const REQUEST_PICTURE: &str = "request_picture";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
@@ -74,6 +76,14 @@ pub struct PageWake {
     pub to: Option<String>,
 }
 
+/// What the player saw, sent along with what they typed or said.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct Picture {
+    /// `image/jpeg`.
+    pub mime: String,
+    pub data_b64: String,
+}
+
 /// Something the player typed or said.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 pub struct PageRequest {
@@ -100,6 +110,10 @@ pub struct PageRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub source: Option<RequestSource>,
+    /// Sent only to a bridge that has [`capability::REQUEST_PICTURE`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub picture: Option<Picture>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -323,6 +337,10 @@ pub struct ChatMessage {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub past: bool,
+    /// From the player, with a picture of what they saw.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub picture: bool,
     /// The `key` of the hosted agent's open conversation this belongs to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

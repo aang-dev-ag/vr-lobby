@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use vr_lobby_agent_ui::{utf16_len, utf16_prefix};
 use vr_lobby_bridge_proto::v2_page::{
     AgentInfo, AgentRef, BridgeMessage, ChatFrom, ChatMessage, PageMessage, PageRequest, PageWake,
-    RequestSource,
+    Picture, RequestSource,
 };
 use vr_lobby_bridge_proto::{HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_REQUEST_CHARS, MAX_SAY_CHARS};
 
@@ -142,6 +142,7 @@ pub(crate) struct NewLine {
     pub host: Option<String>,
     pub taken_by: Option<AgentRef>,
     pub past: bool,
+    pub picture: bool,
     pub undelivered: bool,
     pub convo: Option<String>,
     pub rules: Option<String>,
@@ -189,7 +190,20 @@ fn sanitize_request(mut request: PageRequest) -> Option<PageRequest> {
         .to
         .filter(|t| !t.is_empty())
         .map(|t| utf16_prefix(&t, 64).to_owned());
+    request.picture = request.picture.filter(is_picture);
     Some(request)
+}
+
+/// A JPEG in base64, of a size the page's captures never come near.
+fn is_picture(picture: &Picture) -> bool {
+    const MAX_CHARS: usize = 2 * 1024 * 1024;
+    let data = picture.data_b64.as_bytes();
+    picture.mime == "image/jpeg"
+        && !data.is_empty()
+        && data.len() <= MAX_CHARS
+        && data
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
 }
 
 /// A rule set's name, as the page's rules have them.
@@ -217,6 +231,10 @@ fn for_agent(queued: &Queued) -> Value {
     }
     if let Some(rules) = &queued.rules {
         out["rules"] = json!(rules);
+    }
+    // `lobby_next_request` takes it out and hands it over as an image.
+    if let Some(picture) = &request.picture {
+        out["picture"] = json!(picture);
     }
     out
 }
@@ -259,6 +277,7 @@ impl Hub {
             host: line.host,
             taken_by: line.taken_by,
             past: line.past,
+            picture: line.picture,
             convo: line.convo.or_else(|| state.front.clone()),
             undelivered: line.undelivered,
             rules: line.rules,
@@ -376,6 +395,7 @@ impl Hub {
             head: None,
             to: wake.to,
             source: None,
+            picture: None,
         };
         let rules = wake.rules;
         self.deliver(request, Some(Wake { rules, convo }));
@@ -417,6 +437,7 @@ impl Hub {
                 }),
                 spoken: request.source == Some(RequestSource::Voice),
                 undelivered,
+                picture: request.picture.is_some(),
                 rules: rules.clone(),
                 ..NewLine::default()
             },
@@ -749,6 +770,7 @@ mod tests {
             text: text.into(),
             peer_id: 0,
             at_ms: 5,
+            picture: None,
             pointing_at: None,
             head: None,
             to: to.map(Into::into),

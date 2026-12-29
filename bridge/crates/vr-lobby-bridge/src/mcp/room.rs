@@ -22,6 +22,25 @@ fn view_text(view: &str) -> &str {
     }
 }
 
+/// `{"request": …}`, with the picture the player sent along as an image of its own.
+fn with_picture(mut request: Option<Value>) -> CallToolResult {
+    let picture = request
+        .as_mut()
+        .and_then(Value::as_object_mut)
+        .and_then(|r| r.remove("picture"));
+    let Some(picture) = picture else {
+        return json_result(&json!({ "request": request }));
+    };
+    let mut result = json_result(&json!({ "request": request }));
+    if let (Some(data), Some(mime)) = (picture["data_b64"].as_str(), picture["mime"].as_str()) {
+        result.content.push(ContentBlock::image(data, mime));
+        result
+            .content
+            .push(ContentBlock::text(crate::text::PICTURE_NOTE));
+    }
+    result
+}
+
 impl Call<'_> {
     fn need_page(&self) -> Result<(), PageError> {
         if self.hub.page.connected() {
@@ -86,7 +105,7 @@ impl Call<'_> {
             request = waiting => request,
             () = progress => None,
         };
-        Ok(json_result(&json!({ "request": request })))
+        Ok(with_picture(request))
     }
 
     async fn upload(&self) -> ToolOutcome {

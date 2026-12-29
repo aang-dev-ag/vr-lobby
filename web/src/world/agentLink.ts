@@ -1,7 +1,7 @@
 import { ListenStream, type ListenOptions } from '../audio/listenStream.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets';
 import { createBridgeVideo, type BridgeVideoState } from './bridgeVideo.ts';
-import { BRIDGE_LISTEN_PATH, BRIDGE_PAGE_PATH, BRIDGE_PROTOCOL_VERSION, type BridgeMessage, type PageMessage } from './bridgeV2.ts';
+import { BRIDGE_LISTEN_PATH, BRIDGE_PAGE_PATH, BRIDGE_PROTOCOL_VERSION, type BridgeMessage, type PageMessage, type Picture } from './bridgeV2.ts';
 import type { AssetInfo, AssetListing } from './assets/worldAssets';
 import {
   CAPTURE_DEFAULT_WIDTH,
@@ -177,6 +177,7 @@ export interface PlayerRequest {
   head?: { pos: Vec3Tuple; rot: QuatTuple };
   /** `voice`: written down from speech, so words may be misheard, and it may be a command for the lobby. */
   source?: 'typed' | 'voice';
+  picture?: Picture;
 }
 
 /** `source`: an agent's tool call, this player (or their simulation), or the friend's side. */
@@ -266,6 +267,8 @@ export interface RequestContext {
   pointing_at?: string;
   head?: { pos: Vec3Tuple; rot: QuatTuple };
   source?: 'typed' | 'voice';
+  /** What the player saw; dropped for a bridge that does not take pictures (`canSendPictures`). */
+  picture?: Picture | undefined;
 }
 
 export interface AgentLink {
@@ -285,6 +288,8 @@ export interface AgentLink {
   sendRequest(text: string, context?: RequestContext): boolean;
   /** The bridge writes down speech. False unless connected. */
   readonly canListen: boolean;
+  /** The bridge passes a request's picture on to the agent. False unless connected. */
+  readonly canSendPictures: boolean;
   /**
    * A new recording for the bridge to write down while it is spoken (audio/listenStream.ts), or null
    * when it cannot. It keeps what it was given until the text is there, also across a lost connection.
@@ -801,6 +806,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     archiveSession: (id, archived) => sendNow({ type: 'acp.session_archive', session: id, archived }),
     desktopConvo: (key) => sendNow({ type: 'acp.session_desktop', key }),
 
+    get canSendPictures() {
+      return state === 'connected' && capabilities.includes('request_picture');
+    },
     get canListen() {
       return state === 'connected' && capabilities.includes('streaming_stt');
     },
@@ -857,6 +865,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       if (context.to !== undefined) request.to = context.to;
       if (context.pointing_at !== undefined) request.pointing_at = context.pointing_at;
       if (context.head) request.head = context.head;
+      if (context.picture && capabilities.includes('request_picture')) request.picture = context.picture;
       if (state === 'connected' && ws?.readyState === OPEN) {
         send({ type: 'acp.request', request });
       } else {

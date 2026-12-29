@@ -31,7 +31,10 @@ async fn the_page_handshake_and_its_refusals() {
     let welcome = next(&mut first).await;
     assert_eq!(welcome["type"], "sys.welcome");
     assert_eq!(welcome["protocol_version"], 2);
-    assert_eq!(welcome["capabilities"], json!(["mcp_ui_tools"]));
+    assert_eq!(
+        welcome["capabilities"],
+        json!(["mcp_ui_tools", "request_picture"])
+    );
     assert_eq!(
         next(&mut first).await,
         json!({ "type": "acp.agents", "count": 0, "agents": [] })
@@ -127,6 +130,24 @@ async fn an_agent_builds_listens_and_speaks() {
     until(|| node.hub.has_requests()).await;
     let got = ok(&client, "lobby_next_request", json!({ "timeout_s": 0 })).await;
     assert_eq!(got["request"]["text"], "and bigger");
+
+    // A picture sent with a request arrives as an image of its own.
+    page.out
+        .send(
+            json!({ "type": "acp.request", "request": { "text": "what is this",
+            "picture": { "mime": "image/jpeg", "data_b64": "aGVsbG8=" } } }),
+        )
+        .unwrap();
+    until(|| node.hub.has_requests()).await;
+    let params = rmcp::model::CallToolRequestParams::new("lobby_next_request")
+        .with_arguments(json!({ "timeout_s": 0 }).as_object().unwrap().clone());
+    let got = client.peer().call_tool(params).await.unwrap();
+    let content = serde_json::to_value(&got.content).unwrap();
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["data"], "aGVsbG8=");
+    let got: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(got["request"]["text"], "what is this");
+    assert!(got["request"].get("picture").is_none());
 
     page.out
         .send(json!({ "type": "world.notice", "change": { "kind": "reset", "source": "local" } }))

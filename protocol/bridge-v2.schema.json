@@ -593,6 +593,17 @@
               "type": "null"
             }
           ]
+        },
+        "picture": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Picture"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Sent only to a bridge that has [`capability::REQUEST_PICTURE`]."
         }
       },
       "required": [
@@ -641,6 +652,23 @@
           "description": "Written down from speech: words may be misheard, and the whole text may be a command for\nthe lobby itself."
         }
       ]
+    },
+    "Picture": {
+      "type": "object",
+      "properties": {
+        "mime": {
+          "type": "string",
+          "description": "`image/jpeg`."
+        },
+        "data_b64": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mime",
+        "data_b64"
+      ],
+      "description": "What the player saw, sent along with what they typed or said."
     },
     "PageWake": {
       "type": "object",
@@ -1235,6 +1263,10 @@
         "past": {
           "type": "boolean",
           "description": "Said before this conversation was opened, told again from the agent's record."
+        },
+        "picture": {
+          "type": "boolean",
+          "description": "From the player, with a picture of what they saw."
         },
         "convo": {
           "type": [
