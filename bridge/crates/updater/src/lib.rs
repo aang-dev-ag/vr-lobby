@@ -9,6 +9,8 @@
 //! what is there becomes `.old`, the new file takes its place, and every step is taken back if a
 //! later one fails or the new program does not start. `.old` files that are still in use are
 //! removed by [`remove_old`] at the next start.
+//!
+//! Of several newer releases the highest version is installed, not the one published last.
 
 use std::fs;
 use std::io::Read;
