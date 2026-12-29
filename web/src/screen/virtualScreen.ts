@@ -80,28 +80,12 @@ const CRISP_SCREEN_FRAG = /* glsl */ `
   uniform float uSharpness;
   varying vec2 vUv;
 
-  vec3 toLinear(vec3 s) {
-    return mix(pow(s * 0.9478672986 + vec3(0.0521327014), vec3(2.4)), s * 0.0773993808, step(s, vec3(0.04045)));
-  }
-  vec3 toSrgb(vec3 l) {
-    return mix(pow(max(l, vec3(0.0)), vec3(0.4166666667)) * 1.055 - vec3(0.055), l * 12.92, step(l, vec3(0.0031308)));
-  }
-
   void main() {
-    vec2 dx = dFdx(vUv);
-    vec2 dy = dFdy(vUv);
-    vec2 texel = 1.0 / max(uTexSize, vec2(1.0));
-    // 4-tap rotated-grid supersampling at -1.0 mip bias in linear light so thin text strokes keep contrast.
-    vec3 lin = (
-      toLinear(texture2D(uMap, vUv + 0.375 * dx + 0.125 * dy, -1.0).rgb) +
-      toLinear(texture2D(uMap, vUv - 0.375 * dx - 0.125 * dy, -1.0).rgb) +
-      toLinear(texture2D(uMap, vUv - 0.125 * dx + 0.375 * dy, -1.0).rgb) +
-      toLinear(texture2D(uMap, vUv + 0.125 * dx - 0.375 * dy, -1.0).rgb)
-    ) * 0.25;
-    vec3 c = toSrgb(lin);
-
-    // Mild perceptual FidelityFX CAS along the screen-pixel step to pre-compensate lens warp and streaming blur.
+    vec3 c = texture2D(uMap, vUv, -0.5).rgb;
     if (uSharpness > 0.001) {
+      vec2 dx = dFdx(vUv);
+      vec2 dy = dFdy(vUv);
+      vec2 texel = 1.0 / max(uTexSize, vec2(1.0));
       float lx = length(dx);
       float ly = length(dy);
       vec2 stepX = lx > 1e-6 ? dx * max(1.0, texel.x / lx) : vec2(texel.x, 0.0);
@@ -117,13 +101,12 @@ const CRISP_SCREEN_FRAG = /* glsl */ `
       vec3 wgt = amp * peak;
       c = clamp((c + (n + s + e + w) * wgt) / (1.0 + 4.0 * wgt), 0.0, 1.0);
     }
-
-    gl_FragColor = vec4(toLinear(c), 1.0);
-    #include <colorspace_fragment>
+    // VideoTexture is uploaded as RGBA8 display sRGB, matching the WebGL/XR display output.
+    gl_FragColor = vec4(c, 1.0);
   }
 `;
 
-/** Creates the eye-buffer video material: linear-light RGSS sampling with optional mild CAS sharpening. */
+/** Creates the eye-buffer video material: 5-tap zero-pow perceptual CAS sharpening. */
 export function createCrispScreenMaterial(sharpness = 0.45): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     name: 'virtual-screen-crisp',
@@ -174,7 +157,7 @@ function blankTexture(): THREE.CanvasTexture {
  * Virtual floating Steam screen supporting:
  * 1. Chrome 147+ WebXR XRQuadLayer underlay + alpha punch-through (single-resample crisp text),
  *    uploading video frames strictly on requestVideoFrameCallback().
- * 2. VideoTexture eye-buffer fallback (sRGB, mipmaps on rvfc, up to 16x anisotropy, linear-light RGSS + CAS).
+ * 2. VideoTexture eye-buffer fallback (sRGB, mipmaps on rvfc, up to 16x anisotropy, 5-tap CAS shader).
  */
 export class VirtualScreen {
   readonly group = new THREE.Group();

@@ -13,11 +13,13 @@ A Frame streaming from a PC runs the page on the PC and correctly gets `full`.
   2026-09), the bare minimum, so `steam-frame` targets 1728 px. On 2026-12-29 a Windows RTX 3060
   Laptop running SteamVR at 150% supersampling gave Chrome a `6072×3036` WebGL buffer (1.44 GB Chrome
   GPU VRAM and 100% GDDR6 bus load). Capping `full` at 2160 px undersampled below SteamVR's ~2480 px
-  distortion-compensated 100% baseline and made desktop stream text unreadable, so `full` now keeps
-  `maxEyeWidthPx: null`, disables fixed foveation (`foveation: 0`), keeps skies baked (`2048 px`),
-  and uses 16× anisotropy plus a linear-light RGSS + CAS shader on `VirtualScreen`. WebXR takes only
-  a factor of the browser's default, so a throwaway `XRWebGLLayer` (without antialias/depth/stencil)
-  reveals it and computes the factor.
+  distortion-compensated 100% baseline and made desktop stream text unreadable, while uncapped
+  `3036 px` (150% SS) with 16× anisotropy and an 8-tap RGSS+CAS shader ran at ~74.8 fps (8% slow
+  frames, 2.07 GB Chrome GPU VRAM). So `full` now caps at `2688 px` (~108% linear / 118% area of
+  100% native; overrideable via `?eye=full` or `?eye=<px>`), disables fixed foveation (`foveation:
+  0`), keeps skies baked (`2048 px`), and uses 8× anisotropy plus a 5-tap zero-`pow` CAS shader on
+  `VirtualScreen`. WebXR takes only a factor of the browser's default, so a throwaway `XRWebGLLayer`
+  (without antialias/depth/stencil) reveals it and computes the factor.
 - **Skies are baked** (`skyBaker.ts`): on both `steam-frame` (1536 px) and `full` (2048 px), the
   noise-heavy skies are drawn once into a cube map, one face per frame, then cost one texture read
   per pixel. They stand still as a result. Night Void is cheap and stays live (`cheapSky`). Mark a

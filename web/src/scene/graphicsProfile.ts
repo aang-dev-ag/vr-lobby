@@ -28,11 +28,11 @@ export const GRAPHICS_PROFILES: Record<GraphicsProfileId, GraphicsProfile> = {
   full: {
     id: 'full',
     eyeWidthPx: null,
-    maxEyeWidthPx: null,
+    maxEyeWidthPx: 2688,
     bakeSkies: true,
     skyFacePx: 2048,
     foveation: 0,
-    maxAnisotropy: 16,
+    maxAnisotropy: 8,
     screenSharpness: 0.45,
     shareTier: 0,
   },
@@ -51,19 +51,35 @@ export const GRAPHICS_PROFILES: Record<GraphicsProfileId, GraphicsProfile> = {
 };
 
 /**
- * Picks the profile from the GPU name. `?gfx=frame` / `?gfx=full` overrides it. A Frame that is
- * only streaming from a PC runs the page on the PC, so it correctly gets `full`.
+ * Picks the profile from the GPU name. `?gfx=frame` / `?gfx=full` overrides it, and `?eye=full`
+ * (`native`) or `?eye=<px>` overrides the eye-width target/cap. A Frame that is only streaming
+ * from a PC runs the page on the PC, so it correctly gets `full`.
  */
 export function chooseGraphicsProfile(env: {
   search: string;
   userAgent: string;
   gpu: string;
 }): GraphicsProfile {
-  const forced = new URLSearchParams(env.search).get('gfx');
-  if (forced === 'frame') return GRAPHICS_PROFILES['steam-frame'];
-  if (forced === 'full') return GRAPHICS_PROFILES.full;
+  const params = new URLSearchParams(env.search);
+  const forced = params.get('gfx');
   const linux = /Linux/.test(env.userAgent) && !/Android/.test(env.userAgent);
-  return linux && /adreno|turnip/i.test(env.gpu) ? GRAPHICS_PROFILES['steam-frame'] : GRAPHICS_PROFILES.full;
+  const base =
+    forced === 'frame'
+      ? GRAPHICS_PROFILES['steam-frame']
+      : forced === 'full'
+        ? GRAPHICS_PROFILES.full
+        : linux && /adreno|turnip/i.test(env.gpu)
+          ? GRAPHICS_PROFILES['steam-frame']
+          : GRAPHICS_PROFILES.full;
+  const eye = params.get('eye');
+  if (eye === 'full' || eye === 'native') return { ...base, eyeWidthPx: null, maxEyeWidthPx: null };
+  if (eye !== null && eye.trim() !== '') {
+    const parsed = Number(eye);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return { ...base, eyeWidthPx: Math.round(Math.min(4096, Math.max(1440, parsed))), maxEyeWidthPx: null };
+    }
+  }
+  return base;
 }
 
 /** The real GPU name where the browser gives it, else ''. */

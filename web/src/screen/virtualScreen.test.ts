@@ -22,7 +22,7 @@ describe('createCrispScreenMaterial', () => {
     expect(mat.uniforms.uTexSize.value.toArray()).toEqual([1920, 1080]);
     expect(mat.uniforms.uSharpness.value).toBeCloseTo(0.45);
     expect(mat.fragmentShader).toContain('dFdx');
-    expect(mat.fragmentShader).toContain('#include <colorspace_fragment>');
+    expect(mat.fragmentShader).not.toContain('pow(');
 
     expect(createCrispScreenMaterial(-1).uniforms.uSharpness.value).toBe(0);
     expect(createCrispScreenMaterial(2.5).uniforms.uSharpness.value).toBe(1);

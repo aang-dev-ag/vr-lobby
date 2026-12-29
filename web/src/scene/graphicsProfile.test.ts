@@ -41,15 +41,16 @@ describe('graphics profile', () => {
     expect(framebufferScaleFor(1728, 0)).toBe(1);
   });
 
-  it('keeps full PC eye resolution, disables PC foveation, and supports explicit caps', () => {
+  it('calibrates PC eye cap to 2688 px, disables PC foveation, and supports ?eye= overrides', () => {
     expect(GRAPHICS_PROFILES.full).toMatchObject({
-      maxEyeWidthPx: null,
+      maxEyeWidthPx: 2688,
       bakeSkies: true,
       foveation: 0,
-      maxAnisotropy: 16,
+      maxAnisotropy: 8,
     });
     expect(GRAPHICS_PROFILES.full.screenSharpness).toBeGreaterThan(0);
-    expect(profileFramebufferScale(GRAPHICS_PROFILES.full, 3036)).toBe(1);
+    expect(profileFramebufferScale(GRAPHICS_PROFILES.full, 3036)).toBeCloseTo(2688 / 3036);
+    expect(profileFramebufferScale(GRAPHICS_PROFILES.full, 2480)).toBe(1);
     expect(GRAPHICS_PROFILES['steam-frame']).toMatchObject({
       eyeWidthPx: 1728,
       foveation: 1,
@@ -57,6 +58,27 @@ describe('graphics profile', () => {
     });
     expect(profileFramebufferScale(GRAPHICS_PROFILES['steam-frame'], 1440)).toBeCloseTo(1.2);
     expect(profileFramebufferScale(GRAPHICS_PROFILES['steam-frame'], 1728)).toBe(1);
+
+    expect(chooseGraphicsProfile({ search: '?eye=full', userAgent: WINDOWS, gpu: '' })).toMatchObject({
+      id: 'full',
+      eyeWidthPx: null,
+      maxEyeWidthPx: null,
+    });
+    expect(chooseGraphicsProfile({ search: '?eye=native', userAgent: WINDOWS, gpu: '' })).toMatchObject({
+      id: 'full',
+      eyeWidthPx: null,
+      maxEyeWidthPx: null,
+    });
+    expect(chooseGraphicsProfile({ search: '?eye=2480', userAgent: WINDOWS, gpu: '' })).toMatchObject({
+      id: 'full',
+      eyeWidthPx: 2480,
+      maxEyeWidthPx: null,
+    });
+    expect(chooseGraphicsProfile({ search: '?eye=500', userAgent: WINDOWS, gpu: '' })).toMatchObject({
+      id: 'full',
+      eyeWidthPx: 1440,
+      maxEyeWidthPx: null,
+    });
 
     const capped = { eyeWidthPx: null, maxEyeWidthPx: 2160 };
     expect(profileFramebufferScale(capped, 3036)).toBeCloseTo(2160 / 3036);
