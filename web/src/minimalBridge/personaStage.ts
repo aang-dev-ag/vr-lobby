@@ -18,11 +18,25 @@ export interface PersonaStageOptions {
   lost: (line: number) => void;
 }
 
+/**
+ * The id a persona names an agent or a voice by. Personas take letters, digits, - and _, at most 24
+ * (persona/types.ts, here and on the other player's page), and those of another computer are
+ * `mac-bridge/opencode`: they go by their end and a hash of the whole.
+ */
+export function offerId(source: string): string {
+  if (/^[A-Za-z0-9_-]{1,24}$/.test(source)) return source;
+  // FNV-1a.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 0x01000193) >>> 0;
+  return `${source.replace(/[^A-Za-z0-9_-]+/g, '-').slice(-15)}-${hash.toString(16).padStart(8, '0')}`;
+}
+
 export function createPersonaStage({ acp, heard, lost }: PersonaStageOptions): PersonaStage {
   return {
     start({ persona, digest }, front, wish) {
+      const { offer } = persona.agent;
       return acp.openPersona(
-        persona.agent.offer,
+        acp.providers.providers.find((p) => offerId(p.id) === offer)?.id ?? offer,
         {
           id: persona.id,
           version: digest,
@@ -54,8 +68,8 @@ export function personaOffers(
 ): Pick<Offers, 'agents' | 'voices' | 'mcp'> {
   const { tts, model } = prefs;
   return {
-    agents: agents.map((id) => ({ id, name: id, models: id === prefs.agent && model !== undefined ? [model] : [] })),
-    voices: tts ? [{ id: tts.source, name: tts.source, voices: tts.voice !== undefined ? [tts.voice] : [] }] : [],
+    agents: agents.map((id) => ({ id: offerId(id), name: id, models: id === prefs.agent && model !== undefined ? [model] : [] })),
+    voices: tts ? [{ id: offerId(tts.source), name: tts.source, voices: tts.voice !== undefined ? [tts.voice] : [] }] : [],
     mcp: [],
   };
 }
@@ -68,7 +82,7 @@ export function createPersonaLender(options: {
   return {
     async speak(offer, voice, text) {
       const { tts } = options.prefs();
-      if (!tts || tts.source !== offer) throw new Error('that voice is not offered');
+      if (!tts || offerId(tts.source) !== offer) throw new Error('that voice is not offered');
       return synthesize({ transport: options.transport, dsp: options.dsp, prefs: tts, text, voice: voice ?? tts.voice });
     },
     async tool() {
