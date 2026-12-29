@@ -183,6 +183,7 @@ describe('the Minimal Bridge link', () => {
     const { tools } = await mcp('s1', 'tools/list');
     expect(tools!.map((t) => t.name)).toContain('world_get');
     expect(tools!.some((t) => t.name.startsWith('ui_'))).toBe(false);
+    expect(tools!.some((t) => t.name.startsWith('wake_'))).toBe(false);
     expect(link.agentList.map((a) => a.id)).toContain('acp');
     expect(link.agentList).toHaveLength(2);
     bridge.say({ type: 'mcp.session_close', session_id: 's1' });
@@ -302,6 +303,9 @@ describe('the Minimal Bridge link', () => {
     expect((await old('memory_save', { name: 'treasure', about: 'where it is', text: 'under the table' })).isError).toBeFalsy();
     const offered = async (id: string) => (await mcp(id, 'tools/list')).tools!.map((t) => t.name);
     expect(await offered('s1')).toContain('memory_list');
+    expect(await offered('s1')).toContain('wake_schedule');
+    expect(await offered('s1')).toContain('wake_list');
+    expect(await offered('s1')).toContain('wake_cancel');
     expect(await offered('s1')).not.toContain('history_read');
     await vi.waitFor(() => expect(last('persona.state')?.['memories']).toMatchObject([{ instance: first, name: 'Pirate' }]));
 

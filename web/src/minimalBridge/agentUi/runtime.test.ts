@@ -52,6 +52,81 @@ describe('timers', () => {
     const late = await harness({ storage });
     expect(late.state()).toMatchObject({ 't.done': true, 't.remaining': 0, 't.running': false });
   });
+
+  it('keeps legacy number timers plain and fires optional wake text once across reloads', async () => {
+    const storage = fakeStorage();
+    const onTimerWake = vi.fn();
+    const first = await harness({ storage, onTimerWake });
+    await first.ok('ui_set', {
+      id: 'w',
+      doc: widget(
+        button('plain', { kind: 'timer.start', key: 'p', seconds: 5 }),
+        button('wake', { kind: 'timer.start', key: 't', seconds: 5, wake: 'Tea is ready' }),
+        button('nowake', { kind: 'timer.start', key: 't', seconds: 5 }),
+        button('pause', { kind: 'timer.pause', key: 't' }),
+        button('reset', { kind: 'timer.reset', key: 't', seconds: 5 }),
+      ),
+    });
+
+    // Without wake, timerRecord stays plain number | null.
+    first.press('plain');
+    await first.host.flushed();
+    const plainTimers = (storage.panels.get('c1')!.panel as { timers: Record<string, unknown> }).timers;
+    expect(typeof plainTimers.p).toBe('number');
+
+    // Start with wake, pause, resume with wake, finish -> fires once.
+    first.press('wake');
+    first.clock.advance(2000);
+    first.press('pause');
+    first.clock.advance(5000);
+    expect(onTimerWake).not.toHaveBeenCalled();
+    first.press('wake');
+    first.clock.advance(3000);
+    expect(onTimerWake).toHaveBeenCalledExactlyOnceWith('c1', { key: 't', text: 'Tea is ready' });
+
+    // Starting with wake then resetting clears wake.
+    first.press('wake');
+    first.press('reset');
+    first.press('nowake');
+    first.clock.advance(5000);
+    expect(onTimerWake).toHaveBeenCalledTimes(1);
+
+    // Replacing a paused wake timer with timer.start without wake clears wake.
+    first.press('wake');
+    first.press('pause');
+    first.press('nowake');
+    first.clock.advance(5000);
+    expect(onTimerWake).toHaveBeenCalledTimes(1);
+
+    // Persists wake across reload while running, and fires once if expired while closed.
+    first.press('wake');
+    await first.host.flushed();
+    const saved = storage.panels.get('c1')!.panel as { timers: Record<string, unknown> };
+    expect(saved.timers.t).toMatchObject({ wake: 'Tea is ready' });
+    first.host.dispose();
+
+    // first.clock is at 1_020_000 when wake is set (deadline 1_025_000), while midReload starts at 1_000_000.
+    const midReload = await harness({ storage, onTimerWake });
+    midReload.clock.advance(24_999);
+    expect(onTimerWake).toHaveBeenCalledTimes(1);
+    midReload.clock.advance(1);
+    expect(onTimerWake).toHaveBeenCalledTimes(2);
+    midReload.host.dispose();
+
+    // Expired while closed: fires once on load and clears from storage.
+    const expired = storage.panels.get('c1')!.panel as { timers: Record<string, unknown> };
+    expired.timers.t = { deadline: 0, wake: 'Steeped!' };
+    const afterExpiry = await harness({ storage, onTimerWake });
+    await afterExpiry.host.flushed();
+    expect(onTimerWake).toHaveBeenLastCalledWith('c1', { key: 't', text: 'Steeped!' });
+    expect(onTimerWake).toHaveBeenCalledTimes(3);
+    expect((storage.panels.get('c1')!.panel as { timers: Record<string, unknown> }).timers.t).toBeNull();
+    afterExpiry.host.dispose();
+
+    const again = await harness({ storage, onTimerWake });
+    expect(onTimerWake).toHaveBeenCalledTimes(3);
+    again.host.dispose();
+  });
 });
 
 describe('sendUiInput', () => {

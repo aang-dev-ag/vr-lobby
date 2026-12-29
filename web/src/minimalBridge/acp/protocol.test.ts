@@ -147,6 +147,14 @@ describe('prompts', () => {
       const sent = `${first}\n\n${withContext('turn the lamp on', lobbyContext({ rules: 'chess' }))}`;
       expect(ownWords(sent)).toBe('turn the lamp on');
     }
+    for (const kind of ['schedule', 'timer', 'external'] as const) {
+      const context = lobbyContext({ wake: { kind, name: 'check_1', overdueMs: 4200 } });
+      expect(context).toContain('This is not from the player.');
+      expect(context).toContain('check_1');
+      expect(context).toContain('4 seconds overdue');
+      expect(ownWords(withContext('time to check in', context))).toBe('time to check in');
+    }
+    expect(lobbyContext({ wake: { kind: 'timer', name: 'tea', overdueMs: 200 } })).not.toContain('overdue');
     expect(ownWords('just (this)')).toBe('just (this)');
     expect(ownWords('a\n\n(From the lobby: x)\nand more')).toBe('a\n\n(From the lobby: x)\nand more');
   });

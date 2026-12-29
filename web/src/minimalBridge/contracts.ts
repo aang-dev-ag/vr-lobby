@@ -106,6 +106,18 @@ export interface StoredMemory {
   history?: Array<{ from: 'player' | 'agent'; text: string }>;
 }
 
+/** A scheduled wake-up for one hosted conversation, keyed by `${convo}:${name}` in the `wakes` store. */
+export interface StoredWake {
+  id: string;
+  convo: string;
+  name: string;
+  reason: string;
+  text: string;
+  due_ms: number;
+  every_s?: number;
+  created_ms: number;
+}
+
 export interface StoredPicture {
   id: string;
   mime: string;
@@ -140,6 +152,7 @@ export interface MinimalStores {
   panels: StoredPanel;
   behaviors: StoredBehavior;
   memories: StoredMemory;
+  wakes: StoredWake;
   pictures: StoredPicture;
   approvals: StoredApproval;
   sessions: StoredSession;

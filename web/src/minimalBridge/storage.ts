@@ -6,8 +6,8 @@
 import { MINIMAL_DB_NAME } from './contracts.ts';
 import type { MinimalBridgePrefs, MinimalStorage, MinimalStores } from './contracts.ts';
 
-/** 2: `memories`. */
-const DB_VERSION = 2;
+/** 2: `memories`. 3: `wakes`. */
+const DB_VERSION = 3;
 
 /** A record so that a store added to `MinimalStores` cannot be left out here. */
 const STORES: Record<keyof MinimalStores, true> = {
@@ -15,6 +15,7 @@ const STORES: Record<keyof MinimalStores, true> = {
   panels: true,
   behaviors: true,
   memories: true,
+  wakes: true,
   pictures: true,
   approvals: true,
   sessions: true,

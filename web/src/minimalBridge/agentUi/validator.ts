@@ -49,6 +49,9 @@ export const LIMITS = {
   layout_row_widgets: MAX_ROW_WIDGETS,
 } as const;
 
+/** Maximum UTF-16 length of the optional `wake` text on `timer.start`. */
+export const TIMER_WAKE_CHARS = 500;
+
 /** The state keys a timer owns, as suffixes of its key. */
 export const TIMER_FIELDS = ['running', 'remaining', 'total', 'done'] as const;
 /** So short that `<key>.remaining` is a state key. */
@@ -89,7 +92,7 @@ const NODE_PROPS = new Map<string, readonly string[]>([
 ]);
 const NODE_TYPES = [...NODE_PROPS.keys()];
 const ACTION_PROPS: Readonly<Record<ActionKind, readonly string[]>> = {
-  'timer.start': ['key', 'seconds'],
+  'timer.start': ['key', 'seconds', 'wake'],
   'timer.reset': ['key', 'seconds'],
   'timer.pause': ['key'],
   'state.toggle': ['key'],
@@ -355,6 +358,7 @@ function put(out: Json, key: string, value: unknown): void {
 function timerAction(c: Check, raw: Json, path: string, kind: ActionKind, out: Json): void {
   put(out, 'key', c.timerKey(raw, path));
   if (kind !== 'timer.pause') put(out, 'seconds', c.number(raw, 'seconds', path, 1, LIMITS.timer_seconds, { integer: true }));
+  if (kind === 'timer.start') put(out, 'wake', c.string(raw, 'wake', path, TIMER_WAKE_CHARS, { uncounted: true, nonEmpty: true }));
 }
 
 function stateSetAction(c: Check, raw: Json, path: string, out: Json): void {

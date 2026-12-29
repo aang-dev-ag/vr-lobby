@@ -10,6 +10,7 @@ import type { OpCaller } from '../world/agentBodies.ts';
 import { createSettingsTools, isSettingsTool, type SettingsAccess } from './assistant/settingsTools.ts';
 import { assistantPersona } from './assistant/template.ts';
 import { createAcpHost, type MinimalAcpHost } from './acp/slots.ts';
+import { wakeContextNote } from './acp/prompts.ts';
 import { ASSISTANT_ID } from '../persona/instances.ts';
 import { createAgentUiHost, type AgentUiPanels } from './agentUi/runtime.ts';
 import type { FederationManager, LinkReaderHost, McpSession, McpToolResult, MinimalBridgePrefs, MinimalStorage, MinimalTransport, SpeechHost } from './contracts.ts';
@@ -18,6 +19,8 @@ import { createLinkReaderHost } from './linkReader.ts';
 import { createLobbyCommands, type RunCommand } from './lobbyCommands.ts';
 import { createRoomMcp, type RoomMcp } from './mcp/roomMcp.ts';
 import { aboutMemory, createMemoryTools, isMemoryTool } from './mcp/toolsMemory.ts';
+import { aboutWakes, createWakeTools, isWakeTool } from './mcp/toolsWakes.ts';
+import type { FiredWake } from './mcp/wakes.ts';
 import type { PlayerMessage, Wake } from './mcp/sessions.ts';
 import { pictureOwner } from './mcp/tools.ts';
 import { moverOf, type Mover, type MoveTarget } from './moveGate.ts';
@@ -28,6 +31,7 @@ import { fromBase64 } from './speech/bytes.ts';
 import { createSpeechDsp, type SpeechDsp } from './speech/dsp.ts';
 import { createSpeechHost } from './speech/sttClient.ts';
 import { createMinimalVideoHost, type MinimalVideoAdapter } from './videoAdapter.ts';
+import { createProactiveWakeHub, type ProactiveWakeHub } from './wakeHub.ts';
 
 export interface HostsOptions {
   page: AgentLinkOptions;
@@ -59,6 +63,7 @@ export interface Hosts {
   /** Null for a page without personas. */
   personas: MinimalPersonaHost | null;
   video: MinimalVideoAdapter;
+  wakeHub: ProactiveWakeHub;
   /** What the player typed or said: a command for the lobby, or on to the agent it is for. */
   request(request: PlayerMessage): void;
   /** Whether a rule script of `caller`'s may move another agent's body now; a false answer asks the player. */
@@ -81,8 +86,18 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   const said = new Map<string, number>();
   let personas: MinimalPersonaHost | null = null;
   let acp: MinimalAcpHost | null = null;
+  let wakeHub: ProactiveWakeHub | null = null;
   let front: string | null = null;
   let command: RunCommand = () => null;
+
+  const deliverScheduledWake = ({ wake, overdueMs }: FiredWake): void => {
+    wakeHub?.fire(wake.convo, {
+      source: 'schedule',
+      name: wake.name,
+      text: wake.text,
+      ...(overdueMs !== undefined ? { overdueMs } : {}),
+    });
+  };
 
   /** A tag is made by the page for one process, whichever bridge runs it. */
   const convoOf = (session: McpSession): string | null => (session.tag !== undefined ? (acp?.convoOfMcpTag(session.tag) ?? null) : null);
@@ -129,7 +144,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     allows: (session, tool) => {
       const convo = convoOf(session);
       const persona = convo === null ? null : (personas?.of(convo)?.persona ?? null);
-      return persona === null || tool.includes('__') || isMemoryTool(tool) || isSettingsTool(tool) || hasRoomTool(persona.room_tools, tool);
+      return persona === null || tool.includes('__') || isMemoryTool(tool) || isWakeTool(tool) || isSettingsTool(tool) || hasRoomTool(persona.room_tools, tool);
     },
     // A file is on the computer of the agent that names it.
     readFile: async (session, path) => {
@@ -188,11 +203,13 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   acp = createAcpHost({
     transport: federated,
     mcpIngressFor: (source) => federated.mcpIngressFor(source),
-    about: (convo) => aboutMemory(mcp.memory, convo),
+    about: (convo) => [aboutMemory(mcp.memory, convo), aboutWakes(mcp.wakes, convo)].filter(Boolean).join('\n'),
     onSuccessor(from, to, name, bring) {
       // Only what was said: the successor is told it, and does not take the old conversation up.
       const lines = bring.history ? chat.carry(from, to, hostedRef(to)) : [];
       mcp.memory.carry(from, to, name, bring.memory, lines.map((m) => ({ from: m.from, text: m.text })));
+      if (bring.memory) mcp.wakes.carry(from, to);
+      else mcp.wakes.dropConvo(from);
     },
     onManifest: (listener) => federated.onManifest(listener),
     retired: (source) => federated.retired(source),
@@ -219,6 +236,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       onSessions: (sessions) => {
         // Each one in the room has its own lines, whichever agent is in use (docs/AGENT-LAYERS.md).
         if (sessions) chat.keep(sessions.open.map((o) => o.key));
+        if (sessions && sessions.open.length > 0) mcp.wakes.start(deliverScheduledWake);
+        else mcp.wakes.stop();
         const next = sessions?.front ?? null;
         if (next !== front) {
           front = next;
@@ -244,6 +263,32 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     },
   });
   const hosted = acp;
+
+  const activeWakeHub = createProactiveWakeHub({
+    canDeliver: (convo) => {
+      const open = hosted.sessions?.open.find((o) => o.key === convo);
+      return open !== undefined && open.paused !== true;
+    },
+    deliver: (convo, wake) => {
+      const wakeNote = wakeContextNote({
+        kind: wake.source,
+        name: wake.name,
+        ...(wake.overdueMs !== undefined ? { overdueMs: wake.overdueMs } : {}),
+      });
+      const line = chat.add({
+        from: 'player',
+        text: wake.text,
+        ...(wake.source === 'timer' ? { panel: true as const } : {}),
+        agent: hostedRef(convo),
+        convo,
+      });
+      const delivered = hosted.prompt(wake.text, { convo, notes: [wakeNote] });
+      if (!delivered) chat.amend(line, (m) => ({ ...m, undelivered: true }));
+      return delivered;
+    },
+  });
+  wakeHub = activeWakeHub;
+  if (hosted.sessions && hosted.sessions.open.length > 0) mcp.wakes.start(deliverScheduledWake);
 
   const invoke = async (op: string, args: Record<string, unknown>, { convo }: { convo: string }): Promise<unknown> => {
     if (op === 'say') {
@@ -282,6 +327,9 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     },
     cancel: (convo) => hosted.cancelConvo(convo),
     invoke,
+    onTimerWake: (convo, { key, text }) => {
+      activeWakeHub.fire(convo, { source: 'timer', name: key, text });
+    },
   });
 
   // The panel's tools, and its pictures kept with the others.
@@ -303,14 +351,14 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   });
   // The assistant's way to the page's settings; no other conversation is offered it.
   mcp.host.addTools(createSettingsTools(options.settings, (session) => isAssistant(convoOf(session))));
-  // Each instance's own notes.
-  mcp.host.addTools(
-    createMemoryTools(mcp.memory, (session) => {
-      const convo = convoOf(session);
-      const agent = convo === null ? null : hosted.agentOf(convo);
-      return convo !== null && agent ? { convo, name: agent.name } : null;
-    }),
-  );
+  // Each instance's own notes and scheduled wake-ups.
+  const hostedInstance = (session: McpSession) => {
+    const convo = convoOf(session);
+    const agent = convo === null ? null : hosted.agentOf(convo);
+    return convo !== null && agent ? { convo, name: agent.name } : null;
+  };
+  mcp.host.addTools(createMemoryTools(mcp.memory, hostedInstance));
+  mcp.host.addTools(createWakeTools(mcp.wakes, hostedInstance));
   // What a persona picked of MCP servers.
   mcp.host.addTools({
     tools: (session) => {
@@ -363,6 +411,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     links,
     personas,
     video,
+    wakeHub: activeWakeHub,
     request(request) {
       const outcome = request.source === 'voice' ? command(request.text) : null;
       if (outcome === null) return mcp.hub.playerRequest(request satisfies PlayerRequest);
@@ -375,6 +424,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     },
     chat: () => chat.history(),
     gone() {
+      mcp.wakes.stop();
       speech.stopSpeaking();
       video.reset();
       if (front !== null) {
@@ -384,6 +434,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       page.onScriptPrompt?.(null);
     },
     async dispose() {
+      mcp.wakes.stop();
       // Personas first: their conversations end with them, while the agent host still can end them.
       personas?.dispose();
       agentUi.dispose();
@@ -393,7 +444,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       video.reset();
       federated.dispose();
       mcp.dispose();
-      await Promise.all([chat.flush(), mcp.pictures.flush(), mcp.memory.flush(), agentUi.flushed()]).catch(warn('not all was saved'));
+      await Promise.all([chat.flush(), mcp.pictures.flush(), mcp.memory.flush(), mcp.wakes.flush(), agentUi.flushed()]).catch(warn('not all was saved'));
     },
   };
 }

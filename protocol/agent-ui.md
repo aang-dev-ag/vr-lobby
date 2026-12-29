@@ -97,7 +97,7 @@ that node declares in the current document.
 
 | `kind` | Properties | Effect |
 |---|---|---|
-| `timer.start` | `key`, `seconds` 1–86400 (optional) | Starts or resumes timer `key`. With `seconds`, and when the timer is unset or at zero, it first sets `total` and `remaining` to it. Refused when there is nothing to run. |
+| `timer.start` | `key`, `seconds` 1–86400 (optional), `wake` 1–500 chars (optional) | Starts or resumes timer `key`. With `seconds`, and when the timer is unset or at zero, it first sets `total` and `remaining` to it. With `wake`, queues a proactive wake-up when the timer finishes; cleared on `timer.reset` or a `timer.start` without `wake`. Refused when there is nothing to run. |
 | `timer.pause` | `key` | |
 | `timer.reset` | `key`, `seconds` (optional) | Stops it; `remaining` = `total` (which becomes `seconds` if given). |
 | `state.set` | `key`, `value` scalar | |
@@ -109,8 +109,9 @@ that node declares in the current document.
 
 A timer `key` (same pattern as a state key, ≤ 3 segments) owns the state keys `<key>.running` (boolean),
 `<key>.remaining` and `<key>.total` (whole seconds) and `<key>.done` (true from reaching zero until the next start
-or reset). `state.*` actions, toggles and sliders may not write a key a timer owns. Timers run in the bridge and
-go on while no client is connected and across a restart of the bridge.
+or reset). `state.*` actions, toggles and sliders may not write a key a timer owns. Timers run in the host and
+go on while no client is connected and across a restart or reload. An optional `wake` text is stored alongside
+the deadline so expiry after a reload still fires once, and is cleared on `timer.reset` or a `timer.start` without `wake`.
 
 ## 5. State
 

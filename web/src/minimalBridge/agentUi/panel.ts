@@ -33,6 +33,8 @@ export interface PanelEffects {
   cancel?: (convo: string) => void;
   /** A page op of `world.invoke`; it rejects when the page refuses it. */
   invoke?: (op: WorldOp, args: Record<string, unknown>, about: { convo: string }) => Promise<unknown>;
+  /** A timer started with `wake` reached zero. */
+  onTimerWake?: (convo: string, wake: { key: string; text: string }) => void;
 }
 
 export interface PanelEnv extends PanelEffects {
@@ -123,8 +125,10 @@ export class Panel {
     this.changes = Changes.load(before, this.files);
     this.sentChange = this.changes.pending;
     this.loaded = true;
-    if (this.store.takeDirty()) this.save();
+    const wakes = this.store.takeFinishedWakes();
+    if (this.store.takeDirty() || wakes.length > 0) this.save();
     this.schedule();
+    this.deliverTimerWakes(wakes);
   }
 
   /** Runs `use` once the panel is there, at once when it already is, in the order of the calls. */
@@ -195,6 +199,16 @@ export class Panel {
     return this.store.applyDefaults(defaults, keys, timers, this.env.clock.now());
   }
 
+  private deliverTimerWakes(wakes: ReadonlyArray<{ key: string; wake: string }>): void {
+    for (const { key, wake } of wakes) {
+      try {
+        this.env.onTimerWake?.(this.convo, { key, text: wake });
+      } catch (error) {
+        this.env.error(error);
+      }
+    }
+  }
+
   private schedule(): void {
     if (this.timer !== null) this.env.clock.clearTimeout(this.timer);
     this.timer = null;
@@ -208,6 +222,7 @@ export class Panel {
         if (this.store.takeDirty()) this.save();
         this.sendState();
       }
+      this.deliverTimerWakes(this.store.takeFinishedWakes());
       this.schedule();
     }, wait);
   }
@@ -375,6 +390,7 @@ export class Panel {
     // Sent before a slow action answers: the control shows its new value at once. Sent on a refusal
     // as well, so that a toggle or slider is put back where it was.
     if (done.changed || done.error !== null) this.sendState();
+    this.deliverTimerWakes(this.store.takeFinishedWakes());
     this.schedule();
     if (done.effect) this.carryOut(done.effect.effect, done.effect.origin);
   }
