@@ -27,6 +27,30 @@ programs that update separately: peer to peer, page to lobby bridge, page to des
 
 Details for peers: [protocol/README.md](protocol/README.md#versioning).
 
+## Guardrail: VR performance gate (>72 FPS)
+
+Target **>72 FPS** (`<= 13.89 ms` @ 72 Hz, `<= 12.50 ms` @ 80 Hz VRLink, `< 2.0 ms` GPU fast-spin
+work, `<= 1.5 ms/frame` JS page work) on the reference PC GPU (**NVIDIA GeForce RTX 3060 Laptop GPU,
+6 GB / 75 W** driving SteamVR 80 Hz VRLink) and **>= 72 FPS** standalone on Steam Frame (Adreno 750 @
+72 Hz).
+
+[`web/perf-budgets.json`](web/perf-budgets.json) is the single source of truth for non-negotiable
+numeric ceilings. **Do not loosen a budget ceiling to silence a regression** — optimize the code;
+only revise a budget intentionally with measured headset/GPU evidence.
+
+- **Tier 1 (`pnpm test` → [`web/src/perf/perfGate.test.ts`](web/src/perf/perfGate.test.ts)):**
+  graphics profile / sky-baking / crisp-shader ceilings, zero idle churn invariants, and per-call
+  CPU hot-path microbenchmarks.
+- **Tier 2 (`pnpm check:perf` → [`web/scripts/check-perf.mjs`](web/scripts/check-perf.mjs), run
+  after `pnpm build`):** headless Chromium WebXR benchmark (`synthwave` baked sky + 3 pinned panels +
+  tracked hands) checking bundle size, sky baking, draw calls (`<= 60`), triangles (`<= 16,000`),
+  textures (`<= 24`), geometries (`<= 60`), zero texture/geometry leaks, DOM churn
+  (`LayoutCount`/`RecalcStyleCount` = `0`, `Nodes`/`LayoutObjects` delta `<= 2`), texture uploads
+  (`<= 3/s`), canvas draws (`<= 4/s`), steady shader compiles (`0`), script ms/frame (`<= 15 ms`
+  under SwiftShader), and zero console/page errors.
+
+Context, measurements, and optimization rules: [agents/memory/performance-gate.md](agents/memory/performance-gate.md).
+
 ## Telling the players what changed
 
 A **What's new** board stands in the room and lists the latest commits touching `web/` or `tools/desktop-agent/`
@@ -55,7 +79,7 @@ is not the player it is from, add `Player: <name>`. Trailers go in the last para
 - Install dependencies in a fresh worktree or cloud container before checking/editing: `(cd web && pnpm install --frozen-lockfile)` (add `--offline` if cached) for `web/`.
 
 Before pushing changes to `main`: run `node scripts/check-hygiene.mjs` from the repo root.
-Before pushing changes to `web/`: `pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps && pnpm build` (run in `web/`).
+Before pushing changes to `web/`: `pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps && pnpm build && pnpm check:perf` (run in `web/`).
 Before pushing changes to `bridge/`: `cargo clippy --all-targets -- -D warnings && cargo test && cargo deny check` (run
 there; format as [its README](bridge/README.md#build-and-test) says), `node scripts/check-rust-bridge.mjs` from the repo
 root, and `pnpm test` in `web/` if you touched its protocol types, its limits, the examples or the guide, which are

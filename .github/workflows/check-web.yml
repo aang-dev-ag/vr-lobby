@@ -105,3 +105,17 @@ jobs:
       - name: Build static site and check the bundle
         working-directory: web
         run: pnpm build
+
+      - name: Run VR performance gate
+        working-directory: web
+        run: |
+          set -euo pipefail
+          node scripts/check-perf.mjs --self-test
+          if command -v google-chrome >/dev/null 2>&1 || command -v chromium >/dev/null 2>&1 || command -v chromium-browser >/dev/null 2>&1; then
+            pnpm check:perf
+          else
+            mkdir -p /tmp/pw
+            npm --prefix /tmp/pw install --no-save playwright
+            /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+            PLAYWRIGHT=/tmp/pw/node_modules/playwright pnpm check:perf
+          fi

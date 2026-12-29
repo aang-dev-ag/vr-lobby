@@ -7,6 +7,7 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 |---|---|
 | [project-state.md](project-state.md) | Starting any task: what exists, what does not, what is unverified |
 | [steam-frame-visuals.md](steam-frame-visuals.md) | Touching rendering in `web/`, or writing the native renderer (M2) |
+| [performance-gate.md](performance-gate.md) | Adding or changing `web/` rendering, VR loops, canvases, shaders, or checking `>72 FPS` budgets |
 | [screen-share-cost.md](screen-share-cost.md) | A shared screen slows the viewer down, or touching video quality |
 | [agent-world.md](agent-world.md) | Touching `web/src/world/`, the lobby bridge, their docs, or anything named "agent" in `main.ts` |
 | [embodied-agents.md](embodied-agents.md) | Touching `web/src/world/actors.ts`, `actorView.ts`, the `puppet_*` tools, `world.puppet` in scripts, or anything about puppets and agents' bodies |

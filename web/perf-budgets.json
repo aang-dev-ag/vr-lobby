@@ -1,0 +1,59 @@
+{
+  "target": {
+    "minFps": 72,
+    "frameBudget72HzMs": 13.89,
+    "frameBudget80HzMs": 12.5,
+    "gpuFastSpinBudgetMs": 2.0,
+    "pageWorkTargetMs": 1.5,
+    "referenceHardware": "NVIDIA GeForce RTX 3060 Laptop GPU (6 GB, 75 W) driving SteamVR 80 Hz VRLink, and Steam Frame standalone Adreno 750 @ 72 Hz"
+  },
+  "bundle": {
+    "indexGzipBytesMax": 204800
+  },
+  "graphics": {
+    "fullMaxEyeWidthPxMin": 2480,
+    "fullMaxEyeWidthPxMax": 2688,
+    "frameEyeWidthPxMin": 1440,
+    "frameEyeWidthPxMax": 1728,
+    "fullSkyFacePxMax": 2048,
+    "frameSkyFacePxMax": 1536,
+    "requireBakeSkies": true,
+    "fullFoveation": 0,
+    "frameFoveation": 1,
+    "fullMaxAnisotropyMax": 8,
+    "frameMaxAnisotropyMax": 4,
+    "crispShaderMaxTextureReads": 5,
+    "crispShaderMaxPowCalls": 0,
+    "cheapSkyAllowlist": ["void"]
+  },
+  "cpuHotPaths": {
+    "wristMenuIdleRedrawsOnDiagTicks": 0,
+    "pinnedPanelsIdlePaintsPrivate": 0,
+    "spatialVoiceUnchangedParamWrites": 0,
+    "wristMenuDrawKeyUsMax": 50,
+    "handSkeletonPoseUsMax": 100,
+    "frameStatsTickUsMax": 50
+  },
+  "browserVr": {
+    "warmupFrames": 20,
+    "measureMinFrames": 45,
+    "measureMinMs": 2600,
+    "backdropBakeMaxFrames": 25,
+    "maxDrawCalls": 60,
+    "maxTriangles": 16000,
+    "maxTextures": 24,
+    "maxGeometries": 60,
+    "maxTextureLeak": 0,
+    "maxGeometryLeak": 0,
+    "maxDomNodesDelta": 2,
+    "maxLayoutObjectsDelta": 2,
+    "maxLayoutCountDelta": 0,
+    "maxRecalcStyleCountDelta": 0,
+    "maxTexUploadsPerSec": 3,
+    "maxCanvasDrawsPerSec": 4,
+    "maxSteadyShaderCompiles": 0,
+    "maxScriptMsPerFrame": 15,
+    "maxConsoleErrors": 0,
+    "maxPageErrors": 0
+  }
+}

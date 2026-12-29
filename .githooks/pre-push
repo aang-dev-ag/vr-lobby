@@ -119,6 +119,17 @@ if [ "$check_web" -eq 1 ]; then
   fi
   echo "pre-push: running web test, typecheck, lint, check:deps, and build..."
   (cd web && pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps && pnpm build)
+  echo "pre-push: running VR performance gate (check:perf)..."
+  if (cd web && pnpm check:perf); then
+    :
+  else
+    rc=$?
+    if [ "$rc" -eq 3 ] && [ "${CI:-}" != "true" ] && [ "${PRE_PUSH_REQUIRE_PERF:-0}" != "1" ]; then
+      echo "pre-push: Chromium not found — skipping check:perf locally (check-web.yml enforces it in CI; install Chromium or set CHROME)." >&2
+    else
+      exit "$rc"
+    fi
+  fi
 fi
 
 if [ "$check_rust_bridge" -eq 1 ] && [ -f bridge/Cargo.toml ]; then

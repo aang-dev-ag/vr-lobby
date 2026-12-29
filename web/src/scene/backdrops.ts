@@ -357,6 +357,11 @@ export class Backdrop {
     return this.current.id;
   }
 
+  /** True when the current sky is rendered from the baked cubemap rather than the live shader. */
+  get baked(): boolean {
+    return this.baker !== null && this.dome.material === this.baker.material;
+  }
+
   /** Shows a backdrop; false (and no change) when this build does not know it. */
   set(id: string): boolean {
     const def = findBackdrop(id);

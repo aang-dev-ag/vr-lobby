@@ -520,9 +520,8 @@ export class LobbyScene {
     this.scene.add(keyLight);
   }
 
-  get backdropId(): string {
-    return this.backdrop.id;
-  }
+  get backdropId(): string { return this.backdrop.id; }
+  get backdropBaked(): boolean { return this.backdrop.baked; }
 
   /** The press that is being handled pulled the screen `id` into the room: it is carried until let go. */
   pullScreen(id: string): void {

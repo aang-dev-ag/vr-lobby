@@ -4153,7 +4153,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     screenPositions: lobbyScene.screens.positions(),
     screens: localScreens.all.map((s) => ({ id: s.id, label: s.label, ...localScreens.prefs(s.id) })),
     layout,
-    backdrop: lobbyScene.backdropId,
+    backdrop: lobbyScene.backdropId, backdropBaked: lobbyScene.backdropBaked,
     wristMenu: lobbyScene.wristMenuSide,
     role,
     gameShelf: {
