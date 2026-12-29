@@ -53,6 +53,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-24` | `TBD` | Puppets / NPCs as small robots: own neural network for movement, LLM for high-level actions | `Idea` | `web/`, `protocol/world.md`, `tools/lobby-bridge/` / `bridge/`, `IDEA-03` | [WORLD-PHYSICS.md](WORLD-PHYSICS.md), [AGENT-WORLD.md](AGENT-WORLD.md) |
 | `IDEA-25` | `TBD` | Puppets and embodied agents: heads in the room that agents and scripts move, a body per conversation, hands, games playable by agents, agent against agent | `In Progress` *(all four steps built; not yet tried in a headset)* | `web/src/world/`, `tools/lobby-bridge/`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-26` | `TBD` | Puppet thought bubbles: the attached session's thinking and activity shown live above the puppet's head, under its name | `Idea` | `web/src/world/`, `tools/lobby-bridge/` / `bridge/`, `protocol/world.md`, `IDEA-25` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
+| `IDEA-27` | `TBD` | Slap a puppet on the head to pause what it is saying aloud for both players, and resume it later | `Idea` | `web/src/world/`, `web/src/xr/`, `web/src/main.ts`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 
 ---
 
@@ -641,6 +642,47 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   1. Does the friend get the same full text as the owner? Is there a switch for the owner to stop sharing, and is anything that looks like a secret removed first?
   2. What goes in it: the latest line only, or a few recent ones? Does the thought bubble look different from the plate for what the agent says?
   3. First step: draw the hosted session's thoughts and tool titles over its body on the owner's page, then send them to the friend. Is it readable in a headset?
+
+---
+
+### `IDEA-27` — Slap a Puppet on the Head to Pause Its Voice
+
+- **Priority:** `TBD`
+- **Status:** `Idea` *(probed by reading the code, 2026-12-28; nothing built or tried)*
+- **Scope:** `web/src/world/`, `web/src/xr/`, `web/src/main.ts`, `protocol/world.md`, `protocol/schema.json`. No bridge change. Not `frame/`, which plays no agent voices.
+- **Proposed Goal:** While an agent is speaking aloud, either player slaps its body on the head and the audio **pauses for both players** (it is not muted or thrown away). A second control, on the wrist menu or on the puppet, lets either player resume it, again for both. Pausing matters most.
+- **Decided (2026-12-28):** pause and resume are shared. Either player may slap either player's puppet.
+- **Current State & Links:**
+  - **Playback is all in the page.** The bridge makes one whole clip per thing said ([voice/](../bridge/crates/vr-lobby-bridge/src/voice/mod.rs), at most 600 characters of text) and sends it with the `speak` op. [agentVoice.ts](../web/src/world/agentVoice.ts) decodes it into an `AudioBuffer` and plays it from the puppet's head, one at a time per speaker, with at most 3 waiting. It has `stop()`, but no pause.
+  - **The friend plays their own copy**, sent in parts over the `world` channel ([voiceShare.ts](../web/src/world/voiceShare.ts)).
+  - **Puppet heads are only drawn:** a 0.1 m sphere at `actor.pos` ([actorView.ts](../web/src/world/actorView.ts)). They are not world entities and have no physics collider. The only interaction is the pointer, on this player's own agent bodies (it chooses whom to talk to). No touch, slap or grab event exists for a puppet.
+  - **Hand positions are there to use:** `lobbyScene.getSeatLocalHands()` gives the wrist for tracked hands and the grip pose for controllers, and `seatToRoom` puts it in the puppets' frame (as `describePlayers` in [main.ts](../web/src/main.ts) does). [worldInteract.ts](../web/src/world/worldInteract.ts) estimates hand velocity only for held things (throws).
+  - **Related controls:** `Voices: on/muted` on the wrist menu ([wristMenu.ts](../web/src/xr/wristMenu.ts)) and `Agent Voices` on the page stop everything and drop what waits. Stop on the hosted agent's panel cancels its turn, but not audio the page already has.
+- **Research Notes & Constraints:**
+  - **Feasible, small to medium; no bridge change.** Web Audio has no pause on a buffer source: stop it, keep the offset (`context.currentTime` minus the start time, added up over several pauses) and start a new source on the same buffer at that offset. Suspending the `AudioContext` would not do, as it also holds other sound on the page.
+  - **Pause belongs to the speaker, not the clip.** A clip can still be in synthesis, or on its way to the friend, when the slap lands. It must join the queue of a paused speaker and not start.
+  - **The agent is not cut off.** It goes on generating, its words still appear at once (plate, captions, chat), and the bridge goes on sending clips: `speak` answers once the clip is decoded, not once it is played. After resume the player hears old speech that the text may have left behind.
+  - **A long pause loses speech** with today's limits: beyond 3 waiting clips the oldest is dropped. The paused clip itself is kept.
+  - **Speaker to puppet:** this side's voices are keyed by conversation and reach a body through `bodies`; the friend's are keyed `their:<puppet id>`. A slap has to look this up in reverse. An agent without a body is heard in no place and has no head, so it needs the wrist control.
+  - **Detecting a slap:** a hand near the head sphere (about 0.15 m, to allow for the hand's size) while moving fast towards it, relative to the head, since puppets move; then a short cooldown. Speed is what tells a slap from a touch or a reach past. A tracked hand's wrist is well behind its palm, so use a palm joint where there is one. No haptics exist anywhere in `web/` yet; a controller buzz and a "paused" mark over the head would be new.
+  - **Outside VR** there are no hands. The wrist-style control needs a page button, or the pointer press on a speaking puppet could pause it (today it selects whom to talk to).
+  - **The sync goes page to page.** A bridge talks only to its own player's page ([bridge-v2.md](../protocol/bridge-v2.md)), so this belongs on the `world` channel next to the voice itself ([voiceShare.ts](../web/src/world/voiceShare.ts)).
+  - **Not verified:** that the hand poses are good enough for a fast swing on the Steam Frame (tracking can drop out during quick movement), and any threshold.
+- **Shared Pause (proposed design, not built):**
+  - **The puppet's owner keeps the state**, per puppet: paused or not. Its page applies both players' slaps and resumes in the order they reach it, so two at once cannot leave the players disagreeing.
+  - **Two optional messages.** The friend asks ("pause" or "resume" your puppet `actor`), and the owner states what holds (my puppet `actor` is or is not paused). Both say which way, never "toggle". The friend's page pauses at once and then follows the owner's answer.
+  - **Share the state, not the playback position.** The friend's copy starts later than the owner's, by the time the sound takes to arrive. If each page stops and resumes at its own offset, neither loses words and no clocks need to agree.
+  - **Clips still on the way** (in synthesis, or partly sent) wait at a paused puppet on both sides.
+  - **Muted players.** An owner with voices off still holds and states the pause, as their page sends the friend the sound anyway. A friend with voices off should still see the "paused" mark.
+  - **A slap on a silent puppet does nothing**, or the next thing it says would be held. The friend can still be hearing a clip that has ended for the owner, so the owner accepts the friend's pause even then.
+  - **Reconnect:** the owner states a pause again after `world_hello`; the friend forgets it when the peer leaves. A removed puppet takes its state with it. A page reload forgets it.
+  - **Version skew:** an N-1 page drops unknown message types ([world.md](../protocol/world.md)), so an old friend goes on hearing the voice and an old owner ignores the request. Check that this is an acceptable way to degrade under [protocol versioning](../protocol/README.md#versioning); if not, it needs a new number. Test N against N-1 either way.
+  - **A dropped message** (the channel drops what it cannot take) leaves the two sides different until the next slap or resume. The build should decide whether that is good enough or the state is sent again.
+- **Probes & Planning Questions:**
+  1. Resume: wrist button, a second gentle pat on the head, or both? Does a paused voice expire, or give way to the next reply?
+  2. Is the friend's slap limited in any way (a switch for the owner to refuse it, or a cooldown against repeated slapping)?
+  3. Should a slap do more, such as also cancelling a hosted agent's turn? The request as made is pause only.
+  4. First step: `pause` and `resume` per speaker in `AgentVoice`, then the two messages in `VoiceShare`, with tests, and a wrist button. Then the slap, with speed and distance tuned in a headset.
 
 ---
 
