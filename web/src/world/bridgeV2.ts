@@ -38,7 +38,7 @@ export type ChangeAction = "keep" | "undo";
 /**
  * Client → bridge.
  */
-export type PageMessage = { "type": "sys.hello", protocol_version: number, client_kind: ClientKind, capabilities: Array<string>, client_version?: string, } | { "type": "sys.result", id: number, ok: boolean, result?: unknown, error?: OpError, } | { "type": "world.notice", change: unknown, } | { "type": "acp.request", request: PageRequest, } | { "type": "acp.cancel" } | { "type": "acp.restart" } | { "type": "acp.permission_answer", id: string, option_id?: string, } | { "type": "acp.auto_approve", on: boolean, id?: string, permission_id?: string, } | { "type": "acp.session_browse" } | { "type": "acp.session_open", session?: string, key?: string, } | { "type": "acp.session_archive", session: string, archived: boolean, } | { "type": "acp.session_desktop", key?: string, } | { "type": "acp.provider_select", id: string, } | { "type": "acp.config", kind: ConfigKind, value: string, } | { "type": "ui.input", revision: number, widget: string, node: string, value?: number | boolean, } | { "type": "ui.change_action", action: ChangeAction, } | { "type": "video.start", source_id: string, } | { "type": "video.stop", source_id: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.pointer", source_id: string, action: PointerAction, u: number, v: number, button?: PointerButton, dy?: number, };
+export type PageMessage = { "type": "sys.hello", protocol_version: number, client_kind: ClientKind, capabilities: Array<string>, client_version?: string, } | { "type": "sys.result", id: number, ok: boolean, result?: unknown, error?: OpError, } | { "type": "world.notice", change: unknown, } | { "type": "acp.request", request: PageRequest, } | { "type": "acp.cancel" } | { "type": "acp.restart" } | { "type": "acp.permission_answer", id: string, option_id?: string, } | { "type": "acp.auto_approve", on: boolean, id?: string, permission_id?: string, } | { "type": "acp.session_browse" } | { "type": "acp.session_open", session?: string, key?: string, } | { "type": "acp.session_archive", session: string, archived: boolean, } | { "type": "acp.session_desktop", key?: string, } | { "type": "acp.provider_select", id: string, } | { "type": "acp.config", kind: ConfigKind, value: string, } | { "type": "ui.input", revision: number, widget: string, node: string, value?: number | boolean, } | { "type": "ui.change_action", action: ChangeAction, } | { "type": "video.start", source_id: string, audio?: boolean, } | { "type": "video.stop", source_id: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.pointer", source_id: string, action: PointerAction, u: number, v: number, button?: PointerButton, dy?: number, };
 
 export type AgentRef = { id: string, name: string, };
 
@@ -192,7 +192,11 @@ export type VideoSource = { id: string, label: string, width: number, height: nu
 /**
  * Whether `video.pointer` moves the mouse of the computer that is shown.
  */
-pointer: boolean, };
+pointer: boolean, 
+/**
+ * Whether the source's sound comes with its picture, for a client that asks for it.
+ */
+audio: boolean, };
 
 /**
  * Bridge → client.

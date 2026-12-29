@@ -20,9 +20,11 @@ fn frame(unit: &AccessUnit) -> Vec<u8> {
 }
 
 async fn send(mut socket: WebSocket, subscription: Subscription) {
+    // This socket carries pictures only.
     let Subscription {
         mut units,
         keyframes,
+        sound: _,
     } = subscription;
     let mut codec: Option<String> = None;
     let mut waiting = true;

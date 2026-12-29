@@ -1,3 +1,4 @@
+import { stereoOpus } from '../audio/stereoSdp.ts';
 import { DEFAULT_SCREEN_LIMITS, encodingFor, type ScreenLimits } from '../screen/shareQuality.ts';
 import {
   PROTOCOL_VERSION,
@@ -25,6 +26,11 @@ export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
 ];
 
+/** The first protocol version in which a shared screen's sound has a track of its own (protocol/README.md). */
+const SCREEN_SOUND_VERSION = 2;
+/** Stereo sound that may be music: well above what a voice gets. */
+const SCREEN_SOUND_MAX_BITRATE = 128_000;
+
 /** Body states not yet on the wire beyond this are dropped: by the time they left they would be old. */
 const WORLD_STATE_MAX_BUFFERED_BYTES = 65_536;
 
@@ -41,6 +47,9 @@ export interface PeerTelemetry {
   audioRxPackets: number;
   audioCodec: string;
   audioRxLevel: number | null;
+  /** The sound of a shared screen, which is not counted with the voice. */
+  screenAudioTxPackets: number;
+  screenAudioRxPackets: number;
   videoRxFps: number | null;
   videoRxKbps: number | null;
   videoTxKbps: number | null;
@@ -56,6 +65,8 @@ export interface WebRTCPeerCallbacks {
   onConnectionState?: (state: RTCPeerConnectionState) => void;
   onRemoteVoiceTrack?: (track: MediaStreamTrack, stream: MediaStream) => void;
   onRemoteScreenTrack?: (track: MediaStreamTrack | null, stream: MediaStream | null) => void;
+  /** The sound of the friend's shared screen, stereo; null when it stops. Only from a friend of protocol 2. */
+  onRemoteScreenAudioTrack?: (track: MediaStreamTrack | null) => void;
   onControlMessage?: (msg: ControlMessage) => void;
   onAvatarPacket?: (packet: AvatarPacket, recvTimeMs: number) => void;
   onRemoteHello?: (hello: Extract<SignalingMessage, { type: 'hello' }>) => void;
@@ -90,6 +101,11 @@ export interface PeerHandoff {
   screenSender: RTCRtpSender | null;
   localVoiceTrack: MediaStreamTrack | null;
   localScreenTrack: MediaStreamTrack | null;
+  /** Absent from a handoff made by a build that predates a shared screen's sound. */
+  screenAudioSender?: RTCRtpSender | null;
+  localScreenAudioTrack?: MediaStreamTrack | null;
+  /** The friend's protocol version; a build that did not keep it leaves the connection at version 1. */
+  remoteVersion?: number | null;
   remoteDescSet: boolean;
   pendingIce: RTCIceCandidateInit[];
   iceServers: RTCIceServer[];
@@ -128,8 +144,10 @@ function preferH264OnTransceiver(transceiver: RTCRtpTransceiver): void {
  *   'world-assets').
  * - Guest (peer_id=1) is answerer.
  * - Voice track: 48 kHz mono Opus.
- * - Screen share: dynamic video-only track, H.264 preferred, 'detail', 'maintain-resolution', sized to what the
+ * - Screen share: dynamic video track, H.264 preferred, 'detail', 'maintain-resolution', sized to what the
  *   viewer asked for (`screen_limits`; at most 1080p, 6 Mbps @ 30 fps).
+ * - A shared screen's sound: a second audio track, stereo Opus, sent only to a friend of protocol version 2.
+ *   An older build takes every audio track for the voice.
  */
 export class WebRTCPeer {
   readonly role: SignalingRole;
@@ -151,11 +169,16 @@ export class WebRTCPeer {
   private assetsOpen = false;
   private voiceSender: RTCRtpSender | null = null;
   private screenSender: RTCRtpSender | null = null;
+  private screenAudioSender: RTCRtpSender | null = null;
+  /** The version the friend's `hello` named; null until it came. */
+  private remoteVersion: number | null = null;
   private pendingIce: RTCIceCandidateInit[] = [];
   private remoteDescSet = false;
   private localVoiceTrack: MediaStreamTrack | null = null;
   private localScreenTrack: MediaStreamTrack | null = null;
+  private localScreenAudioTrack: MediaStreamTrack | null = null;
   private remoteScreenTrack: MediaStreamTrack | null = null;
+  private remoteScreenAudioTrack: MediaStreamTrack | null = null;
   private screenLimits: ScreenLimits = DEFAULT_SCREEN_LIMITS;
   private appliedTuning = '';
   private makingOffer = false;
@@ -203,6 +226,9 @@ export class WebRTCPeer {
       screenSender: this.screenSender,
       localVoiceTrack: this.localVoiceTrack,
       localScreenTrack: this.localScreenTrack,
+      screenAudioSender: this.screenAudioSender,
+      localScreenAudioTrack: this.localScreenAudioTrack,
+      remoteVersion: this.remoteVersion,
       remoteDescSet: this.remoteDescSet,
       pendingIce: this.pendingIce,
       iceServers: this.iceServers,
@@ -222,6 +248,7 @@ export class WebRTCPeer {
       }
     }
     if (this.remoteScreenTrack) this.remoteScreenTrack.onended = null;
+    this.unbindRemoteScreenAudio();
     this.pc = null;
     this.avatarDc = null;
     this.controlDc = null;
@@ -232,6 +259,7 @@ export class WebRTCPeer {
     this.assetsOpen = false;
     this.voiceSender = null;
     this.screenSender = null;
+    this.screenAudioSender = null;
     this.remoteScreenTrack = null;
     this.pendingIce = [];
     return handoff;
@@ -243,6 +271,9 @@ export class WebRTCPeer {
     this.localScreenTrack = h.localScreenTrack;
     this.voiceSender = h.voiceSender;
     this.screenSender = h.screenSender;
+    this.localScreenAudioTrack = h.localScreenAudioTrack ?? null;
+    this.screenAudioSender = h.screenAudioSender ?? null;
+    this.remoteVersion = h.remoteVersion ?? null;
     this.pendingIce = h.pendingIce ?? [];
     this.remoteDescSet = h.remoteDescSet;
     const pc = h.pc;
@@ -268,7 +299,7 @@ export class WebRTCPeer {
       const track = tr.receiver.track;
       const receiving = tr.currentDirection === 'recvonly' || tr.currentDirection === 'sendrecv';
       if (!track || track.readyState !== 'live' || !receiving) continue;
-      this.deliverRemoteTrack(track, new MediaStream([track]));
+      this.deliverRemoteTrack(track, new MediaStream([track]), tr);
     }
     // A channel that opened or closed before it was adopted fires no event here.
     if (this.worldDc?.readyState === 'open') this.reportWorldOpen();
@@ -278,6 +309,39 @@ export class WebRTCPeer {
 
   get connectionState(): RTCPeerConnectionState {
     return this.pc?.connectionState ?? 'new';
+  }
+
+  /**
+   * The protocol version this connection runs at: the lower of ours and the friend's. It is the oldest we
+   * speak until the friend has said theirs, so that nothing is sent that an older build would misread.
+   */
+  get version(): number {
+    return Math.max(1, Math.min(PROTOCOL_VERSION, this.remoteVersion ?? 1));
+  }
+
+  /**
+   * The transceiver of the voice: the one we send our voice on, else the first audio one that is not our
+   * screen's sound. The host makes it before any other, and a guest gets it with the host's first offer.
+   */
+  private voiceTransceiver(): RTCRtpTransceiver | undefined {
+    const all = this.pc?.getTransceivers() ?? [];
+    return (
+      (this.voiceSender ? all.find((t) => t.sender === this.voiceSender) : undefined) ??
+      all.find((t) => t.receiver.track.kind === 'audio' && t.sender !== this.screenAudioSender)
+    );
+  }
+
+  /**
+   * `sdp`, a description of ours, with stereo asked for in every audio section but the voice's. Both sides
+   * do this to their own description: a browser plays Opus as stereo only if its own says so, and sends it
+   * as stereo only if the other side's does.
+   */
+  private withScreenSound(sdp: string): string {
+    if (this.version < SCREEN_SOUND_VERSION) return sdp;
+    const voice = this.voiceTransceiver();
+    // In our first offer the voice has no mid yet; it is the first audio section, having been made first.
+    const voiceMid = voice ? (voice.mid ?? /^m=audio[^]*?^a=mid:(.*?)\r?$/m.exec(sdp)?.[1]) : undefined;
+    return stereoOpus(sdp, (mid) => mid !== voiceMid);
   }
 
   setIceServers(servers: RTCIceServer[]): void {
@@ -295,13 +359,7 @@ export class WebRTCPeer {
   attachLocalVoiceTrack(track: MediaStreamTrack | null): void {
     this.localVoiceTrack = track;
     if (!this.pc) return;
-    const existingAudioTr = this.pc
-      .getTransceivers()
-      .find(
-        (t) =>
-          (this.voiceSender && t.sender === this.voiceSender) ||
-          t.receiver.track.kind === 'audio',
-      );
+    const existingAudioTr = this.voiceTransceiver();
     if (existingAudioTr) {
       this.voiceSender = existingAudioTr.sender;
       void existingAudioTr.sender.replaceTrack(track);
@@ -354,6 +412,53 @@ export class WebRTCPeer {
       if (tr) tr.direction = 'inactive';
     }
     await this.renegotiate();
+  }
+
+  /**
+   * The sound that goes with the shared screen, or none. It is sent only at protocol version 2: until the
+   * friend has said they speak it the track is kept, and offered once they have.
+   */
+  async setScreenAudioTrack(track: MediaStreamTrack | null): Promise<void> {
+    if (track === this.localScreenAudioTrack) return;
+    this.localScreenAudioTrack = track;
+    if (await this.applyScreenAudio()) await this.renegotiate();
+  }
+
+  /** Puts the screen's sound on its transceiver. True when that needs an offer. */
+  private async applyScreenAudio(): Promise<boolean> {
+    const pc = this.pc;
+    const track = this.localScreenAudioTrack;
+    if (!pc || this.version < SCREEN_SOUND_VERSION) return false;
+    const sending = this.screenAudioSender ? pc.getTransceivers().find((t) => t.sender === this.screenAudioSender) : undefined;
+    if (!track) {
+      if (!sending || sending.direction === 'inactive') return false;
+      await sending.sender.replaceTrack(null);
+      sending.direction = 'inactive';
+      return true;
+    }
+    try {
+      // Not speech: no noise gate, the full band.
+      track.contentHint = 'music';
+    } catch {
+      // ignore read-only contentHint
+    }
+    if (sending) {
+      await sending.sender.replaceTrack(track);
+      if (sending.direction === 'sendonly') return false;
+      sending.direction = 'sendonly';
+      return true;
+    }
+    const transceiver = pc.addTransceiver(track, { direction: 'sendonly', streams: [new MediaStream([track])] });
+    this.screenAudioSender = transceiver.sender;
+    try {
+      const params = transceiver.sender.getParameters();
+      if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+      params.encodings[0].maxBitrate = SCREEN_SOUND_MAX_BITRATE;
+      await transceiver.sender.setParameters(params);
+    } catch (err) {
+      console.warn('[WebRTCPeer] Unable to set the bitrate of the screen sound:', err);
+    }
+    return true;
   }
 
   /** What the friend can take of our screen. */
@@ -416,7 +521,10 @@ export class WebRTCPeer {
   async handleSignalingMessage(msg: SignalingMessage): Promise<void> {
     switch (msg.type) {
       case 'hello':
+        this.remoteVersion = msg.version;
         this.callbacks.onRemoteHello?.(msg);
+        // What waited for the friend to say they take it.
+        if ((await this.applyScreenAudio()) && this.pc?.signalingState === 'stable') await this.renegotiate();
         break;
 
       case 'ice_servers':
@@ -439,16 +547,16 @@ export class WebRTCPeer {
           await pc.setRemoteDescription({ type: 'offer', sdp: msg.sdp });
           this.remoteDescSet = true;
           await this.flushPendingIce();
-          if (this.localVoiceTrack) {
-            const tr = pc.getTransceivers().find((t) => t.receiver.track.kind === 'audio');
-            if (tr) {
-              await tr.sender.replaceTrack(this.localVoiceTrack);
-              tr.direction = 'sendrecv';
-              this.voiceSender = tr.sender;
+          const voice = this.voiceTransceiver();
+          if (voice) {
+            this.voiceSender = voice.sender;
+            if (this.localVoiceTrack) {
+              await voice.sender.replaceTrack(this.localVoiceTrack);
+              voice.direction = 'sendrecv';
             }
           }
           const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
+          await pc.setLocalDescription({ type: 'answer', sdp: this.withScreenSound(answer.sdp ?? '') });
           await this.sendSignaling({
             type: 'sdp',
             sdp_type: 'answer',
@@ -519,6 +627,8 @@ export class WebRTCPeer {
       this.screenSender = tr.sender;
       void this.tuneScreenSender(tr.sender);
     }
+    // Its offer follows: the host's first, or the one `offerUnsentMedia` makes.
+    void this.applyScreenAudio();
 
     this.bindPeerConnection(pc);
     return pc;
@@ -555,12 +665,34 @@ export class WebRTCPeer {
     };
 
     pc.ontrack = (ev) => {
-      this.deliverRemoteTrack(ev.track, ev.streams[0] ?? new MediaStream([ev.track]));
+      this.deliverRemoteTrack(ev.track, ev.streams[0] ?? new MediaStream([ev.track]), ev.transceiver);
     };
   }
 
-  private deliverRemoteTrack(track: MediaStreamTrack, stream: MediaStream): void {
-    if (track.kind === 'audio') {
+  private unbindRemoteScreenAudio(): void {
+    const track = this.remoteScreenAudioTrack;
+    this.remoteScreenAudioTrack = null;
+    if (track) {
+      track.onended = null;
+      track.onmute = null;
+      track.onunmute = null;
+    }
+  }
+
+  private deliverRemoteTrack(track: MediaStreamTrack, stream: MediaStream, transceiver: RTCRtpTransceiver): void {
+    if (track.kind === 'audio' && transceiver !== this.voiceTransceiver()) {
+      // A second audio track is the sound of the friend's screen. It stays when they stop: it goes quiet.
+      this.unbindRemoteScreenAudio();
+      this.remoteScreenAudioTrack = track;
+      const tell = (playing: boolean) => () => {
+        if (this.remoteScreenAudioTrack === track) this.callbacks.onRemoteScreenAudioTrack?.(playing ? track : null);
+      };
+      track.onended = tell(false);
+      track.onmute = tell(false);
+      track.onunmute = tell(true);
+      this.callbacks.onRemoteScreenAudioTrack?.(track);
+    } else if (track.kind === 'audio') {
+      this.voiceSender ??= transceiver.sender;
       this.callbacks.onRemoteVoiceTrack?.(track, stream);
     } else if (track.kind === 'video') {
       this.remoteScreenTrack = track;
@@ -699,10 +831,12 @@ export class WebRTCPeer {
   private async renegotiate(): Promise<void> {
     const pc = this.pc;
     if (!pc || this.makingOffer) return;
+    // The friend's offer is being answered: what is new here is offered after the answer (`offerUnsentMedia`).
+    if (pc.signalingState === 'have-remote-offer') return;
     try {
       this.makingOffer = true;
       const offer = await pc.createOffer();
-      await pc.setLocalDescription(offer);
+      await pc.setLocalDescription({ type: 'offer', sdp: this.withScreenSound(offer.sdp ?? '') });
       await this.sendSignaling({
         type: 'sdp',
         sdp_type: 'offer',
@@ -826,6 +960,8 @@ export class WebRTCPeer {
       audioRxPackets: 0,
       audioCodec: '—',
       audioRxLevel: null,
+      screenAudioTxPackets: 0,
+      screenAudioRxPackets: 0,
       videoRxFps: null,
       videoRxKbps: null,
       videoTxKbps: null,
@@ -840,6 +976,10 @@ export class WebRTCPeer {
       const stats = await this.pc.getStats();
       const codecMap = new Map<string, string>();
       const vElapsed = Math.max(0.25, (now - this.lastVideoSampleMs) / 1000);
+      const voiceMid = this.voiceTransceiver()?.mid;
+      // Without a `mid` in the report it is counted as before, with the voice.
+      const ofScreen = (report: Record<string, unknown>): boolean =>
+        typeof report.mid === 'string' && typeof voiceMid === 'string' && report.mid !== voiceMid;
       stats.forEach((report: Record<string, unknown>) => {
         if (report.type === 'codec' && typeof report.id === 'string' && typeof report.mimeType === 'string') {
           codecMap.set(report.id, report.mimeType);
@@ -855,6 +995,11 @@ export class WebRTCPeer {
           if (local && remote) {
             base.candidatePair = `${String(local.candidateType ?? '?')}→${String(remote.candidateType ?? '?')}`;
           }
+        }
+        if ((report.type === 'inbound-rtp' || report.type === 'outbound-rtp') && report.kind === 'audio' && ofScreen(report)) {
+          if (typeof report.packetsReceived === 'number') base.screenAudioRxPackets = report.packetsReceived;
+          if (typeof report.packetsSent === 'number') base.screenAudioTxPackets = report.packetsSent;
+          return;
         }
         if (report.type === 'inbound-rtp' && report.kind === 'audio') {
           if (typeof report.packetsReceived === 'number') base.audioRxPackets = report.packetsReceived;
@@ -939,6 +1084,8 @@ export class WebRTCPeer {
     this.pc = null;
     this.voiceSender = null;
     this.screenSender = null;
+    this.screenAudioSender = null;
+    this.unbindRemoteScreenAudio();
     this.pendingIce = [];
     this.remoteDescSet = false;
     this.reportWorldClosed();

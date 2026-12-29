@@ -224,6 +224,12 @@ pub struct VideoSourceSection {
     /// Whether the player's clicks on the picture reach that computer; false: to be seen only.
     #[serde(default = "yes")]
     pub control: bool,
+    /// Whether that computer's sound comes with the picture.
+    #[serde(default = "yes")]
+    pub audio: bool,
+    /// Whether that computer itself goes silent while it is shown.
+    #[serde(default)]
+    pub mute_host: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]

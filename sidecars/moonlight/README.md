@@ -6,8 +6,11 @@ zero-transcode H.264 Annex-B access units to `vr-lobby-daemon` over a local
 Unix domain socket (`--moonlight-sock`). `vr-lobby-bridge` starts it too, to forward video to the
 lobby in a browser; on Windows it connects to the named pipe given with `--daemon-sock`.
 
-Desktop audio is intentionally omitted in this version pending the design in
-[docs/SCREEN-AUDIO-ARCHITECTURE.md](../../docs/SCREEN-AUDIO-ARCHITECTURE.md).
+Desktop audio is forwarded too: the host's stereo Opus packets (48 kHz, 5 ms each), decrypted and
+otherwise untouched, as `AudioPacket` messages (tag `0x04`: a time in microseconds from the first
+packet, then the packet). `stream --no-audio` leaves them out, and `--mute-host-audio` silences the
+host's own speakers. The bridge passes them to the lobby page; the Frame daemon ignores them for now.
+See [docs/SCREEN-AUDIO-ARCHITECTURE.md](../../docs/SCREEN-AUDIO-ARCHITECTURE.md).
 
 ## Licensing
 

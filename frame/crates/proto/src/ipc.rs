@@ -346,6 +346,12 @@ pub enum SidecarToDaemon {
         data: Vec<u8>,
     },
     StreamStopped,
+    /// One Opus packet of the host's sound, as the host made it: 48 kHz, stereo. `pts_us` counts
+    /// from the first packet and skips over packets that were lost.
+    AudioPacket {
+        pts_us: u64,
+        data: Vec<u8>,
+    },
 }
 
 /// Messages sent from `vr-lobby-daemon` to the `vr-lobby-moonlight` sidecar.
@@ -454,6 +460,7 @@ const TAG_DAEMON_WORLD_SCRIPT_MSG: u8 = 0x97;
 const TAG_SIDECAR_STREAM_STARTED: u8 = 0x01;
 const TAG_SIDECAR_VIDEO_AU: u8 = 0x02;
 const TAG_SIDECAR_STREAM_STOPPED: u8 = 0x03;
+const TAG_SIDECAR_AUDIO_PACKET: u8 = 0x04;
 
 const TAG_DAEMON_SIDECAR_REQ_KF: u8 = 0x81;
 const TAG_DAEMON_SIDECAR_SHUTDOWN: u8 = 0x82;
@@ -1017,6 +1024,12 @@ pub fn encode_sidecar_to_daemon(msg: &SidecarToDaemon) -> Result<Vec<u8>> {
             frame_with_tag(TAG_SIDECAR_VIDEO_AU, &p)
         }
         SidecarToDaemon::StreamStopped => frame_with_tag(TAG_SIDECAR_STREAM_STOPPED, &[]),
+        SidecarToDaemon::AudioPacket { pts_us, data } => {
+            let mut p = Vec::with_capacity(8 + data.len());
+            p.extend_from_slice(&pts_us.to_le_bytes());
+            p.extend_from_slice(data);
+            frame_with_tag(TAG_SIDECAR_AUDIO_PACKET, &p)
+        }
     }
 }
 
@@ -1050,6 +1063,15 @@ pub fn decode_sidecar_to_daemon(body: &[u8]) -> Result<SidecarToDaemon> {
             })
         }
         TAG_SIDECAR_STREAM_STOPPED => Ok(SidecarToDaemon::StreamStopped),
+        TAG_SIDECAR_AUDIO_PACKET => {
+            if payload.len() < 8 {
+                bail!("truncated SidecarToDaemon::AudioPacket");
+            }
+            Ok(SidecarToDaemon::AudioPacket {
+                pts_us: u64::from_le_bytes(payload[..8].try_into().unwrap()),
+                data: payload[8..].to_vec(),
+            })
+        }
         other => bail!("unknown SidecarToDaemon tag: 0x{other:02x}"),
     }
 }
@@ -1195,6 +1217,10 @@ mod tests {
                 data: vec![0, 0, 0, 1, 0x41, 0x9a],
             },
             SidecarToDaemon::StreamStopped,
+            SidecarToDaemon::AudioPacket {
+                pts_us: 5_000,
+                data: vec![0xec, 1, 2],
+            },
         ];
         for msg in sc_msgs {
             let framed = encode_sidecar_to_daemon(&msg).unwrap();

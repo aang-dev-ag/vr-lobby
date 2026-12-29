@@ -60,6 +60,7 @@
         <button id="btn-games-review" class="hidden" title="Choose which of your games are on the shelf, or add a program that is not in Steam">Choose Games</button>
         <button id="btn-control-toggle">Desktop Control</button>
         <button id="btn-ai-agent" title="Lets your own AI agent (Claude Code, or another that speaks MCP) build things in the room while you are in it. Needs the lobby bridge on this PC. Off until you turn it on.">AI Agent</button>
+        <button id="btn-sound-toggle" title="How loud the sound of a shared screen is for you. It comes from the screen in the room.">Sound</button>
         <button id="btn-turn-toggle">TURN Config</button>
       </div>
 
@@ -157,6 +158,20 @@
         <div id="games-list" class="games-list"></div>
         <button id="btn-program-add" title="Opens a file window on this PC to pick any program or shortcut. Your friend sees its name, never where it is.">Add a program…</button>
         <button id="btn-games-apply" class="primary">Use these games</button>
+      </div>
+
+      <div id="sound-drawer" class="turn-drawer sound-drawer hidden">
+        <label class="sound-row" title="The sound of what your friend shares, heard from their screen in the room.">
+          <input id="sound-friend-on" type="checkbox" />
+          <span>Friend's screen</span>
+          <input id="sound-friend-gain" type="range" min="0" max="150" step="5" />
+        </label>
+        <label class="sound-row" title="The sound of the screen you share, heard from your own screen in the room. Leave it off when you already hear that computer, or you hear it twice.">
+          <input id="sound-own-on" type="checkbox" />
+          <span>My screen, here</span>
+          <input id="sound-own-gain" type="range" min="0" max="150" step="5" />
+        </label>
+        <span id="sound-note" class="hint"></span>
       </div>
 
       <div id="turn-drawer" class="turn-drawer hidden">

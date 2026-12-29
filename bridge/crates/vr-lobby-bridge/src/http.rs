@@ -862,11 +862,12 @@ fn dispatch(app: &App, text: &str) {
                 return unusable(hub, "unavailable", "this bridge forwards no video");
             };
             let done = match message {
-                PageMessage::VideoStart { source_id } => {
+                PageMessage::VideoStart { source_id, audio } => {
                     // Making the offer waits for a socket: beside the reading.
                     let hub = hub.clone();
                     tokio::spawn(async move {
-                        if let Err(error) = video.page_start(&source_id).await {
+                        let audio = audio == Some(true);
+                        if let Err(error) = video.page_start(&source_id, audio).await {
                             unusable(&hub, "video", error.to_string());
                         }
                     });

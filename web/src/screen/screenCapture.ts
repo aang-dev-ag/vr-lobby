@@ -7,6 +7,8 @@ export interface ScreenShareHandle {
   stop: () => void;
   /** It comes from the lobby bridge, not from a window of this PC: it cannot be clicked. */
   forwarded?: boolean;
+  /** Its sound, when it has any: sent to the friend beside the picture, and heard from the screen in the room. */
+  sound?: MediaStreamTrack;
 }
 
 interface MaybeCaptureController {

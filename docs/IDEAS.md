@@ -62,7 +62,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Current State & Links:**
   - [sidecars/moonlight/README.md](../sidecars/moonlight/README.md) (`vr-lobby-moonlight`, GPL-3.0-or-later standalone workspace pinning `moonlight-common-rust` + vendored `moonlight-common-proto` idle-frame patch) already implements `info`, `pair`, `apps`, `stream`, `cancel`, `0600` certs, and zero-transcode H.264 Annex-B video-only Unix socket IPC ([ipc.rs](../sidecars/moonlight/src/ipc.rs)) into `vr-lobby-daemon` (hardware-verified on Steam Frame against Apollo `7.1.431.-1`).
   - Windows desktop control currently lives in [tools/desktop-agent/README.md](../tools/desktop-agent/README.md) (own screen only; friend screens are view-only).
-  - Shared-screen audio architecture is drafted in [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md).
+  - Shared-screen audio: the Moonlight path is built for `web/` and `bridge/` (2026-12-29; the host's Opus reaches the page and the friend without transcoding, heard from the screen), not yet tried with a real host. What is built and what is not: [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md#status-2026-12-29).
 - **Research Notes & Constraints:**
   - **Input packets already exist in our vendored crate:** [input_batcher.rs](../sidecars/moonlight/vendor/moonlight-common-proto/src/stream/control/input_batcher.rs) already implements `ClientInputEvent` / `ControlPacket` for `MouseMoveAbsolute`, `MouseMoveRelative`, `MouseButton`, `MouseScrollVertical`, `MouseScrollHorizontal`, `Keyboard`, and `Touch`. Wiring these through `DaemonToSidecar` IPC avoids reinventing OS input injection.
   - **Permissions layer nuance (Sunshine vs. Apollo):** Stock **Sunshine** only exposes global input toggles (`mouse`/`keyboard` applied to all clients). **Apollo** adds per-client identities, granular per-device permissions (the first paired client gets full control; secondary clients default to view/list-apps only, with per-client toggles for mouse, keyboard, gamepad, launch apps, clipboard, and touch/pen), and SudoVDA virtual displays. Treat Apollo's per-client permission model as the reference capability and handle stock Sunshine safely (explicit fallback/warning).
@@ -71,7 +71,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Probes & Planning Questions:**
   1. Prototype `ControlPacket` mouse/scroll/keyboard injection from `vr-lobby-moonlight` against both Apollo (including SudoVDA virtual display) and stock Sunshine, mapping VR ray UVs to absolute coordinates.
   2. Probe cross-player control topology: **(A) direct per-player Moonlight pairing to Apollo** (native per-client permissions; requires reachability e.g. Tailnet; check simultaneous dual-client stream support) vs. **(B) owner-brokered forwarding** (owner's `vr-lobby-moonlight`/bridge fans out H.264 over WebRTC and arbitrates/forwards authorized remote input packets with floor control).
-  3. Evaluate coupling Moonlight Opus audio with [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md), and verify Windows builds/packaging of `vr-lobby-moonlight.exe`.
+  3. Try the Moonlight Opus path (built 2026-12-29, see above) against real Sunshine and Apollo hosts and in a headset: loudness, sync with the picture, echo. Verify Windows builds/packaging of `vr-lobby-moonlight.exe`.
 
 ---
 

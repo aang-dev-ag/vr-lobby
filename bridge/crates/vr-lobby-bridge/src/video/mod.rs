@@ -1,5 +1,5 @@
 //! Forwarded video: the sources of `[video]`, one sidecar per source that someone watches, and
-//! its pictures handed to whoever watches it, without transcoding.
+//! its pictures and sound handed to whoever watches it, without transcoding.
 
 pub mod h264;
 pub mod peer;
@@ -25,6 +25,16 @@ use peer::Peer;
 
 /// Pictures a slow viewer may be behind before it skips to the next keyframe.
 const BEHIND: usize = 30;
+/// Packets of sound a slow listener may be behind before it skips some: a second of them.
+const SOUND_BEHIND: usize = 200;
+
+/// One Opus packet of a source's sound: 48 kHz, stereo, as its host made it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sound {
+    /// From the first packet of the stream.
+    pub pts_us: u64,
+    pub data: Vec<u8>,
+}
 
 #[derive(Debug, Clone)]
 pub struct VideoOptions {
@@ -35,15 +45,17 @@ pub struct VideoOptions {
     pub identities: PathBuf,
 }
 
-/// A source's pictures, and the way to ask for a keyframe.
+/// A source's pictures and sound, and the way to ask for a keyframe.
 pub struct Subscription {
     pub units: broadcast::Receiver<Arc<AccessUnit>>,
+    pub sound: broadcast::Receiver<Arc<Sound>>,
     pub keyframes: mpsc::Sender<()>,
 }
 
 struct Stream {
     serial: u64,
     units: broadcast::Sender<Arc<AccessUnit>>,
+    sound: broadcast::Sender<Arc<Sound>>,
     keyframes: mpsc::Sender<()>,
     pointer: mpsc::UnboundedSender<PointerInput>,
     stop: CancellationToken,
@@ -93,6 +105,7 @@ impl Source {
             fps,
             state: self.state,
             pointer: self.controllable(),
+            audio: c.audio,
         }
     }
 
@@ -247,19 +260,22 @@ impl Forwarder {
             let _ = stream.keyframes.try_send(());
             return Ok(Subscription {
                 units: stream.units.subscribe(),
+                sound: stream.sound.subscribe(),
                 keyframes: stream.keyframes.clone(),
             });
         }
         let (units, first) = broadcast::channel(BEHIND);
+        let (sound, first_sound) = broadcast::channel(SOUND_BEHIND);
         let (keyframes, asked) = mpsc::channel(1);
         let (pointer, moved) = mpsc::unbounded_channel();
         let stop = CancellationToken::new();
         let task = tokio::spawn({
             let me = self.me.clone();
             let (program, identities) = (self.program.clone(), self.identities.clone());
-            let (config, units, stop, id) = (
+            let (config, units, sound, stop, id) = (
                 source.config.clone(),
                 units.clone(),
+                sound.clone(),
                 stop.clone(),
                 id.to_owned(),
             );
@@ -286,6 +302,9 @@ impl Forwarder {
                                 // Nobody listening is no error.
                                 let _ = units.send(parameters.take(pts_us, keyframe, data));
                             }
+                            sidecar::Said::Audio { pts_us, data } => {
+                                let _ = sound.send(Arc::new(Sound { pts_us, data }));
+                            }
                         }
                     })
                     .await;
@@ -297,6 +316,7 @@ impl Forwarder {
         source.stream = Some(Stream {
             serial,
             units,
+            sound,
             keyframes: keyframes.clone(),
             pointer,
             stop,
@@ -307,6 +327,7 @@ impl Forwarder {
         self.say_state(id, source);
         Ok(Subscription {
             units: first,
+            sound: first_sound,
             keyframes,
         })
     }
@@ -385,13 +406,14 @@ impl Forwarder {
         Ok(())
     }
 
-    /// The page wants to watch: it is sent an offer.
-    pub async fn page_start(&self, id: &str) -> Result<()> {
-        let (subscription, serial) = {
+    /// The page wants to watch: it is sent an offer. `audio`: it takes the source's sound too.
+    pub async fn page_start(&self, id: &str, audio: bool) -> Result<()> {
+        let (subscription, serial, audio) = {
             let mut inner = self.lock();
             let subscription = self.join(&mut inner, id)?;
             inner.serial += 1;
-            (subscription, inner.serial)
+            let audio = audio && Self::source(&mut inner, id)?.config.audio;
+            (subscription, inner.serial, audio)
         };
         let ended = {
             let (me, id) = (self.me.clone(), id.to_owned());
@@ -408,7 +430,8 @@ impl Forwarder {
                 }
             }
         };
-        let made = peer::offer(subscription.units, subscription.keyframes, ended).await;
+        let sound = audio.then_some(subscription.sound);
+        let made = peer::offer(subscription.units, sound, subscription.keyframes, ended).await;
         let mut inner = self.lock();
         match made {
             Ok((sdp, peer)) => {

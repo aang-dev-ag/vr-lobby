@@ -1,6 +1,8 @@
 //! Stands in for `vr-lobby-moonlight` in tests: the same command line and IPC, pictures that are
-//! either made up or read from the file `VR_LOBBY_MOCK_H264` names. The host's name says how it
-//! behaves: `fail…` cannot be reached. What happens is noted in `<config-dir>/mock.log`.
+//! either made up or read from the file `VR_LOBBY_MOCK_H264` names, and sound likewise
+//! (`VR_LOBBY_MOCK_OPUS`: Opus packets of 5 ms, each after its length as u16, big endian). The
+//! host's name says how it behaves: `fail…` cannot be reached. What happens is noted in
+//! `<config-dir>/mock.log`.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -38,6 +40,42 @@ fn pictures() -> Vec<Vec<u8>> {
         .unwrap_or_else(made_up)
 }
 
+/// How long one packet of sound lasts, as a Sunshine host sends them.
+const SOUND_PACKET: Duration = Duration::from_millis(5);
+
+/// Not sound, but shaped like it: the first byte says fullband, 5 ms, stereo, one frame.
+fn made_up_sound() -> Vec<Vec<u8>> {
+    (0..200u8)
+        .map(|n| {
+            let mut packet = vec![0xec, n];
+            packet.extend(std::iter::repeat_n(0xaa, 40));
+            packet
+        })
+        .collect()
+}
+
+fn sound() -> Vec<Vec<u8>> {
+    let Some(file) = std::env::var_os("VR_LOBBY_MOCK_OPUS").and_then(|f| std::fs::read(f).ok())
+    else {
+        return made_up_sound();
+    };
+    let mut packets = Vec::new();
+    let mut rest = file.as_slice();
+    while let [high, low, tail @ ..] = rest {
+        let length = usize::from(u16::from_be_bytes([*high, *low]));
+        if length == 0 || tail.len() < length {
+            break;
+        }
+        packets.push(tail[..length].to_vec());
+        rest = &tail[length..];
+    }
+    if packets.is_empty() {
+        made_up_sound()
+    } else {
+        packets
+    }
+}
+
 struct Log(PathBuf);
 
 impl Log {
@@ -56,6 +94,7 @@ impl Log {
 async fn stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     socket: S,
     fps: u32,
+    with_sound: bool,
     log: Log,
 ) -> std::io::Result<()> {
     let (mut from, mut to) = tokio::io::split(socket);
@@ -81,8 +120,20 @@ async fn stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     let pictures = pictures();
     let mut tick = tokio::time::interval(Duration::from_millis(1000 / u64::from(fps)));
     let (mut at, mut sent) = (0, 0u64);
+    let sound = sound();
+    let mut sound_tick = tokio::time::interval(SOUND_PACKET);
+    let mut sound_sent = 0u64;
     loop {
         tokio::select! {
+            _ = sound_tick.tick(), if with_sound => {
+                let data = sound[sound_sent as usize % sound.len()].clone();
+                to.write_all(&encode(&SidecarToDaemon::AudioPacket {
+                    pts_us: sound_sent * SOUND_PACKET.as_micros() as u64,
+                    data,
+                })?)
+                .await?;
+                sound_sent += 1;
+            }
             _ = tick.tick() => {
                 let data = pictures[at % pictures.len()].clone();
                 at += 1;
@@ -137,13 +188,14 @@ async fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let fps = value("--fps=").and_then(|f| f.parse().ok()).unwrap_or(30);
+    let with_sound = !args.iter().any(|a| a == "--no-audio");
     log.note(&format!("start {host}"));
     #[cfg(unix)]
     let socket = tokio::net::UnixStream::connect(path).await;
     #[cfg(windows)]
     let socket = tokio::net::windows::named_pipe::ClientOptions::new().open(path);
     match socket {
-        Ok(socket) => match stream(socket, fps, log).await {
+        Ok(socket) => match stream(socket, fps, with_sound, log).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("Error: {error}");

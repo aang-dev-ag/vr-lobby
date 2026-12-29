@@ -163,6 +163,8 @@ pub enum Said {
         keyframe: bool,
         data: Vec<u8>,
     },
+    /// One Opus packet of the host's sound.
+    Audio { pts_us: u64, data: Vec<u8> },
 }
 
 /// Its last lines, for the reason it ended.
@@ -217,9 +219,15 @@ fn stream_command(
         .arg(format!("--height={}", source.height))
         .arg(format!("--fps={}", source.fps))
         .arg(format!("--bitrate={}", source.bitrate_kbps))
-        .arg(socket_argument)
-        .arg("--")
-        .arg(&source.host);
+        .arg(socket_argument);
+    // Named only when they differ from what every sidecar does.
+    if !source.audio {
+        command.arg("--no-audio");
+    }
+    if source.mute_host {
+        command.arg("--mute-host-audio");
+    }
+    command.arg("--").arg(&source.host);
     command
 }
 
@@ -316,7 +324,7 @@ fn read(
                         return;
                     }
                 }
-                // A tag of a later sidecar: audio, say.
+                // A tag of a later sidecar.
                 Err(error) => tracing::debug!(%error, "a frame of the video sidecar is skipped"),
             }
         }
@@ -394,6 +402,9 @@ pub async fn run(
                 Some(SidecarToDaemon::VideoAccessUnit { pts_us, keyframe, data }) => {
                     said(Said::Video { pts_us, keyframe, data });
                 }
+                Some(SidecarToDaemon::AudioPacket { pts_us, data }) => {
+                    said(Said::Audio { pts_us, data });
+                }
                 Some(SidecarToDaemon::StreamStopped) => break Ok(()),
                 // Closed: it is ending, and says why on the way.
                 None => {
@@ -454,6 +465,8 @@ mod tests {
             bitrate_kbps: 20000,
             app: "--quit-app-on-exit".into(),
             control: true,
+            audio: true,
+            mute_host: false,
         };
         let command = stream_command(
             Path::new("sidecar"),
@@ -482,5 +495,28 @@ mod tests {
                 "--port=1",
             ]
         );
+        assert_eq!(args_of(&source), args);
+
+        let silent = VideoSourceSection {
+            audio: false,
+            mute_host: true,
+            ..source
+        };
+        let args = args_of(&silent);
+        let at = args.iter().position(|a| a == "--").unwrap();
+        assert_eq!(args[at - 2..at], ["--no-audio", "--mute-host-audio"]);
+    }
+
+    fn args_of(source: &VideoSourceSection) -> Vec<String> {
+        stream_command(
+            Path::new("sidecar"),
+            Path::new("/ids"),
+            source,
+            Path::new("/s"),
+        )
+        .as_std()
+        .get_args()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect()
     }
 }

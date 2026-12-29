@@ -23,6 +23,9 @@ pub struct VideoSource {
     pub state: StreamState,
     /// Whether `video.pointer` moves the mouse of the computer that is shown.
     pub pointer: bool,
+    /// Whether the source's sound comes with its picture, for a client that asks for it.
+    #[serde(default)]
+    pub audio: bool,
 }
 
 /// What `video.pointer` does.

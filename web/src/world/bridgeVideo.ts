@@ -1,14 +1,18 @@
 /**
  * Watching a screen that the lobby bridge forwards (the `video.*` frames of protocol/bridge-v2.md): the
  * page asks for a source, the bridge offers, the page answers, and the picture arrives over WebRTC from
- * this computer. One source at a time. The frames are read tolerantly: a bad one does nothing.
+ * this computer, with the source's sound as a second track if the bridge has it. One source at a time. The
+ * frames are read tolerantly: a bad one does nothing.
  */
+import { stereoOpus } from '../audio/stereoSdp.ts';
 import type { PageMessage, StreamState, VideoSource } from './bridgeV2.ts';
 
 export interface VideoPicture {
   stream: MediaStream;
   track: MediaStreamTrack;
   source: VideoSource;
+  /** The sound of the computer that is shown: stereo. Absent from a bridge or a source without it. */
+  sound?: MediaStreamTrack;
 }
 
 export interface BridgeVideoState {
@@ -66,6 +70,7 @@ export function readVideoSources(raw: unknown): VideoSource[] {
       fps: size(item.fps),
       state: STATES.includes(item.state as StreamState) ? (item.state as StreamState) : 'idle',
       pointer: item.pointer === true,
+      audio: item.audio === true,
     });
   }
   return sources;
@@ -103,8 +108,14 @@ export function createBridgeVideo(opts: BridgeVideoOptions): BridgeVideo {
     close();
     const pc = createPeer();
     peer = pc;
+    let sound: MediaStreamTrack | undefined;
     pc.ontrack = (ev) => {
       if (peer !== pc) return;
+      if (ev.track.kind === 'audio') {
+        sound = ev.track;
+        if (state.picture) set({ picture: { ...state.picture, sound } });
+        return;
+      }
       // A screen is to be seen as it is now; a jitter buffer only adds delay on this computer.
       Object.assign(ev.receiver, { playoutDelayHint: 0 });
       try {
@@ -113,14 +124,16 @@ export function createBridgeVideo(opts: BridgeVideoOptions): BridgeVideo {
         // read-only on some engines
       }
       const source = state.sources.find((s) => s.id === sourceId);
-      if (source) set({ picture: { stream: new MediaStream([ev.track]), track: ev.track, source } });
+      if (source) set({ picture: { stream: new MediaStream([ev.track]), track: ev.track, source, ...(sound ? { sound } : {}) } });
     };
     pc.onconnectionstatechange = () => {
       if (peer === pc && pc.connectionState === 'failed') fail('The video link to the bridge failed.');
     };
     try {
       await pc.setRemoteDescription({ type: 'offer', sdp });
-      await pc.setLocalDescription(await pc.createAnswer());
+      // Without this the browser plays the sound as mono.
+      const made = await pc.createAnswer();
+      await pc.setLocalDescription({ type: 'answer', sdp: stereoOpus(made.sdp ?? '') });
       if (peer !== pc) return;
       opts.send({ type: 'video.answer', source_id: sourceId, sdp: pc.localDescription?.sdp ?? '' });
     } catch (err) {
@@ -169,7 +182,7 @@ export function createBridgeVideo(opts: BridgeVideoOptions): BridgeVideo {
       const before = state.wanted;
       close();
       if (before !== null) opts.send({ type: 'video.stop', source_id: before });
-      if (!opts.send({ type: 'video.start', source_id: sourceId })) return false;
+      if (!opts.send({ type: 'video.start', source_id: sourceId, audio: true })) return false;
       set({ wanted: sourceId, picture: null });
       return true;
     },

@@ -359,12 +359,19 @@
             },
             "source_id": {
               "type": "string"
+            },
+            "audio": {
+              "type": [
+                "boolean",
+                "null"
+              ]
             }
           },
           "required": [
             "type",
             "source_id"
-          ]
+          ],
+          "description": "`audio`: the client also takes the source's sound, as a second track in the offer."
         },
         {
           "type": "object",
@@ -1606,6 +1613,11 @@
         "pointer": {
           "type": "boolean",
           "description": "Whether `video.pointer` moves the mouse of the computer that is shown."
+        },
+        "audio": {
+          "type": "boolean",
+          "description": "Whether the source's sound comes with its picture, for a client that asks for it.",
+          "default": false
         }
       },
       "required": [

@@ -204,6 +204,8 @@ id = "laptop"
 host = "<computer>.local"
 # label = "Laptop", width = 1920, height = 1080, fps = 60, bitrate_kbps = 20000, app = "Desktop"
 # control = false   # show the picture only: the page cannot use that computer's mouse
+# audio = false     # the picture only, without the computer's sound
+# mute_host = true  # silence that computer's own speakers while it is watched
 ```
 
 ```sh
@@ -219,10 +221,20 @@ An Apollo host has to allow this for the paired device (Mouse Input, among the d
 permissions in Apollo's web page); Sunshine allows it by default. There is no keyboard.
 
 Pictures reach the page over WebRTC on `127.0.0.1`, so only a browser on the node's computer can
-watch; `/v2/video/ws?source=<id>` is the fallback for WebCodecs. There is no sound yet. Passing the
-picture on to friends and to a headset is not done.
+watch; `/v2/video/ws?source=<id>` is the fallback for WebCodecs, for pictures only.
 
-`web/scripts/check-bridge-video.mjs` checks decoding in a real Chromium with a stand-in sidecar.
+The computer's sound comes with the picture: the host's stereo Opus packets go to the page unchanged,
+as a second track of the same connection. In the room it is heard from the screen, and the page passes
+it on to the friend beside the picture; **Sound** in the page sets how loud each screen is. One's own
+forwarded screen is silent in the room until it is turned on there, since that computer is usually
+heard by itself; `mute_host = true` silences it at the source instead. Sound is in sync with the
+picture only as far as the browser plays both as they arrive: the two are not tied to one clock.
+
+Passing the picture on to a headset is not done.
+
+`web/scripts/check-bridge-video.mjs` checks decoding of picture and sound in a real Chromium with a
+stand-in sidecar; `web/scripts/check-screen-sound.mjs` checks passing the sound on between two lobby
+pages.
 
 ## Who may connect
 

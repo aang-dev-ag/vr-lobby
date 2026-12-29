@@ -199,8 +199,14 @@ pub enum PageMessage {
     },
     #[serde(rename = "ui.change_action")]
     ChangeAction { action: ChangeAction },
+    /// `audio`: the client also takes the source's sound, as a second track in the offer.
     #[serde(rename = "video.start")]
-    VideoStart { source_id: String },
+    VideoStart {
+        source_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        audio: Option<bool>,
+    },
     #[serde(rename = "video.stop")]
     VideoStop { source_id: String },
     /// The client's answer to `video.offer`.

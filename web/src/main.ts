@@ -11,6 +11,8 @@ import {
 import { GAME_VOICE_GRACE_MS, GAME_VOICE_REASON, GameVoice } from './audio/gameVoice.ts';
 import { recordClip } from './audio/clipRecorder.ts';
 import { playEarcon } from './audio/earcon.ts';
+import { AUDIO_MIX_KEY, MAX_SCREEN_GAIN, levelOf, parseAudioMix, serializeAudioMix, type ChannelMix } from './audio/audioMix.ts';
+import { ScreenSpeakers, speakerPlaces } from './audio/screenAudio.ts';
 import { SpatialVoiceEngine } from './audio/spatialVoice.ts';
 import {
   BUILD_ID,
@@ -335,6 +337,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const btnEnterVR = $<HTMLButtonElement>('btn-enter-vr');
   const btnTurnToggle = $<HTMLButtonElement>('btn-turn-toggle');
   const btnControlToggle = $<HTMLButtonElement>('btn-control-toggle');
+  const btnSoundToggle = $<HTMLButtonElement>('btn-sound-toggle');
+  const soundDrawer = $<HTMLDivElement>('sound-drawer');
+  const soundNote = $<HTMLSpanElement>('sound-note');
   const btnGames = $<HTMLButtonElement>('btn-games');
   const btnGamesReview = $<HTMLButtonElement>('btn-games-review');
   const btnGameTable = $<HTMLButtonElement>('btn-game-table');
@@ -439,6 +444,63 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   const voiceEngine = new SpatialVoiceEngine();
   voiceEngine.setSilenced(gameVoice.paused);
+
+  // --- The sound of the shared screens (audio/screenAudio.ts), each heard from its screen in the room. ---
+  const friendScreenSpeakers = new ScreenSpeakers(() => voiceEngine.ensureContext());
+  const ownScreenSpeakers = new ScreenSpeakers(() => voiceEngine.ensureContext());
+  const audioMix = parseAudioMix(readStored(AUDIO_MIX_KEY));
+  /** The friend's screen has sound that arrives now. */
+  let friendScreenSound = false;
+
+  function applyAudioMix(): void {
+    friendScreenSpeakers.setLevel(levelOf(audioMix.remoteScreen));
+    ownScreenSpeakers.setLevel(levelOf(audioMix.localScreen));
+  }
+  applyAudioMix();
+
+  function refreshSoundNote(): void {
+    const mine = screenHandle?.sound ? 'Your screen has sound; your friend hears it.' : screenHandle ? 'What you share has no sound.' : '';
+    const theirs = friendScreenSound ? "Your friend's screen has sound." : '';
+    soundNote.textContent = [mine, theirs].filter(Boolean).join(' ') || 'A screen your lobby bridge forwards brings its sound with it.';
+  }
+
+  /** The sound of what is shared here: sent to the friend, and played from one's own screen (silent unless turned on). */
+  function syncScreenSound(): void {
+    const sound = screenHandle?.sound ?? null;
+    void peer?.setScreenAudioTrack(sound);
+    void ownScreenSpeakers.attach(sound);
+    refreshSoundNote();
+  }
+
+  function setFriendScreenSound(track: MediaStreamTrack | null): void {
+    friendScreenSound = track !== null;
+    void friendScreenSpeakers.attach(track);
+    refreshSoundNote();
+  }
+
+  function bindSoundRow(name: string, channel: ChannelMix): void {
+    const on = $<HTMLInputElement>(`sound-${name}-on`);
+    const gain = $<HTMLInputElement>(`sound-${name}-gain`);
+    on.checked = !channel.muted;
+    gain.max = String(MAX_SCREEN_GAIN * 100);
+    gain.value = String(Math.round(channel.gain * 100));
+    const changed = (): void => {
+      channel.muted = !on.checked;
+      channel.gain = Math.min(MAX_SCREEN_GAIN, Math.max(0, Number(gain.value) / 100));
+      applyAudioMix();
+      writeStored(AUDIO_MIX_KEY, serializeAudioMix(audioMix, readStored(AUDIO_MIX_KEY)));
+      // Turning it on is a click, which is what the browser wants before it plays anything.
+      void voiceEngine.ensureContext().catch(() => {});
+    };
+    on.onchange = changed;
+    gain.oninput = changed;
+  }
+  bindSoundRow('friend', audioMix.remoteScreen);
+  bindSoundRow('own', audioMix.localScreen);
+  refreshSoundNote();
+  btnSoundToggle.onclick = () => {
+    soundDrawer.classList.toggle('hidden');
+  };
   const spatialTemplate = new SpatialTemplate(layout);
   const remoteJitter = new PoseJitterBuffer({ playoutDelayMs: 60, maxExtrapolateMs: 120 });
   const faceDriver: FaceDriver = avatarRegistry.createFaceDriver();
@@ -2402,6 +2464,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     voiceEngine.updateListener(listener.pos, listener.forward, listener.up);
     remoteAvatar.getMouthWorldPosition(tmpMouthPos);
     voiceEngine.setPeerPosition(`peer-${remotePeerId}`, tmpMouthPos);
+    placeScreenSpeakers(friendScreenSpeakers, lobbyScene.remoteScreen);
+    placeScreenSpeakers(ownScreenSpeakers, lobbyScene.localScreen);
 
     lobbyScene.setWristMenuState({
       gameTable: gameTableOn,
@@ -2589,6 +2653,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
   }
 
+  const tmpScreenPos = new Vector3();
+  const tmpScreenQuat = new Quaternion();
+
+  function placeScreenSpeakers(speakers: ScreenSpeakers, screen: { group: { getWorldPosition(v: Vector3): Vector3; getWorldQuaternion(q: Quaternion): Quaternion }; widthM: number }): void {
+    if (!speakers.active) return;
+    speakers.setPlaces(speakerPlaces(screen.group.getWorldPosition(tmpScreenPos), screen.group.getWorldQuaternion(tmpScreenQuat), screen.widthM));
+  }
+
   function teardownSession(): void {
     window.clearTimeout(dropTimer);
     dropTimer = 0;
@@ -2602,6 +2674,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     signalingSink.current = {};
     remoteJitter.reset();
     voiceEngine.removePeer(`peer-${remotePeerId}`);
+    setFriendScreenSound(null);
     remoteSharing = false;
     friendAdded = false;
     forgetRemoteShelf();
@@ -2763,6 +2836,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         onRemoteScreenTrack: (_track, stream) => {
           lobbyScene.remoteScreen.setStream(stream, `${remoteDisplayName}'s Steam Window`);
         },
+        onRemoteScreenAudioTrack: setFriendScreenSound,
         onControlMessage: handleControlMessage,
         onAvatarPacket: (pkt, recvMs) => {
           lastAvatarRxMs = recvMs;
@@ -2798,12 +2872,14 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     peer?.close();
     remoteJitter.reset();
     voiceEngine.removePeer(`peer-${remotePeerId}`);
+    setFriendScreenSound(null);
     remoteSharing = false;
     forgetRemoteShelf();
     peer = createPeer(signaling);
     peerGreeted = false;
     if (localMicTrack) peer.attachLocalVoiceTrack(localMicTrack);
     if (screenHandle) void peer.setScreenShareTrack(screenHandle.track);
+    syncScreenSound();
     refreshControl();
   }
 
@@ -2909,6 +2985,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     peer = createPeer(transport);
     if (localMicTrack) peer.attachLocalVoiceTrack(localMicTrack);
     if (screenHandle) void peer.setScreenShareTrack(screenHandle.track);
+    syncScreenSound();
 
     setStatus('Starting signaling…', 'connecting');
     bindSignalingSink();
@@ -3030,6 +3107,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     screenHandle = null;
     lobbyScene.localScreen.setStream(null);
     void peer?.setScreenShareTrack(null);
+    syncScreenSound();
     syncAgentConnection();
     refreshControl();
     sendScreenState();
@@ -3091,10 +3169,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const { picture } = video;
     if (picture && screenHandle?.track !== picture.track) {
       if (screenHandle && !screenHandle.forwarded) screenHandle.stop();
-      const { stream, track, source } = picture;
-      screenHandle = { stream, track, width: source.width, height: source.height, label: source.label, stop: () => aiLink.stopVideo(), forwarded: true };
+      const { stream, track, source, sound } = picture;
+      screenHandle = { stream, track, width: source.width, height: source.height, label: source.label, stop: () => aiLink.stopVideo(), forwarded: true, ...(sound ? { sound } : {}) };
       lobbyScene.localScreen.setStream(stream, source.label);
       void peer?.setScreenShareTrack(track);
+      syncScreenSound();
       syncAgentConnection();
       refreshControl();
       sendScreenState();
@@ -3102,7 +3181,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     } else if (!picture && screenHandle?.forwarded) {
       onLocalShareStopped();
     } else if (screenHandle?.forwarded) {
-      // Whether it can be clicked arrives in the list, which may come after the picture.
+      // Its sound arrives after its picture, and whether it can be clicked arrives in the list.
+      if (picture?.sound && screenHandle.sound !== picture.sound) {
+        screenHandle.sound = picture.sound;
+        syncScreenSound();
+      }
       refreshControl();
     }
     if (video.problem) setStatus(`Screen from your bridge: ${video.problem}`);
@@ -3396,6 +3479,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     gameDesk.dispose();
     faceDriver.dispose();
     remoteAvatar.dispose();
+    friendScreenSpeakers.dispose();
+    ownScreenSpeakers.dispose();
     voiceEngine.dispose();
     return {
       state: {
@@ -3573,6 +3658,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     lobbyScene.restoreViewState(h.scene?.view);
     bindScreenSink();
     if (screenHandle) lobbyScene.localScreen.setStream(screenHandle.stream, screenHandle.label);
+    void ownScreenSpeakers.attach(screenHandle?.sound ?? null);
+    refreshSoundNote();
 
     if (signaling) {
       bindSignalingSink();
@@ -3778,6 +3865,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       `<span>Voice: ${voiceStr}</span>` +
       `<span>ICE: ${t.candidatePair}</span>` +
       `<span>Video: ${vid}</span>` +
+      (t.screenAudioTxPackets > 0 || t.screenAudioRxPackets > 0 ? `<span>Screen sound: ${t.screenAudioTxPackets}/${t.screenAudioRxPackets}</span>` : '') +
       `<span>RTT: ${rtt}</span>`;
   }, 1000);
   cleanups.push(() => window.clearInterval(telemetryTimer));
@@ -3788,6 +3876,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     agent.disconnect();
     faceDriver.dispose();
     remoteAvatar.dispose();
+    friendScreenSpeakers.dispose();
+    ownScreenSpeakers.dispose();
     voiceEngine.dispose();
     rulesHost.dispose();
     closeAiLink();

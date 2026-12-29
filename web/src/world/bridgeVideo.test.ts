@@ -61,7 +61,7 @@ describe('a forwarded screen', () => {
     await soon();
     expect(peers[0].remote).toEqual({ type: 'offer', sdp: 'offer-sdp' });
     expect(sent).toEqual([
-      { type: 'video.start', source_id: 'mac' },
+      { type: 'video.start', source_id: 'mac', audio: true },
       { type: 'video.answer', source_id: 'mac', sdp: 'answer-sdp' },
     ]);
     const track = { contentHint: '' };
@@ -73,6 +73,27 @@ describe('a forwarded screen', () => {
     expect(sent.at(-1)).toEqual({ type: 'video.stop', source_id: 'mac' });
     expect(peers[0].closed).toBe(true);
     expect(video.state).toMatchObject({ wanted: null, picture: null });
+  });
+
+  it('brings its sound, whichever of the two arrives first', async () => {
+    for (const soundFirst of [true, false]) {
+      const { video, peers } = setup();
+      video.start('mac');
+      video.frame({ type: 'video.offer', source_id: 'mac', sdp: 'offer-sdp' });
+      await soon();
+      const sound = { kind: 'audio' };
+      const track = { kind: 'video', contentHint: '' };
+      const receiver = {};
+      if (soundFirst) peers[0].ontrack?.({ track: sound, receiver });
+      peers[0].ontrack?.({ track, receiver });
+      if (!soundFirst) {
+        expect(video.state.picture?.sound).toBeUndefined();
+        peers[0].ontrack?.({ track: sound, receiver });
+      }
+      expect(video.state.picture).toMatchObject({ track, sound });
+      // The sound is not delayed for a jitter buffer's sake either, but only the picture is told so.
+      expect(receiver).toEqual({ playoutDelayHint: 0 });
+    }
   });
 
   it('ends with the source’s word, and says why', async () => {
@@ -97,7 +118,7 @@ describe('a forwarded screen', () => {
     video.frame({ type: 'video.offer', source_id: 7 });
     video.frame({ type: 'video.state', source_id: 'mac', state: 'melting' });
     video.frame({ type: 'video.sources', sources: [null, { id: '' }, { id: 'a', width: -1 }] });
-    expect(video.state.sources).toEqual([{ id: 'a', label: 'a', width: 0, height: 0, fps: 0, state: 'idle', pointer: false }]);
+    expect(video.state.sources).toEqual([{ id: 'a', label: 'a', width: 0, height: 0, fps: 0, state: 'idle', pointer: false, audio: false }]);
     expect(peers).toHaveLength(0);
   });
 

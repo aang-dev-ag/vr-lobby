@@ -11,6 +11,7 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 | [agent-world.md](agent-world.md) | Touching `web/src/world/`, the lobby bridge, their docs, or anything named "agent" in `main.ts` |
 | [testing-web-rendering.md](testing-web-rendering.md) | Checking a visual or WebXR change without a headset |
 | [fluidvoice-local-api.md](fluidvoice-local-api.md) | Speech to text with a FluidVoice app, or `--stt-url` / `stt-relay.js` |
+| [screen-sound.md](screen-sound.md) | Touching the sound of a shared screen: sidecar audio, the bridge's sound track, `web/src/audio/screen*`, a second audio track in `webrtcPeer.ts` |
 | [rust-bridge.md](rust-bridge.md) | Building, linting or changing `bridge/`, or the page's or `frame/`'s side of its protocol |
 
 ## Rules

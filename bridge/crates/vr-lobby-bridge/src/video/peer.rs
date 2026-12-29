@@ -1,5 +1,6 @@
 //! WebRTC to a browser on this computer: str0m as an ICE-lite answerer of the browser's checks,
-//! sending one H.264 track. The bridge makes the offer.
+//! sending one H.264 track and, to a browser that asked for it, the source's sound as one Opus
+//! track. The bridge makes the offer.
 //!
 //! It listens on a UDP port of each of this computer's own addresses and hears this computer only.
 //! Loopback alone is not enough: a browser whose page may use the microphone asks from its network
@@ -12,8 +13,8 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow};
 use str0m::change::{SdpAnswer, SdpPendingOffer};
-use str0m::format::{Codec, PayloadParams};
-use str0m::media::{Direction, MediaKind, MediaTime, Mid};
+use str0m::format::{Codec, FormatParams, PayloadParams};
+use str0m::media::{Direction, Frequency, MediaKind, MediaTime, Mid};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
 use tokio::net::UdpSocket;
@@ -21,7 +22,11 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+use super::Sound;
 use super::h264::{self, AccessUnit};
+
+/// The payload type browsers use for Opus.
+const OPUS_PAYLOAD_TYPE: u8 = 111;
 
 /// A peer that is being talked to. Dropping it ends it.
 pub struct Peer {
@@ -102,6 +107,8 @@ struct Task {
     /// Reading the sockets; they end with the task.
     _readers: JoinSet<()>,
     mid: Mid,
+    /// The sound's track, when the browser asked for one.
+    sound_mid: Option<Mid>,
     profile: Option<(u8, u8)>,
     connected: bool,
     /// Nothing is sent before a keyframe, and after a gap.
@@ -160,11 +167,36 @@ impl Task {
         Ok(())
     }
 
+    /// Passes one packet of sound on as it is. A browser that took no Opus hears nothing.
+    fn send_sound(&mut self, sound: &Sound) -> Result<()> {
+        let Some(mid) = self.sound_mid.filter(|_| self.connected) else {
+            return Ok(());
+        };
+        let Some(writer) = self.rtc.writer(mid) else {
+            return Ok(());
+        };
+        let Some(payload) = writer
+            .payload_params()
+            .find(|p| p.spec().codec == Codec::Opus)
+            .map(PayloadParams::pt)
+        else {
+            return Ok(());
+        };
+        // Opus counts in 48 kHz whatever is inside the packet.
+        let time = MediaTime::new(
+            sound.pts_us.saturating_mul(48) / 1000,
+            Frequency::FORTY_EIGHT_KHZ,
+        );
+        writer.write(payload, Instant::now(), time, sound.data.clone())?;
+        Ok(())
+    }
+
     async fn run(
         mut self,
         pending: SdpPendingOffer,
         mut answer: oneshot::Receiver<String>,
         mut units: broadcast::Receiver<Arc<AccessUnit>>,
+        mut sound: Option<broadcast::Receiver<Arc<Sound>>>,
     ) -> Result<()> {
         let mut pending = Some(pending);
         loop {
@@ -200,15 +232,24 @@ impl Task {
                     Err(broadcast::error::RecvError::Lagged(_)) => self.ask_keyframe(),
                     Err(broadcast::error::RecvError::Closed) => return Ok(()),
                 },
+                packet = async { sound.as_mut()?.recv().await.into() }, if sound.is_some() => match packet {
+                    Some(Ok(packet)) => self.send_sound(&packet)?,
+                    // What was missed stays missed: sound that is late is worse than a gap.
+                    Some(Err(broadcast::error::RecvError::Lagged(_))) => {}
+                    // The pictures end with it, and say so.
+                    Some(Err(broadcast::error::RecvError::Closed)) | None => sound = None,
+                },
             }
         }
     }
 }
 
-/// A new peer for the stream that `units` come from: the offer to send, and the peer. `ended` is
-/// told why when it ends other than by being dropped.
+/// A new peer for the stream that `units` come from, and its `sound` for a browser that takes
+/// it: the offer to send, and the peer. `ended` is told why when it ends other than by being
+/// dropped.
 pub async fn offer(
     units: broadcast::Receiver<Arc<AccessUnit>>,
+    sound: Option<broadcast::Receiver<Arc<Sound>>>,
     keyframes: mpsc::Sender<()>,
     ended: impl FnOnce(String) + Send + 'static,
 ) -> Result<(String, Peer)> {
@@ -223,17 +264,37 @@ pub async fn offer(
         }
     }
     anyhow::ensure!(!sockets.is_empty(), "no address can be listened on");
-    let mut rtc = Rtc::builder()
+    let mut config = Rtc::builder()
         .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
         .set_ice_lite(true)
         .clear_codecs()
-        .enable_h264(true)
-        .build(Instant::now());
+        .enable_h264(true);
+    if sound.is_some() {
+        // Stereo has to be said, or a browser plays one channel.
+        config.codec_config().add_config(
+            OPUS_PAYLOAD_TYPE.into(),
+            None,
+            Codec::Opus,
+            Frequency::FORTY_EIGHT_KHZ,
+            Some(2),
+            FormatParams {
+                min_p_time: Some(10),
+                use_inband_fec: Some(true),
+                stereo: Some(true),
+                sprop_stereo: Some(true),
+                ..Default::default()
+            },
+        );
+    }
+    let mut rtc = config.build(Instant::now());
     for (local, _) in &sockets {
         rtc.add_local_candidate(Candidate::host(*local, "udp")?);
     }
     let mut change = rtc.sdp_api();
     let mid = change.add_media(MediaKind::Video, Direction::SendOnly, None, None, None);
+    let sound_mid = sound
+        .is_some()
+        .then(|| change.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None));
     let (offer, pending) = change.apply().context("no offer can be made")?;
     let (answer, answered) = oneshot::channel();
     let stop = CancellationToken::new();
@@ -269,6 +330,7 @@ pub async fn offer(
         heard,
         _readers: readers,
         mid,
+        sound_mid,
         profile: None,
         connected: false,
         waiting: true,
@@ -278,7 +340,7 @@ pub async fn offer(
     tokio::spawn(async move {
         tokio::select! {
             () = stopped.cancelled() => {}
-            result = task.run(pending, answered, units) => {
+            result = task.run(pending, answered, units, sound) => {
                 if let Err(error) = result {
                     ended(format!("{error:#}"));
                 }

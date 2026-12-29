@@ -1,6 +1,10 @@
 import { ARKIT52_COUNT } from './arkit52.ts';
 
-export const PROTOCOL_VERSION = 1;
+/**
+ * The highest version of the peer protocol this build speaks; it also speaks the one before
+ * (protocol/README.md, Versioning). 2: a shared screen's sound has an audio track of its own.
+ */
+export const PROTOCOL_VERSION = 2;
 export const SIGNALING_PORT = 100;
 export const SIGNALING_MAX_FRAME_BYTES = 1_048_576;
 
@@ -72,7 +76,8 @@ export interface AvatarPacket {
 export type SignalingMessage =
   | {
       type: 'hello';
-      version: 1;
+      /** The highest version the sender speaks: the connection runs at the lower of the two. */
+      version: number;
       peer_id: number;
       display_name: string;
       platform: Platform;
@@ -517,8 +522,10 @@ export function isSignalingMessage(value: unknown): value is SignalingMessage {
   const v = value as Record<string, unknown>;
   switch (v.type) {
     case 'hello':
+      // A newer peer is accepted: it is the side that speaks our version (protocol/README.md).
       return (
-        v.version === PROTOCOL_VERSION &&
+        Number.isInteger(v.version) &&
+        (v.version as number) >= 1 &&
         typeof v.peer_id === 'number' &&
         typeof v.display_name === 'string' &&
         (v.platform === 'web' || v.platform === 'steam-frame')

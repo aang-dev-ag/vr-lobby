@@ -117,7 +117,7 @@
       "required": ["type", "version", "peer_id", "display_name", "platform"],
       "properties": {
         "type": { "const": "hello" },
-        "version": { "const": 1 },
+        "version": { "type": "integer", "minimum": 1, "description": "The highest version the sender speaks, now 2. Both sides use the lower of the two." },
         "peer_id": { "$ref": "#/$defs/PeerId" },
         "display_name": { "type": "string", "minLength": 1, "maxLength": 64 },
         "platform": { "$ref": "#/$defs/Platform" }

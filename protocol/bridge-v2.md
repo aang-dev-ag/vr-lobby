@@ -126,9 +126,11 @@ connection, and drops what it had received for it. The words are then sent to th
 ## 6. Forwarded video
 
 The sources of `[[video.sources]]` are listed in `video.sources` as `{ id, label, width, height,
-fps, state, pointer }`, with `state` one of `idle`, `starting`, `live`, `error`.
+fps, state, pointer, audio }`, with `state` one of `idle`, `starting`, `live`, `error`. `audio` says
+that the source has sound (absent from an older bridge: none).
 
-1. The client sends `video.start { source_id }`.
+1. The client sends `video.start { source_id, audio? }`. With `audio: true` it asks for the sound as
+   well, and gets it if the source has any; without, the offer is as it was before sound existed.
 2. The bridge sends `video.offer { source_id, sdp }`; the client answers `video.answer`. The bridge
    is an ICE-lite peer with one H.264 track and a candidate for each of its computer's own
    addresses. It ignores packets from anywhere else, so only a browser on the node's computer can
@@ -149,8 +151,15 @@ text frame `{"type":"config","codec":…}`, then one binary frame per picture: i
 microseconds (u64, big endian), a byte that is 1 for a keyframe, and the picture in Annex B form.
 The client sends the text `keyframe` to ask for one.
 
-There is no sound, and the picture is not passed on to friends by the bridge (the web client
-re-shares it like any shared screen).
+**Sound.** With `audio: true`, the offer has a second section after the picture: a send-only Opus track,
+stereo at 48 kHz (payload type 111, `stereo=1;sprop-stereo=1`). It carries the host's own Opus packets
+unchanged, 5 ms each, timed by the host's clock. A browser plays an Opus track in stereo only when its
+own description says so, and Chromium's answer does not, so the client adds `stereo=1` to the Opus
+`fmtp` of its answer before it sets and sends it (`web/src/audio/stereoSdp.ts`). The WebCodecs socket
+carries pictures only.
+
+Neither picture nor sound is passed on to friends by the bridge: the web client re-shares both like any
+shared screen ([README §2a](README.md#2a-screen-sound-version-2)).
 
 ## 7. An endpoint
 

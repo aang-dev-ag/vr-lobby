@@ -755,7 +755,7 @@ async fn main() -> Result<()> {
             }
             Some(sc_msg) = sidecar_in_rx.recv() => {
                 match sc_msg {
-                    SidecarToDaemon::StreamStarted { width, height, fps, label } => {
+                    SidecarToDaemon::StreamStarted { width, height, fps, label, .. } => {
                         log::info!("Moonlight stream started ({width}x{height} @ {fps} fps, label={label})");
                         local_share_source = LocalShareSource::Moonlight;
                         local_screen_state = Some((width, height, Some(label.clone())));
@@ -799,6 +799,8 @@ async fn main() -> Result<()> {
                             }
                         }
                     }
+                    // The host's sound is not played or passed on here yet.
+                    SidecarToDaemon::AudioPacket { .. } => {}
                     SidecarToDaemon::StreamStopped => {
                         if local_share_source == LocalShareSource::Moonlight {
                             log::info!("Moonlight stream stopped");

@@ -3,11 +3,13 @@
  * Checks that a real Chromium decodes the video the Rust bridge forwards: over WebRTC from a
  * loopback address, and over `/v2/video/ws` with WebCodecs. The pictures are H.264 that ffmpeg
  * encodes here, several slices to a picture, sent by the bridge's stand-in for the Moonlight
- * sidecar (`moonlight_mock_sidecar`).
+ * sidecar (`moonlight_mock_sidecar`). With them over WebRTC comes sound as a Sunshine host sends
+ * it, stereo Opus in packets of 5 ms: a tone on the left and nothing on the right, which is heard
+ * as that only if the browser plays both channels.
  *
  *   node scripts/check-bridge-video.mjs
  *
- * Needs ffmpeg with libx264, and Playwright as `check-bridge-page.mjs` does. The page is given the
+ * Needs ffmpeg with libx264 and libopus, and Playwright as `check-bridge-page.mjs` does. The page is given the
  * microphone first, as the lobby has it: the browser then chooses its WebRTC addresses differently.
  */
 import { execFileSync, spawn } from 'node:child_process';
@@ -44,13 +46,56 @@ execFileSync('ffmpeg', [
   '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-profile:v', 'high', '-tune', 'zerolatency',
   '-x264-params', 'keyint=60:slices=4', '-f', 'h264', stream,
 ]);
+
+/** The packets of an Ogg file, without the two that head an Opus stream. */
+function oggPackets(file) {
+  const packets = [];
+  let parts = [];
+  for (let at = 0; at + 27 <= file.length && file.toString('latin1', at, at + 4) === 'OggS'; ) {
+    const segments = file[at + 26];
+    let body = at + 27 + segments;
+    for (let n = 0; n < segments; n++) {
+      const length = file[at + 27 + n];
+      parts.push(file.subarray(body, body + length));
+      body += length;
+      // A segment shorter than 255 bytes ends its packet.
+      if (length < 255) {
+        packets.push(Buffer.concat(parts));
+        parts = [];
+      }
+    }
+    at = body;
+  }
+  return packets.slice(2);
+}
+
+const ogg = join(dir, 'sound.ogg');
+execFileSync('ffmpeg', [
+  '-loglevel', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2',
+  '-af', 'pan=stereo|c0=c0|c1=0*c0', '-c:a', 'libopus', '-application', 'audio', '-b:a', '128k',
+  '-frame_duration', '5', '-f', 'ogg', ogg,
+]);
+const sound = join(dir, 'sound.opus-packets');
+const packets = oggPackets(readFileSync(ogg));
+if (packets.length < 300) throw new Error(`ffmpeg made ${packets.length} packets of sound`);
+writeFileSync(
+  sound,
+  Buffer.concat(
+    packets.map((packet) => {
+      const framed = Buffer.alloc(2 + packet.length);
+      framed.writeUInt16BE(packet.length);
+      packet.copy(framed, 2);
+      return framed;
+    }),
+  ),
+);
 writeFileSync(
   join(dir, 'config.toml'),
   'schema_version = 1\n[[video.sources]]\nid = "screen"\nhost = "mock.local"\nfps = 60\n',
 );
 const bridge = spawn(bin('vr-lobby-bridge'), ['--config-dir', dir, 'serve', '--bind', '127.0.0.1:0'], {
   stdio: ['ignore', 'ignore', 'pipe'],
-  env: { ...process.env, VR_LOBBY_BRIDGE_SIDECAR: bin('moonlight_mock_sidecar'), VR_LOBBY_MOCK_H264: stream },
+  env: { ...process.env, VR_LOBBY_BRIDGE_SIDECAR: bin('moonlight_mock_sidecar'), VR_LOBBY_MOCK_H264: stream, VR_LOBBY_MOCK_OPUS: sound },
 });
 let log = '';
 const port = await new Promise((resolve, reject) => {
@@ -73,7 +118,7 @@ try {
   await vite.listen();
   browser = await playwright.chromium.launch({
     channel: 'chromium',
-    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
   });
   const context = await browser.newContext({ permissions: ['microphone'] });
   const page = await context.newPage();
@@ -118,23 +163,53 @@ try {
       check(welcome.capabilities.includes('video_webrtc'), 'the welcome names video');
       const sources = await next('sources', (f) => f.type === 'video.sources');
       check(sources.sources[0].id === 'screen', 'the source is listed');
+      check(sources.sources[0].audio === true, 'and is said to have sound');
+
+      // A page that does not ask for the sound is offered the picture alone, as before.
+      send({ type: 'video.start', source_id: 'screen' });
+      const plain = await next('offer', (f) => f.type === 'video.offer');
+      check(!plain.sdp.includes('m=audio'), 'without asking, the offer has no sound');
+      send({ type: 'video.stop', source_id: 'screen' });
+      await next('idle', (f) => f.type === 'video.state' && f.state === 'idle');
 
       const started = performance.now();
-      send({ type: 'video.start', source_id: 'screen' });
+      send({ type: 'video.start', source_id: 'screen', audio: true });
       const offer = await next('offer', (f) => f.type === 'video.offer');
+      check(offer.sdp.includes('m=audio') && offer.sdp.includes('stereo=1'), 'the offer has stereo sound');
       const peer = new RTCPeerConnection();
+      const audio = new AudioContext({ sampleRate: 48000 });
+      const meters = [audio.createAnalyser(), audio.createAnalyser()];
+      // Chromium gives a remote track's sound to an AudioContext only while an element plays it too.
+      const sink = document.createElement('audio');
+      sink.muted = true;
+      sink.autoplay = true;
+      document.body.append(sink);
       const video = document.createElement('video');
       video.muted = true;
       video.autoplay = true;
       document.body.append(video);
       peer.ontrack = (event) => {
         event.receiver.playoutDelayHint = 0;
-        video.srcObject = new MediaStream([event.track]);
+        const stream = new MediaStream([event.track]);
+        if (event.track.kind === 'video') {
+          video.srcObject = stream;
+          return;
+        }
+        sink.srcObject = stream;
+        const split = audio.createChannelSplitter(2);
+        audio.createMediaStreamSource(stream).connect(split);
+        meters.forEach((meter, channel) => split.connect(meter, channel));
       };
       await peer.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
-      await peer.setLocalDescription(await peer.createAnswer());
+      // As the lobby answers: Chromium plays Opus as mono unless its own description says stereo.
+      const { stereoOpus } = await import('/src/audio/stereoSdp.ts');
+      const answer = await peer.createAnswer();
+      await peer.setLocalDescription({ type: 'answer', sdp: stereoOpus(answer.sdp) });
       send({ type: 'video.answer', source_id: 'screen', sdp: peer.localDescription.sdp });
-      const stats = async () => [...(await peer.getStats()).values()].find((s) => s.type === 'inbound-rtp');
+      console.log(`the answer's Opus: ${/a=fmtp:\d+ .*useinbandfec.*/.exec(peer.localDescription.sdp)?.[0]}`);
+      const inboundOf = async (kind) =>
+        [...(await peer.getStats()).values()].find((s) => s.type === 'inbound-rtp' && s.kind === kind);
+      const stats = () => inboundOf('video');
       let inbound;
       for (const until = Date.now() + 15_000; Date.now() < until; await wait(100)) {
         inbound = await stats();
@@ -148,11 +223,31 @@ try {
       check(decoded > 150, `${decoded} pictures in 3 s at 60 per second`);
       check((inbound.framesDropped ?? 0) <= 3, `${inbound.framesDropped ?? 0} dropped`);
       check(video.videoWidth === 1920 && video.videoHeight === 1080, `the video is ${video.videoWidth}×${video.videoHeight}`);
+
+      await audio.resume();
+      const heard = await inboundOf('audio');
+      check(heard?.packetsReceived > 400, `${heard?.packetsReceived} packets of sound in 3 s, ${heard?.packetsLost} lost`);
+      const loudness = () =>
+        meters.map((meter) => {
+          const samples = new Float32Array(meter.fftSize);
+          meter.getFloatTimeDomainData(samples);
+          return Math.sqrt(samples.reduce((sum, v) => sum + v * v, 0) / samples.length);
+        });
+      let [left, right] = [0, 0];
+      for (const until = Date.now() + 5000; Date.now() < until && left < 0.01; await wait(100)) [left, right] = loudness();
+      check(left > 0.01, `the tone is heard on the left (${left.toFixed(4)})`);
+      check(right < left / 10, `and not on the right (${right.toFixed(4)}): both channels are played`);
+      const jitter = await inboundOf('audio');
+      console.log(
+        `sound: ${jitter.concealedSamples ?? 0} of ${jitter.totalSamplesReceived ?? 0} samples made up, ` +
+          `${(((jitter.jitterBufferDelay ?? 0) / (jitter.jitterBufferEmittedCount || 1)) * 1000).toFixed(0)} ms in the buffer`,
+      );
       console.log(`decode ${((inbound.totalDecodeTime / inbound.framesDecoded) * 1000).toFixed(1)} ms a picture, ${inbound.decoderImplementation ?? 'decoder not named'}`);
       send({ type: 'video.stop', source_id: 'screen' });
       await next('idle', (f) => f.type === 'video.state' && f.state === 'idle');
       check(true, 'stop ends it');
       peer.close();
+      await audio.close();
       socket.close();
 
       // --- WebCodecs ---

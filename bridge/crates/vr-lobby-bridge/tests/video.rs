@@ -9,6 +9,7 @@ use common::{FakePage, ORIGIN, TOKEN};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use str0m::change::SdpOffer;
+use str0m::format::Codec;
 use str0m::media::{KeyframeRequestKind, Mid};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, Input, Output, Rtc};
@@ -35,6 +36,8 @@ fn source(id: &str, host: &str) -> VideoSourceSection {
         bitrate_kbps: 20000,
         app: "Desktop".into(),
         control: true,
+        audio: true,
+        mute_host: false,
     }
 }
 
@@ -133,6 +136,7 @@ impl Browser {
             .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
             .clear_codecs()
             .enable_h264(true)
+            .enable_opus(true, false)
             .build(Instant::now());
         rtc.add_local_candidate(Candidate::host(socket.local_addr().unwrap(), "udp").unwrap());
         let answer = rtc
@@ -152,10 +156,28 @@ impl Browser {
 
     /// The next picture that arrives.
     async fn picture(&mut self) -> Vec<u8> {
+        loop {
+            if let (false, picture) = self.media().await {
+                return picture;
+            }
+        }
+    }
+
+    /// The next packet of sound that arrives.
+    async fn sound(&mut self) -> Vec<u8> {
+        loop {
+            if let (true, packet) = self.media().await {
+                return packet;
+            }
+        }
+    }
+
+    /// The next picture or packet of sound that arrives, and whether it is sound.
+    async fn media(&mut self) -> (bool, Vec<u8>) {
         let mut buffer = vec![0u8; 2048];
         let until = Instant::now() + Duration::from_secs(10);
         loop {
-            assert!(Instant::now() < until, "no picture within 10 s");
+            assert!(Instant::now() < until, "nothing within 10 s");
             let wake = match self.rtc.poll_output().unwrap() {
                 Output::Timeout(at) => at,
                 Output::Transmit(out) => {
@@ -163,9 +185,14 @@ impl Browser {
                     let _ = self.socket.send_to(&out.contents, out.destination).await;
                     continue;
                 }
-                Output::Event(Event::MediaData(data)) => return data.data.to_vec(),
+                Output::Event(Event::MediaData(data)) => {
+                    let sound = data.params.spec().codec == Codec::Opus;
+                    return (sound, data.data.to_vec());
+                }
                 Output::Event(Event::MediaAdded(media)) => {
-                    self.mid = Some(media.mid);
+                    if media.kind.is_video() {
+                        self.mid = Some(media.mid);
+                    }
                     continue;
                 }
                 Output::Event(_) => continue,
@@ -224,6 +251,10 @@ async fn a_page_watches_a_source_over_webrtc() {
     let offer = page.frame("video.offer").await;
     let sdp = offer["sdp"].as_str().unwrap();
     assert!(sdp.contains("H264/90000"), "{sdp}");
+    assert!(
+        !sdp.contains("m=audio"),
+        "a page that did not ask gets the picture only: {sdp}"
+    );
     assert!(sdp.contains("a=ice-lite"));
     assert!(sdp.contains("127.0.0.1"));
     let (mut browser, answer) = Browser::answer(sdp).await;
@@ -274,6 +305,57 @@ async fn a_page_watches_a_source_over_webrtc() {
         }
     }
     video.logged("shutdown", 1).await;
+    video.node.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_sound_comes_with_the_picture_for_a_page_that_asks() {
+    let video = Video::start().await;
+    let mut page = FakePage::connect(&video.node).await;
+    let sources = page.frame("video.sources").await;
+    assert_eq!(sources["sources"][0]["audio"], true);
+
+    page.out
+        .send(json!({ "type": "video.start", "source_id": "desk", "audio": true }))
+        .unwrap();
+    let offer = page.frame("video.offer").await;
+    let sdp = offer["sdp"].as_str().unwrap();
+    assert!(sdp.contains("m=audio"), "{sdp}");
+    assert!(sdp.contains("opus/48000/2"), "{sdp}");
+    assert!(sdp.contains("stereo=1"), "{sdp}");
+    let (mut browser, answer) = Browser::answer(sdp).await;
+    page.out
+        .send(json!({ "type": "video.answer", "source_id": "desk", "sdp": answer }))
+        .unwrap();
+
+    // The packets are the host's own, in order.
+    let first = browser.sound().await;
+    assert_eq!((first[0], first.len()), (0xec, 42), "{first:?}");
+    let next = browser.sound().await;
+    assert_eq!(next[1], first[1].wrapping_add(1) % 200);
+    assert!(is_keyframe(&browser.picture().await), "and the picture too");
+    video.node.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_source_may_be_without_sound() {
+    let video = Video::start().await;
+    video
+        .node
+        .video()
+        .unwrap()
+        .reconfigure(vec![VideoSourceSection {
+            audio: false,
+            ..source("desk", "desk.local")
+        }]);
+    let mut page = FakePage::connect(&video.node).await;
+    let sources = page.frame("video.sources").await;
+    assert_eq!(sources["sources"][0]["audio"], false);
+    page.out
+        .send(json!({ "type": "video.start", "source_id": "desk", "audio": true }))
+        .unwrap();
+    let offer = page.frame("video.offer").await;
+    assert!(!offer["sdp"].as_str().unwrap().contains("m=audio"));
     video.node.shutdown().await;
 }
 

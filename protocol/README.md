@@ -1,6 +1,25 @@
-# vr-lobby Wire Protocol v1
+# vr-lobby Wire Protocol v2
 
-Frozen v1 wire contract shared by the static TypeScript client (`web/`) and the future native ARM64 Rust client (`frame/crates/proto`).
+Version 2 of the wire contract shared by the static TypeScript client (`web/`) and the future native ARM64 Rust client (`frame/crates/proto`).
+
+## Versioning
+
+`hello.version` (now `2`) is the protocol version of a whole peer connection, the data channels included.
+
+- Each side sends the highest version it speaks, and both use the lower of the two. The newer side adapts: it sends
+  only what the older version defines, from the first message after `hello` on.
+- A receiver must accept a `hello` with a higher version than its own, and ignore fields it does not know there.
+- A side that speaks version N supports N-1, and refuses anything older with a `bye` that says to update.
+- The version numbers inside single messages and packets (the `magic_ver` low nibble, `world_hello.v`) follow from
+  the connection's version: the newer side sends the older form.
+
+| Version | Adds |
+| --- | --- |
+| 1 | Everything below that is not marked otherwise. |
+| 2 | The sound of a shared screen: a second audio track ([§2a](#2a-screen-sound-version-2)). No message or packet changed. |
+
+A version 2 side that talks to a version 1 side does not add the second audio track, and is otherwise the same.
+The Frame client sends `1`, and plays no screen sound.
 
 See [schema.json](schema.json) for the JSON Schema (Draft 2020-12) covering all signaling and control payloads plus binary packet metadata, and [test-vectors.json](test-vectors.json) for deterministic byte-for-byte test vectors verified by Vitest (and future `cargo test`).
 
@@ -28,7 +47,7 @@ Every message carried over the E2E-encrypted Tailcat stream (TCP port `100`) use
 
 | `type` | Direction | Required Fields | Optional Fields | Notes |
 |---|---|---|---|---|
-| `hello` | Both | `version` (`1`), `peer_id` (`0..255`), `display_name`, `platform` (`"web" \| "steam-frame"`) | — | First message after stream open |
+| `hello` | Both | `version` (`2`; see Versioning), `peer_id` (`0..255`), `display_name`, `platform` (`"web" \| "steam-frame"`) | — | First message after stream open |
 | `ice_servers` | Host → Guest | `iceServers` (array of `RTCIceServer`) | — | STUN + optional host-minted ephemeral TURN |
 | `sdp` | Both | `sdp_type` (`"offer" \| "answer"`), `sdp` | — | Initial setup & renegotiation |
 | `ice` | Both | `candidate`, `sdpMid` (`string \| null`), `sdpMLineIndex` (`number \| null`) | — | Trickle ICE candidate |
@@ -84,6 +103,21 @@ program is sent as an id derived from its name, and the name; never its path.
   neither does a repeated report of a cartridge that is already counting down or launched.
 - No client ever starts something because a peer asked for it when the peer does not have it too,
   or when it is not installed there.
+
+## 2a. Screen sound (version 2)
+
+The media of a connection are, in the order of their sections: the voice (the first audio section, mono Opus), the
+shared screen (video), and from version 2 the sound of the shared screen.
+
+- It is a second audio section, sent one way by whoever shares, as stereo Opus (`stereo=1;sprop-stereo=1` in that
+  section's `fmtp` only; the voice stays mono). Each side may have one, so both can share with sound.
+- Which audio is which is told by the section: the voice is the first audio section, any other audio is screen
+  sound. No message names it.
+- It is offered when a shared screen first has sound, by the side that shares. When the sharing stops the section
+  stays and its direction becomes `inactive`; the next share uses it again.
+- `screen_state` is unchanged: a screen with sound and one without are announced the same way, and a receiver
+  plays what arrives.
+- Towards a version 1 side the section is never offered.
 
 ## 3. Unreliable `RTCDataChannel` (`"avatar"`)
 

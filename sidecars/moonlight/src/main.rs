@@ -1,9 +1,11 @@
 //! Standalone GPL-3.0-or-later Moonlight/Sunshine receiver sidecar for `vr-lobby`.
 //!
 //! Connects to a Sunshine/Apollo host over Moonlight protocol, requests H.264 Annex-B
-//! video, and streams it over a local Unix socket (a named pipe on Windows) to `vr-lobby-daemon`
-//! or `vr-lobby-bridge`, for viewing and WebRTC forwarding without transcoding.
+//! video and stereo Opus sound, and streams both over a local Unix socket (a named pipe on
+//! Windows) to `vr-lobby-daemon` or `vr-lobby-bridge`, for viewing and WebRTC forwarding without
+//! transcoding.
 
+mod audio;
 mod h264;
 mod identity;
 mod ipc;
@@ -15,6 +17,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use moonlight_common::crypto::rustcrypto;
+use moonlight_common::proto::stream::audio::stream::AudioStreamEvent;
 use moonlight_common::proto::stream::control::stream::ControlStreamEvent;
 use moonlight_common::proto::stream::video::stream::VideoStreamEvent;
 use moonlight_common::tokio::{MoonlightClient, MoonlightStreamEvent};
@@ -105,6 +108,9 @@ enum Command {
         /// Mute audio on the host PC instead of keeping local host playback on.
         #[arg(long)]
         mute_host_audio: bool,
+        /// Do not pass the host's sound on.
+        #[arg(long)]
+        no_audio: bool,
         /// Disable video packet encryption (audio remains encrypted).
         #[arg(long)]
         no_video_encryption: bool,
@@ -192,7 +198,8 @@ async fn connect_daemon_ipc(
         )
     })?;
     let (mut reader, mut writer) = tokio::io::split(stream);
-    let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(32);
+    // Pictures and, far more often, small packets of sound.
+    let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(128);
     let (in_tx, in_rx) = mpsc::channel::<DaemonToSidecar>(32);
 
     let write_task = tokio::spawn(async move {
@@ -344,6 +351,7 @@ async fn main() -> Result<()> {
             dump_h264,
             max_frames,
             mute_host_audio,
+            no_audio,
             no_video_encryption,
             quit_app_on_exit,
         } => {
@@ -410,7 +418,8 @@ async fn main() -> Result<()> {
                 height = settings.height,
                 fps = settings.fps,
                 bitrate = settings.bitrate,
-                "starting Moonlight H.264 stream (video-only pass-through)"
+                audio = !no_audio,
+                "starting Moonlight H.264 stream (pass-through)"
             );
             let mut stream = client
                 .start_stream(settings, VideoCapabilities::default(), selected_app.id)
@@ -453,6 +462,8 @@ async fn main() -> Result<()> {
 
             let mut assembler = H264AuAssembler::new(video_setup.redraw_rate);
             let mut pointer = pointer::Pointer::new(video_setup.width, video_setup.height);
+            let mut audio_clock = audio::AudioClock::default();
+            let mut audio_dropped = 0u64;
             let mut frames_received = 0u64;
             let mut frames_dropped = 0u64;
             let mut last_idr_req: Option<Instant> = None;
@@ -567,8 +578,28 @@ async fn main() -> Result<()> {
                             MoonlightStreamEvent::Video(VideoStreamEvent::SignalIdr) => {
                                 need_idr = true;
                             }
-                            MoonlightStreamEvent::Audio(_) => {
-                                // Intentionally video-only until docs/SCREEN-AUDIO-ARCHITECTURE.md is implemented.
+                            MoonlightStreamEvent::Audio(AudioStreamEvent::OnFrame(frame)) => {
+                                if !no_audio
+                                    && let Some(ref tx) = ipc_out
+                                {
+                                    let encoded = encode_sidecar_to_daemon(
+                                        &SidecarToDaemon::AudioPacket {
+                                            pts_us: audio_clock.pts_us(frame.timestamp),
+                                            data: frame.buffer.to_vec(),
+                                        },
+                                    )?;
+                                    match tx.try_send(encoded) {
+                                        Ok(()) => {}
+                                        // A gap in the sound is better than sound that is late.
+                                        Err(mpsc::error::TrySendError::Full(_)) => {
+                                            audio_dropped += 1;
+                                        }
+                                        Err(mpsc::error::TrySendError::Closed(_)) => {
+                                            warn!("daemon IPC writer closed; stopping stream");
+                                            break;
+                                        }
+                                    }
+                                }
                             }
                             MoonlightStreamEvent::Control(ControlStreamEvent::Disconnect) => {
                                 info!("Moonlight control stream disconnected");
@@ -616,6 +647,7 @@ async fn main() -> Result<()> {
             info!(
                 frames = frames_received,
                 dropped = frames_dropped,
+                audio_dropped,
                 "Moonlight sidecar exited cleanly"
             );
             Ok(())

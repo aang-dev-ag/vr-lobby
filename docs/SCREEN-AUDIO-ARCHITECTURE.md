@@ -1,6 +1,21 @@
 # Shared Screen Spatial Audio — Architecture & Implementation Plan
 
-*Status: **Design proposal** (no code changes yet). Grounded in the current repository baseline (`web/`, `frame/`, `protocol/`).*
+*Status: **partly built (2026-12-29)**, see the table below. The rest of this document is the design as proposed, grounded in the repository as it was before (`web/`, `frame/`, `protocol/`); §0 describes that earlier state.*
+
+## Status (2026-12-29)
+
+Checked with unit tests and in headless Chromium against a stand-in sidecar. **Not yet tried with a real Sunshine or Apollo host, on Windows, or in a headset.**
+
+| Part | State |
+|---|---|
+| Moonlight path (§3.2): sidecar forwards the host's Opus, bridge sends it to the page over WebRTC without transcoding | Built: `sidecars/moonlight/src/{audio,ipc,main}.rs` (`AudioPacket`, tag `0x04`), `bridge/…/video/{mod,peer,sidecar}.rs`, `web/src/world/bridgeVideo.ts` |
+| Two virtual speakers per screen (§1), HRTF, in the voice engine's context | Built for `web/`: `web/src/audio/screenAudio.ts` |
+| Second audio track between players, stereo, version 1 friends unaffected (§4) | Built for `web/`: `WebRTCPeer.setScreenAudioTrack`, protocol version 2 ([protocol/README.md §2a](../protocol/README.md)). The track is told from the voice by its section, not by `screen_state` fields |
+| Levels (§2) | Friend's screen and own screen only: a **Sound** drawer in the page, stored under `vr-lobby.audio` (`web/src/audio/audioMix.ts`). No voice or world channel, no ducking, no limiter, no wrist-menu page |
+| Sound of a window shared with `getDisplayMedia` (§3.1) | Not built: a shared window is still silent. Only a screen forwarded by the bridge has sound |
+| `frame/` (playing, sending) | Not built. The daemon ignores `AudioPacket`; the Frame client speaks version 1 and gets no screen sound |
+| Echo guard (§3.3) | Only this: one's own forwarded screen is silent in the room unless turned on, and `mute_host` silences the host. A friend's microphone that picks up their speakers is not handled |
+| Picture and sound in sync | Not enforced: each plays as it arrives |
 
 This document specifies how to add **spatialized stereo shared-screen audio** to `vr-lobby` across Windows/Chrome (`web/`) and Valve Steam Frame (`frame/`), including per-source mixing and ducking, WebRTC transport and v1 backwards compatibility, capture and echo/loopback guardrails (including a Moonlight/Sunshine/Apollo zero-transcode sidecar path), and per-game voice-handoff interaction.
 

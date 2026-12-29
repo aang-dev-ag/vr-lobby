@@ -662,3 +662,23 @@ button.danger {
   overflow-wrap: anywhere;
   pointer-events: none;
 }
+
+.sound-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 260px;
+  font-size: 12px;
+}
+
+.turn-drawer .sound-row input[type='checkbox'] {
+  flex: 0 0 auto;
+}
+
+.turn-drawer .sound-row input[type='range'] {
+  flex: 1 1 120px;
+}
+
+.sound-drawer .hint {
+  flex: 1 1 100%;
+}
