@@ -465,10 +465,21 @@ impl Personas {
             } else {
                 format!("Room tools: {}.", groups.join(", "))
             });
-            warnings.push(
-                "Its own shell and file tools are held back only as far as it asks permission."
-                    .to_owned(),
-            );
+            if persona.auto_approve {
+                let also = if peer.key == SELF {
+                    String::new()
+                } else {
+                    format!(" Also when {} asks it.", friend_name(peer))
+                };
+                warnings.push(format!(
+                    "It approves by itself: whatever its agent asks to do, commands and file changes on this computer too, is allowed without asking you.{also}"
+                ));
+            } else {
+                warnings.push(
+                    "Its own shell and file tools are held back only as far as it asks permission."
+                        .to_owned(),
+                );
+            }
         }
         if let Some(voice) = &persona.voice
             && name_of(&voice.owner, own)

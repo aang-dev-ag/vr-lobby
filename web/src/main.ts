@@ -2127,6 +2127,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   const SESSION_NEW = ':new';
+  /** The list to choose from: the running personas are in it too. */
   const aiChoices = () => aiLink.sessions && withPersonas(aiLink.sessions);
 
   /** The hosted agent's conversations to choose from. Their titles are the agent's words: put in as text. */

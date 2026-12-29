@@ -58,14 +58,19 @@ impl Hosted {
                 format!("opening conversation {number}")
             }
             HostCommand::AutoApprove(on) => {
-                if on && state.front_slot().is_some_and(|s| s.persona.is_some()) {
-                    return "a persona never approves by itself".into();
+                let persona = state.front_slot().is_some_and(|s| s.persona.is_some());
+                if on && persona {
+                    return "a persona approves by itself only if it is set up to".into();
                 }
                 let host = state.front_slot().and_then(|s| s.host.clone());
                 if !on {
                     match host {
                         Some(host) => host.auto_approve_off(),
                         None => self.auto_approve.save(false),
+                    }
+                    // Off means off: the player's own agent as well.
+                    if persona {
+                        self.auto_approve.save(false);
                     }
                     self.follow_auto_approve(state);
                     return "auto-approve is off".into();

@@ -97,6 +97,11 @@ pub struct Persona {
     /// Ids of [`ToolGroup`]s.
     pub room_tools: Vec<String>,
     pub mcp: Vec<McpPick>,
+    /// The bridge answers its agent's permission questions itself (`allow_once`), for whoever may
+    /// talk to it. Part of what its owner approves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub auto_approve: bool,
 }
 
 /// The other player, as the page has made them prove it.

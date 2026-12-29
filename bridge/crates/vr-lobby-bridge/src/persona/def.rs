@@ -145,6 +145,7 @@ pub(super) mod tests {
                 offer: "home".into(),
                 tools: vec!["b".into(), "a".into()],
             }],
+            auto_approve: false,
         }
     }
 

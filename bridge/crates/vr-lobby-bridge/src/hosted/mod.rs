@@ -197,6 +197,24 @@ impl AutoApproveMemory for SavedAutoApprove {
     }
 }
 
+/// A persona's switch: on where its recipe says so, off for this run once its owner switches it
+/// off. Nothing is saved.
+struct PersonaAutoApprove(AtomicBool);
+
+impl AutoApproveMemory for PersonaAutoApprove {
+    fn load(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    fn save(&self, on: bool) {
+        self.0.store(on, Ordering::Relaxed);
+    }
+}
+
+fn persona_auto_approve(on: bool) -> Option<Arc<dyn AutoApproveMemory>> {
+    on.then(|| Arc::new(PersonaAutoApprove(AtomicBool::new(true))) as _)
+}
+
 struct Waiting {
     text: String,
     context: Option<String>,

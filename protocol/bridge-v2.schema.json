@@ -774,6 +774,10 @@
           "items": {
             "$ref": "#/$defs/McpPick"
           }
+        },
+        "auto_approve": {
+          "type": "boolean",
+          "description": "The bridge answers its agent's permission questions itself (`allow_once`), for whoever may\ntalk to it. Part of what its owner approves."
         }
       },
       "required": [

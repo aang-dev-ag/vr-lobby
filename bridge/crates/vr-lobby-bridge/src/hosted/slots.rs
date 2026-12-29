@@ -236,12 +236,11 @@ impl Hosted {
             model_filter: provider.models.clone().unwrap_or_default(),
             modes: mode_rules(&provider),
             allow_auto_mode: provider.allow_auto_mode,
-            // A persona never decides by itself, whatever the player switched on for their own agent.
-            auto_approve: self
-                .setup
-                .persona
-                .is_none()
-                .then(|| self.auto_approve.clone() as _),
+            // The player's switch is for their own agent; a persona goes by what its owner allowed.
+            auto_approve: match &setup.persona {
+                None => Some(self.auto_approve.clone() as _),
+                Some(running) => persona_auto_approve(running.persona.auto_approve),
+            },
             own_tools: (!provider.ask_tools).then(|| OwnTools {
                 server: "vr-lobby",
                 allow: self.hub.overrides.unasked(UNASKED_ROOM_TOOLS).into(),

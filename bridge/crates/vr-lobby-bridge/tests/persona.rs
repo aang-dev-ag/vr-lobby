@@ -150,9 +150,34 @@ async fn a_persona_runs_once_allowed_and_hears_the_friend() {
     };
     assert_eq!(said["convo"], json!(riddler));
 
+    // One set up to approve by itself does so once its owner has allowed it, and says so first.
+    let builder: Value = json!({
+        "id": "0123cdef", "rev": 1, "name": "Builder", "instructions": "Build.", "auto_approve": true,
+        "agent": { "owner": "me", "offer": "oc" }, "room_tools": [], "mcp": [],
+    });
+    page.send(json!({ "type": "persona.start", "persona": builder }));
+    let prompt = loop {
+        let frame = page.frame("persona.prompt").await;
+        if !frame["prompt"].is_null() {
+            break frame["prompt"].clone();
+        }
+    };
+    let warnings = prompt["warnings"].to_string();
+    assert!(warnings.contains("approves by itself"), "{warnings}");
+    page.send(
+        json!({ "type": "persona.answer", "id": prompt["id"], "allow": true, "session": false }),
+    );
+    idle_as(&mut page, "Builder").await;
+    page.request("permission:execute");
+    assert_eq!(answer(&mut page).await, "outcome:yes");
+    page.send(json!({ "type": "persona.stop", "persona_id": "0123cdef" }));
+    // With the one in front gone, the player is back with their own agent.
+    idle_as(&mut page, "Usual").await;
+
     page.send(json!({ "type": "persona.stop", "persona_id": "abcd1234" }));
     open_are(&mut page, &["Poet", "Usual"]).await;
     page.send(json!({ "type": "persona.stop", "persona_id": "ef567890" }));
-    idle_as(&mut page, "Usual").await;
+    // With no persona left, an untitled conversation needs no name of its own.
+    open_are(&mut page, &[""]).await;
     stage.close().await;
 }

@@ -179,6 +179,9 @@ function edit(m: PanelModel, a: PanelActions, p: Persona): UiElement[] {
     ]));
   }
   out.push(Label('Room and offered tools are limited to what is picked here. The agent’s own shell and file tools are held back only as far as it asks permission.', 'warn'));
+  const { auto_approve: auto, ...asking } = p;
+  out.push(Toggle('Auto-approve', auto === true, (on) => a.edit(on ? { ...asking, auto_approve: true } : asking)));
+  if (auto) out.push(Label('It does what it asks to without asking, once its owner has allowed it so: commands and file changes on their computer too.', 'warn'));
   out.push(Divider());
 
   out.push(...running(m, a, p));

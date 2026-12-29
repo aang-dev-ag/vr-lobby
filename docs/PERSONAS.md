@@ -13,7 +13,7 @@ or with a real agent.
 | | What it is | Where it lives |
 |---|---|---|
 | **Offer** | What an owner's bridge is willing to lend: an agent (with its subscription or login), a voice and where it is made, tools of an MCP server | The owner's `config.toml` |
-| **Persona** | A shared recipe either player can edit: name, instructions, agent, model, voice, room tools, MCP tools | Both players' pages (browser storage), kept in step over the control channel |
+| **Persona** | A shared recipe either player can edit: name, instructions, agent, model, voice, room tools, MCP tools, auto-approve | Both players' pages (browser storage), kept in step over the control channel |
 | **Approval** | An owner's yes for one version of one persona to use their offers, for one person | `approvals.json` beside the owner's `config.toml` |
 
 A persona only **refers** to offers. It can never hold a command, an environment variable or a secret, and none of those
@@ -67,8 +67,12 @@ MCP servers of the owner's own OpenCode setup, so they are declared here. The ro
 - **Only the owner's own hand.** The prompt is a window of its own set: agents' `window_*` tools cannot reach, restyle
   or close it, it stands straight ahead and takes the pointer before anything it covers, it has a frame no other window can have, it is left out of pictures agents take, its buttons wait a
   moment before they work, and puppets cannot press windows at all.
-- A permission prompt for a risky action goes to the owner, also when the other player's words caused it. Auto-approve
-  cannot be switched on for a persona.
+- A permission prompt for a risky action goes to the owner, also when the other player's words caused it.
+- **Auto-approve is part of the recipe.** With `auto_approve` on, the owner's bridge answers the agent's permission
+  questions itself (`allow_once`), also for requests of a friend who may talk to it. Either player can set it, but it
+  takes effect only with the owner's approval of that version, whose prompt says what it means. The owner's
+  auto-approve switch for their usual agent does not reach personas, and a persona's cannot be switched on by hand or
+  by voice; switching it off holds until the persona starts again.
 
 ### What this can and cannot hold back
 
@@ -149,8 +153,8 @@ A running persona stands in the room with its name over it. **Whom you talk to i
 pick, as with the hosted agent's other conversations. Starting your own brings it to the front; one started because your
 friend asked leaves you with whom you were.
 
-- Changing the model or provider of the usual agent leaves the personas as they are. A persona's own model, auto-approve
-  and settings are not changed from its conversation.
+- Changing the model or provider of the usual agent leaves the personas as they are. A persona's own model and settings are
+  not changed from its conversation.
 - A persona keeps its conversation from one start to the next until it is changed, but its chat lines are listed with the usual agent's
   current provider, so changing that hides earlier ones from the chat window.
 
