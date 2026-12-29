@@ -23,6 +23,9 @@ const NAME_GAP_M = 0.2;
 const SAID_MS = 8000;
 const FAMILY = '-apple-system, "Segoe UI", Roboto, sans-serif';
 
+/** The shell's glow while its agent is being spoken to. */
+const HEARS = 0x2f7fb0;
+
 const EYES: Record<WorldActorState, number> = { idle: 0x7fe3ff, working: 0xffc45c, asking: 0xff7ad9, looking: 0xffffff };
 
 interface Plate {
@@ -63,6 +66,8 @@ export class ActorView implements ScenePanel {
   private readonly ray = new THREE.Ray();
   private readonly hit = new THREE.Vector3();
   private aimed: string | null = null;
+  private heard: string | null = null;
+  private heardLive = false;
 
   /** `onPress`: the player pressed one of their own; false when nothing came of it. */
   constructor(private readonly onPress: (id: string) => boolean) {
@@ -85,7 +90,7 @@ export class ActorView implements ScenePanel {
       figure.group.quaternion.fromArray(actor.rot);
       const pulse = actor.state === 'working' ? 0.6 + 0.4 * Math.sin(nowMs / 160) : 1;
       figure.eyes.color.setHex(EYES[actor.state]).multiplyScalar(pulse);
-      figure.shell.emissive.setHex(own && actor.id === this.aimed ? 0x1c3a52 : 0x000000);
+      figure.shell.emissive.setHex(!own ? 0x000000 : actor.id === this.heard && this.heardLive ? HEARS : actor.id === this.aimed || actor.id === this.heard ? 0x1c3a52 : 0x000000);
       if (figure.name !== actor.name) this.rename(figure, actor.name);
       handsOf(actor).forEach((at, i) => figure.hands[i].position.fromArray(at));
       let y = actor.pos[1] + NAME_GAP_M;
@@ -115,6 +120,15 @@ export class ActorView implements ScenePanel {
       this.group.add(plate.mesh);
     }
     return true;
+  }
+
+  /**
+   * This player's puppet that hears them: lit softly while it is the one the talk control would address (it is
+   * faced), and brightly (`live`) for as long as the control is held to it. Null: none.
+   */
+  setHeard(id: string | null, live: boolean): void {
+    this.heard = id;
+    this.heardLive = live;
   }
 
   // --- The pointer: only this player's own are pointed at, to choose the one that is talked to.

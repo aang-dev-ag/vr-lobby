@@ -13,15 +13,17 @@ const MOVE_TIMEOUT: Duration = Duration::from_secs(15);
 
 impl Call<'_> {
     /// Which conversation this is, for the ops that mean the caller's own body where they name no
-    /// puppet: each open conversation of the hosted agent can have one; every other agent shares
-    /// that of the page's lone window.
+    /// puppet: each open conversation of the hosted agent has one. Every other agent has one by
+    /// its id, which goes along as `by`.
     pub(super) fn who(&self) -> Option<&str> {
         self.panel.map(|p| p.convo.as_str())
     }
 
-    /// The call's arguments, with who is calling.
+    /// The call's arguments, with who is calling: `by`, the agent's id, and for the hosted agent
+    /// `convo` as well. A page from before `by` does not look at it.
     fn own_args(&self) -> Value {
         let mut args = self.args.clone();
+        args.insert("by".into(), json!(self.agent));
         if let Some(convo) = self.who() {
             args.insert("convo".into(), json!(convo));
         }

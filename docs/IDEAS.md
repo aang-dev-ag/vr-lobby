@@ -51,7 +51,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-22` | `TBD` | Standard, agent-friendly framework for spawned VR objects & windows (composable primitives, 2D content surfaces) | `Idea` | `web/`, `frame/`, `protocol/`, `tools/lobby-bridge/` / `bridge/` | [agent-ui.md](../protocol/agent-ui.md), [thesysdev/openui](https://github.com/thesysdev/openui) |
 | `IDEA-23` | `TBD` | See a private, shared ideas repo inside the lobby (agent-edited, no screen share) | `Idea` | `tools/lobby-bridge/` / `bridge/`, `web/`, `protocol/` | [lobby-bridge README](../tools/lobby-bridge/README.md), [chatWindow.ts](../web/src/world/chatWindow.ts) |
 | `IDEA-24` | `TBD` | Puppets / NPCs as small robots: own neural network for movement, LLM for high-level actions | `Idea` | `web/`, `protocol/world.md`, `tools/lobby-bridge/` / `bridge/`, `IDEA-03` | [WORLD-PHYSICS.md](WORLD-PHYSICS.md), [AGENT-WORLD.md](AGENT-WORLD.md) |
-| `IDEA-25` | `TBD` | Puppets and embodied agents: heads in the room that agents and scripts move, a body per conversation, hands, games playable by agents, agent against agent | `In Progress` *(all four steps built; not yet tried in a headset)* | `web/src/world/`, `tools/lobby-bridge/`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
+| `IDEA-25` | `TBD` | Puppets and embodied agents: heads in the room that agents and scripts move, a body for every agent, chosen to talk to by facing it, hands, games playable by agents, agent against agent | `In Progress` *(all five steps built; not yet tried in a headset)* | `web/src/world/`, `tools/lobby-bridge/`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-26` | `TBD` | Puppet thought bubbles: the attached session's thinking and activity shown live above the puppet's head, under its name | `Idea` | `web/src/world/`, `tools/lobby-bridge/` / `bridge/`, `protocol/world.md`, `IDEA-25` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-27` | `TBD` | Slap a puppet on the head to pause what it is saying aloud for both players, and resume it later | `Idea` | `web/src/world/`, `web/src/xr/`, `web/src/main.ts`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-28` | `TBD` | Talk to each other's agents: say or type to the friend's agent, give it tasks and hear back | `Idea` | `web/src/world/`, `web/src/protocol/`, `web/src/main.ts`, `protocol/`, `bridge/`, `IDEA-25` | [bridge-v2.md](../protocol/bridge-v2.md), [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
@@ -61,6 +61,8 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-32` | `TBD` | In-room change board: after a live update, show both players what changed, when, what to try and who pushed it | `Idea` | `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `.github/workflows/deploy-pages.yml` | [hotUpdate.ts](../web/src/live/hotUpdate.ts) |
 | `IDEA-33` | `TBD` | Tell the player when T3 Code threads the lobby agent started have finished, and talk over what next | `Idea` | `bridge/`, T3 Code MCP tools, `IDEA-07` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
 | `IDEA-34` | `TBD` | Remove the desktop helper's mouse forwarding for the shared browser screen, now that Moonlight control works | `Idea` | `tools/desktop-agent/`, `web/src/screen/`, `web/src/main.ts`, `IDEA-01` | [desktop-agent README](../tools/desktop-agent/README.md), [bridge video](../bridge/README.md#video) |
+| `IDEA-35` | `TBD` | Portals that let the players step into other rooms | `Idea` | `web/`, `protocol/`, `IDEA-03` | [AGENT-WORLD.md](AGENT-WORLD.md) |
+| `IDEA-36` | `TBD` | Send a forwarded screen to the friend without encoding it a second time | `Idea` | `web/`, `bridge/`, `protocol/`, `IDEA-01` | [bridge video](../bridge/README.md#video), [screen-share-cost.md](../agents/memory/screen-share-cost.md) |
 
 ---
 
@@ -918,6 +920,47 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   1. Was it tested through the lobby's forwarded screen or a Moonlight app? The first is what replaces the helper.
   2. Does anyone still need to click on a screen they are sharing through the browser?
   3. Does the helper's bridge-starting part still serve anything, now that the page no longer speaks to the Node bridge?
+
+---
+
+### `IDEA-35` — Portals into Other Rooms
+
+- **Priority:** `TBD`
+- **Status:** `Idea` *(a seed only; to be workshopped)*
+- **Scope:** `web/`, `protocol/`, to be settled with the design.
+- **Proposed Goal:** Portals in the lobby that let the players step through into other rooms.
+- **Current State & Links:**
+  - The lobby is one room, with seats and screens at fixed places and a choice of backdrops ([backdrops.ts](../web/src/scene/backdrops.ts)). The agent world ([AGENT-WORLD.md](AGENT-WORLD.md)) is one shared set of objects. There is no notion of rooms.
+- **Research Notes & Constraints:**
+  - Moving around in VR has to stay comfortable, so how a step through looks and feels needs trying in a headset.
+  - Whatever is shared about rooms is a protocol change under the [one-version-back rule](../protocol/README.md#versioning).
+- **Probes & Planning Questions:**
+  1. What is another room: a different backdrop, its own objects and rules, or a different lobby altogether?
+  2. Do both players go through together, or can each be in a different room? If apart, do they still hear and see each other?
+  3. Do the screens, puppets, held objects and running games come along?
+  4. Who makes rooms: built in, the players, or their agents? Do they persist, and on whose computer?
+  5. How is a portal used: walking through it (the play space is small), or pointing at it? Can one see into the other room through it?
+
+---
+
+### `IDEA-36` — Forward a Moonlight Screen to the Friend Without a Second Encode
+
+- **Priority:** `TBD`
+- **Status:** `Idea`
+- **Scope:** `web/`, `bridge/`, `protocol/`; `frame/` later.
+- **Proposed Goal:** The friend gets the H.264 that the Moonlight host encoded, unchanged, so a forwarded screen looks as sharp to them as to its owner.
+- **Current State & Links:**
+  - The bridge passes the host's pictures to the owner's page without transcoding, over WebRTC on `127.0.0.1` ([peer.rs](../bridge/crates/vr-lobby-bridge/src/video/peer.rs)) or the `/v2/video/ws` socket ([bridge video](../bridge/README.md#video)).
+  - The page then shares the decoded picture like a captured screen ([main.ts](../web/src/main.ts), `onBridgeVideo`), so the owner's browser encodes it again for the friend. Reported 2026-12-28 as visibly softer than the old Chrome desktop share. As a stopgap that second encode gets up to 12 Mbps instead of 6 ([shareQuality.ts](../web/src/screen/shareQuality.ts)), not yet checked by eye.
+- **Research Notes & Constraints:**
+  - Three routes, none tried: (a) the bridge is itself a WebRTC peer of the friend, signalled through the two pages; today it only listens to its own computer and is ICE-lite, so it would need STUN/TURN and a full ICE agent; (b) the page takes the access units from `/v2/video/ws` and relays them over a data channel, and the friend decodes with WebCodecs; (c) the page swaps the encoded frames into its WebRTC sender with encoded transforms, if browsers allow it well enough.
+  - Without an encoder of its own, the sharer cannot scale or slow the stream for a friend whose headset or link cannot keep up (`screen_limits`, `ShareGovernor`). That needs another way: restarting the source at a lower setting, or falling back to the second encode.
+  - The friend and the owner would share one stream, so a keyframe request from either reaches the host, and both see the same size and rate.
+  - Anything sent between the players is a protocol change under the [one-version-back rule](../protocol/README.md#versioning): an older friend keeps getting the re-encoded share.
+- **Probes & Planning Questions:**
+  1. How much sharper is it? Compare text on the friend's side: direct capture, second encode at 6 and 12 Mbps, and no second encode.
+  2. Which route holds up between two homes (latency, loss, TURN) and decodes well on a Steam Frame, in the browser and natively?
+  3. What should happen when the friend cannot take the stream as it is?
 
 ---
 

@@ -150,6 +150,7 @@ impl Call<'_> {
         if let Some(puppet) = self.str("puppet") {
             args["puppet"] = json!(puppet);
         }
+        args["by"] = json!(self.agent);
         if let Some(convo) = self.who() {
             args["convo"] = json!(convo);
         }

@@ -1,4 +1,4 @@
-import { DEFAULT_SCREEN_LIMITS, encodingFor, type ScreenLimits } from '../screen/shareQuality.ts';
+import { CAPTURE_BITRATE, DEFAULT_SCREEN_LIMITS, encodingFor, FORWARDED_BITRATE, type ScreenLimits } from '../screen/shareQuality.ts';
 import {
   PROTOCOL_VERSION,
   decodeAvatarPacket,
@@ -90,6 +90,8 @@ export interface PeerHandoff {
   screenSender: RTCRtpSender | null;
   localVoiceTrack: MediaStreamTrack | null;
   localScreenTrack: MediaStreamTrack | null;
+  /** Absent from a handoff made by a build that predates it. */
+  localScreenForwarded?: boolean;
   remoteDescSet: boolean;
   pendingIce: RTCIceCandidateInit[];
   iceServers: RTCIceServer[];
@@ -129,7 +131,7 @@ function preferH264OnTransceiver(transceiver: RTCRtpTransceiver): void {
  * - Guest (peer_id=1) is answerer.
  * - Voice track: 48 kHz mono Opus.
  * - Screen share: dynamic video-only track, H.264 preferred, 'detail', 'maintain-resolution', sized to what the
- *   viewer asked for (`screen_limits`; at most 1080p, 6 Mbps @ 30 fps).
+ *   viewer asked for (`screen_limits`; at most 1080p @ 30 fps, 6 Mbps, or 12 for a picture the bridge forwards).
  */
 export class WebRTCPeer {
   readonly role: SignalingRole;
@@ -155,6 +157,7 @@ export class WebRTCPeer {
   private remoteDescSet = false;
   private localVoiceTrack: MediaStreamTrack | null = null;
   private localScreenTrack: MediaStreamTrack | null = null;
+  private localScreenForwarded = false;
   private remoteScreenTrack: MediaStreamTrack | null = null;
   private screenLimits: ScreenLimits = DEFAULT_SCREEN_LIMITS;
   private appliedTuning = '';
@@ -203,6 +206,7 @@ export class WebRTCPeer {
       screenSender: this.screenSender,
       localVoiceTrack: this.localVoiceTrack,
       localScreenTrack: this.localScreenTrack,
+      localScreenForwarded: this.localScreenForwarded,
       remoteDescSet: this.remoteDescSet,
       pendingIce: this.pendingIce,
       iceServers: this.iceServers,
@@ -241,6 +245,7 @@ export class WebRTCPeer {
     this.iceServers = h.iceServers?.length ? h.iceServers : this.iceServers;
     this.localVoiceTrack = h.localVoiceTrack;
     this.localScreenTrack = h.localScreenTrack;
+    this.localScreenForwarded = h.localScreenForwarded ?? false;
     this.voiceSender = h.voiceSender;
     this.screenSender = h.screenSender;
     this.pendingIce = h.pendingIce ?? [];
@@ -319,8 +324,10 @@ export class WebRTCPeer {
     }
   }
 
-  async setScreenShareTrack(track: MediaStreamTrack | null): Promise<void> {
+  /** `forwarded`: the picture arrived encoded (from the lobby bridge) rather than from a capture here. */
+  async setScreenShareTrack(track: MediaStreamTrack | null, forwarded = false): Promise<void> {
     this.localScreenTrack = track;
+    this.localScreenForwarded = forwarded;
     if (track) {
       try {
         track.contentHint = 'detail';
@@ -371,7 +378,7 @@ export class WebRTCPeer {
 
   private screenEncoding(): ReturnType<typeof encodingFor> {
     const { width = 0, height = 0 } = this.localScreenTrack?.getSettings() ?? {};
-    return encodingFor(width, height, this.screenLimits);
+    return encodingFor(width, height, this.screenLimits, this.localScreenForwarded ? FORWARDED_BITRATE : CAPTURE_BITRATE);
   }
 
   private tuningKey(): string {

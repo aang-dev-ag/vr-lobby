@@ -356,8 +356,10 @@ was gone after eight seconds: the player could neither choose nor read back.
 
 - **The bridge names the sessions.** Each gets an id (`a1`, `a2`, …) and the name `Agent 1`, `Agent 2`, … until it names
   itself with `lobby_set_name`. The page is sent the list, with whether each is waiting for a request now.
-- **The player chooses whom to talk to**, in a list on the page or with a button on the wrist menu, for what they type
-  and what they say alike. "Any agent" stays the default. A request for one agent is kept for it; if that agent leaves
+- **The player chooses whom to talk to**: in VR by facing that agent's puppet when they press the talk button (since
+  2026-12-28, [EMBODIED-AGENTS.md §3a](EMBODIED-AGENTS.md#3a-every-agent-is-a-puppet)), on the page in a list, for
+  what they type and what they say alike. The list is still behind the wrist menu's button. "Any agent" stays the
+  list's default. A request for one agent is kept for it; if that agent leaves
   first, the request is marked as not delivered rather than handed to an agent the player did not choose.
 - **The bridge keeps the conversation**: what was asked, of whom, which agent received it, and what each agent said, the
   latest 1000 lines, in memory. It is there, and not in the page, because only the bridge knows who took a request, and

@@ -21,11 +21,20 @@ export const SHARE_TIERS: readonly ScreenLimits[] = [
 /** Used until the viewer says otherwise (older builds never do). */
 export const DEFAULT_SCREEN_LIMITS = SHARE_TIERS[0];
 
+/** The most we send at 1080p of a screen we capture ourselves. */
+export const CAPTURE_BITRATE = 6_000_000;
+/**
+ * The same for a picture the lobby bridge forwards. It was encoded once already (by the Moonlight
+ * host) and is encoded again for the friend, so at the capture's rate it arrives visibly softer.
+ */
+export const FORWARDED_BITRATE = 12_000_000;
+
 /** Sender settings that keep a `width` x `height` capture within the viewer's limits. */
 export function encodingFor(
   width: number,
   height: number,
   limits: ScreenLimits,
+  fullBitrate = CAPTURE_BITRATE,
 ): { scaleResolutionDownBy: number; maxFramerate: number; maxBitrate: number } {
   const scale = Math.max(1, Math.sqrt((width * height) / limits.maxPixels));
   const share = Math.sqrt(limits.maxPixels / SHARE_TIERS[0].maxPixels);
@@ -33,7 +42,7 @@ export function encodingFor(
     scaleResolutionDownBy: Number.isFinite(scale) ? scale : 1,
     maxFramerate: limits.maxFps,
     // Text needs its bits, so the rate falls with the width rather than the pixel count.
-    maxBitrate: Math.round(6_000_000 * share),
+    maxBitrate: Math.round(fullBitrate * share),
   };
 }
 

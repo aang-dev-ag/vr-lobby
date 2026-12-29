@@ -13,6 +13,8 @@
 name: Release lobby bridge
 
 on:
+  # By hand, or by a run that could not publish (see the last step).
+  workflow_dispatch:
   push:
     branches: [main]
     tags:
@@ -183,10 +185,14 @@ jobs:
 
   publish:
     needs: [test, build]
+    # Started by hand on another branch, it only builds.
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
+      # To start the run again, for main as it is now.
+      actions: write
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -238,9 +244,24 @@ jobs:
           # 0.2.0-rc.1: for trying a release out.
           if [[ "$version" == *-* ]]; then release+=(--prerelease); fi
           # Not "latest": that stays with whatever else this repository releases.
-          gh release create "bridge-v$version" dist/* "${release[@]}" \
+          if gh release create "bridge-v$version" dist/* "${release[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --latest=false \
             --title "Lobby bridge ${version}" \
             --notes "vr-lobby-moonlight, in each archive, is GPL-3.0-or-later (LICENSE.moonlight); its source is sidecars/moonlight at this tag." \
             --generate-notes
+          then exit 0; fi
+
+          # GitHub refuses (403) to tag a commit whose workflow files are no longer main's, which
+          # happens when such a change is pushed while this runs. Then release main instead.
+          workflows() {
+            gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$1" --jq '[.[].sha] | join(" ")'
+          }
+          here="$(workflows "$GITHUB_SHA")"
+          now="$(workflows main)"
+          if [[ "$GITHUB_REF_TYPE" == branch && "$here" != "$now" ]]; then
+            gh workflow run release-bridge.yml --ref main --repo "$GITHUB_REPOSITORY"
+            echo "::warning::Not published: the workflows on main changed. Started a new run for main."
+            exit 0
+          fi
+          exit 1

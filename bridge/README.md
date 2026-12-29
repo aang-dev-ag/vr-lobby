@@ -367,7 +367,8 @@ vr-lobby-bridge video apps laptop
 ```
 
 The picture is `width` by `height`, whatever the computer's own screen is: give its native size
-for a picture that is not scaled, and more `bitrate_kbps` with it.
+for a picture that is not scaled, and more `bitrate_kbps` with it (the default, 20000, is meant for
+1080p). Apollo and Sunshine can cap it (**Maximum Bitrate** in their web page).
 
 Clicking, dragging and scrolling on the forwarded screen in the room move that computer's mouse.
 An Apollo host has to allow this for the paired device (Mouse Input, among the device's
@@ -382,8 +383,9 @@ In VR, **Screen & mouse** on the wrist menu lists the sources, shows or hides on
 switch. The page has the same switch beside its **Show** buttons. It is remembered in that browser.
 
 Pictures reach the page over WebRTC on `127.0.0.1`, so only a browser on the node's computer can
-watch; `/v2/video/ws?source=<id>` is the fallback for WebCodecs. There is no sound yet. Passing the
-picture on to friends and to a headset is not done.
+watch; `/v2/video/ws?source=<id>` is the fallback for WebCodecs. There is no sound yet. The page
+shares the picture with the friend like a captured screen: their browser gets a second encode, at
+most 1920x1080, 30 fps and 12 Mbit/s, whatever the source is configured to.
 
 `web/scripts/check-bridge-video.mjs` checks decoding in a real Chromium with a stand-in sidecar.
 
@@ -401,7 +403,7 @@ picture on to friends and to a headset is not done.
 ## Releases
 
 [`release-bridge.yml`](../.github/workflows/release-bridge.yml) builds and publishes a release from a
-`bridge-v<version>` tag. It refuses to without the repository secret `VR_LOBBY_RELEASE_SIGNING_KEY`
+`bridge-v<version>` tag, and from every push to `main` that changes what the bridge is built from. It refuses to without the repository secret `VR_LOBBY_RELEASE_SIGNING_KEY`
 (`openssl genpkey -algorithm ed25519`) and the variable `VR_LOBBY_RELEASE_PUBKEY`, its public half
 (`openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64`).
 

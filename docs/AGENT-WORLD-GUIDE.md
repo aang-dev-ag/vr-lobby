@@ -103,9 +103,18 @@ lines until it is closed, so they are still there after you reload the page.
 *Agent 1*, *Agent 2*, … in the order they joined, until it gives itself a better name (tell it: *"call yourself
 Builder in the lobby"*). After the name it says *listening* (it is waiting for you), *busy* (it is doing something) or
 *silent for a while* (nothing heard from it for a minute: it may be thinking, or it was closed). Choose one, and what you
-type and what you say goes to that agent alone. **Any agent** gives it to whichever is listening. In VR the wrist
-menu's **To: …** button steps through the same list. If the agent you chose leaves, the page says so and goes back to
-**Any agent**.
+type and what you say goes to that agent alone. **Any agent** gives it to whichever is listening. If the agent you
+chose leaves, the page says so and goes back to **Any agent**.
+
+**In VR you choose by looking.** Every agent you can talk to stands in the room as a puppet with its name over its
+head, beside you on the side away from your friend; it appears when the agent joins and leaves a few seconds after it
+has gone. Turn your head to the one you mean and hold the talk button: it lights up, and the strip low in your view
+names it (*Builder is listening…*). The puppet you face lights up faintly even before you press. If you face none, what
+you say goes to the agent you talked to last, and the strip says so (*No puppet faced: Builder is listening…*). Your
+friend's agents are puppets too, with a violet collar; they are your friend's to talk to, so facing one and pressing
+records nothing and tells you why. Pointing at one of your puppets with a controller while you press also chooses it.
+Should looking not work for you, the wrist menu's **To: who you face** button goes over to the list of before
+(**List: …**, any agent and then each one in turn) and, after the last one, back to looking.
 
 Grabbable objects can be picked up and thrown by either of you: point and squeeze, or reach out and take them;
 with a mouse, drag.
@@ -135,7 +144,9 @@ you speak, as *Hearing: …*, if your transcription gives it piece by piece.
 |---|---|
 | Your friend hears what you say to your agent too. | Ready |
 | Starting the microphone… | Not listening yet |
-| … is listening… let go to send / stop on your wrist menu | Speak now |
+| … is listening… let go to send / stop on your wrist menu | Speak now: the agent it names hears you |
+| No puppet faced: … is listening… | Speak now: you faced no puppet, so the agent you talked to last hears you |
+| … is …'s agent and cannot hear you. Face one of your own. | You faced your friend's agent: nothing was recorded |
 | Writing down what you said… | The bridge is having the last of it transcribed |
 | You said: … | This is what your agent was told |
 | … What you said is kept, and goes out when this works again. | Transcription or the bridge failed. The recording is tried again by itself; up to five are kept |
@@ -508,10 +519,13 @@ as a character in what you build.
 - For a puppet that has to react by itself, steer it from a [script](#rules-that-run-in-the-room) with `world.puppet`:
   a call from you takes seconds, a script runs every tick.
 
-Your player can make one puppet **your body**: in VR they press `body` on your conversation's window, on the page
-`Give it a body`. `puppet_list` names it under `yours`. The puppet tools mean it when you give no `id`; what you say with
-`lobby_say` appears over its head; and your player talks to you by pointing at it. You cannot make yourself a body or
-remove it. Design and plan: [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md).
+One puppet is **your body**. You do not ask for it: the room makes it when you join, beside your player, with your
+name over its head (so call `lobby_set_name` early), and takes it away when you leave. `puppet_list` names it under
+`yours`. The puppet tools mean it when you give no `id`; `lobby_screenshot` with `view: "puppet"` and no `puppet` sees
+from it; what you say with `lobby_say` appears over its head and is heard from there; and your player talks to you by
+facing it and holding their talk button. Move it where you are useful, and turn it to whom you speak to. You cannot
+remove it, and there is no need to spawn a puppet to stand for yourself. `yours` is `null` only in the first moment
+after you join, or in a room that is full of puppets. Design and plan: [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md).
 
 ### Models, pictures and sounds
 

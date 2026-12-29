@@ -70,6 +70,8 @@ it says otherwise, a point was read from the code.
   - An agent that ends without closing its MCP session stays in the list for 5 minutes (`silent` after 1). Seen in a
     headless run: two agents called "Builder", one of them dead from the run before. When scripting a test, take the
     last one of a name, or end sessions with `terminateSession()`.
+  - Since 2026-12-28 every listed session also has a puppet (`agentBodies.ts`), so a dead "Builder" from a run before
+    stands in the room for those 5 minutes too.
   - In `agentLink.ts`, state, count and list are all set before `onStatus` or `onAgents` is called. `main.ts` drops the
     chosen agent when the link is `connected` and the list lacks it, so a callback that saw the new state with the old
     list would drop it on every reconnect.
