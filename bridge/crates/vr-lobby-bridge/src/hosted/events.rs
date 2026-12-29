@@ -86,7 +86,7 @@ impl Hosted {
             return;
         }
         slot.last_reply = Some(reply.clone());
-        let spoke = slot.spoke;
+        let spoke = slot.spoke();
         let mut speech = std::mem::take(&mut slot.speech);
         self.record_panel(state, key);
         // A new conversation is among the agent's sessions, and has its title, once it has an
@@ -139,7 +139,7 @@ impl Hosted {
         let Some(slot) = state.slot_mut(key) else {
             return;
         };
-        if slot.spoke {
+        if slot.spoke() {
             return;
         }
         let words = match piece {

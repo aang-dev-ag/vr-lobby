@@ -119,7 +119,7 @@ impl Hosted {
             prompted: false,
             past_told: false,
             returning: false,
-            spoke: false,
+            said: 0,
             speech: Sentences::default(),
             last_asked: None,
             past_count: 0,
@@ -469,7 +469,7 @@ impl Hosted {
             None => text.to_owned(),
         };
         host.prompt_with(&with_context, picture.cloned())?;
-        slot.spoke = false;
+        slot.said = 0;
         slot.speech = Sentences::default();
         slot.prompted = true;
         slot.last_asked = Some(utf16_prefix(text.trim(), MAX_REQUEST_CHARS).to_owned());

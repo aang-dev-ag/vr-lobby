@@ -194,8 +194,8 @@ struct Slot {
     past_told: bool,
     /// It comes back from the desktop app: only what was said there is new.
     returning: bool,
-    /// The agent used `lobby_say` in this turn.
-    spoke: bool,
+    /// How often the agent used `lobby_say` in this turn.
+    said: u32,
     /// The answer being written, as far as it has not been said.
     speech: Sentences,
     last_asked: Option<String>,
@@ -623,9 +623,19 @@ impl HostedControl for Hosted {
 
     fn spoke(&self, convo: &str) {
         if let Some(slot) = self.lock().slot_mut(convo) {
-            slot.spoke = true;
-            voice::hush(&self.hub, slot.speech.id());
+            slot.said = slot.said.saturating_add(1);
+            if slot.spoke() {
+                voice::hush(&self.hub, slot.speech.id());
+            }
         }
+    }
+}
+
+impl Slot {
+    /// The agent speaks for itself, so its answer is not said again. The first `lobby_say` of a
+    /// turn is the quick reaction it is asked to give before it works.
+    fn spoke(&self) -> bool {
+        self.said > 1
     }
 }
 

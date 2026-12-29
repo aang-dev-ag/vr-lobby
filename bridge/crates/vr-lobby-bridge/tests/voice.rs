@@ -455,11 +455,11 @@ async fn a_hosted_agents_answer_is_heard_once() {
     let (sound, args) = heard(&page).remove(0);
     assert_eq!(words(&sound), "by itself");
     assert_eq!(args["convo"], "c1");
-    // With lobby_say: once, and not again as the turn's answer.
-    page.request(r#"mcp:lobby_say:{"text":"with the tool"}"#);
-    until(|| heard(&page).len() == 2).await;
+    // A quick reaction and then more with lobby_say: not said again as the turn's answer.
+    page.request("mcp:lobby_say:{\"text\":\"on it\"}\nmcp:lobby_say:{\"text\":\"with the tool\"}");
+    until(|| heard(&page).len() == 3).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(said(&server), ["by itself", "with the tool"]);
+    assert_eq!(said(&server), ["by itself", "on it", "with the tool"]);
     hosted.close().await;
     node.shutdown().await;
 }

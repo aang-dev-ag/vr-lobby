@@ -258,6 +258,10 @@ sentence while it is being written, not after it. So what it writes before using
 and what it wrote before calling `lobby_say`. Thoughts and fenced code are left out. Stopping it
 drops what waits, not the sound that is already playing.
 
+Agents are asked to call `lobby_say` first, with a quick reaction, before they work on a request. A
+hosted agent that calls it a second time in a turn speaks for itself: its answer is then neither
+said nor shown again as a caption.
+
 ```sh
 vr-lobby-bridge tts-check config "Can you hear me?" --out hello.wav
 ```

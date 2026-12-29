@@ -202,11 +202,18 @@ async fn a_request_is_answered_and_both_are_in_the_conversation() {
         (Some("c1"), Some("hello there"))
     );
 
-    // What it said with lobby_say needs no notice of its own.
+    // One lobby_say is its quick reaction: the answer still gets its notice.
+    ready(&mut world.page).await;
+    world.page.request(r#"mcp:lobby_say:{"text":"on it"}"#);
+    world.caption("on it").await;
+    world.answer().await;
+    world.page.frame("acp.convo_reply").await;
+
+    // With a second it speaks for itself, and needs no notice.
     ready(&mut world.page).await;
     world
         .page
-        .request(r#"mcp:lobby_say:{"text":"spoken aloud"}"#);
+        .request("mcp:lobby_say:{\"text\":\"looking\"}\nmcp:lobby_say:{\"text\":\"spoken aloud\"}");
     world.caption("spoken aloud").await;
     world.answer().await;
     let after = tokio::time::timeout(
