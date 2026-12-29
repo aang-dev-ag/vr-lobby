@@ -303,4 +303,14 @@ describe('AgentTalk', () => {
     await settle();
     expect(notes.at(-1)?.text).toMatch(/off/);
   });
+
+  it('tells how loud the microphone is only while it records', async () => {
+    const { talk, recorders } = setup();
+    expect(talk.level).toBe(0);
+    await talk.press('key');
+    recorders[0].hear(new Float32Array(100).fill(0.5));
+    expect(talk.level).toBeCloseTo(0.5);
+    talk.release('key');
+    expect(talk.level).toBe(0);
+  });
 });

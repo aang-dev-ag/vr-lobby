@@ -2518,6 +2518,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       peer?.sendWorld({ type: 'world_talk', on: state === 'listening' });
     }
     talkShown = state;
+    talkIndicator.note(state, note);
     // Its body is lit while the control is held.
     if (!agentTalk.holding) talkHeardBody = null;
     btnAiTalk.classList.toggle('listening', agentTalk.holding);
@@ -2526,7 +2527,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     dictation.show(typingInto, state);
     const text = note?.kind === 'heard' ? `${typingInto ? `Typed into ${typingInto.label}` : 'You said'}: ${note.text}` : note?.kind === 'partial' ? `Hearing: ${note.text}` : note?.text;
     aiTalkStatus.textContent = text ?? talkText(state);
-    if (text && note?.kind !== 'hint' && note?.kind !== 'partial') showCaption(text);
+    // In VR the strip in view has already shown what was heard: no panel of it in the room.
+    if (text && note?.kind !== 'hint' && note?.kind !== 'partial' && !(lobbyScene.inVR && note?.kind === 'heard')) showCaption(text);
   }
 
   /** The wrist menu's agent button and Agent config drawer. */
@@ -2960,8 +2962,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     captionPanel.update(worldMs, aiPanel.obstacle);
     if (talkShown !== 'idle' || talkIndicator.group.visible) {
       const { pos, forward } = lobbyScene.getListenerPose();
-      const text = lobbyScene.inVR && talkShown !== 'idle' ? talkText(talkShown) : null;
-      talkIndicator.update(text, talkShown === 'listening', dtSec, pos, forward);
+      talkIndicator.update(lobbyScene.inVR ? talkText(talkShown) : null, talkShown, agentTalk.level, dtSec, pos, forward);
     }
   }
 

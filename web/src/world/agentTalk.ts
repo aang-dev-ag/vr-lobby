@@ -51,6 +51,8 @@ interface Utterance<Context> {
   context: Context;
 }
 
+const rms = (samples: Float32Array): number => Math.sqrt(samples.reduce((sum, s) => sum + s * s, 0) / (samples.length || 1));
+
 const words = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /**
@@ -63,6 +65,7 @@ export class AgentTalk<Context> {
   /** The control that is being held; its release is the only one that counts. */
   private holder: string | null = null;
   private recorder: ClipRecorder | null = null;
+  private loudness = 0;
   private current: Utterance<Context> | null = null;
   /** Tells a hold apart from the one before it, across the waits in `press`. */
   private hold = 0;
@@ -89,6 +92,11 @@ export class AgentTalk<Context> {
     return this.holder;
   }
 
+  /** How loud the microphone is in the recording that is running (RMS, 0..1); 0 when none is. */
+  get level(): number {
+    return this.recorder ? this.loudness : 0;
+  }
+
   get state(): TalkState {
     if (this.holder !== null) return this.recorder ? 'listening' : 'starting';
     return this.waiting > 0 ? 'waiting' : 'idle';
@@ -106,6 +114,7 @@ export class AgentTalk<Context> {
 
     const hold = ++this.hold;
     this.holder = source;
+    this.loudness = 0;
     this.report();
     let recorder: ClipRecorder;
     let stream: TalkStream | null = null;
@@ -119,7 +128,10 @@ export class AgentTalk<Context> {
       });
       if (!stream) throw new Error('The lobby bridge cannot write down speech: set up [stt] in its configuration.');
       const to = stream;
-      recorder = await this.opts.record(mic, (samples) => to.push(samples));
+      recorder = await this.opts.record(mic, (samples) => {
+        if (hold === this.hold) this.loudness = rms(samples);
+        to.push(samples);
+      });
     } catch (err) {
       stream?.cancel();
       if (hold === this.hold) this.cancel({ kind: 'problem', text: words(err) });
