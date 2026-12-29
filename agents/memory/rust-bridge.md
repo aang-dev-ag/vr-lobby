@@ -28,4 +28,6 @@
   `tools/lobby-bridge/` is kept for the way back until this one has run on Windows, a Mac–Windows pair and a headset.
 - `frame/`'s daemon and XR app build on Linux only: an image of `frame/Dockerfile.dev`, with the repository mounted whole
   (`frame/crates/rules` depends on `bridge/crates/bridge-proto` by path). `vr-lobby-rules` also tests on macOS.
+- No macOS job in CI or releases since 2026-12-28: GitHub's macOS runners never picked up a job for this repository, so
+  the runs hung. Code under `cfg(target_os = "macos")` is compiled only by hand; after changing it, build and test on a Mac.
 - `frame/` was not `rustfmt`-clean before the bridge work; `cargo fmt` there rewrites much unrelated code.

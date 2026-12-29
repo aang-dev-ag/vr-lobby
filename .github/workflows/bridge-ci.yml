@@ -1,5 +1,6 @@
-# The lobby bridge (bridge/) on the three systems it runs on, and the license gate. On a pull
-# request, and called by the release (release-bridge.yml) before it publishes.
+# The lobby bridge (bridge/) on Linux and Windows, and the license gate. On a pull request, and
+# called by the release (release-bridge.yml) before it publishes. Not on macOS: its runners never
+# picked up a job for this repository, so the runs hung. A Mac build is made and tested by hand.
 name: Bridge CI
 
 on:
@@ -20,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04-arm, macos-15, windows-latest]
+        os: [ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:

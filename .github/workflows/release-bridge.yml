@@ -4,7 +4,8 @@
 # tagged bridge-v0.2.<run number>. A tag bridge-v<semver> pushed by hand releases that version
 # from any branch, to try one out (0.2.0-rc.1 is marked as a pre-release). Nothing is published
 # unless Bridge CI passes. The release carries, per target,
-# vr-lobby-bridge-<target>.tar.gz (.zip for Windows), SHA256SUMS and SHA256SUMS.sig.
+# vr-lobby-bridge-<target>.tar.gz (.zip for Windows), SHA256SUMS and SHA256SUMS.sig. No macOS
+# build: its runners never picked up a job for this repository.
 # `vr-lobby-bridge update` installs only what is signed, so the release is refused without the
 # key pair: secrets.VR_LOBBY_RELEASE_SIGNING_KEY (Ed25519, PEM) and vars.VR_LOBBY_RELEASE_PUBKEY
 # (the same key's 32 public bytes, hex or base64), which is built into the program.
@@ -48,8 +49,6 @@ jobs:
         include:
           # Cross-built on Linux with cargo-xwin, which fetches Microsoft's CRT and Windows SDK.
           - { target: x86_64-pc-windows-msvc, os: ubuntu-24.04, build: xwin build }
-          # A Mac: the menu bar links Apple's frameworks, whose SDK is for Apple hardware only.
-          - { target: aarch64-apple-darwin, os: macos-15, build: build }
           # The older Ubuntu, so that the programs run with an older glibc too.
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, build: build }
     runs-on: ${{ matrix.os }}

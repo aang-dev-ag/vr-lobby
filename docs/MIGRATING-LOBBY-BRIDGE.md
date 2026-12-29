@@ -95,7 +95,6 @@ only your player can read. It holds the token.
 | Computer | File of the release |
 | --- | --- |
 | Windows, x86-64 | `vr-lobby-bridge-x86_64-pc-windows-msvc.zip` |
-| Mac with Apple silicon | `vr-lobby-bridge-aarch64-apple-darwin.tar.gz` |
 | Linux, ARM64 | `vr-lobby-bridge-aarch64-unknown-linux-gnu.tar.gz` |
 
 Download it with `SHA256SUMS` and `SHA256SUMS.sig` into a new, empty folder:
@@ -129,7 +128,7 @@ Unpack into a folder that stays (`%LOCALAPPDATA%\Programs\vr-lobby-bridge`, or
 `~/.local/share/vr-lobby-bridge`). Below, `vr-lobby-bridge` means the program there, with its full
 path.
 
-**Any other computer** (an Intel Mac, x86-64 Linux): there is no release for it. Build from the
+**Any other computer** (a Mac, x86-64 Linux): there is no release for it. Build from the
 clone with a current stable Rust: `cargo build --release` in `bridge/`, and in
 `sidecars/moonlight/` if video is wanted. Such a build cannot update itself.
 

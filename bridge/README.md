@@ -381,6 +381,11 @@ picture on to friends and to a headset is not done.
 (`openssl genpkey -algorithm ed25519`) and the variable `VR_LOBBY_RELEASE_PUBKEY`, its public half
 (`openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64`).
 
+Releases are for x86-64 Windows and ARM64 Linux. CI neither builds nor tests macOS, because
+GitHub's macOS runners never picked up a job for this repository: on a Mac, build from source as
+[above](#build-and-test) (and in `sidecars/moonlight/` for video), and run the tests there. `update`
+does not work on a Mac: a newer release has no archive for it.
+
 ## Not there yet
 
 Only test releases have been made, and an update from one to the next has not been done. Nothing
