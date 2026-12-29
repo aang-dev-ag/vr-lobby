@@ -192,6 +192,10 @@ impl FakePage {
             .collect()
     }
 
+    pub fn send(&self, message: Value) {
+        self.out.send(message).unwrap();
+    }
+
     pub fn request(&self, text: &str) {
         self.out
             .send(json!({ "type": "acp.request", "request": { "text": text, "peer_id": 0, "at_ms": 1 } }))

@@ -64,6 +64,7 @@ use crate::paths::Paths;
 use crate::security;
 use crate::text::clip;
 use crate::ui::{AgentControl, Panel, Panels};
+use crate::voice::{self, Sentences};
 
 /// So many conversations have an agent process of their own at once. One more takes the place of
 /// one that is idle.
@@ -189,6 +190,8 @@ struct Slot {
     returning: bool,
     /// The agent used `lobby_say` in this turn.
     spoke: bool,
+    /// The answer being written, as far as it has not been said.
+    speech: Sentences,
     last_asked: Option<String>,
     /// How many earlier lines the agent told of when it was last opened.
     past_count: usize,
@@ -615,6 +618,7 @@ impl HostedControl for Hosted {
     fn spoke(&self, convo: &str) {
         if let Some(slot) = self.lock().slot_mut(convo) {
             slot.spoke = true;
+            voice::hush(&self.hub, slot.speech.id());
         }
     }
 }

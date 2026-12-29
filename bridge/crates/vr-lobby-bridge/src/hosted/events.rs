@@ -21,6 +21,7 @@ impl Hosted {
                 self.tell_status(&mut state, key, agent);
             }
             HostEvent::Reply(reply) => self.on_reply(&mut state, key, reply),
+            HostEvent::Paused => self.say_written(&mut state, key, None),
             HostEvent::Past(past) => self.on_past(&mut state, key, past),
         }
     }
@@ -79,10 +80,14 @@ impl Hosted {
         };
         slot.active_at = Instant::now();
         if !reply.done {
+            if !reply.thought {
+                self.say_written(state, key, Some(&reply.text));
+            }
             return;
         }
         slot.last_reply = Some(reply.clone());
         let spoke = slot.spoke;
+        let mut speech = std::mem::take(&mut slot.speech);
         self.record_panel(state, key);
         // A new conversation is among the agent's sessions, and has its title, once it has an
         // answer in it.
@@ -110,6 +115,7 @@ impl Hosted {
         // Nobody wants to hear the rest of what they stopped, and an error is on the panel.
         let stopped = matches!(reply.stop.as_deref(), Some("cancelled" | "error"));
         if spoke || state.closed || !self.connected() || stopped {
+            voice::hush(&self.hub, speech.id());
             return;
         }
         let text = clip(text, MAX_SAY_CHARS);
@@ -118,7 +124,32 @@ impl Hosted {
             agent: agent.clone(),
             text: text.clone(),
         });
-        crate::voice::aloud(&self.hub, &text, agent, Some(key.to_owned()));
+        if let Some(words) = speech.flush() {
+            voice::aloud_part(&self.hub, speech.id(), words, agent, Some(key.to_owned()));
+        }
+    }
+
+    /// Says what has become sayable of an answer that is still being written: with `piece`, the
+    /// sentences it completes; without, all there is, as the agent stops writing to do something.
+    fn say_written(&self, state: &mut State, key: &str, piece: Option<&str>) {
+        if state.closed || !self.connected() {
+            return;
+        }
+        let agent = self.reference(state);
+        let Some(slot) = state.slot_mut(key) else {
+            return;
+        };
+        if slot.spoke {
+            return;
+        }
+        let words = match piece {
+            Some(piece) => slot.speech.push(piece),
+            None => slot.speech.flush(),
+        };
+        if let Some(words) = words {
+            let answer = slot.speech.id();
+            voice::aloud_part(&self.hub, answer, words, agent, Some(key.to_owned()));
+        }
     }
 
     pub(super) fn on_past(&self, state: &mut State, key: &str, past: Vec<PastLine>) {

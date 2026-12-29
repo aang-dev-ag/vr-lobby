@@ -235,11 +235,20 @@ The bridge makes no speech itself. `[tts]` names what does:
 `puppet_voice`; without the list any name is tried. A `cmd` has such voices only if it takes
 `{voice}`. `openai` also takes `model` and `secret_ref`. A WAV, MP3 or Ogg of at most 4 MiB is
 taken. What is said aloud is at most 600 characters, without markup and addresses; one thing is made
-at a time, at most three wait, and one that takes over 30 seconds or fails is only logged.
+at a time, at most three answers wait, and one that takes over 30 seconds or fails is only logged.
+
+The first sentence of what is said is made by itself, to be heard sooner; the rest follows as one
+sound, begun shortly before the one playing ends. A hosted agent's answer is spoken sentence by
+sentence while it is being written, not after it. So what it writes before using a tool is heard too,
+and what it wrote before calling `lobby_say`. Thoughts and fenced code are left out. Stopping it
+drops what waits, not the sound that is already playing.
 
 ```sh
 vr-lobby-bridge tts-check config "Can you hear me?" --out hello.wav
 ```
+
+On an Apple Silicon Mac, [`tools/voice-tts`](../tools/voice-tts/README.md) is an `openai` server with
+quick and expressive voices.
 
 ### Piper (runs natively)
 

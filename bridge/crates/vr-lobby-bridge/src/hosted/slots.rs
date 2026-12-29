@@ -79,6 +79,7 @@ impl Hosted {
             past_told: false,
             returning: false,
             spoke: false,
+            speech: Sentences::default(),
             last_asked: None,
             past_count: 0,
             used_at: now,
@@ -428,6 +429,7 @@ impl Hosted {
         };
         host.prompt_with(&with_context, picture.cloned())?;
         slot.spoke = false;
+        slot.speech = Sentences::default();
         slot.prompted = true;
         slot.last_asked = Some(utf16_prefix(text.trim(), MAX_REQUEST_CHARS).to_owned());
         slot.active_at = Instant::now();

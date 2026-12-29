@@ -141,6 +141,8 @@ pub enum HostEvent {
     /// At every change of what `status()` gives.
     Status(HostedAgent),
     Reply(Reply),
+    /// The agent stops writing to use a tool: what it has written is a remark by itself.
+    Paused,
     /// An earlier session is open again: what was said in it, oldest first.
     Past(Vec<PastLine>),
 }
@@ -1612,6 +1614,9 @@ impl Inner {
                 }
             }
             Some("tool_call" | "tool_call_update") => {
+                if !turn.tool_since {
+                    (self.sink)(HostEvent::Paused);
+                }
                 turn.tool_since = true;
                 let id = update["toolCallId"].as_str().unwrap_or_default();
                 let title = clean_line(
