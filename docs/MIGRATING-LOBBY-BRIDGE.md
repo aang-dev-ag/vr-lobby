@@ -104,10 +104,17 @@ Download it with `SHA256SUMS` and `SHA256SUMS.sig` into a new, empty folder:
 gh release download bridge-v<version> -R <owner>/vr-lobby -p '<file>' -p 'SHA256SUMS*'
 ```
 
+Without `gh` (in PowerShell write `curl.exe` and the address in full):
+
+```sh
+u=https://github.com/<owner>/vr-lobby/releases/download/bridge-v<version>
+curl -fL --remote-name-all "$u/<file>" "$u/SHA256SUMS" "$u/SHA256SUMS.sig"
+```
+
 Check the hash (`sha256sum --ignore-missing -c SHA256SUMS`, on a Mac
 `shasum -a 256 --ignore-missing -c SHA256SUMS`, on Windows compare `Get-FileHash <file>` with its
 line). Then check the signature, with OpenSSL 3 (Git for Windows has one; the `openssl` of macOS
-is too old):
+is too old). On Windows run these lines in Git Bash; PowerShell cannot run them:
 
 ```sh
 { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; echo '1Hvo8WcPV/JFG3hTsya4zjEmZDKOzV9ch5ucPydlP+8=' | base64 -d; } > pub.der
@@ -307,10 +314,16 @@ explorer.exe "$env:LOCALAPPDATA\VRLobbyBridge\vr-lobby-bridge-tray.exe"
 
 ## 7. Pair the page (your player does this)
 
-The old pairing no longer works, although the token is the same. Your player either:
+The old pairing no longer works, although the token is the same. Your player gets a new link:
 
-- picks **Copy Pairing Link** in the tray menu and opens it on this computer, or
-- runs `vr-lobby-bridge pair` in their own terminal and opens the link.
+- **Copy Pairing Link** in the tray menu, or
+- `vr-lobby-bridge pair` in their own terminal.
+
+The pairing is kept in one browser profile, so it has to be **the one they use for the lobby**,
+which may not be the default browser (ask; a second Chrome profile is easy to miss). Opening the
+link as an address goes to the default one. To be sure, they paste it into the pairing field under
+**AI Agent** in their lobby tab, press Tab and turn the agent on. That also needs no reload, so it
+works while they are in the room.
 
 Do not run `pair` yourself: it prints the token, and it refuses to print into anything but a
 terminal. The page has to be in a browser on the computer the bridge runs on. If Chrome asks about
