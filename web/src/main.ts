@@ -1083,6 +1083,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   };
   if (!showBackdrop(handoff?.state.backdrop ?? readStored(BACKDROP_KEY))) showBackdrop(DEFAULT_BACKDROP_ID);
 
+  // Shown from the friend's first pose, and only while they can be reached (`tick`).
+  remoteAvatar.object.visible = false;
   lobbyScene.scene.add(remoteAvatar.object);
 
   const gameDesk = new GameDesk({
@@ -2250,7 +2252,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     const localHand = (hand: HandPose | null): AgentPose | null =>
       hand && seatToRoom(localPeerId, hand.wristPos, hand.wristQuat);
     const remoteHand = (hand: HandPose | null): AgentPose | null => hand && agentPose(hand.wristPos, hand.wristQuat);
-    const remoteHere = remoteHeadPose !== null && peer?.connectionState === 'connected';
+    const remoteHere = remoteHeadPose !== null && peer?.linked === true;
     return {
       local: {
         peer_id: localPeerId,
@@ -2680,19 +2682,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   spatialTemplate.setLayout(layout);
   lobbyScene.applyLayout(layout);
 
-  // Seed default remote avatar at its seat so the flatscreen view immediately shows the 2-person lobby.
-  remoteAvatar.update(
-    {
-      pose: spatialTemplate.toWorldPose(remotePeerId === 0 ? 0 : 1, [0, 0, 0], [0, 0, 0, 1]),
-      face: latestRemoteFace,
-      displayName: remoteDisplayName,
-      muted: false,
-      isLocal: false,
-      accentColor: 0xa78bfa,
-    },
-    0.016,
-  );
-
   const shareGovernor = new ShareGovernor(lobbyScene.graphics.shareTier);
 
   /** Tells the friend how much video this machine can take. */
@@ -2701,7 +2690,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     peer?.sendControl({ type: 'screen_limits', peer_id: localPeerId, max_pixels: maxPixels, max_fps: maxFps });
   }
 
-  /** Where the friend's head was last drawn (room frame); null until their pose has arrived. */
+  /** Where the friend's head is drawn (room frame); null while they are not in the room. */
   let remoteHeadPose: ReturnType<SpatialTemplate['toWorldPose']> | null = null;
 
   function tick(dtSec: number, nowMs: number): void {
@@ -2751,8 +2740,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       });
     }
 
+    // A friend who is not in the room is not shown in it: neither their bust nor their puppets.
+    const friendLinked = peer?.linked === true;
+    actors.setPeerAway(!friendLinked);
     // Sample remote avatar pose + face + hands from jitter buffer.
-    const sampled = remoteJitter.sample(performance.now());
+    const sampled = friendLinked ? remoteJitter.sample(performance.now()) : null;
     if (sampled) latestRemoteFace = sampled.face;
     // Hands freeze briefly on packet loss like the head does, and disappear once the peer is silent.
     const handsActive = sampled !== null && performance.now() - lastAvatarRxMs < 1000;
@@ -2782,6 +2774,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       sampled?.rotQuat ?? [0, 0, 0, 1],
     );
     remoteHeadPose = sampled ? remotePose : null;
+    remoteAvatar.object.visible = sampled !== null;
     remoteAvatar.update(
       {
         pose: remotePose,
@@ -4059,6 +4052,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     xrRigPose: lobbyScene.xrRigPose,
     seatLocalHead: lobbyScene.getSeatLocalHead(),
     remoteAvatarPosition: remoteAvatar.object.position.toArray(),
+    remoteAvatarVisible: remoteAvatar.object.visible,
     headWorld: lobbyScene.getListenerPose().pos.toArray(),
     localHands: lobbyScene.localHandModes,
     remoteHands: remoteAvatar.getHandModes?.() ?? { left: 'hidden', right: 'hidden' },

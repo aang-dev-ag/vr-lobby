@@ -24,3 +24,7 @@
   `AnalyserNode` instead.
 - `__vrLobbyDiag().applyUpdate()` resolves only once nothing is held or pressed, and the wrist menu is closed, so do not await it while
   the script itself holds something.
+- Two tabs joining by themselves (`?transport=local&room=…&role=…`): without `--autoplay-policy=no-user-gesture-required` the page stays
+  "Idle", waiting for a click to resume its audio (2026-12-29). Local signaling does not reconnect a friend who comes back.
+- A friend who closed their tab left `connectionState` at `connected` with the data channels already shut (headless Chromium, 2026-12-29):
+  ask `peer.linked`, not the connection state, for whether they are still there.

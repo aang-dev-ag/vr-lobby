@@ -280,6 +280,14 @@ export class WebRTCPeer {
     return this.pc?.connectionState ?? 'new';
   }
 
+  /**
+   * The friend is reachable now. A friend who closes their page shuts the channels at once, while the connection
+   * itself goes on saying `connected` for some seconds; one who just drops off shows only in the connection.
+   */
+  get linked(): boolean {
+    return this.connectionState === 'connected' && this.avatarDc?.readyState === 'open';
+  }
+
   setIceServers(servers: RTCIceServer[]): void {
     this.iceServers = servers.length > 0 ? servers : DEFAULT_ICE_SERVERS;
   }

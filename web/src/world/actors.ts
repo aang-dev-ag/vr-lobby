@@ -286,6 +286,7 @@ export class Actors {
   private readonly own = new Map<string, Own>();
   private nextId = 1;
   private readonly theirs = new Map<string, Theirs>();
+  private peerAway = false;
 
   /**
    * `send`: to the other side, if there is one. `onChange`: an actor came, went or was renamed, here or there.
@@ -809,9 +810,20 @@ export class Actors {
 
   // --- Both.
 
+  /**
+   * The other side cannot be reached for now: its actors are not shown, and are kept for when it is again. One
+   * that is gone for good is `peerClosed`'s.
+   */
+  setPeerAway(away: boolean): void {
+    if (this.peerAway === away) return;
+    this.peerAway = away;
+    if (this.theirs.size > 0) this.opts.onChange?.();
+  }
+
   /** Every puppet as it is to be drawn now, and whether it is this side's. */
   shown(): Array<{ actor: WorldActor; own: boolean }> {
-    return [...[...this.own.values()].map((o) => ({ actor: o.actor, own: true })), ...[...this.theirs.values()].map((t) => ({ actor: t.shown, own: false }))];
+    const theirs = this.peerAway ? [] : [...this.theirs.values()];
+    return [...[...this.own.values()].map((o) => ({ actor: o.actor, own: true })), ...theirs.map((t) => ({ actor: t.shown, own: false }))];
   }
 
   /** Call once a frame. */

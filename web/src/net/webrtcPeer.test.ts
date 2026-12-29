@@ -301,3 +301,24 @@ describe('world channels', () => {
     expect(next.callbacks.onWorldClose).not.toHaveBeenCalled();
   });
 });
+
+describe('linked', () => {
+  beforeEach(() => vi.stubGlobal('RTCPeerConnection', FakePeerConnection));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('holds only while the connection is up and the avatar channel open', async () => {
+    const { peer, pc } = await makeHost();
+    const avatar = pc.channels.find((c) => c.label === 'avatar')!;
+    expect(peer.linked).toBe(false);
+    pc.connectionState = 'connected';
+    avatar.open();
+    expect(peer.linked).toBe(true);
+    pc.connectionState = 'disconnected';
+    expect(peer.linked).toBe(false);
+    pc.connectionState = 'connected';
+    expect(peer.linked).toBe(true);
+    // The friend closed their page: the channels shut before the connection notices.
+    avatar.close();
+    expect(peer.linked).toBe(false);
+  });
+});

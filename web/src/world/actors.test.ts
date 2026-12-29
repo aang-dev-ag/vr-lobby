@@ -181,6 +181,19 @@ describe('Actors', () => {
     expect(b.shown()).toHaveLength(1);
   });
 
+  it('does not show the puppets of a friend who cannot be reached, and shows them again when they can', () => {
+    const { a, b } = pair();
+    a.spawn({ id: 'theirs', pos: [0, 1.5, 0] });
+    b.spawn({ id: 'mine', pos: [1, 1.5, 0] });
+    run([a, b], 0.2);
+    const ids = () => b.shown().map(({ actor }) => actor.id);
+    expect(ids()).toEqual(['mine', 'theirs']);
+    b.setPeerAway(true);
+    expect(ids()).toEqual(['mine']);
+    b.setPeerAway(false);
+    expect(ids()).toEqual(['mine', 'theirs']);
+  });
+
   it('leaves other messages alone, and drops a puppet that is not as agreed', () => {
     const { b } = pair();
     expect(b.handleMessage({ type: 'world_talk', on: true })).toBe(false);
