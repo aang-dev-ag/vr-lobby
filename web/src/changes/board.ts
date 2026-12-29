@@ -23,6 +23,8 @@ const HEIGHT_M = (WIDTH_M * H) / W;
 export const BOARD_POSITION: Readonly<[number, number, number]> = [-2.6, 1.45, 1.15];
 const BOARD_YAW_RAD = Math.atan2(2.6, 0.8);
 const POST_M = 0.04;
+/** For moving it: it stands on its group's origin. */
+export const BOARD_BOUNDS: Readonly<{ width: number; height: number; depth: number }> = { width: WIDTH_M, height: BOARD_POSITION[1] + HEIGHT_M / 2, depth: 0.12 };
 
 const PAD = 40;
 const LIST_TOP = 120;

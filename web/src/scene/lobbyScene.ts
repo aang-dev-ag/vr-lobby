@@ -24,6 +24,8 @@ import { HandVisual, jointsRelativeToWrist, type HandPose, type Handedness } fro
 import { nextTalkButton, readTalkButton } from '../xr/talkButton.ts';
 import type { ComfortSettings } from '../xr/comfort.ts';
 import { Locomotion } from './locomotion.ts';
+import { resolveHandedness, selectXRInputSources, stepHoldTrigger } from './xrInputs.ts';
+export { RECENTER_HOLD_SEC, resolveHandedness, selectXRInputSources, stepHoldTrigger, type SelectedXRInputSide } from './xrInputs.ts';
 import { nextTriggerState, readThumbstick, readTrigger } from '../xr/gamepad.ts';
 import { WristMenu, type MenuState, type MenuTarget } from '../xr/wristMenu.ts';
 import { Backdrop } from './backdrops.ts';
@@ -100,6 +102,11 @@ export interface SceneInteractable {
   press(source: Handedness | 'flat'): boolean;
   release(source: Handedness | 'flat'): void;
   releaseAll(): void;
+  /** The pointer's ray this frame, also while something else (a panel, the wrist menu) takes it. */
+  look?(source: Handedness | 'flat', origin: THREE.Vector3, direction: THREE.Vector3): void;
+  isHolding?(source: Handedness | 'flat'): boolean;
+  /** The stick of a hand that carries something (the mouse: wheel notches in `y`); true when used. */
+  stick?(source: Handedness | 'flat', x: number, y: number, dtSec: number): boolean;
 }
 
 /**
@@ -125,7 +132,6 @@ const PANEL_SCROLL_PX_PER_SEC = 1100;
 const PANEL_SCROLL_PX_PER_NOTCH = 100;
 /** A held screen, pushed or pulled with the turning stick all the way. */
 const SCREEN_PUSH_MPS = 2.5;
-export const RECENTER_HOLD_SEC = 0.5;
 /**
  * How far (radians, seen from the hand) the ray may stray from where a button went down on a screen
  * before it counts as a drag. Until then the pointer stays put, so a shaking hand still clicks.
@@ -145,66 +151,6 @@ export function rayHoldsAnchor(
   const len = Math.hypot(dx, dy, dz);
   if (len === 0) return true;
   return (dx * direction.x + dy * direction.y + dz * direction.z) / len >= Math.cos(maxRad);
-}
-
-/** Maps WebXR inputSource.handedness strictly to 'left' | 'right', ignoring 'none' / gaze sources. */
-export function resolveHandedness(handedness: string | undefined): Handedness | null {
-  if (handedness === 'left') return 'left';
-  if (handedness === 'right') return 'right';
-  return null;
-}
-
-export interface SelectedXRInputSide<T> {
-  handSource: T | null;
-  gamepadSource: T | null;
-  pointerSource: T | null;
-}
-
-/**
- * Groups WebXR input sources by strict 'left' / 'right' handedness so auxiliary 'none' sources
- * cannot steal a hand slot, and prefers dedicated hand/gamepad sources when both exist on one side.
- */
-export function selectXRInputSources<
-  T extends { handedness?: string; hand?: unknown; gamepad?: unknown },
->(sources: Iterable<T>): Record<Handedness, SelectedXRInputSide<T>> {
-  const result: Record<Handedness, SelectedXRInputSide<T>> = {
-    left: { handSource: null, gamepadSource: null, pointerSource: null },
-    right: { handSource: null, gamepadSource: null, pointerSource: null },
-  };
-  for (const source of sources) {
-    const side = resolveHandedness(source.handedness);
-    if (!side) continue;
-    const slot = result[side];
-    if (!slot.handSource || (!slot.handSource.hand && source.hand)) {
-      slot.handSource = source;
-    }
-    if (!slot.gamepadSource || (!slot.gamepadSource.gamepad && source.gamepad)) {
-      slot.gamepadSource = source;
-    }
-  }
-  for (const side of ['left', 'right'] as const) {
-    const slot = result[side];
-    slot.pointerSource = slot.gamepadSource?.gamepad ? slot.gamepadSource : slot.handSource;
-  }
-  return result;
-}
-
-/** Advances a hold-to-trigger timer, firing exactly once per continuous hold >= thresholdSec. */
-export function stepHoldTrigger(
-  pressed: boolean,
-  dtSec: number,
-  heldSec: number,
-  triggered: boolean,
-  thresholdSec = RECENTER_HOLD_SEC,
-): { heldSec: number; triggered: boolean; fired: boolean } {
-  if (!pressed) {
-    return { heldSec: 0, triggered: false, fired: false };
-  }
-  const nextHeld = heldSec + Math.max(0, dtSec);
-  if (!triggered && nextHeld >= thresholdSec) {
-    return { heldSec: nextHeld, triggered: true, fired: true };
-  }
-  return { heldSec: nextHeld, triggered, fired: false };
 }
 
 /**
@@ -464,6 +410,7 @@ export class LobbyScene {
   private readonly tmpUp = new THREE.Vector3();
   private readonly tmpFwd = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpRayDir = new THREE.Vector3();
   private readonly tmpMat = new THREE.Matrix4();
   private readonly tmpHandPos = new THREE.Vector3();
   private readonly tmpHandQuat = new THREE.Quaternion();
@@ -1206,7 +1153,7 @@ export class LobbyScene {
       // Holding either thumbstick in (xr-standard button 3) for ~0.5 s recalibrates height + seat in VR.
       if (gamepadSource?.gamepad?.buttons[3]?.pressed) recenterButton = true;
       this.setTalkButton(side, readTalkButton(gamepadSource));
-      const stick = readThumbstick(gamepadSource?.gamepad?.axes);
+      const stick = this.freeStick(side, readThumbstick(gamepadSource?.gamepad?.axes), dtSec);
       if (side === moveSide) {
         moveX += stick.x;
         moveY += stick.y;
@@ -1248,6 +1195,11 @@ export class LobbyScene {
         this.drawLaser(side);
       }
     }
+  }
+
+  /** A stick of a hand that carries something turns that, and does not also walk or turn the player. */
+  private freeStick(side: Handedness, stick: { x: number; y: number }, dtSec: number): { x: number; y: number } {
+    return this.interactable?.stick?.(side, stick.x, stick.y, dtSec) ? { x: 0, y: 0 } : stick;
   }
 
   private readHand(
@@ -1359,6 +1311,11 @@ export class LobbyScene {
     if (side === this.locomotion.settings.sticks) this.moveHandYaw = yawFromQuat([o.x, o.y, o.z, o.w]);
     ps.rayOrigin.set(p.x, p.y, p.z);
     this.tmpDir.set(0, 0, -1).applyQuaternion(this.tmpQuat.set(o.x, o.y, o.z, o.w));
+    this.interactable?.look?.(
+      side,
+      this.tmpHandPos.copy(ps.rayOrigin).applyMatrix4(this.xrRig.matrixWorld),
+      this.tmpRayDir.copy(this.tmpDir).applyQuaternion(this.xrRig.quaternion),
+    );
     // The wrist menu lives in the tracking frame; the rest of the room is in world space.
     let menuDist: number | null = null;
     if (this.handBusy(side)) this.wristMenu.clearAim(side);
@@ -1403,7 +1360,8 @@ export class LobbyScene {
     const screenDist = ps.hit || ps.control ? ps.hitPoint.distanceTo(ps.rayOrigin) : Infinity;
     const objectDist = this.interactable?.aim(side, ps.rayOrigin, this.tmpDir) ?? null;
     let onObject = false;
-    if (objectDist !== null && objectDist < screenDist) {
+    // What a hand carries keeps its pointer, also when it passes behind a screen.
+    if (objectDist !== null && (objectDist < screenDist || this.interactable?.isHolding?.(side))) {
       onObject = true;
       ps.hit = null;
       ps.control = null;
@@ -1648,11 +1606,12 @@ export class LobbyScene {
   private flatAimObjects(e: { clientX: number; clientY: number }): boolean {
     if (!this.interactable) return false;
     if (this.flatRay(e)) {
+      this.interactable.look?.('flat', this.tmpVec, this.tmpDir);
       const distance = this.interactable.aim('flat', this.tmpVec, this.tmpDir);
       // As in VR, a screen in front of it gets the pointer.
       if (distance !== null) {
         const onScreen = this.screens.hitTest(this.tmpVec, this.tmpDir);
-        if (!onScreen || distance < onScreen.distance) return true;
+        if (!onScreen || this.interactable.isHolding?.('flat') || distance < onScreen.distance) return true;
       }
     }
     this.interactable.clearAim('flat');
@@ -1787,6 +1746,11 @@ export class LobbyScene {
     };
     const onWheel = (e: WheelEvent) => {
       if (this.xrSession) return;
+      const notches = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? e.deltaY / 100 : e.deltaY / 3;
+      if (this.flatGrab && this.interactable?.stick?.('flat', 0, notches, 0)) {
+        e.preventDefault();
+        return;
+      }
       if (this.flatAimPanel(e)) {
         e.preventDefault();
         this.agentPanel?.scroll((e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? e.deltaY / 100 : e.deltaY / 3) * PANEL_SCROLL_PX_PER_NOTCH);
@@ -1801,7 +1765,6 @@ export class LobbyScene {
       const hit = this.flatHitTest(e);
       if (!hit || !this.takesClicks(hit)) return;
       e.preventDefault();
-      const notches = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? e.deltaY / 100 : e.deltaY / 3;
       this.callbacks.onScreenScroll?.(hit, -notches);
     };
     const onContextMenu = (e: MouseEvent) => {

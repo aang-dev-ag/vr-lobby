@@ -66,6 +66,14 @@ const DESK_DEPTH = 0.72;
 /** The floor the game table covers. World objects pass through it, so what is put into the room keeps clear. */
 export const DESK_FOOTPRINT = { halfWidth: DESK_WIDTH / 2, minZ: DESK_CENTER_Z - DESK_DEPTH / 2, maxZ: DESK_CENTER_Z + DESK_DEPTH / 2 } as const;
 
+/** The point the whole table stands on, and its bounds around it: what it is moved by. */
+export const DESK_PIVOT: Readonly<[number, number, number]> = [0, 0, DESK_CENTER_Z];
+/**
+ * `height`: what a ray has to meet to point at the table, its top with the cartridges. `handle`: over the
+ * TV, where its handle stands; a box up to there would catch rays that pass above the table.
+ */
+export const DESK_BOUNDS: Readonly<{ width: number; height: number; depth: number; handle: number }> = { width: DESK_WIDTH, height: 1.02, depth: DESK_DEPTH, handle: 1.22 };
+
 const CART_W = 0.07;
 const CART_H = 0.105;
 const CART_D = 0.012;
@@ -181,6 +189,8 @@ export class GameDesk {
   private readonly plates: Array<{ canvas: HTMLCanvasElement; texture: THREE.CanvasTexture; text: string }> = [];
 
   private readonly tmpPos = new THREE.Vector3();
+  private readonly localOrigin = new THREE.Vector3();
+  private readonly localDir = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
   private readonly tmpVec = new THREE.Vector3();
   private readonly tmpEuler = new THREE.Euler();
@@ -606,7 +616,10 @@ export class GameDesk {
    * Records what `source` is pointing at and returns the distance along the ray to it, or
    * null. Empty-handed that is a cartridge or a page arrow; while carrying one it is the console.
    */
-  aim(source: PointerSourceId, origin: THREE.Vector3, dir: THREE.Vector3): number | null {
+  aim(source: PointerSourceId, roomOrigin: THREE.Vector3, roomDir: THREE.Vector3): number | null {
+    // The table may have been moved: everything on it is in its own frame.
+    const origin = this.toLocal(this.localOrigin.copy(roomOrigin));
+    const dir = this.localDir.copy(roomDir).applyQuaternion(this.tmpQuat.copy(this.group.quaternion).invert());
     const aim: Aim = { cart: null, console: false, pager: null };
     this.aims.set(source, aim);
     if (this.heldBy(source)) {
@@ -651,14 +664,19 @@ export class GameDesk {
   private setHand(target: HandPose, pos: THREE.Vector3 | null, quat: THREE.Quaternion | null): void {
     target.tracked = pos !== null && quat !== null;
     if (pos && quat) {
-      target.pos.copy(pos);
-      target.quat.copy(quat);
+      this.toLocal(target.pos.copy(pos));
+      target.quat.copy(this.group.quaternion).invert().multiply(quat);
     }
   }
 
+  /** A point of the room in the table's frame, in place. */
+  private toLocal(point: THREE.Vector3): THREE.Vector3 {
+    return point.sub(this.group.position).applyQuaternion(this.tmpQuat.copy(this.group.quaternion).invert());
+  }
+
   setHeads(localHead: THREE.Vector3, remoteHead: THREE.Vector3): void {
-    this.localHead.copy(localHead);
-    this.remoteHead.copy(remoteHead);
+    this.toLocal(this.localHead.copy(localHead));
+    this.toLocal(this.remoteHead.copy(remoteHead));
   }
 
   private nearCart(hand: Hand): Cart | null {

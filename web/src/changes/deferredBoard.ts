@@ -10,12 +10,13 @@ export class DeferredChangeBoard {
   board: ChangeBoard | null = null;
   private disposed = false;
 
-  constructor(updated: boolean, scene: THREE.Scene, options: BoardOptions) {
+  constructor(updated: boolean, scene: THREE.Scene, options: BoardOptions, arrived?: () => void) {
     void import('./board.ts')
       .then((mod) => {
         if (this.disposed) return;
         this.board = new mod.ChangeBoard(updated, options);
         scene.add(this.board.group);
+        arrived?.();
       })
       .catch((err: unknown) => console.warn('[vr-lobby] Could not load the board of changes:', err));
   }

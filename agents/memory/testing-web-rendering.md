@@ -37,3 +37,7 @@
 - `worldStore.test.ts`'s seeded test ("random changes on both sides") timed out once at 5 s in a full `pnpm test` on a
   busy Windows PC and passed alone and on the next full run (2026-12-28).
 - Worktrees share preview port 4173, and another one's server may already hold it, serving its build. Start yours on its own port with `./node_modules/.bin/vite preview --port <n> --strictPort` and read its output (2026-12-29).
+- Two pages in one context share `localStorage`, so a value "arriving" in the other proves nothing: rename the key per page in an
+  init script. A guest joins only with `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream
+  --autoplay-policy=no-user-gesture-required`. With two pages in software rendering a VR frame can take half a second: wait for
+  `xrFramesRendered` to advance, not for a time. Seen on macOS, 2026-12-29.

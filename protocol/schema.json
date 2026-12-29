@@ -181,6 +181,7 @@
         { "$ref": "#/$defs/ControlGameArt" },
         { "$ref": "#/$defs/ControlCartridge" },
         { "$ref": "#/$defs/ControlRoomTool" },
+        { "$ref": "#/$defs/ControlPlacement" },
         { "$ref": "#/$defs/ControlChatWindow" },
         { "$ref": "#/$defs/ControlChatScroll" }
       ]
@@ -363,6 +364,36 @@
         "peer_id": { "$ref": "#/$defs/PeerId" },
         "tool": { "enum": ["game_table"] },
         "on": { "type": "boolean" }
+      }
+    },
+    "ControlPlacement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "peer_id", "items"],
+      "properties": {
+        "type": { "const": "placement" },
+        "peer_id": { "$ref": "#/$defs/PeerId" },
+        "items": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "at", "pos", "yaw"],
+            "properties": {
+              "key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9:_-]{0,63}$" },
+              "at": { "type": "integer", "minimum": 0 },
+              "pos": {
+                "oneOf": [
+                  { "type": "null" },
+                  { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": -1000, "maximum": 1000 } }
+                ]
+              },
+              "yaw": { "type": "number", "minimum": -1000, "maximum": 1000 },
+              "from": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": -1000, "maximum": 1000 } }
+            }
+          }
+        }
       }
     },
     "ControlChatWindow": {

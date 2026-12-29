@@ -193,6 +193,15 @@ export type ControlMessage =
       jpeg_b64: string;
     }
   | {
+      /**
+       * Where things in the room were put (place/placements.ts). Sent as one is moved, and all of them when the
+       * channel opens. A build without it drops the message.
+       */
+      type: 'placement';
+      peer_id: number;
+      items: PlacementItem[];
+    }
+  | {
       /** A game cartridge was picked up, put back on its rack, or pushed into the console. */
       type: 'cartridge';
       /** Who did it. */
@@ -266,6 +275,44 @@ export const CHAT_WINDOW_KEY = /^(c\d{1,9})?$/;
 export const CHAT_WINDOW_COLS = [16, 48] as const;
 export const CHAT_WINDOW_ROWS = [6, 30] as const;
 export const CHAT_WINDOW_MAX_UP = 100_000;
+
+/** Entries in one `placement` message. */
+export const PLACEMENT_MAX_ITEMS = 32;
+export const PLACEMENT_KEY_PATTERN = /^[a-z0-9][a-z0-9:_-]{0,63}$/;
+
+export interface PlacementItem {
+  /** Which thing: `desk`, `board`, `world:<entity id>`. Unknown ones are kept. */
+  key: string;
+  /** When it was put there, ms since 1970: of two entries the later counts. */
+  at: number;
+  /** The point it stands on, in the room; null: back where it was built. */
+  pos: Vec3Tuple | null;
+  /** Radians about the vertical: its facing, or for a `world:` key how far it was turned. */
+  yaw: number;
+  /** `world:` only: where it stood when it was made. */
+  from?: Vec3Tuple;
+}
+
+function isPlacementMessage(v: Record<string, unknown>): boolean {
+  if (v.type !== 'placement' || !isPeerId(v.peer_id) || !Array.isArray(v.items)) return false;
+  return v.items.length <= PLACEMENT_MAX_ITEMS && v.items.every(isPlacement);
+}
+
+function isPlacement(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const v = raw as Record<string, unknown>;
+  const num = (n: unknown): boolean => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1000;
+  const point = (p: unknown): boolean => Array.isArray(p) && p.length === 3 && p.every(num);
+  return (
+    typeof v.key === 'string' &&
+    PLACEMENT_KEY_PATTERN.test(v.key) &&
+    Number.isSafeInteger(v.at) &&
+    (v.at as number) >= 0 &&
+    (v.pos === null || point(v.pos)) &&
+    num(v.yaw) &&
+    (v.from === undefined || point(v.from))
+  );
+}
 
 function isScrolledUp(n: unknown): boolean {
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= CHAT_WINDOW_MAX_UP;
@@ -691,6 +738,6 @@ export function isControlMessage(value: unknown): value is ControlMessage {
     case 'chat_scroll':
       return isPeerId(v.peer_id) && isPeerId(v.owner) && typeof v.key === 'string' && CHAT_WINDOW_KEY.test(v.key) && isScrolledUp(v.up);
     default:
-      return false;
+      return isPlacementMessage(v);
   }
 }

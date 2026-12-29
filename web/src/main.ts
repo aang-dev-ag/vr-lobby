@@ -90,6 +90,7 @@ import { FriendLog } from './diag/friendLog.ts';
 import { readStored, writeStored } from './storedSettings.ts';
 import { DiagnosticsMonitor } from './diag/monitor.ts';
 import { DeferredChangeBoard } from './changes/deferredBoard.ts';
+import { createRoomPlacements } from './place/room.ts';
 import { PERSONAL_SPACE_M, comfortStore } from './xr/comfort.ts';
 import type { AgentMenuConfig, MenuState, MenuTarget } from './xr/wristMenu.ts';
 import { createRequestPicture } from './world/requestPicture.ts';
@@ -111,9 +112,8 @@ import {
 } from './world/agentLink.ts';
 import { createAssetCache, indexedDbStorage, type AssetMeta } from './world/assets/assetCache.ts';
 import { createAssetOps } from './world/assets/assetOps.ts';
-import { AssetVisuals } from './world/assets/assetVisuals.ts';
-import { createWorldAssets, touchesAssets, type WorldAssets } from './world/assets/worldAssets.ts';
-import { WorldSounds, type WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
+import type { WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
+import { createWorldMedia, type WorldMedia } from './world/worldMedia.ts';
 import { CaptureRefused, type CaptureView } from './scene/captureTypes.ts';
 import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
 import type { TextTarget } from './audio/dictation.ts';
@@ -284,14 +284,6 @@ interface World {
   runtime: WorldRuntime;
   interact: WorldInteract;
   media: WorldMedia;
-}
-
-/** The models, textures and sounds of a world. */
-interface WorldMedia {
-  assets: WorldAssets;
-  visuals: AssetVisuals;
-  sounds: WorldSounds;
-  dispose: () => void;
 }
 
 /** A player's pose as the agent sees it: room frame, metres, +Y up, `rot` as `[x, y, z, w]`. */
@@ -1120,6 +1112,19 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   });
   lobbyScene.scene.add(gameDesk.group);
 
+  // Anything in the room can be moved by its handle, and stays there for both players (place/).
+  const room = createRoomPlacements({
+    storage: { getItem: readStored, setItem: writeStored },
+    scene: lobbyScene,
+    desk: gameDesk,
+    deskShown: () => gameTableOn,
+    board: () => changes.board,
+    localPeerId: () => localPeerId,
+    world: () => world,
+    onGrab: (id) => actors.taken(id),
+    send: (msg) => peer?.sendControl(msg),
+  });
+
   // --- Agent world: the objects the players' AI agents build in the room (docs/AGENT-WORLD.md) ---
 
   let engineStatus: WorldRuntimeStatus = { state: 'loading', engine: '' };
@@ -1136,40 +1141,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const assetCache = createAssetCache({ storage: () => indexedDbStorage() });
   assetCache.adopt(handoff?.state.worldAssets?.unsaved ?? []);
   for (const hash of handoff?.state.worldAssets?.uploaded ?? []) assetCache.uploaded.add(hash);
-
-  /** Before the view is made: it asks for models as soon as there are entities. */
-  function createWorldMedia(store: WorldStore, positionOf: (id: string) => Vector3 | null): WorldMedia {
-    const assets = createWorldAssets({
-      store,
-      cache: assetCache,
-      send: (msg) => peer?.sendWorld(msg),
-      sendChunk: (bytes) => peer?.sendAssetChunk(bytes) ?? false,
-      bufferedAmount: () => peer?.assetsBufferedAmount ?? 0,
-      canAsk: () => peer?.canSendAssets === true && peerEngines(store) !== null,
-    });
-    const visuals = new AssetVisuals({ assets, profile: lobbyScene.graphics });
-    const sounds = new WorldSounds({
-      store,
-      assets,
-      context: () => voiceEngine.audioContext,
-      positionOf,
-      hrtf: lobbyScene.graphics.id !== 'steam-frame',
-    });
-    assets.subscribe(renderAiAssets);
-    store.subscribe((change) => {
-      if (change.kind === 'update' ? touchesAssets(change.patch) : change.kind !== 'owner' && change.kind !== 'event') renderAiAssets();
-    });
-    return {
-      assets,
-      visuals,
-      sounds,
-      dispose: () => {
-        sounds.dispose();
-        visuals.dispose();
-        assets.dispose();
-      },
-    };
-  }
 
   function renderAiAssets(): void {
     if (handedOver || !(world as World | undefined)) return;
@@ -1192,7 +1163,15 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       send: (msg) => peer?.sendWorld(msg),
       joinEvents: () => media.sounds.joinEvents(),
     });
-    const media: WorldMedia = createWorldMedia(store, (id) => view.objectFor(id)?.position ?? null);
+    const media: WorldMedia = createWorldMedia({
+      store,
+      positionOf: (id) => view.objectFor(id)?.position ?? null,
+      cache: assetCache,
+      peer: () => peer,
+      graphics: lobbyScene.graphics,
+      audio: () => voiceEngine.audioContext,
+      changed: renderAiAssets,
+    });
     const view: WorldView = new WorldView({ store, profile: lobbyScene.graphics, assets: media.visuals });
     lobbyScene.scene.add(view.group);
     const runtime = createWorldRuntime({
@@ -1221,6 +1200,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     });
     const interact = new WorldInteract({ store, runtime, view, onGrab: (id) => actors.taken(id) });
     store.subscribe(onWorldChange);
+    room.watch(store, peerId);
     return { store, view, runtime, interact, media };
   }
 
@@ -1255,6 +1235,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
    */
   function rebuildWorld(): void {
     const old = world;
+    room.arranger.releaseAll();
     old.interact.releaseAll();
     const entities = [...old.store.entities()];
     const { physics } = old.store;
@@ -1298,7 +1279,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** The table while it is there, and whatever the agents made: both can be pointed at and grabbed. */
   function setInteractable(): void {
-    lobbyScene.interactable = gameTableOn ? combineInteractables(gameDesk, world.interact) : world.interact;
+    lobbyScene.interactable = gameTableOn ? combineInteractables(room.arranger, gameDesk, world.interact) : combineInteractables(room.arranger, world.interact);
   }
 
   function isHoldingWorldObject(): boolean {
@@ -1765,7 +1746,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // The agent's panel and the conversations' windows share the one pointer the scene gives to a panel.
   const changes = new DeferredChangeBoard(handoff !== null, lobbyScene.scene, {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
-  });
+  }, () => room.apply());
   lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, ...(changes.board ? [changes.board] : []), roomUi.panel]);
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
@@ -2705,11 +2686,13 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     btnGameTable.textContent = on ? 'Game Table: On' : 'Game Table: Off';
     btnGameTable.classList.toggle('active', on);
     gameDesk.group.visible = on;
+    if (on) room.apply();
     if (!on) {
       // Nothing is carried, pointed at or counting down on a table that is not there.
       gameDesk.releaseAll();
       for (const source of ['left', 'right', 'flat'] as const) gameDesk.clearAim(source);
       clearConsole();
+      room.arranger.releaseAll();
     }
     setInteractable();
   }
@@ -2929,6 +2912,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
     // The clock that arriving body states are stamped with, which a headset's frame time may not be.
     const worldMs = performance.now();
+    room.arranger.update(worldMs);
     world.interact.update(dtSec, worldMs);
     // Puppets' hands move what they hold, as the player's just did: before the step.
     syncBodies();
@@ -3109,6 +3093,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         remoteDisplayName = msg.display_name;
         // The peer's control channel just opened: bring it up to date with our current state.
         chatShare.reset();
+        room.sendAll();
         sendScreenLimits();
         // Each side remembers its own last background; the host's wins when they meet.
         if (role === 'host') peer?.sendControl({ type: 'backdrop_change', backdrop: lobbyScene.backdropId });
@@ -3140,6 +3125,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         lobbyScene.applyLayout(layout);
         screenControls.share(); // screens in their default places moved with the seats
         setLayoutLabel();
+        break;
+      case 'placement':
+        room.receive(msg.items);
         break;
       case 'backdrop_change':
         showBackdrop(msg.backdrop);
@@ -3766,6 +3754,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     cleanups.forEach((fn) => fn());
     cleanups.length = 0;
     // Before the connection goes: letting go is something the friend's side has to hear.
+    room.arranger.releaseAll();
     world.interact.releaseAll();
     const worldHandoff = { store: snapshotWorld(world.store), runtime: world.runtime.snapshot(), friendAdded };
     const rules = rulesHost.snapshot();
@@ -3796,6 +3785,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     friendChats.dispose();
     aiPanel.dispose();
     changes.dispose();
+    room.arranger.dispose();
     talkIndicator.dispose();
     const scene = lobbyScene.detachForHandoff();
     gameDesk.dispose();
@@ -4220,6 +4210,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     friendChats.dispose();
     aiPanel.dispose();
     changes.dispose();
+    room.arranger.dispose();
     talkIndicator.dispose();
     lobbyScene.dispose();
     gameDesk.dispose();
