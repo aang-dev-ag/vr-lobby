@@ -255,6 +255,20 @@ export function talkTargetName(agents: readonly AgentInfo[], target: AgentRef | 
 }
 
 /**
+ * The window whose body the player speaks to now, by its key, for that body to look at them meanwhile; null when
+ * what they say goes to an agent that has no window of its own. `front`: the conversation that is talked to, or ''
+ * where one window stands for every agent. `aimed`: the window of the body the player pointed at as they began,
+ * which is the one their words go to (`context` of the talk in `main.ts`).
+ */
+export function talkBodyKey(front: string, target: AgentRef | null, aimed?: string): string | null {
+  // The one window is whoever is talked to.
+  if (front === '') return '';
+  // The windows are the hosted agent's conversations: another agent is none of them.
+  if (target && target.id !== HOSTED_AGENT_ID) return null;
+  return aimed ?? front;
+}
+
+/**
  * The choice after `current` when stepping through "any agent" (null) and then each agent, as a
  * single button in VR does. A choice that is no longer in the list steps to "any agent".
  */

@@ -14,6 +14,7 @@ import {
   readChatHistory,
   readChatMessage,
   readSessions,
+  talkBodyKey,
   talkTargetName,
   type AgentInfo,
   type ChatMessage,
@@ -78,6 +79,20 @@ describe('agent chat', () => {
     expect(talkTargetName([agents[0]], null)).toBe('Agent 1');
     expect(talkTargetName(agents, null)).toBe('any agent');
     expect(talkTargetName([], null)).toBe('any agent');
+  });
+
+  it('says whose body the player speaks to: the front conversation\'s, the one pointed at, or none for another agent', () => {
+    const hosted = { id: 'acp', name: 'Claude Code' };
+    // One window for every agent: whoever is talked to.
+    expect(talkBodyKey('', null)).toBe('');
+    expect(talkBodyKey('', builder)).toBe('');
+    // The hosted agent's conversations: the one in front, or the one whose body was pointed at.
+    expect(talkBodyKey('c2', null)).toBe('c2');
+    expect(talkBodyKey('c2', hosted)).toBe('c2');
+    expect(talkBodyKey('c2', hosted, 'c5')).toBe('c5');
+    // Words for another agent are for none of those windows, whatever was pointed at.
+    expect(talkBodyKey('c2', builder)).toBeNull();
+    expect(talkBodyKey('c2', builder, 'c5')).toBeNull();
   });
 
   it('reads the hosted agent\'s conversations, and names the one that is open', () => {

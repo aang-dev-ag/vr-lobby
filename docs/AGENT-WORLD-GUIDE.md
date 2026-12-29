@@ -489,6 +489,8 @@ somewhere with `puppet_move_to`, turn its head with `puppet_look_at`, and see fr
 as a character in what you build.
 
 - It is not an entity: nothing collides with it or with its hands. `world_update` does not reach it.
+- Your body looks at your player by itself while they hold the talk control and speak to you, and turns back when
+  they let go. Do not script that. What you tell it meanwhile is carried out, and its head turns to it afterwards.
 - It has two hands. `puppet_grab` takes a `grabbable` entity into one, going to it first; the thing then goes where
   the puppet goes. `puppet_release` lets go, or puts it down at a point; `puppet_throw` throws it at a point, an entity
   or a player, and works out the arc; `puppet_reach` holds a hand out, to point at something or to offer what it holds.

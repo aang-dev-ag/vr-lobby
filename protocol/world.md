@@ -532,6 +532,9 @@ does not know them drops them as unknown types and shows no puppets.
   hand holds is not said here: the entity is claimed and moved like one in a player's hand (§5), and the `grab` and
   `release` events name the puppet. A receiver that has a puppet of that `id` from this sender replaces it; otherwise it adds one. The ids of
   the two sides are spaces of their own, and neither is the space of entities.
+- A sender may turn a puppet by itself: the page has the body of an agent look at its player's head while that player
+  holds the control to speak to it. Nothing says so on the wire; the receiver sees it as any other change of `rot`,
+  and needs to do nothing for it.
 - A side has at most **32**. A receiver that holds 32 of the sender's drops a `world_actor` with a new `id`.
 - The sender sends one when a puppet appears and when anything of it changes, at most 10 a second for one puppet while
   it moves, except that a change of `state` goes at once. A receiver should ease what it shows towards the last `pos`
