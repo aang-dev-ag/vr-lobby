@@ -44,7 +44,7 @@ export function defaultPlacement(side: -1 | 1, index: number, conversational: bo
   const y = eyeHeight + (conversational ? 0.04 : 0);
   const column = Math.floor(index / 2);
   const above = index % 2 === 1;
-  const up = above ? { y: y + 1.16, pitch: 0.32 } : { y, pitch: 0 };
+  const up = above ? { y: y + 1.26, pitch: 0.32 } : { y, pitch: 0 };
   if (column === 0) {
     return { pos: [x, up.y, z], yaw: -side * (conversational ? 0.36 : 0.14), pitch: up.pitch, size: DEFAULT_SIZE_M };
   }
@@ -64,6 +64,30 @@ export function facing(pos: readonly number[], head: readonly number[]): { yaw: 
   const dy = head[1] - pos[1];
   const dz = head[2] - pos[2];
   return { yaw: Math.atan2(dx, dz), pitch: clamp(-Math.atan2(dy, Math.hypot(dx, dz)), -1.3, 1.3) };
+}
+
+/** One press of a tilt button. */
+export const TILT_STEP_RAD = Math.PI / 24;
+/** Room under a screen for its bar. */
+const FLOOR_GAP_M = 0.2;
+
+/**
+ * A screen `heightM` tall tilted one step, `up` to face more upwards. It turns about its bottom edge, so the
+ * buttons stay under the ray that presses them, and lands on whole steps, so upright is always reachable.
+ */
+export function tilted(p: Placement, up: boolean, heightM: number): Placement {
+  const pitch = clamp((Math.round(p.pitch / TILT_STEP_RAD) + (up ? -1 : 1)) * TILT_STEP_RAD, -1.3, 1.3);
+  // How far the middle is from the bottom edge: upwards, and towards the screen's front.
+  const rise = (heightM / 2) * (Math.cos(pitch) - Math.cos(p.pitch));
+  const lean = (heightM / 2) * (Math.sin(pitch) - Math.sin(p.pitch));
+  const pos: Placement['pos'] = [p.pos[0] + lean * Math.sin(p.yaw), p.pos[1] + rise, p.pos[2] + lean * Math.cos(p.yaw)];
+  return clampPlacement({ ...p, pos, pitch });
+}
+
+/** Lifts a screen whose bar would be in the floor. */
+export function aboveFloor(p: Placement, heightM: number): Placement {
+  const lowest = (heightM / 2) * Math.cos(p.pitch) + FLOOR_GAP_M;
+  return p.pos[1] >= lowest ? p : clampPlacement({ ...p, pos: [p.pos[0], lowest, p.pos[2]] });
 }
 
 /** The width a picture of shape `aspect` (width / height) gets when its corner is dragged to (x, y) from its centre. */

@@ -26,18 +26,34 @@ interface WebXRWebGLBindingExt {
 }
 
 /** What of a screen a ray is on: the picture, or a control of its owner's. */
-export type ScreenPart = 'body' | 'bar' | 'share' | 'close' | 'resize';
+export type ScreenPart = 'body' | 'bar' | 'tiltUp' | 'tiltDown' | 'share' | 'close' | 'resize';
 
 export interface ScreenChrome {
   title: string;
   shared: boolean;
 }
 
-/** Metres. */
-const BAR_H = 0.09;
-const BAR_GAP = 0.045;
-const SHARE_W = 0.24;
-const CLOSE_W = 0.1;
+/** Metres. The bar is under the picture, within reach however large the screen is. */
+export const BAR_H = 0.09;
+export const BAR_GAP = 0.045;
+/** The bar's buttons, from its right end. */
+const BUTTONS = [
+  ['close', 0.1],
+  ['share', 0.24],
+  ['tiltDown', 0.11],
+  ['tiltUp', 0.11],
+] as const;
+
+/** Where the buttons are on a bar `widthM` wide, from its right end; on a narrow one they shrink. */
+export function barButtons(widthM: number): { part: (typeof BUTTONS)[number][0]; right: number; width: number }[] {
+  const scale = Math.min(1, widthM / 0.75);
+  let right = widthM / 2;
+  return BUTTONS.map(([part, width]) => {
+    const button = { part, right, width: width * scale };
+    right -= button.width;
+    return button;
+  });
+}
 const GRIP = 0.12;
 
 export interface VirtualScreenOptions {
@@ -202,15 +218,21 @@ export class VirtualScreen {
     const h = this.heightM;
     this.screenMesh.scale.set(w, h, 1);
     this.bezelMesh.scale.set(w + 0.07, h + 0.07, 1);
-    this.hintMesh.scale.setScalar(Math.min(w, DEFAULT_WIDTH_M));
-    this.hintMesh.position.set(0, -h / 2 - 0.05 - (Math.min(w, DEFAULT_WIDTH_M) * 72) / 1536 / 2, 0);
     if (this.chrome) {
       this.chrome.bar.scale.set(w, BAR_H, 1);
-      this.chrome.bar.position.set(0, h / 2 + BAR_GAP + BAR_H / 2, 0);
-      this.chrome.grip.position.set(w / 2 + GRIP * 0.2, -h / 2 - GRIP * 0.2, 0.01);
+      this.chrome.bar.position.set(0, -h / 2 - BAR_GAP - BAR_H / 2, 0);
+      this.chrome.grip.position.set(w / 2 + GRIP * 0.65, -h / 2 - GRIP * 0.4, 0.01);
       this.drawBar();
     }
+    this.layoutHint();
     this.layoutDirty = true;
+  }
+
+  private layoutHint(): void {
+    const width = Math.min(this.widthM, DEFAULT_WIDTH_M);
+    const top = this.heightM / 2 + (this.chrome ? BAR_GAP + BAR_H + 0.03 : 0.05);
+    this.hintMesh.scale.setScalar(width);
+    this.hintMesh.position.set(0, -top - (width * 72) / 1536 / 2, 0);
   }
 
   /** Sets the picture's width in metres; the height follows its shape. */
@@ -240,6 +262,7 @@ export class VirtualScreen {
         (mesh.material as THREE.Material).dispose();
       }
       this.chrome = null;
+      this.layoutHint();
       return;
     }
     if (this.chrome) {
@@ -274,18 +297,21 @@ export class VirtualScreen {
     ctx.fillRect(0, 0, width, 96);
     ctx.textBaseline = 'middle';
     ctx.font = '600 40px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    const closeX = width - CLOSE_W * px;
-    const shareX = closeX - SHARE_W * px;
+    const buttons = barButtons(this.widthM).map((b) => ({ part: b.part, x: width - (this.widthM / 2 - b.right + b.width) * px, w: b.width * px }));
     ctx.fillStyle = '#e6f1fc';
     ctx.textAlign = 'left';
-    ctx.fillText(title, 24, 50, Math.max(1, shareX - 40));
-    ctx.fillStyle = shared ? '#14532d' : '#3f3f46';
-    ctx.fillRect(shareX + 6, 10, SHARE_W * px - 12, 76);
+    ctx.fillText(title, 24, 50, Math.max(1, buttons[buttons.length - 1].x - 40));
     ctx.textAlign = 'center';
-    ctx.fillStyle = shared ? '#bbf7d0' : '#e4e4e7';
-    ctx.fillText(shared ? 'Shared' : 'Private', shareX + (SHARE_W * px) / 2, 50, SHARE_W * px - 20);
-    ctx.fillStyle = '#fca5a5';
-    ctx.fillText('✕', closeX + (CLOSE_W * px) / 2, 50);
+    const labels = { close: ['✕', '#fca5a5'], share: [shared ? 'Shared' : 'Private', shared ? '#bbf7d0' : '#e4e4e7'], tiltDown: ['▼', '#e6f1fc'], tiltUp: ['▲', '#e6f1fc'] };
+    for (const { part, x, w } of buttons) {
+      if (part !== 'close') {
+        ctx.fillStyle = part === 'share' ? (shared ? '#14532d' : '#3f3f46') : '#22385a';
+        ctx.fillRect(x + 6, 10, w - 12, 76);
+      }
+      const [text, color] = labels[part];
+      ctx.fillStyle = color;
+      ctx.fillText(text, x + w / 2, 50, Math.max(1, w - 20));
+    }
     tex.needsUpdate = true;
   }
 
@@ -544,12 +570,11 @@ export class VirtualScreen {
     const w = this.widthM / 2;
     const h = this.heightM / 2;
     if (this.chrome) {
-      // The corner lies mostly outside the picture, so it takes few clicks from the desktop.
-      if (x >= w - GRIP * 0.3 && x <= w + GRIP * 0.8 && y <= -h + GRIP * 0.3 && y >= -h - GRIP * 0.8) return 'resize';
-      if (Math.abs(x) <= w && y >= h + BAR_GAP && y <= h + BAR_GAP + BAR_H) {
-        if (x >= w - CLOSE_W) return 'close';
-        return x >= w - CLOSE_W - SHARE_W ? 'share' : 'bar';
+      if (Math.abs(x) <= w && y <= -h - BAR_GAP && y >= -h - BAR_GAP - BAR_H) {
+        return barButtons(this.widthM).find((button) => x >= button.right - button.width)?.part ?? 'bar';
       }
+      // The corner lies mostly outside the picture, so it takes few clicks from the desktop.
+      if (x >= w - GRIP * 0.3 && x <= w + GRIP * 1.2 && y <= -h + GRIP * 0.3 && y >= -h - GRIP) return 'resize';
     }
     return Math.abs(x) <= w && Math.abs(y) <= h ? 'body' : null;
   }

@@ -5,8 +5,8 @@
 import * as THREE from 'three';
 import { SHARED_EYE_HEIGHT_M } from '../avatar/spatialTemplate.ts';
 import type { LobbyLayout } from '../protocol/packets.ts';
-import { clampPlacement, defaultPlacement, facing, resizedWidth, type Placement } from './layout.ts';
-import { VirtualScreen, type ScreenChrome, type ScreenPart } from './virtualScreen.ts';
+import { aboveFloor, clampPlacement, defaultPlacement, facing, resizedWidth, tilted, type Placement } from './layout.ts';
+import { BAR_GAP, BAR_H, barButtons, VirtualScreen, type ScreenChrome, type ScreenPart } from './virtualScreen.ts';
 
 export type ScreenOwner = 'local' | 'remote';
 
@@ -165,7 +165,7 @@ export class ScreenRoom {
   }
 
   /**
-   * Follows the ray that holds a screen: a moved one turns to face `head`, and `push` metres bring it nearer
+   * Follows the ray that holds a screen: a moved one turns towards `head`, keeping its tilt, and `push` metres bring it nearer
    * or take it further. Returns where it stands now, or null when it is gone.
    */
   drag(hold: ScreenHold, origin: THREE.Vector3, direction: THREE.Vector3, head: THREE.Vector3, push = 0): Placement | null {
@@ -179,14 +179,32 @@ export class ScreenRoom {
     } else {
       hold.distance = Math.min(12, Math.max(0.3, hold.distance + push));
       const point = direction.clone().multiplyScalar(hold.distance).add(origin);
-      const turn = facing(point.toArray(), head.toArray());
+      const turn = { yaw: facing(point.toArray(), head.toArray()).yaw, pitch: now.pitch };
       // The centre lies where the held spot of the bar stays under the ray.
       const offset = new THREE.Vector3(hold.x, hold.y, 0).applyEuler(new THREE.Euler(turn.pitch, turn.yaw, 0, 'YXZ'));
-      next = { pos: point.sub(offset).toArray(), yaw: turn.yaw, pitch: turn.pitch, size: now.size };
+      next = aboveFloor({ pos: point.sub(offset).toArray(), ...turn, size: now.size }, entry.screen.heightM);
     }
-    entry.placement = clampPlacement(next);
+    return this.put(entry, next);
+  }
+
+  private put(entry: Entry, placement: Placement): Placement {
+    entry.placement = clampPlacement(placement);
     this.apply(entry, entry.placement);
     return entry.placement;
+  }
+
+  /** One's own screen, tilted a step; null when there is no such screen. */
+  tilt(id: string, up: boolean): Placement | null {
+    const entry = this.find('local', id);
+    const now = this.placementOf('local', id);
+    return entry && now ? this.put(entry, aboveFloor(tilted(now, up, entry.screen.heightM), entry.screen.heightM)) : null;
+  }
+
+  /** Where a screen that was let go of comes to rest: a resized one may have grown into the floor. */
+  settle(id: string): Placement | null {
+    const entry = this.find('local', id);
+    const now = this.placementOf('local', id);
+    return entry && now ? this.put(entry, aboveFloor(now, entry.screen.heightM)) : null;
   }
 
   /** Puts a dot on a screen; false when there is no such screen. */
@@ -247,7 +265,8 @@ export class ScreenRoom {
         const p = screen.group.localToWorld(new THREE.Vector3(x, y, 0)).project(camera);
         return { x: rect.left + ((p.x + 1) / 2) * rect.width, y: rect.top + ((1 - p.y) / 2) * rect.height };
       };
-      const top = screen.heightM / 2 + 0.09;
+      const barY = -screen.heightM / 2 - BAR_GAP - BAR_H / 2;
+      const buttons = Object.fromEntries(barButtons(screen.widthM).map((b) => [b.part, at(b.right - b.width / 2, barY)]));
       return {
         owner,
         id,
@@ -257,10 +276,9 @@ export class ScreenRoom {
         size: [screen.widthM, screen.heightM],
         pos: screen.group.position.toArray(),
         turn: [screen.group.rotation.y, screen.group.rotation.x],
-        bar: at(-screen.widthM / 4, top),
-        share: at(screen.widthM / 2 - 0.22, top),
-        close: at(screen.widthM / 2 - 0.05, top),
-        corner: at(screen.widthM / 2 + 0.03, -screen.heightM / 2 - 0.03),
+        bar: at(-screen.widthM / 4, barY),
+        ...buttons,
+        corner: at(screen.widthM / 2 + 0.06, -screen.heightM / 2 - 0.02),
       };
     });
   }
@@ -306,6 +324,12 @@ export class ScreenHolds {
       this.callbacks.control(target.id, target.part);
       return;
     }
+    if (target.part === 'tiltUp' || target.part === 'tiltDown') {
+      const tiltedTo = this.room.tilt(target.id, target.part === 'tiltUp');
+      if (tiltedTo) this.callbacks.placed(target.id, tiltedTo, true);
+      this.moved = true;
+      return;
+    }
     const hold = this.room.grab(target, origin, direction);
     if (hold) this.holds.set(key, hold);
   }
@@ -323,7 +347,7 @@ export class ScreenHolds {
     const hold = this.holds.get(key);
     if (!hold) return false;
     this.holds.delete(key);
-    const placement = this.room.placementOf('local', hold.id);
+    const placement = this.room.settle(hold.id);
     if (placement) this.callbacks.placed(hold.id, placement, true);
     this.moved = true;
     return true;

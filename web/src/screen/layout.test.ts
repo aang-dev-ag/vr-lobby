@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampPlacement, defaultPlacement, facing, MAX_SCREENS, MAX_SIZE_M, readScreenPrefs, resizedWidth, writeScreenPrefs } from './layout.ts';
+import { clampPlacement, defaultPlacement, facing, MAX_SCREENS, MAX_SIZE_M, readScreenPrefs, resizedWidth, writeScreenPrefs, aboveFloor, tilted, TILT_STEP_RAD, type Placement } from './layout.ts';
 import { bridgeScreenId, createLocalScreens, type LocalScreen } from './localScreens.ts';
 
 describe('where screens stand', () => {
@@ -46,5 +46,26 @@ describe('where screens stand', () => {
     expect(screens.all).toHaveLength(MAX_SCREENS);
     expect(add('one-more')).toBe(false);
     expect(bridgeScreenId('my mac.local')).toBe('b-my_mac_local');
+  });
+});
+
+describe('tilting', () => {
+  const screen: Placement = { pos: [1, 2, -1], yaw: 0.4, pitch: 0.37, size: 4 };
+  const bottom = (p: Placement): number[] => {
+    const lean = -1.1 * Math.sin(p.pitch);
+    return [p.pos[0] + lean * Math.sin(p.yaw), p.pos[1] - 1.1 * Math.cos(p.pitch), p.pos[2] + lean * Math.cos(p.yaw)];
+  };
+
+  it('turns about the bottom edge and reaches upright', () => {
+    let now = screen;
+    for (let i = 0; i < 3; i++) now = tilted(now, true, 2.2);
+    expect(now.pitch).toBeCloseTo(0);
+    bottom(now).forEach((v, i) => expect(v).toBeCloseTo(bottom(screen)[i]));
+    expect(tilted(now, false, 2.2).pitch).toBeCloseTo(TILT_STEP_RAD);
+  });
+
+  it('keeps the bar out of the floor', () => {
+    expect(aboveFloor({ ...screen, pos: [0, 0.5, 0], pitch: 0 }, 2.2).pos[1]).toBeCloseTo(1.3);
+    expect(aboveFloor(screen, 2.2)).toBe(screen);
   });
 });
