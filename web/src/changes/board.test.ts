@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Raycaster, Vector3 } from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { BOARD_POSITION, ChangeBoard, SEEN_KEY } from './board.ts';
 import type { Change } from './log.ts';
@@ -35,6 +35,16 @@ describe('the board of changes', () => {
     expect(board.group.position.toArray()).toEqual([BOARD_POSITION[0], 0, BOARD_POSITION[2]]);
     expect(board.intersect(...ray(board, 512, 512))).toBeCloseTo(1, 5);
     expect(board.intersect(...ray(board, 1200, 512))).toBeNull();
+  });
+
+  it('is solid from behind, and takes no pointing there', () => {
+    const board = new ChangeBoard(false, { changes, storage: store() });
+    board.group.updateMatrixWorld(true);
+    const [from, towards] = ray(board, 512, 512);
+    const behind = from.clone().addScaledVector(towards, 2);
+    const back = towards.clone().negate();
+    expect(new Raycaster(behind, back).intersectObject(board.group)).not.toHaveLength(0);
+    expect(board.intersect(behind, back)).toBeNull();
   });
 
   it('remembers where the news starts on a first visit', () => {

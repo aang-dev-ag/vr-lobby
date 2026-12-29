@@ -26,6 +26,9 @@ const POST_M = 0.04;
 /** For moving it: it stands on its group's origin. */
 export const BOARD_BOUNDS: Readonly<{ width: number; height: number; depth: number }> = { width: WIDTH_M, height: BOARD_POSITION[1] + HEIGHT_M / 2, depth: 0.12 };
 
+/** Of the sheet's corners, in the same pixels as the canvas. */
+const CORNER_PX = 36;
+
 const PAD = 40;
 const LIST_TOP = 120;
 const FOOTER_Y = H - 120;
@@ -88,6 +91,8 @@ export class ChangeBoard implements ScenePanel {
   private readonly canvas = document.createElement('canvas');
   private readonly texture: THREE.CanvasTexture;
   private readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  /** The sheet's other side: plain, so that nothing shows through it and no text reads backwards. */
+  private readonly back: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>;
   private readonly postGeometry: THREE.BoxGeometry;
   private readonly postMaterial = new THREE.MeshBasicMaterial({ color: 0x1e3a56 });
   private hovered: Button | null = null;
@@ -117,6 +122,12 @@ export class ChangeBoard implements ScenePanel {
       new THREE.MeshBasicMaterial({ map: this.texture, transparent: true, toneMapped: false }),
     );
     this.mesh.position.y = y;
+    this.back = new THREE.Mesh(
+      new THREE.ShapeGeometry(sheetShape()),
+      new THREE.MeshBasicMaterial({ color: 0x0a121e, toneMapped: false }),
+    );
+    this.back.position.y = y;
+    this.back.rotation.y = Math.PI;
     // Two posts to the floor, behind the sheet, so that it stands in the room and does not hang in it.
     const post = y + HEIGHT_M / 2;
     this.postGeometry = new THREE.BoxGeometry(POST_M, post, POST_M);
@@ -125,7 +136,7 @@ export class ChangeBoard implements ScenePanel {
       leg.position.set(side * (WIDTH_M / 2 - POST_M), post / 2, -POST_M);
       this.group.add(leg);
     }
-    this.group.add(this.mesh);
+    this.group.add(this.back, this.mesh);
     const seen = this.seen;
     this.fresh = unseenChanges(changes, seen).length;
     // A first visit has no news: what is there now is where the news starts from.
@@ -233,6 +244,8 @@ export class ChangeBoard implements ScenePanel {
     this.group.removeFromParent();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
+    this.back.geometry.dispose();
+    this.back.material.dispose();
     this.postGeometry.dispose();
     this.postMaterial.dispose();
     this.texture.dispose();
@@ -246,7 +259,7 @@ export class ChangeBoard implements ScenePanel {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#0a121e';
     ctx.beginPath();
-    ctx.roundRect(0, 0, W, H, 36);
+    ctx.roundRect(0, 0, W, H, CORNER_PX);
     ctx.fill();
     ctx.font = `600 46px ${FONT}`;
     ctx.fillStyle = '#eaf3fc';
@@ -294,6 +307,18 @@ export class ChangeBoard implements ScenePanel {
     ctx.globalAlpha = 1;
     this.texture.needsUpdate = true;
   }
+}
+
+/** The sheet's outline, in metres, about its middle. */
+function sheetShape(): THREE.Shape {
+  const r = (CORNER_PX / W) * WIDTH_M;
+  const x = WIDTH_M / 2 - r;
+  const y = HEIGHT_M / 2 - r;
+  return new THREE.Shape()
+    .absarc(x, y, r, 0, Math.PI / 2, false)
+    .absarc(-x, y, r, Math.PI / 2, Math.PI, false)
+    .absarc(-x, -y, r, Math.PI, Math.PI * 1.5, false)
+    .absarc(x, -y, r, Math.PI * 1.5, Math.PI * 2, false);
 }
 
 /** `localStorage`, which a browser may refuse even to name. */
