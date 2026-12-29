@@ -853,15 +853,13 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Scope:** `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `web/src/main.ts`, `.github/workflows/deploy-pages.yml`. Not `frame/`.
 - **Proposed Goal:** The page updates itself when new work is pushed, but players cannot tell what arrived. A separate panel or board in the room, seen by both players, lists the new changes: what changed, when, a short summary of what to expect or try, and which player pushed it.
 - **Current State & Links:**
-  - **Built:** [vite.config.ts](../web/vite.config.ts) bakes the last 30 commits that touch the page into each build, and [board.ts](../web/src/changes/board.ts) shows them on a board to the left of where the player looks. A live update therefore brings its own list, with no fetch and no protocol change.
-  - **Announcement:** a live update that brings changes plays a chime and a recorded line through a loudspeaker-like filter ([announcer.ts](../web/src/changes/announcer.ts)) and captions the newest change. It waits while the player's voice is handed to a game.
-  - **Opening:** by itself in VR while there is something the player has not closed it on; else from **What's new** on the wrist menu or the page.
+  - **Built:** [vite.config.ts](../web/vite.config.ts) bakes the last 30 commits that touch the page into each build, and [board.ts](../web/src/changes/board.ts) shows them on a board that stands at a fixed place left of the desk, for both players to walk up to. A live update brings its own list, with no fetch and no protocol change.
+  - **Announcement:** a live update that brings changes plays a chime and a recorded line through a loudspeaker-like filter ([announcer.ts](../web/src/changes/announcer.ts)) and captions the newest change. It waits while the player's voice is handed to a game. The **Sound** tab of the wrist menu's Settings switches it off and sets its loudness (25 to 150%).
   - **Text and player:** the commit subject, plus optional `Try:` and `Player:` trailers ([AGENTS.md](../AGENTS.md)).
   - **History:** the deploy checks out 300 commits.
 - **Probes & Planning Questions:**
   1. Are its place, size and text right on the headset?
-  2. Is opening by itself welcome, or should a dot on the wrist menu be enough?
-  3. Should a change to the lobby bridge, which is released separately, appear too?
+  2. Should a change to the lobby bridge, which is released separately, appear too?
 
 ---
 

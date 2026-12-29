@@ -7,12 +7,28 @@ const newest: Change = { id: 'c2', at: '2026-12-29T00:00:00Z', who: 'Sam', title
 function setup(updated: boolean, announced?: string) {
   const items = new Map(announced ? [[ANNOUNCED_KEY, announced]] : []);
   const storage = { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v) };
-  const ctx = { state: 'running' } as AudioContext;
+  const param = { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} };
+  const node = () => ({ gain: { ...param }, frequency: { ...param }, context: null as unknown, connect: (to: unknown) => to, start() {}, stop() {} });
+  const gains: ReturnType<typeof node>[] = [];
+  const ctx = {
+    state: 'running',
+    currentTime: 0,
+    destination: {},
+    createGain: () => {
+      const g = node();
+      g.context = ctx;
+      gains.push(g);
+      return g;
+    },
+    createOscillator: node,
+  } as unknown as AudioContext;
   const audio = vi.fn<() => AudioContext | null>(() => ctx);
   const caption = vi.fn();
   const play = vi.fn(() => Promise.resolve());
-  const announcer = new Announcer(updated, newest, { audio, caption }, storage, play);
-  return { announcer, audio, caption, play, items };
+  const chosen = { on: true, volume: 1 };
+  const chime = vi.fn();
+  const announcer = new Announcer(updated, newest, { settings: () => ({ ...chosen }), audio, caption }, storage, play, chime);
+  return { announcer, audio, caption, play, chime, chosen, items, gains };
 }
 
 describe('the announcement of an update', () => {
@@ -36,6 +52,30 @@ describe('the announcement of an update', () => {
     expect(play).not.toHaveBeenCalled();
     announcer.update(true, 6500);
     expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing to a player who switched it off, then or later', () => {
+    const { announcer, caption, play, chosen } = setup(true);
+    chosen.on = false;
+    announcer.update(true, 0);
+    chosen.on = true;
+    announcer.update(true, 5000);
+    expect(play).not.toHaveBeenCalled();
+    expect(caption).not.toHaveBeenCalled();
+  });
+
+  it('tries out a new loudness with the chime, and follows it from then on', () => {
+    const { announcer, chime, chosen, gains } = setup(false);
+    announcer.update(true, 0);
+    expect(chime).not.toHaveBeenCalled();
+    chosen.volume = 0.25;
+    announcer.update(true, 10);
+    announcer.update(true, 20);
+    expect(chime).toHaveBeenCalledTimes(1);
+    expect(gains[0].gain.value).toBe(0.25);
+    chosen.on = false;
+    announcer.update(true, 30);
+    expect(gains[0].gain.value).toBe(0);
   });
 
   it('is not made on a page load, nor twice for the same change', () => {

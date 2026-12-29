@@ -37,15 +37,16 @@ describe('teleport arc', () => {
 });
 
 describe('wrist menu settings drawer', () => {
-  const at = (target: MenuTarget, tab: 'moving' | 'comfort', settings = DEFAULT_COMFORT) =>
+  const at = (target: MenuTarget, tab: 'moving' | 'comfort' | 'sound', settings = DEFAULT_COMFORT) =>
     targetCenter(target, 'settings', false, undefined, 'provider', 0, [], 0, false, 'overview', tab, settings);
 
   it('has every choice of each tab where it can be pressed', () => {
-    const tabs: Record<'moving' | 'comfort', MenuTarget[]> = {
+    const tabs: Record<'moving' | 'comfort' | 'sound', MenuTarget[]> = {
       moving: ['settings_tab:comfort', 'setting:turn:smooth', 'setting:snapDeg:90', 'setting:move:teleport', 'setting:moveSpeed:fast', 'setting:direction:hand', 'setting:sticks:right'],
       comfort: ['settings_tab:moving', 'setting:vignette:strong', 'setting:blink:on', 'setting:height:up', 'setting:space:on', 'setting:voice:150', 'comfort_recenter', 'comfort_reset'],
+      sound: ['settings_tab:moving', 'setting:announce:off', 'setting:announceVolume:25', 'setting:announceVolume:150'],
     };
-    for (const tab of ['moving', 'comfort'] as const) {
+    for (const tab of ['moving', 'comfort', 'sound'] as const) {
       for (const target of tabs[tab]) {
         const c = at(target, tab)!;
         expect(c.u).toBeGreaterThan(MENU_EDGE_U);

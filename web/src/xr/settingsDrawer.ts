@@ -1,7 +1,7 @@
-/** The Settings drawer of the wrist menu: two tabs of rows, each a label over the choices side by side. */
+/** The Settings drawer of the wrist menu: tabs of rows, each a label over the choices side by side. */
 import type { ComfortSettings } from './comfort.ts';
 
-export type SettingsTab = 'moving' | 'comfort';
+export type SettingsTab = 'moving' | 'comfort' | 'sound';
 export type SettingsTarget = `settings_tab:${SettingsTab}` | `setting:${string}:${string}` | 'comfort_recenter' | 'comfort_reset';
 
 /** Where the drawer lays itself out, on the menu's canvas. */
@@ -30,7 +30,7 @@ const GAP = 12;
 const ROW_H = 132;
 const LABEL_H = 38;
 const BUTTON_H = 80;
-const TABS: ReadonlyArray<readonly [SettingsTab, string]> = [['moving', 'Moving'], ['comfort', 'Comfort']];
+const TABS: ReadonlyArray<readonly [SettingsTab, string]> = [['moving', 'Moving'], ['comfort', 'Comfort'], ['sound', 'Sound']];
 
 function choice(s: Readonly<ComfortSettings>, key: keyof ComfortSettings, label: string, options: ReadonlyArray<readonly [string, string]>): Row {
   return {
@@ -50,6 +50,12 @@ function rows(tab: SettingsTab, s: Readonly<ComfortSettings>): Row[] {
       choice(s, 'moveSpeed', 'Walking speed', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']]),
       choice(s, 'direction', 'Forward is where you', [['head', 'Look'], ['hand', 'Point']]),
       choice(s, 'sticks', 'Walking stick', [['left', 'Left'], ['right', 'Right']]),
+    ];
+  }
+  if (tab === 'sound') {
+    return [
+      choice(s, 'announce', 'Announce lobby updates', [['on', 'On'], ['off', 'Off']]),
+      choice(s, 'announceVolume', 'Announcement volume', ['25', '50', '75', '100', '125', '150'].map((v) => [v, `${v}%`] as const)),
     ];
   }
   const height = s.heightCm === 0 ? 'Seat height' : `${s.heightCm > 0 ? '+' : ''}${s.heightCm} cm`;

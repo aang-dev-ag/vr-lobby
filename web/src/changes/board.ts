@@ -1,6 +1,7 @@
 /**
- * The board of changes in the room: what arrived with the page's updates, newest first. It opens by itself
- * in VR when there is something this player has not closed it on yet. Each page draws its own.
+ * The board of changes: what arrived with the page's updates, newest first. It stands at a fixed place in
+ * the room, the same for both players, for them to walk up to. Each page draws its own, and marks what its
+ * player has not yet said they read.
  */
 import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
@@ -16,12 +17,12 @@ export const SEEN_KEY = 'vr-lobby.changesSeen';
 
 const W = 1024;
 const H = 1024;
-const WIDTH_M = 0.7;
+const WIDTH_M = 0.9;
 const HEIGHT_M = (WIDTH_M * H) / W;
-const DISTANCE_M = 1.3;
-/** To the left of straight ahead, so that it does not stand in front of the friend. */
-const ASIDE_RAD = (24 * Math.PI) / 180;
-const BELOW_EYES_M = 0.08;
+/** Where it stands: left of the desk and clear of the screens, turned towards the seats. */
+export const BOARD_POSITION: Readonly<[number, number, number]> = [-2.6, 1.45, 1.15];
+const BOARD_YAW_RAD = Math.atan2(2.6, 0.8);
+const POST_M = 0.04;
 
 const PAD = 40;
 const LIST_TOP = 120;
@@ -30,11 +31,11 @@ const FONT = '"Segoe UI", system-ui, sans-serif';
 /** How far a thumbstick or wheel has to scroll to turn a page, in pixels. */
 const SCROLL_PAGE_PX = 220;
 
-type Button = 'newer' | 'older' | 'close';
+type Button = 'newer' | 'older' | 'read';
 const BUTTONS: Readonly<Record<Button, { x: number; w: number; label: string }>> = {
   newer: { x: PAD, w: 260, label: '◀ Newer' },
   older: { x: PAD + 280, w: 260, label: 'Older ▶' },
-  close: { x: W - PAD - 260, w: 260, label: 'Close' },
+  read: { x: W - PAD - 260, w: 260, label: 'Mark read' },
 };
 const BUTTON_H = 84;
 
@@ -70,34 +71,40 @@ export interface BoardOptions {
   announce?: AnnouncerOptions;
 }
 
+export interface BoardOptions {
+  changes?: readonly Change[];
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
+  /** Given, a live update that brings changes is also announced aloud. */
+  announce?: AnnouncerOptions;
+}
+
 export class ChangeBoard implements ScenePanel {
+  readonly group = new THREE.Group();
   private readonly changes: readonly Change[];
   private readonly storage: Pick<Storage, 'getItem' | 'setItem'> | null;
-  readonly group = new THREE.Group();
+  private readonly announcer: Announcer | null;
   private readonly canvas = document.createElement('canvas');
   private readonly texture: THREE.CanvasTexture;
   private readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly postGeometry: THREE.BoxGeometry;
+  private readonly postMaterial = new THREE.MeshBasicMaterial({ color: 0x1e3a56 });
   private hovered: Button | null = null;
   /** The index of the first change of each page shown so far; the last is the page that is up. */
   private starts = [0];
   private next = 0;
   private scrolled = 0;
-  private fresh = 0;
-  /** Waiting for a moment to open by itself. */
-  private pending: boolean;
-  private readonly announcer: Announcer | null;
+  /** How many of the newest changes are marked as new. */
+  private fresh: number;
 
-  /** `updated`: this build took over from an older one, so there is news even to a player never seen before. */
-  constructor(
-    updated: boolean,
-    private readonly pose: () => { pos: THREE.Vector3; forward: THREE.Vector3 },
-    { changes = BUILD_CHANGES, storage = safeStorage(), announce }: BoardOptions = {},
-  ) {
+  /** `updated`: this build took over from an older one, so it has something to announce. */
+  constructor(updated: boolean, { changes = BUILD_CHANGES, storage = safeStorage(), announce }: BoardOptions = {}) {
     this.changes = changes;
     this.storage = storage;
     this.announcer = announce ? new Announcer(updated, changes[0], announce, storage) : null;
     this.group.name = 'change-board';
-    this.group.visible = false;
+    const [x, y, z] = BOARD_POSITION;
+    this.group.position.set(x, 0, z);
+    this.group.rotation.y = BOARD_YAW_RAD;
     this.canvas.width = W;
     this.canvas.height = H;
     this.texture = new THREE.CanvasTexture(this.canvas);
@@ -105,23 +112,23 @@ export class ChangeBoard implements ScenePanel {
     this.texture.anisotropy = 4;
     this.mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(WIDTH_M, HEIGHT_M),
-      new THREE.MeshBasicMaterial({ map: this.texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }),
+      new THREE.MeshBasicMaterial({ map: this.texture, transparent: true, toneMapped: false }),
     );
-    this.mesh.renderOrder = 17;
+    this.mesh.position.y = y;
+    // Two posts to the floor, behind the sheet, so that it stands in the room and does not hang in it.
+    const post = y + HEIGHT_M / 2;
+    this.postGeometry = new THREE.BoxGeometry(POST_M, post, POST_M);
+    for (const side of [-1, 1]) {
+      const leg = new THREE.Mesh(this.postGeometry, this.postMaterial);
+      leg.position.set(side * (WIDTH_M / 2 - POST_M), post / 2, -POST_M);
+      this.group.add(leg);
+    }
     this.group.add(this.mesh);
     const seen = this.seen;
-    this.pending = changes.length > 0 && (seen ? unseenChanges(changes, seen).length > 0 : updated);
+    this.fresh = unseenChanges(changes, seen).length;
     // A first visit has no news: what is there now is where the news starts from.
-    if (!seen && !updated) this.markSeen();
-  }
-
-  get visible(): boolean {
-    return this.group.visible;
-  }
-
-  /** There are changes this player has not looked at. */
-  get unread(): boolean {
-    return !this.visible && (this.pending || unseenChanges(this.changes, this.seen).length > 0);
+    if (!seen) this.markRead();
+    this.draw();
   }
 
   private get seen(): string | null {
@@ -132,7 +139,8 @@ export class ChangeBoard implements ScenePanel {
     }
   }
 
-  private markSeen(): void {
+  private markRead(): void {
+    this.fresh = 0;
     const newest = this.changes[0];
     if (!newest) return;
     try {
@@ -142,42 +150,14 @@ export class ChangeBoard implements ScenePanel {
     }
   }
 
-  /** Puts it where the player is looking from now. */
-  show(): void {
-    const { pos: head, forward } = this.pose();
-    const flat = Math.atan2(forward.x, forward.z) || 0;
-    const yaw = flat + ASIDE_RAD;
-    this.mesh.position.set(head.x + Math.sin(yaw) * DISTANCE_M, head.y - BELOW_EYES_M, head.z + Math.cos(yaw) * DISTANCE_M);
-    this.mesh.lookAt(head);
-    this.fresh = unseenChanges(this.changes, this.seen).length;
-    this.pending = false;
-    this.starts = [0];
-    this.group.visible = true;
-    this.draw();
-  }
-
-  hide(): void {
-    if (!this.visible) return;
-    this.group.visible = false;
-    this.hovered = null;
-    this.markSeen();
-  }
-
-  toggle(): void {
-    if (this.visible) this.hide();
-    else this.show();
-  }
-
-  /** Once a frame; `seated`: false in the first frames of VR, before the player is at their seat. */
-  update(inVR: boolean, seated: boolean, nowMs: number): void {
-    this.announcer?.update(!inVR || seated, nowMs);
-    if (inVR && seated && this.pending) this.show();
+  /** Once a frame. `ready`: the player is where they will hear and see an announcement. */
+  update(ready: boolean, nowMs: number): void {
+    this.announcer?.update(ready, nowMs);
   }
 
   /** Where the ray meets the board, in its pixels. */
   private hit(origin: THREE.Vector3, direction: THREE.Vector3): { x: number; y: number; dist: number } | null {
-    if (!this.visible) return null;
-    this.mesh.updateMatrixWorld();
+    this.mesh.updateWorldMatrix(true, false);
     const toLocal = this.mesh.matrixWorld.clone().invert();
     const o = origin.clone().applyMatrix4(toLocal);
     const d = direction.clone().transformDirection(toLocal);
@@ -190,7 +170,8 @@ export class ChangeBoard implements ScenePanel {
 
   private enabled(button: Button): boolean {
     if (button === 'newer') return this.starts.length > 1;
-    return button === 'close' || this.next < this.changes.length;
+    if (button === 'read') return this.fresh > 0;
+    return this.next < this.changes.length;
   }
 
   intersect(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
@@ -214,13 +195,18 @@ export class ChangeBoard implements ScenePanel {
   private hover(button: Button | null): void {
     if (button === this.hovered) return;
     this.hovered = button;
-    if (this.visible) this.draw();
+    this.draw();
   }
 
   press(): boolean {
-    if (this.hovered === 'close') this.hide();
-    else if (this.hovered) this.turn(this.hovered);
-    else return false;
+    if (!this.hovered) return false;
+    if (this.hovered === 'read') {
+      this.markRead();
+      this.hovered = null;
+      this.draw();
+    } else {
+      this.turn(this.hovered);
+    }
     return true;
   }
 
@@ -234,7 +220,7 @@ export class ChangeBoard implements ScenePanel {
   }
 
   private turn(to: 'newer' | 'older'): void {
-    if (!this.visible || !this.enabled(to)) return;
+    if (!this.enabled(to)) return;
     if (to === 'older') this.starts.push(this.next);
     else this.starts.pop();
     if (!this.enabled(to)) this.hovered = null;
@@ -245,6 +231,8 @@ export class ChangeBoard implements ScenePanel {
     this.group.removeFromParent();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();
+    this.postGeometry.dispose();
+    this.postMaterial.dispose();
     this.texture.dispose();
   }
 
@@ -254,7 +242,7 @@ export class ChangeBoard implements ScenePanel {
     ctx.clearRect(0, 0, W, H);
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(10, 18, 30, 0.94)';
+    ctx.fillStyle = '#0a121e';
     ctx.beginPath();
     ctx.roundRect(0, 0, W, H, 36);
     ctx.fill();

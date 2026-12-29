@@ -20,14 +20,22 @@ const NOTE_S = 0.9;
 const CHIME_GAIN = 0.16;
 const VOICE_AT_S = CHIME_HZ.length * NOTE_GAP_S + 0.5;
 
+/** What this player chose, in the Sound tab of the wrist menu's settings. */
+export interface AnnounceSettings {
+  on: boolean;
+  /** Loudness against the recording as it is. */
+  volume: number;
+}
+
 export interface AnnouncerOptions {
+  settings: () => AnnounceSettings;
   /** The page's audio; null while there is none, or while the player is away in a game. */
   audio: () => AudioContext | null;
   caption: (text: string) => void;
 }
 
 /** A voice through a horn: no lows, no highs, and one short echo off the far wall. */
-function loudspeaker(ctx: AudioContext): AudioNode {
+function loudspeaker(ctx: AudioContext, out: AudioNode): AudioNode {
   const low = ctx.createBiquadFilter();
   low.type = 'highpass';
   low.frequency.value = 350;
@@ -39,12 +47,12 @@ function loudspeaker(ctx: AudioContext): AudioNode {
   const echo = ctx.createGain();
   echo.gain.value = 0.25;
   low.connect(high);
-  high.connect(ctx.destination);
-  high.connect(delay).connect(echo).connect(ctx.destination);
+  high.connect(out);
+  high.connect(delay).connect(echo).connect(out);
   return low;
 }
 
-export async function playAnnouncement(ctx: AudioContext): Promise<void> {
+export function playChime(ctx: AudioContext, out: AudioNode): void {
   const start = ctx.currentTime + 0.05;
   CHIME_HZ.forEach((hz, i) => {
     const t = start + i * NOTE_GAP_S;
@@ -54,44 +62,81 @@ export async function playAnnouncement(ctx: AudioContext): Promise<void> {
     gain.gain.setValueAtTime(0, t);
     gain.gain.linearRampToValueAtTime(CHIME_GAIN, t + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + NOTE_S);
-    osc.connect(gain).connect(ctx.destination);
+    osc.connect(gain).connect(out);
     osc.start(t);
     osc.stop(t + NOTE_S);
   });
+}
+
+export async function playAnnouncement(ctx: AudioContext, out: AudioNode): Promise<void> {
+  const start = ctx.currentTime + 0.05;
+  playChime(ctx, out);
   const res = await fetch(clipUrl);
   const voice = ctx.createBufferSource();
   voice.buffer = await ctx.decodeAudioData(await res.arrayBuffer());
-  voice.connect(loudspeaker(ctx));
+  voice.connect(loudspeaker(ctx, out));
   voice.start(Math.max(ctx.currentTime, start + VOICE_AT_S));
 }
 
 export class Announcer {
   private due: Change | null = null;
   private readySince: number | null = null;
+  /** Everything it plays goes through this, so that a change of mind is heard at once. */
+  private out: GainNode | null = null;
+  /** The loudness last seen, to try out a new one. */
+  private volume: number;
 
   constructor(
     updated: boolean,
     newest: Change | undefined,
     private readonly opts: AnnouncerOptions,
     storage: Pick<Storage, 'getItem' | 'setItem'> | null,
-    private readonly play: (ctx: AudioContext) => Promise<void> = playAnnouncement,
+    private readonly play: typeof playAnnouncement = playAnnouncement,
+    private readonly tryOut: typeof playChime = playChime,
   ) {
+    this.volume = opts.settings().volume;
     if (!newest) return;
+    // An update that changes nothing a player sees brings no new entry, and is not announced.
+    let announced: string | null = null;
     try {
-      // An update that changes nothing a player sees brings no new entry, and is not announced.
-      if (updated && storage?.getItem(ANNOUNCED_KEY) !== newest.id) this.due = newest;
+      announced = storage?.getItem(ANNOUNCED_KEY) ?? null;
       storage?.setItem(ANNOUNCED_KEY, newest.id);
     } catch {
       // Private browsing: every update is announced.
-      if (updated) this.due = newest;
     }
+    if (updated && announced !== newest.id) this.due = newest;
+  }
+
+  /** The page's sound at `level`; null while there is none to be had. */
+  private sound(level: number): { ctx: AudioContext; out: GainNode } | null {
+    const ctx = this.opts.audio();
+    if (ctx?.state !== 'running') return null;
+    if (this.out?.context !== ctx) {
+      this.out = ctx.createGain();
+      this.out.connect(ctx.destination);
+    }
+    this.out.gain.value = level;
+    return { ctx, out: this.out };
   }
 
   /** Once a frame. `ready`: the player is where they will hear and see it. */
   update(ready: boolean, nowMs: number): void {
+    const { on, volume } = this.opts.settings();
+    const level = on ? volume : 0;
+    if (this.out) this.out.gain.value = level;
+    if (volume !== this.volume) {
+      this.volume = volume;
+      const sound = on ? this.sound(level) : null;
+      if (sound) this.tryOut(sound.ctx, sound.out);
+    }
     if (!this.due) return;
-    const ctx = ready ? this.opts.audio() : null;
-    if (ctx?.state !== 'running') {
+    // Switched off: it is not kept for later either.
+    if (!on) {
+      this.due = null;
+      return;
+    }
+    const sound = ready ? this.sound(level) : null;
+    if (!sound) {
       this.readySince = null;
       return;
     }
@@ -100,6 +145,6 @@ export class Announcer {
     const { title } = this.due;
     this.due = null;
     this.opts.caption(`Lobby updated: ${title}`);
-    void this.play(ctx).catch((err) => console.warn('[vr-lobby] The announcement could not be played:', err));
+    void this.play(sound.ctx, sound.out).catch((err) => console.warn('[vr-lobby] The announcement could not be played:', err));
   }
 }

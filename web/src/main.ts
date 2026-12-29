@@ -1082,7 +1082,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       else if (target === 'agent_target') cycleAiTarget();
       else if (target === 'agent_chat') toggleChatPanel();
       else if (target === 'agent_panel') toggleAiPanel();
-      else if (target === 'changes') changeBoard.toggle();
       else if (target === 'mouse_control') forwarded.toggleMouse();
       else if (target === 'comfort_recenter') btnRecenter.click();
       else if (target === 'comfort_reset' || target.startsWith('setting:')) comfort.choose(target);
@@ -1788,12 +1787,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   aiPanel.model.setClosable(false);
   lobbyScene.scene.add(aiPanel.group);
   // The agent's panel and the conversations' windows share the one pointer the scene gives to a panel.
-  const changeBoard = new ChangeBoard(handoff !== null, () => lobbyScene.getListenerPose(), {
-    announce: { audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
+  const changeBoard = new ChangeBoard(handoff !== null, {
+    announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   });
   lobbyScene.scene.add(changeBoard.group);
   lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, changeBoard]);
-  $<HTMLButtonElement>('btn-changes').onclick = () => changeBoard.toggle();
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
 
@@ -2639,7 +2637,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       width,
       ...(self ? { eye: { pos: self.pos, rot: self.rot } } : {}),
       // Put there for the player to read, and in front of everything else; and the head the picture is taken from.
-      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, changeBoard.group, talkIndicator.group, ...own],
+      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talkIndicator.group, ...own],
       faceLabels: (eye) => {
         world.view.update(0, eye);
         actorView.update(actors.shown(), eye, performance.now());
@@ -2915,7 +2913,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       savedGames: savedGamesMenu(),
       screen: forwarded.menu(),
       diagnostics: monitor.view,
-      changes: { open: changeBoard.visible, unread: changeBoard.unread },
     });
 
     // Game shelf: covers trickle out to the friend; the console counts down and launches.
@@ -2978,7 +2975,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       openAiPanel();
     }
     aiPanel.update(worldMs);
-    changeBoard.update(lobbyScene.inVR, lobbyScene.xrFramesRendered > 5, worldMs);
+    changeBoard.update(!lobbyScene.inVR || lobbyScene.xrFramesRendered > 5, worldMs);
     chatPanel.update();
     friendChats.update();
     actorView.update(actors.shown(), listener.pos, worldMs);

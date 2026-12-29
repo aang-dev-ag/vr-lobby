@@ -17,6 +17,9 @@ const CHOICES = {
   blink: ['off', 'on'],
   space: ['off', 'on'],
   voice: ['50', '100', '150'],
+  /** The loudspeaker that announces an update (changes/announcer.ts). */
+  announce: ['on', 'off'],
+  announceVolume: ['25', '50', '75', '100', '125', '150'],
 } as const;
 
 export type ChoiceKey = keyof typeof CHOICES;
@@ -38,6 +41,8 @@ export const DEFAULT_COMFORT: Readonly<ComfortSettings> = {
   blink: 'off',
   space: 'off',
   voice: '100',
+  announce: 'on',
+  announceVolume: '100',
   heightCm: 0,
 };
 

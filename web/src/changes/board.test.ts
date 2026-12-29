@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { ChangeBoard, SEEN_KEY } from './board.ts';
+import { BOARD_POSITION, ChangeBoard, SEEN_KEY } from './board.ts';
 import type { Change } from './log.ts';
 
 // Enough of a canvas for the board: nothing is drawn here.
@@ -13,51 +13,44 @@ beforeAll(() => {
 });
 
 const changes: Change[] = [2, 1].map((n) => ({ id: `c${n}`, at: '2026-12-29T00:00:00Z', who: 'Sam', title: `Change ${n}`, tryIt: '' }));
-const pose = () => ({ pos: new Vector3(0, 1.6, 0), forward: new Vector3(0, 0, -1) });
 
 function store(seen?: string) {
   const items = new Map(seen ? [[SEEN_KEY, seen]] : []);
   return { getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v) };
 }
 
+/** A ray from a step in front of the board at a place on it, in its pixels of 1024. */
+function ray(board: ChangeBoard, x: number, y: number) {
+  const sheet = board.group.children.at(-1)!;
+  sheet.updateWorldMatrix(true, false);
+  const at = sheet.localToWorld(new Vector3((x / 1024 - 0.5) * 0.9, (0.5 - y / 1024) * 0.9, 0));
+  const from = sheet.localToWorld(new Vector3((x / 1024 - 0.5) * 0.9, (0.5 - y / 1024) * 0.9, 1));
+  return [from, at.sub(from).normalize()] as const;
+}
+
 describe('the board of changes', () => {
-  it('stays closed on a first visit and remembers where the news starts', () => {
+  it('stands in the room from the start, and meets a ray that points at it', () => {
+    const board = new ChangeBoard(false, { changes, storage: store() });
+    expect(board.group.visible).toBe(true);
+    expect(board.group.position.toArray()).toEqual([BOARD_POSITION[0], 0, BOARD_POSITION[2]]);
+    expect(board.intersect(...ray(board, 512, 512))).toBeCloseTo(1, 5);
+    expect(board.intersect(...ray(board, 1200, 512))).toBeNull();
+  });
+
+  it('remembers where the news starts on a first visit', () => {
     const storage = store();
-    const board = new ChangeBoard(false, pose, { changes, storage });
-    board.update(true, true, 0);
-    expect(board.visible).toBe(false);
-    expect(board.unread).toBe(false);
+    new ChangeBoard(false, { changes, storage });
     expect(storage.getItem(SEEN_KEY)).toBe('c2');
   });
 
-  it('opens by itself for news once the player is in VR, and only until it is closed', () => {
+  it('keeps changes marked as new until the player says they read them', () => {
     const storage = store('c1');
-    const board = new ChangeBoard(false, pose, { changes, storage });
-    expect(board.unread).toBe(true);
-    board.update(false, false, 0);
-    expect(board.visible).toBe(false);
-    board.update(true, true, 0);
-    expect(board.visible).toBe(true);
-    board.hide();
-    board.update(true, true, 0);
-    expect(board.visible).toBe(false);
-    expect(board.unread).toBe(false);
+    const board = new ChangeBoard(true, { changes, storage });
+    expect(storage.getItem(SEEN_KEY)).toBe('c1');
+    board.aim(...ray(board, 850, 940));
+    expect(board.press()).toBe(true);
     expect(storage.getItem(SEEN_KEY)).toBe('c2');
-  });
-
-  it('opens after a live update for a player with nothing remembered', () => {
-    const board = new ChangeBoard(true, pose, { changes, storage: store() });
-    board.update(true, true, 0);
-    expect(board.visible).toBe(true);
-  });
-
-  it('is met by a ray only while it is open', () => {
-    const board = new ChangeBoard(false, pose, { changes, storage: store('c2') });
-    const { pos } = pose();
-    const at = () => board.intersect(pos, board.group.children[0].position.clone().sub(pos).normalize());
-    board.show();
-    expect(at()).toBeCloseTo(1.3, 1);
-    board.hide();
-    expect(at()).toBeNull();
+    board.aim(...ray(board, 850, 940));
+    expect(board.press()).toBe(false);
   });
 });
