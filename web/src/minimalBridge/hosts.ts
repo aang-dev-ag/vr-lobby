@@ -6,6 +6,7 @@
 import type { AgentInfo, AgentRef, ChatMessage } from '../world/agentChat.ts';
 import { HOSTED_AGENT_ID } from '../world/agentChat.ts';
 import type { AgentLinkOptions, PlayerRequest } from '../world/agentLink.ts';
+import type { OpCaller } from '../world/agentBodies.ts';
 import { createAcpHost, type MinimalAcpHost } from './acp/slots.ts';
 import { createAgentUiHost, type AgentUiPanels } from './agentUi/runtime.ts';
 import type { FederationManager, LinkReaderHost, McpSession, McpToolResult, MinimalBridgePrefs, MinimalStorage, MinimalTransport, SpeechHost } from './contracts.ts';
@@ -15,6 +16,7 @@ import { createLobbyCommands, type RunCommand } from './lobbyCommands.ts';
 import { createRoomMcp, type RoomMcp } from './mcp/roomMcp.ts';
 import type { PlayerMessage, Wake } from './mcp/sessions.ts';
 import { pictureOwner } from './mcp/tools.ts';
+import { moverOf, type Mover, type MoveTarget } from './moveGate.ts';
 import type { PageOpsRunner } from './pageOps.ts';
 import { createPersonaLender, createPersonaStage, personaOffers } from './personaStage.ts';
 import { createPersonaHost, hasRoomTool, type MinimalPersonaHost } from './personas.ts';
@@ -53,6 +55,8 @@ export interface Hosts {
   video: MinimalVideoAdapter;
   /** What the player typed or said: a command for the lobby, or on to the agent it is for. */
   request(request: PlayerMessage): void;
+  /** Whether a rule script of `caller`'s may move another agent's body now; a false answer asks the player. */
+  mayMove(caller: OpCaller, target: MoveTarget): boolean;
   chat(): readonly ChatMessage[];
   /** The bridge is gone: what was shown of it goes. */
   gone(): void;
@@ -100,6 +104,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       .catch(warn('a persona could not be heard'));
   };
 
+  const mover = (caller: OpCaller): Mover | null => moverOf(caller, (convo) => acp?.instanceOf(convo) ?? null, mcp.hub.agents());
+
   const mcp = await createRoomMcp({
     storage,
     page: ops,
@@ -128,6 +134,10 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       return fromBase64(file.body_b64 ?? '');
     },
     aloud: (text, caller) => aloud(text, { id: caller.id, name: caller.name }, caller.convo),
+    mayMove: async (caller, target) => {
+      const who = mover({ by: caller.id, ...(caller.convo !== undefined ? { convo: caller.convo } : {}) });
+      return who !== null && personas !== null && (await personas.moves.wait(who, target));
+    },
     spoke: (convo) => {
       const times = (said.get(convo) ?? 0) + 1;
       said.set(convo, times);
@@ -229,10 +239,13 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       return result;
     }
     if (op === 'spawn') return ops.run(op, { spec: args });
-    if (op === 'rules_load' && typeof args['behavior'] === 'string') {
+    if (op === 'rules_load') {
+      // The agent wrote the button, so what it loads is its own: it needs its yes to move another's body.
+      const owner = { by: HOSTED_AGENT_ID, convo };
+      if (typeof args['behavior'] !== 'string') return ops.run(op, { ...args, ...owner });
       const { behavior, ...rest } = args;
       const found = await mcp.behaviors.get(behavior as string);
-      return ops.run(op, { ...rest, script: found.script, vars: found.vars });
+      return ops.run(op, { ...rest, script: found.script, vars: found.vars, ...owner });
     }
     return ops.run(op, args);
   };
@@ -324,6 +337,10 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       if (outcome === null) return mcp.hub.playerRequest(request satisfies PlayerRequest);
       const convo = hosted.sessions?.front;
       chat.add({ from: 'player', text: request.text, spoken: true, host: outcome, ...(convo && CONVO_KEY.test(convo) ? { convo } : {}) });
+    },
+    mayMove(caller, target) {
+      const who = mover(caller);
+      return who !== null && personas !== null && personas.moves.now(who, target);
     },
     chat: () => chat.history(),
     gone() {

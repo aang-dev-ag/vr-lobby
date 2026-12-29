@@ -48,6 +48,7 @@ import {
 } from './types';
 import type { SavedGameInfo } from './rules/savedGames';
 import type { RuleSetInfo, RulesHost, RulesLoadArgs } from './rules/types';
+import type { OpCaller } from './agentBodies.ts';
 import type { AgentInput } from '../screen/desktopAgent.ts';
 import type { KeyboardInput } from '../screen/forwardedScreens.ts';
 
@@ -323,6 +324,11 @@ export interface AgentLink {
   readonly canSendSeveralPictures: boolean;
   /** The bridge fetches web/local links for VR reader panels and opens external links. */
   readonly canFetchLinks: boolean;
+  /**
+   * Whether a rule script of `caller`'s may move the body `target` now; a false answer has the player asked
+   * (minimalBridge/moveGate.ts). Without it nothing is held back.
+   */
+  mayMove?(caller: OpCaller, target: { id: string; name: string }): boolean;
   fetchLink(url: string, allowLocal: boolean): Promise<LinkFetchResult>;
   openLinkExternal(url: string): boolean;
   /**

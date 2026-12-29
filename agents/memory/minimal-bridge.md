@@ -64,6 +64,9 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - `persona.*` frames between the page and its own persona host carry instance fields the legacy protocol lacks
   (`web/src/persona/instances.ts`); the types in `world/bridgeV2.ts` are generated from Rust and stay as they are.
   `put_away` in `persona.state` is how the window knows of instances: send a legacy bridge none of those fields.
+- Moving another agent's body needs the owner's yes (`moveGate.ts`, `AGENT-LAYERS.md` §5). A new tool that moves a
+  puppet sets `moves: true` in its `run`; a new script op that does goes into `MOVING` (`world/agentBodies.ts`). A rule
+  set's owner is `RuleSet.by`, taken from the `by`/`convo` of `rules_load`: whoever loads one for an agent passes both.
 - The `prefs` store is one record with several writers. Change it only with `updatePrefs` (`storage.ts`), which reads,
   changes and writes in turn; writing a cached copy back loses the others' fields.
 - `federation.dispose()` removes the remotes only: whoever made the primary transport disposes it.

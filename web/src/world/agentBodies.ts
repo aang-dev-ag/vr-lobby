@@ -1,7 +1,7 @@
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentSessions } from './agentChat.ts';
 import { bodyPlaces, type BodyPlaces } from './bodyPlaces.ts';
-import { WORLD_MAX_ACTORS, type WorldActorState } from './types.ts';
+import { WORLD_MAX_ACTORS, WorldError, type WorldActorState } from './types.ts';
 
 /**
  * Every agent the player can talk to has a puppet in the room, which is its body (docs/EMBODIED-AGENTS.md §3a).
@@ -167,6 +167,68 @@ export function bodyOfCaller(caller: { convo?: string; by?: string }, bodies: Pi
   const selfConnected = list.filter((t) => t.to !== undefined);
   const meant = selfConnected.length === 1 ? selfConnected[0].key : target;
   return meant === undefined ? undefined : bodies.bodyOf(meant);
+}
+
+// --- Whose bodies are whose to move.
+
+/** Who a puppet op comes from: an agent, by `by` and `convo`, or a copy of the friend's script. Without it, the player. */
+export interface OpCaller {
+  by?: string;
+  convo?: string;
+  friend?: true;
+}
+
+/** What the page needs to know of a puppet to see whether it is another agent's body. */
+interface GateDeps {
+  actors: { get(id: string): { id: string; name: string; agent?: boolean } | null };
+  bodies: Pick<AgentBodies, 'bodyOf'>;
+  /** As `frontOf`: '' where the hosted agent has no conversations of its own. */
+  front: () => string;
+}
+
+/**
+ * `puppet`, if it is the body of another than `caller`. Its own body is that of its conversation, and never
+ * stands in for the one in front, as `bodyOfCaller` does for who has none.
+ */
+export function othersBody(caller: OpCaller, puppet: string, { actors, bodies, front }: GateDeps): { id: string; name: string } | null {
+  const actor = actors.get(puppet);
+  if (!actor?.agent) return null;
+  const key = caller.convo ?? caller.by;
+  const own = caller.friend || key === undefined ? undefined : (bodies.bodyOf(key) ?? (front() === '' ? bodies.bodyOf(HOSTED_AGENT_ID) : undefined));
+  return actor.id === own ? null : { id: actor.id, name: actor.name };
+}
+
+/** What moves a puppet. Looking around from it and listing are free. */
+const MOVING = ['puppet_move', 'puppet_look', 'puppet_pose', 'puppet_remove', 'puppet_grab', 'puppet_release', 'puppet_throw', 'puppet_reach', 'puppet_catch'];
+
+/**
+ * A script's puppet ops, held to the same as its agent's own (docs/AGENT-LAYERS.md §5): another's body moves
+ * only with the owner's yes, which `mayMove` asks. Without `mayMove` (the legacy bridge) nothing is held back.
+ */
+export function gatedPuppets<Op extends string>(
+  act: (op: Op, args: Record<string, unknown>) => unknown,
+  deps: GateDeps & { mayMove: (caller: OpCaller, target: { id: string; name: string }) => boolean },
+): (op: Op, args: Record<string, unknown>, caller?: OpCaller) => unknown {
+  return (op, args, caller) => {
+    const target = caller && MOVING.includes(op) ? othersBody(caller, String(args.id), deps) : null;
+    if (caller && target && !deps.mayMove(caller, target)) {
+      throw new WorldError('unavailable', `"${target.name}" is another agent's body: moving it needs your player's yes, which they are asked for. Try again later.`);
+    }
+    return act(op, args);
+  };
+}
+
+/**
+ * The page's `puppet_target` op: which puppet a call of the room tools means, and whether it is another's body,
+ * so that the bridge's side can ask its owner before the call that moves it.
+ */
+export function targetOp(puppetOf: (args: Record<string, unknown>) => string, deps: GateDeps) {
+  return {
+    puppet_target: async (args: Record<string, unknown>): Promise<{ id: string; others: { id: string; name: string } | null }> => {
+      const id = puppetOf(args);
+      return { id, others: othersBody(callerOf(args), id, deps) };
+    },
+  };
 }
 
 // --- Which puppet is whose.

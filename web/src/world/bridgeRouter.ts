@@ -178,6 +178,7 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
     resolveChange: (action) => active?.resolveChange(action) ?? false,
     sendPersona: (frame) => active?.sendPersona(frame) ?? false,
     answerScript: (answer) => active?.answerScript(answer) ?? false,
+    mayMove: (caller, target) => active?.mayMove?.(caller, target) ?? true,
 
     get hasSettings() {
       return active?.hasSettings ?? false;

@@ -266,6 +266,43 @@ describe('the Minimal Bridge link', () => {
     await vi.waitFor(() => expect(link.sessions?.front).not.toBe(convo));
   });
 
+  it('moves another agent’s body only once the player says yes', async () => {
+    const frames: Array<Record<string, any>> = [];
+    const moved = vi.fn(async () => ({ id: 'b2' }));
+    const { bridge, link, mcp, agent } = await setup({
+      onPersona: (frame) => void frames.push(frame),
+      asyncOps: { puppet_target: async () => ({ id: 'b2', others: { id: 'b2', name: 'Builder' } }), puppet_move: moved },
+    });
+    await agent();
+    bridge.say({ type: 'mcp.session_open', session_id: 's1' });
+    await mcp('s1', 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'outside' } });
+    const guest = link.agentList.find((a) => a.id !== 'acp')!;
+    const asked = () => vi.waitFor(() => {
+      const prompt = frames.filter((f) => f['type'] === 'persona.prompt').at(-1)?.['prompt'];
+      expect(prompt).toBeTruthy();
+      return prompt;
+    });
+
+    const call = mcp('s1', 'tools/call', { name: 'puppet_move_to', arguments: { id: 'b2', pos: [0, 1, 0] } });
+    const prompt = await asked();
+    expect(prompt).toMatchObject({ title: `Let "${guest.name}" move "Builder"?`, moves: 'guest' });
+    expect(moved).not.toHaveBeenCalled();
+    link.sendPersona({ type: 'persona.answer', id: prompt.id, allow: true, session: true });
+    expect((await call).isError).toBeFalsy();
+    expect(moved).toHaveBeenCalledOnce();
+
+    // A script of its cannot wait: it is refused while the player is asked, and tries again.
+    expect(link.mayMove!({ by: guest.id }, { id: 'b3', name: 'Helper' })).toBe(false);
+    const second = await vi.waitFor(async () => {
+      const next = await asked();
+      expect(next.title).toContain('"Helper"');
+      return next;
+    });
+    link.sendPersona({ type: 'persona.answer', id: second.id, allow: true, session: true });
+    await vi.waitFor(() => expect(link.mayMove!({ by: guest.id }, { id: 'b3', name: 'Helper' })).toBe(true));
+    expect(link.mayMove!({ friend: true }, { id: 'b3', name: 'Helper' })).toBe(false);
+  });
+
   it('names the screens watched while it tells the page that the link dropped', async () => {
     const seen: string[][] = [];
     let link: AgentLink | null = null;

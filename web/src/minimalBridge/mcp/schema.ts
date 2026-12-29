@@ -61,6 +61,8 @@ export interface PageRun {
   caller?: string;
   /** `move`: for what a puppet has to walk to first. */
   timeout?: string;
+  /** It moves a puppet: another agent's body only with the player's yes. */
+  moves?: true;
   /** Exactly one of these arguments has to be given. */
   oneOf?: readonly string[];
 }

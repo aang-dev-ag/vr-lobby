@@ -133,7 +133,7 @@ import { facing, radiusOf, Senses, sight, type Holder, type SensedThing, type Se
 import { ActorView } from './world/actorView.ts';
 import { AgentWindows } from './world/agentWindows.ts';
 import { EyeContact } from './world/eyeContact.ts';
-import { AgentBodies, type BodyRecord, bodyOfCaller, callerOf, freeSpot, frontOf, surroundingsOf, talkKeyOf, talkables, type Surroundings, type Talkable } from './world/agentBodies.ts';
+import { AgentBodies, type BodyRecord, bodyOfCaller, callerOf, freeSpot, frontOf, gatedPuppets, targetOp, surroundingsOf, talkKeyOf, talkables, type Surroundings, type Talkable } from './world/agentBodies.ts';
 import { friendsAgentText, heardOf, nextTalkPick, readTalkPick, talkChoiceOf, type TalkChoice, type TalkPick } from './world/talkAim.ts';
 import { PanelStack } from './scene/panelStack.ts';
 import { hostedPanelSource } from './agentUi/hostedPanelSource.ts';
@@ -1942,7 +1942,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       store,
       drive: (id, pos, rot) => runtime.drive(id, pos, rot),
       players: describePlayers,
-      puppet: puppetAct,
+      puppet: gatedPuppets(puppetAct, { actors, bodies: agentBodies, front: frontKey, mayMove: (caller, target) => aiLink.mayMove?.(caller, target) ?? true }),
       wake: wakeAgent,
       say: showCaption,
       createSandbox: createFrameSandbox,
@@ -2016,7 +2016,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       store: world.store,
       getPlayers: describePlayers,
       listEngines: listPhysicsEngines,
-      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppetOps, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), speak: speakOp, ...roomUi.ops },
+      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppetOps, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), speak: speakOp, ...targetOp(puppetOf, { actors, bodies: agentBodies, front: frontKey }), ...roomUi.ops },
       onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: personas.hears(showCaption),

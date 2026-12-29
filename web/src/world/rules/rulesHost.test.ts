@@ -459,6 +459,31 @@ describe('scripts, with their real program and no sandbox', () => {
     expect((await ask())[0]).toBeCloseTo(2, 1);
   });
 
+  it('move puppets as the one who loaded them, also after a new session', async () => {
+    const callers: unknown[] = [];
+    const puppet: RulesHostOptions['puppet'] = (_op, _args, caller) => {
+      callers.push(caller);
+      return true;
+    };
+    const host = makeHost({ puppet });
+    const script = `world.on('go', () => world.puppet.move('scout', [0, 1, 0]));`;
+    await host.load({ name: 'mine', script, by: 'acp', convo: 'c2' });
+    await host.load({ name: 'yours', script });
+    store.emit({ name: 'go' });
+    await live(host, 0.05);
+    expect(callers).toEqual([{ by: 'acp', convo: 'c2' }, undefined]);
+
+    const saved = JSON.parse(JSON.stringify(host.snapshot()));
+    host.dispose();
+    callers.length = 0;
+    const next = makeHost({ puppet });
+    next.restore(saved);
+    await live(next, 0.05);
+    store.emit({ name: 'go' });
+    await live(next, 0.05);
+    expect(callers).toEqual([{ by: 'acp', convo: 'c2' }, undefined]);
+  });
+
   it('move puppets, and are told why when that cannot be done', async () => {
     const asked: Array<[string, Record<string, unknown>]> = [];
     const host = makeHost({

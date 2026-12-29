@@ -1,6 +1,6 @@
 # Agents, personas and puppets: clean layers (proposal)
 
-*2026-12-29. Design agreed with the player; steps 1 to 4 of §8 are built, the rest is not. It describes the
+*2026-12-29. Design agreed with the player; steps 1 to 5 of §8 are built, the rest is not. It describes the
 [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) page code; legacy `bridge/` is left as it is.*
 
 ## 1. Short answer
@@ -120,7 +120,7 @@ What follows from it (Minimal Bridge code):
 
 ## 5. Moving another puppet
 
-Today any agent may move or remove any of its player's puppets, bodies too.
+Before step 5 any agent could move or remove any of its player's puppets, bodies too. The legacy bridge's still can.
 
 | What an instance moves | Needs |
 |---|---|
@@ -133,13 +133,17 @@ Today any agent may move or remove any of its player's puppets, bodies too.
 - **Auto-approve does not answer it.** It is a gate of its own.
 - **It covers move, look, reach, grab, release, throw, catch and remove.** Listing and sensing stay free.
 - **Scripts go through the same gate**, or it is hollow: an agent could load a script that moves the body instead. A
-  rule set must record which instance loaded it, which it does not today (`loadRules` in
-  [tools.ts](../web/src/minimalBridge/mcp/tools.ts) sends no caller). A game the player starts from the wrist menu is
-  the player's own act.
+  rule set records which instance loaded it, also one its panel's button loads. A game the player starts from the wrist
+  menu is the player's own act.
 - **The friend's puppets** stay out of reach of this player's agents, as now.
 
 Puppets are not world objects: `world_update` does not reach them. So this sits on the `puppet_*` tools and
 `world.puppet`, not on the tools that change the room.
+
+As built: the question is [moveGate.ts](../web/src/minimalBridge/moveGate.ts), whose body a puppet is
+[agentBodies.ts](../web/src/world/agentBodies.ts). A tool call waits for the answer. A script cannot: its move fails
+while the question stands, and one that goes on trying gets through on a yes. After a no it is not asked again for a
+minute. A copy of the friend's shared script moves no body here and asks nothing.
 
 ## 6. Refreshing and memory
 
@@ -198,7 +202,7 @@ Each step ships alone. New product code goes in `web/`, per [AGENTS.md](../AGENT
 | 2 | **Done 2026-12-29.** **Character** in the persona editor, as presets and free text that are written into `instructions` ([character.ts](../web/src/persona/character.ts)) | none |
 | 3 | **Done 2026-12-29.** Every conversation's id is its own for good, and says which persona it is an instance of ([records.ts](../web/src/minimalBridge/acp/records.ts); none named: the plain persona of its agent). Persona conversations are saved and taken up again; place, lines, panel and pictures go by instance | none |
 | 4 | **Done 2026-12-29.** A conversation in the room is an instance, of a persona you made or of an agent's plain one, and several of one persona can stand. Instances are numbered ("Scout 2") and keep their names whatever the conversation is called; one limit of 8 counts them all; changing your agent closes nothing ([slots.ts](../web/src/minimalBridge/acp/slots.ts), [instances.ts](../web/src/persona/instances.ts)). Not built: naming an instance by hand (rule 3) | none |
-| 5 | The gate of §5, for tools and for rule sets. It needs to know whose instance any caller is, guests included | none |
+| 5 | **Done 2026-12-29.** The gate of §5, for tools and for rule sets ([moveGate.ts](../web/src/minimalBridge/moveGate.ts)) | none |
 | 6 | Memory tools; outdated mark and refresh, bringing memory and history | none |
 | 7 | Persona editor offers every agent's models, voices and tools; effort; colour; auto-approve moves into the approval | persona protocol 2 |
 

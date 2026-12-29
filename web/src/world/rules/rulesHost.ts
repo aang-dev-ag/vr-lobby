@@ -7,6 +7,7 @@
  * runs of the friend's shared scripts are kept apart from its own sets (`copies`): the local agent
  * neither lists nor replaces them, and a set of its own may have the same name.
  */
+import type { OpCaller } from '../agentBodies.ts';
 import { poseNow, poseOf, type SetPose } from '../sets.ts';
 import { parseWorldMessage, utf8Length } from '../messages.ts';
 import {
@@ -81,6 +82,8 @@ interface RuleSet {
   shared: boolean;
   /** Loaded by this page's agent. False for the copy of a friend's shared script. */
   home: boolean;
+  /** The agent that loaded it, whose yeses its puppet ops need; without one, the player did. */
+  by?: OpCaller | undefined;
   /** Which sending of the script the copy belongs to; 0 before the first. */
   load: number;
   /** At home: the friend's page has yet to be sent the script. */
@@ -523,7 +526,8 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
           }
           if ((PUPPET_OPS as readonly string[]).includes(op)) {
             if (!options.puppet) throw new WorldError('unavailable', 'this page has no puppets');
-            return options.puppet(op as PuppetOp, args);
+            // A copy of the friend's script is none of this player's agents.
+            return options.puppet(op as PuppetOp, args, set.home ? set.by : { friend: true });
           }
           return perform(set, op as RuleOp, args);
         },
@@ -635,6 +639,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       // Refused now rather than left unshared without a word.
       if (args.shared === true) packScript(name, 1, source, Object.fromEntries(vars));
       const set = make(name, 'script', vars);
+      set.by = loadedBy(args);
       set.source = source;
       set.shared = args.shared === true;
       // Sent from `update`, like the names: by then a friend who is just arriving can take it.
@@ -763,6 +768,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         log: [...set.log],
         age_ms: now() - set.loadedMs,
         ...(set.shared ? { shared: true } : {}),
+        ...(set.by ? { by: set.by } : {}),
       })),
       friend: [...friend],
       copies: [...copies.values()].map((copy) => ({
@@ -789,6 +795,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
           set.poses = new Map(saved.poses.map(([id, pos, rot, anchor]) => [id, { pos, rot, ...(anchor ? { anchor } : {}) }]));
           set.rules = saved.rules;
           if (saved.script !== undefined) set.source = saved.script;
+          if (saved.by) set.by = loadedBy(saved.by);
           set.shared = saved.shared === true && saved.kind === 'script';
           const table = saved.kind === 'table' && saved.state === 'running' ? parseRules(saved.rules, set.firstVars) : [];
           install(set);
@@ -837,6 +844,12 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
       queue = [];
     },
   };
+}
+
+/** The agent a set is loaded by, from the fields its ops carry; undefined where the player started it. */
+function loadedBy({ by, convo }: { by?: unknown; convo?: unknown }): OpCaller | undefined {
+  if (typeof by !== 'string' && typeof convo !== 'string') return undefined;
+  return { ...(typeof by === 'string' ? { by } : {}), ...(typeof convo === 'string' ? { convo } : {}) };
 }
 
 function spawnsIt(table: Rule[], id: string): boolean {

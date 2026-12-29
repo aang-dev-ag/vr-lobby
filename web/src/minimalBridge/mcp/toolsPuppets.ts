@@ -13,7 +13,7 @@ export const PUPPET_TOOLS: readonly RoomTool[] = [
   {
     name: 'puppet_list',
     title: 'The puppets in the room',
-    description: 'Returns { puppets, yours }. puppets: those of your player, each with id, name, pos (its eyes, metres), rot (a quaternion; it looks along its -Z), state, holding (what is in its left and right hand, where one is full) and, on an agent\'s body, agent: true. yours: the id of your own body, which the room makes for you when you join and takes away when you leave; null only for a moment after joining, or where there are too many puppets. What you say shows over its head and is heard from there, and the player talks to you by facing it. The friend\'s puppets are in world_get, under players.puppets.',
+    description: 'Returns { puppets, yours }. puppets: those of your player, each with id, name, pos (its eyes, metres), rot (a quaternion; it looks along its -Z), state, holding (what is in its left and right hand, where one is full) and, on an agent\'s body, agent: true. yours: the id of your own body, which the room makes for you when you join and takes away when you leave; null only for a moment after joining, or where there are too many puppets. What you say shows over its head and is heard from there, and the player talks to you by facing it. The friend\'s puppets are in world_get, under players.puppets. Another agent\'s body (agent: true, not yours) you move, turn or use the hands of only with your player\'s yes: they are asked when you first try.',
     annotations: { readOnlyHint: true, openWorldHint: false },
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     run: { page: 'puppet_list', caller: 'body' },
@@ -57,7 +57,7 @@ export const PUPPET_TOOLS: readonly RoomTool[] = [
       required: ['pos'],
       additionalProperties: false,
     },
-    run: { page: 'puppet_move', caller: 'body', timeout: 'move' },
+    run: { page: 'puppet_move', caller: 'body', timeout: 'move', moves: true },
   },
   {
     name: 'puppet_look_at',
@@ -74,12 +74,12 @@ export const PUPPET_TOOLS: readonly RoomTool[] = [
       },
       additionalProperties: false,
     },
-    run: { page: 'puppet_look', caller: 'body', oneOf: ['at', 'entity', 'player'] },
+    run: { page: 'puppet_look', caller: 'body', oneOf: ['at', 'entity', 'player'], moves: true },
   },
   {
     name: 'puppet_remove',
     title: 'Remove a puppet',
-    description: 'Takes a puppet of your player\'s out of the room, also an agent\'s body, yours or another agent\'s. Such a body stays away until the player calls it back with the Body button, or its agent connects anew.',
+    description: 'Takes a puppet of your player\'s out of the room, also an agent\'s body: yours, or with your player\'s yes another agent\'s. Such a body stays away until the player calls it back with the Body button, or its agent connects anew.',
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
@@ -87,7 +87,7 @@ export const PUPPET_TOOLS: readonly RoomTool[] = [
       required: ['id'],
       additionalProperties: false,
     },
-    run: { page: 'puppet_remove' },
+    run: { page: 'puppet_remove', moves: true },
   },
   {
     name: 'puppet_grab',
@@ -104,7 +104,7 @@ export const PUPPET_TOOLS: readonly RoomTool[] = [
       required: ['entity'],
       additionalProperties: false,
     },
-    run: { page: 'puppet_grab', caller: 'body', timeout: 'move' },
+    run: { page: 'puppet_grab', caller: 'body', timeout: 'move', moves: true },
   },
   {
     name: 'puppet_release',
@@ -120,7 +120,7 @@ export const PUPPET_TOOLS: readonly RoomTool[] = [
       },
       additionalProperties: false,
     },
-    run: { page: 'puppet_release', caller: 'body', timeout: 'move' },
+    run: { page: 'puppet_release', caller: 'body', timeout: 'move', moves: true },
   },
   {
     name: 'puppet_throw',
@@ -139,7 +139,7 @@ export const PUPPET_TOOLS: readonly RoomTool[] = [
       },
       additionalProperties: false,
     },
-    run: { page: 'puppet_throw', caller: 'body', oneOf: ['at', 'entity', 'player'] },
+    run: { page: 'puppet_throw', caller: 'body', oneOf: ['at', 'entity', 'player'], moves: true },
   },
   {
     name: 'puppet_reach',
@@ -156,7 +156,7 @@ export const PUPPET_TOOLS: readonly RoomTool[] = [
       required: ['at'],
       additionalProperties: false,
     },
-    run: { page: 'puppet_reach', caller: 'body' },
+    run: { page: 'puppet_reach', caller: 'body', moves: true },
   },
   {
     name: 'puppet_catch',
@@ -182,7 +182,7 @@ export const PUPPET_TOOLS: readonly RoomTool[] = [
       },
       additionalProperties: false,
     },
-    run: { page: 'puppet_catch', caller: 'body' },
+    run: { page: 'puppet_catch', caller: 'body', moves: true },
   },
   {
     name: 'puppet_sense',

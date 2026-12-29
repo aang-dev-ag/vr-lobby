@@ -76,7 +76,15 @@ export interface RoomToolsOptions {
   aloud?: (text: string, caller: Caller) => void;
   /** The hosted agent used `lobby_say` in that conversation: its answer needs no notice of its own. */
   spoke?: (convo: string) => void;
+  /** Whether the caller may move `target`, another agent's body: its player is asked. Without it nothing is held back. */
+  mayMove?: (caller: Caller, target: { id: string; name: string }) => Promise<boolean>;
 }
+
+/** Longer than the question waits for its press (personas.ts), so that it is the one to say no. */
+const ASK_TIMEOUT_MS = 90_000;
+
+/** Who calls, as the page's ops take it. */
+const callerArgs = ({ id, convo }: Caller): { by: string; convo?: string } => ({ by: id, ...(convo !== undefined ? { convo } : {}) });
 
 interface Call {
   session: McpSession;
@@ -125,6 +133,18 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     });
   };
 
+  /** The puppet a call is to move, once it may: another agent's body only with its player's yes. */
+  const movable = async (call: Call, id: unknown, mayMove: NonNullable<RoomToolsOptions['mayMove']>): Promise<string> => {
+    const found = (await op(call, 'puppet_target', { ...(id !== undefined ? { id } : {}), ...callerArgs(call.caller) })) as {
+      id: string;
+      others: { id: string; name: string } | null;
+    };
+    if (found.others && !(await within(mayMove(call.caller, found.others), ASK_TIMEOUT_MS, call.signal))) {
+      throw failure('denied', `your player did not allow you to move "${found.others.name}", the body of another agent. Do not try again unless they ask you to`);
+    }
+    return found.id;
+  };
+
   const runPage = async (call: Call, run: PageRun): Promise<McpToolResult> => {
     if (run.oneOf && run.oneOf.filter((name) => Object.hasOwn(call.args, name)).length !== 1) {
       throw invalid(`give exactly one of ${run.oneOf.join(', ')}`);
@@ -133,6 +153,7 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     if (run.under) sent = { [run.under]: sent };
     if (run.caller) sent.by = call.caller.id;
     if (run.caller === 'body' && call.caller.convo !== undefined) sent.convo = call.caller.convo;
+    if (run.moves && options.mayMove) sent.id = await movable(call, sent.id, options.mayMove);
     return json(await op(call, run.page, sent, run.timeout === 'move' ? MOVE_TIMEOUT_MS : OP_TIMEOUT_MS));
   };
 
@@ -287,7 +308,9 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
 
   /** `rules_load`, where a behavior's name stands for its script and first variables. */
   const loadRules = async (call: Call): Promise<McpToolResult> => {
-    const { behavior, ...args } = call.args;
+    const { behavior, ...given } = call.args;
+    // Who loads it goes with it: its script moves puppets with their yeses. The schema refuses these as arguments.
+    const args: Record<string, unknown> = { ...given, ...callerArgs(call.caller) };
     if (behavior === undefined) return json(await op(call, 'rules_load', args));
     if ('rules' in args || 'script' in args) throw invalid('give a behavior, a script or rules, not several');
     const found = await behaviors.get(str(behavior) ?? '');

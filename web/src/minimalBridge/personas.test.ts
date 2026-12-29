@@ -265,6 +265,45 @@ describe('lending to the friend’s persona', () => {
     expect(t.last('persona.lent')!.lent).toEqual({ req: 'r1', ok: true, text: 'done' });
   });
 
+  it('does not run a tool call its owner said no to', async () => {
+    const t = setup();
+    await t.join();
+    await t.send({ type: 'persona.ask', persona: theirs, for_friend: true });
+    await t.allow();
+    await t.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: { kind: 'tool', offer: 'home', tool: 'a', args: {} } });
+    await t.send({ type: 'persona.answer', id: t.last('persona.prompt')!.prompt!.id, allow: false, session: false });
+    expect(t.lender.tool).not.toHaveBeenCalled();
+    expect(t.last('persona.lent')!.lent).toMatchObject({ req: 'r1', ok: false, error: 'the owner of the tool did not allow it' });
+  });
+
+  it('asks before one moves the body of another, and keeps an "always"', async () => {
+    const t = setup();
+    const who = { id: 'plain:claude', version: '', rev: 0, persona: 'Claude', name: 'Claude', guest: false };
+    const moved = t.host.moves.wait(who, { id: 'b2', name: 'Builder' });
+    await t.settle();
+    expect(t.last('persona.prompt')!.prompt).toMatchObject({ kind: 'call', title: 'Let "Claude" move "Builder"?', moves: 'persona' });
+    await t.allow();
+    expect(await moved).toBe(true);
+    await t.settle();
+    expect(t.last('persona.state')!.approvals).toMatchObject([{ persona_name: 'Claude', peer: 'self', moves: true }]);
+    expect(t.host.moves.now(who, { id: 'b3', name: 'Another' })).toBe(true);
+  });
+
+  it('keeps the question of moving a body, and a guest’s “always”, when the other player leaves', async () => {
+    const t = setup();
+    await t.join();
+    const guest = { id: 'guest:a1', version: '', rev: 0, persona: 'Builder', name: 'Builder', guest: true };
+    const moved = t.host.moves.wait(guest, { id: 'b2', name: 'Claude' });
+    await t.settle();
+    await t.send({ type: 'persona.people', self: ME });
+    expect(t.last('persona.prompt')!.prompt).toMatchObject({ moves: 'guest' });
+    await t.allow();
+    expect(await moved).toBe(true);
+    await t.join();
+    await t.send({ type: 'persona.people', self: ME });
+    expect(t.host.moves.now(guest, { id: 'b3', name: 'Another' })).toBe(true);
+  });
+
   it('lends nothing with `lend` off', async () => {
     const on = setup();
     await on.join();

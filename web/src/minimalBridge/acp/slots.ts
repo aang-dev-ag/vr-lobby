@@ -9,6 +9,7 @@ import { instanceName } from '../../persona/instances.ts';
 import type { AgentRef } from '../../world/agentChat.ts';
 import { MAX_SESSIONS, type AgentSessions, type SessionInfo } from '../../world/agentChat.ts';
 import type { AutoApproveWish } from '../../agentUi/hostedView.ts';
+import type { Mover } from '../moveGate.ts';
 import type { McpIngressManifest } from '../wire.ts';
 import type { AcpCallbacks, AcpHost, MinimalBridgePrefs, MinimalStorage, MinimalTransport } from '../contracts.ts';
 import { ExecChannel, ExecRouter, openHttpChannel, openSocketChannel, type LineChannel } from './client.ts';
@@ -65,6 +66,8 @@ export interface MinimalAcpHost extends AcpHost {
   prompt(text: string, about?: { rules?: string; convo?: string; notes?: readonly string[] }): boolean;
   /** Who a conversation is heard as; null when it is not open. */
   agentOf(convo: string): AgentRef | null;
+  /** Which instance a conversation is, as the gate for moving others' bodies asks about it (moveGate.ts). */
+  instanceOf(convo: string): Omit<Mover, 'guest'> | null;
   busy(convo: string): boolean;
   /** Stops the turn of one conversation, without pausing it. */
   cancelConvo(convo: string): void;
@@ -787,6 +790,13 @@ class Host implements MinimalAcpHost {
   agentOf(convo: string): AgentRef | null {
     const slot = this.slot(convo);
     return slot ? agentRef(slot) : null;
+  }
+
+  instanceOf(convo: string): Omit<Mover, 'guest'> | null {
+    const slot = this.slot(convo);
+    if (!slot) return null;
+    const { persona } = slot;
+    return { id: personaOf(slot), version: persona?.version ?? '', rev: persona?.recipe?.rev ?? 0, persona: persona?.name ?? viewOf(slot).name, name: nameOf(slot) };
   }
 
   busy(convo: string): boolean {

@@ -6,6 +6,7 @@
  *
  * Like the store, everything here but `frameSandbox.ts` and `rulesPanel.ts` is free of the DOM.
  */
+import type { OpCaller } from '../agentBodies.ts';
 import type { SetPose } from '../sets.ts';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { WorldScriptMessage, WorldStore } from '../types.ts';
@@ -74,6 +75,9 @@ export interface RuleSetInfo {
 
 /** What an agent sends. Everything is checked. */
 export interface RulesLoadArgs {
+  /** The agent that loads it, as on its other ops; without them it is the player. */
+  by?: unknown;
+  convo?: unknown;
   name?: unknown;
   rules?: unknown;
   script?: unknown;
@@ -105,7 +109,7 @@ export interface RulesHostOptions {
   /** The same as the agent's `world_get` gives under `players`. */
   players: () => unknown;
   /** Carries out what a script asks of a puppet (world/actors.ts). Throws a `WorldError`. Without it, scripts have no puppets. */
-  puppet?: (op: PuppetOp, args: Record<string, unknown>) => unknown;
+  puppet?: (op: PuppetOp, args: Record<string, unknown>, caller?: OpCaller) => unknown;
   /**
    * A rule set of this page's own asks the agent whose body `puppet` is to take a turn, with `text` as what it is told.
    * Throws a `WorldError` when that cannot be, or is too often. Without it, scripts wake nobody.
@@ -141,6 +145,8 @@ export interface RulesSnapshot {
     /** ms since it was loaded, which the times in the log count from. */
     age_ms: number;
     shared?: boolean;
+    /** Who loaded it (`RuleSet.by`): a script keeps its owner's permissions over a new session. */
+    by?: OpCaller;
   }>;
   friend: string[];
   /** Copies of the friend's shared scripts that run here. */

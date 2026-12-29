@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Actors } from './actors.ts';
-import { AgentBodies, BODY_GRACE_MS, CLEAR_OF_PLAYER_M, CLEAR_OF_PUPPET_M, MAX_BODIES, bodyOfCaller, calledTo, callerOf, freeSpot, frontOf, surroundingsOf, talkKeyOf, talkables, type Surroundings, type Talkable } from './agentBodies.ts';
+import { AgentBodies, BODY_GRACE_MS, CLEAR_OF_PLAYER_M, CLEAR_OF_PUPPET_M, MAX_BODIES, bodyOfCaller, calledTo, callerOf, freeSpot, frontOf, gatedPuppets, othersBody, surroundingsOf, targetOp, talkKeyOf, talkables, type Surroundings, type Talkable } from './agentBodies.ts';
 import type { AgentInfo, AgentSessions } from './agentChat.ts';
 import { MAX_BODY_PLACES, bodyPlaces } from './bodyPlaces.ts';
 import type { Vec3Tuple } from '../protocol/packets.ts';
@@ -519,5 +519,60 @@ describe('where a body was left', () => {
     const again = bodyPlaces({ read: () => kept.value, write: () => undefined });
     expect(again.get(0, 'convo:0')).toBeUndefined();
     expect(again.get(0, `convo:${MAX_BODY_PLACES}`)).toBeDefined();
+  });
+});
+
+describe('whose bodies are whose to move', () => {
+  const actors = { get: (id: string) => ({ b1: { id: 'b1', name: 'Claude', agent: true }, b2: { id: 'b2', name: 'Builder', agent: true }, p1: { id: 'p1', name: 'p1' } })[id] ?? null };
+  const keys: Record<string, string> = { c1: 'b1', a1: 'b2' };
+  const bodies = { bodyOf: (key: string) => keys[key] };
+  const deps = { actors, bodies, front: () => 'c1' };
+  const builder = { id: 'b2', name: 'Builder' };
+
+  it('leaves an agent its own body and every spare puppet', () => {
+    expect(othersBody({ by: 'acp', convo: 'c1' }, 'b1', deps)).toBeNull();
+    expect(othersBody({ by: 'a1' }, 'b2', deps)).toBeNull();
+    expect(othersBody({ by: 'a1' }, 'p1', deps)).toBeNull();
+    expect(othersBody({ by: 'acp', convo: 'c1' }, 'nothing', deps)).toBeNull();
+  });
+
+  it('holds another body back, also from one with none of its own and from the friend\'s script', () => {
+    expect(othersBody({ by: 'acp', convo: 'c1' }, 'b2', deps)).toEqual(builder);
+    // The body in front does not stand in for one that has none.
+    expect(othersBody({ by: 'acp', convo: 'c9' }, 'b1', deps)).toEqual({ id: 'b1', name: 'Claude' });
+    expect(othersBody({ friend: true }, 'b1', deps)).toEqual({ id: 'b1', name: 'Claude' });
+  });
+
+  it('takes the one body of an agent without conversations for that agent\'s', () => {
+    const one = { actors, bodies: { bodyOf: (key: string) => (key === 'acp' ? 'b1' : undefined) }, front: () => '' };
+    expect(othersBody({ by: 'acp', convo: 'c1' }, 'b1', one)).toBeNull();
+  });
+
+  it('asks for a script before it moves another body, and lets it look and the player act', () => {
+    const done: string[] = [];
+    let yes = false;
+    const asked: unknown[] = [];
+    const act = gatedPuppets((op: string) => done.push(op), {
+      ...deps,
+      mayMove: (caller, target) => {
+        asked.push([caller, target]);
+        return yes;
+      },
+    });
+    const script = { by: 'acp', convo: 'c1' };
+    expect(() => act('puppet_move', { id: 'b2' }, script)).toThrow(/another agent's body/);
+    act('puppet_sense', { id: 'b2' }, script);
+    act('puppet_move', { id: 'b1' }, script);
+    act('puppet_move', { id: 'b2' });
+    expect(asked).toEqual([[script, builder]]);
+    yes = true;
+    act('puppet_remove', { id: 'b2' }, script);
+    expect(done).toEqual(['puppet_sense', 'puppet_move', 'puppet_move', 'puppet_remove']);
+  });
+
+  it('tells the tools which puppet a call means, and whose it is', async () => {
+    const { puppet_target } = targetOp((args) => (typeof args.id === 'string' ? args.id : 'b1'), deps);
+    expect(await puppet_target({ by: 'acp', convo: 'c1' })).toEqual({ id: 'b1', others: null });
+    expect(await puppet_target({ id: 'b2', by: 'acp', convo: 'c1' })).toEqual({ id: 'b2', others: builder });
   });
 });

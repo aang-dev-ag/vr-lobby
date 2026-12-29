@@ -477,6 +477,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     sendPersona: (message) => live()?.personas?.sendPersona(message) ?? false,
     // This bridge runs no scripts of its own, so it never asks.
     answerScript: () => false,
+    mayMove: (caller, target) => live()?.mayMove(caller, target) ?? false,
 
     get hasSettings() {
       return connected();

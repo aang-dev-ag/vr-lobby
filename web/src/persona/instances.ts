@@ -28,6 +28,16 @@ export interface InstanceState {
   put_away?: PutAway[];
 }
 
+/** On the question about moving another agent's body: whose "always" it would be. */
+export interface MoveQuestion {
+  moves?: 'persona' | 'guest';
+}
+
+/** On a grant for that, in "What I allowed". */
+export interface MoveGrant {
+  moves?: true;
+}
+
 export type StartFrame = Extract<PageMessage, { type: 'persona.start' }> & StartWish;
 /** Without `instance`, all of the persona's. */
 export type StopFrame = Extract<PageMessage, { type: 'persona.stop' }> & { instance?: string };

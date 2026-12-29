@@ -5,7 +5,7 @@
 import { Badge, Button, Card, Divider, Item, Label, Row, Text, Title, Toggle, Window, Field, type UiContent, type UiElement } from '../ui/elements.ts';
 import type { Grant, Offers, Persona, Prompt, RunningPersona } from '../world/bridgeV2.ts';
 import { CHARACTER_PRESETS, readInstructions } from './character.ts';
-import type { PutAway, StartWish } from './instances.ts';
+import type { MoveGrant, MoveQuestion, PutAway, StartWish } from './instances.ts';
 
 export type Screen = { at: 'list' } | { at: 'edit'; id: string } | { at: 'approvals' };
 export type FieldId = 'name' | 'character' | 'instructions' | 'say';
@@ -251,7 +251,10 @@ function approvals(m: PanelModel, a: PanelActions): UiElement[] {
   return [
     ...m.approvals.flatMap((g) => [
       Title(g.persona_name),
-      Text(`For ${g.peer === 'self' ? 'you' : g.peer_name}${g.session ? ', this session' : ', until revoked'}.`, 'muted'),
+      Text(
+        `${(g as Grant & MoveGrant).moves ? 'May move the bodies of other agents. ' : ''}For ${g.peer === 'self' ? 'you' : g.peer_name}${g.session ? ', this session' : ', until revoked'}.`,
+        'muted',
+      ),
       Button('Revoke', () => a.revoke(g), 'danger'),
     ]),
     ...(m.approvals.length === 0 ? [Text('You have not allowed any persona to use what you offer.', 'muted')] : []),
@@ -290,8 +293,17 @@ export function wholeText(text: string): string[] {
 }
 
 /** The question the owner's bridge asks. `answer` is absent while the buttons are not yet armed. */
-export function approvalWindow(prompt: Prompt, answer?: (allow: boolean, session: boolean) => void): UiContent {
+export function approvalWindow(prompt: Prompt & MoveQuestion, answer?: (allow: boolean, session: boolean) => void): UiContent {
   const press = (allow: boolean, session: boolean): (() => void) | undefined => (answer ? () => answer(allow, session) : undefined);
+  if (prompt.moves) {
+    return Window('Your approval', [
+      Title(prompt.title, 'warn'),
+      ...prompt.lines.map((l) => Text(l)),
+      Button('Allow once', press(true, true), 'primary'),
+      Button(prompt.moves === 'guest' ? 'Always while it is connected' : 'Always for this persona', press(true, false)),
+      Button('No', press(false, false), 'danger'),
+    ]);
+  }
   const buttons =
     prompt.kind === 'call'
       ? [Button('Run it once', press(true, true), 'primary'), Button('No', press(false, false), 'danger')]

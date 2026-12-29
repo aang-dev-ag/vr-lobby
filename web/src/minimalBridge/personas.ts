@@ -8,10 +8,11 @@
  * and the approval windows stay as they are. What it cannot do by itself (run an agent, make a voice,
  * call a tool) is handed in as `PersonaStage` and `PersonaLender`.
  */
-import type { PutAway, StartFrame, StartWish, StateMessage, StopFrame } from '../persona/instances.ts';
+import type { MoveGrant, MoveQuestion, PutAway, StartFrame, StartWish, StateMessage, StopFrame } from '../persona/instances.ts';
 import { line, MAX_INSTRUCTIONS, MAX_NAME } from '../persona/types.ts';
 import type { BridgeMessage, Grant, LendCall, Lent, Offers, PageMessage, Persona, Person, Prompt, ToolGroup, ToolOffer } from '../world/bridgeV2.ts';
 import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from './contracts.ts';
+import { createMoveGate, type MoveGate } from './moveGate.ts';
 import { PREFS_KEY } from './videoAdapter.ts';
 
 /** The person key of the owner themself, in an approval. */
@@ -149,6 +150,8 @@ export interface PersonaHostOptions {
 export interface MinimalPersonaHost extends PersonaHost {
   /** Tells the page again, after what is offered changed. */
   refresh(): void;
+  /** Whether one may move another agent's body: the owner is asked (moveGate.ts). */
+  moves: MoveGate;
   /** The persona of a conversation, or null when it is not one's. */
   of(convo: string): RunningRecipe | null;
   /** What it says in its own voice; null when it has none, and the usual one is meant. */
@@ -168,7 +171,10 @@ interface Approval extends StoredApproval {
 
 type Waits =
   | { kind: 'persona'; persona: Persona; digest: string; peer: Person; wish: StartWish }
-  | { kind: 'call'; answer: (allow: boolean) => void };
+  | { kind: 'call'; answer: (allow: boolean, session: boolean) => void };
+
+/** What the grant for moving other agents' bodies is kept under, beside the persona's own. */
+const movesDigest = (version: string): string => `moves:${version}`;
 
 /** One instance on the stage. */
 interface Running extends RunningRecipe {
@@ -227,7 +233,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     }
   };
 
-  const grant = async (persona: Persona, digest: string, peer: Person, session: boolean): Promise<void> => {
+  const grant = async (persona: Pick<Persona, 'id' | 'name' | 'rev'>, digest: string, peer: Person, session: boolean): Promise<void> => {
     const approval: Approval = {
       peer_key: peer.key,
       persona_id: persona.id,
@@ -248,9 +254,22 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     }
   };
 
+  /** The other player's visit ends. Moving bodies is between the owner and their own agents, so that stays. */
   const endSession = (): void => {
-    for (const [key, g] of grants) if (g.session) grants.delete(key);
+    for (const [key, g] of grants) if (g.session && !g.digest.startsWith(movesDigest(''))) grants.delete(key);
   };
+
+  // --- Moving other agents' bodies.
+
+  const moves = createMoveGate({
+    always: (who) => allows(who.id, movesDigest(who.version), SELF),
+    async remember(who) {
+      await grant({ id: who.id, name: who.persona, rev: who.rev }, movesDigest(who.version), { key: SELF, name: 'you' }, who.guest);
+      tellState();
+    },
+    ask: (prompt) => askCall(prompt),
+    now,
+  });
 
   // --- Telling the page.
 
@@ -270,7 +289,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       })),
       ...(putAway ? { put_away: putAway } : {}),
       approvals: [...grants.values()].map(
-        (g): Grant => ({
+        (g): Grant & MoveGrant => ({
           persona_id: g.persona_id,
           persona_name: g.persona_name ?? g.persona_id,
           rev: g.rev ?? 0,
@@ -278,6 +297,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
           peer: g.peer_key,
           peer_name: g.peer_name ?? g.peer_key.slice(0, 6),
           session: g.session,
+          ...(g.digest.startsWith(movesDigest('')) ? { moves: true as const } : {}),
         }),
       ),
     };
@@ -383,8 +403,11 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   };
 
   /** Dropping what waits for a button answers it with no. */
-  const dropPrompts = (): void => {
-    for (const { waits } of prompts.splice(0)) if (waits.kind === 'call') waits.answer(false);
+  const dropPrompts = (keepMoves = false): void => {
+    for (const dropped of prompts.splice(0)) {
+      if (keepMoves && (dropped.prompt as Prompt & MoveQuestion).moves) prompts.push(dropped);
+      else if (dropped.waits.kind === 'call') dropped.waits.answer(false, false);
+    }
   };
 
   async function ask(persona: Persona, forFriend: boolean, wish: StartWish = {}): Promise<void> {
@@ -417,7 +440,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       return tellPrompt();
     }
     const { waits } = prompts.shift()!;
-    if (waits.kind === 'call') waits.answer(allow);
+    if (waits.kind === 'call') waits.answer(allow, session);
     else if (allow) {
       await grant(waits.persona, waits.digest, waits.peer, session);
       if (ours(waits.persona.agent.owner)) await start(waits.persona, waits.peer.key === SELF, waits.wish);
@@ -433,7 +456,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     friend = next;
     if (left) {
       endSession();
-      dropPrompts();
+      dropPrompts(true);
       for (const [req, done] of borrows) done({ req, ok: false, error: 'the other player left' });
     }
     stopUnallowed();
@@ -456,11 +479,11 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   // --- What the friend's persona borrows from here.
 
   /** Waits for the owner's press on a call's question; no press in time is a no. */
-  const askCall = async (prompt: Prompt): Promise<boolean> => {
-    let done: (allow: boolean) => void = () => {};
-    const answered = new Promise<boolean>((resolve) => (done = resolve));
+  const askCall = async (prompt: Prompt): Promise<{ allow: boolean; session: boolean }> => {
+    let done: (allow: boolean, session: boolean) => void = () => {};
+    const answered = new Promise<{ allow: boolean; session: boolean }>((resolve) => (done = (allow, session) => resolve({ allow, session })));
     const id = pushPrompt(prompt, { kind: 'call', answer: done });
-    const timer = setTimeout(() => done(false), PROMPT_TIMEOUT_MS);
+    const timer = setTimeout(() => done(false, false), PROMPT_TIMEOUT_MS);
     tellPrompt();
     const allowed = await answered;
     clearTimeout(timer);
@@ -496,7 +519,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     const source = offered().mcp.find((m) => m.id === offer && m.tools.some((t) => t.name === tool));
     if (!source) throw new Error('that tool is not on offer');
     if (lender.unasked?.(offer, tool) !== true) {
-      const allowed = await askCall({
+      const { allow } = await askCall({
         id: 0,
         kind: 'call',
         title: `Let "${persona.name}" use ${tool}?`,
@@ -504,7 +527,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
         detail: JSON.stringify(args, null, 2).slice(0, 2000),
         warnings: [],
       });
-      if (!allowed) throw new Error('the owner of the tool did not allow it');
+      if (!allow) throw new Error('the owner of the tool did not allow it');
       await stillAllowed();
     }
     return { text: (await lender.tool(offer, tool, args as Record<string, unknown>)).slice(0, MAX_LENT_TEXT) };
@@ -614,6 +637,8 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       queue = queue.then(() => handle(frame)).catch((err: unknown) => console.warn('[vr-lobby] a persona frame failed:', err));
       return true;
     },
+
+    moves,
 
     refresh() {
       tellOffers();
