@@ -61,6 +61,10 @@ pgrep -fl 'lobby-bridge|acp-relay|stt-relay'
 | macOS | `~/Library/LaunchAgents/`, `crontab -l` |
 | Linux | `systemctl --user list-units`, `~/.config/autostart/`, `crontab -l` |
 | An MCP client | a server whose command runs `lobby-bridge.js --stdio` (in Claude Code: `claude mcp list`) |
+| By hand | a script or shortcut your player starts it with: look for `lobby-bridge.js` in `.ps1`, `.cmd`, `.bat` and `.sh` files |
+
+A bridge that is not running now can still be one your player uses. If nothing starts it by itself,
+ask how they start it: its options are there.
 
 **The configuration directory** is the same for both bridges, unless `--config-dir` was given:
 
@@ -290,6 +294,16 @@ On Windows this starts the tray icon, now and at every login; on macOS and Linux
 user service (there, `vr-lobby-bridge tray` is the alternative with an icon; do not run both). It copies
 the program to a place of its own (`%LOCALAPPDATA%\VRLobbyBridge`, `~/.local/bin`). Use that copy
 from now on. On the other computer, `service install` is run the same way.
+
+**On Windows, check again from a new shell.** A tray started from an agent's or a remote shell can
+end together with that shell, although `service install` said it runs. If `service status` then says
+`installed, not running`, start the tray as a login does, tied to no shell:
+
+```powershell
+explorer.exe "$env:LOCALAPPDATA\VRLobbyBridge\vr-lobby-bridge-tray.exe"
+```
+
+(With `--config-dir`, Explorer cannot pass it on: your player logs out and in instead.)
 
 ## 7. Pair the page (your player does this)
 
