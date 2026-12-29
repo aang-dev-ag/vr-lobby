@@ -20,6 +20,22 @@ export function readThumbstick(axes: ReadonlyArray<number> | undefined): { x: nu
 }
 
 /**
+ * Keeps the turning stick's sideways drift from turning the player while it scrolls. A push within about 63
+ * degrees of up or down, over something that scrolls, locks turning until the stick is back at the centre:
+ * the ray slipping off the edge does not turn them either. A clearly sideways push still turns.
+ */
+export class ScrollLock {
+  private locked = false;
+
+  /** What is left of the stick's sideways push `x` to turn with. */
+  turn(x: number, y: number, onPanel: boolean, screen: object | null): number {
+    if (x === 0 && y === 0) this.locked = false;
+    else if ((onPanel || screen !== null) && Math.abs(y) > Math.abs(x) / 2) this.locked = true;
+    return this.locked ? 0 : x;
+  }
+}
+
+/**
  * Analog trigger pull (0..1) of a controller, or null for tracked hands and sources without a
  * trigger, whose pinch / select events are used as they are.
  */

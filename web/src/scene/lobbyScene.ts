@@ -26,7 +26,7 @@ import type { ComfortSettings } from '../xr/comfort.ts';
 import { Locomotion } from './locomotion.ts';
 import { resolveHandedness, selectXRInputSources, stepHoldTrigger } from './xrInputs.ts';
 export { RECENTER_HOLD_SEC, resolveHandedness, selectXRInputSources, stepHoldTrigger, type SelectedXRInputSide } from './xrInputs.ts';
-import { nextTriggerState, readThumbstick, readTrigger } from '../xr/gamepad.ts';
+import { ScrollLock, nextTriggerState, readThumbstick, readTrigger } from '../xr/gamepad.ts';
 import { WristMenu, type MenuState, type MenuTarget } from '../xr/wristMenu.ts';
 import { Backdrop } from './backdrops.ts';
 import {
@@ -206,7 +206,7 @@ export async function captureThreeXRSessionEnd<T>(
   return { result, detach };
 }
 
-export { nextTriggerState, readThumbstick, readTrigger };
+export { ScrollLock, nextTriggerState, readThumbstick, readTrigger };
 
 const otherHand = (side: Handedness): Handedness => (side === 'left' ? 'right' : 'left');
 
@@ -355,6 +355,7 @@ export class LobbyScene {
   private recenterHoldSec = 0;
   private recenterTriggered = false;
   private scrollAccum = 0;
+  private readonly scrollLock = new ScrollLock();
   private pointerPulse = 0;
 
   // Flatscreen preview state (WASD + drag look)
@@ -1168,8 +1169,8 @@ export class LobbyScene {
       }
 
       // One stick walks or teleports (the left one, unless swapped). The other turns (X) and, while its
-      // hand is aimed at a screen or either hand at the agent's panel, acts as its scroll wheel (Y). Keeping the two axes on separate jobs
-      // means resting a controller that happens to point at a screen never blocks movement.
+      // hand is aimed at a screen or either hand at the agent's panel, acts as its scroll wheel (Y). While it scrolls, it does not turn
+      // (ScrollLock); a sideways push still does, so a controller resting on a screen never blocks it.
       // Holding either thumbstick in (xr-standard button 3) for ~0.5 s recalibrates height + seat in VR.
       if (gamepadSource?.gamepad?.buttons[3]?.pressed) recenterButton = true;
       this.setTalkButton(side, readTalkButton(gamepadSource));
@@ -1183,6 +1184,7 @@ export class LobbyScene {
       }
     }
     const onPanel = this.updatePanelPointer();
+    turnX = this.scrollLock.turn(turnX, scrollY, onPanel, this.pointerSources[turnSide].hit);
     if (onPanel && !this.pointerSources[turnSide].hit && scrollY !== 0) {
       this.agentPanel?.scroll(scrollY * PANEL_SCROLL_PX_PER_SEC * dtSec);
     }

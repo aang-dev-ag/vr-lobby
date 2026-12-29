@@ -6,6 +6,7 @@ import { AVATAR_FLAG_HAS_HANDS, HAND_JOINTS_BYTES, HAND_JOINT_COUNT, decodeAvata
 import {
   CLICK_HOLD_RAD,
   RECENTER_HOLD_SEC,
+  ScrollLock,
   nextTriggerState,
   rayHoldsAnchor,
   readThumbstick,
@@ -16,6 +17,23 @@ import {
 } from './scene/lobbyScene.ts';
 import { describeCaptureTarget, encodeAgentInput } from './screen/desktopAgent.ts';
 import { handPoseToWire, jointsRelativeToWrist, wireToHandPose } from './xr/hands.ts';
+
+describe('scroll lock', () => {
+  it('holds from an off-axis scroll until the stick is back at the centre', () => {
+    const lock = new ScrollLock();
+    expect(lock.turn(0.4, -0.7, true, null)).toBe(0);
+    // Drifted sideways, and the ray has left the panel.
+    expect(lock.turn(0.9, -0.1, false, null)).toBe(0);
+    lock.turn(0, 0, true, null);
+    expect(lock.turn(0.9, 0, true, null)).toBe(0.9);
+  });
+
+  it('leaves a sideways push, or one over nothing that scrolls, to turn', () => {
+    expect(new ScrollLock().turn(0.9, 0.2, true, null)).toBe(0.9);
+    expect(new ScrollLock().turn(0.4, -0.7, false, null)).toBe(0.4);
+    expect(new ScrollLock().turn(0.4, -0.7, false, {})).toBe(0);
+  });
+});
 
 describe('thumbstick', () => {
   it('reads the xr-standard thumbstick (axes 2/3), not the touchpad', () => {
