@@ -244,11 +244,17 @@ Both become one `vr-lobby-bridge endpoint` there, set up as the
 | --- | --- | --- |
 | relay `host`, `port` | `endpoint.bind` | |
 | relay `token`, `LOBBY_ACP_KEY` | `secret set endpoint_token`, or `secret new endpoint_token` | `secret set endpoint_token`, the same value |
-| relay `agents[]` (`id`, `label`, `command`) | `[[agents]]` (`id`, `name`, `command` or `catalog`) | |
+| relay `agents[]` (`id`, `label`, `command`, `askMode`, `env`) | `[[agents]]` (`id`, `name`, `command` or `catalog`, `ask_mode`, `env`) | |
+| relay `workspaceDir` | gone: each agent works in `agents/<id>/workspace` of the configuration directory, so conversations from before are not listed | |
 | provider `url: "ws://host:47820/acp"` | | `endpoint = "ws://host:47820"` (no path), `agent`, `secret_ref` |
 | `stt-relay --stt-cmd` | `[stt]` with `protocol = "cmd"` | `[stt]` with `protocol = "deepgram"`, `url = "ws://host:47820/v1/listen"`, `secret_ref` |
 
 `secret new` shows the token once, on a terminal only: your player runs it.
+
+On a Mac the keychain may ask again for an unsigned program after every update, which nobody
+answers for a service. Keeping the endpoint's token in a file only your player can read avoids
+that: `secret_ref = "file:endpoint_token"` under `[endpoint]`, a path in the configuration
+directory.
 
 ## 5. Check before switching
 
