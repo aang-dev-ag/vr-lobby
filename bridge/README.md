@@ -5,7 +5,8 @@ as [protocol v2](../protocol/bridge-v2.md) says. It replaces the Node bridge in
 [`tools/lobby-bridge/`](../tools/lobby-bridge/README.md), which neither speaks to any more; that one
 is kept until this one has been run on real hardware. Plan:
 [docs/RUST-LOBBY-BRIDGE-PLAN.md](../docs/RUST-LOBBY-BRIDGE-PLAN.md). Using it, step by step:
-[the guide](../docs/AGENT-WORLD-GUIDE.md).
+[the guide](../docs/AGENT-WORLD-GUIDE.md). Coming from the Node bridge:
+[moving over](../docs/MIGRATING-LOBBY-BRIDGE.md).
 
 ## Build and test
 

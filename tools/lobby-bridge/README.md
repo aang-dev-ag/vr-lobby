@@ -2,6 +2,7 @@
 
 > **Replaced by [`bridge/`](../../bridge/README.md) (2026-12-28).** The lobby page no longer speaks to this Node
 > bridge. It is kept until the new one has been run on real hardware.
+> Moving to the new one: [MIGRATING-LOBBY-BRIDGE.md](../../docs/MIGRATING-LOBBY-BRIDGE.md).
 
 > **Experimental (outside core v1 milestones):** Part of the [agent world](../../docs/AGENT-WORLD.md).
 > Built on 2026-12-27. Tested with a real MCP SDK client and a fake page, and over plain HTTP with the real page in
