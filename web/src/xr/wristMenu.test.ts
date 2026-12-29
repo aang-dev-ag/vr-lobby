@@ -1,4 +1,4 @@
-import { Euler, Quaternion, Vector3 } from 'three';
+import { Euler, Quaternion, Vector3, NoColorSpace, type ShaderMaterial, type Vector4, type Vector3 as Vec3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EMPTY_VIEW } from '../diag/diagnostics.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID, findBackdrop } from '../scene/backdrops.ts';
@@ -334,5 +334,81 @@ describe('wrist menu renderView dirty tracking', () => {
     diagView.setState(menuState(2));
     expect(diagView.renderView('diagnostics')).toBe(true);
     diagView.dispose();
+  });
+
+  it('highlights worn wrist menu hover via shader uniforms with zero Canvas2D redraws and NoColorSpace texture', () => {
+    const { clearRect } = stubCanvas();
+    const menu = new WristMenu(DEFAULT_BACKDROP_ID, new Map(), () => {}, true);
+    menu.setState(menuState(1));
+    const panel = menu.object.children[0] as unknown as { material: ShaderMaterial; matrixWorld: unknown };
+    const mat = panel.material;
+    expect((mat.uniforms.uMap!.value as { colorSpace: string }).colorSpace).toBe(NoColorSpace);
+
+    const head = new Vector3(0, 1.6, 0);
+    const hand: HandPose = {
+      wristPos: [0, 1.25, -0.35],
+      wristQuat: new Quaternion().setFromEuler(new Euler(Math.PI / 4, 0, 0)).toArray() as QuatTuple,
+      joints: new Float32Array(72),
+    };
+    const hands = { left: hand, right: null };
+    const idle = { left: false, right: false };
+    menu.update(0.25, hands, head, idle);
+    expect(menu.side).toBe('left');
+    expect(clearRect).toHaveBeenCalledTimes(1);
+
+    const hoverRect = mat.uniforms.uHoverRect!.value as Vector4;
+    const hoverStyle = mat.uniforms.uHoverStyle!.value as Vec3;
+    const aimAtTarget = (target: MenuTarget): number | null => {
+      const p = menu.targetPosition(target)!;
+      const origin = new Vector3(p[0], p[1], p[2] + 0.5);
+      return menu.aim('right', origin, new Vector3(0, 0, -1));
+    };
+
+    for (let i = 0; i < 4; i++) {
+      for (const target of ['game_table', 'load_games', 'update_helper', 'talk_to_agent', 'drawer:backgrounds'] as const) {
+        expect(aimAtTarget(target)).not.toBeNull();
+        expect(hoverRect.z).toBeGreaterThan(0);
+        expect(hoverStyle.z).toBe(0);
+        menu.update(0.016, hands, head, idle);
+      }
+      // Gap between controls (84 px below table centre out of 148 px to helper centre, +8 px into 16 px gap).
+      const table = menu.targetPosition('game_table')!;
+      const helper = menu.targetPosition('update_helper')!;
+      const f = 92 / 148;
+      const gap = [0, 1, 2].map((k) => table[k]! + (helper[k]! - table[k]!) * f);
+      menu.aim('right', new Vector3(gap[0]!, gap[1]!, gap[2]! + 0.5), new Vector3(0, 0, -1));
+      expect(hoverRect.z).toBe(0);
+    }
+    expect(clearRect).toHaveBeenCalledTimes(1);
+
+    menu.clearAim('right');
+    expect(hoverRect.z).toBe(0);
+
+    // State change still redraws normally.
+    menu.setState({ ...menuState(1), gameTable: true });
+    menu.update(0.016, hands, head, idle);
+    expect(clearRect).toHaveBeenCalledTimes(2);
+
+    // Open drawer, finish slide, hover drawer target -> clipped to drawer region (minClipX === 960).
+    expect(aimAtTarget('drawer:games')).not.toBeNull();
+    menu.press();
+    menu.update(0.25, hands, head, idle);
+    const drawsAfterOpen = clearRect.mock.calls.length;
+    expect(aimAtTarget('saved_game:0')).not.toBeNull();
+    // Empty saved_game slot suppresses hover overlay without redrawing.
+    expect(hoverRect.z).toBe(0);
+    expect(clearRect.mock.calls.length).toBe(drawsAfterOpen);
+
+    menu.setState({ ...menuState(1), savedGames: [{ title: 'Pong', running: false }] });
+    menu.update(0.016, hands, head, idle);
+    expect(hoverRect.z).toBeGreaterThan(0);
+    expect(hoverStyle.z).toBe(960);
+
+    const drawsBeforeBg = clearRect.mock.calls.length;
+    menu.clearAim('right');
+    expect(hoverRect.z).toBe(0);
+    expect(clearRect.mock.calls.length).toBe(drawsBeforeBg);
+
+    menu.dispose();
   });
 });

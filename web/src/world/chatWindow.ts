@@ -3,6 +3,7 @@ import type { GraphicsProfile } from '../scene/graphicsProfile.ts';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
 import { openSpot } from '../scene/openSpot.ts';
 import { PanelStack } from '../scene/panelStack.ts';
+import { createCanvasMaterial, createCanvasTexture, setCanvasMaterialMap } from '../ui/canvasMaterial.ts';
 import { CHAT_WINDOW_COLS, CHAT_WINDOW_ROWS, type ChatWindowLine, type ControlMessage } from '../protocol/packets.ts';
 import { chatRows, type ChatMessage, type ChatRow } from './agentChat.ts';
 import { mergeLines, type SharedWindow } from './chatShare.ts';
@@ -106,7 +107,7 @@ class ChatWindow implements ScenePanel {
   readonly group = new THREE.Group();
   private readonly em: number;
   private readonly canvas: HTMLCanvasElement | null;
-  private readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
+  private readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null = null;
   /** How wide the text is, in letters' heights, and how many rows of it show. */
   private cols = WIDTH_EM;
   private shownRows = WINDOW_ROWS;
@@ -146,7 +147,7 @@ class ChatWindow implements ScenePanel {
       new THREE.PlaneGeometry(1, 1),
       // A thing in the room: a person or an object in front of it hides it, and it hides what is behind it.
       // Its clear corners write no depth, so what is behind them still shows.
-      new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.5 }),
+      createCanvasMaterial({ alphaTest: 0.5 }),
     );
     this.group.add(this.mesh);
     if (view.size) [this.cols, this.shownRows] = windowSize(view.size[0], view.size[1]);
@@ -163,10 +164,8 @@ class ChatWindow implements ScenePanel {
     canvas.height = Math.ceil(em * (HEADER_EM + this.shownRows * LINE_EM + FOOT_EM));
     // A texture keeps the size it first had.
     this.texture?.dispose();
-    this.texture = new THREE.CanvasTexture(canvas);
-    this.texture.colorSpace = THREE.SRGBColorSpace;
-    mesh.material.map = this.texture;
-    mesh.material.needsUpdate = true;
+    this.texture = createCanvasTexture(canvas, 1);
+    setCanvasMaterialMap(mesh.material, this.texture);
     const metres = TEXT_HEIGHT_M / em;
     mesh.scale.set(canvas.width * metres, canvas.height * metres, 1);
     this.dirty = true;

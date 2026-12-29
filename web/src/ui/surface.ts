@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createCanvasMaterial, createCanvasTexture, setCanvasMaterialMap, setCanvasMaterialOpacity } from './canvasMaterial.ts';
 
 /**
  * A canvas as a flat thing in the room: the plane it is drawn on, and where a ray meets it. It is painted
@@ -19,7 +20,7 @@ export interface SurfaceOptions {
 }
 
 export class Surface {
-  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly canvas: HTMLCanvasElement | null;
   private texture: THREE.CanvasTexture | null = null;
   private drawn: string | null = null;
@@ -34,9 +35,13 @@ export class Surface {
     this.mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
       // Its clear corners write no depth, so what is behind them still shows.
-      new THREE.MeshBasicMaterial({ transparent: true, alphaTest: over ? 0 : 0.5, toneMapped: false, depthTest: !over, depthWrite: !over }),
+      createCanvasMaterial({ alphaTest: over ? 0 : 0.5, depthTest: !over, depthWrite: !over }),
     );
     if (over) this.mesh.renderOrder = options.overlay!;
+  }
+
+  setOpacity(opacity: number): void {
+    setCanvasMaterialOpacity(this.mesh.material, opacity);
   }
 
   /** Width and height in the room. */
@@ -65,11 +70,8 @@ export class Surface {
       canvas.width = cw;
       canvas.height = ch;
       this.texture?.dispose();
-      this.texture = new THREE.CanvasTexture(canvas);
-      this.texture.colorSpace = THREE.SRGBColorSpace;
-      this.texture.anisotropy = 4;
-      this.mesh.material.map = this.texture;
-      this.mesh.material.needsUpdate = true;
+      this.texture = createCanvasTexture(canvas, 4);
+      setCanvasMaterialMap(this.mesh.material, this.texture);
     }
     ctx.clearRect(0, 0, cw, ch);
     draw(ctx);

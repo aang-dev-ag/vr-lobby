@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
+import { createCanvasMaterial, createCanvasTexture } from '../ui/canvasMaterial.ts';
 import { wrapLabel } from '../world/worldView.ts';
 import { Announcer, type AnnouncerOptions } from './announcer.ts';
 import { unseenChanges, type Change } from './log.ts';
@@ -90,7 +91,7 @@ export class ChangeBoard implements ScenePanel {
   private readonly announcer: Announcer | null;
   private readonly canvas = document.createElement('canvas');
   private readonly texture: THREE.CanvasTexture;
-  private readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   /** The sheet's other side: plain, so that nothing shows through it and no text reads backwards. */
   private readonly back: THREE.Mesh<THREE.ShapeGeometry, THREE.MeshBasicMaterial>;
   private readonly postGeometry: THREE.BoxGeometry;
@@ -114,12 +115,10 @@ export class ChangeBoard implements ScenePanel {
     this.group.rotation.y = BOARD_YAW_RAD;
     this.canvas.width = W;
     this.canvas.height = H;
-    this.texture = new THREE.CanvasTexture(this.canvas);
-    this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.anisotropy = 4;
+    this.texture = createCanvasTexture(this.canvas, 4);
     this.mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(WIDTH_M, HEIGHT_M),
-      new THREE.MeshBasicMaterial({ map: this.texture, transparent: true, toneMapped: false }),
+      createCanvasMaterial({ map: this.texture }),
     );
     this.mesh.position.y = y;
     this.back = new THREE.Mesh(

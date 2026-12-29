@@ -9,6 +9,7 @@ import { drawScreenDrawer, screenDrawerTargets, screenPageOf, type ScreenFrame, 
 import { drawTryDrawer, tryTargets, type TryTarget } from './tryDrawer.ts';
 import type { HandPose, Handedness } from './hands.ts';
 import { wristMenuDrawKey } from './wristMenuKey.ts';
+import { createCanvasMaterial, createCanvasTexture, setCanvasMaterialHover } from '../ui/canvasMaterial.ts';
 
 /** Width of the menu itself in metres; a drawer adds to it on the right. */
 const PANEL_W = 0.3;
@@ -408,44 +409,32 @@ export function viewRect(view: MenuView): Rect {
 /** Where the menu itself ends, as `u`: right of it is the drawer. */
 export const MENU_EDGE_U = MAIN_W_PX / CANVAS_W;
 
+/** Target hit at `u`,`v` (0..1 from the top left of the menu with its drawer's space), or null. */
+function targetHitAt(
+  u: number, v: number, drawer: MenuDrawer | null = null, withPanel = false, agentConfig?: AgentMenuConfig,
+  agentTab: AgentConfigTab = 'provider', agentPage = 0, screens: ScreenMenu['sources'] = [], screenPage = 0,
+  withDictation = false, diagTab: DiagTab = 'overview', settingsTab: SettingsTab = 'moving', settings: Readonly<ComfortSettings> = DEFAULT_COMFORT,
+): Target | null {
+  const px = u * CANVAS_W; const py = v * CANVAS_H;
+  return targets(drawer, withPanel, agentConfig, agentTab, agentPage, screens, screenPage, withDictation, diagTab, settingsTab, settings).find(
+    ({ rect: r }) => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h,
+  ) ?? null;
+}
+
 /** What is at `u`,`v` (0..1 from the top left of the menu with its drawer's space), or null. */
 export function targetAt(
-  u: number,
-  v: number,
-  drawer: MenuDrawer | null = null,
-  withPanel = false,
-  agentConfig?: AgentMenuConfig,
-  agentTab: AgentConfigTab = 'provider',
-  agentPage = 0,
-  screens: ScreenMenu['sources'] = [],
-  screenPage = 0,
-  withDictation = false,
-  diagTab: DiagTab = 'overview',
-  settingsTab: SettingsTab = 'moving',
-  settings: Readonly<ComfortSettings> = DEFAULT_COMFORT,
+  u: number, v: number, drawer: MenuDrawer | null = null, withPanel = false, agentConfig?: AgentMenuConfig,
+  agentTab: AgentConfigTab = 'provider', agentPage = 0, screens: ScreenMenu['sources'] = [], screenPage = 0,
+  withDictation = false, diagTab: DiagTab = 'overview', settingsTab: SettingsTab = 'moving', settings: Readonly<ComfortSettings> = DEFAULT_COMFORT,
 ): MenuTarget | null {
-  const px = u * CANVAS_W;
-  const py = v * CANVAS_H;
-  const hit = targets(drawer, withPanel, agentConfig, agentTab, agentPage, screens, screenPage, withDictation, diagTab, settingsTab, settings).find(
-    ({ rect: r }) => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h,
-  );
-  return hit?.target ?? null;
+  return targetHitAt(u, v, drawer, withPanel, agentConfig, agentTab, agentPage, screens, screenPage, withDictation, diagTab, settingsTab, settings)?.target ?? null;
 }
 
 /** Centre of a target as `u`,`v`; null for one that is in a drawer other than `drawer`, or not there. */
 export function targetCenter(
-  target: MenuTarget,
-  drawer: MenuDrawer | null = null,
-  withPanel = false,
-  agentConfig?: AgentMenuConfig,
-  agentTab: AgentConfigTab = 'provider',
-  agentPage = 0,
-  screens: ScreenMenu['sources'] = [],
-  screenPage = 0,
-  withDictation = false,
-  diagTab: DiagTab = 'overview',
-  settingsTab: SettingsTab = 'moving',
-  settings: Readonly<ComfortSettings> = DEFAULT_COMFORT,
+  target: MenuTarget, drawer: MenuDrawer | null = null, withPanel = false, agentConfig?: AgentMenuConfig,
+  agentTab: AgentConfigTab = 'provider', agentPage = 0, screens: ScreenMenu['sources'] = [], screenPage = 0,
+  withDictation = false, diagTab: DiagTab = 'overview', settingsTab: SettingsTab = 'moving', settings: Readonly<ComfortSettings> = DEFAULT_COMFORT,
 ): { u: number; v: number } | null {
   const r = targets(drawer, withPanel, agentConfig, agentTab, agentPage, screens, screenPage, withDictation, diagTab, settingsTab, settings).find((t) => t.target === target)?.rect;
   return r ? { u: (r.x + r.w / 2) / CANVAS_W, v: (r.y + r.h / 2) / CANVAS_H } : null;
@@ -505,7 +494,7 @@ export class WristMenu {
   /** False for the copy that draws a panel standing in the room. */
   private readonly worn: boolean;
   private readonly thumbnails: ReadonlyMap<string, HTMLCanvasElement>;
-  private readonly panel: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly panel: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly canvas = document.createElement('canvas');
   private readonly texture: THREE.CanvasTexture;
   private readonly bands: Record<Handedness, THREE.Mesh>;
@@ -513,6 +502,7 @@ export class WristMenu {
   private readonly dwell: Record<Handedness, number> = { left: 0, right: 0 };
   private openSide: Handedness | null = null;
   private hovered: MenuTarget | null = null;
+  private hoveredRect: Rect | null = null;
   /** The drawer that is out, or sliding in or out. */
   private drawer: MenuDrawer | null = null;
   /** Whether it is wanted out; `drawerOut` follows, 0 (in) to 1 (out). */
@@ -564,16 +554,11 @@ export class WristMenu {
     this.onPress = onPress;
     this.canvas.width = CANVAS_W;
     this.canvas.height = CANVAS_H;
-    this.texture = new THREE.CanvasTexture(this.canvas);
-    this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.anisotropy = 4;
+    this.texture = createCanvasTexture(this.canvas, 4);
     // The menu itself is centred on the panel's origin; the drawer's space lies to its right.
     const geometry = new THREE.PlaneGeometry(TOTAL_W, PANEL_H);
     geometry.translate((TOTAL_W - PANEL_W) / 2, 0, 0);
-    this.panel = new THREE.Mesh(
-      geometry,
-      new THREE.MeshBasicMaterial({ map: this.texture, transparent: true, toneMapped: false }),
-    );
+    this.panel = new THREE.Mesh(geometry, createCanvasMaterial({ map: this.texture, hoverCanvasSize: [CANVAS_W, CANVAS_H] }));
     // After the agent's panels and captions (18 to 21), which are drawn through everything: the menu is
     // nearer to the eye and has to stay readable in front of them.
     this.panel.renderOrder = 22;
@@ -654,17 +639,20 @@ export class WristMenu {
     const slide = dtSec / DRAWER_SLIDE_SEC;
     this.drawerOut = Math.min(1, Math.max(0, this.drawerOut + (this.drawerWanted ? slide : -slide)));
     if (this.drawerOut === 0 && !this.drawerWanted) this.drawer = null;
+    this.syncHover();
     this.draw();
   }
 
   close(): void {
     this.openSide = null;
     this.hovered = null;
+    this.hoveredRect = null;
     this.drawer = null;
     this.drawerWanted = false;
     this.drawerOut = 0;
     this.panel.visible = false;
     this.dwell.left = this.dwell.right = 0;
+    this.syncHover();
   }
 
   /** Closes the menu and takes the wrist bands off (hands no longer tracked, VR ended). */
@@ -677,24 +665,26 @@ export class WristMenu {
   /** Points `side` at the menu; the distance along the ray when it is on the panel, else null. */
   aim(side: Handedness, origin: THREE.Vector3, direction: THREE.Vector3): number | null {
     if (!this.openSide || side === this.openSide) return null;
-    this.hovered = null;
+    this.hovered = null; this.hoveredRect = null;
     this.panel.updateMatrix();
     this.tmpMat.copy(this.panel.matrix).invert();
     const o = this.tmpPos.copy(origin).applyMatrix4(this.tmpMat);
     const d = this.tmpDir.copy(direction).transformDirection(this.tmpMat);
-    if (d.z > -1e-4 || o.z <= 0) return null;
+    if (d.z > -1e-4 || o.z <= 0) { this.syncHover(); return null; }
     const dist = -o.z / d.z;
     const u = (o.x + d.x * dist + PANEL_W / 2) / TOTAL_W;
     const v = 0.5 - (o.y + d.y * dist) / PANEL_H;
     // Right of the menu there is nothing to point at unless a drawer is out.
-    if (u < 0 || u > (this.openDrawer ? 1 : MENU_EDGE_U) || v < 0 || v > 1) return null;
-    this.hovered = targetAt(u, v, this.openDrawer, this.state.panelLabel !== null, this.state.agentConfig, this.agentTab, this.agentPage, this.state.screen.sources, this.screenPage, Boolean(this.state.dictation), this.diagTab, this.settingsTab, this.state.settings);
+    if (u < 0 || u > (this.openDrawer ? 1 : MENU_EDGE_U) || v < 0 || v > 1) { this.syncHover(); return null; }
+    const hit = targetHitAt(u, v, this.openDrawer, this.state.panelLabel !== null, this.state.agentConfig, this.agentTab, this.agentPage, this.state.screen.sources, this.screenPage, Boolean(this.state.dictation), this.diagTab, this.settingsTab, this.state.settings);
+    this.hovered = hit?.target ?? null; this.hoveredRect = hit?.rect ?? null;
+    this.syncHover();
     return dist;
   }
 
   /** The pointing hand lost tracking. */
   clearAim(side: Handedness): void {
-    if (side !== this.openSide) this.hovered = null;
+    if (side !== this.openSide) { this.hovered = null; this.hoveredRect = null; this.syncHover(); }
   }
 
   /**
@@ -821,21 +811,35 @@ export class WristMenu {
     this.panel.quaternion.setFromRotationMatrix(this.tmpMat);
   }
 
-  private drawDrawerContent(ctx: CanvasRenderingContext2D, drawer: MenuDrawer): void {
+  private syncHover(): void {
+    if (!this.worn) return;
+    const r = this.hoveredRect, h = this.hovered;
+    if (!h || !r || (h.startsWith('saved_game:') && Number(h.slice(11)) >= this.state.savedGames.length)) return setCanvasMaterialHover(this.panel.material, null);
+    if (r.x < DRAWER_X_PX) return setCanvasMaterialHover(this.panel.material, r, 18, 7, 0);
+    const out = Math.round(this.drawerOut * 24) / 24;
+    if (out <= 0) return setCanvasMaterialHover(this.panel.material, null);
+    const dx = -((1 - out) ** 2) * (DRAWER_W_PX + DRAWER_GAP_PX);
+    if (h.startsWith('pull:')) return setCanvasMaterialHover(this.panel.material, { x: DRAWER_X_PX + 8 + dx, y: 8, w: DRAWER_W_PX - 16, h: DRAWER_TITLE_PX - 14 }, 0, 0, MAIN_W_PX);
+    const tile = h.startsWith('saved_game:') || h.startsWith('background:') || h.startsWith('try:');
+    setCanvasMaterialHover(this.panel.material, { x: r.x + dx, y: r.y, w: r.w, h: r.h }, tile ? 18 : 14, tile ? 7 : 6, MAIN_W_PX);
+  }
+
+  private drawDrawerContent(ctx: CanvasRenderingContext2D, drawer: MenuDrawer, hovered: MenuTarget | null): void {
     this.panelBackground(ctx, DRAWER_X_PX, DRAWER_W_PX);
-    if (drawer === 'games') { const games = this.state.savedGames.slice(0, GAME_SLOTS); this.drawerTitle(ctx, 'Custom games', games.length ? 'press to start or stop' : ''); drawSavedGames(ctx, games, Array.from({ length: GAME_SLOTS }, (_, i) => gameRect(i)), this.hovered); }
-    else if (drawer === 'agent') this.drawAgentConfig(ctx);
-    else if (drawer === 'screen') { this.drawerTitle(ctx, 'Screens', this.state.screen.sources.length ? 'press to show or hide' : ''); drawScreenDrawer(ctx, SCREEN_FRAME, this.state.screen, this.screenPage, this.hovered); }
-    else if (drawer === 'diagnostics') this.drawDiagnostics(ctx);
-    else if (drawer === 'settings') this.drawSettings(ctx);
-    else if (drawer === 'try') { this.drawerTitle(ctx, 'Try things', 'no agent needed'); drawTryDrawer(ctx, STATIC_DRAWER_TARGETS.try, this.hovered); }
-    else this.drawBackgrounds(ctx);
+    if (drawer === 'games') { const games = this.state.savedGames.slice(0, GAME_SLOTS); this.drawerTitle(ctx, 'Custom games', games.length ? 'press to start or stop' : '', hovered); drawSavedGames(ctx, games, Array.from({ length: GAME_SLOTS }, (_, i) => gameRect(i)), hovered); }
+    else if (drawer === 'agent') this.drawAgentConfig(ctx, hovered);
+    else if (drawer === 'screen') { this.drawerTitle(ctx, 'Screens', this.state.screen.sources.length ? 'press to show or hide' : '', hovered); drawScreenDrawer(ctx, SCREEN_FRAME, this.state.screen, this.screenPage, hovered); }
+    else if (drawer === 'diagnostics') this.drawDiagnostics(ctx, hovered);
+    else if (drawer === 'settings') this.drawSettings(ctx, hovered);
+    else if (drawer === 'try') { this.drawerTitle(ctx, 'Try things', 'no agent needed', hovered); drawTryDrawer(ctx, STATIC_DRAWER_TARGETS.try, hovered); }
+    else this.drawBackgrounds(ctx, hovered);
   }
 
   /** True when it painted. */
   private draw(onlyView: MenuView | null = null): boolean {
+    const drawHovered = onlyView === null && this.worn ? null : this.hovered;
     const key = wristMenuDrawKey({
-      worn: this.worn, onlyView, hovered: this.hovered, drawer: this.drawer, drawerWanted: this.drawerWanted, drawerOut: this.drawerOut,
+      worn: this.worn, onlyView, hovered: drawHovered, drawer: this.drawer, drawerWanted: this.drawerWanted, drawerOut: this.drawerOut,
       selectedId: this.selectedId, thumbnailCount: this.thumbnails.size, agentTab: this.agentTab, agentPage: this.agentPage,
       screenPage: this.screenPage, diagTab: this.diagTab, settingsTab: this.settingsTab, hasDiagDraw: this.drawDiag !== null,
       hasAgentConfig: hasAgentConfig(this.state.agentConfig), gameSlots: GAME_SLOTS, state: this.state,
@@ -845,41 +849,33 @@ export class WristMenu {
     if (!ctx) return false;
     this.drawnKey = key;
     ctx.textBaseline = 'middle';
-    if (onlyView !== null && onlyView !== 'menu') { ctx.clearRect(DRAWER_X_PX, 0, DRAWER_W_PX, CANVAS_H); this.drawDrawerContent(ctx, onlyView); return true; }
-    if (onlyView === 'menu') { ctx.clearRect(0, 0, MAIN_W_PX, CANVAS_H); this.panelBackground(ctx, 0, MAIN_W_PX); this.drawControls(ctx); return true; }
+    if (onlyView !== null && onlyView !== 'menu') { ctx.clearRect(DRAWER_X_PX, 0, DRAWER_W_PX, CANVAS_H); this.drawDrawerContent(ctx, onlyView, drawHovered); return true; }
+    if (onlyView === 'menu') { ctx.clearRect(0, 0, MAIN_W_PX, CANVAS_H); this.panelBackground(ctx, 0, MAIN_W_PX); this.drawControls(ctx, drawHovered); return true; }
     const out = Math.round(this.drawerOut * 24) / 24;
     ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
     if (this.drawer && out > 0) {
       const eased = 1 - (1 - out) * (1 - out);
       ctx.save(); ctx.beginPath(); ctx.rect(MAIN_W_PX - 2, 0, DRAWER_GAP_PX + DRAWER_W_PX + 2, CANVAS_H); ctx.clip();
       ctx.translate(-(1 - eased) * (DRAWER_W_PX + DRAWER_GAP_PX), 0); ctx.globalAlpha = eased;
-      this.drawDrawerContent(ctx, this.drawer);
+      this.drawDrawerContent(ctx, this.drawer, drawHovered);
       ctx.restore();
     }
     this.panelBackground(ctx, 0, MAIN_W_PX);
-    this.drawControls(ctx);
+    this.drawControls(ctx, drawHovered);
     this.texture.needsUpdate = true;
     return true;
   }
 
   private panelBackground(ctx: CanvasRenderingContext2D, x: number, w: number): void {
-    ctx.fillStyle = 'rgba(10, 18, 30, 0.94)';
-    ctx.beginPath();
-    ctx.roundRect(x + 2, 2, w - 4, CANVAS_H - 4, 36);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
-    ctx.lineWidth = 3;
-    ctx.stroke();
+    ctx.fillStyle = 'rgba(10, 18, 30, 0.94)'; ctx.beginPath(); ctx.roundRect(x + 2, 2, w - 4, CANVAS_H - 4, 36); ctx.fill();
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)'; ctx.lineWidth = 3; ctx.stroke();
   }
 
-  private drawerTitle(ctx: CanvasRenderingContext2D, title: string, hint: string): void {
+  private drawerTitle(ctx: CanvasRenderingContext2D, title: string, hint: string, hov: MenuTarget | null): void {
     const y = DRAWER_TITLE_PX / 2 + 4;
     ctx.textAlign = 'left';
     if (this.worn && this.drawer) {
-      if (this.hovered === `pull:${this.drawer}`) {
-        ctx.fillStyle = '#24405c';
-        ctx.fillRect(DRAWER_X_PX + 8, 8, DRAWER_W_PX - 16, DRAWER_TITLE_PX - 14);
-      }
+      if (hov === `pull:${this.drawer}`) { ctx.fillStyle = '#24405c'; ctx.fillRect(DRAWER_X_PX + 8, 8, DRAWER_W_PX - 16, DRAWER_TITLE_PX - 14); }
       title = `⠿  ${title}`;
     }
     ctx.fillStyle = '#eaf3fc';
@@ -892,12 +888,12 @@ export class WristMenu {
   }
 
   /** The drawer of backgrounds: a picture each, the one in use outlined. */
-  private drawBackgrounds(ctx: CanvasRenderingContext2D): void {
-    this.drawerTitle(ctx, 'Background', 'changes for everyone');
+  private drawBackgrounds(ctx: CanvasRenderingContext2D, hov: MenuTarget | null): void {
+    this.drawerTitle(ctx, 'Background', 'changes for everyone', hov);
     BACKDROPS.forEach((def, i) => {
       const r = tileRect(i);
       const selected = def.id === this.selectedId;
-      const hovered = this.hovered === `background:${def.id}`;
+      const hovered = hov === `background:${def.id}`;
       ctx.save();
       ctx.beginPath();
       ctx.roundRect(r.x, r.y, r.w, r.h, 18);
@@ -934,15 +930,15 @@ export class WristMenu {
   }
 
   /** The drawer for switching ACP provider, model, and effort in VR. */
-  private drawAgentConfig(ctx: CanvasRenderingContext2D): void {
+  private drawAgentConfig(ctx: CanvasRenderingContext2D, hov: MenuTarget | null): void {
     const config = this.state.agentConfig;
     const activeProvider = config?.providers.find((p) => p.active)?.name ?? '';
-    this.drawerTitle(ctx, 'Agent', activeProvider);
+    this.drawerTitle(ctx, 'Agent', activeProvider, hov);
     const tabLabels: Record<AgentConfigTab, string> = { provider: 'Provider', model: 'Model', effort: 'Effort' };
     AGENT_TABS.forEach((tab, i) => {
       const r = agentTabRect(i);
       const selected = this.agentTab === tab;
-      const hovered = this.hovered === `agent_tab:${tab}`;
+      const hovered = hov === `agent_tab:${tab}`;
       ctx.beginPath();
       ctx.roundRect(r.x, r.y, r.w, r.h, 14);
       ctx.fillStyle = hovered ? '#24405c' : selected ? '#0c4a6e' : '#152438';
@@ -975,7 +971,7 @@ export class WristMenu {
     const slice = items.slice(page * AGENT_ROWS_PER_PAGE, (page + 1) * AGENT_ROWS_PER_PAGE);
     slice.forEach((item, i) => {
       const r = agentRowRect(i);
-      const hovered = !item.disabled && this.hovered === item.target;
+      const hovered = !item.disabled && hov === item.target;
       ctx.beginPath();
       ctx.roundRect(r.x, r.y, r.w, r.h, 14);
       ctx.fillStyle = hovered ? '#24405c' : item.selected ? '#14532d' : '#152438';
@@ -995,7 +991,7 @@ export class WristMenu {
 
     if (pages > 1) {
       const drawPager = (r: Rect, target: 'agent_page:prev' | 'agent_page:next', label: string, enabled: boolean): void => {
-        const hovered = enabled && this.hovered === target;
+        const hovered = enabled && hov === target;
         ctx.beginPath();
         ctx.roundRect(r.x, r.y, r.w, r.h, 14);
         ctx.globalAlpha = enabled ? 1 : 0.35;
@@ -1021,30 +1017,24 @@ export class WristMenu {
     }
   }
 
-  private drawSettings(ctx: CanvasRenderingContext2D): void {
-    this.drawerTitle(ctx, 'Settings', 'only for you, kept here');
-    drawSettingsDrawer(ctx, SETTINGS_FRAME, this.settingsTab, this.state.settings, this.hovered);
+  private drawSettings(ctx: CanvasRenderingContext2D, hov: MenuTarget | null): void {
+    this.drawerTitle(ctx, 'Settings', 'only for you, kept here', hov);
+    drawSettingsDrawer(ctx, SETTINGS_FRAME, this.settingsTab, this.state.settings, hov);
   }
 
-  private drawDiagnostics(ctx: CanvasRenderingContext2D): void {
+  private drawDiagnostics(ctx: CanvasRenderingContext2D, hov: MenuTarget | null): void {
     const view = this.state.diagnostics;
-    this.drawerTitle(ctx, 'Diagnostics', view.level === 'ok' ? 'all good' : `${view.problems.length} to check`);
-    this.drawDiag?.(ctx, DIAG_FRAME, view, this.diagTab, this.hovered);
+    this.drawerTitle(ctx, 'Diagnostics', view.level === 'ok' ? 'all good' : `${view.problems.length} to check`, hov);
+    this.drawDiag?.(ctx, DIAG_FRAME, view, this.diagTab, hov);
   }
 
   /** The game table switch, the button that loads this player's games onto it, the helper's, the agent's, and the two that open the drawers. */
-  private drawControls(ctx: CanvasRenderingContext2D): void {
+  private drawControls(ctx: CanvasRenderingContext2D, hov: MenuTarget | null): void {
     const { gameTable, gamesLabel, gamesStatus, helperLabel, helperStatus, talkLabel, talkStatus, pictureLabel, pictureStatus, voices, agentTarget, chatLabel, panelLabel, panelUnread, savedGames } = this.state;
     const box = (r: Rect, target: MenuTarget, fill: string): void => {
-      const hovered = this.hovered === target;
-      ctx.beginPath();
-      ctx.roundRect(r.x, r.y, r.w, r.h, 18);
-      ctx.fillStyle = hovered ? '#24405c' : fill;
-      ctx.fill();
-      if (!hovered) return;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 7;
-      ctx.stroke();
+      const hovered = hov === target;
+      ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 18); ctx.fillStyle = hovered ? '#24405c' : fill; ctx.fill();
+      if (hovered) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 7; ctx.stroke(); }
     };
     const text = (value: string, r: Rect, y: number, font: string, color: string): void => {
       ctx.font = `${font} "Segoe UI", system-ui, sans-serif`;

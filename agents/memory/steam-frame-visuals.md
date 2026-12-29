@@ -24,6 +24,14 @@ A Frame streaming from a PC runs the page on the PC and correctly gets `full`.
   noise-heavy skies are drawn once into a cube map, one face per frame, then cost one texture read
   per pixel. They stand still as a result. Night Void is cheap and stays live (`cheapSky`). Mark a
   new sky `cheapSky` only if it uses no noise or loops.
+- **UI `CanvasTexture` format and hover (`web/src/ui/canvasMaterial.ts`):** measured on `msi-win`
+  (Windows Chrome 159 / ANGLE D3D11 / RTX 3060, 2026-12-29), `CanvasTexture` with
+  `THREE.SRGBColorSpace` (`GL_SRGB8_ALPHA8`) falls back to synchronous GPU→CPU readback on
+  `CrGpuMain` (`33–41 ms` for `1696×1184`, with or without mipmaps), pushing `XRCompositing`
+  (`kFinish`) onto Windows' `15.625 ms` sleep cliff. Using `THREE.NoColorSpace` (`GL_RGBA8`) with
+  a display-sRGB `ShaderMaterial` stays on the GPU-to-GPU blit path (`0.15–0.30 ms`), and the worn
+  `WristMenu` draws hover highlights via shader uniforms (`uHoverRect` / `uHoverStyle`) so pointer
+  sweeps trigger zero Canvas2D redraws or texture uploads.
 - **Cartridges** are 3 draw calls each, not 6 (all platforms). Two full racks in VR: 480 calls a frame,
   still the biggest draw-call cost. Next step if needed: a label atlas plus instancing.
 

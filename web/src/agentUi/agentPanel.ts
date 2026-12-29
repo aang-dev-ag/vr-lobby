@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { openSpot } from '../scene/openSpot.ts';
+import { createCanvasMaterial, createCanvasTexture, setCanvasMaterialMap } from '../ui/canvasMaterial.ts';
 import { canvasMeasure, roughMeasure } from '../ui/fonts.ts';
 import { dirtyKey, drawPanel } from './draw.ts';
 import type { PanelLayout } from './layout.ts';
@@ -54,7 +55,7 @@ export interface PanelPlace {
  */
 export class AgentPanel {
   readonly group = new THREE.Group();
-  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   readonly model: PanelModel;
   /** The panel's picture, or null where there is no DOM. */
   readonly flatCanvas: HTMLCanvasElement | null;
@@ -98,7 +99,7 @@ export class AgentPanel {
       new THREE.PlaneGeometry(1, 1),
       // A thing in the room, like the conversations' windows: what stands in front of it hides it, and it hides
       // what is behind it. Its clear corners write no depth, so what is behind them still shows.
-      new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.5, toneMapped: false }),
+      createCanvasMaterial({ alphaTest: 0.5 }),
     );
     this.mesh.scale.set(WIDTH_M, WIDTH_M / 2, 1);
     this.group.add(this.mesh);
@@ -378,11 +379,8 @@ export class AgentPanel {
       canvas.width = w;
       canvas.height = h;
       this.texture?.dispose();
-      this.texture = new THREE.CanvasTexture(canvas);
-      this.texture.colorSpace = THREE.SRGBColorSpace;
-      this.texture.anisotropy = 4;
-      this.mesh.material.map = this.texture;
-      this.mesh.material.needsUpdate = true;
+      this.texture = createCanvasTexture(canvas, 4);
+      setCanvasMaterialMap(this.mesh.material, this.texture);
       const height = layout.height * METRES_PER_PX;
       this.mesh.scale.set(WIDTH_M, height, 1);
       if (this.group.visible) this.mesh.position.y = panelMiddleY(this.topY, this.eyesY, height);

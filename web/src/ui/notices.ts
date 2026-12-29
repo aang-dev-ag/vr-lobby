@@ -114,7 +114,7 @@ export class Notices {
     this.target.set(head.x + (forward.x / flat) * DISTANCE_M, head.y - BELOW_EYES_M, head.z + (forward.z / flat) * DISTANCE_M);
     this.group.position.lerp(this.target, this.placed ? 1 - Math.exp(-FOLLOW_RATE * dtSec) : 1);
     this.group.lookAt(head);
-    this.surface.mesh.material.opacity = Math.min(1, leftMs / FADE_MS);
+    this.surface.setOpacity(Math.min(1, leftMs / FADE_MS));
     this.group.visible = true;
     this.placed = true;
   }

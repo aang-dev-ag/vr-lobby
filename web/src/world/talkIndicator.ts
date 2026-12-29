@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createCanvasMaterial, createCanvasTexture } from '../ui/canvasMaterial.ts';
 import type { TalkNote, TalkState } from './agentTalk.ts';
 
 const DISTANCE_M = 0.9;
@@ -50,7 +51,8 @@ export function lastLines(text: string, width: (s: string) => number, maxWidth: 
  */
 export class TalkIndicator {
   readonly group = new THREE.Group();
-  private mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
+  private mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | null = null;
+  private texture: THREE.CanvasTexture | null = null;
   private readonly canvas = document.createElement('canvas');
   private drawn: string | null = null;
   private readonly target = new THREE.Vector3();
@@ -105,20 +107,20 @@ export class TalkIndicator {
 
   dispose(): void {
     this.mesh?.geometry.dispose();
-    this.mesh?.material.map?.dispose();
+    this.texture?.dispose();
+    this.texture = null;
     this.mesh?.material.dispose();
     this.mesh = null;
     this.group.removeFromParent();
   }
 
-  private build(): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
+  private build(): THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> {
     this.canvas.width = CANVAS_W;
     this.canvas.height = CANVAS_H;
-    const map = new THREE.CanvasTexture(this.canvas);
-    map.colorSpace = THREE.SRGBColorSpace;
+    this.texture = createCanvasTexture(this.canvas, 1);
     const mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(WIDTH_M, (WIDTH_M * CANVAS_H) / CANVAS_W),
-      new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false }),
+      createCanvasMaterial({ map: this.texture, depthTest: false, depthWrite: false }),
     );
     mesh.renderOrder = 21;
     this.group.add(mesh);
@@ -153,6 +155,6 @@ export class TalkIndicator {
     ctx.fillStyle = state === 'waiting' ? '#94a3b8' : '#eaf3fc';
     const top = CANVAS_H / 2 - ((lines.length - 1) * LINE_PX) / 2 + 1;
     lines.forEach((line, i) => ctx.fillText(line, TEXT_X, top + i * LINE_PX));
-    this.mesh.material.map!.needsUpdate = true;
+    if (this.texture) this.texture.needsUpdate = true;
   }
 }
