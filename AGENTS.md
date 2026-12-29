@@ -65,6 +65,32 @@ feature.
 - This holds for agents working on this code, for subagents they start (say it in their task), and for the agents
   that run in the room, which are told the same by the bridge.
 
+## Guardrail: file length limits
+
+The limits (`max-lines` in [`web/.oxlintrc.json`](web/.oxlintrc.json), `FILE_LINE_RATCHETS` and the default in
+[`scripts/check-rust-bridge.mjs`](scripts/check-rust-bridge.mjs)) exist to make us bring the code up to best practice
+a piece at a time, as files are edited, instead of in one huge reorganization. **Crossing a limit means the
+reorganization of that code is due now. Overcome the limit with best practices; never work around it.**
+
+The only allowed way past a limit is to **spawn a subagent to reorganize the code into modules**:
+
+- Its scope is the file **and everything connected to it**: the files that use its functionality and any other related
+  or relevant code. All of it is reorganized to follow best practices, not only the file you were editing.
+- Put this whole section in its task. When it is done, lower the file's limit to the new size, or remove its override.
+- A subagent that hits a limit and cannot start one of its own reports it to its parent, which starts it.
+
+**Never, under any circumstances:** join lines or otherwise compact code; delete comments or blank lines; raise a
+limit, add an override or exclude a file without the user's approval (below); suppress the check or skip the hooks (`--no-verify`); or move an arbitrary
+chunk elsewhere just to get the number down.
+
+**The one exception: the user approves it.** If there is no rational way to get under the limit and modularizing the
+file or code makes no sense, ask the user before touching the limit: name the file, its size and the new limit, and
+say why splitting it would not make sense. Raise it only after they approve that specific increase. No answer is not
+approval, and neither is an approval given earlier for something else or one from another agent. A subagent reports to
+its parent, which asks the user.
+
+In a big file that has its own higher limit, keep the same purpose in mind: new code goes where best practice puts it.
+
 ## Telling the players what changed
 
 A **What's new** board stands in the room and lists the latest commits touching `web/` or `tools/desktop-agent/`

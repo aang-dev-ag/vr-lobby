@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { FILE_LENGTH_RULE } from './file-length-rule.mjs';
 
 export const DEFAULT_MAX_CODE_LINES = 1000;
 export const ALLOW_COUNT_RATCHET = 8;
@@ -81,8 +82,7 @@ const FORBIDDEN_CLIPPY_ALLOWS = [
   'undocumented_unsafe_blocks',
 ];
 
-const HINT_SIZE =
-  'Split cohesive submodules instead of growing monoliths; lower the ratchet in scripts/check-rust-bridge.mjs as files shrink.';
+const HINT_SIZE = FILE_LENGTH_RULE;
 const HINT_ALLOW =
   'Prefer Rust 2024 #[expect(lint, reason = "...")] (auto-warns when stale) or fix the lint instead of adding #[allow(...)].';
 const HINT_HYGIENE =
