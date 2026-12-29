@@ -59,6 +59,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-30` | `TBD` | Replay a proud shot in the redneck golf game (`rgolf`) as a ghost for both players | `Idea` | `rgolf` saved game (rule script), `web/src/world/rules/` if made general | [AGENT-WORLD.md §8](AGENT-WORLD.md) |
 | `IDEA-31` | `TBD` | Puppet voices follow your gaze: full when you look towards the puppet, quiet when you look away | `In Progress` | `web/src/world/agentVoice.ts`, `web/src/main.ts` | [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md) |
 | `IDEA-32` | `TBD` | In-room change board: after a live update, show both players what changed, when, what to try and who pushed it | `Idea` | `web/vite.config.ts`, `web/src/live/`, `web/src/world/`, `.github/workflows/deploy-pages.yml` | [hotUpdate.ts](../web/src/live/hotUpdate.ts) |
+| `IDEA-33` | `TBD` | Tell the player when T3 Code threads the lobby agent started have finished, and talk over what next | `Idea` | `bridge/`, T3 Code MCP tools, `IDEA-07` | [ACP-AGENT-UI.md](ACP-AGENT-UI.md) |
 
 ---
 
@@ -852,6 +853,33 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   2. How far back does it go: since this player last looked, or the last few updates?
   3. Who writes the player-facing summary, and is it required for every change?
   4. Should a change to the lobby bridge, which is released separately, appear too?
+
+---
+
+### `IDEA-33` — Watch the Threads the Lobby Agent Starts
+
+- **Priority:** `TBD`
+- **Status:** `Idea` *(2026-12-28: tool descriptions and bridge code read; nothing tried)*
+- **Scope:** `bridge/`, the lobby agent's instructions and its T3 Code MCP tools. Related: `IDEA-07`.
+- **Proposed Goal:** When the lobby agent, or an orchestrator thread working for it, starts T3 Code threads, something watches them. When one reports back, the agent is woken, tells the player whether it needs them, and they work out follow-up questions and next steps together.
+- **Current State & Links:**
+  - **T3 Code tools:** `t3_thread_launch` has `notifyOnCompletion`, which wakes the caller once when the new thread's first run ends, best effort. `t3_thread_wait` waits at most 45 s a call. `schedule_task` offers timed runs and webhooks.
+  - **Speaking into the lobby from outside already works:** a program on the bridge's computer can call the `say` op ([bridge-v2.md](../protocol/bridge-v2.md) §1, with the pairing token).
+  - **Waking an agent from outside does not:** an agent gets a turn from what the player says or from a rule set's wake (`acp.wake`, sent by the page). There is no such route for another program ([http.rs](../bridge/crates/vr-lobby-bridge/src/http.rs)).
+- **Ways to Do It (options):**
+  - **A. The starting thread reports:** the agent or orchestrator that is a T3 thread uses `notifyOnCompletion`, then tells the player with `lobby_say`. Least work. Questions reach that thread only if it is also the one in the lobby.
+  - **B. A bridge route that wakes the lobby agent:** a watcher posts "thread X finished" and the bridge gives the agent a turn, marked as not from the player. Fits a bridge-hosted agent; needs bridge work.
+  - **C. A scheduled check:** a timed task looks at the threads and announces changes. Catches later runs, but is slower and costs a turn each time.
+- **Research Notes & Constraints:**
+  - **Not verified:** whether a bridge-hosted agent has the T3 Code tools, and whether it is a T3 thread that can be woken at all.
+  - **"Finished" is not the only event.** A thread may stop on a question or an approval, and may run again later; the one-off notice does not cover later runs.
+  - **The player may be away.** The news should also be left in the chat, and several at once are better said as one summary.
+  - **Thread output is untrusted text** to the agent that reads it: it informs, and does not instruct.
+- **Probes & Planning Questions:**
+  1. Which agent starts the threads: the one hosted by the bridge, or a T3 thread connected to the lobby?
+  2. What deserves an interruption by voice: every finish, or only when the player is needed?
+  3. Should threads the player started by hand be watched too?
+  4. First step: option A, tried with one launched thread.
 
 ---
 
