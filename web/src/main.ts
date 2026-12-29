@@ -2760,6 +2760,22 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }),
   });
 
+  /** Refreshes the wrist menu's state snapshot; called once at startup and each frame while open. */
+  function syncWristMenuState(): void {
+    lobbyScene.setWristMenuState({
+      settings: comfort.settings,
+      gameTable: gameTableOn,
+      voices: voicesOn,
+      ...gamesMenuText(),
+      ...helperMenuText(),
+      ...talkMenuText(),
+      savedGames: savedGamesMenu(),
+      screen: forwarded.menu(),
+      diagnostics: monitor.view,
+    });
+  }
+  syncWristMenuState();
+
   /** Tells the friend how much video this machine can take. */
   function sendScreenLimits(): void {
     const { maxPixels, maxFps } = shareGovernor.limits;
@@ -2879,17 +2895,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       Math.hypot(remotePose.position[0] - listener.pos.x, remotePose.position[2] - listener.pos.z) < PERSONAL_SPACE_M;
     remoteAvatar.object.visible = !(comfort.settings.space === 'on' && tooClose);
 
-    lobbyScene.setWristMenuState({
-      settings: comfort.settings,
-      gameTable: gameTableOn,
-      voices: voicesOn,
-      ...gamesMenuText(),
-      ...helperMenuText(),
-      ...talkMenuText(),
-      savedGames: savedGamesMenu(),
-      screen: forwarded.menu(),
-      diagnostics: monitor.view,
-    });
+    if (lobbyScene.wristMenuSide !== null) syncWristMenuState();
 
     // Game shelf: covers trickle out to the friend; the console counts down and launches.
     if (coverOutbox.length > 0 && peer?.connectionState === 'connected' && nowMs - lastCoverTxMs >= 60) {

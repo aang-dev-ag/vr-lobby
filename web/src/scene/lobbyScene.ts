@@ -326,6 +326,15 @@ export async function withThreeXRLayersFallback<T>(
   return fn();
 }
 
+const wristMatrixScratch = new THREE.Matrix4();
+const wristQuatScratch = new THREE.Quaternion();
+
+/** Extracts the wrist unit quaternion from the first 4x4 column-major transform in `fillPoses` output. */
+export function wristQuatFromJointMatrices(matrices: Float32Array, out: QuatTuple): void {
+  wristQuatScratch.setFromRotationMatrix(wristMatrixScratch.fromArray(matrices, 0)).normalize();
+  out[0] = wristQuatScratch.x; out[1] = wristQuatScratch.y; out[2] = wristQuatScratch.z; out[3] = wristQuatScratch.w;
+}
+
 interface XRHandFrame {
   fillPoses?: (spaces: Iterable<XRSpace>, baseSpace: XRSpace, transforms: Float32Array) => boolean;
   getJointPose?: (joint: XRJointSpace, baseSpace: XRSpace) => XRJointPose | undefined;
@@ -1249,18 +1258,16 @@ export class LobbyScene {
   ): HandPose | null {
     const out = this.localHandScratch[side];
     const handFrame = frame as unknown as XRHandFrame;
-    if (source.hand && handFrame.getJointPose) {
-      const wristSpace = source.hand.get('wrist');
-      const wrist = wristSpace ? handFrame.getJointPose(wristSpace, refSpace) : undefined;
-      if (wrist && this.readJointPositions(handFrame, source.hand, refSpace)) {
-        const o = wrist.transform.orientation;
-        out.wristPos[0] = this.jointPositions[0];
-        out.wristPos[1] = this.jointPositions[1];
-        out.wristPos[2] = this.jointPositions[2];
-        out.wristQuat[0] = o.x;
-        out.wristQuat[1] = o.y;
-        out.wristQuat[2] = o.z;
-        out.wristQuat[3] = o.w;
+    if (source.hand) {
+      const fromFill = Boolean(
+        handFrame.fillPoses && source.hand.size === HAND_JOINT_COUNT && source.hand.keys().next().value === 'wrist',
+      );
+      const wristSpace = fromFill || !handFrame.getJointPose ? undefined : source.hand.get('wrist');
+      const wrist = wristSpace ? handFrame.getJointPose?.(wristSpace, refSpace) : undefined;
+      if ((fromFill || wrist) && this.readJointPositions(handFrame, source.hand, refSpace)) {
+        out.wristPos[0] = this.jointPositions[0]; out.wristPos[1] = this.jointPositions[1]; out.wristPos[2] = this.jointPositions[2];
+        if (fromFill) wristQuatFromJointMatrices(this.jointMatrices, out.wristQuat);
+        else { const o = wrist!.transform.orientation; out.wristQuat[0] = o.x; out.wristQuat[1] = o.y; out.wristQuat[2] = o.z; out.wristQuat[3] = o.w; }
         out.joints = jointsRelativeToWrist(this.jointPositions, out.wristQuat, this.localJointScratch[side]);
         return out;
       }
