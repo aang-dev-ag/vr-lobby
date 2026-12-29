@@ -22,7 +22,9 @@ same ones in OpenUI Lang (`window_show`; [windowLibrary.ts](../web/src/ui/openui
 | `Html` | HTML and CSS as a still picture; no script, nothing loaded ([html.ts](../web/src/ui/html.ts)) |
 | `Video` | A screen by name (`my-screen`, `friend-screen`, `bridge:<id>`), or an `https` video the player presses to load ([video.ts](../web/src/ui/video.ts)) |
 
-A short message in view is [notices.ts](../web/src/ui/notices.ts).
+A short message in view is [notices.ts](../web/src/ui/notices.ts). A long document that stands on the floor for both
+players to scroll and move is a `MarkdownBoard` ([markdownBoard.ts](../web/src/ui/markdownBoard.ts)), used by the game's
+own code only.
 
 ```ts
 ui.Window('Build', [ui.Status('running', 'cargo test'), ui.Markdown(summary), ui.Button('Stop', stop)]);
