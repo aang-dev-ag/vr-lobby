@@ -94,6 +94,16 @@ command = "claude"     # opencode | claude | codex | pi | cursor | copilot | qwe
 or `url` (a server that speaks ACP over HTTP or WebSocket; only one on this computer can reach the
 room's tools). `node.projects` names up to four folders an agent started here may also work in.
 
+## Puppets and saved behaviors
+
+The `puppet_*` tools give an agent heads in the room that it moves, sees from and speaks with
+([docs/EMBODIED-AGENTS.md](../docs/EMBODIED-AGENTS.md)); the hosted agent uses them without asking.
+
+A behavior is a rule script kept by name (`behavior_list`, `behavior_save`, `behavior_remove`, and
+`rules_load` with `behavior`). `follow` and `keeper` come with the bridge. Saved ones are
+`behaviors/<name>.js` in the configuration directory and can be read and edited there; one with the
+name of a built-in one takes its place. Saving and removing them still asks the player.
+
 ## Agents and speech on another computer
 
 On the other computer (macOS or Linux):
