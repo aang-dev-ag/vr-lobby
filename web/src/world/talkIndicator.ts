@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 
 const DISTANCE_M = 0.9;
-const BELOW_EYES_M = 0.3;
+/** How far under eye level it sits, seen from the head. Tune this to move it up or down. */
+const BELOW_EYE_LEVEL_DEG = 33.4;
+const BELOW_EYES_M = DISTANCE_M * Math.tan(THREE.MathUtils.degToRad(BELOW_EYE_LEVEL_DEG));
 const HEIGHT_M = 0.045;
 const CANVAS_W = 512;
 const CANVAS_H = 72;
