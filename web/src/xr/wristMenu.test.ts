@@ -1,9 +1,11 @@
 import { Euler, Quaternion, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EMPTY_VIEW } from '../diag/diagnostics.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID, findBackdrop } from '../scene/backdrops.ts';
 import { isControlMessage, type QuatTuple, type Vec3Tuple } from '../protocol/packets.ts';
+import { DEFAULT_COMFORT } from './comfort.ts';
 import type { HandPose } from './hands.ts';
-import { GAME_SLOTS, MENU_EDGE_U, backTurnedToFace, targetAt, targetCenter, type MenuTarget, viewRect } from './wristMenu.ts';
+import { GAME_SLOTS, MENU_EDGE_U, WristMenu, backTurnedToFace, targetAt, targetCenter, type MenuState, type MenuTarget, viewRect } from './wristMenu.ts';
 
 describe('backdrops', () => {
   it('have unique ids that are valid on the wire', () => {
@@ -232,5 +234,105 @@ describe('wrist menu try drawer', () => {
       expect(targetAt(c.u, c.v, 'try')).toBe(target);
       expect(targetCenter(target)).toBeNull();
     }
+  });
+});
+
+function stubCanvas() {
+  const clearRect = vi.fn();
+  const noop = () => {};
+  const grad = { addColorStop: noop };
+  const ctx = {
+    clearRect,
+    fillRect: noop,
+    strokeRect: noop,
+    beginPath: noop,
+    roundRect: noop,
+    rect: noop,
+    arc: noop,
+    moveTo: noop,
+    lineTo: noop,
+    clip: noop,
+    save: noop,
+    restore: noop,
+    translate: noop,
+    fill: noop,
+    stroke: noop,
+    fillText: noop,
+    drawImage: noop,
+    createLinearGradient: () => grad,
+    measureText: (s: string) => ({ width: s.length * 10 }),
+  };
+  vi.stubGlobal('document', {
+    createElement: () => ({ width: 0, height: 0, getContext: () => ctx }),
+  });
+  return { clearRect };
+}
+
+function menuState(diagRevision: number): MenuState {
+  return {
+    gameTable: false,
+    gamesLabel: 'Load games',
+    gamesStatus: '',
+    helperLabel: 'Helper',
+    helperStatus: '',
+    talkLabel: 'Talk',
+    talkStatus: '',
+    pictureLabel: 'Picture',
+    pictureStatus: '',
+    voices: false,
+    agentTarget: 'Agent',
+    chatLabel: 'Chat',
+    panelLabel: null,
+    panelUnread: false,
+    savedGames: [],
+    agentConfig: { providers: [{ id: 'p1', name: 'One', active: true }], busy: false },
+    screen: { status: '', sources: [], mouse: true, mouseStatus: '' },
+    diagnostics: { ...EMPTY_VIEW, revision: diagRevision },
+    settings: DEFAULT_COMFORT,
+  };
+}
+
+describe('wrist menu renderView dirty tracking', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('skips redrawing standalone drawers on unrelated diagnostics ticks and redraws only what changed', () => {
+    const { clearRect } = stubCanvas();
+    for (const view of ['backgrounds', 'games', 'agent'] as const) {
+      clearRect.mockClear();
+      const menu = new WristMenu(DEFAULT_BACKDROP_ID, new Map(), () => {}, false);
+      menu.setState(menuState(1));
+      expect(menu.renderView(view)).toBe(true);
+      // Only the drawer region is cleared, not the main menu area.
+      expect(clearRect).toHaveBeenCalledTimes(1);
+      expect(clearRect.mock.calls[0][0]).toBeGreaterThan(0);
+
+      expect(menu.renderView(view)).toBe(false);
+      menu.setState(menuState(2));
+      expect(menu.renderView(view)).toBe(false);
+
+      if (view === 'backgrounds') {
+        menu.setSelected('synthwave');
+        expect(menu.renderView(view)).toBe(true);
+        const r = viewRect('backgrounds');
+        const c = targetCenter('background:nebula', 'backgrounds')!;
+        menu.pointAtView('backgrounds', { u: (c.u * (r.x + r.w) - r.x) / r.w, v: c.v });
+        expect(menu.renderView(view)).toBe(true);
+      }
+      menu.dispose();
+    }
+
+    const menuView = new WristMenu(DEFAULT_BACKDROP_ID, new Map(), () => {}, false);
+    menuView.setState(menuState(1));
+    expect(menuView.renderView('menu')).toBe(true);
+    menuView.setState(menuState(2));
+    expect(menuView.renderView('menu')).toBe(true);
+    menuView.dispose();
+
+    const diagView = new WristMenu(DEFAULT_BACKDROP_ID, new Map(), () => {}, false);
+    diagView.setState(menuState(1));
+    expect(diagView.renderView('diagnostics')).toBe(true);
+    diagView.setState(menuState(2));
+    expect(diagView.renderView('diagnostics')).toBe(true);
+    diagView.dispose();
   });
 });

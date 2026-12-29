@@ -1046,7 +1046,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       screenControls.input(hit, { action: 'scroll', dy });
     },
     onScreenPlaced: (id, placement, done) => screenControls.placed(id, placement, done),
-    onScreenControl: (id, control) => screenControls.control(id, control),
+    onScreenControl: (id, control) => { screenControls.control(id, control); if (control === 'share' && pinned.has(id)) pinned.repaint(id); },
     onWristMenu: (target) => pressWristMenu(target),
     onTalkButton: (side, down, aimed) => {
       if (down) talkAim = aimed;
@@ -1090,6 +1090,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     screens: localScreens,
     changed: () => screenControls.render(),
     source: (view) => (view === 'hosted' ? hostedPanelSource() : view in MENU_TITLES ? menuPanelSource(view as MenuView) : null),
+    needsKeepalive: (id) => peer?.connectionState === 'connected' && localScreens.prefs(id).shared,
     read: () => readStored(PINNED_KEY),
     store: (value) => writeStored(PINNED_KEY, value),
   });
@@ -3313,15 +3314,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         onConnectionState: (st) => {
           window.clearTimeout(dropTimer);
           dropTimer = 0;
-          if (st === 'connected') friendLog.connected(remoteDisplayName);
-          else if (st === 'disconnected') friendLog.dropped();
-          else if (st === 'failed') friendLog.left();
-          if (st === 'connected') setStatus('Connected (direct P2P WebRTC)', 'connected');
+          if (st === 'connected') { friendLog.connected(remoteDisplayName); pinned.repaint(); setStatus('Connected (direct P2P WebRTC)', 'connected'); }
           else if (st === 'connecting') setStatus('Connecting WebRTC…', 'connecting');
-          else if (st === 'failed') {
-            setStatus('WebRTC failed', 'idle');
-            recoverSession();
-          } else if (st === 'disconnected') {
+          else if (st === 'failed') { friendLog.left(); setStatus('WebRTC failed', 'idle'); recoverSession(); }
+          else if (st === 'disconnected') {
+            friendLog.dropped();
             setStatus('WebRTC disconnected', 'idle');
             // A brief blip heals itself; a friend who reloaded or left does not.
             dropTimer = window.setTimeout(recoverSession, DROP_GRACE_MS);

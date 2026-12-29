@@ -8,6 +8,7 @@ import { drawSavedGames } from './gamesDrawer.ts';
 import { drawScreenDrawer, screenDrawerTargets, screenPageOf, type ScreenFrame, type ScreenMenu } from './screenDrawer.ts';
 import { drawTryDrawer, tryTargets, type TryTarget } from './tryDrawer.ts';
 import type { HandPose, Handedness } from './hands.ts';
+import { wristMenuDrawKey } from './wristMenuKey.ts';
 
 /** Width of the menu itself in metres; a drawer adds to it on the right. */
 const PANEL_W = 0.3;
@@ -708,7 +709,7 @@ export class WristMenu {
     }
     this.drawerWanted = view !== 'menu';
     this.drawerOut = view === 'menu' ? 0 : 1;
-    return this.draw();
+    return this.draw(view);
   }
 
   /** Points at `u`,`v` (0..1 from the top left) of a view that stands on its own; null: off it. */
@@ -820,46 +821,39 @@ export class WristMenu {
     this.panel.quaternion.setFromRotationMatrix(this.tmpMat);
   }
 
+  private drawDrawerContent(ctx: CanvasRenderingContext2D, drawer: MenuDrawer): void {
+    this.panelBackground(ctx, DRAWER_X_PX, DRAWER_W_PX);
+    if (drawer === 'games') { const games = this.state.savedGames.slice(0, GAME_SLOTS); this.drawerTitle(ctx, 'Custom games', games.length ? 'press to start or stop' : ''); drawSavedGames(ctx, games, Array.from({ length: GAME_SLOTS }, (_, i) => gameRect(i)), this.hovered); }
+    else if (drawer === 'agent') this.drawAgentConfig(ctx);
+    else if (drawer === 'screen') { this.drawerTitle(ctx, 'Screens', this.state.screen.sources.length ? 'press to show or hide' : ''); drawScreenDrawer(ctx, SCREEN_FRAME, this.state.screen, this.screenPage, this.hovered); }
+    else if (drawer === 'diagnostics') this.drawDiagnostics(ctx);
+    else if (drawer === 'settings') this.drawSettings(ctx);
+    else if (drawer === 'try') { this.drawerTitle(ctx, 'Try things', 'no agent needed'); drawTryDrawer(ctx, STATIC_DRAWER_TARGETS.try, this.hovered); }
+    else this.drawBackgrounds(ctx);
+  }
+
   /** True when it painted. */
-  private draw(): boolean {
-    const out = Math.round(this.drawerOut * 24) / 24;
-    // The measurements change once a second and carry a count of that; writing them out every frame would cost more.
-    const state = JSON.stringify(this.state, (name, value: unknown) => (name === 'diagnostics' ? (value as DiagView).revision : value));
-    const key = [this.hovered, this.selectedId, this.thumbnails.size, this.drawer, this.drawerWanted, out, this.agentTab, this.agentPage, this.screenPage, this.diagTab, this.settingsTab, state].join('|');
+  private draw(onlyView: MenuView | null = null): boolean {
+    const key = wristMenuDrawKey({
+      worn: this.worn, onlyView, hovered: this.hovered, drawer: this.drawer, drawerWanted: this.drawerWanted, drawerOut: this.drawerOut,
+      selectedId: this.selectedId, thumbnailCount: this.thumbnails.size, agentTab: this.agentTab, agentPage: this.agentPage,
+      screenPage: this.screenPage, diagTab: this.diagTab, settingsTab: this.settingsTab, hasDiagDraw: this.drawDiag !== null,
+      hasAgentConfig: hasAgentConfig(this.state.agentConfig), gameSlots: GAME_SLOTS, state: this.state,
+    });
     if (key === this.drawnKey) return false;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) return false;
     this.drawnKey = key;
-
-    ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
     ctx.textBaseline = 'middle';
-    // The drawer first: it comes out from behind the menu's right edge.
+    if (onlyView !== null && onlyView !== 'menu') { ctx.clearRect(DRAWER_X_PX, 0, DRAWER_W_PX, CANVAS_H); this.drawDrawerContent(ctx, onlyView); return true; }
+    if (onlyView === 'menu') { ctx.clearRect(0, 0, MAIN_W_PX, CANVAS_H); this.panelBackground(ctx, 0, MAIN_W_PX); this.drawControls(ctx); return true; }
+    const out = Math.round(this.drawerOut * 24) / 24;
+    ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
     if (this.drawer && out > 0) {
       const eased = 1 - (1 - out) * (1 - out);
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(MAIN_W_PX - 2, 0, DRAWER_GAP_PX + DRAWER_W_PX + 2, CANVAS_H);
-      ctx.clip();
-      ctx.translate(-(1 - eased) * (DRAWER_W_PX + DRAWER_GAP_PX), 0);
-      ctx.globalAlpha = eased;
-      this.panelBackground(ctx, DRAWER_X_PX, DRAWER_W_PX);
-      if (this.drawer === 'games') {
-        const games = this.state.savedGames.slice(0, GAME_SLOTS);
-        this.drawerTitle(ctx, 'Custom games', games.length ? 'press to start or stop' : '');
-        drawSavedGames(ctx, games, Array.from({ length: GAME_SLOTS }, (_, i) => gameRect(i)), this.hovered);
-      }
-      else if (this.drawer === 'agent') this.drawAgentConfig(ctx);
-      else if (this.drawer === 'screen') {
-        this.drawerTitle(ctx, 'Screens', this.state.screen.sources.length ? 'press to show or hide' : '');
-        drawScreenDrawer(ctx, SCREEN_FRAME, this.state.screen, this.screenPage, this.hovered);
-      }
-      else if (this.drawer === 'diagnostics') this.drawDiagnostics(ctx);
-      else if (this.drawer === 'settings') this.drawSettings(ctx);
-      else if (this.drawer === 'try') {
-        this.drawerTitle(ctx, 'Try things', 'no agent needed');
-        drawTryDrawer(ctx, STATIC_DRAWER_TARGETS.try, this.hovered);
-      }
-      else this.drawBackgrounds(ctx);
+      ctx.save(); ctx.beginPath(); ctx.rect(MAIN_W_PX - 2, 0, DRAWER_GAP_PX + DRAWER_W_PX + 2, CANVAS_H); ctx.clip();
+      ctx.translate(-(1 - eased) * (DRAWER_W_PX + DRAWER_GAP_PX), 0); ctx.globalAlpha = eased;
+      this.drawDrawerContent(ctx, this.drawer);
       ctx.restore();
     }
     this.panelBackground(ctx, 0, MAIN_W_PX);

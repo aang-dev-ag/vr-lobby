@@ -31,6 +31,8 @@ export interface PinnedPanelsDeps {
   changed: () => void;
   /** Null for a view this build does not have. */
   source: (view: PanelView) => PanelSource | null;
+  /** Whether a still panel should periodically repaint for a connected viewer. Defaults to true. */
+  needsKeepalive?: (id: string) => boolean;
   read: () => string;
   store: (value: string) => void;
 }
@@ -125,9 +127,18 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
     },
     /** Call once a frame. */
     update(nowMs: number): void {
-      for (const panel of open.values()) {
-        if (!panel.source.render() && nowMs - panel.paintedMs < REPAINT_MS) continue;
+      for (const [id, panel] of open) {
+        const keepalive = (deps.needsKeepalive?.(id) ?? true) && nowMs - panel.paintedMs >= REPAINT_MS;
+        if (!panel.source.render() && !keepalive) continue;
         panel.paintedMs = nowMs;
+        paint(panel);
+      }
+    },
+    /** Repaints one open panel (or all of them) so a newly joined or toggled viewer gets a frame right away. */
+    repaint(id?: string): void {
+      const targets = id === undefined ? open.values() : open.has(id) ? [open.get(id)!] : [];
+      for (const panel of targets) {
+        panel.paintedMs = 0;
         paint(panel);
       }
     },

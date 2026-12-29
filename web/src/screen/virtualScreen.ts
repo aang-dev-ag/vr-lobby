@@ -636,7 +636,7 @@ export class VirtualScreen {
 
   /** Where a ray meets the screen's plane, from its front, in metres from the centre (x right, y up). */
   projectRay(origin: THREE.Vector3, direction: THREE.Vector3): { x: number; y: number; distance: number } | null {
-    this.group.updateMatrixWorld(true);
+    this.group.updateWorldMatrix(true, false);
     this.tmpMat.copy(this.group.matrixWorld).invert();
     const o = this.tmpPos.copy(origin).applyMatrix4(this.tmpMat);
     const d = this.tmpScale.copy(direction).transformDirection(this.tmpMat);
