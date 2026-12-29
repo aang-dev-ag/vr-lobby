@@ -1,5 +1,5 @@
 # Checks tools/lobby-bridge on pushes to main that touch the bridge, shared
-# protocol, hygiene checker, or this workflow (trunk-based, no PR trigger).
+# protocol, or this workflow (trunk-based, no PR trigger). Hygiene: check-hygiene.yml.
 
 name: Check lobby bridge
 
@@ -9,7 +9,6 @@ on:
     paths:
       - "tools/lobby-bridge/**"
       - "protocol/**"
-      - "scripts/check-hygiene.mjs"
       - ".github/workflows/check-bridge.yml"
   workflow_dispatch:
 
@@ -23,6 +22,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,6 +45,3 @@ jobs:
       - name: Typecheck bridge
         working-directory: tools/lobby-bridge
         run: npm run typecheck
-
-      - name: Check repo hygiene
-        run: node scripts/check-hygiene.mjs

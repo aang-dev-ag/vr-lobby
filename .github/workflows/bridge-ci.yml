@@ -5,6 +5,7 @@ name: Bridge CI
 
 on:
   workflow_call:
+  workflow_dispatch:
   pull_request:
     paths:
       - "bridge/**"
@@ -16,6 +17,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # No debug info: nobody debugs a CI build, and it is much of the time spent linking the test
+  # programs and of the size of the cache. Backtraces still name functions.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
 jobs:
   test:
     strategy:
@@ -23,6 +29,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: bridge
@@ -35,6 +42,8 @@ jobs:
         with:
           workspaces: bridge
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          # A failing test should not make the next run compile the dependencies again.
+          cache-on-failure: true
       # Not --all: that would reformat frame/, whose proto crate is a path dependency.
       - run: cargo fmt -p vr-lobby-agent-ui -p vr-lobby-bridge-proto -p vr-lobby-bridge -p vr-lobby-updater --check
       - run: cargo clippy --locked --all-targets -- -D warnings
@@ -44,6 +53,7 @@ jobs:
 
   licenses:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: EmbarkStudios/cargo-deny-action@v2

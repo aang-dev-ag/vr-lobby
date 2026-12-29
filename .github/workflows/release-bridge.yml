@@ -52,6 +52,7 @@ jobs:
           # The older Ubuntu, so that the programs run with an older glibc too.
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, build: build }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     env:
       TARGET: ${{ matrix.target }}
       BUILD: ${{ matrix.build }}
@@ -94,6 +95,7 @@ jobs:
             bridge
             sidecars/moonlight
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
 
       # Microsoft's CRT and SDK: a quarter of an hour to fetch.
       - name: Restore the Windows SDK
@@ -182,6 +184,7 @@ jobs:
   publish:
     needs: [test, build]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
