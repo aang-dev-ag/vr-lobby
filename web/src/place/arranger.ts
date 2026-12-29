@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import type { PlacementItem, Vec3Tuple } from '../protocol/packets.ts';
 import type { SceneGizmos, ScreenButton } from '../scene/types.ts';
-import { LAYERS } from '../ui/layers.ts';
+import { drawThrough, LAYERS } from '../ui/layers.ts';
 import type { GizmoSign, Movable } from '../ui/movable.ts';
 import { OptionsMenu } from '../ui/optionsMenu.ts';
 import { Tag } from '../ui/tag.ts';
@@ -550,9 +550,8 @@ export class Arranger implements SceneGizmos {
     if (!sign) return;
     let tag = this.signs.get(look);
     if (!tag) {
-      tag = new Tag({ size: SIGN_M, px: 128, face: 'disc', layer: LAYERS.arrange });
+      tag = new Tag({ size: SIGN_M, px: 128, face: 'disc', layer: LAYERS.arrange, through: true });
       tag.show({ glyph: sign.glyph, color: sign.color });
-      tag.mesh.material.depthTest = false;
       this.signs.set(look, tag);
     }
     handle.add(tag.mesh.clone());
@@ -594,9 +593,7 @@ export class Arranger implements SceneGizmos {
   }
 
   private makeWords(): { group: THREE.Group; tag: Tag } {
-    const tag = new Tag({ size: WORDS_LETTER_M, face: 'pill', wrapEm: 40, layer: LAYERS.arrange });
-    // Like the knob, over whatever is in front.
-    tag.mesh.material.depthTest = false;
+    const tag = new Tag({ size: WORDS_LETTER_M, face: 'pill', wrapEm: 40, layer: LAYERS.arrange, through: true });
     const group = new THREE.Group();
     group.add(tag.mesh);
     this.group.add(group);
@@ -618,5 +615,7 @@ export class Arranger implements SceneGizmos {
 
 /** Drawn over whatever is in front: a handle that cannot be seen cannot be taken. */
 function handleMaterial(color: number): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({ color, transparent: true, depthTest: false, toneMapped: false });
+  const material = new THREE.MeshBasicMaterial({ color, transparent: true, toneMapped: false });
+  drawThrough(material);
+  return material;
 }

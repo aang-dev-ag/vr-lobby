@@ -47,3 +47,6 @@ use components and to build missing ones as components (2026-12-29).
   and up. An owner that calls `setContent` every frame therefore kills every button while hover still lights them
   (the approval question, 2026-12-29). Tests that mock `ui/windows.ts` cannot see this: press with a ray on real
   windows (`persona/approvalPress.test.ts`).
+- `depthTest: false` also stops depth writes, so all drawn later paints over it, nearer or not (2026-12-29: a move
+  handle behind a puppet's name covered the letters). For what shows through things but must not cover a nearer name,
+  use `drawThrough` (`ui/layers.ts`) with an alpha test, and keep names on a layer after it.

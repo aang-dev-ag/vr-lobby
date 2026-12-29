@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { drawIcon, roundRect, type Ctx2D } from './draw.ts';
 import { defaultMeasure, fontString } from './fonts.ts';
+import { drawThrough } from './layers.ts';
 import { paintGrip } from './paint.ts';
 import { Surface } from './surface.ts';
 import { wrapText } from './text.ts';
@@ -36,6 +37,8 @@ export interface TagStyle {
   upright?: boolean;
   /** Its draw order (layers.ts). */
   layer?: number;
+  /** Seen through what stands in front of it (layers.ts, `drawThrough`). */
+  through?: boolean;
 }
 
 export interface TagContent {
@@ -99,6 +102,10 @@ export class Tag {
     this.surface = new Surface({ face: style.face === 'key' ? 'cut' : 'blend' });
     this.surface.mesh.material.toneMapped = false;
     if (style.layer !== undefined) this.surface.mesh.renderOrder = style.layer;
+    if (style.through) {
+      drawThrough(this.surface.mesh.material);
+      this.surface.mesh.material.uniforms.uAlphaTest!.value = 0.5;
+    }
     if (style.upright) keepUpright(this.surface.mesh);
     this.surface.mesh.visible = false;
   }

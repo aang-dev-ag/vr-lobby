@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import type { GraphicsProfile } from '../scene/graphicsProfile.ts';
+import { LAYERS } from '../ui/layers.ts';
 import { Tag } from '../ui/tag.ts';
 import type { AssetVisuals, ModelInstance } from './assets/assetVisuals.ts';
 import { rayToShape, shapeHalfExtents } from './shapeMath.ts';
@@ -394,7 +395,7 @@ export class WorldView {
   }
 
   private makeLabel({ text, size = 0.08, color }: WorldLabel): Tag {
-    const tag = new Tag({ size, px: this.fine ? 56 : 40, wrapEm: LABEL_MAX_WIDTH_EM });
+    const tag = new Tag({ size, px: this.fine ? 56 : 40, wrapEm: LABEL_MAX_WIDTH_EM, layer: LAYERS.nameplate });
     tag.show({ text, color });
     return tag;
   }
