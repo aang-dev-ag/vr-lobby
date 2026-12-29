@@ -25,9 +25,9 @@ module.exports = {
     {
       name: 'avatar-behind-contract',
       severity: 'error',
-      comment: 'src/avatar/ stays behind FaceDriver/AvatarRenderer (may use protocol/ and xr/hands.ts only).',
+      comment: 'src/avatar/ stays behind FaceDriver/AvatarRenderer (may use protocol/, the UI library and xr/hands.ts only).',
       from: { path: '^src/avatar/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
-      to: { path: '^src/', pathNot: '^src/(?:avatar/|protocol/|xr/hands\\.ts$)' },
+      to: { path: '^src/', pathNot: '^src/(?:avatar/|protocol/|ui/|xr/hands\\.ts$)' },
     },
     {
       name: 'net-core-boundary',

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import type { GraphicsProfile } from '../scene/graphicsProfile.ts';
+import { Tag } from '../ui/tag.ts';
+import { wrapText } from '../ui/text.ts';
 import type { AssetVisuals, ModelInstance } from './assets/assetVisuals.ts';
 import { rayToShape, shapeHalfExtents } from './shapeMath.ts';
 import type { WorldEntity, WorldLabel, WorldShape, WorldStore } from './types.ts';
@@ -19,11 +21,6 @@ export interface WorldPick {
   distance: number;
 }
 
-interface Label {
-  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  height: number;
-}
-
 interface Item {
   entity: WorldEntity;
   /** Carries the entity's pose; what `objectFor` returns. */
@@ -31,7 +28,7 @@ interface Item {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null;
   geometryKey: string;
   emissive: THREE.Color;
-  label: Label | null;
+  label: Tag | null;
   hover: number;
   /** Shown in place of `mesh` once it is loaded. */
   model: ModelInstance | null;
@@ -64,7 +61,6 @@ export class WorldView {
   private readonly items = new Map<string, Item>();
   private readonly labelled = new Set<Item>();
   private readonly geometries = new Map<string, { geometry: THREE.BufferGeometry; users: number }>();
-  private readonly labelGeometry = new THREE.PlaneGeometry(1, 1);
   private highlighted: ReadonlySet<string> = new Set();
   private readonly unsubscribe: () => void;
   private readonly fine: boolean;
@@ -197,14 +193,13 @@ export class WorldView {
               hz * Math.abs(2 * (qy * qz - qw * qx));
       }
       label.mesh.position.set(object.position.x, y, object.position.z);
-      label.mesh.lookAt(viewer);
+      label.face(viewer);
     }
   }
 
   dispose(): void {
     this.unsubscribe();
     for (const id of [...this.items.keys()]) this.remove(id);
-    this.labelGeometry.dispose();
     this.group.removeFromParent();
   }
 
@@ -386,11 +381,7 @@ export class WorldView {
 
   private dropLabel(item: Item): void {
     this.labelled.delete(item);
-    if (!item.label) return;
-    const { mesh } = item.label;
-    this.group.remove(mesh);
-    mesh.material.map?.dispose();
-    mesh.material.dispose();
+    item.label?.dispose();
     item.label = null;
   }
 
@@ -399,65 +390,22 @@ export class WorldView {
     const { label } = item.entity;
     if (!label || !label.text.trim() || typeof document === 'undefined') return;
     item.label = this.makeLabel(label);
-    if (!item.label) return;
     this.group.add(item.label.mesh);
     this.labelled.add(item);
   }
 
-  private makeLabel({ text, size = 0.08, color = '#eaf3fc' }: WorldLabel): Label | null {
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    const em = this.fine ? 56 : 40;
-    const font = `600 ${em}px -apple-system, "Segoe UI", Roboto, sans-serif`;
-    ctx.font = font;
-    const lines = wrapLabel(text, (s) => ctx.measureText(s).width, em * LABEL_MAX_WIDTH_EM);
-    const pad = em * 0.4;
-    const lineHeight = em * 1.25;
-    canvas.width = Math.ceil(Math.max(...lines.map((s) => ctx.measureText(s).width)) + pad * 2);
-    canvas.height = Math.ceil(lines.length * lineHeight + pad);
-    ctx.font = font; // Resizing the canvas reset it.
-    ctx.fillStyle = 'rgba(11, 22, 38, 0.72)';
-    ctx.beginPath();
-    ctx.roundRect(0, 0, canvas.width, canvas.height, em * 0.3);
-    ctx.fill();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = color;
-    lines.forEach((s, i) => ctx.fillText(s, canvas.width / 2, pad / 2 + (i + 0.5) * lineHeight));
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    const mesh = new THREE.Mesh(
-      this.labelGeometry,
-      new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }),
-    );
-    const metres = size / em;
-    mesh.scale.set(canvas.width * metres, canvas.height * metres, 1);
-    return { mesh, height: canvas.height * metres };
+  private makeLabel({ text, size = 0.08, color }: WorldLabel): Tag {
+    const tag = new Tag({ size, px: this.fine ? 56 : 40, wrapEm: LABEL_MAX_WIDTH_EM });
+    tag.show({ text, color });
+    return tag;
   }
 }
 
-/** Breaks text at spaces and newlines; a single word wider than a line is cut. */
+/**
+ * The lines of `text` at most `maxWidth` wide, as `width` measures; blank ones are left out. For captionPanel,
+ * chatWindow and the changes board, which have yet to use ui/text.ts themselves.
+ */
 export function wrapLabel(text: string, width: (s: string) => number, maxWidth: number): string[] {
-  const lines: string[] = [];
-  for (const paragraph of text.split('\n')) {
-    let line = '';
-    for (let word of paragraph.split(/\s+/).filter(Boolean)) {
-      const joined = line ? `${line} ${word}` : word;
-      if (width(joined) <= maxWidth) {
-        line = joined;
-        continue;
-      }
-      if (line) lines.push(line);
-      while (width(word) > maxWidth && word.length > 1) {
-        let n = word.length - 1;
-        while (n > 1 && width(word.slice(0, n)) > maxWidth) n--;
-        lines.push(word.slice(0, n));
-        word = word.slice(n);
-      }
-      line = word;
-    }
-    if (line) lines.push(line);
-  }
-  return lines;
+  const lines = wrapText(text.replace(/[^\S\n]+/g, ' '), { size: 0, weight: 0 }, maxWidth, Number.MAX_SAFE_INTEGER, width);
+  return lines.filter((line) => line !== '');
 }

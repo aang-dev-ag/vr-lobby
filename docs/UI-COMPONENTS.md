@@ -32,6 +32,22 @@ own code only.
 ui.Window('Build', [ui.Status('running', 'cargo test'), ui.Markdown(summary), ui.Button('Stop', stop)]);
 ```
 
+### Labels, signs and pictures: on and over things
+
+Used by the page's own code. A label of a world object is its entity's `label`, which agents set as before.
+
+| Component | For |
+|---|---|
+| `Tag` ([tag.ts](../web/src/ui/tag.ts)) | Words or a glyph on a rounded face: a name, what a puppet says, an object's label, a round button, a key, print on a desk |
+| `StatusScreen` ([picture.ts](../web/src/ui/picture.ts)) | A screen that says how something stands: title, text, a picture, a tone |
+| `Cover` ([picture.ts](../web/src/ui/picture.ts)) | The front of a box with a cover picture or a name, such as a game cartridge |
+
+```ts
+const name = new Tag({ size: 0.04, layer: LAYERS.nameplate }); // `size`: a letter's height in metres
+name.show({ text: 'Builder', color: PALETTE.own }); // paints only when this changes
+name.face(viewer);
+```
+
 ### Objects: things in the room
 
 Ordinary world entities with sizes and weights that work: [builders.ts](../web/src/world/prototypes/builders.ts), and for
@@ -40,7 +56,7 @@ agents `world_build` ([sceneLibrary.ts](../web/src/world/prototypes/sceneLibrary
 
 ### Not components yet
 
-The conversation windows, the agent panel, the wrist menu, names, the game table and the
+The conversation windows, the agent panel, the wrist menu and the
 What's new board draw themselves. They are not a pattern to copy. When you change one substantially, move it onto
 the library if that is within your task, and otherwise say that it was not moved.
 [reuse.test.ts](../web/src/ui/reuse.test.ts) holds the list, which only gets shorter.

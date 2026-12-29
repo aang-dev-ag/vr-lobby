@@ -13,6 +13,7 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | Theme, text measuring and wrapping (also used by the agent panel now), element types with typed builders, layout, drawing | [web/src/ui/](../web/src/ui/elements.ts) |
 | Windows: move, resize, close, scroll, stand above a thing; at most 8 | [window.ts](../web/src/ui/window.ts), [windows.ts](../web/src/ui/windows.ts) |
 | Showing an element to the friend: a **Private** / **Shared** switch in every window's bar, private at first. What is shared goes as video, one more screen over the channel screens already use, so it works for anything drawn and needs no new protocol. Pulled wrist panels use the same copy | [share.ts](../web/src/ui/share.ts), [mirror.ts](../web/src/ui/mirror.ts) |
+| Names, puppet speech and icons, object labels, the game table's plates, keys, screen and cartridge fronts | [tag.ts](../web/src/ui/tag.ts), [picture.ts](../web/src/ui/picture.ts) |
 | Notices: status lines of the page are shown in VR | [notices.ts](../web/src/ui/notices.ts) |
 | In view: captions, the talk strip and notices are one component that follows, fades and keeps them apart | [hud.ts](../web/src/ui/hud.ts) |
 | Agents write windows in OpenUI Lang: `window_help`, `window_show`, `window_patch`, `window_close`, `window_list` | [ui/openui/](../web/src/ui/openui/windowLibrary.ts) |
@@ -22,8 +23,8 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | `Video` in a window: shared and forwarded screens by name, `https` videos after a press | [video.ts](../web/src/ui/video.ts), [videoPlayer.ts](../web/src/ui/videoPlayer.ts) |
 | Things to try with no agent: **Play ▸ Try without an agent** on the wrist menu | [roomUiExamples.ts](../web/src/world/roomUiExamples.ts) |
 
-Not built: bubbles, nameplates, menus and lists as library elements; moving the conversation windows, agent panel,
-wrist menu, names and screen texts onto it (§6 step 3); pressing a friend's shared window;
+Not built: menus and lists as library elements; moving the conversation windows, agent panel,
+wrist menu and the shared screens' texts onto it (§6 step 3); pressing a friend's shared window;
 images in windows (step 6); a preview page; a way to open the examples on the flat
 page.
 

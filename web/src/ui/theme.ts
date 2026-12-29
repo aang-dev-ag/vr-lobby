@@ -30,6 +30,13 @@ export const PALETTE = {
   outline: '#ffffff',
   scrim: 'rgba(5, 10, 18, 0.86)',
   modal: '#101d30',
+  /** Behind a label or a sign on a thing in the room: a little of what is behind it shows. */
+  tag: 'rgba(11, 22, 38, 0.78)',
+  /** The line round such a face when it has nothing to say. */
+  edge: 'rgba(125, 211, 252, 0.5)',
+  /** Whose something is: this player's, or the friend's. */
+  own: '#9fe3ff',
+  friend: '#d6c8ff',
 } as const;
 
 /** How something is coloured, by what it says. */

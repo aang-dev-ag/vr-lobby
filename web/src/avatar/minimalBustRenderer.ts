@@ -1,7 +1,20 @@
 import * as THREE from 'three';
 import { ARKIT52 } from '../protocol/arkit52.ts';
+import { LAYERS } from '../ui/layers.ts';
+import { Tag } from '../ui/tag.ts';
+import { PALETTE } from '../ui/theme.ts';
 import { HandVisual, type HandPose, type Handedness } from '../xr/hands.ts';
 import type { AvatarRenderer, AvatarRendererState } from './types.ts';
+
+/** The name over a head: a pill of one size, 0.46 by 0.086 m with the room its edge glows into. */
+const NAMEPLATE = {
+  size: (0.46 / 512) * 32,
+  px: 32,
+  face: 'pill',
+  box: { w: 13, h: 2.25, marginX: 1.5, marginY: 0.375 },
+  upright: true,
+  layer: LAYERS.nameplate,
+} as const;
 
 export interface MinimalBustOptions {
   displayName: string;
@@ -33,8 +46,7 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     left: { wristPos: [0, 0, 0], wristQuat: [0, 0, 0, 1], joints: null },
     right: { wristPos: [0, 0, 0], wristQuat: [0, 0, 0, 1], joints: null },
   };
-  private readonly nameplateCanvas: HTMLCanvasElement;
-  private readonly nameplateTex: THREE.CanvasTexture;
+  private readonly nameplate = new Tag(NAMEPLATE);
   /** Neck and shoulders: stays level and only turns with the head's facing direction. */
   private readonly bodyGroup = new THREE.Group();
   private readonly headForward = new THREE.Vector3();
@@ -185,36 +197,8 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     shoulderFade.position.set(0, -0.305, 0.015);
     this.bodyGroup.add(shoulderFade);
 
-    // Crisp canvas nameplate above head.
-    this.nameplateCanvas = document.createElement('canvas');
-    this.nameplateCanvas.width = 512;
-    this.nameplateCanvas.height = 96;
-    this.nameplateTex = new THREE.CanvasTexture(this.nameplateCanvas);
-    this.nameplateTex.colorSpace = THREE.SRGBColorSpace;
-    // A world-upright billboard rather than a Sprite: a Sprite copies the viewer camera's full
-    // orientation, so it rolled and pitched whenever the viewer tilted their own head. This
-    // plate only yaws about the vertical axis to face the viewer and otherwise stays level.
-    const plateMat = new THREE.MeshBasicMaterial({
-      map: this.nameplateTex,
-      transparent: true,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.086), plateMat);
-    plate.position.set(0, 0.27, 0);
-    plate.renderOrder = 5;
-    const plateWorld = new THREE.Vector3();
-    const viewerWorld = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0);
-    const unitScale = new THREE.Vector3(1, 1, 1);
-    const plateQuat = new THREE.Quaternion();
-    plate.onBeforeRender = (_renderer, _scene, camera) => {
-      plateWorld.setFromMatrixPosition(plate.matrixWorld);
-      viewerWorld.setFromMatrixPosition(camera.matrixWorld);
-      plateQuat.setFromAxisAngle(up, Math.atan2(viewerWorld.x - plateWorld.x, viewerWorld.z - plateWorld.z));
-      plate.matrixWorld.compose(plateWorld, plateQuat, unitScale);
-    };
-    this.object.add(plate);
+    this.nameplate.mesh.position.set(0, 0.27, 0);
+    this.object.add(this.nameplate.mesh);
 
     this.hands = {
       left: new HandVisual(opts.accentColor),
@@ -338,43 +322,20 @@ export class MinimalVoxelBustRenderer implements AvatarRenderer {
     this.lastLabel = label;
     this.lastMuted = muted;
     this.lastSpeaking = speaking;
-    const ctx = this.nameplateCanvas.getContext('2d');
-    if (!ctx) return;
-    ctx.clearRect(0, 0, this.nameplateCanvas.width, this.nameplateCanvas.height);
-
-    // Rounded translucent pill
-    ctx.fillStyle = 'rgba(13, 21, 34, 0.78)';
-    ctx.beginPath();
-    ctx.roundRect(48, 12, 416, 72, 36);
-    ctx.fill();
-    if (speaking) {
-      // Lit border while this person is talking.
-      ctx.shadowColor = 'rgba(74, 222, 128, 0.95)';
-      ctx.shadowBlur = 12;
-      ctx.strokeStyle = '#4ade80';
-      ctx.lineWidth = 6;
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-    } else {
-      ctx.strokeStyle = muted ? 'rgba(248, 113, 113, 0.7)' : 'rgba(125, 211, 252, 0.5)';
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    }
-
-    ctx.font = '600 32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#edf4fc';
-    const text = muted ? `${label}  [muted]` : label;
-    ctx.fillText(text, 256, 49, 370);
-    this.nameplateTex.needsUpdate = true;
+    this.nameplate.show({
+      text: muted ? `${label}  [muted]` : label,
+      // Lit while this person is talking.
+      edge: speaking ? PALETTE.good : muted ? PALETTE.bad : PALETTE.edge,
+      lit: speaking,
+    });
   }
 
   dispose(): void {
     this.object.remove(this.hands.left.object, this.hands.right.object);
     this.hands.left.dispose();
     this.hands.right.dispose();
-    this.nameplateTex.dispose();
+    // First, so that the walk below does not take the plane all surfaces share.
+    this.nameplate.dispose();
     this.object.traverse((child) => {
       if (child instanceof THREE.Mesh) {
         child.geometry.dispose();

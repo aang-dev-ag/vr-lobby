@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
+import { LAYERS } from '../ui/layers.ts';
+import { Tag, type TagContent } from '../ui/tag.ts';
+import { PALETTE } from '../ui/theme.ts';
 import type { IconKind } from './bodyTouch.ts';
 import { handsOf } from './actors.ts';
 import type { WorldActor, WorldActorState } from './types.ts';
-import { wrapLabel } from './worldView.ts';
 
 /**
  * Draws the puppets (actors.ts): a head with a visor and two lit eyes, a body that tapers off below it, the name
@@ -15,7 +17,7 @@ import { wrapLabel } from './worldView.ts';
  */
 
 /** Whose it is: this player's in the colour of their pointer, the friend's in that of their avatar. */
-const OWNER = { own: { hex: 0x4cc9f0, css: '#9fe3ff' }, their: { hex: 0xa78bfa, css: '#d6c8ff' } } as const;
+const OWNER = { own: { hex: 0x4cc9f0, css: PALETTE.own }, their: { hex: 0xa78bfa, css: PALETTE.friend } } as const;
 
 const HEAD_M = 0.1;
 /** Around the eyes, what a ray has to meet to point at one. */
@@ -26,28 +28,30 @@ const ICON_M = 0.1;
 const ICON_GAP_M = 0.05;
 const ICON_HIT_M = 0.075;
 const SAID_MS = 8000;
-const FAMILY = '-apple-system, "Segoe UI", Roboto, sans-serif';
+/** A name, and what is said: how high a letter is, and where lines break. */
+const NAME = { size: 0.04, wrapEm: 16, maxLines: 8, layer: LAYERS.nameplate } as const;
+const SAID = { size: 0.034, wrapEm: 22, maxLines: 8 } as const;
+const SIGNS: Record<IconKind, TagContent> = {
+  talk: { glyph: 'talk', color: PALETTE.accent },
+  open: { glyph: 'cross', color: PALETTE.accent },
+  asks: { glyph: 'question', color: PALETTE.warn },
+};
 
 /** The shell's glow while its agent is being spoken to. */
 const HEARS = 0x2f7fb0;
 
 const EYES: Record<WorldActorState, number> = { idle: 0x7fe3ff, working: 0xffc45c, asking: 0xff7ad9, looking: 0xffffff };
 
-interface Plate {
-  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  height: number;
-}
-
 interface Figure {
   group: THREE.Group;
   eyes: THREE.MeshBasicMaterial;
   shell: THREE.MeshStandardMaterial;
   name: string;
-  namePlate: Plate | null;
-  said: (Plate & { untilMs: number }) | null;
+  namePlate: Tag | null;
+  said: { tag: Tag; untilMs: number } | null;
   hands: THREE.Mesh[];
   /** The talk icon over it, when one is shown. */
-  icon: { kind: IconKind; mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> } | null;
+  icon: { kind: IconKind; mesh: THREE.Mesh } | null;
   /** Where the icon is, or would be: above the name and what it says. */
   iconAt: THREE.Vector3;
   /** The puppet's id among its side's, and whether that side is this player's. */
@@ -69,7 +73,6 @@ export class ActorView implements ScenePanel {
   private readonly hand = new THREE.SphereGeometry(HEAD_M * 0.38, 12, 10);
   private readonly mine = new THREE.MeshBasicMaterial({ color: OWNER.own.hex });
   private readonly friends = new THREE.MeshBasicMaterial({ color: OWNER.their.hex });
-  private readonly plate = new THREE.PlaneGeometry(1, 1);
   private readonly dark = new THREE.MeshStandardMaterial({ color: 0x10161f, roughness: 0.35, metalness: 0.2 });
   private readonly sphere = new THREE.Sphere(new THREE.Vector3(), HIT_M);
   private readonly ray = new THREE.Ray();
@@ -79,8 +82,8 @@ export class ActorView implements ScenePanel {
   private heard: string | null = null;
   private heardLive = false;
   private icons: ReadonlyMap<string, IconKind> = new Map();
-  /** One picture of each kind, made when first shown. */
-  private readonly iconMaterials = new Map<IconKind, THREE.MeshBasicMaterial>();
+  /** One sign of each kind, made when first shown; what is over a head is a copy of its mesh. */
+  private readonly signs = new Map<IconKind, Tag>();
 
   /** `onPress`: the player pressed one of their own, or (`icon`) the talk icon over it; false when nothing came of it. */
   constructor(private readonly onPress: (id: string, icon: boolean) => boolean) {
@@ -107,11 +110,11 @@ export class ActorView implements ScenePanel {
       if (figure.name !== actor.name) this.rename(figure, actor.name);
       handsOf(actor).forEach((at, i) => figure.hands[i].position.fromArray(at));
       let y = actor.pos[1] + NAME_GAP_M;
-      for (const plate of [figure.namePlate, figure.said]) {
-        if (!plate) continue;
-        plate.mesh.position.set(actor.pos[0], y + plate.height / 2, actor.pos[2]);
-        plate.mesh.lookAt(viewer);
-        y += plate.height + 0.02;
+      for (const tag of [figure.namePlate, figure.said?.tag]) {
+        if (!tag?.height) continue;
+        tag.mesh.position.set(actor.pos[0], y + tag.height / 2, actor.pos[2]);
+        tag.face(viewer);
+        y += tag.height + 0.02;
       }
       if (figure.said && nowMs >= figure.said.untilMs) this.unsay(figure);
       figure.iconAt.set(actor.pos[0], y + ICON_GAP_M + ICON_M / 2, actor.pos[2]);
@@ -142,14 +145,13 @@ export class ActorView implements ScenePanel {
     figure.icon?.mesh.removeFromParent();
     figure.icon = null;
     if (kind === null) return;
-    let material = this.iconMaterials.get(kind);
-    if (!material) {
-      const made = makeIcon(kind);
-      if (!made) return;
-      this.iconMaterials.set(kind, (material = made));
+    let sign = this.signs.get(kind);
+    if (!sign) {
+      sign = new Tag({ size: ICON_M, px: 128, face: 'disc' });
+      sign.show(SIGNS[kind]);
+      this.signs.set(kind, sign);
     }
-    const mesh = new THREE.Mesh(this.plate, material);
-    mesh.scale.set(ICON_M, ICON_M, 1);
+    const mesh = sign.mesh.clone();
     this.group.add(mesh);
     figure.icon = { kind, mesh };
   }
@@ -159,11 +161,11 @@ export class ActorView implements ScenePanel {
     const figure = this.figures.get(`own:${id}`);
     if (!figure) return false;
     this.unsay(figure);
-    const plate = makePlate(this.plate, text, 0.034, '#ffffff', 22);
-    if (plate) {
-      figure.said = { ...plate, untilMs: nowMs + SAID_MS };
-      this.group.add(plate.mesh);
-    }
+    const tag = new Tag(SAID);
+    if (tag.show({ text })) {
+      figure.said = { tag, untilMs: nowMs + SAID_MS };
+      this.group.add(tag.mesh);
+    } else tag.dispose();
     return true;
   }
 
@@ -215,12 +217,9 @@ export class ActorView implements ScenePanel {
   dispose(): void {
     for (const figure of this.figures.values()) this.drop(figure);
     this.figures.clear();
-    for (const g of [this.head, this.visor, this.eye, this.body, this.top, this.collar, this.hand, this.plate]) g.dispose();
+    for (const g of [this.head, this.visor, this.eye, this.body, this.top, this.collar, this.hand]) g.dispose();
     for (const m of [this.dark, this.mine, this.friends]) m.dispose();
-    for (const m of this.iconMaterials.values()) {
-      m.map?.dispose();
-      m.dispose();
-    }
+    for (const sign of this.signs.values()) sign.dispose();
     this.group.removeFromParent();
   }
 
@@ -281,20 +280,14 @@ export class ActorView implements ScenePanel {
 
   private rename(figure: Figure, name: string): void {
     figure.name = name;
-    if (figure.namePlate) this.discard(figure.namePlate);
-    figure.namePlate = makePlate(this.plate, name, 0.04, OWNER[figure.own ? 'own' : 'their'].css, 16);
-    if (figure.namePlate) this.group.add(figure.namePlate.mesh);
+    figure.namePlate ??= new Tag(NAME);
+    figure.namePlate.show({ text: name, color: OWNER[figure.own ? 'own' : 'their'].css });
+    this.group.add(figure.namePlate.mesh);
   }
 
   private unsay(figure: Figure): void {
-    if (figure.said) this.discard(figure.said);
+    figure.said?.tag.dispose();
     figure.said = null;
-  }
-
-  private discard(plate: Plate): void {
-    plate.mesh.removeFromParent();
-    plate.mesh.material.map?.dispose();
-    plate.mesh.material.dispose();
   }
 
   private drop(figure: Figure): void {
@@ -302,83 +295,8 @@ export class ActorView implements ScenePanel {
     for (const hand of figure.hands) hand.removeFromParent();
     figure.eyes.dispose();
     figure.shell.dispose();
-    if (figure.namePlate) this.discard(figure.namePlate);
+    figure.namePlate?.dispose();
     this.unsay(figure);
     figure.icon?.mesh.removeFromParent();
   }
-}
-
-/** A round sign: a speech bubble to open the conversation, a cross to put it away, a question mark while it asks. */
-function makeIcon(kind: IconKind): THREE.MeshBasicMaterial | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  const colour = kind === 'asks' ? '#fbbf24' : '#7fe3ff';
-  ctx.fillStyle = 'rgba(11, 22, 38, 0.9)';
-  ctx.strokeStyle = colour;
-  ctx.lineWidth = 7;
-  ctx.beginPath();
-  ctx.arc(64, 64, 58, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = colour;
-  ctx.lineCap = 'round';
-  if (kind === 'talk') {
-    ctx.beginPath();
-    ctx.roundRect(30, 36, 68, 46, 18);
-    ctx.moveTo(46, 78);
-    ctx.lineTo(42, 100);
-    ctx.lineTo(66, 80);
-    ctx.fill();
-  } else if (kind === 'open') {
-    ctx.lineWidth = 11;
-    ctx.beginPath();
-    ctx.moveTo(44, 44);
-    ctx.lineTo(84, 84);
-    ctx.moveTo(84, 44);
-    ctx.lineTo(44, 84);
-    ctx.stroke();
-  } else {
-    ctx.font = `700 72px ${FAMILY}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('?', 64, 68);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
-}
-
-/** Text on a dark plate, `size` metres a line, at most `widthEm` letters' heights wide. Null where there is no canvas. */
-function makePlate(geometry: THREE.PlaneGeometry, text: string, size: number, color: string, widthEm: number): Plate | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  const em = 40;
-  const font = `600 ${em}px ${FAMILY}`;
-  ctx.font = font;
-  const lines = wrapLabel(text, (s) => ctx.measureText(s).width, em * widthEm).slice(0, 8);
-  if (lines.length === 0) return null;
-  const pad = em * 0.4;
-  const lineHeight = em * 1.25;
-  canvas.width = Math.ceil(Math.max(...lines.map((s) => ctx.measureText(s).width)) + pad * 2);
-  canvas.height = Math.ceil(lines.length * lineHeight + pad);
-  ctx.font = font; // Resizing the canvas reset it.
-  ctx.fillStyle = 'rgba(11, 22, 38, 0.78)';
-  ctx.beginPath();
-  ctx.roundRect(0, 0, canvas.width, canvas.height, em * 0.3);
-  ctx.fill();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = color;
-  lines.forEach((s, i) => ctx.fillText(s, canvas.width / 2, pad / 2 + (i + 0.5) * lineHeight));
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false }));
-  const metres = size / em;
-  mesh.scale.set(canvas.width * metres, canvas.height * metres, 1);
-  return { mesh, height: canvas.height * metres };
 }

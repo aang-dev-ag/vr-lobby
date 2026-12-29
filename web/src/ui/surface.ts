@@ -17,7 +17,15 @@ export interface SurfaceHit {
 export interface SurfaceOptions {
   /** Seen through whatever stands in between, drawn in this order: for what has to be read, such as a notice. */
   overlay?: number;
+  /**
+   * How it meets what is behind it. `cut` (the default): clear corners hide nothing. `blend`: it may be see-through,
+   * and hides nothing. `solid`: it covers the whole plane, as a screen does.
+   */
+  face?: 'cut' | 'blend' | 'solid';
 }
+
+/** Every surface is this square, scaled: one geometry for the whole room, which is never disposed of. */
+const PLANE = new THREE.PlaneGeometry(1, 1);
 
 export class Surface {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
@@ -33,11 +41,13 @@ export class Surface {
   constructor(options: SurfaceOptions = {}) {
     this.canvas = typeof document === 'undefined' ? null : document.createElement('canvas');
     const over = options.overlay !== undefined;
+    const face = options.face ?? 'cut';
     this.mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1),
+      PLANE,
       // Its clear corners write no depth, so what is behind them still shows.
-      createCanvasMaterial({ alphaTest: over ? 0 : 0.5, depthTest: !over, depthWrite: !over }),
+      createCanvasMaterial({ alphaTest: over || face !== 'cut' ? 0 : 0.5, depthTest: !over, depthWrite: !over && face !== 'blend' }),
     );
+    if (face === 'solid') this.mesh.material.transparent = false;
     if (over) this.mesh.renderOrder = options.overlay!;
   }
 
@@ -107,7 +117,6 @@ export class Surface {
   }
 
   dispose(): void {
-    this.mesh.geometry.dispose();
     this.mesh.material.dispose();
     this.texture?.dispose();
     this.mesh.removeFromParent();
