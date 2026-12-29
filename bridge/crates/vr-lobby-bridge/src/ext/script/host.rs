@@ -156,6 +156,21 @@ impl Scripts {
         }
     }
 
+    /// Whether the thread is in a call right now. Tests wait for this instead of sleeping.
+    #[cfg(test)]
+    pub(crate) fn running(&self) -> bool {
+        let worker = self.worker.lock().unwrap_or_else(|e| e.into_inner());
+        worker
+            .as_ref()
+            .is_some_and(|w| w.busy_since.load(Ordering::Relaxed) != 0)
+    }
+
+    /// The calls that wait or run.
+    #[cfg(test)]
+    pub(crate) fn under_way(&self) -> usize {
+        self.live.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
     fn millis(&self) -> u64 {
         u64::try_from(self.born.elapsed().as_millis()).unwrap_or(u64::MAX)
     }

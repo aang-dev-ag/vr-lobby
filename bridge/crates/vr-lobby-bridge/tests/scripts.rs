@@ -237,19 +237,22 @@ async fn actions_the_bridge_does_not_have_are_added_by_a_script_alone() {
     world.end().await;
 }
 
-/// An extension whose script for "new conversation" never ends, and one for a command of its
-/// own that never ends either.
-const STUCK: [(&str, &str); 4] = [
+/// An extension whose script for "new conversation" never ends, and two more for commands of
+/// its own that never end either. They are two files: each may be stopped three times.
+const STUCK: [(&str, &str); 5] = [
     ("extensions.toml", "use = [\"stuck\"]"),
     (
         "stuck/extension.toml",
         "api = 2\nprovides = [\"commands\", \"scripts\"]\n[[script]]\nfile = \"stuck.rhai\"\n\
-         actions = [\"conversation.new\", \"test.spin\"]\n",
+         actions = [\"conversation.new\", \"test.spin\"]\n\
+         [[script]]\nfile = \"whirl.rhai\"\nactions = [\"test.whirl\"]\n",
     ),
     (
         "stuck/commands.toml",
-        "[[command]]\naction = \"test.spin\"\nsay = [\"spin\"]\n",
+        "[[command]]\naction = \"test.spin\"\nsay = [\"spin\"]\n\
+         [[command]]\naction = \"test.whirl\"\nsay = [\"whirl\"]\n",
     ),
+    ("stuck/whirl.rhai", "fn test_whirl(ctx) { loop { } }\n"),
     (
         "stuck/stuck.rhai",
         "fn conversation_new(ctx) { loop { } }\nfn test_spin(ctx) { loop { } }\n",
@@ -268,24 +271,32 @@ async fn a_script_that_never_ends_is_stopped_and_the_bridge_does_its_own() {
     let line = world.answered("starting a new conversation").await;
     let took = began.elapsed();
     assert_eq!(line["text"], "new conversation");
+    // Not before its time; how long after it a busy machine takes is given room.
     assert!(took >= CALL_LIMIT, "{took:?}");
-    assert!(took < WAIT_LIMIT + Duration::from_secs(2), "{took:?}");
+    assert!(took < WAIT_LIMIT + Duration::from_secs(10), "{took:?}");
     world.caption("A new conversation has started.").await;
     world.sessions(|s| s["front"] == "c2").await;
 
-    // An action that only the script has, said twice: the thread of the scripts spins for
-    // twice the time of a call. Meanwhile a tool listing on another connection is as quick as
-    // ever: it is there long before the scripts are done.
+    // Actions that only the scripts have, said four times: the thread of the scripts spins
+    // for four times the time of a call, which is as long as a call is waited for, and nobody
+    // is told anything before that. Meanwhile a tool listing on another connection is as quick
+    // as ever: it is there before the scripts are done. That is the whole of the claim, and it
+    // is exact; the time the scripts take (400 ms) against the listing (a few ms here, once the
+    // first has compiled the tools' schemas) is the room a busy machine has.
+    agent.list_all_tools().await.unwrap();
+    const SPINS: u32 = 4;
+    assert!(CALL_LIMIT * SPINS <= WAIT_LIMIT);
     let began = Instant::now();
-    world.say("spin");
-    world.say("spin");
+    for said in ["spin", "spin", "whirl", "whirl"] {
+        world.say(said);
+    }
     tokio::time::sleep(Duration::from_millis(10)).await;
     let asked = Instant::now();
     let tools = agent.list_all_tools().await.unwrap();
     let listing = asked.elapsed();
     assert!(!tools.is_empty());
     assert!(
-        began.elapsed() < CALL_LIMIT * 2,
+        began.elapsed() < CALL_LIMIT * SPINS,
         "the scripts were done already"
     );
     eprintln!(
@@ -293,10 +304,11 @@ async fn a_script_that_never_ends_is_stopped_and_the_bridge_does_its_own() {
         listing.as_micros(),
         took.as_millis()
     );
-    // The player is told that it did not work, each time.
-    world.answered("that did not work").await;
-    world.answered("that did not work").await;
-    assert!(began.elapsed() >= CALL_LIMIT * 2);
+    // The player is told that it did not work, each time, and not before the scripts' time.
+    for _ in 0..SPINS {
+        world.answered("that did not work").await;
+    }
+    assert!(began.elapsed() >= CALL_LIMIT * SPINS);
 
     // Stopped three times in a row, it is not called again.
     world.say("spin");

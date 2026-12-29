@@ -1,6 +1,11 @@
 # Traps in the Rust bridge (`bridge/`)
 
 - Never `cargo fmt --all` in `bridge/`: it also reformats `frame/`. Name the packages (see `bridge/README.md`).
+- Tests that hold something against the clock run beside every other test on a shared CI runner (one took 300 ms
+  against a limit of 250 ms on Windows, 2026-12-29; 60 ms on a developer's PC). Wait for a fact, not a sleep
+  (`Scripts::running()`); hold the quickest of several runs against a limit of many times the usual; and know that
+  anything that changes thread (a script call, reading a script) mostly measures the scheduler when the machine is
+  busy: measured with 60 busy loops on 20 processors, forty scripts loaded in 1.5 s and a call took 25 ms on average.
 - Linting the Windows target from a Mac fails in `ring`'s build script (no Windows C headers). Clippy links nothing, so
   point `CC_x86_64_pc_windows_msvc` and `AR_x86_64_pc_windows_msvc` at stub scripts that only create their output files.
 - `cargo deny check` refuses OpenSSL and copyleft: `native-tls` pulls in `openssl-sys` on Linux, and the `directories`

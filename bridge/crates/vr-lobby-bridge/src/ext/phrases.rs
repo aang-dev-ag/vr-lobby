@@ -340,6 +340,9 @@ mod tests {
         let said = "a ".repeat(60);
         let start = std::time::Instant::now();
         assert_eq!(take(&pattern, &said), None);
-        assert!(start.elapsed() < std::time::Duration::from_millis(200));
+        // It gives up after MAX_STEPS steps, well under a millisecond. Trying every way would
+        // take longer than anyone waits, so any limit tells the two apart; this one leaves a
+        // busy machine room.
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
     }
 }
