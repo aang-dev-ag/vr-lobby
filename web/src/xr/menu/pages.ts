@@ -343,14 +343,15 @@ function header(state: MenuState, ui: MenuUi, worn: boolean): Widget[] {
   const gripW = worn ? 220 : 0;
   if (worn) out.push({ kind: 'grip', rect: { x: PAD, y: HEADER_Y, w: gripW, h: HEADER_H }, target: 'pull:menu', label: 'Pull off' });
   const { friend, diagnostics } = state;
-  const problems = diagnostics.level === 'ok' ? '' : `  ·  ${diagnostics.problems.length} to check`;
   const who = friend.connected ? `${friend.name} is here` : 'Waiting for your friend';
   const x = PAD + (worn ? gripW + GAP : 0);
   out.push({
     kind: 'chip',
     rect: { x, y: HEADER_Y + 2, w: MENU_W - PAD - x, h: HEADER_H - 4 },
     target: 'tab:status',
-    label: `${who}${problems}  ›`,
+    label: `${who}  ›`,
+    // Frame rate and round trip, or what is wrong, without opening the status page.
+    detail: diagnostics.summary,
     level: diagnostics.level !== 'ok' ? diagnostics.level : friend.connected ? 'ok' : 'warn',
   });
   TAB_PAGES.forEach((page, i) =>

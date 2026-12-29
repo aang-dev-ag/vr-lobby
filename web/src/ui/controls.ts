@@ -20,14 +20,23 @@ export function paintSwitchRow(ctx: Ctx2D, r: Rect, label: string, on: boolean, 
   paintToggle(ctx, { x: r.x + r.w - 120, y: r.y + r.h / 2 - 24, w: 96, h: 48 }, on);
 }
 
-/** A rounded line with a coloured dot: how something stands, and that pressing it says more. */
-export function paintStatusPill(ctx: Ctx2D, r: Rect, label: string, dot: string, look: Pointed = {}): void {
+/** A rounded line with a coloured dot: how something stands, and that pressing it says more. `detail` is a second, smaller line: the numbers. */
+export function paintStatusPill(ctx: Ctx2D, r: Rect, label: string, dot: string, look: Pointed & { detail?: string | undefined } = {}): void {
   paintFace(ctx, r, r.h / 2, PALETTE.card, look);
   ctx.beginPath();
   ctx.arc(r.x + 34, r.y + r.h / 2, 11, 0, Math.PI * 2);
   ctx.fillStyle = dot;
   ctx.fill();
-  paintLabel(ctx, label, DENSE_TYPE.strong, PALETTE.ink, { x: r.x + 60, y: r.y, w: r.w - 80, h: r.h }, 'left');
+  const words = { x: r.x + 60, y: r.y, w: r.w - 80, h: r.h };
+  if (!look.detail) {
+    paintLabel(ctx, label, DENSE_TYPE.strong, PALETTE.ink, words, 'left');
+    return;
+  }
+  // Both lines take the small height: two of the strong one do not fit in a pill.
+  const line = DENSE_TYPE.small.line;
+  const top = r.y + r.h / 2 - line;
+  paintLabel(ctx, label, DENSE_TYPE.strong, PALETTE.ink, { ...words, y: top, h: line }, 'left');
+  paintLabel(ctx, look.detail, DENSE_TYPE.small, PALETTE.muted, { ...words, y: top + line, h: line }, 'left');
 }
 
 /** The height of a tile's label, under its picture. */

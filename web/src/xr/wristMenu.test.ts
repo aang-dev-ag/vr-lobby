@@ -329,13 +329,17 @@ describe('wrist menu in use', () => {
     expect(hoverRect.z).toBe(0);
     expect(clearRect).toHaveBeenCalledTimes(1);
 
-    // The numbers of the status page change every second; on another page that paints nothing.
+    // What only the status page shows changes every second; on another page that paints nothing.
     menu.setState(menuState({ diagnostics: { ...EMPTY_VIEW, revision: 7 } }));
     menu.update(0.016, hands, head, idle);
     expect(clearRect).toHaveBeenCalledTimes(1);
     menu.setState(menuState({ mic: { muted: true, paused: false } }));
     menu.update(0.016, hands, head, idle);
     expect(clearRect).toHaveBeenCalledTimes(2);
+    // The line of numbers at the top is on every page, so it does repaint.
+    menu.setState(menuState({ mic: { muted: true, paused: false }, diagnostics: { ...EMPTY_VIEW, summary: '72 fps · all good' } }));
+    menu.update(0.016, hands, head, idle);
+    expect(clearRect).toHaveBeenCalledTimes(3);
     menu.dispose();
   });
 

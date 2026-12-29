@@ -13,7 +13,7 @@ The menu is sorted by what the player is trying to do, one page at a time:
 | Room | The shared place and the other person: seats, background, friend's volume, recentre |
 | Agent | Everything about your own agent |
 | Settings | Set once, only for you: moving, comfort, announcements |
-| Status (top line) | Numbers and what is wrong |
+| Status (top pill) | Numbers and what is wrong. The pill itself shows frame rate and round trip, or the first problem, live: keep that line, the player uses it (lost once in the 2026-12-29 reorganization) |
 
 Every page also has the mic and Talk (the two things needed at any moment). Add to a page; do not add another row
 of buttons outside the pages, and do not bring back side drawers: that is what made the old menu a mess.

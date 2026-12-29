@@ -22,7 +22,7 @@ export type Widget = { rect: Rect; target?: MenuTarget } & (
   | { kind: 'choice'; label: string; selected: boolean }
   | { kind: 'tile'; label: string; selected: boolean; picture: string; swatch: readonly string[] }
   | { kind: 'tab'; label: string; icon: IconName; active: boolean; }
-  | { kind: 'chip'; label: string; level: Level }
+  | { kind: 'chip'; label: string; detail: string; level: Level }
   /** The strip that a page, or the whole menu, is pulled off the wrist by. */
   | { kind: 'grip'; label: string; hint?: string }
   | { kind: 'text'; text: string; style: 'heading' | 'note' | 'label' }
@@ -57,7 +57,7 @@ export function widgetKey(w: Widget): string {
     case 'tab':
       return `${at},${w.active ? 1 : 0}`;
     case 'chip':
-      return `${at},${w.label},${w.level}`;
+      return `${at},${w.label},${w.detail},${w.level}`;
     case 'grip':
       return `${at},${w.label},${w.hint ?? ''},${w.target ?? ''}`;
     case 'text':
@@ -98,7 +98,7 @@ function paintOne(ctx: CanvasRenderingContext2D, w: Widget, painters: Painters, 
     case 'tab':
       return paintTab(ctx, r, w.label, { ...look, active: w.active, font: DENSE_TYPE.strong, icon: (c, x, y, color) => paintIcon(c, w.icon, x, y, color) });
     case 'chip':
-      return paintStatusPill(ctx, r, w.label, SEVERITY_COLOR[w.level], look);
+      return paintStatusPill(ctx, r, w.label, SEVERITY_COLOR[w.level], { ...look, detail: w.detail });
     case 'grip':
       // The dots mark what can be taken hold of; a page already standing in the room cannot.
       return paintTitleStrip(ctx, r, w.label, { hint: w.hint, grip: w.target !== undefined });
