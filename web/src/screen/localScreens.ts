@@ -9,6 +9,8 @@ export interface LocalScreen extends ScreenShareHandle {
   id: string;
   /** The bridge source it shows, for a forwarded one. */
   sourceId?: string;
+  /** A panel pulled off the wrist (pinnedPanels.ts), not a window or a computer's screen. */
+  panel?: boolean;
 }
 
 export const bridgeScreenId = (sourceId: string): string => `b-${sourceId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 38)}`;
@@ -22,7 +24,8 @@ export function handedScreens(screens: readonly LocalScreen[] | undefined, scree
 export function createLocalScreens(initial: readonly LocalScreen[], stored: string, store: (value: string) => void) {
   const list: LocalScreen[] = [...initial];
   const prefs = readScreenPrefs(stored);
-  const prefsOf = (id: string): ScreenPrefs => prefs.get(id) ?? DEFAULT_PREFS;
+  // A window is shared until the player says otherwise; a panel of theirs only once they say so.
+  const prefsOf = (id: string): ScreenPrefs => prefs.get(id) ?? (id.startsWith('w-') ? { ...DEFAULT_PREFS, shared: false } : DEFAULT_PREFS);
   const change = (id: string, next: Partial<ScreenPrefs>, save: boolean): void => {
     prefs.set(id, { ...prefsOf(id), ...next });
     if (save) store(writeScreenPrefs(prefs));
@@ -61,6 +64,10 @@ export function createLocalScreens(initial: readonly LocalScreen[], stored: stri
     },
     toggleShared(id: string): void {
       change(id, { shared: !prefsOf(id).shared }, true);
+    },
+    /** Drops what is remembered of a screen. */
+    forget(id: string): void {
+      if (prefs.delete(id)) store(writeScreenPrefs(prefs));
     },
     /** `save`: it was put down; while it is being moved nothing is written. */
     place(id: string, placement: Placement, save: boolean): void {

@@ -19,6 +19,8 @@ export interface RoomScreen {
   placement: Placement | null;
   /** The owner's controls; only for one's own screens. */
   chrome?: ScreenChrome | undefined;
+  /** Width / height, where it is known before the picture is. */
+  aspect?: number | undefined;
 }
 
 export interface ScreenTarget {
@@ -94,6 +96,7 @@ export class ScreenRoom {
         entry.screen.setStream(want.stream, want.label);
         this.layersDirty = true;
       }
+      if (want.aspect) entry.screen.setAspect(want.aspect);
       entry.screen.setStatusText(want.id === '' ? 'No shared Steam window yet' : want.label);
       entry.screen.setChrome(want.chrome ?? null);
       entry.placement = want.placement;
@@ -162,6 +165,12 @@ export class ScreenRoom {
     const local = this.get('local', target.id)?.projectRay(origin, direction);
     if (!local) return null;
     return { id: target.id, kind: target.part === 'bar' ? 'move' : 'resize', distance: local.distance, x: local.x, y: local.y };
+  }
+
+  /** A hold on the bar of one's own screen, for one that was just pulled into the room `distance` along a ray. */
+  holdByBar(id: string, distance: number): ScreenHold | null {
+    const screen = this.get('local', id);
+    return screen && { id, kind: 'move', distance, x: 0, y: screen.barY };
   }
 
   /**
@@ -301,6 +310,8 @@ export interface ScreenHoldCallbacks {
 /** The screens being moved or resized, by the hand or the mouse that holds each (`side:button`). */
 export class ScreenHolds {
   private readonly holds = new Map<string, ScreenHold>();
+  /** A screen that was just pulled into the room, for the press that did it to carry. */
+  private pulled: string | null = null;
   /** A screen was put down, so the layers are to be ordered again. */
   moved = false;
 
@@ -332,6 +343,28 @@ export class ScreenHolds {
     }
     const hold = this.room.grab(target, origin, direction);
     if (hold) this.holds.set(key, hold);
+  }
+
+  /** The press being handled pulled the screen `id` into the room; null: forget any before it. */
+  pull(id: string | null): void {
+    this.pulled = id;
+  }
+
+  /** Whether a screen was pulled, which is then forgotten: nothing is to carry it. */
+  dropPulled(): boolean {
+    const was = this.pulled !== null;
+    this.pulled = null;
+    return was;
+  }
+
+  /** `key` carries what was pulled by its bar, at the distance of `point`; false when nothing was. */
+  carry(key: string, origin: THREE.Vector3, point: THREE.Vector3): boolean {
+    const id = this.pulled;
+    this.pulled = null;
+    if (id === null) return false;
+    const hold = this.room.holdByBar(id, origin.distanceTo(point));
+    if (hold) this.holds.set(key, hold);
+    return true;
   }
 
   /** Moves what `key` holds with its ray; returns how far along the ray it is held, or null. */

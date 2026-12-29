@@ -62,6 +62,9 @@ export class AgentPanel {
   private readonly pixelScale: number;
   private texture: THREE.CanvasTexture | null = null;
   private flat = false;
+  private mirror = false;
+  /** Counts the paintings, for whoever copies the picture. */
+  paints = 0;
   private drawnVersion = -1;
   private drawnKey = '';
   private drawnLayout: PanelLayout | null = null;
@@ -114,6 +117,14 @@ export class AgentPanel {
     if (shown && !this.flat) this.model.shown();
     this.flat = shown;
     if (shown) this.update();
+  }
+
+  /** Its picture stands in the room elsewhere, which keeps it painted. */
+  set mirrored(mirrored: boolean) {
+    if (mirrored && !this.mirror) this.model.shown();
+    this.mirror = mirrored;
+    this.drawnVersion = -1;
+    if (mirrored) this.update();
   }
 
   /** Where it was opened from, or null while it is closed. */
@@ -172,7 +183,7 @@ export class AgentPanel {
    * two numbers and returns false.
    */
   update(_nowMs?: number): boolean {
-    if (!this.ctx || !(this.group.visible || this.flat)) return false;
+    if (!this.ctx || !(this.group.visible || this.flat || this.mirror)) return false;
     const version = this.model.version;
     if (version === this.drawnVersion) return false;
     this.drawnVersion = version;
@@ -373,6 +384,7 @@ export class AgentPanel {
     }
     drawPanel(ctx, layout, model.hover, model.pressed, this.pixelScale);
     this.texture.needsUpdate = true;
+    this.paints++;
     return true;
   }
 }

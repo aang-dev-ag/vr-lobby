@@ -52,9 +52,11 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
   });
 
   /** It is a window of this PC and the local agent is connected, or the bridge forwards it and its computer takes the mouse. */
-  const controllable = (screen: LocalScreen): boolean => (screen.forwarded ? forwarded.controllable(screen.sourceId ?? '') : agent.ready);
+  const controllable = (screen: LocalScreen): boolean => !screen.panel && (screen.forwarded ? forwarded.controllable(screen.sourceId ?? '') : agent.ready);
 
-  const focused = (): LocalScreen | undefined => screens.get(focusedScreen) ?? screens.all[0];
+  /** A panel of the wrist menu is never typed into or clicked on a computer. */
+  const windows = (): LocalScreen[] => screens.all.filter((s) => !s.panel);
+  const focused = (): LocalScreen | undefined => windows().find((s) => s.id === focusedScreen) ?? windows()[0];
 
   function syncTarget(): void {
     const screen = focused();
@@ -65,7 +67,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
   }
 
   function focus(id: string): void {
-    if (id === focusedScreen || !screens.get(id)) return;
+    if (id === focusedScreen || !windows().some((s) => s.id === id)) return;
     focusedScreen = id;
     syncTarget();
   }
@@ -88,7 +90,11 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       const can = controllable(screen);
       if (can) opts.scene.screens.controllable.add(screen.id);
       let hint: string;
-      if (screen.forwarded && !can) {
+      if (screen.panel) {
+        // Its owner presses it as on the wrist.
+        opts.scene.screens.controllable.add(screen.id);
+        hint = screens.prefs(screen.id).shared ? 'Your friend sees this panel — only you can press it' : 'Only you see this panel — press Private to show it';
+      } else if (screen.forwarded && !can) {
         hint = forwarded.hostTakesMouse(screen.sourceId ?? '')
           ? 'View only — mouse control is off (wrist menu)'
           : 'View only — this screen comes from your lobby bridge';
@@ -96,13 +102,13 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       else if (agent.state === 'ready') hint = 'Pointer only — this kind of share (browser tab) cannot be clicked; share a window or screen';
       else if (!opts.helperConnects()) hint = 'Pointer only — open Desktop Control to set up optional Windows clicking';
       else hint = 'Pointer only — to click, open Desktop Control → Start helper (first time: Download helper)';
-      opts.scene.screens.get('local', screen.id)?.setControlHint(hint, can);
+      opts.scene.screens.get('local', screen.id)?.setControlHint(hint, can || screen.panel === true);
     }
   }
 
   function renderList(): void {
     if (page.gone()) return;
-    page.share.textContent = screens.all.length > 0 ? 'Share another window' : 'Share Steam Window';
+    page.share.textContent = windows().length > 0 ? 'Share another window' : 'Share Steam Window';
     page.share.disabled = screens.full;
     page.list.classList.toggle('hidden', screens.all.length === 0);
     const button = (text: string, press: () => void): HTMLButtonElement => {
@@ -132,7 +138,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       'local',
       screens.all.map((s) => {
         const { shared, placement } = screens.prefs(s.id);
-        return { id: s.id, stream: s.stream, label: s.label, placement, chrome: { title: s.label, shared } };
+        return { id: s.id, stream: s.stream, label: s.label, placement, chrome: { title: s.label, shared }, aspect: s.panel ? s.width / s.height : undefined };
       }),
     );
     share();

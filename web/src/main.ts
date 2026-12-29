@@ -92,7 +92,10 @@ import { DiagnosticsMonitor } from './diag/monitor.ts';
 import { DeferredChangeBoard } from './changes/deferredBoard.ts';
 import { createRoomPlacements } from './place/room.ts';
 import { PERSONAL_SPACE_M, comfortStore } from './xr/comfort.ts';
-import type { AgentMenuConfig, MenuState, MenuTarget } from './xr/wristMenu.ts';
+import { WristMenu, viewRect, type AgentMenuConfig, type MenuState, type MenuTarget, type MenuView } from './xr/wristMenu.ts';
+import { createPinnedPanels, panelScreenId, panelWidth, type PanelSource } from './screen/pinnedPanels.ts';
+import { facing as facingHead } from './screen/layout.ts';
+import { PullHandle } from './agentUi/pullHandle.ts';
 import { createRequestPicture } from './world/requestPicture.ts';
 import { createShotTally } from './world/shotTally.ts';
 import {
@@ -258,6 +261,8 @@ const GAME_TABLE_KEY = 'vr-lobby.tool.gameTable';
 const AGENT_VOICES_KEY = 'vr-lobby.agentVoices';
 const FORWARDED_MOUSE_KEY = 'vr-lobby.forwardedMouse';
 const SCREENS_KEY = 'vr-lobby.screens';
+/** The panels that stood in the room (screen/pinnedPanels.ts). */
+const PINNED_KEY = 'vr-lobby.pinnedPanels';
 /** `list`: the talk control is for the agent chosen on the wrist, not for the puppet that is faced (world/talkAim.ts). */
 const TALK_PICK_KEY = 'vr-lobby.talkPick';
 const DISPLAY_NAME_KEY = 'vr-lobby.displayName';
@@ -1015,6 +1020,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       setXrBanner(msg, level);
     },
     onScreenPointer: (hit) => {
+      if (hit?.screen === 'local' && pinned.has(hit.id)) pinned.point(hit.id, hit.u, hit.v);
+      else pinned.point(null);
       const visibilityChanged = (hit === null) !== (pointerHit === null);
       pointerHit = hit;
       pointerDirty = true;
@@ -1022,6 +1029,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (visibilityChanged) flushPointer(performance.now(), true);
     },
     onScreenButton: (hit, button, down) => {
+      // A panel of the wrist menu: pressed here, not on a computer.
+      if (hit.screen === 'local' && pinned.has(hit.id)) {
+        if (button === 'left') pinned.button(hit.id, hit.u, hit.v, down);
+        return;
+      }
       if (down && hit.screen === 'local') {
         screenControls.focus(hit.id);
         dictation.screenTouched();
@@ -1029,13 +1041,24 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       screenControls.input(hit, { action: down ? 'down' : 'up', button });
     },
     onScreenScroll: (hit, dy) => {
+      if (hit.screen === 'local' && pinned.has(hit.id)) return pinned.scroll(hit.id, dy);
       if (hit.screen === 'local') dictation.screenTouched();
       screenControls.input(hit, { action: 'scroll', dy });
     },
     onScreenPlaced: (id, placement, done) => screenControls.placed(id, placement, done),
     onScreenControl: (id, control) => screenControls.control(id, control),
-    onWristMenu: (target) => {
-      if (target === 'game_table') toggleGameTable();
+    onWristMenu: (target) => pressWristMenu(target),
+    onTalkButton: (side, down, aimed) => {
+      if (down) talkAim = aimed;
+      if (!down) agentTalk.release(`vr-${side}`);
+      // Players who do not use an agent press this button too, and need not hear about it.
+      else if (aiOn) void agentTalk.press(`vr-${side}`);
+    },
+  });
+
+  function pressWristMenu(target: MenuTarget): void {
+      if (target.startsWith('pull:')) pullPanel(target.slice('pull:'.length), lobbyScene.wristMenuPoint());
+      else if (target === 'game_table') toggleGameTable();
       else if (target === 'agent_voices') setVoices(!voicesOn);
       else if (target === 'load_games') void loadGames();
       else if (target === 'update_helper') void updateHelper();
@@ -1057,14 +1080,92 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       else if (target.startsWith('effort:')) aiHosted.onSetConfig('effort', target.slice('effort:'.length));
       else if (target.startsWith('saved_game:')) toggleSavedGame(Number(target.slice('saved_game:'.length)));
       else changeBackdrop(target.slice('background:'.length));
-    },
-    onTalkButton: (side, down, aimed) => {
-      if (down) talkAim = aimed;
-      if (!down) agentTalk.release(`vr-${side}`);
-      // Players who do not use an agent press this button too, and need not hear about it.
-      else if (aiOn) void agentTalk.press(`vr-${side}`);
-    },
+  }
+
+  // --- Panels pulled into the room, which show what the wrist menu shows ---
+  let menuState: MenuState | null = null;
+  const MENU_TITLES: Record<MenuView, string> = { menu: 'Wrist menu', games: 'Custom games', backgrounds: 'Background', agent: 'Agent', screen: 'Screens', diagnostics: 'Diagnostics', settings: 'Settings', try: 'Try things' };
+
+  const pinned = createPinnedPanels({
+    screens: localScreens,
+    changed: () => screenControls.render(),
+    source: (view) => (view === 'hosted' ? hostedPanelSource() : view in MENU_TITLES ? menuPanelSource(view as MenuView) : null),
+    read: () => readStored(PINNED_KEY),
+    store: (value) => writeStored(PINNED_KEY, value),
   });
+
+  function menuPanelSource(view: MenuView): PanelSource {
+    const menu = new WristMenu(
+      lobbyScene.backdropId,
+      lobbyScene.thumbnails,
+      (target) => (target.startsWith('drawer:') ? standBeside(target.slice('drawer:'.length)) : pressWristMenu(target)),
+      false,
+    );
+    return {
+      title: MENU_TITLES[view],
+      canvas: menu.picture,
+      area: viewRect(view),
+      render: () => {
+        if (menuState) menu.setState(menuState);
+        menu.setSelected(lobbyScene.backdropId);
+        return menu.renderView(view);
+      },
+      point: (at) => menu.pointAtView(view, at),
+      down: () => menu.press(),
+      up: () => {},
+      dispose: () => menu.dispose(),
+    };
+  }
+
+  function hostedPanelSource(): PanelSource | null {
+    const canvas = aiPanel.flatCanvas;
+    if (!canvas) return null;
+    aiPanel.mirrored = true;
+    let painted = -1;
+    let aimed = false;
+    return {
+      title: 'Agent panel',
+      canvas,
+      render: () => {
+        aiPanel.update();
+        const changed = painted !== aiPanel.paints;
+        painted = aiPanel.paints;
+        return changed;
+      },
+      point: (at) => {
+        // Only its own pointer is taken off: the page may have one on the same panel.
+        if (at) aiPanel.aimUv({ x: at.u, y: 1 - at.v });
+        else if (aimed) aiPanel.clearAim();
+        aimed = at !== null;
+      },
+      down: () => void aiPanel.press(),
+      up: () => aiPanel.release(),
+      scroll: (dy) => aiPanel.scroll(dy * 100),
+      dispose: () => (aiPanel.mirrored = false),
+    };
+  }
+
+  /** Stands `view` at `at`, facing the player, for the press that pulled it to carry. */
+  function pullPanel(view: string, at: Vector3 | null): boolean {
+    if (!at) return false;
+    const pos = at.toArray();
+    // Upright, as a screen that is moved stays; its bar has the buttons that tilt it.
+    const { yaw } = facingHead(pos, lobbyScene.getListenerPose().pos.toArray());
+    const id = pinned.pin(view, { pos, yaw, pitch: 0, size: panelWidth(view) });
+    if (id) lobbyScene.pullScreen(id);
+    else setStatus('No room for another panel: close a screen first');
+    return id !== null;
+  }
+
+  function standBeside(view: string): void { // To the right of the menu in the room, or gone.
+    if (pinned.has(panelScreenId(view))) return screenControls.control(panelScreenId(view), 'close');
+    const menu = lobbyScene.screens.placementOf('local', panelScreenId('menu'));
+    if (!menu) return;
+    const size = panelWidth(view);
+    const away = (menu.size + size) / 2 + 0.04;
+    const pos: [number, number, number] = [menu.pos[0] + Math.cos(menu.yaw) * away, menu.pos[1], menu.pos[2] - Math.sin(menu.yaw) * away];
+    pinned.pin(view, { ...menu, pos, size });
+  }
 
   const comfort = comfortStore(readStored(COMFORT_KEY), (settings) => {
     lobbyScene.setComfort(settings);
@@ -1747,7 +1848,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const changes = new DeferredChangeBoard(handoff !== null, lobbyScene.scene, {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   }, () => room.apply());
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, actorView, ...(changes.board ? [changes.board] : []), roomUi.panel]);
+  const aiPullHandle = new PullHandle(aiPanel.mesh, () => aiPanel.visible, () => {
+    if (pullPanel('hosted', aiPanel.mesh.position.clone())) closeAiPanel();
+  });
+  lobbyScene.scene.add(aiPullHandle.mesh);
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, aiPullHandle, chatPanel, friendChats, actorView, ...(changes.board ? [changes.board] : []), roomUi.panel]);
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
 
@@ -2733,7 +2838,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   /** Refreshes the wrist menu's state snapshot; called once at startup and each frame while open. */
   function syncWristMenuState(): void {
-    lobbyScene.setWristMenuState({
+    menuState = {
       settings: comfort.settings,
       gameTable: gameTableOn,
       voices: voicesOn,
@@ -2743,7 +2848,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       savedGames: savedGamesMenu(),
       screen: forwarded.menu(),
       diagnostics: monitor.view,
-    });
+    };
+    lobbyScene.setWristMenuState(menuState);
   }
   syncWristMenuState();
 
@@ -2866,7 +2972,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       Math.hypot(remotePose.position[0] - listener.pos.x, remotePose.position[2] - listener.pos.z) < PERSONAL_SPACE_M;
     remoteAvatar.object.visible = !(comfort.settings.space === 'on' && tooClose);
 
-    if (lobbyScene.wristMenuSide !== null) syncWristMenuState();
+    // A panel pulled into the room shows the same, whether or not the menu is open.
+    if (lobbyScene.wristMenuSide !== null || pinned.any) syncWristMenuState();
 
     // Game shelf: covers trickle out to the friend; the console counts down and launches.
     if (coverOutbox.length > 0 && peer?.connectionState === 'connected' && nowMs - lastCoverTxMs >= 60) {
@@ -2931,6 +3038,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       openAiPanel();
     }
     aiPanel.update(worldMs);
+    aiPullHandle.update();
+    pinned.update(worldMs);
     changes.board?.update(!lobbyScene.inVR || lobbyScene.xrFramesRendered > 5, worldMs);
     chatPanel.update();
     friendChats.update();
@@ -3585,7 +3694,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
    */
   function helperNeeded(): boolean {
     return (
-      (localScreens.all.some((s) => !s.forwarded) && getHelperPlan().connect) ||
+      (localScreens.all.some((s) => !s.forwarded && !s.panel) && getHelperPlan().connect) ||
       gamesWanted ||
       helperWanted ||
       gameVoice.active
@@ -3783,6 +3892,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     roomUi.dispose();
     chatPanel.dispose();
     friendChats.dispose();
+    pinned.dispose();
+    aiPullHandle.dispose();
     aiPanel.dispose();
     changes.dispose();
     room.arranger.dispose();
@@ -3892,7 +4003,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (!quiet) return false;
       if (typeof nextMod.mountApp !== 'function' || nextMod.HANDOFF_CONTRACT !== HANDOFF_CONTRACT) {
         // Only a reload can get to this build, so it waits until there is no session to lose.
-        const inUse = signaling !== null || localScreens.all.length > 0 || lobbyScene.inVR;
+        const inUse = signaling !== null || localScreens.all.some((s) => !s.panel) || lobbyScene.inVR;
         if (!inUse && claimReloadFor(assets.moduleUrl)) window.location.reload();
         return false;
       }
@@ -4114,6 +4225,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     diagnostics: () => monitor.view,
     applyUpdate,
   });
+
+  // The panels that stood in the room stand there again.
+  pinned.restore();
 
   if (handoff) {
     void adoptHandoff(handoff).catch((err) => {

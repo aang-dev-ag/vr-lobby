@@ -14,6 +14,8 @@
 - The helper that starts the bridge can be played by a WebSocket server on `localhost:47800` that sends `{t:'hello',version:7,bridge:true}` and answers
   `{t:'bridge',on:true}` with `{t:'bridge',on:true,ok:true,running:true,started:true,url,token}`; set `vr-lobby.helperOptIn` to `1` in localStorage first.
 - A live update can be tried without a second build: route `/` so that the entry script's address in the HTML gets `?v=2`, then call `applyUpdate()`.
+- In a scripted VR run, wait for `xrFramesRendered` to move on a few frames after each aim or trigger, not for a fixed time:
+  software rendering ran at 7 to 13 fps and timed waits lost presses (2026-12-29).
 - Frames are slow in software rendering, and a Playwright click takes long (2.5 s seen on 2026-12-27). What has to happen within
   a few hundred milliseconds must be dispatched from a script in the page.
 - `window.__vrLobbyDiag()` exposes state, including `graphics` and `render` (draw calls of the last frame).

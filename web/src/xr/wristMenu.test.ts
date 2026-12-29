@@ -3,13 +3,34 @@ import { describe, expect, it } from 'vitest';
 import { BACKDROPS, DEFAULT_BACKDROP_ID, findBackdrop } from '../scene/backdrops.ts';
 import { isControlMessage, type QuatTuple, type Vec3Tuple } from '../protocol/packets.ts';
 import type { HandPose } from './hands.ts';
-import { GAME_SLOTS, MENU_EDGE_U, backTurnedToFace, targetAt, targetCenter, type MenuTarget } from './wristMenu.ts';
+import { GAME_SLOTS, MENU_EDGE_U, backTurnedToFace, targetAt, targetCenter, type MenuTarget, viewRect } from './wristMenu.ts';
 
 describe('backdrops', () => {
   it('have unique ids that are valid on the wire', () => {
     expect(new Set(BACKDROPS.map((b) => b.id)).size).toBe(BACKDROPS.length);
     expect(findBackdrop(DEFAULT_BACKDROP_ID)).not.toBeNull();
     for (const b of BACKDROPS) expect(isControlMessage({ type: 'backdrop_change', backdrop: b.id })).toBe(true);
+  });
+});
+
+describe('pulling the menu off the wrist', () => {
+  it('has a handle on the menu, and on whichever drawer is out', () => {
+    const top = targetCenter('pull:menu')!;
+    expect(top.u).toBeLessThan(MENU_EDGE_U);
+    expect(targetAt(top.u, top.v)).toBe('pull:menu');
+    expect(targetCenter('pull:settings')).toBeNull();
+    const drawer = targetCenter('pull:settings', 'settings')!;
+    expect(drawer.u).toBeGreaterThan(MENU_EDGE_U);
+    expect(targetAt(drawer.u, drawer.v, 'settings')).toBe('pull:settings');
+  });
+
+  it('shows the menu without its handle, and a drawer by itself', () => {
+    const menu = viewRect('menu');
+    const drawer = viewRect('games');
+    expect(menu.x).toBe(0);
+    expect(menu.y).toBeGreaterThan(0);
+    expect(drawer.x).toBeGreaterThan(menu.w);
+    expect(menu.y + menu.h).toBe(drawer.h);
   });
 });
 

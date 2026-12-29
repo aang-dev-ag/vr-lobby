@@ -518,6 +518,21 @@ export class LobbyScene {
     return this.backdrop.id;
   }
 
+  /** The press that is being handled pulled the screen `id` into the room: it is carried until let go. */
+  pullScreen(id: string): void {
+    this.holds.pull(id);
+  }
+
+  /** Where the open wrist menu is, in the room. */
+  wristMenuPoint(): THREE.Vector3 | null {
+    this.xrRig.updateMatrixWorld();
+    return this.wristMenu.position?.clone().applyMatrix4(this.xrRig.matrixWorld) ?? null;
+  }
+
+  get thumbnails(): ReadonlyMap<string, HTMLCanvasElement> {
+    return this.backdrop.thumbnails;
+  }
+
   /** Changes the room's surroundings; false when this build does not know `id`. */
   setBackdrop(id: string): boolean {
     if (!this.backdrop.set(id)) return false;
@@ -1492,22 +1507,37 @@ export class LobbyScene {
     if ((now === true) !== (was === true)) this.callbacks.onTalkButton?.(side, now === true, this.pointerSources[side].hit?.screen ?? null);
   }
 
-  private onXRButton(side: Handedness, button: ScreenButton, down: boolean): void {
-    const key = `xr:${side}:${button}`;
+  /** A button that went down on the wrist menu or on a panel in the room; false when it is for neither. */
+  private pressOnMenuOrPanel(side: Handedness, button: ScreenButton): boolean {
+    const ps = this.pointerSources[side];
+    const key = `${side}:${button}`;
     // The wrist menu takes the buttons of the hand pointing at it, and of the hand wearing it.
-    if (down && (this.pointerSources[side].onMenu || this.wristMenu.side === side)) {
-      if (this.pointerSources[side].onMenu && button === 'left') this.wristMenu.press();
-      return;
+    if (ps.onMenu || this.wristMenu.side === side) {
+      if (ps.onMenu && button === 'left') {
+        this.holds.pull(null);
+        this.wristMenu.press();
+        this.holds.carry(key, ps.rayOrigin, ps.hitPoint);
+      }
+      return true;
     }
     // Then the agent's panel. Its pointer may be with the other hand: it moves to the one that presses.
-    if (down && this.pointerSources[side].onPanel && this.agentPanel) {
-      if (button === 'left' && this.panelHeld === null) {
-        this.panelHeld = side;
-        this.agentPanel.aim(this.pointerSources[side].rayOrigin, this.pointerSources[side].rayDir);
-        this.agentPanel.press();
+    if (!ps.onPanel || !this.agentPanel) return false;
+    if (button === 'left' && this.panelHeld === null) {
+      this.panelHeld = side;
+      this.agentPanel.aim(ps.rayOrigin, ps.rayDir);
+      this.holds.pull(null);
+      this.agentPanel.press();
+      if (this.holds.carry(key, ps.rayOrigin, ps.hitPoint)) {
+        this.panelHeld = null;
+        this.agentPanel.release();
       }
-      return;
     }
+    return true;
+  }
+
+  private onXRButton(side: Handedness, button: ScreenButton, down: boolean): void {
+    const key = `xr:${side}:${button}`;
+    if (down && this.pressOnMenuOrPanel(side, button)) return;
     if (!down && button === 'left' && this.panelHeld === side) {
       this.panelHeld = null;
       this.agentPanel?.release();
@@ -1650,7 +1680,13 @@ export class LobbyScene {
     const onPointerDown = (e: PointerEvent) => {
       if (e.target !== canvas || this.xrSession) return;
       if (this.flatAimPanel(e)) {
+        this.holds.pull(null);
         if (e.button === 0 && this.agentPanel?.press()) this.panelHeld = 'flat';
+        // A click with the mouse stands a pulled panel where it is; its bar moves it from there.
+        if (this.holds.dropPulled()) {
+          this.panelHeld = null;
+          this.agentPanel?.release();
+        }
         e.preventDefault();
         return;
       }

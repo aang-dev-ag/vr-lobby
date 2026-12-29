@@ -4,6 +4,7 @@ import { BACKDROPS } from '../scene/backdrops.ts';
 import { LEVEL_COLORS, diagTargets, type DiagFrame } from './diagDrawer.ts';
 import { DEFAULT_COMFORT, type ComfortSettings } from './comfort.ts';
 import { drawSettingsDrawer, settingsTargets, type SettingsFrame, type SettingsTab, type SettingsTarget } from './settingsDrawer.ts';
+import { drawSavedGames } from './gamesDrawer.ts';
 import { drawScreenDrawer, screenDrawerTargets, screenPageOf, type ScreenFrame, type ScreenMenu } from './screenDrawer.ts';
 import { drawTryDrawer, tryTargets, type TryTarget } from './tryDrawer.ts';
 import type { HandPose, Handedness } from './hands.ts';
@@ -18,7 +19,9 @@ const DRAWER_GAP_PX = 16;
 const DRAWER_W_PX = 720;
 const CANVAS_W = MAIN_W_PX + DRAWER_GAP_PX + DRAWER_W_PX;
 
-const CONTROL_TOP_PX = 24;
+/** The strip at the top of the menu that pulls it off the wrist. */
+const HANDLE_H_PX = 64;
+const CONTROL_TOP_PX = HANDLE_H_PX + 24;
 const CONTROL_H_PX = 168;
 const HELPER_H_PX = 96;
 const TALK_H_PX = 96;
@@ -76,6 +79,9 @@ const DRAWER_SLIDE_SEC = 0.16;
 /** The drawers of the menu: one at most is out. */
 export type MenuDrawer = 'games' | 'backgrounds' | 'agent' | 'screen' | 'diagnostics' | 'settings' | 'try';
 
+/** What can be pulled off the wrist and stood in the room: the menu itself, or one of its drawers. */
+export type MenuView = 'menu' | MenuDrawer;
+
 /** Something on the menu that can be pressed. The `drawer:`, `agent_tab:`, `agent_page:`, `screen_page:` `diag_tab:` and `settings_tab:` buttons stay inside the menu. */
 export type MenuTarget =
   | 'game_table'
@@ -90,6 +96,7 @@ export type MenuTarget =
   | 'agent_chat'
   | 'agent_panel'
   | `drawer:${MenuDrawer}`
+  | `pull:${MenuView}`
   | `agent_tab:${AgentConfigTab}`
   | 'agent_page:prev'
   | 'agent_page:next'
@@ -328,7 +335,12 @@ const SCREEN_FRAME: ScreenFrame = {
 
 type Target = { target: MenuTarget; rect: Rect };
 
+const HANDLE_RECT: Rect = { x: MARGIN_PX, y: 12, w: MAIN_INNER_W, h: HANDLE_H_PX };
+/** A drawer is pulled off by its title. */
+const DRAWER_HANDLE_RECT: Rect = { x: DRAWER_X_PX, y: 0, w: DRAWER_W_PX, h: DRAWER_TITLE_PX - 4 };
+
 const MAIN_TARGETS: readonly Target[] = [
+  { target: 'pull:menu', rect: HANDLE_RECT },
   { target: 'game_table', rect: TABLE_RECT },
   { target: 'load_games', rect: LOAD_RECT },
   { target: 'update_helper', rect: HELPER_RECT },
@@ -377,11 +389,19 @@ function targets(
   if (withPanel) main.push({ target: 'agent_panel', rect: PANEL_RECT });
   if (showAgentDrawer) main.push({ target: 'drawer:agent', rect: AGENT_DRAWER_RECT });
   if (!drawer) return main;
+  main.push({ target: `pull:${drawer}`, rect: DRAWER_HANDLE_RECT });
   if (drawer === 'agent') return [...main, ...agentDrawerTargets(agentConfig, agentTab, agentPage)];
   if (drawer === 'screen') return [...main, ...screenDrawerTargets(SCREEN_FRAME, screens, screenPage)];
   if (drawer === 'settings') return [...main, ...settingsTargets(SETTINGS_FRAME, settingsTab, settings)];
   if (drawer === 'diagnostics') return [...main, ...diagTargets(DIAG_FRAME, diagTab)];
   return [...main, ...STATIC_DRAWER_TARGETS[drawer]];
+}
+
+/** Where a view lies on the menu's canvas: what a panel pulled off the wrist shows of it. */
+export function viewRect(view: MenuView): Rect {
+  return view === 'menu'
+    ? { x: 0, y: HANDLE_H_PX + 12, w: MAIN_W_PX, h: CANVAS_H - HANDLE_H_PX - 12 }
+    : { x: DRAWER_X_PX, y: 0, w: DRAWER_W_PX, h: CANVAS_H };
 }
 
 /** Where the menu itself ends, as `u`: right of it is the drawer. */
@@ -481,6 +501,8 @@ export class WristMenu {
   readonly object = new THREE.Group();
 
   private readonly onPress: (target: MenuTarget) => void;
+  /** False for the copy that draws a panel standing in the room. */
+  private readonly worn: boolean;
   private readonly thumbnails: ReadonlyMap<string, HTMLCanvasElement>;
   private readonly panel: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly canvas = document.createElement('canvas');
@@ -533,7 +555,9 @@ export class WristMenu {
     selectedId: string,
     thumbnails: ReadonlyMap<string, HTMLCanvasElement>,
     onPress: (target: MenuTarget) => void,
+    worn = true,
   ) {
+    this.worn = worn;
     this.selectedId = selectedId;
     this.thumbnails = thumbnails;
     this.onPress = onPress;
@@ -577,6 +601,16 @@ export class WristMenu {
   /** The drawer that is out, or null. */
   get openDrawer(): MenuDrawer | null {
     return this.drawerWanted ? this.drawer : null;
+  }
+
+  /** Where the middle of the open menu is, in the rig's frame; null while it is closed. */
+  get position(): THREE.Vector3 | null {
+    return this.openSide ? this.panel.position : null;
+  }
+
+  /** What `renderView` paints. */
+  get picture(): HTMLCanvasElement {
+    return this.canvas;
   }
 
   /** Where a target is right now in the rig's frame, for automated tests; null while it cannot be pressed. */
@@ -662,6 +696,35 @@ export class WristMenu {
     if (side !== this.openSide) this.hovered = null;
   }
 
+  /**
+   * For a menu that is not worn: draws `view` as it is now, its drawer all the way out. True when the
+   * picture changed.
+   */
+  renderView(view: MenuView): boolean {
+    if (view !== 'menu' && this.drawer !== view) {
+      this.drawer = view;
+      if (view === 'agent') this.centerAgentPage();
+      if (view === 'diagnostics') void this.loadDiagDraw();
+    }
+    this.drawerWanted = view !== 'menu';
+    this.drawerOut = view === 'menu' ? 0 : 1;
+    return this.draw();
+  }
+
+  /** Points at `u`,`v` (0..1 from the top left) of a view that stands on its own; null: off it. */
+  pointAtView(view: MenuView, at: { u: number; v: number } | null): void {
+    if (!at) {
+      this.hovered = null;
+      return;
+    }
+    const r = viewRect(view);
+    const u = (r.x + at.u * r.w) / CANVAS_W;
+    const v = (r.y + at.v * r.h) / CANVAS_H;
+    const hit = targetAt(u, v, view === 'menu' ? null : view, this.state.panelLabel !== null, this.state.agentConfig, this.agentTab, this.agentPage, this.state.screen.sources, this.screenPage, Boolean(this.state.dictation), this.diagTab, this.settingsTab, this.state.settings);
+    // What stands in the room is moved by its bar.
+    this.hovered = hit?.startsWith('pull:') ? null : hit;
+  }
+
   /** Jumps the Agent drawer page so the currently selected item is visible. */
   private centerAgentPage(): void {
     const items = agentTabItems(this.state.agentConfig, this.agentTab);
@@ -701,7 +764,8 @@ export class WristMenu {
       this.screenPage = screenPageOf(this.state.screen.sources, this.screenPage + step).page;
       return;
     }
-    if (!target.startsWith('drawer:')) return this.onPress(target);
+    // A menu that stands in the room has no room to slide a drawer out: the app stands that one beside it.
+    if (!target.startsWith('drawer:') || !this.worn) return this.onPress(target);
     const drawer = target.slice('drawer:'.length) as MenuDrawer;
     if (this.openDrawer === drawer) {
       this.drawerWanted = false;
@@ -756,14 +820,15 @@ export class WristMenu {
     this.panel.quaternion.setFromRotationMatrix(this.tmpMat);
   }
 
-  private draw(): void {
+  /** True when it painted. */
+  private draw(): boolean {
     const out = Math.round(this.drawerOut * 24) / 24;
     // The measurements change once a second and carry a count of that; writing them out every frame would cost more.
     const state = JSON.stringify(this.state, (name, value: unknown) => (name === 'diagnostics' ? (value as DiagView).revision : value));
     const key = [this.hovered, this.selectedId, this.thumbnails.size, this.drawer, this.drawerWanted, out, this.agentTab, this.agentPage, this.screenPage, this.diagTab, this.settingsTab, state].join('|');
-    if (key === this.drawnKey) return;
+    if (key === this.drawnKey) return false;
     const ctx = this.canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return false;
     this.drawnKey = key;
 
     ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
@@ -778,7 +843,11 @@ export class WristMenu {
       ctx.translate(-(1 - eased) * (DRAWER_W_PX + DRAWER_GAP_PX), 0);
       ctx.globalAlpha = eased;
       this.panelBackground(ctx, DRAWER_X_PX, DRAWER_W_PX);
-      if (this.drawer === 'games') this.drawSavedGames(ctx);
+      if (this.drawer === 'games') {
+        const games = this.state.savedGames.slice(0, GAME_SLOTS);
+        this.drawerTitle(ctx, 'Custom games', games.length ? 'press to start or stop' : '');
+        drawSavedGames(ctx, games, Array.from({ length: GAME_SLOTS }, (_, i) => gameRect(i)), this.hovered);
+      }
       else if (this.drawer === 'agent') this.drawAgentConfig(ctx);
       else if (this.drawer === 'screen') {
         this.drawerTitle(ctx, 'Screens', this.state.screen.sources.length ? 'press to show or hide' : '');
@@ -796,6 +865,7 @@ export class WristMenu {
     this.panelBackground(ctx, 0, MAIN_W_PX);
     this.drawControls(ctx);
     this.texture.needsUpdate = true;
+    return true;
   }
 
   private panelBackground(ctx: CanvasRenderingContext2D, x: number, w: number): void {
@@ -811,6 +881,13 @@ export class WristMenu {
   private drawerTitle(ctx: CanvasRenderingContext2D, title: string, hint: string): void {
     const y = DRAWER_TITLE_PX / 2 + 4;
     ctx.textAlign = 'left';
+    if (this.worn && this.drawer) {
+      if (this.hovered === `pull:${this.drawer}`) {
+        ctx.fillStyle = '#24405c';
+        ctx.fillRect(DRAWER_X_PX + 8, 8, DRAWER_W_PX - 16, DRAWER_TITLE_PX - 14);
+      }
+      title = `⠿  ${title}`;
+    }
     ctx.fillStyle = '#eaf3fc';
     ctx.font = '600 34px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(title, DRAWER_X_PX + MARGIN_PX + 8, y);
@@ -858,41 +935,6 @@ export class WristMenu {
         ctx.beginPath();
         ctx.roundRect(r.x, r.y, r.w, r.h, 18);
         ctx.stroke();
-      }
-    });
-  }
-
-  /** The drawer of games the agent saved: a button each, lit while its game is out. Pressing one starts or stops it. */
-  private drawSavedGames(ctx: CanvasRenderingContext2D): void {
-    const games = this.state.savedGames.slice(0, GAME_SLOTS);
-    this.drawerTitle(ctx, 'Custom games', games.length ? 'press to start or stop' : '');
-    if (games.length === 0) {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = 'rgba(186, 212, 238, 0.85)';
-      ctx.font = '30px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('None yet: ask your agent to save a game', DRAWER_X_PX + DRAWER_W_PX / 2, CANVAS_H / 2, DRAWER_INNER_W);
-      return;
-    }
-    games.forEach((game, i) => {
-      const r = gameRect(i);
-      const hovered = this.hovered === `saved_game:${i}`;
-      ctx.beginPath();
-      ctx.roundRect(r.x, r.y, r.w, r.h, 18);
-      ctx.fillStyle = hovered ? '#24405c' : game.running ? '#14532d' : '#152438';
-      ctx.fill();
-      if (hovered || game.running) {
-        ctx.strokeStyle = hovered ? '#ffffff' : '#34d399';
-        ctx.lineWidth = hovered ? 7 : 4;
-        ctx.stroke();
-      }
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#eaf3fc';
-      ctx.font = '600 30px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText(game.title, r.x + r.w / 2, r.y + r.h / 2 - (game.running ? 16 : 0), r.w - 24);
-      if (game.running) {
-        ctx.fillStyle = '#86efac';
-        ctx.font = '24px "Segoe UI", system-ui, sans-serif';
-        ctx.fillText('running', r.x + r.w / 2, r.y + r.h / 2 + 22);
       }
     });
   }
@@ -1016,6 +1058,15 @@ export class WristMenu {
       ctx.fillText(value, r.x + 24, r.y + y, r.w - 48);
     };
     ctx.textAlign = 'left';
+
+    if (this.worn) {
+      box(HANDLE_RECT, 'pull:menu', '#0f1d30');
+      ctx.textAlign = 'center';
+      ctx.font = '600 28px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(186, 212, 238, 0.95)';
+      ctx.fillText('⠿  Pull off your wrist to keep it in the room', HANDLE_RECT.x + HANDLE_RECT.w / 2, HANDLE_RECT.y + HANDLE_RECT.h / 2, HANDLE_RECT.w - 24);
+      ctx.textAlign = 'left';
+    }
 
     box(TABLE_RECT, 'game_table', '#152438');
     text('Game table', TABLE_RECT, 50, '600 34px', '#eaf3fc');

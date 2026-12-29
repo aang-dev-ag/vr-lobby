@@ -244,10 +244,16 @@ export class VirtualScreen {
     this.layoutMeshes();
   }
 
-  private setAspect(aspect: number): void {
+  /** Width / height, until the picture says. */
+  setAspect(aspect: number): void {
     if (!Number.isFinite(aspect) || aspect < 0.2 || aspect > 8 || Math.abs(aspect - this.aspect) < 0.005) return;
     this.aspect = aspect;
     this.setWidth(this.widthM);
+  }
+
+  /** Where the middle of the owner's bar is, up from the screen's own middle: it lies under the picture. */
+  get barY(): number {
+    return -(this.heightM / 2 + BAR_GAP + BAR_H / 2);
   }
 
   /** Shows the owner's controls, or takes them away. */

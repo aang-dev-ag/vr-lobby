@@ -32,6 +32,9 @@
   --frames 150` ran at **`71.6 fps`** (`share_aus=63`) with clean daemon start/forward/stop logs after
   removing `OpenVr::connect_background()` from `streamer.rs` (it tore down the live OpenXR session in
   `vrclient.so`).
+- **Panels pulled off the wrist (2026-12-29):** the wrist menu, each drawer and the hosted agent's panel can stand in the room
+  as one of the player's screens (`web/src/screen/pinnedPanels.ts`; ids `w-…`, private until shared, sent to the friend as
+  video, so no protocol change). Seen in headless Chromium with the fake WebXR session, two pages; not on a headset.
 - **Many movable screens in `web/` (2026-12-28/29, peer protocol v2):** up to 16 per player, moved
   and resized by their owner, shared by default. A v1 friend (and `frame/`, not ported) gets the first
   screen only.

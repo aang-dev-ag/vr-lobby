@@ -47,6 +47,20 @@ describe('where screens stand', () => {
     expect(add('one-more')).toBe(false);
     expect(bridgeScreenId('my mac.local')).toBe('b-my_mac_local');
   });
+
+  it('keeps a panel of the wrist menu private until its owner shares it, and again once it is put away', () => {
+    let stored = '';
+    const screens = createLocalScreens([], '', (v) => (stored = v));
+    screens.add({ id: 'w-menu', panel: true } as LocalScreen);
+    expect(screens.shared).toEqual([]);
+    screens.place('w-menu', { pos: [0, 1, 0], yaw: 0, pitch: 0, size: 0.5 }, true);
+    expect(createLocalScreens([], stored, () => {}).prefs('w-menu').shared).toBe(false);
+    screens.toggleShared('w-menu');
+    expect(screens.shared.map((s) => s.id)).toEqual(['w-menu']);
+    screens.forget('w-menu');
+    expect(screens.prefs('w-menu')).toEqual({ shared: false, placement: null });
+    expect(stored).not.toContain('w-menu');
+  });
 });
 
 describe('tilting', () => {
