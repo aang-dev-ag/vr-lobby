@@ -1,5 +1,9 @@
 # Agent World — design
 
+> **Which bridge (2026-12-29).** The bridge described here is the legacy `bridge/` (v2). Under
+> [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) the tools, chat, agent UI and behaviors are the page's
+> (`web/src/minimalBridge/`), the bridge only forwards `/mcp`, and the handoff to Claude Desktop is gone.
+
 *Status 2026-12-27: phases 1 to 5 (§13) are built; saving a whole game (phase 6) is not. **None of it has run on a
 headset, in real WebXR, or over a peer connection between two machines, and no AI agent has used it yet, Claude Code
 included.** What has been checked, and how, is in §13.*

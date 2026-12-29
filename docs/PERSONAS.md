@@ -1,5 +1,8 @@
 # Personas
 
+> **Which bridge (2026-12-29).** What follows describes the legacy `bridge/` (v2), which owns personas and approvals.
+> Under [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) the page owns them (`web/src/minimalBridge/`).
+
 Custom agents the players put together in VR. A new persona needs no code change and no rebuild: an owner declares once
 what their bridge may lend, and the rest is picked in the room.
 

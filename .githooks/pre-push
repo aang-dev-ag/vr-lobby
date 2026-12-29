@@ -99,16 +99,21 @@ node scripts/check-hygiene.mjs
 
 check_web=0
 check_rust_bridge=0
+check_minimal_bridge=0
 
 if [ "$check_all" -eq 1 ]; then
   check_web=1
   check_rust_bridge=1
+  check_minimal_bridge=1
 else
   if printf '%s\n' "$changed_files" | grep -qE '^(web|protocol)/'; then
     check_web=1
   fi
   if printf '%s\n' "$changed_files" | grep -qE '^(bridge|protocol|frame/crates/proto)/'; then
     check_rust_bridge=1
+  fi
+  if printf '%s\n' "$changed_files" | grep -qE '^(minimal-bridge/|protocol/minimal-bridge-v1|frame/crates/proto/|web/src/minimalBridge/wire\.ts$|scripts/check-minimal-bridge\.mjs$)'; then
+    check_minimal_bridge=1
   fi
 fi
 
@@ -154,5 +159,24 @@ if [ "$check_rust_bridge" -eq 1 ] && [ -f bridge/Cargo.toml ]; then
     else
       echo "pre-push: non-main push — skipping slow Rust clippy/test/schema checks (they run on pushes to main, with PRE_PUSH_FULL=1, and in CI)."
     fi
+  fi
+fi
+
+if [ "$check_minimal_bridge" -eq 1 ] && [ -f minimal-bridge/Cargo.toml ]; then
+  if ! command -v cargo >/dev/null 2>&1; then
+    echo "pre-push: cargo not found — skipping Minimal Bridge checks (minimal-bridge-ci.yml will still verify on GitHub)."
+  else
+    echo "pre-push: running Minimal Bridge formatting, guardrails, clippy, tests, schema and license checks..."
+    (cd minimal-bridge && cargo fmt -p vr-lobby-minimal-bridge-proto -p vr-lobby-minimal-bridge --check)
+    node scripts/check-minimal-bridge.mjs --cargo
+    (
+      cd minimal-bridge
+      cargo clippy --locked --all-targets -- -D warnings
+      cargo test --locked
+      cargo run --locked -p vr-lobby-minimal-bridge-proto --bin export_schema -- --check
+      if command -v cargo-deny >/dev/null 2>&1; then
+        cargo deny check
+      fi
+    )
   fi
 fi

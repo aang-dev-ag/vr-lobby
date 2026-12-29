@@ -1,5 +1,9 @@
 # ACP-Hosted Agents & Self-Authored VR UI — Research and Integration Plan
 
+> **Which bridge (2026-12-29).** "The bridge" below is the legacy `bridge/` (v2). Under
+> [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) it only spawns the agent: the ACP client, the panel and its state are the
+> page's (`web/src/minimalBridge/`), and the handoff to Claude Desktop is gone.
+
 > **Note (2026-12-29):** The bridge implementation now lives exclusively in [`bridge/`](../bridge/README.md) (Rust, protocol v2). The earlier Node bridge (`tools/lobby-bridge/`) referenced in the 2026-12-27 design notes below is deprecated and removed.
 
 *Status, 2026-12-27: **M1–M3 are implemented** in the bridge (originally `tools/lobby-bridge/`, now replaced by `bridge/`) and the web client (`web/src/agentUi/`); see [Implementation status](#implementation-status). Companion to [AGENT-WORLD.md](AGENT-WORLD.md), [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md).*

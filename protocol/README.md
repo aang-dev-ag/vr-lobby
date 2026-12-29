@@ -26,7 +26,9 @@ See [schema.json](schema.json) for the JSON Schema (Draft 2020-12) covering all 
 The agent world (shared objects and physics that the players' AI agents build) has three data channels of its own, `world`, `world-state` and `world-assets`: see [world.md](world.md). They are an addition; nothing below depends on them.
 
 What a lobby client and the local lobby bridge say to each other is not part of this contract and
-never reaches the other player: see [bridge-v2.md](bridge-v2.md).
+never reaches the other player: see [bridge-v2.md](bridge-v2.md). The strict forwarder-only bridge (`minimal-bridge/`) has
+a protocol of its own, [minimal-bridge-v1.md](minimal-bridge-v1.md), with the generated schema
+[minimal-bridge-v1.schema.json](minimal-bridge-v1.schema.json).
 
 ## 1. Signaling Channel (Tailcat `BrowserConn` Port `100`)
 

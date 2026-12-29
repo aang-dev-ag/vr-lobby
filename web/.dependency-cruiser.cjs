@@ -74,6 +74,14 @@ module.exports = {
       from: { path: '^src/xr/', pathNot: '\\.(?:test|testhelper)\\.ts$' },
       to: { path: '^src/(?:world|games|agentUi|net|audio|screen|live)/|^src/main\\.ts$' },
     },
+    {
+      name: 'core-free-of-minimal-bridge',
+      severity: 'error',
+      comment:
+        'src/minimalBridge/ is loaded on demand (docs/MINIMAL-BRIDGE-PLAN.md): scene/, xr/, ui/, net/ and protocol/ never import it.',
+      from: { path: '^src/(?:scene|xr|ui|net|protocol)/' },
+      to: { path: '^src/minimalBridge/' },
+    },
   ],
   options: {
     doNotFollow: { path: ['node_modules', '^\\.\\./'] },

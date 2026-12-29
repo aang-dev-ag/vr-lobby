@@ -5,6 +5,7 @@ import {
   CLOSE_REPLACED,
   DEFAULT_BRIDGE_URL,
   createAgentLink,
+  isCurrentPairing,
   loadAgentPairing,
   parseAgentFragment,
   parseAgentPairing,
@@ -550,6 +551,16 @@ describe('pairing', () => {
     expect(parseAgentFragment('')).toBeNull();
   });
 
+  it('accepts Minimal Bridge /minimal/v1 pairing links over ws and wss on loopback', () => {
+    const minimalWs = 'ws://127.0.0.1:47815/minimal/v1';
+    const minimalWss = 'wss://127.0.0.1:47815/minimal/v1';
+    expect(parseAgentFragment(`#agent=${encodeURIComponent(`${minimalWs}?token=${token}`)}`)).toEqual({ url: minimalWs, token });
+    expect(parseAgentFragment(`#agent=${encodeURIComponent(`${minimalWss}?token=${token}`)}`)).toEqual({ url: minimalWss, token });
+    expect(isCurrentPairing({ url: minimalWs, token })).toBe(true);
+    expect(isCurrentPairing({ url: minimalWss, token })).toBe(true);
+    expect(parseAgentFragment(`#agent=${encodeURIComponent(`wss://evil.example/minimal/v1?token=${token}`)}`)).toBeNull();
+  });
+
   it.each([
     'ws://evil.example/v2/page?token=x',
     'ws://127.0.0.1.evil.example/v2/page?token=x',
@@ -587,7 +598,9 @@ describe('pairing', () => {
     expect(loadAgentPairing(storage)).toBeNull();
     saveAgentPairing(storage, { url: URL_, token });
     expect(loadAgentPairing(storage)).toEqual({ url: URL_, token });
-    // A stored pairing with a non-/v2/page path counts as none.
+    saveAgentPairing(storage, { url: 'ws://127.0.0.1:47815/minimal/v1', token });
+    expect(loadAgentPairing(storage)).toEqual({ url: 'ws://127.0.0.1:47815/minimal/v1', token });
+    // A stored pairing with an unknown path counts as none.
     saveAgentPairing(storage, { url: 'ws://127.0.0.1:47810/page', token });
     expect(loadAgentPairing(storage)).toBeNull();
     data.set([...data.keys()][0]!, '{"url":1}');

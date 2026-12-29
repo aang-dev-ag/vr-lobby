@@ -1,0 +1,650 @@
+/**
+ * Personas for the Minimal Bridge (docs/PERSONAS.md, docs/MINIMAL-BRIDGE-PLAN.md §4.3 W6). The bridge
+ * only forwards, so this page does what `bridge/crates/vr-lobby-bridge/src/persona/` did: it keeps the
+ * owner's approvals, refuses whatever they have not allowed, holds up to four personas on the stage and
+ * relays what one player's persona borrows from the other.
+ *
+ * It speaks the legacy `persona.*` frames with `persona/controller.ts`, so the panel, the peer messages
+ * and the approval windows stay as they are. What it cannot do by itself (run an agent, make a voice,
+ * call a tool) is handed in as `PersonaStage` and `PersonaLender`.
+ */
+import { line, MAX_INSTRUCTIONS, MAX_NAME } from '../persona/types.ts';
+import type { BridgeMessage, Grant, LendCall, Lent, Offers, PageMessage, Persona, Person, Prompt, ToolGroup, ToolOffer } from '../world/bridgeV2.ts';
+import type { McpToolDefinition, McpToolResult, MinimalStorage, PersonaCallbacks, PersonaHost, StoredApproval } from './contracts.ts';
+import { PREFS_KEY } from './videoAdapter.ts';
+
+/** So many personas stand in the room at once, each with an agent conversation of its own. */
+export const MAX_RUNNING = 4;
+/** The person key of the owner themself, in an approval. */
+export const SELF = 'self';
+export const BORROW_TIMEOUT_MS = 90_000;
+export const PROMPT_TIMEOUT_MS = 80_000;
+const MAX_PROMPTS = 4;
+const MAX_GRANTS = 200;
+const MAX_SAY_TEXT = 4000;
+const MAX_SPEAK_TEXT = 600;
+const MAX_LENT_TEXT = 64 * 1024;
+const MAX_PICKS = 16;
+const MAX_TOOLS = 64;
+/** Between the name of an offer and the name of its tool. */
+const SEPARATOR = '__';
+
+/** The groups the room's own tools are picked in. `lobby_say` and `lobby_next_request` are part of every persona. */
+const GROUPS: ReadonlyArray<ToolGroup & { prefixes: readonly string[] }> = [
+  { id: 'world', label: 'Change the room', prefixes: ['world_'] },
+  { id: 'rules', label: 'Rules and games', prefixes: ['rules_', 'behavior_'] },
+  { id: 'windows', label: 'Windows', prefixes: ['window_'] },
+  { id: 'puppets', label: 'Puppets', prefixes: ['puppet_'] },
+  { id: 'panel', label: 'Its panel', prefixes: ['ui_'] },
+  { id: 'screenshot', label: 'See the room', prefixes: ['lobby_screenshot', 'lobby_get_picture'] },
+];
+
+export const roomToolGroups = (): ToolGroup[] => GROUPS.map(({ id, label }) => ({ id, label }));
+
+/** Whether a persona with these groups has the room's tool `name`. */
+export function hasRoomTool(picked: readonly string[], name: string): boolean {
+  const group = GROUPS.find((g) => g.prefixes.some((p) => name.startsWith(p)));
+  return group ? picked.includes(group.id) : true;
+}
+
+// --- What a persona has to be, and the digest an approval is for.
+
+const plain = (v: string, max: number): boolean => v.length <= max && /^[A-Za-z0-9_-]+$/.test(v);
+
+/** Why the persona is refused, or null. Nothing is silently cut, as the owner approves what they read. */
+export function checkPersona(p: Persona): string | null {
+  if (!plain(p.id, 24) || p.id !== p.id.toLowerCase()) return "the persona's id is not one";
+  if (p.name === '' || line(p.name, MAX_NAME) !== p.name) return `its name must be 1 to ${MAX_NAME} characters`;
+  if ([...p.instructions].length > MAX_INSTRUCTIONS || /[^\P{Cc}\n\t]/u.test(p.instructions)) {
+    return `its instructions must be text of at most ${MAX_INSTRUCTIONS} characters`;
+  }
+  const { agent, voice } = p;
+  if (!plain(agent.owner, 44) || !plain(agent.offer, 24)) return 'it names no agent';
+  if (agent.model !== undefined && (agent.model === '' || agent.model.length > 160 || /\p{Cc}/u.test(agent.model))) return 'its model is not one';
+  if (voice && (!plain(voice.owner, 44) || !plain(voice.offer, 24) || (voice.voice !== undefined && !plain(voice.voice, 64)))) {
+    return 'its voice is not one';
+  }
+  const badPick = p.mcp.some((m) => !plain(m.owner, 44) || !plain(m.offer, 24) || m.tools.length > MAX_TOOLS || !m.tools.every((t) => plain(t, 64)));
+  if (p.room_tools.length > GROUPS.length * 2 || !p.room_tools.every((g) => plain(g, 24)) || p.mcp.length > MAX_PICKS || badPick) {
+    return 'its tools are not a list of tools';
+  }
+  return null;
+}
+
+/** By code units, the same on every computer, unlike a locale's order. */
+const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+const sortedSet = (list: readonly string[]): string[] => [...new Set(list)].sort(order);
+
+/** JSON with the keys of every object in order, and without what is `undefined`. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (typeof value !== 'object' || value === null) return JSON.stringify(value);
+  const entries = Object.entries(value)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => order(a, b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+}
+
+/** SHA-256 of everything in the persona but its revision, in one order. An approval is for this. */
+export async function personaDigest(p: Persona): Promise<string> {
+  const same = {
+    id: p.id,
+    name: p.name,
+    instructions: p.instructions,
+    agent: p.agent,
+    voice: p.voice,
+    room_tools: sortedSet(p.room_tools),
+    mcp: p.mcp
+      .map((m) => ({ owner: m.owner, offer: m.offer, tools: sortedSet(m.tools) }))
+      .sort((a, b) => order(a.owner, b.owner) || order(a.offer, b.offer)),
+    auto_approve: p.auto_approve === true,
+  };
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical(same)));
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// --- What the personas need from the rest of the page.
+
+export interface RunningRecipe {
+  persona: Persona;
+  digest: string;
+}
+
+/** The hosted agent's conversations (W3). */
+export interface PersonaStage {
+  /** Opens a conversation for it and gives its `key`. With `front`, the player is taken to it. */
+  start(running: RunningRecipe, front: boolean): Promise<string>;
+  stop(personaId: string): void;
+  /** The friend's words, typed: never a voice command of this lobby. */
+  say(personaId: string, text: string, from: string): void;
+}
+
+/** What this player's computer makes and calls, for its own personas and the friend's (W2, W5). */
+export interface PersonaLender {
+  speak(offer: string, voice: string | undefined, text: string): Promise<{ audio_b64: string; mime: string }>;
+  /** Rejects with the reason when the tool fails. */
+  tool(offer: string, tool: string, args: Record<string, unknown>): Promise<string>;
+  /** Whether the owner set this tool to run for the friend without being asked each time. */
+  unasked?(offer: string, tool: string): boolean;
+}
+
+export interface PersonaHostOptions {
+  storage: MinimalStorage;
+  callbacks: PersonaCallbacks;
+  /** What this player can lend; the room's tool groups are added here. */
+  offers?: () => Pick<Offers, 'agents' | 'voices' | 'mcp'>;
+  stage?: PersonaStage;
+  lender?: PersonaLender;
+  now?: () => number;
+}
+
+export interface MinimalPersonaHost extends PersonaHost {
+  /** Tells the page again, after what is offered changed. */
+  refresh(): void;
+  /** The persona of a conversation, or null when it is not one's. */
+  of(convo: string): RunningRecipe | null;
+  /** What it says in its own voice; null when it has none, and the usual one is meant. */
+  speak(convo: string, text: string): Promise<Lent> | null;
+  /** The tools of its MCP picks, the friend's ones named `f_…`. */
+  tools(convo: string): McpToolDefinition[];
+  /** Null when `name` is not one of those tools. */
+  callTool(convo: string, name: string, args: Record<string, unknown>): Promise<McpToolResult> | null;
+}
+
+/** As kept in the `approvals` store: what the frozen record has, and what the panel shows. */
+interface Approval extends StoredApproval {
+  persona_name?: string;
+  rev?: number;
+  peer_name?: string;
+}
+
+type Waits = { kind: 'persona'; persona: Persona; digest: string; peer: Person } | { kind: 'call'; answer: (allow: boolean) => void };
+
+interface Running extends RunningRecipe {
+  convo?: string;
+}
+
+const approvalKey = (peer: string, id: string, digest: string): string => JSON.stringify([peer, id, digest]);
+const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err)).slice(0, 500);
+const friendName = (friend: Person): string => `${line(friend.name, 40)} (key ${friend.key.slice(0, 6)})`;
+
+function toolName(borrowed: boolean, offer: string, tool: string): string | null {
+  const name = `${borrowed ? 'f_' : ''}${offer}${SEPARATOR}${tool}`;
+  return name.length <= 64 ? name : null;
+}
+
+export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost {
+  const now = opts.now ?? (() => Date.now());
+  let own = '';
+  let friend: Person | null = null;
+  let serial = 0;
+  let disposed = false;
+  const prompts: Array<{ prompt: Prompt; waits: Waits }> = [];
+  const running: Running[] = [];
+  const grants = new Map<string, Approval & { session: boolean }>();
+  const borrows = new Map<string, (lent: Lent) => void>();
+
+  const emit = (message: BridgeMessage): void => {
+    if (!disposed) opts.callbacks.onPersona?.(message);
+  };
+  const notice = (text: string): void => emit({ type: 'persona.notice', text });
+  const ours = (owner: string): boolean => owner === own || owner === SELF;
+  const offered = (): Offers => ({
+    ...(opts.offers?.() ?? { agents: [], voices: [], mcp: [] }),
+    room_tools: roomToolGroups(),
+  });
+
+  const lending = async (): Promise<boolean> => {
+    try {
+      return (await opts.storage.get('prefs', PREFS_KEY))?.lend === true;
+    } catch (err) {
+      console.warn('[vr-lobby] the preferences cannot be read, so nothing is lent:', err);
+      return false;
+    }
+  };
+
+  // --- Approvals.
+
+  const allows = (id: string, digest: string, peer: string): boolean => grants.has(approvalKey(peer, id, digest));
+  const allowedHere = (id: string, digest: string): boolean => allows(id, digest, SELF) || (friend !== null && allows(id, digest, friend.key));
+
+  const stored = async (work: () => Promise<void>): Promise<void> => {
+    try {
+      await work();
+    } catch (err) {
+      console.warn('[vr-lobby] the approvals could not be written:', err);
+    }
+  };
+
+  const grant = async (persona: Persona, digest: string, peer: Person, session: boolean): Promise<void> => {
+    const approval: Approval = {
+      peer_key: peer.key,
+      persona_id: persona.id,
+      digest,
+      at_ms: now(),
+      persona_name: persona.name,
+      rev: persona.rev,
+      peer_name: line(peer.name, 40),
+    };
+    const key = approvalKey(peer.key, persona.id, digest);
+    grants.delete(key);
+    grants.set(key, { ...approval, session });
+    // A session's yes must not leave an older lasting one in storage.
+    await stored(() => (session ? opts.storage.delete('approvals', key) : opts.storage.put('approvals', key, approval)));
+    for (const oldest of [...grants.keys()].slice(0, Math.max(0, grants.size - MAX_GRANTS))) {
+      grants.delete(oldest);
+      await stored(() => opts.storage.delete('approvals', oldest));
+    }
+  };
+
+  const endSession = (): void => {
+    for (const [key, g] of grants) if (g.session) grants.delete(key);
+  };
+
+  // --- Telling the page.
+
+  const tellState = (): void =>
+    emit({
+      type: 'persona.state',
+      running: running.map((r) => ({ id: r.persona.id, name: r.persona.name, rev: r.persona.rev, ...(r.convo !== undefined ? { convo: r.convo } : {}) })),
+      approvals: [...grants.values()].map(
+        (g): Grant => ({
+          persona_id: g.persona_id,
+          persona_name: g.persona_name ?? g.persona_id,
+          rev: g.rev ?? 0,
+          digest: g.digest,
+          peer: g.peer_key,
+          peer_name: g.peer_name ?? g.peer_key.slice(0, 6),
+          session: g.session,
+        }),
+      ),
+    });
+  const tellPrompt = (): void => emit({ type: 'persona.prompt', prompt: prompts[0]?.prompt ?? null });
+  const tellOffers = (): void => emit({ type: 'persona.offers', offers: offered() });
+
+  // --- The stage.
+
+  const takeOff = (id: string): void => {
+    const at = running.findIndex((r) => r.persona.id === id);
+    if (at < 0) return;
+    running.splice(at, 1);
+    opts.stage?.stop(id);
+  };
+
+  const stopUnallowed = (): void => {
+    for (const r of [...running]) if (!allowedHere(r.persona.id, r.digest)) takeOff(r.persona.id);
+  };
+
+  const place = async (entry: Running, front: boolean, stage: PersonaStage): Promise<void> => {
+    try {
+      const convo = await stage.start({ persona: entry.persona, digest: entry.digest }, front);
+      if (!running.includes(entry)) return;
+      entry.convo = convo;
+    } catch (err) {
+      if (!running.includes(entry)) return;
+      takeOff(entry.persona.id);
+      notice(`Not started: ${reason(err)}.`);
+    }
+    tellState();
+  };
+
+  const start = async (persona: Persona, front: boolean): Promise<void> => {
+    const why = checkPersona(persona);
+    if (why !== null) return notice(`Not started: ${why}.`);
+    const digest = await personaDigest(persona);
+    if (!ours(persona.agent.owner)) return notice("Its agent is the other player's: their lobby starts it.");
+    if (running.some((r) => r.persona.id === persona.id && r.digest === digest)) return;
+    if (!allowedHere(persona.id, digest)) return ask(persona, false);
+    const offer = offered().agents.find((a) => a.id === persona.agent.offer);
+    const model = persona.agent.model;
+    if (!offer || (model !== undefined && !offer.models.includes(model))) return notice('Not started: that agent or model is not offered.');
+    if (!opts.stage) return notice('Not started: this bridge hosts no agent.');
+    // An earlier version of it makes way.
+    if (running.filter((r) => r.persona.id !== persona.id).length >= MAX_RUNNING) {
+      return notice(`Not started: ${MAX_RUNNING} personas stand in the room already. Stop one first.`);
+    }
+    takeOff(persona.id);
+    const entry: Running = { persona, digest };
+    running.push(entry);
+    void place(entry, front, opts.stage);
+    tellState();
+  };
+
+  // --- Asking the owner.
+
+  const usesOurs = (p: Persona): boolean => ours(p.agent.owner) || (p.voice !== undefined && ours(p.voice.owner)) || p.mcp.some((m) => ours(m.owner));
+
+  /** What the owner reads before they allow it, made from the persona and the offers alone. Throws why not. */
+  const describe = (persona: Persona, peer: Person): Prompt => {
+    const offers = offered();
+    const lines = [peer.key === SELF ? 'For: you.' : `For: ${friendName(peer)}, who may then talk to it.`];
+    const warnings: string[] = [];
+    if (ours(persona.agent.owner)) {
+      const offer = offers.agents.find((a) => a.id === persona.agent.offer);
+      if (!offer) throw new Error('this bridge does not offer that agent');
+      const model = persona.agent.model;
+      if (model !== undefined && !offer.models.includes(model)) throw new Error('the agent is not offered with that model');
+      lines.push(`Runs: ${line(offer.name, 80)} with ${model ?? 'its usual model'}.`);
+      const groups = GROUPS.filter((g) => persona.room_tools.includes(g.id)).map((g) => g.label.toLowerCase());
+      lines.push(groups.length === 0 ? 'Room tools: none but talking.' : `Room tools: ${groups.join(', ')}.`);
+      if (persona.auto_approve === true) {
+        const also = peer.key === SELF ? '' : ` Also when ${friendName(peer)} asks it.`;
+        warnings.push(
+          `It approves by itself: whatever its agent asks to do, commands and file changes on this computer too, is allowed without asking you.${also}`,
+        );
+      } else warnings.push('Its own shell and file tools are held back only as far as it asks permission.');
+    }
+    const voice = persona.voice;
+    if (voice && ours(voice.owner)) {
+      const found = offers.voices.find((v) => v.id === voice.offer);
+      if (!found) throw new Error('this bridge does not offer that voice');
+      if (voice.voice !== undefined && !found.voices.includes(voice.voice)) throw new Error('that voice is not offered');
+      lines.push(`Speaks with: ${line(found.name, 80)}.`);
+    }
+    for (const pick of persona.mcp.filter((m) => ours(m.owner))) {
+      const found = offers.mcp.find((m) => m.id === pick.offer);
+      if (!found) throw new Error('this bridge does not offer those tools');
+      const missing = pick.tools.find((t) => !found.tools.some((o) => o.name === t));
+      if (missing !== undefined) throw new Error(`${missing} is not on offer from ${found.name}`);
+      lines.push(`Tools of ${line(found.name, 80)}: ${pick.tools.join(', ')}.`);
+    }
+    return { id: 0, kind: 'persona', title: `Allow the persona "${persona.name}"?`, lines, detail: persona.instructions, warnings };
+  };
+
+  const pushPrompt = (prompt: Prompt, waits: Waits): number => {
+    if (prompts.length >= MAX_PROMPTS) throw new Error('there are too many questions waiting already');
+    const id = ++serial;
+    prompts.push({ prompt: { ...prompt, id }, waits });
+    return id;
+  };
+
+  /** Dropping what waits for a button answers it with no. */
+  const dropPrompts = (): void => {
+    for (const { waits } of prompts.splice(0)) if (waits.kind === 'call') waits.answer(false);
+  };
+
+  async function ask(persona: Persona, forFriend: boolean): Promise<void> {
+    try {
+      const why = checkPersona(persona);
+      if (why !== null) throw new Error(why);
+      const digest = await personaDigest(persona);
+      // Without a friend there is nobody to lend to.
+      const peer: Person | null = forFriend ? friend : { key: SELF, name: 'you' };
+      if (!peer) throw new Error('the other player is not here');
+      if (!usesOurs(persona)) throw new Error('it uses nothing of yours');
+      if (forFriend && !ours(persona.agent.owner) && !(await lending())) throw new Error('you do not lend to their personas');
+      if (allows(persona.id, digest, peer.key)) {
+        if (ours(persona.agent.owner)) await start(persona, !forFriend);
+      } else if (!prompts.some(({ waits }) => waits.kind === 'persona' && waits.peer.key === peer.key && waits.digest === digest)) {
+        // Asked once, however often the button is pressed.
+        pushPrompt(describe(persona, peer), { kind: 'persona', persona, digest, peer });
+      }
+    } catch (err) {
+      notice(`Not asked: ${reason(err)}.`);
+    }
+    tellState();
+    tellPrompt();
+  }
+
+  const answer = async (id: number, allow: boolean, session: boolean): Promise<void> => {
+    // Only the one that is shown: a press that was meant for another does nothing.
+    if (prompts[0]?.prompt.id !== id) {
+      tellState();
+      return tellPrompt();
+    }
+    const { waits } = prompts.shift()!;
+    if (waits.kind === 'call') waits.answer(allow);
+    else if (allow) {
+      await grant(waits.persona, waits.digest, waits.peer, session);
+      if (ours(waits.persona.agent.owner)) await start(waits.persona, waits.peer.key === SELF);
+    }
+    tellState();
+    tellPrompt();
+  };
+
+  const people = (self: string, peer: Person | undefined): void => {
+    const next = peer && peer.key !== self && peer.key !== SELF ? peer : null;
+    const left = friend !== null && next?.key !== friend.key;
+    own = self;
+    friend = next;
+    if (left) {
+      endSession();
+      dropPrompts();
+      for (const [req, done] of borrows) done({ req, ok: false, error: 'the other player left' });
+    }
+    stopUnallowed();
+    tellState();
+    tellPrompt();
+  };
+
+  const say = (id: string, raw: string): void => {
+    const text = raw.trim().slice(0, MAX_SAY_TEXT);
+    if (text === '') return;
+    const found = running.find((r) => r.persona.id === id);
+    if (!found || !friend || !allows(id, found.digest, friend.key)) {
+      return notice('What the other player said to the persona was not passed on: you have not allowed them.');
+    }
+    opts.stage?.say(id, text, line(friend.name, 40));
+  };
+
+  // --- What the friend's persona borrows from here.
+
+  /** Waits for the owner's press on a call's question; no press in time is a no. */
+  const askCall = async (prompt: Prompt): Promise<boolean> => {
+    let done: (allow: boolean) => void = () => {};
+    const answered = new Promise<boolean>((resolve) => (done = resolve));
+    const id = pushPrompt(prompt, { kind: 'call', answer: done });
+    const timer = setTimeout(() => done(false), PROMPT_TIMEOUT_MS);
+    tellPrompt();
+    const allowed = await answered;
+    clearTimeout(timer);
+    const at = prompts.findIndex((p) => p.prompt.id === id);
+    if (at >= 0) prompts.splice(at, 1);
+    tellPrompt();
+    return allowed;
+  };
+
+  const lendChecked = async (persona: Persona, call: LendCall): Promise<Omit<Lent, 'req' | 'ok'>> => {
+    const why = checkPersona(persona);
+    if (why !== null) throw new Error(why);
+    const digest = await personaDigest(persona);
+    const to = friend;
+    if (!to) throw new Error('they do not know you there');
+    /** Asked again after every wait: it may be revoked, switched off or the friend gone meanwhile. */
+    const stillAllowed = async (): Promise<void> => {
+      if (!(await lending())) throw new Error('its owner does not lend to personas');
+      if (friend?.key !== to.key || !allows(persona.id, digest, to.key)) throw new Error('its owner has not allowed this persona to use that');
+    };
+    await stillAllowed();
+    const lender = opts.lender;
+    if (!lender) throw new Error('nothing is offered there');
+    if (call.kind === 'speak') {
+      const pick = persona.voice;
+      if (!pick || !ours(pick.owner) || pick.offer !== call.offer || pick.voice !== call.voice) throw new Error('the persona does not speak with that');
+      if (!offered().voices.some((v) => v.id === call.offer)) throw new Error('that voice is not offered');
+      return lender.speak(call.offer, call.voice, call.text.slice(0, MAX_SPEAK_TEXT));
+    }
+    const { offer, tool, args } = call;
+    if (!persona.mcp.some((m) => ours(m.owner) && m.offer === offer && m.tools.includes(tool))) throw new Error('the persona does not have that tool');
+    if (typeof args !== 'object' || args === null || Array.isArray(args)) throw new Error('the arguments are not an object');
+    const source = offered().mcp.find((m) => m.id === offer && m.tools.some((t) => t.name === tool));
+    if (!source) throw new Error('that tool is not on offer');
+    if (lender.unasked?.(offer, tool) !== true) {
+      const allowed = await askCall({
+        id: 0,
+        kind: 'call',
+        title: `Let "${persona.name}" use ${tool}?`,
+        lines: [`Of ${line(source.name, 80)}, asked for by the persona of ${friendName(to)}.`],
+        detail: JSON.stringify(args, null, 2).slice(0, 2000),
+        warnings: [],
+      });
+      if (!allowed) throw new Error('the owner of the tool did not allow it');
+      await stillAllowed();
+    }
+    return { text: (await lender.tool(offer, tool, args as Record<string, unknown>)).slice(0, MAX_LENT_TEXT) };
+  };
+
+  const lend = async (req: string, persona: Persona, call: LendCall): Promise<void> => {
+    let lent: Lent;
+    try {
+      lent = { ...(await lendChecked(persona, call)), req, ok: true };
+    } catch (err) {
+      lent = { req, ok: false, error: reason(err) };
+    }
+    emit({ type: 'persona.lent', lent });
+  };
+
+  // --- What the personas that run here have.
+
+  /** Asks the friend's page, through our own. */
+  const borrow = (persona: Persona, call: LendCall): Promise<Lent> =>
+    new Promise((resolve, reject) => {
+      if (!friend || disposed) return reject(new Error('the player who offers it is not here'));
+      const req = `b${++serial}`;
+      const done = (lent: Lent): void => {
+        clearTimeout(timer);
+        borrows.delete(req);
+        if (lent.ok) resolve(lent);
+        else reject(new Error(lent.error?.slice(0, 500) ?? 'it was refused'));
+      };
+      const timer = setTimeout(() => done({ req, ok: false, error: "the other player's bridge did not answer" }), BORROW_TIMEOUT_MS);
+      borrows.set(req, done);
+      emit({ type: 'persona.borrow', req, persona, call });
+    });
+
+  const of = (convo: string): Running | null => running.find((r) => r.convo === convo) ?? null;
+
+  const picked = (persona: Persona): Array<{ name: string; borrowed: boolean; offer: string; tool: string }> =>
+    persona.mcp.flatMap((pick) =>
+      sortedSet(pick.tools).flatMap((tool) => {
+        const borrowed = !ours(pick.owner);
+        const name = toolName(borrowed, pick.offer, tool);
+        return name === null ? [] : [{ name, borrowed, offer: pick.offer, tool }];
+      }),
+    );
+
+  const failed = (err: unknown): McpToolResult => ({ content: [{ type: 'text', text: reason(err) }], isError: true });
+  const succeeded = (text: string): McpToolResult => ({ content: [{ type: 'text', text }] });
+
+  const handle = async (frame: PageMessage): Promise<void> => {
+    if (disposed) return;
+    switch (frame.type) {
+      case 'persona.people':
+        return people(frame.self, frame.peer);
+      case 'persona.ask':
+        return ask(frame.persona, frame.for_friend);
+      case 'persona.answer':
+        return answer(frame.id, frame.allow, frame.session);
+      case 'persona.revoke': {
+        const key = approvalKey(frame.peer, frame.persona_id, frame.digest);
+        grants.delete(key);
+        stopUnallowed();
+        tellState();
+        return stored(() => opts.storage.delete('approvals', key));
+      }
+      case 'persona.start':
+        return start(frame.persona, true);
+      case 'persona.stop':
+        takeOff(frame.persona_id);
+        return tellState();
+      case 'persona.say':
+        return say(frame.persona_id, frame.text);
+      case 'persona.lend':
+        // Not awaited: it may wait for a press, which arrives as a later frame.
+        void lend(frame.req, frame.persona, frame.call);
+        return;
+      case 'persona.borrowed':
+        borrows.get(frame.lent.req)?.(frame.lent);
+        return;
+      default:
+        return;
+    }
+  };
+
+  const load = async (): Promise<void> => {
+    try {
+      for (const a of (await opts.storage.list('approvals')) as Approval[]) {
+        grants.set(approvalKey(a.peer_key, a.persona_id, a.digest), { ...a, session: false });
+      }
+    } catch (err) {
+      console.warn('[vr-lobby] the approvals cannot be read, so nothing is allowed yet:', err);
+    }
+    if (disposed) return;
+    opts.callbacks.onPersonaBridge?.(true);
+    tellOffers();
+    tellState();
+  };
+
+  /** Frames are taken one after another, after the approvals are read. */
+  let queue = load();
+
+  return {
+    sendPersona(frame) {
+      if (disposed || !frame.type.startsWith('persona.')) return false;
+      queue = queue.then(() => handle(frame)).catch((err: unknown) => console.warn('[vr-lobby] a persona frame failed:', err));
+      return true;
+    },
+
+    refresh: tellOffers,
+
+    of(convo) {
+      const found = of(convo);
+      return found ? { persona: found.persona, digest: found.digest } : null;
+    },
+
+    speak(convo, text) {
+      const persona = of(convo)?.persona;
+      const pick = persona?.voice;
+      if (!persona || !pick) return null;
+      if (!ours(pick.owner)) {
+        return borrow(persona, { kind: 'speak', offer: pick.offer, ...(pick.voice !== undefined ? { voice: pick.voice } : {}), text });
+      }
+      const lender = opts.lender;
+      if (!lender) return Promise.reject(new Error('that voice is not offered'));
+      return lender.speak(pick.offer, pick.voice, text).then((sound) => ({ ...sound, req: '', ok: true }));
+    },
+
+    tools(convo) {
+      const persona = of(convo)?.persona;
+      if (!persona) return [];
+      const offers = offered();
+      return picked(persona).flatMap(({ name, borrowed, offer, tool }): McpToolDefinition[] => {
+        if (borrowed) {
+          return [{ name, description: "A tool of the other player's. Its owner may be asked before it runs.", inputSchema: { type: 'object' } }];
+        }
+        const source = offers.mcp.find((m) => m.id === offer);
+        const found: ToolOffer | undefined = source?.tools.find((t) => t.name === tool);
+        if (!source || !found) return [];
+        return [{ name, description: `(${source.name}) ${found.description}`, inputSchema: found.input_schema as Record<string, unknown> }];
+      });
+    },
+
+    callTool(convo, name, args) {
+      if (!name.includes(SEPARATOR)) return null;
+      const persona = of(convo)?.persona;
+      const found = persona && picked(persona).find((p) => p.name === name);
+      if (!persona || !found) return Promise.resolve(failed('this persona does not have that tool'));
+      const { borrowed, offer, tool } = found;
+      if (borrowed) {
+        return borrow(persona, { kind: 'tool', offer, tool, args }).then((lent) => succeeded(lent.text ?? ''), failed);
+      }
+      const lender = opts.lender;
+      if (!lender || !offered().mcp.some((m) => m.id === offer && m.tools.some((t) => t.name === tool))) {
+        return Promise.resolve(failed('that tool is not on offer'));
+      }
+      return lender.tool(offer, tool, args).then(succeeded, failed);
+    },
+
+    dispose() {
+      if (disposed) return;
+      dropPrompts();
+      for (const [req, done] of borrows) done({ req, ok: false, error: 'the bridge is gone' });
+      for (const r of [...running]) takeOff(r.persona.id);
+      endSession();
+      emit({ type: 'persona.prompt', prompt: null });
+      disposed = true;
+      opts.callbacks.onPersonaBridge?.(false);
+    },
+  };
+}

@@ -1,5 +1,8 @@
 # Rust Lobby Bridge — Clean-Sheet v2 Backbone Plan
 
+> **Legacy bridge (2026-12-29).** This plan is of `bridge/` (protocol v2), kept as an alternative during the
+> transition. For the strict forwarder-only bridge see [MINIMAL-BRIDGE-PLAN.md](MINIMAL-BRIDGE-PLAN.md).
+
 *Created: 2026-12-27. Redesigned as clean-sheet v2: 2026-12-28 (dropped Node wire compatibility; incorporated ACP ecosystem research, streaming STT protocol research, MacBook/Windows endpoint audit, and live Windows 11 hardware probes).*
 
 *Companion to [IDEAS.md](IDEAS.md) (`IDEA-02`), [2026-12-28-idea02-windows-probes.md](probes/2026-12-28-idea02-windows-probes.md), [AGENT-WORLD.md](AGENT-WORLD.md), [AGENT-WORLD-GUIDE.md](AGENT-WORLD-GUIDE.md), [ACP-AGENT-UI.md](ACP-AGENT-UI.md), [SCREEN-AUDIO-ARCHITECTURE.md](SCREEN-AUDIO-ARCHITECTURE.md), [FRAME-PARITY-PLAN.md](FRAME-PARITY-PLAN.md), [protocol/world.md](../protocol/world.md), and [protocol/agent-ui.md](../protocol/agent-ui.md).*

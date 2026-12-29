@@ -1,0 +1,391 @@
+/**
+ * The room tools: what is offered to an agent, and how a call is carried out, by one of the page's ops
+ * (`RoomPage`) or by what the legacy bridge did itself.
+ */
+import { MAX_AGENT_NAME_CHARS } from '../../world/agentChat.ts';
+import { sniffMime } from '../../world/assets/sniff.ts';
+import { CAPTURE_DEFAULT_WIDTH } from '../../scene/captureTypes.ts';
+import { WORLD_MAX_ASSET_BYTES, WorldError } from '../../world/types.ts';
+import type { McpContent, McpSession, McpToolDefinition, McpToolProvider, McpToolResult } from '../contracts.ts';
+import type { BehaviorStore } from './behaviors.ts';
+import {
+  DEFAULT_EVENTS,
+  DEFAULT_WAIT_S,
+  MAX_SAY_CHARS,
+  MAX_WAIT_S,
+  MOVE_TIMEOUT_MS,
+  OP_TIMEOUT_MS,
+  PUT_TIMEOUT_MS,
+} from './limits.ts';
+import { encodeBase64, type PictureStore } from './pictures.ts';
+import type { PageRun, RoomTool } from './schema.ts';
+import type { Caller, Delivery, LobbyHub } from './sessions.ts';
+import { containsLink, isObject } from './text.ts';
+import { PUPPET_TOOLS } from './toolsPuppets.ts';
+import { RULES_TOOLS } from './toolsRules.ts';
+import { WORLD_TOOLS } from './toolsWorld.ts';
+import { validate } from './validate.ts';
+
+export const ROOM_TOOLS: readonly RoomTool[] = [...WORLD_TOOLS, ...PUPPET_TOOLS, ...RULES_TOOLS];
+
+/** Descriptions that read differently to the hosted agent. */
+const HOSTED_DESCRIPTIONS: Record<string, string> = {
+  lobby_next_request:
+    'Not for you: what the player types or says to you arrives as a prompt. This answers at once and has nothing.',
+  lobby_say:
+    'Shows the player a caption in the room. Keep it to a sentence or two: it is read in a headset. Use it first, for a quick reaction to a request before you work on it, and to say something or ask something meanwhile; the result belongs in your answer. A reply arrives as your next prompt. It is shown under your name and kept in the conversation the player can read back. Never include links or URLs (no http://, https://, file://, or Markdown links): it is spoken aloud and shown as an unclickable caption; put clickable links in your written answer instead.',
+};
+
+const PICTURE_NOTE =
+  'The attached picture is what the player saw when they took it; words such as "this" or "that" likely mean something in it.';
+
+const VIEW_TEXT: Record<string, string> = {
+  player: "from your player's eyes",
+  overview: 'from behind and above the seats, looking towards -Z',
+  top: 'straight down, with -Z at the top',
+  puppet: 'from the eyes of the puppet',
+};
+
+const EXTENSIONS: Record<string, string> = {
+  glb: 'model/gltf-binary',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  mp3: 'audio/mpeg',
+  ogg: 'audio/ogg',
+  oga: 'audio/ogg',
+  opus: 'audio/ogg',
+  wav: 'audio/wav',
+};
+
+/** The page's ops, as the lobby carries them out for an agent. */
+export interface RoomPage {
+  /** Rejects with a `WorldError`, or an error with a `code`. */
+  run(op: string, args: Record<string, unknown>): Promise<unknown>;
+}
+
+/** Voices of their own for puppets, where the speech in use has several. */
+export interface PuppetVoices {
+  /** What there is to choose from, to add to the tool's description; null where there is no choice. */
+  choice(): string | null;
+  /** Why it cannot be used, or null. */
+  refuses(voice: string): string | null;
+  usual(): string | undefined;
+  get(puppet: string): string | undefined;
+  set(puppet: string, voice: string | null): void;
+}
+
+export interface RoomToolsOptions {
+  page: RoomPage;
+  hub: LobbyHub;
+  behaviors: BehaviorStore;
+  pictures: PictureStore;
+  voices?: PuppetVoices;
+  /** A file of the bridge's computer, where its `file_read` is on. */
+  readFile?: (session: McpSession, path: string) => Promise<Uint8Array>;
+  /** Says it in a voice, where there is one. */
+  aloud?: (text: string, caller: Caller) => void;
+  /** The hosted agent used `lobby_say` in that conversation: its answer needs no notice of its own. */
+  spoke?: (convo: string) => void;
+}
+
+interface Call {
+  session: McpSession;
+  caller: Caller;
+  args: Record<string, unknown>;
+  signal: AbortSignal;
+}
+
+/** Whose pictures these are: a conversation's, or an agent's session. */
+export const pictureOwner = (session: McpSession, caller: Caller): string =>
+  caller.convo !== undefined ? `convo:${caller.convo}` : `agent:${session.bridge}/${session.id}`;
+
+const json = (value: unknown): McpToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+const str = (value: unknown): string | undefined => (typeof value === 'string' ? value : undefined);
+const invalid = (message: string): WorldError => new WorldError('invalid', message);
+const failure = (code: string, message: string): Error & { code: string } => Object.assign(new Error(message), { code });
+
+/** As the page answers, or a failure after `ms`, or once the call is given up. */
+function within<T>(run: Promise<T>, ms: number, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = (): void => reject(failure('cancelled', 'the call was cancelled'));
+    const timer = setTimeout(() => reject(failure('timeout', 'the lobby page did not answer in time')), ms);
+    signal.addEventListener('abort', abort, { once: true });
+    run.then(resolve, reject).finally(() => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+    });
+    if (signal.aborted) abort();
+  });
+}
+
+export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
+  const { hub, pictures, behaviors, voices } = options;
+  const byName = new Map(ROOM_TOOLS.map((tool) => [tool.name, tool]));
+
+  const op = (call: Call, name: string, args: Record<string, unknown>, ms = OP_TIMEOUT_MS): Promise<unknown> => {
+    if (call.signal.aborted) return Promise.reject(failure('cancelled', 'the call was cancelled'));
+    return within(options.page.run(name, args), ms, call.signal);
+  };
+
+  const offered = (session: McpSession): McpToolDefinition[] => {
+    const hosted = hub.isHosted(session);
+    const choice = voices?.choice() ?? null;
+    return ROOM_TOOLS.filter((t) => (choice !== null || t.name !== 'puppet_voice') && !(hosted && t.name === 'lobby_set_name')).map(
+      ({ run: _run, ...tool }) => {
+        const own = hosted ? HOSTED_DESCRIPTIONS[tool.name] : undefined;
+        if (own) return { ...tool, description: own };
+        if (tool.name === 'puppet_voice') return { ...tool, description: tool.description + choice };
+        return tool;
+      },
+    );
+  };
+
+  const runPage = async (call: Call, run: PageRun): Promise<McpToolResult> => {
+    if (run.oneOf && run.oneOf.filter((name) => Object.hasOwn(call.args, name)).length !== 1) {
+      throw invalid(`give exactly one of ${run.oneOf.join(', ')}`);
+    }
+    let sent: Record<string, unknown> = run.args === 'none' ? {} : { ...call.args };
+    if (run.under) sent = { [run.under]: sent };
+    if (run.caller) sent.by = call.caller.id;
+    if (run.caller === 'body' && call.caller.convo !== undefined) sent.convo = call.caller.convo;
+    return json(await op(call, run.page, sent, run.timeout === 'move' ? MOVE_TIMEOUT_MS : OP_TIMEOUT_MS));
+  };
+
+  /** The request, with each picture the player sent along as an image of its own. */
+  const requestResult = (call: Call, delivery: Delivery): McpToolResult => {
+    const { request, rules } = delivery;
+    const out = {
+      text: request.text,
+      peer_id: request.peer_id,
+      at_ms: request.at_ms,
+      ...(request.pointing_at !== undefined ? { pointing_at: request.pointing_at } : {}),
+      ...(request.head ? { head: request.head } : {}),
+      ...(request.source === 'voice' ? { spoken: true } : {}),
+      ...(rules !== undefined ? { rules } : {}),
+    };
+    const content: McpContent[] = [{ type: 'text', text: JSON.stringify({ request: out }) }];
+    for (const picture of [request.picture, ...(request.more_pictures ?? [])]) {
+      if (!picture) continue;
+      const stored = pictures.save(pictureOwner(call.session, call.caller), {
+        source: 'player',
+        mime: picture.mime,
+        data_b64: picture.data_b64,
+      });
+      content.push({ type: 'image', data: picture.data_b64, mimeType: picture.mime });
+      const saved = stored ? ` Saved as "${stored.id}"; call lobby_get_picture to get it again for sharing.` : '';
+      content.push({ type: 'text', text: PICTURE_NOTE + saved });
+    }
+    return { content };
+  };
+
+  const nextRequest = async (call: Call): Promise<McpToolResult> => {
+    if (call.caller.convo !== undefined) {
+      return json({
+        request: null,
+        message:
+          'The lobby hosts you, so there is nothing to wait for here: every request of the player arrives as a prompt. Finish what you were asked, answer, and end your turn. Do not call this again.',
+      });
+    }
+    const asked = typeof call.args.timeout_s === 'number' ? call.args.timeout_s : DEFAULT_WAIT_S;
+    const seconds = Math.min(MAX_WAIT_S, Math.max(0, asked));
+    const delivery = await hub.nextRequest(call.caller.id, seconds * 1000, call.signal);
+    if (!delivery) return json({ request: null });
+    if (call.signal.aborted) {
+      hub.putBack(delivery);
+      return json({ request: null });
+    }
+    hub.taken(call.caller, delivery);
+    return requestResult(call, delivery);
+  };
+
+  const say = async (call: Call): Promise<McpToolResult> => {
+    const text = (str(call.args.text) ?? '').trim();
+    if (!text || text.length > MAX_SAY_CHARS) throw invalid(`text must have 1 to ${MAX_SAY_CHARS} characters`);
+    if (containsLink(text)) {
+      throw invalid('lobby_say must not include links or URLs; say it in plain words and put clickable links in your written reply or a window instead');
+    }
+    const { id, name, convo } = call.caller;
+    const agent = { id, name };
+    if (convo !== undefined) options.spoke?.(convo);
+    const result = await op(call, 'room_caption', { text, agent, ...(convo !== undefined ? { convo } : {}) });
+    hub.chat.add({ from: 'agent', text, agent, ...(convo !== undefined ? { convo } : {}) });
+    options.aloud?.(text, call.caller);
+    return json(result);
+  };
+
+  const setName = (call: Call): McpToolResult => {
+    const name = (str(call.args.name) ?? '').trim();
+    if (!name || name.length > MAX_AGENT_NAME_CHARS || /\p{C}/u.test(name)) {
+      throw invalid('name has no control characters and is not empty');
+    }
+    hub.rename(call.session, name);
+    return json({ id: call.caller.id, name });
+  };
+
+  const fileData = async (call: Call, path: string): Promise<{ mime: string; data_b64: string }> => {
+    if (!options.readFile) throw invalid('path is not taken here: send the file itself in data_b64, with mime');
+    if (call.session.bridge !== '') {
+      throw invalid('path is not taken from an agent on another computer: send the file itself in data_b64, with mime');
+    }
+    const extension = /\.([A-Za-z0-9]+)$/.exec(path)?.[1].toLowerCase() ?? '';
+    const mime = Object.hasOwn(EXTENSIONS, extension) ? EXTENSIONS[extension] : undefined;
+    if (!mime) throw invalid(`only .${Object.keys(EXTENSIONS).join(', .')} files are supported`);
+    const bytes = await within(options.readFile(call.session, path), PUT_TIMEOUT_MS, call.signal);
+    if (bytes.length > WORLD_MAX_ASSET_BYTES) {
+      throw new WorldError('limit', `at most ${WORLD_MAX_ASSET_BYTES} bytes (4 MiB) are allowed. Make it smaller`);
+    }
+    if (sniffMime(bytes) !== mime) throw invalid(`the file is not what its name says it is (${mime})`);
+    return { mime, data_b64: encodeBase64(bytes) };
+  };
+
+  const upload = async (call: Call): Promise<McpToolResult> => {
+    const path = str(call.args.path);
+    const data = str(call.args.data_b64);
+    if ((path === undefined) === (data === undefined)) throw invalid('give either path or data_b64, and not both');
+    let asset: { mime: string; data_b64: string };
+    if (data !== undefined) {
+      const mime = str(call.args.mime);
+      if (!mime) throw invalid(`data_b64 needs mime, one of ${[...new Set(Object.values(EXTENSIONS))].join(', ')}`);
+      if (data.length > Math.ceil(WORLD_MAX_ASSET_BYTES / 3) * 4) {
+        throw new WorldError('limit', `at most ${WORLD_MAX_ASSET_BYTES} bytes (4 MiB) are allowed. Make it smaller`);
+      }
+      asset = { mime, data_b64: data };
+    } else {
+      asset = await fileData(call, path!);
+    }
+    return json(await op(call, 'asset_put', asset, PUT_TIMEOUT_MS));
+  };
+
+  const screenshot = async (call: Call): Promise<McpToolResult> => {
+    const { puppet } = call.args;
+    const shot = await op(call, 'screenshot', {
+      view: str(call.args.view) ?? 'player',
+      width: typeof call.args.width === 'number' ? call.args.width : CAPTURE_DEFAULT_WIDTH,
+      ...(puppet !== undefined ? { puppet } : {}),
+      by: call.caller.id,
+      ...(call.caller.convo !== undefined ? { convo: call.caller.convo } : {}),
+    });
+    if (!isObject(shot) || typeof shot.data_b64 !== 'string' || typeof shot.mime !== 'string') {
+      throw failure('internal', 'The page answered with something that is not a picture.');
+    }
+    const width = typeof shot.width === 'number' ? shot.width : undefined;
+    const height = typeof shot.height === 'number' ? shot.height : undefined;
+    const stored = pictures.save(pictureOwner(call.session, call.caller), {
+      source: 'room',
+      mime: shot.mime,
+      data_b64: shot.data_b64,
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
+    });
+    const view = String(shot.view);
+    let text = `The room ${VIEW_TEXT[view] ?? view}, ${width} x ${height}. Left out: captions, and your own player, except for their hands in VR.`;
+    if (stored) text += ` Saved as "${stored.id}" (${stored.size_bytes} bytes); call lobby_get_picture to fetch or share it.`;
+    return { content: [{ type: 'image', data: shot.data_b64, mimeType: shot.mime }, { type: 'text', text }] };
+  };
+
+  const getPicture = async (call: Call): Promise<McpToolResult> => {
+    const owner = pictureOwner(call.session, call.caller);
+    const id = str(call.args.id);
+    const include = call.args.include_data === true;
+    if (call.args.list === true) {
+      if (include || id !== undefined) throw invalid('list cannot be combined with id or include_data');
+      return json({ pictures: pictures.list(owner) });
+    }
+    const found = pictures.get(owner, id);
+    if (!found) {
+      throw new WorldError('not_found', id !== undefined ? `no recent picture "${id}" in this conversation` : 'no recent picture in this conversation');
+    }
+    const data = encodeBase64(new Uint8Array(await found.data.arrayBuffer()));
+    const summary = include ? { ...found.summary, data_b64: data } : found.summary;
+    return { content: [{ type: 'text', text: JSON.stringify(summary) }, { type: 'image', data, mimeType: found.summary.mime }] };
+  };
+
+  const puppets = async (call: Call): Promise<Record<string, unknown>> => {
+    const list = await op(call, 'puppet_list', call.caller.convo !== undefined ? { convo: call.caller.convo } : {});
+    return isObject(list) ? list : {};
+  };
+  const puppetsIn = (list: Record<string, unknown>): Record<string, unknown>[] =>
+    Array.isArray(list.puppets) ? list.puppets.filter(isObject) : [];
+
+  const puppetList = async (call: Call): Promise<McpToolResult> => {
+    const list = await puppets(call);
+    if (!voices || voices.choice() === null) return json(list);
+    const all = puppetsIn(list).map((puppet) => {
+      const voice = voices.get(String(puppet.id));
+      return voice !== undefined ? { ...puppet, voice } : puppet;
+    });
+    return json({ ...list, puppets: all });
+  };
+
+  const puppetVoice = async (call: Call): Promise<McpToolResult> => {
+    if (!voices) throw new WorldError('unavailable', 'the lobby has no voice');
+    const voice = str(call.args.voice);
+    const why = voice === undefined ? null : voices.refuses(voice);
+    if (why !== null) throw invalid(why);
+    const list = await puppets(call);
+    const puppet = str(call.args.id) ?? str(list.yours);
+    if (puppet === undefined) {
+      throw new WorldError('unavailable', 'you have no body in the room, and named no puppet: give the id of one (puppet_list)');
+    }
+    if (!puppetsIn(list).some((p) => p.id === puppet)) {
+      throw new WorldError('not_found', `your player has no puppet "${puppet}": see puppet_list`);
+    }
+    voices.set(puppet, voice ?? null);
+    return json({ puppet, voice: voice ?? voices.usual() ?? null });
+  };
+
+  /** `rules_load`, where a behavior's name stands for its script and first variables. */
+  const loadRules = async (call: Call): Promise<McpToolResult> => {
+    const { behavior, ...args } = call.args;
+    if (behavior === undefined) return json(await op(call, 'rules_load', args));
+    if ('rules' in args || 'script' in args) throw invalid('give a behavior, a script or rules, not several');
+    const found = await behaviors.get(str(behavior) ?? '');
+    const vars = { ...found.vars, ...(isObject(args.vars) ? args.vars : {}) };
+    return json(await op(call, 'rules_load', { ...args, script: found.script, vars }));
+  };
+
+  const builtins: Record<string, (call: Call) => McpToolResult | Promise<McpToolResult>> = {
+    world_events: (call) => json(hub.drainEvents(typeof call.args.max === 'number' ? call.args.max : DEFAULT_EVENTS)),
+    lobby_next_request: nextRequest,
+    lobby_say: say,
+    lobby_set_name: setName,
+    world_upload_asset: upload,
+    lobby_screenshot: screenshot,
+    lobby_get_picture: getPicture,
+    puppet_list: puppetList,
+    puppet_voice: puppetVoice,
+    rules_load: loadRules,
+    behavior_list: async (call) => {
+      const name = str(call.args.name);
+      return json(name !== undefined ? { behavior: await behaviors.get(name) } : { behaviors: await behaviors.list() });
+    },
+    behavior_save: async (call) => {
+      const { name, about, script, vars } = call.args;
+      return json(await behaviors.save(String(name), String(about), String(script), vars));
+    },
+    behavior_remove: async (call) => json(await behaviors.remove(String(call.args.name))),
+  };
+
+  return {
+    tools: offered,
+    async call(session, name, args, signal) {
+      const tool = byName.get(name);
+      if (!tool || !offered(session).some((t) => t.name === name)) throw new Error(`unknown tool "${name}"`);
+      const wrong = validate(tool.inputSchema, args);
+      if (wrong.length > 0) {
+        const text = `Input validation error: Invalid arguments for tool ${name}: ${wrong.join('; ')}`;
+        return { content: [{ type: 'text', text }], isError: true };
+      }
+      try {
+        const call: Call = { session, caller: hub.caller(session), args, signal };
+        return 'page' in tool.run ? await runPage(call, tool.run) : await builtins[tool.run.builtin](call);
+      } catch (error) {
+        const code = (error as { code?: unknown } | null)?.code;
+        const message = error instanceof Error ? error.message : String(error);
+        return { content: [{ type: 'text', text: `${typeof code === 'string' ? code : 'internal'}: ${message}` }], isError: true };
+      }
+    },
+  };
+}

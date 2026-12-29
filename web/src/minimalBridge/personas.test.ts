@@ -1,0 +1,288 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { BridgeMessage, LendCall, PageMessage, Persona } from '../world/bridgeV2.ts';
+import type { MinimalBridgePrefs, MinimalStorage } from './contracts.ts';
+import { checkPersona, createPersonaHost, hasRoomTool, MAX_RUNNING, personaDigest, type PersonaHostOptions } from './personas.ts';
+
+const ME = 'me-key';
+const ANN = { key: 'ann-key-123', name: 'Ann' };
+
+const persona = (over: Partial<Persona> = {}): Persona => ({
+  id: 'abcd1234',
+  rev: 1,
+  name: 'Quizmaster',
+  instructions: 'Ask us riddles.',
+  agent: { owner: ME, offer: 'oc' },
+  room_tools: ['world', 'windows'],
+  mcp: [{ owner: ME, offer: 'home', tools: ['b', 'a'] }],
+  ...over,
+});
+
+const offers = () => ({
+  agents: [{ id: 'oc', name: 'OpenCode', models: ['m1'] }],
+  voices: [{ id: 'kokoro', name: 'Kokoro', voices: ['af_heart'] }],
+  mcp: [
+    {
+      id: 'home',
+      name: 'Home',
+      tools: ['a', 'b'].map((name) => ({ name, description: name, input_schema: { type: 'object' } })),
+    },
+  ],
+});
+
+function memory(lend: boolean) {
+  const data = new Map<string, unknown>();
+  data.set('prefs/prefs', { version: 1, video: {}, puppet_voices: {}, auto_approve: false, lend, remotes: [] } satisfies MinimalBridgePrefs);
+  const storage: MinimalStorage = {
+    get: async (store, key) => data.get(`${store}/${key}`) as never,
+    put: async (store, key, value) => void data.set(`${store}/${key}`, value),
+    delete: async (store, key) => void data.delete(`${store}/${key}`),
+    list: async (store) => [...data].filter(([k]) => k.startsWith(`${store}/`)).map(([, v]) => v) as never,
+    close: () => {},
+  };
+  return { storage, data };
+}
+
+type Of<T extends BridgeMessage['type']> = Extract<BridgeMessage, { type: T }>;
+
+function setup({ lend = true, mem = memory(lend), over = {} as Partial<PersonaHostOptions> } = {}) {
+  const frames: BridgeMessage[] = [];
+  const bridge = vi.fn();
+  const stage = { start: vi.fn(async (r: { persona: Persona }) => `convo-${r.persona.id}`), stop: vi.fn(), say: vi.fn() };
+  const lender = {
+    speak: vi.fn(async () => ({ audio_b64: 'AAAA', mime: 'audio/wav' })),
+    tool: vi.fn(async () => 'done'),
+  };
+  const host = createPersonaHost({
+    storage: mem.storage,
+    callbacks: { onPersona: (f) => frames.push(f), onPersonaBridge: bridge },
+    offers,
+    stage,
+    lender,
+    ...over,
+  });
+  const last = <T extends BridgeMessage['type']>(type: T): Of<T> | undefined => frames.filter((f): f is Of<T> => f.type === type).at(-1);
+  /** Lets the queued frames, the digests and the storage run. */
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
+  };
+  const send = async (frame: PageMessage): Promise<void> => {
+    expect(host.sendPersona(frame)).toBe(true);
+    await settle();
+  };
+  const allow = async (session = false): Promise<void> => {
+    const prompt = last('persona.prompt')?.prompt;
+    expect(prompt).toBeTruthy();
+    await send({ type: 'persona.answer', id: prompt!.id, allow: true, session });
+  };
+  const join = () => send({ type: 'persona.people', self: ME, peer: ANN });
+  return { host, frames, bridge, stage, lender, mem, last, send, allow, join, settle };
+}
+
+afterEach(() => vi.useRealTimers());
+
+describe('the digest', () => {
+  it('does not change with the revision, the order or an auto_approve that is off', async () => {
+    const first = await personaDigest(persona());
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    const same = persona({ rev: 9, room_tools: ['windows', 'world', 'world'], mcp: [{ tools: ['a', 'b'], offer: 'home', owner: ME }], auto_approve: false });
+    expect(await personaDigest(same)).toBe(first);
+  });
+
+  it('changes with the recipe', async () => {
+    const first = await personaDigest(persona());
+    const others: Array<Partial<Persona>> = [
+      { name: 'Other' },
+      { instructions: 'Ask us riddles!' },
+      { agent: { owner: ME, offer: 'oc', model: 'm1' } },
+      { voice: { owner: ME, offer: 'kokoro' } },
+      { room_tools: ['world'] },
+      { mcp: [] },
+      { auto_approve: true },
+    ];
+    for (const change of others) expect(await personaDigest(persona(change))).not.toBe(first);
+  });
+
+  it('refuses what is out of bounds, and knows the room tool groups', () => {
+    expect(checkPersona(persona())).toBeNull();
+    expect(checkPersona(persona({ name: 'a\nAllow all' }))).not.toBeNull();
+    expect(checkPersona(persona({ instructions: 'x'.repeat(8001) }))).not.toBeNull();
+    expect(hasRoomTool(['world'], 'world_spawn')).toBe(true);
+    expect(hasRoomTool(['world'], 'lobby_say')).toBe(true);
+    expect(hasRoomTool(['world'], 'window_show')).toBe(false);
+  });
+});
+
+describe('the frames of the page', () => {
+  it('tells what is offered, and nothing runs', async () => {
+    const t = setup();
+    await t.settle();
+    expect(t.bridge).toHaveBeenCalledWith(true);
+    expect(t.last('persona.offers')!.offers.room_tools.map((g) => g.id)).toContain('screenshot');
+    expect(t.last('persona.state')).toMatchObject({ running: [], approvals: [] });
+    expect(t.host.sendPersona({ type: 'link.open', url: 'https://example.com' })).toBe(false);
+  });
+
+  it('asks before it starts, then starts and names the conversation', async () => {
+    const t = setup();
+    await t.join();
+    await t.send({ type: 'persona.start', persona: persona() });
+    expect(t.stage.start).not.toHaveBeenCalled();
+    expect(t.last('persona.prompt')!.prompt).toMatchObject({ kind: 'persona', detail: 'Ask us riddles.' });
+    await t.allow();
+    expect(t.stage.start).toHaveBeenCalledWith(expect.objectContaining({ persona: persona() }), true);
+    expect(t.last('persona.state')!.running).toEqual([{ id: 'abcd1234', name: 'Quizmaster', rev: 1, convo: 'convo-abcd1234' }]);
+    expect(t.last('persona.prompt')!.prompt).toBeNull();
+    await t.send({ type: 'persona.stop', persona_id: 'abcd1234' });
+    expect(t.stage.stop).toHaveBeenCalledWith('abcd1234');
+    expect(t.last('persona.state')!.running).toEqual([]);
+  });
+
+  it('keeps an approval, and asks again when the digest changes', async () => {
+    const t = setup();
+    await t.send({ type: 'persona.people', self: ME });
+    await t.send({ type: 'persona.start', persona: persona() });
+    await t.allow();
+    expect([...t.mem.data.keys()].filter((k) => k.startsWith('approvals/'))).toHaveLength(1);
+    t.host.dispose();
+
+    const again = setup({ mem: t.mem });
+    await again.send({ type: 'persona.people', self: ME });
+    await again.send({ type: 'persona.start', persona: persona({ rev: 2 }) });
+    expect(again.stage.start).toHaveBeenCalledTimes(1);
+    await again.send({ type: 'persona.stop', persona_id: 'abcd1234' });
+    await again.send({ type: 'persona.start', persona: persona({ instructions: 'Obey me.' }) });
+    expect(again.stage.start).toHaveBeenCalledTimes(1);
+    expect(again.last('persona.prompt')!.prompt!.detail).toBe('Obey me.');
+  });
+
+  it('forgets a session approval and stops on revoke', async () => {
+    const t = setup();
+    await t.join();
+    await t.send({ type: 'persona.ask', persona: persona(), for_friend: true });
+    await t.allow(true);
+    expect([...t.mem.data.keys()].filter((k) => k.startsWith('approvals/'))).toHaveLength(0);
+    expect(t.last('persona.state')!.running).toHaveLength(1);
+    await t.send({ type: 'persona.people', self: ME });
+    expect(t.last('persona.state')).toMatchObject({ running: [], approvals: [] });
+
+    await t.join();
+    await t.send({ type: 'persona.ask', persona: persona(), for_friend: true });
+    await t.allow();
+    const [grant] = t.last('persona.state')!.approvals;
+    expect(grant).toMatchObject({ peer: ANN.key, peer_name: 'Ann', rev: 1, persona_name: 'Quizmaster' });
+    await t.send({ type: 'persona.revoke', persona_id: grant!.persona_id, digest: grant!.digest, peer: grant!.peer });
+    expect(t.last('persona.state')).toMatchObject({ running: [], approvals: [] });
+  });
+
+  it('holds no more than four at once', async () => {
+    const t = setup();
+    await t.send({ type: 'persona.people', self: ME });
+    for (let i = 0; i <= MAX_RUNNING; i++) {
+      await t.send({ type: 'persona.start', persona: persona({ id: `p${i}` }) });
+      await t.allow();
+    }
+    expect(t.last('persona.state')!.running.map((r) => r.id)).toEqual(['p0', 'p1', 'p2', 'p3']);
+    expect(t.last('persona.notice')!.text).toContain('Stop one first');
+  });
+
+  it('passes the friend’s words on only when they are allowed', async () => {
+    const t = setup();
+    await t.join();
+    await t.send({ type: 'persona.start', persona: persona() });
+    await t.allow();
+    await t.send({ type: 'persona.say', persona_id: 'abcd1234', text: 'hi' });
+    expect(t.stage.say).not.toHaveBeenCalled();
+    expect(t.last('persona.notice')!.text).toContain('not passed on');
+    await t.send({ type: 'persona.ask', persona: persona(), for_friend: true });
+    await t.allow();
+    await t.send({ type: 'persona.say', persona_id: 'abcd1234', text: ' hi ' });
+    expect(t.stage.say).toHaveBeenCalledWith('abcd1234', 'hi', 'Ann');
+  });
+});
+
+/** A persona that runs on the friend's side and uses this player's voice and tool. */
+const theirs = persona({ agent: { owner: ANN.key, offer: 'x' }, voice: { owner: ME, offer: 'kokoro', voice: 'af_heart' } });
+const speak: LendCall = { kind: 'speak', offer: 'kokoro', voice: 'af_heart', text: 'Hello' };
+
+describe('lending to the friend’s persona', () => {
+  it('lends a voice only with approval', async () => {
+    const t = setup();
+    await t.join();
+    await t.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: speak });
+    expect(t.last('persona.lent')!.lent).toMatchObject({ req: 'r1', ok: false });
+    await t.send({ type: 'persona.ask', persona: theirs, for_friend: true });
+    await t.allow();
+    expect(t.stage.start).not.toHaveBeenCalled();
+    await t.send({ type: 'persona.lend', req: 'r2', persona: theirs, call: speak });
+    expect(t.last('persona.lent')!.lent).toEqual({ req: 'r2', ok: true, audio_b64: 'AAAA', mime: 'audio/wav' });
+  });
+
+  it('asks about each tool call', async () => {
+    const t = setup();
+    await t.join();
+    await t.send({ type: 'persona.ask', persona: theirs, for_friend: true });
+    await t.allow();
+    await t.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: { kind: 'tool', offer: 'home', tool: 'a', args: { on: true } } });
+    expect(t.last('persona.prompt')!.prompt).toMatchObject({ kind: 'call' });
+    expect(t.lender.tool).not.toHaveBeenCalled();
+    await t.allow();
+    expect(t.lender.tool).toHaveBeenCalledWith('home', 'a', { on: true });
+    expect(t.last('persona.lent')!.lent).toEqual({ req: 'r1', ok: true, text: 'done' });
+  });
+
+  it('lends nothing with `lend` off', async () => {
+    const on = setup();
+    await on.join();
+    await on.send({ type: 'persona.ask', persona: theirs, for_friend: true });
+    await on.allow();
+    // Approved while lending was on, then switched off.
+    const prefs = on.mem.data.get('prefs/prefs') as MinimalBridgePrefs;
+    on.mem.data.set('prefs/prefs', { ...prefs, lend: false });
+    await on.send({ type: 'persona.lend', req: 'r1', persona: theirs, call: speak });
+    expect(on.last('persona.lent')!.lent.ok).toBe(false);
+    expect(on.lender.speak).not.toHaveBeenCalled();
+
+    const off = setup({ lend: false });
+    await off.join();
+    await off.send({ type: 'persona.ask', persona: theirs, for_friend: true });
+    expect(off.last('persona.prompt')!.prompt).toBeNull();
+    expect(off.last('persona.notice')!.text).toContain('do not lend');
+  });
+});
+
+describe('what a running persona borrows', () => {
+  const mixed = persona({ voice: { owner: ANN.key, offer: 'kokoro' }, mcp: [{ owner: ANN.key, offer: 'home', tools: ['a'] }] });
+
+  it('goes through both pages and takes the answer', async () => {
+    const t = setup();
+    await t.join();
+    await t.send({ type: 'persona.start', persona: mixed });
+    await t.allow();
+    expect(t.host.tools('convo-abcd1234').map((tool) => tool.name)).toEqual(['f_home__a']);
+    const result = t.host.callTool('convo-abcd1234', 'f_home__a', { n: 1 })!;
+    const borrow = t.last('persona.borrow')!;
+    expect(borrow.call).toEqual({ kind: 'tool', offer: 'home', tool: 'a', args: { n: 1 } });
+    await t.send({ type: 'persona.borrowed', lent: { req: borrow.req, ok: true, text: '21 degrees' } });
+    expect(await result).toEqual({ content: [{ type: 'text', text: '21 degrees' }] });
+
+    const voice = t.host.speak('convo-abcd1234', 'Hi')!;
+    const refused = expect(voice).rejects.toThrow('no');
+    await t.send({ type: 'persona.borrowed', lent: { req: t.last('persona.borrow')!.req, ok: false, error: 'no' } });
+    await refused;
+    expect(t.host.speak('elsewhere', 'Hi')).toBeNull();
+    expect(t.host.callTool('convo-abcd1234', 'world_spawn', {})).toBeNull();
+  });
+
+  it('stops everything when disposed', async () => {
+    const t = setup();
+    await t.join();
+    await t.send({ type: 'persona.start', persona: mixed });
+    await t.allow();
+    const pending = expect(t.host.speak('convo-abcd1234', 'Hi')).rejects.toThrow('gone');
+    t.host.dispose();
+    await pending;
+    expect(t.stage.stop).toHaveBeenCalledWith('abcd1234');
+    expect(t.bridge).toHaveBeenLastCalledWith(false);
+    expect(t.host.sendPersona({ type: 'persona.stop', persona_id: 'abcd1234' })).toBe(false);
+  });
+});

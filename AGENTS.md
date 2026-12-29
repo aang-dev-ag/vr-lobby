@@ -15,6 +15,29 @@ the code and git history do not show.
   - **Do not grow legacy `bridge/` with new application logic:** Keep changes to `bridge/` limited to urgent bug fixes or compatibility maintenance. Put new product logic, UI state, prompts, tool schemas, persistence, audio DSP, and settings in `web/` (structured so they work with or migrate cleanly into the future `web/src/minimalBridge/`), and do not add new coupling to legacy `bridge/` internals (Rhai scripting, remote packs/extensions, server-side `agent-ui` validation/runtime, server-side ACP orchestration/prompts/personas, HTML-to-Markdown, STT/TTS DSP, `endpoint`/`yamux`/mDNS clustering, tray/updater/service installer).
   - **Claude Desktop handoff is permanently eliminated:** Do not extend, wire new features into, or rely on Claude Desktop handoff.
 
+## Guardrail: Minimal Bridge strict scope (`minimal-bridge/`)
+
+`minimal-bridge/` exists so the Rust bridge never regrows into an application server. Two constraints are
+non-negotiable ([docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md)):
+
+1. **Forward only what a web browser cannot execute.** Allowed primitives: authenticated loopback/TLS link & OS secret
+   injection, allowlisted executable spawning (`stdio-lines` with reconnectable grace TTL and `oneshot-file`),
+   transparent inbound `/mcp` (+ `mcp-stdio`) JSON-RPC forwarding, allowlisted `http`/`ws`/`tcp` endpoint forwarding,
+   `vr-lobby-moonlight` sidecar supervision + `str0m` WebRTC/input forwarding, and opt-in raw `web_fetch` / `open_url` /
+   scoped `file_read`.
+2. **Config declares capabilities only.** `config.toml` lists only which features are enabled, their backing URLs,
+   protocols, or executables, and minimal host security boundaries (`bind`, `origins`, `tls`, `secret_ref`, `cwd`,
+   `roots`, `control`). Never add UI labels, runtime model/voice/language/resolution knobs, or remote config mutation.
+
+**Never add to `minimal-bridge/`:** scripting engines (`rhai`), remote packs/extensions/overrides, `agent-ui`
+validation/runtime/timers, ACP orchestration/prompts/permissions/modes/catalogs, Claude Desktop handoff, OpenCode
+isolation hacks, Persona logic/approvals, room tool schemas (`tools.json`), chat/behavior/picture stores,
+HTML-to-Markdown conversion, STT/TTS DSP or sentence splitting, two-role `endpoint`/`yamux`/mDNS clustering, tray
+GUIs, self-updaters, or OS service installers. All of that belongs in `web/src/minimalBridge/` (or is eliminated).
+
+Enforced automatically by [`scripts/check-minimal-bridge.mjs`](scripts/check-minimal-bridge.mjs) (file cap `500` code
+lines, crate banlist, total LOC ceiling, `cargo-deny`).
+
 ## Guardrail: versioned protocols, one version back
 
 Everything ships continuously from `main` (the page to GitHub Pages, the lobby bridge as a GitHub Release),
@@ -71,12 +94,14 @@ feature.
 - A component that players' agents could use also goes into the language they write (`window_show`, `world_build`).
 - Some older elements still draw themselves; do not copy them. `web/src/ui/reuse.test.ts` fails on new hand drawing.
 - This holds for agents working on this code, for subagents they start (say it in their task), and for the agents
-  that run in the room, which are told the same by the bridge.
+  that run in the room, which are told the same by the bridge (under Minimal Bridge, the hosted agent's instructions
+  live in `web/src/minimalBridge/acp/prompts.ts`, not in Rust).
 
 ## Guardrail: file length limits
 
 The limits (`max-lines` in [`web/.oxlintrc.json`](web/.oxlintrc.json), `FILE_LINE_RATCHETS` and the default in
-[`scripts/check-rust-bridge.mjs`](scripts/check-rust-bridge.mjs)) exist to make us bring the code up to best practice
+[`scripts/check-rust-bridge.mjs`](scripts/check-rust-bridge.mjs), and the `500` code-line cap with zero overrides in
+[`scripts/check-minimal-bridge.mjs`](scripts/check-minimal-bridge.mjs)) exist to make us bring the code up to best practice
 a piece at a time, as files are edited, instead of in one huge reorganization. **Crossing a limit means the
 reorganization of that code is due now. Overcome the limit with best practices; never work around it.**
 
@@ -117,6 +142,8 @@ is not the player it is from, add `Player: <name>`. Trailers go in the last para
   [bridge/README.md](bridge/README.md) and its protocol with the page [protocol/bridge-v2.md](protocol/bridge-v2.md)
   (the old JS/Node bridge in `tools/lobby-bridge/` is deprecated and removed; do not rely on it)
 - Minimal Bridge (work in progress — strict forwarder-only alternative to legacy `bridge/`, browser-owned product logic, parallel implementation plan): [docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md)
+- Minimal Bridge protocol: [protocol/minimal-bridge-v1.md](protocol/minimal-bridge-v1.md), workspace
+  [minimal-bridge/README.md](minimal-bridge/README.md), memory [agents/memory/minimal-bridge.md](agents/memory/minimal-bridge.md)
 - Puppets and embodied agents (heads in the room that agents and scripts move and see from; one can be an agent's body; steps towards agents
   that play games): design, status and research [docs/EMBODIED-AGENTS.md](docs/EMBODIED-AGENTS.md), wire format
   [protocol/world.md §8](protocol/world.md#puppets)
@@ -135,5 +162,10 @@ Before pushing changes to `bridge/`: `cargo clippy --all-targets -- -D warnings 
 there; format as [its README](bridge/README.md#build-and-test) says), `node scripts/check-rust-bridge.mjs` from the repo
 root, and `pnpm test` in `web/` if you touched its protocol types, its limits, the examples or the guide, which are
 tested from there.
+Before pushing changes to `minimal-bridge/`: `cargo clippy --locked --all-targets -- -D warnings && cargo nextest run
+--locked && cargo deny check` (in `minimal-bridge/`; without cargo-nextest, `cargo test --locked`), `node
+scripts/check-minimal-bridge.mjs --cargo` from the repo root, and if protocol types changed, `cargo run -p
+vr-lobby-minimal-bridge-proto --bin export_schema` and `pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps &&
+pnpm build` in `web/`.
 After changing the script sandbox (`web/src/world/rules/`): `node scripts/check-rules-sandbox.mjs` in `web/` (needs Playwright), which is not part
 of `pnpm test`.

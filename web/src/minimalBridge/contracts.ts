@@ -1,0 +1,313 @@
+/**
+ * What the parts of the Minimal Bridge client share (docs/MINIMAL-BRIDGE-PLAN.md §4, W1 to W6). The
+ * bridge only forwards, so what the legacy bridge did itself happens behind these interfaces. The
+ * adapter puts them together into the `AgentLink` that the rest of the page already knows.
+ *
+ * Everything in src/minimalBridge/ is loaded with a dynamic `import()`: nothing outside it may import
+ * a value from it statically. The wire types are wire.ts, generated from the bridge's.
+ */
+import type { ListenStream } from '../audio/listenStream.ts';
+import type { PanelState } from '../agentUi/types.ts';
+import type { AgentRef, ChatMessage } from '../world/agentChat.ts';
+import type { AgentLink, AgentLinkOptions, AgentLinkState, PageOps } from '../world/agentLink.ts';
+import type { BridgeVideo, BridgeVideoState } from '../world/bridgeVideo.ts';
+import type { AgentInput } from '../screen/desktopAgent.ts';
+import type { KeyboardInput } from '../screen/forwardedScreens.ts';
+import type { BridgeFrame, Manifest, PageFrame } from './wire.ts';
+
+export const MINIMAL_DB_NAME = 'vr-lobby.minimal-bridge.v1';
+
+// --- W1: transport, federation and storage.
+
+/** The frames with a `req_id`, and what answers each. A refusal is an `error` frame, and rejects. */
+export interface MinimalReplies {
+  'exec.spawn': 'exec.spawned';
+  'exec.attach': 'exec.attached';
+  'exec.list': 'exec.listed';
+  'exec.run': 'exec.result';
+  'http.request': 'http.response';
+  'stream.open': 'stream.opened';
+  'web.fetch': 'web.fetched';
+  'url.open': 'url.opened';
+  'fs.read': 'fs.read_result';
+}
+
+export type RequestType = keyof MinimalReplies;
+export type PageFrameOf<T extends PageFrame['type']> = Extract<PageFrame, { type: T }>;
+export type BridgeFrameOf<T extends BridgeFrame['type']> = Extract<BridgeFrame, { type: T }>;
+/** The transport numbers the requests itself. */
+export type RequestBody<T extends RequestType> = Omit<PageFrameOf<T>, 'req_id'>;
+
+/** The binary socket of a `stream.open`. */
+export interface MinimalStream {
+  readonly id: string;
+  send(data: string | ArrayBufferView<ArrayBuffer>): void;
+  close(): void;
+  onmessage: ((data: string | ArrayBuffer) => void) | null;
+  onclose: ((code: number) => void) | null;
+}
+
+/** One connection to one minimal bridge, made again when it drops. */
+export interface MinimalTransport {
+  readonly state: AgentLinkState;
+  /** Of the last `welcome`; null unless `connected`. */
+  readonly manifest: Manifest | null;
+  connect(url: string, token: string): void;
+  disconnect(): void;
+  /** For a frame without an answer of its own. False unless connected. */
+  send(frame: Exclude<PageFrame, { type: 'hello' | RequestType }>): boolean;
+  request<T extends RequestType>(frame: RequestBody<T>): Promise<BridgeFrameOf<MinimalReplies[T]>>;
+  openStream(open: Omit<RequestBody<'stream.open'>, 'type'>): Promise<MinimalStream>;
+  /** Every frame received. Gives what takes the listener away again. */
+  onFrame(listener: (frame: BridgeFrame) => void): () => void;
+  onState(listener: (state: AgentLinkState) => void): () => void;
+  dispose(): void;
+}
+
+/** A further minimal bridge: dialled directly over `wss:`, or through a `ws` endpoint of the first. */
+export type RemoteBridge =
+  | { id: string; kind: 'direct'; url: string; token: string }
+  | { id: string; kind: 'tunneled'; endpoint_id: string; token: string };
+
+export interface FederationManager {
+  readonly primary: MinimalTransport;
+  readonly remotes: readonly RemoteBridge[];
+  add(remote: RemoteBridge): void;
+  remove(id: string): void;
+  /** `''` is the primary one. Null for an id that is not there. */
+  transport(id: string): MinimalTransport | null;
+  /** The primary one and the remotes, with their ids, whenever the list or a state changes. */
+  onChange(listener: (all: ReadonlyArray<{ id: string; transport: MinimalTransport }>) => void): () => void;
+  dispose(): void;
+}
+
+export interface StoredPanel {
+  /** `null` where the agent has no panel. */
+  panel: unknown;
+  state: PanelState;
+  /** As it was before the change that waits for keep or undo. */
+  before?: { panel: unknown; state: PanelState };
+}
+
+export interface StoredBehavior {
+  name: string;
+  script: string;
+  description?: string;
+  updated_ms: number;
+}
+
+export interface StoredPicture {
+  id: string;
+  mime: string;
+  data: Blob;
+  at_ms: number;
+}
+
+export interface StoredApproval {
+  /** The friend's ECDSA public key. */
+  peer_key: string;
+  persona_id: string;
+  /** Of what was approved: a changed persona is asked about again. */
+  digest: string;
+  at_ms: number;
+}
+
+export interface StoredSession {
+  /** The ACP session's. */
+  id: string;
+  /** The executable or endpoint of the manifest that has it. */
+  source: string;
+  title?: string;
+  archived: boolean;
+  updated_ms: number;
+  /** Of the process that last ran it, to `exec.attach` after a reload. */
+  handle_id?: string;
+}
+
+/** The object stores of [`MINIMAL_DB_NAME`] and what each holds. */
+export interface MinimalStores {
+  chat: ChatMessage;
+  panels: StoredPanel;
+  behaviors: StoredBehavior;
+  pictures: StoredPicture;
+  approvals: StoredApproval;
+  sessions: StoredSession;
+  prefs: MinimalBridgePrefs;
+}
+
+export interface MinimalStorage {
+  get<K extends keyof MinimalStores>(store: K, key: string): Promise<MinimalStores[K] | undefined>;
+  put<K extends keyof MinimalStores>(store: K, key: string, value: MinimalStores[K]): Promise<void>;
+  delete(store: keyof MinimalStores, key: string): Promise<void>;
+  /** In the order of the keys. */
+  list<K extends keyof MinimalStores>(store: K): Promise<Array<MinimalStores[K]>>;
+  close(): void;
+}
+
+// --- The preferences the browser keeps, which the legacy bridge had in config.toml.
+
+export interface VideoStreamPrefs {
+  width: number;
+  height: number;
+  fps: number;
+  bitrate_kbps: number;
+  app: string;
+}
+
+export interface SpeechToTextPrefs {
+  protocol: 'deepgram' | 'openai-realtime' | 'openai-batch' | 'wyoming' | 'oneshot-file';
+  /** The endpoint or executable of the manifest. */
+  source: string;
+  model?: string;
+  language?: string;
+}
+
+export interface TextToSpeechPrefs {
+  protocol: 'openai-http' | 'wyoming' | 'oneshot-file';
+  source: string;
+  model?: string;
+  voice?: string;
+}
+
+export interface MinimalBridgePrefs {
+  version: 1;
+  /** By video source. */
+  video: Record<string, VideoStreamPrefs>;
+  stt?: SpeechToTextPrefs;
+  tts?: TextToSpeechPrefs;
+  /** Voice by puppet. */
+  puppet_voices: Record<string, string>;
+  /** The executable or endpoint of the hosted agent. */
+  agent?: string;
+  model?: string;
+  effort?: string;
+  auto_approve: boolean;
+  /** Whether personas of the friend may be offered what this bridge has. */
+  lend: boolean;
+  remotes: RemoteBridge[];
+}
+
+// --- W2: the MCP server the bridge forwards to.
+
+export interface McpSession {
+  id: string;
+  /** Of the bridge it came through, as in [`FederationManager.transport`]. */
+  bridge: string;
+  tag?: string;
+}
+
+export interface McpToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export type McpContent = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
+
+export interface McpToolResult {
+  content: McpContent[];
+  isError?: boolean;
+}
+
+/** A group of tools. The server asks each for its own. */
+export interface McpToolProvider {
+  tools(session: McpSession): readonly McpToolDefinition[];
+  /** `signal` ends with `mcp.cancel`, or when the session or the bridge goes. */
+  call(session: McpSession, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<McpToolResult>;
+}
+
+export type McpBridgeFrame = BridgeFrameOf<'mcp.session_open' | 'mcp.request' | 'mcp.notify' | 'mcp.session_close' | 'mcp.cancel'>;
+
+export interface McpIngressHost {
+  readonly sessions: readonly McpSession[];
+  /** A frame of that bridge. Answers go back through its transport. */
+  frame(bridge: string, frame: McpBridgeFrame): void;
+  addTools(provider: McpToolProvider): () => void;
+  /** The bridge is gone, and its sessions with it. */
+  drop(bridge: string): void;
+  dispose(): void;
+}
+
+// --- W3: the ACP client and its conversations.
+
+export type AcpCallbacks = Pick<AgentLinkOptions, 'onSay' | 'onHostedAgent' | 'onProviders' | 'onTrace' | 'onAgentReply' | 'onSessions'>;
+
+export interface AcpHost
+  extends Pick<
+    AgentLink,
+    | 'hostedAgent'
+    | 'providers'
+    | 'sessions'
+    | 'canControlConvo'
+    | 'openSession'
+    | 'frontConvo'
+    | 'archiveSession'
+    | 'cancelAgent'
+    | 'restartAgent'
+    | 'stopConvo'
+    | 'resumeConvo'
+    | 'selectProvider'
+    | 'setAgentConfig'
+    | 'answerPermission'
+    | 'setAutoApprove'
+  > {
+  /** A request or a wake for the hosted agent. False when there is none. */
+  prompt(text: string, about?: { rules?: string; convo?: string }): boolean;
+  /** Takes up the processes that outlived a reload. */
+  attach(): Promise<void>;
+  dispose(): void;
+}
+
+// --- W4: the agent's panel.
+
+export type AgentUiCallbacks = Pick<AgentLinkOptions, 'onUi' | 'onAgentChange' | 'takeUiScreenshot'>;
+
+export interface AgentUiHost extends Pick<AgentLink, 'agentChange' | 'sendUiInput' | 'resolveChange'>, McpToolProvider {
+  /** What was changed from here to `endTurn` can be kept or undone as one. */
+  beginTurn(convo: string): void;
+  endTurn(convo: string): void;
+  dispose(): void;
+}
+
+// --- W5: speech and links.
+
+/**
+ * `listen` gives the page's own `ListenStream`, which keeps the recording until its text is there:
+ * give it a `connect` that answers as the legacy `/v1/listen` socket did, from the speech worker.
+ */
+export interface SpeechHost extends Pick<AgentLink, 'canListen'> {
+  listen(onText?: (text: string) => void): ListenStream | null;
+  /** Says what an agent said, sentence by sentence, through `play`. */
+  speak(text: string, about?: { agent?: AgentRef; convo?: string }): Promise<void>;
+  stopSpeaking(): void;
+  dispose(): void;
+}
+
+export interface SpeechCallbacks {
+  /** The page's `speak` op. */
+  play: (args: PageOps['speak']['args']) => Promise<PageOps['speak']['result']>;
+}
+
+export interface LinkReaderHost extends Pick<AgentLink, 'canFetchLinks' | 'fetchLink' | 'openLinkExternal'> {
+  dispose(): void;
+}
+
+// --- W6: personas and video.
+
+export type PersonaCallbacks = Pick<AgentLinkOptions, 'onPersona' | 'onPersonaBridge'>;
+
+/** Speaks the persona frames of the legacy protocol with the page, which stays as it is. */
+export interface PersonaHost extends Pick<AgentLink, 'sendPersona'> {
+  dispose(): void;
+}
+
+export type VideoBridgeFrame = BridgeFrameOf<'video.offer' | 'video.state'>;
+
+export interface MinimalVideoHost extends Pick<BridgeVideo, 'start' | 'stop' | 'reset'> {
+  readonly state: BridgeVideoState;
+  /** The sources of the manifest, and whether each may be controlled. */
+  sources(manifest: Manifest): void;
+  frame(frame: VideoBridgeFrame): void;
+  pointer(sourceId: string, input: AgentInput): boolean;
+  keyboard(sourceId: string, input: KeyboardInput): boolean;
+}

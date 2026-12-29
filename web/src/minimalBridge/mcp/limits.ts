@@ -1,0 +1,35 @@
+/**
+ * The limits of the MCP server's own state and arguments that no other part of the page enforces.
+ * Those of the room come from where the page does (world/types.ts and others).
+ */
+
+/** UTF-16 code units in one `lobby_say`, as `MAX_SAY_CHARS` of world/agentLink.ts (schema.test.ts holds them equal). */
+export const MAX_SAY_CHARS = 500;
+/** As `MAX_REQUEST_CHARS` of world/agentLink.ts. */
+export const MAX_REQUEST_CHARS = 100_000;
+/** Pictures that go with a request after the first one. */
+export const MAX_MORE_PICTURES = 3;
+/** Player requests that wait for an agent, at most. */
+export const MAX_QUEUED_REQUESTS = 50;
+/** World notices that wait for `world_events`, at most. */
+export const MAX_EVENTS = 500;
+export const DEFAULT_EVENTS = 100;
+/** `lobby_next_request` waits this long, in seconds. */
+export const MAX_WAIT_S = 300;
+export const DEFAULT_WAIT_S = 60;
+
+export const MAX_BEHAVIORS = 64;
+export const MAX_SCRIPT_CHARS = 65_536;
+export const MAX_ABOUT_CHARS = 300;
+export const MAX_BEHAVIOR_VARS = 16;
+
+/** An agent that was killed never says goodbye: it stops counting after this long without a sign of life. */
+export const AGENT_QUIET_MS = 5 * 60_000;
+/** Shorter than that, an agent with no call open is marked as silent: it may be thinking, or gone. */
+export const AGENT_SILENT_MS = 60_000;
+export const RECOUNT_MS = 30_000;
+
+/** How long the page has for an op; more for what a puppet has to walk to first, and for storing a file. */
+export const OP_TIMEOUT_MS = 5000;
+export const MOVE_TIMEOUT_MS = 15_000;
+export const PUT_TIMEOUT_MS = 30_000;

@@ -316,7 +316,9 @@ describe('who can reach the answer', () => {
     expect(Object.keys(t.question).sort()).toEqual(['asking', 'dispose', 'gone', 'group', 'hold', 'prompt', 'question', 'update']);
     // The frame is written in one place, sent through one function, which one caller has.
     expect(users('script.answer')).toEqual(['world/agentLink.ts', 'world/bridgeV2.ts']);
-    expect(users('answerScript')).toEqual(['approval/ownerQuestions.ts', 'world/agentLink.ts']);
+    // The Minimal Bridge's link refuses every answer (it asks no such question), and the router in front of
+    // both links only passes a call on.
+    expect(users('answerScript')).toEqual(['approval/ownerQuestions.ts', 'minimalBridge/adapter.ts', 'world/agentLink.ts', 'world/bridgeRouter.ts']);
     expect(users('createScriptQuestion')).toEqual(['approval/ownerQuestions.ts', 'approval/scriptQuestion.ts']);
     // Neither the rule scripts' sandbox nor what draws agents' panels and windows knows of it.
     for (const path of Object.keys(sources)) {

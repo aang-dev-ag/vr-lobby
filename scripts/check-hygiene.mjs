@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { runMinimalBridgeScan } from './check-minimal-bridge.mjs';
 import { runBridgeScan } from './check-rust-bridge.mjs';
 
 export const REQUIRED_TSCONFIG_FLAGS = [
@@ -211,6 +212,12 @@ function runScan() {
     const bridgeResult = runBridgeScan({ rootDir: '.', useCargo: false });
     findings.push(...bridgeResult.findings);
     bridgeNote = `, bridge: ${bridgeResult.fileCount} .rs files`;
+  }
+
+  if (existsSync('minimal-bridge/Cargo.toml')) {
+    const minimalResult = runMinimalBridgeScan({ rootDir: '.', useCargo: false });
+    findings.push(...minimalResult.findings);
+    bridgeNote += `, minimal-bridge: ${minimalResult.fileCount} .rs files`;
   }
 
   if (findings.length > 0) {

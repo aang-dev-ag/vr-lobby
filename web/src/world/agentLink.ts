@@ -63,6 +63,7 @@ import type { KeyboardInput } from '../screen/forwardedScreens.ts';
 // --- Protocol: protocol/bridge-v2.md. Its types are generated (bridgeV2.ts) from the bridge's.
 
 export const DEFAULT_BRIDGE_URL = `ws://127.0.0.1:47810${BRIDGE_PAGE_PATH}`;
+const MINIMAL_PAGE_PATH = '/minimal/v1';
 /** Close codes: the bridge says why, where a refused handshake would tell the page nothing. */
 export const CLOSE_PROTOCOL = 4400;
 export const CLOSE_BAD_TOKEN = 4401;
@@ -1098,10 +1099,10 @@ function parseBridgeAddress(text: string): AgentPairing | null {
     return null;
   }
   const token = url.searchParams.get('token')?.trim();
-  if (!token || url.protocol !== 'ws:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return null;
-  // Reject any URL whose path is not the v2 page socket.
-  if (url.pathname !== BRIDGE_PAGE_PATH) return null;
-  return { url: `ws://${url.host}${url.pathname}`, token };
+  if (!token || (url.protocol !== 'ws:' && url.protocol !== 'wss:') || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) return null;
+  // Accept legacy /v2/page and Minimal Bridge /minimal/v1 sockets only.
+  if (url.pathname !== BRIDGE_PAGE_PATH && url.pathname !== MINIMAL_PAGE_PATH) return null;
+  return { url: `${url.protocol}//${url.host}${url.pathname}`, token };
 }
 
 /**
@@ -1132,10 +1133,11 @@ export function parseAgentPairing(text: string): AgentPairing | null {
   return hashAt >= 0 ? parseAgentFragment(trimmed.slice(hashAt)) : parseBridgeAddress(trimmed);
 }
 
-/** False for a pairing whose URL path is not the current v2 page socket. */
+/** False for a pairing whose URL path is not the legacy v2 or Minimal Bridge socket. */
 export function isCurrentPairing({ url }: AgentPairing): boolean {
   try {
-    return new URL(url).pathname === BRIDGE_PAGE_PATH;
+    const { pathname } = new URL(url);
+    return pathname === BRIDGE_PAGE_PATH || pathname === MINIMAL_PAGE_PATH;
   } catch {
     return false;
   }

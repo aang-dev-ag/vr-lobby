@@ -1,0 +1,85 @@
+/**
+ * The MCP server of the lobby page, put together: the stores, the hub of the agents, the room tools and
+ * the ingress that the bridges' `mcp.*` frames go to. What else has tools (the agent's panel) adds
+ * them with `host.addTools`.
+ */
+import type { AgentInfo, ChatMessage } from '../../world/agentChat.ts';
+import type { McpIngressHost, McpSession, MinimalStorage } from '../contracts.ts';
+import { createBehaviorStore, type BehaviorStore } from './behaviors.ts';
+import { openChatStore } from './chat.ts';
+import { HOSTED_INSTRUCTIONS, PULLING_INSTRUCTIONS } from './instructions.ts';
+import { openPictureStore, type PictureStore } from './pictures.ts';
+import { createMcpIngressHost, type McpIngressOptions } from './server.ts';
+import { createLobbyHub, type LobbyHub, type LobbyHubOptions } from './sessions.ts';
+import { createRoomTools, pictureOwner, type RoomToolsOptions } from './tools.ts';
+
+export interface RoomMcpOptions
+  extends Pick<RoomToolsOptions, 'page' | 'voices' | 'readFile' | 'aloud' | 'spoke'>,
+    Pick<LobbyHubOptions, 'hosted' | 'control' | 'now'>,
+    Pick<McpIngressOptions, 'send' | 'allows' | 'serverVersion'> {
+  storage: MinimalStorage;
+  onAgents?: (agents: AgentInfo[]) => void;
+  onChatMessage?: (message: ChatMessage) => void;
+  onChatHistory?: (history: readonly ChatMessage[]) => void;
+  onError?: (error: unknown) => void;
+}
+
+export interface RoomMcp {
+  host: McpIngressHost;
+  hub: LobbyHub;
+  behaviors: BehaviorStore;
+  pictures: PictureStore;
+  dispose(): void;
+}
+
+export async function createRoomMcp(options: RoomMcpOptions): Promise<RoomMcp> {
+  const { storage, now, onError } = options;
+  const shared = { storage, ...(now ? { now } : {}), ...(onError ? { onError } : {}) };
+  const chat = await openChatStore({
+    ...shared,
+    ...(options.onChatMessage ? { onMessage: options.onChatMessage } : {}),
+    ...(options.onChatHistory ? { onHistory: options.onChatHistory } : {}),
+  });
+  const pictures = await openPictureStore(shared);
+  const behaviors = createBehaviorStore(storage, now);
+  const hub = createLobbyHub({
+    chat,
+    ...(now ? { now } : {}),
+    ...(options.hosted ? { hosted: options.hosted } : {}),
+    ...(options.control ? { control: options.control } : {}),
+    ...(options.onAgents ? { onAgents: options.onAgents } : {}),
+    // A conversation outlives its sessions; an agent's pictures go with it.
+    onClosed: (session: McpSession) => {
+      if (!hub.isHosted(session)) pictures.dropOwner(pictureOwner(session, { id: '', name: '' }));
+    },
+  });
+  const host = createMcpIngressHost({
+    send: options.send,
+    lifecycle: hub,
+    instructions: (session) => (hub.isHosted(session) ? HOSTED_INSTRUCTIONS : PULLING_INSTRUCTIONS),
+    ...(options.allows ? { allows: options.allows } : {}),
+    ...(options.serverVersion !== undefined ? { serverVersion: options.serverVersion } : {}),
+  });
+  host.addTools(
+    createRoomTools({
+      page: options.page,
+      hub,
+      behaviors,
+      pictures,
+      ...(options.voices ? { voices: options.voices } : {}),
+      ...(options.readFile ? { readFile: options.readFile } : {}),
+      ...(options.aloud ? { aloud: options.aloud } : {}),
+      ...(options.spoke ? { spoke: options.spoke } : {}),
+    }),
+  );
+  return {
+    host,
+    hub,
+    behaviors,
+    pictures,
+    dispose() {
+      host.dispose();
+      hub.dispose();
+    },
+  };
+}

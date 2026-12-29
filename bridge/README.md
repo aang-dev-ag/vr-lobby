@@ -1,5 +1,9 @@
 # vr-lobby-bridge
 
+> **Legacy bridge.** This is the full-featured protocol v2 bridge, kept as an alternative during the transition. The
+> strict forwarder-only bridge is [`minimal-bridge/`](../minimal-bridge/README.md)
+> ([plan](../docs/MINIMAL-BRIDGE-PLAN.md)). Only bug fixes and compatibility work go here.
+
 The lobby's local bridge as one Rust program: the lobby page and the Steam Frame client speak to it
 as [protocol v2](../protocol/bridge-v2.md) says. It replaces the deprecated, removed JavaScript/Node
 bridge (`tools/lobby-bridge/`), and all bridge work lives here. Plan:

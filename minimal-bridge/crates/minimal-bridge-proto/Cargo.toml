@@ -1,0 +1,21 @@
+[package]
+name = "vr-lobby-minimal-bridge-proto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Minimal Bridge wire protocol minimal/v1: the types of /minimal/v1 and their TypeScript and JSON Schema export"
+
+# A leaf crate: scripts/check-minimal-bridge.mjs refuses anything beyond these four.
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+schemars = "1"
+ts-rs = { version = "12", features = ["serde-json-impl", "no-serde-warnings"] }
+
+[[bin]]
+name = "export_schema"
+path = "src/bin/export_schema.rs"
+
+[lints]
+workspace = true

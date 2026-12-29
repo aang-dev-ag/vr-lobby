@@ -5,6 +5,9 @@ it says otherwise, a point was read from the code.
 
 - **The old JavaScript/Node bridge (`tools/lobby-bridge/`) is deprecated and removed (2026-12-29).** Do not rely on it or
   recreate it; all bridge work lives in `bridge/` (Rust, protocol v2).
+- **Minimal Bridge (planned, 2026-12-29):** there, `web/src/minimalBridge/` is the single source of truth for tool
+  schemas, agent UI, chat and behaviors (nothing is repeated in Rust), and the handoff to Claude Desktop is gone. See
+  [minimal-bridge.md](minimal-bridge.md).
 - **Two things are called "agent".** In `web/src/main.ts`, `agent*` identifiers mean the desktop helper
   (`tools/desktop-agent`, mouse input). The players' AI agent uses `ai*` there and `agentLink` in `world/`.
 - **Some definitions exist twice, by hand.** `web/` must not import from `tools/`. Change together:

@@ -48,9 +48,11 @@ vr-lobby/
 │       ├── games/             # Optional Game Shelf cartridges/console/TV backed by the experimental helper (gameDesk.ts, library.ts)
 │       ├── live/              # version.json poll + automatic fetch-before-teardown live update (hotUpdate.ts)
 │       ├── audio/             # WebAudio PannerNode HRTF + Opus track management; recorder for speech to the AI agent (clip*.ts, outside v1)
+│       ├── minimalBridge/     # In progress: the page's side of minimal-bridge/, loaded with import() only (wire.ts is generated)
 │       ├── world/             # Experimental agent world (outside core v1 milestones): replicated entities, swappable physics engines (physics/), models/pictures/sounds (assets/), rule sets and script sandbox (rules/), bridge link, push-to-talk (docs/AGENT-WORLD.md)
 │       └── scene/             # Procedural sky backdrops (backdrops.ts), 2 seats, locomotion, recalibration, flatscreen dev mode; pictures of the room for the AI agent (sceneCapture.ts, outside v1)
 ├── bridge/                    # Experimental (outside core v1 milestones): Rust vr-lobby-bridge workspace — MCP + HTTP for AI agents, /v2/page WebSocket, /v1/listen speech, video forwarding, hosted ACP agents
+├── minimal-bridge/            # In progress: strict forwarder-only alternative to bridge/ (protocol minimal/v1, docs/MINIMAL-BRIDGE-PLAN.md); its product logic is web/src/minimalBridge/
 ├── tools/
 │   └── desktop-agent/         # Experimental (Windows-only, outside core v1 milestones): desktop-agent.ps1 + setup-template.ps1 (assembled into vr-lobby-helper-setup.cmd by web/vite.config.ts and checked by CI)
 └── frame/                     # Rust workspace (aarch64-unknown-linux-gnu, glibc 2.39 baseline)

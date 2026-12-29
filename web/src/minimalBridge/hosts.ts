@@ -1,0 +1,352 @@
+/**
+ * Everything the legacy bridge did itself, put together from the parts that now do it in the page: the
+ * MCP server, the hosted agent, its panel, speech, links, personas and video. adapter.ts runs them over
+ * the connection and shows them to the page as an `AgentLink`.
+ */
+import type { AgentInfo, AgentRef, ChatMessage } from '../world/agentChat.ts';
+import { HOSTED_AGENT_ID } from '../world/agentChat.ts';
+import type { AgentLinkOptions, PlayerRequest } from '../world/agentLink.ts';
+import { createAcpHost, type MinimalAcpHost } from './acp/slots.ts';
+import { createAgentUiHost, type AgentUiPanels } from './agentUi/runtime.ts';
+import type { FederationManager, LinkReaderHost, McpSession, McpToolResult, MinimalBridgePrefs, MinimalStorage, MinimalTransport, SpeechHost } from './contracts.ts';
+import { createFederatedTransport, type FederatedTransport } from './federatedTransport.ts';
+import { createLinkReaderHost } from './linkReader.ts';
+import { createLobbyCommands, type RunCommand } from './lobbyCommands.ts';
+import { createRoomMcp, type RoomMcp } from './mcp/roomMcp.ts';
+import type { PlayerMessage, Wake } from './mcp/sessions.ts';
+import { pictureOwner } from './mcp/tools.ts';
+import type { PageOpsRunner } from './pageOps.ts';
+import { createPersonaLender, createPersonaStage, personaOffers } from './personaStage.ts';
+import { createPersonaHost, hasRoomTool, type MinimalPersonaHost } from './personas.ts';
+import { fromBase64 } from './speech/bytes.ts';
+import { createSpeechDsp, type SpeechDsp } from './speech/dsp.ts';
+import { createSpeechHost } from './speech/sttClient.ts';
+import { createMinimalVideoHost, type MinimalVideoAdapter } from './videoAdapter.ts';
+
+export interface HostsOptions {
+  page: AgentLinkOptions;
+  ops: PageOpsRunner;
+  primary: MinimalTransport;
+  federation: FederationManager;
+  /** The transport of a bridge by its id in the federation. */
+  transportOf: (bridge: string) => MinimalTransport | null;
+  storage: MinimalStorage;
+  /** The preferences as last stored. */
+  prefs: () => MinimalBridgePrefs;
+  onAgents: (agents: AgentInfo[]) => void;
+  onChat: (chat: readonly ChatMessage[]) => void;
+  /** The hosted agent, its conversations or the agents to choose from changed. */
+  onHostedChange: () => void;
+  onLinkDsp?: SpeechDsp;
+}
+
+export interface Hosts {
+  /** All bridges as one. */
+  federated: FederatedTransport;
+  mcp: RoomMcp;
+  acp: MinimalAcpHost;
+  agentUi: AgentUiPanels;
+  speech: SpeechHost;
+  links: LinkReaderHost;
+  /** Null for a page without personas. */
+  personas: MinimalPersonaHost | null;
+  video: MinimalVideoAdapter;
+  /** What the player typed or said: a command for the lobby, or on to the agent it is for. */
+  request(request: PlayerMessage): void;
+  chat(): readonly ChatMessage[];
+  /** The bridge is gone: what was shown of it goes. */
+  gone(): void;
+  dispose(): Promise<void>;
+}
+
+const CONVO_KEY = /^c\d{1,9}$/;
+
+const warn = (what: string) => (error: unknown): void => console.warn(`[vr-lobby] ${what}`, error);
+
+export async function createHosts(options: HostsOptions): Promise<Hosts> {
+  const { page, ops, primary, storage, prefs } = options;
+  const dsp = options.onLinkDsp ?? createSpeechDsp();
+  const federated = createFederatedTransport(options.federation);
+  /** How often the agent of a conversation spoke for itself in its turn. */
+  const said = new Map<string, number>();
+  let personas: MinimalPersonaHost | null = null;
+  let acp: MinimalAcpHost | null = null;
+  let front: string | null = null;
+  let command: RunCommand = () => null;
+
+  /** A tag is made by the page for one process, whichever bridge runs it. */
+  const convoOf = (session: McpSession): string | null => (session.tag !== undefined ? (acp?.convoOfMcpTag(session.tag) ?? null) : null);
+
+  const play = async (args: Parameters<Parameters<typeof createSpeechHost>[0]['play']>[0]) => {
+    const speak = page.asyncOps?.['speak'];
+    if (!speak) return { seconds: 0, from: 'nowhere' as const, waiting: 0 };
+    const agent = args.agent;
+    return (await speak({ ...args, ...(agent ? { by: agent.id } : {}) })) as { seconds: number; from: 'body' | 'nowhere'; waiting: number };
+  };
+
+  const puppetOf = async (agent: AgentRef, convo?: string): Promise<string | null> => {
+    const list = (await ops.run('puppet_list', { by: agent.id, ...(convo !== undefined ? { convo } : {}) })) as { yours?: unknown };
+    return typeof list.yours === 'string' ? list.yours : null;
+  };
+
+  const speech = createSpeechHost({ transport: federated, prefs, play, puppetOf, dsp });
+
+  /** In the persona's own voice where it has one, else in the usual one. */
+  const aloud = (text: string, agent: AgentRef, convo?: string): void => {
+    const own = convo !== undefined ? (personas?.speak(convo, text) ?? null) : null;
+    if (!own) {
+      void speech.speak(text, { agent, ...(convo !== undefined ? { convo } : {}) }).catch(warn('it could not be spoken'));
+      return;
+    }
+    void own
+      .then(async (sound) => {
+        if (sound.audio_b64 && sound.mime) await play({ audio_b64: sound.audio_b64, mime: sound.mime, agent, ...(convo !== undefined ? { convo } : {}) });
+      })
+      .catch(warn('a persona could not be heard'));
+  };
+
+  const mcp = await createRoomMcp({
+    storage,
+    page: ops,
+    send: (bridge, frame) => void options.transportOf(bridge)?.send(frame),
+    hosted: (session) => {
+      const convo = convoOf(session);
+      if (convo === null) return null;
+      const name = acp?.agentOf(convo)?.name;
+      return { convo, ...(name !== undefined ? { name } : {}) };
+    },
+    // With no agent of the page's own, requests wait for one that connects by itself.
+    control: () => (acp && acp.hostedAgent !== null ? { ask } : null),
+    allows: (session, tool) => {
+      const convo = convoOf(session);
+      const persona = convo === null ? null : (personas?.of(convo)?.persona ?? null);
+      return persona === null || tool.includes('__') || hasRoomTool(persona.room_tools, tool);
+    },
+    // A file is on the computer of the agent that names it.
+    readFile: async (session, path) => {
+      const bridge = options.transportOf(session.bridge);
+      if (!bridge?.manifest?.features.file_read) {
+        throw Object.assign(new Error('this bridge does not read files: send the file itself in data_b64, with mime'), { code: 'disabled' });
+      }
+      const file = await bridge.request<'fs.read'>({ type: 'fs.read', path });
+      if (!file.ok) throw Object.assign(new Error(file.error ?? 'that file cannot be read'), { code: 'not_found' });
+      return fromBase64(file.body_b64 ?? '');
+    },
+    aloud: (text, caller) => aloud(text, { id: caller.id, name: caller.name }, caller.convo),
+    spoke: (convo) => {
+      const times = (said.get(convo) ?? 0) + 1;
+      said.set(convo, times);
+      // The first is the quick reaction it is asked for; after a second, its answer is not said again.
+      if (times > 1) speech.stopSpeaking();
+    },
+    onAgents: options.onAgents,
+    onChatMessage: () => options.onChat(mcp.hub.chat.history()),
+    onChatHistory: options.onChat,
+    onError: warn('the lobby could not keep something'),
+  });
+  const chat = mcp.hub.chat;
+
+  const hostedRef = (convo: string): AgentRef => acp?.agentOf(convo) ?? { id: HOSTED_AGENT_ID, name: 'Agent' };
+
+  /** A request, or a wake of a rule set, for the agent the page hosts. */
+  function ask(request: PlayerMessage, wake?: Wake): void {
+    const key = wake?.convo ?? acp?.sessions?.front ?? undefined;
+    const pictures = [request.picture, ...(request.more_pictures ?? [])].filter((p) => p !== undefined);
+    const line = chat.add({
+      from: 'player',
+      text: request.text,
+      ...(key !== undefined ? { agent: hostedRef(key), convo: key } : {}),
+      ...(request.source === 'voice' ? { spoken: true as const } : {}),
+      ...(pictures.length ? { picture: true as const } : {}),
+      ...(wake ? { rules: wake.rules } : {}),
+    });
+    const notes: string[] = [];
+    if (request.pointing_at !== undefined && /^[\w-]{1,64}$/.test(request.pointing_at)) notes.push(`The player was pointing at the entity "${request.pointing_at}".`);
+    if (request.source === 'voice') notes.push('This was written down from speech, so words may be misheard.');
+    for (const picture of pictures) {
+      const stored = key === undefined ? null : mcp.pictures.save(`convo:${key}`, { source: 'player', mime: picture.mime, data_b64: picture.data_b64 });
+      if (stored) notes.push(`The player sent a picture of what they saw: it is "${stored.id}"; call lobby_get_picture to see it.`);
+    }
+    const delivered = acp?.prompt(request.text, { notes, ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
+    if (!delivered) chat.amend(line, (m: ChatMessage) => ({ ...m, undelivered: true }));
+  }
+
+  acp = createAcpHost({
+    transport: federated,
+    mcpIngressFor: (source) => federated.mcpIngressFor(source),
+    onManifest: (listener) => federated.onManifest(listener),
+    retired: (source) => federated.retired(source),
+    storage,
+    callbacks: {
+      onSay: (text, agent, about) => {
+        if (!about?.reply) return page.onSay(text, agent, about);
+        // It spoke for itself: its answer needs no notice of its own.
+        if ((said.get(about.convo) ?? 0) > 1) return;
+        page.onSay(text, agent, about);
+        if (agent) aloud(text, agent, about.convo);
+      },
+      onHostedAgent: (agent) => {
+        mcp.hub.setHosted(agent ? { id: HOSTED_AGENT_ID, name: agent.name, listening: agent.status === 'idle' && !agent.paused } : null);
+        page.onHostedAgent?.(agent);
+        options.onHostedChange();
+      },
+      onProviders: (providers) => {
+        if (providers.active !== null) chat.switchBucket(providers.active);
+        page.onProviders?.(providers);
+        options.onHostedChange();
+      },
+      onSessions: (sessions) => {
+        const next = sessions?.front ?? null;
+        if (next !== front) {
+          front = next;
+          chat.setFront(next ?? '');
+          agentUi.front(next);
+        }
+        page.onSessions?.(sessions);
+      },
+      onTrace: (convo, pieces, reset) => page.onTrace?.(convo, pieces, reset),
+      onAgentReply: (reply) => page.onAgentReply?.(reply),
+    },
+    onAnswer: (convo, { text, agent }) => chat.add({ from: 'agent', text, agent, convo }),
+    onTurn: (convo, phase) => {
+      if (phase === 'begin') {
+        said.delete(convo);
+        agentUi.beginTurn(convo);
+      } else agentUi.endTurn(convo);
+    },
+    onPast: (convo, lines) => {
+      for (const line of lines) chat.add({ from: line.from, text: line.text, convo, past: true, ...(line.from === 'agent' ? { agent: hostedRef(convo) } : {}) });
+    },
+  });
+  const hosted = acp;
+
+  const invoke = async (op: string, args: Record<string, unknown>, { convo }: { convo: string }): Promise<unknown> => {
+    if (op === 'say') {
+      const agent = hostedRef(convo);
+      const result = await ops.run('room_caption', { text: args['text'], agent, convo });
+      const text = String(args['text']).trim();
+      chat.add({ from: 'agent', text, agent, convo });
+      aloud(text, agent, convo);
+      return result;
+    }
+    if (op === 'spawn') return ops.run(op, { spec: args });
+    if (op === 'rules_load' && typeof args['behavior'] === 'string') {
+      const { behavior, ...rest } = args;
+      const found = await mcp.behaviors.get(behavior as string);
+      return ops.run(op, { ...rest, script: found.script, vars: found.vars });
+    }
+    return ops.run(op, args);
+  };
+
+  const agentUi = createAgentUiHost({
+    storage,
+    convoOf,
+    ...(page.onUi ? { onUi: page.onUi } : {}),
+    ...(page.onAgentChange ? { onAgentChange: page.onAgentChange } : {}),
+    ...(page.takeUiScreenshot ? { takeUiScreenshot: page.takeUiScreenshot } : {}),
+    prompt: (text, { convo }) => {
+      // A press does not wait behind a turn: the panel says so.
+      if (hosted.busy(convo)) return false;
+      const line = chat.add({ from: 'player', text, panel: true, agent: hostedRef(convo), convo });
+      const delivered = hosted.prompt(text, { convo });
+      if (!delivered) chat.amend(line, (m) => ({ ...m, undelivered: true }));
+      return delivered;
+    },
+    cancel: (convo) => hosted.cancelConvo(convo),
+    invoke,
+  });
+
+  // The panel's tools, and its pictures kept with the others.
+  mcp.host.addTools({
+    tools: (session) => agentUi.tools(session),
+    async call(session, name, args, signal): Promise<McpToolResult> {
+      const result = await agentUi.call(session, name, args, signal);
+      const image = name === 'ui_screenshot' && !result.isError ? result.content.find((c) => c.type === 'image') : undefined;
+      const convo = convoOf(session);
+      if (image?.type !== 'image' || convo === null) return result;
+      const stored = mcp.pictures.save(pictureOwner(session, { id: HOSTED_AGENT_ID, name: '', convo }), {
+        source: 'panel',
+        mime: image.mimeType,
+        data_b64: image.data,
+      });
+      if (!stored) return result;
+      return { ...result, content: [...result.content, { type: 'text', text: `Saved as "${stored.id}"; call lobby_get_picture to fetch or share it.` }] };
+    },
+  });
+  // What a persona picked of MCP servers.
+  mcp.host.addTools({
+    tools: (session) => {
+      const convo = convoOf(session);
+      return convo === null ? [] : (personas?.tools(convo) ?? []);
+    },
+    async call(session, name, args): Promise<McpToolResult> {
+      const convo = convoOf(session);
+      const run = convo === null ? null : (personas?.callTool(convo, name, args) ?? null);
+      return run ?? { content: [{ type: 'text', text: 'this persona does not have that tool' }], isError: true };
+    },
+  });
+
+  command = createLobbyCommands({ acp: hosted, agentUi, stopSpeaking: () => speech.stopSpeaking(), note: (text) => page.onSay(text) });
+
+  if (page.onPersona) {
+    personas = createPersonaHost({
+      storage,
+      // Whether the bridge is there is the adapter's to say.
+      callbacks: { onPersona: page.onPersona },
+      offers: () => personaOffers(hosted.providers.providers.map((p) => p.id), prefs()),
+      stage: createPersonaStage({
+        acp: hosted,
+        heard: (convo, text, from) => chat.add({ from: 'player', text: `${from}: ${text}`, agent: hostedRef(convo), convo }),
+        lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
+      }),
+      lender: createPersonaLender({ transport: federated, dsp, prefs }),
+    });
+  }
+
+  const links = createLinkReaderHost({ transport: primary });
+  const video = createMinimalVideoHost({
+    transport: primary,
+    storage,
+    onChange: (state) => page.onVideo?.(state),
+    ...(page.createPeer ? { createPeer: page.createPeer } : {}),
+  });
+
+  return {
+    federated,
+    mcp,
+    acp: hosted,
+    agentUi,
+    speech,
+    links,
+    personas,
+    video,
+    request(request) {
+      const outcome = request.source === 'voice' ? command(request.text) : null;
+      if (outcome === null) return mcp.hub.playerRequest(request satisfies PlayerRequest);
+      const convo = hosted.sessions?.front;
+      chat.add({ from: 'player', text: request.text, spoken: true, host: outcome, ...(convo && CONVO_KEY.test(convo) ? { convo } : {}) });
+    },
+    chat: () => chat.history(),
+    gone() {
+      speech.stopSpeaking();
+      video.reset();
+      if (front !== null) {
+        front = null;
+        agentUi.front(null);
+      }
+      page.onScriptPrompt?.(null);
+    },
+    async dispose() {
+      // Personas first: their conversations end with them, while the agent host still can end them.
+      personas?.dispose();
+      agentUi.dispose();
+      hosted.dispose();
+      speech.dispose();
+      links.dispose();
+      video.reset();
+      federated.dispose();
+      mcp.dispose();
+      await Promise.all([chat.flush(), mcp.pictures.flush(), agentUi.flushed()]).catch(warn('not all was saved'));
+    },
+  };
+}

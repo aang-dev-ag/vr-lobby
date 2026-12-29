@@ -1,0 +1,98 @@
+[package]
+name = "vr-lobby-minimal-bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Minimal Bridge: forwards to the lobby page only what a web browser cannot do itself"
+default-run = "vr-lobby-minimal-bridge"
+
+[features]
+# The stand-in Moonlight sidecar of the tests; never in a release.
+mock-sidecar = []
+
+[[bin]]
+name = "vr-lobby-minimal-bridge"
+path = "src/main.rs"
+
+[[bin]]
+name = "moonlight_mock_sidecar"
+path = "tests/fixtures/moonlight_mock_sidecar.rs"
+required-features = ["mock-sidecar"]
+test = false
+doc = false
+
+# The dependencies of all of Wave 1 (docs/MINIMAL-BRIDGE-PLAN.md), declared up front so that
+# parallel work never touches this file or Cargo.lock.
+[dependencies]
+vr-lobby-minimal-bridge-proto.workspace = true
+vr-lobby-proto = { workspace = true, features = ["async-ipc"] }
+
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+axum = { version = "0.8", features = ["ws"] }
+bytes = "1"
+futures-util = "0.3"
+http = "1"
+http-body = "1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["server-auto", "service", "tokio"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }
+str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
+tokio = { version = "1", features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }
+tokio-util = { version = "0.7", features = ["compat", "rt"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }
+
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+getrandom = { version = "0.3", features = ["std"] }
+if-addrs = "0.16"
+# The keyring crate itself is not used: its default Linux store needs zbus, which builds the
+# banned toml_edit. R1 registers the store of the platform (below) with keyring-core.
+keyring-core = "1"
+rpassword = "7"
+serde_path_to_error = "0.1"
+sha2 = "0.10"
+subtle = "2.6"
+tempfile = "3"
+time = { version = "0.3", features = ["parsing"] }
+toml = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
+
+# The kernel keyring: it does not outlive a reboot, so a lasting secret on Linux is a `file:` one.
+[target.'cfg(target_os = "linux")'.dependencies]
+linux-keyutils-keyring-store = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = "1"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+tokio = { version = "1", features = ["test-util"] }
+# Builds the stand-in sidecar for the tests.
+vr-lobby-minimal-bridge = { path = ".", features = ["mock-sidecar"] }
+
+[lints]
+workspace = true

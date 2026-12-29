@@ -1,0 +1,147 @@
+//! `config.toml`: which features are on and what backs them, and nothing else
+//! (docs/MINIMAL-BRIDGE-PLAN.md §3.2). Unknown keys are refused. Reading and validating it is
+//! `crate::config`'s.
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use serde::Deserialize;
+
+pub use vr_lobby_minimal_bridge_proto::{EndpointProtocol, ExecutableKind};
+
+use super::SecretRef;
+
+pub const CONFIG_SCHEMA_VERSION: u32 = 1;
+pub const DEFAULT_GRACE_TTL_S: u32 = 60;
+pub const MAX_GRACE_TTL_S: u32 = 300;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub schema_version: u32,
+    pub server: ServerConfig,
+    #[serde(default)]
+    pub features: FeaturesConfig,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServerConfig {
+    pub bind: SocketAddr,
+    /// The pages that may connect.
+    pub origins: Vec<String>,
+    /// Only on a machine that another minimal bridge dials through a `ws` endpoint.
+    #[serde(default)]
+    pub allow_no_origin: bool,
+    #[serde(default)]
+    pub tls_cert: Option<PathBuf>,
+    #[serde(default)]
+    pub tls_key: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct FeaturesConfig {
+    pub mcp_ingress: Toggle,
+    pub executables: Vec<ExecutableConfig>,
+    pub endpoints: Vec<EndpointConfig>,
+    pub video: VideoConfig,
+    pub web_fetch: Toggle,
+    pub open_url: Toggle,
+    pub file_read: FileReadConfig,
+}
+
+/// A feature that has nothing to say but whether it is on.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Toggle {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExecutableConfig {
+    pub id: String,
+    pub kind: ExecutableKind,
+    /// Split into arguments without a shell.
+    pub command: String,
+    #[serde(default)]
+    pub cwd: Option<String>,
+    #[serde(default)]
+    pub extra_path: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub env_secrets: BTreeMap<String, SecretRef>,
+    /// The `{name}` places of `command` that the page may fill.
+    #[serde(default)]
+    pub allowed_placeholders: Vec<String>,
+    /// How long a `stdio-lines` process outlives the page's connection; see
+    /// [`ExecutableConfig::grace_ttl_s`].
+    #[serde(default)]
+    pub grace_ttl_s: Option<u32>,
+}
+
+impl ExecutableConfig {
+    /// The configured grace time, or the default, never over the maximum.
+    pub fn grace_ttl_s(&self) -> u32 {
+        self.grace_ttl_s
+            .unwrap_or(DEFAULT_GRACE_TTL_S)
+            .min(MAX_GRACE_TTL_S)
+    }
+}
+
+/// How an endpoint's secret is presented to it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EndpointAuth {
+    #[default]
+    None,
+    /// `Authorization: Bearer …`
+    Bearer,
+    /// `Authorization: Token …` (Deepgram).
+    Token,
+    /// The subprotocols `token` and the secret, as `/minimal/v1` itself takes it.
+    WsSubprotocol,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EndpointConfig {
+    pub id: String,
+    pub protocol: EndpointProtocol,
+    pub url: String,
+    #[serde(default)]
+    pub secret_ref: Option<SecretRef>,
+    #[serde(default)]
+    pub auth: EndpointAuth,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct VideoConfig {
+    pub enabled: bool,
+    /// The sidecar's program.
+    pub executable: Option<String>,
+    /// The folder of the Moonlight pairings, relative to the configuration's.
+    pub identities_dir: Option<PathBuf>,
+    pub sources: Vec<VideoSourceConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VideoSourceConfig {
+    pub id: String,
+    pub host: String,
+    /// Whether pointer and keyboard input reaches that computer.
+    #[serde(default)]
+    pub control: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct FileReadConfig {
+    pub enabled: bool,
+    pub roots: Vec<PathBuf>,
+}

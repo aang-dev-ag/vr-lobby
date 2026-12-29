@@ -104,7 +104,6 @@ import { SharedElements } from './ui/share.ts';
 import { createRequestPicture, pictureActions } from './world/requestPicture.ts';
 import { createShotTally } from './world/shotTally.ts';
 import {
-  createAgentLink,
   isCurrentPairing,
   loadAgentPairing,
   parseAgentFragment,
@@ -118,6 +117,7 @@ import {
   type UiScreenshot,
 } from './world/agentLink.ts';
 import { bridgeMenu } from './world/bridgeSettings.ts';
+import { createBridgeLink } from './world/bridgeRouter.ts';
 import { createAssetCache, indexedDbStorage, type AssetMeta } from './world/assets/assetCache.ts';
 import { createAssetOps } from './world/assets/assetOps.ts';
 import type { WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
@@ -2012,7 +2012,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function createAiLink(): AgentLink {
-    return createAgentLink({
+    return createBridgeLink({
       store: world.store,
       getPlayers: describePlayers,
       listEngines: listPhysicsEngines,

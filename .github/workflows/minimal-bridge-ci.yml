@@ -1,0 +1,117 @@
+# Minimal Bridge (minimal-bridge/, docs/MINIMAL-BRIDGE-PLAN.md) on Linux and Windows, with its
+# guardrail sensor and the license gate. Not on macOS, as bridge-ci.yml says why.
+name: Minimal Bridge CI
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "minimal-bridge/**"
+      - "frame/crates/proto/**"
+      - "protocol/minimal-bridge-v1*"
+      - "web/src/minimalBridge/wire.ts"
+      - "scripts/check-minimal-bridge.mjs"
+      - "scripts/file-length-rule.mjs"
+      - ".github/workflows/minimal-bridge-ci.yml"
+
+permissions:
+  contents: read
+
+env:
+  # No debug info: nobody debugs a CI build.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  lint:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: minimal-bridge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Hash the build profiles
+        id: profiles
+        shell: bash
+        run: echo "hash=$(awk '/^\[/ { keep = /^\[profile/ } keep' Cargo.toml | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: minimal-bridge
+          # The action's key does not have the profiles (see bridge-ci.yml).
+          key: lint-${{ steps.profiles.outputs.hash }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - name: Guardrails
+        working-directory: ${{ github.workspace }}
+        run: node scripts/check-minimal-bridge.mjs --cargo
+      # Not --all: that would reformat frame/, whose proto crate is a path dependency.
+      - run: cargo fmt -p vr-lobby-minimal-bridge-proto -p vr-lobby-minimal-bridge --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  # Under cargo-nextest: each test in a process of its own (.config/nextest.toml).
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: minimal-bridge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install cargo-nextest
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          # Prebuilt, and pinned by checksum like cargo-xwin in the release.
+          version=0.9.154
+          case "$RUNNER_OS-$RUNNER_ARCH" in
+            Windows-X64)
+              name="cargo-nextest-$version-x86_64-pc-windows-msvc.tar.gz"
+              sum=f87b8ed439cdcee1a9d623a9535babf964ab02854904c8a25380d8bded267b40 ;;
+            Linux-ARM64)
+              name="cargo-nextest-$version-aarch64-unknown-linux-gnu.tar.gz"
+              sum=991bd6d0abb41769429936b95e3ae3f925e61a6098cc205d73aca3b1bffabe80 ;;
+            *)
+              echo "no cargo-nextest is pinned for $RUNNER_OS-$RUNNER_ARCH" >&2
+              exit 1 ;;
+          esac
+          curl -fsSL --retry 3 -o "$name" \
+            "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$version/$name"
+          echo "$sum  $name" | sha256sum -c -
+          mkdir -p nextest
+          tar -C nextest -xzf "$name"
+          echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: minimal-bridge
+          key: test
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - run: cargo nextest run --locked --profile ci
+      # nextest does not run doc tests.
+      - run: cargo test --locked --doc
+      - name: The generated protocol files are current
+        run: cargo run --locked -p vr-lobby-minimal-bridge-proto --bin export_schema -- --check
+
+  licenses:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: minimal-bridge/Cargo.toml

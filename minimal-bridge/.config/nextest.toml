@@ -1,0 +1,13 @@
+# cargo-nextest (https://nexte.st), which CI runs the tests with: `cargo nextest run`. Each test is
+# a process of its own and the test programs run side by side. `cargo test` works as before.
+#
+# No test groups: every test must be process-isolated (a port the system picks, a folder of its own,
+# no shared environment), so that none has to wait for another.
+
+[profile.default]
+# A test that hangs is stopped after two minutes.
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+[profile.ci]
+# Every failure of a run, not only the first.
+fail-fast = false

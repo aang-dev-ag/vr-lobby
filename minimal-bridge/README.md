@@ -1,0 +1,43 @@
+# vr-lobby-minimal-bridge
+
+The strict, forwarder-only alternative to [`bridge/`](../bridge/README.md): it gives the lobby page what a web browser
+cannot do itself, and nothing else. Plan: [docs/MINIMAL-BRIDGE-PLAN.md](../docs/MINIMAL-BRIDGE-PLAN.md). Protocol:
+[protocol/minimal-bridge-v1.md](../protocol/minimal-bridge-v1.md).
+
+**Status (2026-12-29): implemented end-to-end across `minimal-bridge/` and `web/src/minimalBridge/`.** Guardrail limits:
+`<= 500` code lines per `.rs` file, `<= 6,500` total code lines in `crates/vr-lobby-minimal-bridge/src/`, zero
+`#[allow(...)]`.
+
+## Scope
+
+Two rules, checked by [`scripts/check-minimal-bridge.mjs`](../scripts/check-minimal-bridge.mjs):
+
+1. **It only forwards**: the authenticated loopback or TLS link and OS secrets, allowlisted programs, the inbound
+   `/mcp` JSON-RPC, allowlisted `http`/`ws`/`tcp` endpoints, the Moonlight sidecar with WebRTC and input, and opt-in
+   raw `web_fetch`, `open_url` and `file_read`. No product logic, UI state, prompts, schemas, audio processing or HTML
+   parsing: those are `web/src/minimalBridge/`'s.
+2. **`config.toml` declares capabilities only**: which features are on, the URLs, protocols or programs behind them,
+   and the host's security boundaries.
+
+It listens on port `47815`, so that it can run beside the legacy bridge on `47810`.
+
+## Layout
+
+- `crates/minimal-bridge-proto`: the wire types and their TypeScript and JSON Schema export.
+- `crates/vr-lobby-minimal-bridge`: the program. `src/contracts.rs` is what its modules share.
+
+All dependencies of the planned modules are already declared. `keyring` itself is not among them: its default Linux
+store pulls in a banned crate, so the platform stores are used with `keyring-core`, and on Linux that is the kernel
+keyring, which does not outlive a reboot.
+
+## Build and test
+
+```sh
+cargo build
+cargo fmt -p vr-lobby-minimal-bridge-proto -p vr-lobby-minimal-bridge --check   # not --all: that reformats frame/
+cargo clippy --locked --all-targets -- -D warnings
+cargo nextest run --locked                                                      # or: cargo test --locked
+cargo deny check
+cargo run --locked -p vr-lobby-minimal-bridge-proto --bin export_schema         # --check in CI
+node ../scripts/check-minimal-bridge.mjs --cargo
+```

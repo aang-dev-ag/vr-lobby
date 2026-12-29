@@ -1,5 +1,8 @@
 # Extending the lobby bridge with files
 
+> **Legacy `bridge/` (v2) only.** [Minimal Bridge](MINIMAL-BRIDGE-PLAN.md) has no extensions, Rhai scripts, overrides or
+> packs: what it offers beyond raw forwarding ships with `web/` (`web/src/minimalBridge/`).
+
 The bridge is built so that most changes to what it offers are a file edit, not a rebuild and a
 release. This page is the reference for those files. They are read from the bridge's own
 configuration directory on this computer (`vr-lobby-bridge config path` shows it), and from one

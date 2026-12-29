@@ -1,0 +1,64 @@
+# Minimal Bridge (2026-12-29)
+
+`minimal-bridge/` is the forwarder-only alternative to `bridge/`; its product logic is `web/src/minimalBridge/`. Plan
+and reasons: [docs/MINIMAL-BRIDGE-PLAN.md](../../docs/MINIMAL-BRIDGE-PLAN.md), wire:
+[protocol/minimal-bridge-v1.md](../../protocol/minimal-bridge-v1.md). Unless a point says otherwise, it is taken from
+the plan's audit of `bridge/` and its research, not measured on this code.
+
+## State (2026-12-29)
+
+- Waves 0 to 3 are in: the protocol and workspace (F0), and in `web/src/minimalBridge/` transport, federation and
+  storage (W1), the MCP server and room tools (W2), the ACP client (W3), the agent's panel (W4), speech, voice
+  commands and link reader (W5), personas and video (W6), and the adapter that makes them one `AgentLink` (I2:
+  `adapter.ts`, `hosts.ts`, `pageOps.ts`, `bridgeConfigView.ts`, `personaStage.ts`, `lobbyCommands.ts`).
+  `web/src/world/bridgeRouter.ts` loads them only for a URL with `/minimal/v1` or `?bridge=minimal`.
+- Not yet run end to end against `minimal-bridge/`.
+- The page's pairing parser (`parseBridgeAddress` in `world/agentLink.ts`) accepts only the legacy `/v2/page` path on
+  loopback and drops the query, so a Minimal Bridge's pairing link is not taken yet.
+- Not carried over from the legacy bridge: answers are spoken when the turn ends, not sentence by sentence as they are
+  written; puppets have no voice setting; personas are offered no MCP tools (the manifest does not say which endpoint
+  speaks MCP).
+
+## Page
+
+- An HTTPS page may use `ws://127.0.0.1` but not `ws://` or `http://` to another LAN or tailnet host. Reach such a host
+  over `wss://` with a trusted certificate, or through a `ws`/`http` endpoint of the local bridge.
+- `index-*.js` has a 200 KiB gzip ceiling (`web/perf-budgets.json`): everything in `src/minimalBridge/` is behind a
+  dynamic `import()`.
+- Audio resampling, WAV encoding, pause detection and HTML-to-Markdown go in Workers or AudioWorklets (1.5 ms of page
+  work a frame).
+- History, panels, behaviors, pictures and approvals go in IndexedDB (`vr-lobby.minimal-bridge.v1`): `localStorage`
+  has about 5 MiB for the whole origin and `savedGames.ts` already uses it.
+
+## Bridge
+
+- A reload must not kill a running agent turn: `stdio-lines` processes outlive the socket for a grace time and are
+  taken up with `exec.attach`.
+- Windows: npm's programs are `.cmd` files. Look them up along `PATH` with `PATHEXT`, never in the working directory
+  (the agent can write there), and do not go through `cmd /c`.
+- Killing a parent leaves grandchildren (`npx`, `node`, the agent): a Job Object with `KILL_ON_JOB_CLOSE` on Windows,
+  a process group on Unix. The bridge's plan records a 4 to 16 ms reap on Windows 11.
+- `str0m` ICE-lite must listen on every local IPv4 address, not only `127.0.0.1`: Chrome with microphone permission
+  probes from the LAN adapter's address, and Windows drops that to loopback. Accept only packets from this machine.
+- Unix socket paths are limited to about 100 bytes: bind the sidecar's in a short temporary folder.
+
+## Dependencies (seen with `cargo deny check`, 2026-12-29)
+
+- The `keyring` crate's Linux default (`zbus`) builds `toml_edit`, which is banned. The bridge uses `keyring-core` with
+  the Apple, Windows and Linux kernel-keyring stores. The Linux one does not survive a reboot.
+- `deny.toml` is not to be loosened; `scripts/check-minimal-bridge.mjs` refuses wrappers, skips and exceptions.
+
+## Traps found while building it (seen in the code and its tests)
+
+- `keyring-core`'s Linux kernel-keyring store does not survive a reboot: a secret has to be set again.
+- `file_read` (R4) expands `~` itself, in the path asked for and in `roots`, and refuses a relative path ("the path
+  must be absolute") and, with one answer, a missing file and one outside the roots. The page does not know the home
+  folder or an agent's `cwd`, so a relative path in a link cannot be read.
+- A video socket frame starts with a 9-byte header (protocol §7); do not feed it to a decoder whole.
+- The panel's guide is `ui_recipes` with `name: "guide"`. There is no `ui_get_guide` or `ui_put_widget`, and prompts
+  must not name them.
+- The `prefs` store is one record with several writers. Change it only with `updatePrefs` (`storage.ts`), which reads,
+  changes and writes in turn; writing a cached copy back loses the others' fields.
+- `federation.dispose()` removes the remotes only: whoever made the primary transport disposes it.
+- After another tab upgrades the database (`versionchange`), the storage stays closed and every call rejects.
+- The hosted agent's MCP sessions are known by `?tag=`; one without a tag is an outside agent and gets no `ui_*`.

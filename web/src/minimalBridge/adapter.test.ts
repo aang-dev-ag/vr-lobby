@@ -1,0 +1,432 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AgentLink, AgentLinkOptions, AgentLinkState } from '../world/agentLink.ts';
+import { DEFAULT_PHYSICS, type WorldChange, type WorldStore } from '../world/types.ts';
+import { FakeBridge, MANIFEST, memoryStorage } from './acp/fake.testhelper.ts';
+import { createMinimalAgentLink } from './adapter.ts';
+import type { MinimalBridgePrefs, MinimalStorage, RequestBody, RequestType } from './contracts.ts';
+import type { BridgeFrame, Manifest, PageFrame } from './wire.ts';
+
+const FULL: Manifest = {
+  ...MANIFEST,
+  endpoints: [{ id: 'whisper', protocol: 'http' }],
+  video: [{ id: 'mac', control: true }],
+  features: { web_fetch: false, open_url: false, file_read: true },
+};
+
+/** The fake bridge, as a transport that is connected when asked to. */
+class Bridge extends FakeBridge {
+  override state: AgentLinkState = 'off';
+  override manifest: Manifest | null = FULL;
+  readonly sent: PageFrame[] = [];
+  readonly asked: Array<{ type: string; path?: string }> = [];
+  readonly urls: string[] = [];
+  disposed = false;
+  private readonly listening = new Set<(frame: BridgeFrame) => void>();
+  private readonly watching = new Set<(state: AgentLinkState) => void>();
+
+  private set(next: AgentLinkState): void {
+    if (next === this.state) return;
+    this.state = next;
+    for (const listener of [...this.watching]) listener(next);
+  }
+
+  override connect(url = ''): void {
+    this.urls.push(url);
+    this.set('connecting');
+    queueMicrotask(() => this.set('connected'));
+  }
+
+  override disconnect(): void {
+    this.set('off');
+  }
+
+  override send(frame: Parameters<FakeBridge['send']>[0]): boolean {
+    this.sent.push(frame);
+    return super.send(frame);
+  }
+
+  override request<T extends RequestType>(frame: RequestBody<T>): Promise<never> {
+    const asked = frame as unknown as { type: string; path?: string };
+    this.asked.push(asked);
+    if (asked.type === 'fs.read') {
+      return Promise.resolve({ type: 'fs.read_result', req_id: 0, ok: true, body_b64: btoa('not a png'), size_bytes: 9 } as never);
+    }
+    return super.request(frame);
+  }
+
+  /** A frame from the bridge. */
+  say(frame: BridgeFrame): void {
+    for (const listener of [...this.listening]) listener(frame);
+  }
+
+  override onFrame(listener: (frame: BridgeFrame) => void): () => void {
+    this.listening.add(listener);
+    const off = super.onFrame(listener);
+    return () => {
+      this.listening.delete(listener);
+      off();
+    };
+  }
+
+  override onState(listener: (state: AgentLinkState) => void): () => void {
+    this.watching.add(listener);
+    return () => this.watching.delete(listener);
+  }
+
+  override dispose(): void {
+    this.disposed = true;
+    this.disconnect();
+  }
+}
+
+function fakeStore(): { store: WorldStore; listeners: Set<(change: WorldChange) => void> } {
+  const listeners = new Set<(change: WorldChange) => void>();
+  const store = {
+    localPeerId: 1,
+    physics: DEFAULT_PHYSICS,
+    size: 0,
+    entities: () => [].values(),
+    subscribe(listener: (change: WorldChange) => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+  return { store: store as unknown as WorldStore, listeners };
+}
+
+const links: AgentLink[] = [];
+
+afterEach(() => {
+  for (const link of links.splice(0)) link.dispose();
+});
+
+async function setup(more: Partial<AgentLinkOptions> = {}, manifest: Manifest = FULL) {
+  const bridge = new Bridge();
+  bridge.manifest = manifest;
+  const inner = memoryStorage();
+  const close = vi.fn();
+  const storage: MinimalStorage = { ...inner, close };
+  const { store, listeners } = fakeStore();
+  const onSay = vi.fn();
+  const onStatus = vi.fn();
+  const link = createMinimalAgentLink(
+    { store, getPlayers: () => ({}), listEngines: () => ['simple'], onSay, onStatus, ...more },
+    { openStorage: async () => storage, createTransport: () => bridge },
+  );
+  links.push(link);
+  link.connect('ws://127.0.0.1:47815/minimal/v1', 'token');
+  await vi.waitFor(() => expect(link.state).toBe('connected'));
+  const prefs = async (): Promise<MinimalBridgePrefs | undefined> => storage.get('prefs', 'prefs');
+  const agent = async () => {
+    await vi.waitFor(() => expect(link.hostedAgent?.status).toBe('idle'));
+    return bridge.agent;
+  };
+  /** An MCP call of a session, and its answer. */
+  let call = 0;
+  const mcp = async (session: string, method: string, params: Record<string, unknown> = {}) => {
+    const id = ++call;
+    bridge.say({ type: 'mcp.request', session_id: session, call_id: id, payload: { jsonrpc: '2.0', id, method, params } });
+    return vi.waitFor(() => {
+      const frame = bridge.sent.find((f) => f.type === 'mcp.response' && f.call_id === id);
+      if (frame?.type !== 'mcp.response') throw new Error('no answer yet');
+      return (frame.payload as { result: { content?: Array<{ text: string }>; tools?: Array<{ name: string }>; isError?: boolean } }).result;
+    });
+  };
+  return { bridge, link, storage, close, listeners, onSay, onStatus, prefs, agent, mcp };
+}
+
+describe('the Minimal Bridge link', () => {
+  it('connects and shows the manifest as the configuration', async () => {
+    const { link, onStatus } = await setup();
+    expect(onStatus.mock.calls.map(([state]) => state)).toContain('connecting');
+    expect(link.hasSettings).toBe(true);
+    const config = link.bridgeConfig!;
+    expect(config.facts.find((f) => f.label === 'Programs')?.value).toBe('claude, codex, say');
+    expect(config.facts.find((f) => f.label === 'Endpoints')?.value).toBe('whisper (http)');
+    expect(config.facts.find((f) => f.label === 'Screens')?.value).toBe('mac (control)');
+    expect(config.facts.find((f) => f.label === 'MCP address')?.value).toBe(FULL.mcp_ingress?.url);
+    expect(config.settings.map((s) => s.key)).toEqual(['agent', 'video.quality', 'stt', 'tts', 'lend', 'auto_approve']);
+    expect(link.video.sources.map((s) => s.id)).toEqual(['mac']);
+    expect(link.desktopConvo('c1')).toBe(false);
+    expect(link.answerScript({ id: 1, allow: true } as never)).toBe(false);
+  });
+
+  it('keeps a setting in the browser and tells the bridge nothing', async () => {
+    const { bridge, link, prefs } = await setup();
+    const before = bridge.sent.length;
+    expect(link.setBridgeSetting('lend', 'on')).toBe(true);
+    expect(link.setBridgeSetting('video.quality', 'low')).toBe(true);
+    expect(link.setBridgeSetting('stt', 'openai-batch:whisper')).toBe(true);
+    expect(link.setBridgeSetting('tts', 'oneshot-file:say')).toBe(true);
+    expect(link.setBridgeSetting('lend', 'maybe')).toBe(false);
+    expect(link.setBridgeSetting('nothing', 'on')).toBe(false);
+    await vi.waitFor(async () => expect((await prefs())?.tts).toEqual({ protocol: 'oneshot-file', source: 'say' }));
+    expect(await prefs()).toMatchObject({ lend: true, video: { mac: { width: 1280, fps: 30 } }, stt: { source: 'whisper' } });
+    expect(link.bridgeConfig?.settings.find((s) => s.key === 'lend')?.value).toBe('on');
+    expect(link.canListen).toBe(true);
+    expect(bridge.sent.slice(before).filter((f) => f.type !== 'exec.write')).toEqual([]);
+  });
+
+  it('does not lose its own settings when the agent host stores its choice', async () => {
+    const { link, prefs, agent } = await setup();
+    await agent();
+    link.setBridgeSetting('lend', 'on');
+    expect(link.setBridgeSetting('agent', 'codex')).toBe(true);
+    await vi.waitFor(async () => expect(await prefs()).toMatchObject({ agent: 'codex', lend: true }));
+  });
+
+  it('passes the bridge’s MCP frames on to the room server, without ui_* for outside agents', async () => {
+    const { bridge, link, mcp, agent } = await setup();
+    await agent();
+    bridge.say({ type: 'mcp.session_open', session_id: 's1' });
+    await mcp('s1', 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'outside' } });
+    const { tools } = await mcp('s1', 'tools/list');
+    expect(tools!.map((t) => t.name)).toContain('world_get');
+    expect(tools!.some((t) => t.name.startsWith('ui_'))).toBe(false);
+    expect(link.agentList.map((a) => a.id)).toContain('acp');
+    expect(link.agentList).toHaveLength(2);
+    bridge.say({ type: 'mcp.session_close', session_id: 's1' });
+    await vi.waitFor(() => expect(link.agentList).toHaveLength(1));
+  });
+
+  it('reads a file for an upload only where the bridge allows it', async () => {
+    const allowed = await setup();
+    await allowed.mcp('s1', 'tools/call', { name: 'world_upload_asset', arguments: { path: 'a.png' } });
+    expect(allowed.bridge.asked).toContainEqual({ type: 'fs.read', path: 'a.png' });
+    const closed = await setup({}, { ...FULL, features: { ...FULL.features, file_read: false } });
+    const refused = await closed.mcp('s1', 'tools/call', { name: 'world_upload_asset', arguments: { path: 'a.png' } });
+    expect(refused.isError).toBe(true);
+    expect(refused.content?.[0].text).toContain('disabled');
+    expect(closed.bridge.asked.some((a) => a.type === 'fs.read')).toBe(false);
+  });
+
+  it('gives a request to the agent, keeps both lines, and says the answer', async () => {
+    const { link, agent, onSay } = await setup();
+    const fake = await agent();
+    expect(link.sendRequest('make a cube', { pointing_at: 'box-1' })).toBe(true);
+    await vi.waitFor(() => expect(fake.prompt).not.toBeNull());
+    expect(fake.prompt!.text).toContain('make a cube');
+    expect(fake.prompt!.text).toContain('pointing at the entity "box-1"');
+    expect(fake.prompt!.text).toContain('ui_recipes');
+    expect(fake.prompt!.text).not.toContain('ui_get_guide');
+    fake.chunk('Done.');
+    fake.finish();
+    await vi.waitFor(() => expect(link.chat.map((m) => m.text)).toEqual(['make a cube', 'Done.']));
+    expect(onSay).toHaveBeenCalledWith('Done.', { id: 'acp', name: 'Fake' }, { convo: 'c1', reply: true });
+  });
+
+  it('carries out a spoken command, and passes on one that does not apply', async () => {
+    const { link, agent } = await setup();
+    const fake = await agent();
+    link.sendRequest('new conversation', { source: 'voice' });
+    expect(link.chat.at(-1)).toMatchObject({ text: 'new conversation', host: 'new conversation' });
+    expect(fake.prompt).toBeNull();
+    link.sendRequest('keep', { source: 'voice' });
+    await vi.waitFor(() => expect(fake.prompt?.text).toContain('keep'));
+    expect(link.chat.at(-1)?.host).toBeUndefined();
+  });
+
+  it('holds a request while the link is being made', async () => {
+    const { bridge, link } = await setup();
+    link.disconnect();
+    expect(link.state).toBe('off');
+    expect(link.sendRequest('lost')).toBe(false);
+    link.connect('ws://127.0.0.1:47815/?bridge=minimal', 't');
+    expect(link.sendRequest('later')).toBe(true);
+    await vi.waitFor(() => expect(link.state).toBe('connected'));
+    await vi.waitFor(() => expect(bridge.agents.some((a) => a.prompt?.text.includes('later'))).toBe(true));
+  });
+
+  it('dials the socket path for an address that names the bridge by its query', async () => {
+    const { bridge, link } = await setup();
+    link.connect('ws://127.0.0.1:47815/v2/page?bridge=minimal', 't');
+    await vi.waitFor(() => expect(bridge.urls.at(-1)).toContain('/minimal/v1'));
+  });
+
+  it('runs a persona in a conversation of its own, and ends it', async () => {
+    const onPersona = vi.fn();
+    const onPersonaBridge = vi.fn();
+    const { bridge, link, agent } = await setup({ onPersona, onPersonaBridge });
+    await agent();
+    expect(onPersonaBridge).toHaveBeenLastCalledWith(true);
+    const persona = { id: 'pirate', rev: 1, name: 'Pirate', instructions: 'Say arr.', agent: { owner: 'self', offer: 'claude' }, room_tools: [], mcp: [] };
+    expect(link.sendPersona({ type: 'persona.people', self: 'me' })).toBe(true);
+    link.sendPersona({ type: 'persona.ask', persona, for_friend: false });
+    const frame = <T extends string>(type: T) => onPersona.mock.calls.map(([f]) => f as { type: string; prompt?: { id: number } | null; running?: Array<{ convo?: string }> }).filter((f) => f.type === type);
+    await vi.waitFor(() => expect(frame('persona.prompt').at(-1)?.prompt).toBeTruthy());
+    link.sendPersona({ type: 'persona.answer', id: frame('persona.prompt').at(-1)!.prompt!.id, allow: true, session: true });
+    await vi.waitFor(() => expect(frame('persona.state').at(-1)?.running?.[0]?.convo).toBeDefined());
+    const convo = frame('persona.state').at(-1)!.running![0].convo!;
+    expect(link.sessions?.front).toBe(convo);
+    link.sendRequest('ahoy');
+    await vi.waitFor(() => expect(bridge.agent.prompt?.text).toContain('Say arr.'));
+    const pirate = bridge.agent;
+    link.sendPersona({ type: 'persona.stop', persona_id: 'pirate' });
+    await vi.waitFor(() => expect(bridge.agents).not.toContain(pirate));
+    await vi.waitFor(() => expect(link.sessions?.front).not.toBe(convo));
+  });
+
+  it('names the screens watched while it tells the page that the link dropped', async () => {
+    const seen: string[][] = [];
+    let link: AgentLink | null = null;
+    const onStatus = (): void => {
+      if (link) seen.push([...link.video.wanted]);
+    };
+    const made = await setup({ onStatus });
+    link = made.link;
+    expect(link.startVideo('mac')).toBe(true);
+    made.bridge.disconnect();
+    expect(seen).toContainEqual(['mac']);
+    expect(link.video.wanted).toEqual([]);
+    expect(link.sendRequest('nobody hears')).toBe(false);
+  });
+
+  it('tears everything down on dispose', async () => {
+    const { bridge, link, close, listeners, onStatus, agent } = await setup();
+    await agent();
+    link.dispose();
+    expect(link.state).toBe('off');
+    expect(onStatus).toHaveBeenLastCalledWith('off', 0);
+    expect(bridge.disposed).toBe(true);
+    expect(listeners.size).toBe(0);
+    expect(link.hostedAgent).toBeNull();
+    expect(link.sendRequest('x')).toBe(false);
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+  });
+});
+
+const MSI: Manifest = {
+  executables: [],
+  endpoints: [{ id: 'mac-bridge', protocol: 'ws' }],
+  video: [],
+  mcp_ingress: { url: 'http://127.0.0.1:1/mcp', mcp_stdio: '/msi/bridge' },
+  features: { web_fetch: false, open_url: false, file_read: false },
+};
+const MAC: Manifest = {
+  executables: ['opencode', 'antigravity', 'pi'].map((id) => ({ id, kind: 'stdio-lines' as const })),
+  endpoints: [
+    { id: 'fluidvoice-stt', protocol: 'http' },
+    { id: 'kokoro-tts', protocol: 'http' },
+  ],
+  video: [],
+  mcp_ingress: { url: 'http://127.0.0.1:2/mcp', mcp_stdio: '/mac/bridge' },
+  features: { web_fetch: false, open_url: false, file_read: false },
+};
+
+async function twoBridges(primaryManifest: Manifest = MSI, stored?: MinimalBridgePrefs) {
+  const primary = new Bridge();
+  primary.manifest = primaryManifest;
+  const remotes: Bridge[] = [];
+  const storage = memoryStorage();
+  if (stored) await storage.put('prefs', 'prefs', stored);
+  let made = 0;
+  const link = createMinimalAgentLink(
+    { store: fakeStore().store, getPlayers: () => ({}), listEngines: () => ['simple'], onSay: vi.fn(), onStatus: vi.fn() },
+    {
+      openStorage: async () => storage,
+      createTransport: () => {
+        if (made++ === 0) return primary;
+        const remote = new Bridge();
+        remote.manifest = MAC;
+        remotes.push(remote);
+        return remote;
+      },
+    },
+  );
+  links.push(link);
+  link.connect('ws://127.0.0.1:47815/minimal/v1', 'token');
+  await vi.waitFor(() => expect(link.state).toBe('connected'));
+  const setting = (key: string) => link.bridgeConfig?.settings.find((s) => s.key === key);
+  const values = (key: string): string[] => setting(key)?.options.map((o) => o.value) ?? [];
+  const idle = (provider: string) =>
+    vi.waitFor(() => expect(link.hostedAgent).toMatchObject({ status: 'idle', provider_id: provider }));
+  return { primary, remotes, link, storage, setting, values, idle };
+}
+
+/** The `?tag=` the agent was given for the page's MCP server, and the server's address. */
+function mcpServerOf(bridge: Bridge): { url: string; tag: string } {
+  const opened = bridge.agent.received.find((m) => m.method === 'session/new' || m.method === 'session/load');
+  const [server] = (opened!.params as { mcpServers: Array<{ url: string }> }).mcpServers;
+  return { url: server.url, tag: new URL(server.url).searchParams.get('tag')! };
+}
+
+describe('the agents and voices of a second bridge', () => {
+  it('come with its switch, speak with the room through it, and go with it', async () => {
+    const { primary, remotes, link, storage, setting, values, idle } = await twoBridges();
+    expect(link.providers.providers).toEqual([]);
+    expect(setting('remote.mac-bridge')).toMatchObject({ label: 'Bridge: mac-bridge', value: 'off' });
+    expect(values('stt')).toEqual(['off', 'deepgram:mac-bridge', 'openai-realtime:mac-bridge']);
+
+    expect(link.setBridgeSetting('remote.mac-bridge', 'on')).toBe(true);
+    await idle('mac-bridge/opencode');
+    expect(link.providers.providers.map((p) => p.id)).toEqual(['mac-bridge/opencode', 'mac-bridge/antigravity', 'mac-bridge/pi']);
+    expect(setting('remote.mac-bridge')?.value).toBe('on');
+    expect(values('stt')).toEqual(['off', 'openai-batch:mac-bridge/fluidvoice-stt', 'openai-batch:mac-bridge/kokoro-tts']);
+    expect(values('tts')).toContain('openai-http:mac-bridge/kokoro-tts');
+    expect(link.bridgeConfig?.facts.find((f) => f.label === 'Bridges')?.value).toBe('mac-bridge (connected)');
+    expect((await storage.get('prefs', 'prefs'))?.remotes).toEqual([{ id: 'mac-bridge', kind: 'tunneled', endpoint_id: 'mac-bridge', token: '' }]);
+    expect(link.setBridgeSetting('stt', 'openai-batch:mac-bridge/fluidvoice-stt')).toBe(true);
+    expect(link.canListen).toBe(true);
+
+    const mac = remotes[0];
+    const server = mcpServerOf(mac);
+    expect(server.url.startsWith('http://127.0.0.1:2/mcp?')).toBe(true);
+    let call = 0;
+    const mcp = async (method: string, params: Record<string, unknown>) => {
+      const id = ++call;
+      mac.say({ type: 'mcp.request', session_id: 'r1', call_id: id, payload: { jsonrpc: '2.0', id, method, params } });
+      return vi.waitFor(() => {
+        const frame = mac.sent.find((f) => f.type === 'mcp.response' && f.call_id === id);
+        if (frame?.type !== 'mcp.response') throw new Error('no answer yet');
+        return (frame.payload as { result: { isError?: boolean; tools?: Array<{ name: string }> } }).result;
+      });
+    };
+    mac.say({ type: 'mcp.session_open', session_id: 'r1', tag: server.tag });
+    await mcp('initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'opencode' } });
+    expect((await mcp('tools/list', {})).tools?.map((t) => t.name)).toContain('ui_recipes');
+    expect((await mcp('tools/call', { name: 'ui_recipes', arguments: {} })).isError).toBeFalsy();
+    expect((await mcp('tools/call', { name: 'world_get', arguments: {} })).isError).toBeFalsy();
+    expect(primary.sent.some((f) => f.type === 'mcp.response')).toBe(false);
+
+    expect(link.setBridgeSetting('remote.mac-bridge', 'off')).toBe(true);
+    await vi.waitFor(() => expect(link.providers.providers).toEqual([]));
+    expect(link.hostedAgent).toBeNull();
+    expect(link.canListen).toBe(false);
+    await vi.waitFor(async () => expect((await storage.get('prefs', 'prefs'))?.remotes).toEqual([]));
+  });
+
+  const chosen: MinimalBridgePrefs = {
+    version: 1,
+    video: {},
+    puppet_voices: {},
+    auto_approve: false,
+    lend: false,
+    agent: 'mac-bridge/pi',
+    remotes: [{ id: 'mac-bridge', kind: 'tunneled', endpoint_id: 'mac-bridge', token: '' }],
+  };
+
+  it('takes the chosen agent once its bridge is there, in place of a local one', async () => {
+    const local: Manifest = { ...MSI, executables: [{ id: 'claude', kind: 'stdio-lines' }] };
+    const { primary, storage, idle } = await twoBridges(local, chosen);
+    await idle('mac-bridge/pi');
+    await vi.waitFor(() => expect(primary.agents).toHaveLength(0));
+    expect((await storage.get('prefs', 'prefs'))?.agent).toBe('mac-bridge/pi');
+  });
+
+  it('goes on with the same process after the second bridge was away', async () => {
+    const { remotes, link, idle } = await twoBridges(MSI, chosen);
+    await idle('mac-bridge/pi');
+    const mac = remotes[0];
+    const agent = mac.agent;
+    expect(link.sendRequest('first')).toBe(true);
+    await vi.waitFor(() => expect(agent.prompt?.text).toContain('first'));
+    mac.disconnect();
+    await vi.waitFor(() => expect(link.providers.providers).toEqual([]));
+    link.sendRequest('second');
+    mac.connect();
+    await vi.waitFor(() => expect(link.providers.active).toBe('mac-bridge/pi'));
+    agent.finish();
+    await vi.waitFor(() => expect(agent.prompt?.text).toContain('second'));
+    expect(mac.agents).toEqual([agent]);
+  });
+});
