@@ -20,6 +20,13 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   the player's); personas are offered no MCP tools (the manifest does not say which endpoint
   speaks MCP).
 
+## Video sidecar (2026-12-29)
+
+- `cargo bundle` (`crates/xtask`) puts the bridge and `vr-lobby-moonlight` in `target/bundle`; the bridge runs the
+  sidecar beside it unless `features.video.executable` names another. Install both from one bundle.
+- A Sunshine or Apollo host on Windows presses all characters of a text packet before releasing any (read in Apollo's
+  source), so the sidecar sends one character a packet.
+
 ## Page
 
 - An HTTPS page may use `ws://127.0.0.1` but not `ws://` or `http://` to another LAN or tailnet host. Reach such a host

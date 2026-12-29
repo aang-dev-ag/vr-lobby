@@ -41,6 +41,17 @@ pub fn program(configured: Option<&str>) -> PathBuf {
         .unwrap_or_else(|| configured.unwrap_or(PROGRAM).into())
 }
 
+/// The sidecar in the bridge's own folder, where `cargo bundle` puts it: what runs when the
+/// configuration names none.
+pub fn beside_the_bridge() -> Option<String> {
+    let bridge = std::env::current_exe().ok()?;
+    let file = format!("{PROGRAM}{}", std::env::consts::EXE_SUFFIX);
+    let sidecar = bridge.with_file_name(file);
+    sidecar
+        .is_file()
+        .then(|| sidecar.into_os_string().into_string().ok())?
+}
+
 /// What the page asks of one stream (`video.start`). Never configured.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StreamParams {
