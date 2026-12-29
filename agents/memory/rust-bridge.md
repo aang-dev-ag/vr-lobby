@@ -34,3 +34,6 @@
 - Silence from a speech server after `Finalize` does not mean it has nothing to say: another bridge is quiet while its
   own program runs, and FluidAudio's CLI takes about 12 s to start after an idle spell (measured on a Mac, 2026-12-28).
   `stt/deepgram.rs` asks such a server to close and waits for that as long as for any backend.
+- Do not share one target or build folder between worktrees (`CARGO_TARGET_DIR`, `build.build-dir`) to save disk:
+  Cargo 1.98 can judge another checkout's build fresh and run its code (tested 2026-12-29 on a toy workspace with a
+  path dependency, the second checkout's files older than the first build). `bridge/Cargo.toml` keeps builds small instead.
