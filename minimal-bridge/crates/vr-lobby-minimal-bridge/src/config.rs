@@ -28,9 +28,11 @@ schema_version = 1
 bind = "127.0.0.1:47815"
 origins = ["https://aang-dev-ag.github.io/vr-lobby/"]
 
+# Set enabled = true so hosted agents can call the room's MCP tools.
 [features.mcp_ingress]
 enabled = false
 
+# Local Claude Code needs Node.js 22+, `claude` signed in once, and an existing `cwd` folder.
 # [[features.executables]]
 # id = "claude"
 # kind = "stdio-lines"

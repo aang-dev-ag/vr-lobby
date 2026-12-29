@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_DETAIL_CHARS, MAX_DETAIL_LINES } from '../../agentUi/types.ts';
+import { UI_TOOLS } from '../agentUi/tools.ts';
+import { ROOM_TOOLS } from '../mcp/tools.ts';
 import { decide, isInside, UNASKED_ROOM_TOOLS } from './permissions.ts';
 
 const CWD = '/home/p/work';
@@ -58,9 +60,17 @@ describe('what needs no question', () => {
 
   it('handles the paths of Windows', () => {
     expect(isInside('C:\\work', 'c:\\Work\\a.txt')).toBe(true);
+    expect(isInside('C:\\work', 'c:/Work/a.txt')).toBe(true);
+    expect(isInside('C:\\Users\\a$b\\work', 'c:/Users/a$b/work/file.txt')).toBe(true);
     expect(isInside('C:\\work', 'D:\\work\\a.txt')).toBe(false);
     expect(isInside('C:\\work', '\\\\host\\share')).toBe(false);
     expect(isInside('C:\\work', 'C:\\work\\..\\x')).toBe(false);
+
+    const winCwd = 'C:\\Users\\friend\\work';
+    expect(auto({ kind: 'read', locations: at('c:/Users/friend/work/a.txt') }, winCwd)).toBe(true);
+    const edit = run({ kind: 'edit', locations: at('C:\\Users\\friend\\work\\src\\a.ts') }, winCwd);
+    if (!('ask' in edit)) throw new Error('expected edit to ask');
+    expect(edit.ask.view.detail).toContain('file: src\\a.ts');
   });
 
   it("is a room tool only as the agent's program names it", () => {
@@ -68,8 +78,13 @@ describe('what needs no question', () => {
       kind: 'other',
       _meta: { claudeCode: { toolName: `mcp__vr-lobby__${tool}`, mcpServer: { name: 'vr-lobby', source } } },
     });
+    const known = new Set([...ROOM_TOOLS, ...UI_TOOLS].map((t) => t.name));
+    for (const tool of UNASKED_ROOM_TOOLS) expect(known.has(tool), `unknown tool in UNASKED_ROOM_TOOLS: ${tool}`).toBe(true);
+    for (const tool of UI_TOOLS) expect(auto(call(tool.name, 'dynamic')), tool.name).toBe(true);
+    for (const tool of ['world_upload_asset', 'behavior_save', 'behavior_remove', 'puppet_spawn', 'puppet_move_to']) {
+      expect(auto(call(tool, 'dynamic')), tool).toBe(false);
+    }
     expect(auto(call('world_spawn', 'dynamic'))).toBe(true);
-    expect(auto(call('world_upload_asset', 'dynamic'))).toBe(false);
     expect(auto(call('world_spawn', 'user'))).toBe(false);
     expect(auto({ ...call('world_spawn', 'dynamic'), name: 'mcp__other__delete' })).toBe(false);
     expect(auto({ kind: 'other', title: 'mcp__vr-lobby__world_spawn' })).toBe(false);

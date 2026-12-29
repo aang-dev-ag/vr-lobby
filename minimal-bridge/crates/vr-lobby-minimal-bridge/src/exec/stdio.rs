@@ -51,9 +51,7 @@ impl Process {
         cwd: String,
     ) -> Result<Arc<Self>, Refusal> {
         command.stdin(std::process::Stdio::piped());
-        let mut child = command
-            .spawn()
-            .map_err(|e| Refusal::new("failed", format!("could not start the program: {e}")))?;
+        let mut child = command.spawn().map_err(super::launch::spawn_error)?;
         let tree = Tree::of(&child);
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())

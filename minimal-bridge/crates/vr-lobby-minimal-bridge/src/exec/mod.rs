@@ -192,7 +192,11 @@ impl ExecFeature {
             let grace_ttl = Duration::from_secs(exe.grace_ttl_s().into());
             let prepared = tokio::task::spawn_blocking(move || {
                 let command = launch::command(&exe, &argv, cwd.as_deref(), secrets.as_ref())?;
-                let cwd = cwd.or_else(|| std::env::current_dir().ok());
+                let cwd = cwd.or_else(|| {
+                    std::env::current_dir()
+                        .ok()
+                        .map(crate::paths::strip_verbatim)
+                });
                 let cwd = cwd.unwrap_or_default().to_string_lossy().into_owned();
                 Ok::<_, Refusal>((command, cwd, exe.id))
             })

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { AcpConnection, ExecChannel, ExecRouter, type Json } from './client.ts';
-import { FakeBridge } from './fake.testhelper.ts';
+import { AcpConnection, ExecChannel, ExecRouter, type ChannelListener, type Json } from './client.ts';
+import { FakeBridge, MANIFEST } from './fake.testhelper.ts';
 import { askingMode, classifyMode, knownAskMode, SessionModes, wrongMode } from './modes.ts';
 import { agentSources, SessionOptions } from './options.ts';
 import { firstPrompt, lobbyContext, ownWords, personaPrompt, roomMcpServers, withContext } from './prompts.ts';
-import { MANIFEST } from './fake.testhelper.ts';
+import { AcpSession, DEFAULT_TIMEOUTS } from './session.ts';
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -161,5 +161,128 @@ describe('prompts', () => {
       { name: 'vr-lobby', command: '/bin/bridge', args: ['mcp-stdio', '--url', 'http://127.0.0.1:47815/mcp?tag=t'], env: [] },
     ]);
     expect(roomMcpServers(undefined, true, 't')).toEqual([]);
+  });
+});
+
+describe('Claude Agent startup mode sync', () => {
+  it('switches auto mode to Manual once even when config_option_update arrives during boot', async () => {
+    let listener: ChannelListener | null = null;
+    const sent: Json[] = [];
+    const emit = (msg: Json) => queueMicrotask(() => listener?.line(JSON.stringify(msg)));
+    const configOptions = (mode: string): Json[] => [
+      {
+        id: 'model',
+        category: 'model',
+        type: 'select',
+        currentValue: 'default',
+        options: [
+          { value: 'default', name: 'Default' },
+          { value: 'sonnet', name: 'Sonnet' },
+        ],
+      },
+      {
+        id: 'effort',
+        category: 'thought_level',
+        type: 'select',
+        currentValue: 'default',
+        options: [
+          { value: 'default', name: 'Default' },
+          { value: 'high', name: 'High' },
+        ],
+      },
+      {
+        id: 'mode',
+        category: 'mode',
+        type: 'select',
+        currentValue: mode,
+        options: [
+          { value: 'default', name: 'Manual' },
+          { value: 'auto', name: 'Auto' },
+          { value: 'plan', name: 'Plan' },
+        ],
+      },
+    ];
+    const session = new AcpSession(
+      {
+        handleId: 'h1',
+        cwd: 'C:\\Users\\friend\\vr-lobby-workspace',
+        seq: -1,
+        write(line) {
+          const msg = JSON.parse(line) as Json;
+          sent.push(msg);
+          const id = msg.id;
+          if (msg.method === 'initialize') {
+            emit({
+              jsonrpc: '2.0',
+              id,
+              result: {
+                protocolVersion: 1,
+                agentInfo: { name: '@agentclientprotocol/claude-agent-acp', title: 'Claude Agent' },
+                agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } },
+              },
+            });
+          } else if (msg.method === 'session/new') {
+            emit({
+              jsonrpc: '2.0',
+              id,
+              result: {
+                sessionId: 's-claude',
+                modes: {
+                  currentModeId: 'auto',
+                  availableModes: [
+                    { id: 'default', name: 'Manual' },
+                    { id: 'auto', name: 'Auto' },
+                    { id: 'plan', name: 'Plan' },
+                  ],
+                },
+                configOptions: configOptions('auto'),
+              },
+            });
+          } else if (msg.method === 'session/set_mode') {
+            // Mirror real claude-agent-acp emitting a stale config_option_update before completing set_mode.
+            emit({
+              jsonrpc: '2.0',
+              method: 'session/update',
+              params: { sessionId: 's-claude', update: { sessionUpdate: 'config_option_update', configOptions: configOptions('auto') } },
+            });
+            setTimeout(() => {
+              emit({
+                jsonrpc: '2.0',
+                method: 'session/update',
+                params: { sessionId: 's-claude', update: { sessionUpdate: 'config_option_update', configOptions: configOptions('default') } },
+              });
+              emit({ jsonrpc: '2.0', id, result: {} });
+            }, 5);
+          }
+          return true;
+        },
+        close: () => {},
+        detach: () => {},
+        listen: (to) => {
+          listener = to;
+        },
+      },
+      {
+        name: 'claude',
+        providerId: 'claude',
+        ingress: MANIFEST.mcp_ingress,
+        tag: 'acp-test',
+        timeouts: DEFAULT_TIMEOUTS,
+        autoApprove: () => false,
+        next: () => 1,
+        emit: () => {},
+      },
+    );
+
+    expect(await session.start(null)).toBe(true);
+    expect(sent.filter((m) => m.method === 'session/set_mode')).toHaveLength(1);
+    expect(sent.filter((m) => m.method === 'session/set_config_option')).toHaveLength(0);
+    const view = session.view();
+    expect(view.status).toBe('idle');
+    expect(view.mode).toBe('Manual');
+    expect(view.model?.options.map((o) => o.value)).toEqual(['default', 'sonnet']);
+    expect(view.effort?.options.map((o) => o.value)).toEqual(['default', 'high']);
+    expect(session.trace().some((p) => p.kind === 'note' && p.text.includes('put back'))).toBe(false);
+    session.close();
   });
 });

@@ -2,6 +2,7 @@
 //! environment holds. A bare name is looked up in `extra_path` and `PATH` only, never in the folder
 //! it runs in.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
@@ -10,7 +11,23 @@ use tokio::process::Command;
 
 use super::Refusal;
 use crate::contracts::{ExecutableConfig, SecretResolver};
+use crate::paths::strip_verbatim;
 use crate::process;
+
+/// What Windows itself can start; other `PATHEXT` entries (`.js`, `.vbs`) need shell associations.
+const STARTABLE: [&str; 4] = [".com", ".exe", ".bat", ".cmd"];
+const USUAL_PATHEXT: &str = ".COM;.EXE;.BAT;.CMD";
+
+fn env_var<'a>(env: &'a BTreeMap<String, String>, name: &str, windows: bool) -> Option<&'a str> {
+    env.get(name)
+        .or_else(|| {
+            windows
+                .then(|| env.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)))
+                .flatten()
+                .map(|(_, v)| v)
+        })
+        .map(String::as_str)
+}
 
 /// The folder to run in: the configured one, or a folder below it that the page names. `None`
 /// leaves the bridge's own.
@@ -20,7 +37,21 @@ pub fn resolve_cwd(
 ) -> Result<Option<PathBuf>, Refusal> {
     let base = exe.cwd.as_ref().map(PathBuf::from);
     let Some(subpath) = subpath else {
-        return Ok(base);
+        let Some(base) = base else {
+            return Ok(None);
+        };
+        if !base.is_dir() {
+            return Err(Refusal::new(
+                "failed",
+                format!(
+                    "the configured cwd \"{}\" does not exist or is not a folder",
+                    base.display()
+                ),
+            ));
+        }
+        return Ok(Some(strip_verbatim(
+            std::path::absolute(&base).unwrap_or(base),
+        )));
     };
     let denied = || {
         Refusal::new(
@@ -45,7 +76,9 @@ pub fn resolve_cwd(
     if !target.starts_with(&root) || target == root || !target.is_dir() {
         return Err(denied());
     }
-    Ok(Some(joined))
+    Ok(Some(strip_verbatim(
+        std::path::absolute(&joined).unwrap_or(joined),
+    )))
 }
 
 fn runs(path: &Path) -> bool {
@@ -63,35 +96,80 @@ fn runs(path: &Path) -> bool {
     }
 }
 
-/// The endings a command may be found with. On Windows a file without one is no program.
-fn candidates(path: PathBuf) -> Vec<PathBuf> {
-    if !cfg!(windows) || path.extension().is_some() {
+/// The endings a command may be found with. On Windows only startable extensions are tried, never
+/// an extensionless Unix script beside an npm `.cmd` shim.
+fn candidates(path: PathBuf, windows: bool, pathext: &str) -> Vec<PathBuf> {
+    if !windows {
         return vec![path];
     }
-    let endings = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_owned());
-    let with = |ending: &str| {
+    let own = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.rfind('.').map(|at| n[at..].to_ascii_lowercase()));
+    let mut out = Vec::new();
+    let push = |out: &mut Vec<PathBuf>, candidate: PathBuf| {
+        if !out.contains(&candidate) {
+            out.push(candidate);
+        }
+    };
+    if own.as_deref().is_some_and(|ext| STARTABLE.contains(&ext)) {
+        push(&mut out, path.clone());
+    }
+    let listed = if pathext.is_empty() {
+        USUAL_PATHEXT
+    } else {
+        pathext
+    };
+    let with = |ext: &str| {
         let mut name = path.clone().into_os_string();
-        name.push(ending);
+        name.push(ext);
         PathBuf::from(name)
     };
-    endings
+    let before = out.len();
+    for ext in listed
         .split(';')
-        .filter(|e| !e.is_empty())
-        .map(with)
-        .collect()
+        .map(|e| e.trim().to_ascii_lowercase())
+        .filter(|e| STARTABLE.contains(&e.as_str()))
+    {
+        push(&mut out, with(&ext));
+    }
+    if out.len() == before {
+        for ext in STARTABLE {
+            push(&mut out, with(ext));
+        }
+    }
+    out
 }
 
 /// An absolute path, or a bare name in the absolute folders of `search`.
-fn find_program(name: &str, search: &[PathBuf]) -> Result<PathBuf, Refusal> {
+pub fn find_program_in(
+    name: &str,
+    search: &[PathBuf],
+    windows: bool,
+    pathext: &str,
+    can_run: impl Fn(&Path) -> bool,
+) -> Result<PathBuf, Refusal> {
+    let is_abs = |p: &Path| {
+        p.is_absolute()
+            || (windows && {
+                let bytes = p.as_os_str().as_encoded_bytes();
+                bytes.len() >= 3
+                    && bytes[0].is_ascii_alphabetic()
+                    && bytes[1] == b':'
+                    && matches!(bytes[2], b'\\' | b'/')
+            })
+    };
     let path = Path::new(name);
-    let found = if path.is_absolute() {
-        candidates(path.to_owned()).into_iter().find(|p| runs(p))
+    let found = if is_abs(path) {
+        candidates(path.to_owned(), windows, pathext)
+            .into_iter()
+            .find(|p| can_run(p))
     } else if path.components().count() == 1 && !name.contains(['/', '\\', ':']) {
         search
             .iter()
-            .filter(|dir| dir.is_absolute())
-            .flat_map(|dir| candidates(dir.join(name)))
-            .find(|p| runs(p))
+            .filter(|dir| is_abs(dir))
+            .flat_map(|dir| candidates(dir.join(name), windows, pathext))
+            .find(|p| can_run(p))
     } else {
         return Err(Refusal::new(
             "failed",
@@ -99,6 +177,17 @@ fn find_program(name: &str, search: &[PathBuf]) -> Result<PathBuf, Refusal> {
         ));
     };
     found.ok_or_else(|| Refusal::new("failed", format!("the program \"{name}\" was not found")))
+}
+
+/// Turns a spawn failure into a clear refusal, including Windows `.cmd`/`.bat` argument rejection.
+pub fn spawn_error(error: std::io::Error) -> Refusal {
+    if error.kind() == std::io::ErrorKind::InvalidInput {
+        return Refusal::new(
+            "failed",
+            "the program is a .cmd or .bat file and an argument could not be passed to it safely",
+        );
+    }
+    Refusal::new("failed", format!("could not start the program: {error}"))
 }
 
 /// The command for `argv`, in a process tree of its own, with every `env:` secret of the
@@ -112,12 +201,17 @@ pub fn command(
     let [name, args @ ..] = argv else {
         return Err(Refusal::new("failed", "the command is empty"));
     };
+    let windows = cfg!(windows);
     let inherited = std::env::var_os("PATH");
-    let configured = exe.env.get("PATH").map(OsStr::new);
+    let configured = env_var(&exe.env, "PATH", windows).map(OsStr::new);
     let path = configured.or(inherited.as_deref()).unwrap_or_default();
+    let inherited_ext = std::env::var("PATHEXT").ok();
+    let pathext = env_var(&exe.env, "PATHEXT", windows)
+        .or(inherited_ext.as_deref())
+        .unwrap_or_default();
     let mut search: Vec<PathBuf> = exe.extra_path.iter().map(PathBuf::from).collect();
     search.extend(std::env::split_paths(path));
-    let mut command = Command::new(find_program(name, &search)?);
+    let mut command = Command::new(find_program_in(name, &search, windows, pathext, runs)?);
     command.args(args);
     if let Some(cwd) = cwd {
         command.current_dir(cwd);

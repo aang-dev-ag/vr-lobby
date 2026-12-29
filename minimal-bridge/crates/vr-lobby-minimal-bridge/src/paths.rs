@@ -66,3 +66,18 @@ pub fn expand_tilde(path: &Path) -> anyhow::Result<PathBuf> {
         Err(_) => Ok(path.to_path_buf()),
     }
 }
+
+/// Drops Windows' `\\?\` prefix from drive-letter paths so tools and the page see `C:\…`.
+pub fn strip_verbatim(path: PathBuf) -> PathBuf {
+    if let Some(rest) = path.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes[2], b'\\' | b'/')
+        {
+            return PathBuf::from(rest);
+        }
+    }
+    path
+}

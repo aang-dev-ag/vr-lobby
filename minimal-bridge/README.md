@@ -41,3 +41,24 @@ cargo deny check
 cargo run --locked -p vr-lobby-minimal-bridge-proto --bin export_schema         # --check in CI
 node ../scripts/check-minimal-bridge.mjs --cargo
 ```
+
+## Local Claude Code on Windows
+
+1. Install Node.js 22+ and sign in once by running `claude` in a terminal.
+2. Create an existing workspace folder, e.g. `mkdir $HOME\vr-lobby-workspace`.
+3. Run `vr-lobby-minimal-bridge config init`, then edit the config (`vr-lobby-minimal-bridge config path`):
+
+```toml
+[features.mcp_ingress]
+enabled = true
+
+[[features.executables]]
+id = "claude"
+kind = "stdio-lines"
+command = "npx -y @agentclientprotocol/claude-agent-acp"
+cwd = "~/vr-lobby-workspace"
+```
+
+4. Run `vr-lobby-minimal-bridge config check`, start `vr-lobby-minimal-bridge serve`, then run
+   `vr-lobby-minimal-bridge pair` in a terminal and open the printed link in Chrome.
+5. Allow Chrome's local network access prompt when connecting to `127.0.0.1:47815`, then turn the agent on.

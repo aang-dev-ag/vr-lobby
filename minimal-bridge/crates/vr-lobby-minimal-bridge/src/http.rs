@@ -249,7 +249,7 @@ async fn stop_requested() -> anyhow::Result<()> {
 /// Runs the bridge until it is told to stop.
 pub fn serve(state: BridgeState, token: Secret) -> anyhow::Result<()> {
     let tls = crate::tls::acceptor(&state.config.server)?;
-    let mcp_stdio = std::env::current_exe()?;
+    let mcp_stdio = crate::paths::strip_verbatim(std::env::current_exe()?);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;

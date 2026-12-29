@@ -61,13 +61,13 @@ export const UNASKED_ROOM_TOOLS: readonly string[] = [
   'puppet_list',
   'puppet_sense',
   'behavior_list',
-  'ui_get_guide',
-  'ui_list_recipes',
-  'ui_get_recipe',
-  'ui_get_panel',
-  'ui_put_widget',
-  'ui_delete_widget',
-  'ui_put_layout',
+  'ui_get',
+  'ui_set',
+  'ui_patch',
+  'ui_state_get',
+  'ui_state_set',
+  'ui_clear',
+  'ui_recipes',
   'ui_screenshot',
 ];
 
@@ -165,11 +165,27 @@ export function roomTool(toolCall: Json): string | null {
 const hasScheme = (text: string): boolean => /^[a-z][a-z0-9+.-]*:/i.test(text);
 const isWindowsPath = (path: string): boolean => /^[a-z]:[\\/]/i.test(path);
 
+function stripCwdPrefix(cwd: string, path: string, requireSep: boolean): string | null {
+  if (!cwd) return null;
+  if (isWindowsPath(cwd)) {
+    const root = cwd.replace(/\\/g, '/').replace(/\/+$/, '');
+    const target = path.replace(/\\/g, '/');
+    const rootLower = root.toLowerCase();
+    const targetLower = target.toLowerCase();
+    if (!requireSep && targetLower === rootLower) return '';
+    return targetLower.startsWith(`${rootLower}/`) ? path.slice(root.length + (requireSep ? 1 : 0)) : null;
+  }
+  const root = cwd === '/' ? '/' : cwd.replace(/\/+$/, '');
+  if (root === '/') return requireSep ? (path.startsWith('/') ? path.slice(1) : null) : path;
+  if (!requireSep && path === root) return '';
+  return path.startsWith(`${root}/`) ? path.slice(root.length + (requireSep ? 1 : 0)) : null;
+}
+
 /** Whether a path means what it reads as: a tool may expand `~`, `$HOME`, patterns and `file:` addresses. */
 function isPlainPath(path: string, cwd: string): boolean {
   if (path !== path.trim() || /\p{Cc}/u.test(path)) return false;
   // The workspace's own path is the bridge's, whatever characters are in it.
-  const below = path.startsWith(cwd) ? path.slice(cwd.length) : path;
+  const below = stripCwdPrefix(cwd, path, false) ?? path;
   if (/[$%`*?{}]/.test(below) || below.startsWith('~') || below.startsWith('@')) return false;
   if (isWindowsPath(cwd)) return isWindowsPath(path) || !hasScheme(path);
   return !below.includes('\\') && !hasScheme(below);
@@ -311,8 +327,8 @@ const labelOf = (name: string): string => cleanText(name, 40) || '(no name)';
 const item = (name: string, label: string, value: string, max?: number): Item => ({ name, lines: fieldLines(label, value, max) });
 
 function shownPath(cwd: string, path: string): string {
-  const below = cwd && path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : '';
-  return below && !below.split('/').includes('..') ? below : path;
+  const below = stripCwdPrefix(cwd, path, true);
+  return below && !below.split(/[\\/]/).includes('..') ? below : path;
 }
 
 /** The last line when not everything fits: what is not shown, by name. */

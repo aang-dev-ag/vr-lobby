@@ -261,10 +261,15 @@ export class AcpSession {
     this.canList = this.canLoad && isObject(sessions.list);
     this.cwd = this.channel.cwd ?? '';
     const params: Json = { cwd: this.cwd || '/', mcpServers: roomMcpServers(this.config.ingress, mcp.http === true, this.tag) };
-    if (!(resume !== null && this.canLoad && (await this.load(connection, resume, params)))) {
-      await this.openNew(connection, params);
+    this.opening = true;
+    try {
+      if (!(resume !== null && this.canLoad && (await this.load(connection, resume, params)))) {
+        await this.openNew(connection, params);
+      }
+      await this.keepAsking();
+    } finally {
+      this.opening = false;
     }
-    await this.keepAsking();
     await this.applyDefaults();
   }
 
@@ -272,7 +277,6 @@ export class AcpSession {
     this.modes.clear();
     this.options.clear();
     this.sessionId = null;
-    this.opening = true;
     await connection.request('session/new', params, {
       // Updates of a new session may follow its answer closely: they are its own from here.
       onResult: (result) => {
@@ -280,14 +284,12 @@ export class AcpSession {
         this.absorb(result);
       },
     }).result;
-    this.opening = false;
     if (this.sessionId === null) throw new Refused(failure('protocol', `${this.name} did not open a session.`));
   }
 
   /** One attempt: whatever goes wrong, a fresh session is opened. */
   private async load(connection: AcpConnection, previous: string, params: Json): Promise<boolean> {
     this.loading = true;
-    this.opening = true;
     this.past = [];
     this.pastOpen = false;
     this.sessionId = previous;
@@ -305,7 +307,6 @@ export class AcpSession {
       return false;
     } finally {
       this.loading = false;
-      this.opening = false;
     }
     this.greeted = true;
     const lines = this.past.map((l) => (l.from === 'player' ? { ...l, text: ownWords(l.text) } : l)).filter((l) => l.text.trim());

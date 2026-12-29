@@ -16,9 +16,11 @@ use vr_lobby_minimal_bridge::contracts::{
 };
 use vr_lobby_minimal_bridge::exec::argv::{self, ArgvError, expand, split};
 use vr_lobby_minimal_bridge::exec::buffer::{Buffer, MAX_STDOUT_LINES};
+use vr_lobby_minimal_bridge::exec::launch::find_program_in;
 use vr_lobby_minimal_bridge::optional::open_url::opener;
 use vr_lobby_minimal_bridge::optional::web_fetch::{fetch, is_public_ip};
 use vr_lobby_minimal_bridge::optional::web_url;
+use vr_lobby_minimal_bridge::paths::strip_verbatim;
 use vr_lobby_minimal_bridge::tls::ensure_crypto_provider;
 use vr_lobby_minimal_bridge_proto::BridgeFrame;
 
@@ -226,4 +228,55 @@ async fn bytes_and_type_as_they_are() {
     assert_eq!(page.body, b"<b>x</b>");
     assert_eq!(page.content_type.as_deref(), Some("text/html"));
     assert!(!page.truncated);
+}
+
+#[test]
+fn strips_windows_verbatim_drive_prefix_only() {
+    assert_eq!(
+        strip_verbatim(PathBuf::from(r"\\?\C:\work\sub")),
+        PathBuf::from(r"C:\work\sub")
+    );
+    assert_eq!(
+        strip_verbatim(PathBuf::from(r"\\?\d:/work")),
+        PathBuf::from("d:/work")
+    );
+    assert_eq!(
+        strip_verbatim(PathBuf::from(r"\\?\UNC\server\share\file")),
+        PathBuf::from(r"\\?\UNC\server\share\file")
+    );
+    assert_eq!(
+        strip_verbatim(PathBuf::from("/tmp/x")),
+        PathBuf::from("/tmp/x")
+    );
+}
+
+#[test]
+fn windows_program_lookup_uses_startable_pathext_and_ignores_relative_dirs() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    for file in ["npx", "npx.js", "npx.vbs", "npx.cmd", "my.tool.cmd"] {
+        std::fs::write(bin.join(file), "x").unwrap();
+    }
+    let search = [PathBuf::from("."), bin.clone()];
+    let exists = |p: &std::path::Path| p.is_file();
+    let pathext = ".JS;.VBS;.CMD;.EXE";
+    assert_eq!(
+        find_program_in("npx", &search, true, pathext, exists).unwrap(),
+        bin.join("npx.cmd")
+    );
+    assert_eq!(
+        find_program_in("npx.cmd", &search, true, pathext, exists).unwrap(),
+        bin.join("npx.cmd")
+    );
+    assert_eq!(
+        find_program_in("my.tool", &search, true, pathext, exists).unwrap(),
+        bin.join("my.tool.cmd")
+    );
+    assert_eq!(
+        find_program_in("npx", &search, true, ".JS;.VBS", exists).unwrap(),
+        bin.join("npx.cmd")
+    );
+    assert!(find_program_in("npx", &[PathBuf::from(".")], true, pathext, exists).is_err());
+    assert!(find_program_in("npx.js", &search, true, ".JS", exists).is_err());
 }

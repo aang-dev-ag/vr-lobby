@@ -176,9 +176,7 @@ async fn execute(
         Some(_) => std::process::Stdio::piped(),
         None => std::process::Stdio::null(),
     });
-    let mut child = command
-        .spawn()
-        .map_err(|e| Refusal::new("failed", format!("could not start the program: {e}")))?;
+    let mut child = command.spawn().map_err(launch::spawn_error)?;
     let tree = Arc::new(Tree::of(&child));
     started(tree.clone());
     let input = child.stdin.take();
