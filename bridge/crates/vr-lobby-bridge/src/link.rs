@@ -109,13 +109,9 @@ fn is_public_ipv6(ip: Ipv6Addr) -> bool {
     }
     let seg = ip.segments();
     // ULA fc00::/7, link-local fe80::/10, documentation 2001:db8::/32.
-    if (seg[0] & 0xfe00) == 0xfc00
+    !((seg[0] & 0xfe00) == 0xfc00
         || (seg[0] & 0xffc0) == 0xfe80
-        || (seg[0] == 0x2001 && seg[1] == 0x0db8)
-    {
-        return false;
-    }
-    true
+        || (seg[0] == 0x2001 && seg[1] == 0x0db8))
 }
 
 /// Validates and opens an `http(s)` URL in the player's default desktop browser.
