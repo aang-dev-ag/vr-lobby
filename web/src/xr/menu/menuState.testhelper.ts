@@ -21,9 +21,8 @@ export function menuState(more: Partial<MenuState> = {}): MenuState {
     agent: { on: true, paired: true, link: 'connected', count: 1 },
     voices: false,
     agentTarget: 'Agent',
-    chatLabel: 'Chat',
-    panelLabel: null,
-    panelUnread: false,
+    callLabel: 'Call agent',
+    newLabel: null,
     savedGames: [],
     agentConfig: { providers: [{ id: 'p1', name: 'One', active: true }], busy: false },
     screen: { status: '', sources: [], mouse: true, mouseStatus: '' },
@@ -39,8 +38,7 @@ export function fullMenuState(): MenuState {
   return menuState({
     friend: { connected: true, name: 'A friend with quite a long name indeed' },
     dictation: { canUndo: true },
-    panelLabel: 'Panel',
-    panelUnread: true,
+    newLabel: 'New agent',
     savedGames: Array.from({ length: 6 }, (_, i) => ({ title: `Game ${i}`, running: i === 1 })),
     agentConfig: {
       providers: [{ id: 'p1', name: 'One', active: true }, { id: 'p2', name: 'Two', active: false }],

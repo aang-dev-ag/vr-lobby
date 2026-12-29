@@ -5,6 +5,7 @@ import {
   agentLabel,
   chatLine,
   chatOf,
+  chatOfAgent,
   chatRows,
   currentSessionName,
   layoutChat,
@@ -194,5 +195,27 @@ describe('agent chat', () => {
     ]);
     expect(rows[0]).toMatchObject({ kind: 'who', agent: true });
     expect(layoutChat(chat, wrap, 6)).toEqual([]);
+  });
+});
+
+describe('the lines of one agent', () => {
+  const m = (id: number, more: Partial<ChatMessage>): ChatMessage => ({ id, at_ms: id, from: 'player', text: `${id}`, ...more });
+  const chat = [
+    m(1, { agent: { id: 'a1', name: 'One' } }),
+    m(2, { from: 'agent', agent: { id: 'a2', name: 'Two' } }),
+    m(3, { taken_by: { id: 'a2', name: 'Two' } }),
+    m(4, {}),
+    m(5, { convo: 'c2' }),
+  ];
+  const ids = (list: readonly ChatMessage[]) => list.map((x) => x.id);
+
+  it('are those it said, was asked or took, and what waits for anyone only with the one talked to', () => {
+    expect(ids(chatOfAgent(chat, { id: 'a1' }, false, null))).toEqual([1]);
+    expect(ids(chatOfAgent(chat, { id: 'a2' }, true, null))).toEqual([2, 3, 4]);
+  });
+
+  it('are its conversation’s for the hosted agent', () => {
+    expect(ids(chatOfAgent(chat, { id: 'acp', convo: 'c2' }, false, 'c1'))).toEqual([5]);
+    expect(ids(chatOfAgent(chat, { id: 'acp' }, true, null))).toEqual([4, 5]);
   });
 });

@@ -70,8 +70,8 @@ export type MenuTarget =
   | 'agent_target'
   | 'agent_voices'
   | 'agent_picture'
-  | 'agent_chat'
-  | 'agent_panel'
+  | 'agent_call'
+  | 'agent_new'
   | `provider:${string}`
   | `model:${string}`
   | `effort:${string}`
@@ -137,12 +137,10 @@ export interface MenuState {
   voices: boolean;
   /** Whom the player talks to; pressing it moves on to the next. */
   agentTarget: string;
-  /** Opens and closes the conversation in the room. */
-  chatLabel: string;
-  /** Opens and closes the panel the hosted agent wrote; null, and then without a button, while there is no such agent. */
-  panelLabel: string | null;
-  /** The panel changed while it was closed: a dot on its button and on the Agent tab. */
-  panelUnread: boolean;
+  /** Calls the body of the agent that is talked to over, with its conversation. */
+  callLabel: string;
+  /** Starts a new agent, a body in front of the player; null, and then without a button, where none can be started. */
+  newLabel: string | null;
   /** Games the player's agent saved in this browser, in the order of their buttons; at most `GAME_SLOTS` are shown. */
   savedGames: ReadonlyArray<{ title: string; running: boolean }>;
   /** Configured ACP provider, model, and effort options. */

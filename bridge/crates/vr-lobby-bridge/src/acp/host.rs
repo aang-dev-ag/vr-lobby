@@ -36,6 +36,7 @@ use super::options::SessionOptions;
 use super::permissions::{Ask, Decision, OwnTools, Policy, decide};
 use super::rpc::{Connection, Incoming, Reply as RpcReply, RpcFailure};
 use super::session_store::SessionMemory;
+use super::traced::Traced;
 use super::transport::{Control, Peer, Transport, TransportError};
 use crate::text::{clean_line, clean_text, clip};
 use crate::ui::Panel;
@@ -141,6 +142,7 @@ pub enum HostEvent {
     /// At every change of what `status()` gives.
     Status(HostedAgent),
     Reply(Reply),
+    Trace(Traced),
     /// The agent stops writing to use a tool: what it has written is a remark by itself.
     Paused,
     /// An earlier session is open again: what was said in it, oldest first.
@@ -1032,6 +1034,9 @@ impl Inner {
             if failure.is_some() {
                 state.turn_error = failure;
             }
+            if stop != "end_turn" {
+                self.note(&state, format!("the turn ended: {stop}"));
+            }
             (self.sink)(HostEvent::Reply(Reply {
                 turn: n,
                 text,
@@ -1254,6 +1259,7 @@ impl Inner {
             );
             return;
         }
+        self.note(&state, format!("asked you: {}", ask.title));
         let id = format!("p{}", next(&self.config.counters.question));
         let (answer, answered) = oneshot::channel();
         let limit = self.config.timeouts.permission;
@@ -1322,9 +1328,17 @@ impl Inner {
             state.approved,
             clip(&format!("{title} | {}", detail.unwrap_or_default()), 300)
         );
+        let what = detail.unwrap_or_default();
+        self.note(state, format!("approved without asking: {title} | {what}"));
         state.activity = Some(clip(&format!("approved: {title}"), MAX_ACTIVITY_CHARS));
         state.activity_tool.clear();
         self.publish(state);
+    }
+
+    /// A line of the log, of the turn that runs.
+    fn note(&self, state: &State, text: String) {
+        let turn = state.turn.as_ref().map_or(0, |t| t.n);
+        (self.sink)(HostEvent::Trace(Traced::note(turn, clip(&text, 300))));
     }
 
     fn drop_confirm(&self, state: &mut State) {
@@ -1604,6 +1618,7 @@ impl Inner {
             Some("agent_thought_chunk") => {
                 let piece = clean_text(text.unwrap_or_default(), MAX_THOUGHT_CHARS);
                 if !piece.is_empty() {
+                    (self.sink)(HostEvent::Trace(Traced::thought(turn.n, piece.clone())));
                     (self.sink)(HostEvent::Reply(Reply {
                         turn: turn.n,
                         text: piece,
@@ -1624,6 +1639,7 @@ impl Inner {
                     MAX_ACTIVITY_CHARS,
                 );
                 let over = matches!(update["status"].as_str(), Some("completed" | "failed"));
+                (self.sink)(HostEvent::Trace(Traced::tool(turn.n, id, &title, update)));
                 if !title.is_empty() && !over {
                     state.activity = Some(title);
                     state.activity_tool = id.to_owned();

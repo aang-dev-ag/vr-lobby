@@ -21,6 +21,7 @@ impl Hosted {
                 self.tell_status(&mut state, key, agent);
             }
             HostEvent::Reply(reply) => self.on_reply(&mut state, key, reply),
+            HostEvent::Trace(traced) => self.on_trace(&mut state, key, traced),
             HostEvent::Paused => self.say_written(&mut state, key, None),
             HostEvent::Past(past) => self.on_past(&mut state, key, past),
         }
@@ -34,6 +35,7 @@ impl Hosted {
         }
         let front = key == state.front;
         let status = agent.status;
+        let error = agent.error.as_ref().map(|e| e.message.clone());
         if front {
             self.hub.page.notify(&BridgeMessage::Agent { agent });
         }
@@ -43,6 +45,19 @@ impl Hosted {
         };
         let was = slot.seen.replace(status);
         if was != Some(status) {
+            // Why it stopped, and the last it wrote of its own accord, for whoever looks into it.
+            if status == AgentStatus::Error {
+                let said = slot.host.as_ref().map(Host::stderr).unwrap_or_default();
+                for text in [error.unwrap_or_default(), said] {
+                    let traced = Traced {
+                        kind: TraceKind::Error,
+                        text,
+                        turn: 0,
+                        tool: None,
+                    };
+                    self.on_trace(state, key, traced);
+                }
+            }
             // One that the player is not looking at does not come to the front by itself: a
             // word, and its mark in the list.
             if !front && let Some(slot) = state.slot(key) {
@@ -61,6 +76,20 @@ impl Hosted {
         }
         if state.slot(key).is_some_and(|s| !s.waiting.is_empty()) {
             self.drain(state, key);
+        }
+    }
+
+    /// Kept, and told to the page, whether the conversation is in front or not.
+    pub(super) fn on_trace(&self, state: &mut State, key: &str, traced: Traced) {
+        let Some(slot) = state.slot_mut(key) else {
+            return;
+        };
+        if let Some(entry) = slot.trace.push(traced, now_ms()) {
+            self.hub.page.notify(&BridgeMessage::Trace {
+                convo: key.to_owned(),
+                entries: vec![entry],
+                reset: false,
+            });
         }
     }
 

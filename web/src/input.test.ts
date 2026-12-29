@@ -4,17 +4,16 @@ import { PoseJitterBuffer } from './avatar/jitterBuffer.ts';
 import { UPDATE_NOTICE_MS, UPDATE_WAITING_NOTICE, shouldAutoUpdate, shouldTriggerAutoJoin, waitForQuiet, watchForUpdates } from './live/hotUpdate.ts';
 import { AVATAR_FLAG_HAS_HANDS, HAND_JOINTS_BYTES, HAND_JOINT_COUNT, decodeAvatarPacket, encodeAvatarPacket } from './protocol/packets.ts';
 import {
-  CLICK_HOLD_RAD,
   RECENTER_HOLD_SEC,
   ScrollLock,
   nextTriggerState,
-  rayHoldsAnchor,
   readThumbstick,
   readTrigger,
   resolveHandedness,
   selectXRInputSources,
   stepHoldTrigger,
 } from './scene/lobbyScene.ts';
+import { CLICK_HOLD_RAD, rayHoldsAnchor } from './scene/rayHold.ts';
 import { describeCaptureTarget, encodeAgentInput } from './screen/desktopAgent.ts';
 import { handPoseToWire, jointsRelativeToWrist, wireToHandPose } from './xr/hands.ts';
 

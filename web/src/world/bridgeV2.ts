@@ -186,6 +186,15 @@ auto_approve?: boolean,
  */
 confirm?: Confirm, };
 
+export type TraceKind = "thought" | "tool" | "note" | "error";
+
+export type TraceEntry = { 
+/**
+ * Among those of its conversation: a later entry with the same one takes its place, or
+ * with `append` goes on from it.
+ */
+seq: number, at_ms: number, kind: TraceKind, text: string, append?: boolean, };
+
 export type ChangeKind = "added" | "updated" | "removed";
 
 export type ChangeWhat = "widget" | "layout" | "other";
@@ -253,7 +262,7 @@ export type BridgeMessage = { "type": "sys.welcome", protocol_version: number, s
 /**
  * Thinking aloud: show dimly, do not keep.
  */
-thought?: boolean, stop?: string, } | { "type": "acp.sessions", sessions: Array<SessionRow>, current: string | null, can: boolean, open: Array<OpenConvo>, front: string, archived?: Array<SessionRow>, } | { "type": "ui.change", change: Change | null, } | { "type": "ui.panel", revision: number, panel?: unknown, state: Record<string, number | string | boolean>, errors?: Array<string>, } | { "type": "video.sources", sources: Array<VideoSource>, } | { "type": "video.offer", source_id: string, sdp: string, } | { "type": "video.state", source_id: string, state: StreamState, detail?: string, };
+thought?: boolean, stop?: string, } | { "type": "acp.trace", convo: string, entries: Array<TraceEntry>, reset?: boolean, } | { "type": "acp.sessions", sessions: Array<SessionRow>, current: string | null, can: boolean, open: Array<OpenConvo>, front: string, archived?: Array<SessionRow>, } | { "type": "ui.change", change: Change | null, } | { "type": "ui.panel", revision: number, panel?: unknown, state: Record<string, number | string | boolean>, errors?: Array<string>, } | { "type": "video.sources", sources: Array<VideoSource>, } | { "type": "video.offer", source_id: string, sdp: string, } | { "type": "video.state", source_id: string, state: StreamState, detail?: string, };
 
 /**
  * Client → server.

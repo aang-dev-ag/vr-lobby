@@ -428,6 +428,30 @@ pub struct Confirm {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TraceKind {
+    Thought,
+    Tool,
+    Note,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct TraceEntry {
+    /// Among those of its conversation: a later entry with the same one takes its place, or
+    /// with `append` goes on from it.
+    #[ts(type = "number")]
+    pub seq: u64,
+    #[ts(type = "number")]
+    pub at_ms: i64,
+    pub kind: TraceKind,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub append: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 pub struct HostedAgent {
     pub name: String,
     pub status: AgentStatus,
@@ -618,6 +642,16 @@ pub enum BridgeMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         stop: Option<String>,
+    },
+    /// What a conversation of the hosted agent thought and did, for the player's own window of it.
+    /// Sent for every open conversation, in front or not. With `reset`, all there is of it.
+    #[serde(rename = "acp.trace")]
+    Trace {
+        convo: String,
+        entries: Vec<TraceEntry>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[ts(optional, as = "Option<bool>")]
+        reset: bool,
     },
     #[serde(rename = "acp.sessions")]
     Sessions {

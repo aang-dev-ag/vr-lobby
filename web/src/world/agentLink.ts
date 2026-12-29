@@ -1,4 +1,5 @@
 import { ListenStream, type ListenOptions } from '../audio/listenStream.ts';
+import { readTrace, type TracePiece } from './agentTrace.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets';
 import { createBridgeVideo, type BridgeVideoState } from './bridgeVideo.ts';
 import { BRIDGE_LISTEN_PATH, BRIDGE_PAGE_PATH, BRIDGE_PROTOCOL_VERSION, type BridgeMessage, type PageMessage, type Picture } from './bridgeV2.ts';
@@ -245,6 +246,8 @@ export interface AgentLinkOptions {
   onHostedAgent?: (agent: HostedAgent | null) => void;
   /** The configured ACP providers exposed by the bridge, and which one is active. */
   onProviders?: (providers: ProvidersState) => void;
+  /** What a conversation of the hosted agent thought and did; with `reset`, all there is of it. */
+  onTrace?: (convo: string, pieces: TracePiece[], reset: boolean) => void;
   /** What it is saying right now. The finished answer also comes as a chat message. Show it as text, never as HTML. */
   onAgentReply?: (reply: AgentReply) => void;
   /** Its conversations to choose from, and the one that is open; null when the bridge is gone. Titles are text, never HTML. */
@@ -660,6 +663,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
         ...(msg.thought === true ? { thought: true as const } : {}),
         ...(typeof msg.stop === 'string' ? { stop: cleanText(msg.stop, 40) } : {}),
       });
+    },
+    'acp.trace': (msg) => {
+      if (typeof msg.convo === 'string' && CONVO_KEY.test(msg.convo)) opts.onTrace?.(msg.convo, readTrace(msg.entries), msg.reset === true);
     },
     'ui.change': (msg) => {
       agentChange = readChange(msg.change);

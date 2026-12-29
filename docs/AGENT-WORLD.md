@@ -362,7 +362,7 @@ was gone after eight seconds: the player could neither choose nor read back.
   first, the request is marked as not delivered rather than handed to an agent the player did not choose.
 - **The bridge keeps the conversation**: what was asked, of whom, which agent received it, and what each agent said, the
   latest 1000 lines, in memory. It is there, and not in the page, because only the bridge knows who took a request, and
-  because it then outlives a reload. The page shows it in the drawer; in VR the wrist menu opens it as a panel in the room.
+  because it then outlives a reload. The page shows it in the drawer; in VR each agent's puppet opens its own as a window in the room.
 - What a rule set says is a caption only, not part of the conversation: it is not an answer from an agent.
 - The friend sees and hears none of this, as before.
 

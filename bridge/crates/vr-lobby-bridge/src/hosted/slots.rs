@@ -131,6 +131,7 @@ impl Hosted {
             only_when_told: false,
             restart_failed_at: None,
             seen: None,
+            trace: TraceLog::default(),
             parked: false,
             desktop: None,
             held: false,

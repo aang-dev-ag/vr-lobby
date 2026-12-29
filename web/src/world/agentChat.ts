@@ -302,8 +302,24 @@ export function chatLine(message: ChatMessage): ChatLine {
 
 // --- The conversation as rows of text, for the panel in VR (chatPanel.ts).
 
+/**
+ * The lines of what one agent's window shows. `convo`: its conversation of the hosted agent. Otherwise `id` is the
+ * agent's; a request nobody has taken yet and that names nobody shows with the one that is talked to (`selected`).
+ */
+export function chatOfAgent(chat: readonly ChatMessage[], who: { convo?: string | undefined; id: string }, selected: boolean, front: string | null): readonly ChatMessage[] {
+  if (who.convo !== undefined) return chatOf(chat, who.convo, front);
+  return chat.filter((m) => {
+    // The hosted agent without conversations of its own: its lines carry a key all the same.
+    if (who.id === HOSTED_AGENT_ID && m.convo !== undefined) return true;
+    if (m.convo !== undefined) return false;
+    if (m.agent?.id === who.id || m.taken_by?.id === who.id) return true;
+    return !m.agent && !m.taken_by && selected;
+  });
+}
+
 export interface ChatRow {
-  kind: 'who' | 'text';
+  /** `thought` and `log` are of what the agent did beside what it said (world/agentTrace.ts). */
+  kind: 'who' | 'text' | 'thought' | 'log';
   text: string;
   /** An agent's line, as opposed to the player's own. */
   agent: boolean;

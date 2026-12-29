@@ -61,7 +61,7 @@ in a browser without loudspeakers; muted, which it is at first, it played nothin
 middle. That the friend hears it rests on unit tests of two made-up pages: two real players were not tried. No real
 voice was tried and nobody listened to where it comes from. A wake for a
 conversation of the hosted agent that is not in front is covered by the bridge's tests with its mock agent. **Not** checked:
-how a friend's puppets look (their colour and their hands rest on unit tests of what is sent), in a headset, the `body` button of a window in VR, pointing
+how a friend's puppets look (their colour and their hands rest on unit tests of what is sent), in a headset, the `call here` button of a window in VR, pointing
 at a body while talking, two players (what the friend sees rests on unit tests alone), a hosted (ACP) agent with
 several conversations, and a live update.
 
@@ -136,9 +136,7 @@ eyes, and goes at 1.6 m/s. What it holds is held as a player holds it: not simul
 - **Talking:** face the puppet you mean and hold the talk control. It lights up, and the strip in view names it. With
   no puppet faced, what is said goes where it went before, and the strip says that. Pointing at a body with a
   controller while pressing also chooses it. Puppets that are nobody's body cannot be talked to.
-- **In VR:** pressing a body with the pointer makes it the one that is talked to and brings its conversation window
-  beside it. The `body` button in a window's bar calls that agent's body to where the window stands and puts the
-  window away.
+- **In VR:** a body owns its conversation; how to open it is §3b.
 - **On the page:** the list under **To** chooses, as before. `Call its puppet here` brings the body of the agent that
   is talked to a step in front of the player.
 - **Eye contact:** for as long as the talk control is held (the A or X button, `V` or the button on the page, or
@@ -154,6 +152,31 @@ eyes, and goes at 1.6 m/s. What it holds is held as a player holds it: not simul
 - **Clearing:** `Clear world` takes away the puppets that are nobody's body. Bodies stay.
 - Bodies go when the agent is turned off. They stay where they are through a live update of the page, and are made
   anew, at their first places, after a reload.
+
+## 3b. A body owns its conversation
+
+Asked for by the player on 2026-12-29: agent bodies are the main way to start something to interact with, each owns
+its conversation panel, and one walks up to it, gets an icon over it, and interacts with that to see the history and,
+if wanted, the agent's thoughts and logs. Built the same day ([`agentWindows.ts`](../web/src/world/agentWindows.ts)).
+
+- **The icon** ([`bodyTouch.ts`](../web/src/world/bodyTouch.ts)) shows over a body within 1.8 m of the player's head
+  on the floor plan, and goes beyond 2.2 m. One whose agent waits for an answer shows a `?` from any distance.
+- **Touching it** with the tip of an index finger or of a controller, or pointing at it (or the body) and pressing,
+  makes that agent the one talked to and opens its window beside the body. The icon is then a cross that puts it away.
+- **The window** is one agent's: its lines only. It goes where the body goes, and can be carried elsewhere by its bar.
+  Its buttons: `thoughts` and `log` show what the agent thought and did between the lines; `call here` calls the body
+  over; `panel` (hosted agent) opens the panel the agent wrote, toward the body; `to desktop` where that exists.
+- **Thoughts and logs** of the hosted agent come from the bridge for every open conversation (`acp.trace`,
+  [agent-ui.md §7](../protocol/agent-ui.md)). With a bridge from before it, the page notes what it hears of the one in
+  front. An agent that connected by itself does not say what it thinks; its log has the puppet ops it called and what
+  it said. Thoughts and logs are never shown to the friend, also in a shared window.
+- **The wrist menu** has `Call agent` (the one talked to comes over, with its window) and, with a hosted agent that
+  keeps conversations, `New agent` (a new conversation, whose body comes to stand in front of the player). The
+  `Conversation` and `Panel` buttons it had are gone.
+
+Checked on 2026-12-29 in emulated headsets ([`check-agent-puppets.mjs`](../web/scripts/check-agent-puppets.mjs):
+icon, touch to open and close; a new agent and the trace rows once by hand with a stand-in). **Not seen in a real
+headset**: the distances, the size of the icon, whether a fingertip finds it, and where the window stands.
 
 ## 3a. Every agent is a puppet
 
@@ -397,7 +420,7 @@ queue of intents) can come at any time.
 | Does the friend read what my agent says? | Only in a window I share. A bubble over the head that the friend sees too would need a new message, and a switch |
 | May the friend remove my puppets? | Not yet: only my agents, my scripts and my `Clear world` do. A message for it would be small |
 | Two controllers at once? | The last command counts. If that proves confusing: a puppet a script steers refuses tool calls until the script lets go |
-| One body for all agents that connect by themselves? | No longer: each session has its own (§3a). They still share one conversation window |
+| One body for all agents that connect by themselves? | No longer: each session has its own (§3a). Each body has its own window (§3b) |
 | Does every agent get a body, or only one the player gave one? | Every one, made by the page when the session appears: the player asked for that on 2026-12-28 |
 | Are the hosted agent's conversations separate puppets? | The open ones are, since each is an agent process with its own session. One that is only listed is not |
 | How is the agent chosen that the talk button addresses? | By the puppet the player faces at the press: 25° and 4 m, the one most in the middle (§3a). The pointer on a body still chooses first |
@@ -407,7 +430,7 @@ queue of intents) can come at any time.
 | What if an agent reconnects? | Its body waits 8 s, also for a session of the same name under a new id |
 | What past the cap? | At most 12 bodies of a side's 32 puppets; an agent beyond has none and is reached from the list |
 | Can the player turn the puppets off? | Not apart from turning the agents off. A switch would be small if they crowd the room |
-| Can a body be sent away, or put somewhere for good? | It can be called (`body` on a window, `Call its puppet here`) and an agent can move it; it is not remembered across a reload |
+| Can a body be sent away, or put somewhere for good? | It can be called (`call here` on a window, `Call agent`, `Call its puppet here`) and an agent can move it; it is not remembered across a reload |
 | Does a puppet collide? | No, and neither do its hands yet. Hands that are kinematic bodies would push things and enter sensors, which bats and buttons need; the head should stay a ghost so that it cannot knock a game over by passing through it |
 | Should catching fail sometimes? | No: it catches whatever it can reach. A game that wants fumbles lets go again in its script |
 | Does an agent hear of a catch? | Not until it looks (`puppet_list`), unless a script tells it: `world.on('grab')` with `data.caught`, then `world.wake` |
@@ -441,7 +464,7 @@ API when a second game wants one.
 | What hands take hold of (`world` of `Actors`), and the player's hand winning (`onGrab`) | `web/src/main.ts`, [`worldInteract.ts`](../web/src/world/worldInteract.ts) |
 | Drawing, names, what is said, the pointer | [`web/src/world/actorView.ts`](../web/src/world/actorView.ts) |
 | Eye contact while the player speaks to it | [`web/src/world/eyeContact.ts`](../web/src/world/eyeContact.ts), `setGaze` in `actors.ts`, `eyeContact.update` in the frame loop of `web/src/main.ts` |
-| The `body` button, which calls a body to its window | [`web/src/world/chatWindow.ts`](../web/src/world/chatWindow.ts) |
+| Icon, touch, windows and panel of a body (§3b) | [`agentWindows.ts`](../web/src/world/agentWindows.ts), [`bodyTouch.ts`](../web/src/world/bodyTouch.ts), [`chatWindow.ts`](../web/src/world/chatWindow.ts) |
 | Who gets a body, where it stands, which puppet is whose, which a call means | [`web/src/world/agentBodies.ts`](../web/src/world/agentBodies.ts), tests beside it |
 | Whom the talk button addresses, and the wrist list as the way back | [`web/src/world/talkAim.ts`](../web/src/world/talkAim.ts), tests beside it |
 | Wiring of both, the ops, talk, captions, the picture from a puppet | `web/src/main.ts`, from "Puppets, and the agents whose body one is" |

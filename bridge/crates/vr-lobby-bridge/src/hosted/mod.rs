@@ -12,6 +12,7 @@ mod handoff;
 mod player;
 mod provider;
 mod slots;
+mod trace;
 mod view;
 
 pub use provider::{FIRST_PROMPT_END, HostedSetup, setup, test_provider};
@@ -19,6 +20,7 @@ use provider::{
     connector, first_prompt, mcp_servers, mode_rules, own_words, projects_of, provider_key,
     transport_of,
 };
+use trace::TraceLog;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -37,7 +39,7 @@ use vr_lobby_agent_ui::utf16_prefix;
 use vr_lobby_bridge_proto::v2_page::{
     AgentInfo, AgentRef, AgentStatus, BridgeMessage, ChatFrom, ConvoState, HostError, HostedAgent,
     OpenConvo, PageMessage, PageRequest, Picture, ProviderInfo, ProviderTransport, RequestSource,
-    SessionRow,
+    SessionRow, TraceKind,
 };
 use vr_lobby_bridge_proto::{
     HOSTED_AGENT_ID, MAX_AGENT_NAME_CHARS, MAX_REQUEST_CHARS, MAX_SAY_CHARS, MCP_PATH,
@@ -54,6 +56,7 @@ use crate::acp::isolation::{inherited, opencode_env, plain_env};
 use crate::acp::modes::ModeRules;
 use crate::acp::permissions::OwnTools;
 use crate::acp::session_store::{SessionMemory, SessionStore};
+use crate::acp::traced::Traced;
 use crate::acp::transport::{Launch, TransportError, start};
 use crate::config::{Config, ProviderSection};
 use crate::config_store::{create_private_dir, write_atomic};
@@ -213,6 +216,8 @@ struct Slot {
     restart_failed_at: Option<Instant>,
     /// Its status when it was last looked at.
     seen: Option<AgentStatus>,
+    /// What it thought and did, for the page's window of it.
+    trace: TraceLog,
     /// Its process was given up while it sat in the background; it comes back when it is chosen.
     parked: bool,
     desktop: Option<AtDesktop>,
@@ -623,6 +628,16 @@ impl HostedControl for Hosted {
         Panels::bring(&self.hub, panel);
         if state.offered {
             self.send_sessions(&mut state);
+        }
+        for slot in &state.slots {
+            let entries = slot.trace.all();
+            if !entries.is_empty() {
+                self.hub.page.notify(&BridgeMessage::Trace {
+                    convo: slot.key.clone(),
+                    entries,
+                    reset: true,
+                });
+            }
         }
         drop(state);
         self.browse();

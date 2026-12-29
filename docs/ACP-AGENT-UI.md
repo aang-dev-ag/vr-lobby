@@ -41,7 +41,7 @@ Known gaps:
 - Setting the mode was tried with the scripted agent only. For the real ones the modes are known from `session/new` (Claude, OpenCode) or from their source (Codex, Qwen Code); Copilot's and Cursor's are not known. Table: [bridge README](../bridge/README.md#the-hosted-agent).
 - Pi asks for no permission at all, and has no mode in which it would.
 - Codex in `read-only` may be asked about every edit, also of `ui/` if it says more about it than the classifier knows. How that feels is unknown.
-- Auto-approve cannot be switched on the wrist menu; it is on the panel, which the wrist menu opens.
+- Auto-approve cannot be switched on the wrist menu; it is on the panel, which the `panel` button on the agent's window opens.
 - A `prompt` button on the panel does not start an agent that is gone.
 - There is no control for a fresh session: the file has to be deleted.
 - ACP's `authenticate` is not offered: signing in is done in a terminal.
@@ -373,6 +373,9 @@ Proposed v1 vocabulary (keep it closed; extend only with recipes + both renderer
 - **Shared contract, not shared pixels:** add `protocol/agent-ui.md` (normative vocabulary, bindings, actions, limits), `protocol/agent-ui.schema.json`, and `protocol/agent-ui-vectors.json` (valid/invalid docs, expected composed docs, expected hit regions and action bindings). Web + Rust tests both load the vectors (like `protocol/test-vectors.json`), guarding the "definitions exist twice by hand" trap. Pixel-identical rendering is not required (different font stacks); same elements, actions, bounds invariants and legibility rules are.
 
 ### 8.2 Placement, host chrome and input
+
+Since 2026-12-29 the panel is opened from its agent's window in the room, not from the wrist menu, and opens toward
+that agent's body ([EMBODIED-AGENTS.md §3b](EMBODIED-AGENTS.md)).
 
 - **Placement:** reuse the lobby drawer's pose (`0.8 m` wide, `1.15 m` ahead, `0.06 m` below eyes; height from the doc aspect, capped) so it feels part of the same room UI. Open it from the wrist menu (new target `agent_panel`), the lobby drawer AI tab, or the flatscreen AI drawer; closing hides it without stopping the agent. A later option: pin an agent panel into the room (persistent world pose) or attach it to a wrist.
 - **Opening behavior:** normal edits update silently (with a small unread dot on the wrist menu target); a permission request brings the panel host modal forward immediately. Do not auto-pop the panel on every edit.

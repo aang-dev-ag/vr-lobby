@@ -14,4 +14,5 @@ pub mod permissions;
 pub mod remote;
 pub mod rpc;
 pub mod session_store;
+pub mod traced;
 pub mod transport;

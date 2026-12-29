@@ -1011,6 +1011,33 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "acp.trace"
+            },
+            "convo": {
+              "type": "string"
+            },
+            "entries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TraceEntry"
+              }
+            },
+            "reset": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "convo",
+            "entries"
+          ],
+          "description": "What a conversation of the hosted agent thought and did, for the player's own window of it.\nSent for every open conversation, in front or not. With `reset`, all there is of it."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "acp.sessions"
             },
             "sessions": {
@@ -1589,6 +1616,45 @@
       "type": "string",
       "enum": [
         "auto_approve"
+      ]
+    },
+    "TraceEntry": {
+      "type": "object",
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Among those of its conversation: a later entry with the same one takes its place, or\nwith `append` goes on from it."
+        },
+        "at_ms": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "kind": {
+          "$ref": "#/$defs/TraceKind"
+        },
+        "text": {
+          "type": "string"
+        },
+        "append": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "seq",
+        "at_ms",
+        "kind",
+        "text"
+      ]
+    },
+    "TraceKind": {
+      "type": "string",
+      "enum": [
+        "thought",
+        "tool",
+        "note",
+        "error"
       ]
     },
     "SessionRow": {

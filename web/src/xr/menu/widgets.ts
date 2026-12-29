@@ -20,11 +20,11 @@ export type IconName = 'play' | 'screens' | 'room' | 'agent' | 'settings';
 export type Tone = 'plain' | 'main' | 'on' | 'off';
 
 export type Widget = { rect: Rect; target?: MenuTarget } & (
-  | { kind: 'button'; label: string; status?: string; tone?: Tone; dim?: boolean; dot?: boolean; arrow?: boolean; center?: boolean }
+  | { kind: 'button'; label: string; status?: string; tone?: Tone; dim?: boolean; arrow?: boolean; center?: boolean }
   | { kind: 'toggle'; label: string; status?: string; on: boolean }
   | { kind: 'choice'; label: string; selected: boolean }
   | { kind: 'tile'; label: string; selected: boolean; picture: string; swatch: readonly string[] }
-  | { kind: 'tab'; label: string; icon: IconName; active: boolean; badge: boolean }
+  | { kind: 'tab'; label: string; icon: IconName; active: boolean; }
   | { kind: 'chip'; label: string; level: Level }
   /** The strip that a page, or the whole menu, is pulled off the wrist by. */
   | { kind: 'grip'; label: string; hint?: string }
@@ -53,7 +53,7 @@ export function widgetKey(w: Widget): string {
   const at = `${w.kind},${w.rect.x},${w.rect.y},${w.rect.w},${w.rect.h}`;
   switch (w.kind) {
     case 'button':
-      return `${at},${w.label},${w.status ?? ''},${w.tone ?? ''},${w.dim ? 1 : 0}${w.dot ? 1 : 0}${w.arrow ? 1 : 0}`;
+      return `${at},${w.label},${w.status ?? ''},${w.tone ?? ''},${w.dim ? 1 : 0}${w.arrow ? 1 : 0}`;
     case 'toggle':
       return `${at},${w.label},${w.status ?? ''},${w.on ? 1 : 0}`;
     case 'choice':
@@ -61,7 +61,7 @@ export function widgetKey(w: Widget): string {
     case 'tile':
       return `${at},${w.label},${w.selected ? 1 : 0},${w.picture}`;
     case 'tab':
-      return `${at},${w.active ? 1 : 0}${w.badge ? 1 : 0}`;
+      return `${at},${w.active ? 1 : 0}`;
     case 'chip':
       return `${at},${w.label},${w.level}`;
     case 'grip':
@@ -136,12 +136,6 @@ function button(ctx: CanvasRenderingContext2D, w: ButtonWidget): void {
     ctx.strokeStyle = PALETTE.accent;
     ctx.lineWidth = 5;
     ctx.stroke();
-  }
-  if (w.dot) {
-    ctx.beginPath();
-    ctx.arc(r.x + r.w - 24, r.y + 24, 11, 0, Math.PI * 2);
-    ctx.fillStyle = PALETTE.warn;
-    ctx.fill();
   }
 }
 
@@ -227,12 +221,6 @@ function paintOne(ctx: CanvasRenderingContext2D, w: Widget, painters: Painters):
       box(ctx, r, radiusOf(w), w.active ? PALETTE.primary : PALETTE.card);
       icon(ctx, w.icon, r.x + r.w / 2, r.y + 36, w.active ? PALETTE.accent : PALETTE.muted);
       write(ctx, w.label, r.x + r.w / 2, r.y + r.h - 24, '600 26px', color, r.w - 12, 'center');
-      if (w.badge) {
-        ctx.beginPath();
-        ctx.arc(r.x + r.w - 20, r.y + 20, 10, 0, Math.PI * 2);
-        ctx.fillStyle = PALETTE.warn;
-        ctx.fill();
-      }
       return;
     }
     case 'chip':

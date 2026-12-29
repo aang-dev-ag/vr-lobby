@@ -124,16 +124,17 @@ import { AgentTalk, type TalkNote, type TalkState } from './world/agentTalk.ts';
 import type { TextTarget } from './audio/dictation.ts';
 import { createDictation } from './audio/dictationControl.ts';
 import { talkStatusText, wireTalkControls } from './audio/talkControls.ts';
-import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, chatOf, currentSessionName, sessionName, sessionStateWord, talkTargetName, type AgentRef, type SessionInfo } from './world/agentChat.ts';
+import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatLine, chatOf, sessionName, sessionStateWord, talkTargetName, type AgentRef, type SessionInfo } from './world/agentChat.ts';
 import { ChatShareSender } from './world/chatShare.ts';
-import { ChatWindows, FriendChatWindows, type ChatWindowView } from './world/chatWindow.ts';
+import { FriendChatWindows } from './world/chatWindow.ts';
 import { Actors, HAND_REACH_M, shoulders, type PuppetSpec } from './world/actors.ts';
 import { AgentVoice, VOICE_MAX_BYTES } from './world/agentVoice.ts';
 import { VoiceShare } from './world/voiceShare.ts';
 import { facing, radiusOf, Senses, sight, type Holder, type SensedThing, type SenseQuestion, type Sight } from './world/senses.ts';
 import { ActorView } from './world/actorView.ts';
+import { AgentWindows } from './world/agentWindows.ts';
 import { EyeContact } from './world/eyeContact.ts';
-import { AgentBodies, type BodyRecord, bodyOfCaller, calledTo, callerOf, freeSpot, frontOf, surroundingsOf, talkKeyOf, talkables, type Surroundings, type Talkable } from './world/agentBodies.ts';
+import { AgentBodies, type BodyRecord, bodyOfCaller, callerOf, freeSpot, frontOf, surroundingsOf, talkKeyOf, talkables, type Surroundings, type Talkable } from './world/agentBodies.ts';
 import { friendsAgentText, heardOf, listenerName, nextTalkPick, readTalkPick, talkChoiceOf, type TalkChoice, type TalkPick } from './world/talkAim.ts';
 import { PanelStack } from './scene/panelStack.ts';
 import { hostedPanelSource } from './agentUi/hostedPanelSource.ts';
@@ -1087,8 +1088,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     agent_target: () => cycleAiTarget(),
     agent_voices: () => setVoices(!voicesOn),
     agent_picture: () => requestPicture.press(),
-    agent_chat: () => toggleChatPanel(),
-    agent_panel: () => toggleAiPanel(),
+    agent_call: () => agentWindows.callAgent(),
+    agent_new: () => agentWindows.newAgent(),
     provider: (id) => aiHosted.onSelectProvider(id),
     model: (value) => aiHosted.onSetConfig('model', value),
     effort: (value) => aiHosted.onSetConfig('effort', value),
@@ -1365,16 +1366,28 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   roomNote = roomUi.note;
   /** The one agent the player talks to; null for whichever agent asks first. The name is for when it has left. */
   let aiTarget: AgentRef | null = handoff?.state.aiAgent?.target ?? null;
-  const chatPanel = new ChatWindows(lobbyScene.graphics, {
-    // Pressing a window makes its conversation the one that is talked to; it goes on with what it is doing.
-    onSelect: (key) => {
-      if (key && key !== aiLink.sessions?.front) aiLink.frontConvo(key);
+  // The conversations' windows, each owned by its agent's body (world/agentWindows.ts).
+  const agentWindows: AgentWindows = new AgentWindows({
+    profile: lobbyScene.graphics,
+    scene: lobbyScene,
+    link: () => aiLink,
+    on: () => aiOn,
+    actors: { get: (id) => actors.get(id), has: (id) => actors.has(id), moveTo: (id, to, speed) => actors.moveTo(id, to, speed), lookAt: (id, at) => actors.lookAt(id, at) },
+    view: () => actorView,
+    bodies: () => agentBodies,
+    talkable: () => talkableNow(),
+    talkKey: () => talkKey(),
+    talkTo: (key) => talkTo(key),
+    frontKey: () => frontKey(),
+    panel: {
+      visible: () => aiPanel.visible,
+      unread: () => aiPanelNews.unread,
+      open: (place) => openAiPanel(place),
+      close: () => closeAiPanel(),
     },
-    // The Claude desktop app goes on with it; the bridge says what came of that, and when it is back.
-    onDesktop: (key) => void aiLink.desktopConvo(key),
-    onEmbody: (key) => callBody(key),
-    onAllClosed: () => undefined,
+    status: (text) => setStatus(text),
   });
+  const chatPanel = agentWindows.windows;
   lobbyScene.scene.add(chatPanel.group);
 
   // --- Puppets, and the agents whose body one is (world/actors.ts, docs/EMBODIED-AGENTS.md) ---
@@ -1495,14 +1508,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return talkChoiceOf(talkPick, lobbyScene.inVR ? { head: pos.toArray(), forward: forward.toArray() } : null, actors.shown(), actorView.aimedId, (puppet) => agentBodies.keyOf(puppet));
   }
 
-  /** Pressing a body says "this one", as pressing its window does, and brings the window back beside it. */
-  const actorView = new ActorView((puppet) => {
-    const key = agentBodies.keyOf(puppet);
-    if (key === undefined || !talkTo(key)) return false;
-    if (!chatPanel.visible) toggleChatPanel();
-    chatPanel.setAway(chatViews().some((v) => v.key === key) ? key : '', false);
-    return true;
-  });
+  const actorView = new ActorView((puppet, icon) => agentWindows.pressBody(puppet, icon));
   lobbyScene.scene.add(actorView.group);
   /** What the build that takes over in a live update gets: the agents' bodies and the friend's puppets. The player's other puppets are lost. */
   let puppetsHanded: { bodies: BodyRecord[]; theirs: WorldActor[] } | undefined;
@@ -1520,23 +1526,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   const selectConvo = (key: string): void => { if (key && key !== aiLink.sessions?.front) aiLink.frontConvo(key); };
-
-  /**
-   * Calls the body of a window's agent to where the window stands, or a step in front of the player, and puts the
-   * window away: the body stands in for it, and brings it back when it is pressed. `windowKey`: '' for the one
-   * window of all agents, which means the agent that is talked to.
-   */
-  function callBody(windowKey: string): void {
-    const key = windowKey || talkKey() || '';
-    const puppet = agentBodies.bodyOf(key);
-    if (puppet === undefined) return setStatus(agentBodies.recall(key) ? 'That agent’s puppet is back' : 'That agent has no puppet in the room yet');
-    const at = chatPanel.poseOf(windowKey);
-    // No window: a good step ahead, at the height of the player's eyes.
-    const { place, face } = calledTo(lobbyScene.getListenerPose(), at?.pos);
-    // At 1.5 m/s, and turned to where the player was once it is there, unless it was sent elsewhere meanwhile or is gone.
-    void actors.moveTo(puppet, place, 1.5).then((moved) => moved.arrived && actors.has(puppet) && actors.lookAt(puppet, face), () => undefined);
-    if (at) chatPanel.setAway(windowKey, true);
-  }
 
   /** The body of the agent an op comes from, if it has one: `convo` and `by` say who that is (world/agentBodies.ts). */
   const bodyOf = (args: Record<string, unknown>): string | undefined => bodyOfCaller(callerOf(args), agentBodies, frontKey(), talkableNow(), aiTarget?.id);
@@ -1845,6 +1834,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function closeAiPanel(): void {
+    agentWindows.panelClosed();
     aiPanel.close();
     aiPanel.model.setClosable(false);
     syncAiPanel();
@@ -1879,6 +1869,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   function onAiHostedAgent(): void {
     const agent = aiLink.hostedAgent;
+    agentWindows.hostedAgent(agent);
     aiRestarting = false;
     aiPanel.model.setAgent(agent);
     if (handedOver) return;
@@ -1998,7 +1989,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       store: world.store,
       getPlayers: describePlayers,
       listEngines: listPhysicsEngines,
-      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...puppetOps, speak: speakOp, ...roomUi.ops },
+      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppetOps, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), speak: speakOp, ...roomUi.ops },
+      onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: showCaption,
       takeScreenshot,
@@ -2019,9 +2011,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       onHostedAgent: onAiHostedAgent,
       onAgentReply: (reply) => {
         aiPanel.model.agentReply(reply);
+        if (reply.thought) agentWindows.thought(reply.text);
         if (aiReply.add(reply) && !handedOver) aiHostedSection.renderReply(aiReply);
       },
       onSessions: (all) => {
+        agentWindows.frontChanged(all?.front ?? null);
         aiPanel.model.setSessions(all?.can ? { items: all.sessions.map((s) => ({ id: s.id, title: s.title, mark: sessionStateWord(s.state) })), current: all.current, archived: all.archived.map((s) => ({ id: s.id, title: s.title })), canArchive: all.canArchive } : null);
         renderAiSessions();
         renderAiChat();
@@ -2115,12 +2109,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return talkTargetName(aiLink.agentList, aiTarget);
   }
 
-  /** Who the player talks to and, for the hosted agent, in which of its conversations. */
-  function aiTalkingTo(): string {
-    const session = !aiTarget || aiTarget.id === HOSTED_AGENT_ID ? currentSessionName(aiLink.sessions) : null;
-    return `Conversation · talking to ${aiTargetText()}${aiLink.hostedAgent && session ? ` · ${session}` : ''}`;
-  }
-
   const SESSION_NEW = ':new';
 
   /** The hosted agent's conversations to choose from. Their titles are the agent's words: put in as text. */
@@ -2207,7 +2195,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiTargetSelect.replaceChildren(...options);
     aiTargetSelect.value = aiTarget?.id ?? '';
     aiTargetSelect.disabled = agents.length === 0 && !aiTarget;
-    chatPanel.set(chatViews());
+    agentWindows.changed();
   }
 
   /**
@@ -2224,32 +2212,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     setAiTarget(next ? { id: next.id, name: next.name } : null);
   }
 
-  /** A window for each conversation that is open; one for everything where there is no such thing. */
-  function chatViews(): ChatWindowView[] {
-    const all = aiLink.sessions;
-    const chat = aiLink.chat;
-    if (!all?.can || all.front === null || all.open.length === 0) return [{ key: '', title: aiTalkingTo(), mark: '', selected: true, chat }];
-    return all.open.map((o) => {
-      const doing = o.state === 'ready' ? '' : sessionStateWord(o.state);
-      const selected = o.key === all.front;
-      const name = o.title || 'New conversation';
-      return { key: o.key, title: selected && doing ? `${name} · ${doing}` : name, mark: doing, selected, chat: chatOf(chat, o.key, all.front), canDesktop: o.canDesktop, desktop: o.state === 'desktop' };
-    });
-  }
-
-  function toggleChatPanel(): void {
-    if (chatPanel.visible) return chatPanel.hide();
-    const { pos, forward } = lobbyScene.getListenerPose();
-    chatPanel.set(chatViews());
-    // Beside the agent's panel when that stands straight ahead.
-    chatPanel.show(pos, forward, aiPanel.visible);
-  }
-
   /** The conversation as a list on the page. Everything in it is put in as text, never as HTML. */
   function renderAiChat(): void {
     if (handedOver) return;
     const chat = aiLink.chat;
-    chatPanel.set(chatViews());
+    agentWindows.changed();
     btnAiBody.disabled = aiLink.state !== 'connected' || (agentBodies.size === 0 && !agentBodies.anyDismissed);
     // Follows the newest line unless the player has scrolled up to read.
     const atEnd = aiChat.scrollHeight - aiChat.scrollTop - aiChat.clientHeight < 24;
@@ -2370,12 +2337,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // An agent with a body says it from there. In VR that is enough; on the page it is written down as well.
     const body = agent ? bodyOf({ convo: about?.convo, by: agent.id }) : undefined;
     if (body !== undefined && actorView.say(body, said, performance.now()) && lobbyScene.inVR) return;
+    if (agent) agentWindows.said(agent, said);
     let text = agent ? `${agent.name}: ${said}` : said;
     if (about?.reply) {
       const all = aiLink.sessions;
       const { pos, forward } = lobbyScene.getListenerPose();
-      const windowed = chatPanel.visible && all?.front != null;
-      if (lobbyScene.inVR ? chatPanel.looksAt(windowed ? about.convo : '', pos, forward) : about.convo === all?.front && !aiDrawer.classList.contains('hidden')) return;
+      if (lobbyScene.inVR ? chatPanel.looksAt(chatPanel.isOpen(about.convo) ? about.convo : HOSTED_AGENT_ID, pos, forward) : about.convo === all?.front && !aiDrawer.classList.contains('hidden')) return;
       const title = all?.open.find((o) => o.key === about.convo)?.title;
       text = `${agent?.name ?? 'Your agent'} replied${title ? ` in “${title}”` : all && all.open.length > 1 ? ' in a new conversation' : ''}`;
       window.clearTimeout(captionTimer);
@@ -2390,7 +2357,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiCaption.classList.remove('hidden');
     captionTimer = window.setTimeout(hideCaption, CAPTION_MS);
     // With the conversation open in the room, what an agent says is already there to read.
-    if (!lobbyScene.inVR || (agent && chatPanel.visible)) return;
+    if (!lobbyScene.inVR || (agent && chatPanel.isOpen(about?.convo ?? agent.id))) return;
     const { pos, forward } = lobbyScene.getListenerPose();
     // Nor is an answer that the hosted agent's panel shows in full, right in front of the player.
     if (agent?.id === HOSTED_AGENT_ID && aiPanel.showsReply(said, pos, forward)) return captionPanel.hide();
@@ -2557,7 +2524,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   /** What the wrist menu says about the agent. */
-  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'talking' | 'pictureLabel' | 'pictureStatus' | 'dictation' | 'agent' | 'agentTarget' | 'chatLabel' | 'panelLabel' | 'panelUnread' | 'agentConfig'> {
+  function talkMenuText(): Pick<MenuState, 'talkLabel' | 'talkStatus' | 'talking' | 'pictureLabel' | 'pictureStatus' | 'dictation' | 'agent' | 'agentTarget' | 'callLabel' | 'newLabel' | 'agentConfig'> {
     const hosted = aiLink.hostedAgent !== null;
     const providers = aiLink.providers;
     const agent = aiLink.hostedAgent;
@@ -2591,10 +2558,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       talking: agentTalk.holding,
       agent: { on: aiOn, paired: Boolean(aiPairing) || getHelperPlan().connect, link: aiLink.state, count: aiLink.agents },
       dictation: dictation.menu(),
-      // With a third button in its row there is only room for the short form.
-      chatLabel: chatPanel.visible ? (hosted ? 'Hide chat' : 'Hide conversation') : 'Conversation',
-      panelLabel: hosted ? (aiPanel.visible ? 'Hide panel' : 'Panel') : null,
-      panelUnread: aiPanelNews.unread,
+      // With a third button in its row there is only room for the short forms.
+      callLabel: 'Call agent',
+      newLabel: hosted && aiLink.sessions?.can ? 'New agent' : null,
       ...(agentConfig ? { agentConfig } : {}),
     };
     if (!aiOn) return { ...rest, talkLabel: 'Talk to agent', talkStatus: 'Your agent is off: see the Agent tab' };
@@ -2688,7 +2654,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (ev.key === 'Enter' && !ev.isComposing) sendAiRequest();
   };
   btnAiSend.onclick = sendAiRequest;
-  btnAiBody.onclick = () => callBody(frontKey());
+  btnAiBody.onclick = () => agentWindows.callBody(frontKey());
   btnAiClear.onclick = () => {
     // Puppets that are nobody's body go with the objects; an agent's body is taken away by its own button.
     const count = world.store.size + actors.list().filter((a) => !a.agent).length;
@@ -3006,7 +2972,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiPullHandle.update();
     pinned.update(worldMs);
     changes.board?.update(!lobbyScene.inVR || lobbyScene.xrFramesRendered > 5, worldMs);
-    chatPanel.update();
+    agentWindows.update();
     friendChats.update();
     actorView.update(actors.shown(), listener.pos, worldMs);
     // Only the windows whose button says "shared", and only while they show here.
@@ -4154,7 +4120,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       link: { state: aiLink.state, agents: aiLink.agents, list: aiLink.agentList, target: aiTarget, pick: talkPick, nextPick: cycleAiTarget },
       chat: { messages: aiLink.chat, panel: chatPanel.visible },
       /** Agents with a body, and the means to give the conversation that is talked to one, for automated tests. */
-      actors: { shown: actors.shown(), bodies: Object.fromEntries(agentBodies.entries()), without: agentBodies.without, eyeContact: eyeContact.with, call: () => callBody(frontKey()) },
+      actors: { shown: actors.shown(), bodies: Object.fromEntries(agentBodies.entries()), without: agentBodies.without, eyeContact: eyeContact.with, windows: agentWindows.diag(), call: () => agentWindows.callBody(frontKey()) },
       voice: { speaking: agentVoice.speaking, context: voiceEngine.audioContext?.state ?? null, on: voicesOn, friendListens: voiceShare.friendListens },
       hosted: { agent: aiLink.hostedAgent, change: aiLink.agentChange, panel: aiPanel.visible, unread: aiPanelNews.unread },
       video: { sources: aiLink.video.sources.map((s) => s.id), wanted: aiLink.video.wanted, shown: localScreens.all.some((s) => s.forwarded) },

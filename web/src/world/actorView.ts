@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
+import type { IconKind } from './bodyTouch.ts';
 import { handsOf } from './actors.ts';
 import type { WorldActor, WorldActorState } from './types.ts';
 import { wrapLabel } from './worldView.ts';
@@ -20,6 +21,10 @@ const HEAD_M = 0.1;
 /** Around the eyes, what a ray has to meet to point at one. */
 const HIT_M = 0.19;
 const NAME_GAP_M = 0.2;
+/** The talk icon: how wide, how far above what else is over the head, and what a ray has to meet to point at it. */
+const ICON_M = 0.1;
+const ICON_GAP_M = 0.05;
+const ICON_HIT_M = 0.075;
 const SAID_MS = 8000;
 const FAMILY = '-apple-system, "Segoe UI", Roboto, sans-serif';
 
@@ -41,6 +46,10 @@ interface Figure {
   namePlate: Plate | null;
   said: (Plate & { untilMs: number }) | null;
   hands: THREE.Mesh[];
+  /** The talk icon over it, when one is shown. */
+  icon: { kind: IconKind; mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> } | null;
+  /** Where the icon is, or would be: above the name and what it says. */
+  iconAt: THREE.Vector3;
   /** The puppet's id among its side's, and whether that side is this player's. */
   id: string;
   own: boolean;
@@ -66,11 +75,15 @@ export class ActorView implements ScenePanel {
   private readonly ray = new THREE.Ray();
   private readonly hit = new THREE.Vector3();
   private aimed: string | null = null;
+  private aimedAtIcon = false;
   private heard: string | null = null;
   private heardLive = false;
+  private icons: ReadonlyMap<string, IconKind> = new Map();
+  /** One picture of each kind, made when first shown. */
+  private readonly iconMaterials = new Map<IconKind, THREE.MeshBasicMaterial>();
 
-  /** `onPress`: the player pressed one of their own; false when nothing came of it. */
-  constructor(private readonly onPress: (id: string) => boolean) {
+  /** `onPress`: the player pressed one of their own, or (`icon`) the talk icon over it; false when nothing came of it. */
+  constructor(private readonly onPress: (id: string, icon: boolean) => boolean) {
     this.group.name = 'agent-actors';
   }
 
@@ -101,12 +114,44 @@ export class ActorView implements ScenePanel {
         y += plate.height + 0.02;
       }
       if (figure.said && nowMs >= figure.said.untilMs) this.unsay(figure);
+      figure.iconAt.set(actor.pos[0], y + ICON_GAP_M + ICON_M / 2, actor.pos[2]);
+      this.showIcon(figure, own ? (this.icons.get(actor.id) ?? null) : null);
+      figure.icon?.mesh.position.copy(figure.iconAt);
+      figure.icon?.mesh.lookAt(viewer);
     }
     for (const [id, figure] of this.figures) {
       if (seen.has(id)) continue;
       this.figures.delete(id);
       this.drop(figure);
     }
+  }
+
+  /** Which of this player's puppets have a talk icon over them, and which one. Shown at the next `update`. */
+  setIcons(icons: ReadonlyMap<string, IconKind>): void {
+    this.icons = icons;
+  }
+
+  /** Where the icon of one of this player's puppets is, or would be. Null when it is not drawn. */
+  iconPoint(id: string): [number, number, number] | null {
+    const at = this.figures.get(`own:${id}`)?.iconAt;
+    return at ? [at.x, at.y, at.z] : null;
+  }
+
+  private showIcon(figure: Figure, kind: IconKind | null): void {
+    if (figure.icon?.kind === kind) return;
+    figure.icon?.mesh.removeFromParent();
+    figure.icon = null;
+    if (kind === null) return;
+    let material = this.iconMaterials.get(kind);
+    if (!material) {
+      const made = makeIcon(kind);
+      if (!made) return;
+      this.iconMaterials.set(kind, (material = made));
+    }
+    const mesh = new THREE.Mesh(this.plate, material);
+    mesh.scale.set(ICON_M, ICON_M, 1);
+    this.group.add(mesh);
+    figure.icon = { kind, mesh };
   }
 
   /** What one of this player's puppets says, over its head for a while. False when it is not drawn. */
@@ -140,6 +185,7 @@ export class ActorView implements ScenePanel {
   aim(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
     const hit = this.nearest(origin, direction);
     this.aimed = hit?.id ?? null;
+    this.aimedAtIcon = hit?.icon ?? false;
     return hit?.dist ?? null;
   }
 
@@ -148,7 +194,7 @@ export class ActorView implements ScenePanel {
   }
 
   press(): boolean {
-    return this.aimed !== null && this.onPress(this.aimed);
+    return this.aimed !== null && this.onPress(this.aimed, this.aimedAtIcon);
   }
 
   release(): void {}
@@ -171,19 +217,26 @@ export class ActorView implements ScenePanel {
     this.figures.clear();
     for (const g of [this.head, this.visor, this.eye, this.body, this.top, this.collar, this.hand, this.plate]) g.dispose();
     for (const m of [this.dark, this.mine, this.friends]) m.dispose();
+    for (const m of this.iconMaterials.values()) {
+      m.map?.dispose();
+      m.dispose();
+    }
     this.group.removeFromParent();
   }
 
-  private nearest(origin: THREE.Vector3, direction: THREE.Vector3): { id: string; dist: number } | null {
+  private nearest(origin: THREE.Vector3, direction: THREE.Vector3): { id: string; dist: number; icon: boolean } | null {
     this.ray.set(origin, direction);
-    let best: { id: string; dist: number } | null = null;
+    let best: { id: string; dist: number; icon: boolean } | null = null;
     for (const figure of this.figures.values()) {
       // Only an agent's body is something to point at: it is how the player says "you".
       if (!figure.own || !figure.agent) continue;
-      this.sphere.center.copy(figure.group.position);
-      if (!this.ray.intersectSphere(this.sphere, this.hit)) continue;
-      const dist = this.hit.distanceTo(origin);
-      if (!best || dist < best.dist) best = { id: figure.id, dist };
+      for (const [center, radius] of [[figure.group.position, HIT_M], ...(figure.icon ? [[figure.iconAt, ICON_HIT_M] as const] : [])] as const) {
+        this.sphere.center.copy(center);
+        this.sphere.radius = radius;
+        if (!this.ray.intersectSphere(this.sphere, this.hit)) continue;
+        const dist = this.hit.distanceTo(origin);
+        if (!best || dist < best.dist) best = { id: figure.id, dist, icon: radius === ICON_HIT_M };
+      }
     }
     return best;
   }
@@ -220,7 +273,7 @@ export class ActorView implements ScenePanel {
       if (!agent) hand.scale.setScalar(0.75);
       this.group.add(hand);
     }
-    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, hands, id: actor.id, own, agent };
+    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, hands, icon: null, iconAt: new THREE.Vector3(), id: actor.id, own, agent };
     this.figures.set(id, figure);
     this.group.add(group);
     return figure;
@@ -251,7 +304,51 @@ export class ActorView implements ScenePanel {
     figure.shell.dispose();
     if (figure.namePlate) this.discard(figure.namePlate);
     this.unsay(figure);
+    figure.icon?.mesh.removeFromParent();
   }
+}
+
+/** A round sign: a speech bubble to open the conversation, a cross to put it away, a question mark while it asks. */
+function makeIcon(kind: IconKind): THREE.MeshBasicMaterial | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const colour = kind === 'asks' ? '#fbbf24' : '#7fe3ff';
+  ctx.fillStyle = 'rgba(11, 22, 38, 0.9)';
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(64, 64, 58, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = colour;
+  ctx.lineCap = 'round';
+  if (kind === 'talk') {
+    ctx.beginPath();
+    ctx.roundRect(30, 36, 68, 46, 18);
+    ctx.moveTo(46, 78);
+    ctx.lineTo(42, 100);
+    ctx.lineTo(66, 80);
+    ctx.fill();
+  } else if (kind === 'open') {
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.moveTo(44, 44);
+    ctx.lineTo(84, 84);
+    ctx.moveTo(84, 44);
+    ctx.lineTo(44, 84);
+    ctx.stroke();
+  } else {
+    ctx.font = `700 72px ${FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('?', 64, 68);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
 }
 
 /** Text on a dark plate, `size` metres a line, at most `widthEm` letters' heights wide. Null where there is no canvas. */

@@ -132,3 +132,9 @@ the code unless it says otherwise.
   The bridge reopens what was open (`.open.<provider>.json` in the workspace), all but the front one parked. Puppets
   that are nobody's body are still only in page memory. Seen in headless Chromium with the real bridge and
   `acp_mock_agent`, 2026-12-29; not on the headset.
+- **A body owns its conversation window (2026-12-29)**: `world/agentWindows.ts` ties icon, touch (`bodyTouch.ts`), the
+  window (`chatWindow.ts`, keyed like `AgentBodies`: `c1`, `a1`, `acp`), traces and the panel to a body; `main.ts` only
+  wires it. The friend's page accepts only `c1`-style or empty window keys (`CHAT_WINDOW_KEY`), so `sharedKey` maps the
+  others to `''`. Icon, touch, open and close were seen in IWER (emulator), not on a headset. To place an emulated
+  controller at a room point, `touchIcon` in `scripts/check-agent-puppets.mjs` solves the tracking-to-room transform
+  from `windows.tips` in the diag.

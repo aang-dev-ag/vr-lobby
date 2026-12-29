@@ -145,6 +145,7 @@ Bridge → page:
 | `{ "type": "acp.agent", "agent": HostedAgent }` | After connecting and at every change. |
 | `{ "type": "acp.reply", "turn": n, "text": "…", "done": false }` | A piece of the agent's answer in turn `n`, to append. With `"thought": true` it is thinking aloud: show dimly, do not keep. |
 | `{ "type": "acp.reply", "turn": n, "text": "…", "done": true, "stop": "end_turn" }` | The turn is over. `text` is the whole answer (≤ 8 000 characters), replacing the pieces. `stop`: ACP's stop reason, or `error`. |
+| `{ "type": "acp.trace", "convo": key, "entries": [TraceEntry], "reset": true }` | What an open conversation thought and did, whether it is in front or not, for the player's own window of it. `TraceEntry = { seq, at_ms, kind: 'thought' \| 'tool' \| 'note' \| 'error', text, append? }`: an entry with a `seq` already there takes its place, or with `append` goes on from it. With `reset` (sent on connect) they are all there is; the bridge keeps the last 200 of each. A client from before drops the frame. |
 | `{ "type": "ui.change", "change": Change \| null }` | The pending change of the workspace, or none. After connecting and at every change. |
 | `{ "type": "ui.panel", "revision": n, "panel": PanelDoc \| null, "state": {…}, "errors": ["…"] }` | After connecting and when the document changes. |
 | `{ "type": "ui.panel", "revision": n, "state": {…} }` | State alone changed: no `panel` property. |

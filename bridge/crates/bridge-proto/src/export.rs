@@ -104,6 +104,8 @@ pub fn typescript() -> String {
         ConfirmKind,
         Confirm,
         HostedAgent,
+        TraceKind,
+        TraceEntry,
         ChangeKind,
         ChangeWhat,
         ChangeEntry,

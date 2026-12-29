@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { rayHoldsAnchor } from './rayHold.ts';
+import { touchPoints } from './touchTip.ts';
 import {
   IDENTITY_RIG,
   SHARED_EYE_HEIGHT_M,
@@ -132,27 +134,6 @@ const PANEL_SCROLL_PX_PER_SEC = 1100;
 const PANEL_SCROLL_PX_PER_NOTCH = 100;
 /** A held screen, pushed or pulled with the turning stick all the way. */
 const SCREEN_PUSH_MPS = 2.5;
-/**
- * How far (radians, seen from the hand) the ray may stray from where a button went down on a screen
- * before it counts as a drag. Until then the pointer stays put, so a shaking hand still clicks.
- */
-export const CLICK_HOLD_RAD = (1.5 * Math.PI) / 180;
-
-/** Whether a ray from `origin` along unit `direction` still points within `maxRad` of `anchor`. */
-export function rayHoldsAnchor(
-  origin: THREE.Vector3,
-  direction: THREE.Vector3,
-  anchor: THREE.Vector3,
-  maxRad = CLICK_HOLD_RAD,
-): boolean {
-  const dx = anchor.x - origin.x;
-  const dy = anchor.y - origin.y;
-  const dz = anchor.z - origin.z;
-  const len = Math.hypot(dx, dy, dz);
-  if (len === 0) return true;
-  return (dx * direction.x + dy * direction.y + dz * direction.z) / len >= Math.cos(maxRad);
-}
-
 /**
  * Captures Three.js WebXRManager's internal `'end'` listener registered during `setSession()`,
  * letting `detachForHandoff()` cleanly unhook Three.js listeners and cancel its XR rAF loop
@@ -292,6 +273,8 @@ interface PointerSource {
   control: ScreenTarget | null;
   hitPoint: THREE.Vector3;
   rayOrigin: THREE.Vector3;
+  /** Its ray's start is where the controller is now. */
+  tracked?: boolean;
   rayDir: THREE.Vector3;
   /** Pointing at the wrist menu, which then takes this hand's buttons. */
   onMenu: boolean;
@@ -620,6 +603,17 @@ export class LobbyScene {
       position: applyRigToPoint(this.rigPose, [p.x, p.y, p.z]),
       quaternion: applyRigToQuat(this.rigPose, [q.x, q.y, q.z, q.w]),
     };
+  }
+
+  /** What the player can touch things in the room with, by hand, left then right (scene/touchTip.ts). */
+  touchTips(): Array<THREE.Vector3 | null> {
+    if (!this.xrSession) return [null, null];
+    this.xrRig.updateMatrixWorld();
+    return touchPoints(this.xrRig.matrixWorld, (['left', 'right'] as const).map((side) => ({
+      busy: this.wristMenu.side === side || this.handBusy(side),
+      hand: this.localHands[side],
+      controller: this.pointerSources[side].tracked ? this.pointerSources[side].rayOrigin : null,
+    })));
   }
 
   /** Tracked hands relative to the local seat anchor (null when not tracked / not in VR). */
@@ -1141,6 +1135,7 @@ export class LobbyScene {
         this.updatePointerSource(frame, pointerSource, refSpace, side);
       } else {
         this.lasers[side].visible = false;
+        this.pointerSources[side].tracked = false;
         this.pointerSources[side].hit = null;
         this.pointerSources[side].control = null;
         this.pointerSources[side].onMenu = false;
@@ -1320,6 +1315,7 @@ export class LobbyScene {
     ps.onMenu = false;
     ps.onPanel = false;
     ps.control = null;
+    ps.tracked = false;
     // The hand wearing the open menu is turned to the face, so its own ray points nowhere useful.
     if (!rayPose || this.wristMenu.side === side) {
       this.wristMenu.clearAim(side);
@@ -1332,6 +1328,7 @@ export class LobbyScene {
     const o = rayPose.transform.orientation;
     if (side === this.locomotion.settings.sticks) this.moveHandYaw = yawFromQuat([o.x, o.y, o.z, o.w]);
     ps.rayOrigin.set(p.x, p.y, p.z);
+    ps.tracked = true;
     this.tmpDir.set(0, 0, -1).applyQuaternion(this.tmpQuat.set(o.x, o.y, o.z, o.w));
     this.interactable?.look?.(
       side,

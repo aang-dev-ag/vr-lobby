@@ -129,9 +129,10 @@ describe('wrist menu layout', () => {
     expect(new Set(row.map((w) => w.rect.y)).size).toBe(1);
   });
 
-  it('has a button for the panel of a hosted agent only while there is one', () => {
-    expect(targets(layout('agent'))).not.toContain('agent_panel');
-    expect(targets(layout('agent', menuState({ panelLabel: 'Panel' })))).toContain('agent_panel');
+  it('calls an agent, and starts a new one only where that can be done', () => {
+    expect(targets(layout('agent'))).toContain('agent_call');
+    expect(targets(layout('agent'))).not.toContain('agent_new');
+    expect(targets(layout('agent', menuState({ newLabel: 'New agent' })))).toContain('agent_new');
   });
 
   it('opens a list to change the model, which waits while the agent is busy', () => {

@@ -226,12 +226,12 @@ function agentPage(state: MenuState, ui: MenuUi): Widget[] {
   const picks = ui.pick ? picksOf(state, ui.pick) : null;
   if (ui.pick && picks) return pickList(state, ui, ui.pick, picks);
   const y = BODY_Y;
-  const hasPanel = state.panelLabel !== null;
+  const hasNew = state.newLabel !== null;
   const out: Widget[] = [
     { kind: 'toggle', rect: row(y, 96), target: 'agent_power', label: 'Your agent', status: agentStatusText(state.agent), on: state.agent.on },
-    button(cell(0, hasPanel ? 2 : 1, y + 108, 88), 'agent_chat', state.chatLabel, { center: true }),
+    button(cell(0, hasNew ? 2 : 1, y + 108, 88), 'agent_call', state.callLabel, { center: true }),
   ];
-  if (state.panelLabel !== null) out.push(button(cell(1, 2, y + 108, 88), 'agent_panel', state.panelLabel, { center: true, dot: state.panelUnread }));
+  if (state.newLabel !== null) out.push(button(cell(1, 2, y + 108, 88), 'agent_new', state.newLabel, { center: true }));
   out.push(
     button(row(y + 208, 96), 'agent_picture', state.pictureLabel, { status: state.pictureStatus, tone: 'main' }),
     button(cell(0, 2, y + 316, 96), 'agent_target', 'Talks to', { status: state.agentTarget }),
@@ -361,7 +361,6 @@ function header(state: MenuState, ui: MenuUi, worn: boolean): Widget[] {
       label: VIEW_TITLES[page],
       icon: TAB_ICONS[page],
       active: ui.page === page,
-      badge: page === 'agent' && state.panelUnread,
     }),
   );
   return out;
