@@ -449,6 +449,8 @@ export class LobbyScene {
     this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.05, 80);
     this.xrRig.name = 'xr-seat-rig';
     this.xrRig.add(this.camera);
+    // Hands and the wrist menu are not in the way of a panel that opens (openSpot.ts).
+    this.xrRig.userData.passing = true;
     this.scene.add(this.xrRig);
 
     this.buildEnvironment();

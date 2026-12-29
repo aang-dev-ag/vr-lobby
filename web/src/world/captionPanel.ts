@@ -66,6 +66,7 @@ export class CaptionPanel {
 
   constructor(profile?: Pick<GraphicsProfile, 'id'>) {
     this.group.name = 'agent-caption';
+    this.group.userData.passing = true;
     this.em = profile?.id === 'steam-frame' ? 40 : 56;
   }
 

@@ -48,6 +48,7 @@ export class Notices {
 
   constructor() {
     this.group.name = 'ui-notices';
+    this.group.userData.passing = true;
     this.group.visible = false;
   }
 

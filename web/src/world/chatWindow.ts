@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GraphicsProfile } from '../scene/graphicsProfile.ts';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
+import { openSpot } from '../scene/openSpot.ts';
 import { PanelStack } from '../scene/panelStack.ts';
 import { CHAT_WINDOW_COLS, CHAT_WINDOW_ROWS, type ChatWindowLine, type ControlMessage } from '../protocol/packets.ts';
 import { chatRows, type ChatMessage, type ChatRow } from './agentChat.ts';
@@ -274,9 +275,12 @@ class ChatWindow implements ScenePanel {
     const flat = Math.hypot(forward.x, forward.z);
     const x = flat > 1e-3 ? forward.x / flat : 0;
     const z = flat > 1e-3 ? forward.z / flat : -1;
-    const cos = Math.cos(turn);
-    const sin = Math.sin(turn);
-    this.group.position.set(head.x + (x * cos - z * sin) * DISTANCE_M, head.y - BELOW_EYES_M, head.z + (x * sin + z * cos) * DISTANCE_M);
+    const y = head.y - BELOW_EYES_M;
+    const { x: width, y: height } = this.mesh?.scale ?? { x: 0, y: 0 };
+    const spot = openSpot(this.group, { head, forward, turn, distance: DISTANCE_M, y, width, height });
+    const cos = Math.cos(spot.turn);
+    const sin = Math.sin(spot.turn);
+    this.group.position.set(head.x + (x * cos - z * sin) * spot.distance, y, head.z + (x * sin + z * cos) * spot.distance);
     this.group.lookAt(head.x, this.group.position.y, head.z);
   }
 
@@ -659,9 +663,9 @@ export class ChatWindows implements ScenePanel {
       });
       const size = this.sizes.get(view.key);
       if (size) made.resize(size[0], size[1]);
+      this.group.add(made.group);
       made.place(this.head, this.forward, PLACES[(this.first + this.windows.length) % PLACES.length]);
       this.windows.push(made);
-      this.group.add(made.group);
     }
   }
 

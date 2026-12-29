@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ScenePanel } from '../scene/lobbyScene.ts';
+import { openSpot } from '../scene/openSpot.ts';
 import { PanelStack } from '../scene/panelStack.ts';
 import type { UiContent } from './elements.ts';
 import type { Measure } from './text.ts';
@@ -88,10 +89,11 @@ export class UiWindows implements ScenePanel {
     const flat = Math.hypot(forward.x, forward.z);
     const x = flat > 1e-3 ? forward.x / flat : 0;
     const z = flat > 1e-3 ? forward.z / flat : -1;
-    const cos = Math.cos(turn);
-    const sin = Math.sin(turn);
     const y = Math.max(head.y - BELOW_EYES_M, head.y - LOWEST_BELOW_EYES_M + window.heightM / 2);
-    this.tmp.set(head.x + (x * cos - z * sin) * DISTANCE_M, y, head.z + (x * sin + z * cos) * DISTANCE_M);
+    const spot = openSpot(window.group, { head, forward, turn, distance: DISTANCE_M, y, width: window.widthM, height: window.heightM });
+    const cos = Math.cos(spot.turn);
+    const sin = Math.sin(spot.turn);
+    this.tmp.set(head.x + (x * cos - z * sin) * spot.distance, y, head.z + (x * sin + z * cos) * spot.distance);
     window.placeAt(this.tmp, head);
   }
 

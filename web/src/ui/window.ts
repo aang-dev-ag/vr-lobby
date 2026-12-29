@@ -87,6 +87,10 @@ export class UiWindow implements ScenePanel {
     return HEADER_PX + Math.min(VIEW_PX, Math.max(MIN_BODY_PX, this.layout.height)) + SPACE.pad;
   }
 
+  get widthM(): number {
+    return this.surface.size.w;
+  }
+
   get heightM(): number {
     return this.surface.size.h;
   }

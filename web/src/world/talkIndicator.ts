@@ -61,6 +61,7 @@ export class TalkIndicator {
 
   constructor() {
     this.group.name = 'agent-talk';
+    this.group.userData.passing = true;
     this.group.visible = false;
   }
 

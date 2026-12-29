@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { openSpot } from '../scene/openSpot.ts';
 import { canvasMeasure, roughMeasure } from '../ui/fonts.ts';
 import { dirtyKey, drawPanel } from './draw.ts';
 import type { PanelLayout } from './layout.ts';
@@ -162,7 +163,11 @@ export class AgentPanel {
     this.eyesY = head.y;
     this.from = { head: head.toArray(), forward: forward.toArray() };
     this.topY = head.y - BELOW_EYES_M + height / 2;
-    this.mesh.position.set(head.x + x * DISTANCE_M, this.topY - height / 2, head.z + z * DISTANCE_M);
+    const y = this.topY - height / 2;
+    const spot = openSpot(this.group, { head, forward, turn: 0, distance: DISTANCE_M, y, width: WIDTH_M, height });
+    const cos = Math.cos(spot.turn);
+    const sin = Math.sin(spot.turn);
+    this.mesh.position.set(head.x + (x * cos - z * sin) * spot.distance, y, head.z + (x * sin + z * cos) * spot.distance);
     this.mesh.lookAt(head.x, this.mesh.position.y, head.z);
     this.mesh.scale.set(WIDTH_M, height, 1);
     this.group.visible = true;
