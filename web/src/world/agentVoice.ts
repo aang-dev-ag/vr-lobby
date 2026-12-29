@@ -1,7 +1,10 @@
 /**
  * An agent's voice: the sound of what it just said, which the bridge made (`--tts-cmd`, `--tts-url`),
- * played from where its body has its head, or in no place if it has no body. Only on this player's
- * page: the friend does not hear it (docs/EMBODIED-AGENTS.md §5, §7).
+ * played from where its body has its head, or in no place if it has no body. The friend's puppets'
+ * voices are played here too (voiceShare.ts, docs/EMBODIED-AGENTS.md §5).
+ *
+ * A voice from a body is heard in full while the player looks towards it, and quietly while they look
+ * away (`gazeGain`). Each page works that out from its own head, so nothing of it is sent.
  *
  * One speaker says one thing at a time; what else it says waits, a few things at most.
  */
@@ -14,11 +17,45 @@ export const VOICE_MAX_WAITING = 3;
 /** A voice at arm's length is as loud as recorded; further off it falls away, as things in the room do. */
 const REF_DISTANCE_M = 1.5;
 
+/** A voice within this angle of where the head points is heard in full. */
+export const GAZE_FULL_DEG = 40;
+/** From this angle on it is at its quietest. */
+export const GAZE_AWAY_DEG = 100;
+/** How loud a voice is then: not silent, so that a player notices a puppet behind them and can turn to it. */
+export const GAZE_AWAY_GAIN = 0.15;
+/** Time constants of the easing: up in about 0.15 s, down in about 0.5 s, so that a glance does not pump the volume. */
+export const GAZE_UP_S = 0.05;
+export const GAZE_DOWN_S = 0.17;
+/** A smaller change of loudness than this is not scheduled anew. */
+const GAZE_STEP = 0.005;
+
+type Point = { x: number; y: number; z: number };
+/** The player's head: where it is in the room, and which way it points. */
+export interface Gaze {
+  pos: Point;
+  forward: Point;
+}
+
+/** How loud a voice at `at` is for a head that looks so: 1 towards it, `GAZE_AWAY_GAIN` away, smooth between. */
+export function gazeGain({ pos, forward }: Gaze, at: Point): number {
+  const x = at.x - pos.x;
+  const y = at.y - pos.y;
+  const z = at.z - pos.z;
+  const length = Math.hypot(x, y, z) * Math.hypot(forward.x, forward.y, forward.z);
+  // A head inside the puppet's, or one that points nowhere: there is no looking away.
+  if (length < 1e-6) return 1;
+  const deg = (Math.acos(Math.max(-1, Math.min(1, (x * forward.x + y * forward.y + z * forward.z) / length))) * 180) / Math.PI;
+  const t = Math.max(0, Math.min(1, (deg - GAZE_FULL_DEG) / (GAZE_AWAY_DEG - GAZE_FULL_DEG)));
+  return GAZE_AWAY_GAIN + (1 - GAZE_AWAY_GAIN) * (1 - t * t * (3 - 2 * t));
+}
+
 export interface AgentVoiceOptions {
   /** The page's audio, whose listener is where the player's ears are. Null: none yet. */
   context: () => AudioContext | null;
   /** Where the speaker's head is, in the room. Null: it has no body. */
-  headOf: (speaker: string) => { x: number; y: number; z: number } | null;
+  headOf: (speaker: string) => Point | null;
+  /** The player's head. */
+  gaze: () => Gaze;
   hrtf: boolean;
   /** Somebody began or stopped speaking. */
   onChange?: () => void;
@@ -28,6 +65,10 @@ interface Speaking {
   source: AudioBufferSourceNode;
   /** Null: it is heard in no place. */
   panner: PannerNode | null;
+  /** How loud it is by where the player looks. Null as the panner is. */
+  gain: GainNode | null;
+  /** The loudness the gain was last sent towards. */
+  level: number;
   x: number;
   y: number;
   z: number;
@@ -72,7 +113,7 @@ export class AgentVoice {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     const head = this.opts.headOf(speaker);
-    const said: Speaking = { source, panner: null, x: head?.x ?? 0, y: head?.y ?? 0, z: head?.z ?? 0 };
+    const said: Speaking = { source, panner: null, gain: null, level: 1, x: head?.x ?? 0, y: head?.y ?? 0, z: head?.z ?? 0 };
     if (head) {
       const panner = ctx.createPanner();
       panner.panningModel = this.opts.hrtf ? 'HRTF' : 'equalpower';
@@ -82,14 +123,18 @@ export class AgentVoice {
       panner.positionX.value = head.x;
       panner.positionY.value = head.y;
       panner.positionZ.value = head.z;
-      source.connect(panner).connect(ctx.destination);
+      // What begins while the player looks elsewhere begins quietly.
+      const gain = ctx.createGain();
+      said.level = gazeGain(this.opts.gaze(), head);
+      gain.gain.value = said.level;
+      source.connect(gain).connect(panner).connect(ctx.destination);
       said.panner = panner;
+      said.gain = gain;
     } else {
       source.connect(ctx.destination);
     }
     source.onended = () => {
-      source.disconnect();
-      said.panner?.disconnect();
+      this.unplug(said);
       if (entry.now !== said) return;
       entry.now = null;
       const next = entry.waiting.shift();
@@ -102,19 +147,32 @@ export class AgentVoice {
     this.opts.onChange?.();
   }
 
-  /** Once per frame, after the poses: a voice goes along with its body. */
+  private unplug({ source, gain, panner }: Speaking): void {
+    source.disconnect();
+    gain?.disconnect();
+    panner?.disconnect();
+  }
+
+  /** Once per frame, after the poses: a voice goes along with its body, and is as loud as the player's gaze makes it. */
   update(): void {
     for (const [speaker, { now }] of this.speakers) {
-      if (!now?.panner) continue;
-      const head = this.opts.headOf(speaker);
-      if (!head || (head.x === now.x && head.y === now.y && head.z === now.z)) continue;
-      now.x = head.x;
-      now.y = head.y;
-      now.z = head.z;
+      if (!now?.panner || !now.gain) continue;
       const t = now.panner.context.currentTime;
-      now.panner.positionX.setTargetAtTime(head.x, t, 0.015);
-      now.panner.positionY.setTargetAtTime(head.y, t, 0.015);
-      now.panner.positionZ.setTargetAtTime(head.z, t, 0.015);
+      // A body that is gone leaves its voice where it last was.
+      const head = this.opts.headOf(speaker);
+      if (head && (head.x !== now.x || head.y !== now.y || head.z !== now.z)) {
+        now.x = head.x;
+        now.y = head.y;
+        now.z = head.z;
+        now.panner.positionX.setTargetAtTime(head.x, t, 0.015);
+        now.panner.positionY.setTargetAtTime(head.y, t, 0.015);
+        now.panner.positionZ.setTargetAtTime(head.z, t, 0.015);
+      }
+      const level = gazeGain(this.opts.gaze(), now);
+      if (Math.abs(level - now.level) < GAZE_STEP) continue;
+      // The gain eases from wherever it has got to: no step is heard.
+      now.gain.gain.setTargetAtTime(level, t, level > now.level ? GAZE_UP_S : GAZE_DOWN_S);
+      now.level = level;
     }
   }
 
@@ -138,8 +196,7 @@ export class AgentVoice {
       } catch {
         // It had ended already.
       }
-      now.source.disconnect();
-      now.panner?.disconnect();
+      this.unplug(now);
     }
     this.opts.onChange?.();
   }

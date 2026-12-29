@@ -1469,6 +1469,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         : actors.get(bodyOf({ convo: speaker }) ?? '');
       return actor ? { x: actor.pos[0], y: actor.pos[1], z: actor.pos[2] } : null;
     },
+    gaze: () => lobbyScene.getListenerPose(),
     hrtf: lobbyScene.graphics.id !== 'steam-frame',
   });
   const THEIR_VOICE = 'their:';

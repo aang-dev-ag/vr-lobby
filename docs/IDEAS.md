@@ -57,7 +57,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-28` | `TBD` | Talk to each other's agents: say or type to the friend's agent, give it tasks and hear back | `Idea` | `web/src/world/`, `web/src/protocol/`, `web/src/main.ts`, `protocol/`, `bridge/`, `IDEA-25` | [bridge-v2.md](../protocol/bridge-v2.md), [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-29` | `TBD` | Saved places for puppets: send an agent's body back to a spot such as "next to my screen" from the wrist menu | `Idea` | `web/src/world/`, `web/src/xr/`, `web/src/main.ts`, `IDEA-25` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-30` | `TBD` | Replay a proud shot in the redneck golf game (`rgolf`) as a ghost for both players | `Idea` | `rgolf` saved game (rule script), `web/src/world/rules/` if made general | [AGENT-WORLD.md §8](AGENT-WORLD.md) |
-| `IDEA-31` | `TBD` | Puppet voices follow your gaze: full when you look towards the puppet, quiet when you look away | `Idea` | `web/src/world/agentVoice.ts`, `web/src/main.ts` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
+| `IDEA-31` | `TBD` | Puppet voices follow your gaze: full when you look towards the puppet, quiet when you look away | `In Progress` | `web/src/world/agentVoice.ts`, `web/src/main.ts` | [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md) |
 
 ---
 
@@ -808,22 +808,18 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 ### `IDEA-31` — Puppet Voices Follow Your Gaze
 
 - **Priority:** `TBD`
-- **Status:** `Idea` *(probed by reading the code, 2026-12-28; nothing built or heard)*
+- **Status:** `In Progress` *(2026-12-28: built in `web/` with the falloff below and unit tests; not yet heard on a headset or in a browser, so the numbers are untuned)*
 - **Scope:** `web/src/world/agentVoice.ts` and its test, `web/src/main.ts`. No bridge, voice server or protocol change. Not `frame/`, which plays no agent voices.
 - **Proposed Goal:** Puppet voices get loud and talk over each other and over the players. A player hears a puppet in full when looking towards it, within a generous cone, and quietly when looking away.
 - **Current State & Links:**
-  - **Each voice has its own Web Audio chain** ([agentVoice.ts](../web/src/world/agentVoice.ts)): a buffer source and a panner at the puppet's head, then the output. There is no gain node yet. The panner already makes a far puppet quieter.
-  - **A per-frame hook exists:** `update()` already moves the panner with the puppet. The head's position and forward direction come from `lobbyScene.getListenerPose()` ([lobbyScene.ts](../web/src/scene/lobbyScene.ts)), in the same frame as the puppet's position. Outside VR it is the camera's direction.
-  - **Both kinds of voice go through it:** this player's agents and the friend's puppets ([voiceShare.ts](../web/src/world/voiceShare.ts)).
+  - Built in [agentVoice.ts](../web/src/world/agentVoice.ts) (`gazeGain`, one gain node per voice from a body), for this player's agents and the friend's puppets ([voiceShare.ts](../web/src/world/voiceShare.ts)). `main.ts` passes the head from `lobbyScene.getListenerPose()`. Described in [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md).
 - **Research Notes & Constraints:**
-  - **Feasible, small.** Add one gain node per playing voice and set it each frame from the angle between the head's forward direction and the direction to the puppet.
-  - **Each player's own.** Every page works it out from its own head, so nothing is sent, and one player looking away does not quiet the other's copy.
-  - **Proposed falloff (to be tuned in a headset):** full within 40° of straight ahead, a smooth fade from 40° to 100°, and beyond that a floor of 0.15 (about 16 dB down). Ease changes, about 0.15 s going up and 0.5 s coming down, so that a glance does not pump the volume. A clip that starts while the player looks elsewhere starts at the reduced level.
-  - **A floor rather than silence**, so that a player still notices that a puppet behind them is speaking and can turn to it. Clips are not replayed.
+  - **Falloff:** full within 40° of straight ahead, a smooth fade from 40° to 100°, and beyond that 0.15 (about 16 dB down). Time constants 0.05 s going up and 0.17 s coming down, about 0.15 s and 0.5 s to settle.
+  - **Each player's own.** Nothing is sent, and one player looking away does not quiet the other's copy.
+  - **A floor rather than silence**, so that a player still notices that a puppet behind them is speaking.
   - **Head, not eyes:** `web/` has no eye tracking (`IDEA-17`), which is why the cone is wide.
-  - **Voices without a body** are heard in no place and keep full volume.
-  - **Existing controls:** `Voices: muted` still stops everything; this only changes how loud an unmuted voice is. The players' own voice chat is not touched.
-  - **With the shared pause (`IDEA-27`):** independent. A resumed voice takes the level of where the player looks then.
+  - **Voices without a body** keep full volume. `Voices: muted` still stops everything.
+  - **With the shared pause (`IDEA-27`):** independent. A resumed voice should take the level of where the player looks then.
   - **Does not settle all overlap:** two puppets close together are both inside the cone, and a puppet looked at still talks over the friend.
 - **Probes & Planning Questions:**
   1. How quiet when looked away: the floor above, or silent? Should it be a setting?

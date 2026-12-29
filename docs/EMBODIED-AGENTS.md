@@ -227,6 +227,13 @@ on** (`Agent Voices` on the page, `Voices` on the wrist menu), for their own age
 that is muted is sent nothing; and only a body's voice travels, never the words and never what an agent without a
 body says.
 
+**A voice follows the listener's gaze.** A body's voice is heard in full within 40° of where the player's head
+points, eases down from there to 100°, and beyond that is at 0.15 of its loudness (`gazeGain` in
+[`agentVoice.ts`](../web/src/world/agentVoice.ts)), so that several puppets talking are easier on the ears and one
+behind the player is still noticed. It rises in about 0.15 s and falls in about 0.5 s. Each page works it out from
+its own head; nothing is sent. A voice without a body is not changed, nor is the players' own voice chat. The angles
+and the floor are not yet tuned on a headset.
+
 A puppet can have a voice of its own (`puppet_voice`), if the player's voice program has more than one. The bridge
 keeps which puppet has which voice, since it makes the sound; the page knows nothing of it, and asks nothing new of
 an older page. When an agent speaks, the bridge asks the page which puppet is its body (`puppet_list`) and speaks in
