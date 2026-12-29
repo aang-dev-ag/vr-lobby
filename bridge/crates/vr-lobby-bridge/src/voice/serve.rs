@@ -9,10 +9,11 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{Speaker, spoken_text};
+use super::{MAX_SPOKEN_CHARS, Speaker, spoken_text};
 
 /// What OpenAI's API takes at most.
-const MAX_INPUT_CHARS: usize = 4096;
+/// What would be cut short is refused instead.
+const MAX_INPUT_CHARS: usize = MAX_SPOKEN_CHARS;
 
 /// What of the request is used; `model` is the business of the endpoint's own `[tts]`.
 #[derive(Deserialize)]
@@ -40,7 +41,7 @@ pub async fn speech(speaker: Option<Arc<Speaker>>, body: Bytes) -> Response {
         return invalid("Send a JSON object with \"input\", the text to speak.");
     };
     if request.input.chars().count() > MAX_INPUT_CHARS {
-        return invalid("\"input\" is too long.");
+        return invalid("\"input\" is at most 600 characters.");
     }
     // OpenAI's own default is MP3; here it is what the backend makes, which is asked for WAV.
     if request.response_format.is_some_and(|f| f != "wav") {

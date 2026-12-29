@@ -35,6 +35,16 @@ fn links_as_words(text: &str) -> String {
     out
 }
 
+/// What stands before an address: in writing without spaces that is the sentence it is in.
+fn before_address(word: &str) -> Option<&str> {
+    let at = ["http://", "https://"]
+        .iter()
+        .filter_map(|scheme| word.find(scheme))
+        .min()
+        .unwrap_or(word.len());
+    (at > 0).then(|| &word[..at])
+}
+
 /// No markup, no code blocks, no addresses spelt out, one line.
 pub fn spoken_text(text: &str) -> String {
     // Every second piece between fences is inside a block; a fence that is never closed opens none.
@@ -49,7 +59,7 @@ pub fn spoken_text(text: &str) -> String {
         .join(" ");
     let marked = links_as_words(&plain)
         .split_whitespace()
-        .filter(|w| !w.contains("http://") && !w.contains("https://"))
+        .filter_map(before_address)
         .collect::<Vec<_>>()
         .join(" ");
     // Emphasis goes without a trace, so that no space is left before a comma; what stood between
@@ -82,6 +92,7 @@ mod tests {
                 "See the guide.",
             ),
             ("It is at https://example.org/x now", "It is at now"),
+            ("詳しくはhttps://example.org/を見て", "詳しくは"),
             ("# Plan\n\n> one | two", "Plan one two"),
             ("Run:\n```sh\nrm -r x\n```\nthen look", "Run: then look"),
             ("half ``` open", "half open"),

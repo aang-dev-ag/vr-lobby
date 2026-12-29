@@ -97,7 +97,8 @@ room's tools). `node.projects` names up to four folders an agent started here ma
 ## Puppets and saved behaviors
 
 The `puppet_*` tools give an agent heads in the room that it moves, sees from and speaks with
-([docs/EMBODIED-AGENTS.md](../docs/EMBODIED-AGENTS.md)); the hosted agent uses them without asking.
+([docs/EMBODIED-AGENTS.md](../docs/EMBODIED-AGENTS.md)). The hosted agent asks before it uses one that
+acts; `puppet_list` and `puppet_sense` only look.
 
 A behavior is a rule script kept by name (`behavior_list`, `behavior_save`, `behavior_remove`, and
 `rules_load` with `behavior`). `follow` and `keeper` come with the bridge. Saved ones are

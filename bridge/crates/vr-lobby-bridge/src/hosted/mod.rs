@@ -89,8 +89,9 @@ const DESKTOP_POLL: Duration = Duration::from_secs(3);
 /// The bridge's own tools that the hosted agent uses without the player being asked: they change
 /// the room and the panel, which is what the agent is there for, and the page checks every
 /// argument. Not among them is `world_upload_asset`, which with a `path` reads a file of the
-/// player's and can show it to their friend, nor `behavior_save` and `behavior_remove`, which
-/// change files that other agents load later. A new tool is asked about until it is listed here.
+/// player's and can show it to their friend, `behavior_save` and `behavior_remove`, which change
+/// files that other agents load later, or the `puppet_*` tools that act, which a woken agent
+/// could use on the players. A new tool is asked about until it is listed here.
 pub const UNASKED_ROOM_TOOLS: &[&str] = &[
     "world_spawn",
     "world_update",
@@ -108,16 +109,6 @@ pub const UNASKED_ROOM_TOOLS: &[&str] = &[
     "rules_unload",
     "rules_list",
     "puppet_list",
-    "puppet_voice",
-    "puppet_spawn",
-    "puppet_move_to",
-    "puppet_look_at",
-    "puppet_remove",
-    "puppet_grab",
-    "puppet_release",
-    "puppet_throw",
-    "puppet_reach",
-    "puppet_catch",
     "puppet_sense",
     "behavior_list",
     "ui_get_guide",
