@@ -63,6 +63,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-34` | `TBD` | Remove the desktop helper's mouse forwarding for the shared browser screen, now that Moonlight control works | `Idea` | `tools/desktop-agent/`, `web/src/screen/`, `web/src/main.ts`, `IDEA-01` | [desktop-agent README](../tools/desktop-agent/README.md), [bridge video](../bridge/README.md#video) |
 | `IDEA-35` | `TBD` | Portals that let the players step into other rooms | `Idea` | `web/`, `protocol/`, `IDEA-03` | [AGENT-WORLD.md](AGENT-WORLD.md) |
 | `IDEA-36` | `TBD` | Send a forwarded screen to the friend without encoding it a second time | `Idea` | `web/`, `bridge/`, `protocol/`, `IDEA-01` | [bridge video](../bridge/README.md#video), [screen-share-cost.md](../agents/memory/screen-share-cost.md) |
+| `IDEA-37` | `TBD` | Edit what was said by voice ("scratch that"); the current speech API cannot do it | `Idea` | `web/`, `bridge/` | — |
 
 ---
 
@@ -962,6 +963,27 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
   1. How much sharper is it? Compare text on the friend's side: direct capture, second encode at 6 and 12 Mbps, and no second encode.
   2. Which route holds up between two homes (latency, loss, TURN) and decodes well on a Steam Frame, in the browser and natively?
   3. What should happen when the friend cannot take the stream as it is?
+
+---
+
+### `IDEA-37` — Edit What Was Said by Voice ("Scratch That")
+
+- **Priority:** `TBD`
+- **Status:** `Idea`
+- **Scope:** `web/src/audio/`, `web/src/world/`, `bridge/crates/vr-lobby-bridge/src/stt/`, maybe `protocol/`
+- **Proposed Goal:** While talking or dictating in VR, take back or change what was said with a spoken command, for example "scratch that" or "remove the sentence about the table", instead of starting over.
+- **Current State & Links:**
+  - **Not supported natively by the current API.** The bridge can use FluidVoice's local API (`openai-batch`, [bridge speech](../bridge/README.md#speech)), which only turns audio into text, with filler-word removal and the user's dictionary.
+  - FluidVoice's own Edit Mode (select text in a Mac app, press a shortcut, speak an instruction) has no route in that API, and does not run its AI cleanup model on uploads either (FluidVoice source read 2026-12-29).
+- **Research Notes & Constraints:**
+  - It has to be built on our side: recognise the command, then edit the text that has not been sent yet.
+  - Simple commands ("scratch that") can be matched in the text. Free instructions need a language model, which adds a dependency and delay.
+  - A command must not be confused with ordinary speech that contains the same words.
+  - FluidVoice's Edit Mode treats an empty result as a failure (source read, not tried), so deletion needs handling of its own.
+- **Probes & Planning Questions:**
+  1. Is a fixed set of commands enough, or are free instructions needed?
+  2. What is edited: only the current utterance, or also earlier ones not yet sent?
+  3. How is a command told apart from dictated words: a separate control, or a pause before it?
 
 ---
 
