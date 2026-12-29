@@ -184,10 +184,22 @@ export class SessionModes {
   }
 }
 
+/**
+ * Agents whose asking mode has a name that is not generic (matching legacy `agents.json`).
+ * OpenCode offers only `build` and `plan`; `build` asks through ACP permissions when configured.
+ */
+export function knownAskMode(agentName: string, providerId: string): string | undefined {
+  const base = providerId.split('/').pop() ?? providerId;
+  if (plain(agentName) === 'opencode' || plain(base) === 'opencode') return 'build';
+  return undefined;
+}
+
 /** What a mode does. Its name can only make it worse: it is the agent's own word. */
-export function classifyMode(mode: Mode): ModeClass {
+export function classifyMode(mode: Mode, extraAskMode?: string): ModeClass {
   if (AUTO.has(plain(mode.id)) || AUTO.has(plain(mode.name))) return 'auto';
-  return ASKING.includes(plain(mode.id)) ? 'asking' : 'unknown';
+  const id = plain(mode.id);
+  if (ASKING.includes(id) || (extraAskMode !== undefined && id === plain(extraAskMode))) return 'asking';
+  return 'unknown';
 }
 
 export function currentMode(s: ModeSelector): Mode {
@@ -195,14 +207,17 @@ export function currentMode(s: ModeSelector): Mode {
 }
 
 /** The best mode known that asks, to put a session into. */
-export function askingMode(s: ModeSelector): Mode | null {
-  const rank = (m: Mode): number => ASKING.indexOf(plain(m.id));
-  return s.available.filter((m) => classifyMode(m) === 'asking').sort((a, b) => rank(a) - rank(b))[0] ?? null;
+export function askingMode(s: ModeSelector, extraAskMode?: string): Mode | null {
+  const rank = (m: Mode): number => {
+    const idx = ASKING.indexOf(plain(m.id));
+    return idx >= 0 ? idx : ASKING.length;
+  };
+  return s.available.filter((m) => classifyMode(m, extraAskMode) === 'asking').sort((a, b) => rank(a) - rank(b))[0] ?? null;
 }
 
 /** The first place where the agent keeps a mode that does not ask. */
-export function wrongMode(modes: SessionModes): ModeSelector | null {
-  return modes.selectors().find((s) => classifyMode(currentMode(s)) !== 'asking') ?? null;
+export function wrongMode(modes: SessionModes, extraAskMode?: string): ModeSelector | null {
+  return modes.selectors().find((s) => classifyMode(currentMode(s), extraAskMode) !== 'asking') ?? null;
 }
 
 /** For the player: the name the agent gives it, or its id. */

@@ -16,7 +16,7 @@ import {
   type LineChannel,
   type RpcId,
 } from './client.ts';
-import { askingMode, MAX_MODE_CHARS, modeLabel, modeProblem, SessionModes, wrongMode, type ModeSelector } from './modes.ts';
+import { askingMode, knownAskMode, MAX_MODE_CHARS, modeLabel, modeProblem, SessionModes, wrongMode, type ModeSelector } from './modes.ts';
 import { SessionOptions, type ConfigKind, type OptionsSnapshot } from './options.ts';
 import { decide, UNASKED_ROOM_TOOLS, type Ask } from './permissions.ts';
 import { firstPrompt, ownWords, roomMcpServers } from './prompts.ts';
@@ -327,17 +327,22 @@ export class AcpSession {
 
   // --- The agent's permission mode: one that asks, whatever the agent makes of it.
 
+  private askMode(): string | undefined {
+    return knownAskMode(this.name, this.config.providerId);
+  }
+
   /** Before anything is asked of the agent, it has to be in a mode in which it asks. */
   private async keepAsking(): Promise<void> {
     let why = 'it did not stay in one that asks';
+    const extra = this.askMode();
     for (let attempt = 0; attempt < MODE_ATTEMPTS; attempt++) {
-      const selector = wrongMode(this.modes);
+      const selector = wrongMode(this.modes, extra);
       if (!selector) return;
-      const target = askingMode(selector)?.id;
+      const target = askingMode(selector, extra)?.id;
       if (target === undefined) throw new Refused(failure('mode', modeProblem(selector, 'it offers none that is known to ask')));
       if (!(await this.setMode(selector, target))) why = 'it did not confirm the change';
     }
-    const still = wrongMode(this.modes);
+    const still = wrongMode(this.modes, extra);
     if (still) throw new Refused(failure('mode', modeProblem(still, why)));
   }
 
@@ -362,7 +367,7 @@ export class AcpSession {
   /** The agent has said which mode it is in. If it is a wrong one, it is put back at once, or stopped. */
   private modesChanged(): void {
     if (this.opening || this.guard || this.sessionId === null || this.failed || this.status === 'stopped') return;
-    const wrong = wrongMode(this.modes);
+    const wrong = wrongMode(this.modes, this.askMode());
     if (!wrong) return;
     const now = Date.now();
     this.reverts = [...this.reverts.filter((at) => now - at < 60_000), now];

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AcpConnection, ExecChannel, ExecRouter, type Json } from './client.ts';
 import { FakeBridge } from './fake.testhelper.ts';
-import { askingMode, classifyMode, SessionModes, wrongMode } from './modes.ts';
+import { askingMode, classifyMode, knownAskMode, SessionModes, wrongMode } from './modes.ts';
 import { agentSources, SessionOptions } from './options.ts';
 import { firstPrompt, lobbyContext, ownWords, personaPrompt, roomMcpServers, withContext } from './prompts.ts';
 import { MANIFEST } from './fake.testhelper.ts';
@@ -82,6 +82,21 @@ describe('modes and options', () => {
     expect(class_('plan')).toBe('unknown');
     expect(class_('acceptEdits')).toBe('auto');
     expect(class_('x', 'Full Access')).toBe('auto');
+  });
+
+  it('recognizes build as OpenCode asking mode without weakening auto or other agents', () => {
+    expect(knownAskMode('OpenCode', 'mac-bridge/opencode')).toBe('build');
+    expect(knownAskMode('Other', 'other')).toBeUndefined();
+    expect(classifyMode({ id: 'build', name: 'Build' })).toBe('unknown');
+    expect(classifyMode({ id: 'build', name: 'Build' }, 'build')).toBe('asking');
+    expect(classifyMode({ id: 'auto', name: 'Auto' }, 'build')).toBe('auto');
+    const modes = new SessionModes();
+    modes.absorb({ modes: { currentModeId: 'build', availableModes: [{ id: 'build' }, { id: 'plan' }] } });
+    expect(wrongMode(modes)).not.toBeNull();
+    expect(wrongMode(modes, 'build')).toBeNull();
+    modes.absorb({ modes: { currentModeId: 'plan', availableModes: [{ id: 'build' }, { id: 'plan' }] } });
+    const selector = wrongMode(modes, 'build');
+    expect(selector && askingMode(selector, 'build')?.id).toBe('build');
   });
 
   it('takes in both ways of saying a mode', () => {
