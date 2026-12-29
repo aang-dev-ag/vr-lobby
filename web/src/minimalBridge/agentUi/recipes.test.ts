@@ -6,8 +6,8 @@ import { UI_TOOLS } from './tools.ts';
 const blocks = (text: string) => [...text.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]!);
 
 describe('the guide and the recipes', () => {
-  it('has the five starters, each named in the index', () => {
-    expect([...RECIPES.keys()]).toEqual(['countdown', 'counter', 'scoreboard', 'soundboard', 'world-buttons']);
+  it('has the six starters, each named in the index', () => {
+    expect([...RECIPES.keys()]).toEqual(['countdown', 'counter', 'scoreboard', 'soundboard', 'world-buttons', 'ops-board']);
     for (const name of RECIPES.keys()) expect(RECIPE_INDEX).toContain(name);
   });
 

@@ -1,6 +1,8 @@
+import { OPS_BOARD_RECIPE } from './opsBoardRecipe.ts';
+
 /**
  * What the agent is told about its panel: the guide, which the legacy bridge wrote into the
- * workspace as `AGENTS.md`, and the five starter recipes. `ui_recipes` gives them out.
+ * workspace as `AGENTS.md`, and the six starter recipes. `ui_recipes` gives them out.
  */
 export const AGENT_UI_GUIDE = `# Your panel in the VR lobby
 
@@ -258,6 +260,7 @@ Read a recipe with \`ui_recipes\`, by the name in the table.
 | scoreboard | Two scores side by side and a button that asks you | \`state.add\`, \`prompt\`, \`row\` layout |
 | soundboard | Buttons that play sounds in the room | \`world.invoke\` \`play_sound\` |
 | world-buttons | Buttons that spawn, change and remove things, and start a game | \`world.invoke\` \`spawn\`, \`update\`, \`remove\`, \`rules_load\` |
+| ops-board | An ops status board with queue count, priority line, timer, and quick briefing buttons | \`status\`, \`value\`, \`timer.*\`, \`prompt\` |
 
 ## How to use one
 
@@ -648,4 +651,5 @@ export const RECIPES: ReadonlyMap<string, string> = new Map([
   ['scoreboard', SCOREBOARD],
   ['soundboard', SOUNDBOARD],
   ['world-buttons', WORLD_BUTTONS],
+  ['ops-board', OPS_BOARD_RECIPE],
 ]);

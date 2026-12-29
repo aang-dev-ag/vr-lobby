@@ -60,6 +60,7 @@ export interface PanelModel {
 export interface PanelActions {
   open(screen: Screen): void;
   create(): void;
+  createGuppi(): void;
   edit(persona: PersonaV2): void;
   /** Gives a persona a ready-made trait, or takes it away. */
   trait(id: string, preset: string, on: boolean): void;
@@ -137,6 +138,7 @@ function list(m: PanelModel, a: PanelActions): UiElement[] {
   for (const p of m.personas) out.push(Item(p.name, `${m.running.some((r) => r.id === p.id) ? 'Running · ' : ''}${summary(m, p)}`, () => a.open({ at: 'edit', id: p.id })));
   if (m.personas.length === 0) out.push(Text('No personas yet. Make one, and pick who runs it.', 'muted'));
   out.push(Row([Button('New persona', () => a.create(), 'primary'), Button('What I allowed', () => a.open({ at: 'approvals' }))]));
+  out.push(Button('New from template: GUPPI', () => a.createGuppi()));
   if (m.memories?.length) out.push(Button('What they remember', () => a.open({ at: 'memory' })));
   return out;
 }

@@ -9,6 +9,7 @@ import { UiWindows } from '../ui/windows.ts';
 import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../world/bridgeV2.ts';
 import { MAX_OWN_CHARACTER, readInstructions, writeInstructions, type Instructions } from './character.ts';
 import type { FieldInput } from './field.ts';
+import { createGuppiPersona, GUPPI_DEFAULT_ROOM_TOOLS } from './guppiTemplate.ts';
 import type { PersonKey } from './identity.ts';
 import { ASSISTANT_ID } from './instances.ts';
 import type {
@@ -247,7 +248,7 @@ export function createPersonas(opts: PersonaOptions) {
       const agent =
         own && model.me ? { owner: model.me, offer: own.id } : other && model.friend ? { owner: model.friend.key, offer: other.id } : null;
       if (!agent) return note('Nobody offers an agent yet: lend one under Bridge ▸ Configure on the wrist menu.');
-      const persona: Persona = {
+      const persona: PersonaV2 = {
         id: newId(),
         rev: 0,
         name: 'New persona',
@@ -256,6 +257,20 @@ export function createPersonas(opts: PersonaOptions) {
         room_tools: (model.mine ?? model.theirs)?.room_tools.map((g) => g.id) ?? [],
         mcp: [],
       };
+      save(persona);
+      actions.open({ at: 'edit', id: persona.id });
+    },
+    createGuppi() {
+      commitField();
+      if (store.full()) return note('There are as many personas as there can be. Delete one first.');
+      const own = model.mine?.agents[0];
+      const other = model.theirs?.agents[0];
+      const agent =
+        own && model.me ? { owner: model.me, offer: own.id } : other && model.friend ? { owner: model.friend.key, offer: other.id } : null;
+      if (!agent) return note('Nobody offers an agent yet: lend one under Bridge ▸ Configure on the wrist menu.');
+      const available = (model.mine ?? model.theirs)?.room_tools.map((g) => g.id) ?? [];
+      const roomTools = available.length > 0 ? GUPPI_DEFAULT_ROOM_TOOLS.filter((g) => available.includes(g)) : [...GUPPI_DEFAULT_ROOM_TOOLS];
+      const persona = createGuppiPersona({ id: newId(), agent, roomTools });
       save(persona);
       actions.open({ at: 'edit', id: persona.id });
     },

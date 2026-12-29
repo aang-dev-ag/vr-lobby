@@ -383,4 +383,15 @@ describe('step 7 UI controls on minimal bridge', () => {
     press('personas', 'Turn off auto-approve');
     expect(t.sent.at(-1)).toEqual({ type: 'persona.auto_approve', persona_id: 'p1', digest: 'd1', peer: 'self', on: false });
   });
+
+  it('creates a valid GUPPI persona from the template button and opens the editor', async () => {
+    const t = await page();
+    t.personas.open();
+    press('personas', 'New from template: GUPPI');
+    const [created] = t.personas.store.list() as Array<{ name: string; color?: string; instructions: string }>;
+    expect(created?.name).toBe('GUPPI');
+    expect(created?.color).toBe('#2ec4b6');
+    expect(created?.instructions).toContain(CHARACTER_OPENING);
+    expect((shown.get('personas')!.content as UiContent).title).toBe('Persona: GUPPI');
+  });
 });
