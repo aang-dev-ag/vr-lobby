@@ -45,7 +45,8 @@ const BY = { lobby: 'set by the lobby', yours: 'yours', secret: 'yours, secret: 
 function variable(a: PanelActions, at: At, v: Variable): UiElement {
   const shown = v.by === 'secret' ? '••••••' : v.value;
   const item: UiElement = { type: 'Item', title: v.name, detail: `${shown}\n${BY[v.by]}`, press: () => a.draft(v.name, v.by === 'secret' ? '' : v.value) };
-  return v.by === 'lobby' ? item : side(item, [ownerOnly(Button('Remove', () => a.removeVariable(at.id, v.name), 'danger')), 200]);
+  // They may hold keys, so they are their owner's to change.
+  return v.by === 'lobby' ? ownerOnly(item) : side(ownerOnly(item), [ownerOnly(Button('Remove', () => a.removeVariable(at.id, v.name), 'danger')), 200]);
 }
 
 function settings(m: PanelModel, a: PanelActions, at: At, of: Inspection): UiElement[] {
@@ -63,8 +64,8 @@ function settings(m: PanelModel, a: PanelActions, at: At, of: Inspection): UiEle
     ...(of.variables.length === 0 ? [Text('None from the page.', 'muted')] : []),
   ]));
   out.push(Card('Set one', [
-    field(m, a, 'var_name', 'Name', m.draft.name),
-    field(m, a, 'var_value', 'Value', m.draft.value),
+    ownerOnly(field(m, a, 'var_name', 'Name', m.draft.name)),
+    ownerOnly(field(m, a, 'var_value', 'Value', m.draft.value)),
     ownerOnly(Button('Save it', m.draft.name !== '' && m.draft.value !== '' ? () => a.saveVariable(at.id) : undefined, 'primary')),
     Label('It counts for instances started from then on. Where the bridge’s configuration sets one, that stays.'),
   ]));
@@ -84,8 +85,6 @@ export function inspectView(m: PanelModel, a: PanelActions, p: PersonaV2, at: At
   const run = m.running.find((r) => r.convo === at.convo);
   return {
     ...Window(`Inspect: ${run?.name ?? p.name}`, out),
-    // Paths, variables and what was written for the agents: its owner's to change.
-    guestReadOnly: true,
     subtitle: run ? 'What this one is given' : `What a new ${p.name} is given`,
     bar: [{ id: 'back', label: '‹ Back', press: () => a.open(run?.convo === undefined ? { at: 'edit', id: p.id } : { at: 'instance', id: p.id, convo: run.convo, bring: { memory: true, history: false } }) }],
     chips: [chip('told', 'What it is told'), chip('tools', 'Tools'), chip('settings', 'Settings')],

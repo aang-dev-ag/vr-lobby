@@ -14,8 +14,6 @@ export function cleanUp(m: PanelModel, a: PanelActions, at: Extract<Screen, { at
         : Button(count === null ? label : `${label} (${count})`, count !== 0 ? () => a.open({ ...at, confirm: what }) : undefined, 'danger'),
     ]);
   return {
-    // All of it deletes or takes back.
-    guestReadOnly: true,
     ...Window('Clean up', [
       ...(m.notice === '' ? [] : [Text(m.notice, 'warn')]),
       // Only the page's own persona host knows of instances, and can delete them.

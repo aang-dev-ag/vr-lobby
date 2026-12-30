@@ -102,7 +102,7 @@ describe('a shared panel', () => {
     p.press(0);
     p.press(1);
     p.press('close');
-    expect(p.pressed).toEqual(['press']);
+    expect(p.pressed).toEqual(['press', 'close']);
   });
 
   it('takes nothing once it is private again', () => {

@@ -83,10 +83,9 @@ describe('who the gate asks about', () => {
     expect(moverOf({ by: 'a1' }, instanceOf, agents)).toEqual({ id: 'guest:a1', version: '', rev: 0, persona: 'Builder', name: 'Builder', guest: true });
   });
 
-  it('is nobody for a closed conversation, an agent that left or the friend\'s script', () => {
+  it('is nobody for a closed conversation or an agent that left', () => {
     expect(moverOf({ by: 'acp', convo: 'c2' }, instanceOf, agents)).toBeNull();
     expect(moverOf({ by: 'a7' }, instanceOf, agents)).toBeNull();
     expect(moverOf({ by: 'acp' }, instanceOf, agents)).toBeNull();
-    expect(moverOf({ friend: true }, instanceOf, agents)).toBeNull();
   });
 });

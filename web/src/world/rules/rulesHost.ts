@@ -88,7 +88,7 @@ interface RuleSet {
   shared: boolean;
   /** Loaded by this page's agent. False for the copy of a friend's shared script. */
   home: boolean;
-  /** The agent that loaded it, whose yeses its puppet ops need; without one, the player did. */
+  /** The agent of this page that loaded it, whose yeses its puppet ops need; without one, a player did, or it is a copy of the friend's. */
   by?: OpCaller | undefined;
   /** Which sending of the script the copy belongs to; 0 before the first. */
   load: number;
@@ -540,8 +540,6 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
         act: (op, args) => {
           if (!spend(set)) throw new WorldError('limit', LIMIT_MESSAGE);
           if (op === WAKE_OP) {
-            // The friend's script runs here as a copy: it must not get to put words to this player's agents.
-            if (!set.home) throw new WorldError('unavailable', 'a copy of the friend\'s script cannot wake this player\'s agents: wake them from the page the script is at home on');
             if (!options.wake) throw new WorldError('unavailable', 'this page wakes no agents');
             const text = typeof args.text === 'string' ? args.text.trim() : '';
             if (!text || text.length > WAKE_MAX_CHARS) throw new WorldError('invalid', `wake: the text must be 1 to ${WAKE_MAX_CHARS} characters`);
@@ -550,8 +548,7 @@ export function createRulesHost(options: RulesHostOptions): RulesHost {
           }
           if ((PUPPET_OPS as readonly string[]).includes(op)) {
             if (!options.puppet) throw new WorldError('unavailable', 'this page has no puppets');
-            // A copy of the friend's script is none of this player's agents.
-            return options.puppet(op as PuppetOp, args, set.home ? set.by : { friend: true });
+            return options.puppet(op as PuppetOp, args, set.by);
           }
           if ((WINDOW_OPS as readonly string[]).includes(op)) return windows.act(set, op as WindowOp, args);
           return perform(set, op as RuleOp, args);

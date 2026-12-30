@@ -59,7 +59,7 @@ function drawPlainWithLinks(p: Pass, line: TranscriptLine, look: Look, x: number
       if (seg.style.link) {
         const { link } = seg.style;
         const hitIndex = p.hits.length;
-        p.hits.push({ x: x + look.indent + seg.x - 4, y: y + h, w: seg.w + 8, h: TRANSCRIPT_ROW_PX, press: () => onLink(link.href, link.label), ownerOnly: true, hint: link.display });
+        p.hits.push({ x: x + look.indent + seg.x - 4, y: y + h, w: seg.w + 8, h: TRANSCRIPT_ROW_PX, press: () => onLink(link.href, link.label), hint: link.display });
         p.ops.push({ op: 'box', x: x + look.indent + seg.x - 4, y: y + h + 2, w: seg.w + 8, h: TRANSCRIPT_ROW_PX - 4, r: 8, fill: 'transparent', stroke: '', hit: hitIndex });
       }
       p.ops.push({ op: 'text', x: x + look.indent + seg.x, y: midY, text: seg.text, size: seg.style.size, weight: seg.style.weight, color: seg.style.color, align: 'left', ...(seg.style.italic ? { italic: true } : {}), ...(seg.style.mono ? { mono: true } : {}) });

@@ -1,6 +1,7 @@
 /**
- * The owner's yes for moving another agent's body (docs/AGENT-LAYERS.md §5). Its own body and spare
- * puppets need none; the caller finds that out. The question is its own: auto-approve, which answers the
+ * The owner's yes for one agent to move the body of another (docs/AGENT-LAYERS.md §5): it keeps agents out
+ * of each other's way, and what either player or a script of the friend's does needs none. Its own body and spare
+ * puppets need none either; the caller finds that out. The question is its own: auto-approve, which answers the
  * agent program's questions, never sees it.
  */
 import type { Prompt } from '../world/bridgeV2.ts';
@@ -24,10 +25,9 @@ export interface Mover {
 
 /**
  * Who the gate asks about for a caller: the instance behind a conversation of an agent the page hosts, or an
- * agent that connected by itself. Null where there is nobody to ask for, such as a copy of the friend's script.
+ * agent that connected by itself. Null where there is nobody to ask for.
  */
-export function moverOf({ by, convo, friend }: OpCaller, instanceOf: (convo: string) => Omit<Mover, 'guest'> | null, agents: readonly AgentRef[]): Mover | null {
-  if (friend) return null;
+export function moverOf({ by, convo }: OpCaller, instanceOf: (convo: string) => Omit<Mover, 'guest'> | null, agents: readonly AgentRef[]): Mover | null {
   if (convo !== undefined) {
     const instance = instanceOf(convo);
     return instance ? { ...instance, guest: false } : null;

@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import type { Movable } from '../ui/movable.ts';
+import { guestActing } from '../ui/guest.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
 import type { Shareable } from '../ui/share.ts';
 import type { IdeasSource } from './agentLink.ts';
@@ -15,9 +16,9 @@ export interface ReaderWindows {
   readonly panels: readonly ScenePanel[];
   elements(): Iterable<Shareable>;
   movables(): readonly Movable[];
-  /** A link from the player's own agent or room, which may point into their own network. */
+  /** A link from the player's own agent or room, which may name a file of theirs: that opens for them, not when the friend presses it. */
   readonly openOwnLink: (href: string, label: string) => void;
-  /** A link from the other player's window. */
+  /** A link from the other player's window: a file it names is on their computer, not on this one. */
   readonly openFriendLink: (href: string, label: string) => void;
   openIdeas(): void;
   update(): void;
@@ -36,7 +37,7 @@ export function createReaderWindows(stage: LinkViewerStage, bridge: () => LinkBr
     panels: [links.panel, ideas.panel],
     elements: () => [...links.elements(), ...ideas.elements()],
     movables: () => [...links.movables(), ...ideas.movables()],
-    openOwnLink: (href, label) => links.open(href, label, { allowLocal: true }),
+    openOwnLink: (href, label) => links.open(href, label, { allowLocal: !guestActing() }),
     openFriendLink: (href, label) => links.open(href, label, { allowLocal: false }),
     openIdeas: () => ideas.open(),
     update() {

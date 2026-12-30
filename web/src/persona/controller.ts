@@ -62,14 +62,14 @@ const FIELD_LABELS: Record<FieldId, string> = {
   var_value: "the variable's value",
 };
 /** More than a bridge runs at once, for the list the other player's page sends. */
-const MAX_THEIR_RUNNING = 8;
+const MAX_THEIR_RUNNING = 24;
 const PANEL = 'personas';
 const PROMPT = 'approval';
 
 export interface PersonaOptions {
   /** The puppet in the room that is the body of this conversation. */
   bodyOf?: (convo: string) => string | undefined;
-  /** The puppets of this player's T3 Code threads, which the friend may speak to too. */
+  /** The puppets of this player's agents that are no personas, which the friend speaks to as well. */
   threads?: ThreadPuppets;
   /** The own bridge, writing down speech; null when it cannot. */
   listen?: () => TalkStream | null;
@@ -109,7 +109,8 @@ const clampRange = (text: string, range: readonly [number, number]): readonly [n
 export function createPersonas(opts: PersonaOptions) {
   const now = opts.now ?? (() => performance.now());
   const store = new PersonaStore(opts.storage);
-  // The player can show them to the friend, who then uses them too (ui/guest.ts).
+  // The player's own settings, stored keys included, so they show them to the friend by hand; the friend then uses
+  // them too (ui/guest.ts).
   const windows = new UiWindows(undefined, undefined, undefined, undefined, () => opts.field.ownerBusy());
   /** A set of its own: no agent's window op reaches it, and it takes the pointer first. */
   const prompts = new UiWindows(undefined, undefined, { frame: 'approval' });
@@ -261,23 +262,32 @@ export function createPersonas(opts: PersonaOptions) {
       const body = r.id === id && r.convo !== undefined ? opts.bodyOf?.(r.convo) : undefined;
       return body === undefined ? [] : [body];
     });
+  /**
+   * Whether the friend's words reach a persona that runs here: they always do. Only a bridge that keeps the personas
+   * itself, and so tells of no instances, takes them for those its owner allowed.
+   */
+  const hearsFriend = (id: string): boolean =>
+    model.friend !== null && model.running.some((r) => r.id === id) && (model.putAway !== null || model.approvals.some((g) => g.persona_id === id && g.peer === model.friend!.key));
   let toldBodies = '';
   let bodiesAt = 0;
   const allBodies = (): string => `${model.running.map((r) => bodiesOf(r.id).join()).join(';')}|${threadState(opts.threads).key}`;
 
   const tellFriendState = (): void => {
-    const friend = model.friend;
-    if (!friend) return;
+    if (!model.friend) return;
     toldBodies = allBodies();
     const threads = threadState(opts.threads);
     peer?.send({
       t: 'state',
       // Each persona once: the other player talks to a persona, and an older page knows no instances.
       running: model.running
-        .filter((r, i) => r.id !== ASSISTANT_ID && model.running.findIndex((x) => x.id === r.id) === i)
+        .filter((r, i) => model.running.findIndex((x) => x.id === r.id) === i)
         .map((r) => ({ ...r, bodies: bodiesOf(r.id) }))
         .concat(threads.running),
-      granted: model.approvals.filter((g) => g.peer === friend.key).map((g) => ({ id: g.persona_id, rev: g.rev })).concat(threads.granted),
+      // A page of before asks for the persona in its newest version, which may not be the one that runs.
+      granted: model.running
+        .filter((r) => hearsFriend(r.id))
+        .flatMap((r) => [...new Set([r.rev, store.get(r.id)?.rev ?? r.rev])].map((rev) => ({ id: r.id, rev })))
+        .concat(threads.granted),
     });
   };
 
@@ -632,9 +642,8 @@ export function createPersonas(opts: PersonaOptions) {
   });
   const voiceIn = createVoiceHearer({
     allowed: (id) => {
-      const friend = model.friend;
-      if (friend !== null && threadOf(opts.threads, id)) return true;
-      return friend !== null && model.running.some((r) => r.id === id) && model.approvals.some((g) => g.persona_id === id && g.peer === friend.key);
+      if (model.friend !== null && threadOf(opts.threads, id)) return true;
+      return hearsFriend(id);
     },
     listen: () => opts.listen?.() ?? null,
     say: (id, body, text) => {
@@ -838,10 +847,8 @@ export function createPersonas(opts: PersonaOptions) {
       const run = model.friendRunning.find((r) => r.bodies?.includes(puppet));
       const friend = model.friend;
       if (!run || !friend) return null;
-      const rev = store.get(run.id)?.rev ?? run.rev;
-      if (!model.granted.some((g) => g.id === run.id && g.rev === rev)) {
-        return { refuse: `${friend.name} has not allowed you to talk to ${run.name} yet. Open Personas and ask them.` };
-      }
+      // Said by a page or a bridge of before, which passes on only what its owner allowed.
+      if (!model.granted.some((g) => g.id === run.id)) return { refuse: `${run.name} cannot hear you: ${friend.name}'s lobby is an older version. Updating it helps.` };
       return {
         name: run.name,
         body: puppet,
@@ -961,11 +968,10 @@ export function createPersonas(opts: PersonaOptions) {
       }
       render();
     },
-    /** A conversation was answered: a running persona's answer also goes to a friend who may talk to it. */
+    /** A conversation was answered: a running persona's answer also goes to the friend. */
     answered(text: string, convo: string): void {
       const running = model.running.find((r) => r.convo === convo);
-      const friend = model.friend;
-      if (!running || !friend || !model.approvals.some((g) => g.persona_id === running.id && g.peer === friend.key)) return;
+      if (!running || !hearsFriend(running.id)) return;
       peer?.send({ t: 'line', id: running.id, name: running.name, text });
     },
 

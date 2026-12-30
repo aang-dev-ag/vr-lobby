@@ -139,7 +139,9 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   private readonly videos: VideoSet;
   /** Where the layout left room for videos. */
   private slots: LiveOp[] = [];
-  private sharingSelf = false;
+  /** What its player chose, if they did; else `byDefault` counts. */
+  private chosenShared: boolean | null = null;
+  private byDefault = false;
   /** Whether the bar as laid out says it is shared. */
   private drawnShared = false;
   /** Both are only for reading a pose out. */
@@ -168,12 +170,17 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   }
 
   get shared(): boolean {
-    return this.options.sharing ? this.options.sharing.shared() : this.sharingSelf;
+    return this.options.sharing ? this.options.sharing.shared() : (this.chosenShared ?? this.byDefault);
   }
 
-  /** Its player shows it to the friend, or no longer does. Never an agent's or a program's doing. */
+  /** Its player shows it to the friend, or no longer does. That stays, whatever `shareByDefault` says later. */
   share(on: boolean): void {
-    this.sharingSelf = on;
+    this.chosenShared = on;
+  }
+
+  /** Whether the friend sees it while its player has said nothing about it. */
+  shareByDefault(on: boolean): void {
+    this.byDefault = on;
   }
 
   /** How wide its canvas is, and how much room its content has, as the player pulled it. */
@@ -670,8 +677,8 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
   // --- The friend's pointer.
 
   /**
-   * The friend uses it: its content and its scrolling, never its bar, its chips, what stands under the
-   * content, a question it asks, or what is its owner's alone.
+   * The friend uses it as its owner does, but for what is marked `ownerOnly` (elements.ts) and the grip: they
+   * press on a picture of it, which would change its size under their pointer.
    */
   guest(input: GuestInput): void {
     if (input.kind === 'cancel' || !this.shared || this.options.frame === 'approval') return this.guestCancel();
@@ -681,15 +688,14 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
       if (input.kind === 'scroll') this.scroll(input.dy);
       else if (input.kind === 'move') this.guestMove(x, y);
       else if (input.kind === 'up') this.guestRelease(x, y);
-      else if (!this.content.guestReadOnly && !this.ask && !this.options.guestWaits?.()) this.guestPress(x, y, (part) => this.guestMay(part));
+      else if (!this.options.guestWaits?.()) this.guestPress(x, y, (part) => this.guestMay(part));
     });
   }
 
   private guestMay(part: WindowPart): boolean {
-    if (part === 'body') return true;
-    if (typeof part !== 'number' && !part.startsWith('key:')) return false;
-    const region = this.regionOf(part);
-    return region !== undefined && !region.ownerOnly && !this.foot.hits.includes(region);
+    if (part === 'resize') return false;
+    if (part === 'body' || part === 'bar' || part === 'close' || part === 'scroll') return true;
+    return !(this.buttonOf(part) ?? this.regionOf(part))?.ownerOnly;
   }
 
   // --- The pointer.

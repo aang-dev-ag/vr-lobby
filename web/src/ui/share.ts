@@ -1,7 +1,7 @@
 /**
  * Showing elements of the room to the friend. An element says what it looks like and where it stands, and
- * whether its player shares it; the friend gets it as one more screen that stands in the same spot. They
- * see it and can point at it; only its owner presses it.
+ * whether the friend sees it; the friend gets it as one more screen that stands in the same spot. They see it,
+ * point at it and use it as its owner does (`guest`).
  */
 import type * as THREE from 'three';
 import type { Placement } from '../protocol/packets.ts';
@@ -10,7 +10,7 @@ import { Mirror, type Picture } from './mirror.ts';
 
 export interface Shareable {
   readonly title: string;
-  /** Its player asked for the friend to see it. Never the doing of an agent or a program. */
+  /** The friend sees it. What games and agents put into the room is from the start, until its player turns that off. */
   readonly shared: boolean;
   /** Changes when the picture does. */
   readonly paints: number;
@@ -77,6 +77,8 @@ export class SharedElements {
       if (!picture) continue;
       let entry = this.entries.get(element);
       if (!entry) {
+        // Nobody to see it: no copy is made, which would cost a canvas and a capture for each window.
+        if (!this.watched()) continue;
         const mirror = this.mirrorOf(picture);
         if (!mirror) continue;
         // The wire allows 40 characters of `A-Za-z0-9_-`.

@@ -110,7 +110,7 @@ export function createVoiceSender(send: (message: VoiceMessage, signal: AbortSig
 }
 
 export interface VoiceHearerOptions {
-  /** Whether the friend may talk to this persona now. */
+  /** Whether it is there to hear the friend. */
   allowed: (id: string) => boolean;
   /** The owner's bridge, writing down; null when it cannot. */
   listen: () => TalkStream | null;
@@ -125,7 +125,7 @@ export function createVoiceHearer(opts: VoiceHearerOptions) {
     async hear({ req, id, body, audio }: VoiceMessage): Promise<void> {
       if (typeof req !== 'string' || typeof id !== 'string' || typeof body !== 'string') return;
       const refuse = (error: string): void => opts.answer({ t: 'heard', req, error });
-      if (!opts.allowed(id)) return refuse('They have not allowed you to talk to it.');
+      if (!opts.allowed(id)) return refuse('It is not there to hear you any more.');
       const samples = decodeVoice(audio);
       if (!samples) return refuse('The recording did not arrive whole.');
       if (hearing.size >= MAX_HEARING) return refuse('It is still hearing what you said before.');
@@ -137,7 +137,7 @@ export function createVoiceHearer(opts: VoiceHearerOptions) {
         const text = (await stream.finish()).trim();
         // Dropped, revoked or stopped while it was written down.
         if (!hearing.has(stream)) return;
-        if (!opts.allowed(id)) return refuse('They have not allowed you to talk to it.');
+        if (!opts.allowed(id)) return refuse('It is not there to hear you any more.');
         if (text !== '') opts.say(id, body, text);
         opts.answer({ t: 'heard', req, text });
       } catch {

@@ -38,7 +38,7 @@ export interface RoomUiImpl {
   /** A message about things in the room: shown above them, to a player who is near. `onPage`: for one without a headset, once it shows. */
   readonly near: (text: string, source: MessageSource, onPage?: () => void) => void;
   preload(): void;
-  /** What of it the friend can be shown (ui/share.ts). */
+  /** What of it the friend is shown (ui/share.ts). */
   elements(): Iterable<Shareable>;
   /** Its windows, for their gizmos (place/). */
   movables(): readonly Movable[];

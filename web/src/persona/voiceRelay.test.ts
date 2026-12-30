@@ -48,9 +48,9 @@ describe('speaking to the other player’s persona', () => {
     expect(heard[0][0]).toBeCloseTo(0.5, 3);
   });
 
-  it('says why when it may not, or nothing there can write it down', async () => {
+  it('says why when it is gone, or nothing there can write it down', async () => {
     const no = pair(false);
-    await expect(no.sender.stream('guppi', 'p1').finish()).rejects.toThrow('have not allowed');
+    await expect(no.sender.stream('guppi', 'p1').finish()).rejects.toThrow('not there to hear you');
     const deaf = pair(true, () => null);
     const stream = deaf.sender.stream('guppi', 'p1');
     stream.push(new Float32Array(10));

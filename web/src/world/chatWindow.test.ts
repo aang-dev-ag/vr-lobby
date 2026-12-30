@@ -194,12 +194,21 @@ describe('chat windows', () => {
 
   const place = () => ({ head: new THREE.Vector3(0, 1.6, 0), forward: new THREE.Vector3(0, 0, -1) });
 
+  it('shows the other player the one opened last of those with no key of their own there, or the one that is chosen', () => {
+    const windows = new ChatWindows({ onSelect: () => undefined });
+    windows.set([view(), view({ key: 'a1' }), view({ key: 'a2' })]);
+    for (const key of ['c1', 'a1', 'a2']) windows.open(key, place());
+    expect([windows.sharedNow().map((w) => w.key), windows.isShared('a1'), windows.isShared('a2')]).toEqual([['c1', ''], false, true]);
+    windows.setShared('a1', true);
+    expect([windows.isShared('a1'), windows.isShared('a2')]).toEqual([true, false]);
+  });
+
   it('opens, shares and closes one for each conversation', () => {
     const windows = new ChatWindows({ onSelect: () => undefined });
     expect(windows.open('c1', place())).toBe(false);
     windows.set([view()]);
     expect(windows.open('c1', place())).toBe(true);
-    expect([windows.isOpen('c1'), windows.visible, windows.sharedNow()]).toEqual([true, true, []]);
+    expect([windows.isOpen('c1'), windows.visible, windows.sharedNow()]).toEqual([true, true, [expect.objectContaining({ key: 'c1' })]]);
     const [x, y, z] = windows.poseOf('c1')!.pos;
     expect([x, y, z].map((n) => Math.round(n * 100) / 100)).toEqual([0, 1.48, -1.3]);
     expect(windows.looksAt('c1', place().head, place().forward)).toBe(true);
@@ -208,7 +217,7 @@ describe('chat windows', () => {
     expect(moving!.floor).toBeUndefined();
     const sharing = moving!.sharing;
     if (typeof sharing === 'string') throw new Error('a conversation is its player’s own');
-    sharing.set(true);
+    sharing.set(false);
     sharing.set(true);
     expect([sharing.shared(), windows.sharedNow().map((w) => w.key)]).toEqual([true, ['c1']]);
     sharing.set(false);

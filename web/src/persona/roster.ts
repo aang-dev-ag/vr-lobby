@@ -4,11 +4,11 @@
  */
 import type { Roster, RosterInstance, RosterPersona } from '../xr/menu/types.ts';
 import { ACTIVITY_PAGE } from './view/activity.ts';
-import { THREAD_PREFIX } from './threadPuppets.ts';
+import { AGENT_PREFIX, THREAD_PREFIX } from './threadPuppets.ts';
 import type { PanelActions, PanelModel, Screen } from './view/model.ts';
 
 export function rosterOf(m: PanelModel): Roster {
-  const named = (id: string): string => id.startsWith(THREAD_PREFIX) ? 'a T3 Code thread' : m.personas.find((p) => p.id === id)?.name ?? (m.assistant?.id === id ? m.assistant.name : 'a deleted persona');
+  const named = (id: string): string => id.startsWith(THREAD_PREFIX) ? 'a T3 Code thread' : id.startsWith(AGENT_PREFIX) ? 'an agent that connected' : m.personas.find((p) => p.id === id)?.name ?? (m.assistant?.id === id ? m.assistant.name : 'a deleted persona');
   const rev = (id: string): number | undefined => m.personas.find((p) => p.id === id)?.rev;
   const older = (id: string, made: number): { older?: true } => ((rev(id) ?? made) !== made ? { older: true } : {});
   const instances: RosterInstance[] = [

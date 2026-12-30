@@ -154,7 +154,7 @@ export function createPersonaDoor(page: PersonaPage) {
     peerArrived: (): void => use((p) => p.peerArrived()),
     peerLeft: (): void => impl?.peerLeft(),
     receive: (chunk: PersonaChunk): void => use((p) => void p.receive(chunk)),
-    /** Wraps the page's captions: a running persona's answer also goes to a friend who may talk to it. */
+    /** Wraps the page's captions: a running persona's answer also goes to the friend. */
     hears:
       <Rest extends unknown[]>(caption: (said: string, ...rest: Rest) => void) =>
       (said: string, ...rest: Rest): void => {

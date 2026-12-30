@@ -80,6 +80,16 @@ describe('SharedElements', () => {
     expect(made[0]!.dispose).toHaveBeenCalled();
   });
 
+  it('makes no copy while there is nobody to see it, and one as soon as there is', () => {
+    const { shareable } = element({ shared: true });
+    let there = false;
+    const { made, of } = mirrors();
+    const shared = new SharedElements(() => [shareable], () => there, of);
+    expect([shared.update(0), made.length]).toEqual([false, 0]);
+    there = true;
+    expect([shared.update(200), shared.screens.length]).toEqual([true, 1]);
+  });
+
   it('puts the friend’s pointer dot on the element', () => {
     const { shareable } = element({ shared: true });
     const shared = new SharedElements(() => [shareable], () => true, mirrors().of);
@@ -102,7 +112,16 @@ describe('a window that can be shown to the friend', () => {
     expect(framePartAt(frame(true), badge.x + badge.w / 2, badge.y + badge.h / 2)).toBe('bar');
   });
 
-  it('is private until its player says otherwise', () => {
+  it('is shared by default where it is said to be, and its player’s word goes before that', () => {
+    const window = new UiWindow({ onClose: () => {}, measure: roughMeasure });
+    window.shareByDefault(true);
+    expect(window.shared).toBe(true);
+    window.share(false);
+    window.shareByDefault(true);
+    expect(window.shared).toBe(false);
+  });
+
+  it('is private until its player says otherwise, where nothing else is said', () => {
     const window = new UiWindow({ onClose: () => {}, measure: roughMeasure });
     window.placeAt(new THREE.Vector3(0, 1.4, -1), new THREE.Vector3(0, 1.4, 0));
     expect(window.shared).toBe(false);

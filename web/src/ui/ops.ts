@@ -25,7 +25,7 @@ export interface Hit {
   w: number;
   h: number;
   press?: () => void;
-  /** Only the panel's owner may press it, also where the friend may use the panel. */
+  /** Only the panel's owner may press it (`UiElement` in elements.ts says when). */
   ownerOnly?: true;
   /** A slider: `min` at `trackX`, `max` at `trackX + trackW`. */
   slide?: { trackX: number; trackW: number; min: number; max: number; step?: number | undefined; set: (value: number) => void; done?: ((kept: boolean) => void) | undefined };

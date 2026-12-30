@@ -44,7 +44,6 @@ export function activityView(m: PanelModel, a: PanelActions, at: Extract<Screen,
   if (more && shown > 0) out.push(Button('Show older', () => a.open({ ...at, limit: at.limit + ACTIVITY_PAGE })));
   return {
     ...Window('Activity', out),
-    guestReadOnly: true,
     subtitle: at.show === 'wire' ? 'Raw ACP messages since the page was loaded' : 'All your personas, the newest first',
     bar: [{ id: 'back', label: '‹ All', press: () => a.open({ at: 'list' }) }],
     chips: [chip('all', 'Everything'), chip('talk', 'Talk'), chip('did', 'Tools and asks'), chip('wire', 'Raw ACP')],

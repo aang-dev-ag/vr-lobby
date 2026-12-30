@@ -1,6 +1,11 @@
 /**
  * The windows a script opens with `world.window`: whose they are, how often they may change, and that they
- * go when their set does. The windows themselves are the room's (world/roomUi.ts).
+ * go when their set does. The windows themselves are the room's (world/roomUi.ts), where both players see and
+ * use them.
+ *
+ * A shared script runs on both pages and asks for its windows on both. There is one of each in the room: that
+ * of the page the script is at home on. The friend sees and presses that one, and an `EventButton` reaches both
+ * copies, so the same calls in the friend's copy open nothing and simply succeed.
  */
 import { WorldError } from '../types.ts';
 import type { WindowOp } from './types.ts';
@@ -11,7 +16,7 @@ export const WINDOW_CALLS_PER_SEC = 10;
 export interface WindowSet {
   name: string;
   state: string;
-  /** False for the copy of a friend's script. */
+  /** False for the copy of a friend's script, whose windows are open on the friend's page. */
   home: boolean;
   by?: { by?: string } | undefined;
 }
@@ -34,8 +39,7 @@ export function createSetWindows<S extends WindowSet>(
 
   return {
     async act(set, op, args) {
-      // Its buttons can speak to this player's agents, and a friend's script must not get to do that.
-      if (!set.home) throw new WorldError('unavailable', 'a copy of the friend\'s script cannot open windows here: open them from the page the script is at home on');
+      if (!set.home) return op === 'window_close' ? { closed: [String(args.id)] } : { id: String(args.id), problems: [] };
       if (!carryOut) throw new WorldError('unavailable', 'this page has no windows');
       const recent = (calls.get(set) ?? []).filter((at) => now() - at < 1000);
       if (recent.length >= WINDOW_CALLS_PER_SEC) throw new WorldError('limit', `more than ${WINDOW_CALLS_PER_SEC} window calls in a second; change a window when something changed, not on every tick`);

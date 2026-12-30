@@ -172,13 +172,10 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   const isAssistant = (convo: string | null | undefined): boolean => convo != null && personas?.of(convo)?.persona.id === ASSISTANT_ID;
 
   /**
-   * The player's own agent or their assistant, not a persona the friend may talk to: what a thread says is
-   * the player's. Asked of the agent host, which knows a conversation's persona before the persona host does.
+   * Whether it is a conversation the page hosts, which can be woken by a thread. Asked of the agent host, which
+   * knows a conversation before the persona host does.
    */
-  const mayWatch = (convo: string | null): boolean => {
-    const id = convo === null ? undefined : acp?.instanceOf(convo)?.id;
-    return id !== undefined && (id === ASSISTANT_ID || id.startsWith('plain:'));
-  };
+  const mayWatch = (convo: string | null): boolean => convo !== null && acp?.instanceOf(convo) != null;
 
   const mover = (caller: OpCaller): Mover | null => moverOf(caller, (convo) => acp?.instanceOf(convo) ?? null, mcp.hub.agents());
 
@@ -261,8 +258,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       if (stored) notes.push(`The player sent a picture of what they saw: it is "${stored.id}"; call lobby_get_picture to see it.`);
     }
     if (handed) notes.push(handedOverNote(handed.from));
-    // A rule set, which the other player may have written, gives the assistant no work.
-    const delivered = !(wake && isAssistant(key)) && acp?.prompt(request.text, { notes, ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
+    const delivered = acp?.prompt(request.text, { notes, ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
     if (!delivered) {
       chat.amend(line, (m: ChatMessage) => ({ ...m, undelivered: true }));
       if (key === undefined && !wake && !options.plainConversation) page.onSay('Nobody is in the room to hear you. Add a persona from the wrist menu.');

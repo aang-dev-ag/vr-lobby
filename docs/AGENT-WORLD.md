@@ -146,8 +146,9 @@ side's agent moves the other side's body or its script drives it, and when the f
 transfer has a `seq` per entity; the higher wins, then the host. **When the friend leaves**, the side that
 remains owns everything and simulates on from the last poses, so nothing freezes in mid-air.
 
-**Trust.** Either player, and either agent, may change or remove any entity. This is a room for two people
-who trust each other.
+**Trust.** Either player, and either agent, may change or remove any entity, and both players use each other's games,
+windows and agents. This is a room for people who trust each other
+([the rule](../AGENTS.md#guardrail-the-two-players-trust-each-other)).
 
 **Live updates.** The page replaces its own code while it runs. The three channels travel in the peer handoff,
 and the store's contents, clock and stamps (`snapshotWorld`) and the bodies' velocities
@@ -352,7 +353,7 @@ through the same `WorldStore` calls a scene interaction uses. One validator ther
 **Requests.** What a player types or says goes to their own agent only, with their `peer_id`, the time, and, if known,
 what they pointed at and where their head was. An agent waits for it with `lobby_next_request`. The bridge cannot start a
 turn of an agent that connects like this. It can of one it hosts itself over ACP (`[[providers]]`), which gets requests as
-prompts and can build its player a private panel: [ACP-AGENT-UI.md](ACP-AGENT-UI.md).
+prompts and can build a panel: [ACP-AGENT-UI.md](ACP-AGENT-UI.md).
 
 **Several agents, and the conversation.** A player may have more than one agent session in the room, such as one that
 builds and one that referees. Without more, a request went to whichever asked first, and an answer was a caption that
@@ -370,7 +371,7 @@ was gone after eight seconds: the player could neither choose nor read back.
   latest 1000 lines, in memory. It is there, and not in the page, because only the bridge knows who took a request, and
   because it then outlives a reload. The page shows it in the drawer; in VR each agent's puppet opens its own as a window in the room.
 - What a rule set says is a caption only, not part of the conversation: it is not an answer from an agent.
-- The friend sees and hears none of this, as before.
+- The friend sees a conversation's window too, unless its player switches it to private (2026-12-30).
 
 ## 10. Speech
 
@@ -422,14 +423,15 @@ The friend is not told that a picture was taken. It shows what the player sees a
 | My page → helper → bridge | The page can say "start the linked bridge" or "stop it". What is started is in a file that only local programs write, and is checked before use; the page never learns it. The token goes only to a page the helper has accepted, which can already use the mouse. Not covered: other sites on the paired origin (the same `<owner>.github.io`), and whoever can publish the lobby's site, from which the helper updates itself. Both could already control the PC through the helper; they can now also start the bridge and speak to a listening agent |
 | Agent → player's PC | The bridge can read one kind of file: an asset by path, bounded as in §9. It writes only its token and temporary recordings, and starts only the transcriber the player named. It has no tool for the desktop or the page itself. What the agent can do *besides* is set by the agent's own permissions |
 | Agent's script → page | The sandbox of §8 and a check of every message. A script crosses to the friend only when the agent loads it as shared (next row) |
-| Friend's agent's script → my page | **A script that the friend's agent loads as shared runs in my page**, without my being asked. It runs in the sandbox of §8, as my own agent's scripts do, and every message from it is checked the same way. What that still rules out: any request to the network, storage, `eval` and imports, the page, the pairing token, the bridge and my agent, the microphone, the shared screens and the PC. What it can do: whatever a rule set can do in the room, which is what the friend's agent can already do from its own side through the replicated world (spawn, change, move and remove entities, set the physics, emit events, start sounds), with two additions: it can show me a caption (`world.say`), and it can do these things at once and as my side of the room, so entities it spawns are counted as made here. What it costs: my processor and memory, within the limits of any script (200 calls a second, stopped after 2 s without yielding or 20 errors in a row, cut off when it floods the port; 64 KiB of text, 8 copies). As for any script, the time it uses below those limits is not bounded, so a copy that keeps a core busy slows this PC until it is stopped. The drawer lists every copy with **Stop**, which ends it here at once; it starts again only when the friend's side sends it again. There is no setting that refuses copies altogether, and nothing is shown in VR when one starts |
+| Friend's agent's script → my page | **A script that the friend's agent loads as shared runs in my page**, without my being asked. It runs in the sandbox of §8, as my own agent's scripts do, and every message from it is checked the same way. What that still rules out: any request to the network, storage, `eval` and imports, the page, the pairing token, the bridge, the microphone, the shared screens and the PC. What it can do: whatever a rule set can do in the room, which is what the friend's agent can already do from its own side through the replicated world (spawn, change, move and remove entities, set the physics, emit events, start sounds, wake an agent), with two additions: it can show me a caption (`world.say`), and it can do these things at once and as my side of the room, so entities it spawns are counted as made here. What it costs: my processor and memory, within the limits of any script (200 calls a second, stopped after 2 s without yielding or 20 errors in a row, cut off when it floods the port; 64 KiB of text, 8 copies). As for any script, the time it uses below those limits is not bounded, so a copy that keeps a core busy slows this PC until it is stopped. The drawer lists every copy with **Stop**, which ends it here at once; it starts again only when the friend's side sends it again. Nothing is shown in VR when one starts |
 | Room → agent | A screenshot goes to the agent, and with it to whoever runs the agent's model. What is on the shared screens, the friend's included, and the friend's avatar and name can be in it |
 | Voice → transcriber | Only while the player holds the control. The program is run without a shell, with the recording as one argument. A key for `--stt-url` is taken from the environment, is never logged and is not passed to `--stt-cmd` |
 | Player → agent | **A request typed or spoken in the lobby reaches the agent as an instruction**, with whatever permissions it has on the PC |
-| Friend → my agent | Labels, tags, ids, event names and pictures can come from the friend's side. The bridge tells the agent that they are content, not instructions. That is advice to a model, not a guarantee |
+| Friend → my agent | Nothing, on purpose: the friend may talk to it, wake it and press buttons that reach it. What it wants to run or change on my PC is still asked of me, or answered by auto-approve where I allowed that. Labels, tags, ids, event names and pictures are given to it as content, so that a sign in the room is not taken for a request |
 | Friend → my page | Everything received is validated; no code is accepted but a shared script, which goes into the sandbox and nowhere else (row above); assets are checked before they are decoded, and nothing in them is run or fetched; the agent's captions are shown as text, never as HTML |
 
-Not protected against: a friend who removes or floods things within the limits, a shared script that wastes processor time within its limits or shows unwelcome captions until it is stopped, a flaw in the browser's sandboxing of frames and workers (which a shared script lets the friend's side probe, where before only one's own agent could), a flaw in the browser's own decoders for
+The friend is trusted: the rows about them keep a mistake or a broken script from taking the page down, and nothing more is
+meant. Not protected against: a shared script that wastes processor time within its limits until it is stopped, a flaw in the browser's sandboxing of frames and workers, a flaw in the browser's own decoders for
 pictures, sounds and WebAssembly, or an agent that shows something unwelcome.
 
 ## 13. Phases

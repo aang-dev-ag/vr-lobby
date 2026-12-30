@@ -61,7 +61,7 @@ Create a **multiplayer VR environment / pre-game lobby** inspired by the calm, l
   - **Verified fallback (Probe 2):** `XComposite` + `DRI3 v1.2` DMA-BUF (Adreno UBWC modifier `0x500000000000001`, 64.9% non-zero bytes) on the `:0` window carrying `STEAM_GAMESCOPE_VROVERLAY_TARGET` matching `valve.steam.gamepadui.main` (`0x2400005`). **Never** use `XGetImage`/`ffmpeg x11grab` (returns 0% black on Steam UI).
   - Pipe captured frames through Vulkan NV12 compute → direct **`iris` V4L2 H.264 hardware encoder** (`/dev/video23`, `CBR`, `prepend_sps_and_pps_to_idr=1`, `bf=0`, `force_key_frame` on PLI).
   - **No window audio capture needed in v1.**
-- **Explicit privacy separation:** Personal/private windows stay private until explicitly promoted/shared; never auto-share on join.
+- **Explicit privacy separation:** Windows of a player's own computer stay private until explicitly shared; never auto-share them on join. What games and agents put in the room is shared by default (§4).
 
 ### 3.5 Agent World (optional, experimental, outside core v1 milestones)
 - **Requested by the project owner on 2026-12-27:** players bring their own AI agents, or an agentic platform, into the lobby.
@@ -73,13 +73,14 @@ Create a **multiplayer VR environment / pre-game lobby** inspired by the calm, l
   - **Sequence numbers on updates** before the feature is published, so that changes that cross are settled the same way on both sides.
   - **Everything documented.**
   - Speech input, screenshots, assets and rule sets were asked for by the project owner on 2026-12-27, after the first version. None of the agent world has been checked on a headset or with an AI agent yet.
-- **Guardrails:** opt-in per player, and the page contacts nothing on the PC before that; only data goes to the friend's client, never code; an agent's scripts run only in its own player's page, in a sandbox without network or storage; everything received is validated against hard limits; what is said to an agent stays in the room's voice chat, so the friend hears it unless the player is muted (changed 2026-12-27 at the player's request; before, it was cut from the friend); the v1 protocol stays frozen and a client without the feature is unaffected.
+- **Guardrails:** opt-in per player, and the page contacts nothing on the PC before that; both players use what is built, its windows and each other's agents alike (§4); an agent's scripts run in its own player's page, and those it loads as shared in the friend's too, in a sandbox without network or storage; everything received is validated against hard limits, so that a broken message or script does not take the page down; what is said to an agent stays in the room's voice chat, so the friend hears it unless the player is muted (changed 2026-12-27 at the player's request; before, it was cut from the friend); the v1 protocol stays frozen and a client without the feature is unaffected.
 - Design and state: [docs/AGENT-WORLD.md](docs/AGENT-WORLD.md); use: [docs/AGENT-WORLD-GUIDE.md](docs/AGENT-WORLD-GUIDE.md).
 
 ---
 
 ## 4. Non-Functional Requirements & Guardrails
 
+- **Trust between the players** (the project owner, 2026-12-30): a high-trust room for the owner and their friends. Both can see and use everything in it: games, rule sets, windows, puppets, agents, personas. Explicit permission is needed only for what directly exposes something: a computer's screen, microphone, clipboard, files or picture history, keys and pairing, control of mouse and keyboard, and commands or file changes by an agent on one's computer. Agents are not sensitive. Malicious behavior or workarounds by the friend are not a safety concern to design for. For agents working on the code: [AGENTS.md](AGENTS.md#guardrail-the-two-players-trust-each-other).
 - **Performance:** Solid **≥72 fps** floor on Steam Frame (1728×1728 baseline, never below 1440×1440, submit depth/motion vectors); **90–144 Hz** on Valve Index.
 - **Text Legibility:** Avoid double-sampled blurry UI text on Steam Frame (~20 PPD) and Index (~13–14 PPD) via compositor Quad/Cylinder layers and `maintain-resolution` WebRTC tuning (4–8 Mbps H.264 / `contentHint: 'detail'`).
 - **Low Power & Small Footprint:** Minimalist skybox/environment geometry; direct V4L2 `iris` HW decode/encode on Frame; sender-side facial animation inference ($O(1)$ per peer).

@@ -148,7 +148,7 @@ describe('shared scripts', () => {
     expect(home.host.list()).toEqual([]);
   });
 
-  it('wake an agent at home, and never from the copy on the friend\'s page', async () => {
+  it('wake the agents of either page, each copy those of the page it runs on', async () => {
     const woken: string[] = [];
     const [home, friend] = makePages({ more: { wake: (rules, puppet, text) => (woken.push(`${rules} ${puppet} ${text}`), { woken: puppet }) } });
     connect();
@@ -157,11 +157,9 @@ describe('shared scripts', () => {
       world.wake('p1', '').catch((err) => world.log('empty ' + err.code));
       world.wake(7, 'x').catch((err) => world.log('nobody ' + err.code));`);
     await live(0.1);
-    // Both copies asked; only the one at home got through, and the other was told why.
-    expect(woken).toEqual(['game p1 your turn']);
+    expect(woken).toEqual(['game p1 your turn', 'game p1 your turn']);
     expect(lines(own(home))).toEqual(expect.arrayContaining(['woke p1', 'empty invalid', 'nobody invalid']));
-    expect(lines(copy(friend)).join('\n')).toMatch(/unavailable: a copy of the friend's script cannot wake this player's agents/);
-    expect(lines(copy(friend)).join('\n')).not.toMatch(/woke/);
+    expect(lines(copy(friend))).toEqual(expect.arrayContaining(['woke p1']));
   });
 
   it('run on both pages, each copy knowing which it is and with variables of its own', async () => {

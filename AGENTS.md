@@ -134,6 +134,21 @@ A **What's new** board stands in the room and lists the latest commits touching 
 Where there is something to try, add a trailer `Try: <one sentence for a player>`; where the commit's author
 is not the player it is from, add `Player: <name>`. Trailers go in the last paragraph, beside `Co-Authored-By`.
 
+## Guardrail: the two players trust each other
+
+The room is for its owner and their friends, who trust each other fully. Malicious or annoying behavior of the friend
+is not a design concern, in code, docs, comments or tool texts.
+
+- **Open by default.** What is in the room (games, rule sets, windows, puppets, agents, personas) is seen and used by
+  both players alike. No consent step, refusal, privacy default or rate limit because of the friend. Agents are not
+  sensitive: the friend talks to them, wakes them, and presses the buttons that reach them.
+- **Asked for or switched on by its owner, only what directly exposes something of theirs:** sharing their computer
+  screen, microphone, clipboard, files or picture history; stored keys, tokens and pairing; control of their mouse and
+  keyboard; and an agent running commands or changing files on their computer.
+- **Limits against slow frames, crashes, endless loops, full storage or old protocol versions stay.** Say that this is
+  what they are for. The script sandbox and the bridge's tokens stay too: they are about broken code and the network.
+- In doubt, choose the open option.
+
 - What to build and the guardrails: [REQUIREMENTS.md](REQUIREMENTS.md)
 - Reusable components of the room (UI and objects): [docs/UI-COMPONENTS.md](docs/UI-COMPONENTS.md)
 - Platform traps and dated history: [NOTES.md](NOTES.md)

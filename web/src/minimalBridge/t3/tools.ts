@@ -1,7 +1,6 @@
 /**
  * The tools a hosted conversation asks to be told about T3 Code threads with. They are offered only
- * while the bridge has an endpoint for T3 Code, and only to the player's own agent and assistant: what
- * a thread says is the player's, and a persona may be talked to by the friend.
+ * while the bridge has an endpoint for T3 Code, and to every conversation the page hosts.
  */
 import { WorldError } from '../../world/types.ts';
 import type { McpSession, McpToolDefinition, McpToolProvider, McpToolResult } from '../contracts.ts';

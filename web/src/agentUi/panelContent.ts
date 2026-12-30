@@ -1,4 +1,4 @@
-import type { BarButton, UiContent, UiElement } from '../ui/elements.ts';
+import { ownerOnly, type BarButton, type UiContent, type UiElement } from '../ui/elements.ts';
 import { fitText, type Measure } from '../ui/text.ts';
 import { SPACE, TYPE, type Tone } from '../ui/theme.ts';
 import { autoApproveAsk, canAutoApprove, canRestart, canResume } from './hostedView.ts';
@@ -318,6 +318,7 @@ function asking(agent: HostedAgent | null, acts: PanelActs): Dialog | null {
   const confirm = agent ? autoApproveAsk(agent) : null;
   const ask = confirm ?? permission;
   if (!ask) return null;
+  // What it asks for is done on its owner's computer, so its owner answers.
   const buttons: UiElement[] = [];
   if (confirm) {
     for (const { key, label } of confirm.buttons) buttons.push(host(acts, `confirm:${key}`, label, key === 'on' ? 'primary' : 'normal', true, `confirm:${agent!.confirm!.id}:${permission?.id ?? ''}:${key}`));
@@ -327,7 +328,7 @@ function asking(agent: HostedAgent | null, acts: PanelActs): Dialog | null {
     buttons.push(host(acts, 'cancel-permission', 'Cancel', 'normal', true, `cancel-permission:${permission.id}`));
   }
   const rows: UiElement[] = [];
-  for (let i = 0; i < buttons.length; i += 2) rows.push({ type: 'Row', children: buttons.slice(i, i + 2) });
+  for (let i = 0; i < buttons.length; i += 2) rows.push({ type: 'Row', children: buttons.slice(i, i + 2).map(ownerOnly) });
   const each = Math.floor(DETAIL_LINES / Math.max(1, ask.detail.length));
   const detail = ask.detail.map((text) => words('Text', text, 'muted', { font: 'small', lines: each, cut: 'middle' }));
   const head = confirm ? confirm.heading : permission?.kind ? `Permission needed · ${permission.kind}` : 'Permission needed';
@@ -390,6 +391,8 @@ function chips(input: ContentInput, acts: PanelActs, measure: Measure, permissio
     edged: on,
     right: true,
     overDialog: true,
+    // It lets the agent run commands on its owner's computer.
+    ownerOnly: true,
     // Not under the host's own question, which is about it.
     gone: !canAutoApprove(agent) || !!agent.confirm,
   });
@@ -468,7 +471,6 @@ export function panelContent(input: ContentInput, measure: Measure, acts: PanelA
 
   return {
     title: agent?.name ?? 'Your agent',
-    subtitle: 'only you see this',
     tag: word,
     bar,
     noClose: input.noClose === true || dialog !== null,

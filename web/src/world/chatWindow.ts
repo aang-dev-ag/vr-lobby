@@ -69,8 +69,8 @@ export class ChatWindows implements ScenePanel {
   private readonly stack = new PanelStack(() => this.windows.map((w) => w.window));
   /** Opened before what draws them was there: where each is to stand. */
   private readonly asked = new Map<string, WindowPlace>();
-  /** Those the player shows to the other player. None, until they press the button of one. */
-  private readonly sharedKeys = new Set<string>();
+  /** Those the player keeps to themselves. The other player sees all others. */
+  private readonly privateKeys = new Set<string>();
   /** As large as the player made each, and what they had it show; a window that comes back has both again. */
   private readonly sizes = new Map<string, [number, number]>();
   private readonly shows = new Map<string, { thoughts: boolean; log: boolean }>();
@@ -92,7 +92,7 @@ export class ChatWindows implements ScenePanel {
     this.group.visible = false;
     this.selected = (key) => callbacks.onSelect(key);
     this.host = {
-      shared: (key) => this.sharedKeys.has(key),
+      shared: (key) => this.isShared(key),
       onSelect: (key) => callbacks.onSelect(key),
       onClose: (key) => this.close(key),
       onStop: (key) => callbacks.onStop?.(key),
@@ -180,11 +180,19 @@ export class ChatWindows implements ScenePanel {
   }
 
   isShared(key: string): boolean {
-    return this.sharedKeys.has(key);
+    if (this.privateKeys.has(key)) return false;
+    // The other player has one window for all that has no key of its own there: the one that was opened last.
+    const there = this.windows.filter((w) => sharedKey(w.key) === sharedKey(key) && !this.privateKeys.has(w.key)).at(-1);
+    return !there || there.key === key || !this.isOpen(key);
   }
 
   setShared(key: string, on: boolean): void {
-    if (on !== this.sharedKeys.has(key)) this.toggleShared(key);
+    if (!on) {
+      this.privateKeys.add(key);
+      return;
+    }
+    this.privateKeys.delete(key);
+    for (const { key: other } of this.windows) if (other !== key && sharedKey(other) === sharedKey(key)) this.privateKeys.add(other);
   }
 
   /** What of the agent's own business the window of `key` shows, or will when it opens. */
@@ -219,13 +227,6 @@ export class ChatWindows implements ScenePanel {
     });
   }
 
-  private toggleShared(key: string): void {
-    if (this.sharedKeys.delete(key)) return;
-    // The other player has one window for all that has no key of its own there.
-    for (const other of this.sharedKeys) if (sharedKey(other) === sharedKey(key)) this.sharedKeys.delete(other);
-    this.sharedKeys.add(key);
-  }
-
   private drop(w: ChatWindow): void {
     this.sizes.set(w.key, w.size);
     this.shows.set(w.key, { ...w.show });
@@ -239,12 +240,12 @@ export class ChatWindows implements ScenePanel {
 
   /** The other player scrolled their view of a window that is shared with them: this one goes along. */
   applyScroll(key: string, up: number): void {
-    this.windows.find((w) => this.sharedKeys.has(w.key) && sharedKey(w.key) === key)?.setScroll(up);
+    this.windows.find((w) => this.isShared(w.key) && sharedKey(w.key) === key)?.setScroll(up);
   }
 
   /** The windows the other player is to see now: those that are shared and show here. A window that is put away is not seen by anyone. */
   sharedNow(): SharedWindow[] {
-    return this.windows.filter((w) => this.sharedKeys.has(w.key)).map((w) => ({ key: sharedKey(w.key), title: w.title, chat: w.chat, size: w.size, up: w.scrollUp, topId: w.topId, ...w.pose() }));
+    return this.windows.filter((w) => this.isShared(w.key)).map((w) => ({ key: sharedKey(w.key), title: w.title, chat: w.chat, size: w.size, up: w.scrollUp, topId: w.topId, ...w.pose() }));
   }
 
   /**

@@ -1,7 +1,7 @@
 /**
  * `lobby_debug`: how the page is now and what happened in it lately (diag/debugLog.ts), for a coding agent that
  * looks into a surprise. Only an agent that connected by itself is offered it: a session with a `?tag=` is one
- * the page started, the hosted agent's or a persona's, which the friend may talk to.
+ * the page started, the hosted agent's or a persona's, which is there to play and not to debug the page.
  *
  * What it gives is picked field by field. Never add what was said or written (chat, titles, waiting requests,
  * notes, instructions), nor anything that opens something (tags, tokens, links, variables).

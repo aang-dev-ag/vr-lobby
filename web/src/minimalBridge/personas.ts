@@ -1,7 +1,7 @@
 /**
  * Personas for the Minimal Bridge (docs/PERSONAS.md, docs/MINIMAL-BRIDGE-PLAN.md §4.3 W6). The bridge
  * only forwards, so this page does what `bridge/crates/vr-lobby-bridge/src/persona/` did: it keeps the
- * owner's approvals, refuses whatever they have not allowed, stands instances of personas on the stage and
+ * owner's approvals of what runs on their computer and what they lend, stands instances of personas on the stage and
  * relays what one player's persona borrows from the other.
  *
  * It speaks the legacy `persona.*` frames with `persona/controller.ts`, so the panel, the peer messages
@@ -450,7 +450,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   /** What the owner reads before they allow it, made from the persona and the offers alone. Throws why not. */
   const describe = (persona: PersonaV2, peer: Person): Prompt & ApprovalPromptExt => {
     const offers = offered();
-    const lines = [peer.key === SELF ? 'For: you.' : `For: ${friendName(peer)}, who may then talk to it.`];
+    const lines = [peer.key === SELF ? 'For: you.' : ours(persona.agent.owner) ? `For: ${friendName(peer)}, when they talk to it.` : `For: the persona of ${friendName(peer)}.`];
     const warnings: string[] = [];
     const canAutoApprove = ours(persona.agent.owner);
     if (canAutoApprove) {
@@ -511,7 +511,8 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
 
   async function ask(wanted: Persona, forFriend: boolean, wish: StartWish = {}): Promise<void> {
     try {
-      if (forFriend && wanted.id === ASSISTANT_ID) throw new Error('your assistant is yours alone');
+      // The other player talks to it all the same; it asks its owner before each command.
+      if (forFriend && wanted.id === ASSISTANT_ID) throw new Error('your assistant asks you itself');
       const persona = ownRecipe(wanted);
       if (!persona) throw new Error('turn Personas on first');
       const why = checkPersona(persona);
@@ -597,13 +598,11 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
   const say = (id: string, raw: string, instance?: string): void => {
     const text = raw.trim().slice(0, MAX_SAY_TEXT);
     if (text === '') return;
-    // The other player names the persona, and the instance they spoke to if they did; else the one that has stood longest.
-    const key = friend?.key;
-    const may = key === undefined ? [] : running.filter((r) => r.persona.id === id && allows(id, r.digest, key));
-    const found = may.find((r) => r.convo === instance) ?? may[0];
-    if (!found || !friend) {
-      return notice('What the other player said to the persona was not passed on: you have not allowed them.');
-    }
+    // Whatever stands in the room hears both players. The other one names the persona, and the instance they spoke to if
+    // they did; else the one that has stood longest.
+    const those = running.filter((r) => r.persona.id === id);
+    const found = those.find((r) => r.convo === instance) ?? those[0];
+    if (!found || !friend) return notice('What the other player said to a persona was not passed on: it is not in the room any more.');
     if (found.convo !== undefined) {
       turnBy.set(found.convo, friend.key);
       opts.stage?.say(found.convo, text, line(friend.name, 40));

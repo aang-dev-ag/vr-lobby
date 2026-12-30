@@ -109,10 +109,19 @@ describe("a script's windows", () => {
 describe('createSetWindows', () => {
   const set = (name: string, more: Partial<WindowSet> = {}): WindowSet => ({ name, state: 'running', home: true, ...more });
 
-  it("lets no copy of a friend's script open one, and no set touch another's", async () => {
+  it("opens nothing twice: the calls of a friend's copy succeed, and the window is the home page's", async () => {
     const { open, window } = room();
     const windows = createSetWindows(window, () => 0);
-    await expect(windows.act(set('theirs', { home: false }), 'window_show', { id: 'w', code: 'x' })).rejects.toMatchObject({ code: 'unavailable' });
+    const copy = set('theirs', { home: false });
+    await expect(windows.act(copy, 'window_show', { id: 'w', code: 'x' })).resolves.toEqual({ id: 'w', problems: [] });
+    await expect(windows.act(copy, 'window_patch', { id: 'w', code: 'y' })).resolves.toEqual({ id: 'w', problems: [] });
+    await expect(windows.act(copy, 'window_close', { id: 'w' })).resolves.toEqual({ closed: ['w'] });
+    expect(open.size).toBe(0);
+  });
+
+  it("lets no set touch another's", async () => {
+    const { open, window } = room();
+    const windows = createSetWindows(window, () => 0);
     await windows.act(set('mine'), 'window_show', { id: 'w', code: 'x' });
     for (const op of ['window_show', 'window_patch', 'window_close'] as const) await expect(windows.act(set('other'), op, { id: 'w', code: 'y' })).rejects.toMatchObject({ code: 'invalid' });
     await expect(windows.act(set('other'), 'window_close', { id: 'an-agents' })).rejects.toMatchObject({ code: 'not_found' });

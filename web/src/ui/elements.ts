@@ -25,7 +25,10 @@ export interface Sizing {
   height?: number;
 }
 
-/** `ownerOnly`: the friend who is shown the window may not press it (guest.ts): what deletes, or grants. */
+/**
+ * `ownerOnly`: the friend who is shown the window may not press it (guest.ts). For the owner's say over their own
+ * computer and secrets alone: approving commands and file changes, lending, stored keys. Never for a game or an agent.
+ */
 export type UiElement = ElementKind & { sizing?: Sizing; ownerOnly?: true };
 
 type ElementKind =
@@ -114,6 +117,8 @@ export interface BarButton {
   label: string;
   /** Switched on: what it stands for shows. */
   on?: boolean;
+  /** As for an element (`UiElement`). */
+  ownerOnly?: true;
   /** Draws the eye, as to what changed since it was last seen. */
   tone?: Tone;
   /** What it does is dangerous, or the thing to do; `tone` colours the word only. */
@@ -161,13 +166,11 @@ export interface UiContent {
   dialog?: readonly UiElement[];
   /** The line round the question's card. */
   dialogTone?: Tone;
-  /** The friend who is shown it may only read and scroll. */
-  guestReadOnly?: boolean;
   /** Its edge: `selected` for the one the player talks to, `other` for another player's. */
   edge?: 'selected' | 'other';
 }
 
-/** The same element, pressed by the window's owner alone. */
+/** The same element, pressed by the window's owner alone (see `UiElement`). */
 export const ownerOnly = (element: UiElement): UiElement => ({ ...element, ownerOnly: true });
 export const Window = (title: string, children: readonly UiElement[]): UiContent => ({ title, children });
 

@@ -160,7 +160,7 @@ describe('AgentPanel', () => {
     expect(ui.intersect(origin, at(1.3, v), true)).toBeNull();
   });
 
-  it('is moved by its gizmo, not by its bar, and shown to the friend only when its player says so', async () => {
+  it('is moved by its gizmo, not by its bar, and shown to the friend until its player says otherwise', async () => {
     const h = await opened();
     const { ui } = h;
     const before = ui.obstacle!.position.clone();
@@ -179,10 +179,13 @@ describe('AgentPanel', () => {
 
     const sharing = moving!.sharing;
     if (typeof sharing === 'string') throw new Error('the panel is its player’s own');
-    expect(ui.elements()).toEqual([]);
-    sharing.set(true);
     expect(ui.elements()).toHaveLength(1);
-    // Closed, it is private again.
+    ui.close();
+    expect(ui.elements()).toEqual([]);
+    ui.open(head, new THREE.Vector3(0, 0, -1));
+    expect(ui.elements()).toHaveLength(1);
+    // What its player chose stays, also when it is opened again.
+    sharing.set(false);
     ui.close();
     expect([ui.movables(), ui.elements()]).toEqual([[], []]);
     ui.open(head, new THREE.Vector3(0, 0, -1));

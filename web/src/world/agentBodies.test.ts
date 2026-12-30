@@ -561,11 +561,10 @@ describe('whose bodies are whose to move', () => {
     expect(othersBody({ by: 'acp', convo: 'c1' }, 'nothing', deps)).toBeNull();
   });
 
-  it('holds another body back, also from one with none of its own and from the friend\'s script', () => {
+  it('holds another body back, also from one with none of its own', () => {
     expect(othersBody({ by: 'acp', convo: 'c1' }, 'b2', deps)).toEqual(builder);
     // The body in front does not stand in for one that has none.
     expect(othersBody({ by: 'acp', convo: 'c9' }, 'b1', deps)).toEqual({ id: 'b1', name: 'Claude' });
-    expect(othersBody({ friend: true }, 'b1', deps)).toEqual({ id: 'b1', name: 'Claude' });
   });
 
   it('takes the one body of an agent without conversations for that agent\'s', () => {
@@ -573,7 +572,7 @@ describe('whose bodies are whose to move', () => {
     expect(othersBody({ by: 'acp', convo: 'c1' }, 'b1', one)).toBeNull();
   });
 
-  it('asks for a script before it moves another body, and lets it look and the player act', () => {
+  it('asks for a script before it moves another body, and lets it look and the players act', () => {
     const done: string[] = [];
     let yes = false;
     const asked: unknown[] = [];

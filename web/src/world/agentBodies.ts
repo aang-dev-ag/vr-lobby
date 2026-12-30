@@ -182,11 +182,10 @@ export function bodyOfCaller(caller: { convo?: string; by?: string }, bodies: Pi
 
 // --- Whose bodies are whose to move.
 
-/** Who a puppet op comes from: an agent, by `by` and `convo`, or a copy of the friend's script. Without it, the player. */
+/** Who a puppet op comes from: an agent of this page, by `by` and `convo`. Without it, a player, or the friend's script. */
 export interface OpCaller {
   by?: string;
   convo?: string;
-  friend?: true;
 }
 
 /** What the page needs to know of a puppet to see whether it is another agent's body. */
@@ -205,7 +204,7 @@ export function othersBody(caller: OpCaller, puppet: string, { actors, bodies, f
   const actor = actors.get(puppet);
   if (!actor?.agent) return null;
   const key = caller.convo ?? caller.by;
-  const own = caller.friend || key === undefined ? undefined : (bodies.bodyOf(key) ?? (front() === '' ? bodies.bodyOf(HOSTED_AGENT_ID) : undefined));
+  const own = key === undefined ? undefined : (bodies.bodyOf(key) ?? (front() === '' ? bodies.bodyOf(HOSTED_AGENT_ID) : undefined));
   return actor.id === own ? null : { id: actor.id, name: actor.name };
 }
 

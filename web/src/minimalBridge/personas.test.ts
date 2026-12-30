@@ -220,15 +220,13 @@ describe('the frames of the page', () => {
     expect(t.last('persona.state')!.running).toEqual([]);
   });
 
-  it('passes the friend’s words on only when they are allowed', async () => {
+  it('passes the friend’s words on to whatever stands in the room, with nothing to allow first', async () => {
     const t = setup();
     await t.join();
-    await t.send({ type: 'persona.start', persona: persona() });
-    await t.allow();
     await t.send({ type: 'persona.say', persona_id: 'abcd1234', text: 'hi' });
     expect(t.stage.say).not.toHaveBeenCalled();
-    expect(t.last('persona.notice')!.text).toContain('not passed on');
-    await t.send({ type: 'persona.ask', persona: persona(), for_friend: true });
+    expect(t.last('persona.notice')!.text).toContain('not in the room');
+    await t.send({ type: 'persona.start', persona: persona() });
     await t.allow();
     await t.send({ type: 'persona.say', persona_id: 'abcd1234', text: ' hi ' });
     expect(t.stage.say).toHaveBeenCalledWith('convo-abcd1234', 'hi', 'Ann');

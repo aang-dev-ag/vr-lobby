@@ -1,7 +1,7 @@
 /** One instance: whether its persona has changed since, and what it remembers. */
-import { Button, Card, Item, Text, Toggle, Window, ownerOnly, type UiContent, type UiElement } from '../../ui/elements.ts';
+import { Button, Card, Item, Text, Toggle, Window, type UiContent, type UiElement } from '../../ui/elements.ts';
 import type { PersonaV2 } from '../instances.ts';
-import { deleteConfirm, field, side, unasked, type PanelActions, type PanelModel, type Screen } from './model.ts';
+import { deleteConfirm, field, side, type PanelActions, type PanelModel, type Screen } from './model.ts';
 
 export function instance(m: PanelModel, a: PanelActions, p: PersonaV2, at: Extract<Screen, { at: 'instance' }>): UiContent | null {
   const run = m.running.find((r) => r.id === p.id && r.convo === at.convo);
@@ -11,7 +11,7 @@ export function instance(m: PanelModel, a: PanelActions, p: PersonaV2, at: Extra
   const out: UiElement[] = m.notice === '' ? [] : [Text(m.notice, 'warn')];
   const back = (): void => a.open({ at: 'edit', id: p.id, tab: 'room' });
   if (away?.why) out.push(Text(away.why, 'warn'));
-  if (m.putAway !== null) out.push(ownerOnly(field(m, a, 'instance_name', 'Name', name)));
+  if (m.putAway !== null) out.push(field(m, a, 'instance_name', 'Name', name));
   if (run && run.rev !== p.rev && m.putAway !== null) {
     const bring = (part: Partial<typeof at.bring>): void => a.open({ ...at, bring: { ...at.bring, ...part } });
     out.push(Card(`${p.name} has changed since this one was made`, [
@@ -27,7 +27,7 @@ export function instance(m: PanelModel, a: PanelActions, p: PersonaV2, at: Extra
   const memory = m.memories?.find((x) => x.instance === at.convo);
   if (m.memories !== null) {
     out.push(Card('What it remembers', memory?.notes.length
-      ? memory.notes.map((n) => side(Item(n.name, `${n.about}\n${n.text}`), [ownerOnly(Button('Delete', () => a.forget(at.convo, n.name), 'danger')), 190]))
+      ? memory.notes.map((n) => side(Item(n.name, `${n.about}\n${n.text}`), [Button('Delete', () => a.forget(at.convo, n.name), 'danger'), 190]))
       : [Text('It has kept no note.', 'muted')]));
   }
   const there = run
@@ -38,7 +38,6 @@ export function instance(m: PanelModel, a: PanelActions, p: PersonaV2, at: Extra
     : Button('Bring back', () => a.start(away!.persona, { instance: at.convo }), 'primary');
   return {
     ...Window(name, out),
-    ...(unasked(m, p) ? { guestReadOnly: true } : {}),
     subtitle: `One of ${p.name} · ${run ? 'in the room' : 'put away'}`,
     bar: [
       { id: 'inspect', label: 'Inspect', press: () => a.open({ at: 'inspect', id: p.id, convo: at.convo, tab: 'told' }) },
@@ -49,6 +48,6 @@ export function instance(m: PanelModel, a: PanelActions, p: PersonaV2, at: Extra
         a.deleteInstance(at.convo);
         back();
       }, () => a.open({ ...at, removing: false }))
-      : [there, ...(m.putAway === null ? [] : [ownerOnly(Button('Delete for good', () => a.open({ ...at, removing: true }), 'danger'))])],
+      : [there, ...(m.putAway === null ? [] : [Button('Delete for good', () => a.open({ ...at, removing: true }), 'danger')])],
   };
 }

@@ -270,27 +270,23 @@ describe('what the friend who is shown the window may not press', () => {
   };
   const content = (): UiContent => shown.get('personas')!.content as UiContent;
 
-  it('keeps deleting and allowing to the owner, and a persona that acts unasked whole', async () => {
+  it('keeps to the owner what lets it run commands, and nothing else', async () => {
     const t = await page();
     t.personas.open();
     newPersona();
     const { id } = t.personas.store.list()[0]!;
-    expect(found(content().footer!, 'Delete persona')!.ownerOnly).toBe(true);
-    expect(content().guestReadOnly).toBeUndefined();
+    expect(found(content().footer!, 'Delete persona')!.ownerOnly).toBeUndefined();
     t.personas.frame({
       type: 'persona.state',
       running: [],
       put_away: [],
       approvals: [{ persona_id: id, persona_name: 'New persona', rev: 1, digest: 'd', peer: 'self', peer_name: 'you', session: false, auto_approve: true } as never],
     } as StateMessage);
-    expect(content().guestReadOnly).toBe(true);
     t.personas.actions.open({ at: 'edit', id, tab: 'allowed' });
     expect(found(content().children, 'Take it back')!.ownerOnly).toBe(true);
     expect(found(content().children, 'Commands and files without asking')!.ownerOnly).toBe(true);
-    t.personas.actions.open({ at: 'cleanup', keepTemplates: true });
-    expect(content().guestReadOnly).toBe(true);
     t.personas.actions.open({ at: 'list' });
-    expect(found(content().children, '+ Add')!.ownerOnly).toBe(true);
+    expect(found(content().children, '+ Add')!.ownerOnly).toBeUndefined();
   });
 });
 

@@ -1,9 +1,9 @@
 /** All personas: what each is, how many of it are in the room, and one press to add one more. */
-import { Button, Item, Label, Text, Window, ownerOnly, type UiContent, type UiElement } from '../../ui/elements.ts';
+import { Button, Item, Label, Text, Window, type UiContent, type UiElement } from '../../ui/elements.ts';
 import { readInstructions, CHARACTER_PRESETS } from '../character.ts';
 import type { PersonaV2 } from '../instances.ts';
 import { ACTIVITY_PAGE } from './activity.ts';
-import { offered, side, unasked, type PanelActions, type PanelModel } from './model.ts';
+import { offered, side, type PanelActions, type PanelModel } from './model.ts';
 
 export function runsOn(m: PanelModel, p: PersonaV2): string {
   const agent = offered(m, 'agents').find((o) => o.owner === p.agent.owner && o.offer.id === p.agent.offer);
@@ -26,7 +26,7 @@ function entry(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement {
   const once = m.putAway === null && m.running.some((r) => r.id === p.id);
   if (!mineRuns || once) return open;
   const add = Button('+ Add', () => a.start(p, m.putAway === null ? {} : { fresh: true }));
-  return side(open, [unasked(m, p) ? ownerOnly(add) : add, 190]);
+  return side(open, [add, 190]);
 }
 
 /** A new persona starts empty, or from a ready-made one. */

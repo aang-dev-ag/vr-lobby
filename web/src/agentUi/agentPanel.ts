@@ -55,7 +55,8 @@ export interface PanelPlace {
  * a hosted agent does not load them. Until they are there nothing is shown and no pointer finds it.
  *
  * In the room it appears in front of the player and stays put there, until they move it by its gizmo.
- * Only the player whose agent it is has it, until they switch it to Shared: then the friend sees a picture of it.
+ * Both players see and use it, until the one whose agent it is switches Shared off: the friend has a picture of it
+ * and presses that. What the agent may do on its owner's computer is its owner's alone to answer (`ownerOnly`).
  */
 export class AgentPanel {
   readonly group = new THREE.Group();
@@ -105,6 +106,7 @@ export class AgentPanel {
           pressable: () => !this.model.guarded,
           onClose: () => this.callbacks.onClose?.(),
         });
+        this.window.shareByDefault(true);
         this.group.add(this.window.group);
         this.moving = windowMovable(this.window, {
           key: 'agent-panel',
@@ -136,7 +138,7 @@ export class AgentPanel {
     return this.group.visible && this.moving ? [this.moving] : [];
   }
 
-  /** It, while the player shows it to the friend (ui/share.ts). */
+  /** It, while the friend is shown it (ui/share.ts). */
   elements(): readonly Shareable[] {
     return this.group.visible && this.window?.shared ? [this.window] : [];
   }
@@ -218,8 +220,6 @@ export class AgentPanel {
 
   /** Hides the panel in the room. The agent goes on. */
   close(): void {
-    // Opened again, it is private until the player says otherwise: the agent can open it by itself.
-    this.window?.share(false);
     this.group.visible = false;
     this.clearAim();
     this.release();

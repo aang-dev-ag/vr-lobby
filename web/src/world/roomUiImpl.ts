@@ -3,7 +3,7 @@ import type { Vec3Tuple } from '../protocol/packets.ts';
 import { NearMessages } from '../ui/nearMessages.ts';
 import { Notices } from '../ui/notices.ts';
 import type { Program } from '../ui/openui/program.ts';
-import { videoProblems } from '../ui/video.ts';
+import { showsOwnScreen, videoProblems } from '../ui/video.ts';
 import { UiWindows, MAX_WINDOWS, type Place } from '../ui/windows.ts';
 import type { Anchor } from '../ui/window.ts';
 import { buildThings, type BuildStore } from './prototypes/build.ts';
@@ -135,6 +135,8 @@ export function createRoomUiImpl(
     const shown = windows.show(id, content, {
       head: pos,
       forward,
+      // Both players see and use what games and agents put up. A screen of the player's own is theirs to show.
+      shared: !showsOwnScreen(content),
       ...place,
       onClose: () => forget(id),
     });

@@ -394,7 +394,6 @@ describe('the Minimal Bridge link', () => {
     });
     link.sendPersona({ type: 'persona.answer', id: second.id, allow: true, session: true });
     await vi.waitFor(() => expect(link.mayMove!({ by: guest.id }, { id: 'b3', name: 'Helper' })).toBe(true));
-    expect(link.mayMove!({ friend: true }, { id: 'b3', name: 'Helper' })).toBe(false);
   });
 
   it('names the screens watched while it tells the page that the link dropped', async () => {
@@ -673,9 +672,9 @@ describe('T3 Code threads', () => {
   });
 
   it.each([
-    { id: 'pirate', offered: false },
-    { id: ASSISTANT_ID, offered: true },
-  ])('offers watching to the assistant and to no other persona ($id)', async ({ id, offered }) => {
+    { id: 'pirate' },
+    { id: ASSISTANT_ID },
+  ])('offers watching to every persona the page hosts ($id)', async ({ id }) => {
     const onPersona = vi.fn();
     const manifest: Manifest = { ...FULL, endpoints: [{ id: 't3', protocol: 'http' }] };
     const { bridge, link, agent, mcp } = await setup({ onPersona }, manifest);
@@ -690,11 +689,11 @@ describe('T3 Code threads', () => {
     await vi.waitFor(() => expect(last('persona.state')?.running?.[0]?.convo).toBeDefined());
     link.sendRequest('ahoy');
     await vi.waitFor(() => expect(bridge.agent.prompt).not.toBeNull());
-    expect(bridge.agent.prompt!.text.includes('call thread_watch')).toBe(offered);
+    expect(bridge.agent.prompt!.text.includes('call thread_watch')).toBe(true);
     const opened = bridge.agent.received.find((m) => m.method === 'session/new')!.params as { mcpServers: Array<{ url: string }> };
     bridge.say({ type: 'mcp.session_open', session_id: 'p1', tag: new URL(opened.mcpServers[0]!.url).searchParams.get('tag')! });
     await mcp('p1', 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'hosted' } });
     const names = (await mcp('p1', 'tools/list')).tools!.map((t) => t.name);
-    expect(names.includes('thread_watch')).toBe(offered);
+    expect(names.includes('thread_watch')).toBe(true);
   });
 });

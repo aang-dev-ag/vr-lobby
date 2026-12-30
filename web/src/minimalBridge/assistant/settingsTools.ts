@@ -1,7 +1,7 @@
 /**
  * `settings_get` and `settings_set`: the assistant persona (template.ts) changes the lobby page's own
  * settings, which are kept in this browser where no file edit reaches them. No other conversation is
- * offered the tools. What would widen what an agent or the friend may do is not among the settings, and
+ * offered the tools. What lets an agent run commands unasked or lends from this computer is not among them, and
  * speech to text is not turned off, as the player answers by voice.
  */
 import type { BridgeSetting } from '../../world/bridgeV2.ts';

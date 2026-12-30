@@ -1,10 +1,10 @@
 /**
- * Using each other's shared panels (protocol/README.md, `panel_input`). Sharing a panel is the permission:
- * the friend presses it on the picture they are shown and types or talks into its fields, and all of it
+ * Using each other's panels (protocol/README.md, `panel_input`). Whatever panel a player is shown they use as its
+ * owner does: they press it on the picture they are shown and type or talk into its fields, and all of it
  * runs on the owner's page, which asks of every message whether the panel is still shared.
  *
  * Both halves are here: what the friend does to our panels, and what we do to theirs. Desktop screens and
- * panels pulled off the wrist are never `usable`, so none of this reaches them.
+ * panels pulled off the wrist (the player's own settings) are never `usable`, so none of this reaches them.
  */
 import type { TextTarget } from '../audio/dictation.ts';
 import type { FieldInput } from '../persona/field.ts';

@@ -4,7 +4,7 @@ import { CHARACTER_PRESETS, readInstructions } from '../character.ts';
 import { PERSONA_COLORS } from '../colors.ts';
 import { isGuppiPersona } from '../guppiTemplate.ts';
 import type { PersonaV2 } from '../instances.ts';
-import { chosen, deleteConfirm, field, grid, offered, side, unasked, type PanelActions, type PanelModel, type Tab } from './model.ts';
+import { chosen, deleteConfirm, field, grid, offered, side, type PanelActions, type PanelModel, type Tab } from './model.ts';
 
 /** One choice of a few short words, the chosen one lit. */
 const pick = (on: boolean, label: string, press: () => void): UiElement => Button(label, press, on ? 'primary' : 'normal');
@@ -114,9 +114,13 @@ function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   }
   if (!m.approvals.some((g) => g.persona_id === p.id)) out.push(Text('You have not allowed it anything yet. It asks, in a window only you can press.', 'muted'));
   if (mineRuns) {
-    if (m.friend) out.push(ownerOnly(Button(`Let ${m.friend.name} talk to it`, () => a.allowFriend(p))));
+    // The friend talks to it as its owner does. What it may do on its owner's computer at their word is asked apart;
+    // a bridge that keeps the personas itself also asks for the talking.
+    if (m.friend && !m.approvals.some((g) => g.persona_id === p.id && g.peer === m.friend!.key)) {
+      out.push(ownerOnly(Button(m.putAway === null ? `Let ${m.friend.name} talk to it` : `Commands and files when ${m.friend.name} talks to it…`, () => a.allowFriend(p))));
+    }
     const borrows = m.friend !== null && (p.voice?.owner === m.friend.key || p.mcp.some((x) => x.owner === m.friend!.key));
-    if (borrows) out.push(ownerOnly(Button(`Ask ${m.friend!.name} for what is theirs`, () => a.askFriend(p))));
+    if (borrows) out.push(Button(`Ask ${m.friend!.name} for what is theirs`, () => a.askFriend(p)));
   } else if (theirsRuns && (p.voice?.owner === m.me || p.mcp.some((x) => x.owner === m.me))) {
     out.push(ownerOnly(Button('Let it use what is yours', () => a.allowFriend(p))));
   }
@@ -145,7 +149,7 @@ function room(m: PanelModel, a: PanelActions, p: PersonaV2, removing?: string): 
   // Where instances are known of: a press to delete one, and a second to mean it.
   const row = (first: UiElement, then: UiElement, width: number, instance: string | undefined, name: string): void => {
     if (instance === undefined || m.putAway === null) return void out.push(side(first, [then, width]));
-    out.push(side(first, [then, width], [ownerOnly(Button('Delete', () => stay(instance), 'danger')), 180]));
+    out.push(side(first, [then, width], [Button('Delete', () => stay(instance), 'danger'), 180]));
     if (removing !== instance) return;
     out.push(...deleteConfirm(name, () => {
       a.deleteInstance(instance);
@@ -192,8 +196,8 @@ export function persona(m: PanelModel, a: PanelActions, p: PersonaV2, tab: Tab, 
     ? []
     : [Button(here > 0 && m.putAway !== null ? `+ Add another ${p.name} to the room` : `+ Add ${p.name} to the room`, () => a.start(p, m.putAway === null ? {} : { fresh: true }), 'primary')];
   const remove = deleting
-    ? side(ownerOnly(Button(`Yes, delete ${p.name}`, () => a.remove(p.id), 'danger')), [Button('Keep it', () => a.open({ at: 'edit', id: p.id, tab })), 260])
-    : ownerOnly(Button('Delete persona', () => a.open({ at: 'edit', id: p.id, tab, deleting: true }), 'danger'));
+    ? side(Button(`Yes, delete ${p.name}`, () => a.remove(p.id), 'danger'), [Button('Keep it', () => a.open({ at: 'edit', id: p.id, tab })), 260])
+    : Button('Delete persona', () => a.open({ at: 'edit', id: p.id, tab, deleting: true }), 'danger');
   return {
     ...Window(`Persona: ${p.name}`, [...notice, ...(tab === 'room' ? room(m, a, p, removing) : TABS[tab](m, a, p))]),
     bar: [
@@ -203,6 +207,5 @@ export function persona(m: PanelModel, a: PanelActions, p: PersonaV2, tab: Tab, 
     chips: [chip('who', 'Who it is'), chip('brain', 'Runs on'), chip('allowed', 'Allowed'), chip('room', here > 0 ? `In the room · ${here}` : 'In the room')],
     // On every tab: at the end of one, nobody found it.
     footer: [...add, remove],
-    ...(unasked(m, p) ? { guestReadOnly: true } : {}),
   };
 }

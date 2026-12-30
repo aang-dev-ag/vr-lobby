@@ -1,8 +1,8 @@
 /** What the persona windows are made from and what pressing in them asks for, with the parts they share. */
-import { Button, Field, Item, Label, ownerOnly, type UiElement } from '../../ui/elements.ts';
+import { Button, Field, Item, Label, type UiElement } from '../../ui/elements.ts';
 import type { Grant, RunningPersona } from '../../world/bridgeV2.ts';
 import type { ActivityLine, Inspection, WireLine } from '../agentSetup.ts';
-import type { AutoApproveGrant, Bring, InstanceMemory, OffersV2, PersonaV2, PutAway, StartWish } from '../instances.ts';
+import type { Bring, InstanceMemory, OffersV2, PersonaV2, PutAway, StartWish } from '../instances.ts';
 
 /** The tabs of one persona: who it is, what it runs on, what it may do, and its instances. */
 export type Tab = 'who' | 'brain' | 'allowed' | 'room';
@@ -130,13 +130,6 @@ export function field(m: PanelModel, a: PanelActions, id: FieldId, label: string
   });
 }
 
-/**
- * Whether it acts without asking. Such a one is its owner's alone to change or start: the friend who is shown
- * the window (ui/guest.ts) would have their words run unasked.
- */
-export const unasked = (m: PanelModel, p: PersonaV2): boolean =>
-  p.auto_approve === true || m.approvals.some((g) => g.persona_id === p.id && (g as Grant & AutoApproveGrant).auto_approve === true);
-
 /** Things side by side; the first takes what the others leave. */
 export function side(first: UiElement, ...rest: Array<[UiElement, number]>): UiElement {
   return {
@@ -149,7 +142,7 @@ export function side(first: UiElement, ...rest: Array<[UiElement, number]>): UiE
 export function deleteConfirm(name: string, yes: () => void, no: () => void): UiElement[] {
   return [
     Label(`Delete ${name} for good? Its memory, what was said, its panel and wake-ups go too.`, 'warn'),
-    side(ownerOnly(Button(`Yes, delete ${name}`, yes, 'danger')), [Button('Keep it', no), 260]),
+    side(Button(`Yes, delete ${name}`, yes, 'danger'), [Button('Keep it', no), 260]),
   ];
 }
 

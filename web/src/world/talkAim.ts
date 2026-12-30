@@ -81,7 +81,7 @@ export const readTalkPick = (stored: string | null): TalkPick => (stored === 'li
 export type TalkChoice =
   /** One of the player's own agents, by its `Talkable` key: `pointed` at with the hand, or `faced`. */
   | { kind: 'pointed' | 'faced'; key: string }
-  /** The friend's agent is faced: nobody is addressed. */
+  /** The friend's agent is faced: it hears, by way of the friend's page. */
   | { kind: 'friends'; puppet: string }
   /** Nobody is faced (`last`), or the list decides (`list`): the agent that was talked to before. */
   | { kind: 'last' | 'list' };
@@ -128,8 +128,8 @@ export function talkChoiceOf(pick: TalkPick, gaze: { head: Vec3Tuple; forward: V
 }
 
 /**
- * What facing the friend's puppet leads to: it is one of their personas that hears this player (`listen` records
- * for it, `sent` is told what it was written down as), or `refuse` says why nothing is heard.
+ * What facing the friend's puppet leads to: their agent hears this player (`listen` records for it, `sent` is told
+ * what it was written down as), or, where the friend's page has no way to pass it on, `refuse` says so.
  */
 export type FriendListener = { refuse: string } | { name: string; body: string; listen: () => TalkStream; sent: (text: string) => void };
 
@@ -137,10 +137,10 @@ export type FriendListener = { refuse: string } | { name: string; body: string; 
 export function friendsAgentText(choice: TalkChoice, shown: readonly Shown[], friend: string): string | null {
   if (choice.kind !== 'friends') return null;
   const name = shown.find(({ actor, own }) => !own && actor.id === choice.puppet)?.actor.name ?? 'That agent';
-  return `${name} is ${friend || 'your friend'}'s agent and cannot hear you. Face one of your own.`;
+  return `${name} is ${friend || 'your friend'}'s agent, and their lobby does not pass on what you say to it. It may be an older version.`;
 }
 
-/** `persona`: what the friend's puppet is to this player, as their page told it; null when it is no persona that could hear. */
+/** `persona`: what the friend's puppet is to this player, as their page told it; null when their page told nothing of it. */
 export function friendsListenerOf(choice: TalkChoice, shown: readonly Shown[], friend: string, persona: (puppet: string) => FriendListener | null): FriendListener | null {
   if (choice.kind !== 'friends') return null;
   return persona(choice.puppet) ?? { refuse: friendsAgentText(choice, shown, friend) ?? '' };

@@ -129,11 +129,11 @@ describe('a press of the talk control', () => {
     expect(talkChoiceOf('puppet', null, shown, null, keyOf)).toEqual({ kind: 'last' });
   });
 
-  it('is for nobody when the friend\'s agent is faced, and says so', () => {
+  it('is for the friend\'s agent when that is faced, and says so where their page cannot pass it on', () => {
     const choice = talkChoiceOf('puppet', look(58), shown, null, keyOf);
     expect(choice).toEqual({ kind: 'friends', puppet: 'p1' });
-    expect(friendsAgentText(choice, shown, 'Robin')).toBe('Scout is Robin\'s agent and cannot hear you. Face one of your own.');
-    expect(friendsAgentText({ kind: 'friends', puppet: 'p8' }, shown, '')).toBe('That agent is your friend\'s agent and cannot hear you. Face one of your own.');
+    expect(friendsAgentText(choice, shown, 'Robin')).toBe('Scout is Robin\'s agent, and their lobby does not pass on what you say to it. It may be an older version.');
+    expect(friendsAgentText({ kind: 'friends', puppet: 'p8' }, shown, '')).toBe('That agent is your friend\'s agent, and their lobby does not pass on what you say to it. It may be an older version.');
     expect(friendsAgentText({ kind: 'last' }, shown, 'Robin')).toBeNull();
     expect(friendsAgentText({ kind: 'faced', key: 'a1' }, shown, 'Robin')).toBeNull();
   });

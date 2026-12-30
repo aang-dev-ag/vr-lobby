@@ -146,7 +146,7 @@ you speak, as *Hearing: …*, if your transcription gives it piece by piece.
 | Starting the microphone… | Not listening yet |
 | … is listening… let go to send / stop on your wrist menu | Speak now: the agent it names hears you |
 | No puppet faced: … is listening… | Speak now: you faced no puppet, so the agent you talked to last hears you |
-| … is …'s agent and cannot hear you. Face one of your own. | You faced your friend's agent: nothing was recorded |
+| … is …'s agent, and their lobby does not pass on what you say to it. It may be an older version. | You faced an agent of your friend's that their page has not said can be talked to: nothing was recorded. All others hear you as your own do |
 | Writing down what you said… | The bridge is having the last of it transcribed |
 | You said: … | This is what your agent was told |
 | … What you said is kept, and goes out when this works again. | Transcription or the bridge failed. The recording is tried again by itself; up to five are kept |
@@ -233,8 +233,8 @@ the tab is hidden, they pause.
 
 **Shared scripts.** A script that your friend's agent loaded as shared also runs in your page, and one that your agent
 shared runs in theirs. It runs in the same closed-off sandbox as your own agent's scripts: it cannot reach the network,
-your files, the page or your agent. It can do in the room what any rule set can (build, move and remove things, show you a
-caption, play a sound), and it uses your PC's processor within the same limits. It is not asked for each time: the
+your files or the page. It can do in the room what any rule set can (build, move and remove things, show you a
+caption, play a sound, ask an agent for its turn), and it uses your PC's processor within the same limits. It is not asked for each time: the
 drawer shows it, and **Stop** ends it.
 
 **Clear world** removes every object, for both of you. It does not stop rule sets, which may then log errors or build
@@ -554,9 +554,9 @@ more = Button("Show failures", @ToAssistant("show the failing tests"), "primary"
 ```
 
 A press on an `@ToAssistant` button reaches you as your player's request. `window_patch` changes some statements and
-leaves the window where it is. `window_show` returns `problems`: what was left out and why. Only your player sees your
-windows, unless they switch one to **Shared** in the menu of its handle: the friend then sees it too and still
-cannot press it. You cannot switch that. Windows are gone when the page is reloaded. These are not the hosted agent's panel (`ui_*`).
+leaves the window where it is. `window_show` returns `problems`: what was left out and why. Both players see your
+windows and use them alike: a press by the friend does what your player's does. Your player can switch one to **Private**
+in the menu of its handle; you cannot. A window with your player's own computer screen in it starts private. Windows are gone when the page is reloaded. These are not the hosted agent's panel (`ui_*`).
 
 `world_build` puts usual things into the room without working out sizes and weights: tables, balls, blocks, towers,
 dominoes, pins, lamps and signs. They are ordinary entities that both players can pick up. Without `code` it answers
@@ -867,13 +867,13 @@ wants to hear, and stays alive. Everything goes through one object, `world`:
 | `world.get(id)` | A copy of the entity as it is now, or `undefined` |
 | `world.entities(tag?)` | A list of copies: all, or those with the tag |
 | `world.players()` | `{ local, remote }` as in `world_get`, or `null` when it is not known yet; `remote` is `null` without a friend. Kept fresh on every event, and every tick while a "tick" handler is registered |
-| `world.wake(puppet, text)` | Asks the agent whose body that puppet is to take a turn: `text` reaches it as a prompt, marked as from this rule set. For "your turn", with what it needs to know to move. At most 6 a minute for one agent; refused for a puppet that is nobody's body, and in the friend's copy of a shared script. [Example 9](#9-noughts-and-crosses-that-a-puppet-can-play) |
+| `world.wake(puppet, text)` | Asks the agent whose body that puppet is to take a turn: `text` reaches it as a prompt, marked as from this rule set. For "your turn", with what it needs to know to move. At most 6 a minute for one agent; refused for a puppet that is nobody's body. Both copies of a shared script can call it; it reaches the agents of the page the copy runs on. [Example 9](#9-noughts-and-crosses-that-a-puppet-can-play) |
 | `world.puppets()` | The [puppets](#puppets-and-a-body-in-the-room) of both players, as `world_get` gives them under `players.puppets`; empty until `world.players()` has an answer, so call that once at the start |
 | `world.puppet.catch(id, { entities, tag, hand, move, speed })` | A standing order, as the tool `puppet_catch`: the page catches for the puppet, every frame. `null` ends it |
 | `world.puppet.sense(id, { radius, tag, max })` | What the puppet perceives, as the tool `puppet_sense`: `{ things, more, players, puppets, pos, facing, holding }`. Each has `dist` and `bearing` (degrees: 0 ahead, 90 to its right, -90 to its left). A thing has `in_reach`, `held_by`, `vel` and `speed` while it moves, and `nearest: { in_s, at, dist, in_reach }` while it flies. Ask every tick to steer by it; the first answer takes two frames |
 | `world.puppet.grab(id, entity, hand)`, `.release(id, { hand, at })`, `.throw(id, at, { hand, speed })`, `.reach(id, at, hand)` | A puppet's hands, as the tools `puppet_grab`, `puppet_release`, `puppet_throw` and `puppet_reach`. `grab`, and `release` with `at`, keep their promise when the hand has got there, which takes time; do not start another every tick meanwhile |
 | `world.puppet.spawn(spec)`, `.move(id, pos, speed)`, `.look(id, at)`, `.pose(id, pos, rot)`, `.remove(id)` | Makes and steers puppets. `move` sets one gliding and answers at once; `pose` puts it somewhere now, for steering it every tick. Each is a call, of which a set has 200 a second |
-| `world.window.show(id, code, { on, place })`, `.patch(id, code)`, `.close(id)` | Windows of the set's own, as the tools `window_show`, `window_patch` and `window_close`; only your player sees them. An `EventButton` in one reaches `world.on`. They close when the set ends, and a saved game brings them back. `patch` fails with `not_found` once the player has closed the window. At most 10 of these calls a second: change a window when something changed, not every tick. Refused in the friend's copy of a shared script |
+| `world.window.show(id, code, { on, place })`, `.patch(id, code)`, `.close(id)` | Windows of the set's own, as the tools `window_show`, `window_patch` and `window_close`; both players see and press them. An `EventButton` in one reaches `world.on`. They close when the set ends, and a saved game brings them back. `patch` fails with `not_found` once the player has closed the window. At most 10 of these calls a second: change a window when something changed, not every tick. In the friend's copy of a [shared script](#shared-scripts) these calls do nothing |
 | `world.physics` | A copy of the physics settings |
 | `world.peerId` | Your player: 0 or 1. In the friend's copy of a shared script, the friend |
 | `world.shared` | `true` in both copies of a [shared script](#shared-scripts), otherwise `false` |
@@ -943,6 +943,8 @@ or throws (a rope, a ball on a string, a bat) it does: the friend feels their ow
   the player of the page a copy runs on.
 - **Nothing is kept equal between the copies.** Each has its own `world.vars` and its own variables. Both see the same
   entities and hear the same events, so two copies that both count, both spawn or both move a thing do it twice.
+- **A window exists once, at home.** Both copies may call `world.window`, but only the home copy's call opens one: the friend
+  sees that window and presses it. An `EventButton` in it reaches both copies, whoever pressed.
 - The copies talk with `world.emit`, which reaches both. An event's `data` holds up to 16 numbers, `true`/`false` or texts
   of up to 200 characters.
 - `rules_list` shows only your copy, with `friend_copy`: `running`, `stopped` (the friend pressed **Stop** on it, or it
@@ -1481,6 +1483,6 @@ world.on('release', ({ id, data }) => {
 next();
 ```
 
-`world.wake` reaches only a puppet that the player made an agent's body, at most six times a minute for one agent, and
-never from the friend's copy of a shared script. What it sends is marked for the agent as coming from the rule set and
+`world.wake` reaches only a puppet that is an agent's body, at most six times a minute for one agent, so that a game that
+runs away does not use up its turns. What it sends is marked for the agent as coming from the rule set and
 not from the player.
