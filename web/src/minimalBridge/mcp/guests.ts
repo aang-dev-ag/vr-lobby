@@ -5,6 +5,7 @@
  */
 import type { GuestThread, StoredGuest } from '../contracts.ts';
 import type { CallT3 } from '../t3/watcher.ts';
+import { ONLY_NEW } from './instructions.ts';
 
 export type { GuestThread, StoredGuest };
 
@@ -59,7 +60,7 @@ export function guestMessage(name: string, thread: GuestThread, said: string, po
   const environment = thread.environment_id !== undefined ? `, environment_id ${JSON.stringify(thread.environment_id)}` : '';
   return [
     `[VR lobby] A player said to your puppet: ${JSON.stringify(said)}${pointingAt !== undefined ? ` (pointing at ${JSON.stringify(pointingAt)})` : ''}`,
-    `Answer through the puppet: first call lobby_set_name with name ${JSON.stringify(name)}, thread_id ${JSON.stringify(thread.thread_id)}${environment}, then lobby_say a few words at once, do what was asked, and lobby_say how it went.`,
+    `Answer through the puppet: first call lobby_set_name with name ${JSON.stringify(name)}, thread_id ${JSON.stringify(thread.thread_id)}${environment}, then lobby_say a few words at once and do what was asked. Another lobby_say is optional: ${ONLY_NEW}.`,
   ].join('\n');
 }
 

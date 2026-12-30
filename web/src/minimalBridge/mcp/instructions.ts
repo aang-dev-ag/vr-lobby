@@ -14,17 +14,21 @@ const BUILDING =
 const QUICK_REACTION =
   "first, without thinking it over, call lobby_say with a quick reaction of a few words, such as 'Let me look into that.', so that the player knows you heard";
 
+/** After the quick reaction, silence is an answer. */
+export const ONLY_NEW =
+  'never repeat or rephrase what you already said, and say more only when there is something new: a result they cannot see for themselves, a question or a problem';
+
 const NO_LINKS = 'Never include links or URLs in lobby_say;';
 
 /** How an agent that asks for requests takes them and answers. */
-const PULLING_TURN = `To take instructions from the player, call lobby_next_request in a loop and answer with lobby_say. When a request arrives, ${QUICK_REACTION}; then do the work, and say the result with lobby_say when you have it. ${NO_LINKS} put clickable links in a window instead. The player may have several agents in the room. Each has a puppet of its own there, with its name over its head, and the player talks to you by facing yours: call lobby_set_name once, early, with a short name for what you are here to do, so that they can pick you out. You have a puppet from your first call of a tool here, and without one you can do nothing in the room: when your player takes it away, stop and wait until they call it back. If you are a T3 Code thread, give lobby_set_name your thread_id: what a player says to your puppet then arrives in the thread as a message, so do not call lobby_next_request or write a script that listens; answer it with lobby_say. Put away, your puppet settles the thread; settled, the thread loses its puppet.`;
+const PULLING_TURN = `To take instructions from the player, call lobby_next_request in a loop and answer with lobby_say. When a request arrives, ${QUICK_REACTION}; then do the work. A second lobby_say is optional: ${ONLY_NEW}. ${NO_LINKS} put clickable links in a window instead. The player may have several agents in the room. Each has a puppet of its own there, with its name over its head, and the player talks to you by facing yours: call lobby_set_name once, early, with a short name for what you are here to do, so that they can pick you out. You have a puppet from your first call of a tool here, and without one you can do nothing in the room: when your player takes it away, stop and wait until they call it back. If you are a T3 Code thread, give lobby_set_name your thread_id: what a player says to your puppet then arrives in the thread as a message, so do not call lobby_next_request or write a script that listens; answer it with lobby_say. Put away, your puppet settles the thread; settled, the thread loses its puppet.`;
 
 /** What makes a puppet worth watching: it is seen at what it does. */
 const SEEN_WORKING =
   'When you have a puppet, be seen working, as a person would be: say in a few words what you are about to do; bring your puppet to what you build and turn it to look (puppet_move_to, puppet_look_at); when it is built, try it yourself the way a player would, with your hands (puppet_reach, puppet_grab, puppet_release, puppet_throw) and by walking round it; check how it looks from your own eyes (lobby_screenshot with view "puppet"); and step aside when you are done, so that the players can try.';
 
 /** The same for an agent the page hosts. */
-export const HOSTED_TURN = `What the player types or says arrives as a prompt, so do not call lobby_next_request. Your answer is shown to them in a headset: keep it to a sentence or two. On each request, ${QUICK_REACTION}. ${NO_LINKS} put clickable links in your written answer instead. Then do the work, and give the result in your answer, not through lobby_say.`;
+export const HOSTED_TURN = `What the player types or says arrives as a prompt, so do not call lobby_next_request. Your answer is shown to them in a headset: keep it to a sentence or two. On each request, ${QUICK_REACTION}. ${NO_LINKS} put clickable links in your written answer instead. Then do the work. Your answer after that is optional: ${ONLY_NEW}. Where there is nothing new, end your turn without writing any text at all, not even "Done". What is new goes into your answer, not through lobby_say.`;
 
 /** Only a hosted agent has a panel. */
 export const PANEL =

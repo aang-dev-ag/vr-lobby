@@ -18,6 +18,7 @@ import {
   PUT_TIMEOUT_MS,
 } from './limits.ts';
 import { THREAD_ID_RE } from './guests.ts';
+import { ONLY_NEW } from './instructions.ts';
 import { encodeBase64, type PictureStore } from './pictures.ts';
 import type { PageRun, RoomTool } from './schema.ts';
 import type { Caller, Delivery, LobbyHub, TaskChange } from './sessions.ts';
@@ -34,7 +35,7 @@ const HOSTED_DESCRIPTIONS: Record<string, string> = {
   lobby_next_request:
     'Not for you: what the player types or says to you arrives as a prompt. This answers at once and has nothing.',
   lobby_say:
-    'Shows the player a caption in the room. Keep it to a sentence or two: it is read in a headset. Use it first, for a quick reaction to a request before you work on it, and to say something or ask something meanwhile; the result belongs in your answer. A reply arrives as your next prompt. It is shown under your name and kept in the conversation the player can read back. Never include links or URLs (no http://, https://, file://, or Markdown links): it is spoken aloud and shown as an unclickable caption; put clickable links in your written answer instead.',
+    'Shows the player a caption in the room. Keep it to a sentence or two: it is read in a headset. Use it first, for a quick reaction to a request before you work on it, and to say something or ask something meanwhile; what is new at the end belongs in your answer, which may be empty. A reply arrives as your next prompt. It is shown under your name and kept in the conversation the player can read back. Never include links or URLs (no http://, https://, file://, or Markdown links): it is spoken aloud and shown as an unclickable caption; put clickable links in your written answer instead.',
 };
 
 /** The hosted agent is shown under the name it was started by, and its state is its turn's; it leads without saying so. */
@@ -228,7 +229,8 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     const result = await op(call, 'room_caption', { text, agent, ...(convo !== undefined ? { convo } : {}) });
     hub.chat.add({ from: 'agent', text, agent, ...(convo !== undefined ? { convo } : {}) });
     options.aloud?.(text, call.caller);
-    return json(result);
+    // Said again here, where it counts, and to conversations that began with older words.
+    return json(convo === undefined ? result : { ...(isObject(result) ? result : {}), next: `Said. Your written answer is now optional: ${ONLY_NEW}. With nothing new, write no text at all.` });
   };
 
   const setName = (call: Call): McpToolResult => {
