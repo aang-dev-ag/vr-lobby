@@ -29,6 +29,15 @@ export const AGENT_QUIET_MS = 5 * 60_000;
 export const AGENT_SILENT_MS = 60_000;
 export const RECOUNT_MS = 30_000;
 
+/** How long a task may answer after its player spoke to it, where other agents lead (`lobby_lead`). */
+export const REPLY_FOR_MS = 5 * 60_000;
+/** What was said to an agent that has not taken it by then goes to the agents that lead. */
+export const HAND_OVER_AFTER_MS = 60_000;
+export const HAND_OVER_CHECK_MS = 5000;
+/** A note of `lobby_task` is as long as a line of the conversation gets on the page. */
+export const MAX_NOTE_CHARS = 4000;
+export const MAX_THREAD_CHARS = 80;
+
 /** How long the page has for an op; more for what a puppet has to walk to first, and for storing a file. */
 export const OP_TIMEOUT_MS = 5000;
 export const MOVE_TIMEOUT_MS = 15_000;

@@ -84,6 +84,11 @@ export function withContext(text: string, context: string): string {
   return context ? `${text}\n\n${context}` : text;
 }
 
+/** For what the player said to the puppet of another agent, which is handed to the hosted one as one that leads (`lobby_lead`). */
+export function handedOverNote(from: { id: string; name: string }): string {
+  return `Your player said this facing the puppet of the agent "${from.name}" (id ${from.id}), and it is handed to you instead: that agent does not listen for what the player says, has finished or has ended. Deal with it as the one that leads: answer the player, or pass it on to that agent or to whoever runs it.`;
+}
+
 /** What the player said, without what the lobby put around it. */
 export function ownWords(text: string): string {
   let said = text;

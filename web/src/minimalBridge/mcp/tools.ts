@@ -19,7 +19,7 @@ import {
 } from './limits.ts';
 import { encodeBase64, type PictureStore } from './pictures.ts';
 import type { PageRun, RoomTool } from './schema.ts';
-import type { Caller, Delivery, LobbyHub } from './sessions.ts';
+import type { Caller, Delivery, LobbyHub, TaskChange } from './sessions.ts';
 import { containsLink, isObject } from './text.ts';
 import { PUPPET_TOOLS } from './toolsPuppets.ts';
 import { RULES_TOOLS } from './toolsRules.ts';
@@ -35,6 +35,13 @@ const HOSTED_DESCRIPTIONS: Record<string, string> = {
   lobby_say:
     'Shows the player a caption in the room. Keep it to a sentence or two: it is read in a headset. Use it first, for a quick reaction to a request before you work on it, and to say something or ask something meanwhile; the result belongs in your answer. A reply arrives as your next prompt. It is shown under your name and kept in the conversation the player can read back. Never include links or URLs (no http://, https://, file://, or Markdown links): it is spoken aloud and shown as an unclickable caption; put clickable links in your written answer instead.',
 };
+
+/** The hosted agent is shown under the name it was started by, and its state is its turn's; it leads without saying so. */
+const NOT_HOSTED: readonly string[] = ['lobby_set_name', 'lobby_task', 'lobby_lead'];
+
+/** Added to what a tool answers a task whose player has spoken to it. */
+export const SPOKEN_TO =
+  'Your player faced your puppet and spoke to you. Call lobby_next_request with timeout_s 0 now to hear what they said, and answer with lobby_say: you may speak for 5 minutes from then. What you do not take within a minute of their saying it goes to the agent that started you instead.';
 
 const PICTURE_NOTE =
   'The attached picture is what the player saw when they took it; words such as "this" or "that" likely mean something in it.';
@@ -127,7 +134,7 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
 
   const offered = (session: McpSession): McpToolDefinition[] => {
     const hosted = hub.isHosted(session);
-    return ROOM_TOOLS.filter((t) => !(hosted && t.name === 'lobby_set_name')).map(({ run: _run, ...tool }) => {
+    return ROOM_TOOLS.filter((t) => !(hosted && NOT_HOSTED.includes(t.name))).map(({ run: _run, ...tool }) => {
       const own = hosted ? HOSTED_DESCRIPTIONS[tool.name] : undefined;
       return own ? { ...tool, description: own } : tool;
     });
@@ -159,7 +166,7 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
 
   /** The request, with each picture the player sent along as an image of its own. */
   const requestResult = (call: Call, delivery: Delivery): McpToolResult => {
-    const { request, rules } = delivery;
+    const { request, rules, for_task } = delivery;
     const out = {
       text: request.text,
       peer_id: request.peer_id,
@@ -168,6 +175,7 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
       ...(request.head ? { head: request.head } : {}),
       ...(request.source === 'voice' ? { spoken: true } : {}),
       ...(rules !== undefined ? { rules } : {}),
+      ...(for_task ? { for_task } : {}),
     };
     const content: McpContent[] = [{ type: 'text', text: JSON.stringify({ request: out }) }];
     for (const picture of [request.picture, ...(request.more_pictures ?? [])]) {
@@ -211,6 +219,8 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
       throw invalid('lobby_say must not include links or URLs; say it in plain words and put clickable links in your written reply or a window instead');
     }
     const { id, name, convo } = call.caller;
+    // Refused before anything is shown, where other agents lead and its player did not speak to it.
+    hub.maySay(id);
     const agent = { id, name };
     if (convo !== undefined) options.spoke?.(convo);
     const result = await op(call, 'room_caption', { text, agent, ...(convo !== undefined ? { convo } : {}) });
@@ -323,6 +333,16 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     lobby_next_request: nextRequest,
     lobby_say: say,
     lobby_set_name: setName,
+    lobby_task: (call) => {
+      const { status } = call.args;
+      const change: TaskChange = {
+        ...(status === 'working' || status === 'finished' ? { status } : {}),
+        ...(str(call.args.thread) !== undefined ? { thread: str(call.args.thread)! } : {}),
+        ...(str(call.args.note) !== undefined ? { note: str(call.args.note)! } : {}),
+      };
+      return json(hub.task(call.session, str(call.args.agent), change));
+    },
+    lobby_lead: (call) => json(hub.lead(call.session, call.args.on !== false)),
     world_upload_asset: upload,
     lobby_screenshot: screenshot,
     lobby_get_picture: getPicture,
@@ -350,11 +370,22 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
       }
       try {
         const call: Call = { session, caller: hub.caller(session), args, signal };
-        return 'page' in tool.run ? await runPage(call, tool.run) : await builtins[tool.run.builtin](call);
+        const run = async (): Promise<McpToolResult> => {
+          try {
+            return 'page' in tool.run ? await runPage(call, tool.run) : await builtins[tool.run.builtin](call);
+          } catch (error) {
+            const code = (error as { code?: unknown } | null)?.code;
+            const message = error instanceof Error ? error.message : String(error);
+            return { content: [{ type: 'text', text: `${typeof code === 'string' ? code : 'internal'}: ${message}` }], isError: true };
+          }
+        };
+        const result = await run();
+        // A task does not wait for its player: it is told with whatever it called.
+        const told = call.caller.convo === undefined && name !== 'lobby_next_request' && hub.spokenTo(call.caller.id);
+        return told ? { ...result, content: [...result.content, { type: 'text', text: SPOKEN_TO }] } : result;
       } catch (error) {
-        const code = (error as { code?: unknown } | null)?.code;
         const message = error instanceof Error ? error.message : String(error);
-        return { content: [{ type: 'text', text: `${typeof code === 'string' ? code : 'internal'}: ${message}` }], isError: true };
+        return { content: [{ type: 'text', text: `internal: ${message}` }], isError: true };
       }
     },
   };

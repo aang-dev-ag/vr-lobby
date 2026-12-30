@@ -2,19 +2,28 @@
  * What the MCP sessions share, which the legacy bridge's hub did: who the agents are and whether they
  * are still there, the player's requests that wait for one (`lobby_next_request`), and what happened in
  * the world since it was last asked (`world_events`).
+ *
+ * A program that has the lobby among its MCP servers connects whether it means to or not, so a session
+ * is an agent of the room only once it has used a tool. Which of them the player talks to (`lobby_lead`)
+ * and how a task stands (`lobby_task`) is kept here too, as the legacy bridge's `hub/tasks.rs` does.
  */
-import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef } from '../../world/agentChat.ts';
+import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentTask } from '../../world/agentChat.ts';
 import type { PlayerRequest } from '../../world/agentLink.ts';
 import type { McpSession } from '../contracts.ts';
 import type { ChatStore } from './chat.ts';
 import {
   AGENT_QUIET_MS,
   AGENT_SILENT_MS,
+  HAND_OVER_AFTER_MS,
+  HAND_OVER_CHECK_MS,
   MAX_EVENTS,
   MAX_MORE_PICTURES,
+  MAX_NOTE_CHARS,
   MAX_QUEUED_REQUESTS,
   MAX_REQUEST_CHARS,
+  MAX_THREAD_CHARS,
   RECOUNT_MS,
+  REPLY_FOR_MS,
 } from './limits.ts';
 import type { McpLifecycle } from './server.ts';
 import { cut } from './text.ts';
@@ -46,6 +55,11 @@ export interface HostedControl {
   ask(request: PlayerMessage, wake?: Wake): void;
   /** A command for the lobby itself goes there, whichever agent was chosen. */
   isCommand?(text: string): boolean;
+  /**
+   * What the player said to the puppet of `from`, an agent that did not take it, while this one leads.
+   * `line`: where the conversation has it already.
+   */
+  handOver?(request: PlayerMessage, from: AgentRef, line: number): void;
 }
 
 /** A request on its way to an agent. */
@@ -54,6 +68,17 @@ export interface Delivery {
   rules?: string;
   /** Its line in the conversation. */
   line: number;
+  /** When the player said it. */
+  at: number;
+  /** The agent whose puppet it was said to, when it went to the agents that lead instead. */
+  for_task?: AgentRef;
+}
+
+/** What a call of `lobby_task` changes. */
+export interface TaskChange {
+  status?: AgentTask['status'];
+  thread?: string;
+  note?: string;
 }
 
 export interface WorldEvents {
@@ -78,6 +103,16 @@ export interface LobbyHub extends McpLifecycle {
   caller(session: McpSession): Caller;
   isHosted(session: McpSession): boolean;
   rename(session: McpSession, name: string): void;
+  /** `lobby_task`: the session says how the task of `of` stands (an id or a name), or its own. Throws what is wrong with it. */
+  task(session: McpSession, of: string | undefined, change: TaskChange): AgentRef & AgentTask;
+  /** `lobby_lead`: the session is one of those the player talks to, or no longer is. */
+  lead(session: McpSession, on: boolean): AgentRef & { lead: boolean; leads: AgentRef[] };
+  /** Throws where `agent` may not use `lobby_say` now: others lead, and its player did not speak to it. */
+  maySay(agent: string): void;
+  /** Whether the player said something to the task `agent` that it has not taken yet. */
+  spokenTo(agent: string): boolean;
+  /** Passes on what an agent did not take in time. Runs by itself every few seconds. */
+  handOverLate(): void;
   /** The hosted agent as it is listed (first), or none. */
   setHosted(agent: AgentInfo | null): void;
   agents(): AgentInfo[];
@@ -102,6 +137,13 @@ interface Agent {
   id: string;
   name: string;
   client?: string;
+  /** It has used a tool. Until then it is a connection, and nobody to the player. */
+  shown: boolean;
+  task?: AgentTask;
+  /** Its player spoke to it: until then it may answer, also where other agents lead. */
+  maySpeakUntil?: number;
+  /** It has asked what the player says (`lobby_next_request`). */
+  asked?: true;
 }
 
 interface Seen {
@@ -111,6 +153,8 @@ interface Seen {
 
 interface Waiter {
   agent: string;
+  /** It takes only what is addressed to it. */
+  ownOnly: boolean;
   resolve: (delivery: Delivery) => void;
 }
 
@@ -118,6 +162,7 @@ const sessionKey = (session: McpSession): string => `${session.bridge}\u0000${se
 const RULES_NAME = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 const CONVO_KEY = /^c\d{1,9}$/;
 const MAX_PICTURE_CHARS = 2 * 1024 * 1024;
+const failure = (code: string, message: string): Error & { code: string } => Object.assign(new Error(message), { code });
 
 /** `request` as it is passed on: the text cut to size, and only the parts that are sound. Null without a text. */
 function sanitize(request: PlayerMessage, now: number): PlayerMessage | null {
@@ -152,10 +197,17 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
   const waiting: Waiter[] = [];
   let events: unknown[] = [];
   let dropped = 0;
+  /** The ids of the sessions that said they are the ones the player talks to (`lobby_lead`). */
+  let leads: string[] = [];
+
+  const byId = (id: string): Agent | undefined => [...agents.values()].find((a) => a.id === id);
+  /** Whether `id` is a task of the agents that lead: there are such, and it is none of them. The hosted agent never is. */
+  const led = (id: string): boolean => leads.length > 0 && !leads.includes(id) && byId(id) !== undefined;
 
   const list = (): AgentInfo[] => {
     const out: AgentInfo[] = hosted ? [hosted] : [];
     for (const [key, agent] of agents) {
+      if (!agent.shown) continue;
       const activity = seen.get(key);
       const open = activity?.open ?? 0;
       const idle = now() - (activity?.at ?? now());
@@ -167,6 +219,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
         ...(agent.client ? { client: agent.client } : {}),
         listening,
         ...(open === 0 && idle >= AGENT_SILENT_MS && !listening ? { silent: true as const } : {}),
+        ...(agent.task ? { task: agent.task } : {}),
       });
     }
     return out;
@@ -181,6 +234,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
   };
 
   const recount = setInterval(announce, RECOUNT_MS);
+  const handingOver = setInterval(() => handOverLate(), HAND_OVER_CHECK_MS);
 
   const isHosted = (session: McpSession): boolean => !!options.hosted?.(session);
 
@@ -189,9 +243,18 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
     let agent = agents.get(key);
     if (!agent) {
       serial++;
-      agent = { id: `a${serial}`, name: `Agent ${serial}`, ...(client ? { client: cut(client, 40) } : {}) };
+      agent = { id: `a${serial}`, name: `Agent ${serial}`, shown: false, ...(client ? { client: cut(client, 40) } : {}) };
       agents.set(key, agent);
       if (!seen.has(key)) seen.set(key, { open: 0, at: now() });
+    }
+    return agent;
+  };
+
+  /** The session has used a tool: from now on it is an agent of the room. */
+  const appear = (session: McpSession): Agent => {
+    const agent = admit(session);
+    if (!agent.shown) {
+      agent.shown = true;
       announce();
     }
     return agent;
@@ -199,20 +262,71 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
 
   const referenceOf = (id: string): AgentRef | null => {
     if (hosted?.id === id) return { id, name: hosted.name };
-    const agent = [...agents.values()].find((a) => a.id === id);
+    const agent = byId(id);
     return agent ? { id, name: agent.name } : null;
   };
 
   const lost = (delivery: Delivery): void => chat.amend(delivery.line, (m) => ({ ...m, undelivered: true }));
 
   /** To the caller that has waited longest and may have it. */
-  const handOver = (delivery: Delivery): boolean => {
+  const toWaiter = (delivery: Delivery): boolean => {
     const { to } = delivery.request;
-    const at = waiting.findIndex((w) => to === undefined || w.agent === to);
+    const at = waiting.findIndex((w) => (to === undefined ? !w.ownOnly : w.agent === to));
     if (at < 0) return false;
     waiting.splice(at, 1)[0].resolve(delivery);
     return true;
   };
+
+  const enqueue = (delivery: Delivery): void => {
+    if (toWaiter(delivery)) return;
+    queue.push(delivery);
+    if (queue.length > MAX_QUEUED_REQUESTS) lost(queue.shift()!);
+  };
+
+  /**
+   * Passes what was said to the puppet of `from` on to the agents that lead: to the hosted one where
+   * there is one, else to whichever of them asks first, as what is said to nobody goes. False where
+   * nobody else leads, or it was not the player's.
+   */
+  const passOn = (delivery: Delivery, from: AgentRef): boolean => {
+    const control = options.control?.();
+    const hostedTakes = control?.handOver !== undefined;
+    const another = hostedTakes || leads.some((lead) => lead !== from.id);
+    if (leads.length === 0 || !another || delivery.rules !== undefined || delivery.for_task) return false;
+    if (hostedTakes) {
+      control.handOver!(delivery.request, from, delivery.line);
+      return true;
+    }
+    const { to: _to, ...request } = delivery.request;
+    enqueue({ ...delivery, request, for_task: from });
+    return true;
+  };
+
+  /**
+   * What was said to a task that has not taken it in a minute goes to the agents that lead, so that it
+   * is not lost with a task that does not listen. So does what was said to one of them that never asks
+   * what the player says, where another one takes it.
+   */
+  function handOverLate(): void {
+    if (leads.length === 0) return;
+    const hostedTakes = options.control?.()?.handOver !== undefined;
+    const taken = hostedTakes || leads.some((id) => byId(id)?.asked);
+    const due = (d: Delivery): Agent | undefined => {
+      const { to } = d.request;
+      if (to === undefined || d.rules !== undefined || d.for_task || now() - d.at < HAND_OVER_AFTER_MS) return undefined;
+      const agent = byId(to);
+      if (!agent) return undefined;
+      return led(to) || (taken && leads.includes(to) && !agent.asked) ? agent : undefined;
+    };
+    for (const delivery of [...queue]) {
+      const agent = due(delivery);
+      if (!agent) continue;
+      const at = queue.indexOf(delivery);
+      queue.splice(at, 1);
+      delete agent.maySpeakUntil;
+      if (!passOn(delivery, { id: agent.id, name: agent.name })) queue.splice(at, 0, delivery);
+    }
+  }
 
   const deliver = (raw: PlayerMessage, wake?: Wake): void => {
     const request = sanitize(raw, now());
@@ -238,10 +352,16 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
       ...(wake ? { rules: wake.rules } : {}),
     });
     if (undelivered) return;
-    const delivery: Delivery = { request, line, ...(wake ? { rules: wake.rules } : {}) };
-    if (handOver(delivery)) return;
-    queue.push(delivery);
-    if (queue.length > MAX_QUEUED_REQUESTS) lost(queue.shift()!);
+    const delivery: Delivery = { request, line, at: now(), ...(wake ? { rules: wake.rules } : {}) };
+    // Said to a task's puppet: that task may answer, or, where it is finished, the agents that lead get it.
+    const task = request.to !== undefined && !wake && led(request.to) ? byId(request.to) : undefined;
+    if (task?.task?.status === 'finished') {
+      delete task.maySpeakUntil;
+      if (passOn(delivery, { id: task.id, name: task.name })) return;
+    } else if (task) {
+      task.maySpeakUntil = now() + REPLY_FOR_MS;
+    }
+    enqueue(delivery);
   };
 
   return {
@@ -253,7 +373,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
         const name = identity.name ?? hosted?.name ?? 'Agent';
         return { id: HOSTED_AGENT_ID, name, convo: identity.convo };
       }
-      const { id, name } = admit(session);
+      const { id, name } = appear(session);
       return { id, name };
     },
     initialized(session, client) {
@@ -271,11 +391,11 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
       agents.delete(key);
       seen.delete(key);
       if (agent) {
-        queue = queue.filter((d) => {
-          if (d.request.to !== agent.id) return true;
-          lost(d);
-          return false;
-        });
+        leads = leads.filter((lead) => lead !== agent.id);
+        const own = queue.filter((d) => d.request.to === agent.id);
+        queue = queue.filter((d) => d.request.to !== agent.id);
+        // What was said to an agent that has ended goes to the agents that lead.
+        for (const d of own) if (!passOn(d, { id: agent.id, name: agent.name })) lost(d);
         announce();
       }
       options.onClosed?.(session);
@@ -285,6 +405,55 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
       admit(session).name = name;
       announce();
     },
+    task(session, of, change) {
+      const thread = change.thread?.trim();
+      if (thread !== undefined && (!thread || thread.length > MAX_THREAD_CHARS || /\p{C}/u.test(thread))) {
+        throw failure('invalid', `thread has 1 to ${MAX_THREAD_CHARS} characters and no control characters`);
+      }
+      const note = change.note?.trim();
+      if (note !== undefined && (!note || note.length > MAX_NOTE_CHARS)) throw failure('invalid', `note has 1 to ${MAX_NOTE_CHARS} characters`);
+      if (change.status === undefined && thread === undefined && note === undefined) throw failure('invalid', 'give status, note or thread');
+      const writer = appear(session);
+      let agent = writer;
+      if (of !== undefined) {
+        const named = [...agents.values()].filter((a) => a.name === of);
+        const found = byId(of) ?? (named.length === 1 ? named[0] : undefined);
+        if (!found && named.length > 1) {
+          throw failure('invalid', `more than one agent session is called "${of}": give the id that lobby_set_name returned to it`);
+        }
+        if (!found) {
+          throw failure('not_found', `no agent session has the id or the name "${of}": it names itself with lobby_set_name, and is gone when its session has ended`);
+        }
+        agent = found;
+      }
+      agent.shown = true;
+      const before = agent.task;
+      const kept = thread ?? before?.thread;
+      agent.task = { status: change.status ?? before?.status ?? 'working', ...(kept !== undefined ? { thread: kept } : {}) };
+      const own = { id: agent.id, name: agent.name };
+      // A note is a line of that agent's conversation: neither shown over its head nor said aloud.
+      if (thread !== undefined && thread !== before?.thread) chat.add({ from: 'agent', text: `Thread: ${thread}`, agent: own });
+      if (note !== undefined) chat.add({ from: 'agent', text: agent === writer ? note : `${writer.name}: ${note}`, agent: own });
+      announce();
+      return { ...own, ...agent.task };
+    },
+    lead(session, on) {
+      const agent = appear(session);
+      leads = leads.filter((lead) => lead !== agent.id);
+      if (on) leads.push(agent.id);
+      // With whom it leads: the others that said so, and the agent the page hosts.
+      const all = [...(hosted && leads.length > 0 ? [hosted.id] : []), ...leads].map(referenceOf).filter((ref) => ref !== null);
+      return { id: agent.id, name: agent.name, lead: on, leads: all };
+    },
+    maySay(agent) {
+      if (!led(agent) || now() < (byId(agent)?.maySpeakUntil ?? 0)) return;
+      throw failure(
+        'not_allowed',
+        'Nothing was shown or said. Another agent talks to the player here, and you speak only when spoken to: after the player faces your puppet and speaks to it, take what they said with lobby_next_request and answer with lobby_say within 5 minutes. What you have to tell otherwise goes into a note of lobby_task, or to the agent that started you.',
+      );
+    },
+    spokenTo: (agent) => led(agent) && queue.some((d) => d.request.to === agent),
+    handOverLate,
     setHosted(agent) {
       hosted = agent;
       announce();
@@ -299,7 +468,11 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
     },
     nextRequest(agent, timeoutMs, signal) {
       if (signal.aborted) return Promise.resolve(null);
-      const at = queue.findIndex((d) => d.request.to === undefined || d.request.to === agent);
+      const asking = byId(agent);
+      if (asking) asking.asked = true;
+      // A task takes only what is said to it: the rest is for the agents that lead.
+      const ownOnly = led(agent);
+      const at = queue.findIndex((d) => (d.request.to === undefined ? !ownOnly : d.request.to === agent));
       if (at >= 0) return Promise.resolve(queue.splice(at, 1)[0]);
       if (timeoutMs <= 0) return Promise.resolve(null);
       return new Promise((resolve) => {
@@ -311,7 +484,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
           announce();
           resolve(delivery);
         };
-        const waiter: Waiter = { agent, resolve: done };
+        const waiter: Waiter = { agent, ownOnly, resolve: done };
         const abort = (): void => done(null);
         const timer = setTimeout(abort, timeoutMs);
         signal.addEventListener('abort', abort, { once: true });
@@ -320,10 +493,13 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
       });
     },
     taken(agent, delivery) {
+      // It took what its player said to it: the time it may answer in starts anew.
+      const task = delivery.request.to === agent.id && delivery.rules === undefined && !delivery.for_task && led(agent.id) ? byId(agent.id) : undefined;
+      if (task) task.maySpeakUntil = now() + REPLY_FOR_MS;
       chat.amend(delivery.line, (m) => ({ ...m, taken_by: { id: agent.id, name: agent.name } }));
     },
     putBack(delivery) {
-      if (!handOver(delivery)) queue.unshift(delivery);
+      if (!toWaiter(delivery)) queue.unshift(delivery);
     },
     hasRequests: () => queue.length > 0,
     worldEvent(event) {
@@ -343,6 +519,7 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
     },
     dispose() {
       clearInterval(recount);
+      clearInterval(handingOver);
       queue = [];
       events = [];
       agents.clear();

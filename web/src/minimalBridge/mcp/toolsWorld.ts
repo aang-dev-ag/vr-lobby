@@ -6,7 +6,7 @@
 import { CAPTURE_DEFAULT_WIDTH, CAPTURE_MAX_WIDTH, CAPTURE_MIN_WIDTH, CAPTURE_VIEWS } from '../../scene/captureTypes.ts';
 import { MAX_AGENT_NAME_CHARS } from '../../world/agentChat.ts';
 import { WORLD_BOUNDS_M, WORLD_MAX_GRAVITY, WORLD_MAX_LABEL_CHARS, WORLD_MAX_MASS_KG, WORLD_MAX_MODEL_SCALE, WORLD_MAX_REF_DISTANCE_M, WORLD_MAX_SCALE, WORLD_MAX_SIZE_M, WORLD_MAX_TAGS, WORLD_MIN_MASS_KG, WORLD_MIN_MODEL_SCALE, WORLD_MIN_REF_DISTANCE_M, WORLD_MIN_SCALE, WORLD_MIN_SIZE_M } from '../../world/types.ts';
-import { DEFAULT_EVENTS, DEFAULT_WAIT_S, MAX_EVENTS, MAX_SAY_CHARS, MAX_WAIT_S } from './limits.ts';
+import { DEFAULT_EVENTS, DEFAULT_WAIT_S, MAX_EVENTS, MAX_NOTE_CHARS, MAX_SAY_CHARS, MAX_THREAD_CHARS, MAX_WAIT_S } from './limits.ts';
 import { ASSET_MIMES, ASSET_PATTERN, BODY_TYPES, COLOR_PATTERN, ENGINE_PATTERN, SHAPE_KINDS, id, quat, vec3 } from './schema.ts';
 import type { RoomTool } from './schema.ts';
 
@@ -381,7 +381,7 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
   {
     name: 'lobby_next_request',
     title: 'Wait for the player',
-    description: 'Waits for the next thing the player types or says to you and returns {"request": {text, peer_id, at_ms, pointing_at, head}}. pointing_at is the id of the entity they pointed at ("make this one blue") and head is where they were looking from; both can be missing. spoken: true means it was written down from speech, so allow for misheard words. rules: a name means the text is not the player\'s: that rule set, a script running in the room, woke you (world.wake), usually because it is your turn in a game; do what it asks if it fits what the player set you to do. Returns {"request": null} when nothing came within timeout_s: call it again to keep listening. Each request is delivered once, to one agent: the one the player chose, or, when they chose none, whichever asks first. The player sees whether you are listening, and which agent received each request.',
+    description: 'Waits for the next thing the player types or says to you and returns {"request": {text, peer_id, at_ms, pointing_at, head}}. pointing_at is the id of the entity they pointed at ("make this one blue") and head is where they were looking from; both can be missing. spoken: true means it was written down from speech, so allow for misheard words. rules: a name means the text is not the player\'s: that rule set, a script running in the room, woke you (world.wake), usually because it is your turn in a game; do what it asks if it fits what the player set you to do. Returns {"request": null} when nothing came within timeout_s: call it again to keep listening. Each request is delivered once, to one agent: the one the player chose, or, when they chose none, whichever asks first. for_task: {id, name} means the player said it to the puppet of that agent, which did not take it, and it is handed to you as one that leads (lobby_lead): a task that did not listen, is finished or has ended, or another agent that leads and never asks what the player says. The player sees whether you are listening, and which agent received each request.',
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: {
       type: 'object',
@@ -423,6 +423,31 @@ export const WORLD_TOOLS: readonly RoomTool[] = [
       additionalProperties: false,
     },
     run: { builtin: 'lobby_set_name' },
+  },
+  {
+    name: 'lobby_task',
+    title: 'Say how your task stands',
+    description: 'Says how the task you are here for stands, without speaking: nothing is shown over your head or said aloud, so use it where the player talks with another agent and not with you. Call it now and then while you work: its answer tells you when the player has spoken to your puppet. Your puppet in the room wears the status: "working", or "finished" when you are done, which it then stays until your session ends. `note` adds a line to your conversation, which the player reads by opening your puppet\'s window: what you were asked, a step you finished, your report at the end. `thread` says where the task\'s own conversation is kept outside the lobby (a thread\'s id or title); it is shown with your puppet, not followed. `agent` is for the agent that started a task in another session: that session\'s id, or the name it gave itself with lobby_set_name, to say these things for it. Give at least one of status, note and thread. Returns {"id", "name", "status", "thread"}.',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: ['working', 'finished'] },
+        note: { type: 'string', minLength: 1, maxLength: MAX_NOTE_CHARS },
+        thread: { type: 'string', minLength: 1, maxLength: MAX_THREAD_CHARS, pattern: '^[^\\p{C}]+$' },
+        agent: { type: 'string', minLength: 1, maxLength: 64 },
+      },
+      additionalProperties: false,
+    },
+    run: { builtin: 'lobby_task' },
+  },
+  {
+    name: 'lobby_lead',
+    title: 'Be the agent the player talks to',
+    description: 'Says that you are an agent the player talks to here, and that the other agent sessions are tasks. Call it once, early, only if that is so: a session that another agent started for a task never calls it. More than one session can lead, such as one that takes what the player says and one that reports what came of it: each calls this once. The agent the lobby hosts leads with them without calling anything. From then on, until your session ends, you may always use lobby_say, and the sessions that do not lead speak only when spoken to: lobby_say of one of them is refused unless the player has just faced its puppet and spoken to it. What the player says to nobody in particular goes only to those that lead: to the hosted agent where there is one, else to whichever of them asks with lobby_next_request, so one that never asks holds nothing up. What the player says to a task\'s puppet that its session does not take within a minute, or whose task is finished or has ended, goes the same way, with "for_task": {id, name} naming that task: answer it yourself, or pass it on to the task. So does what the player says to your own puppet if you have never called lobby_next_request and another one that leads takes requests: that one gets it after a minute, with "for_task" naming you. {"on": false} gives the lead up, as does the end of your session; the others that lead stay. Without any agent that leads, every agent speaks and listens as it always did. Returns {"id", "name", "lead", "leads"}: leads is everyone that leads now, each {id, name}.',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: { type: 'object', properties: { on: { type: 'boolean' } }, additionalProperties: false },
+    run: { builtin: 'lobby_lead' },
   },
   {
     name: 'world_upload_asset',

@@ -10,7 +10,7 @@ import type { OpCaller } from '../world/agentBodies.ts';
 import { createSettingsTools, isSettingsTool, type SettingsAccess } from './assistant/settingsTools.ts';
 import { assistantPersona } from './assistant/template.ts';
 import { createAcpHost, type MinimalAcpHost } from './acp/slots.ts';
-import { wakeContextNote } from './acp/prompts.ts';
+import { handedOverNote, wakeContextNote } from './acp/prompts.ts';
 import { ASSISTANT_ID } from '../persona/instances.ts';
 import { createAgentUiHost, type AgentUiPanels } from './agentUi/runtime.ts';
 import type { FederationManager, LinkReaderHost, McpSession, McpToolResult, MinimalBridgePrefs, MinimalStorage, MinimalTransport, SpeechHost } from './contracts.ts';
@@ -157,7 +157,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       return { convo, ...(name !== undefined ? { name } : {}) };
     },
     // With no agent of the page's own, requests wait for one that connects by itself.
-    control: () => (acp && acp.hostedAgent !== null ? { ask } : null),
+    control: () => (acp && acp.hostedAgent !== null ? { ask, handOver: (request, from, line) => ask(request, undefined, { from, line }) } : null),
     allows: (session, tool) => {
       const convo = convoOf(session);
       const persona = convo === null ? null : (personas?.of(convo)?.persona ?? null);
@@ -193,11 +193,14 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
 
   const hostedRef = (convo: string): AgentRef => acp?.agentOf(convo) ?? { id: HOSTED_AGENT_ID, name: 'Agent' };
 
-  /** A request, or a wake of a rule set, for the agent the page hosts. */
-  function ask(request: PlayerMessage, wake?: Wake): void {
+  /**
+   * A request, or a wake of a rule set, for the agent the page hosts. `handed`: the player said it to the
+   * puppet of another agent, which did not take it, and its line is in the conversation already.
+   */
+  function ask(request: PlayerMessage, wake?: Wake, handed?: { from: AgentRef; line: number }): void {
     const key = wake?.convo ?? acp?.sessions?.front ?? undefined;
     const pictures = [request.picture, ...(request.more_pictures ?? [])].filter((p) => p !== undefined);
-    const line = chat.add({
+    const line = handed?.line ?? chat.add({
       from: 'player',
       text: request.text,
       ...(key !== undefined ? { agent: hostedRef(key), convo: key } : {}),
@@ -212,9 +215,11 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       const stored = key === undefined ? null : mcp.pictures.save(`convo:${key}`, { source: 'player', mime: picture.mime, data_b64: picture.data_b64 });
       if (stored) notes.push(`The player sent a picture of what they saw: it is "${stored.id}"; call lobby_get_picture to see it.`);
     }
+    if (handed) notes.push(handedOverNote(handed.from));
     // A rule set, which the other player may have written, gives the assistant no work.
     const delivered = !(wake && isAssistant(key)) && acp?.prompt(request.text, { notes, ...(key !== undefined ? { convo: key } : {}), ...(wake ? { rules: wake.rules } : {}) });
     if (!delivered) chat.amend(line, (m: ChatMessage) => ({ ...m, undelivered: true }));
+    else if (handed && key !== undefined) chat.amend(line, (m: ChatMessage) => ({ ...m, taken_by: hostedRef(key) }));
   }
 
   acp = createAcpHost({

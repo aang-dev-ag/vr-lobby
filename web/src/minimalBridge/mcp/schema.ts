@@ -43,6 +43,8 @@ export type Builtin =
   | 'lobby_next_request'
   | 'lobby_say'
   | 'lobby_set_name'
+  | 'lobby_task'
+  | 'lobby_lead'
   | 'world_upload_asset'
   | 'lobby_screenshot'
   | 'lobby_get_picture'

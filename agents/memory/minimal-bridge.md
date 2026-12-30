@@ -82,3 +82,9 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - `federation.dispose()` removes the remotes only: whoever made the primary transport disposes it.
 - After another tab upgrades the database (`versionchange`), the storage stays closed and every call rejects.
 - The hosted agent's MCP sessions are known by `?tag=`; one without a tag is an outside agent and gets no `ui_*`.
+- **The in-page hub keeps the legacy hub's rules for agents (2026-12-29, `web/src/minimalBridge/mcp/sessions.ts`).** A
+  session is listed, and so gets a puppet, only from its first tool call (`hub.caller`); `lobby_task` and
+  `lobby_lead` are there with the same answers, several sessions can lead, and the hosted agent leads with them
+  (`HostedControl.handOver` in `hosts.ts`, its note in `acp/prompts.ts`). Not ported: a session whose stream closed
+  leaving after 20 s, as the page is not told about streams, only `mcp.session_close`. Tested in
+  `mcp/leads.test.ts`; not seen in a headset.

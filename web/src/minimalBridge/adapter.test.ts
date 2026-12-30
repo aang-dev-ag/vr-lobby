@@ -195,6 +195,9 @@ describe('the Minimal Bridge link', () => {
     expect(tools!.some((t) => t.name.startsWith('ui_'))).toBe(false);
     expect(tools!.some((t) => t.name.startsWith('wake_'))).toBe(false);
     expect(link.agentList.map((a) => a.id)).toContain('acp');
+    // It has only connected: a program with the lobby among its servers does that without meaning to.
+    expect(link.agentList).toHaveLength(1);
+    await mcp('s1', 'tools/call', { name: 'world_events', arguments: {} });
     expect(link.agentList).toHaveLength(2);
     bridge.say({ type: 'mcp.session_close', session_id: 's1' });
     await vi.waitFor(() => expect(link.agentList).toHaveLength(1));
@@ -360,7 +363,6 @@ describe('the Minimal Bridge link', () => {
     await agent();
     bridge.say({ type: 'mcp.session_open', session_id: 's1' });
     await mcp('s1', 'initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'outside' } });
-    const guest = link.agentList.find((a) => a.id !== 'acp')!;
     const asked = () => vi.waitFor(() => {
       const prompt = frames.filter((f) => f['type'] === 'persona.prompt').at(-1)?.['prompt'];
       expect(prompt).toBeTruthy();
@@ -369,6 +371,7 @@ describe('the Minimal Bridge link', () => {
 
     const call = mcp('s1', 'tools/call', { name: 'puppet_move_to', arguments: { id: 'b2', pos: [0, 1, 0] } });
     const prompt = await asked();
+    const guest = link.agentList.find((a) => a.id !== 'acp')!;
     expect(prompt).toMatchObject({ title: `Let "${guest.name}" move "Builder"?`, moves: 'guest' });
     expect(moved).not.toHaveBeenCalled();
     link.sendPersona({ type: 'persona.answer', id: prompt.id, allow: true, session: true });
