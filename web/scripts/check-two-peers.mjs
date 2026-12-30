@@ -188,15 +188,22 @@ await scenario('the status says "Connected" only once the friend is there, and t
   const guest = await open('new', 'guest');
   const problem = await together([host, guest]);
   if (problem !== null) return problem;
-  for (const page of [host, guest]) {
-    const said = await status(page);
-    if (!said.startsWith('Connected: your friend is here')) return `together, a status is "${said}"`;
-    const { state, events, last_pose_s: pose, text } = await connection(page);
-    const whats = events.map((e) => e.what);
-    const missing = ['joining begins', 'hello from', 'direct link connected', 'channel avatar open', 'first pose packet', 'first voice packets', 'together'].filter((part) => !whats.some((w) => w.includes(part)));
-    if (state !== 'together' || pose === null || pose > 3 || missing.length > 0 || !text.startsWith('Now: together')) return `the log lacks ${missing.join(', ')}: ${JSON.stringify({ state, pose, whats })}`;
+  // The page looks at its channels and counts voice packets once a second: the log has them a moment later.
+  let lacking = '';
+  for (let i = 0; i < 8; i++) {
+    lacking = '';
+    for (const page of [host, guest]) {
+      const said = await status(page);
+      if (!said.startsWith('Connected: your friend is here')) return `together, a status is "${said}"`;
+      const { state, events, last_pose_s: pose, text } = await connection(page);
+      const whats = events.map((e) => e.what);
+      const missing = ['joining begins', 'hello from', 'direct link connected', 'channel avatar open', 'first pose packet', 'first voice packets', 'together'].filter((part) => !whats.some((w) => w.includes(part)));
+      if (state !== 'together' || pose === null || pose > 3 || missing.length > 0 || !text.startsWith('Now: together')) lacking = `the log lacks ${missing.join(', ')}: ${JSON.stringify({ state, pose, whats })}`;
+    }
+    if (lacking === '') return null;
+    await host.waitForTimeout(1000);
   }
-  return null;
+  return lacking;
 });
 
 for (const host of builds) {

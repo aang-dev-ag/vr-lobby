@@ -184,7 +184,8 @@
         { "$ref": "#/$defs/ControlPlacement" },
         { "$ref": "#/$defs/ControlChatWindow" },
         { "$ref": "#/$defs/ControlChatScroll" },
-        { "$ref": "#/$defs/ControlPersona" }
+        { "$ref": "#/$defs/ControlPersona" },
+        { "$ref": "#/$defs/ControlSync" }
       ]
     },
     "ControlPersona": {
@@ -194,6 +195,19 @@
       "required": ["type", "id", "part", "parts", "data"],
       "properties": {
         "type": { "const": "persona" },
+        "id": { "type": "integer", "minimum": 0 },
+        "part": { "type": "integer", "minimum": 0 },
+        "parts": { "type": "integer", "minimum": 1 },
+        "data": { "type": "string", "maxLength": 32768 }
+      }
+    },
+    "ControlSync": {
+      "description": "One chunk of the two pages' comparison of what they keep (docs/STORAGE.md). A build without it drops it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "part", "parts", "data"],
+      "properties": {
+        "type": { "const": "sync" },
         "id": { "type": "integer", "minimum": 0 },
         "part": { "type": "integer", "minimum": 0 },
         "parts": { "type": "integer", "minimum": 1 },

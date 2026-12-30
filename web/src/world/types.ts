@@ -430,7 +430,8 @@ export type WorldChange =
   | { kind: 'spawn'; entity: WorldEntity; remote: boolean }
   | { kind: 'update'; entity: WorldEntity; patch: EntityPatch; remote: boolean }
   | { kind: 'remove'; entity: WorldEntity; remote: boolean }
-  | { kind: 'reset'; remote: boolean }
+  /** `join`: the friend's world took this one's place; nothing was removed by anybody. */
+  | { kind: 'reset'; remote: boolean; join?: true }
   | { kind: 'physics'; physics: PhysicsConfig; remote: boolean }
   | { kind: 'owner'; entity: WorldEntity; previous: number }
   | { kind: 'event'; event: WorldEvent; remote: boolean };

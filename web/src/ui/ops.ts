@@ -25,6 +25,8 @@ export interface Hit {
   w: number;
   h: number;
   press?: () => void;
+  /** Only the panel's owner may press it, also where the friend may use the panel. */
+  ownerOnly?: true;
   /** A slider: `min` at `trackX`, `max` at `trackX + trackW`. */
   slide?: { trackX: number; trackW: number; min: number; max: number; step?: number | undefined; set: (value: number) => void; done?: ((kept: boolean) => void) | undefined };
   /** A text field: tap to focus/place caret, drag to select a range. `dx`,`dy` are relative to `x`,`y`. */

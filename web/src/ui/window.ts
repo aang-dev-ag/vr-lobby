@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Placement } from '../protocol/packets.ts';
 import { openSpot } from '../scene/openSpot.ts';
 import { drawOps, type Ctx2D } from './draw.ts';
+import { asGuest, type GuestInput } from './guest.ts';
 import type { BarButton, UiContent } from './elements.ts';
 import { FlatPanel, type Aim, type Grip } from './flatPanel.ts';
 import { defaultMeasure } from './fonts.ts';
@@ -87,6 +88,8 @@ export interface UiWindowOptions {
   /** Metres to a canvas pixel at its ordinary size. */
   metresPerPx?: number;
   limits?: { width: readonly [number, number]; view: readonly [number, number] };
+  /** True while the friend must wait, as when the owner is typing in one of its fields. */
+  guestWaits?: () => boolean;
   /** It was pressed where there is no control. */
   onSelect?: () => void;
   /** The player scrolled it. */
@@ -662,6 +665,31 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     ctx.translate(SPACE.cardPad, SPACE.cardPad);
     drawOps(ctx, ask.ops, this.litIn(over, 'ask'), this.litIn(pressed, 'ask'));
     ctx.restore();
+  }
+
+  // --- The friend's pointer.
+
+  /**
+   * The friend uses it: its content and its scrolling, never its bar, its chips, what stands under the
+   * content, a question it asks, or what is its owner's alone.
+   */
+  guest(input: GuestInput): void {
+    if (input.kind === 'cancel' || !this.shared || this.options.frame === 'approval') return this.guestCancel();
+    const x = input.u * this.frame.width;
+    const y = input.v * this.frame.height;
+    asGuest(() => {
+      if (input.kind === 'scroll') this.scroll(input.dy);
+      else if (input.kind === 'move') this.guestMove(x, y);
+      else if (input.kind === 'up') this.guestRelease(x, y);
+      else if (!this.content.guestReadOnly && !this.ask && !this.options.guestWaits?.()) this.guestPress(x, y, (part) => this.guestMay(part));
+    });
+  }
+
+  private guestMay(part: WindowPart): boolean {
+    if (part === 'body') return true;
+    if (typeof part !== 'number' && !part.startsWith('key:')) return false;
+    const region = this.regionOf(part);
+    return region !== undefined && !region.ownerOnly && !this.foot.hits.includes(region);
   }
 
   // --- The pointer.

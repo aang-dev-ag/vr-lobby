@@ -65,6 +65,20 @@
         <button id="btn-ai-agent" title="Lets your own AI agent (Claude Code, or another that speaks MCP) build things in the room while you are in it. Needs the lobby bridge on this PC. Off until you turn it on.">AI Agent</button>
         <button id="btn-turn-toggle">TURN Config</button>
         <button id="btn-conn-log" title="What happened to the connection with your friend, newest first: who dialled the lobby (as a number), when the direct link came up or dropped, and when their page last sent anything. Holds no names, addresses or links. In VR: Status on the wrist menu, History.">Connection log</button>
+        <button id="btn-storage" title="What this browser keeps of the lobby: whether it may delete it, and export and import">Storage</button>
+      </div>
+
+      <div id="storage-drawer" class="turn-drawer hidden">
+        <span id="storage-status" class="status" role="status"></span>
+        <button id="btn-storage-keep" class="hidden">Ask to keep it</button>
+        <button id="btn-storage-export" title="Everything the lobby keeps in this browser, as one file. Passwords, pairing tokens and keys are not in it.">Export…</button>
+        <button id="btn-storage-merge" title="Adds what the file has and this browser does not">Import and add…</button>
+        <button id="btn-storage-replace" title="Makes this browser's copy the same as the file">Import and replace…</button>
+        <input id="storage-file" type="file" accept="application/json,.json" class="hidden" />
+        <span class="ai-target-label" title="What is compared and combined with your friend's copy when you meet. A change counts from the next time you meet.">Share with your friend:</span>
+        <label><input type="checkbox" id="share-room" /> Room objects</label>
+        <label><input type="checkbox" id="share-placement" /> Where things stand</label>
+        <label><input type="checkbox" id="share-persona" /> Personas</label>
       </div>
 
       <div id="control-drawer" class="turn-drawer hidden">

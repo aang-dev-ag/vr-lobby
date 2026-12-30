@@ -1,0 +1,156 @@
+/**
+ * What can be shared, as the comparison sees it (docs/STORAGE.md §4): things with ids and fields, how to
+ * read them here and how to take what the other side has. Only what is listed here can ever be synced:
+ * approvals, permissions, secrets and conversations have no source.
+ */
+import { PLACEMENT_KEY_PATTERN, type PlacementItem } from '../protocol/packets.ts';
+import { readEntry } from '../persona/types.ts';
+import { ASSISTANT_ID } from '../persona/instances.ts';
+import type { Store } from '../store/store.ts';
+import { defineKind } from '../store/store.ts';
+import { validateEntitySpec, validatePhysicsConfig } from '../world/messages.ts';
+import { PHYSICS_ID, savedRoomKind, specOf, type SavedThing } from '../world/savedRoom.ts';
+import type { EntityPatch, EntitySpec, WorldStore } from '../world/types.ts';
+import { same, type Fields, type Item } from './ledger.ts';
+
+export interface Source {
+  kind: string;
+  read(): { items: Map<string, Item>; removed: Map<string, string> };
+  /** Takes what the comparison arrived at; null removes it. `picked`: a player of this page chose it. */
+  write(id: string, item: Item | null, picked: boolean): void;
+  /** What a conflict window calls it. */
+  label(id: string, fields: Fields): string;
+  /** Changes made here or by the friend's live messages. */
+  subscribe(listener: () => void): () => void;
+}
+
+export interface SourcePage {
+  store: Store;
+  /** The host's world is the live room: what the comparison adds goes into it on this side only. */
+  isHost: () => boolean;
+  world: () => WorldStore;
+  /** Puts the furniture and other placed things where the entries say. */
+  placed: (items: PlacementItem[]) => void;
+  /** The personas changed underneath their windows. */
+  personas: () => void;
+  now?: () => number;
+}
+
+function placementSource({ store, placed, now = Date.now }: SourcePage): Source {
+  const kept = store.opened(defineKind<PlacementItem>({ name: 'placement' }));
+  return {
+    kind: 'placement',
+    read() {
+      const items = new Map<string, Item>();
+      for (const [key, { pos, yaw, from }] of kept.all()) items.set(key, { born: '', fields: { pos, yaw, ...(from ? { from } : {}) } });
+      return { items, removed: new Map() };
+    },
+    write(key, item) {
+      if (!item || !PLACEMENT_KEY_PATTERN.test(key)) return;
+      const { pos, yaw, from } = item.fields as Partial<PlacementItem>;
+      const triple = (v: unknown): boolean => Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(n));
+      if (!Number.isFinite(yaw) || !(pos === null || triple(pos))) return;
+      const at = Math.max(now(), (kept.get(key)?.at ?? 0) + 1);
+      placed([{ key, at, pos: pos ?? null, yaw: yaw!, ...(triple(from) ? { from: from! } : {}) }]);
+    },
+    label: (key) => `Where ${key.replace(/^world:/, '')} stands`,
+    subscribe: (listener) => kept.subscribe(listener),
+  };
+}
+
+type KeptPersona = { id: string; rev: number; deleted?: true; name?: string } & Record<string, unknown>;
+
+function personaSource({ store, personas }: SourcePage): Source {
+  const kept = store.opened(defineKind<KeptPersona>({ name: 'persona' }));
+  return {
+    kind: 'persona',
+    read() {
+      const items = new Map<string, Item>();
+      const removed = new Map<string, string>();
+      for (const [id, { id: _, rev: _rev, deleted, ...fields }] of kept.all()) {
+        if (deleted) removed.set(id, '');
+        else items.set(id, { born: '', fields });
+      }
+      return { items, removed };
+    },
+    write(id, item) {
+      const before = kept.get(id);
+      const rev = (before?.rev ?? 0) + 1;
+      const raw = item ? { ...item.fields, id, rev } : { id, rev, deleted: true as const };
+      const entry = readEntry(raw);
+      if (!entry || entry.id !== id || id === ASSISTANT_ID || (!item && (!before || before.deleted))) return;
+      kept.put(id, entry as unknown as KeptPersona);
+      personas();
+    },
+    label: (id, fields) => `Persona “${typeof fields.name === 'string' ? fields.name : id}”`,
+    subscribe: (listener) => kept.subscribe(listener),
+  };
+}
+
+/** Where a simulated thing is follows the simulation, and is nothing to disagree about. */
+const moving = (spec: EntitySpec): boolean => spec.body?.type === 'dynamic';
+
+function roomSource({ store, isHost, world }: SourcePage): Source {
+  const kept = store.opened(savedRoomKind);
+  /** Into the live room, from where the world protocol takes it to the friend. */
+  const live = (id: string, spec: EntitySpec | null): void => {
+    const room = world();
+    const there = room.get(id);
+    if (!spec) return void room.remove(id);
+    if (!there) return void room.spawn(structuredClone(spec));
+    const now = specOf(there) as unknown as Record<string, unknown>;
+    const next = spec as unknown as Record<string, unknown>;
+    const patch: Record<string, unknown> = {};
+    for (const key of new Set([...Object.keys(now), ...Object.keys(next)])) {
+      if (key === 'id' || (moving(spec) && (key === 'pos' || key === 'rot'))) continue;
+      if (!same(now[key], next[key])) patch[key] = next[key] ?? null;
+    }
+    if (Object.keys(patch).length > 0) room.update(id, patch as EntityPatch);
+  };
+  return {
+    kind: 'room',
+    read() {
+      const items = new Map<string, Item>();
+      const removed = new Map<string, string>();
+      for (const [id, thing] of kept.all()) {
+        if (thing.gone) removed.set(id, thing.born);
+        else if (thing.physics) items.set(id, { born: '', fields: { ...thing.physics } });
+        else if (thing.entity) {
+          const { id: _, pos, rot, ...rest } = thing.entity;
+          items.set(id, { born: thing.born, fields: moving(thing.entity) ? rest : { pos, rot, ...rest } });
+        }
+      }
+      return { items, removed };
+    },
+    write(id, item, picked) {
+      const before = kept.get(id);
+      const apply = picked || isHost();
+      try {
+        if (id === PHYSICS_ID) {
+          if (!item) return;
+          const physics = validatePhysicsConfig(item.fields);
+          kept.put(id, { born: '', physics });
+          if (apply) world().setPhysics(physics);
+          return;
+        }
+        let thing: SavedThing;
+        if (item) {
+          const { pos, rot } = before?.entity ?? world().get(id) ?? {};
+          const spec = validateEntitySpec({ ...(pos ? { pos } : {}), ...(rot ? { rot } : {}), ...item.fields, id });
+          thing = { born: item.born, entity: spec };
+        } else {
+          if (!before || before.gone) return;
+          thing = { born: before.born, gone: true };
+        }
+        kept.put(id, thing);
+        if (apply) live(id, thing.entity ?? null);
+      } catch (err) {
+        console.warn(`[sync] "${id}" could not be taken over:`, err);
+      }
+    },
+    label: (id, fields) => (id === PHYSICS_ID ? 'The room’s physics' : `Object “${String((fields.label as { text?: string } | undefined)?.text ?? id)}”`),
+    subscribe: (listener) => kept.subscribe(listener),
+  };
+}
+
+export const createSources = (page: SourcePage): Source[] => [roomSource(page), placementSource(page), personaSource(page)];

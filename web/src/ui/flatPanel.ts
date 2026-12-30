@@ -37,7 +37,7 @@ export abstract class FlatPanel<Part extends string | number> implements ScenePa
   /** Paint again: something of the picture changed. */
   protected dirty = true;
   protected over: Part | null = null;
-  private held: { part: Part; grip: Grip<Part> | null; dropped: boolean } | null = null;
+  private held: { part: Part; grip: Grip<Part> | null; dropped: boolean; guest?: true } | null = null;
   protected lastDist = 1;
   /** Where the pointer was last seen on the canvas. */
   private aimed: Aim | null = null;
@@ -53,6 +53,11 @@ export abstract class FlatPanel<Part extends string | number> implements ScenePa
   protected abstract partAt(x: number, y: number): Part | null;
   /** It was pressed and let go on `part`. */
   protected abstract activate(part: Part): void;
+
+  /** What follows the owner's own pointer; the friend's grip does not. */
+  private get ownGrip(): Grip<Part> | null {
+    return this.held?.guest ? null : (this.held?.grip ?? null);
+  }
 
   /** `part` was pressed: what follows the pointer until it is let go, or null for something that just is pressed. */
   protected grab(_part: Part, _at: Aim): Grip<Part> | null {
@@ -109,12 +114,12 @@ export abstract class FlatPanel<Part extends string | number> implements ScenePa
 
   intersect(origin: THREE.Vector3, direction: THREE.Vector3, holding = false): number | null {
     if (!this.group.visible) return null;
-    if (holding && this.held?.grip) return this.lastDist;
+    if (holding && this.ownGrip) return this.lastDist;
     return this.within(origin, direction)?.dist ?? null;
   }
 
   aim(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
-    const grip = this.held?.grip;
+    const grip = this.ownGrip;
     if (grip) {
       this.lastDist = grip.move(this.beyond(origin, direction), { origin, direction });
       return this.lastDist;
@@ -129,7 +134,7 @@ export abstract class FlatPanel<Part extends string | number> implements ScenePa
   /** The same as `aim`, for a pointer that is on the canvas itself, as a mouse on the page; null: off it. */
   pointAt(at: { x: number; y: number } | null): void {
     const aim = at && { ...at, dist: this.lastDist };
-    const grip = this.held?.grip;
+    const grip = this.ownGrip;
     if (grip) {
       grip.move(aim, null);
       return;
@@ -145,15 +150,17 @@ export abstract class FlatPanel<Part extends string | number> implements ScenePa
 
   /** What is on the canvas changed: what lies under a pointer that did not move may be something else now. */
   protected repoint(): void {
-    if (this.aimed && !this.held?.grip) this.setOver(this.partAt(this.aimed.x, this.aimed.y));
+    if (this.aimed && !this.ownGrip) this.setOver(this.partAt(this.aimed.x, this.aimed.y));
   }
 
   /** Something is held that follows the pointer, also beyond the edges. */
   get gripped(): boolean {
-    return !!this.held?.grip;
+    return !!this.ownGrip;
   }
 
   press(): boolean {
+    // The owner takes the panel back from the friend.
+    if (this.held?.guest) this.guestCancel();
     const part = this.over;
     if (part === null || !this.aimed) return false;
     this.held = { part, grip: null, dropped: false };
@@ -164,8 +171,8 @@ export abstract class FlatPanel<Part extends string | number> implements ScenePa
 
   release(): void {
     const was = this.held;
+    if (!was || was.guest) return;
     this.held = null;
-    if (!was) return;
     this.dirty = true;
     if (was.grip) was.grip.release?.(this.over);
     // A button does what it says when the trigger is let go over it, and only as long as it is still that button.
@@ -173,6 +180,41 @@ export abstract class FlatPanel<Part extends string | number> implements ScenePa
   }
 
   scroll(_dy: number): void {}
+
+  // --- The friend's pointer (guest.ts). It holds only while the owner holds nothing, and lights nothing.
+
+  /** Their press at `x`,`y`; false when the owner holds something or nothing is there. */
+  protected guestPress(x: number, y: number, allowed: (part: Part) => boolean): boolean {
+    if (this.held) return false;
+    const part = this.partAt(x, y);
+    if (part === null || !allowed(part)) return false;
+    this.held = { part, grip: null, dropped: false, guest: true };
+    this.held.grip = this.grab(part, { x, y, dist: this.lastDist });
+    this.dirty = true;
+    return true;
+  }
+
+  protected guestMove(x: number, y: number): void {
+    if (this.held?.guest) this.held.grip?.move({ x, y, dist: this.lastDist }, null);
+  }
+
+  protected guestRelease(x: number, y: number): void {
+    const was = this.held;
+    if (!was?.guest) return;
+    this.held = null;
+    this.dirty = true;
+    const part = this.partAt(x, y);
+    if (was.grip) was.grip.release?.(part);
+    else if (!was.dropped && was.part === part) this.activate(was.part);
+  }
+
+  /** Their press ends and does nothing. */
+  guestCancel(): void {
+    if (!this.held?.guest) return;
+    this.held.dropped = true;
+    this.held = null;
+    this.dirty = true;
+  }
 
   dispose(): void {
     this.surface.dispose();
