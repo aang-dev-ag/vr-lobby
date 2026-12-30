@@ -4,8 +4,8 @@ The owner's native Steam Frame client: voice to the friend's lobby plus a perfor
 friend has no Frame. Separate from the paused `frame/` client, which it takes crates from.
 
 - **English only** (owner, 2026-12-30): the upstream panel's Japanese was removed. Do not bring back a language setting.
-- It depends on `frame/crates/{proto,net,voice}` and `bridge/crates/updater` by path: a change there can break it, and
-  nothing in CI builds it.
+- It depends on `frame/crates/{proto,net,voice}` and `bridge/crates/updater` by path: a change there can break it.
+  `release-communicator.yml` builds, tests and releases it from `main`, signed with the bridges' release key.
 - A peer protocol change (`protocol/README.md`) has to keep it working, or it has to change with it.
 - Fonts: cairo draws one face with no per-glyph fallback. Measured on the headset 2026-12-30: Noto Sans has no arrows
   or check marks, Adwaita Sans has them, and its bold is a named instance in the same file.

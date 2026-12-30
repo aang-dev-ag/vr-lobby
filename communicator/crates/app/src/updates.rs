@@ -1,5 +1,6 @@
 //! Updating from the project's GitHub Releases, through the updater the room's bridge uses. A build installs only
-//! releases signed with the key it was built with (`COMMUNICATOR_RELEASE_PUBKEY`); without one it only tells.
+//! releases signed with the key it was built with (`VR_LOBBY_RELEASE_PUBKEY`, the bridges' key); without one it only
+//! tells.
 
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -9,7 +10,12 @@ use vr_lobby_updater::{parse_public_key, Check, Options, Outcome};
 
 use crate::wake::Wake;
 
-const PUBLIC_KEY: Option<&str> = option_env!("COMMUNICATOR_RELEASE_PUBKEY");
+/// The release's number, which the release build gives; a build by hand has the crate's.
+pub const VERSION: &str = match option_env!("COMMUNICATOR_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
+const PUBLIC_KEY: Option<&str> = option_env!("VR_LOBBY_RELEASE_PUBKEY");
 const PROGRAM: &str = "frame-communicator";
 const CHECK_EVERY_S: f64 = 6.0 * 3600.0;
 
@@ -39,7 +45,7 @@ fn options() -> anyhow::Result<Options> {
         required: vec![PROGRAM.to_owned()],
         optional: Vec::new(),
         program: PROGRAM.to_owned(),
-        current_version: env!("CARGO_PKG_VERSION").to_owned(),
+        current_version: VERSION.to_owned(),
         install_dir,
         api_base_url: None,
         public_key: key(),
@@ -50,7 +56,7 @@ fn options() -> anyhow::Result<Options> {
 
 impl Updates {
     pub fn new(wake: Sender<Wake>) -> Self {
-        let status = UpdateStatus { current: env!("CARGO_PKG_VERSION").into(), ..UpdateStatus::default() };
+        let status = UpdateStatus { current: VERSION.into(), ..UpdateStatus::default() };
         Self { wake, status, checked_at: None }
     }
 

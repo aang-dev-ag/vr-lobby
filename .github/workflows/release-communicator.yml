@@ -1,0 +1,185 @@
+# Builds the Frame Communicator (communicator/) for the Steam Frame and publishes it as a GitHub Release, which its
+# dashboard tab installs. As release-bridge.yml, which says why each step is there, but releases 0.1.<run number>,
+# tagged communicator-v0.1.<run number>, signed with the same key.
+
+name: Release communicator
+
+on:
+  # By hand, or by a run that could not publish (see the last step).
+  workflow_dispatch:
+  # Lint, test and package only: nothing is published from a pull request.
+  pull_request:
+    paths:
+      - "communicator/**"
+      - "bridge/Cargo.toml"
+      - "bridge/crates/updater/**"
+      - "frame/Cargo.toml"
+      - "frame/crates/proto/**"
+      - "frame/crates/net/**"
+      - "frame/crates/voice/**"
+      - ".github/workflows/release-communicator.yml"
+      - "!**/*.md"
+  push:
+    branches: [main]
+    paths:
+      - "communicator/**"
+      - "bridge/Cargo.toml"
+      - "bridge/crates/updater/**"
+      - "frame/Cargo.toml"
+      - "frame/crates/proto/**"
+      - "frame/crates/net/**"
+      - "frame/crates/voice/**"
+      - ".github/workflows/release-communicator.yml"
+      - "!**/*.md"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # ARM64, as the Frame is; the build itself runs in communicator/Dockerfile.dev, as it does by hand.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      VR_LOBBY_RELEASE_PUBKEY: ${{ vars.VR_LOBBY_RELEASE_PUBKEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set the release version
+        run: |
+          if [[ -z "${VR_LOBBY_RELEASE_PUBKEY}" && "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "vars.VR_LOBBY_RELEASE_PUBKEY is not set" >&2
+            exit 1
+          fi
+          echo "COMMUNICATOR_VERSION=0.1.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+
+      - name: Lint
+        run: communicator/build.sh clippy --locked --all-targets -- -D warnings
+
+      - name: Test
+        run: communicator/build.sh test --locked
+
+      - name: Package
+        run: communicator/package.sh
+
+      - name: Check that the program says its version
+        run: |
+          said="$(docker run --rm -v "$PWD/communicator/dist/files:/out:ro" frame-communicator-dev \
+            /out/frame-communicator --version)"
+          if [[ "$said" != *" $COMMUNICATOR_VERSION" ]]; then
+            echo "the program says \"$said\", not $COMMUNICATOR_VERSION" >&2
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: communicator
+          path: communicator/dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    # Started by hand on another branch, or for a pull request, it only builds.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # One publisher at a time, each in its turn; the first step decides whether this run may still publish.
+    concurrency:
+      group: release-communicator-publish
+      queue: max
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      # To start the run again, for main as it is now.
+      actions: write
+    steps:
+      # The updater installs the highest number, so a run for an older commit does not publish after a newer one.
+      - name: Is this still the newest to publish?
+        id: turn
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          newest="$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/communicator-v0.1." --jq '.[].ref' |
+            sed -n 's#^refs/tags/communicator-v0\.1\.\([0-9][0-9]*\)$#\1#p' | sort -n | tail -n 1)"
+          if [[ -z "$newest" ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # ahead: this commit comes after that release's on main. identical: the same commit.
+          order="$(gh api "repos/$GITHUB_REPOSITORY/compare/communicator-v0.1.$newest...$GITHUB_SHA" --jq .status)"
+          if (( newest < GITHUB_RUN_NUMBER )) && [[ "$order" == ahead || "$order" == identical ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "publish=false" >> "$GITHUB_OUTPUT"
+          if (( newest != GITHUB_RUN_NUMBER )) && [[ "$order" == ahead ]]; then
+            gh workflow run release-communicator.yml --ref main --repo "$GITHUB_REPOSITORY"
+            echo "::warning::Not published: 0.1.$newest is out, from an older commit. Started a new run for main."
+          else
+            echo "::notice::Not published: 0.1.$newest is out, and has this commit's code in it."
+          fi
+
+      - uses: actions/download-artifact@v8
+        if: steps.turn.outputs.publish == 'true'
+        with:
+          name: communicator
+          path: dist
+
+      - name: Sign SHA256SUMS and check the signature against the public key
+        if: steps.turn.outputs.publish == 'true'
+        env:
+          VR_LOBBY_RELEASE_SIGNING_KEY: ${{ secrets.VR_LOBBY_RELEASE_SIGNING_KEY }}
+          VR_LOBBY_RELEASE_PUBKEY: ${{ vars.VR_LOBBY_RELEASE_PUBKEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${VR_LOBBY_RELEASE_SIGNING_KEY}" ]]; then
+            echo "secrets.VR_LOBBY_RELEASE_SIGNING_KEY is not set" >&2
+            exit 1
+          fi
+          (cd dist && sha256sum frame-communicator-* > SHA256SUMS && cat SHA256SUMS)
+          umask 077
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$VR_LOBBY_RELEASE_SIGNING_KEY" > "$work/key.pem"
+          openssl pkeyutl -sign -rawin -inkey "$work/key.pem" -in dist/SHA256SUMS -out "$work/sig"
+
+          # The program carries the public key: a signature it cannot check must not go out.
+          if [[ "$VR_LOBBY_RELEASE_PUBKEY" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            printf '%s' "$VR_LOBBY_RELEASE_PUBKEY" | xxd -r -p > "$work/raw"
+          else
+            printf '%s' "$VR_LOBBY_RELEASE_PUBKEY" | base64 -d > "$work/raw"
+          fi
+          { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'; cat "$work/raw"; } > "$work/pub.der"
+          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$work/pub.der" \
+            -in dist/SHA256SUMS -sigfile "$work/sig"
+
+          base64 -w 0 "$work/sig" > dist/SHA256SUMS.sig
+          printf '\n' >> dist/SHA256SUMS.sig
+
+      - name: Publish the GitHub Release
+        if: steps.turn.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="0.1.${GITHUB_RUN_NUMBER}"
+          # Not "latest": that stays with whatever else this repository releases.
+          if gh release create "communicator-v$version" dist/* --target "$GITHUB_SHA" \
+            --repo "$GITHUB_REPOSITORY" \
+            --latest=false \
+            --title "Communicator ${version}" \
+            --notes "Frame Communicator for the Steam Frame: unpack and run install.sh, or update from its dashboard tab."
+          then exit 0; fi
+
+          # GitHub refuses (403) to tag a commit whose workflow files are no longer main's, which happens when such a
+          # change is pushed while this runs. Then release main instead.
+          workflows() {
+            gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows?ref=$1" --jq '[.[].sha] | join(" ")'
+          }
+          if [[ "$(workflows "$GITHUB_SHA")" != "$(workflows main)" ]]; then
+            gh workflow run release-communicator.yml --ref main --repo "$GITHUB_REPOSITORY"
+            echo "::warning::Not published: the workflows on main changed. Started a new run for main."
+            exit 0
+          fi
+          exit 1

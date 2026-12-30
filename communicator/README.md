@@ -36,13 +36,13 @@ It installs for your user only (`~/.local/share/frame-communicator/`, a systemd 
 
 ## Updates
 
-It asks GitHub for `communicator-v<version>` releases and, when built with a release key, installs one signed with it.
-To make one:
+Every push to `main` that touches what it is built from publishes a release, `communicator-v0.1.<run number>`
+([the workflow](../.github/workflows/release-communicator.yml)), signed with the key the lobby bridges use. The
+*Communicator* tab offers it, and installs it on a press.
 
-    COMMUNICATOR_RELEASE_PUBKEY=<hex> COMMUNICATOR_SIGNING_KEY=<key.pem> ./package.sh
+A build by hand can install those releases too, if it has the public key in it:
 
-then publish the three files in `dist/` under that tag, with the version in `Cargo.toml`. A build without a key only
-says that there is a newer version.
+    VR_LOBBY_RELEASE_PUBKEY="$(gh variable get VR_LOBBY_RELEASE_PUBKEY)" ./package.sh
 
 ## Developing
 

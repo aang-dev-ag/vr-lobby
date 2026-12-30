@@ -423,7 +423,7 @@ impl Loop {
         let now = clock::now();
         let text = format!(
             "frame-communicator {} debug dump, pid {}\ndashboard tab visible: {}\nlobby: {:?}\n\n{}\n{}\n{}",
-            env!("CARGO_PKG_VERSION"),
+            crate::updates::VERSION,
             std::process::id(),
             self.tab_visible,
             app.lobby.state,

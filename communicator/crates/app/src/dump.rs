@@ -124,7 +124,7 @@ pub fn tab_png(options: &Options, path: &Path) -> Result<()> {
     let fonts = Fonts::load(&config.font, &config.font_bold);
     let mut dashboard = Dashboard::new()?;
     dashboard.show_page(options.page);
-    let update = UpdateStatus { current: env!("CARGO_PKG_VERSION").into(), ..UpdateStatus::default() };
+    let update = UpdateStatus { current: crate::updates::VERSION.into(), ..UpdateStatus::default() };
     let view = View {
         config: &config,
         autostart: AutostartStatus::default(),

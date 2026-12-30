@@ -147,7 +147,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Mode::Version => {
-            println!("frame-communicator {}", env!("CARGO_PKG_VERSION"));
+            println!("frame-communicator {}", updates::VERSION);
             Ok(())
         }
         Mode::ContrastReport => {
