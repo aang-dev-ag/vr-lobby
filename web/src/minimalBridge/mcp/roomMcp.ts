@@ -17,7 +17,7 @@ import { createRoomTools, pictureOwner, type RoomToolsOptions } from './tools.ts
 
 export interface RoomMcpOptions
   extends Pick<RoomToolsOptions, 'page' | 'readFile' | 'aloud' | 'spoke' | 'mayMove'>,
-    Pick<LobbyHubOptions, 'hosted' | 'control' | 'now'>,
+    Pick<LobbyHubOptions, 'hosted' | 'control' | 'guests' | 'now'>,
     Pick<McpIngressOptions, 'send' | 'allows' | 'serverVersion'> {
   storage: MinimalStorage;
   onAgents?: (agents: AgentInfo[]) => void;
@@ -53,6 +53,7 @@ export async function createRoomMcp(options: RoomMcpOptions): Promise<RoomMcp> {
     ...(now ? { now } : {}),
     ...(options.hosted ? { hosted: options.hosted } : {}),
     ...(options.control ? { control: options.control } : {}),
+    ...(options.guests ? { guests: options.guests } : {}),
     ...(options.onAgents ? { onAgents: options.onAgents } : {}),
     // A conversation outlives its sessions; an agent's pictures go with it.
     onClosed: (session: McpSession) => {

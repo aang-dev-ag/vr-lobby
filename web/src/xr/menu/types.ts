@@ -124,6 +124,8 @@ export interface RosterInstance {
   older?: boolean;
   /** Why the room did not bring it back by itself. */
   why?: string;
+  /** A visitor that is the puppet of a T3 Code thread. */
+  thread?: true;
 }
 
 export interface RosterPersona {

@@ -25,6 +25,8 @@ export interface AgentRef {
 export interface AgentInfo extends AgentRef {
   /** The program, as it introduced itself (`claude-code`). */
   client?: string;
+  /** It is the puppet of a T3 Code thread (`lobby_set_name` with `thread_id`). */
+  thread?: true;
   /** It is waiting for a request now. */
   listening: boolean;
   /** Not heard from for a minute: thinking for long, or gone without saying so. */
@@ -102,6 +104,7 @@ export function readAgents(raw: unknown): AgentInfo[] {
     list.push({
       ...ref,
       ...(program ? { client: program } : {}),
+      ...((item as Record<string, unknown>).thread === true ? { thread: true as const } : {}),
       listening: listening === true,
       ...((item as Record<string, unknown>).silent === true ? { silent: true as const } : {}),
       ...(task ? { task } : {}),

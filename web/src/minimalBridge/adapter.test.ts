@@ -201,7 +201,7 @@ describe('the Minimal Bridge link', () => {
     expect(link.agentList.map((a) => a.id)).toContain('acp');
     // It has only connected: a program with the lobby among its servers does that without meaning to.
     expect(link.agentList).toHaveLength(1);
-    await mcp('s1', 'tools/call', { name: 'world_events', arguments: {} });
+    await mcp('s1', 'tools/call', { name: 'lobby_set_name', arguments: { name: 'Builder' } });
     expect(link.agentList).toHaveLength(2);
     bridge.say({ type: 'mcp.session_close', session_id: 's1' });
     await vi.waitFor(() => expect(link.agentList).toHaveLength(1));

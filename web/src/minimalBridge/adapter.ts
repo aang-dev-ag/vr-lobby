@@ -493,6 +493,7 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     },
     resumeConvo: (key, fallbackRestart) => sendUnlessGone((acp) => acp.resumeConvo(key, fallbackRestart)),
     selectProvider: (id) => sendUnlessGone((acp) => acp.selectProvider(id)),
+    putAway: (key) => live()?.mcp.hub.putAway(key),
     setAgentConfig: (kind, value) => sendUnlessGone((acp) => acp.setAgentConfig(kind, value)),
     answerPermission: (id, optionId) => sendUnlessGone((acp) => acp.answerPermission(id, optionId)),
     setAutoApprove: (wish) => sendUnlessGone((acp) => acp.setAutoApprove(wish)),

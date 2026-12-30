@@ -23,6 +23,8 @@ describe('JSON-RPC', () => {
     expect((await room.rpc('tools/list')).result.tools[0]).not.toHaveProperty('run');
     expect(room.hub.agents()).toEqual([]);
     await room.call('world_events');
+    expect(room.hub.agents()).toEqual([]);
+    await room.call('lobby_say', { text: 'Hello.' });
     expect(room.hub.agents()).toMatchObject([{ id: 'a1', name: 'Agent 1', client: 'claude-code' }]);
     room.dispose();
   });
@@ -195,7 +197,7 @@ describe('liveness', () => {
   it('marks a quiet agent silent, then drops it from the list', async () => {
     let time = 0;
     const room = await setup({ now: () => time });
-    await room.call('world_events');
+    await room.call('lobby_say', { text: 'Hello.' });
     expect(room.hub.agents()[0].silent).toBeUndefined();
     time += 60_000;
     expect(room.hub.agents()[0].silent).toBe(true);

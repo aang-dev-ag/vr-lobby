@@ -475,6 +475,7 @@ export class AgentWindows {
 
   /** Takes the body of this conversation or program out of the room. */
   putAway(key: string): void {
+    this.o.link().putAway?.(key);
     const body = this.o.bodies().bodyOf(key);
     if (body === undefined) return;
     this.o.bodies().dismiss(body);

@@ -407,6 +407,8 @@ export interface AgentLink {
   answerPermission(id: string, optionId?: string): boolean;
   resolveChange(action: 'keep' | 'undo'): boolean;
   setAutoApprove(wish: AutoApproveWish): boolean;
+  /** The player put a puppet away: that of a T3 Code thread settles the thread. Only the Minimal Bridge client has such. */
+  putAway?(key: string): void;
   /** The bridge can tell its configuration; false unless `connected`, and with an older bridge. */
   readonly hasSettings: boolean;
   /** Its configuration; null until it has said. */

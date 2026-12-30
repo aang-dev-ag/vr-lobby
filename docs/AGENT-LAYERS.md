@@ -85,7 +85,10 @@ What follows from it (Minimal Bridge code):
    never shown agents: what they make, put in the room and talk to is personas and their instances. Conversations from
    before this became instances of an ordinary persona, **Helper**, which is renamed or deleted like any other. A
    program that connects by itself is a **guest**: listed under the name it gave for as long as it is connected, to
-   talk to or put away, not to edit.
+   talk to or put away, not to edit. It takes a puppet only by joining (it names itself, speaks or asks for the
+   player), and is told to only for work that is seen or tried in the room. A guest that names its **T3 Code thread**
+   keeps its puppet until that thread is settled; what a player says to it is sent to the thread, and putting it away
+   settles the thread.
 2. **A persona has any number of instances.** Each is **in the room** (one body) or **put away** (in the persona's
    history, to be brought back). **+ Add** spawns an instance. One limit counts all instances in the room.
 3. **Instances are told apart by name and place:** "Scout", "Scout 2", or a name you give. The title the agent makes up

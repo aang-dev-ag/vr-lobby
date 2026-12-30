@@ -195,6 +195,20 @@ export interface TextToSpeechPrefs {
   voice?: string;
 }
 
+/** A T3 Code thread, as `lobby_set_name` names it. */
+export interface GuestThread {
+  thread_id: string;
+  /** Of a thread on a linked environment. */
+  environment_id?: string;
+}
+
+/** A guest as it is kept across a reload of the page. */
+export interface StoredGuest extends GuestThread {
+  name: string;
+  /** The key of the MCP session it was last heard from, so that the same one is the same puppet. */
+  session: string;
+}
+
 /** A T3 Code thread a conversation asked to be told about (t3/watcher.ts). */
 export interface StoredThreadWatch {
   convo: string;
@@ -210,6 +224,8 @@ export interface StoredThreadWatch {
 export interface MinimalBridgePrefs {
   version: 1;
   thread_watches?: StoredThreadWatch[];
+  /** The puppets of T3 Code threads that are not settled (mcp/guests.ts). */
+  thread_guests?: StoredGuest[];
   /** By video source. */
   video: Record<string, VideoStreamPrefs>;
   stt?: SpeechToTextPrefs;

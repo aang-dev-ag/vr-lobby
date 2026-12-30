@@ -28,6 +28,8 @@ export interface Talkable {
   color?: string;
   /** It said that the task it was there for is done (`lobby_task`): its puppet stays until its session ends. */
   finished?: true;
+  /** The puppet of a T3 Code thread. */
+  thread?: true;
 }
 
 /** A caller of the bridge's HTTP API is listed as an agent while it calls, yet is no session to talk to. */
@@ -60,7 +62,7 @@ export function talkables(agents: readonly AgentInfo[], sessions: AgentSessions 
       // What it said of its task counts. Else, not waiting for a request and heard from lately: it is at work.
       const finished = agent.task?.status === 'finished';
       const state = agent.task ? (finished ? 'idle' : 'working') : agent.listening || agent.silent ? 'idle' : 'working';
-      list.push({ key: agent.id, name: agent.name, state, to: { id: agent.id, name: agent.name }, home: `agent:${agent.name}`, ...(finished ? { finished: true as const } : {}) });
+      list.push({ key: agent.id, name: agent.name, state, to: { id: agent.id, name: agent.name }, home: `agent:${agent.name}`, ...(finished ? { finished: true as const } : {}), ...(agent.thread ? { thread: true as const } : {}) });
       continue;
     }
     if (!sessions || frontOf(sessions) === '') {

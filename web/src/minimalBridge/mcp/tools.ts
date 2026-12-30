@@ -17,6 +17,7 @@ import {
   OP_TIMEOUT_MS,
   PUT_TIMEOUT_MS,
 } from './limits.ts';
+import { THREAD_ID_RE } from './guests.ts';
 import { encodeBase64, type PictureStore } from './pictures.ts';
 import type { PageRun, RoomTool } from './schema.ts';
 import type { Caller, Delivery, LobbyHub, TaskChange } from './sessions.ts';
@@ -221,6 +222,7 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     const { id, name, convo } = call.caller;
     // Refused before anything is shown, where other agents lead and its player did not speak to it.
     hub.maySay(id);
+    hub.spoke(id);
     const agent = { id, name };
     if (convo !== undefined) options.spoke?.(convo);
     const result = await op(call, 'room_caption', { text, agent, ...(convo !== undefined ? { convo } : {}) });
@@ -234,8 +236,15 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
     if (!name || name.length > MAX_AGENT_NAME_CHARS || /\p{C}/u.test(name)) {
       throw invalid('name has no control characters and is not empty');
     }
-    hub.rename(call.session, name);
-    return json({ id: call.caller.id, name });
+    const threadId = str(call.args.thread_id);
+    const environmentId = str(call.args.environment_id);
+    if ((threadId !== undefined && !THREAD_ID_RE.test(threadId)) || (environmentId !== undefined && !THREAD_ID_RE.test(environmentId))) {
+      throw invalid('give thread_id and environment_id as T3 Code names them');
+    }
+    const thread = threadId === undefined ? undefined : { thread_id: threadId, ...(environmentId !== undefined ? { environment_id: environmentId } : {}) };
+    hub.rename(call.session, name, thread);
+    // The id may be that of the puppet the thread had before.
+    return json({ id: hub.caller(call.session).id, name });
   };
 
   const fileData = async (call: Call, path: string): Promise<{ mime: string; data_b64: string }> => {
@@ -369,7 +378,7 @@ export function createRoomTools(options: RoomToolsOptions): McpToolProvider {
         return { content: [{ type: 'text', text }], isError: true };
       }
       try {
-        const call: Call = { session, caller: hub.caller(session), args, signal };
+        const call: Call = { session, caller: hub.caller(session, name.startsWith('puppet_') && name !== 'puppet_list'), args, signal };
         const run = async (): Promise<McpToolResult> => {
           try {
             return 'page' in tool.run ? await runPage(call, tool.run) : await builtins[tool.run.builtin](call);

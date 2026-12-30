@@ -100,7 +100,7 @@ it ([launch.ts](../web/src/minimalBridge/acp/launch.ts)): isolation and permissi
 An entry then needs only `id`, `kind`, `command`, `cwd` and `clean_env`. Whatever `env` or `env_paths` the entry still
 sets wins over the page. Anyone who controls the page then decides what that agent may do on this computer.
 
-## Being told about T3 Code threads
+## T3 Code threads: being told about them, and their puppets
 
 The page can watch T3 Code threads for the hosted agent: it wakes the agent when a thread it named (`thread_watch`)
 ends its turn, fails or waits for an answer, and the agent acts on it with its own T3 tools (below). The page reads the
@@ -117,15 +117,22 @@ secret_ref = "keyring:t3-watch"
 ```
 
 ```sh
-t3 auth session issue --subject mcp-client --scope orchestration:read --ttl 30d --label vr-lobby --token-only \
-  | vr-lobby-minimal-bridge secret set keyring:t3-watch
+node scripts/t3-lobby-token.mjs   # from the repo root; BRIDGE=/path/to/vr-lobby-minimal-bridge where it is not on PATH
 ```
 
-The token reads and cannot change anything in T3 Code, but it reads every thread, and whoever controls the paired page
-can use it: leave `t3` off under **Bridge, Configure** as a tool for personas. It lasts 30 days, after which the agent
-is told and the command is run again. `--subject mcp-client` is what T3 Code's `/mcp` takes (tried 2026-12-30 with T3 Code
-0.1.19-nightly.20261229); it is not a documented interface. Where the bridge only forwards to the computer T3
-Code runs on, the endpoint and the token go on that computer's bridge.
+The script opens T3 Code's own approval page, and what the token may do is what you choose there. It lasts 30 days, after
+which the script is run again. Where the bridge only forwards to the computer T3 Code runs on, the endpoint and the
+token go on that computer's bridge. Leave `t3` off under **Bridge, Configure** as a tool for personas.
+
+**Thread puppets** (docs/AGENT-LAYERS.md, "Guests"): a thread that takes a puppet is sent what a player says to it
+(`t3_thread_send`), and putting the puppet away settles the thread (`t3_thread_organize`). T3 Code lets a token write
+only to threads within its own access, so for threads that run in full access, approve **Full access**. Whoever controls
+the paired lobby page can then instruct agents on that computer: approve less, and the puppets only speak and are read.
+
+A token from `t3 auth session issue --subject mcp-client --scope orchestration:read --ttl 30d --token-only`, piped into
+`vr-lobby-minimal-bridge secret set keyring:t3-watch`, reads and cannot change anything: enough for being told about
+threads. That `/mcp` takes such a token is not a documented interface (tried 2026-12-30, T3 Code
+0.1.19-nightly.20261229).
 
 ## Sandboxed Claude Code on Windows
 

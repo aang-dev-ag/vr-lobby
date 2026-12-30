@@ -24,6 +24,9 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   Its OAuth has `authorization_code` only, no refresh, 30 days (read in its server code). `--subject mcp-client` on the
   CLI works, and such a token with `orchestration:read` is refused a write with `capability_denied` (tried, through a
   Minimal Bridge and the page's watcher). The bridge drops an `authorization` header of the page's, so the token is the endpoint's `secret_ref`.
+- A thread is writable by a token only within the token's access. `session issue` gives approval-required, so a
+  full-access thread answers `runtime_mode_escalation_denied` (tried 2026-12-30). Full access comes only from the
+  approval on T3's own page (`scripts/t3-lobby-token.mjs`), which is the user's to give: do not mint it another way.
 - `t3_thread_read` gives `thread.status`, `latestRunId`, `activeRunId` and `pendingRequestCount`; `t3_thread_list`
   has no `pendingRequestCount`.
 - `about()` for a conversation's first prompt runs before the persona host knows it: ask `acp.instanceOf(convo).id`

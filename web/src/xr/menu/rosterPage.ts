@@ -58,7 +58,7 @@ function object(y: number, name: string, about: string, press: MenuTarget | null
 
 function instanceAbout(i: RosterInstance, friend: string | null): string {
   if (i.state === 'theirs') return `${friend ?? 'Your friend'}’s, shared with you · from ${i.persona}`;
-  if (i.state === 'visitor') return 'Visiting: it connected by itself';
+  if (i.state === 'visitor') return i.thread ? 'A T3 Code thread. Putting it away settles the thread' : 'Visiting: it connected by itself';
   if (i.why) return `${i.why.replace(/\.$/, '')} · from ${i.persona}`;
   const first = i.state === 'room' ? (i.status ?? STATE.room) : i.about ? `“${i.about}”` : STATE.away;
   return `${first} · from ${i.persona}${i.older ? ', older version' : ''}`;

@@ -40,6 +40,7 @@ import { createSpeechHost } from './speech/sttClient.ts';
 import { createMinimalVideoHost, type MinimalVideoAdapter } from './videoAdapter.ts';
 import { createHttpMcpClient } from './mcpClient.ts';
 import { updatePrefs } from './storage.ts';
+import { createThreadLink } from './mcp/guests.ts';
 import { aboutThreads, createThreadTools, isThreadTool } from './t3/tools.ts';
 import { createThreadWatcher, t3Endpoint } from './t3/watcher.ts';
 import { createProactiveWakeHub, type ProactiveWakeHub } from './wakeHub.ts';
@@ -190,6 +191,12 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       if (convo === null) return null;
       const name = acp?.agentOf(convo)?.name;
       return { convo, ...(name !== undefined ? { name } : {}) };
+    },
+    // The puppets of T3 Code threads, kept across a reload.
+    guests: {
+      stored: prefs().thread_guests ?? [],
+      save: (guests) => void updatePrefs(storage, (before) => ({ ...before, thread_guests: guests })).catch(warn('the guests were not saved')),
+      link: createThreadLink({ endpoint: () => t3Endpoint(federated.manifest), open: (endpoint) => t3.connect(endpoint) }),
     },
     // With no agent of the page's own, requests wait for one that connects by itself.
     control: () => (acp && acp.hostedAgent !== null ? { ask, handOver: (request, from, line) => ask(request, undefined, { from, line }) } : null),
