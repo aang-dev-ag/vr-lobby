@@ -44,7 +44,7 @@ export const panelWidth = (view: PanelView): number => (view === 'hosted' ? 0.8 
 export const panelScreenId = (view: PanelView): string => `w-${view}`;
 
 export function createPinnedPanels(deps: PinnedPanelsDeps) {
-  const open = new Map<string, { view: PanelView; source: PanelSource; mirror: Mirror; paints: number }>();
+  const open = new Map<string, { view: PanelView; source: PanelSource; mirror: Mirror; paints: number; direct: boolean }>();
 
   const remember = (): void => deps.store(JSON.stringify([...open.values()].map((p) => p.view)));
 
@@ -77,14 +77,15 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
       deps.screens.forget(id);
       remember();
     };
-    const panel = { view, source, mirror, paints: 0 };
-    open.set(id, panel);
     // Here the panel's own canvas is shown: copying the mirror's video back costs a GPU readback each time. What
     // is drawn over the canvas is on the mirror only, so such a panel keeps to it.
     const canvasSource: ScreenCanvas | undefined =
       source.over || source.moving
         ? undefined
         : { canvas: source.canvas, area: source.area, paints: () => panel.paints, lit: () => source.lit?.() ?? null };
+    const panel = { view, source, mirror, paints: 0, direct: false };
+    panel.direct = canvasSource !== undefined;
+    open.set(id, panel);
     deps.screens.add({ id, stream, track, canvasSource, width: mirror.width, height: mirror.height, label: source.title, stop, panel: true });
     remember();
     deps.changed();
@@ -114,8 +115,9 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
       for (const [id, panel] of open) {
         const changed = panel.source.render();
         if (changed) panel.paints++;
-        // Nobody sees the video of a private panel or of one with no friend there, so nothing is painted on it.
-        if (deps.needsKeepalive?.(id) ?? true) panel.mirror.refresh(panel.source, changed, nowMs);
+        // Nobody sees the video of a private direct panel or of one with no friend there; fallback panels still paint locally.
+        const watch = deps.needsKeepalive?.(id) ?? true;
+        if (!panel.direct || watch) panel.mirror.refresh(panel.source, changed, nowMs, watch);
       }
     },
     /** Repaints one open panel (or all of them) so a newly joined or toggled viewer gets a frame right away. */

@@ -12,11 +12,15 @@ import { createPinnedPanels, type PanelSource } from '../screen/pinnedPanels.ts'
 import { createCrispScreenMaterial } from '../screen/virtualScreen.ts';
 import { jointsRelativeToWrist } from '../xr/hands.ts';
 import { INITIAL_UI, layoutMenu } from '../xr/menu/pages.ts';
+import { MENU_H, MENU_W } from '../xr/menu/cells.ts';
 import { fullMenuState } from '../xr/menu/menuState.testhelper.ts';
 import { TAB_PAGES, type MenuState, type MenuView } from '../xr/menu/types.ts';
 import { widgetKey } from '../xr/menu/widgets.ts';
+import { WristMenu } from '../xr/wristMenu.ts';
 import { makeBodyPose } from '../world/physics/noneBackend.ts';
 import { createPhysicsBackend } from '../world/physics/registry.ts';
+import { createWorldStore } from '../world/worldStore.ts';
+import { WorldView } from '../world/worldView.ts';
 
 interface PerfBudgets {
   target: {
@@ -269,6 +273,114 @@ describe('performance gate: zero idle churn invariants', () => {
     for (let i = 1; i <= 80; i++) engine.updateListener(pos.setX(pos.x + 0.01), fwd, up, 2e9 + i * 12.5);
     expect(listener.positionX.setTargetAtTime.mock.calls.length).toBeLessThanOrEqual(31);
     engine.dispose();
+  });
+
+  it('does not repaint unwatched direct pinned panels even when content changes at 1 Hz', () => {
+    const drawImage = vi.fn();
+    const fillRect = vi.fn();
+    const track = { contentHint: '', stop: vi.fn() } as unknown as MediaStreamTrack;
+    const stream = { getVideoTracks: () => [track] } as unknown as MediaStream;
+    vi.stubGlobal('document', {
+      createElement: () => ({
+        width: 100,
+        height: 100,
+        getContext: () => ({ fillStyle: '', fillRect, drawImage }),
+        captureStream: () => stream,
+      }),
+    });
+
+    const screens = createLocalScreens([], '', () => {});
+    const pinned = createPinnedPanels({
+      screens,
+      changed: () => {},
+      source: (view): PanelSource => ({
+        title: view,
+        canvas: { width: 100, height: 100 } as HTMLCanvasElement,
+        render: () => true,
+        point: () => {},
+        down: () => {},
+        up: () => {},
+        dispose: () => {},
+      }),
+      needsKeepalive: () => false,
+      read: () => '',
+      store: () => {},
+    });
+
+    pinned.pin('menu', null);
+    drawImage.mockClear();
+    fillRect.mockClear();
+
+    for (let i = 1; i <= 800; i++) pinned.update(i * 12.5);
+    expect(drawImage).not.toHaveBeenCalled();
+    expect(fillRect).not.toHaveBeenCalled();
+    pinned.dispose();
+  });
+
+  it('batches 96 opaque untextured boxes into one InstancedMesh draw call', () => {
+    const store = createWorldStore({ localPeerId: 0, engines: () => [], send: () => {} });
+    const view = new WorldView({ store });
+    for (let i = 0; i < 96; i++) {
+      store.spawn({
+        id: `brick-${i}`,
+        pos: [(i % 12) * 0.25, Math.floor(i / 12) * 0.15, -2],
+        shape: { kind: 'box', size: [0.2, 0.1, 0.1] },
+        material: { color: `#${(i * 997 + 16).toString(16).padStart(6, '0')}` },
+      });
+    }
+    const instanced = view.group.children.filter((c) => c instanceof THREE.InstancedMesh);
+    const individual = view.group.children.filter((c) => c instanceof THREE.Mesh && !(c instanceof THREE.InstancedMesh));
+    expect(instanced).toHaveLength(1);
+    expect(individual).toHaveLength(0);
+    view.dispose();
+  });
+
+  it('patches only the header pill when only diagnostics.summary changes', () => {
+    const clearRect = vi.fn();
+    const noop = () => {};
+    const grad = { addColorStop: noop };
+    const ctx = {
+      clearRect,
+      fillRect: noop,
+      beginPath: noop,
+      roundRect: noop,
+      rect: noop,
+      arc: noop,
+      moveTo: noop,
+      lineTo: noop,
+      closePath: noop,
+      clip: noop,
+      save: noop,
+      restore: noop,
+      scale: noop,
+      fill: noop,
+      stroke: noop,
+      fillText: noop,
+      measureText: () => ({ width: 40 }),
+      drawImage: noop,
+      createLinearGradient: () => grad,
+      createRadialGradient: () => grad,
+    };
+    vi.stubGlobal('document', {
+      createElement: () => ({ width: 0, height: 0, getContext: () => ctx }),
+    });
+
+    const menu = new WristMenu('synthwave', new Map(), () => {});
+    const base = fullMenuState();
+    menu.setState({ ...base, diagnostics: { ...base.diagnostics, summary: '72 fps · all good' } });
+    menu.renderView('menu');
+    clearRect.mockClear();
+
+    menu.setState({ ...base, diagnostics: { ...base.diagnostics, summary: '79 fps · all good' } });
+    menu.renderView('menu');
+    expect(clearRect).toHaveBeenCalledTimes(1);
+    const [, , w, h] = clearRect.mock.calls[0] as [number, number, number, number];
+    expect(w).toBeLessThan(MENU_W);
+    expect(h).toBeLessThan(MENU_H);
+
+    menu.renderView('menu');
+    expect(clearRect).toHaveBeenCalledTimes(1);
+    menu.dispose();
   });
 
   it('solves no physics over 800 VR frames of a room at rest', async () => {

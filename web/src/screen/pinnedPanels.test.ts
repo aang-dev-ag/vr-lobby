@@ -10,7 +10,7 @@ function fakeCanvas() {
   const canvas = {
     width: 100,
     height: 100,
-    getContext: () => ({ fillStyle: '', fillRect, drawImage }),
+    getContext: () => ({ fillStyle: '', fillRect, drawImage, save: () => {}, translate: () => {}, restore: () => {} }),
     captureStream: () => stream,
   };
   vi.stubGlobal('document', { createElement: () => ({ ...canvas }) });
@@ -99,6 +99,26 @@ describe('a pinned panel shown from its own canvas', () => {
 
     watched = true;
     pinned.update(4000);
+    expect(drawImage).toHaveBeenCalledTimes(1);
+    pinned.dispose();
+  });
+
+  it('keeps painting fallback panels with overlays when unwatched, while skipping idle keepalives', () => {
+    const { drawImage, fillRect } = fakeCanvas();
+    const screens = createLocalScreens([], '', () => {});
+    let changed = true;
+    const source: PanelSource = { ...makeSource('window'), over: () => {}, render: () => changed };
+    const pinned = createPinnedPanels({ screens, changed: () => {}, source: () => source, needsKeepalive: () => false, read: () => '', store: () => {} });
+    pinned.pin('window', null);
+    expect(screens.get(panelScreenId('window'))!.canvasSource).toBeUndefined();
+    drawImage.mockClear();
+    fillRect.mockClear();
+
+    pinned.update(1000);
+    expect(drawImage).toHaveBeenCalledTimes(1);
+
+    changed = false;
+    pinned.update(5000);
     expect(drawImage).toHaveBeenCalledTimes(1);
     pinned.dispose();
   });
