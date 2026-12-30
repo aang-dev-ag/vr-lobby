@@ -202,7 +202,11 @@ describe('WorldView', () => {
   it('follows the store and frees what it no longer shows', async () => {
     const { store, view } = await makeRoom();
     const object = view.objectFor('ball')!;
-    const mesh = object.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    // An opaque ball is drawn in a batch, not by a mesh of its own.
+    const mesh = view.group.children.find((child) => child instanceof THREE.InstancedMesh) as THREE.Mesh<
+      THREE.BufferGeometry,
+      THREE.MeshStandardMaterial
+    >;
     expect(mesh.material.transparent).toBe(false);
     store.spawn({ id: 'other', shape: { kind: 'sphere', size: [0.3] }, material: { opacity: 0.4 } });
     const other = view.objectFor('other')!.children[0] as typeof mesh;

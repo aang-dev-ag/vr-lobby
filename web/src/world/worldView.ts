@@ -5,6 +5,7 @@ import { LAYERS } from '../ui/layers.ts';
 import { Tag } from '../ui/tag.ts';
 import type { AssetVisuals, ModelInstance } from './assets/assetVisuals.ts';
 import { rayToShape, shapeHalfExtents } from './shapeMath.ts';
+import { WorldInstances, type InstanceMember } from './worldInstances.ts';
 import type { WorldEntity, WorldLabel, WorldShape, WorldStore } from './types.ts';
 
 export interface WorldViewOptions {
@@ -23,12 +24,19 @@ export interface WorldPick {
 
 interface Item {
   entity: WorldEntity;
-  /** Carries the entity's pose; what `objectFor` returns. */
+  /** Carries the entity's pose; what `objectFor` returns. Out of the scene while there is nothing in it to draw. */
   object: THREE.Group;
+  /** How it is drawn in a batch: `instance.batch` is set while it is. */
+  instance: InstanceMember;
+  /** Its own mesh, once it has needed one; out of `object` while it is drawn in a batch. */
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial> | null;
   geometryKey: string;
   emissive: THREE.Color;
   label: Tag | null;
+  /** What the label was last placed for: the pose and the viewer. */
+  faced: number[];
+  /** Radius round its position outside which a ray cannot hit it. */
+  aimRadius: number;
   hover: number;
   /** Shown in place of `mesh` once it is loaded. */
   model: ModelInstance | null;
@@ -41,14 +49,60 @@ interface Item {
 
 /** Grabbable things are at least this big (half extent) to the pointer, so small ones can be hit. */
 const MIN_AIM_HALF_M = 0.025;
+const isUnit = ({ kind }: WorldShape): boolean => kind !== 'capsule' && kind !== 'torus';
 const LABEL_GAP_M = 0.03;
 const LABEL_MAX_WIDTH_EM = 18;
 const HIGHLIGHT = new THREE.Color(0x3f7fa8);
 const DEFAULT_COLOR = '#cccccc';
+/** A label stays as it is until the thing or the viewer has moved by more than this. */
+const LABEL_STILL = 1e-3;
+
+const lookFrom = new THREE.Vector3();
+const lookMatrix = new THREE.Matrix4();
+const parentTurn = new THREE.Quaternion();
 
 /**
- * Draws the world's entities: one mesh each, plus a floating label where there is one. Follows the
- * store by itself; poses that change every frame come in through `setPose`.
+ * What `mesh.lookAt(viewer)` does, without bringing the world matrices of it and its parents up to
+ * date first, which costs too much for every label in every frame.
+ */
+function faceViewer(mesh: THREE.Object3D, parent: THREE.Object3D, viewer: THREE.Vector3): void {
+  lookFrom.copy(mesh.position).applyMatrix4(parent.matrixWorld);
+  mesh.quaternion.setFromRotationMatrix(lookMatrix.lookAt(viewer, lookFrom, mesh.up));
+  parentTurn.setFromRotationMatrix(lookMatrix.extractRotation(parent.matrixWorld));
+  mesh.quaternion.premultiply(parentTurn.invert());
+}
+
+const still = (a: number, b: number): boolean => Math.abs(a - b) <= LABEL_STILL;
+
+/** Whether the pose or the viewer differ from what `faced` holds, which then takes them. */
+function hasMoved(faced: number[], { position: p, quaternion: q }: THREE.Object3D, v: THREE.Vector3): boolean {
+  // A new `faced` holds NaN, which is never still.
+  if (
+    still(p.x, faced[0]!) && still(p.y, faced[1]!) && still(p.z, faced[2]!) &&
+    still(q.x, faced[3]!) && still(q.y, faced[4]!) && still(q.z, faced[5]!) && still(q.w, faced[6]!) &&
+    still(v.x, faced[7]!) && still(v.y, faced[8]!) && still(v.z, faced[9]!)
+  )
+    return false;
+  faced[0] = p.x;
+  faced[1] = p.y;
+  faced[2] = p.z;
+  faced[3] = q.x;
+  faced[4] = q.y;
+  faced[5] = q.z;
+  faced[6] = q.w;
+  faced[7] = v.x;
+  faced[8] = v.y;
+  faced[9] = v.z;
+  return true;
+}
+
+/**
+ * Draws the world's entities, plus a floating label where there is one. Follows the store by itself;
+ * poses that change every frame come in through `setPose`.
+ *
+ * Opaque, untextured boxes, balls, cylinders and cones without a model are drawn together, one
+ * `InstancedMesh` per kind and finish (worldInstances.ts). One that is lit up, see-through, glowing,
+ * textured or has a model is drawn by its own mesh for as long as it is so.
  *
  * Boxes, balls, cylinders and cones share one unit geometry each and are scaled; capsules and
  * tori cannot be stretched, so equal ones share a geometry. Materials are plain
@@ -60,6 +114,9 @@ export class WorldView {
 
   private readonly items = new Map<string, Item>();
   private readonly labelled = new Set<Item>();
+  /** Lit up, fading, or about to be: the only ones `update` steps. */
+  private readonly activeHover = new Set<Item>();
+  private readonly instances: WorldInstances;
   private readonly geometries = new Map<string, { geometry: THREE.BufferGeometry; users: number }>();
   private highlighted: ReadonlySet<string> = new Set();
   private readonly unsubscribe: () => void;
@@ -77,6 +134,10 @@ export class WorldView {
     this.assets = assets;
     this.group.name = 'agent-world';
     this.fine = profile?.id !== 'steam-frame';
+    this.instances = new WorldInstances(this.group, {
+      take: (key, shape) => this.takeGeometry(key, shape),
+      release: (key) => this.releaseGeometry(key),
+    });
     for (const entity of store.entities()) this.add(entity);
     this.unsubscribe = store.subscribe((change) => {
       switch (change.kind) {
@@ -95,8 +156,12 @@ export class WorldView {
           item.entity = change.entity;
           const { patch } = change;
           if (patch.shape !== undefined || patch.scale !== undefined) this.buildMesh(item);
-          else if (patch.material !== undefined) this.styleMesh(item);
+          else {
+            if (patch.grabbable !== undefined) this.measure(item);
+            if (patch.material !== undefined) this.styleMesh(item);
+          }
           if (patch.model !== undefined || patch.scale !== undefined) this.syncModel(item);
+          if (patch.model !== undefined) this.styleMesh(item);
           if (patch.label !== undefined) this.buildLabel(item);
           if (patch.pos || patch.rot) this.setPose(change.entity.id, change.entity.pos, change.entity.rot);
           break;
@@ -113,8 +178,11 @@ export class WorldView {
   setPose(id: string, pos: Readonly<Vec3Tuple>, rot: Readonly<QuatTuple>): void {
     const item = this.items.get(id);
     if (!item) return;
-    item.object.position.set(pos[0], pos[1], pos[2]);
-    item.object.quaternion.set(rot[0], rot[1], rot[2], rot[3]);
+    const { position: p, quaternion: q } = item.object;
+    if (p.x === pos[0] && p.y === pos[1] && p.z === pos[2] && q.x === rot[0] && q.y === rot[1] && q.z === rot[2] && q.w === rot[3]) return;
+    p.set(pos[0], pos[1], pos[2]);
+    q.set(rot[0], rot[1], rot[2], rot[3]);
+    this.instances.move(item.instance);
   }
 
   /**
@@ -126,8 +194,14 @@ export class WorldView {
     origin.toArray(this.origin);
     direction.toArray(this.direction);
     let best = Infinity;
-    for (const { entity, object } of this.items.values()) {
+    for (const { entity, object, aimRadius } of this.items.values()) {
       if (!entity.shape || (entity.body?.sensor && !entity.grabbable)) continue;
+      // Most are nowhere near the ray: leave those out by the sphere round them.
+      const x = object.position.x - origin.x;
+      const y = object.position.y - origin.y;
+      const z = object.position.z - origin.z;
+      const along = x * direction.x + y * direction.y + z * direction.z;
+      if (along < -aimRadius || x * x + y * y + z * z - along * along > aimRadius * aimRadius) continue;
       object.position.toArray(this.pos);
       object.quaternion.toArray(this.rot);
       const d = rayToShape(
@@ -154,7 +228,7 @@ export class WorldView {
 
   /** Shows everything as it is without the player pointing at it, until the returned function is called. */
   withoutHighlights(): () => void {
-    const lit = [...this.items.values()].filter((item) => item.hover > 0);
+    const lit = [...this.activeHover].filter((item) => item.hover > 0);
     const show = (on: boolean): void => {
       for (const item of lit) {
         const amount = on ? 0.6 * item.hover : 0;
@@ -169,16 +243,25 @@ export class WorldView {
   /** Once per frame, after the poses: fades highlights and turns labels to the viewer (room frame). */
   update(dtSec: number, viewer: THREE.Vector3): void {
     const k = 1 - Math.exp(-18 * dtSec);
-    for (const item of this.items.values()) {
-      const want = this.highlighted.has(item.entity.id) ? 1 : 0;
-      if ((!item.mesh && !item.model) || item.hover === want) continue;
-      item.hover += (want - item.hover) * k;
-      if (Math.abs(want - item.hover) < 0.01) item.hover = want;
-      item.mesh?.material.emissive.copy(item.emissive).lerp(HIGHLIGHT, 0.6 * item.hover);
-      item.model?.highlight(HIGHLIGHT, 0.6 * item.hover);
+    for (const id of this.highlighted) {
+      const item = this.items.get(id);
+      if (item) this.activeHover.add(item);
     }
-    for (const { entity, object, label } of this.labelled) {
-      if (!label) continue;
+    for (const item of this.activeHover) {
+      const want = this.highlighted.has(item.entity.id) ? 1 : 0;
+      if ((item.entity.shape || item.model) && item.hover !== want) {
+        const was = item.hover;
+        item.hover += (want - item.hover) * k;
+        if (Math.abs(want - item.hover) < 0.01) item.hover = want;
+        // Lighting up takes it out of its batch; going dark puts it back.
+        if ((was === 0) !== (item.hover === 0)) this.styleMesh(item);
+        item.mesh?.material.emissive.copy(item.emissive).lerp(HIGHLIGHT, 0.6 * item.hover);
+        item.model?.highlight(HIGHLIGHT, 0.6 * item.hover);
+      }
+      if (!want && item.hover === 0) this.activeHover.delete(item);
+    }
+    for (const { entity, object, label, faced } of this.labelled) {
+      if (!label || !hasMoved(faced, object, viewer)) continue;
       let y = object.position.y;
       if (entity.shape) {
         // Above its highest point, however it is turned.
@@ -193,7 +276,7 @@ export class WorldView {
               hz * Math.abs(2 * (qy * qz - qw * qx));
       }
       label.mesh.position.set(object.position.x, y, object.position.z);
-      label.face(viewer);
+      faceViewer(label.mesh, this.group, viewer);
     }
   }
 
@@ -212,10 +295,20 @@ export class WorldView {
     const item: Item = {
       entity,
       object,
+      instance: {
+        position: object.position,
+        quaternion: object.quaternion,
+        scale: new THREE.Vector3(1, 1, 1),
+        color: new THREE.Color(),
+        batch: null,
+        index: 0,
+      },
       mesh: null,
       geometryKey: '',
       emissive: new THREE.Color(0),
       label: null,
+      faced: new Array<number>(10).fill(NaN),
+      aimRadius: 0,
       hover: 0,
       model: null,
       modelAsset: '',
@@ -225,7 +318,6 @@ export class WorldView {
       releaseTexture: null,
     };
     this.items.set(entity.id, item);
-    this.group.add(object);
     this.setPose(entity.id, entity.pos, entity.rot);
     this.buildMesh(item);
     this.syncModel(item);
@@ -240,10 +332,13 @@ export class WorldView {
     this.dropModel(item);
     this.dropLabel(item);
     this.group.remove(item.object);
+    this.activeHover.delete(item);
     this.items.delete(id);
   }
 
+  /** Out of its batch, and its own mesh gone. */
   private dropMesh(item: Item): void {
+    this.instances.remove(item.instance);
     if (!item.mesh) return;
     item.object.remove(item.mesh);
     item.mesh.material.dispose();
@@ -253,26 +348,54 @@ export class WorldView {
 
   private buildMesh(item: Item): void {
     this.dropMesh(item);
+    this.measure(item);
+    item.faced.fill(NaN);
     const { shape, scale = 1 } = item.entity;
-    if (!shape) return this.takeTexture(item, '');
+    if (!shape) {
+      this.group.add(item.object);
+      return this.takeTexture(item, '');
+    }
     const [a, b = a, c = a] = shape.size;
-    const unit = shape.kind !== 'capsule' && shape.kind !== 'torus';
-    item.geometryKey = unit ? shape.kind : `${shape.kind}:${a}:${b}`;
-    const mesh = new THREE.Mesh(this.takeGeometry(item.geometryKey, shape), new THREE.MeshStandardMaterial());
-    if (shape.kind === 'box') mesh.scale.set(a, b, c);
-    else if (shape.kind === 'sphere') mesh.scale.setScalar(a);
-    else if (unit) mesh.scale.set(a, b, a);
-    mesh.scale.multiplyScalar(scale);
-    item.mesh = mesh;
-    item.object.add(mesh);
+    const size = item.instance.scale;
+    if (shape.kind === 'box') size.set(a, b, c);
+    else if (shape.kind === 'sphere') size.setScalar(a);
+    else if (isUnit(shape)) size.set(a, b, a);
+    else size.setScalar(1);
+    size.multiplyScalar(scale);
+    item.geometryKey = isUnit(shape) ? shape.kind : `${shape.kind}:${a}:${b}`;
     this.styleMesh(item);
   }
 
+  private measure(item: Item): void {
+    const { shape, scale = 1, grabbable } = item.entity;
+    if (!shape) return;
+    const least = grabbable ? MIN_AIM_HALF_M : 0;
+    const [x, y, z] = shapeHalfExtents(shape, scale, this.half);
+    item.aimRadius =
+      shape.kind === 'sphere' ? Math.max(x, least) : Math.hypot(Math.max(x, least), Math.max(y, least), Math.max(z, least));
+  }
+
+  /** Draws the shape as its material, model and highlight ask for: in a batch, or by a mesh of its own. */
   private styleMesh(item: Item): void {
-    if (!item.mesh) return;
-    const { color, emissive, opacity = 1, metalness = 0, roughness = 0.6, texture } = item.entity.material ?? {};
+    const { shape, material: look, model } = item.entity;
+    if (!shape) return;
+    const { color, emissive, opacity = 1, metalness = 0, roughness = 0.6, texture } = look ?? {};
     // May hand over the texture at once, which styles the mesh; the rest here then repeats it.
     this.takeTexture(item, texture ?? '');
+    item.emissive.set(emissive ?? '#000000');
+    if (isUnit(shape) && !model && !texture && opacity >= 1 && item.emissive.getHex() === 0 && item.hover === 0) {
+      // Its own mesh, if it has one, is kept for the next time: making one again could compile a shader again.
+      if (item.mesh) item.object.remove(item.mesh);
+      this.group.remove(item.object);
+      item.instance.color.set(color ?? DEFAULT_COLOR);
+      this.instances.put(item.instance, shape, metalness, roughness);
+      return;
+    }
+    this.instances.remove(item.instance);
+    item.mesh ??= new THREE.Mesh(this.takeGeometry(item.geometryKey, shape), new THREE.MeshStandardMaterial());
+    item.mesh.scale.copy(item.instance.scale);
+    item.object.add(item.mesh);
+    this.group.add(item.object);
     const material = item.mesh.material;
     // Cut out, not blended: that needs no sorting, and is cheaper in a headset.
     const alphaTest = item.texture?.userData.cutout ? 0.5 * opacity : 0;
@@ -282,7 +405,6 @@ export class WorldView {
     const transparent = opacity < 1;
     if (material.transparent !== transparent) material.needsUpdate = true;
     material.color.set(color ?? (item.texture ? '#ffffff' : DEFAULT_COLOR));
-    item.emissive.set(emissive ?? '#000000');
     material.emissive.copy(item.emissive).lerp(HIGHLIGHT, 0.6 * item.hover);
     material.metalness = metalness;
     material.roughness = roughness;
@@ -337,7 +459,6 @@ export class WorldView {
     item.modelAsset = '';
     item.releaseModel?.();
     item.releaseModel = null;
-    this.styleMesh(item);
   }
 
   private takeGeometry(key: string, shape: WorldShape): THREE.BufferGeometry {
@@ -390,6 +511,7 @@ export class WorldView {
     const { label } = item.entity;
     if (!label || !label.text.trim() || typeof document === 'undefined') return;
     item.label = this.makeLabel(label);
+    item.faced.fill(NaN);
     this.group.add(item.label.mesh);
     this.labelled.add(item);
   }
