@@ -232,3 +232,33 @@ describe('WorldView batching', () => {
     expect(view.group.children).toHaveLength(0);
   });
 });
+
+describe('WorldView revision', () => {
+  it('goes up when an entity comes, goes, moves or changes shape or kind', () => {
+    const { store, view } = make(0);
+    let last = view.revision;
+    const rose = (change: () => unknown): boolean => {
+      change();
+      const up = view.revision > last;
+      expect(view.revision).toBeGreaterThanOrEqual(last);
+      last = view.revision;
+      return up;
+    };
+    expect(rose(() => store.spawn(box(0)))).toBe(true);
+    expect(rose(() => store.update('b0', { shape: { kind: 'sphere', size: [0.1] } }))).toBe(true);
+    expect(rose(() => store.update('b0', { scale: 2 }))).toBe(true);
+    expect(rose(() => store.update('b0', { grabbable: true }))).toBe(true);
+    expect(rose(() => store.update('b0', { body: { type: 'fixed' } }))).toBe(true);
+    expect(rose(() => store.update('b0', { tags: ['g-set'] }))).toBe(true);
+    expect(rose(() => store.update('b0', { pos: [1, 1, 1] }))).toBe(true);
+    expect(rose(() => view.setPose('b0', [2, 1, 1], [0, 0, 0, 1]))).toBe(true);
+    expect(rose(() => view.setPose('b0', [2, 1, 1], [0, 0, 0, 1]))).toBe(false);
+    expect(rose(() => view.setPose('b0', [2, 1, 1], [0, 1, 0, 0]))).toBe(true);
+    expect(rose(() => view.setPose('nobody', [2, 1, 1], [0, 1, 0, 0]))).toBe(false);
+    expect(rose(() => view.update(1 / 72, VIEWER))).toBe(false);
+    expect(rose(() => store.remove('b0'))).toBe(true);
+    store.spawn(box(1));
+    last = view.revision;
+    expect(rose(() => store.clear())).toBe(true);
+  });
+});

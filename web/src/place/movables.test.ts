@@ -174,6 +174,43 @@ describe('a group of a hundred things and more', () => {
     }
   });
 
+  it('looks at no member while nothing has changed', async () => {
+    const { store, view, runtime, book } = await playground();
+    const members = [...store.entities()];
+    const movable = groupMovable('g-playground', members, { store, runtime, view, book });
+    const out = new THREE.Vector3();
+    const from = new THREE.Vector3(0, 0.5, 2);
+    movable.top(out);
+    const get = vi.spyOn(store, 'get');
+    const objectFor = vi.spyOn(view, 'objectFor');
+    const askOften = (): void => {
+      for (let i = 0; i < 100; i++) {
+        movable.top(out);
+        movable.intersect(from, DOWN);
+      }
+    };
+    askOften();
+    expect(get).not.toHaveBeenCalled();
+    expect(objectFor).not.toHaveBeenCalled();
+
+    // Moved in the view alone, as physics does: seen at the next call, and only that one looks.
+    view.setPose('post-000', [0, 0.5, 1], [0, 0, 0, 1]);
+    expect(movable.intersect(from, DOWN)).toBeCloseTo(0.9);
+    expect(get).toHaveBeenCalled();
+    get.mockClear();
+    objectFor.mockClear();
+    askOften();
+    expect(get).not.toHaveBeenCalled();
+    expect(objectFor).not.toHaveBeenCalled();
+
+    // One member fewer, with the revision as it was.
+    const [first] = members.splice(0, 1);
+    expect(first!.id).toBe('post-000');
+    // The ray goes on to the one in the row behind.
+    expect(movable.intersect(from, DOWN)).toBeCloseTo(2.9);
+    expect(get).toHaveBeenCalled();
+  });
+
   it('has its room read once, however often the gizmo asks, until something comes, goes or changes kind', async () => {
     const { store, view, runtime, book, frame } = await playground();
     const subscribed = new Set<unknown>();

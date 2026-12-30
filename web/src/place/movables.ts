@@ -67,7 +67,8 @@ export function furniture(
 export interface WorldMovableDeps {
   store: Pick<WorldStore, 'get' | 'entities' | 'update'>;
   runtime: Pick<WorldRuntime, 'grab' | 'moveHeld' | 'release' | 'isHeld' | 'isPeerHeld'>;
-  view: Pick<WorldView, 'objectFor'>;
+  /** Without a `revision` (a test's), groups look at every member at every call. */
+  view: Pick<WorldView, 'objectFor'> & { readonly revision?: number };
   book: PlacementBook;
   /** A player took it: whatever else held it on this side (a puppet) no longer does. */
   onGrab?: (id: string) => void;
@@ -207,8 +208,8 @@ interface GroupShape {
 const SEEN = 9;
 
 /**
- * A group's boxes, worked out again only when a member came, went or changed. Every call looks at each
- * member, which costs far less than its box does: a frame asks many times and a group has a hundred.
+ * A group's boxes, worked out again only when a member came, went or changed. A frame asks many times and a
+ * group has a hundred, so the members are looked at only after the view's `revision` or their number changed.
  */
 function groupShape(members: readonly WorldEntity[], deps: WorldMovableDeps): () => GroupShape {
   const { store, view } = deps;
@@ -223,6 +224,7 @@ function groupShape(members: readonly WorldEntity[], deps: WorldMovableDeps): ()
   const made: GroupShape = { parts, bounds: new THREE.Box3(), anchor: new THREE.Vector3(), top: new THREE.Vector3() };
   let size = -1;
   let dirty = false;
+  let lastRev = -1;
 
   const note = (at: number, value: number): void => {
     if (seen[at] === value) return;
@@ -231,6 +233,9 @@ function groupShape(members: readonly WorldEntity[], deps: WorldMovableDeps): ()
   };
 
   const changed = (): boolean => {
+    const { revision } = view;
+    if (revision !== undefined && revision === lastRev && members.length === size) return false;
+    lastRev = revision ?? -1;
     dirty = members.length !== size;
     size = members.length;
     for (let i = 0; i < size; i++) {

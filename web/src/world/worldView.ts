@@ -129,6 +129,7 @@ export class WorldView {
   private readonly rot: QuatTuple = [0, 0, 0, 1];
   private readonly half: Vec3Tuple = [0, 0, 0];
   private readonly picked: WorldPick = { id: '', distance: 0 };
+  private rev = 0;
 
   constructor({ store, profile, assets }: WorldViewOptions) {
     this.assets = assets;
@@ -148,6 +149,7 @@ export class WorldView {
           this.remove(change.entity.id);
           break;
         case 'reset':
+          this.rev++;
           for (const id of [...this.items.keys()]) this.remove(id);
           break;
         case 'update': {
@@ -155,6 +157,8 @@ export class WorldView {
           if (!item) break;
           item.entity = change.entity;
           const { patch } = change;
+          // A changed pose counts in `setPose` below.
+          if ('shape' in patch || 'scale' in patch || 'grabbable' in patch || 'body' in patch || 'tags' in patch) this.rev++;
           if (patch.shape !== undefined || patch.scale !== undefined) this.buildMesh(item);
           else {
             if (patch.grabbable !== undefined) this.measure(item);
@@ -170,6 +174,14 @@ export class WorldView {
     });
   }
 
+  /**
+   * Goes up whenever an entity comes, goes, moves or changes shape or kind. While it stands still, so does
+   * whatever was worked out from the entities and their poses.
+   */
+  get revision(): number {
+    return this.rev;
+  }
+
   /** The object that carries an entity's pose. */
   objectFor(id: string): THREE.Object3D | null {
     return this.items.get(id)?.object ?? null;
@@ -183,6 +195,7 @@ export class WorldView {
     p.set(pos[0], pos[1], pos[2]);
     q.set(rot[0], rot[1], rot[2], rot[3]);
     this.instances.move(item.instance);
+    this.rev++;
   }
 
   /**
@@ -318,6 +331,7 @@ export class WorldView {
       releaseTexture: null,
     };
     this.items.set(entity.id, item);
+    this.rev++;
     this.setPose(entity.id, entity.pos, entity.rot);
     this.buildMesh(item);
     this.syncModel(item);
@@ -334,6 +348,7 @@ export class WorldView {
     this.group.remove(item.object);
     this.activeHover.delete(item);
     this.items.delete(id);
+    this.rev++;
   }
 
   /** Out of its batch, and its own mesh gone. */
