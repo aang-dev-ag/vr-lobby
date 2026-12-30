@@ -18,6 +18,7 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 | [minimal-bridge.md](minimal-bridge.md) | Touching `minimal-bridge/` or `web/src/minimalBridge/` |
 | [wrist-menu.md](wrist-menu.md) | Adding, moving or removing anything on the VR wrist menu |
 | [bridge-extensions.md](bridge-extensions.md) | Adding or changing a room tool, or touching `bridge/…/src/ext/`, `mcp/defs.rs` or `overrides.rs` |
+| [storage-sync.md](storage-sync.md) | Keeping anything in the browser, sharing it with the friend, or touching `web/src/store/`, `web/src/sync/` |
 
 ## Rules
 

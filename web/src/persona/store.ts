@@ -23,6 +23,13 @@ export class PersonaStore {
   private readonly entries = new Map<string, Entry>();
 
   constructor(private readonly storage: Storage | null) {
+    this.reload();
+  }
+
+  /** Reads what is stored again, after something else changed it: the comparison with the friend's copy. */
+  reload(): void {
+    const storage = this.storage;
+    this.entries.clear();
     let saved: unknown;
     try {
       saved = JSON.parse(storage?.getItem(PERSONAS_KEY) ?? '[]');

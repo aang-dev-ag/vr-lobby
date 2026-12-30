@@ -13,6 +13,8 @@ import {
   type WorldAssetMime,
 } from '../types.ts';
 import type { AssetDetails } from './inspect.ts';
+import type { Backend } from '../../store/db.ts';
+import { copyOnce, diskStore, record, valuesOfKind } from '../../store/records.ts';
 
 export interface AssetMeta {
   hash: string;
@@ -55,8 +57,31 @@ function settled<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
+/** In the lobby's one database: what is known of an asset apart from its bytes, so that listing reads none. */
+async function keptAssets(backend: Backend, name: string): Promise<AssetStorage> {
+  const blob = (hash: string, value?: ArrayBuffer) => ({ store: 'blobs' as const, key: hash, value });
+  await copyOnce(backend, name, async (old) => [
+    ...(await old('meta')).map(([hash, meta]) => record('asset', hash, meta)),
+    ...(await old('bytes')).map(([hash, bytes]) => blob(hash, bytes as ArrayBuffer)),
+  ]);
+  return {
+    list: () => valuesOfKind<AssetMeta>(backend, 'asset'),
+    async read(hash) {
+      const found = await backend.get('blobs', hash);
+      return found instanceof ArrayBuffer ? new Uint8Array(found) : null;
+    },
+    write: (meta, bytes) => backend.write([record('asset', meta.hash, meta), blob(meta.hash, bytes.slice().buffer)]),
+    touch: (meta) => backend.write([record('asset', meta.hash, meta)]),
+    remove: (hash) => backend.write([record('asset', hash), blob(hash)]),
+    // The database is the page's.
+    close: () => {},
+  };
+}
+
 /** Rejects when the browser has no IndexedDB for this page. */
 export async function indexedDbStorage(name = DB_NAME): Promise<AssetStorage> {
+  const kept = diskStore();
+  if (kept) return keptAssets(kept.backend, name);
   const open = indexedDB.open(name, 1);
   open.onupgradeneeded = () => {
     // Apart, so that listing them does not read every byte.
@@ -113,6 +138,8 @@ export interface AssetCacheOptions {
   storage: () => Promise<AssetStorage>;
   /** `Date.now` unless a test says otherwise. */
   now?: () => number;
+  /** Assets that stay though nothing in the room of the moment uses them: the saved room's. */
+  pinned?: () => ReadonlySet<string>;
 }
 
 export interface AssetCache {
@@ -143,7 +170,7 @@ export interface AssetCache {
 /** Writing the time of every use would be a disk write per use. */
 const TOUCH_EVERY_MS = 60_000;
 
-export function createAssetCache({ storage, now = Date.now }: AssetCacheOptions): AssetCache {
+export function createAssetCache({ storage, now = Date.now, pinned = () => new Set<string>() }: AssetCacheOptions): AssetCache {
   const index = new Map<string, AssetMeta>();
   /** Bytes that could not be written to the storage. */
   const memory = new Map<string, Uint8Array>();
@@ -181,7 +208,8 @@ export function createAssetCache({ storage, now = Date.now }: AssetCacheOptions)
     let total = size;
     for (const meta of index.values()) total += meta.size;
     const fits = (): boolean => count <= WORLD_MAX_ASSETS * allowance && total <= WORLD_MAX_ASSETS_BYTES * allowance;
-    const spare = [...index.values()].filter((meta) => !inUse.has(meta.hash)).sort((a, b) => a.used_at - b.used_at);
+    const kept = pinned();
+    const spare = [...index.values()].filter((meta) => !inUse.has(meta.hash) && !kept.has(meta.hash)).sort((a, b) => a.used_at - b.used_at);
     const leaving: AssetMeta[] = [];
     while (!fits() && spare.length) {
       const meta = spare.shift()!;

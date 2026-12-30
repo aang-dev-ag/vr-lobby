@@ -4,6 +4,8 @@
  * interface over memory, which lasts as long as the page.
  */
 import { MINIMAL_DB_NAME } from './contracts.ts';
+import type { Backend } from '../store/db.ts';
+import { copyOnce, diskStore, record, valuesOfKind } from '../store/records.ts';
 import type { MinimalBridgePrefs, MinimalStorage, MinimalStores } from './contracts.ts';
 
 /** 2: `memories`. 3: `wakes`. */
@@ -67,7 +69,43 @@ function openDatabase(factory: IDBFactory, name: string): Promise<IDBDatabase> {
   });
 }
 
+const kindOf = (store: keyof MinimalStores): string => `mb.${store}`;
+
+/** The same stores as kinds of the lobby's one database, filled once from `dbName`. */
+async function storageOver(backend: Backend, dbName: string): Promise<MinimalStorage> {
+  await copyOnce(backend, dbName, async (old) =>
+    (await Promise.all(STORE_NAMES.map(async (name) => (await old(name)).map(([key, value]) => record(kindOf(name), key, value))))).flat(),
+  );
+  let closed = false;
+  const open = (): void => {
+    if (closed) throw closedError();
+  };
+  return {
+    async get<K extends keyof MinimalStores>(store: K, key: string) {
+      open();
+      return (await backend.get('records', [kindOf(store), key])) as MinimalStores[K] | undefined;
+    },
+    async put(store, key, value) {
+      open();
+      await backend.write([record(kindOf(store), key, value)]);
+    },
+    async delete(store, key) {
+      open();
+      await backend.write([record(kindOf(store), key)]);
+    },
+    async list<K extends keyof MinimalStores>(store: K) {
+      open();
+      return valuesOfKind<MinimalStores[K]>(backend, kindOf(store));
+    },
+    close() {
+      closed = true;
+    },
+  };
+}
+
 export async function openMinimalStorage(dbName: string = MINIMAL_DB_NAME): Promise<MinimalStorage> {
+  const kept = diskStore();
+  if (kept) return storageOver(kept.backend, dbName);
   if (typeof indexedDB === 'undefined') return createMemoryMinimalStorage();
   const db = await openDatabase(indexedDB, dbName);
   let closed = false;

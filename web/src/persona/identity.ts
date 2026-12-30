@@ -2,6 +2,8 @@
  * Who a player is (docs/PERSONAS.md §4): a key pair this browser makes once. The other player's page
  * challenges it, and approvals are bound to its id.
  */
+import type { Backend } from '../store/db.ts';
+import { copyOnce, diskStore } from '../store/records.ts';
 
 const ALGORITHM = { name: 'ECDSA', namedCurve: 'P-256' } as const;
 const SIGNING = { name: 'ECDSA', hash: 'SHA-256' } as const;
@@ -74,8 +76,28 @@ export async function loadPersonKey(storage: KeyStorage): Promise<PersonKey> {
   };
 }
 
+/** Among the secrets of the lobby's one database, which are neither exported nor synced. */
+function keptKeyStorage(backend: Backend): KeyStorage {
+  const key: [string, string] = ['key', 'person'];
+  const copied = copyOnce(backend, 'vr-lobby-person', async (old) =>
+    (await old('keys')).map(([id, value]) => ({ store: 'secrets' as const, key: ['key', id] as [string, string], value })),
+  );
+  return {
+    async load() {
+      await copied;
+      return (await backend.get('secrets', key)) as CryptoKeyPair | undefined;
+    },
+    async save(pair) {
+      await copied;
+      await backend.write([{ store: 'secrets', key, value: pair }]);
+    },
+  };
+}
+
 /** The pair in IndexedDB, which keeps a key without ever showing it. */
 export function indexedKeyStorage(factory: IDBFactory = indexedDB): KeyStorage {
+  const kept = diskStore();
+  if (kept) return keptKeyStorage(kept.backend);
   const run = <T>(mode: IDBTransactionMode, use: (store: IDBObjectStore) => IDBRequest): Promise<T> =>
     new Promise((resolve, reject) => {
       const open = factory.open('vr-lobby-person', 1);

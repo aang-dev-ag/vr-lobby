@@ -1,0 +1,179 @@
+/** Two pages, each with its own store and world, wired to each other as the data channels would. */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { memoryBackend } from '../store/db.ts';
+import { createStore, defineKind, type Store } from '../store/store.ts';
+import { RoomKeeper, savedRoomKind } from '../world/savedRoom.ts';
+import { createWorldStore } from '../world/worldStore.ts';
+import type { WorldStore } from '../world/types.ts';
+import type { Entry } from './ledger.ts';
+import { createSession, type Session, type SyncChunk } from './session.ts';
+import { createSources } from './sources.ts';
+
+const personaKind = defineKind<Record<string, unknown>>({ name: 'persona' });
+const placementKind = defineKind<Record<string, unknown>>({ name: 'placement' });
+const ledgerKind = defineKind<Entry>({ name: 'ledger' });
+
+interface Page {
+  store: Store;
+  keeper: RoomKeeper;
+  world: WorldStore;
+  session: Session | null;
+}
+
+const wire: Array<() => void> = [];
+const deliver = (): void => {
+  for (let i = 0; wire.length > 0 && i < 500; i++) wire.shift()!();
+  expect(wire).toEqual([]);
+};
+const settle = async (): Promise<void> => {
+  await vi.advanceTimersByTimeAsync(1000);
+  deliver();
+};
+
+async function makeStore(): Promise<Store> {
+  const store = createStore(memoryBackend());
+  for (const kind of [personaKind, placementKind, ledgerKind, savedRoomKind]) await store.collection(kind as never);
+  return store;
+}
+
+/** A page as it is after a reload: what was saved, in a fresh world. */
+function load(store: Store, peerId: number, send: (msg: unknown) => void): Page {
+  const world = createWorldStore({ localPeerId: peerId, engines: () => ['simple'], send });
+  const keeper = new RoomKeeper(store);
+  keeper.attach(world);
+  keeper.restore();
+  return { store, keeper, world, session: null };
+}
+
+/** Joins the two: the world protocol first, then the comparison, as main.ts does. */
+function meet(a: Store, b: Store): [Page, Page] {
+  const pages: Page[] = [];
+  const toWorld = (to: number) => (msg: unknown) => wire.push(() => pages[to]!.world.handleMessage(structuredClone(msg)));
+  pages[0] = load(a, 0, toWorld(1));
+  pages[1] = load(b, 1, toWorld(0));
+  for (const page of pages) page.keeper.hold(true);
+  pages.forEach((page, i) => {
+    page.session = createSession({
+      sources: createSources({
+        store: page.store,
+        isHost: () => i === 0,
+        world: () => page.world,
+        placed: (items) => {
+          for (const item of items) page.store.opened(placementKind).put(item.key, item as never);
+        },
+        personas: () => {},
+      }),
+      ledger: page.store.opened(ledgerKind),
+      replica: i === 0 ? 'a' : 'b',
+      send: (chunk: SyncChunk) => wire.push(() => pages[1 - i]!.session!.receive(structuredClone(chunk))),
+      onTaken: (kind) => {
+        if (kind === 'room') page.keeper.compared(i === 0);
+      },
+      onConflicts: (all) => {
+        page.keeper.skip = new Set(all.filter((c) => c.kind === 'room').map((c) => c.id));
+      },
+    });
+  });
+  for (const page of pages) page.world.peerOpened();
+  for (const page of pages) page.session!.start();
+  deliver();
+  return [pages[0]!, pages[1]!];
+}
+
+const part = (...ids: Page[]): void => ids.forEach((p) => p.session?.close());
+const ball = (id: string, color = '#ff0000') => ({ id, shape: { kind: 'sphere' as const, size: [0.1] as [number] }, material: { color } });
+const saved = (store: Store): string[] =>
+  store
+    .opened(savedRoomKind)
+    .all()
+    .flatMap(([id, t]) => (t.gone || !t.entity ? [] : [`${id}:${t.entity?.material?.color}`]))
+    .sort();
+const live = (page: Page): string[] => [...page.world.entities()].map((e) => `${e.id}:${e.material?.color}`).sort();
+
+/** One page alone, building. */
+function alone(store: Store): WorldStore {
+  return load(store, 0, () => {}).world;
+}
+
+afterEach(() => {
+  wire.length = 0;
+  vi.useRealTimers();
+});
+
+describe('two copies of the room', () => {
+  it('saves what is built and brings it back after a reload', async () => {
+    const a = await makeStore();
+    const world = alone(a);
+    world.spawn(ball('one'));
+    world.update('one', { material: { color: '#00ff00' } });
+    expect(live(load(a, 0, () => {}))).toEqual(['one:#00ff00']);
+  });
+
+  it('adds what only one has to both, and keeps both copies when they part', async () => {
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    alone(a).spawn(ball('hosts'));
+    alone(b).spawn(ball('guests'));
+    const [host, guest] = meet(a, b);
+    await settle();
+    const both = ['guests:#ff0000', 'hosts:#ff0000'];
+    expect([live(host), live(guest)]).toEqual([both, both]);
+    expect([saved(a), saved(b)]).toEqual([both, both]);
+    expect(host.session!.conflicts()).toEqual([]);
+    part(host, guest);
+  });
+
+  it('does not bring back what one of them removed while apart', async () => {
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    alone(a).spawn(ball('one'));
+    let [host, guest] = meet(a, b);
+    await settle();
+    part(host, guest);
+    alone(a).remove('one');
+    [host, guest] = meet(a, b);
+    await settle();
+    expect([live(host), live(guest), saved(a), saved(b)]).toEqual([[], [], [], []]);
+    part(host, guest);
+  });
+
+  it('keeps each side of a change both made, until one picks', async () => {
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    alone(a).spawn(ball('one'));
+    let [host, guest] = meet(a, b);
+    await settle();
+    part(host, guest);
+    alone(a).update('one', { material: { color: '#00ff00' } });
+    alone(b).update('one', { material: { color: '#0000ff' } });
+    [host, guest] = meet(a, b);
+    await settle();
+    expect([saved(a), saved(b)]).toEqual([['one:#00ff00'], ['one:#0000ff']]);
+    expect(guest.session!.conflicts().map((c) => [c.id, c.field])).toEqual([['one', 'material']]);
+    guest.session!.resolve(guest.session!.conflicts(), 'mine');
+    await settle();
+    expect([saved(a), saved(b), live(host), live(guest)]).toEqual([['one:#0000ff'], ['one:#0000ff'], ['one:#0000ff'], ['one:#0000ff']]);
+    expect([host.session!.conflicts(), guest.session!.conflicts()]).toEqual([[], []]);
+    part(host, guest);
+  });
+
+  it('shares personas and their removal, and never anything that has no source', async () => {
+    vi.useFakeTimers();
+    const [a, b] = [await makeStore(), await makeStore()];
+    const persona = (id: string, extra = {}) => ({ id, rev: 1, name: id, instructions: '', agent: { owner: 'o', offer: 'x' }, room_tools: [], mcp: [], ...extra });
+    a.opened(personaKind).put('aa', persona('aa'));
+    let [host, guest] = meet(a, b);
+    await settle();
+    expect(b.opened(personaKind).get('aa')).toMatchObject({ name: 'aa' });
+    b.opened(personaKind).put('aa', { id: 'aa', rev: 9, deleted: true });
+    await settle();
+    expect(a.opened(personaKind).get('aa')).toMatchObject({ deleted: true });
+    part(host, guest);
+    [host, guest] = meet(a, b);
+    await settle();
+    expect(a.opened(personaKind).get('aa')).toMatchObject({ deleted: true });
+    expect(a.opened(ledgerKind).all().every(([key]) => /^(room|placement|persona)\//.test(key))).toBe(true);
+    part(host, guest);
+  });
+});

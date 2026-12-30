@@ -1,0 +1,176 @@
+# What the lobby keeps, and what it shares
+
+**Status, 2026-12-29: built in `web/`** and tried in headless Chromium with two pages. Not yet tried on a headset or
+between two computers. §9 lists what is left.
+
+## 1. Before
+
+| Where | What |
+|---|---|
+| `localStorage` (`main.ts`) | display name, backdrop, comfort settings, screens, pinned panels, game shelf and its choices, game table, agent voices muted, forwarded mouse, talk pick, AI agent on, helper opt-in, helper address and **token**, friend log |
+| `localStorage` (other modules) | personas, placements, saved games, body places, puppet voices, dictation history, changes seen and announced, agent **pairing token**, lobby link with its **private key** |
+| IndexedDB `vr-lobby.minimal-bridge.v1` | chat, agent panels, behaviors, memories, wakes, pictures, approvals, sessions, prefs (which hold further bridges and their **tokens**) |
+| IndexedDB `vr-lobby.assets`, `vr-lobby.pictures`, `vr-lobby-person` | models, textures and sounds; picture history; the person key |
+| `sessionStorage` | the once-only reload after a live update (stays there) |
+| **Not saved at all** | the room's objects and physics, and running rule sets: they survive a live update, not a reload |
+
+`navigator.storage.persist()` is never called, so the browser may evict all of it. What the legacy bridge keeps
+(its `config.toml`, chats, pictures) is on the bridge's computer and is not part of this.
+
+## 2. One database
+
+IndexedDB `vr-lobby`, version 1:
+
+| Store | Key | Holds |
+|---|---|---|
+| `records` | `[kind, id]` | settings and things; `sync/<kind>/<id>` is what has been compared, with versions and removals |
+| `log` | autoincrement, index `kind` | logs: appended and read in pages |
+| `blobs` | chosen by the writer | large binary things |
+| `secrets` | `[kind, id]` | tokens, private keys, the person key. Sync and export do not read it |
+| `meta` | name | this browser's replica id, what has been copied from the old places |
+
+The page's own settings and lists are read into memory before it starts (`bootKept`), so features read them
+synchronously as before; writes go to disk behind them. Two tabs tell each other over a `BroadcastChannel`. The
+stores that had their own database before (Minimal Bridge, assets, pictures, person key) live in the same one, as
+kinds of their own. `sessionStorage` use stays. Where IndexedDB does not open within 5 s, the page runs on the old
+`localStorage` and says so.
+
+## 3. The interface (`web/src/store/`)
+
+Features keep things through this and never talk to the browser's storage themselves.
+
+```ts
+const instances = defineKind<Instance>({
+  name: 'instance',
+  read: readInstance,     // validates whatever comes from disk; null drops it
+  // secret: true         // kept apart, neither exported nor synced
+});
+
+const db = keptStore();                       // null where the browser gives no database
+const c = await db.collection(instances);     // read into memory; db.opened(kind) for one opened before
+c.get(id); c.all();                           // synchronous
+c.put(id, value); c.patch(id, { name });
+c.remove(id); c.removeWhere(filter);
+c.subscribe((id) => {});                      // here, another tab, or a build taking this one's place
+await db.stored();                            // the writes so far are on disk
+
+const activity = db.log<Act>('activity', 5000);
+await activity.append(entry);
+await activity.page({ before, limit, filter });   // newest first
+await activity.clear(filter);
+```
+
+`browserKeys` (`kept.ts`) is the same store with `localStorage`'s shape, for the older settings. `backup.ts`
+exports and imports, `persist.ts` asks the browser to keep the data.
+
+What the persona redesign needs, and its kind. Only `persona` exists so far; the others are declared by whoever
+builds the feature and need no change to the store:
+
+| Need | Kind | Shared |
+|---|---|---|
+| Personas | `persona` | yes, on |
+| Instances | `instance` | never |
+| Memories (one per note) | `memory` | never |
+| Conversations | `conversation` + log `chat` | never |
+| Permissions and approvals | `approval` | **never** |
+| Your instructions for all agents; notes per agent program; introduction | `instruction`, id `all`, `program:<id>`, `intro` | never |
+| Persona character and task | fields of `persona` | with the persona |
+| Activity log | log `activity`, 5,000 | never |
+| Bulk deletes | `removeWhere`, `log.clear` | |
+
+The room manual is built into the page and not stored. A removed persona is written down as removed for the
+comparison in §5, so a bulk delete does not come back from the friend's copy.
+
+### Adding a kind
+
+1. Declare it with `defineKind` (above), with a `read` that checks what comes off disk, and open it with
+   `await db.collection(kind)`. The store and the export need no change. A kind is **local** until step 3.
+2. Names taken: `setting`, `secret`, `persona`, `placement`, `savedGame`, `room`, `sync`, `asset`, `picture`,
+   `key`, and `mb.*`.
+3. To sync it, add a `Source` in `web/src/sync/sources.ts`, its name in `SHARED_KINDS` (`store/sharing.ts`, where a
+   new one must default to off) and a switch in the Storage drawer. An older page ignores a kind it does not know.
+
+- `keptStore()` is null where the browser gives no database; use `createStore(memoryBackend())` there.
+- **The `persona` record is shared whole.** Every field of it except `id`, `rev` and `deleted` goes to the friend,
+  and a comparison writes it back through `readEntry`, which drops fields it does not know. Anything private about a
+  persona (launch settings, permissions, memories) goes in a kind of its own, keyed by the persona's id.
+- Personas are still read and written by `persona/store.ts`. After writing the collection directly, call
+  its `reload()`.
+- Values that authenticate (a key in an environment variable, say) go in a `secret: true` kind, which is neither
+  exported nor synced. The rest of the launch settings goes in an ordinary kind that refers to them by name.
+
+## 4. What syncs
+
+| Thing | Sync | Default |
+|---|---|---|
+| Room objects (`room`) | world protocol as now, and compared on joining | on, switch in the Storage drawer |
+| Placements (`placement`) | `sync`; the `placement` message as before | on, switch |
+| Personas (`persona`) | `sync`; the `persona` `def` message for older pages | on, switch |
+| Everything else | none | |
+| Approvals, permissions, auto-approve, pairing, tokens, keys | **never**: no source for them exists | |
+
+Only a kind with a `Source` in `web/src/sync/sources.ts` can be compared; the three above are all there are. To
+share a new kind, add a source and a switch that **starts off** (`store/sharing.ts`). Approvals stay bound to the
+digest of what was approved, so a merge that changes a persona asks its owner again. A shared record can be edited
+and removed by both players.
+
+## 5. When the two copies are compared
+
+**Text being typed is never synced.** An editor's content is its player's alone; only a saved value is stored and,
+for a shared thing, sent. Nothing is merged letter by letter, and no text CRDT (Yjs, Automerge) is needed.
+
+The stored copies are compared **when the two players join**. They can differ after time apart, or because of a
+fault. While both are there, saved changes pass to the other as they are made, as objects and placements do now.
+
+Each field of a shared record carries a small version vector `{replica: counter}`, so the comparison tells which
+of three cases it is:
+
+| Case | What happens |
+|---|---|
+| Only one side changed it since both last agreed | That change is taken, without asking |
+| Both changed different things | Both are taken, without asking |
+| Both changed the same field, to different values | **A conflict.** Each keeps their own until one of the players picks "mine" or "theirs" (or "all mine", "all theirs"); the pick counts for both |
+
+A thing that only one side has is added to the other. A thing that was removed stays removed, so a bulk delete
+does not come back; making it again gives it a new id. This is a CRDT (a multi-value register with remove-wins):
+both sides reach the same state in any order, and a conflict is kept until somebody resolves it, instead of a
+clock deciding silently. It is our own code, a few KiB.
+
+**Protocol.** The control message `sync`, chunked like `persona`, version 1
+([protocol/README.md](../protocol/README.md#versioning)). A page without it drops it, so the connection's version
+stays 2, and it goes on getting `persona` `def` and `placement` from the newer side, which adapts.
+
+## 6. The room's objects
+
+Entities and physics are saved by **both** players and restored on load, and the assets they use are not evicted.
+Positions of things that fall and fly are saved every 10 s.
+
+It is one room, stored twice. On joining, the world protocol starts from the host's as it does now; then the two
+saved copies are compared as in §5, and what is added or picked goes into the live room with ordinary world
+messages, so the world protocol needs no new version. With a friend whose page cannot compare, the host's room is
+what is kept, and a guest saves nothing of it.
+
+## 7. Persistence, export, migration
+
+- `navigator.storage.persist()` at start. If refused, a notice says so and what helps, and the Storage drawer on the
+  page has a button to ask again.
+- **Export** is one file: records, logs and blobs. **Not in it:** tokens (further bridges' tokens are taken out of
+  their settings), the lobby link's key, and the person key, which the browser will not give out. After the site's
+  data is cleared, an import brings back everything else; pairing is done again.
+- **Import** *add* brings in what is missing and keeps what is here; *replace* restores the file as it is. Both
+  reload the page. A thing removed here but not yet compared can come back with *add*.
+- **Migration:** the old keys and databases are **copied** into `vr-lobby` and the copy is noted in `meta`. The old
+  data is **left in place** and no longer written. It is removed only in a later release, after the player says so.
+
+## 8. Where the code is
+
+`web/src/store/` (database, interface, migration, export, sharing), `web/src/sync/` (versions and removals,
+sources, the exchange, the conflict window), `web/src/world/savedRoom.ts` (the room's objects).
+
+## 9. Not done
+
+- Running rule sets are not saved: after a reload the objects are there, their rules are not.
+- Saved rooms that together pass the 256-entity limit: the extra ones are left out with a console warning. Players
+  are not asked which.
+- No storage window inside VR; export, import and the switches are on the flat page. The conflict window is in VR.
+- Removing the old `localStorage` keys and databases.
