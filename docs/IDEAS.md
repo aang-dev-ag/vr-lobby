@@ -66,6 +66,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-37` | `TBD` | Edit what was said by voice ("scratch that"); the current speech API cannot do it | `Idea` | `web/`, `bridge/` | — |
 | `IDEA-38` | `TBD` | Finish the move to Minimal Bridge and retire `bridge/` | `In Progress` | `minimal-bridge/`, `minimal-bridge-tray/`, `web/src/minimalBridge/`, `bridge/` | [MINIMAL-BRIDGE-PLAN.md](MINIMAL-BRIDGE-PLAN.md) |
 | `IDEA-39` | `TBD` | Headset and two-player check of what is built but not seen in a headset | `Idea` | `web/`, `agents/memory/` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md), [COMMON-UI.md](COMMON-UI.md) |
+| `IDEA-40` | `TBD` | Trigger word for personas: look at one and say its name, no push-to-talk | `Idea` | `web/`, `minimal-bridge/`, `IDEA-12` | — |
 
 ---
 
@@ -1023,6 +1024,22 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 - **Probes & Planning Questions:**
   1. Turn the list above into a short script of things to do, in an order that needs the least setup.
   2. Record each result in the entry it belongs to, marked as seen on a headset.
+
+---
+
+### `IDEA-40` — Trigger word for personas (say its name, no push-to-talk)
+
+- **Priority:** `TBD`
+- **Status:** `Idea`
+- **Scope:** `web/`, `minimal-bridge/`; speech input (`IDEA-12`)
+- **Proposed Goal:** While a player looks at a persona and says its name, the persona takes what follows as a prompt and reacts, without the push-to-talk button. The name is the trigger word.
+- **Current State & Links:** Personas can be faced and talked or typed to on Minimal Bridge. Talking uses push-to-talk (`IDEA-12`).
+- **Research Notes & Constraints:** Not researched. Both conditions come from the request: looking at the persona and saying its name.
+- **Probes & Planning Questions:**
+  1. How is the name detected: a small on-device wake-word detector, or speech-to-text that runs only while a persona is being looked at?
+  2. Where does the prompt end (a pause, a time limit)?
+  3. Should the player see that the microphone is being listened to for a name, and be able to turn it off?
+  4. What about names that speech recognition spells differently, and ordinary talk between the two players that mentions a persona by name?
 
 ---
 
