@@ -4,6 +4,7 @@ import { fieldTarget, type FieldElement } from '../audio/dictation.ts';
 import { asGuest, guestActing } from '../ui/guest.ts';
 import type { UiContent, UiElement } from '../ui/elements.ts';
 import type { PageMessage, Prompt } from '../world/bridgeV2.ts';
+import { loadPersonKey } from './identity.ts';
 import type { StateMessage } from './instances.ts';
 import { CHARACTER_OPENING } from './character.ts';
 import { ARM_MS, createPersonas } from './controller.ts';
@@ -109,7 +110,7 @@ function fakeField(): { input: FieldInput; element: () => (FieldElement & { isCo
   return { input, element: () => active };
 }
 
-async function page() {
+async function page(options: Partial<Parameters<typeof createPersonas>[0]> = {}) {
   shown.clear();
   const sent: PageMessage[] = [];
   const field = fakeField();
@@ -126,6 +127,7 @@ async function page() {
     sendBridge: (frame) => sent.push(frame) > 0,
     say: () => {},
     now: () => time,
+    ...options,
   });
   await personas.ready;
   personas.bridge(true);
@@ -290,6 +292,49 @@ describe('what the friend who is shown the window may not press', () => {
     // What goes between the page and the agents holds tokens.
     t.personas.actions.open({ at: 'activity', show: 'all', limit: 10 });
     expect(content().chips!.map((c) => c.ownerOnly === true)).toEqual([false, false, false, true]);
+  });
+});
+
+describe('what is typed to the friend’s persona', () => {
+  it('is signed by whoever pressed Send, also when that is the persona’s own player', async () => {
+    const wire: Array<() => Promise<void>> = [];
+    const prints = ['sha-256 aa:bb', 'sha-256 cc:dd'];
+    const pages: Array<Awaited<ReturnType<typeof page>>> = [];
+    for (const at of [0, 1]) {
+      let kept: CryptoKeyPair | undefined;
+      pages.push(await page({
+        key: loadPersonKey({ load: async () => kept, save: async (pair) => void (kept = pair) }),
+        sendPeer: (chunk) => wire.push(() => pages[1 - at]!.personas.receive(chunk)),
+        fingerprints: () => (at === 0 ? prints : [...prints].reverse()),
+      }));
+    }
+    const [host, friend] = pages as [Awaited<ReturnType<typeof page>>, Awaited<ReturnType<typeof page>>];
+    const settle = async (): Promise<void> => {
+      for (let quiet = 0; quiet < 5; quiet++) {
+        while (wire.length > 0) {
+          await wire.shift()!();
+          quiet = 0;
+        }
+        await new Promise((done) => setTimeout(done, 5));
+      }
+    };
+    host.personas.peerArrived();
+    friend.personas.peerArrived();
+    await settle();
+
+    const send = (text: string): void => {
+      host.personas.actions.field('say', text);
+      host.personas.actions.send({ id: 'abcd1234' } as never);
+    };
+    send('from the host');
+    host.personas.actions.field('say', 'from the friend');
+    asGuest(() => host.personas.actions.send({ id: 'abcd1234' } as never));
+    await settle();
+
+    expect(friend.sent.filter((f) => f.type === 'persona.say')).toEqual([
+      { type: 'persona.say', persona_id: 'abcd1234', text: 'from the host' },
+      { type: 'persona.say', persona_id: 'abcd1234', text: 'from the friend', own: true },
+    ]);
   });
 });
 

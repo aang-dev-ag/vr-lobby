@@ -153,8 +153,8 @@ export interface PersonaStage {
   start(running: RunningRecipe, front: boolean, wish: StartWish): Promise<string>;
   /** Puts it away. */
   stop(convo: string): void;
-  /** The friend's words, typed: never a voice command of this lobby. */
-  say(convo: string, text: string, from: string): void;
+  /** Words from the friend's page, never a voice command of this lobby. `from` is the friend's name; without it they are this player's own. */
+  say(convo: string, text: string, from?: string): void;
   /** Deletes the instance of `convo` for good, or without one every instance and conversation. */
   forget?(convo?: string): void;
   /** What the one in the room is called. */
@@ -596,16 +596,16 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     tellPrompt();
   };
 
-  const say = (id: string, raw: string, instance?: string): void => {
+  const say = (id: string, raw: string, instance?: string, own?: boolean): void => {
     const text = raw.trim().slice(0, MAX_SAY_TEXT);
     if (text === '') return;
     // Whatever stands in the room hears both players. The other one names the persona, and the instance they spoke to if
     // they did; else the one that has stood longest.
     const those = running.filter((r) => r.persona.id === id);
     const found = those.find((r) => r.convo === instance) ?? those[0];
-    if (!found || !friend) return notice('What the other player said to a persona was not passed on: it is not in the room any more.');
+    if (!found || !friend) return notice(`What ${own ? 'you' : 'the other player'} said to a persona was not passed on: it is not in the room any more.`);
     // Whose turn it is, is noted when the turn begins (`setTurnBy`): this may wait behind the owner's.
-    if (found.convo !== undefined) opts.stage?.say(found.convo, text, line(friend.name, 40));
+    if (found.convo !== undefined) opts.stage?.say(found.convo, text, own ? undefined : line(friend.name, 40));
   };
 
   // --- What the friend's persona borrows from here.
@@ -767,7 +767,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
         return tellState();
       }
       case 'persona.say':
-        return say(frame.persona_id, frame.text, (frame as SayFrame).instance);
+        return say(frame.persona_id, frame.text, (frame as SayFrame).instance, (frame as SayFrame).own);
       case 'persona.lend':
         // Not awaited: it may wait for a press, which arrives as a later frame.
         void lend(frame.req, frame.persona, frame.call);

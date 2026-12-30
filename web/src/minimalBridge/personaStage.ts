@@ -16,8 +16,8 @@ import { synthesize } from './speech/ttsClient.ts';
 
 export interface PersonaStageOptions {
   acp: MinimalAcpHost;
-  /** The friend's words were given to a persona: they are a line of its conversation. */
-  heard: (convo: string, text: string, from: string) => number;
+  /** Words from the friend's page were given to a persona: they are a line of its conversation. */
+  heard: (convo: string, text: string, from?: string) => number;
   /** That line was not delivered. */
   lost: (line: number) => void;
   /** Live check against owner-grant auto-approve for this running instance. */
@@ -56,7 +56,7 @@ export function createPersonaStage({ acp, heard, lost, autoApproves, forget }: P
     say(convo, text, from) {
       const line = heard(convo, text, from);
       // The prompt says who it is from, as every other one does (acp/prompts.ts).
-      if (!acp.prompt(text, { convo, player: 'friend' })) lost(line);
+      if (!acp.prompt(text, { convo, player: from === undefined ? 'mine' : 'friend' })) lost(line);
     },
     nameOf: (convo) => acp.agentOf(convo)?.name,
     putAway: () => acp.putAway(),

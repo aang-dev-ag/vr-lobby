@@ -230,6 +230,9 @@ describe('the frames of the page', () => {
     await t.allow();
     await t.send({ type: 'persona.say', persona_id: 'abcd1234', text: ' hi ' });
     expect(t.stage.say).toHaveBeenCalledWith('convo-abcd1234', 'hi', 'Ann');
+    // Pressed by this player on the friend's window: no other name goes with it.
+    await t.send({ type: 'persona.say', persona_id: 'abcd1234', text: 'mine', own: true } as PageMessage);
+    expect(t.stage.say).toHaveBeenLastCalledWith('convo-abcd1234', 'mine', undefined);
   });
 });
 

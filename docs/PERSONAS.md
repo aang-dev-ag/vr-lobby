@@ -125,7 +125,7 @@ version number.
 | `def` | `persona` | A persona, or its tombstone (`deleted`); the higher `rev` wins |
 | `state` | `running`, `granted` | What the sender's bridge runs and which `(persona, digest)` the receiver may use |
 | `ask` | `persona` | "May I talk to this?" The receiver's bridge prompts its player |
-| `say` | `id`, `text` | Words for a persona that runs on the receiver's bridge |
+| `say` | `id`, `text`, `own?` | Words for a persona that runs on the receiver's bridge. They are the sender's, unless `own`: the receiver pressed **Send** themselves, on their picture of the sender's window. A build without it takes them for the sender's |
 | `voice` | `req`, `id`, `body`, `audio` | The same, spoken: 16 kHz mono 16-bit sound, base64, at most 2 minutes, said to the puppet `body` |
 | `heard` | `req`, `text` or `error` | What the receiver's bridge wrote it down as and gave to the persona, or why not |
 | `line` | `id`, `name`, `text` | An answer of the persona, for the other player |
@@ -157,7 +157,7 @@ a page that understands them says so in `sys.hello`; neither sends them to an en
 | `persona.revoke { persona_id, digest, peer }` | |
 | `persona.start { persona }` | |
 | `persona.stop { persona_id }` | |
-| `persona.say { persona_id, text, instance? }` | The friend's words; `instance`, sent only where instances are known of, is the one spoken to |
+| `persona.say { persona_id, text, instance?, own? }` | Words from the friend's page; `instance`, sent only where instances are known of, is the one spoken to. `own`: this player said them there. The legacy bridge ignores it |
 | `persona.lend { req, persona, call }` | The friend asks for a voice or tool of ours |
 | `persona.borrowed { req, ok, … }` | What the friend answered to `persona.borrow` |
 

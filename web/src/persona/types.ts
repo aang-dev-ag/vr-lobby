@@ -29,7 +29,8 @@ export type PeerMessage =
   | { t: 'def'; persona: Entry }
   | { t: 'state'; running: Array<{ id: string; name: string; rev: number; bodies?: string[] }>; granted: Array<{ id: string; rev: number }> }
   | { t: 'ask'; persona: PersonaV2 }
-  | { t: 'say'; id: string; text: string }
+  /** `own`: the receiver pressed Send themselves, on their picture of the sender's window. */
+  | { t: 'say'; id: string; text: string; own?: true }
   /** What was said to one of its bodies, as sound for the owner's bridge to write down (voiceRelay.ts). */
   | { t: 'voice'; req: string; id: string; body: string; audio: string }
   /** What it was written down as, or why not. */

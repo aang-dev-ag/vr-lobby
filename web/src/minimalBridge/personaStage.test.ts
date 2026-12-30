@@ -22,6 +22,17 @@ describe('what a persona can name of this computer', () => {
     expect(offerId('claude')).toBe('claude');
   });
 
+  it('signs typed words with whoever said them', () => {
+    const prompt = vi.fn(() => true);
+    const heard = vi.fn(() => 0);
+    const stage = createPersonaStage({ acp: { prompt } as unknown as MinimalAcpHost, heard, lost: () => {} });
+    stage.say('c1', 'hi', 'Ann');
+    expect(prompt).toHaveBeenLastCalledWith('hi', { convo: 'c1', player: 'friend' });
+    stage.say('c1', 'mine');
+    expect(prompt).toHaveBeenLastCalledWith('mine', { convo: 'c1', player: 'mine' });
+    expect(heard).toHaveBeenLastCalledWith('c1', 'mine', undefined);
+  });
+
   it('starts the agent the persona names', async () => {
     const openPersona = vi.fn(async () => 'c1');
     const acp = { providers: { providers: SOURCES.map((id) => ({ id })) }, openPersona } as unknown as MinimalAcpHost;

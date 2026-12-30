@@ -490,7 +490,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       offers: () => personaOffers(hosted.providers.providers.map((p) => p.id), prefs(), catalog),
       stage: createPersonaStage({
         acp: hosted,
-        heard: (convo, text, from) => chat.add({ from: 'player', text: `${from}: ${text}`, agent: hostedRef(convo), convo }),
+        heard: (convo, text, from) => chat.add({ from: 'player', text: from === undefined ? text : `${from}: ${text}`, agent: hostedRef(convo), convo }),
         lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
         autoApproves: (convo) => personas?.autoApproves(convo) ?? false,
         forget: (convo) =>

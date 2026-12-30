@@ -586,8 +586,10 @@ export function createPersonas(opts: PersonaOptions) {
     send(persona) {
       commitField();
       if (model.say === '') return;
-      peer?.send({ t: 'say', id: persona.id, text: model.say });
-      addLine(persona.id, `You: ${model.say}`);
+      // The friend can press this on their picture of the window: their persona then hears its own player.
+      const theirs = guestActing();
+      peer?.send({ t: 'say', id: persona.id, text: model.say, ...(theirs ? { own: true as const } : {}) });
+      addLine(persona.id, `${theirs ? model.friend?.name : 'You'}: ${model.say}`);
       model.say = '';
       render();
     },
@@ -658,6 +660,13 @@ export function createPersonas(opts: PersonaOptions) {
     answer: (message) => peer?.send(message),
   });
 
+  /** What was typed on their page, for a persona that runs here. */
+  const passOnSaid = ({ id, text, own }: Extract<PeerMessage, { t: 'say' }>): void => {
+    if (typeof id !== 'string' || typeof text !== 'string') return;
+    const frame: SayFrame = { type: 'persona.say', persona_id: id.slice(0, 24), text: block(text, MAX_SAY), ...(own === true ? { own } : {}) };
+    opts.sendBridge(frame);
+  };
+
   const fromFriend = (message: PeerMessage): void => {
     switch (message.t) {
       case 'offers':
@@ -693,10 +702,7 @@ export function createPersonas(opts: PersonaOptions) {
         break;
       }
       case 'say':
-        if (typeof message.id === 'string' && typeof message.text === 'string') {
-          opts.sendBridge({ type: 'persona.say', persona_id: message.id.slice(0, 24), text: block(message.text, MAX_SAY) });
-        }
-        return;
+        return passOnSaid(message);
       case 'voice':
         void voiceIn.hear(message);
         return;
