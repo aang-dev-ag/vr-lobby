@@ -67,9 +67,8 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
 
   # The tests run under cargo-nextest: each test in a process of its own, all test programs side
-  # by side. The compiled tests are kept (a nextest archive) under a key made of everything they
-  # are compiled from, so a run that changes none of it (a page-only or protocol-text change, a
-  # run started again) compiles nothing and does not even install Rust.
+  # by side. Compiled tests are not kept between runs: at 0.7 GB for each change of the sources
+  # they filled the repository's 10 GB of cache, and were seldom used again.
   test:
     strategy:
       fail-fast: false
@@ -83,17 +82,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Git's own hashes of the folders the tests are compiled from: Rust sources, manifests, the
-      # lock file, and the files they include (bridge/**/assets, protocol/*.json). And of this
-      # file, which sets the profile. Add a folder here before including a file from it.
-      - name: What the tests are built from
-        id: built
+      - name: Hash the build profiles
+        id: profiles
         shell: bash
-        run: |
-          set -euo pipefail
-          trees="$(git rev-parse HEAD:bridge HEAD:frame/crates/proto HEAD:protocol HEAD:.github/workflows/bridge-ci.yml)"
-          echo "key=bridge-tests-${RUNNER_OS}-${RUNNER_ARCH}-$(printf '%s' "$trees" | sha256sum | cut -c1-40)" >> "$GITHUB_OUTPUT"
-          echo "profiles=$(awk '/^\[/ { keep = /^\[profile/ } keep' Cargo.toml | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "hash=$(awk '/^\[/ { keep = /^\[profile/ } keep' Cargo.toml | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Install cargo-nextest
         shell: bash
@@ -120,57 +112,23 @@ jobs:
           tar -C nextest -xzf "$name"
           echo "$RUNNER_TEMP/nextest" >> "$GITHUB_PATH"
 
-      - name: Restore the compiled tests
-        id: archive
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/bridge-tests.tar.zst
-          key: ${{ steps.built.outputs.key }}
-
-      # Already compiled. The archive is unpacked where it was built, because the tests carry the
-      # paths of the programs they start (CARGO_BIN_EXE_*) from when they were compiled.
-      - name: Run the tests that were compiled before
-        if: steps.archive.outputs.cache-hit == 'true'
-        shell: bash
-        run: |
-          cargo-nextest nextest run --profile ci --archive-file "$RUNNER_TEMP/bridge-tests.tar.zst" \
-            --extract-to . --workspace-remap .
-
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.archive.outputs.cache-hit != 'true'
       # See the lint job.
-      - if: steps.archive.outputs.cache-hit != 'true' && runner.os == 'Windows'
+      - if: runner.os == 'Windows'
         run: fsutil behavior set disable8dot3 1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.archive.outputs.cache-hit != 'true'
         with:
           workspaces: bridge
           # See the lint job.
-          key: test-${{ steps.built.outputs.profiles }}
+          key: test-${{ steps.profiles.outputs.hash }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
           # A failing test should not make the next run compile the dependencies again.
           cache-on-failure: true
       - name: Compile and run the tests
-        if: steps.archive.outputs.cache-hit != 'true'
         run: cargo nextest run --locked --profile ci
       # nextest does not run doc tests. There are none today; this is for the day there are.
       - name: Doc tests
-        if: steps.archive.outputs.cache-hit != 'true'
         run: cargo test --locked --doc
-
-      # After the tests, so that only tests that passed are kept. On main only: what another
-      # branch saves, main cannot read.
-      - name: Pack the compiled tests
-        id: pack
-        if: steps.archive.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
-        shell: bash
-        run: cargo nextest archive --locked --archive-file "$RUNNER_TEMP/bridge-tests.tar.zst"
-      - name: Keep the compiled tests
-        if: steps.pack.outcome == 'success'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/bridge-tests.tar.zst
-          key: ${{ steps.built.outputs.key }}
 
   licenses:
     runs-on: ubuntu-24.04
