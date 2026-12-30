@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HostedAgent } from '../../agentUi/types.ts';
-import type { AgentSessions } from '../../world/agentChat.ts';
+import { HOSTED_AGENT_ID, type AgentSessions } from '../../world/agentChat.ts';
+import { talkables } from '../../world/agentBodies.ts';
 import type { AgentReply } from '../../world/agentLink.ts';
 import type { MinimalStorage } from '../contracts.ts';
 import { FakeBridge, memoryStorage, type FakeAgent } from './fake.testhelper.ts';
@@ -528,6 +529,20 @@ describe('a page where players meet only personas', () => {
     p.host.adopt('claude', whole);
     expect(p.host.plain()).toEqual([]);
     expect(p.host.putAway()).toMatchObject([{ name: 'Scout', persona: { id: scout().id } }]);
+  });
+
+  // The page gives a body to each of `talkables`: the agent program is never one of them, not for a moment.
+  it('has a body for the instance alone while the first one is starting', async () => {
+    const bodies: string[] = [];
+    const look = (): void => {
+      const agent = p.host.hostedAgent;
+      const agents = agent ? [{ id: HOSTED_AGENT_ID, name: agent.name, listening: agent.status === 'idle' }] : [];
+      bodies.push(...talkables(agents, p.host.sessions, agent?.status).map((t) => t.key));
+    };
+    const p = page(undefined, undefined, { ...only, callbacks: { onSay: () => {}, onHostedAgent: () => look(), onSessions: () => look() } });
+    await p.host.attach();
+    const convo = await p.host.openPersona('claude', whole, true);
+    expect([...new Set(bodies)]).toEqual([convo]);
   });
 
   it('calls an instance by the name the player gave it, until the name is taken back', async () => {

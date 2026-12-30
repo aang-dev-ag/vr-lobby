@@ -92,6 +92,9 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - Moving another agent's body needs the owner's yes (`moveGate.ts`, `AGENT-LAYERS.md` §5). A new tool that moves a
   puppet sets `moves: true` in its `run`; a new script op that does goes into `MOVING` (`world/agentBodies.ts`). A rule
   set's owner is `RuleSet.by`, taken from the `by`/`convo` of `rules_load`: whoever loads one for an agent passes both.
+- `sessions.can` false makes the page (`frontOf`, `talkables`) treat the hosted agent as one without conversations and
+  give the agent program itself a body. Keep it true under `personasOnly` (2026-12-30, seen with `lobby_debug`: a
+  lone persona's agent that was still starting left a second puppet for the 8 s grace).
 - The `prefs` store is one record with several writers. Change it only with `updatePrefs` (`storage.ts`), which reads,
   changes and writes in turn; writing a cached copy back loses the others' fields.
 - `federation.dispose()` removes the remotes only: whoever made the primary transport disposes it.

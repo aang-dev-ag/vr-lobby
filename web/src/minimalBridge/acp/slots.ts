@@ -233,7 +233,8 @@ class Host implements MinimalAcpHost {
     return {
       sessions,
       current: sessions.find((s) => s.id === front?.acpId)?.id ?? null,
-      can: this.slots.some((s) => s.session?.canLoad === true) || this.slots.length > 1,
+      // Also where no agent can load one: with false the page takes the program for one to talk to, with a body.
+      can: this.opts.personasOnly === true || this.slots.some((s) => s.session?.canLoad === true) || this.slots.length > 1,
       open: this.slots.map((s) => openConvo(s, this.titleOf(s))),
       front: this.front,
       archived: all.filter((s) => s.archived).slice(0, MAX_SESSIONS).map(row),
