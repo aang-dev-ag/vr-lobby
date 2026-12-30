@@ -1,0 +1,27 @@
+[package]
+name = "frame-communicator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A native Steam Frame voice client for VR lobby, with a performance panel on the wrist"
+
+[dependencies]
+anyhow.workspace = true
+ash = "0.38"
+cairo-rs = { version = "0.22.11", features = ["freetype", "png"] }
+comm-core = { path = "../core" }
+comm-dashboard = { path = "../dashboard" }
+comm-lobby = { path = "../lobby" }
+comm-openvr = { path = "../openvr" }
+comm-panel = { path = "../panel" }
+comm-render = { path = "../render" }
+comm-system = { path = "../system" }
+libc = "0.2"
+log.workspace = true
+serde_json.workspace = true
+signal-hook = "0.3"
+tokio.workspace = true
+vr-lobby-updater = { path = "../../../bridge/crates/updater" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+vr-lobby-voice = { path = "../../../frame/crates/voice" }

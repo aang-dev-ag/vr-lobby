@@ -1,0 +1,142 @@
+//! Capture, encode, decode, play.
+
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, Sender};
+
+use comm_lobby::LobbyCommand;
+use tokio::sync::mpsc::UnboundedSender;
+use vr_lobby_voice::{
+    default_handoff_config_path, load_or_create_handoff_config, start_pipewire_worker, OpusDecoder, OpusEncoder,
+    PwEvent, SpatialPlayback,
+};
+
+use super::gate::Gate;
+use super::{Heard, VoiceIn};
+
+const BITRATE: i32 = 40_000;
+/// The longest Opus frame at 48 kHz (120 ms).
+const MAX_SAMPLES: usize = 5760;
+
+struct Engine<'a> {
+    heard: &'a Heard,
+    lobby: Option<UnboundedSender<LobbyCommand>>,
+    encoder: OpusEncoder,
+    decoder: OpusDecoder,
+    playback: Option<SpatialPlayback>,
+    gate: Gate,
+    muted: bool,
+    /// A game's own voice chat has the microphone.
+    paused: bool,
+}
+
+pub(super) fn run(rx: Receiver<VoiceIn>, tx: Sender<VoiceIn>, heard: &Heard) {
+    let (encoder, decoder) = match (OpusEncoder::new_voip(BITRATE), OpusDecoder::new()) {
+        (Ok(encoder), Ok(decoder)) => (encoder, decoder),
+        (Err(error), _) | (_, Err(error)) => {
+            log::error!("voice: no Opus: {error:#}");
+            heard.say(format!("Opus: {error:#}"));
+            return;
+        }
+    };
+    let playback = SpatialPlayback::open()
+        .inspect_err(|error| {
+            log::error!("voice: no playback: {error:#}");
+            heard.say(format!("no playback: {error:#}"));
+        })
+        .ok();
+    let handoff = load_or_create_handoff_config(&default_handoff_config_path());
+    let (worker, events) = start_pipewire_worker(handoff, true);
+    let forward = std::thread::Builder::new().name("comm-voice-mic".into()).spawn(move || {
+        while let Ok(event) = events.recv() {
+            if tx.send(VoiceIn::Pipewire(event)).is_err() {
+                break;
+            }
+        }
+    });
+    if let Err(error) = forward {
+        log::error!("voice: no microphone thread: {error}");
+        heard.say("no microphone");
+    }
+    let mut engine =
+        Engine { heard, lobby: None, encoder, decoder, playback, gate: Gate::default(), muted: false, paused: false };
+    for message in &rx {
+        if matches!(message, VoiceIn::Stop) {
+            break;
+        }
+        engine.take(message);
+    }
+    heard.talking.store(false, Ordering::Relaxed);
+    // The receiver goes first, so that the forwarder is not left waiting on it while the worker stops.
+    drop(rx);
+    drop(worker);
+}
+
+impl Engine<'_> {
+    fn take(&mut self, message: VoiceIn) {
+        match message {
+            VoiceIn::Lobby(lobby) => self.lobby = Some(lobby),
+            VoiceIn::Friend(packet) => self.play(&packet),
+            VoiceIn::Muted(muted) => self.muted = muted,
+            VoiceIn::Ears(ears) => {
+                if let Some(playback) = &mut self.playback {
+                    playback.set_pose(ears.position, ears.forward, ears.up, ears.mouth);
+                }
+            }
+            VoiceIn::Earcon(arrived) => {
+                if let Some(playback) = &mut self.playback {
+                    playback.play_earcon(arrived);
+                }
+            }
+            VoiceIn::Pipewire(event) => self.pipewire(event),
+            VoiceIn::Stop => {}
+        }
+    }
+
+    fn pipewire(&mut self, event: PwEvent) {
+        match event {
+            PwEvent::MicFrame(samples) => self.mic(&samples),
+            PwEvent::HandoffChanged(state) => {
+                self.paused = state.paused;
+                if let Some(playback) = &mut self.playback {
+                    playback.set_silenced(state.paused);
+                }
+                let game = state.game_name.unwrap_or_default();
+                let reason = state.reason.unwrap_or_default();
+                self.heard.say(if state.paused { format!("{reason}: {game}") } else { String::new() });
+            }
+            PwEvent::AecUpdated { system_aec_active, .. } => {
+                log::info!("voice: system echo cancelling is {}", if system_aec_active { "on" } else { "off" });
+            }
+            PwEvent::Status(status) => log::info!("voice: {status}"),
+        }
+    }
+
+    fn mic(&mut self, samples: &[f32]) {
+        let live = !self.muted && !self.paused;
+        let talking = self.gate.feed(samples) && live;
+        self.heard.talking.store(talking, Ordering::Relaxed);
+        let Some(lobby) = self.lobby.as_ref().filter(|_| live) else { return };
+        let mut packet = [0u8; 4000];
+        match self.encoder.encode_f32(samples, &mut packet) {
+            Ok(length) => {
+                let _ = lobby.send(LobbyCommand::Voice(packet[..length].to_vec()));
+            }
+            Err(error) => log::debug!("voice: not encoded: {error:#}"),
+        }
+    }
+
+    fn play(&mut self, packet: &[u8]) {
+        if self.paused {
+            return;
+        }
+        let mut samples = [0i16; MAX_SAMPLES];
+        match self.decoder.decode_i16(packet, &mut samples) {
+            Ok(length) => {
+                if let Some(playback) = &mut self.playback {
+                    playback.push_pcm_i16(&samples[..length]);
+                }
+            }
+            Err(error) => log::debug!("voice: a packet was not decoded: {error:#}"),
+        }
+    }
+}
