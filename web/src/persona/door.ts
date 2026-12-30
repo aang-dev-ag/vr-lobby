@@ -4,7 +4,9 @@
  */
 import type * as THREE from 'three';
 import type { ScenePanel } from '../ui/scenePanel.ts';
+import type { TalkStream } from '../world/agentTalk.ts';
 import type { BridgeMessage, PageMessage } from '../world/bridgeV2.ts';
+import type { FriendListener } from '../world/talkAim.ts';
 import type { Personas } from './controller.ts';
 import { createFieldInput } from './field.ts';
 import { fingerprintsOf, indexedKeyStorage, loadPersonKey } from './identity.ts';
@@ -15,7 +17,9 @@ import type { Storage } from './store.ts';
 export interface PersonaPage {
   stage: { scene: THREE.Scene; getListenerPose(): { pos: THREE.Vector3; forward: THREE.Vector3 } };
   peer: () => { sendControl(message: PersonaChunk): void; descriptions(): string[] } | null;
-  link: () => { sendPersona(frame: PageMessage): boolean };
+  link: () => { sendPersona(frame: PageMessage): boolean; listen(): TalkStream | null };
+  /** The puppet that is the body of this conversation. */
+  bodyOf: (convo: string) => string | undefined;
   storage: Storage;
   friendName: () => string;
   say: (text: string) => void;
@@ -44,6 +48,8 @@ export function createPersonaDoor(page: PersonaPage) {
           fingerprints: () => (page.peer()?.descriptions() ?? []).flatMap(fingerprintsOf),
           friendName: page.friendName,
           sendBridge: (frame) => page.link().sendPersona(frame),
+          bodyOf: page.bodyOf,
+          listen: () => page.link().listen(),
           say: page.say,
           ...(page.onQuestion ? { onQuestion: page.onQuestion } : {}),
         });
@@ -79,12 +85,17 @@ export function createPersonaDoor(page: PersonaPage) {
   };
 
   return {
+    /** Speaking to the friend's puppet `puppet` (controller.ts). */
+    friendsListener: (puppet: string): FriendListener | null => impl?.friendsListener(puppet) ?? null,
     /** The field being typed into, for dictation. */
     typing: () => field.element(),
     /** Commits and closes the active persona field, if any. */
     blur: (): void => impl?.blur(),
     /** Whether the instance of `convo` is of an earlier version of its persona (controller.ts). */
     outdated: (convo: string | undefined): boolean => impl?.outdated(convo) ?? false,
+    personaOf: (convo: string | undefined) => impl?.personaOf(convo) ?? null,
+    editFor: (convo: string): void => use((p) => p.editFor(convo)),
+    refreshFor: (convo: string): void => use((p) => p.refreshFor(convo)),
     /** What the page's link to its bridge is made with. */
     link: {
       onPersona: (frame: BridgeMessage): void => use((p) => p.frame(frame)),

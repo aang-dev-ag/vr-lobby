@@ -35,7 +35,7 @@ import type {
   ScreenHit,
 } from './types.ts';
 import { XRHands } from './xrHands.ts';
-import { otherHand, selectXRInputSources, stepHoldTrigger } from './xrInputs.ts';
+import { otherHand, routeGizmoStick, selectXRInputSources, stepHoldTrigger } from './xrInputs.ts';
 import { XRPointers } from './xrPointers.ts';
 import {
   CLEAR_COLOR_HEX,
@@ -659,7 +659,7 @@ export class LobbyScene {
       // Holding either thumbstick in (xr-standard button 3) for ~0.5 s recalibrates height + seat in VR.
       if (gamepadSource?.gamepad?.buttons[3]?.pressed) recenterButton = true;
       this.pointers.setTalkButton(side, readTalkButton(gamepadSource));
-      const stick = this.freeStick(side, readThumbstick(gamepadSource?.gamepad?.axes), dtSec);
+      const stick = this.freeStick(side, readThumbstick(gamepadSource?.gamepad?.axes), dtSec, turnSide);
       if (side === moveSide) {
         moveX += stick.x;
         moveY += stick.y;
@@ -688,9 +688,11 @@ export class LobbyScene {
     return hasViewerPose;
   }
 
-  /** A stick of a hand that carries something turns or pushes that, and does not also walk or turn the player. */
-  private freeStick(side: Handedness, stick: { x: number; y: number }, dtSec: number): { x: number; y: number } {
-    return this.gizmos?.stick(side, stick.x, stick.y, dtSec) ? { x: 0, y: 0 } : stick;
+  /** A stick of a hand that carries something pushes/pulls it; the turning stick's sideways push still turns the player. */
+  private freeStick(side: Handedness, stick: { x: number; y: number }, dtSec: number, turnSide: Handedness): { x: number; y: number } {
+    const holding = this.gizmos?.isHolding(side) === true;
+    const consumed = holding && this.gizmos?.stick(side, stick.x, stick.y, dtSec) === true;
+    return routeGizmoStick(holding, consumed, side === turnSide, stick);
   }
 
   private applyLocomotion(side: Handedness, moveX: number, moveY: number, turnX: number, dtSec: number): void {

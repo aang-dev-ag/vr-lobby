@@ -88,7 +88,8 @@ its copy of a shared script has no `world.puppet`. It does see what a puppet hol
 - **The page attaches, to every agent.** Each agent the player can talk to gets a body from the page that owns it,
   without asking and without doing anything (§3a). An agent cannot make a puppet its body, nor take its body away.
   `puppet_list` tells it which one is its own.
-- **Only its owner talks to a body.** The friend sees it, and sees what it attends to. Lending is a later decision (§7).
+- **Only its owner talks to a body, or a friend they allowed to talk to that persona.** Otherwise the friend sees it,
+  and sees what it attends to. Lending is a later decision (§7).
 - **It looks like a machine.** Nobody should take a puppet for a player. A body is full size and light; a puppet that
   is nobody's body is smaller and grey.
 - **Whose it is shows.** A collar and the lid of the body, and the name, are in the colour of its player: blue for
@@ -266,7 +267,9 @@ and unchanged while it is held and after:
    nearer than 0.35 m to the line of sight whatever the angle. Of several, the one most in the middle; of two within 6°
    of each other, one that is 0.25 m nearer wins. A head is turned less exactly than a hand points, and one's own
    bodies stand 30° apart, so the cone only has to say when nobody is meant.
-3. If the faced body is the **friend's** agent: nobody. Nothing is recorded, and the player is told
+3. If the faced body is the **friend's** persona and they have allowed this player to talk to it: that persona. The
+   words are written down by the friend's bridge ([PERSONAS.md §5](PERSONAS.md#5-page-to-page)).
+   Any other agent of the friend's: nobody. Nothing is recorded, and the player is told
    (`Scout is Robin's agent and cannot hear you. Face one of your own.`). Sending it to the player's own last agent
    would be the one case where they could not know who heard them.
 4. Else the agent that was talked to last, and the strip says `No puppet faced: Builder is listening…`.

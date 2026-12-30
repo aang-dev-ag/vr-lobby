@@ -409,4 +409,101 @@ describe('step 7 UI controls on minimal bridge', () => {
     expect(created?.instructions).toContain(CHARACTER_OPENING);
     expect((shown.get('personas')!.content as UiContent).title).toBe('Persona: GUPPI');
   });
+
+  it('updates an existing GUPPI persona in place and surfaces Refresh at the top', async () => {
+    const t = await page();
+    t.personas.frame({
+      type: 'persona.offers',
+      offers: {
+        agents: [{ id: 'oc', name: 'OpenCode', models: ['m1'], efforts: ['high'] }],
+        voices: [{ id: 'kokoro-tts', name: 'kokoro-tts', voices: ['af_heart', 'bm_george', 'am_onyx', 'am_fenrir'] }],
+        mcp: [],
+        room_tools: [{ id: 'panel', label: 'Its panel' }],
+      },
+    } as never);
+    const stored = t.personas.store.put({
+      id: 'guppi-old',
+      rev: 0,
+      name: 'GUPPI',
+      instructions: 'Old instructions',
+      agent: { owner: 'me', offer: 'oc', model: 'm1', effort: 'high' },
+      voice: { owner: 'me', offer: 'kokoro-tts', voice: 'af_heart' },
+      room_tools: ['panel'],
+      mcp: [{ owner: 'me', offer: 't3', tools: ['t3_thread_list'] }],
+    } as never);
+    t.personas.frame({
+      type: 'persona.state',
+      running: [{ id: stored.id, name: 'GUPPI', rev: stored.rev, convo: 'c1' }],
+      put_away: [],
+      approvals: [],
+    } as StateMessage);
+    t.personas.actions.open({ at: 'edit', id: stored.id });
+    t.personas.open();
+    press('personas', 'Update from GUPPI template');
+
+    const updated = t.personas.store.get(stored.id) as {
+      id: string;
+      rev: number;
+      agent: { owner: string; offer: string; model?: string; effort?: string };
+      voice?: { owner: string; offer: string; voice?: string };
+      mcp: Array<{ owner: string; offer: string; tools: string[] }>;
+      color?: string;
+    };
+    expect(updated.id).toBe('guppi-old');
+    expect(updated.rev).toBe(stored.rev + 1);
+    expect(updated.agent).toEqual({ owner: 'me', offer: 'oc', model: 'm1', effort: 'high' });
+    expect(updated.voice).toEqual({ owner: 'me', offer: 'kokoro-tts', voice: 'am_fenrir' });
+    expect(updated.mcp).toEqual([{ owner: 'me', offer: 't3', tools: ['t3_thread_list'] }]);
+    expect(updated.color).toBe('#2ec4b6');
+
+    const editChildren = (shown.get('personas')!.content as UiContent).children;
+    const refreshIdx = buttons(editChildren).findIndex((b) => b.label === 'Refresh GUPPI');
+    const updateIdx = buttons(editChildren).findIndex((b) => b.label === 'Update from GUPPI template');
+    expect(refreshIdx).toBeGreaterThanOrEqual(0);
+    expect(buttons(editChildren).filter((b) => b.label === 'Refresh GUPPI')).toHaveLength(1);
+    expect(refreshIdx).toBeLessThan(updateIdx);
+
+    const revAfterUpdate = updated.rev;
+    press('personas', 'Update from GUPPI template');
+    expect(t.personas.store.get(stored.id)?.rev).toBe(revAfterUpdate);
+  });
+
+  it('exposes personaOf, editFor, and refreshFor for running persona bodies only', async () => {
+    const t = await page();
+    const stored = t.personas.store.put({
+      id: 'guppi-1',
+      rev: 0,
+      name: 'GUPPI',
+      instructions: 'Be brief.',
+      agent: { owner: 'me', offer: 'oc' },
+      room_tools: [],
+      mcp: [],
+    });
+    t.personas.frame({
+      type: 'persona.state',
+      running: [
+        { id: stored.id, name: 'GUPPI', rev: stored.rev, convo: 'c1' },
+        { id: 'player-assistant', name: 'Assistant', rev: 1, convo: 'c2' },
+      ],
+      put_away: [],
+      approvals: [],
+    } as StateMessage);
+
+    expect(t.personas.personaOf(undefined)).toBeNull();
+    expect(t.personas.personaOf('missing')).toBeNull();
+    expect(t.personas.personaOf('c2')).toBeNull();
+    expect(t.personas.personaOf('c1')).toEqual({ id: 'guppi-1', name: 'GUPPI', outdated: false, canRefresh: false });
+
+    t.personas.refreshFor('c1');
+    expect(shown.has('personas')).toBe(false);
+
+    t.personas.editFor('c1');
+    expect((shown.get('personas')!.content as UiContent).title).toBe('Persona: GUPPI');
+
+    t.personas.store.put({ ...stored, name: 'GUPPI', instructions: 'Updated.' });
+    expect(t.personas.personaOf('c1')).toEqual({ id: 'guppi-1', name: 'GUPPI', outdated: true, canRefresh: true });
+
+    t.personas.refreshFor('c1');
+    expect((shown.get('personas')!.content as UiContent).title).toBe('Refresh GUPPI');
+  });
 });

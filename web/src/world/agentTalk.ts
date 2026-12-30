@@ -236,7 +236,7 @@ export class AgentTalk<Context> {
       // Words for a text field are not typed later, when the player is elsewhere.
       if (this.opts.keep && !this.opts.keep(utterance.context)) {
         utterance.stream.cancel();
-        return this.settle(generation, { kind: 'problem', text: `${words(result.error)} Nothing was typed.` });
+        return this.settle(generation, { kind: 'problem', text: `${words(result.error)} Nothing was sent.` });
       }
       this.kept.push(utterance);
       while (this.kept.length > MAX_KEPT) this.kept.shift()?.stream.cancel();

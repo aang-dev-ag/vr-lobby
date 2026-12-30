@@ -119,3 +119,11 @@ export interface SetAutoApproveFrame {
 
 /** "Scout", "Scout 2": instances of one persona are told apart by their number. */
 export const instanceName = (base: string, nth: number): string => (nth > 1 ? `${base} ${nth}` : base);
+
+/** The friend's words for a persona; `instance` names the one they were spoken to, where there are several. */
+export interface SayFrame {
+  type: 'persona.say';
+  persona_id: string;
+  text: string;
+  instance?: string;
+}

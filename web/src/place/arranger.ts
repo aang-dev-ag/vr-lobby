@@ -1,8 +1,9 @@
 /**
  * The gizmo: the one handle of everything a player can move (ui/movable.ts). Point at a thing and a knob in
  * a ring appears above it; point at that and it says what can be done. Held with the grip the thing follows
- * the ray, the stick forward and back bringing it nearer or further and sideways turning it; a thing that
- * faces its player keeps doing that. The trigger opens the thing's menu (ui/optionsMenu.ts): who sees it,
+ * the ray, twisting the wrist like a steering wheel turns it around the held point, and the stick forward
+ * and back brings it nearer or further while left and right still turn the player. The trigger opens the
+ * thing's menu (ui/optionsMenu.ts): who sees it,
  * and what else it can be told. A bare hand and the mouse have one press for both: let go at once it opens
  * the menu, dragged it moves. A thing with a sign (an agent) wears that in place of the knob, and its gizmo
  * may stand without being pointed at. What both players see by nature is remembered in the `PlacementBook`
@@ -24,9 +25,6 @@ type Hand = Exclude<Source, 'flat'>;
 const SOURCES: readonly Source[] = ['left', 'right', 'flat'];
 const UP = new THREE.Vector3(0, 1, 0);
 
-/** A thing this far along the ray, at most, shows its gizmo; a flat thing that faces its player, further. */
-const NEAR_M = 3.5;
-const FACING_NEAR_M = 12;
 /** A gizmo stays this long after the ray has left the thing, for the ray to get to it. */
 const LINGER_MS = 1500;
 const HANDLE_LIFT_M = 0.14;
@@ -44,11 +42,15 @@ const WORDS_LETTER_M = 0.024;
 const WORDS_AT_M = 1.15;
 /** Lower than this it stands on the floor. */
 export const FLOOR_SNAP_M = 0.25;
-const TURN_RAD_PER_SEC = 1.8;
 const PUSH_M_PER_SEC = 2;
+/** Initial wrist roll ignored before turning begins, so gripping or moving straight never skews an object. */
+export const WRIST_DEADZONE_RAD = 0.08;
+/** Object yaw per radian of wrist twist past the deadzone. */
+export const WRIST_TURN_GAIN = 1.5;
+/** Minimum horizontal component squared of the forward ray (~16° from vertical) before roll freezes. */
+const POLE_SIN_SQ = 0.08;
 /** A notch of the mouse wheel. */
 const WHEEL_TURN_RAD = Math.PI / 12;
-const WHEEL_PUSH_M = 0.2;
 const MIN_DIST_M = 0.3;
 const MAX_DIST_M = 12;
 /** How often the other side hears where a thing being carried is. */
@@ -57,6 +59,31 @@ const SEND_MS = 66;
 const TAP_MS = 600;
 const TAP_TURN_RAD = 0.05;
 const TAP_MOVE_M = 0.06;
+
+const rollFwd = new THREE.Vector3();
+const rollUp = new THREE.Vector3();
+
+function wrapAngle(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+/**
+ * Gravity-referenced roll around the pointing axis (`-Z`), positive clockwise from the player's view
+ * (steering wheel right). Invariant to yaw around world UP; returns null near straight up or down.
+ */
+export function wristRoll(quaternion: THREE.Quaternion): number | null {
+  const fwd = rollFwd.set(0, 0, -1).applyQuaternion(quaternion);
+  const horizSq = fwd.x * fwd.x + fwd.z * fwd.z;
+  if (horizSq < POLE_SIN_SQ) return null;
+  const inv = 1 / Math.sqrt(horizSq);
+  const rx = -fwd.z * inv;
+  const rz = fwd.x * inv;
+  const ux = -rz * fwd.y;
+  const uy = rz * fwd.x - rx * fwd.z;
+  const uz = rx * fwd.y;
+  const up = rollUp.set(0, 1, 0).applyQuaternion(quaternion);
+  return Math.atan2(up.x * rx + up.z * rz, up.x * ux + up.y * uy + up.z * uz);
+}
 
 /** What the gizmo says, by what points at it. */
 export const GIZMO_WORDS = {
@@ -69,9 +96,14 @@ interface Hold {
   movable: Movable;
   /** Of the gizmo, along the ray. */
   dist: number;
-  /** From where the ray held it to the point that is moved; for a facing thing, as turned by no yaw. */
+  /** From where the ray held it to the point that is moved, in the thing's yaw-0 frame. */
   offset: THREE.Vector3;
   yaw: number;
+  rigYaw: number;
+  roll: number | null;
+  startRoll: number | null;
+  turned: boolean;
+  pushing: boolean;
   from: Vec3Tuple;
   sentMs: number;
   /** The button that holds it. */
@@ -90,6 +122,9 @@ interface Pointer {
   onMenu: boolean;
   /** A hand with no controller in it. */
   bare: boolean;
+  rayRoll: number | null;
+  handRoll: number | null;
+  rigYaw: number;
   handle: THREE.Group | null;
   words: { group: THREE.Group; tag: Tag } | null;
 }
@@ -135,7 +170,7 @@ export class Arranger implements SceneGizmos {
     this.group.name = 'arranger';
     // The menu and the words are not in the way of a panel that opens (openSpot.ts).
     this.group.userData.passing = true;
-    const pointer = (): Pointer => ({ origin: new THREE.Vector3(), direction: new THREE.Vector3(0, 0, -1), shown: null, untilMs: 0, onHandle: false, onMenu: false, bare: false, handle: null, words: null });
+    const pointer = (): Pointer => ({ origin: new THREE.Vector3(), direction: new THREE.Vector3(0, 0, -1), shown: null, untilMs: 0, onHandle: false, onMenu: false, bare: false, rayRoll: null, handRoll: null, rigYaw: 0, handle: null, words: null });
     this.pointers = { left: pointer(), right: pointer(), flat: pointer() };
     // Under what is carried while it stands on the floor.
     this.floorMark = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.32, 40), this.idle);
@@ -217,7 +252,7 @@ export class Arranger implements SceneGizmos {
     else {
       for (const movable of this.options.movables()) {
         const dist = movable.intersect(p.origin, p.direction);
-        if (dist === null || dist >= bestDist || dist > (movable.faces ? FACING_NEAR_M : NEAR_M)) continue;
+        if (dist === null || dist >= bestDist || dist > MAX_DIST_M) continue;
         best = movable;
         bestDist = dist;
       }
@@ -250,10 +285,12 @@ export class Arranger implements SceneGizmos {
     return dist ?? p.origin.distanceTo(menu.view.group.position);
   }
 
-  aim(source: Source, origin: THREE.Vector3, direction: THREE.Vector3): number | null {
+  aim(source: Source, origin: THREE.Vector3, direction: THREE.Vector3, orientation?: THREE.Quaternion, rigYaw?: number): number | null {
     const p = this.pointers[source];
     p.origin.copy(origin);
     p.direction.copy(direction);
+    p.rayRoll = orientation ? wristRoll(orientation) : null;
+    if (rigYaw !== undefined) p.rigYaw = rigYaw;
     p.onHandle = p.onMenu = false;
     const hold = this.holds.get(source);
     if (hold) return hold.dist;
@@ -270,18 +307,27 @@ export class Arranger implements SceneGizmos {
   clearAim(source: Source): void {
     const p = this.pointers[source];
     p.onHandle = p.onMenu = false;
+    p.rayRoll = null;
     if (this.menuAim === source && this.menuHeld !== source) {
       this.menuAim = null;
       this.menu?.view.clearAim();
     }
   }
 
-  setLocalHand(hand: Hand, position: THREE.Vector3 | null, bare: boolean): void {
-    if (!position) this.hands[hand] = null;
-    else {
+  setLocalHand(hand: Hand, position: THREE.Vector3 | null, bare: boolean, quaternion?: THREE.Quaternion | null): void {
+    const p = this.pointers[hand];
+    p.bare = bare;
+    if (!position) {
+      this.hands[hand] = null;
+      p.handRoll = null;
+    } else {
       (this.hands[hand] ??= new THREE.Vector3()).copy(position);
-      this.pointers[hand].bare = bare;
+      p.handRoll = quaternion ? wristRoll(quaternion) : null;
     }
+  }
+
+  private rollOf(p: Pointer): number | null {
+    return p.bare ? (p.handRoll ?? p.rayRoll) : (p.rayRoll ?? p.handRoll);
   }
 
   private openMenu(movable: Movable): void {
@@ -390,11 +436,26 @@ export class Arranger implements SceneGizmos {
     if (this.holdsKey(movable.key) || (movable.grab && !movable.grab())) return false;
     const base = movable.base(new THREE.Vector3());
     const yaw = movable.yaw();
-    const offset = base.clone().sub(at);
-    if (movable.faces) offset.applyAxisAngle(UP, -yaw);
+    const offset = base.clone().sub(at).applyAxisAngle(UP, -yaw);
+    const p = this.pointers[source];
+    const roll = this.rollOf(p);
     const recorded = movable.sharing === 'both' ? this.options.book.get(movable.key)?.from : undefined;
-    this.holds.set(source, { movable, dist, offset, yaw, from: (recorded ?? base.toArray()) as Vec3Tuple, sentMs: -Infinity, button, tap: null });
-    this.pointers[source].shown = movable;
+    this.holds.set(source, {
+      movable,
+      dist,
+      offset,
+      yaw,
+      rigYaw: p.rigYaw,
+      roll,
+      startRoll: roll,
+      turned: false,
+      pushing: false,
+      from: (recorded ?? base.toArray()) as Vec3Tuple,
+      sentMs: -Infinity,
+      button,
+      tap: null,
+    });
+    p.shown = movable;
     return true;
   }
 
@@ -404,32 +465,37 @@ export class Arranger implements SceneGizmos {
   }
 
   /** The press of `source`'s trigger carries what was pulled, by its gizmo at `point`; false when nothing was. */
-  carry(source: Source, origin: THREE.Vector3, point: THREE.Vector3): boolean {
+  carry(source: Source, origin: THREE.Vector3, point: THREE.Vector3, orientation?: THREE.Quaternion, rigYaw?: number): boolean {
     const movable = this.pulled === null ? undefined : this.find(this.pulled);
     this.pulled = null;
     if (!movable) return false;
     const p = this.pointers[source];
     p.origin.copy(origin);
     p.direction.copy(point).sub(origin).normalize();
+    p.rayRoll = orientation ? wristRoll(orientation) : null;
+    if (rigYaw !== undefined) p.rigYaw = rigYaw;
     if (!this.take(source, movable, THREE.MathUtils.clamp(origin.distanceTo(point), MIN_DIST_M, MAX_DIST_M), this.handleSpot(movable).clone(), 'left')) return false;
     this.used.add(`${source}:left`);
     return true;
   }
 
-  /** The stick of a hand that carries something (or the mouse wheel); false when it carries nothing. */
+  /** The stick of a hand that carries something (VR: push/pull only; mouse: wheel turns it). */
   stick(source: Source, x: number, y: number, dtSec: number): boolean {
     const hold = this.holds.get(source);
     if (!hold) return false;
-    const faces = hold.movable.faces === true;
-    if (x !== 0 || y !== 0) this.moveOff(source, hold);
-    const push = (by: number): void => void (hold.dist = THREE.MathUtils.clamp(hold.dist + by, MIN_DIST_M, MAX_DIST_M));
     if (source === 'flat') {
-      if (faces) push(-y * WHEEL_PUSH_M);
-      else hold.yaw += y * WHEEL_TURN_RAD;
+      if (x !== 0 || y !== 0) this.moveOff(source, hold);
+      hold.yaw += y * WHEEL_TURN_RAD;
+      return true;
     }
-    // One thing at a time, by which way it is pushed more.
-    else if (Math.abs(x) <= Math.abs(y)) push(-y * PUSH_M_PER_SEC * dtSec);
-    else if (!faces) hold.yaw -= x * TURN_RAD_PER_SEC * dtSec;
+    if (x === 0 && y === 0) {
+      hold.pushing = false;
+      return false;
+    }
+    if (!hold.pushing && Math.abs(y) <= Math.abs(x)) return false;
+    hold.pushing = true;
+    this.moveOff(source, hold);
+    hold.dist = THREE.MathUtils.clamp(hold.dist - y * PUSH_M_PER_SEC * dtSec, MIN_DIST_M, MAX_DIST_M);
     return true;
   }
 
@@ -468,33 +534,62 @@ export class Arranger implements SceneGizmos {
   private moveOff(source: Source, hold: Hold): void {
     if (!hold.tap) return;
     hold.tap = null;
-    const { origin, direction } = this.pointers[source];
-    hold.movable.base(hold.offset).sub(this.tmp.copy(origin).addScaledVector(direction, hold.dist));
-    if (hold.movable.faces) hold.offset.applyAxisAngle(UP, -hold.yaw);
+    const p = this.pointers[source];
+    const { origin, direction } = p;
+    hold.movable.base(hold.offset).sub(this.tmp.copy(origin).addScaledVector(direction, hold.dist)).applyAxisAngle(UP, -hold.yaw);
+    hold.rigYaw = p.rigYaw;
+    hold.roll = hold.startRoll = this.rollOf(p);
+    hold.turned = false;
+  }
+
+  private applyTurn(p: Pointer, hold: Hold): void {
+    const dRig = wrapAngle(p.rigYaw - hold.rigYaw);
+    hold.rigYaw = p.rigYaw;
+    hold.yaw += dRig;
+
+    const roll = this.rollOf(p);
+    if (roll === null) {
+      hold.roll = null;
+      return;
+    }
+    if (hold.roll === null) {
+      hold.roll = roll;
+      if (!hold.turned && hold.startRoll === null) hold.startRoll = roll;
+      return;
+    }
+    if (!hold.turned) {
+      const fromStart = wrapAngle(roll - (hold.startRoll ?? roll));
+      if (Math.abs(fromStart) >= WRIST_DEADZONE_RAD) {
+        hold.turned = true;
+        const excess = fromStart - Math.sign(fromStart) * WRIST_DEADZONE_RAD;
+        hold.yaw -= excess * WRIST_TURN_GAIN;
+      }
+      hold.roll = roll;
+      return;
+    }
+    const dRoll = wrapAngle(roll - hold.roll);
+    hold.roll = roll;
+    hold.yaw -= dRoll * WRIST_TURN_GAIN;
   }
 
   /** Moves what is held to where the ray has it, and records it. */
   private put(source: Source, hold: Hold, done: boolean): void {
-    const { origin, direction } = this.pointers[source];
+    const p = this.pointers[source];
+    const { origin, direction } = p;
     if (hold.tap) {
-      if (direction.angleTo(hold.tap.direction) < TAP_TURN_RAD && origin.distanceTo(hold.tap.origin) < TAP_MOVE_M && this.nowMs - hold.tap.atMs <= TAP_MS) return;
+      const roll = this.rollOf(p);
+      const rolled = roll !== null && hold.startRoll !== null && Math.abs(wrapAngle(roll - hold.startRoll)) >= WRIST_DEADZONE_RAD;
+      if (!rolled && direction.angleTo(hold.tap.direction) < TAP_TURN_RAD && origin.distanceTo(hold.tap.origin) < TAP_MOVE_M && this.nowMs - hold.tap.atMs <= TAP_MS) return;
       this.moveOff(source, hold);
     }
+    this.applyTurn(p, hold);
     const at = origin.clone().addScaledVector(direction, hold.dist);
-    const base = at.clone();
-    if (hold.movable.faces) {
-      // It turns to its player, and what of it the ray holds stays under the ray.
-      const head = this.options.head();
-      base.add(this.tmp.copy(hold.offset).applyAxisAngle(UP, hold.yaw));
-      hold.yaw = Math.atan2(head.x - base.x, head.z - base.z);
-      base.copy(at).add(this.tmp.copy(hold.offset).applyAxisAngle(UP, hold.yaw));
-    } else {
-      base.add(hold.offset);
-      if (base.y < FLOOR_SNAP_M) base.y = 0;
-    }
+    const base = at.clone().add(this.tmp.copy(hold.offset).applyAxisAngle(UP, hold.yaw));
+    const onFloor = hold.movable.floor === true && base.y < FLOOR_SNAP_M;
+    if (onFloor) base.y = 0;
     hold.movable.moveTo(base.clone(), hold.yaw);
     this.floorMark.position.set(base.x, 0.005, base.z);
-    this.floorMark.visible = !done && !hold.movable.faces && base.y === 0;
+    this.floorMark.visible = !done && onFloor;
     // Only what both see is recorded and told: where a player keeps their own things stays with them.
     if (hold.movable.sharing !== 'both') return;
     if (!done && this.nowMs - hold.sentMs < SEND_MS) return;

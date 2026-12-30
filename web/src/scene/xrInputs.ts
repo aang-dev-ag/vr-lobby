@@ -64,3 +64,18 @@ export function stepHoldTrigger(
   }
   return { heldSec: nextHeld, triggered, fired: false };
 }
+
+/**
+ * Filters a hand's thumbstick when it carries a gizmo: a forward/back push consumed by the gizmo
+ * zeroes both axes; otherwise the turning stick still passes its sideways `x` to turn the player.
+ */
+export function routeGizmoStick(
+  holding: boolean,
+  consumedByGizmo: boolean,
+  isTurnHand: boolean,
+  stick: { x: number; y: number },
+): { x: number; y: number } {
+  if (!holding) return stick;
+  if (consumedByGizmo) return { x: 0, y: 0 };
+  return isTurnHand ? { x: stick.x, y: 0 } : { x: 0, y: 0 };
+}

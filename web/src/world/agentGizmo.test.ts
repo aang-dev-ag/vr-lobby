@@ -33,6 +33,12 @@ describe('an agent’s menu', () => {
 
     const active = agentOptions(choices({ state: 'working', stop: () => {} }));
     expect(active.map((o) => o.id)).toContain('stop');
+
+    const withPersona = agentOptions(choices({ persona: { edit: () => {} } }));
+    expect(withPersona.map((o) => o.id)).toEqual(['state', 'talk', 'come', 'edit-persona', 'conversation', 'away']);
+
+    const outdatedPersona = agentOptions(choices({ persona: { edit: () => {}, refresh: () => {} } }));
+    expect(outdatedPersona.map((o) => o.id)).toEqual(['state', 'talk', 'come', 'refresh-persona', 'edit-persona', 'conversation', 'away']);
   });
 });
 

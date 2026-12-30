@@ -78,11 +78,11 @@ export interface SceneInteractable {
  */
 export interface SceneGizmos {
   /** Each frame, for each pointer: how far along its ray a gizmo or its menu takes it, or null. */
-  aim(source: Handedness | 'flat', origin: THREE.Vector3, direction: THREE.Vector3): number | null;
+  aim(source: Handedness | 'flat', origin: THREE.Vector3, direction: THREE.Vector3, orientation?: THREE.Quaternion, rigYaw?: number): number | null;
   /** The pointer is on something else, or gone. */
   clearAim(source: Handedness | 'flat'): void;
   /** `bare`: a hand with no controller in it. */
-  setLocalHand(hand: Handedness, position: THREE.Vector3 | null, bare: boolean): void;
+  setLocalHand(hand: Handedness, position: THREE.Vector3 | null, bare: boolean, quaternion?: THREE.Quaternion | null): void;
   /** A button went down; true when it was used. One pressed elsewhere puts an open menu away. */
   press(source: Handedness | 'flat', button: ScreenButton): boolean;
   /** True when its press had been used. */
@@ -93,12 +93,16 @@ export interface SceneGizmos {
   /** `source` carries something, or holds something on a menu. */
   isHolding(source: Handedness | 'flat'): boolean;
   readonly busy: boolean;
-  /** The stick of a hand that carries something (the mouse: wheel notches in `y`); true when used. */
+  /**
+   * The stick of a hand that carries something: in VR, only forward/back pushes are consumed to bring it
+   * nearer or further (sideways returns false so the turning stick still turns the player). On `'flat'`,
+   * mouse wheel notches in `y` rotate it.
+   */
   stick(source: Handedness | 'flat', x: number, y: number, dtSec: number): boolean;
   /** The press being handled pulled the thing `key` into the room (null: forget any before it). */
   pull(key: string | null): void;
   /** `source` carries what was pulled, by its gizmo at `point`; false when nothing was. */
-  carry(source: Handedness | 'flat', origin: THREE.Vector3, point: THREE.Vector3): boolean;
+  carry(source: Handedness | 'flat', origin: THREE.Vector3, point: THREE.Vector3, orientation?: THREE.Quaternion, rigYaw?: number): boolean;
 }
 
 export type { ScenePanel };

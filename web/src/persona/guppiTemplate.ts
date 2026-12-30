@@ -5,6 +5,7 @@
  */
 import type { AgentPick, Persona, VoiceOffer, VoicePick } from '../world/bridgeV2.ts';
 import { writeInstructions } from './character.ts';
+import type { PersonaV2 } from './instances.ts';
 
 export const GUPPI_NAME = 'GUPPI';
 export const GUPPI_DEFAULT_ROOM_TOOLS = ['panel', 'windows', 'rules', 'puppets', 'screenshot', 'world'] as const;
@@ -82,6 +83,41 @@ export const GUPPI_TASK_INSTRUCTIONS = `## Voice & Reply Cadence
 - Reply "Audio garbled. Repeat command." only when a command is genuinely unparseable or ambiguous.`;
 
 export type GuppiPersona = Persona & { color?: string };
+
+export function isGuppiPersona(persona: Pick<PersonaV2, 'name' | 'instructions'>): boolean {
+  return /\bgupp?[iy]\b/i.test(persona.name) || /\bguppi\b/i.test(persona.instructions);
+}
+
+export interface ApplyGuppiTemplateArgs {
+  roomTools?: readonly string[];
+  snark?: GuppiSnark;
+  color?: string;
+  voice?: VoicePick;
+}
+
+export function applyGuppiTemplate(existing: PersonaV2, args: ApplyGuppiTemplateArgs = {}): PersonaV2 {
+  const snark = args.snark ?? 'books2to4';
+  const character = GUPPI_CHARACTER[snark];
+  const instructions = writeInstructions({
+    presets: [...character.presets],
+    own: character.own,
+    task: GUPPI_TASK_INSTRUCTIONS,
+  });
+  const name = existing.name.trim() === '' || existing.name === 'New persona' ? GUPPI_NAME : existing.name;
+  const voice = args.voice ?? existing.voice;
+  return {
+    id: existing.id,
+    rev: existing.rev,
+    name,
+    instructions,
+    agent: { ...existing.agent },
+    ...(voice !== undefined ? { voice: { owner: voice.owner, offer: voice.offer, ...(voice.voice !== undefined ? { voice: voice.voice } : {}) } } : {}),
+    room_tools: [...(args.roomTools ?? GUPPI_DEFAULT_ROOM_TOOLS)],
+    mcp: existing.mcp.map((m) => ({ ...m, tools: [...m.tools] })),
+    ...(existing.auto_approve !== undefined ? { auto_approve: existing.auto_approve } : {}),
+    color: args.color ?? GUPPI_DEFAULT_COLOR,
+  };
+}
 
 export interface CreateGuppiPersonaArgs {
   id: string;

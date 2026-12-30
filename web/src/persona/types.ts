@@ -27,9 +27,13 @@ export type PeerMessage =
   | { t: 'proof'; sig: string }
   | { t: 'offers'; offers: OffersV2 | null }
   | { t: 'def'; persona: Entry }
-  | { t: 'state'; running: Array<{ id: string; name: string; rev: number }>; granted: Array<{ id: string; rev: number }> }
+  | { t: 'state'; running: Array<{ id: string; name: string; rev: number; bodies?: string[] }>; granted: Array<{ id: string; rev: number }> }
   | { t: 'ask'; persona: PersonaV2 }
   | { t: 'say'; id: string; text: string }
+  /** What was said to one of its bodies, as sound for the owner's bridge to write down (voiceRelay.ts). */
+  | { t: 'voice'; req: string; id: string; body: string; audio: string }
+  /** What it was written down as, or why not. */
+  | { t: 'heard'; req: string; text?: string; error?: string }
   | { t: 'line'; id: string; name: string; text: string }
   | { t: 'borrow'; req: string; persona: PersonaV2; call: LendCall }
   | ({ t: 'lent' } & Lent);

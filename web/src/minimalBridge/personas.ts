@@ -19,6 +19,7 @@ import type {
   OffersV2,
   PersonaV2,
   PutAway,
+  SayFrame,
   SetAutoApproveFrame,
   StartFrame,
   StartWish,
@@ -569,12 +570,13 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     tellPrompt();
   };
 
-  const say = (id: string, raw: string): void => {
+  const say = (id: string, raw: string, instance?: string): void => {
     const text = raw.trim().slice(0, MAX_SAY_TEXT);
     if (text === '') return;
-    // The other player names the persona: the instance that has stood longest hears them.
+    // The other player names the persona, and the instance they spoke to if they did; else the one that has stood longest.
     const key = friend?.key;
-    const found = key === undefined ? undefined : running.find((r) => r.persona.id === id && allows(id, r.digest, key));
+    const may = key === undefined ? [] : running.filter((r) => r.persona.id === id && allows(id, r.digest, key));
+    const found = may.find((r) => r.convo === instance) ?? may[0];
     if (!found || !friend) {
       return notice('What the other player said to the persona was not passed on: you have not allowed them.');
     }
@@ -723,7 +725,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
         return tellState();
       }
       case 'persona.say':
-        return say(frame.persona_id, frame.text);
+        return say(frame.persona_id, frame.text, (frame as SayFrame).instance);
       case 'persona.lend':
         // Not awaited: it may wait for a press, which arrives as a later frame.
         void lend(frame.req, frame.persona, frame.call);

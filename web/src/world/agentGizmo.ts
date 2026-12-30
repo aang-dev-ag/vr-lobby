@@ -24,6 +24,7 @@ export interface AgentChoices {
   callHere(): void;
   /** The panel the agent wrote itself. */
   panel?: { open: boolean; unread: boolean; toggle(): void };
+  persona?: { edit(): void; refresh?(): void };
   thoughts: { on: boolean; set(on: boolean): void };
   log: { on: boolean; set(on: boolean): void };
   /** Of the conversation's window, while it shows: whether the friend is shown it. */
@@ -45,6 +46,12 @@ export function agentOptions(a: AgentChoices): ThingOption[] {
     ...(a.resume ? [{ kind: 'button', id: 'resume', label: 'Resume agent', style: 'primary', closes: true, press: () => a.resume?.() } as const] : []),
     ...(panel
       ? [{ kind: 'button', id: 'panel', label: panel.open ? 'Close panel' : panel.unread ? '● Open panel' : 'Open panel', closes: true, press: () => panel.toggle() } as const]
+      : []),
+    ...(a.persona?.refresh
+      ? [{ kind: 'button', id: 'refresh-persona', label: 'Refresh persona', style: 'primary', closes: true, press: () => a.persona?.refresh?.() } as const]
+      : []),
+    ...(a.persona
+      ? [{ kind: 'button', id: 'edit-persona', label: 'Edit persona', closes: true, press: () => a.persona?.edit() } as const]
       : []),
     {
       kind: 'menu',
@@ -99,8 +106,6 @@ export function agentMovable(body: AgentGizmoBody): Movable {
     },
     // Both players see a body, and its place goes with the puppet itself.
     sharing: 'seen',
-    // Carried, it goes on looking at whoever carries it.
-    faces: true,
     lift: 0,
     intersect(origin, direction) {
       if (!body.pose()) return null;

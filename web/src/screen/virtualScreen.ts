@@ -477,20 +477,26 @@ export class VirtualScreen {
    * Intersects a world-space ray with the screen and its controls. Returns the part hit, the hit in screen
    * UV (u right, v down, 0..1 on the picture) and the distance along the ray, or null on a miss.
    */
-  intersectRay(origin: THREE.Vector3, direction: THREE.Vector3): { part: ScreenPart; u: number; v: number; distance: number } | null {
-    const local = this.projectRay(origin, direction);
+  intersectRay(origin: THREE.Vector3, direction: THREE.Vector3, bothSides = false): { part: ScreenPart; u: number; v: number; distance: number } | null {
+    const local = this.projectRay(origin, direction, bothSides);
     if (!local) return null;
     const { x, y, distance } = local;
     const part = this.partAt(x, y);
     return part && { part, u: x / this.widthM + 0.5, v: 0.5 - y / this.heightM, distance };
   }
 
-  /** Where a ray meets the screen's plane, from its front, in metres from the centre (x right, y up). */
-  projectRay(origin: THREE.Vector3, direction: THREE.Vector3): { x: number; y: number; distance: number } | null {
+  /** Where a ray meets the screen's plane, in metres from the centre (x right, y up); front-only by default. */
+  projectRay(origin: THREE.Vector3, direction: THREE.Vector3, bothSides = false): { x: number; y: number; distance: number } | null {
     this.group.updateWorldMatrix(true, false);
     this.tmpMat.copy(this.group.matrixWorld).invert();
     const o = this.tmpPos.copy(origin).applyMatrix4(this.tmpMat);
     const d = this.tmpScale.copy(direction).transformDirection(this.tmpMat);
+    if (bothSides) {
+      if (Math.abs(d.z) < 1e-5) return null;
+      const t = -o.z / d.z;
+      if (t <= 0) return null;
+      return { x: o.x + d.x * t, y: o.y + d.y * t, distance: t };
+    }
     // Only the front face (+Z) is interactive.
     if (d.z > -1e-5 || o.z <= 0) return null;
     const t = -o.z / d.z;

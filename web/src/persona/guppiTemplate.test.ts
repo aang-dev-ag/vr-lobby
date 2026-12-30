@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { checkPersona } from '../minimalBridge/personas.ts';
 import { MAX_OWN_CHARACTER, readInstructions, writeInstructions } from './character.ts';
 import {
+  applyGuppiTemplate,
   createGuppiPersona,
   GUPPI_CHARACTER,
   GUPPI_DEFAULT_COLOR,
   GUPPI_DEFAULT_ROOM_TOOLS,
   GUPPI_NAME,
   GUPPI_TASK_INSTRUCTIONS,
+  isGuppiPersona,
   pickGuppiVoice,
   type GuppiSnark,
 } from './guppiTemplate.ts';
@@ -157,5 +159,47 @@ describe('GUPPI persona template', () => {
     ]) {
       expect(GUPPI_TASK_INSTRUCTIONS).toContain(phrase);
     }
+  });
+
+  it('recognizes GUPPI personas by name or instructions', () => {
+    expect(isGuppiPersona({ name: 'GUPPI', instructions: '' })).toBe(true);
+    expect(isGuppiPersona({ name: 'Guppy', instructions: '' })).toBe(true);
+    expect(isGuppiPersona({ name: 'Gupy', instructions: '' })).toBe(true);
+    expect(isGuppiPersona({ name: 'Bridge Officer', instructions: 'You are GUPPI, an AMI.' })).toBe(true);
+    expect(isGuppiPersona({ name: 'Builder', instructions: 'Build wooden tables.' })).toBe(false);
+    expect(isGuppiPersona({ name: 'Assistant', instructions: 'Change settings.' })).toBe(false);
+    expect(isGuppiPersona({ name: 'New persona', instructions: '' })).toBe(false);
+  });
+
+  it('updates an existing persona in place while preserving identity, agent picks, and MCP tools', () => {
+    const existing = {
+      id: 'guppi-1',
+      rev: 3,
+      name: 'Ship Guppy',
+      instructions: 'Old prompt.',
+      agent: { owner: 'self', offer: 'oc-mac', model: 'claude-sonnet-4-5', effort: 'high' },
+      voice: { owner: 'self', offer: 'kokoro-tts', voice: 'af_heart' },
+      room_tools: ['panel'],
+      mcp: [{ owner: 'self', offer: 't3', tools: ['t3_thread_list'] }],
+      auto_approve: true,
+    };
+    const updated = applyGuppiTemplate(existing, {
+      roomTools: ['panel', 'world'],
+      voice: { owner: 'self', offer: 'kokoro-tts', voice: 'am_fenrir' },
+    });
+    expect(updated.id).toBe('guppi-1');
+    expect(updated.rev).toBe(3);
+    expect(updated.name).toBe('Ship Guppy');
+    expect(updated.agent).toEqual(existing.agent);
+    expect(updated.mcp).toEqual(existing.mcp);
+    expect(updated.auto_approve).toBe(true);
+    expect(updated.color).toBe(GUPPI_DEFAULT_COLOR);
+    expect(updated.room_tools).toEqual(['panel', 'world']);
+    expect(updated.voice).toEqual({ owner: 'self', offer: 'kokoro-tts', voice: 'am_fenrir' });
+    expect(readInstructions(updated.instructions).task).toBe(GUPPI_TASK_INSTRUCTIONS);
+
+    const keepVoice = applyGuppiTemplate({ ...existing, name: 'New persona' }, {});
+    expect(keepVoice.name).toBe(GUPPI_NAME);
+    expect(keepVoice.voice).toEqual(existing.voice);
   });
 });

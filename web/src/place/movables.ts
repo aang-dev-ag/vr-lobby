@@ -18,7 +18,7 @@ const UP = new THREE.Vector3(0, 1, 0);
  * The distance given for a thing the ray starts inside, as when a hand is held over the table: it counts only
  * when the ray meets nothing else.
  */
-export const INSIDE_DIST_M = 3.4;
+export const INSIDE_DIST_M = 11.9;
 
 /**
  * A thing built by this page. `pivot`: the point it stands on, in the object's frame; `box`: its bounds
@@ -41,6 +41,7 @@ export function furniture(
     key,
     title,
     sharing: 'both',
+    floor: true,
     ...(options ? { options } : {}),
     base,
     yaw: () => object.rotation.y,
@@ -132,6 +133,7 @@ export function worldMovable(id: string, deps: WorldMovableDeps): Movable {
       return (typeof label === 'string' ? label : label?.text) || id;
     },
     sharing: 'both',
+    floor: true,
     base: (out) => centre(out).setY(out.y - half().y),
     top: (out) => centre(out).setY(out.y + half().y),
     yaw: () => book.get(key)?.yaw ?? 0,
@@ -190,6 +192,7 @@ export function groupMovable(tag: string, members: readonly WorldEntity[], deps:
     key,
     title: name.charAt(0).toUpperCase() + name.slice(1),
     sharing: 'both',
+    floor: true,
     base: (out) => anchorOf(scenery(), now, out),
     // Over the middle of its scenery, and over whatever stands on that.
     top(out) {

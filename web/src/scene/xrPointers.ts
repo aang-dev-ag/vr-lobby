@@ -22,6 +22,8 @@ interface PointerSource {
   rayOrigin: THREE.Vector3;
   tracked?: boolean; // Its ray's start is where the controller is now.
   rayDir: THREE.Vector3;
+  /** World-space orientation of the pointer ray (`-Z` along `rayDir`). */
+  rayQuat: THREE.Quaternion;
   /** Pointing at the wrist menu, which then takes this hand's buttons. */
   onMenu: boolean;
   /** Pointing at the agent's panel, which then takes them. */
@@ -57,8 +59,8 @@ export interface XRPointersHost {
 export class XRPointers {
   readonly lasers: Record<Handedness, THREE.Line>;
   readonly sources: Record<Handedness, PointerSource> = {
-    left: { hit: null, control: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), rayDir: new THREE.Vector3(), onMenu: false, onPanel: false, anchor: null, steady: new THREE.Vector3() },
-    right: { hit: null, control: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), rayDir: new THREE.Vector3(), onMenu: false, onPanel: false, anchor: null, steady: new THREE.Vector3() },
+    left: { hit: null, control: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), rayDir: new THREE.Vector3(), rayQuat: new THREE.Quaternion(), onMenu: false, onPanel: false, anchor: null, steady: new THREE.Vector3() },
+    right: { hit: null, control: null, hitPoint: new THREE.Vector3(), rayOrigin: new THREE.Vector3(), rayDir: new THREE.Vector3(), rayQuat: new THREE.Quaternion(), onMenu: false, onPanel: false, anchor: null, steady: new THREE.Vector3() },
   };
   /** Buttons currently held on a grabbable object rather than on a screen (`side:button`). */
   readonly grabs = new Set<string>();
@@ -131,6 +133,7 @@ export class XRPointers {
     ps.rayOrigin.applyMatrix4(this.host.xrRig.matrixWorld);
     this.tmpDir.applyQuaternion(this.host.xrRig.quaternion);
     ps.rayDir.copy(this.tmpDir);
+    ps.rayQuat.copy(this.tmpQuat).premultiply(this.host.xrRig.quaternion);
     if (menuDist !== null) {
       ps.onMenu = true;
       ps.hit = null;
@@ -383,7 +386,7 @@ export class XRPointers {
     const asked =
       !gizmos?.isHolding(side) && this.host.agentPanel()?.covers?.(ps.rayOrigin, this.tmpDir) === true;
     if (!asked && (gizmos?.isHolding(side) || !this.handBusy(side))) {
-      distance = gizmos?.aim(side, ps.rayOrigin, this.tmpDir) ?? null;
+      distance = gizmos?.aim(side, ps.rayOrigin, this.tmpDir, ps.rayQuat, this.host.xrRig.rotation.y) ?? null;
     } else {
       gizmos?.clearAim(side);
     }
@@ -472,7 +475,7 @@ export class XRPointers {
         const gizmos = this.host.gizmos();
         gizmos?.pull(null);
         this.host.wristMenu.press();
-        gizmos?.carry(side, ps.rayOrigin, ps.hitPoint);
+        gizmos?.carry(side, ps.rayOrigin, ps.hitPoint, ps.rayQuat, this.host.xrRig.rotation.y);
       }
       return true;
     }

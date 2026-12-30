@@ -26,7 +26,7 @@ function make(over: Partial<TalkControlOptions> = {}) {
   const opts: TalkControlOptions = {
     on: () => true,
     link: () => ({ state: 'connected', canListen: true, listen: () => ({ push: () => {}, finish: async () => 'build a tower', cancel: () => {} }) }) as never,
-    friendsAgent: () => null,
+    friends: () => null,
     address: () => ({ heard: { name: 'Ada', how: 'faced' }, body: 'body-1', context: { to: 'a1', convo: 'c1' } }),
     selectConvo,
     send: sendRequest,
@@ -82,11 +82,30 @@ describe('talk control', () => {
   });
 
   it('records nothing when the friend’s agent is faced', async () => {
-    const { talk, opts } = make({ friendsAgent: () => 'That is your friend’s agent.' });
+    const { talk, opts } = make({ friends: () => ({ refuse: 'That is your friend’s agent.' }) });
     talk.toggle();
     await vi.advanceTimersByTimeAsync(0);
     expect(talk.holding).toBe(false);
     expect(opts.page.status.textContent).toBe('That is your friend’s agent.');
+  });
+
+  it('speaks to the friend’s persona without an agent or a bridge of one’s own', async () => {
+    const sent = vi.fn();
+    const stream = { push: () => {}, finish: async () => 'hello there', cancel: () => {} };
+    const { talk, opts, sendRequest } = make({
+      on: () => false,
+      link: () => ({ state: 'off', canListen: false, listen: () => null }) as never,
+      friends: () => ({ name: 'Guppi', body: 'p1', listen: () => stream, sent }),
+    });
+    talk.vrButton('left', true, null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(talk.heardBody).toBe('p1');
+    expect(talk.heardTheirs).toBe(true);
+    expect(opts.page.status.textContent).toBe('Guppi is listening… let go to send');
+    talk.vrButton('left', false, null);
+    await vi.advanceTimersByTimeAsync(RELEASE_TAIL_MS);
+    expect(sent).toHaveBeenCalledWith('hello there');
+    expect(sendRequest).not.toHaveBeenCalled();
   });
 
   it('offers to stop on the wrist while the menu holds it, and throws it away on cancel', async () => {

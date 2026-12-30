@@ -134,7 +134,7 @@ import { ActorView } from './world/actorView.ts';
 import { AgentWindows } from './world/agentWindows.ts';
 import { EyeContact } from './world/eyeContact.ts';
 import { AgentBodies, type BodyRecord, bodyOfCaller, callerOf, freeSpot, frontOf, gatedPuppets, targetOp, surroundingsOf, talkKeyOf, talkables, type Surroundings, type Talkable } from './world/agentBodies.ts';
-import { friendsAgentText, heardOf, nextTalkPick, readTalkPick, talkChoiceOf, type TalkChoice, type TalkPick } from './world/talkAim.ts';
+import { friendsListenerOf, heardOf, litBody, nextTalkPick, readTalkPick, talkChoiceOf, type TalkChoice, type TalkPick } from './world/talkAim.ts';
 import { PanelStack } from './scene/panelStack.ts';
 import { hostedPanelSource } from './agentUi/hostedPanelSource.ts';
 import { AgentPanel, type PanelPlace } from './agentUi/agentPanel.ts';
@@ -1385,7 +1385,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), openOwnLink);
   roomNote = roomUi.note;
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
-  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: aiStorage(), friendName: () => remoteDisplayName, say: (text) => showCaption(text) });
+  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: aiStorage(), friendName: () => remoteDisplayName, say: (text) => showCaption(text), bodyOf: (convo) => agentBodies.bodyOf(convo) });
   /** The one agent the player talks to; null for whichever agent asks first. The name is for when it has left. */
   let aiTarget: AgentRef | null = handoff?.state.aiAgent?.target ?? null;
   // The conversations' windows, each owned by its agent's body (world/agentWindows.ts).
@@ -1407,6 +1407,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       open: (place) => openAiPanel(place),
       close: () => closeAiPanel(),
     },
+    personas,
     status: (text) => setStatus(text),
     onLink: openOwnLink,
   });
@@ -1636,7 +1637,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     agentBodies.sync(aiLink.state === 'connected' ? talkableNow() : null, performance.now());
     // The one that would be addressed if the talk control were pressed now is lit, so that the player knows before.
     const choice = lobbyScene.inVR && talk.idle ? talkChoice() : null;
-    actorView.setHeard(talk.heardBody ?? (choice?.kind === 'faced' ? (agentBodies.bodyOf(choice.key) ?? null) : null), talk.heardBody !== null);
+    actorView.setHeard(...litBody(talk, choice, (key) => agentBodies.bodyOf(key), personas.friendsListener));
   }
 
   function describePuppet(actor: WorldActor): Record<string, unknown> {
@@ -2427,7 +2428,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const talk = createTalkControl({
     on: () => aiOn,
     link: () => aiLink,
-    friendsAgent: () => friendsAgentText(talkChoice(), actors.shown(), remoteDisplayName),
+    friends: () => friendsListenerOf(talkChoice(), actors.shown(), remoteDisplayName, personas.friendsListener),
     address: () => {
       // The puppet that is pointed at or faced, or else the agent that was talked to before.
       const choice = talkChoice();
