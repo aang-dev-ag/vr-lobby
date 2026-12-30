@@ -3,6 +3,7 @@
  * (`onSuccessor` in hosts.ts has the same list for what is carried over). What was built in the room,
  * the saved behaviors, the approvals and what the player set for their agents belong to no instance.
  */
+import { debugEvent } from '../diag/debugLog.ts';
 import { forgetBodyPlaces } from '../world/bodyPlaces.ts';
 import { forgetActivity } from './acp/setup.ts';
 import type { MinimalAcpHost } from './acp/slots.ts';
@@ -27,6 +28,7 @@ export function forgetConvos({ acp, mcp, threads, watching, agentUi, wakeHub }: 
   // Those without a record too, of which something may still be kept.
   const left = all ? [...mcp.memory.all().map((m) => m.convo), ...mcp.wakes.all().map((w) => w.convo), ...watching()] : [];
   const { keys, places } = acp.forget(only);
+  debugEvent(all ? 'persona.reset' : 'persona.delete', { convos: all ? keys : [only] });
   for (const convo of new Set([...keys, ...left, ...(all ? [] : [only])])) {
     mcp.wakes.dropConvo(convo);
     threads.unwatch(convo);

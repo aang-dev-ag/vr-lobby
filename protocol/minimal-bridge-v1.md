@@ -125,6 +125,12 @@ The bridge does not read what it forwards: `payload` is a JSON-RPC message.
 The page may send `mcp.notify_client { session_id, payload }`. An agent that only speaks stdio runs
 `<mcp_stdio> mcp-stdio --url <url>`.
 
+A session with a `tag` is a process the page started. One without is an agent that connected by itself, and only
+such a session is offered `lobby_debug`: a snapshot of the page and its latest events (bodies and puppets with the
+reason, conversations, agents, agent processes, persona delete and reset), in ids, names and states only, never what
+was said or a secret ([toolsDebug.ts](../web/src/minimalBridge/mcp/toolsDebug.ts)). `{ since?, limit?, snapshot? }`;
+calling it makes no puppet.
+
 ### 4.4 `http` endpoints
 
 `http.request { req_id, id, method, path_suffix?, query?, headers?, body_b64?, timeout_ms? }` →

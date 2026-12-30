@@ -3,6 +3,7 @@
  * only forwards, so a line is all it sees. What an agent sends is read by hand and leniently: a variant
  * or a field this page does not know never ends a session.
  */
+import { debugEvent } from '../../diag/debugLog.ts';
 import { launchOf } from './launch.ts';
 import type { MinimalStream, MinimalTransport } from '../contracts.ts';
 import type { BridgeFrame } from '../wire.ts';
@@ -100,6 +101,7 @@ export class ExecChannel implements LineChannel {
     const spawned = await router.transport.request<'exec.spawn'>({ type: 'exec.spawn', id, ...launchOf(id, router.transport.manifest) });
     const channel = new ExecChannel(router, spawned.handle_id, spawned.cwd, -1);
     router.claim(spawned.handle_id, (frame) => channel.take(frame));
+    debugEvent('process.start', { agent: id, handle: spawned.handle_id });
     return channel;
   }
 
@@ -116,6 +118,7 @@ export class ExecChannel implements LineChannel {
   /** Has the bridge send what it has kept. Also after the connection to the bridge was lost. */
   async attach(): Promise<{ truncated: boolean }> {
     const attached = await this.router.transport.request<'exec.attach'>({ type: 'exec.attach', handle_id: this.handleId });
+    debugEvent('process.attach', { handle: this.handleId });
     this.cwd = attached.cwd;
     return { truncated: attached.truncated };
   }
@@ -143,7 +146,9 @@ export class ExecChannel implements LineChannel {
     } else {
       this.gone = true;
       this.router.release(this.handleId);
-      this.listener.exited(frame.signal !== undefined ? `signal ${frame.signal}` : `exit code ${frame.code ?? 'unknown'}`);
+      const why = frame.signal !== undefined ? `signal ${frame.signal}` : `exit code ${frame.code ?? 'unknown'}`;
+      debugEvent('process.exit', { handle: this.handleId, why });
+      this.listener.exited(why);
     }
   }
 
@@ -154,6 +159,7 @@ export class ExecChannel implements LineChannel {
   close(): void {
     if (this.gone) return;
     this.router.transport.send({ type: 'exec.close', handle_id: this.handleId });
+    debugEvent('process.stop', { handle: this.handleId, why: 'the page closed it' });
     this.detach();
   }
 

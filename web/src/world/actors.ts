@@ -1,3 +1,4 @@
+import { debugEvent, provideDebugView } from '../diag/debugLog.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import { parseWorldMessage } from './messages.ts';
 import {
@@ -306,7 +307,11 @@ export class Actors {
    * `send`: to the other side, if there is one. `onChange`: an actor came, went or was renamed, here or there.
    * `world`: what hands take hold of; without it puppets have hands that take nothing.
    */
-  constructor(private readonly opts: { send: (message: WorldActorMessage) => void; onChange?: () => void; world?: HandWorld }) {}
+  constructor(private readonly opts: { send: (message: WorldActorMessage) => void; onChange?: () => void; world?: HandWorld }) {
+    provideDebugView('puppets', () =>
+      this.shown().map(({ actor, own }) => ({ puppet: actor.id, name: actor.name, own, body: actor.agent === true, state: actor.state, pos: actor.pos.map((v) => Math.round(v * 100) / 100) })),
+    );
+  }
 
   // --- This side's.
 
@@ -359,6 +364,7 @@ export class Actors {
       letGo: new Map(),
     };
     this.own.set(id, o);
+    debugEvent('puppet.made', { puppet: id, name: actor.name, body: actor.agent === true });
     this.tell(o, -Infinity);
     this.opts.onChange?.();
     return actor;
@@ -371,6 +377,7 @@ export class Actors {
     this.endTask(o, new WorldError('not_found', `the puppet "${id}" was taken away`));
     for (const name of HANDS) this.drop(o, name, [0, 0, 0]);
     this.own.delete(id);
+    debugEvent('puppet.removed', { puppet: id, name: o.actor.name, body: o.actor.agent === true });
     this.opts.send({ type: 'world_actor_gone', id: o.actor.id });
     this.opts.onChange?.();
     return true;
@@ -841,7 +848,10 @@ export class Actors {
       return true;
     }
     if (m.type === 'world_actor_gone') {
-      if (this.theirs.delete(m.id)) this.opts.onChange?.();
+      if (this.theirs.delete(m.id)) {
+        debugEvent('puppet.removed', { puppet: m.id, friends: true });
+        this.opts.onChange?.();
+      }
       return true;
     }
     const { type: _type, ...actor } = m;
@@ -852,6 +862,7 @@ export class Actors {
       if (renamed) this.opts.onChange?.();
     } else if (this.theirs.size < WORLD_MAX_ACTORS) {
       this.theirs.set(m.id, { actor, shown: { ...actor } });
+      debugEvent('puppet.made', { puppet: m.id, name: actor.name, body: actor.agent === true, friends: true });
       this.opts.onChange?.();
     }
     return true;
@@ -860,6 +871,7 @@ export class Actors {
   /** The other side is gone, and its actors with it. */
   peerClosed(): void {
     if (this.theirs.size === 0) return;
+    debugEvent('puppet.removed', { puppets: [...this.theirs.keys()], friends: true, why: 'the friend left' });
     this.theirs.clear();
     this.opts.onChange?.();
   }

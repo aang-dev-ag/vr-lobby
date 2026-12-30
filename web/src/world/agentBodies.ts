@@ -1,3 +1,4 @@
+import { debugEvent, provideDebugView } from '../diag/debugLog.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentSessions } from './agentChat.ts';
 import { bodyPlaces, type BodyPlaces } from './bodyPlaces.ts';
@@ -320,6 +321,15 @@ export class AgentBodies {
   ) {
     this.updated = opts.update !== undefined;
     this.places = opts.places ?? bodyPlaces();
+    provideDebugView('bodies', () => ({
+      bodies: [...this.bodies].map(([key, b]) => ({ key, puppet: b.puppet, name: b.name, home: b.home, waiting: b.goneMs !== null })),
+      without: this.bodiless,
+      dismissed: [...this.dismissed],
+    }));
+  }
+
+  private record(what: string, key: string, body: Body, why: string, more: Record<string, unknown> = {}): void {
+    debugEvent(`body.${what}`, { key, puppet: body.puppet, name: body.name, home: body.home, why, ...more });
   }
 
   /** The puppet that is this agent's body. */
@@ -337,6 +347,7 @@ export class AgentBodies {
   dismiss(puppet: string): void {
     const key = this.keyOf(puppet);
     if (key === undefined) return;
+    this.record('removed', key, this.bodies.get(key)!, 'taken away on purpose');
     this.bodies.delete(key);
     this.dismissed.add(key);
   }
@@ -372,23 +383,35 @@ export class AgentBodies {
   sync(list: readonly Talkable[] | null, nowMs: number): void {
     this.takeHanded();
     if (list === null) {
+      if (!this.waited) debugEvent('bodies.unknown', { why: 'the bridge is away: every body waits', bodies: this.bodies.size });
       this.waited = true;
       return;
     }
     const grace = this.opts.graceMs ?? BODY_GRACE_MS;
     const { actors } = this.opts;
     // A body that something else took away is made again below.
-    for (const [key, body] of this.bodies) if (!actors.has(body.puppet)) this.bodies.delete(key);
+    for (const [key, body] of this.bodies) {
+      if (actors.has(body.puppet)) continue;
+      this.record('removed', key, body, 'its puppet was taken away by something else');
+      this.bodies.delete(key);
+    }
     const here = new Set(list.map((t) => t.key));
     for (const [key, body] of this.bodies) {
-      if (here.has(key)) body.goneMs = null;
+      if (here.has(key)) {
+        if (body.goneMs !== null) this.record('back', key, body, 'its agent is listed again');
+        body.goneMs = null;
+      }
       // The time the bridge was away does not count against it.
-      else if (body.goneMs === null || this.waited) body.goneMs = nowMs;
+      else if (body.goneMs === null || this.waited) {
+        if (body.goneMs === null) this.record('waiting', key, body, 'its agent is not listed');
+        body.goneMs = nowMs;
+      }
     }
     this.waited = false;
     // A key is another agent's once its session ended.
     for (const key of this.dismissed) if (!here.has(key)) this.dismissed.delete(key);
     this.follow(list);
+    const bodiless = this.bodiless;
     this.bodiless = [];
     this.reseat(list);
     for (const t of list) {
@@ -401,11 +424,13 @@ export class AgentBodies {
           body = { ...waiting[0][1], goneMs: null };
           this.bodies.delete(waiting[0][0]);
           this.bodies.set(t.key, body);
+          this.record('reclaimed', t.key, body, 'a body of this name was waiting', { from: waiting[0][0] });
         }
       }
       body ??= this.make(t);
       if (!body) {
         this.bodiless.push(t.key);
+        if (!bodiless.includes(t.key)) debugEvent('body.none', { key: t.key, name: t.name, why: 'there is no room for another puppet' });
         continue;
       }
       body.name = t.name;
@@ -419,6 +444,7 @@ export class AgentBodies {
       if (body.goneMs === null || nowMs - body.goneMs < grace) continue;
       this.bodies.delete(key);
       actors.remove(body.puppet);
+      this.record('removed', key, body, 'its agent stayed away for longer than the wait');
     }
     this.save(nowMs);
   }
@@ -432,7 +458,9 @@ export class AgentBodies {
     const moved: Array<[string, Body]> = [];
     for (const [key, body] of this.bodies) {
       const to = body.home === undefined ? undefined : keys.get(body.home);
-      if (to === undefined || to === key) continue;
+      // Two can share a home (two agents of one name): each keeps its own, and they do not swap at every look.
+      if (to === undefined || to === key || list.some((t) => t.key === key && t.home === body.home)) continue;
+      this.record('moved', to, body, 'whoever has its home has another key now', { from: key });
       this.bodies.delete(key);
       moved.push([to, body]);
     }
@@ -509,6 +537,7 @@ export class AgentBodies {
       try {
         const { id } = this.opts.actors.spawn({ id: r.puppet, name: r.name, pos: r.pos!, rot: r.rot!, agent: true, ...(typeof r.color === 'string' ? { color: r.color } : {}) });
         this.bodies.set(r.key, { puppet: id, name: r.name, goneMs: null });
+        debugEvent('body.restored', { key: r.key, puppet: id, name: r.name, why: 'handed over by the build before' });
       } catch {
         // An id that is no id, or taken: that agent gets a new body at the next look.
       }
@@ -519,7 +548,10 @@ export class AgentBodies {
   /** The agents were turned off: every body goes now. */
   clear(): void {
     this.takeHanded();
-    for (const body of this.bodies.values()) this.opts.actors.remove(body.puppet);
+    for (const [key, body] of this.bodies) {
+      this.opts.actors.remove(body.puppet);
+      this.record('removed', key, body, 'the agents are off, or their bridge refused the page');
+    }
     this.bodies.clear();
     this.bodiless = [];
   }
@@ -541,6 +573,7 @@ export class AgentBodies {
       const { id } = actors.spawn(spec);
       const body: Body = { puppet: id, name: t.name, goneMs: null, home: t.home };
       this.bodies.set(t.key, body);
+      this.record('made', t.key, body, left && free ? 'new agent, where it was left' : 'new agent, at a free place');
       return body;
     } catch {
       return undefined;

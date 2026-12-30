@@ -103,3 +103,14 @@ the plan's audit of `bridge/` and its research, not measured on this code.
   (`HostedControl.handOver` in `hosts.ts`, its note in `acp/prompts.ts`). Not ported: a session whose stream closed
   leaving after 20 s, as the page is not told about streams, only `mcp.session_close`. Tested in
   `mcp/leads.test.ts`; not seen in a headset.
+
+## Looking into the running page (`lobby_debug`, 2026-12-30)
+
+- A coding agent on a computer of either bridge adds `http://127.0.0.1:47815/mcp` (Streamable HTTP, no token, no
+  `?tag=`), or `vr-lobby-minimal-bridge mcp-stdio --url http://127.0.0.1:47815/mcp`. On the computer of a further
+  bridge it reaches the page through the forwarding one, while the page is connected (tried 2026-12-30: `initialize`
+  and `tools/list` were answered by the page). Port `47810` is the legacy bridge's.
+- Call `lobby_debug`: it changes nothing and makes no puppet, which most other tools do. Then `since: <next>` for what
+  came after. The log is the page's memory (300 events, `web/src/diag/debugLog.ts`): a reload or live update empties
+  it, so read it before reloading.
+- Record new events with `debugEvent`, on changes only, and nothing that was said or written, or opens something.

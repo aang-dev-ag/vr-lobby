@@ -21,6 +21,7 @@ import { forgetConvos } from './forget.ts';
 import { createIdeasRepo } from './ideasRepo.ts';
 import { createLinkReaderHost } from './linkReader.ts';
 import { createLobbyCommands, type RunCommand } from './lobbyCommands.ts';
+import { createDebugRecorder, createDebugTool } from './mcp/toolsDebug.ts';
 import { createRoomMcp, type RoomMcp } from './mcp/roomMcp.ts';
 import { aboutMemory, createMemoryTools, isMemoryTool } from './mcp/toolsMemory.ts';
 import { aboutWakes, createWakeTools, isWakeTool } from './mcp/toolsWakes.ts';
@@ -102,6 +103,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   let wakeHub: ProactiveWakeHub | null = null;
   let front: string | null = null;
   let command: RunCommand = () => null;
+  const recorder = createDebugRecorder();
 
   const deliverScheduledWake = ({ wake, overdueMs }: FiredWake): void => {
     wakeHub?.fire(wake.convo, {
@@ -212,7 +214,10 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
       // The first is the quick reaction it is asked for; after a second, its answer is not said again.
       if (times > 1) speech.stopSpeaking();
     },
-    onAgents: options.onAgents,
+    onAgents: (agents) => {
+      recorder.agents(agents);
+      options.onAgents(agents);
+    },
     onChatMessage: () => options.onChat(mcp.hub.chat.history()),
     onChatHistory: options.onChat,
     onError: warn('the lobby could not keep something'),
@@ -292,6 +297,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         options.onHostedChange();
       },
       onSessions: (sessions) => {
+        recorder.sessions(sessions);
         // Each one in the room has its own lines, whichever agent is in use (docs/AGENT-LAYERS.md).
         if (sessions) chat.keep(sessions.open.map((o) => o.key));
         if (sessions && sessions.open.length > 0) {
@@ -436,6 +442,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   mcp.host.addTools(createMemoryTools(mcp.memory, hostedInstance));
   mcp.host.addTools(createWakeTools(mcp.wakes, hostedInstance));
   mcp.host.addTools(createThreadTools(threads, (session) => (mayWatch(convoOf(session)) ? hostedInstance(session) : null)));
+  // For a coding agent on the computer that looks into the page; no agent of the page's own is offered it.
+  mcp.host.addTools(createDebugTool({ storage, acp: hosted, agents: () => mcp.hub.agents() }));
   // What a persona picked of MCP servers.
   mcp.host.addTools({
     tools: (session) => {

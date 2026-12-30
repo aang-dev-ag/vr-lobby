@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { debugEvents, debugView } from '../diag/debugLog.ts';
 import { Actors } from './actors.ts';
 import { AgentBodies, BODY_GRACE_MS, CLEAR_OF_PLAYER_M, CLEAR_OF_PUPPET_M, MAX_BODIES, bodyOfCaller, calledTo, callerOf, freeSpot, frontOf, gatedPuppets, othersBody, surroundingsOf, targetOp, talkKeyOf, talkables, type Surroundings, type Talkable } from './agentBodies.ts';
 import type { AgentInfo, AgentSessions } from './agentChat.ts';
@@ -588,5 +589,45 @@ describe('whose bodies are whose to move', () => {
     const { puppet_target } = targetOp((args) => (typeof args.id === 'string' ? args.id : 'b1'), deps);
     expect(await puppet_target({ by: 'acp', convo: 'c1' })).toEqual({ id: 'b1', others: null });
     expect(await puppet_target({ id: 'b2', by: 'acp', convo: 'c1' })).toEqual({ id: 'b2', others: builder });
+  });
+});
+
+describe('what is written down of bodies', () => {
+  const since = (from: number) => debugEvents(100, from).events.filter((e) => e.kind.startsWith('body.'));
+
+  it('says when one is made, waits and leaves, and why, once each', () => {
+    const { bodies, actors } = room();
+    const from = debugEvents(1).next;
+    bodies.sync([one('a1', 'Builder')], 0);
+    bodies.sync([one('a1', 'Builder')], 16);
+    bodies.sync([], 32);
+    bodies.sync([], 48);
+    bodies.sync([], 32 + BODY_GRACE_MS);
+    expect(since(from).map((e) => [e.kind, e.key, e.name])).toEqual([
+      ['body.made', 'a1', 'Builder'],
+      ['body.waiting', 'a1', 'Builder'],
+      ['body.removed', 'a1', 'Builder'],
+    ]);
+    expect(since(from).every((e) => typeof e.why === 'string' && typeof e.puppet === 'string')).toBe(true);
+    expect(actors.list()).toEqual([]);
+  });
+
+  it('shows how the bodies and the puppets are now', () => {
+    const { bodies } = room();
+    bodies.sync([one('a1', 'Builder', { home: 'agent:Builder' })], 0);
+    expect(debugView('bodies')).toMatchObject({ bodies: [{ key: 'a1', name: 'Builder', home: 'agent:Builder', waiting: false }] });
+    expect(debugView('puppets')).toMatchObject([{ name: 'Builder', own: true, body: true }]);
+  });
+
+  it('leaves two agents of one name each with its own body', () => {
+    const { bodies } = room();
+    const two = [one('a1', 'Twin', { home: 'agent:Twin' }), one('a2', 'Twin', { home: 'agent:Twin' })];
+    bodies.sync(two, 0);
+    const made = bodies.entries();
+    const from = debugEvents(1).next;
+    bodies.sync(two, 16);
+    bodies.sync(two, 32);
+    expect(new Map(bodies.entries())).toEqual(new Map(made));
+    expect(since(from)).toEqual([]);
   });
 });
