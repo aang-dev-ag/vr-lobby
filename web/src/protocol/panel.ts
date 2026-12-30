@@ -1,7 +1,9 @@
 /**
  * The control messages by which a player uses a panel their friend shares (protocol/README.md). A build
- * without them drops them and only looks, so the connection's version stays.
+ * without them drops them and only looks, so the connection's version stays. `key` and `sentence` came later:
+ * they are sent only to an owner whose `panel_edit` says `keys`.
  */
+import { isKeyName, type KeyStroke } from './keys.ts';
 
 /** A press or a scroll on the picture of the panel. `u`,`v` from its top left; `dy` in the stick's units. */
 export type GuestInput =
@@ -12,7 +14,10 @@ export type GuestInput =
 /** Into the text field they hold. `insert`: dictated, with the spaces it needs; `type`: as keyed. */
 export type FieldEdit =
   | { kind: 'insert' | 'type'; text: string }
-  | { kind: 'erase' | 'undo' | 'clear' | 'done' };
+  | { kind: 'erase' | 'undo' | 'clear' | 'done' }
+  | ({ kind: 'key' } & KeyStroke)
+  /** The last sentence before the caret is taken away. */
+  | { kind: 'sentence' };
 
 export type PanelInput = GuestInput | FieldEdit;
 export const PANEL_TEXT_MAX = 1000;
@@ -20,7 +25,7 @@ export const PANEL_TEXT_MAX = 1000;
 export type PanelMessage =
   | { type: 'panel_input'; peer_id: number; screen_id: string; input: PanelInput }
   /** The receiver holds a text field of the sender's panel `screen_id`; without both, they hold none. */
-  | { type: 'panel_edit'; peer_id: number; screen_id?: string; label?: string };
+  | { type: 'panel_edit'; peer_id: number; screen_id?: string; label?: string; keys?: boolean };
 
 export const isPointerInput = (input: PanelInput): input is GuestInput =>
   input.kind === 'down' || input.kind === 'move' || input.kind === 'up' || input.kind === 'scroll' || input.kind === 'cancel';
@@ -44,7 +49,11 @@ function isPanelInput(v: unknown): boolean {
     case 'undo':
     case 'clear':
     case 'done':
+    case 'sentence':
       return true;
+    case 'key':
+      // Never the owner's clipboard: it is not the friend's to read or to fill.
+      return isKeyName(i.key) && !(i.ctrl === true && (i.key === 'c' || i.key === 'v' || i.key === 'x'));
     case 'insert':
     case 'type':
       return typeof i.text === 'string' && i.text.length <= PANEL_TEXT_MAX;

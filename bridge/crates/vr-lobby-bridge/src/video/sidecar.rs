@@ -397,6 +397,8 @@ pub async fn run(
                     said(Said::Video { pts_us, keyframe, data });
                 }
                 Some(SidecarToDaemon::StreamStopped) => break Ok(()),
+                // Sound is not asked for, and no gamepad is sent for one to shake.
+                Some(SidecarToDaemon::AudioPacket { .. } | SidecarToDaemon::Rumble { .. }) => {}
                 // Closed: it is ending, and says why on the way.
                 None => {
                     let _ = tokio::time::timeout(LEAVE, child.wait()).await;

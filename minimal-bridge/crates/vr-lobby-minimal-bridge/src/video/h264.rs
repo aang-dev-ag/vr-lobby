@@ -1,4 +1,5 @@
-//! H.264 in Annex B form: what the forwarder needs to know of it. Nothing is decoded.
+//! The pictures as they pass, and of H.264 in Annex B form what the forwarder needs to know.
+//! Nothing is decoded.
 
 use std::sync::Arc;
 

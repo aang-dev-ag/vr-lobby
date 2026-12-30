@@ -6,6 +6,7 @@
  * Settings. What is needed at any moment (the microphone, talking to the agent) stays at the bottom
  * of every page, and how the connection is doing stays at the top, where it opens the status page.
  */
+import type { QuickAction } from '../../quick/actions.ts';
 import type { DiagTab, DiagView } from '../../diag/diagnostics.ts';
 import type { ComfortSettings } from '../comfort.ts';
 
@@ -60,6 +61,8 @@ export type MenuNavTarget =
 /** Something on the menu that can be pressed. */
 export type MenuTarget =
   | MenuNavTarget
+  /** On the right wrist (quickMenu.ts): the menu there handles them itself. */
+  | `quick:${QuickAction | 'select'}`
   | `pull:${MenuView}`
   // At the bottom of every page.
   | 'mic'

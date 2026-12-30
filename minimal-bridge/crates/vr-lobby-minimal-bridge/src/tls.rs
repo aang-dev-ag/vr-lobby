@@ -10,8 +10,8 @@ use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, mpsc};
-use tokio_rustls::TlsAcceptor;
 use tokio_rustls::server::TlsStream;
+use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 use crate::contracts::ServerConfig;
 
@@ -36,6 +36,24 @@ pub fn direct_client() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
+}
+
+/// TLS to a server that this computer trusts, for a `tls://` endpoint.
+pub fn connector() -> anyhow::Result<TlsConnector> {
+    let mut roots = rustls::RootCertStore::empty();
+    for certificate in rustls_native_certs::load_native_certs().certs {
+        // One that rustls cannot read leaves the others.
+        let _ = roots.add(certificate);
+    }
+    anyhow::ensure!(
+        !roots.is_empty(),
+        "this computer's certificates cannot be read"
+    );
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(ring()))
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Ok(TlsConnector::from(Arc::new(config)))
 }
 
 /// `None` when no certificate is configured.

@@ -21,10 +21,10 @@ the code and git history do not show.
 non-negotiable ([docs/MINIMAL-BRIDGE-PLAN.md](docs/MINIMAL-BRIDGE-PLAN.md)):
 
 1. **Forward only what a web browser cannot execute.** Allowed primitives: authenticated loopback/TLS link & OS secret
-   injection, allowlisted executable spawning (`stdio-lines` with reconnectable grace TTL and `oneshot-file`),
-   transparent inbound `/mcp` (+ `mcp-stdio`) JSON-RPC forwarding, allowlisted `http`/`ws`/`tcp` endpoint forwarding,
-   `vr-lobby-moonlight` sidecar supervision + `str0m` WebRTC/input forwarding, and opt-in raw `web_fetch` / `open_url` /
-   scoped `file_read`.
+   injection, allowlisted executable spawning (lines, bytes or a terminal, with reconnectable grace TTL, and
+   `oneshot-file`), transparent inbound `/mcp` (+ `mcp-stdio`) JSON-RPC forwarding, allowlisted
+   `http`/`ws`/`tcp`/`udp` endpoint forwarding, `vr-lobby-moonlight` sidecar supervision + `str0m` WebRTC (picture and
+   sound) and input forwarding, and opt-in raw `web_fetch` / `open_url` / scoped `file_read`.
 2. **Config declares capabilities only.** `config.toml` lists only which features are enabled, their backing URLs,
    protocols, or executables, and minimal host security boundaries (`bind`, `origins`, `tls`, `secret_ref`, `cwd`,
    `roots`, `control`). Never add UI labels, runtime model/voice/language/resolution knobs, or remote config mutation.

@@ -3,6 +3,7 @@
  * shares it, moves it, takes it down, and clicks on it. main.ts wires it to the page and the room.
  */
 import * as THREE from 'three';
+import type { KeyStroke } from '../protocol/keys.ts';
 import type { WebRTCPeer } from '../net/webrtcPeer.ts';
 import type { LobbyScene, ScreenHit } from '../scene/lobbyScene.ts';
 import type { BridgeVideoState } from '../world/bridgeVideo.ts';
@@ -10,6 +11,7 @@ import type { Movable, ThingOption } from '../ui/movable.ts';
 import type { SharedElement } from '../ui/share.ts';
 import { describeCaptureTarget, type AgentInput, type DesktopAgentClient } from './desktopAgent.ts';
 import { createForwardedScreens, type ForwardedScreensOptions } from './forwardedScreens.ts';
+import { ScreenSound } from '../audio/screenSound.ts';
 import { MAX_SCREENS, type Placement } from './layout.ts';
 import { bridgeScreenId, type LocalScreen, type LocalScreens } from './localScreens.ts';
 import { startSteamWindowCapture } from './screenCapture.ts';
@@ -22,6 +24,8 @@ export interface PasteShareTarget {
     type(text: string): boolean;
     erase(count: number): boolean;
     clearField(): boolean;
+    press?(stroke: KeyStroke): boolean;
+    pressNote?(): string | null;
   };
   prepare?: () => void;
 }
@@ -36,6 +40,8 @@ export interface LocalScreenControlsOptions {
   scene: LobbyScene;
   agent: DesktopAgentClient;
   peer: () => WebRTCPeer | null;
+  /** The room's audio, for what a forwarded screen plays. */
+  audio: () => Promise<AudioContext>;
   /** The bridge, as far as screens go. */
   bridge: Omit<ForwardedScreensOptions, 'onChoose' | 'onMouseChange'>;
   /** What else the friend is to see: elements of the room their player shares (ui/share.ts). */
@@ -63,6 +69,8 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
   let lastPlacementTxMs = 0;
   let resume = [...opts.resume];
   let picking = false;
+  const sound = new ScreenSound(opts.audio);
+  const screenOf = (id: string) => opts.scene.screens.get('local', id);
 
   const forwarded = createForwardedScreens({
     ...opts.bridge,
@@ -297,25 +305,36 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     return 'Start Desktop helper to paste into this screen';
   }
 
+  /** `s` as something typed into, when it can be now. `first`: it is the focused one. */
+  function keyboardOn(s: LocalScreen, first: LocalScreen | undefined): PasteShareTarget | null {
+    const prepare = s !== first ? { prepare: () => focus(s.id) } : {};
+    if (s.forwarded) {
+      const sourceId = s.sourceId ?? '';
+      if (!forwarded.typeable(sourceId)) return null;
+      return { key: s, label: s.label || 'your screen', keyboard: forwarded.keyboardOf(sourceId), ...prepare };
+    }
+    const ready = s === first ? agent.typeable() : agent.canType(describeCaptureTarget(s.track.label, s.track.getSettings()));
+    return ready ? { key: s, label: s.label || 'your screen', keyboard: agent, ...prepare } : null;
+  }
+
   /** Pure lookup of the first open non-panel screen that accepts keyboard input right now. */
   function pasteShare(): PasteShareResult {
     const first = focused();
     const candidates = first ? [first, ...windows().filter((s) => s !== first)] : windows();
     for (const s of candidates) {
-      const prepare = s !== first ? { prepare: () => focus(s.id) } : {};
-      if (s.forwarded) {
-        const sourceId = s.sourceId ?? '';
-        if (forwarded.typeable(sourceId)) {
-          return { target: { key: s, label: s.label || 'your screen', keyboard: forwarded.keyboardOf(sourceId), ...prepare }, note: '' };
-        }
-        continue;
-      }
-      const ready = s === first ? agent.typeable() : agent.canType(describeCaptureTarget(s.track.label, s.track.getSettings()));
-      if (ready) {
-        return { target: { key: s, label: s.label || 'your screen', keyboard: agent, ...prepare }, note: '' };
-      }
+      const target = keyboardOn(s, first);
+      if (target) return { target, note: '' };
     }
     return { target: null, note: pasteShareNote(first) };
+  }
+
+  /** The screen `id`, or else the focused one, as something to type into; null with no screen. */
+  function typingOn(id: string): { name: string; target: PasteShareTarget | null; note: string } | null {
+    const screen = windows().find((s) => s.id === id) ?? focused();
+    if (!screen) return null;
+    focus(screen.id);
+    const target = keyboardOn(screen, focused());
+    return { name: screen.label || 'Your screen', target, note: target ? '' : pasteShareNote(screen) };
   }
 
   return {
@@ -328,6 +347,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     focus,
     focused,
     pasteShare,
+    typingOn,
     control,
     bindSink,
     placed,
@@ -384,8 +404,14 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       }
     },
 
+    /** Every frame: what a screen plays is heard from where it stands. */
+    hear(): void {
+      sound.follow(screenOf);
+    },
+
     /** The bridge's list or one of its pictures changed. */
     onBridgeVideo(video: BridgeVideoState): void {
+      sound.set(new Map(video.pictures.flatMap((p) => (p.audio ? [[bridgeScreenId(p.source.id), p.audio] as const] : []))));
       let changed = false;
       for (const { stream, track, source } of video.pictures) {
         const id = bridgeScreenId(source.id);

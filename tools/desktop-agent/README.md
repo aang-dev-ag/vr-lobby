@@ -101,8 +101,6 @@ idle page load) and stops when you stop sharing.
 - **Only you** can control your screen. Your friend sees it and can point at it, but their
   clicks are never sent to your PC.
 
-Pointer only: the keyboard is not forwarded.
-
 ## Game shelf
 
 The same helper powers the lobby's **Game Shelf** (cartridges on the desk). While the shelf is
@@ -139,7 +137,8 @@ and AppIDs of everything you approved and shows a cartridge for each, whether or
 too. Turning the shelf off removes your cartridges from their desk. A game is started on your PC
 only when its cartridge is pushed into the console **and** either it is in both players' lists or
 you pushed it in yourself. The helper refuses to start anything that is not in its own list, so
-hidden games, and non-VR games you have not added yourself, cannot be started from the lobby.
+hidden games cannot be started from the lobby, nor can non-VR games you have not added yourself
+unless your own page asked for every game (`{t:'library', all:true}`).
 
 If Steam is installed somewhere the registry does not point to, run the script by hand with
 `-SteamPath "D:\Steam"`. A helper installed before the game shelf listed VR games only is not used
@@ -176,6 +175,25 @@ and Backspace. An older helper is not sent any of this, and the words go to the 
 
 Messages: `{t:'text', text}`, `{t:'erase', count}`, `{t:'clear'}`.
 
+Helper version 10 also takes single keys, for the quick keys on the right wrist: `{t:'key', vk, down}`,
+any Windows virtual-key code going down or coming up. What is still held is let go when the page goes.
+
+## What else it takes
+
+Helper version 10 also takes these. The page does not use all of them yet: they are there so that it
+can without the helper being set up again.
+
+| Message | What it does |
+|---|---|
+| `{t:'move_by', dx, dy}` | Moves the mouse by that many pixels, for games that read movement |
+| `{t:'button', button, down}` | Without `u` and `v`: presses where the pointer is. `button` may be `x1` or `x2`, the side buttons |
+| `{t:'scroll', dx, dy}` | `dx` turns the wheel sideways; `u` and `v` may be left out |
+| `{t:'monitors'}` | Answered with `{t:'monitors', monitors:[{index, x, y, width, height, primary}]}` |
+| `{t:'target', ..., monitor}` | Controls the monitor of that number, when two have the same size |
+| `{t:'clipboard_get'}` | Answered with `{t:'clipboard', text, message}`: this PC's clipboard, up to 32,000 characters |
+| `{t:'clipboard_set', text}` | Puts the text on this PC's clipboard |
+| `{t:'library', all:true}` | Lists every installed game that is not hidden, each with `vr` true or false |
+
 ## How the pointer is mapped
 
 - **Shared window:** Chrome labels a window capture with its native window handle; the agent
@@ -188,7 +206,8 @@ Messages: `{t:'text', text}`, `{t:'erase', count}`, `{t:'clear'}`.
 
 - Listens on `localhost` only; nothing on your network can reach it.
 - The paired `-TrustedOrigin` may connect without a token (note: HTTP `Origin` has no path, so sibling sites on the same `<owner>.github.io` origin share that origin); any other allowed origin must present the token.
-- Releases any held mouse button when the page disconnects or stops sharing.
+- Releases any held mouse button and key when the page disconnects or stops sharing.
+- The clipboard is read only when your own page asks for it.
 - Only your own page talks to the agent; your friend's clicks are never sent to your PC.
 - **Chrome 147+ Local Network Access (LNA):** Connecting `ws://localhost:47800` from HTTPS GitHub Pages triggers a client-side LNA permission prompt in Chrome — approve it on the 2D monitor (it may be hidden in single-window VR view).
 - **Window focus (`SetForegroundWindow`):** Windows restricts background processes from forcing a window to the foreground; if the shared window is occluded behind Chrome, clicks may fail to focus it — keep the shared window visible/unoccluded (or share the monitor).

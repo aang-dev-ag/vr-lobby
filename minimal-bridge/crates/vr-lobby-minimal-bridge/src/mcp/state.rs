@@ -22,6 +22,8 @@ const STREAM_BUFFER: usize = 64;
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Refused {
     NoPage,
+    /// The request had to name a session and did not.
+    NoSessionId,
     UnknownSession,
     Busy,
 }
@@ -224,15 +226,10 @@ impl Ingress {
             let mut shared = self.shared();
             let session = shared.sessions.remove(session_id);
             let session = session.ok_or(Refused::UnknownSession)?;
-            let calls: Vec<u32> = shared
+            let of_it = shared
                 .calls
-                .iter()
-                .filter(|(_, call)| call.session_id == session_id)
-                .map(|(id, _)| *id)
-                .collect();
-            for id in &calls {
-                shared.calls.remove(id);
-            }
+                .extract_if(|_, call| call.session_id == session_id);
+            let calls: Vec<u32> = of_it.map(|(id, _)| id).collect();
             (session.announced, calls)
         };
         self.closed(session_id.to_owned(), announced, calls).await;

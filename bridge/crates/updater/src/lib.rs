@@ -26,6 +26,11 @@ use sha2::{Digest, Sha256};
 
 pub const CHECKSUMS: &str = "SHA256SUMS";
 pub const SIGNATURE: &str = "SHA256SUMS.sig";
+/// A file an archive may hold that names, one on a line, more of its files to install: so that a
+/// release can add a file without the installed program having to know its name. It is as much the
+/// signer's as the rest of the archive.
+pub const FILES: &str = "FILES";
+const MAX_LISTED_FILES: usize = 32;
 const MAX_SUMS_BYTES: u64 = 64 * 1024;
 const MAX_SIGNATURE_BYTES: u64 = 1024;
 /// How long a new program has to say its version.
@@ -271,7 +276,52 @@ fn fetch(options: &Options, release: &Release, work: &Path, key: [u8; 32]) -> Re
     Ok(archive)
 }
 
-/// Takes the wanted files out of the archive, by name: nothing else of it is written anywhere.
+/// A name that stays in the folder it is put in and cannot be taken for a set-aside copy.
+fn is_plain(name: &str) -> bool {
+    name.len() <= 128
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && !name.contains(".old")
+        && !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+/// The names [`FILES`] in `dir` lists, those that are plain ones. Empty without it.
+pub fn listed_files(dir: &Path) -> Vec<String> {
+    let Ok(text) = read_whole(&dir.join(FILES), MAX_SUMS_BYTES) else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&text)
+        .lines()
+        .map(str::trim)
+        .filter(|name| *name != FILES && is_plain(name))
+        .take(MAX_LISTED_FILES)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Takes one file out of the archive. False when it has no such file.
+fn extract(archive: &Path, kind: ArchiveKind, into: &Path, name: &str) -> Result<bool> {
+    let extracted = Extract::from_source(archive)
+        .archive(kind)
+        .extract_file(into, name);
+    let file = into.join(name);
+    let regular = fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() && m.len() > 0);
+    if extracted.is_err() || !regular {
+        return Ok(false);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755))?;
+    }
+    Ok(true)
+}
+
+/// Takes the wanted files out of the archive, by name: those the program was built to expect, and
+/// those [`FILES`] adds. Nothing else of it is written anywhere.
 fn unpack(options: &Options, archive: &Path, into: &Path) -> Result<Vec<String>> {
     let kind = if archive.extension().is_some_and(|e| e == "zip") {
         ArchiveKind::Zip
@@ -285,20 +335,22 @@ fn unpack(options: &Options, archive: &Path, into: &Path) -> Result<Vec<String>>
         .map(|n| (n, true))
         .chain(options.optional.iter().map(|n| (n, false)))
     {
-        let extracted = Extract::from_source(archive)
-            .archive(kind)
-            .extract_file(into, name);
-        let file = into.join(name);
-        let regular = fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() && m.len() > 0);
-        if extracted.is_ok() && regular {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&file, fs::Permissions::from_mode(0o755))?;
-            }
+        if extract(archive, kind, into, name)? {
             found.push(name.clone());
         } else if needed {
             bail!("the archive has no file {name}");
+        }
+    }
+    if extract(archive, kind, into, FILES)? {
+        found.push(FILES.to_owned());
+        for name in listed_files(into) {
+            if found.contains(&name) {
+                continue;
+            }
+            if !extract(archive, kind, into, &name)? {
+                bail!("the archive lists a file {name} it does not have");
+            }
+            found.push(name);
         }
     }
     Ok(found)
@@ -517,6 +569,35 @@ mod tests {
         let found = unpack(&options(dir.path()), &archive, &into).unwrap();
         assert_eq!(found, ["a.exe", "b.exe"]);
         assert_eq!(fs::read_dir(&into).unwrap().count(), 2);
+        assert!(!dir.path().join("escaped").exists());
+    }
+
+    #[test]
+    fn what_the_archive_lists_is_installed_too() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("p.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        let list = "a.exe\nnew-helper.dll\n../escaped\n.hidden\nx.old\n";
+        for (name, text) in [
+            ("a.exe", "a"),
+            ("new-helper.dll", "new"),
+            ("../escaped", "no"),
+            (".hidden", "no"),
+            ("x.old", "no"),
+            ("unlisted", "no"),
+            (FILES, list),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        let into = dir.path().join("into");
+        fs::create_dir(&into).unwrap();
+        let found = unpack(&options(dir.path()), &archive, &into).unwrap();
+        assert_eq!(found, ["a.exe", FILES, "new-helper.dll"]);
+        assert_eq!(fs::read_dir(&into).unwrap().count(), 3);
         assert!(!dir.path().join("escaped").exists());
     }
 

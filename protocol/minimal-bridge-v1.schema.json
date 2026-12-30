@@ -186,6 +186,34 @@
           "type": "object"
         },
         {
+          "description": "The output of a `stdio-bytes` or `pty` process, in place of `exec.stdout`. Protocol 3.",
+          "properties": {
+            "data_b64": {
+              "type": "string"
+            },
+            "handle_id": {
+              "type": "string"
+            },
+            "seq": {
+              "description": "As of `exec.stdout`.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "exec.output",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "handle_id",
+            "seq",
+            "data_b64"
+          ],
+          "type": "object"
+        },
+        {
           "properties": {
             "code": {
               "format": "int32",
@@ -418,10 +446,29 @@
         },
         {
           "properties": {
+            "headers": {
+              "items": {
+                "$ref": "#/$defs/HttpHeader"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "req_id": {
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
+            },
+            "status": {
+              "description": "Of the answer of an `http` endpoint, as `headers`. Protocol 3.",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "stream_id": {
               "type": "string"
@@ -492,6 +539,13 @@
         },
         {
           "properties": {
+            "audio": {
+              "description": "Whether its sound is in the stream. Protocol 3, as the two below.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
             "detail": {
               "type": [
                 "string",
@@ -503,6 +557,13 @@
               "minimum": 0,
               "type": [
                 "integer",
+                "null"
+              ]
+            },
+            "gamepad": {
+              "description": "Whether `video.gamepad` reaches it.",
+              "type": [
+                "boolean",
                 "null"
               ]
             },
@@ -528,6 +589,13 @@
             "state": {
               "$ref": "#/$defs/VideoStreamState"
             },
+            "touch": {
+              "description": "Whether `video.touch` reaches it.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
             "type": {
               "const": "video.state",
               "type": "string"
@@ -547,6 +615,81 @@
             "state",
             "pointer",
             "keyboard"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "apps": {
+              "items": {
+                "$ref": "#/$defs/VideoApp"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "error": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ok": {
+              "type": "boolean"
+            },
+            "req_id": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "video.apps_result",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "req_id",
+            "ok"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "That computer shakes a gamepad: both motors, 0 to 65535. Protocol 3.",
+          "properties": {
+            "high": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "index": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "low": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "source_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "video.rumble",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source_id",
+            "index",
+            "low",
+            "high"
           ],
           "type": "object"
         },
@@ -618,6 +761,50 @@
           "required": [
             "type",
             "req_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "entries": {
+              "items": {
+                "$ref": "#/$defs/FsEntry"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "error": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ok": {
+              "type": "boolean"
+            },
+            "req_id": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "truncated": {
+              "description": "The folder holds more than were given.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "fs.listed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "req_id",
+            "ok"
           ],
           "type": "object"
         },
@@ -715,7 +902,7 @@
       "oneOf": [
         {
           "const": "http",
-          "description": "`http.request`.",
+          "description": "`http.request`, and `stream.open` for an answer that comes piece by piece.",
           "type": "string"
         },
         {
@@ -726,6 +913,11 @@
         {
           "const": "tcp",
           "description": "`stream.open`, a byte stream.",
+          "type": "string"
+        },
+        {
+          "const": "udp",
+          "description": "`stream.open`, a datagram for each message. Protocol 3.",
           "type": "string"
         }
       ]
@@ -741,6 +933,16 @@
         {
           "const": "oneshot-file",
           "description": "Runs once, with files for input or output (`exec.run`).",
+          "type": "string"
+        },
+        {
+          "const": "stdio-bytes",
+          "description": "As `stdio-lines`, the bytes passed as they are (`exec.write_bytes`, `exec.output`).\nProtocol 3: a page of protocol 2 is not told of these, nor of `pty` and `udp`.",
+          "type": "string"
+        },
+        {
+          "const": "pty",
+          "description": "As `stdio-bytes`, in a terminal that `exec.resize` sizes. Protocol 3.",
           "type": "string"
         }
       ]
@@ -770,6 +972,131 @@
         "kind"
       ],
       "type": "object"
+    },
+    "FsEntry": {
+      "description": "An entry of a folder (`fs.list`).",
+      "properties": {
+        "dir": {
+          "type": "boolean"
+        },
+        "modified_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "dir",
+        "size_bytes"
+      ],
+      "type": "object"
+    },
+    "GamepadInput": {
+      "description": "All of one gamepad as it is now (`video.gamepad`).",
+      "properties": {
+        "buttons": {
+          "description": "Held buttons, as bits: up 0x1, down 0x2, left 0x4, right 0x8, start 0x10, back 0x20, left\nstick 0x40, right stick 0x80, left bumper 0x100, right bumper 0x200, guide 0x400, A\n0x1000, B 0x2000, X 0x4000, Y 0x8000, paddles 0x10000 to 0x80000, touchpad 0x100000, misc\n0x200000.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "connected": {
+          "description": "`false` unplugs it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "index": {
+          "description": "Which gamepad, 0 to 15.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GamepadKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the computer is told it is, when it is first seen."
+        },
+        "left_trigger": {
+          "description": "0 to 1.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "left_x": {
+          "description": "-1 to 1, right and up positive.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "left_y": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "right_trigger": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "right_x": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "right_y": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "index"
+      ],
+      "type": "object"
+    },
+    "GamepadKind": {
+      "enum": [
+        "xbox",
+        "playstation",
+        "nintendo"
+      ],
+      "type": "string"
     },
     "HttpHeader": {
       "properties": {
@@ -802,6 +1129,11 @@
           "const": "clear",
           "description": "Selects all of the focused field and deletes it.",
           "type": "string"
+        },
+        {
+          "const": "key",
+          "description": "`vk` goes down or comes up (`down`): any key, by its Windows virtual-key code. Protocol 3.",
+          "type": "string"
         }
       ]
     },
@@ -818,9 +1150,24 @@
             "null"
           ]
         },
+        "down": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "text": {
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "vk": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
             "null"
           ]
         }
@@ -989,6 +1336,17 @@
               "minimum": 0,
               "type": "integer"
             },
+            "terminal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TerminalSize"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The first size of a `pty` program's terminal. Protocol 3."
+            },
             "type": {
               "const": "exec.spawn",
               "type": "string"
@@ -1058,6 +1416,48 @@
           "required": [
             "type",
             "handle_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Bytes to the input of a `stdio-bytes` or `pty` process, as they are. Protocol 3.",
+          "properties": {
+            "data_b64": {
+              "type": "string"
+            },
+            "handle_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "exec.write_bytes",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "handle_id",
+            "data_b64"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Protocol 3.",
+          "properties": {
+            "handle_id": {
+              "type": "string"
+            },
+            "size": {
+              "$ref": "#/$defs/TerminalSize"
+            },
+            "type": {
+              "const": "exec.resize",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "handle_id",
+            "size"
           ],
           "type": "object"
         },
@@ -1239,9 +1639,31 @@
         },
         {
           "properties": {
+            "body_b64": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "headers": {
+              "items": {
+                "$ref": "#/$defs/HttpHeader"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "id": {
               "description": "Of a `ws` or `tcp` endpoint in the manifest.",
               "type": "string"
+            },
+            "method": {
+              "description": "Of the request to an `http` endpoint, whose answer then comes piece by piece; `GET`\nwhen absent. Protocol 3, as `headers` and `body_b64`.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "path_suffix": {
               "type": [
@@ -1304,10 +1726,28 @@
               "description": "The program of the other computer to show, as Moonlight names it.",
               "type": "string"
             },
+            "audio": {
+              "description": "Whether its sound comes too, as a second track of the offer. Protocol 3, as the three\nbelow.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
             "bitrate_kbps": {
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
+            },
+            "codec": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VideoCodec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`h264` when absent."
             },
             "fps": {
               "format": "uint32",
@@ -1318,6 +1758,20 @@
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
+            },
+            "mute_host_audio": {
+              "description": "Silences that computer's own speakers while it is shown.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "quit_on_stop": {
+              "description": "Ends the program on that computer when the stream ends.",
+              "type": [
+                "boolean",
+                "null"
+              ]
             },
             "source_id": {
               "type": "string"
@@ -1340,6 +1794,29 @@
             "fps",
             "bitrate_kbps",
             "app"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Answered with `video.apps_result`. Protocol 3.",
+          "properties": {
+            "req_id": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "source_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "video.apps",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "req_id",
+            "source_id"
           ],
           "type": "object"
         },
@@ -1436,7 +1913,66 @@
           "type": "object"
         },
         {
+          "description": "Protocol 3.",
           "properties": {
+            "input": {
+              "$ref": "#/$defs/TouchInput"
+            },
+            "source_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "video.touch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source_id",
+            "input"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Protocol 3.",
+          "properties": {
+            "input": {
+              "$ref": "#/$defs/GamepadInput"
+            },
+            "source_id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "video.gamepad",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "source_id",
+            "input"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "length": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "offset": {
+              "description": "Bytes of the body to skip, and how many to give at most. Protocol 3.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "req_id": {
               "format": "uint32",
               "minimum": 0,
@@ -1481,6 +2017,23 @@
         },
         {
           "properties": {
+            "length": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "offset": {
+              "description": "Where to start, and how many bytes at most. Protocol 3: a file of any size is read\npiece by piece.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "path": {
               "type": "string"
             },
@@ -1500,25 +2053,98 @@
             "path"
           ],
           "type": "object"
+        },
+        {
+          "description": "What is in a folder of the allowed ones. Protocol 3.",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "req_id": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "fs.list",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "req_id",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Gives up an `http.request`, `exec.run`, `web.fetch` or `stream.open` that is not answered\nyet; no answer follows. Protocol 3.",
+          "properties": {
+            "req_id": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "request.cancel",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "req_id"
+          ],
+          "type": "object"
         }
       ]
     },
     "PointerAction": {
-      "enum": [
-        "move",
-        "down",
-        "up",
-        "scroll"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "down",
+            "up"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "move",
+          "description": "To `u`, `v` on the picture.",
+          "type": "string"
+        },
+        {
+          "const": "move_by",
+          "description": "By `dx`, `dy` pixels of the computer's screen, right and down: a game that looks around\nwith the mouse. Protocol 3.",
+          "type": "string"
+        },
+        {
+          "const": "scroll",
+          "description": "The wheel: `dy` steps up, `dx` steps to the right.",
+          "type": "string"
+        }
+      ]
     },
     "PointerButton": {
-      "enum": [
-        "left",
-        "right",
-        "middle"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "left",
+            "right",
+            "middle"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "x1",
+          "description": "Back. Protocol 3.",
+          "type": "string"
+        },
+        {
+          "const": "x2",
+          "description": "Forward. Protocol 3.",
+          "type": "string"
+        }
+      ]
     },
     "PointerInput": {
       "properties": {
@@ -1536,13 +2162,138 @@
           ],
           "description": "For `down` and `up`; `left` when absent."
         },
-        "dy": {
-          "description": "For `scroll`, in wheel steps.",
+        "dx": {
           "format": "double",
           "type": [
             "number",
             "null"
           ]
+        },
+        "dy": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "u": {
+          "description": "Across and down the picture, 0 to 1. Without them a button or the wheel is used where the\ncomputer's pointer is.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "v": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "TerminalSize": {
+      "description": "The size of a `pty` program's terminal.",
+      "properties": {
+        "cols": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cols",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "TouchInput": {
+      "description": "One finger or pen on the picture (`video.touch`).",
+      "properties": {
+        "buttons": {
+          "description": "A pen's buttons: 1, 2 and 4.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Which contact, the same from its `down` to its `up`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "major": {
+          "description": "The size of the contact, as a part of the picture.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "minor": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "phase": {
+          "$ref": "#/$defs/TouchPhase"
+        },
+        "pressure": {
+          "description": "0 to 1; while hovering, how far above the screen.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rotation": {
+          "description": "Degrees clockwise, 0 to 359.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tilt": {
+          "description": "A pen's lean from upright, in degrees, 0 to 90.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tool": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TouchTool"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A finger when absent."
         },
         "u": {
           "description": "Across and down the picture, 0 to 1.",
@@ -1555,11 +2306,71 @@
         }
       },
       "required": [
-        "action",
+        "phase",
+        "id",
         "u",
         "v"
       ],
       "type": "object"
+    },
+    "TouchPhase": {
+      "oneOf": [
+        {
+          "enum": [
+            "down",
+            "move",
+            "up",
+            "hover_leave",
+            "cancel_all"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "hover",
+          "description": "Near the screen but not on it.",
+          "type": "string"
+        },
+        {
+          "const": "cancel",
+          "description": "This contact ends without having meant anything.",
+          "type": "string"
+        }
+      ]
+    },
+    "TouchTool": {
+      "enum": [
+        "finger",
+        "pen",
+        "eraser"
+      ],
+      "type": "string"
+    },
+    "VideoApp": {
+      "description": "A program the other computer offers to show.",
+      "properties": {
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "VideoCodec": {
+      "description": "How H.264 or a newer codec carries the picture. The page asks for one its browser takes.",
+      "enum": [
+        "h264",
+        "h265",
+        "av1"
+      ],
+      "type": "string"
     },
     "VideoSourceManifest": {
       "properties": {
@@ -1596,7 +2407,7 @@
     "default_port": 47815,
     "mcp_path": "/mcp",
     "protocol_name": "minimal",
-    "protocol_version": 2,
+    "protocol_version": 3,
     "stream_path_prefix": "/minimal/v1/stream/",
     "video_ws_path_prefix": "/minimal/v1/video/",
     "ws_path": "/minimal/v1"

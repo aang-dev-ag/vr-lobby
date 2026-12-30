@@ -1,18 +1,26 @@
-//! `http.request`: one request to an `http` endpoint, its secret added here. Redirects are not
-//! followed, and both bodies pass as bytes.
+//! `http.request` and `stream.open`: one request to an `http` endpoint, its secret added here.
+//! Redirects are not followed, and both bodies pass as bytes: the answer's at once, or piece by
+//! piece to a stream's socket.
 
 use std::time::Duration;
 
+use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use http::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue};
+use futures_util::future::BoxFuture;
+use futures_util::{SinkExt, StreamExt};
+use http::header::{HeaderMap, HeaderName, HeaderValue};
 use vr_lobby_minimal_bridge_proto::{BridgeFrame, HttpHeader};
 
-use super::{CONNECT_TIMEOUT, authorization, endpoint_secret, target_url};
-use crate::contracts::{BridgeState, EndpointAuth, EndpointConfig, MAX_BODY_BYTES, Refusal};
+use super::secret::present;
+use super::{Answered, CONNECT_TIMEOUT, StreamGuard, StreamRequest, target_url};
+use crate::contracts::{BridgeState, EndpointConfig, MAX_BODY_BYTES, Refusal, StreamTarget};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_TIMEOUT: Duration = Duration::from_secs(300);
+const CLOSE_NORMAL: u16 = 1000;
+/// "Internal error": the endpoint's answer broke off.
+const CLOSE_FAILED: u16 = 1011;
 
 /// Headers of one connection, never passed on in either direction.
 const HOP_BY_HOP: [&str; 9] = [
@@ -88,6 +96,34 @@ fn failed(req_id: u32, error: &str) -> BridgeFrame {
     }
 }
 
+/// The request as it is to be sent, with the endpoint's secret.
+async fn build(
+    state: &BridgeState,
+    client: &reqwest::Client,
+    endpoint: &EndpointConfig,
+    request: &Request,
+) -> Result<reqwest::RequestBuilder, Refusal> {
+    let mut url = target_url(
+        endpoint,
+        request.path_suffix.as_deref(),
+        request.query.as_deref(),
+    )?;
+    let method = http::Method::from_bytes(request.method.as_bytes())
+        .ok()
+        .filter(|method| *method != http::Method::CONNECT && *method != http::Method::TRACE)
+        .ok_or_else(|| Refusal::new("invalid", "the method is not allowed"))?;
+    let mut headers = request_headers(&request.headers)?;
+    present(state, endpoint, &mut url, &mut headers).await?;
+    let mut builder = client.request(method, url).headers(headers);
+    if let Some(body) = &request.body_b64 {
+        let body = STANDARD
+            .decode(body)
+            .map_err(|_| Refusal::new("invalid", "body_b64 is not base64"))?;
+        builder = builder.body(body);
+    }
+    Ok(builder)
+}
+
 /// `Err` is a request that was refused; one that got no answer is an `http.response`.
 pub(super) async fn forward(
     state: &BridgeState,
@@ -96,44 +132,95 @@ pub(super) async fn forward(
     req_id: u32,
     request: Request,
 ) -> Result<BridgeFrame, Refusal> {
-    let url = target_url(
-        &endpoint.url,
-        request.path_suffix.as_deref(),
-        request.query.as_deref(),
-    )?;
-    if !matches!(url.scheme(), "http" | "https") {
-        return Err(Refusal::new("failed", "the endpoint's URL is not valid"));
-    }
-    if endpoint.auth == EndpointAuth::WsSubprotocol {
-        return Err(Refusal::new(
-            "failed",
-            "ws-subprotocol auth needs a ws endpoint",
-        ));
-    }
-    let method = http::Method::from_bytes(request.method.as_bytes())
-        .ok()
-        .filter(|method| *method != http::Method::CONNECT && *method != http::Method::TRACE)
-        .ok_or_else(|| Refusal::new("invalid", "the method is not allowed"))?;
-    let mut headers = request_headers(&request.headers)?;
-    if let Some(secret) = endpoint_secret(state, endpoint).await?
-        && let Some(value) = authorization(endpoint.auth, &secret)?
-    {
-        headers.insert(AUTHORIZATION, value);
-    }
     let timeout = request.timeout_ms.map_or(DEFAULT_TIMEOUT, |ms| {
         Duration::from_millis(ms.into()).min(MAX_TIMEOUT)
     });
-    let mut builder = client
-        .request(method, url)
-        .headers(headers)
-        .timeout(timeout);
-    if let Some(body) = &request.body_b64 {
-        let body = STANDARD
-            .decode(body)
-            .map_err(|_| Refusal::new("invalid", "body_b64 is not base64"))?;
-        builder = builder.body(body);
+    let builder = build(state, client, endpoint, &request).await?;
+    Ok(answer(req_id, builder.timeout(timeout)).await)
+}
+
+/// The answer of a `stream.open`, whose body is still to come.
+struct HttpTarget {
+    response: reqwest::Response,
+    guard: StreamGuard,
+}
+
+/// Sends the request and waits for the status and headers. The body then takes as long as it
+/// takes: it ends with the socket.
+pub(super) async fn stream(
+    state: &BridgeState,
+    client: &reqwest::Client,
+    endpoint: &EndpointConfig,
+    request: StreamRequest,
+    guard: StreamGuard,
+) -> Result<(Answered, Box<dyn StreamTarget>), Refusal> {
+    if !request.subprotocols.is_empty() {
+        return Err(Refusal::new("invalid", "subprotocols are of a ws endpoint"));
     }
-    Ok(answer(req_id, builder).await)
+    let request = Request {
+        method: request.method.unwrap_or_else(|| "GET".to_owned()),
+        path_suffix: request.path_suffix,
+        query: request.query,
+        headers: request.headers,
+        body_b64: request.body_b64,
+        timeout_ms: None,
+    };
+    let builder = build(state, client, endpoint, &request).await?;
+    let response = tokio::time::timeout(MAX_TIMEOUT, builder.send())
+        .await
+        .map_err(|_| Refusal::new("failed", "the endpoint did not answer in time"))?
+        .map_err(|error| Refusal::new("failed", reason(&error)))?;
+    let answered = (
+        response.status().as_u16(),
+        response_headers(response.headers()),
+    );
+    Ok((answered, Box::new(HttpTarget { response, guard })))
+}
+
+impl StreamTarget for HttpTarget {
+    fn run(self: Box<Self>, socket: WebSocket) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            let Self {
+                mut response,
+                mut guard,
+            } = *self;
+            let (mut page_tx, mut page_rx) = socket.split();
+            let body = async {
+                loop {
+                    match response.chunk().await {
+                        Ok(Some(chunk)) => {
+                            if page_tx.send(Message::Binary(chunk)).await.is_err() {
+                                return None;
+                            }
+                        }
+                        Ok(None) => return Some((CLOSE_NORMAL, "")),
+                        Err(error) => return Some((CLOSE_FAILED, reason(&error))),
+                    }
+                }
+            };
+            // The page has nothing to say but that it is done.
+            let gone = async {
+                while let Some(Ok(message)) = page_rx.next().await {
+                    if matches!(message, Message::Close(_)) {
+                        break;
+                    }
+                }
+            };
+            let close = tokio::select! {
+                () = guard.cancel.cancelled() => Some((CLOSE_NORMAL, "")),
+                () = gone => None,
+                close = body => close,
+            };
+            if let Some((code, reason)) = close {
+                guard.ended.1 = (!reason.is_empty()).then(|| reason.to_owned());
+                let frame = CloseFrame {
+                    code,
+                    reason: reason.into(),
+                };
+                let _ = page_tx.send(Message::Close(Some(frame))).await;
+            }
+        })
+    }
 }
 
 fn reason(error: &reqwest::Error) -> &'static str {

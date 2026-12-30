@@ -5,7 +5,7 @@ cannot do itself, and nothing else. Plan: [docs/MINIMAL-BRIDGE-PLAN.md](../docs/
 [protocol/minimal-bridge-v1.md](../protocol/minimal-bridge-v1.md).
 
 **Status (2026-12-29): implemented end-to-end across `minimal-bridge/` and `web/src/minimalBridge/`.** Guardrail limits:
-`<= 500` code lines per `.rs` file, `<= 6,500` total code lines in `crates/vr-lobby-minimal-bridge/src/`, zero
+`<= 500` code lines per `.rs` file, `<= 7,750` total code lines in `crates/vr-lobby-minimal-bridge/src/`, zero
 `#[allow(...)]`.
 
 ## Scope
@@ -13,8 +13,8 @@ cannot do itself, and nothing else. Plan: [docs/MINIMAL-BRIDGE-PLAN.md](../docs/
 Two rules, checked by [`scripts/check-minimal-bridge.mjs`](../scripts/check-minimal-bridge.mjs):
 
 1. **It only forwards**: the authenticated loopback or TLS link and OS secrets, allowlisted programs, the inbound
-   `/mcp` JSON-RPC, allowlisted `http`/`ws`/`tcp` endpoints, the Moonlight sidecar with WebRTC and input, and opt-in
-   raw `web_fetch`, `open_url` and `file_read`. No product logic, UI state, prompts, schemas, audio processing or HTML
+   `/mcp` JSON-RPC, allowlisted `http`/`ws`/`tcp`/`udp` endpoints, the Moonlight sidecar with WebRTC (picture and
+   sound) and input (mouse, keyboard, touch, pen, gamepads), and opt-in raw `web_fetch`, `open_url` and `file_read`. No product logic, UI state, prompts, schemas, audio processing or HTML
    parsing: those are `web/src/minimalBridge/`'s.
 2. **`config.toml` declares capabilities only**: which features are on, the URLs, protocols or programs behind them,
    and the host's security boundaries.
@@ -29,6 +29,16 @@ It listens on port `47815`, so that it can run beside the legacy bridge on `4781
 All dependencies of the planned modules are already declared. `keyring` itself is not among them: its default Linux
 store pulls in a banned crate, so the platform stores are used with `keyring-core`, and on Linux that is the kernel
 keyring, which does not outlive a reboot.
+
+## What an entry can say
+
+| Entry | Choices |
+|---|---|
+| `[[features.executables]]` `kind` | `stdio-lines` (lines), `stdio-bytes` (bytes as they are), `pty` (in a terminal), `oneshot-file` (runs once) |
+| `file_ext` | the ending of the `{file}` of a `oneshot-file`; `wav` when absent |
+| `grace_ttl_s` | how long a running program outlives the page's connection: 60 s, at most 86400 |
+| `[[features.endpoints]]` `protocol` and `url` | `http` (`http://`, `https://`), `ws` (`ws://`, `wss://`), `tcp` (`tcp://`, or `tls://` with a verified certificate), `udp` (`udp://`) |
+| `auth`, with `secret_ref` | `none`, `bearer`, `token`, `ws-subprotocol`, `header` or `query` (named by `auth_name`), `preamble` (`tcp`: `preamble = "AUTH {secret}\n"`) |
 
 ## Build and test
 

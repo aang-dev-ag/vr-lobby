@@ -47,6 +47,7 @@ impl Log {
 async fn stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     socket: S,
     size: (u32, u32, u32),
+    audio: bool,
     log: Log,
 ) -> std::io::Result<()> {
     let (mut from, mut to) = tokio::io::split(socket);
@@ -69,6 +70,9 @@ async fn stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
         label: "mock".into(),
         pointer: true,
         keyboard: true,
+        audio,
+        touch: true,
+        gamepad: true,
     })?)
     .await?;
     let pictures = made_up();
@@ -86,6 +90,14 @@ async fn stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
                     data,
                 })?)
                 .await?;
+                if audio {
+                    to.write_all(&encode(&SidecarToDaemon::AudioPacket {
+                        pts_us: sent * 1_000_000 / u64::from(fps),
+                        // An empty Opus frame.
+                        data: vec![0xf8, 0xff, 0xfe],
+                    })?)
+                    .await?;
+                }
             }
             command = commands.recv() => match command {
                 Some(DaemonToSidecar::RequestKeyframe) => {
@@ -95,6 +107,25 @@ async fn stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
                 }
                 Some(DaemonToSidecar::Pointer(input)) => log.note(&format!("pointer {input:?}")),
                 Some(DaemonToSidecar::Keyboard(input)) => log.note(&format!("keyboard {input:?}")),
+                Some(DaemonToSidecar::Touch(input)) => log.note(&format!(
+                    "touch {:?} {} {},{}",
+                    input.phase, input.id, input.x, input.y
+                )),
+                Some(DaemonToSidecar::Gamepad(state)) => {
+                    log.note(&format!(
+                        "gamepad {} connected={} buttons={}",
+                        state.index, state.connected, state.buttons
+                    ));
+                    // As a game that answers a press with its motors.
+                    if state.buttons != 0 {
+                        to.write_all(&encode(&SidecarToDaemon::Rumble {
+                            index: state.index,
+                            low: 1,
+                            high: 2,
+                        })?)
+                        .await?;
+                    }
+                }
                 Some(DaemonToSidecar::Shutdown) => {
                     log.note("shutdown");
                     to.write_all(&encode(&SidecarToDaemon::StreamStopped)?).await?;
@@ -122,6 +153,10 @@ async fn main() -> ExitCode {
         eprintln!("Error: cannot reach {host}");
         return ExitCode::FAILURE;
     }
+    if options.iter().any(|a| a == "apps") {
+        println!("1\tDesktop\n881448767\tSteam Big Picture\nnot a line of it");
+        return ExitCode::SUCCESS;
+    }
     if options.iter().any(|a| a == "pair") {
         println!("Pair PIN: 4321\nEnter PIN 4321 on the host.");
         log.note(&format!("paired {host}"));
@@ -144,12 +179,22 @@ async fn main() -> ExitCode {
         size.2,
         number("--bitrate="),
     ));
+    let flag = |name: &str| options.iter().any(|a| a == name);
+    let extras: Vec<&str> = options
+        .iter()
+        .map(String::as_str)
+        .filter(|a| a.starts_with("--codec=") || a.starts_with("--mute") || a.starts_with("--quit"))
+        .collect();
+    if !extras.is_empty() {
+        log.note(&format!("with {}", extras.join(" ")));
+    }
+    let audio = flag("--audio");
     #[cfg(unix)]
     let socket = tokio::net::UnixStream::connect(path).await;
     #[cfg(windows)]
     let socket = tokio::net::windows::named_pipe::ClientOptions::new().open(path);
     let streamed = match socket {
-        Ok(socket) => stream(socket, size, log).await,
+        Ok(socket) => stream(socket, size, audio, log).await,
         Err(error) => Err(error),
     };
     match streamed {

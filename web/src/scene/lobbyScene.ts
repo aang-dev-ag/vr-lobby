@@ -17,7 +17,9 @@ import type { ComfortSettings } from '../xr/comfort.ts';
 import { isBareHand, nextTriggerState, readThumbstick, readTrigger } from '../xr/gamepad.ts';
 import type { HandPose, Handedness } from '../xr/hands.ts';
 import { readTalkButton } from '../xr/talkButton.ts';
-import { WristMenu, type MenuState, type MenuTarget } from '../xr/wristMenu.ts';
+import type { QuickSource } from '../xr/quickMenu.ts';
+import type { MenuState, MenuTarget } from '../xr/wristMenu.ts';
+import { WristMenus } from '../xr/wristMenus.ts';
 import { Backdrop } from './backdrops.ts';
 import { FlatInput } from './flatInput.ts';
 import { chooseGraphicsProfile, readGpuName, type GraphicsProfile } from './graphicsProfile.ts';
@@ -83,7 +85,7 @@ export class LobbyScene {
 
   readonly graphics: GraphicsProfile;
   private readonly backdrop: Backdrop;
-  private readonly wristMenu: WristMenu;
+  private readonly wristMenu: WristMenus;
   private readonly callbacks: LobbySceneCallbacks;
   private readonly holds: ScreenHolds;
   private readonly xr: XRSessionHost;
@@ -175,7 +177,7 @@ export class LobbyScene {
     this.scene.add(this.pointerDot, this.localPointerDot);
 
     this.hands = new XRHands(this.xrRig);
-    this.wristMenu = new WristMenu(this.backdrop.id, this.backdrop.thumbnails, (target) =>
+    this.wristMenu = new WristMenus(this.backdrop.id, this.backdrop.thumbnails, (target) =>
       this.callbacks.onWristMenu?.(target),
     );
     this.xrRig.add(this.wristMenu.object, this.locomotion.veil);
@@ -292,7 +294,7 @@ export class LobbyScene {
   /** Where the open wrist menu is, in the room. */
   wristMenuPoint(): THREE.Vector3 | null {
     this.xrRig.updateMatrixWorld();
-    return this.wristMenu.position?.clone().applyMatrix4(this.xrRig.matrixWorld) ?? null;
+    return this.wristMenu.menu.position?.clone().applyMatrix4(this.xrRig.matrixWorld) ?? null;
   }
 
   get thumbnails(): ReadonlyMap<string, HTMLCanvasElement> {
@@ -302,7 +304,7 @@ export class LobbyScene {
   /** Changes the room's surroundings; false when this build does not know `id`. */
   setBackdrop(id: string): boolean {
     if (!this.backdrop.set(id)) return false;
-    this.wristMenu.setSelected(id);
+    this.wristMenu.menu.setSelected(id);
     return true;
   }
 
@@ -389,7 +391,7 @@ export class LobbyScene {
     return touchPoints(
       this.xrRig.matrixWorld,
       (['left', 'right'] as const).map((side) => ({
-        busy: this.wristMenu.side === side || this.pointers.handBusy(side),
+        busy: this.wristMenu.wears(side) || this.pointers.handBusy(side),
         hand: this.hands.local[side],
         controller: this.pointers.trackedOrigin(side),
       })),
@@ -416,7 +418,12 @@ export class LobbyScene {
   }
 
   setWristMenuState(state: MenuState): void {
-    this.wristMenu.setState(state);
+    this.wristMenu.menu.setState(state);
+  }
+
+  /** Gives the menu on the right wrist what its keys go to. */
+  setQuickKeys(source: QuickSource): void {
+    this.wristMenu.quick.setSource(source);
   }
 
   /** Tracking-frame position of something on the open wrist menu, for automated tests. */
@@ -424,9 +431,9 @@ export class LobbyScene {
     return this.wristMenu.targetPosition(target);
   }
 
-  /** The hand the wrist menu is open on, or null. */
+  /** The hand the lobby menu is open on, or null. */
   get wristMenuSide(): Handedness | null {
-    return this.wristMenu.side;
+    return this.wristMenu.menu.side;
   }
 
   get localHandModes(): Record<Handedness, 'skeleton' | 'controller' | 'hidden'> {
@@ -496,7 +503,7 @@ export class LobbyScene {
     ) {
       return true;
     }
-    if (this.flatInput.dragging || this.flatInput.flatGrab || this.xr.entering || this.xr.starting || this.wristMenuSide) {
+    if (this.flatInput.dragging || this.flatInput.flatGrab || this.xr.entering || this.xr.starting || this.wristMenuSide || this.wristMenu.quick.open) {
       return true;
     }
     for (const source of this.xr.session?.inputSources ?? []) {
@@ -704,7 +711,7 @@ export class LobbyScene {
     const { rayOrigin, rayDir } = this.pointers.sources[side];
     const yaw = this.pointers.moveHandYaw;
     // A hand that wears the menu or carries something is not for pointing.
-    const free = this.wristMenu.side !== side && !this.pointers.handBusy(side);
+    const free = !this.wristMenu.wears(side) && !this.pointers.handBusy(side);
     const rig = this.locomotion.update({
       rig: this.rigPose,
       headPos: this.headLocalPos,

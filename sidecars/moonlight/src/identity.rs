@@ -205,7 +205,15 @@ mod tests {
             device_name: "vr-lobby-frame".into(),
         };
 
-        save_identity(&tmp, "192.0.2.10", &client_cert, &client_key, &server_cert, &meta).unwrap();
+        save_identity(
+            &tmp,
+            "192.0.2.10",
+            &client_cert,
+            &client_key,
+            &server_cert,
+            &meta,
+        )
+        .unwrap();
         let loaded = load_identity(&tmp, "192.0.2.10").unwrap().unwrap();
         assert_eq!(loaded.client_cert.der, client_cert.der);
         assert_eq!(loaded.client_key.der, client_key.der);

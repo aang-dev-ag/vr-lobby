@@ -903,6 +903,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     agent,
     peer: () => peer,
+    audio: () => voiceEngine.ensureContext(),
     bridge: {
       video: () => aiLink.video,
       start: (id) => aiLink.startVideo(id),
@@ -2645,6 +2646,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // Sync HRTF voice listener + remote mouth source position every frame.
     const listener = lobbyScene.getListenerPose();
     voiceEngine.updateListener(listener.pos, listener.forward, listener.up);
+    screenControls.hear();
     remoteAvatar.getMouthWorldPosition(tmpMouthPos);
     voiceEngine.setPeerPosition(`peer-${remotePeerId}`, tmpMouthPos);
 

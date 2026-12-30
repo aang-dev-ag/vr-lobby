@@ -6,6 +6,8 @@
 import { recordClip } from '../audio/clipRecorder.ts';
 import { isDictationField, type TextTarget } from '../audio/dictation.ts';
 import { createDictation, type SharedKeyboard } from '../audio/dictationControl.ts';
+import { fieldKeys } from '../persona/field.ts';
+import { createQuickKeys } from '../quick/quickKeys.ts';
 import { playEarcon } from '../audio/earcon.ts';
 import type { SpatialVoiceEngine } from '../audio/spatialVoice.ts';
 import { talkStatusText, wireTalkControls, type TalkControlsOptions } from '../audio/talkControls.ts';
@@ -111,11 +113,29 @@ export function createTalkControl(opts: TalkControlOptions) {
     remote: () => opts.remoteField(),
     history: { read: () => readStored(DICTATION_HISTORY_KEY), store: (v) => writeStored(DICTATION_HISTORY_KEY, v) },
     copy: copyBrowserClipboard,
+    onScreenTouched: () => quick.screenUsed(screens.focused()?.id ?? ''),
     say: (text) => opts.say((page.status.textContent = text)),
     screenHint: (text) => (text === null ? screens.refreshControl() : scene.screens.get('local', screens.focused()?.id ?? '')?.setControlHint(text, true)),
     undoButton: page.undo,
     clearButton: page.clear,
   });
+
+  // The keys on the right wrist go to the input used last, which is often where dictation went.
+  const quick = createQuickKeys({
+    room: () => {
+      const element = opts.roomField();
+      const keys = fieldKeys(element);
+      return keys ? { key: element as object, keys } : null;
+    },
+    friend: () => opts.remoteField(),
+    screen: (pressed) => {
+      const at = screens.typingOn(pressed);
+      if (!at) return null;
+      const target = at.target ? dictation.screenTarget(at.target) : null;
+      return { name: at.name, keys: target?.keys ?? null, note: at.note };
+    },
+  });
+  scene.setQuickKeys(quick);
 
   const talk: AgentTalk<TalkContext> = new AgentTalk<TalkContext>({
     unavailable: () => {
@@ -136,7 +156,10 @@ export function createTalkControl(opts: TalkControlOptions) {
       const aimed = hit !== null && hit.screen === 'local' && !opts.isPanel(hit.id);
       if (aimed) screens.focus(hit.id);
       typingInto = dictation.target(aimed);
-      if (dictation.isScreen(typingInto)) opts.blurRoomField();
+      if (dictation.isScreen(typingInto)) {
+        opts.blurRoomField();
+        quick.screenUsed(screens.focused()?.id ?? '');
+      }
       relay = undefined;
       if (typingInto) return ((heard = heardBody = null), { typeInto: typingInto });
       // Whom it is for is settled now, at the press, and does not change while the control is held or after.

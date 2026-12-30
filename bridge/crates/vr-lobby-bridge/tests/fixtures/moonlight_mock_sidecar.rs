@@ -77,6 +77,9 @@ async fn stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
         label: "mock".into(),
         pointer: true,
         keyboard: true,
+        audio: false,
+        touch: false,
+        gamepad: false,
     })?)
     .await?;
     let pictures = pictures();
@@ -108,6 +111,8 @@ async fn stream<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
                     to.write_all(&encode(&SidecarToDaemon::StreamStopped)?).await?;
                     return Ok(());
                 }
+                // This bridge sends neither.
+                Some(DaemonToSidecar::Touch(_) | DaemonToSidecar::Gamepad(_)) => {}
                 None => return Ok(()),
             }
         }

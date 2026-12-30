@@ -120,7 +120,7 @@ impl Socket {
 }
 
 fn hello() -> Value {
-    json!({ "type": "hello", "protocol": "minimal", "version": 1 })
+    json!({ "type": "hello", "protocol": "minimal", "version": 2 })
 }
 
 async fn http_stand_in() -> SocketAddr {

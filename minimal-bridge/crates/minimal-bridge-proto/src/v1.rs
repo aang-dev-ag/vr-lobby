@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use crate::input::{GamepadInput, KeyboardInput, PointerInput, TouchInput};
 use crate::manifest::Manifest;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -34,59 +35,39 @@ pub enum VideoStreamState {
     Error,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+/// How H.264 or a newer codec carries the picture. The page asks for one its browser takes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
-pub enum PointerAction {
-    Move,
-    Down,
-    Up,
-    Scroll,
+pub enum VideoCodec {
+    #[default]
+    H264,
+    H265,
+    Av1,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum PointerButton {
-    Left,
-    Right,
-    Middle,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
-pub struct PointerInput {
-    pub action: PointerAction,
-    /// Across and down the picture, 0 to 1.
-    pub u: f64,
-    pub v: f64,
-    /// For `down` and `up`; `left` when absent.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub button: Option<PointerButton>,
-    /// For `scroll`, in wheel steps.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub dy: Option<f64>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum KeyboardAction {
-    /// Types `text`.
-    Text,
-    /// Presses Backspace `count` times.
-    Erase,
-    /// Selects all of the focused field and deletes it.
-    Clear,
-}
-
+/// A program the other computer offers to show.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
-pub struct KeyboardInput {
-    pub action: KeyboardAction,
+pub struct VideoApp {
+    pub id: u32,
+    pub title: String,
+}
+
+/// An entry of a folder (`fs.list`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct FsEntry {
+    pub name: String,
+    pub dir: bool,
+    pub size_bytes: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub text: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub count: Option<u32>,
+    pub modified_ms: Option<u64>,
+}
+
+/// The size of a `pty` program's terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+pub struct TerminalSize {
+    pub cols: u16,
+    pub rows: u16,
 }
 
 /// What the page sends.
@@ -122,6 +103,10 @@ pub enum PageFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         env_dirs: Option<BTreeMap<String, String>>,
+        /// The first size of a `pty` program's terminal. Protocol 3.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        terminal: Option<TerminalSize>,
     },
     /// Takes over a running process again, after a reload.
     #[serde(rename = "exec.attach")]
@@ -131,6 +116,15 @@ pub enum PageFrame {
     ExecWrite { handle_id: String, line: String },
     #[serde(rename = "exec.close")]
     ExecClose { handle_id: String },
+    /// Bytes to the input of a `stdio-bytes` or `pty` process, as they are. Protocol 3.
+    #[serde(rename = "exec.write_bytes")]
+    ExecWriteBytes { handle_id: String, data_b64: String },
+    /// Protocol 3.
+    #[serde(rename = "exec.resize")]
+    ExecResize {
+        handle_id: String,
+        size: TerminalSize,
+    },
     #[serde(rename = "exec.list")]
     ExecList { req_id: u32 },
     #[serde(rename = "exec.run")]
@@ -205,6 +199,17 @@ pub enum PageFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         subprotocols: Option<Vec<String>>,
+        /// Of the request to an `http` endpoint, whose answer then comes piece by piece; `GET`
+        /// when absent. Protocol 3, as `headers` and `body_b64`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        method: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        headers: Option<Vec<HttpHeader>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        body_b64: Option<String>,
     },
     #[serde(rename = "stream.close")]
     StreamClose { stream_id: String },
@@ -217,7 +222,27 @@ pub enum PageFrame {
         bitrate_kbps: u32,
         /// The program of the other computer to show, as Moonlight names it.
         app: String,
+        /// Whether its sound comes too, as a second track of the offer. Protocol 3, as the three
+        /// below.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        audio: Option<bool>,
+        /// `h264` when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        codec: Option<VideoCodec>,
+        /// Silences that computer's own speakers while it is shown.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        mute_host_audio: Option<bool>,
+        /// Ends the program on that computer when the stream ends.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        quit_on_stop: Option<bool>,
     },
+    /// Answered with `video.apps_result`. Protocol 3.
+    #[serde(rename = "video.apps")]
+    VideoApps { req_id: u32, source_id: String },
     #[serde(rename = "video.answer")]
     VideoAnswer { source_id: String, sdp: String },
     #[serde(rename = "video.keyframe")]
@@ -234,12 +259,52 @@ pub enum PageFrame {
         source_id: String,
         input: KeyboardInput,
     },
+    /// Protocol 3.
+    #[serde(rename = "video.touch")]
+    VideoTouch {
+        source_id: String,
+        input: TouchInput,
+    },
+    /// Protocol 3.
+    #[serde(rename = "video.gamepad")]
+    VideoGamepad {
+        source_id: String,
+        input: GamepadInput,
+    },
     #[serde(rename = "web.fetch")]
-    WebFetch { req_id: u32, url: String },
+    WebFetch {
+        req_id: u32,
+        url: String,
+        /// Bytes of the body to skip, and how many to give at most. Protocol 3.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        offset: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        length: Option<u32>,
+    },
     #[serde(rename = "url.open")]
     UrlOpen { req_id: u32, url: String },
     #[serde(rename = "fs.read")]
-    FsRead { req_id: u32, path: String },
+    FsRead {
+        req_id: u32,
+        path: String,
+        /// Where to start, and how many bytes at most. Protocol 3: a file of any size is read
+        /// piece by piece.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        offset: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        length: Option<u32>,
+    },
+    /// What is in a folder of the allowed ones. Protocol 3.
+    #[serde(rename = "fs.list")]
+    FsList { req_id: u32, path: String },
+    /// Gives up an `http.request`, `exec.run`, `web.fetch` or `stream.open` that is not answered
+    /// yet; no answer follows. Protocol 3.
+    #[serde(rename = "request.cancel")]
+    RequestCancel { req_id: u32 },
 }
 
 /// What the bridge sends.
@@ -282,6 +347,14 @@ pub enum BridgeFrame {
     },
     #[serde(rename = "exec.stderr")]
     ExecStderr { handle_id: String, text: String },
+    /// The output of a `stdio-bytes` or `pty` process, in place of `exec.stdout`. Protocol 3.
+    #[serde(rename = "exec.output")]
+    ExecOutput {
+        handle_id: String,
+        /// As of `exec.stdout`.
+        seq: u64,
+        data_b64: String,
+    },
     #[serde(rename = "exec.exited")]
     ExecExited {
         handle_id: String,
@@ -356,7 +429,17 @@ pub enum BridgeFrame {
         error: Option<String>,
     },
     #[serde(rename = "stream.opened")]
-    StreamOpened { req_id: u32, stream_id: String },
+    StreamOpened {
+        req_id: u32,
+        stream_id: String,
+        /// Of the answer of an `http` endpoint, as `headers`. Protocol 3.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        status: Option<u16>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        headers: Option<Vec<HttpHeader>>,
+    },
     #[serde(rename = "stream.closed")]
     StreamClosed {
         stream_id: String,
@@ -390,6 +473,37 @@ pub enum BridgeFrame {
         pointer: bool,
         /// Whether `video.keyboard` types on it.
         keyboard: bool,
+        /// Whether its sound is in the stream. Protocol 3, as the two below.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        audio: Option<bool>,
+        /// Whether `video.gamepad` reaches it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        gamepad: Option<bool>,
+        /// Whether `video.touch` reaches it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        touch: Option<bool>,
+    },
+    #[serde(rename = "video.apps_result")]
+    VideoAppsResult {
+        req_id: u32,
+        ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        apps: Option<Vec<VideoApp>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        error: Option<String>,
+    },
+    /// That computer shakes a gamepad: both motors, 0 to 65535. Protocol 3.
+    #[serde(rename = "video.rumble")]
+    VideoRumble {
+        source_id: String,
+        index: u8,
+        low: u16,
+        high: u16,
     },
     #[serde(rename = "web.fetched")]
     WebFetched {
@@ -414,6 +528,21 @@ pub enum BridgeFrame {
     },
     #[serde(rename = "url.opened")]
     UrlOpened { req_id: u32 },
+    #[serde(rename = "fs.listed")]
+    FsListed {
+        req_id: u32,
+        ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        entries: Option<Vec<FsEntry>>,
+        /// The folder holds more than were given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        truncated: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        error: Option<String>,
+    },
     #[serde(rename = "fs.read_result")]
     FsReadResult {
         req_id: u32,

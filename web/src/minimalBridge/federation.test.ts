@@ -11,7 +11,7 @@ const MANIFEST: Manifest = {
   video: [],
   features: { web_fetch: false, open_url: false, file_read: false },
 };
-const WELCOME: BridgeFrame = { type: 'welcome', protocol: 'minimal', version: 1, server_version: 't', manifest: MANIFEST };
+const WELCOME: BridgeFrame = { type: 'welcome', protocol: 'minimal', version: 2, server_version: 't', manifest: MANIFEST };
 
 type Sent = Record<string, unknown>;
 /** Frames of a control socket are JSON; what goes over a stream is kept as it is. */
@@ -145,7 +145,7 @@ describe('tunneled remotes', () => {
     const tunnel = await openTunnelSocket(control, 't1');
     expect(tunnel.url).toBe('ws://127.0.0.1:47815/minimal/v1/stream/t1');
     expect(tunnel.protocols).toEqual(['token', 'local-token']);
-    expect(tunnel.sent).toEqual([{ type: 'hello', protocol: 'minimal', version: 2 }]);
+    expect(tunnel.sent).toEqual([{ type: 'hello', protocol: 'minimal', version: 3 }]);
     tunnel.receive(WELCOME);
     const remote = federation.transport('mac')!;
     expect(remote.state).toBe('connected');

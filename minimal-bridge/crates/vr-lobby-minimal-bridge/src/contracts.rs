@@ -39,4 +39,7 @@ pub trait FeatureSeam: Send + Sync {
     fn page_frame(&self, frame: PageFrame) -> anyhow::Result<()>;
 
     fn page_disconnected(&self);
+
+    /// Gives up the request `req_id`, if it is this feature's and not yet answered.
+    fn cancel(&self, _req_id: u32) {}
 }

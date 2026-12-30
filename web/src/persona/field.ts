@@ -5,8 +5,10 @@
  * The friend who is shown the window can have the field instead (ui/guest.ts). Then there is no element on
  * the page, so that nothing the owner types or says lands in it, and what the friend does comes in `edit`.
  */
-import { cleanDictation, fieldTarget, type FieldElement, type TextTarget } from '../audio/dictation.ts';
+import { cleanDictation, fieldTarget, type FieldElement, type Keys, type TextTarget } from '../audio/dictation.ts';
+import type { Edit, KeyStroke } from '../protocol/keys.ts';
 import type { FieldEdit } from '../protocol/panel.ts';
+import { createEditHistory, pressOnText, replaced, roomClipboard, sentenceStart, type EditState } from '../quick/editKeys.ts';
 import { guestActing } from '../ui/guest.ts';
 
 /** How long after they last did something the owner keeps their field from the friend. */
@@ -46,6 +48,7 @@ export interface FieldInput {
 interface GuestField {
   element: FieldElement;
   target: TextTarget;
+  keys: Keys;
   label: string;
   done: () => void;
 }
@@ -61,6 +64,79 @@ function readSelection(el: HTMLTextAreaElement): [number, number] {
   return clampRange(el.value.length, el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length);
 }
 
+/** The open fields' keys, for the quick actions: by the element that stands for each. */
+const keyed = new WeakMap<object, Keys & { readonly label: string }>();
+
+/** Keys that can be pressed into the room's field behind `element`; null for any other element. */
+export const fieldKeys = (element: unknown): (Keys & { readonly label: string }) | null =>
+  typeof element === 'object' && element !== null ? (keyed.get(element) ?? null) : null;
+
+const stateOf = (field: FieldElement & { selectionDirection?: string | null }): EditState => ({
+  value: field.value,
+  start: field.selectionStart ?? field.value.length,
+  end: field.selectionEnd ?? field.value.length,
+  backward: field.selectionDirection === 'backward',
+});
+
+/**
+ * What keys do to a field, with undo for every change to it. `oneLine`: Enter finishes it, as on a keyboard.
+ * `record` is to be called after every change to the element.
+ */
+function fieldPresses(field: FieldElement, label: string, oneLine: boolean, done: () => void): Keys & { readonly label: string; record: () => void } {
+  const history = createEditHistory(stateOf(field));
+  const put = (state: EditState): void => {
+    field.value = state.value;
+    field.setSelectionRange(state.start, state.end, state.backward ? 'backward' : 'forward');
+    field.dispatchEvent(new Event('input'));
+  };
+  const insert = (text: string): void => {
+    const now = stateOf(field);
+    put(replaced(now, now.start, now.end, text, field.maxLength ?? Infinity));
+  };
+  const clipboard = ({ key }: KeyStroke): boolean => {
+    const { value, start, end } = stateOf(field);
+    if (key === 'v') insert(oneLine ? cleanDictation(roomClipboard.read()) : roomClipboard.read());
+    else {
+      roomClipboard.write(value.slice(start, end));
+      if (key === 'x') insert('');
+    }
+    return true;
+  };
+  const refuses = (edit: Edit): string | null => {
+    if (edit === 'sentence') return stateOf(field).end > 0 ? null : 'There is nothing before the caret';
+    const { key, ctrl, shift } = edit;
+    const { start, end } = stateOf(field);
+    if (ctrl && key === 'z') return history.canUndo ? null : 'Nothing to undo';
+    if (ctrl && key === 'y') return history.canRedo ? null : 'Nothing to redo';
+    if (ctrl && (key === 'c' || key === 'x')) return start === end ? 'Select something first' : null;
+    if (ctrl && key === 'v') return roomClipboard.read() === '' ? 'Nothing was copied in the room yet' : null;
+    if (key === 'tab' || key === 'escape') return key === 'escape' ? null : 'These fields have no use for Tab';
+    if (key === 'enter' && shift && oneLine) return 'This field is one line';
+    return null;
+  };
+  return {
+    label,
+    record: () => history.record(stateOf(field)),
+    before: () => field.value.slice(0, stateOf(field).end),
+    refuses,
+    press(edit) {
+      if (refuses(edit) !== null) return false;
+      if (edit === 'sentence') {
+        const { end } = stateOf(field);
+        put(replaced(stateOf(field), sentenceStart(field.value.slice(0, end)), end, ''));
+        return true;
+      }
+      const { key, ctrl, shift } = edit;
+      if (key === 'escape' || (key === 'enter' && oneLine && !shift)) done();
+      else if (key === 'enter') insert('\n');
+      else if (ctrl && (key === 'z' || key === 'y')) put((key === 'z' ? history.undo() : history.redo())!);
+      else if (ctrl && (key === 'c' || key === 'v' || key === 'x')) return clipboard(edit);
+      else put(pressOnText(stateOf(field), edit));
+      return true;
+    },
+  };
+}
+
 /** An element's shape with nothing on the page behind it, for the friend's field. */
 function guestField(opts: FieldOpenOptions): GuestField {
   const [from, to] = opts.selection ?? [opts.value.length, opts.value.length];
@@ -73,15 +149,19 @@ function guestField(opts: FieldOpenOptions): GuestField {
     isConnected: true,
     disabled: false,
     readOnly: false,
-    setSelectionRange(lo: number, hi: number) {
+    selectionDirection: 'forward' as string,
+    setSelectionRange(lo: number, hi: number, direction = 'forward') {
       [element.selectionStart, element.selectionEnd] = clampRange(element.value.length, lo, hi);
+      element.selectionDirection = direction;
     },
     dispatchEvent() {
+      keys.record();
       opts.onChange(element.value, [element.selectionStart, element.selectionEnd]);
       return true;
     },
   };
-  return { element, target: fieldTarget(element, opts.label), label: opts.label, done: opts.onDone };
+  const keys = fieldPresses(element, opts.label, opts.max <= 200, opts.onDone);
+  return { element, target: fieldTarget(element, opts.label), keys, label: opts.label, done: opts.onDone };
 }
 
 /** Types `text` over the selection as it is, or takes back the character before the caret. */
@@ -142,8 +222,13 @@ export function createFieldInput(parent: HTMLElement = document.body, now: () =>
       el.maxLength = opts.max;
       el.value = opts.value;
       el.rows = opts.max > 200 ? 6 : 1;
+      const [start, end] = opts.selection ? clampRange(el.value.length, opts.selection[0], opts.selection[1]) : [el.value.length, el.value.length];
+      el.setSelectionRange(start, end);
+      const keys = fieldPresses(el, opts.label, opts.max <= 200, () => done?.());
+      keyed.set(el, keys);
       el.oninput = () => {
         used = now();
+        keys.record();
         const sel = readSelection(el);
         lastSel = sel;
         opts.onChange(el.value, sel);
@@ -162,7 +247,6 @@ export function createFieldInput(parent: HTMLElement = document.body, now: () =>
       area = el;
       done = opts.onDone;
       onSel = opts.onSelection ?? null;
-      const [start, end] = opts.selection ? clampRange(el.value.length, opts.selection[0], opts.selection[1]) : [el.value.length, el.value.length];
       lastSel = [start, end];
       el.focus();
       el.setSelectionRange(start, end);
@@ -199,6 +283,8 @@ export function createFieldInput(parent: HTMLElement = document.body, now: () =>
       if (edit.kind === 'insert') guest.target.insert(cleanDictation(edit.text));
       else if (edit.kind === 'type') key(guest.element, edit.text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' '));
       else if (edit.kind === 'erase') key(guest.element, null);
+      else if (edit.kind === 'key') guest.keys.press(edit);
+      else if (edit.kind === 'sentence') guest.keys.press('sentence');
       else if (edit.kind === 'undo') guest.target.undo();
       else guest.target.clear();
     },

@@ -9,6 +9,8 @@ export interface VideoPicture {
   stream: MediaStream;
   track: MediaStreamTrack;
   source: VideoSource;
+  /** What the computer plays, where the bridge forwards it. */
+  audio?: MediaStreamTrack;
 }
 
 export interface BridgeVideoState {
@@ -20,6 +22,8 @@ export interface BridgeVideoState {
   pictures: readonly VideoPicture[];
   /** Why the last one ended, when it was not the player's doing. */
   problem?: string;
+  /** The bridge presses single keys (`video.keyboard` with `key`); the legacy one does not. */
+  keys?: boolean;
 }
 
 export interface BridgeVideoOptions {

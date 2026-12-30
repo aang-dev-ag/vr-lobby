@@ -119,6 +119,17 @@ async fn get(url: &Url, allowed: fn(IpAddr) -> bool) -> Result<reqwest::Response
 
 /// Follows redirects, each hop held to an address that `allowed` passes.
 pub async fn fetch(url: &str, allowed: fn(IpAddr) -> bool) -> Result<Page, String> {
+    fetch_part(url, allowed, 0, MAX_BODY_BYTES).await
+}
+
+/// As [`fetch`], with the first `offset` bytes of the body passed over and at most `length` kept.
+/// `truncated` says that more follow.
+pub async fn fetch_part(
+    url: &str,
+    allowed: fn(IpAddr) -> bool,
+    mut offset: u64,
+    length: usize,
+) -> Result<Page, String> {
     let mut url = parse(url)?;
     for _ in 0..=MAX_REDIRECTS {
         let mut response = get(&url, allowed).await?;
@@ -148,7 +159,10 @@ pub async fn fetch(url: &str, allowed: fn(IpAddr) -> bool) -> Result<Page, Strin
             let Some(chunk) = chunk.map_err(|_| "the page broke off")? else {
                 break;
             };
-            let room = MAX_BODY_BYTES - body.len();
+            let passed = offset.min(chunk.len() as u64);
+            offset -= passed;
+            let chunk = &chunk[passed as usize..];
+            let room = length - body.len();
             truncated = chunk.len() > room;
             body.extend_from_slice(&chunk[..chunk.len().min(room)]);
         }
@@ -162,8 +176,17 @@ pub async fn fetch(url: &str, allowed: fn(IpAddr) -> bool) -> Result<Page, Strin
     Err("too many redirects".to_owned())
 }
 
-pub(super) async fn answer(req_id: u32, url: String) -> BridgeFrame {
-    let fetched = tokio::time::timeout(TIMEOUT, fetch(&url, is_public_ip))
+pub(super) async fn answer(
+    req_id: u32,
+    url: String,
+    offset: Option<u64>,
+    length: Option<u32>,
+) -> BridgeFrame {
+    let length = length.map_or(MAX_BODY_BYTES, |length| {
+        (length as usize).min(MAX_BODY_BYTES)
+    });
+    let work = fetch_part(&url, is_public_ip, offset.unwrap_or(0), length);
+    let fetched = tokio::time::timeout(TIMEOUT, work)
         .await
         .unwrap_or_else(|_| Err("the page did not answer in time".to_owned()));
     match fetched {

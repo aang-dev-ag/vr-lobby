@@ -6,13 +6,15 @@
  * Both halves are here: what the friend does to our panels, and what we do to theirs. Desktop screens and
  * panels pulled off the wrist (the player's own settings) are never `usable`, so none of this reaches them.
  */
-import type { TextTarget } from '../audio/dictation.ts';
+import type { Keys, TextTarget } from '../audio/dictation.ts';
 import type { FieldInput } from '../persona/field.ts';
+import type { Edit } from '../protocol/keys.ts';
 import type { ControlMessage } from '../protocol/packets.ts';
 import { isPointerInput, PANEL_TEXT_MAX, type PanelInput } from '../protocol/panel.ts';
 import type { LobbyScene, ScreenHit } from '../scene/lobbyScene.ts';
 import type { SharedElements } from '../ui/share.ts';
 import type { FriendScreen } from '../net/screenChannel.ts';
+import { roomClipboard } from '../quick/editKeys.ts';
 
 export interface PanelGuestOptions {
   peerId: () => number;
@@ -48,7 +50,7 @@ export function createPanelGuest(opts: PanelGuestOptions) {
     const state = label === null || theirPanel === null ? null : `${theirPanel} ${label}`;
     if (state === told) return;
     told = state;
-    opts.send({ type: 'panel_edit', peer_id: opts.peerId(), ...(state === null ? {} : { screen_id: theirPanel!, label: label!.slice(0, 128) }) });
+    opts.send({ type: 'panel_edit', peer_id: opts.peerId(), ...(state === null ? {} : { screen_id: theirPanel!, label: label!.slice(0, 128), keys: true }) });
   }
 
   function theyDo(screen: string, input: PanelInput): void {
@@ -69,15 +71,42 @@ export function createPanelGuest(opts: PanelGuestOptions) {
   /** The panel of theirs our button is down on. */
   let down: string | null = null;
   let movedAt = -Infinity;
+  /** How often we pressed a panel of theirs. */
+  let presses = 0;
   /** The field of theirs we hold. */
   let edit: { screen: string; label: string; target: TextTarget } | null = null;
 
   const send = (screen: string, input: PanelInput): void => opts.send({ type: 'panel_input', peer_id: opts.peerId(), screen_id: screen, input });
   const theirs = (hit: ScreenHit): boolean => hit.screen === 'remote' && usable.has(hit.id);
 
-  function target(screen: string, label: string): TextTarget {
+  /** Keys into their field. It cannot be read from here, so nothing is known of what is before the caret. */
+  function theirKeys(screen: string, target: () => TextTarget): Keys {
+    const refuses = (edit: Edit): string | null => {
+      if (!target().alive()) return 'Their field is closed';
+      if (edit !== 'sentence' && edit.ctrl && (edit.key === 'c' || edit.key === 'x')) return 'Their text cannot be copied from here';
+      return null;
+    };
+    return {
+      before: () => '',
+      refuses,
+      press(edit) {
+        if (refuses(edit) !== null) return false;
+        if (edit === 'sentence') send(screen, { kind: 'sentence' });
+        // Our clipboard, sent as words: their page takes no paste key.
+        else if (edit.ctrl && edit.key === 'v') return roomClipboard.read() !== '' && target().insert(roomClipboard.read());
+        else send(screen, { kind: 'key', ...edit });
+        return true;
+      },
+    };
+  }
+
+  function target(screen: string, label: string, keys: boolean): TextTarget {
     let typed = 0;
     const self: TextTarget = {
+      ...(keys ? { keys: theirKeys(screen, () => self) } : {}),
+      get presses() {
+        return presses;
+      },
       label: `${opts.remoteName()}'s panel: ${label}`,
       alive: () => edit?.target === self,
       insert(text) {
@@ -138,7 +167,7 @@ export function createPanelGuest(opts: PanelGuestOptions) {
       const { screen_id: screen, label } = msg;
       if (screen === undefined || label === undefined || !usable.has(screen)) edit = null;
       else if (edit?.screen !== screen || !edit.target.label.endsWith(`: ${label}`)) {
-        edit = { screen, label, target: target(screen, label) };
+        edit = { screen, label, target: target(screen, label, msg.keys === true) };
         opts.say(`Typing into ${edit.target.label}. ${opts.scene().inVR ? 'Hold the talk button and speak.' : 'Type, or hold to talk.'}`);
       }
       return true;
@@ -171,6 +200,7 @@ export function createPanelGuest(opts: PanelGuestOptions) {
     button(hit: ScreenHit, pressed: boolean): void {
       if (!theirs(hit)) return;
       down = pressed ? hit.id : null;
+      if (pressed) presses++;
       send(hit.id, { kind: pressed ? 'down' : 'up', u: hit.u, v: hit.v });
     },
     scroll(hit: ScreenHit, dy: number): void {

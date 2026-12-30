@@ -138,7 +138,8 @@ export function agentSources(manifest: Manifest | null, chosen?: string): AgentS
   if (!manifest) return [];
   const sources: AgentSource[] = manifest.executables.filter((e) => e.kind === 'stdio-lines').map((e) => ({ id: e.id, kind: 'exec' }));
   const endpoint = manifest.endpoints.find((e) => e.id === chosen);
-  if (endpoint && endpoint.protocol !== 'tcp' && !sources.some((s) => s.id === endpoint.id)) {
+  // An agent speaks messages: not a byte stream or datagrams.
+  if (endpoint && (endpoint.protocol === 'http' || endpoint.protocol === 'ws') && !sources.some((s) => s.id === endpoint.id)) {
     sources.push({ id: endpoint.id, kind: endpoint.protocol });
   }
   return sources.slice(0, MAX_PROVIDERS);

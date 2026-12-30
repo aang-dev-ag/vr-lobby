@@ -25,8 +25,8 @@ const MAX_OUTPUT_BYTES: usize = 5 * 1024 * 1024 + 512 * 1024;
 const MAX_STDERR_BYTES: usize = 16 * 1024;
 /// How long output is still read after the program ended.
 const DRAIN: Duration = Duration::from_secs(1);
-/// Programs that take or make sound go by the ending.
-const FILE_NAME: &str = "file.wav";
+/// Programs go by the ending; where none is configured it is that of sound.
+const FILE_EXT: &str = "wav";
 
 /// The fields of an `exec.run`.
 pub struct Request {
@@ -104,7 +104,8 @@ async fn carry_out(
         |e: std::io::Error| Refusal::new("failed", format!("cannot keep the temporary file: {e}"));
     // Removed with all it holds when this returns, or is dropped.
     let folder = private_temp("vr-lobby-exec-", None).map_err(io)?;
-    let path = folder.path().join(FILE_NAME);
+    let extension = exe.file_ext.as_deref().unwrap_or(FILE_EXT);
+    let path = folder.path().join(format!("file.{extension}"));
     let filled = argv::expand(
         &split,
         &exe.allowed_placeholders,

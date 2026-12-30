@@ -14,7 +14,7 @@ use super::SecretRef;
 
 pub const CONFIG_SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_GRACE_TTL_S: u32 = 60;
-pub const MAX_GRACE_TTL_S: u32 = 300;
+pub const MAX_GRACE_TTL_S: u32 = 86_400;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -90,6 +90,9 @@ pub struct ExecutableConfig {
     /// The configuration's folder, which the page's folders are below. Filled in on load.
     #[serde(skip)]
     pub page_env_root: PathBuf,
+    /// The ending of the file that `{file}` names; `wav` when absent.
+    #[serde(default)]
+    pub file_ext: Option<String>,
     /// How long a `stdio-lines` process outlives the page's connection; see
     /// [`ExecutableConfig::grace_ttl_s`].
     #[serde(default)]
@@ -117,6 +120,12 @@ pub enum EndpointAuth {
     Token,
     /// The subprotocols `token` and the secret, as `/minimal/v1` itself takes it.
     WsSubprotocol,
+    /// The header that `auth_name` names, such as `x-api-key`: the secret alone.
+    Header,
+    /// The query parameter that `auth_name` names.
+    Query,
+    /// What `preamble` says, sent first on a `tcp` or `tls` connection.
+    Preamble,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -129,6 +138,24 @@ pub struct EndpointConfig {
     pub secret_ref: Option<SecretRef>,
     #[serde(default)]
     pub auth: EndpointAuth,
+    /// The header or query parameter of `auth = "header"` or `"query"`.
+    #[serde(default)]
+    pub auth_name: Option<String>,
+    /// With `auth = "preamble"`: `{secret}` stands for the secret.
+    #[serde(default)]
+    pub preamble: Option<String>,
+}
+
+impl EndpointConfig {
+    /// The schemes its URL may have, by its protocol.
+    pub fn schemes(&self) -> &'static [&'static str] {
+        match self.protocol {
+            EndpointProtocol::Http => &["http", "https"],
+            EndpointProtocol::Ws => &["ws", "wss"],
+            EndpointProtocol::Tcp => &["tcp", "tls"],
+            EndpointProtocol::Udp => &["udp"],
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

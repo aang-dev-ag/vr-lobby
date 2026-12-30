@@ -8,7 +8,7 @@ import type { BridgeSetting } from '../../world/bridgeV2.ts';
 import type { McpSession, McpToolDefinition, McpToolProvider, McpToolResult, SpeechToTextPrefs, TextToSpeechPrefs } from '../contracts.ts';
 
 /** The settings of the wrist menu that may be changed by talking. */
-const MENU_KEYS = new Set(['video.quality', 'stt', 'tts']);
+const MENU_KEYS = new Set(['video.quality', 'video.sound', 'stt', 'tts']);
 
 /** What is stored but has no control in the menu: the words are the speech server's own. */
 const WORD_KEYS = ['stt.language', 'stt.model', 'tts.voice', 'tts.model'] as const;

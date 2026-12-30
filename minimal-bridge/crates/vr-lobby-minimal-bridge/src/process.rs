@@ -29,7 +29,12 @@ pub struct Tree {
 impl Tree {
     /// `child` must have been started after [`prepare`].
     pub fn of(child: &Child) -> Self {
-        let group = child.id().and_then(|id| i32::try_from(id).ok());
+        Self::of_group(child.id())
+    }
+
+    /// Of a process that leads a group of its own.
+    pub fn of_group(leader: Option<u32>) -> Self {
+        let group = leader.and_then(|id| i32::try_from(id).ok());
         Self {
             group: group.unwrap_or(0).into(),
         }
@@ -64,13 +69,17 @@ impl Tree {
 #[cfg(windows)]
 impl Tree {
     pub fn of(child: &Child) -> Self {
+        Self::of_handle(child.raw_handle())
+    }
+
+    pub fn of_handle(process: Option<std::os::windows::io::RawHandle>) -> Self {
         use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
         use windows_sys::Win32::System::JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
             SetInformationJobObject,
         };
-        let job = child.raw_handle().and_then(|process| {
+        let job = process.and_then(|process| {
             // SAFETY: no name and no security attributes; the handle is checked below.
             let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
             if raw.is_null() {

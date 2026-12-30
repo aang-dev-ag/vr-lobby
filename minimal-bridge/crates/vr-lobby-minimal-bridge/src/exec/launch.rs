@@ -35,13 +35,20 @@ const KEPT_WINDOWS: [&str; 13] = [
     "LANG",
 ];
 
+/// Windows names its variables without regard to case.
+fn same_name(a: &str, b: &str, windows: bool) -> bool {
+    if windows {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
+}
+
 fn env_var<'a>(env: &'a BTreeMap<String, String>, name: &str, windows: bool) -> Option<&'a str> {
     env.get(name)
         .or_else(|| {
-            windows
-                .then(|| env.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)))
-                .flatten()
-                .map(|(_, v)| v)
+            let other = env.iter().find(|(k, _)| same_name(k, name, windows));
+            other.map(|(_, v)| v)
         })
         .map(String::as_str)
 }
@@ -236,23 +243,11 @@ pub fn command(
     let secret_names = secrets.env_secret_names();
     if exe.clean_env {
         let kept: &[&str] = if windows { &KEPT_WINDOWS } else { &KEPT_UNIX };
-        let is_kept = |key: &str| {
-            kept.iter().any(|allowed| {
-                if windows {
-                    key.eq_ignore_ascii_case(allowed)
-                } else {
-                    key == *allowed
-                }
-            })
-        };
+        let is_kept = |key: &str| kept.iter().any(|allowed| same_name(key, allowed, windows));
         let is_secret = |key: &str| {
-            secret_names.iter().any(|secret| {
-                if windows {
-                    key.eq_ignore_ascii_case(secret)
-                } else {
-                    key == secret
-                }
-            })
+            secret_names
+                .iter()
+                .any(|name| same_name(key, name, windows))
         };
         command.env_clear();
         for (key, value) in std::env::vars_os() {

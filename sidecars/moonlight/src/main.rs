@@ -4,9 +4,11 @@
 //! video, and streams it over a local Unix socket (a named pipe on Windows) to `vr-lobby-daemon`
 //! or `vr-lobby-bridge`, for viewing and WebRTC forwarding without transcoding.
 
-mod h264;
+mod au;
+mod devices;
 mod identity;
 mod ipc;
+mod ipc_input;
 mod keyboard;
 mod pointer;
 
@@ -16,6 +18,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use moonlight_common::crypto::rustcrypto;
+use moonlight_common::proto::stream::audio::stream::AudioStreamEvent;
 use moonlight_common::proto::stream::control::stream::ControlStreamEvent;
 use moonlight_common::proto::stream::video::stream::VideoStreamEvent;
 use moonlight_common::tokio::{MoonlightClient, MoonlightStreamEvent};
@@ -34,7 +37,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
-use crate::h264::H264AuAssembler;
+use crate::au::{AuAssembler, Codec};
 use crate::identity::{HostMeta, default_config_dir, load_identity, save_identity};
 use crate::ipc::{
     DaemonToSidecar, SidecarToDaemon, decode_daemon_to_sidecar, default_moonlight_sock_path,
@@ -72,7 +75,7 @@ enum Command {
     },
     /// List available apps on a paired host.
     Apps { host: String },
-    /// Start an H.264 stream and forward Annex-B access units to `vr-lobby-daemon`.
+    /// Start a stream and forward its access units to what listens on the socket.
     Stream {
         host: String,
         /// App ID or case-insensitive title (default: "Desktop", else first app).
@@ -97,7 +100,13 @@ enum Command {
         /// Do not connect to `vr-lobby-daemon` (for standalone diagnostics).
         #[arg(long)]
         no_daemon: bool,
-        /// Optional path to dump assembled Annex-B H.264 access units.
+        /// The picture's codec.
+        #[arg(long, value_enum, default_value_t)]
+        codec: Codec,
+        /// Forward the host's sound too, as Opus packets.
+        #[arg(long)]
+        audio: bool,
+        /// Optional path to dump the assembled access units.
         #[arg(long)]
         dump_h264: Option<PathBuf>,
         /// Stop automatically after receiving this many video frames.
@@ -120,8 +129,13 @@ enum Command {
 fn new_client(host: &str, port: u16, unique_id: &str) -> Result<MoonlightClient> {
     #[allow(deprecated)]
     let provider = &rustcrypto::CRYPTO_PROVIDER;
-    MoonlightClient::new(host.to_string(), port, Some(unique_id.to_string()), provider)
-        .map_err(|e| anyhow::anyhow!("creating Moonlight client: {e}"))
+    MoonlightClient::new(
+        host.to_string(),
+        port,
+        Some(unique_id.to_string()),
+        provider,
+    )
+    .map_err(|e| anyhow::anyhow!("creating Moonlight client: {e}"))
 }
 
 fn parse_pin(raw: &str) -> Result<PairPin> {
@@ -171,7 +185,10 @@ fn select_app<'a>(apps: &'a [App], query: &str, is_default: bool) -> Result<&'a 
         );
         return Ok(&apps[0]);
     }
-    let available: Vec<String> = apps.iter().map(|a| format!("{} ({})", a.title, a.id.0)).collect();
+    let available: Vec<String> = apps
+        .iter()
+        .map(|a| format!("{} ({})", a.title, a.id.0))
+        .collect();
     bail!(
         "app '{query}' not found on host (available: {})",
         available.join(", ")
@@ -251,10 +268,9 @@ async fn main() -> Result<()> {
                     .set_identity(id.client_cert, id.client_key, id.server_cert)
                     .map_err(|e| anyhow::anyhow!("loading stored identity: {e}"))?;
             }
-            let info = client
-                .server_info()
-                .await
-                .map_err(|e| anyhow::anyhow!("querying serverinfo from {host}:{}: {e}", cli.port))?;
+            let info = client.server_info().await.map_err(|e| {
+                anyhow::anyhow!("querying serverinfo from {host}:{}: {e}", cli.port)
+            })?;
             println!("hostname: {}", info.host_name);
             println!("app_version: {}", info.app_version);
             println!("server_type: {:?}", info.app_version.server_type);
@@ -295,8 +311,18 @@ async fn main() -> Result<()> {
                 unique_id: default_uid,
                 device_name: name,
             };
-            let saved_dir = save_identity(&config_dir, &host, &client_cert, &client_key, &server_cert, &meta)?;
-            println!("Paired successfully. Identity saved to {}", saved_dir.display());
+            let saved_dir = save_identity(
+                &config_dir,
+                &host,
+                &client_cert,
+                &client_key,
+                &server_cert,
+                &meta,
+            )?;
+            println!(
+                "Paired successfully. Identity saved to {}",
+                saved_dir.display()
+            );
             Ok(())
         }
         Command::Apps { host } => {
@@ -342,6 +368,8 @@ async fn main() -> Result<()> {
             label,
             daemon_sock,
             no_daemon,
+            codec,
+            audio,
             dump_h264,
             max_frames,
             mute_host_audio,
@@ -374,7 +402,16 @@ async fn main() -> Result<()> {
                 .apollo_permissions
                 .as_ref()
                 .is_none_or(|p| p.contains(ApolloPermissions::INPUT_KEYBOARD));
-            let stream_label = label.unwrap_or_else(|| format!("{}: {}", info.host_name, selected_app.title));
+            let allows_touch = info.apollo_permissions.as_ref().is_none_or(|p| {
+                p.contains(ApolloPermissions::INPUT_TOUCH)
+                    && p.contains(ApolloPermissions::INPUT_PEN)
+            });
+            let takes_gamepad = info
+                .apollo_permissions
+                .as_ref()
+                .is_none_or(|p| p.contains(ApolloPermissions::INPUT_CONTROLLER));
+            let stream_label =
+                label.unwrap_or_else(|| format!("{}: {}", info.host_name, selected_app.title));
 
             let mut settings = MoonlightStreamSettings {
                 width,
@@ -391,7 +428,11 @@ async fn main() -> Result<()> {
                 streaming_remotely: StreamingConfig::Auto,
                 sops: true,
                 hdr: false,
-                supported_video_formats: VideoFormats::H264,
+                supported_video_formats: match codec {
+                    Codec::H264 => VideoFormats::H264,
+                    Codec::H265 => VideoFormats::H265,
+                    Codec::Av1 => VideoFormats::AV1_MAIN8,
+                },
                 color_space: ColorSpace::Rec709,
                 color_range: ColorRange::Limited,
                 local_audio_play_mode: !mute_host_audio,
@@ -416,13 +457,25 @@ async fn main() -> Result<()> {
                 height = settings.height,
                 fps = settings.fps,
                 bitrate = settings.bitrate,
-                "starting Moonlight H.264 stream (video-only pass-through)"
+                ?codec,
+                audio,
+                "starting Moonlight stream (pass-through)"
             );
+            let asked = settings.supported_video_formats;
             let mut stream = client
                 .start_stream(settings, VideoCapabilities::default(), selected_app.id)
                 .await
                 .map_err(|e| anyhow::anyhow!("starting Moonlight stream: {e}"))?;
             let video_setup = stream.video_setup();
+            // The library would otherwise fall back to a codec that was not asked for.
+            let got = VideoFormats::from_bits_truncate(video_setup.format as u32);
+            if !asked.intersects(got) {
+                let _ = stream.disconnect();
+                bail!(
+                    "the host cannot send {codec:?}; it offers {:?}",
+                    video_setup.format
+                );
+            }
             info!(
                 format = ?video_setup.format,
                 width = video_setup.width,
@@ -452,14 +505,19 @@ async fn main() -> Result<()> {
                     label: stream_label.clone(),
                     pointer: takes_mouse,
                     keyboard: takes_keyboard,
+                    audio,
+                    touch: allows_touch && stream.host_features().touch,
+                    gamepad: takes_gamepad,
                 })?;
                 let _ = tx.send(started).await;
                 info!(sock = %sock_path.display(), label = %stream_label, "connected to vr-lobby-daemon");
                 (Some(tx), Some(rx), Some(wt), Some(rt))
             };
 
-            let mut assembler = H264AuAssembler::new(video_setup.redraw_rate);
+            let mut assembler = AuAssembler::new(codec, video_setup.redraw_rate);
+            let mut devices = devices::Devices::default();
             let mut pointer = pointer::Pointer::new(video_setup.width, video_setup.height);
+            let mut keyboard = keyboard::Keyboard::default();
             let mut frames_received = 0u64;
             let mut frames_dropped = 0u64;
             let mut last_idr_req: Option<Instant> = None;
@@ -471,9 +529,7 @@ async fn main() -> Result<()> {
                     info!("Moonlight stream is no longer alive");
                     break;
                 }
-                if need_idr
-                    && last_idr_req.is_none_or(|t| t.elapsed() >= min_idr_interval)
-                {
+                if need_idr && last_idr_req.is_none_or(|t| t.elapsed() >= min_idr_interval) {
                     if let Err(e) = stream.send_raw(ControlPacket::RequestIdr) {
                         warn!("failed to request IDR frame: {e}");
                     }
@@ -508,9 +564,23 @@ async fn main() -> Result<()> {
                                 }
                             }
                             Some(DaemonToSidecar::Keyboard(input)) => {
-                                for packet in keyboard::packets(input) {
+                                for packet in keyboard.packets(input) {
                                     if let Err(e) = stream.send_raw(packet) {
                                         warn!("what was typed could not be sent: {e}");
+                                    }
+                                }
+                            }
+                            Some(DaemonToSidecar::Touch(input)) => {
+                                for packet in devices.touch(input) {
+                                    if let Err(e) = stream.send_raw(packet) {
+                                        warn!("the touch could not be sent: {e}");
+                                    }
+                                }
+                            }
+                            Some(DaemonToSidecar::Gamepad(state)) => {
+                                for packet in devices.gamepad(state) {
+                                    if let Err(e) = stream.send_raw(packet) {
+                                        warn!("the gamepad could not be sent: {e}");
                                     }
                                 }
                             }
@@ -581,8 +651,32 @@ async fn main() -> Result<()> {
                             MoonlightStreamEvent::Video(VideoStreamEvent::SignalIdr) => {
                                 need_idr = true;
                             }
-                            MoonlightStreamEvent::Audio(_) => {
-                                // Intentionally video-only until docs/SCREEN-AUDIO-ARCHITECTURE.md is implemented.
+                            MoonlightStreamEvent::Audio(AudioStreamEvent::OnFrame(frame)) => {
+                                if audio && let Some(ref tx) = ipc_out {
+                                    let encoded = encode_sidecar_to_daemon(&SidecarToDaemon::AudioPacket {
+                                        pts_us: frame.timestamp.as_micros() as u64,
+                                        data: frame.buffer.to_vec(),
+                                    })?;
+                                    // Late sound is worth nothing: a full queue drops it.
+                                    let _ = tx.try_send(encoded);
+                                }
+                            }
+                            MoonlightStreamEvent::Control(ControlStreamEvent::Packet(
+                                ControlPacket::ControllerRumbleData {
+                                    controller_number,
+                                    low_frequency,
+                                    high_frequency,
+                                    ..
+                                },
+                            )) => {
+                                if let Some(ref tx) = ipc_out {
+                                    let encoded = encode_sidecar_to_daemon(&SidecarToDaemon::Rumble {
+                                        index: controller_number as u8,
+                                        low: low_frequency,
+                                        high: high_frequency,
+                                    })?;
+                                    let _ = tx.try_send(encoded);
+                                }
                             }
                             MoonlightStreamEvent::Control(ControlStreamEvent::Disconnect) => {
                                 info!("Moonlight control stream disconnected");
@@ -594,8 +688,10 @@ async fn main() -> Result<()> {
                 }
             }
 
-            // A button held when the stream is left would stay down on the host.
-            let held = pointer.release();
+            // A button or key held when the stream is left would stay down on the host.
+            let mut held = pointer.release();
+            held.extend(keyboard.release());
+            held.extend(devices.release());
             if !held.is_empty() {
                 for packet in held {
                     let _ = stream.send_raw(packet);
@@ -622,9 +718,7 @@ async fn main() -> Result<()> {
                 let _ = wt.await;
             }
             let _ = stream.disconnect();
-            if quit_app_on_exit
-                && let Err(e) = client.cancel().await
-            {
+            if quit_app_on_exit && let Err(e) = client.cancel().await {
                 warn!("failed to cancel host session on exit: {e}");
             }
             info!(
@@ -665,7 +759,10 @@ mod tests {
             },
         ];
         assert_eq!(select_app(&apps, "202", false).unwrap().id.0, 202);
-        assert_eq!(select_app(&apps, "steam big picture", false).unwrap().id.0, 202);
+        assert_eq!(
+            select_app(&apps, "steam big picture", false).unwrap().id.0,
+            202
+        );
         assert_eq!(select_app(&apps, "Missing", true).unwrap().id.0, 101);
         assert!(select_app(&apps, "Missing", false).is_err());
     }

@@ -1,4 +1,4 @@
-//! The opt-in `web_fetch`, `file_read` and `open_url`. Wave 1, R4.
+//! The opt-in `web_fetch`, `file_read` (with `fs.list`) and `open_url`. Wave 1, R4.
 //!
 //! Each is off unless configured. A refused frame is answered with `error`; one that was tried and
 //! failed, with its own result frame.
@@ -7,14 +7,14 @@ mod file_read;
 pub mod open_url;
 pub mod web_fetch;
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use anyhow::{Context, anyhow};
+use anyhow::anyhow;
 use tokio::sync::Semaphore;
 use url::Url;
 use vr_lobby_minimal_bridge_proto::{BridgeFrame, PageFrame};
 
-use crate::contracts::{BridgeState, FeatureSeam, FrameSink, PageSession, Refusal, locked};
+use crate::contracts::{BridgeState, FeatureSeam, FrameSink, PageSession, PageSlot, Refusal};
 
 const MAX_URL_BYTES: usize = 8 * 1024;
 
@@ -37,7 +37,7 @@ fn disabled() -> Refusal {
 
 pub struct OptionalFeature {
     pub state: BridgeState,
-    session: Mutex<Option<PageSession>>,
+    session: PageSlot,
     slots: Arc<Semaphore>,
 }
 
@@ -45,14 +45,8 @@ impl OptionalFeature {
     pub fn new(state: BridgeState) -> Self {
         Self {
             state,
-            session: Mutex::new(None),
+            session: PageSlot::default(),
             slots: Arc::new(Semaphore::new(MAX_AT_ONCE)),
-        }
-    }
-
-    fn end_session(&self, next: Option<PageSession>) {
-        if let Some(previous) = std::mem::replace(&mut *locked(&self.session), next) {
-            previous.cancel.cancel();
         }
     }
 
@@ -70,35 +64,44 @@ impl OptionalFeature {
         let Ok(permit) = self.slots.clone().try_acquire_owned() else {
             return session.refuse(req_id, Refusal::new("limit", "too many requests at once"));
         };
-        tokio::spawn(async move {
-            let _permit = permit;
-            tokio::select! {
-                () = session.cancel.cancelled() => {}
-                frame = work => session.send(frame),
-            }
-        });
+        session.answer(req_id, permit, async { Ok(work.await) });
     }
 }
 
 impl FeatureSeam for OptionalFeature {
     fn page_connected(&self, sink: FrameSink) {
-        self.end_session(Some(PageSession::new(sink)));
+        self.session.replace(Some(sink));
     }
 
     fn page_frame(&self, frame: PageFrame) -> anyhow::Result<()> {
-        let session = locked(&self.session)
-            .clone()
-            .context("no page is connected")?;
+        let session = self.session.current()?;
         let features = &self.state.config.features;
         match frame {
-            PageFrame::WebFetch { req_id, url } => {
+            PageFrame::WebFetch {
+                req_id,
+                url,
+                offset,
+                length,
+            } => {
                 let enabled = features.web_fetch.enabled;
-                self.start(session, req_id, enabled, web_fetch::answer(req_id, url));
+                let work = web_fetch::answer(req_id, url, offset, length);
+                self.start(session, req_id, enabled, work);
             }
-            PageFrame::FsRead { req_id, path } => {
+            PageFrame::FsRead {
+                req_id,
+                path,
+                offset,
+                length,
+            } => {
                 let enabled = features.file_read.enabled;
                 let roots = features.file_read.roots.clone();
-                let work = file_read::answer(req_id, path, roots);
+                let work = file_read::answer(req_id, path, roots, offset, length);
+                self.start(session, req_id, enabled, work);
+            }
+            PageFrame::FsList { req_id, path } => {
+                let enabled = features.file_read.enabled;
+                let roots = features.file_read.roots.clone();
+                let work = file_read::listing(req_id, path, roots);
                 self.start(session, req_id, enabled, work);
             }
             PageFrame::UrlOpen { req_id, url } => {
@@ -117,6 +120,10 @@ impl FeatureSeam for OptionalFeature {
     }
 
     fn page_disconnected(&self) {
-        self.end_session(None);
+        self.session.replace(None);
+    }
+
+    fn cancel(&self, req_id: u32) {
+        self.session.cancel(req_id);
     }
 }

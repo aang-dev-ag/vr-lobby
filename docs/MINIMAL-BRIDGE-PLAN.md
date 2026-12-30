@@ -147,7 +147,7 @@ cwd = "~/.local/share/vr-lobby/workspace"
 # extra_path = ["/opt/homebrew/bin", "~/.local/bin"]
 # env = { NODE_NO_WARNINGS = "1" }
 # env_secrets = { ANTHROPIC_API_KEY = "keyring:anthropic_key" }
-# grace_ttl_s = 60                     # max 300; keeps stdio-lines alive across page reload
+# grace_ttl_s = 60                     # max 86400; keeps a running program alive across page reload
 
 [[features.executables]]
 id = "macos-say"

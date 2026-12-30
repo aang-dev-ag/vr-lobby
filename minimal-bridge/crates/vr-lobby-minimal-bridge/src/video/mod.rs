@@ -6,6 +6,7 @@
 
 mod forwarder;
 pub mod h264;
+mod held;
 pub mod input;
 mod listener;
 pub mod peer;
@@ -93,6 +94,10 @@ impl FeatureSeam for VideoFeature {
                 fps,
                 bitrate_kbps,
                 app,
+                audio,
+                codec,
+                mute_host_audio,
+                quit_on_stop,
             } => forwarder.start(
                 &source_id,
                 StreamParams {
@@ -101,8 +106,15 @@ impl FeatureSeam for VideoFeature {
                     fps,
                     bitrate_kbps,
                     app,
+                    audio: audio.unwrap_or(false),
+                    codec: codec.unwrap_or_default(),
+                    mute_host_audio: mute_host_audio.unwrap_or(false),
+                    quit_on_stop: quit_on_stop.unwrap_or(false),
                 },
             ),
+            PageFrame::VideoApps { req_id, source_id } => forwarder.apps(req_id, &source_id),
+            PageFrame::VideoTouch { source_id, input } => forwarder.touch(&source_id, input),
+            PageFrame::VideoGamepad { source_id, input } => forwarder.gamepad(&source_id, input),
             PageFrame::VideoAnswer { source_id, sdp } => forwarder.answer(&source_id, sdp),
             PageFrame::VideoKeyframe { source_id } => forwarder.keyframe(&source_id),
             PageFrame::VideoStop { source_id } => forwarder.stop(&source_id),
@@ -132,10 +144,9 @@ pub fn run_command(state: &BridgeState, command: VideoCommand) -> Result<()> {
         VideoCommand::Info { source_id } => ("info", source_id),
         VideoCommand::Apps { source_id } => ("apps", source_id),
     };
-    let source = state.config.features.video.sources.iter();
+    let mut sources = state.config.features.video.sources.iter();
+    let source = sources.find(|s| &s.id == id);
     let host = &source
-        .into_iter()
-        .find(|s| &s.id == id)
         .with_context(|| format!("config.toml has no video source \"{id}\""))?
         .host;
     let launch = launch(state, host)?;

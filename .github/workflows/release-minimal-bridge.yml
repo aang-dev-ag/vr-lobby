@@ -163,6 +163,10 @@ jobs:
             fi
           fi
 
+          # What the tray's update installs beyond the names it was built with.
+          printf '%s\n' "${names[@]}" > "$stage/FILES"
+          names+=(FILES)
+
           mkdir -p dist
           if [[ "$TARGET" == *windows* ]]; then
             (cd "$stage" && 7z a -tzip "$GITHUB_WORKSPACE/dist/vr-lobby-minimal-bridge-$TARGET.zip" "${names[@]}")

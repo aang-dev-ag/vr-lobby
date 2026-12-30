@@ -7,7 +7,7 @@ use std::io::Write;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, anyhow, bail, ensure};
+use anyhow::{Context, anyhow, ensure};
 use url::Url;
 use vr_lobby_minimal_bridge_proto::{
     EndpointManifest, ExecutableManifest, MCP_PATH, Manifest, McpIngressManifest,
@@ -158,11 +158,7 @@ pub fn origin_of(address: &str) -> Option<String> {
 fn check_endpoint(endpoint: &EndpointConfig) -> anyhow::Result<()> {
     let id = &endpoint.id;
     let url = Url::parse(&endpoint.url).map_err(|e| anyhow!("endpoint \"{id}\": url: {e}"))?;
-    let schemes: &[&str] = match endpoint.protocol {
-        EndpointProtocol::Http => &["http", "https"],
-        EndpointProtocol::Ws => &["ws", "wss"],
-        EndpointProtocol::Tcp => &["tcp"],
-    };
+    let schemes = endpoint.schemes();
     ensure!(
         schemes.contains(&url.scheme()) && url.host_str().is_some_and(|host| !host.is_empty()),
         "endpoint \"{id}\": its url is {}://host…",
@@ -172,24 +168,76 @@ fn check_endpoint(endpoint: &EndpointConfig) -> anyhow::Result<()> {
         url.username().is_empty() && url.password().is_none(),
         "endpoint \"{id}\": a secret is a secret_ref, not a part of the url"
     );
-    if endpoint.protocol == EndpointProtocol::Tcp {
+    let sockets = matches!(
+        endpoint.protocol,
+        EndpointProtocol::Tcp | EndpointProtocol::Udp
+    );
+    if sockets {
         ensure!(
             url.port().is_some() && matches!(url.path(), "" | "/") && url.query().is_none(),
-            "endpoint \"{id}\": a tcp url is tcp://host:port"
-        );
-        ensure!(
-            endpoint.auth == EndpointAuth::None,
-            "endpoint \"{id}\": tcp takes no auth"
+            "endpoint \"{id}\": a {0} url is {0}://host:port",
+            url.scheme()
         );
     }
-    ensure!(
-        endpoint.auth != EndpointAuth::WsSubprotocol || endpoint.protocol == EndpointProtocol::Ws,
-        "endpoint \"{id}\": auth = \"ws-subprotocol\" is for ws"
-    );
+    check_auth(endpoint)?;
     ensure!(
         (endpoint.auth == EndpointAuth::None) == endpoint.secret_ref.is_none(),
         "endpoint \"{id}\": auth and secret_ref come together"
     );
+    Ok(())
+}
+
+/// That `auth` suits the endpoint's protocol and has what it needs.
+fn check_auth(endpoint: &EndpointConfig) -> anyhow::Result<()> {
+    use EndpointProtocol as Protocol;
+    let (id, auth, protocol) = (&endpoint.id, endpoint.auth, endpoint.protocol);
+    let (allowed, wrong): (&[Protocol], &str) = match auth {
+        EndpointAuth::None => return Ok(()),
+        EndpointAuth::Bearer | EndpointAuth::Token => (
+            &[Protocol::Http, Protocol::Ws],
+            "bearer and token are for http and ws",
+        ),
+        EndpointAuth::Header | EndpointAuth::Query => (
+            &[Protocol::Http, Protocol::Ws],
+            "header and query are for http and ws",
+        ),
+        EndpointAuth::WsSubprotocol => (&[Protocol::Ws], "ws-subprotocol is for ws"),
+        EndpointAuth::Preamble => (&[Protocol::Tcp], "preamble is for tcp"),
+    };
+    ensure!(
+        allowed.contains(&protocol),
+        "endpoint \"{id}\": auth: {wrong}"
+    );
+    let named = endpoint.auth_name.as_deref();
+    if auth == EndpointAuth::Header {
+        let header = named.and_then(|name| http::HeaderName::try_from(name).ok());
+        let taken = [
+            "connection",
+            "content-length",
+            "host",
+            "transfer-encoding",
+            "upgrade",
+        ];
+        ensure!(
+            header.is_some_and(|header| !taken.contains(&header.as_str())),
+            "endpoint \"{id}\": auth = \"header\" needs auth_name, a header of its own"
+        );
+    }
+    if auth == EndpointAuth::Query {
+        ensure!(
+            named.is_some_and(|name| !name.is_empty()),
+            "endpoint \"{id}\": auth = \"query\" needs auth_name, the parameter"
+        );
+    }
+    if auth == EndpointAuth::Preamble {
+        ensure!(
+            endpoint
+                .preamble
+                .as_deref()
+                .is_some_and(|p| p.contains("{secret}")),
+            "endpoint \"{id}\": auth = \"preamble\" needs preamble, with {{secret}} in it"
+        );
+    }
     Ok(())
 }
 
@@ -226,6 +274,14 @@ fn validate(config: &Config) -> anyhow::Result<()> {
             "executable \"{}\" has no command",
             executable.id
         );
+        let plain = |ext: &str| {
+            (1..=10).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric())
+        };
+        ensure!(
+            executable.file_ext.as_deref().is_none_or(plain),
+            "executable \"{}\": file_ext is 1 to 10 letters and digits",
+            executable.id
+        );
         for key in executable.env_paths.keys() {
             ensure!(
                 !key.is_empty() && !key.contains(['=', '\0']),
@@ -235,16 +291,13 @@ fn validate(config: &Config) -> anyhow::Result<()> {
         }
     }
     features.endpoints.iter().try_for_each(check_endpoint)?;
-    if features.video.enabled
-        && features
-            .video
-            .executable
-            .as_deref()
-            .is_none_or(str::is_empty)
-    {
-        bail!("features.video is enabled without an executable");
-    }
-    for source in &features.video.sources {
+    let video = &features.video;
+    let program = video.executable.as_deref();
+    ensure!(
+        !video.enabled || program.is_some_and(|program| !program.is_empty()),
+        "features.video is enabled without an executable"
+    );
+    for source in &video.sources {
         ensure!(
             !source.host.is_empty() && !source.host.starts_with('-'),
             "video source \"{}\" has no usable host",

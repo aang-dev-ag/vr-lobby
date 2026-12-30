@@ -1,4 +1,5 @@
-//! A stream to a `tcp` endpoint: the page's binary messages are the byte stream, both ways.
+//! A stream to a `tcp` endpoint, in TLS where its url says `tls`: the page's binary messages are the
+//! byte stream, both ways.
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use bytes::BytesMut;
@@ -6,52 +7,62 @@ use futures_util::future::BoxFuture;
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio_rustls::rustls::pki_types::ServerName;
 use url::Url;
 
-use super::{CONNECT_TIMEOUT, StreamGuard, StreamRequest};
-use crate::contracts::{EndpointAuth, EndpointConfig, Refusal, StreamTarget};
+use super::{
+    CONNECT_TIMEOUT, StreamGuard, StreamRequest, address, endpoint_secret, nothing_extra,
+    target_url,
+};
+use crate::contracts::{BridgeState, EndpointConfig, Refusal, StreamTarget};
 
 const READ_BYTES: usize = 32 * 1024;
 /// "Unsupported data": a text message on a byte stream.
 const CLOSE_UNSUPPORTED: u16 = 1003;
 const CLOSE_NORMAL: u16 = 1000;
 
+trait Bytes: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Bytes for T {}
+
 struct TcpTarget {
-    upstream: TcpStream,
+    upstream: Box<dyn Bytes>,
     guard: StreamGuard,
 }
 
+async fn dial(url: &Url) -> Option<Box<dyn Bytes>> {
+    let (host, port) = address(url).ok()?;
+    let plain = TcpStream::connect((host, port)).await.ok()?;
+    let _ = plain.set_nodelay(true);
+    if url.scheme() != "tls" {
+        return Some(Box::new(plain));
+    }
+    let name = ServerName::try_from(host.to_owned()).ok()?;
+    let secured = crate::tls::connector().ok()?.connect(name, plain).await;
+    Some(Box::new(secured.ok()?))
+}
+
 pub(super) async fn connect(
+    state: &BridgeState,
     endpoint: &EndpointConfig,
     request: &StreamRequest,
     guard: StreamGuard,
 ) -> Result<Box<dyn StreamTarget>, Refusal> {
-    let extras = request.path_suffix.is_some() || request.query.is_some();
-    if extras || !request.subprotocols.is_empty() {
-        return Err(Refusal::new(
-            "invalid",
-            "a tcp endpoint takes no path or query",
-        ));
+    nothing_extra(request)?;
+    let url = target_url(endpoint, None, None)?;
+    let failed = || Refusal::new("failed", "could not connect to the endpoint");
+    let mut upstream = tokio::time::timeout(CONNECT_TIMEOUT, dial(&url))
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(failed)?;
+    if let (Some(preamble), Some(secret)) =
+        (&endpoint.preamble, endpoint_secret(state, endpoint).await?)
+    {
+        let first = preamble.replace("{secret}", secret.expose());
+        let sent = upstream.write_all(first.as_bytes()).await;
+        sent.and(upstream.flush().await).map_err(|_| failed())?;
     }
-    if endpoint.auth != EndpointAuth::None {
-        return Err(Refusal::new(
-            "failed",
-            "a tcp endpoint cannot present a secret",
-        ));
-    }
-    let invalid = || Refusal::new("failed", "the endpoint's URL is not valid");
-    let url = Url::parse(&endpoint.url).map_err(|_| invalid())?;
-    let (Some(host), Some(port), "tcp") = (url.host_str(), url.port(), url.scheme()) else {
-        return Err(invalid());
-    };
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    match tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect((host, port))).await {
-        Ok(Ok(upstream)) => {
-            let _ = upstream.set_nodelay(true);
-            Ok(Box::new(TcpTarget { upstream, guard }))
-        }
-        _ => Err(Refusal::new("failed", "could not connect to the endpoint")),
-    }
+    Ok(Box::new(TcpTarget { upstream, guard }))
 }
 
 /// Gives the close code for the page when it sent what a byte stream cannot carry.
@@ -62,7 +73,8 @@ async fn to_upstream(
     while let Some(Ok(message)) = page.next().await {
         match message {
             Message::Binary(bytes) => {
-                if upstream.write_all(&bytes).await.is_err() {
+                // TLS keeps what it has not been told to send.
+                if upstream.write_all(&bytes).await.is_err() || upstream.flush().await.is_err() {
                     break;
                 }
             }
@@ -97,10 +109,10 @@ impl StreamTarget for TcpTarget {
     fn run(self: Box<Self>, socket: WebSocket) -> BoxFuture<'static, ()> {
         Box::pin(async move {
             let Self {
-                mut upstream,
+                upstream,
                 mut guard,
             } = *self;
-            let (mut up_rx, mut up_tx) = upstream.split();
+            let (mut up_rx, mut up_tx) = tokio::io::split(upstream);
             let (mut page_tx, mut page_rx) = socket.split();
             let close = tokio::select! {
                 () = guard.cancel.cancelled() => Some(CLOSE_NORMAL),

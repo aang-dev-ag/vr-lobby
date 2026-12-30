@@ -4,7 +4,7 @@ import type { ScreenHolds, ScreenRoom, ScreenTarget } from '../screen/screenRoom
 import { ScrollLock } from '../xr/gamepad.ts';
 import type { Handedness } from '../xr/hands.ts';
 import { nextTalkButton } from '../xr/talkButton.ts';
-import type { WristMenu } from '../xr/wristMenu.ts';
+import type { WristMenus } from '../xr/wristMenus.ts';
 import { makeLaser } from './pointerMeshes.ts';
 import { rayHoldsAnchor, steadyAim } from './rayHold.ts';
 import type { LobbySceneCallbacks, SceneGizmos, SceneInteractable, ScenePanel, ScreenButton, ScreenHit } from './types.ts';
@@ -42,7 +42,7 @@ export interface XRPointersHost {
   readonly xrRig: THREE.Group;
   readonly screens: ScreenRoom;
   readonly holds: ScreenHolds;
-  readonly wristMenu: WristMenu;
+  readonly wristMenu: WristMenus;
   readonly callbacks: LobbySceneCallbacks;
   interactable(): SceneInteractable | null;
   gizmos(): SceneGizmos | null;
@@ -112,7 +112,7 @@ export class XRPointers {
     ps.onPanel = ps.tracked = false;
     ps.control = null;
     // The hand wearing the open menu is turned to the face, so its own ray points nowhere useful.
-    if (!rayPose || this.host.wristMenu.side === side) {
+    if (!rayPose || this.host.wristMenu.wears(side)) {
       this.host.wristMenu.clearAim(side);
       ps.hit = null;
       laser.visible = false;
@@ -462,7 +462,7 @@ export class XRPointers {
   private gripPanel(side: Handedness): boolean {
     const ps = this.sources[side];
     // A hand busy elsewhere takes nothing; off a panel and a screen there is no face to take.
-    if (this.handBusy(side) || this.host.wristMenu.side === side || (!ps.onPanel && !ps.hit)) return false;
+    if (this.handBusy(side) || this.host.wristMenu.wears(side) || (!ps.onPanel && !ps.hit)) return false;
     return this.host.gizmos()?.grip(side, ps.rayOrigin, ps.rayDir, ps.hitPoint.distanceTo(ps.rayOrigin)) === true;
   }
 
@@ -470,11 +470,11 @@ export class XRPointers {
   private pressOnMenuOrPanel(side: Handedness, button: ScreenButton): boolean {
     const ps = this.sources[side];
     // The wrist menu takes the buttons of the hand pointing at it, and of the hand wearing it.
-    if (ps.onMenu || this.host.wristMenu.side === side) {
+    if (ps.onMenu || this.host.wristMenu.wears(side)) {
       if (ps.onMenu && button === 'left') {
         const gizmos = this.host.gizmos();
         gizmos?.pull(null);
-        this.host.wristMenu.press();
+        this.host.wristMenu.press(side);
         gizmos?.carry(side, ps.rayOrigin, ps.hitPoint, ps.rayQuat, this.host.xrRig.rotation.y);
       }
       return true;

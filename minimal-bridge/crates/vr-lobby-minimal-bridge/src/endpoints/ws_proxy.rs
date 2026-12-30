@@ -5,15 +5,17 @@ use std::time::Duration;
 use axum::extract::ws::{CloseFrame, Message as PageMessage, WebSocket};
 use futures_util::future::BoxFuture;
 use futures_util::{Sink, SinkExt, Stream, StreamExt};
-use http::header::{AUTHORIZATION, HeaderValue, SEC_WEBSOCKET_PROTOCOL};
+use http::header::{HeaderMap, SEC_WEBSOCKET_PROTOCOL};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame as UpstreamClose;
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async_with_config};
 
+use super::secret::present;
 use super::{
-    CONNECT_TIMEOUT, StreamGuard, StreamRequest, authorization, endpoint_secret, target_url,
+    CONNECT_TIMEOUT, StreamGuard, StreamRequest, bad_url, endpoint_secret, secret_header,
+    target_url,
 };
 use crate::contracts::{BridgeState, EndpointAuth, EndpointConfig, Refusal, StreamTarget};
 use crate::security::TOKEN_PROTOCOL;
@@ -43,26 +45,18 @@ pub(super) async fn connect(
     request: StreamRequest,
     guard: StreamGuard,
 ) -> Result<Box<dyn StreamTarget>, Refusal> {
-    let url = target_url(
-        &endpoint.url,
+    let mut url = target_url(
+        endpoint,
         request.path_suffix.as_deref(),
         request.query.as_deref(),
     )?;
-    if !matches!(url.scheme(), "ws" | "wss") {
-        return Err(Refusal::new("failed", "the endpoint's URL is not valid"));
-    }
     if !request.subprotocols.iter().all(|name| is_token(name)) {
         return Err(Refusal::new("invalid", "a subprotocol is not a token"));
     }
-    let mut upstream = url
-        .as_str()
-        .into_client_request()
-        .map_err(|_| Refusal::new("failed", "the endpoint's URL is not valid"))?;
     let mut protocols = request.subprotocols;
-    if let Some(secret) = endpoint_secret(state, endpoint).await? {
-        if let Some(value) = authorization(endpoint.auth, &secret)? {
-            upstream.headers_mut().insert(AUTHORIZATION, value);
-        } else if endpoint.auth == EndpointAuth::WsSubprotocol {
+    let mut added = HeaderMap::new();
+    if endpoint.auth == EndpointAuth::WsSubprotocol {
+        if let Some(secret) = endpoint_secret(state, endpoint).await? {
             // A second bridge takes the same pair: the configured secret replaces the page's,
             // as a subprotocol may be offered only once.
             if let Some(at) = protocols.iter().position(|name| name == TOKEN_PROTOCOL) {
@@ -71,11 +65,13 @@ pub(super) async fn connect(
             let ours = [TOKEN_PROTOCOL.to_owned(), secret.expose().to_owned()];
             protocols.splice(0..0, ours);
         }
+    } else {
+        present(state, endpoint, &mut url, &mut added).await?;
     }
+    let mut upstream = url.as_str().into_client_request().map_err(|_| bad_url())?;
+    upstream.headers_mut().extend(added);
     if !protocols.is_empty() {
-        let mut value = HeaderValue::from_str(&protocols.join(", "))
-            .map_err(|_| Refusal::new("failed", "the endpoint's secret cannot be sent"))?;
-        value.set_sensitive(true);
+        let value = secret_header(&protocols.join(", "))?;
         upstream.headers_mut().insert(SEC_WEBSOCKET_PROTOCOL, value);
     }
     // Nagle off: what goes through here is often live input or speech.

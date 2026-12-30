@@ -202,7 +202,12 @@ fn idle_gap_does_not_unsync_stream() {
     );
 
     // Wait 500 ms with zero packets (e.g. Apollo 5 fps / 200 ms idle desktop cadence)
-    let events = drive_sleep(&mut stream, &mut now, std::time::Duration::from_millis(500), &[]);
+    let events = drive_sleep(
+        &mut stream,
+        &mut now,
+        std::time::Duration::from_millis(500),
+        &[],
+    );
     assert!(
         !events
             .iter()

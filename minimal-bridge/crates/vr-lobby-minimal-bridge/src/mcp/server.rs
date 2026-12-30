@@ -28,6 +28,7 @@ impl IntoResponse for Refused {
                 StatusCode::SERVICE_UNAVAILABLE,
                 "no lobby page is connected",
             ),
+            Self::NoSessionId => (StatusCode::BAD_REQUEST, "no Mcp-Session-Id"),
             Self::UnknownSession => (StatusCode::NOT_FOUND, "no such session"),
             Self::Busy => (StatusCode::TOO_MANY_REQUESTS, "too much is open"),
         }
@@ -56,6 +57,10 @@ fn session_of(headers: &HeaderMap) -> Result<Option<&str>, Refused> {
     header
         .map(|value| value.to_str().map_err(|_| Refused::UnknownSession))
         .transpose()
+}
+
+fn named_session(headers: &HeaderMap) -> Result<&str, Refused> {
+    session_of(headers)?.ok_or(Refused::NoSessionId)
 }
 
 async fn read_body(headers: &HeaderMap, body: Body) -> Result<Vec<u8>, StatusCode> {
@@ -130,12 +135,7 @@ async fn forward(
 }
 
 fn get(ingress: &Ingress, headers: &HeaderMap) -> Response {
-    let session_id = match session_of(headers) {
-        Ok(Some(id)) => id,
-        Ok(None) => return (StatusCode::BAD_REQUEST, "no Mcp-Session-Id").into_response(),
-        Err(refused) => return refused.into_response(),
-    };
-    let receiver = match ingress.listen(session_id) {
+    let receiver = match named_session(headers).and_then(|id| ingress.listen(id)) {
         Ok(receiver) => receiver,
         Err(refused) => return refused.into_response(),
     };
@@ -150,9 +150,8 @@ fn get(ingress: &Ingress, headers: &HeaderMap) -> Response {
 }
 
 async fn delete(ingress: &Ingress, headers: &HeaderMap) -> Response {
-    let closed = match session_of(headers) {
-        Ok(Some(id)) => ingress.close(id).await,
-        Ok(None) => return (StatusCode::BAD_REQUEST, "no Mcp-Session-Id").into_response(),
+    let closed = match named_session(headers) {
+        Ok(id) => ingress.close(id).await,
         Err(refused) => Err(refused),
     };
     match closed {

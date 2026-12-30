@@ -5,6 +5,7 @@ use schemars::{JsonSchema, SchemaGenerator, generate::SchemaSettings};
 use serde_json::{Map, Value, json};
 use ts_rs::{Config, TS};
 
+use crate::input::*;
 use crate::manifest::*;
 use crate::v1::*;
 
@@ -101,11 +102,20 @@ pub fn typescript() -> String {
         HttpHeader,
         ActiveExecHandle,
         VideoStreamState,
+        VideoCodec,
+        VideoApp,
+        FsEntry,
+        TerminalSize,
         PointerAction,
         PointerButton,
         PointerInput,
         KeyboardAction,
         KeyboardInput,
+        TouchPhase,
+        TouchTool,
+        TouchInput,
+        GamepadKind,
+        GamepadInput,
         PageFrame,
         BridgeFrame,
     );

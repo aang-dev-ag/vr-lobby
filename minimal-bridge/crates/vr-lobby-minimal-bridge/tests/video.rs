@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use axum::extract::ws::WebSocketUpgrade;
 use futures_util::StreamExt;
@@ -13,142 +13,21 @@ use str0m::change::SdpOffer;
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, Input, Output, Rtc};
 use tokio::net::UdpSocket;
-use tokio::sync::mpsc;
-use vr_lobby_minimal_bridge::contracts::{
-    BridgeState, Config, FeatureSeam, Secret, SecretRef, SecretResolver, StreamRegistry,
-    VideoWsRegistry,
-};
+use vr_lobby_minimal_bridge::contracts::FeatureSeam;
+use vr_lobby_minimal_bridge::video::VideoFeature;
 use vr_lobby_minimal_bridge::video::h264::{KeyframeGate, Parameters};
 use vr_lobby_minimal_bridge::video::peer::from_here;
 use vr_lobby_minimal_bridge::video::sidecar::{StreamParams, stream_arguments};
-use vr_lobby_minimal_bridge::video::{Refused, VideoCommand, VideoFeature, input, run_command};
-use vr_lobby_minimal_bridge_proto::{BridgeFrame, PageFrame};
+use vr_lobby_minimal_bridge::video::{Refused, VideoCommand, input, run_command};
+use vr_lobby_minimal_bridge_proto::VideoCodec;
 
 #[path = "support/access_units.rs"]
 mod access_units;
+#[path = "support/video_page.rs"]
+mod video_page;
 
 use access_units::split_access_units;
-
-const SIDECAR: &str = env!("CARGO_BIN_EXE_moonlight_mock_sidecar");
-const PATIENCE: Duration = Duration::from_secs(10);
-
-struct NoSecrets;
-
-impl SecretResolver for NoSecrets {
-    fn env_secret_names(&self) -> Vec<String> {
-        Vec::new()
-    }
-
-    fn resolve(&self, _reference: &SecretRef) -> anyhow::Result<Secret> {
-        anyhow::bail!("there are none")
-    }
-}
-
-fn state_in(dir: &Path, enabled: bool) -> BridgeState {
-    let config: Config = serde_json::from_value(json!({
-        "schema_version": 1,
-        "server": { "bind": "127.0.0.1:0", "origins": [] },
-        "features": { "video": {
-            "enabled": enabled,
-            "executable": SIDECAR,
-            "identities_dir": dir,
-            "sources": [
-                { "id": "desk", "host": "desk.local", "control": true },
-                { "id": "view", "host": "view.local" },
-                { "id": "gone", "host": "fail.local" },
-            ],
-        }},
-    }))
-    .expect("a configuration");
-    BridgeState {
-        config: Arc::new(config),
-        secrets: Arc::new(NoSecrets),
-        streams: Arc::new(StreamRegistry::default()),
-        video_sockets: Arc::new(VideoWsRegistry::default()),
-    }
-}
-
-struct Page {
-    video: VideoFeature,
-    state: BridgeState,
-    frames: mpsc::Receiver<BridgeFrame>,
-    dir: tempfile::TempDir,
-}
-
-impl Page {
-    fn connect() -> Self {
-        let dir = tempfile::tempdir().expect("a folder");
-        let state = state_in(dir.path(), true);
-        let video = VideoFeature::new(state.clone());
-        let (sink, frames) = mpsc::channel(4);
-        video.page_connected(sink);
-        Self {
-            video,
-            state,
-            frames,
-            dir,
-        }
-    }
-
-    fn send(&self, frame: Value) -> anyhow::Result<()> {
-        let frame: PageFrame = serde_json::from_value(frame).expect("a page frame");
-        self.video.page_frame(frame)
-    }
-
-    fn start(&self, id: &str) {
-        self.send(start(id, 640, "Desktop")).expect("started");
-    }
-
-    fn refusal(&self, frame: Value) -> &'static str {
-        let error = self.send(frame).expect_err("refused");
-        error.downcast_ref::<Refused>().expect("a refusal").code
-    }
-
-    async fn next(&mut self, kind: &str) -> Value {
-        loop {
-            let frame = tokio::time::timeout(PATIENCE, self.frames.recv())
-                .await
-                .unwrap_or_else(|_| panic!("no {kind}"))
-                .expect("the page is connected");
-            let frame = serde_json::to_value(frame).expect("a frame");
-            if frame["type"] == kind {
-                return frame;
-            }
-        }
-    }
-
-    /// The next `video.state` that says `state`.
-    async fn state(&mut self, state: &str) -> Value {
-        loop {
-            let frame = self.next("video.state").await;
-            if frame["state"] == state {
-                return frame;
-            }
-        }
-    }
-
-    /// What the stand-in sidecar noted.
-    fn log(&self) -> String {
-        std::fs::read_to_string(self.dir.path().join("mock.log")).unwrap_or_default()
-    }
-
-    async fn logged(&self, start: &str, times: usize) {
-        let until = Instant::now() + PATIENCE;
-        while self.log().lines().filter(|l| l.starts_with(start)).count() < times {
-            assert!(
-                Instant::now() < until,
-                "no {times}× \"{start}\" in:\n{}",
-                self.log()
-            );
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    }
-}
-
-fn start(id: &str, width: u32, app: &str) -> Value {
-    json!({ "type": "video.start", "source_id": id, "width": width, "height": 360,
-            "fps": 30, "bitrate_kbps": 5000, "app": app })
-}
+use video_page::{PATIENCE, Page, start, state_in};
 
 fn pointer(id: &str, action: &str) -> Value {
     json!({ "type": "video.pointer", "source_id": id,
@@ -275,6 +154,10 @@ fn no_value_can_pass_for_an_option() {
         fps: 60,
         bitrate_kbps: 20000,
         app: "--quit-app-on-exit".into(),
+        audio: false,
+        codec: VideoCodec::H264,
+        mute_host_audio: false,
+        quit_on_stop: false,
     };
     let arguments = stream_arguments(Path::new("/ids"), &params, Path::new("/s"), "--port=1");
     assert_eq!(
@@ -302,10 +185,22 @@ fn input_stays_on_the_picture_and_presses_no_enter() {
     let erase = keys(json!({ "action": "erase", "count": 1_000_000 }));
     assert_eq!(format!("{erase:?}"), "Some(Erase { count: 2000 })");
     assert!(keys(json!({ "action": "erase", "count": 0 })).is_none());
+    let key = keys(json!({ "action": "key", "vk": 0x73, "down": true }));
+    assert_eq!(format!("{key:?}"), "Some(Key { vk: 115, down: true })");
+    assert!(keys(json!({ "action": "key", "vk": 115 })).is_none());
     let mouse = |value: Value| input::pointer(serde_json::from_value(value).expect("input"));
     let outside = mouse(json!({ "action": "move", "u": -3.0, "v": 7.0 }));
-    assert_eq!(format!("{outside:?}"), "Some(Move { x: 0, y: 65535 })");
-    assert!(mouse(json!({ "action": "scroll", "u": 0.0, "v": 0.0, "dy": 0.001 })).is_none());
+    assert_eq!(format!("{outside:?}"), "[Move { x: 0, y: 65535 }]");
+    let still = mouse(json!({ "action": "scroll", "dy": 0.001 }));
+    assert!(still.is_empty(), "the wheel did not turn");
+    assert!(
+        mouse(json!({ "action": "move", "u": 0.5 })).is_empty(),
+        "no place"
+    );
+    let by = mouse(json!({ "action": "move_by", "dx": 9e9, "dy": -3.0 }));
+    assert_eq!(format!("{by:?}"), "[MoveBy { dx: 4096, dy: -3 }]");
+    let side = mouse(json!({ "action": "down", "button": "x2" }));
+    assert_eq!(format!("{side:?}"), "[Press { button: X2, down: true }]");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -348,7 +243,7 @@ async fn a_stream_from_start_to_stop() {
     page.logged("shutdown", 1).await;
     let log = page.log();
     let at = |what: &str| log.lines().position(|l| l.starts_with(what));
-    assert!(at("pointer Button") < at("pointer Release"), "{log}");
+    assert!(at("pointer Press") < at("pointer Release"), "{log}");
     assert!(at("pointer Release") < at("shutdown"), "{log}");
 }
 
@@ -358,9 +253,14 @@ async fn a_leaving_page_lets_go_and_ends_the_stream() {
     page.start("desk");
     page.state("live").await;
     page.send(pointer("desk", "down")).expect("pressed");
-    page.logged("pointer Button", 1).await;
+    page.logged("pointer Press", 1).await;
+    page.send(json!({ "type": "video.keyboard", "source_id": "desk",
+                      "input": { "action": "key", "vk": 18, "down": true } }))
+        .expect("held");
+    page.logged("keyboard Key { vk: 18, down: true }", 1).await;
     page.video.page_disconnected();
     page.logged("pointer Release", 1).await;
+    page.logged("keyboard Release", 1).await;
     page.logged("shutdown", 1).await;
 }
 
@@ -436,7 +336,12 @@ async fn what_cannot_be_done_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_video_socket_serves_a_started_source() {
     let mut page = Page::connect();
-    let handler = page.state.video_sockets.lookup("desk").expect("registered");
+    let handler = page
+        .video
+        .state
+        .video_sockets
+        .lookup("desk")
+        .expect("registered");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("a port");

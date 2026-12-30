@@ -155,6 +155,7 @@ describe('the Minimal Bridge link', () => {
     expect(config.settings.map((s) => s.key)).toEqual([
       'agent',
       'video.quality',
+      'video.sound',
       'stt',
       'tts',
       'voice.openai-http:whisper',

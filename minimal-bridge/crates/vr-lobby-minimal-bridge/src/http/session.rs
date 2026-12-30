@@ -75,6 +75,8 @@ impl Sessions {
             F::ExecSpawn { .. }
             | F::ExecAttach { .. }
             | F::ExecWrite { .. }
+            | F::ExecWriteBytes { .. }
+            | F::ExecResize { .. }
             | F::ExecClose { .. }
             | F::ExecList { .. }
             | F::ExecRun { .. } => &f.exec,
@@ -85,8 +87,15 @@ impl Sessions {
             | F::VideoKeyframe { .. }
             | F::VideoStop { .. }
             | F::VideoPointer { .. }
-            | F::VideoKeyboard { .. } => &f.video,
-            F::WebFetch { .. } | F::UrlOpen { .. } | F::FsRead { .. } => &f.optional,
+            | F::VideoKeyboard { .. }
+            | F::VideoApps { .. }
+            | F::VideoTouch { .. }
+            | F::VideoGamepad { .. } => &f.video,
+            F::WebFetch { .. } | F::UrlOpen { .. } | F::FsRead { .. } | F::FsList { .. } => {
+                &f.optional
+            }
+            // Told to every feature: whichever has that request gives it up.
+            F::RequestCancel { .. } => return None,
         })
     }
 }
@@ -142,6 +151,12 @@ impl App {
         };
         let slot = self.session.slot();
         if slot.current.as_ref().map(|c| c.generation) != Some(generation) {
+            return None;
+        }
+        if let PageFrame::RequestCancel { req_id } = frame {
+            for seam in self.session.seams() {
+                seam.cancel(req_id);
+            }
             return None;
         }
         let Some(seam) = self.session.seam(&frame) else {
@@ -211,7 +226,7 @@ pub(super) async fn run(app: Arc<App>, mut socket: WebSocket) {
         protocol: PROTOCOL_NAME.to_owned(),
         version,
         server_version: env!("CARGO_PKG_VERSION").to_owned(),
-        manifest: app.session.manifest.clone(),
+        manifest: app.session.manifest.clone().for_version(version),
     };
     if send(&mut socket, &welcome).await.is_err() {
         return;

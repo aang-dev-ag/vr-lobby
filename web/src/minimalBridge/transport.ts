@@ -175,6 +175,7 @@ export function createMinimalTransport(opts: MinimalTransportOptions = {}): Mini
   let disposed = false;
   let state: AgentLinkState = 'off';
   let manifest: Manifest | null = null;
+  let version = 0;
   let retryMs = RETRY_MIN_MS;
   let retryTimer: unknown = null;
   let welcomeTimer: unknown = null;
@@ -207,6 +208,7 @@ export function createMinimalTransport(opts: MinimalTransportOptions = {}): Mini
   const forget = (): void => {
     stopWelcomeTimer();
     manifest = null;
+    version = 0;
     const requests = [...pending.values()];
     pending.clear();
     for (const request of requests) {
@@ -254,8 +256,8 @@ export function createMinimalTransport(opts: MinimalTransportOptions = {}): Mini
   };
 
   const welcome = (frame: BridgeFrameOf<'welcome'>): boolean => {
-    // A newer bridge comes down to this version. One version older is spoken to as it is: it names no
-    // `page_env`, so nothing newer is sent to it.
+    // A newer bridge comes down to this version. One version older is spoken to as it is: what came after
+    // it (single keys, `version`) is not sent to it.
     if (frame.protocol !== MINIMAL_PROTOCOL_NAME || !(frame.version >= MINIMAL_PROTOCOL_VERSION - 1)) {
       console.warn('[vr-lobby] this bridge speaks another protocol; update it');
       stop('unreachable');
@@ -264,6 +266,7 @@ export function createMinimalTransport(opts: MinimalTransportOptions = {}): Mini
     stopWelcomeTimer();
     retryMs = RETRY_MIN_MS;
     manifest = frame.manifest;
+    version = Math.min(frame.version, MINIMAL_PROTOCOL_VERSION);
     setState('connected');
     return true;
   };
@@ -452,6 +455,9 @@ export function createMinimalTransport(opts: MinimalTransportOptions = {}): Mini
     },
     get manifest() {
       return manifest;
+    },
+    get version() {
+      return version;
     },
     connect(url, pairingToken) {
       if (disposed) return;

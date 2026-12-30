@@ -37,7 +37,7 @@ const choiceValue = (choice: SpeechChoice | undefined): string => (choice ? `${c
 
 /** What the manifest has that could turn speech to text. */
 function sttChoices(manifest: Manifest, remotes: readonly RemoteBridge[] = []): Array<{ protocol: SpeechToTextPrefs['protocol']; source: string }> {
-  const by = { ws: ['deepgram', 'openai-realtime'], http: ['openai-batch'], tcp: ['wyoming'] } as const;
+  const by = { ws: ['deepgram', 'openai-realtime'], http: ['openai-batch'], tcp: ['wyoming'], udp: [] } as const;
   const bridges = tunnels(remotes);
   return [
     ...manifest.endpoints.filter((e) => !bridges.has(e.id)).flatMap((e) => by[e.protocol].map((protocol) => ({ protocol, source: e.id }))),
@@ -50,7 +50,9 @@ type TtsChoice = { protocol: TextToSpeechPrefs['protocol']; source: string };
 function ttsChoices(manifest: Manifest): TtsChoice[] {
   const by = { http: 'openai-http', tcp: 'wyoming' } as const;
   return [
-    ...manifest.endpoints.flatMap((e): TtsChoice[] => (e.protocol === 'ws' ? [] : [{ protocol: by[e.protocol], source: e.id }])),
+    ...manifest.endpoints.flatMap((e): TtsChoice[] =>
+      e.protocol === 'http' || e.protocol === 'tcp' ? [{ protocol: by[e.protocol], source: e.id }] : [],
+    ),
     ...manifest.executables.filter((e) => e.kind === 'oneshot-file').map((e): TtsChoice => ({ protocol: 'oneshot-file', source: e.id })),
   ];
 }
@@ -111,6 +113,8 @@ export function buildBridgeConfig({ manifest, primary, remotes, prefs, agents, a
       value: presetOf(prefs, screens),
       options: VIDEO_PRESETS.map((p) => ({ value: p.id, name: p.name })),
     });
+    // Takes effect when a screen is shown next.
+    settings.push({ key: 'video.sound', label: 'Screen sound', value: prefs.screen_sound === false ? OFF : ON, options: SWITCH });
   }
   const stt = sttChoices(manifest, prefs.remotes);
   if (stt.length > 0) settings.push({ key: 'stt', label: 'Speech to text', value: choiceValue(prefs.stt), options: speechOptions(stt) });
@@ -170,6 +174,7 @@ export function prefsChange(key: string, value: string, manifest: Manifest): ((p
     };
   }
   if (key === 'lend') return (prefs) => ({ ...prefs, lend: value === ON });
+  if (key === 'video.sound') return (prefs) => ({ ...prefs, screen_sound: value === ON });
   if (key === 'video.quality') {
     const preset = VIDEO_PRESETS.find((p) => p.id === value);
     if (!preset) return null;

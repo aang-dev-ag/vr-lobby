@@ -91,9 +91,13 @@ $ErrorActionPreference = 'Stop'
 # 7: started and stopped the deprecated Node lobby bridge (retired in 9).
 # 8: types dictated text into the shared window or monitor (text, erase, clear).
 # 9: removed the deprecated Node lobby bridge launcher (all bridge work is in bridge/, Rust).
+# 10: takes any key going down and up (key); moves the mouse by distance (move_by), turns the wheel
+#     sideways (scroll dx) and presses the side buttons (x1, x2); picks a monitor by number (monitors,
+#     target monitor); reads and writes the clipboard (clipboard_get, clipboard_set); lists games
+#     that are not for VR when asked (library all).
 # Raise this with EVERY change to this script, together with AGENT_LATEST_VERSION in
 # web/src/screen/desktopAgent.ts: it is how the page and the helper tell that an update exists.
-$ProtocolVersion = 9
+$ProtocolVersion = 10
 
 $IsWin = $true
 if ($PSVersionTable.PSVersion.Major -ge 6) { $IsWin = $IsWindows }
@@ -175,10 +179,14 @@ $MOUSEEVENTF_MOVE = 0x0001
 $MOUSEEVENTF_ABSOLUTE = 0x8000
 $MOUSEEVENTF_VIRTUALDESK = 0x4000
 $MOUSEEVENTF_WHEEL = 0x0800
+$MOUSEEVENTF_HWHEEL = 0x1000
 $ButtonFlags = @{
   left   = @{ down = 0x0002; up = 0x0004 }
   right  = @{ down = 0x0008; up = 0x0010 }
   middle = @{ down = 0x0020; up = 0x0040 }
+  # The side buttons share their flags and are told apart by the event's data.
+  x1     = @{ down = 0x0080; up = 0x0100; data = 1 }
+  x2     = @{ down = 0x0080; up = 0x0100; data = 2 }
 }
 
 function Write-Log([string]$Message) {
@@ -213,16 +221,33 @@ function Test-OriginAllowed([string]$Origin) {
 
 # --- Target (what the shared screen shows) -> desktop rectangle in physical pixels ---
 
+# Pixels the mouse moves by one message at most.
+$MaxMove = 4096
+
 $script:Target = $null
 $script:Held = @{}
 $script:QuitRequested = $false
 $script:RestartRequested = $false
 
-function Get-MonitorRect([int]$Width, [int]$Height) {
+# The monitors as the page is told of them, numbered from 1.
+function Get-Monitors {
+  if (-not $IsWin) { return , @(@{ index = 1; x = 0; y = 0; width = 1920; height = 1080; primary = $true }) }
+  $index = 0
+  $list = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object {
+      $index++
+      @{ index = $index; x = $_.Bounds.X; y = $_.Bounds.Y; width = $_.Bounds.Width; height = $_.Bounds.Height; primary = [bool]$_.Primary }
+    })
+  return , $list
+}
+
+# $Chosen is the monitor the page names, 0 when it names none.
+function Get-MonitorRect([int]$Width, [int]$Height, [int]$Chosen) {
   if (-not $IsWin) { return @{ X = 0; Y = 0; W = 1920; H = 1080 } }
   $screens = [System.Windows.Forms.Screen]::AllScreens
   $pick = $null
-  if ($Monitor -ge 1 -and $Monitor -le $screens.Length) {
+  if ($Chosen -ge 1 -and $Chosen -le $screens.Length) {
+    $pick = $screens[$Chosen - 1]
+  } elseif ($Monitor -ge 1 -and $Monitor -le $screens.Length) {
     $pick = $screens[$Monitor - 1]
   } elseif ($Width -gt 0 -and $Height -gt 0) {
     # A shared monitor is identified by its resolution when that is unambiguous.
@@ -256,7 +281,7 @@ function Get-TargetRect {
     if ([VrLobbyNative]::IsIconic($hwnd)) { return $null }
     return (Get-WindowRectPx $hwnd)
   }
-  return (Get-MonitorRect $t.width $t.height)
+  return (Get-MonitorRect $t.width $t.height $t.monitor)
 }
 
 function Set-Target($Msg) {
@@ -268,7 +293,9 @@ function Set-Target($Msg) {
     $w = 0; $h = 0
     if ($null -ne $Msg.width) { $w = [int]$Msg.width }
     if ($null -ne $Msg.height) { $h = [int]$Msg.height }
-    $script:Target = @{ surface = 'monitor'; id = 0; width = $w; height = $h }
+    $chosen = 0
+    if ($null -ne $Msg.monitor) { $chosen = [int]$Msg.monitor }
+    $script:Target = @{ surface = 'monitor'; id = 0; width = $w; height = $h; monitor = $chosen }
     $r = Get-TargetRect
     Write-Log ("Target: monitor at ({0},{1}) {2}x{3}" -f $r.X, $r.Y, $r.W, $r.H)
   } else {
@@ -324,9 +351,11 @@ function Focus-Target {
   if ([VrLobbyNative]::GetForegroundWindow() -ne $hwnd) { [void][VrLobbyNative]::SetForegroundWindow($hwnd) }
 }
 
+# Lets go of everything that is held, keys too.
 function Release-Buttons {
+  Release-Keys
   foreach ($name in @($script:Held.Keys)) {
-    Send-Mouse 0 0 0 $ButtonFlags[$name].up "button $name up (release)"
+    Send-Mouse 0 0 ([uint32]$ButtonFlags[$name].data) $ButtonFlags[$name].up "button $name up (release)"
   }
   $script:Held = @{}
 }
@@ -380,6 +409,34 @@ function Send-ClearField {
   Send-Tap 0x41
   Send-Key 0x11 0 $KEYEVENTF_KEYUP
   Send-Tap 0x08
+}
+
+# Keys Windows has to be told are "extended": the arrows and the block above them (which Shift would
+# otherwise read as the number pad's), the right-hand Ctrl and Alt, the Windows and menu keys, and the
+# browser and media keys.
+$ExtendedKeys = @(0x21..0x28) + @(0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0x6F, 0x90, 0xA3, 0xA5) + @(0xA6..0xB7)
+$script:HeldKeys = @{}
+
+# Any virtual key, going down or coming up. One that is not held does not come up.
+function Send-PageKey([int]$Vk, [bool]$Down) {
+  if ($Vk -lt 1 -or $Vk -gt 254) { return }
+  if ($Down) {
+    if (-not (Test-CanType)) { return }
+    $script:HeldKeys[$Vk] = $true
+  } elseif ($script:HeldKeys.ContainsKey($Vk)) {
+    $script:HeldKeys.Remove($Vk)
+  } else {
+    return
+  }
+  if ($DryRun) { Write-Log "DRYRUN key $Vk $(if ($Down) { 'down' } else { 'up' })"; return }
+  $flags = 0
+  if ($ExtendedKeys -contains $Vk) { $flags = 1 }
+  if (-not $Down) { $flags = $flags -bor $KEYEVENTF_KEYUP }
+  Send-Key $Vk 0 $flags
+}
+
+function Release-Keys {
+  foreach ($vk in @($script:HeldKeys.Keys)) { Send-PageKey $vk $false }
 }
 
 # --- Game shelf: installed Steam games, their covers, and starting one ---
@@ -518,9 +575,9 @@ $script:GameProblem = ''
 # How many installed VR games were left out because they are hidden in Steam (a count only).
 $script:GameHiddenCount = 0
 
-# Installed VR games that are not hidden in Steam, as @{ id; name }, sorted by name.
-# $null when Steam is not on this PC.
-function Get-SteamGames {
+# Installed VR games that are not hidden in Steam, as @{ id; name; vr }, sorted by name; with $All,
+# every installed game that is not hidden. $null when Steam is not on this PC.
+function Get-SteamGames([bool]$All) {
   $root = Get-SteamRoot
   if ($null -eq $root) { return $null }
   $script:GameProblem = ''
@@ -563,11 +620,13 @@ function Get-SteamGames {
   }
   $vr = Get-SteamVrIds $root $installDirs
   foreach ($id in @($byId.Keys)) {
-    if (-not $vr.ContainsKey([long]$id)) { $byId.Remove($id); continue }
+    if (-not $All -and -not $vr.ContainsKey([long]$id)) { $byId.Remove($id); continue }
     if ($hidden.Ids.ContainsKey([long]$id)) { $byId.Remove($id); $script:GameHiddenCount++ }
   }
-  $list = @($byId.GetEnumerator() | Sort-Object -Property Value, Name | Select-Object -First 200 |
-      ForEach-Object { @{ id = $_.Name; name = $_.Value } })
+  $most = 200
+  if ($All) { $most = 500 }
+  $list = @($byId.GetEnumerator() | Sort-Object -Property Value, Name | Select-Object -First $most |
+      ForEach-Object { @{ id = $_.Name; name = $_.Value; vr = [bool]$vr.ContainsKey([long]$_.Name) } })
   $ids = @{}
   foreach ($g in $list) { $ids[[long]$g.id] = $true }
   $script:GameIds = $ids
@@ -772,7 +831,9 @@ function Complete-ProgramPick($Socket) {
 function Invoke-Shelf($Msg, $Socket) {
   switch ([string]$Msg.t) {
     'library' {
-      $games = Get-SteamGames
+      # VR games only, unless the page asks for every one.
+      $all = ($Msg.all -eq $true)
+      $games = Get-SteamGames $all
       if ($null -eq $games) {
         Write-Log 'Game shelf: Steam was not found on this PC'
         Send-Json $Socket @{ t = 'library'; steam = $false; games = @(); programs = @(Get-ProgramSummaries) }
@@ -780,7 +841,9 @@ function Invoke-Shelf($Msg, $Socket) {
         if ($script:GameProblem -eq 'hidden') {
           Write-Log 'Game shelf: could not check which games are hidden in Steam; sharing none'
         } else {
-          Write-Log "Game shelf: $($games.Count) installed VR games ($($script:GameHiddenCount) hidden in Steam left out)"
+          $kind = 'VR games'
+          if ($all) { $kind = 'games' }
+          Write-Log "Game shelf: $($games.Count) installed $kind ($($script:GameHiddenCount) hidden in Steam left out)"
         }
         Send-Json $Socket @{ t = 'library'; steam = $true; games = @($games); programs = @(Get-ProgramSummaries); problem = $script:GameProblem; hidden = $script:GameHiddenCount }
       }
@@ -789,7 +852,7 @@ function Invoke-Shelf($Msg, $Socket) {
     'art' {
       $id = [long]$Msg.id
       $data = ''
-      if ($null -eq $script:GameIds) { [void](Get-SteamGames) }
+      if ($null -eq $script:GameIds) { [void](Get-SteamGames $false) }
       if ($null -ne $script:GameIds -and $script:GameIds.ContainsKey($id)) {
         $file = Get-SteamArtFile $id
         # Covers are a few hundred KB at most; never send anything larger.
@@ -836,7 +899,7 @@ function Invoke-Shelf($Msg, $Socket) {
         Send-Json $Socket @{ t = 'launched'; id = $id; ok = [bool]$ok }
         return $true
       }
-      if ($null -eq $script:GameIds) { [void](Get-SteamGames) }
+      if ($null -eq $script:GameIds) { [void](Get-SteamGames $false) }
       $ok = ($null -ne $script:GameIds -and $script:GameIds.ContainsKey($id))
       if (-not $ok) {
         Write-Log "Game shelf: refused to start app $id (not an installed game)"
@@ -1134,6 +1197,77 @@ function Install-Update {
   return $version
 }
 
+# --- The clipboard: a page reaches this PC's only through the helper ---
+
+$MaxClipboard = 32000
+
+function Send-Clipboard($Socket) {
+  $text = ''
+  $message = ''
+  if (-not $DryRun) {
+    try { $text = [string](Get-Clipboard -Raw) } catch { $message = $_.Exception.Message }
+  }
+  if ($text.Length -gt $MaxClipboard) { $text = ''; $message = 'the clipboard holds too much' }
+  Send-Json $Socket @{ t = 'clipboard'; text = $text; message = $message }
+}
+
+function Set-ClipboardText([string]$Text) {
+  if ($Text.Length -gt $MaxClipboard) { return }
+  if ($DryRun) { Write-Log "DRYRUN clipboard $($Text.Length) characters"; return }
+  # Nothing at all empties it; Windows PowerShell refuses an empty string.
+  if ($Text.Length -eq 0) { Set-Clipboard -Value $null } else { Set-Clipboard -Value $Text }
+}
+
+# A button going down or coming up: at u,v on the target, or without them where the pointer is.
+function Send-Button($Msg) {
+  $name = [string]$Msg.button
+  if (-not $ButtonFlags.ContainsKey($name)) { return }
+  $button = $ButtonFlags[$name]
+  $data = [uint32]$button.data
+  $here = ($null -eq $Msg.u)
+  if ([bool]$Msg.down) {
+    if ($null -eq (Get-TargetRect)) { return }
+    Focus-Target
+    if ($here) {
+      Send-Mouse 0 0 $data $button.down "button $name down"
+    } elseif (-not (Send-MouseAt ([double]$Msg.u) ([double]$Msg.v) $data $button.down "button $name down")) {
+      return
+    }
+    $script:Held[$name] = $true
+  } elseif ($script:Held.ContainsKey($name)) {
+    $script:Held.Remove($name)
+    # If the target has gone away the button must still come up, wherever the pointer is.
+    if ($here -or -not (Send-MouseAt ([double]$Msg.u) ([double]$Msg.v) $data $button.up "button $name up")) {
+      Send-Mouse 0 0 $data $button.up "button $name up"
+    }
+  }
+}
+
+# The wheel, up and down by dy and sideways by dx, at u,v or where the pointer is.
+function Send-Scroll($Msg) {
+  foreach ($turn in @(@{ notches = $Msg.dy; flag = $MOUSEEVENTF_WHEEL; what = 'wheel' },
+      @{ notches = $Msg.dx; flag = $MOUSEEVENTF_HWHEEL; what = 'wheel sideways' })) {
+    $notches = [Math]::Min(10.0, [Math]::Max(-10.0, [double]$turn.notches))
+    $delta = [int][Math]::Round($notches * 120)
+    if ($delta -eq 0) { continue }
+    # mouseData is a DWORD carrying a signed wheel delta.
+    $data = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$delta), 0)
+    if ($null -ne $Msg.u) {
+      [void](Send-MouseAt ([double]$Msg.u) ([double]$Msg.v) $data $turn.flag "$($turn.what) $delta")
+    } elseif ($null -ne (Get-TargetRect)) {
+      Send-Mouse 0 0 $data $turn.flag "$($turn.what) $delta"
+    }
+  }
+}
+
+# Moves the pointer by a distance, as a mouse does: for games that read movement, not a place.
+function Move-By($Msg) {
+  $dx = [int][Math]::Min($MaxMove, [Math]::Max(-$MaxMove, [double]$Msg.dx))
+  $dy = [int][Math]::Min($MaxMove, [Math]::Max(-$MaxMove, [double]$Msg.dy))
+  if (($dx -eq 0 -and $dy -eq 0) -or $null -eq (Get-TargetRect)) { return }
+  Send-Mouse $dx $dy 0 $MOUSEEVENTF_MOVE "move by $dx,$dy"
+}
+
 function Invoke-Input($Msg, $Socket) {
   if (Invoke-Shelf $Msg $Socket) { return }
   switch ([string]$Msg.t) {
@@ -1161,34 +1295,14 @@ function Invoke-Input($Msg, $Socket) {
     'text' { Send-Typed ([string]$Msg.text); return }
     'erase' { Send-Erase ([int]$Msg.count); return }
     'clear' { Send-ClearField; return }
+    'key' { Send-PageKey ([int]$Msg.vk) ([bool]$Msg.down); return }
     'move' { [void](Move-Pointer ([double]$Msg.u) ([double]$Msg.v)); return }
-    'button' {
-      $name = [string]$Msg.button
-      if (-not $ButtonFlags.ContainsKey($name)) { return }
-      $down = [bool]$Msg.down
-      if ($down) {
-        if ($null -eq (Get-TargetRect)) { return }
-        Focus-Target
-        if (-not (Send-MouseAt ([double]$Msg.u) ([double]$Msg.v) 0 $ButtonFlags[$name].down "button $name down")) { return }
-        $script:Held[$name] = $true
-      } elseif ($script:Held.ContainsKey($name)) {
-        $script:Held.Remove($name)
-        # If the target has gone away the button must still come up, wherever the pointer is.
-        if (-not (Send-MouseAt ([double]$Msg.u) ([double]$Msg.v) 0 $ButtonFlags[$name].up "button $name up")) {
-          Send-Mouse 0 0 0 $ButtonFlags[$name].up "button $name up"
-        }
-      }
-      return
-    }
-    'scroll' {
-      $notches = [Math]::Min(10.0, [Math]::Max(-10.0, [double]$Msg.dy))
-      $delta = [int][Math]::Round($notches * 120)
-      if ($delta -eq 0) { return }
-      # mouseData is a DWORD carrying a signed wheel delta.
-      $data = [BitConverter]::ToUInt32([BitConverter]::GetBytes([int]$delta), 0)
-      [void](Send-MouseAt ([double]$Msg.u) ([double]$Msg.v) $data $MOUSEEVENTF_WHEEL "wheel $delta")
-      return
-    }
+    'move_by' { Move-By $Msg; return }
+    'button' { Send-Button $Msg; return }
+    'scroll' { Send-Scroll $Msg; return }
+    'monitors' { Send-Json $Socket @{ t = 'monitors'; monitors = (Get-Monitors) }; return }
+    'clipboard_get' { Send-Clipboard $Socket; return }
+    'clipboard_set' { Set-ClipboardText ([string]$Msg.text); return }
   }
 }
 

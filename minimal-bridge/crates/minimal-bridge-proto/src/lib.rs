@@ -5,16 +5,18 @@
 #![forbid(unsafe_code)]
 
 pub mod export;
+pub mod input;
 pub mod manifest;
 pub mod v1;
 
+pub use input::*;
 pub use manifest::*;
 pub use v1::*;
 
 /// Sent in `hello` and `welcome`.
 pub const PROTOCOL_NAME: &str = "minimal";
 /// A side that speaks version N also speaks N-1 (protocol/minimal-bridge-v1.md, "Versioning").
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 /// The legacy `bridge/` keeps 47810, so both can run side by side.
 pub const DEFAULT_PORT: u16 = 47815;
 

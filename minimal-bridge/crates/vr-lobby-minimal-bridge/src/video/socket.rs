@@ -8,6 +8,7 @@ use axum::extract::ws::{Message, WebSocket};
 use futures_util::future::BoxFuture;
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
+use vr_lobby_minimal_bridge_proto::VideoCodec;
 
 use super::forwarder::{Forwarder, Subscription};
 use super::h264::{self, AccessUnit, KeyframeGate};
@@ -52,6 +53,8 @@ async fn send(mut socket: WebSocket, subscription: Subscription) {
     let Subscription {
         mut units,
         keyframes,
+        codec: kind,
+        ..
     } = subscription;
     let mut codec: Option<String> = None;
     let mut gate = KeyframeGate::default();
@@ -71,7 +74,12 @@ async fn send(mut socket: WebSocket, subscription: Subscription) {
                     continue;
                 }
                 if unit.keyframe
-                    && let Some(named) = h264::codec_string(&unit.data)
+                    && let Some(named) = match kind {
+                        VideoCodec::H264 => h264::codec_string(&unit.data),
+                        // Main profile at a level that covers every size the bridge asks for.
+                        VideoCodec::H265 => Some("hev1.1.6.L183.B0".to_owned()),
+                        VideoCodec::Av1 => Some("av01.0.16M.08".to_owned()),
+                    }
                     && codec.as_ref() != Some(&named)
                 {
                     let said = json!({ "type": "config", "codec": named }).to_string();

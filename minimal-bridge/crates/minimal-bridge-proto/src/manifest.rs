@@ -13,6 +13,11 @@ pub enum ExecutableKind {
     StdioLines,
     /// Runs once, with files for input or output (`exec.run`).
     OneshotFile,
+    /// As `stdio-lines`, the bytes passed as they are (`exec.write_bytes`, `exec.output`).
+    /// Protocol 3: a page of protocol 2 is not told of these, nor of `pty` and `udp`.
+    StdioBytes,
+    /// As `stdio-bytes`, in a terminal that `exec.resize` sizes. Protocol 3.
+    Pty,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -32,12 +37,14 @@ pub struct ExecutableManifest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum EndpointProtocol {
-    /// `http.request`.
+    /// `http.request`, and `stream.open` for an answer that comes piece by piece.
     Http,
     /// `stream.open`, message for message.
     Ws,
     /// `stream.open`, a byte stream.
     Tcp,
+    /// `stream.open`, a datagram for each message. Protocol 3.
+    Udp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -80,4 +87,22 @@ pub struct Manifest {
     #[ts(optional)]
     pub mcp_ingress: Option<McpIngressManifest>,
     pub features: OptionalFeaturesManifest,
+}
+
+impl Manifest {
+    /// What a connection of this version is told: a page of protocol 2 reads none of the kinds and
+    /// protocols that came after it.
+    pub fn for_version(mut self, version: u32) -> Self {
+        if version < 3 {
+            self.executables.retain(|listed| {
+                matches!(
+                    listed.kind,
+                    ExecutableKind::StdioLines | ExecutableKind::OneshotFile
+                )
+            });
+            self.endpoints
+                .retain(|listed| listed.protocol != EndpointProtocol::Udp);
+        }
+        self
+    }
 }

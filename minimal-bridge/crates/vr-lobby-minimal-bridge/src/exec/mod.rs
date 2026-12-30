@@ -1,11 +1,12 @@
-//! Spawns the allowlisted programs (`stdio-lines` and `oneshot-file`) and passes their bytes on.
-//! What the lines mean is the page's alone.
+//! Spawns the allowlisted programs (`stdio-lines`, `stdio-bytes`, `pty` and `oneshot-file`) and
+//! passes their bytes on. What they mean is the page's alone.
 
 pub mod argv;
 pub mod buffer;
 pub mod launch;
 mod oneshot;
 mod page_env;
+mod pty;
 mod stdio;
 
 use std::collections::{BTreeMap, HashMap};
@@ -13,13 +14,15 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use tokio::task::AbortHandle;
-use vr_lobby_minimal_bridge_proto::{ActiveExecHandle, BridgeFrame, PageFrame};
+use vr_lobby_minimal_bridge_proto::{ActiveExecHandle, BridgeFrame, PageFrame, TerminalSize};
 
 use self::stdio::Process;
 use crate::contracts::{
     BridgeState, ExecutableConfig, ExecutableKind, FeatureSeam, FrameSink, locked, random_id,
-    send_error,
+    send_error, send_frame,
 };
 use crate::process::Tree;
 
@@ -41,7 +44,19 @@ struct Entry {
     epoch: u64,
 }
 
+/// What `exec.spawn` asks for, beside the request's number.
+struct Spawn {
+    id: String,
+    args_extra: Vec<String>,
+    cwd_subpath: Option<String>,
+    /// Variables and folders of the page's choosing.
+    env: BTreeMap<String, String>,
+    env_dirs: BTreeMap<String, String>,
+    terminal: Option<TerminalSize>,
+}
+
 struct Run {
+    req_id: u32,
     task: Option<AbortHandle>,
     tree: Option<Arc<Tree>>,
 }
@@ -150,13 +165,13 @@ impl ExecFeature {
         }
     }
 
-    fn executable(&self, id: &str, kind: ExecutableKind) -> Result<ExecutableConfig, Refusal> {
+    fn executable(&self, id: &str, once: bool) -> Result<ExecutableConfig, Refusal> {
         let executables = &self.state.config.features.executables;
         let exe = executables
             .iter()
             .find(|e| e.id == id)
             .ok_or_else(|| Refusal::new("unknown_id", "there is no such executable"))?;
-        if exe.kind != kind {
+        if (exe.kind == ExecutableKind::OneshotFile) != once {
             return Err(Refusal::new(
                 "invalid",
                 "the executable is of the other kind",
@@ -165,25 +180,14 @@ impl ExecFeature {
         Ok(exe.clone())
     }
 
-    fn spawn(
-        &self,
-        sink: FrameSink,
-        req_id: u32,
-        id: &str,
-        args_extra: Vec<String>,
-        cwd_subpath: Option<&str>,
-        [env, env_dirs]: [Option<BTreeMap<String, String>>; 2],
-    ) -> Result<(), Refusal> {
-        let mut exe = self.executable(id, ExecutableKind::StdioLines)?;
-        page_env::apply(
-            &mut exe,
-            env.unwrap_or_default(),
-            env_dirs.unwrap_or_default(),
-        )?;
-        let cwd = launch::resolve_cwd(&exe, cwd_subpath)?;
+    fn spawn(&self, sink: FrameSink, req_id: u32, asked: Spawn) -> Result<(), Refusal> {
+        let mut exe = self.executable(&asked.id, false)?;
+        page_env::apply(&mut exe, asked.env, asked.env_dirs)?;
+        let cwd = launch::resolve_cwd(&exe, asked.cwd_subpath.as_deref())?;
         let mut argv =
             argv::split(&exe.command).map_err(|e| Refusal::new("failed", e.to_string()))?;
-        argv.extend(args_extra);
+        argv.extend(asked.args_extra);
+        let terminal = asked.terminal;
         let handle_id = random_id().map_err(|_| Refusal::new("failed", "no random numbers"))?;
         let connection = {
             let mut shared = locked(&self.shared);
@@ -205,7 +209,7 @@ impl ExecFeature {
                         .map(crate::paths::strip_verbatim)
                 });
                 let cwd = cwd.unwrap_or_default().to_string_lossy().into_owned();
-                Ok::<_, Refusal>((command, cwd, exe.id))
+                Ok::<_, Refusal>((command, cwd, exe.id, exe.kind, exe.clean_env))
             })
             .await
             .unwrap_or_else(|_| Err(Refusal::new("failed", "the program could not be prepared")));
@@ -217,8 +221,14 @@ impl ExecFeature {
                     return;
                 }
                 prepared
-                    .and_then(|(command, cwd, id)| {
-                        Process::start(command, handle_id.clone(), id, cwd)
+                    .and_then(|(command, cwd, id, kind, clean)| {
+                        let names = [handle_id.clone(), id, cwd];
+                        if kind == ExecutableKind::Pty {
+                            return pty::start(&command, clean, terminal, names);
+                        }
+                        let [handle_id, id, cwd] = names;
+                        let bytes = kind == ExecutableKind::StdioBytes;
+                        Process::start(command, handle_id, id, cwd, bytes)
                     })
                     .map(|process| {
                         let first = BridgeFrame::ExecSpawned {
@@ -252,7 +262,7 @@ impl ExecFeature {
         id: &str,
         request: oneshot::Request,
     ) -> Result<(), Refusal> {
-        let exe = self.executable(id, ExecutableKind::OneshotFile)?;
+        let exe = self.executable(id, true)?;
         let mut guard = locked(&self.shared);
         if guard.runs.len() >= MAX_RUNS {
             return Err(Refusal::new("limit", "too many commands are running"));
@@ -273,6 +283,7 @@ impl ExecFeature {
             let _ = sink.send(answer).await;
         });
         let run = Run {
+            req_id,
             task: Some(task.abort_handle()),
             tree: None,
         };
@@ -353,11 +364,17 @@ impl FeatureSeam for ExecFeature {
                 cwd_subpath,
                 env,
                 env_dirs,
+                terminal,
             } => {
-                let args = args_extra.unwrap_or_default();
-                let cwd = cwd_subpath.as_deref();
-                let done = self.spawn(sink, req_id, &id, args, cwd, [env, env_dirs]);
-                (Some(req_id), done)
+                let asked = Spawn {
+                    id,
+                    args_extra: args_extra.unwrap_or_default(),
+                    cwd_subpath,
+                    env: env.unwrap_or_default(),
+                    env_dirs: env_dirs.unwrap_or_default(),
+                    terminal,
+                };
+                (Some(req_id), self.spawn(sink, req_id, asked))
             }
             PageFrame::ExecAttach { req_id, handle_id } => {
                 (Some(req_id), self.reattach(sink, req_id, &handle_id))
@@ -366,10 +383,25 @@ impl FeatureSeam for ExecFeature {
                 let done = self.with_process(&handle_id, |entry| entry.process.write(line));
                 (None, done)
             }
+            PageFrame::ExecWriteBytes {
+                handle_id,
+                data_b64,
+            } => {
+                let done = STANDARD
+                    .decode(data_b64)
+                    .map_err(|_| Refusal::new("invalid", "data_b64 is not base64"))
+                    .and_then(|data| {
+                        self.with_process(&handle_id, |entry| entry.process.write_bytes(data))
+                    });
+                (None, done)
+            }
+            PageFrame::ExecResize { handle_id, size } => {
+                let done = self.with_process(&handle_id, |entry| entry.process.resize(size));
+                (None, done)
+            }
             PageFrame::ExecClose { handle_id } => (None, self.close(sink, &handle_id)),
             PageFrame::ExecList { req_id } => {
-                let listed = self.list(req_id);
-                tokio::spawn(async move { sink.send(listed).await });
+                send_frame(&sink, self.list(req_id));
                 (Some(req_id), Ok(()))
             }
             PageFrame::ExecRun {
@@ -398,6 +430,21 @@ impl FeatureSeam for ExecFeature {
 
     fn page_disconnected(&self) {
         locked(&self.shared).leave(&self.shared);
+    }
+
+    fn cancel(&self, req_id: u32) {
+        let mut shared = locked(&self.shared);
+        let asked: Vec<u64> = shared
+            .runs
+            .iter()
+            .filter(|(_, run)| run.req_id == req_id)
+            .map(|(number, _)| *number)
+            .collect();
+        for number in asked {
+            if let Some(run) = shared.runs.remove(&number) {
+                run.end();
+            }
+        }
     }
 }
 

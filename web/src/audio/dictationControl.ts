@@ -4,7 +4,7 @@
  * dictation history clipboard work on.
  */
 import type { ClipboardMenu } from '../xr/menu/types.ts';
-import { cleanDictation, fieldTarget, isDictationField, keyboardTarget, type FieldElement, type TextTarget } from './dictation.ts';
+import { cleanDictation, fieldTarget, isDictationField, keyboardTarget, type FieldElement, type RemoteKeyboard, type TextTarget } from './dictation.ts';
 import { createDictationHistory } from './dictationHistory.ts';
 
 export interface SharedKeyboard {
@@ -12,6 +12,8 @@ export interface SharedKeyboard {
   type(text: string): boolean;
   erase(count: number): boolean;
   clearField(): boolean;
+  press?: RemoteKeyboard['press'];
+  pressNote?: RemoteKeyboard['pressNote'];
 }
 
 export interface ShareEntry {
@@ -34,6 +36,8 @@ export interface DictationOptions {
   history?: { read: () => string; store: (value: string) => void; now?: () => Date };
   /** Optional browser clipboard fallback when no VR field or typeable screen is ready. */
   copy?: (text: string) => Promise<boolean> | boolean;
+  /** The player clicked or scrolled on their own screen. */
+  onScreenTouched?: () => void;
   /** Words for the player. */
   say: (text: string) => void;
   /** A line on the shared screen about what is coming; null puts its usual one back. */
@@ -73,6 +77,8 @@ export function createDictation(opts: DictationOptions) {
           type: (text) => keyboard.type(text),
           erase: (count) => keyboard.erase(count),
           clearField: () => keyboard.clearField(),
+          ...(keyboard.press ? { press: (stroke) => keyboard.press!(stroke) } : {}),
+          pressNote: () => keyboard.pressNote?.() ?? null,
         },
         label || 'your screen',
       );
@@ -169,6 +175,8 @@ export function createDictation(opts: DictationOptions) {
     render,
     isScreen,
     paste,
+    /** A shared screen as what is typed into; it must be the one `share` names when it is used. */
+    screenTarget: (share: ShareEntry): TextTarget | null => screenTargetOf(share),
     pasteInfo,
 
     /** An aimed typeable own screen goes before a focused field; null when there is neither, and the agent is meant. */
@@ -212,6 +220,7 @@ export function createDictation(opts: DictationOptions) {
 
     /** The player clicked or scrolled on their own screen. */
     screenTouched(): void {
+      opts.onScreenTouched?.();
       const share = opts.share();
       if (share) screens.get(share.key)?.touched();
       render();

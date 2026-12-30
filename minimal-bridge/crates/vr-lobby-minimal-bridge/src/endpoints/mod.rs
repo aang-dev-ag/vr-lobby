@@ -4,7 +4,9 @@
 //! an endpoint's URL and secret are never repeated to the page.
 
 mod http_proxy;
+mod secret;
 mod tcp_proxy;
+mod udp_proxy;
 mod ws_proxy;
 
 use std::collections::HashMap;
@@ -15,11 +17,11 @@ use anyhow::{Context, anyhow};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use url::Url;
-use vr_lobby_minimal_bridge_proto::{BridgeFrame, PageFrame};
+use vr_lobby_minimal_bridge_proto::{BridgeFrame, HttpHeader, PageFrame};
 
 use crate::contracts::{
     BridgeState, EndpointAuth, EndpointConfig, EndpointProtocol, FeatureSeam, FrameSink,
-    PageSession, Refusal, STREAM_TICKET_TTL, Secret, StreamTarget, locked,
+    PageSession, PageSlot, Refusal, STREAM_TICKET_TTL, Secret, StreamTarget, locked,
 };
 
 /// `http.request`s in flight at one time.
@@ -59,7 +61,7 @@ impl Drop for StreamGuard {
 
 pub struct EndpointsFeature {
     pub state: BridgeState,
-    session: Mutex<Option<PageSession>>,
+    session: PageSlot,
     open: OpenStreams,
     requests: Arc<Semaphore>,
     streams: Arc<Semaphore>,
@@ -70,7 +72,7 @@ impl EndpointsFeature {
     pub fn new(state: BridgeState) -> Self {
         Self {
             state,
-            session: Mutex::new(None),
+            session: PageSlot::default(),
             open: OpenStreams::default(),
             requests: Arc::new(Semaphore::new(MAX_REQUESTS)),
             streams: Arc::new(Semaphore::new(MAX_STREAMS)),
@@ -78,10 +80,8 @@ impl EndpointsFeature {
         }
     }
 
-    fn end_session(&self, next: Option<PageSession>) {
-        let previous = std::mem::replace(&mut *locked(&self.session), next);
-        if let Some(previous) = previous {
-            previous.cancel.cancel();
+    fn end_session(&self, next: Option<FrameSink>) {
+        if self.session.replace(next) {
             self.state.streams.clear();
         }
     }
@@ -97,15 +97,14 @@ impl EndpointsFeature {
             .iter()
             .find(|endpoint| endpoint.id == id)
             .ok_or_else(|| Refusal::new("unknown_id", "no endpoint has this id"))?;
-        let (slots, wrong, full) = if http {
-            let full = "too many requests at once";
-            (&self.requests, "not an http endpoint", full)
+        let (slots, full) = if http {
+            (&self.requests, "too many requests at once")
         } else {
-            let full = "too many streams at once";
-            (&self.streams, "not a stream endpoint", full)
+            (&self.streams, "too many streams at once")
         };
-        if (endpoint.protocol == EndpointProtocol::Http) != http {
-            return Err(Refusal::new("invalid", wrong));
+        // Any endpoint streams; an `http` one then sends its answer piece by piece.
+        if http && endpoint.protocol != EndpointProtocol::Http {
+            return Err(Refusal::new("invalid", "not an http endpoint"));
         }
         let permit = slots.clone().try_acquire_owned();
         let permit = permit.map_err(|_| Refusal::new("limit", full))?;
@@ -124,24 +123,11 @@ impl EndpointsFeature {
             Err(refused) => return session.refuse(req_id, refused),
         };
         let Some(client) = self.client.clone() else {
-            return session.refuse(
-                req_id,
-                Refusal::new("failed", "no HTTP client on this computer"),
-            );
+            return session.refuse(req_id, no_client());
         };
         let state = self.state.clone();
-        tokio::spawn(async move {
-            let _permit = permit;
-            let answer = async {
-                match http_proxy::forward(&state, &client, &endpoint, req_id, request).await {
-                    Ok(frame) => session.send(frame),
-                    Err(refused) => session.refuse(req_id, refused),
-                }
-            };
-            tokio::select! {
-                () = session.cancel.cancelled() => {}
-                () = answer => {}
-            }
+        session.answer(req_id, permit, async move {
+            http_proxy::forward(&state, &client, &endpoint, req_id, request).await
         });
     }
 
@@ -159,15 +145,23 @@ impl EndpointsFeature {
             _permit: permit,
         };
         let state = self.state.clone();
+        let client = self.client.clone();
+        let pending = session.request(req_id);
         tokio::spawn(async move {
-            let opening = open_stream(&state, &endpoint, request, guard);
+            let opening = open_stream(&state, client, &endpoint, request, guard);
             let opened = tokio::select! {
-                () = session.cancel.cancelled() => return,
+                () = pending.cancel.cancelled() => return,
                 opened = opening => opened,
             };
             match opened {
-                Ok(stream_id) => {
-                    let frame = BridgeFrame::StreamOpened { req_id, stream_id };
+                Ok((stream_id, answer)) => {
+                    let (status, headers) = answer.map_or((None, None), |a| (Some(a.0), Some(a.1)));
+                    let frame = BridgeFrame::StreamOpened {
+                        req_id,
+                        stream_id,
+                        status,
+                        headers,
+                    };
                     let _ = session.sink.send(frame).await;
                     tokio::time::sleep(STREAM_TICKET_TTL + Duration::from_millis(100)).await;
                     state.streams.expire();
@@ -193,22 +187,46 @@ struct StreamRequest {
     path_suffix: Option<String>,
     query: Option<String>,
     subprotocols: Vec<String>,
+    /// The three of a request to an `http` endpoint.
+    method: Option<String>,
+    headers: Vec<HttpHeader>,
+    body_b64: Option<String>,
 }
+
+/// The status and headers that an `http` endpoint answered a stream with.
+type Answered = (u16, Vec<HttpHeader>);
 
 /// Connects to the endpoint, then makes its ticket.
 async fn open_stream(
     state: &BridgeState,
+    client: Option<reqwest::Client>,
     endpoint: &EndpointConfig,
     request: StreamRequest,
     guard: StreamGuard,
-) -> Result<String, Refusal> {
+) -> Result<(String, Option<Answered>), Refusal> {
     let stream_id = guard.stream_id.clone();
     let cancel = guard.cancel.clone();
     let open = guard.open.clone();
-    let target: Box<dyn StreamTarget> = if endpoint.protocol == EndpointProtocol::Ws {
-        ws_proxy::connect(state, endpoint, request, guard).await?
-    } else {
-        tcp_proxy::connect(endpoint, &request, guard).await?
+    let of_http = [&request.method, &request.body_b64];
+    let not_http = endpoint.protocol != EndpointProtocol::Http;
+    if not_http && (of_http.iter().any(|part| part.is_some()) || !request.headers.is_empty()) {
+        return Err(Refusal::new(
+            "invalid",
+            "method, headers and body_b64 are of an http endpoint",
+        ));
+    }
+    let mut answered = None;
+    let target: Box<dyn StreamTarget> = match endpoint.protocol {
+        EndpointProtocol::Http => {
+            let client = client.ok_or_else(no_client)?;
+            let (answer, target) =
+                http_proxy::stream(state, &client, endpoint, request, guard).await?;
+            answered = Some(answer);
+            target
+        }
+        EndpointProtocol::Ws => ws_proxy::connect(state, endpoint, request, guard).await?,
+        EndpointProtocol::Tcp => tcp_proxy::connect(state, endpoint, &request, guard).await?,
+        EndpointProtocol::Udp => udp_proxy::connect(endpoint, &request, guard).await?,
     };
     let id = state
         .streams
@@ -216,13 +234,46 @@ async fn open_stream(
         .map_err(|_| Refusal::new("limit", "too many streams are waiting to be opened"))?;
     let _ = stream_id.set(id.clone());
     locked(&open).insert(id.clone(), cancel);
-    Ok(id)
+    Ok((id, answered))
 }
 
-/// The endpoint's URL with `path_suffix` below its path and `query` after its query.
-fn target_url(base: &str, path_suffix: Option<&str>, query: Option<&str>) -> Result<Url, Refusal> {
-    let mut url =
-        Url::parse(base).map_err(|_| Refusal::new("failed", "the endpoint's URL is not valid"))?;
+fn no_client() -> Refusal {
+    Refusal::new("failed", "no HTTP client on this computer")
+}
+
+/// A `tcp` or `udp` endpoint takes no path, query or subprotocol.
+fn nothing_extra(request: &StreamRequest) -> Result<(), Refusal> {
+    let extras = request.path_suffix.is_some() || request.query.is_some();
+    if extras || !request.subprotocols.is_empty() {
+        return Err(Refusal::new(
+            "invalid",
+            "this endpoint takes no path or query",
+        ));
+    }
+    Ok(())
+}
+
+/// The host and port of a `tcp`, `tls` or `udp` url.
+fn address(url: &Url) -> Result<(&str, u16), Refusal> {
+    let (Some(host), Some(port)) = (url.host_str(), url.port()) else {
+        return Err(bad_url());
+    };
+    Ok((host.trim_start_matches('[').trim_end_matches(']'), port))
+}
+
+fn bad_url() -> Refusal {
+    Refusal::new("failed", "the endpoint's URL is not valid")
+}
+
+/// The endpoint's URL with `path_suffix` below its path and `query` after its query, of a scheme
+/// that its protocol takes.
+fn target_url(
+    endpoint: &EndpointConfig,
+    path_suffix: Option<&str>,
+    query: Option<&str>,
+) -> Result<Url, Refusal> {
+    let mut url = Url::parse(&endpoint.url).map_err(|_| bad_url())?;
+    let leaving = || Refusal::new("denied", "path_suffix may not leave the endpoint");
     if let Some(suffix) = path_suffix.filter(|suffix| !suffix.is_empty()) {
         let lower = suffix.to_ascii_lowercase();
         let banned = ["..", "\\", "@", "://", "?", "#", "%2e", "%2f", "%5c", "%25"];
@@ -230,18 +281,12 @@ fn target_url(base: &str, path_suffix: Option<&str>, query: Option<&str>) -> Res
             || suffix.chars().any(char::is_control)
             || banned.iter().any(|part| lower.contains(part))
         {
-            return Err(Refusal::new(
-                "denied",
-                "path_suffix may not leave the endpoint",
-            ));
+            return Err(leaving());
         }
         let below = url.path().trim_end_matches('/').to_owned() + "/";
         url.set_path(&(below.clone() + suffix.trim_start_matches('/')));
         if !url.path().starts_with(&below) {
-            return Err(Refusal::new(
-                "denied",
-                "path_suffix may not leave the endpoint",
-            ));
+            return Err(leaving());
         }
     }
     if let Some(query) = query.filter(|query| !query.is_empty()) {
@@ -253,6 +298,9 @@ fn target_url(base: &str, path_suffix: Option<&str>, query: Option<&str>) -> Res
             None => query.to_owned(),
         };
         url.set_query(Some(&joined));
+    }
+    if !endpoint.schemes().contains(&url.scheme()) {
+        return Err(bad_url());
     }
     Ok(url)
 }
@@ -281,7 +329,15 @@ async fn endpoint_secret(
     }
 }
 
-/// `Authorization` for `bearer` and `token`, marked so that it is never printed.
+/// A header that holds the secret, marked so that it is never printed.
+fn secret_header(value: &str) -> Result<http::HeaderValue, Refusal> {
+    let mut value = http::HeaderValue::from_str(value)
+        .map_err(|_| Refusal::new("failed", "the endpoint's secret cannot be sent"))?;
+    value.set_sensitive(true);
+    Ok(value)
+}
+
+/// `Authorization` for `bearer` and `token`.
 fn authorization(
     auth: EndpointAuth,
     secret: &Secret,
@@ -289,23 +345,18 @@ fn authorization(
     let scheme = match auth {
         EndpointAuth::Bearer => "Bearer",
         EndpointAuth::Token => "Token",
-        EndpointAuth::None | EndpointAuth::WsSubprotocol => return Ok(None),
+        _ => return Ok(None),
     };
-    let mut value = http::HeaderValue::from_str(&format!("{scheme} {}", secret.expose()))
-        .map_err(|_| Refusal::new("failed", "the endpoint's secret cannot be sent"))?;
-    value.set_sensitive(true);
-    Ok(Some(value))
+    secret_header(&format!("{scheme} {}", secret.expose())).map(Some)
 }
 
 impl FeatureSeam for EndpointsFeature {
     fn page_connected(&self, sink: FrameSink) {
-        self.end_session(Some(PageSession::new(sink)));
+        self.end_session(Some(sink));
     }
 
     fn page_frame(&self, frame: PageFrame) -> anyhow::Result<()> {
-        let session = locked(&self.session)
-            .clone()
-            .context("no page is connected")?;
+        let session = self.session.current()?;
         match frame {
             PageFrame::HttpRequest {
                 req_id,
@@ -333,11 +384,17 @@ impl FeatureSeam for EndpointsFeature {
                 path_suffix,
                 query,
                 subprotocols,
+                method,
+                headers,
+                body_b64,
             } => {
                 let request = StreamRequest {
                     path_suffix,
                     query,
                     subprotocols: subprotocols.unwrap_or_default(),
+                    method,
+                    headers: headers.unwrap_or_default(),
+                    body_b64,
                 };
                 self.stream_open(session, req_id, &id, request);
             }
@@ -349,5 +406,9 @@ impl FeatureSeam for EndpointsFeature {
 
     fn page_disconnected(&self) {
         self.end_session(None);
+    }
+
+    fn cancel(&self, req_id: u32) {
+        self.session.cancel(req_id);
     }
 }

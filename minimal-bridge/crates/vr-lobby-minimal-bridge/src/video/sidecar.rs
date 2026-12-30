@@ -13,6 +13,7 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+use vr_lobby_minimal_bridge_proto::{VideoApp, VideoCodec};
 use vr_lobby_proto::ipc::{
     DaemonToSidecar, SidecarToDaemon, decode_sidecar_to_daemon, encode_daemon_to_sidecar,
     read_ipc_frame_async,
@@ -60,6 +61,11 @@ pub struct StreamParams {
     pub fps: u32,
     pub bitrate_kbps: u32,
     pub app: String,
+    /// Whether the host's sound is forwarded too.
+    pub audio: bool,
+    pub codec: VideoCodec,
+    pub mute_host_audio: bool,
+    pub quit_on_stop: bool,
 }
 
 impl StreamParams {
@@ -95,7 +101,7 @@ pub fn stream_arguments(
     socket: &Path,
     host: &str,
 ) -> Vec<OsString> {
-    vec![
+    let mut arguments = vec![
         option("config-dir", identities),
         "stream".into(),
         option("app", &params.app),
@@ -104,9 +110,20 @@ pub fn stream_arguments(
         option("fps", params.fps.to_string()),
         option("bitrate", params.bitrate_kbps.to_string()),
         option("daemon-sock", socket),
-        "--".into(),
-        host.into(),
-    ]
+    ];
+    match params.codec {
+        VideoCodec::H264 => {}
+        VideoCodec::H265 => arguments.push(option("codec", "h265")),
+        VideoCodec::Av1 => arguments.push(option("codec", "av1")),
+    }
+    let flags = [
+        (params.audio, "--audio"),
+        (params.mute_host_audio, "--mute-host-audio"),
+        (params.quit_on_stop, "--quit-app-on-exit"),
+    ];
+    arguments.extend(flags.iter().filter(|f| f.0).map(|f| f.1.into()));
+    arguments.extend(["--".into(), host.into()]);
+    arguments
 }
 
 /// The arguments of `pair`, `info` or `apps`.
@@ -176,6 +193,46 @@ fn listen(
     })
 }
 
+/// How long listing the host's programs may take.
+const LIST: Duration = Duration::from_secs(30);
+
+/// What the host offers to show, as the sidecar's `apps` prints it: the number, a tab, the title.
+pub async fn apps(launch: &Launch) -> Result<Vec<VideoApp>> {
+    let mut command = Command::new(&launch.program);
+    command
+        .args(terminal_arguments(&launch.identities, "apps", &launch.host))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for name in &launch.stripped_env {
+        command.env_remove(name);
+    }
+    process::prepare(&mut command);
+    let output = tokio::time::timeout(LIST, command.output())
+        .await
+        .map_err(|_| anyhow!("the host did not answer"))??;
+    if !output.status.success() {
+        let complaints = Complaints::default();
+        for line in String::from_utf8_lossy(&output.stderr).lines() {
+            complaints.add(line.to_owned());
+        }
+        let reason = complaints.last();
+        return Err(anyhow!(
+            reason.unwrap_or_else(|| "it cannot be listed".into())
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| {
+            let (id, title) = line.split_once('\t')?;
+            Some(VideoApp {
+                id: id.trim().parse().ok()?,
+                title: title.trim().to_owned(),
+            })
+        })
+        .collect())
+}
+
 /// Reading a frame cannot be given up halfway, so it has a task of its own.
 fn read(
     from: impl AsyncRead + Unpin + Send + 'static,
@@ -232,7 +289,7 @@ pub struct Commands {
 }
 
 /// Runs one stream until `stop`, or until it ends by itself: then with the reason, if it failed.
-/// `said` is given `StreamStarted` and `VideoAccessUnit`, and must not block.
+/// `said` is given everything the sidecar says but its end, and must not block.
 pub async fn run(
     launch: &Launch,
     params: &StreamParams,
@@ -284,8 +341,8 @@ pub async fn run(
                     started = true;
                     said(frame);
                 }
-                Some(frame @ SidecarToDaemon::VideoAccessUnit { .. }) => said(frame),
                 Some(SidecarToDaemon::StreamStopped) => break Ok(()),
+                Some(frame) => said(frame),
                 // Closed: it is ending, and says why on the way.
                 None => {
                     let _ = tokio::time::timeout(LEAVE, child.wait()).await;

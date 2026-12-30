@@ -4,6 +4,17 @@
  * from the same push-to-talk as the agent's (world/agentTalk.ts).
  * Free of the DOM: a field is anything shaped like `<input>`.
  */
+import type { Edit, KeyStroke } from '../protocol/keys.ts';
+import { sentenceStart } from '../quick/editKeys.ts';
+
+/** Keys pressed into a text field or a computer for the player (quick/). */
+export interface Keys {
+  /** Why `edit` cannot be done now; null when it can. */
+  refuses(edit: Edit): string | null;
+  press(edit: Edit): boolean;
+  /** What is before the caret, as far as it is known. */
+  before(): string;
+}
 
 /** Characters of one dictation, at most. */
 export const MAX_DICTATION = 1000;
@@ -41,6 +52,10 @@ export interface TextTarget {
   readonly canUndo: boolean;
   /** The player clicked or scrolled there: where the caret is now, nobody knows. */
   touched(): void;
+  /** Keys can be pressed in it. */
+  readonly keys?: Keys;
+  /** How often it was pressed again, for what goes to the input used last. */
+  readonly presses?: number;
 }
 
 export interface FieldElement {
@@ -51,7 +66,7 @@ export interface FieldElement {
   readonly isConnected: boolean;
   readonly disabled: boolean;
   readonly readOnly: boolean;
-  setSelectionRange(start: number, end: number): void;
+  setSelectionRange(start: number, end: number, direction?: 'forward' | 'backward'): void;
   dispatchEvent(event: Event): boolean;
 }
 
@@ -128,13 +143,55 @@ export interface RemoteKeyboard {
   erase(count: number): boolean;
   /** Selects all of the focused field and deletes it. */
   clearField(): boolean;
+  /** One key; missing where no single keys can be pressed. */
+  press?(stroke: KeyStroke): boolean;
+  /** Why `press` would not work now; null when it would. */
+  pressNote?(): string | null;
 }
 
 export function keyboardTarget(keyboard: RemoteKeyboard, label: string): TextTarget {
-  /** Characters of what was typed since the player last clicked there, newest last. */
-  let typed: number[] = [];
+  /** What was typed since the player last clicked there, one piece for each dictation, newest last. */
+  let typed: string[] = [];
+  const count = (text: string): number => Array.from(text).length;
+  /** Backspace `n` times, and what is left of what was typed. */
+  const erase = (n: number): boolean => {
+    if (!keyboard.alive() || !keyboard.erase(n)) return false;
+    for (let left = n; left > 0 && typed.length > 0; ) {
+      const chars = Array.from(typed.at(-1)!);
+      const gone = Math.min(left, chars.length);
+      left -= gone;
+      if (gone === chars.length) typed.pop();
+      else typed[typed.length - 1] = chars.slice(0, -gone).join('');
+    }
+    return true;
+  };
+  const sentence = (): number => {
+    const before = typed.join('');
+    return count(before.slice(sentenceStart(before)));
+  };
+  const single = (edit: Edit): boolean => edit !== 'sentence' && edit.key === 'backspace' && !edit.ctrl && !edit.shift;
+  const keys: Keys = {
+    before: () => typed.join(''),
+    refuses(edit) {
+      if (!keyboard.alive()) return 'It cannot be typed into now';
+      if (edit === 'sentence') return sentence() > 0 ? null : 'Only what you said there since your last click can be taken back';
+      // Backspace is older than the other keys: every keyboard has it.
+      if (single(edit)) return null;
+      return keyboard.press ? (keyboard.pressNote?.() ?? null) : 'Only Backspace can be pressed there';
+    },
+    press(edit) {
+      if (keys.refuses(edit) !== null) return false;
+      if (edit === 'sentence') return erase(sentence());
+      if (single(edit)) return erase(1);
+      if (!keyboard.press!(edit)) return false;
+      // The caret may be anywhere now, or the text something else.
+      typed = [];
+      return true;
+    },
+  };
   return {
     label,
+    keys,
     alive: () => keyboard.alive(),
     get canUndo() {
       return typed.length > 0;
@@ -143,15 +200,13 @@ export function keyboardTarget(keyboard: RemoteKeyboard, label: string): TextTar
       // One dictation after another is kept apart; after a click the caret may be anywhere.
       const piece = spaced(typed.length > 0 ? 'x' : '', text, '');
       if (!keyboard.alive() || !keyboard.type(piece)) return false;
-      typed.push(Array.from(piece).length);
+      typed.push(piece);
       if (typed.length > UNDO_STEPS) typed.shift();
       return true;
     },
     undo() {
-      const count = typed.at(-1);
-      if (count === undefined || !keyboard.alive() || !keyboard.erase(count)) return false;
-      typed.pop();
-      return true;
+      const last = typed.at(-1);
+      return last !== undefined && erase(count(last));
     },
     clear() {
       if (!keyboard.alive() || !keyboard.clearField()) return false;

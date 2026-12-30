@@ -17,10 +17,13 @@ export const PREFS_KEY = 'prefs';
 export const DEFAULT_STREAM_PREFS: Readonly<VideoStreamPrefs> = { width: 1920, height: 1080, fps: 60, bitrate_kbps: 20000, app: 'Desktop' };
 
 const MAX_SOURCES = 16;
-const MAX_TEXT = 4000;
+/** As the bridge types or takes back by one message. */
+const MAX_TEXT = 2000;
+/** The first protocol version whose bridge forwards a screen's sound. */
+const SOUND_VERSION = 3;
 
 export interface MinimalVideoOptions {
-  transport: Pick<MinimalTransport, 'state' | 'send'>;
+  transport: Pick<MinimalTransport, 'state' | 'send' | 'version'>;
   storage: Pick<MinimalStorage, 'get'>;
   onChange: (state: BridgeVideoState) => void;
   /** For tests. */
@@ -34,17 +37,18 @@ export interface MinimalVideoAdapter extends MinimalVideoHost {
 
 const line = (v: string | undefined, max: number): string => (v ?? '').replace(/\p{C}+/gu, ' ').trim().slice(0, max);
 
-const whole = (v: unknown, fallback: number, max: number): number =>
-  typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.min(max, Math.floor(v)) : fallback;
+const whole = (v: unknown, fallback: number, max: number, min = 1): number =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.max(min, Math.min(max, Math.floor(v))) : fallback;
 
 /** A stored record may be from anywhere: what is not sensible becomes the default. */
 function streamPrefs(stored: Partial<VideoStreamPrefs> | undefined): VideoStreamPrefs {
   const d = DEFAULT_STREAM_PREFS;
   return {
-    width: whole(stored?.width, d.width, 16384),
-    height: whole(stored?.height, d.height, 16384),
+    // Within what the bridge takes: it refuses the rest.
+    width: whole(stored?.width, d.width, 7680, 64),
+    height: whole(stored?.height, d.height, 4320, 64),
     fps: whole(stored?.fps, d.fps, 240),
-    bitrate_kbps: whole(stored?.bitrate_kbps, d.bitrate_kbps, 500_000),
+    bitrate_kbps: whole(stored?.bitrate_kbps, d.bitrate_kbps, 150_000, 100),
     app: line(stored?.app, 200) || d.app,
   };
 }
@@ -59,7 +63,17 @@ function pointerInput(input: AgentInput): PointerInput | null {
   return { ...base, button: input.button ?? 'left' };
 }
 
+/** Chromium decodes Opus to one channel unless the answer asks for two. */
+function inStereo(sdp: string): string {
+  const opus = [...sdp.matchAll(/^a=rtpmap:(\d+) opus\//gim)].map((found) => found[1]);
+  return opus.reduce((out, payload) => out.replace(new RegExp(`^(a=fmtp:${payload} (?![^\r\n]*\\bstereo=)[^\r\n]*)`, 'm'), '$1;stereo=1'), sdp);
+}
+
+/** The first protocol version whose bridge presses single keys. */
+const KEYS_VERSION = 3;
+
 function keyboardInput(input: KeyboardInput): WireKeyboardInput | null {
+  if (input.action === 'key') return input;
   if (input.action === 'clear') return { action: 'clear' };
   if (input.action === 'text') return input.text === '' ? null : { action: 'text', text: input.text.slice(0, MAX_TEXT) };
   const count = whole(input.count, 0, MAX_TEXT);
@@ -72,6 +86,8 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
   /** The manifest's `control`, which the bridge holds to; asked here so nothing is sent in vain. */
   const control = new Map<string, boolean>();
   const peers = new Map<string, RTCPeerConnection>();
+  /** The sound of each that has one; it may come before the picture or after it. */
+  const sounds = new Map<string, MediaStreamTrack>();
   /** The latest `start` of each source: an earlier one that still reads the preferences gives up. */
   const starts = new Map<string, symbol>();
 
@@ -82,6 +98,7 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
   };
 
   const close = (sourceId: string): void => {
+    sounds.delete(sourceId);
     const old = peers.get(sourceId);
     if (!old) return;
     peers.delete(sourceId);
@@ -113,14 +130,18 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
 
   const ask = async (sourceId: string, token: symbol): Promise<void> => {
     let stored: Partial<VideoStreamPrefs> | undefined;
+    let sound = true;
     try {
-      stored = (await opts.storage.get('prefs', PREFS_KEY))?.video?.[sourceId];
+      const prefs = await opts.storage.get('prefs', PREFS_KEY);
+      stored = prefs?.video?.[sourceId];
+      sound = prefs?.screen_sound !== false;
     } catch (err) {
       console.warn('[vr-lobby] the video preferences cannot be read:', err);
     }
     if (starts.get(sourceId) !== token) return;
     const prefs = streamPrefs(stored);
-    if (!opts.transport.send({ type: 'video.start', source_id: sourceId, ...prefs })) {
+    const audio = sound && (opts.transport.version ?? 0) >= SOUND_VERSION ? { audio: true } : {};
+    if (!opts.transport.send({ type: 'video.start', source_id: sourceId, ...prefs, ...audio })) {
       forget(sourceId);
       set({ ...without(sourceId), problem: 'The bridge is not connected.' });
       return;
@@ -140,6 +161,12 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
         if (!current()) return;
         // A screen is to be seen as it is now; a jitter buffer only adds delay.
         Object.assign(ev.receiver, { playoutDelayHint: 0 });
+        if (ev.track.kind === 'audio') {
+          sounds.set(sourceId, ev.track);
+          const pictures = state.pictures.map((p) => (p.source.id === sourceId ? { ...p, audio: ev.track } : p));
+          if (state.pictures.some((p) => p.source.id === sourceId)) set({ pictures });
+          return;
+        }
         try {
           ev.track.contentHint = 'detail';
         } catch {
@@ -147,14 +174,16 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
         }
         const source = state.sources.find((s) => s.id === sourceId);
         if (!source) return;
-        const picture = { stream: new MediaStream([ev.track]), track: ev.track, source };
+        const audio = sounds.get(sourceId);
+        const picture = { stream: new MediaStream([ev.track]), track: ev.track, source, ...(audio ? { audio } : {}) };
         set({ pictures: [...without(sourceId).pictures, picture] });
       };
       pc.onconnectionstatechange = () => {
         if (current() && made.connectionState === 'failed') fail(sourceId, 'The video link to the bridge failed.');
       };
       await pc.setRemoteDescription({ type: 'offer', sdp });
-      await pc.setLocalDescription(await pc.createAnswer());
+      const answered = await pc.createAnswer();
+      await pc.setLocalDescription({ type: 'answer', sdp: inStereo(answered.sdp ?? '') });
       if (!current()) return;
       opts.transport.send({ type: 'video.answer', source_id: sourceId, sdp: pc.localDescription?.sdp ?? '' });
     } catch (err) {
@@ -217,6 +246,7 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
         }),
         wanted: state.wanted.filter((id) => control.has(id)),
         pictures: state.pictures.filter((p) => control.has(p.source.id)),
+        keys: (opts.transport.version ?? 0) >= KEYS_VERSION,
       });
     },
 
@@ -251,10 +281,13 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
 
     reset() {
       for (const id of [...peers.keys()]) close(id);
+      sounds.clear();
       starts.clear();
       control.clear();
       if (state.sources.length === 0 && state.wanted.length === 0 && state.problem === undefined) return;
-      set({ sources: [], wanted: [], pictures: [] });
+      // Not merged: what was known of this bridge (its problem, its keys) goes with it.
+      state = { sources: [], wanted: [], pictures: [] };
+      opts.onChange(state);
     },
 
     keyframe(sourceId) {
@@ -267,7 +300,8 @@ export function createMinimalVideoHost(opts: MinimalVideoOptions): MinimalVideoA
     },
 
     keyboard(sourceId, input) {
-      const wire = controlled(sourceId, 'keyboard') ? keyboardInput(input) : null;
+      const known = input.action !== 'key' || (opts.transport.version ?? 0) >= KEYS_VERSION;
+      const wire = known && controlled(sourceId, 'keyboard') ? keyboardInput(input) : null;
       return wire !== null && opts.transport.send({ type: 'video.keyboard', source_id: sourceId, input: wire });
     },
   };

@@ -190,6 +190,9 @@ fn open(id: &str) -> PageFrame {
         path_suffix: None,
         query: None,
         subprotocols: None,
+        method: None,
+        headers: None,
+        body_b64: None,
     }
 }
 
@@ -198,6 +201,7 @@ async fn opened(frames: &mut Receiver<BridgeFrame>) -> String {
         BridgeFrame::StreamOpened {
             req_id: 7,
             stream_id,
+            ..
         } => stream_id,
         other => panic!("expected stream.opened, got {other:?}"),
     }
@@ -329,6 +333,8 @@ fn fetch(url: &str) -> PageFrame {
     PageFrame::WebFetch {
         req_id: 1,
         url: url.to_owned(),
+        offset: None,
+        length: None,
     }
 }
 
@@ -336,6 +342,8 @@ fn read(path: &std::path::Path) -> PageFrame {
     PageFrame::FsRead {
         req_id: 2,
         path: path.to_str().unwrap().to_owned(),
+        offset: None,
+        length: None,
     }
 }
 

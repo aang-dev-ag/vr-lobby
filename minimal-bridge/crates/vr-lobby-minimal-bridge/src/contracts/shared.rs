@@ -2,8 +2,11 @@
 //! as a feature keeps it, and small helpers.
 
 use std::borrow::Cow;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use anyhow::Context;
+use tokio::sync::OwnedSemaphorePermit;
 use tokio_util::sync::CancellationToken;
 use vr_lobby_minimal_bridge_proto::BridgeFrame;
 
@@ -62,17 +65,49 @@ pub fn send_error(sink: &FrameSink, req_id: Option<u32>, refusal: Refusal) {
     send_frame(sink, refusal.frame(req_id));
 }
 
+type Requests = Arc<Mutex<HashMap<u32, CancellationToken>>>;
+
+/// A request that is not yet answered: its token ends with the page, or when the page gives the
+/// request up.
+pub struct Pending {
+    pub cancel: CancellationToken,
+    req_id: u32,
+    requests: Requests,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        locked(&self.requests).remove(&self.req_id);
+    }
+}
+
 /// The connection of the page: where to answer, and what ends with it.
 #[derive(Clone)]
 pub struct PageSession {
     pub sink: FrameSink,
     pub cancel: CancellationToken,
+    requests: Requests,
 }
 
 impl PageSession {
     pub fn new(sink: FrameSink) -> Self {
         let cancel = CancellationToken::new();
-        Self { sink, cancel }
+        let requests = Requests::default();
+        Self {
+            sink,
+            cancel,
+            requests,
+        }
+    }
+
+    pub fn request(&self, req_id: u32) -> Pending {
+        let cancel = self.cancel.child_token();
+        locked(&self.requests).insert(req_id, cancel.clone());
+        Pending {
+            cancel,
+            req_id,
+            requests: self.requests.clone(),
+        }
     }
 
     pub fn send(&self, frame: BridgeFrame) {
@@ -81,5 +116,50 @@ impl PageSession {
 
     pub fn refuse(&self, req_id: u32, refusal: Refusal) {
         send_error(&self.sink, Some(req_id), refusal);
+    }
+
+    /// Answers a request with what `work` gives, holding its place among those at once. Work for a
+    /// page that goes is dropped.
+    pub fn answer(
+        self,
+        req_id: u32,
+        permit: OwnedSemaphorePermit,
+        work: impl Future<Output = Result<BridgeFrame, Refusal>> + Send + 'static,
+    ) {
+        let pending = self.request(req_id);
+        tokio::spawn(async move {
+            let _permit = permit;
+            tokio::select! {
+                () = pending.cancel.cancelled() => {}
+                answer = work => match answer {
+                    Ok(frame) => self.send(frame),
+                    Err(refusal) => self.refuse(req_id, refusal),
+                },
+            }
+        });
+    }
+}
+
+/// The session of the page a feature answers, replaced as pages come and go.
+#[derive(Default)]
+pub struct PageSlot(Mutex<Option<PageSession>>);
+
+impl PageSlot {
+    /// Ends the session there was, and starts one for `sink`. True if there was one to end.
+    pub fn replace(&self, sink: Option<FrameSink>) -> bool {
+        let previous = std::mem::replace(&mut *locked(&self.0), sink.map(PageSession::new));
+        previous.map(|previous| previous.cancel.cancel()).is_some()
+    }
+
+    /// Gives up a request of the current page.
+    pub fn cancel(&self, req_id: u32) {
+        let session = locked(&self.0).clone();
+        if let Some(cancel) = session.and_then(|s| locked(&s.requests).get(&req_id).cloned()) {
+            cancel.cancel();
+        }
+    }
+
+    pub fn current(&self) -> anyhow::Result<PageSession> {
+        locked(&self.0).clone().context("no page is connected")
     }
 }

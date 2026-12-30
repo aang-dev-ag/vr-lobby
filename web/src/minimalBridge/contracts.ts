@@ -52,6 +52,8 @@ export interface MinimalTransport {
   readonly state: AgentLinkState;
   /** Of the last `welcome`; null unless `connected`. */
   readonly manifest: Manifest | null;
+  /** The protocol version of the connection: the lower of the two ends'. 0 unless `connected`. */
+  readonly version?: number;
   connect(url: string, token: string): void;
   disconnect(): void;
   /** For a frame without an answer of its own. False unless connected. */
@@ -228,6 +230,8 @@ export interface MinimalBridgePrefs {
   thread_guests?: StoredGuest[];
   /** By video source. */
   video: Record<string, VideoStreamPrefs>;
+  /** False leaves forwarded screens silent; absent is on. */
+  screen_sound?: boolean;
   stt?: SpeechToTextPrefs;
   tts?: TextToSpeechPrefs;
   /** Additional TTS sources offered to personas beyond `tts`. */

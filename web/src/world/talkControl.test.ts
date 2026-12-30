@@ -36,7 +36,7 @@ function make(over: Partial<TalkControlOptions> = {}) {
     voice: { audioContext: null, ensureContext: async () => ({}) as AudioContext },
     micTrack: () => ({ readyState: 'live' }) as MediaStreamTrack,
     ensureMic: async () => {},
-    scene: { inVR: true, scene: new THREE.Scene(), screens: { get: () => undefined } } as never,
+    scene: { inVR: true, scene: new THREE.Scene(), screens: { get: () => undefined }, setQuickKeys: () => {} } as never,
     screens: { focused: () => undefined, pasteShare: () => ({ target: null, note: '' }), refreshControl: () => {} } as never,
     keyboard: { typeable: () => false, type: () => false, erase: () => false, clearField: () => false },
     pointed: () => null,

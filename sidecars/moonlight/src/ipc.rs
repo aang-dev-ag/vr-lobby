@@ -7,6 +7,10 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
+
+pub use crate::ipc_input::{
+    GamepadKind, GamepadState, PointerButton, PointerInput, TouchInput, TouchPhase, TouchTool,
+};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 pub const IPC_MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
@@ -14,11 +18,15 @@ pub const IPC_MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 const TAG_SIDECAR_STREAM_STARTED: u8 = 0x01;
 const TAG_SIDECAR_VIDEO_AU: u8 = 0x02;
 const TAG_SIDECAR_STREAM_STOPPED: u8 = 0x03;
+const TAG_SIDECAR_AUDIO: u8 = 0x04;
+const TAG_SIDECAR_RUMBLE: u8 = 0x05;
 
 const TAG_DAEMON_SIDECAR_REQ_KF: u8 = 0x81;
 const TAG_DAEMON_SIDECAR_SHUTDOWN: u8 = 0x82;
 const TAG_DAEMON_SIDECAR_POINTER: u8 = 0x83;
 const TAG_DAEMON_SIDECAR_KEYBOARD: u8 = 0x84;
+const TAG_DAEMON_SIDECAR_TOUCH: u8 = 0x85;
+const TAG_DAEMON_SIDECAR_GAMEPAD: u8 = 0x86;
 
 /// `vr-lobby-bridge` names the pipe it made; this is only the fallback.
 #[cfg(windows)]
@@ -83,6 +91,12 @@ pub enum SidecarToDaemon {
         pointer: bool,
         /// Whether it takes its keyboard too.
         keyboard: bool,
+        /// Whether its sound follows, as `AudioPacket`.
+        audio: bool,
+        /// Whether it takes fingers and pens.
+        touch: bool,
+        /// Whether it takes gamepads.
+        gamepad: bool,
     },
     VideoAccessUnit {
         pts_us: u64,
@@ -90,6 +104,17 @@ pub enum SidecarToDaemon {
         data: Vec<u8>,
     },
     StreamStopped,
+    /// One Opus packet, 48 kHz stereo, sent only when the sidecar is asked for sound.
+    AudioPacket {
+        pts_us: u64,
+        data: Vec<u8>,
+    },
+    /// The host shakes a gamepad.
+    Rumble {
+        index: u8,
+        low: u16,
+        high: u16,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,6 +125,8 @@ pub enum DaemonToSidecar {
     Pointer(PointerInput),
     /// What the player types on the computer that is shown.
     Keyboard(KeyboardInput),
+    Touch(TouchInput),
+    Gamepad(GamepadState),
 }
 
 /// What the player types on the host's keyboard: dictated words, and taking them back.
@@ -115,38 +142,14 @@ pub enum KeyboardInput {
     },
     /// Selects all of the focused field and deletes it.
     Clear,
-}
-
-/// `x` and `y` are across the picture, from its top left: 0 to 65535.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "do", rename_all = "snake_case")]
-pub enum PointerInput {
-    Move {
-        x: u16,
-        y: u16,
-    },
-    Button {
-        x: u16,
-        y: u16,
-        button: PointerButton,
+    /// One key going down or coming up, by its Windows virtual-key code: any key, and what is
+    /// held with it is the page's to say.
+    Key {
+        vk: u16,
         down: bool,
     },
-    /// 120 a notch, up positive.
-    Wheel {
-        x: u16,
-        y: u16,
-        amount: i16,
-    },
-    /// Lets go of whatever button is held.
+    /// Lets go of whatever key is held.
     Release,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PointerButton {
-    Left,
-    Right,
-    Middle,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +163,12 @@ struct StreamStartedPayload {
     /// Absent from a sidecar that cannot type.
     #[serde(default)]
     keyboard: bool,
+    #[serde(default)]
+    audio: bool,
+    #[serde(default)]
+    touch: bool,
+    #[serde(default)]
+    gamepad: bool,
 }
 
 fn frame_with_tag(tag: u8, payload: &[u8]) -> Result<Vec<u8>> {
@@ -183,6 +192,9 @@ pub fn encode_sidecar_to_daemon(msg: &SidecarToDaemon) -> Result<Vec<u8>> {
             label,
             pointer,
             keyboard,
+            audio,
+            touch,
+            gamepad,
         } => {
             let p = serde_json::to_vec(&StreamStartedPayload {
                 width: *width,
@@ -191,6 +203,9 @@ pub fn encode_sidecar_to_daemon(msg: &SidecarToDaemon) -> Result<Vec<u8>> {
                 label: label.clone(),
                 pointer: *pointer,
                 keyboard: *keyboard,
+                audio: *audio,
+                touch: *touch,
+                gamepad: *gamepad,
             })?;
             frame_with_tag(TAG_SIDECAR_STREAM_STARTED, &p)
         }
@@ -206,6 +221,18 @@ pub fn encode_sidecar_to_daemon(msg: &SidecarToDaemon) -> Result<Vec<u8>> {
             frame_with_tag(TAG_SIDECAR_VIDEO_AU, &p)
         }
         SidecarToDaemon::StreamStopped => frame_with_tag(TAG_SIDECAR_STREAM_STOPPED, &[]),
+        SidecarToDaemon::AudioPacket { pts_us, data } => {
+            let mut p = Vec::with_capacity(8 + data.len());
+            p.extend_from_slice(&pts_us.to_le_bytes());
+            p.extend_from_slice(data);
+            frame_with_tag(TAG_SIDECAR_AUDIO, &p)
+        }
+        SidecarToDaemon::Rumble { index, low, high } => {
+            let mut p = vec![*index];
+            p.extend_from_slice(&low.to_le_bytes());
+            p.extend_from_slice(&high.to_le_bytes());
+            frame_with_tag(TAG_SIDECAR_RUMBLE, &p)
+        }
     }
 }
 
@@ -226,6 +253,9 @@ pub fn decode_sidecar_to_daemon(body: &[u8]) -> Result<SidecarToDaemon> {
                 label: s.label,
                 pointer: s.pointer,
                 keyboard: s.keyboard,
+                audio: s.audio,
+                touch: s.touch,
+                gamepad: s.gamepad,
             })
         }
         TAG_SIDECAR_VIDEO_AU => {
@@ -241,6 +271,25 @@ pub fn decode_sidecar_to_daemon(body: &[u8]) -> Result<SidecarToDaemon> {
             })
         }
         TAG_SIDECAR_STREAM_STOPPED => Ok(SidecarToDaemon::StreamStopped),
+        TAG_SIDECAR_AUDIO => {
+            let Some((pts, data)) = payload.split_first_chunk::<8>() else {
+                bail!("truncated SidecarToDaemon::AudioPacket");
+            };
+            Ok(SidecarToDaemon::AudioPacket {
+                pts_us: u64::from_le_bytes(*pts),
+                data: data.to_vec(),
+            })
+        }
+        TAG_SIDECAR_RUMBLE => {
+            let &[index, a, b, c, d] = payload else {
+                bail!("SidecarToDaemon::Rumble has five bytes");
+            };
+            Ok(SidecarToDaemon::Rumble {
+                index,
+                low: u16::from_le_bytes([a, b]),
+                high: u16::from_le_bytes([c, d]),
+            })
+        }
         other => bail!("unknown SidecarToDaemon tag: 0x{other:02x}"),
     }
 }
@@ -256,6 +305,12 @@ pub fn encode_daemon_to_sidecar(msg: &DaemonToSidecar) -> Result<Vec<u8>> {
         DaemonToSidecar::Keyboard(input) => {
             frame_with_tag(TAG_DAEMON_SIDECAR_KEYBOARD, &serde_json::to_vec(input)?)
         }
+        DaemonToSidecar::Touch(input) => {
+            frame_with_tag(TAG_DAEMON_SIDECAR_TOUCH, &serde_json::to_vec(input)?)
+        }
+        DaemonToSidecar::Gamepad(state) => {
+            frame_with_tag(TAG_DAEMON_SIDECAR_GAMEPAD, &serde_json::to_vec(state)?)
+        }
     }
 }
 
@@ -270,6 +325,10 @@ pub fn decode_daemon_to_sidecar(body: &[u8]) -> Result<DaemonToSidecar> {
             &body[1..],
         )?)),
         TAG_DAEMON_SIDECAR_POINTER => Ok(DaemonToSidecar::Pointer(serde_json::from_slice(
+            &body[1..],
+        )?)),
+        TAG_DAEMON_SIDECAR_TOUCH => Ok(DaemonToSidecar::Touch(serde_json::from_slice(&body[1..])?)),
+        TAG_DAEMON_SIDECAR_GAMEPAD => Ok(DaemonToSidecar::Gamepad(serde_json::from_slice(
             &body[1..],
         )?)),
         other => bail!("unknown DaemonToSidecar tag: 0x{other:02x}"),
@@ -308,6 +367,9 @@ mod tests {
             label: "Desktop".into(),
             pointer: true,
             keyboard: true,
+            audio: true,
+            touch: true,
+            gamepad: true,
         };
         let encoded = encode_sidecar_to_daemon(&started).unwrap();
         let frame_len = u32::from_be_bytes(encoded[..4].try_into().unwrap()) as usize;

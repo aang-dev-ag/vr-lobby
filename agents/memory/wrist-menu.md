@@ -1,4 +1,17 @@
-# The wrist menu
+# The wrist menus
+
+Since 2026-12-30 (player's request): the **lobby menu is on the left wrist only**; the **right wrist has quick keys**
+(`xr/quickMenu.ts`), for what is hard to say: keyboard keys and keyboard-like actions only. Shared shell:
+`xr/wrist.ts`; `xr/wristMenus.ts` is what the pointers see. Checked in headless Chromium, not on a headset.
+
+- Where they go is decided in `quick/quickKeys.ts`: the input used last (room window field, friend's panel field,
+  shared screen) and the menu names it. A new kind of text input gives a `Keys` (`audio/dictation.ts`) and is added there.
+- A new key is page-only: `KEY_NAMES` and its virtual-key code in `protocol/keys.ts`. The helper, the bridge
+  and the sidecar take any code going down and up and release what is held; keep them that way (the player's
+  decision, 2026-12-30: no lists of keys or actions in programs that need their own update).
+- Keys on screens need helper 10 or bridge protocol 3; the legacy bridge presses none (Backspace and "Delete
+  sentence" work everywhere). A screen cannot be read, so "Delete sentence" there erases only what was dictated
+  there since the last click.
 
 Reorganized 2026-12-29 at the player's request. Checked as canvas pictures in headless Chromium, not on a headset.
 

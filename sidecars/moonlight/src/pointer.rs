@@ -55,6 +55,31 @@ impl Pointer {
                     zero: 0,
                 },
             ],
+            PointerInput::MoveBy { dx, dy } => vec![ControlPacket::MouseMoveRelative {
+                delta_x: dx,
+                delta_y: dy,
+            }],
+            PointerInput::Press { button, down } => {
+                self.held.retain(|b| *b != button);
+                if down {
+                    self.held.push(button);
+                }
+                vec![press(button, down)]
+            }
+            PointerInput::Scroll { dx, dy } => {
+                let mut packets = Vec::new();
+                if dy != 0 {
+                    packets.push(ControlPacket::MouseScroll {
+                        scroll_amount_1: dy,
+                        scroll_amount_2: dy,
+                        zero: 0,
+                    });
+                }
+                if dx != 0 {
+                    packets.push(ControlPacket::MouseHorizontalScroll { scroll_amount: dx });
+                }
+                packets
+            }
             PointerInput::Release => self.release(),
         }
     }
@@ -76,6 +101,8 @@ fn press(button: PointerButton, down: bool) -> ControlPacket {
             PointerButton::Left => MouseButton::Left,
             PointerButton::Right => MouseButton::Right,
             PointerButton::Middle => MouseButton::Middle,
+            PointerButton::X1 => MouseButton::X1,
+            PointerButton::X2 => MouseButton::X2,
         },
     }
 }

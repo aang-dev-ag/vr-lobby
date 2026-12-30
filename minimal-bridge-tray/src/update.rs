@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use vr_lobby_updater::{Options, Outcome, parse_public_key, remove_old};
+use vr_lobby_updater::{FILES, Options, Outcome, listed_files, parse_public_key, remove_old};
 
 use crate::bridge::{Paths, program_name};
 
@@ -62,7 +62,13 @@ pub fn install(paths: &Paths) -> Result<Option<String>> {
 /// Removes what an earlier update moved aside, a few times: it may still be ending.
 pub fn clean_up(dir: &Path) {
     let dir = dir.to_owned();
-    let names: Vec<String> = required().into_iter().chain(optional()).collect();
+    // With those a release added that this program was not built to know.
+    let names: Vec<String> = required()
+        .into_iter()
+        .chain(optional())
+        .chain(listed_files(&dir))
+        .chain([FILES.to_owned()])
+        .collect();
     std::thread::spawn(move || {
         for wait in [0, 2, 10] {
             std::thread::sleep(Duration::from_secs(wait));

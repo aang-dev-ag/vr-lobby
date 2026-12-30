@@ -17,7 +17,7 @@ A bridge listens on `127.0.0.1:47815` (the legacy bridge keeps `47810`, so both 
 | Address | For | What |
 |---|---|---|
 | `WS /minimal/v1` | the lobby page | JSON text frames, §4 |
-| `WS /minimal/v1/stream/{stream_id}` | the lobby page | one `ws` or `tcp` stream, §6 |
+| `WS /minimal/v1/stream/{stream_id}` | the lobby page | one stream to an endpoint, §6 |
 | `WS /minimal/v1/video/{source_id}` | the lobby page | pictures to decode itself, §7 |
 | `/mcp` | agents on the bridge's computer | MCP (Streamable HTTP), forwarded to the page |
 
@@ -69,6 +69,18 @@ Version 2 added `env` and `env_dirs` to `exec.spawn` and `page_env` to the manif
 `page_env`, so the page sends it neither; a version-1 page sends neither to a version-2 bridge. The path stays
 `/minimal/v1`.
 
+Version 3 added the following. A version-2 page sends none of it, and is told of no `stdio-bytes` or `pty` program and
+no `udp` endpoint; the page sends it only on a version-3 connection. A side that speaks 3 refuses version 1.
+
+- `video.keyboard` `key`; `video.pointer` `move_by`, the buttons `x1` and `x2`, `dx`, and input without `u` and `v`.
+- `video.touch`, `video.gamepad`, `video.rumble`, `video.apps`; `audio`, `codec`, `mute_host_audio` and `quit_on_stop`
+  of `video.start`; `audio`, `touch` and `gamepad` of `video.state`.
+- The program kinds `stdio-bytes` and `pty`, with `exec.write_bytes`, `exec.output`, `exec.resize` and the `terminal`
+  of `exec.spawn`.
+- The `udp` protocol; `method`, `headers` and `body_b64` of `stream.open`, and `status` and `headers` of
+  `stream.opened`, for an `http` answer that comes in pieces.
+- `fs.list`, `offset` and `length` of `fs.read` and `web.fetch`, and `request.cancel`.
+
 ## 4. Frames of `/minimal/v1`
 
 Every frame is a JSON object with a `type`, at most 8 MiB of payload (the WebSocket transport allows 8 MiB plus
@@ -86,28 +98,33 @@ secret. There is no frame that changes the configuration.
 
 ### 4.2 `exec`: allowlisted programs
 
-A `stdio-lines` executable runs on; a `oneshot-file` one runs once. No shell is involved.
+A `oneshot-file` executable runs once; the others run on. What one says is passed on as lines (`stdio-lines`), as
+bytes (`stdio-bytes`), or as the bytes of a terminal it runs in (`pty`, for programs that will not run without one).
+No shell is involved.
 
 | Page sends | Bridge sends |
 |---|---|
-| `exec.spawn { req_id, id, args_extra?, cwd_subpath?, env?, env_dirs? }` | `exec.spawned { req_id, handle_id, cwd }` |
+| `exec.spawn { req_id, id, args_extra?, cwd_subpath?, env?, env_dirs?, terminal? }` | `exec.spawned { req_id, handle_id, cwd }` |
 | `exec.attach { req_id, handle_id }` | `exec.attached { req_id, handle_id, cwd, truncated }`, then the buffered output again |
-| `exec.write { handle_id, line }` (without its newline) | |
+| `exec.write { handle_id, line }` (without its newline) | `exec.stdout { handle_id, seq, line }` |
+| `exec.write_bytes { handle_id, data_b64 }` (`stdio-bytes`, `pty`) | `exec.output { handle_id, seq, data_b64 }` |
+| `exec.resize { handle_id, size: { cols, rows } }` (`pty`) | |
 | `exec.close { handle_id }` | `exec.exited` |
 | `exec.list { req_id }` | `exec.listed { req_id, handles: [{ handle_id, id, cwd }] }` |
 | `exec.run { req_id, id, placeholders?, stdin_b64?, input_file_b64?, timeout_ms? }` | `exec.result { req_id, ok, stdout_b64?, output_file_b64?, stderr?, error? }` |
-| | `exec.stdout { handle_id, seq, line }`, `exec.stderr { handle_id, text }`, `exec.exited { handle_id, code?, signal? }` |
+| | `exec.stderr { handle_id, text }` (not of a `pty`, which has one output), `exec.exited { handle_id, code?, signal? }` |
 
 `args_extra` are further arguments, each as it is. `cwd_subpath` is relative and may not leave the configured `cwd`.
 `env` (variables) and `env_dirs` (variables that name a folder, created below the configuration's folder) are taken
 only by an executable with `page_env = true`; otherwise `denied`. What the configuration sets stays as it is there.
 `PATH`, `PATHEXT`, `NODE_OPTIONS`, `LD_*` preload paths and `DYLD_*` are refused.
-When the page goes, a `stdio-lines` process runs on for its grace time (`grace_ttl_s`, 60 s unless configured, at most
-300) with a bounded buffer of its output, so that a reloaded page can `exec.attach` to it; `truncated` says that the
-oldest output did not fit. `seq` counts the stdout lines of a process from 0, so that a replayed line is known.
+When the page goes, a process that runs on does so for its grace time (`grace_ttl_s`, 60 s unless configured, at most
+a day) with a bounded buffer of its output, so that a reloaded page can `exec.attach` to it; `truncated` says that the
+oldest output did not fit. `seq` counts the stdout lines, or pieces of output, of a process from 0, so that a replayed
+one is known. `terminal` is the size a `pty` starts with.
 
 Of `exec.run`, `input_file_b64` is written to the temporary file that `{file}` of the command names before the run,
-and `output_file_b64` is what is in it afterwards. `placeholders` fill the other `{name}`s of the command: only the
+and `output_file_b64` is what is in it afterwards. The file is `file.wav`, or has the executable's `file_ext`. `placeholders` fill the other `{name}`s of the command: only the
 names in `allowed_placeholders`, and only values of `[A-Za-z0-9_-]{1,64}`.
 
 ### 4.3 `mcp`: the ingress
@@ -136,30 +153,51 @@ calling it makes no puppet.
 `http.request { req_id, id, method, path_suffix?, query?, headers?, body_b64?, timeout_ms? }` →
 `http.response { req_id, ok, status?, headers?, body_b64?, error? }`. `ok` means that an answer arrived, whatever its
 status. The request goes to the endpoint's URL with `path_suffix` below its path (it cannot leave it) and `query`
-appended. Redirects are not followed. The endpoint's secret is added by the bridge and replaces any header of the
-page's that would carry one; the page cannot set `Host`, `Cookie` or hop-by-hop headers. Bodies are bounded.
+appended. Redirects are not followed. The endpoint's secret is added by the bridge and replaces whatever the page
+sends in its place; the page cannot set `Host`, `Cookie` or hop-by-hop headers. Bodies are bounded; an answer that is
+too large, or that comes over minutes, is taken with `stream.open` (§4.5).
 
-### 4.5 Streams to `ws` and `tcp` endpoints
+The configuration's `auth` says where the secret goes: `bearer` or `token` (`Authorization`), `header` or `query` (the
+header or parameter that `auth_name` names), `ws-subprotocol`, or `preamble` (what the endpoint's `preamble` says, with
+`{secret}` filled in, sent first on a `tcp` or `tls` connection).
 
-`stream.open { req_id, id, path_suffix?, query?, subprotocols? }` → `stream.opened { req_id, stream_id }`. The page
-then opens `/minimal/v1/stream/{stream_id}` (§6) within 10 s; the id is good for one socket. `stream.close
+### 4.5 Streams
+
+`stream.open { req_id, id, path_suffix?, query?, subprotocols?, method?, headers?, body_b64? }` →
+`stream.opened { req_id, stream_id, status?, headers? }`. `method`, `headers` and `body_b64` are for an `http` endpoint
+(`GET` when absent): the request is made at once, `status` and `headers` are its answer's, and its body follows on the
+socket as it arrives. The page then opens `/minimal/v1/stream/{stream_id}` (§6) within 10 s; the id is good for one socket. `stream.close
 { stream_id }` ends it, and `stream.closed { stream_id, code?, reason? }` says that it ended.
+
+`request.cancel { req_id }` gives up an `http.request`, `exec.run`, `web.fetch`, `fs.read`, `fs.list` or `stream.open`
+that is not answered yet: the work stops and no answer follows.
 
 ### 4.6 Video
 
 | Page sends | Bridge sends |
 |---|---|
-| `video.start { source_id, width, height, fps, bitrate_kbps, app }` | `video.state`, then `video.offer { source_id, sdp }` |
-| `video.answer { source_id, sdp }` | `video.state { source_id, state, detail?, width?, height?, fps?, pointer, keyboard }` |
+| `video.start { source_id, width, height, fps, bitrate_kbps, app, audio?, codec?, mute_host_audio?, quit_on_stop? }` | `video.state`, then `video.offer { source_id, sdp }` |
+| `video.answer { source_id, sdp }` | `video.state { source_id, state, detail?, width?, height?, fps?, pointer, keyboard, audio?, touch?, gamepad? }` |
 | `video.keyframe { source_id }`, `video.stop { source_id }` | |
-| `video.pointer { source_id, input: { action, u, v, button?, dy? } }` | |
-| `video.keyboard { source_id, input: { action, text?, count? } }` | |
+| `video.apps { req_id, source_id }` | `video.apps_result { req_id, ok, apps?: [{ id, title }], error? }` |
+| `video.pointer { source_id, input: { action, u?, v?, button?, dx?, dy? } }` | |
+| `video.keyboard { source_id, input: { action, text?, count?, vk?, down? } }` | |
+| `video.touch { source_id, input: { phase, id, u, v, tool?, pressure?, rotation?, tilt?, buttons?, major?, minor? } }` | |
+| `video.gamepad { source_id, input: { index, connected?, kind?, buttons?, left_trigger?, right_trigger?, left_x?, left_y?, right_x?, right_y? } }` | `video.rumble { source_id, index, low, high }` |
 
 `state` is `idle`, `starting`, `live` or `error`. The picture comes over WebRTC (the bridge offers, ICE-lite, on this
-computer's own addresses). `u` and `v` are 0 to 1 from the top left; `button` is `left` (the default), `right` or
-`middle`; `dy` is wheel steps, up positive. A keyboard `action` is `text` (types `text`), `erase` (Backspace, `count`
-times) or `clear`; control characters become spaces, so nothing presses Enter. A source with `control = false` refuses
-both kinds of input, whatever the page sends. Held buttons are let go when the page stops watching or goes.
+computer's own addresses), with the computer's sound as an Opus track when `audio` was asked for. `codec` is `h264`
+(the default), `h265` or `av1`; the browser and the computer must both have it. `app` is one of `video.apps`, or
+`Desktop`. `u` and `v` are 0 to 1 from the top left, and may both be left out of `down`, `up` and `scroll`, which then
+act where the computer's pointer is. `button` is `left` (the default), `right`, `middle`, `x1` or `x2`. `scroll` turns
+the wheel by `dy` steps, up positive, and `dx` steps, right positive. `move_by` moves the mouse by `dx`, `dy` pixels. A keyboard `action` is `text` (types `text`), `erase` (Backspace, `count`
+times), `clear` or `key` (the key with the Windows virtual-key code `vk` goes down, or with `down: false` comes up;
+any key, and what is held with it is the page's to say). Control characters of `text` become spaces, so only the `key`
+action presses Enter. A `touch` `phase` is `hover`, `down`, `move`, `up`, `cancel`, `hover_leave` or `cancel_all`, its
+`tool` `finger`, `pen` or `eraser`. A gamepad's state is sent whole each time it changes
+([the fields](../minimal-bridge/crates/minimal-bridge-proto/src/input.rs)). A source with `control = false` refuses all
+input, whatever the page sends. Held buttons, keys, contacts and gamepads are let go when the page stops watching or
+goes.
 
 ### 4.7 Opt-in features
 
@@ -167,13 +205,14 @@ Each is off unless configured, and answers `error` with `disabled` then.
 
 | Page sends | Bridge sends | |
 |---|---|---|
-| `web.fetch { req_id, url }` | `web.fetched { req_id, ok, final_url?, content_type?, body_b64?, truncated?, error? }` | a GET of a public address only, checked on every redirect; the bytes as they are |
+| `web.fetch { req_id, url, offset?, length? }` | `web.fetched { req_id, ok, final_url?, content_type?, body_b64?, truncated?, error? }` | a GET of a public address only, checked on every redirect; the bytes as they are. `truncated`: more follow |
 | `url.open { req_id, url }` | `url.opened { req_id }` | `http:` and `https:` only, in the computer's browser |
-| `fs.read { req_id, path }` | `fs.read_result { req_id, ok, body_b64?, size_bytes?, error? }` | a file inside `roots`, after links are followed (relative paths resolve against each root) |
+| `fs.read { req_id, path, offset?, length? }` | `fs.read_result { req_id, ok, body_b64?, size_bytes?, error? }` | a file inside `roots`, after links are followed (relative paths resolve against each root). `size_bytes` is the whole file's; one too large for an answer is read piece by piece |
+| `fs.list { req_id, path }` | `fs.listed { req_id, ok, entries?: [{ name, dir, size_bytes, modified_ms? }], truncated?, error? }` | a folder inside `roots`; an empty `path` lists the roots |
 
 ## 5. When the page goes
 
-Streams and video stop, unclaimed stream ids are forgotten, open `mcp` calls fail, and `stdio-lines` processes start
+Streams and video stop, unclaimed stream ids are forgotten, open `mcp` calls fail, and processes that run on start
 their grace time.
 
 ## 6. `/minimal/v1/stream/{stream_id}`
@@ -182,14 +221,17 @@ No base64 and no framing of its own.
 
 - To a `ws` endpoint: each WebSocket message is passed on as the same message, text as text and binary as binary, both
   ways. Closing either end closes the other.
-- To a `tcp` endpoint: the binary messages, in order, are the byte stream, both ways. Where one message ends and the
-  next begins means nothing. A text message is refused and ends the stream.
+- To a `tcp` endpoint (with TLS where its URL is `tls://`): the binary messages, in order, are the byte stream, both
+  ways. Where one message ends and the next begins means nothing. A text message is refused and ends the stream.
+- To a `udp` endpoint: each binary message is one datagram, both ways. A text message ends the stream.
+- To an `http` endpoint: binary messages with the body of the answer, then the close (1000, or 1011 where it broke
+  off). The page sends nothing.
 
 ## 7. `/minimal/v1/video/{source_id}`
 
 Optional, for a page that decodes itself (WebCodecs), of a source it has started. As the legacy bridge's video socket:
 a text frame `{"type":"config","codec":…}`, then one binary frame per picture: its time in microseconds (u64, big
-endian), a byte that is 1 for a keyframe, and the picture in Annex B form. The page sends the text `keyframe` to ask
+endian), a byte that is 1 for a keyframe, and the picture, H.264 and H.265 in Annex B form, AV1 as its units. The page sends the text `keyframe` to ask
 for one.
 
 ## 8. Other computers

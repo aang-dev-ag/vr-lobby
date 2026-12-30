@@ -997,7 +997,8 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     startVideo: (sourceId) => state === 'connected' && video.start(sourceId),
     stopVideo: (sourceId) => video.stop(sourceId),
     videoPointer: (sourceId, input) => video.state.wanted.includes(sourceId) && sendNow({ type: 'video.pointer', source_id: sourceId, ...input }),
-    videoKeyboard: (sourceId, input) => video.state.wanted.includes(sourceId) && sendNow({ type: 'video.keyboard', source_id: sourceId, ...input }),
+    // The legacy bridge presses no single keys.
+    videoKeyboard: (sourceId, input) => input.action !== 'key' && video.state.wanted.includes(sourceId) && sendNow({ type: 'video.keyboard', source_id: sourceId, ...input }),
 
     connect(url, token) {
       if (disposed) return;

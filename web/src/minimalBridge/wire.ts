@@ -2,7 +2,7 @@
 // The Minimal Bridge's protocol; the source of truth is minimal-bridge/crates/minimal-bridge-proto.
 
 export const MINIMAL_PROTOCOL_NAME = 'minimal';
-export const MINIMAL_PROTOCOL_VERSION = 2;
+export const MINIMAL_PROTOCOL_VERSION = 3;
 export const MINIMAL_DEFAULT_PORT = 47815;
 export const MINIMAL_WS_PATH = '/minimal/v1';
 export const MINIMAL_STREAM_PATH_PREFIX = '/minimal/v1/stream/';
@@ -15,7 +15,7 @@ export const MINIMAL_CLOSE_REPLACED = 4409;
 /**
  * How an allowlisted executable is driven.
  */
-export type ExecutableKind = "stdio-lines" | "oneshot-file";
+export type ExecutableKind = "stdio-lines" | "oneshot-file" | "stdio-bytes" | "pty";
 
 export type ExecutableManifest = { id: string, kind: ExecutableKind, 
 /**
@@ -27,7 +27,7 @@ cwd?: string,
  */
 page_env?: boolean, };
 
-export type EndpointProtocol = "http" | "ws" | "tcp";
+export type EndpointProtocol = "http" | "ws" | "tcp" | "udp";
 
 export type EndpointManifest = { id: string, protocol: EndpointProtocol, };
 
@@ -72,27 +72,119 @@ id: string, cwd: string, };
 
 export type VideoStreamState = "idle" | "starting" | "live" | "error";
 
-export type PointerAction = "move" | "down" | "up" | "scroll";
+/**
+ * How H.264 or a newer codec carries the picture. The page asks for one its browser takes.
+ */
+export type VideoCodec = "h264" | "h265" | "av1";
 
-export type PointerButton = "left" | "right" | "middle";
+/**
+ * A program the other computer offers to show.
+ */
+export type VideoApp = { id: number, title: string, };
+
+/**
+ * An entry of a folder (`fs.list`).
+ */
+export type FsEntry = { name: string, dir: boolean, size_bytes: number, modified_ms?: number, };
+
+/**
+ * The size of a `pty` program's terminal.
+ */
+export type TerminalSize = { cols: number, rows: number, };
+
+export type PointerAction = "move" | "move_by" | "down" | "up" | "scroll";
+
+export type PointerButton = "left" | "right" | "middle" | "x1" | "x2";
 
 export type PointerInput = { action: PointerAction, 
+/**
+ * Across and down the picture, 0 to 1. Without them a button or the wheel is used where the
+ * computer's pointer is.
+ */
+u?: number, v?: number, 
+/**
+ * For `down` and `up`; `left` when absent.
+ */
+button?: PointerButton, dx?: number, dy?: number, };
+
+export type KeyboardAction = "text" | "erase" | "clear" | "key";
+
+export type KeyboardInput = { action: KeyboardAction, text?: string, count?: number, vk?: number, down?: boolean, };
+
+export type TouchPhase = "hover" | "down" | "move" | "up" | "cancel" | "hover_leave" | "cancel_all";
+
+export type TouchTool = "finger" | "pen" | "eraser";
+
+/**
+ * One finger or pen on the picture (`video.touch`).
+ */
+export type TouchInput = { phase: TouchPhase, 
+/**
+ * Which contact, the same from its `down` to its `up`.
+ */
+id: number, 
 /**
  * Across and down the picture, 0 to 1.
  */
 u: number, v: number, 
 /**
- * For `down` and `up`; `left` when absent.
+ * A finger when absent.
  */
-button?: PointerButton, 
+tool?: TouchTool, 
 /**
- * For `scroll`, in wheel steps.
+ * 0 to 1; while hovering, how far above the screen.
  */
-dy?: number, };
+pressure?: number, 
+/**
+ * Degrees clockwise, 0 to 359.
+ */
+rotation?: number, 
+/**
+ * A pen's lean from upright, in degrees, 0 to 90.
+ */
+tilt?: number, 
+/**
+ * A pen's buttons: 1, 2 and 4.
+ */
+buttons?: number, 
+/**
+ * The size of the contact, as a part of the picture.
+ */
+major?: number, minor?: number, };
 
-export type KeyboardAction = "text" | "erase" | "clear";
+export type GamepadKind = "xbox" | "playstation" | "nintendo";
 
-export type KeyboardInput = { action: KeyboardAction, text?: string, count?: number, };
+/**
+ * All of one gamepad as it is now (`video.gamepad`).
+ */
+export type GamepadInput = { 
+/**
+ * Which gamepad, 0 to 15.
+ */
+index: number, 
+/**
+ * `false` unplugs it.
+ */
+connected?: boolean, 
+/**
+ * What the computer is told it is, when it is first seen.
+ */
+kind?: GamepadKind, 
+/**
+ * Held buttons, as bits: up 0x1, down 0x2, left 0x4, right 0x8, start 0x10, back 0x20, left
+ * stick 0x40, right stick 0x80, left bumper 0x100, right bumper 0x200, guide 0x400, A
+ * 0x1000, B 0x2000, X 0x4000, Y 0x8000, paddles 0x10000 to 0x80000, touchpad 0x100000, misc
+ * 0x200000.
+ */
+buttons?: number, 
+/**
+ * 0 to 1.
+ */
+left_trigger?: number, right_trigger?: number, 
+/**
+ * -1 to 1, right and up positive.
+ */
+left_x?: number, left_y?: number, right_x?: number, right_y?: number, };
 
 /**
  * What the page sends.
@@ -113,7 +205,11 @@ env?: { [key in string]: string },
 /**
  * Variables that name a folder, created below the configuration's folder. Protocol 2.
  */
-env_dirs?: { [key in string]: string }, } | { "type": "exec.attach", req_id: number, handle_id: string, } | { "type": "exec.write", handle_id: string, line: string, } | { "type": "exec.close", handle_id: string, } | { "type": "exec.list", req_id: number, } | { "type": "exec.run", req_id: number, id: string, 
+env_dirs?: { [key in string]: string }, 
+/**
+ * The first size of a `pty` program's terminal. Protocol 3.
+ */
+terminal?: TerminalSize, } | { "type": "exec.attach", req_id: number, handle_id: string, } | { "type": "exec.write", handle_id: string, line: string, } | { "type": "exec.close", handle_id: string, } | { "type": "exec.write_bytes", handle_id: string, data_b64: string, } | { "type": "exec.resize", handle_id: string, size: TerminalSize, } | { "type": "exec.list", req_id: number, } | { "type": "exec.run", req_id: number, id: string, 
 /**
  * Values for the `{name}` places of the command that its configuration allows.
  */
@@ -141,11 +237,42 @@ id: string, path_suffix?: string, query?: string,
 /**
  * Asked of a `ws` endpoint.
  */
-subprotocols?: Array<string>, } | { "type": "stream.close", stream_id: string, } | { "type": "video.start", source_id: string, width: number, height: number, fps: number, bitrate_kbps: number, 
+subprotocols?: Array<string>, 
+/**
+ * Of the request to an `http` endpoint, whose answer then comes piece by piece; `GET`
+ * when absent. Protocol 3, as `headers` and `body_b64`.
+ */
+method?: string, headers?: Array<HttpHeader>, body_b64?: string, } | { "type": "stream.close", stream_id: string, } | { "type": "video.start", source_id: string, width: number, height: number, fps: number, bitrate_kbps: number, 
 /**
  * The program of the other computer to show, as Moonlight names it.
  */
-app: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.stop", source_id: string, } | { "type": "video.pointer", source_id: string, input: PointerInput, } | { "type": "video.keyboard", source_id: string, input: KeyboardInput, } | { "type": "web.fetch", req_id: number, url: string, } | { "type": "url.open", req_id: number, url: string, } | { "type": "fs.read", req_id: number, path: string, };
+app: string, 
+/**
+ * Whether its sound comes too, as a second track of the offer. Protocol 3, as the three
+ * below.
+ */
+audio?: boolean, 
+/**
+ * `h264` when absent.
+ */
+codec?: VideoCodec, 
+/**
+ * Silences that computer's own speakers while it is shown.
+ */
+mute_host_audio?: boolean, 
+/**
+ * Ends the program on that computer when the stream ends.
+ */
+quit_on_stop?: boolean, } | { "type": "video.apps", req_id: number, source_id: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.stop", source_id: string, } | { "type": "video.pointer", source_id: string, input: PointerInput, } | { "type": "video.keyboard", source_id: string, input: KeyboardInput, } | { "type": "video.touch", source_id: string, input: TouchInput, } | { "type": "video.gamepad", source_id: string, input: GamepadInput, } | { "type": "web.fetch", req_id: number, url: string, 
+/**
+ * Bytes of the body to skip, and how many to give at most. Protocol 3.
+ */
+offset?: number, length?: number, } | { "type": "url.open", req_id: number, url: string, } | { "type": "fs.read", req_id: number, path: string, 
+/**
+ * Where to start, and how many bytes at most. Protocol 3: a file of any size is read
+ * piece by piece.
+ */
+offset?: number, length?: number, } | { "type": "fs.list", req_id: number, path: string, } | { "type": "request.cancel", req_id: number, };
 
 /**
  * What the bridge sends.
@@ -158,7 +285,11 @@ truncated: boolean, } | { "type": "exec.listed", req_id: number, handles: Array<
 /**
  * Counts the lines of this process, so that a replayed line is known.
  */
-seq: number, line: string, } | { "type": "exec.stderr", handle_id: string, text: string, } | { "type": "exec.exited", handle_id: string, code?: number, signal?: number, } | { "type": "exec.result", req_id: number, ok: boolean, stdout_b64?: string, 
+seq: number, line: string, } | { "type": "exec.stderr", handle_id: string, text: string, } | { "type": "exec.output", handle_id: string, 
+/**
+ * As of `exec.stdout`.
+ */
+seq: number, data_b64: string, } | { "type": "exec.exited", handle_id: string, code?: number, signal?: number, } | { "type": "exec.result", req_id: number, ok: boolean, stdout_b64?: string, 
 /**
  * The file that `{file}` named, after the run.
  */
@@ -170,7 +301,11 @@ tag?: string, } | { "type": "mcp.request", session_id: string, call_id: number, 
 /**
  * An answer arrived, whatever its status.
  */
-ok: boolean, status?: number, headers?: Array<HttpHeader>, body_b64?: string, error?: string, } | { "type": "stream.opened", req_id: number, stream_id: string, } | { "type": "stream.closed", stream_id: string, 
+ok: boolean, status?: number, headers?: Array<HttpHeader>, body_b64?: string, error?: string, } | { "type": "stream.opened", req_id: number, stream_id: string, 
+/**
+ * Of the answer of an `http` endpoint, as `headers`. Protocol 3.
+ */
+status?: number, headers?: Array<HttpHeader>, } | { "type": "stream.closed", stream_id: string, 
 /**
  * The close code of a `ws` endpoint.
  */
@@ -182,11 +317,27 @@ pointer: boolean,
 /**
  * Whether `video.keyboard` types on it.
  */
-keyboard: boolean, } | { "type": "web.fetched", req_id: number, ok: boolean, final_url?: string, content_type?: string, 
+keyboard: boolean, 
+/**
+ * Whether its sound is in the stream. Protocol 3, as the two below.
+ */
+audio?: boolean, 
+/**
+ * Whether `video.gamepad` reaches it.
+ */
+gamepad?: boolean, 
+/**
+ * Whether `video.touch` reaches it.
+ */
+touch?: boolean, } | { "type": "video.apps_result", req_id: number, ok: boolean, apps?: Array<VideoApp>, error?: string, } | { "type": "video.rumble", source_id: string, index: number, low: number, high: number, } | { "type": "web.fetched", req_id: number, ok: boolean, final_url?: string, content_type?: string, 
 /**
  * The bytes as they came; the page reads them.
  */
-body_b64?: string, truncated?: boolean, error?: string, } | { "type": "url.opened", req_id: number, } | { "type": "fs.read_result", req_id: number, ok: boolean, body_b64?: string, size_bytes?: number, error?: string, } | { "type": "error", 
+body_b64?: string, truncated?: boolean, error?: string, } | { "type": "url.opened", req_id: number, } | { "type": "fs.listed", req_id: number, ok: boolean, entries?: Array<FsEntry>, 
+/**
+ * The folder holds more than were given.
+ */
+truncated?: boolean, error?: string, } | { "type": "fs.read_result", req_id: number, ok: boolean, body_b64?: string, size_bytes?: number, error?: string, } | { "type": "error", 
 /**
  * Of the frame it answers, where that had one.
  */

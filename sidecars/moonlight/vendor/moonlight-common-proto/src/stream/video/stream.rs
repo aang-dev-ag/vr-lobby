@@ -159,7 +159,8 @@ impl VideoStream {
                     }
                 }
             }
-            self.frames_first_seen.retain(|&idx, _| idx >= current_frame);
+            self.frames_first_seen
+                .retain(|&idx, _| idx >= current_frame);
 
             // If we're synced just use the current frame
             if self.depayloader.is_frame_available(current_frame) {

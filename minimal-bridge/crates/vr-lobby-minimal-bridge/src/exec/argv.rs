@@ -113,15 +113,13 @@ pub fn expand(
             return Err(ArgvError::BadValue(name.clone()));
         }
     }
-    let mut filled = Vec::with_capacity(argv.len());
-    for (index, arg) in argv.iter().enumerate() {
-        if index == 0 {
-            filled.push(arg.clone());
-        } else {
-            filled.push(fill(arg, allowed, values, file)?);
-        }
-    }
-    Ok(filled)
+    let arguments = argv.iter().enumerate();
+    arguments
+        .map(|(index, arg)| match index {
+            0 => Ok(arg.clone()),
+            _ => fill(arg, allowed, values, file),
+        })
+        .collect()
 }
 
 /// One pass: what is put in is not looked at again.

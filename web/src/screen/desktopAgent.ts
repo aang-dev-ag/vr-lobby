@@ -1,3 +1,5 @@
+import { keyEvents, type KeyEvent, type KeyStroke } from '../protocol/keys.ts';
+
 export type ScreenInputAction = 'move' | 'down' | 'up' | 'scroll';
 export type ScreenInputButton = 'left' | 'right' | 'middle';
 
@@ -29,8 +31,11 @@ export type AgentState = 'off' | 'connecting' | 'ready' | 'error';
  */
 export const AGENT_SHELF_VERSION = 3;
 
+/** First helper version that presses single keys. */
+export const AGENT_KEYS_VERSION = 10;
+
 /** The helper version published with this page: `$ProtocolVersion` in desktop-agent.ps1. */
-export const AGENT_LATEST_VERSION = 9;
+export const AGENT_LATEST_VERSION = 10;
 
 /** First helper version that types dictated text. An older one is never sent any. */
 export const AGENT_TEXT_VERSION = 8;
@@ -296,7 +301,16 @@ export class DesktopAgentClient {
     return this.sendKeys({ t: 'clear' });
   }
 
-  private sendKeys(msg: { t: 'text'; text: string } | { t: 'erase'; count: number } | { t: 'clear' }): boolean {
+  press(stroke: KeyStroke): boolean {
+    return this.pressNote() === null && keyEvents(stroke).every((event) => this.sendKeys({ t: 'key', ...event }));
+  }
+
+  /** Why single keys cannot be pressed; null when they can. */
+  pressNote(): string | null {
+    return this.version >= AGENT_KEYS_VERSION ? null : 'Update the PC helper to press this key';
+  }
+
+  private sendKeys(msg: { t: 'text'; text: string } | { t: 'erase'; count: number } | { t: 'clear' } | ({ t: 'key' } & KeyEvent)): boolean {
     if (!this.typeable()) return false;
     this.ws!.send(JSON.stringify(msg));
     return true;

@@ -14,6 +14,7 @@ const manifest = (video = [{ id: 'laptop', control: true }, { id: 'tv', control:
 class FakePeer {
   connectionState = 'new';
   localDescription: { type: string; sdp: string } | null = null;
+  answerSdp = 'answer-sdp';
   remote: unknown = null;
   closed = false;
   ontrack: ((ev: unknown) => void) | null = null;
@@ -22,7 +23,7 @@ class FakePeer {
     this.remote = d;
   }
   async createAnswer(): Promise<{ type: string; sdp: string }> {
-    return { type: 'answer', sdp: 'answer-sdp' };
+    return { type: 'answer', sdp: this.answerSdp };
   }
   async setLocalDescription(d: { type: string; sdp: string }): Promise<void> {
     this.localDescription = d;
@@ -46,24 +47,27 @@ const settle = async (): Promise<void> => {
   for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0));
 };
 
-function setup(video: Record<string, VideoStreamPrefs> = {}) {
+function setup(video: Record<string, VideoStreamPrefs> = {}, extra: { version?: number; screen_sound?: boolean; answerSdp?: string } = {}) {
   const sent: PageFrame[] = [];
   const peers: FakePeer[] = [];
   const states: BridgeVideoState[] = [];
   const transport = {
+    ...(extra.version === undefined ? {} : { version: extra.version }),
     state: 'connected' as 'connected' | 'off',
     send: (frame: PageFrame) => {
       sent.push(frame);
       return true;
     },
   };
-  const storage = { get: async () => ({ version: 1, video, auto_approve: false, lend: false, remotes: [] }) } as unknown as MinimalStorage;
+  const prefs = { version: 1, video, auto_approve: false, lend: false, remotes: [], screen_sound: extra.screen_sound };
+  const storage = { get: async () => prefs } as unknown as MinimalStorage;
   const host = createMinimalVideoHost({
     transport,
     storage,
     onChange: (s) => states.push(s),
     createPeer: () => {
       const peer = new FakePeer();
+      if (extra.answerSdp) peer.answerSdp = extra.answerSdp;
       peers.push(peer);
       return peer as unknown as RTCPeerConnection;
     },
@@ -111,6 +115,47 @@ describe('the sources', () => {
     t.host.stop('laptop');
     await settle();
     expect(t.sent).toEqual([{ type: 'video.stop', source_id: 'laptop' }]);
+  });
+});
+
+describe('the sound', () => {
+  const answerSdp = 'm=audio 9 RTP\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1\r\n';
+
+  it('is asked of a bridge that forwards it, unless turned off', async () => {
+    for (const [extra, asked] of [
+      [{ version: 3 }, true],
+      [{ version: 2 }, undefined],
+      [{ version: 3, screen_sound: false }, undefined],
+    ] as const) {
+      const t = setup({}, extra);
+      t.host.start('laptop');
+      await settle();
+      expect(t.sent[0]).toMatchObject({ type: 'video.start' });
+      expect((t.sent[0] as { audio?: boolean }).audio).toBe(asked);
+    }
+  });
+
+  it('goes with the picture whichever comes first, and is answered in stereo', async () => {
+    for (const order of [
+      ['audio', 'video'],
+      ['video', 'audio'],
+    ]) {
+      const t = setup({}, { version: 3, answerSdp });
+      const peer = await t.watch('laptop');
+      expect(t.sent.at(-1)).toMatchObject({ sdp: answerSdp.replace('useinbandfec=1', 'useinbandfec=1;stereo=1') });
+      const tracks = { audio: { kind: 'audio' }, video: { kind: 'video', contentHint: '' } };
+      for (const kind of order) peer.ontrack!({ receiver: {}, track: tracks[kind as 'audio' | 'video'] });
+      expect(t.host.state.pictures).toHaveLength(1);
+      expect(t.host.state.pictures[0]!.track).toBe(tracks.video);
+      expect(t.host.state.pictures[0]!.audio).toBe(tracks.audio);
+    }
+  });
+
+  it('keeps stored sizes within what the bridge takes', async () => {
+    const t = setup({ laptop: { width: 16000, height: 1, fps: 60, bitrate_kbps: 900_000, app: 'Desktop' } });
+    t.host.start('laptop');
+    await settle();
+    expect(t.sent[0]).toMatchObject({ width: 7680, height: 64, bitrate_kbps: 150_000 });
   });
 });
 
