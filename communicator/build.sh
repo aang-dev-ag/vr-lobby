@@ -11,5 +11,6 @@ exec docker run --rm \
     -v frame-communicator-cargo:/root/.cargo/registry \
     -e CARGO_TARGET_DIR=/target \
     ${COMM_DUMP_DIR:+-v "$COMM_DUMP_DIR:/dump" -e COMM_DUMP_DIR=/dump} \
+    ${COMMUNICATOR_RELEASE_PUBKEY:+-e COMMUNICATOR_RELEASE_PUBKEY} \
     -w /src/communicator \
     "$image" cargo "$@"

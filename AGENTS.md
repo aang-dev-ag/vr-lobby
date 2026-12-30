@@ -195,5 +195,8 @@ pnpm build` in `web/`.
 Before pushing changes to `minimal-bridge-tray/` or `bridge/crates/updater/`: `cargo fmt -p
 vr-lobby-minimal-bridge-tray --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked &&
 cargo deny check` (in `minimal-bridge-tray/`).
+Before pushing changes to `communicator/` (the owner's native Steam Frame voice client and panel,
+[its README](communicator/README.md)): `cargo clippy --all-targets -- -D warnings && cargo test`, and the same through
+`./build.sh` (ARM64 Linux), in `communicator/`; format with `cargo fmt -p <crate>`, never `--all`.
 After changing the script sandbox (`web/src/world/rules/`): `node scripts/check-rules-sandbox.mjs` in `web/` (needs Playwright), which is not part
 of `pnpm test`.

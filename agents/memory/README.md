@@ -20,6 +20,7 @@ to rediscover; it does not replace [NOTES.md](../../NOTES.md) (project history) 
 | [bridge-extensions.md](bridge-extensions.md) | Adding or changing a room tool, or touching `bridge/…/src/ext/`, `mcp/defs.rs` or `overrides.rs` |
 | [storage-sync.md](storage-sync.md) | Keeping anything in the browser, sharing it with the friend, or touching `web/src/store/`, `web/src/sync/` |
 | [sharing-the-peer-connection.md](sharing-the-peer-connection.md) | Sending anything large from one page to the other |
+| [communicator.md](communicator.md) | Touching `communicator/`, or the Rust crates it takes from `frame/` and `bridge/` |
 
 ## Rules
 

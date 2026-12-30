@@ -1,5 +1,6 @@
 //! The connection to the friend: the lobby peer and the audio, started and stopped with the settings.
 
+use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -11,7 +12,6 @@ use comm_lobby::pose::{FriendPose, Seat};
 use comm_lobby::{parse_invite, LinkState, LobbyCommand, LobbyConfig, LobbyEvent, LobbyLayout};
 use comm_openvr::Vr;
 use comm_panel::config::LobbySettings;
-use comm_panel::paths;
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::voice::{seats, Voice, VoiceSender};
@@ -29,6 +29,8 @@ struct Running {
 pub struct Link {
     runtime: tokio::runtime::Runtime,
     wake: Sender<Wake>,
+    /// Where the lobby keeps its identity: the folder of the config file.
+    dir: PathBuf,
     running: Option<Running>,
     applied: LobbySettings,
     generation: u64,
@@ -51,11 +53,12 @@ fn identity(settings: &LobbySettings) -> (bool, &str, &str) {
 }
 
 impl Link {
-    pub fn new(wake: Sender<Wake>) -> std::io::Result<Link> {
+    pub fn new(wake: Sender<Wake>, dir: PathBuf) -> std::io::Result<Link> {
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
         Ok(Link {
             runtime,
             wake,
+            dir,
             running: None,
             applied: LobbySettings { enabled: false, ..LobbySettings::default() },
             generation: 0,
@@ -97,7 +100,7 @@ impl Link {
             log::warn!("lobby: the saved invite is not a lobby link; type it again");
             return;
         }
-        let dir = paths::config_dir();
+        let dir = &self.dir;
         let turn = dir.join("turn.toml");
         let config = LobbyConfig {
             name: settings.name.clone(),

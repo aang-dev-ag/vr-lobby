@@ -96,7 +96,7 @@ impl App {
             keyboard: None,
             autostart: Switch::new(),
             updates: Updates::new(wake.clone()),
-            link: Link::new(wake)?,
+            link: Link::new(wake, dir.clone())?,
             lobby: LobbyView::default(),
             screen: None,
             grab: Grab::default(),
