@@ -677,6 +677,101 @@ describe('scripts, with their real program and no sandbox', () => {
     expect(info(host).log[0]).toMatch(/TypeError \(×4\)/);
   });
 
+  /** The batches the page sends a script. */
+  function tapped(more: Partial<RulesHostOptions> = {}): { host: RulesHost; batches: Array<{ dt?: number; events: unknown[] }> } {
+    const batches: Array<{ dt?: number; events: unknown[] }> = [];
+    const host = makeHost({
+      ...more,
+      createSandbox: (source, on) => {
+        const box = createInlineSandbox(source, on);
+        return { ...box, post: (text) => (text.startsWith('{"t":"batch"') && batches.push(JSON.parse(text)), box.post(text)) };
+      },
+    });
+    return { host, batches };
+  }
+
+  it('send nothing to a script without "tick" while nothing happens, and everything when something does', async () => {
+    store.spawn(BALL);
+    const players = vi.fn(() => ({ local: { peer_id: 0, n: players.mock.calls.length }, remote: null }));
+    const { host, batches } = tapped({ players });
+    await load(host, `world.on('go', () => world.log(world.entities().map((e) => e.id + '@' + e.pos[1]).join(), world.players().local.n));`);
+    await live(host, 0.3);
+    const quiet = async (): Promise<number> => {
+      await live(host, 0.2);
+      const n = batches.length;
+      await live(host, 1);
+      return batches.length - n;
+    };
+    const look = async () => { store.emit({ name: 'go' }); await live(host, 0.1); return info(host).log.at(-1)!.replace(/^\[.*?\] /, ''); };
+    expect(await quiet()).toBe(0);
+    expect(await look()).toBe('ball@1 1');
+    expect(await quiet()).toBe(0);
+    store.setPose('ball', [0, 0.5, 0], [0, 0, 0, 1]);
+    let n = batches.length;
+    await live(host, 0.1);
+    expect(batches).toHaveLength(n + 1);
+    store.setPose('ball', [0, 0.5, 0], [0, 0, 0, 1]);
+    expect(await quiet()).toBe(0);
+    store.spawn({ id: 'two', pos: [0, 2, 0] });
+    n = batches.length;
+    await live(host, 0.1);
+    expect(batches).toHaveLength(n + 1);
+    const before = players.mock.calls.length;
+    await look();
+    expect(players.mock.calls.length).toBeGreaterThan(before);
+    expect(await look()).toBe(`ball@0.5,two@2 ${players.mock.calls.length}`);
+  });
+
+  it('send ticks only while "tick" has a handler, and keep the script\'s clock going without', async () => {
+    const { host, batches } = tapped();
+    await load(host, `
+      let off;
+      world.on('on', () => { off = world.on('tick', ({ time }) => world.vars.time = time); });
+      world.on('off', () => { off(); off(); });`);
+    await live(host, 1);
+    expect(batches.length).toBeLessThanOrEqual(2);
+    store.emit({ name: 'on' });
+    await live(host, 1);
+    expect(batches.length).toBeGreaterThan(25);
+    expect(info(host).vars.time).toBeGreaterThan(1.8);
+    store.emit({ name: 'off' });
+    await live(host, 0.2);
+    const n = batches.length;
+    await live(host, 1);
+    expect(batches).toHaveLength(n);
+  });
+
+  it('compare the poses only when the world says one may have changed', async () => {
+    store.spawn(BALL);
+    const entities = vi.spyOn(store, 'entities');
+    const { host, batches } = tapped();
+    await load(host, `world.on('tick', () => {});`);
+    await live(host, 0.3);
+    entities.mockClear();
+    const n = batches.length;
+    await live(host, 1);
+    expect(batches.length - n).toBeGreaterThan(25);
+    expect(entities).not.toHaveBeenCalled();
+    store.setPose('ball', [0, 0.5, 0], [0, 0, 0, 1]);
+    await live(host, 0.1);
+    expect(entities).toHaveBeenCalledTimes(1);
+  });
+
+  it('learn where a body went after they stopped driving it, without "tick"', async () => {
+    store.spawn({ id: 'moon', pos: [0, 1, 0] });
+    // As the runtime does: the body itself ends up a little off.
+    const { host } = tapped({ drive: (id, [x, y, z], rot) => (store.setPose(id, [x * 0.9, y, z], rot), true) });
+    await load(host, `
+      world.on('push', () => world.setPose('moon', [1, 1, 0]));
+      world.on('ask', () => world.log(world.get('moon').pos[0]));`);
+    await live(host, 0.3);
+    store.emit({ name: 'push' });
+    await live(host, 0.5);
+    store.emit({ name: 'ask' });
+    await live(host, 0.1);
+    expect(info(host).log.at(-1)).toMatch(/ 0\.9$/);
+  });
+
   it('see the players once they ask', async () => {
     const players = vi.fn(() => ({ local: { peer_id: 0, n: players.mock.calls.length }, remote: null }));
     const host = makeHost({ players });
@@ -730,6 +825,7 @@ describe('the script protocol, with the test as the script', () => {
     expect(box.received[0]).toMatchObject({ t: 'init', peer_id: 0, vars: { n: 1 }, entities: [{ id: 'ball' }] });
     frames(host, 0.1);
     expect(box.received).toHaveLength(1);
+    box.say({ t: 'out', tick: true });
     box.say({ t: 'ready' });
     frames(host, 1);
     // Two batches unanswered: the rest has to wait.

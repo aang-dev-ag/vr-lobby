@@ -447,6 +447,8 @@ export interface WorldStore {
   readonly localPeerId: number;
   readonly physics: PhysicsConfig;
   readonly size: number;
+  /** Goes up whenever a pose or the set of entities may have changed; while it stands still, neither has. */
+  readonly poseRevision?: number;
   entities(): IterableIterator<WorldEntity>;
   get(id: string): WorldEntity | undefined;
   getByNid(nid: number): WorldEntity | undefined;

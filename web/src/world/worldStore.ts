@@ -158,6 +158,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
   let clearStamp = NEVER;
   let physicsStamp = NEVER;
   let clock = 0;
+  let poseRev = 0;
   let physics: PhysicsConfig = structuredClone(DEFAULT_PHYSICS);
   let nextNid = nidMin;
   let link: Link = { sent: null, peer: null, joining: null, synced: false };
@@ -207,6 +208,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
   }
 
   function put(entity: WorldEntity, entityStamps: EntityStamps): void {
+    poseRev++;
     byId.set(entity.id, entity);
     byNid.set(entity.nid, entity);
     stamps.set(entity.id, entityStamps);
@@ -216,6 +218,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
   }
 
   function drop(entity: WorldEntity): void {
+    poseRev++;
     byId.delete(entity.id);
     byNid.delete(entity.nid);
     stamps.delete(entity.id);
@@ -241,6 +244,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
   }
 
   function dropAll(): void {
+    poseRev++;
     byId.clear();
     byNid.clear();
     stamps.clear();
@@ -280,6 +284,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       if (!(key in next)) delete entity[key as keyof WorldEntity];
     }
     Object.assign(entity, next, { pos, rot });
+    poseRev++;
   }
 
   function setOwner(entity: WorldEntity, owner: number): void {
@@ -508,6 +513,9 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
     get size() {
       return byId.size;
     },
+    get poseRevision() {
+      return poseRev;
+    },
     entities: () => byId.values(),
     get: (id) => byId.get(id),
     getByNid: (nid) => byNid.get(nid),
@@ -609,10 +617,22 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
       for (let i = 0; i < 3; i++) if (!Number.isFinite(pos[i])) return;
       for (let i = 0; i < 4; i++) if (!Number.isFinite(rot[i])) return;
       // The simulation may carry a body out of bounds; the peer would refuse such an entity on joining.
-      for (let i = 0; i < 3; i++) entity.pos[i] = clamp(pos[i], -WORLD_BOUNDS_M, WORLD_BOUNDS_M);
+      let moved = false;
+      for (let i = 0; i < 3; i++) {
+        const next = clamp(pos[i], -WORLD_BOUNDS_M, WORLD_BOUNDS_M);
+        if (entity.pos[i] === next) continue;
+        entity.pos[i] = next;
+        moved = true;
+      }
       const len = Math.hypot(rot[0], rot[1], rot[2], rot[3]);
       const usable = len > 0 && Number.isFinite(len);
-      for (let i = 0; i < 4; i++) entity.rot[i] = usable ? rot[i] / len : i === 3 ? 1 : 0;
+      for (let i = 0; i < 4; i++) {
+        const next = usable ? rot[i] / len : i === 3 ? 1 : 0;
+        if (entity.rot[i] === next) continue;
+        entity.rot[i] = next;
+        moved = true;
+      }
+      if (moved) poseRev++;
     },
 
     subscribe(listener) {

@@ -39,6 +39,8 @@
   /** The thing of the event being handled, until the handler first waits. */
   let about;
   let nextCall = 1;
+  /** What the page was last told: without a handler for "tick" it sends none while nothing happens. */
+  let sentTick = false;
   /** Errors since something last went well. */
   let streak = 0;
 
@@ -56,6 +58,13 @@
     const message = out;
     out = null;
     if (message) send(message);
+  }
+
+  function noteTick() {
+    const wanted = (handlers.get('tick')?.size ?? 0) > 0;
+    if (wanted === sentTick) return;
+    sentTick = wanted;
+    outbox().tick = wanted;
   }
 
   function call(op, args) {
@@ -170,9 +179,14 @@
       }
       if (!handlers.has(name)) handlers.set(name, new Set());
       handlers.get(name).add(fn);
+      noteTick();
       // Registered after an `await`, when the start is over.
       if (name === 'start' && started) run(fn, started, 'on "start": ');
-      return () => handlers.get(name).delete(fn);
+      return () => {
+        const removed = handlers.get(name).delete(fn);
+        noteTick();
+        return removed;
+      };
     },
     get(id) {
       const e = entities.get(id);
@@ -265,6 +279,8 @@
     }
     if (m.physics) physics = m.physics;
     if (m.players && players) players.value = m.players;
+    // Time that passed while there was nothing to send.
+    if (m.idle) time += m.idle;
     for (const event of m.events) {
       if (event.name === 'start') started = event;
       fire(event.name, event);

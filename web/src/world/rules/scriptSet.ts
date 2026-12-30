@@ -87,6 +87,12 @@ export class ScriptSet {
   private sent = 0;
   private done = 0;
   private tickSec = 0;
+  /** The script has a handler for "tick". Without one, nothing is sent while nothing happens. */
+  private wantsTick = false;
+  /** Time of the ticks not sent, for the script's clock. */
+  private idleSec = 0;
+  /** `store.poseRevision` when the poses were last compared; -1: compare them again. */
+  private lastPoseRev = -1;
 
   private startedMs = -1;
   private ping: { key: string; atMs: number; looks: number } | null = null;
@@ -141,7 +147,13 @@ export class ScriptSet {
     else this.lostEvents++;
   }
 
-  /** Once per frame. `tickSec` is above 0 when a tick is due: the time since the last one. */
+  /**
+   * Once per frame. `tickSec` is above 0 when a tick is due: the time since the last one.
+   *
+   * A script without a "tick" handler gets a batch only when it has something to hear: an event, or
+   * a change of the entities, their poses or the physics. Its `world.players()` is then only as fresh
+   * as the last event.
+   */
   flush(tickSec: number): void {
     if (this.state !== 'ready') return;
     this.tickSec += tickSec;
@@ -154,12 +166,57 @@ export class ScriptSet {
       this.lostEvents = 0;
     }
     const { store } = this.opts;
-    for (const [id, { batch }] of this.driving) if (this.done - batch > DRIVING_BATCHES) this.driving.delete(id);
+    this.expire();
+    const poseRev = store.poseRevision;
+    const scan = poseRev === undefined || poseRev !== this.lastPoseRev;
+    // While the script drives a body, batches go on: only those it has finished show that it let go.
+    const idle = !this.wantsTick && this.events.length === 0 && !this.cleared && !this.physicsDirty && this.driving.size === 0;
+    if (idle && !scan && this.dirty.size === 0) return this.skip();
+    const { up, gone } = this.takeDirty();
+    const poses = scan ? this.changedPoses() : [];
+    this.lastPoseRev = poseRev ?? -1;
+    if (idle && up.length === 0 && gone.length === 0 && poses.length === 0) return this.skip();
+    const hears = (due && this.wantsTick) || this.events.length > 0;
+    this.post({
+      t: 'batch',
+      n: ++this.sent,
+      ...(this.cleared ? { clear: true } : {}),
+      up,
+      gone,
+      poses,
+      ...(this.physicsDirty ? { physics: store.physics } : {}),
+      ...(hears && this.wantsPlayers ? { players: this.opts.players() } : {}),
+      events: this.events,
+      ...(this.idleSec > 0 ? { idle: this.idleSec } : {}),
+      ...(due ? { dt: this.tickSec } : {}),
+    });
+    this.cleared = false;
+    this.physicsDirty = false;
+    this.events = [];
+    this.tickSec = 0;
+    this.idleSec = 0;
+  }
+
+  private skip(): void {
+    this.idleSec += this.tickSec;
+    this.tickSec = 0;
+  }
+
+  private expire(): void {
+    for (const [id, { batch }] of this.driving) {
+      if (this.done - batch <= DRIVING_BATCHES) continue;
+      this.driving.delete(id);
+      // It may have come to rest elsewhere than the script put it, while it was not compared.
+      this.lastPoseRev = -1;
+    }
     for (const [id, batch] of this.movedAt) if (this.done >= batch) this.movedAt.delete(id);
+  }
+
+  private takeDirty(): { up: WorldEntity[]; gone: string[] } {
     const up: WorldEntity[] = [];
     const gone: string[] = [];
     for (const id of this.dirty) {
-      const entity = store.get(id);
+      const entity = this.opts.store.get(id);
       if (entity) {
         const own = this.driving.get(id)?.pose;
         up.push(own ? { ...entity, pos: own.slice(0, 3) as Vec3Tuple, rot: own.slice(3) as QuatTuple } : entity);
@@ -170,8 +227,12 @@ export class ScriptSet {
       }
     }
     this.dirty.clear();
+    return { up, gone };
+  }
+
+  private changedPoses(): Array<[string, number[]]> {
     const poses: Array<[string, number[]]> = [];
-    for (const { id, pos, rot } of store.entities()) {
+    for (const { id, pos, rot } of this.opts.store.entities()) {
       if (this.driving.has(id)) continue;
       let last = this.sentPoses.get(id);
       if (last) {
@@ -184,22 +245,7 @@ export class ScriptSet {
       for (let i = 0; i < 7; i++) last[i] = i < 3 ? pos[i] : rot[i - 3];
       poses.push([id, last.map(round)]);
     }
-    this.post({
-      t: 'batch',
-      n: ++this.sent,
-      ...(this.cleared ? { clear: true } : {}),
-      up,
-      gone,
-      poses,
-      ...(this.physicsDirty ? { physics: store.physics } : {}),
-      ...(due && this.wantsPlayers ? { players: this.opts.players() } : {}),
-      events: this.events,
-      ...(due ? { dt: this.tickSec } : {}),
-    });
-    this.cleared = false;
-    this.physicsDirty = false;
-    this.events = [];
-    this.tickSec = 0;
+    return poses;
   }
 
   /** Every `WATCH_INTERVAL_MS`, on a timer rather than per frame: a hidden page has no frames. */
@@ -269,13 +315,16 @@ export class ScriptSet {
     this.dirty.clear();
     this.cleared = false;
     this.physicsDirty = false;
+    const entities = [...store.entities()];
+    for (const { id, pos, rot } of entities) this.sentPoses.set(id, [...pos, ...rot]);
+    this.lastPoseRev = store.poseRevision ?? -1;
     this.post({
       t: 'init',
       peer_id: store.localPeerId,
       shared: this.opts.shared,
       home: this.opts.home,
       vars: Object.fromEntries(vars),
-      entities: [...store.entities()],
+      entities,
       physics: store.physics,
       players: players(),
     });
@@ -285,6 +334,7 @@ export class ScriptSet {
     const { opts } = this;
     if (Array.isArray(m.log)) for (const line of m.log.slice(0, 100)) opts.log(String(line));
     if (m.players === true) this.wantsPlayers = true;
+    if (typeof m.tick === 'boolean') this.wantsTick = m.tick;
     if (m.vars !== undefined) {
       try {
         const next = parseVars(m.vars);
@@ -304,6 +354,7 @@ export class ScriptSet {
           // It is somewhere else than the script thinks, in a hand perhaps: say where.
           this.driving.delete(id);
           this.sentPoses.delete(id);
+          this.lastPoseRev = -1;
         }
       }
     }
