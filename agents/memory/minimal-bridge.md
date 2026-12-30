@@ -27,6 +27,12 @@ the plan's audit of `bridge/` and its research, not measured on this code.
 - A Sunshine or Apollo host on Windows presses all characters of a text packet before releasing any (read in Apollo's
   source), so the sidecar sends one character a packet.
 
+## Tray (2026-12-30)
+
+- `minimal-bridge-tray/` runs `serve --exit-with-stdin` and updates with `bridge/crates/updater` (move that crate out
+  before `bridge/` is deleted). No macOS releases, so Update Now fails on a Mac. Menu clicks were not tried by hand,
+  and nothing was run on Windows.
+
 ## Page
 
 - An HTTPS page may use `ws://127.0.0.1` but not `ws://` or `http://` to another LAN or tailnet host. Reach such a host

@@ -54,6 +54,17 @@ cargo bundle    # builds both, into target/bundle
 Copy what is in `target/bundle` into one folder. With `features.video.executable` left out, the bridge runs the sidecar
 beside it.
 
+## Tray icon and updates
+
+`vr-lobby-minimal-bridge-tray` ([minimal-bridge-tray/](../minimal-bridge-tray/)) is in the same bundle. Start it
+instead of `serve`: it runs the bridge beside it (passing on `--config`), and its icon is green while the bridge runs
+and red when it does not, with the reason in the menu. From the menu: restart, **Update Now**, the configuration, the
+log (`bridge.log` beside the configuration) and quit. It is a program of its own because the bridge carries no
+interface and no updater.
+
+Update Now installs the newest signed `minimal-bridge-v*` release over the folder it is in and starts again, which
+ends running agent turns. Releases are built for Windows and ARM Linux, not macOS: there, `cargo bundle` again.
+
 ## Agent setup is the page's
 
 With `page_env = true` on an executable, the lobby page sets the agent's variables and private folders when it starts

@@ -1,6 +1,7 @@
 //! `cargo bundle`: what a computer needs to run the Minimal Bridge, in `target/bundle`: the bridge
-//! and `vr-lobby-moonlight`, which it runs for video. The sidecar is GPL-3.0, so it is a workspace
-//! and a program of its own, built here and never linked.
+//! `vr-lobby-moonlight`, which it runs for video, and the tray icon that runs and updates the
+//! bridge. The sidecar is GPL-3.0, so it is a workspace and a program of its own, built here and
+//! never linked; the tray is one because the bridge may not carry an interface or an updater.
 
 use std::env::consts::EXE_SUFFIX;
 use std::error::Error;
@@ -9,9 +10,10 @@ use std::path::Path;
 use std::process::Command;
 
 /// Each program and the folder of its workspace, seen from `minimal-bridge/`.
-const PROGRAMS: [(&str, &str); 2] = [
+const PROGRAMS: [(&str, &str); 3] = [
     ("vr-lobby-minimal-bridge", "."),
     ("vr-lobby-moonlight", "../sidecars/moonlight"),
+    ("vr-lobby-minimal-bridge-tray", "../minimal-bridge-tray"),
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {
