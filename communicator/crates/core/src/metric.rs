@@ -165,6 +165,24 @@ pub struct MetricDef {
     pub kind: WireType,
 }
 
+/// Values of [`id::BATTERY_STATUS`].
+pub mod battery_status {
+    pub const UNKNOWN: i64 = 0;
+    pub const CHARGING: i64 = 1;
+    pub const DISCHARGING: i64 = 2;
+    pub const FULL: i64 = 3;
+    pub const NOT_CHARGING: i64 = 4;
+}
+
+/// Values of a Wi-Fi adapter's band metric.
+pub mod wifi_band {
+    pub const UNKNOWN: i64 = 0;
+    pub const GHZ2_4: i64 = 1;
+    pub const GHZ5: i64 = 2;
+    pub const GHZ6: i64 = 3;
+    pub const GHZ60: i64 = 4;
+}
+
 /// Metric ids, in blocks by owner widget.
 pub mod id {
     pub const FRAME_APP_FPS: u16 = 100;
@@ -280,7 +298,7 @@ pub mod id {
     /// Home Wi-Fi: 930-942.
     pub const NET_HOME_BASE: u16 = 930;
     pub const NET_PRESENT: u16 = 0;
-    pub const NET_UP: u16 = 1;
+    pub const NET_HAS_PEER: u16 = 1;
     pub const NET_RX: u16 = 2;
     pub const NET_TX: u16 = 3;
     pub const NET_TX_LINK: u16 = 4;

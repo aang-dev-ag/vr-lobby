@@ -1,0 +1,11 @@
+[package]
+name = "comm-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cairo-rs = { version = "0.22.11", default-features = false, features = ["freetype", "png"] }
+comm-core = { path = "../core" }
+freetype-rs = "0.38"
+log = "0.4"
