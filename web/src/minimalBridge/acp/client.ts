@@ -3,6 +3,7 @@
  * only forwards, so a line is all it sees. What an agent sends is read by hand and leniently: a variant
  * or a field this page does not know never ends a session.
  */
+import { launchOf } from './launch.ts';
 import type { MinimalStream, MinimalTransport } from '../contracts.ts';
 import type { BridgeFrame } from '../wire.ts';
 
@@ -96,7 +97,7 @@ export class ExecChannel implements LineChannel {
   }
 
   static async spawn(router: ExecRouter, id: string): Promise<ExecChannel> {
-    const spawned = await router.transport.request<'exec.spawn'>({ type: 'exec.spawn', id });
+    const spawned = await router.transport.request<'exec.spawn'>({ type: 'exec.spawn', id, ...launchOf(id, router.transport.manifest) });
     const channel = new ExecChannel(router, spawned.handle_id, spawned.cwd, -1);
     router.claim(spawned.handle_id, (frame) => channel.take(frame));
     return channel;

@@ -4,7 +4,7 @@ GUPPI (General Unit Primary Peripheral Interface) is a non-sentient naval-ops AM
 on the *Bobiverse* interface: clipped, factual, numbers-first, flat under emergencies, and quiet
 while nominal.
 
-Source modules (`guppiTemplate.ts` is wired into **Personas** as **New from template: GUPPI**, and
+Source modules (`guppiTemplate.ts` is wired into **Personas** as **From GUPPI**, and
 `opsBoardRecipe.ts` is registered in `ui_recipes` as `"ops-board"`):
 
 - Persona template: [`web/src/persona/guppiTemplate.ts`](../../web/src/persona/guppiTemplate.ts)
@@ -12,7 +12,7 @@ Source modules (`guppiTemplate.ts` is wired into **Personas** as **New from temp
 
 ## Persona Configuration
 
-Open **Personas** on the VR wrist menu and click **New from template: GUPPI** to pre-fill Name,
+Open **Personas** on the VR wrist menu and click **From GUPPI** to pre-fill Name,
 Character, Instructions, Room tools, `#2ec4b6` (Teal) body color, and the best offered GUPPI voice
 (`guppi` / `guppy` on Chatterbox, or `am_fenrir` / `am_onyx` / `bm_george` on Kokoro), leaving
 Effort and optional MCP offers ready to pick, or apply these settings manually:
@@ -90,7 +90,7 @@ Use [`tools/voice-tts/server.py`](../../tools/voice-tts/server.py) on Apple Sili
   uv run tools/voice-tts/server.py --engine chatterbox
   ```
   and pick voice `guppi` in the persona editor.
-- **Fast fallback (`kokoro`):** **New from template: GUPPI** automatically selects the best offered
+- **Fast fallback (`kokoro`):** **From GUPPI** automatically selects the best offered
   voice (`am_fenrir` gravelly/gruff, `am_onyx` deep flat baritone, or `bm_george` dry British naval
   officer). Launch with one of those speakers:
   ```sh
@@ -119,7 +119,7 @@ Run these checks in VR (or desktop preview) and mark each pass/fail:
    - *Pass:* Quick `lobby_say` ack (`"Acknowledged."`, `"Aye, aye, sir."`, `"Executing."`, or `"Checking sensors."`); final reply is 1–2 clipped sentences, numbers/status first, zero filler, zero apologies, zero square brackets.
 2. **TO-DO persistence via `memory_*`**
    - *Prompt:* "Add two items to my todo: calibrate sky lighting and test dice bounce. Record standing order: quiet while nominal."
-   - *Pass:* Calls `memory_save` for `todo` (with count 2) and `standing-orders`. Verified in **Personas ▸ What they remember** and returned accurately after a second "List my todo" prompt.
+   - *Pass:* Calls `memory_save` for `todo` (with count 2) and `standing-orders`. Verified in **Personas ▸ GUPPI ▸ In the room ▸ GUPPI** and returned accurately after a second "List my todo" prompt.
 3. **Ops Board via `ui_*`**
    - *Prompt:* "Stand up your ops board panel."
    - *Pass:* Calls `ui_recipes` (`"guide"` and `"ops-board"`), creates widget `ops` matching `OPS_BOARD_WIDGET` via `ui_set`, updates `ops.todo_count` and `ops.top` via `ui_state_set`, verifies with `ui_get` (`ok: true`, 0 errors) and `ui_screenshot`. Pressing `Briefing`, `Next item`, and `Clear done` triggers the expected turns; `Start 5m` counts down and wakes GUPPI on expiry, and `Reset` clears any pending wake and restores `5:00` without errors.

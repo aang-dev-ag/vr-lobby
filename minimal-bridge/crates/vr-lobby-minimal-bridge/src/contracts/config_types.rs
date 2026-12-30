@@ -84,6 +84,12 @@ pub struct ExecutableConfig {
     /// The `{name}` places of `command` that the page may fill.
     #[serde(default)]
     pub allowed_placeholders: Vec<String>,
+    /// The page may set this program's variables and folders when it starts it.
+    #[serde(default)]
+    pub page_env: bool,
+    /// The configuration's folder, which the page's folders are below. Filled in on load.
+    #[serde(skip)]
+    pub page_env_root: PathBuf,
     /// How long a `stdio-lines` process outlives the page's connection; see
     /// [`ExecutableConfig::grace_ttl_s`].
     #[serde(default)]

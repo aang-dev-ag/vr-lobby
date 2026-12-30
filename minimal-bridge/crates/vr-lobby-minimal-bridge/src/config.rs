@@ -111,6 +111,7 @@ fn resolve_paths(config: &mut Config, folder: &Path) -> anyhow::Result<()> {
         for entry in &mut executable.extra_path {
             *entry = text(entry)?;
         }
+        executable.page_env_root = strip_verbatim(below(Path::new(""))?);
         for path in executable.env_paths.values_mut() {
             *path = strip_verbatim(below(path)?);
         }
@@ -297,6 +298,7 @@ pub fn build_manifest(config: &Config, local: &SocketAddr, mcp_stdio: &Path) -> 
         id: e.id.clone(),
         kind: e.kind,
         cwd: e.cwd.clone(),
+        page_env: e.page_env,
     });
     let endpoints = features.endpoints.iter().map(|e| EndpointManifest {
         id: e.id.clone(),

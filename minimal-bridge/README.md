@@ -54,6 +54,13 @@ cargo bundle    # builds both, into target/bundle
 Copy what is in `target/bundle` into one folder. With `features.video.executable` left out, the bridge runs the sidecar
 beside it.
 
+## Agent setup is the page's
+
+With `page_env = true` on an executable, the lobby page sets the agent's variables and private folders when it starts
+it ([launch.ts](../web/src/minimalBridge/acp/launch.ts)): isolation and permission rules for Claude Code and OpenCode.
+An entry then needs only `id`, `kind`, `command`, `cwd` and `clean_env`. Whatever `env` or `env_paths` the entry still
+sets wins over the page. Anyone who controls the page then decides what that agent may do on this computer.
+
 ## Sandboxed Claude Code on Windows
 
 The Minimal Bridge runs Claude Code isolated from your normal Claude Code and Claude Desktop data:

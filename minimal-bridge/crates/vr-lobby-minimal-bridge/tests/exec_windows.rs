@@ -88,6 +88,8 @@ fn spawn(feature: &ExecFeature, id: &str, cwd_subpath: Option<&str>) {
         req_id: 1,
         id: id.to_owned(),
         args_extra: None,
+        env: None,
+        env_dirs: None,
         cwd_subpath: cwd_subpath.map(str::to_owned),
     };
     feature.page_frame(frame).expect("a frame of exec");

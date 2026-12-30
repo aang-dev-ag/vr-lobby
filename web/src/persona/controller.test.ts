@@ -32,9 +32,15 @@ const buttons = (elements: readonly UiElement[]): Array<{ label: string; press?:
 const fields = (elements: readonly UiElement[]): Array<Extract<UiElement, { type: 'Field' }>> =>
   elements.flatMap((e) => (e.type === 'Field' ? [e] : 'children' in e ? fields(e.children as UiElement[]) : []));
 const press = (window: string, label: string): void => {
-  const button = buttons((shown.get(window)!.content as UiContent).children).find((b) => b.label === label);
+  const content = shown.get(window)!.content as UiContent;
+  const button = [...buttons([...content.children, ...(content.footer ?? [])]), ...(content.bar ?? [])].find((b) => b.label === label);
   button?.press?.();
 };
+const lit = (label: string): boolean =>
+  (buttons((shown.get('personas')!.content as UiContent).children).find((b) => b.label === label) as { style?: string } | undefined)?.style === 'primary';
+const items = (elements: readonly UiElement[]): Array<Extract<UiElement, { type: 'Item' }>> =>
+  elements.flatMap((e) => (e.type === 'Item' ? [e] : 'children' in e ? items(e.children as UiElement[]) : []));
+const item = (title: string) => items((shown.get('personas')!.content as UiContent).children).find((i) => i.title === title)!;
 const fieldOf = (label: string) => fields((shown.get('personas')!.content as UiContent).children).find((f) => f.label === label)!;
 const toggles = (elements: readonly UiElement[]): Array<Extract<UiElement, { type: 'Toggle' }>> =>
   elements.flatMap((e) => (e.type === 'Toggle' ? [e] : 'children' in e ? toggles(e.children as UiElement[]) : []));
@@ -140,14 +146,14 @@ describe('the persona windows', () => {
   it('keeps a new persona while there is no friend to send it to', async () => {
     const t = await page();
     t.personas.open();
-    press('personas', 'New persona');
+    press('personas', '+ New persona');
     expect(t.personas.store.list()).toHaveLength(1);
   });
 
   it('selects all of Name on tap so dictation replaces it, and keeps caret at end for Instructions', async () => {
     const t = await page();
     t.personas.open();
-    press('personas', 'New persona');
+    press('personas', '+ New persona');
 
     fieldOf('Name').press!();
     expect(fieldOf('Name').selection).toEqual([0, 11]);
@@ -176,7 +182,7 @@ describe('the persona windows', () => {
   it('supports drag-selecting part of a persona name and replacing only that span by dictation', async () => {
     const t = await page();
     t.personas.open();
-    press('personas', 'New persona');
+    press('personas', '+ New persona');
     fieldOf('Name').press!();
     fieldTarget(t.field.element()!, 'name').insert('Kaylen');
     fieldOf('Name').onDone!();
@@ -192,7 +198,7 @@ describe('the persona windows', () => {
   it('clears, finishes, blurs, and commits on window background click', async () => {
     const t = await page();
     t.personas.open();
-    press('personas', 'New persona');
+    press('personas', '+ New persona');
 
     fieldOf('Name').press!();
     fieldOf('Name').onClear!();
@@ -206,24 +212,25 @@ describe('the persona windows', () => {
   it('writes the character before the instructions, and loses nothing typed when a choice is pressed meanwhile', async () => {
     const t = await page();
     t.personas.open();
-    press('personas', 'New persona');
+    press('personas', '+ New persona');
     const instructions = (): string => t.personas.store.list()[0]!.instructions;
 
     fieldOf('Instructions').press!();
     fieldTarget(t.field.element()!, 'instructions').insert('Keep the score.');
     // Pressed with the field still open.
-    toggle('Snarky').set!(true);
+    press('personas', 'Snarky');
     expect(instructions()).toBe(`${CHARACTER_OPENING}You are snarky: dry and teasing, never cruel.\n\nKeep the score.`);
-    expect(toggle('Snarky').on).toBe(true);
+    expect(lit('Snarky')).toBe(true);
     expect(fieldOf('Instructions').value).toBe('Keep the score.');
 
     fieldOf('In your own words').press!();
     fieldTarget(t.field.element()!, 'character').insert('You love puns.');
-    toggle('Auto-approve').set!(true);
+    press('personas', 'Snarky');
+    press('personas', 'Snarky');
     expect(instructions()).toBe(`${CHARACTER_OPENING}You are snarky: dry and teasing, never cruel. You love puns.\n\nKeep the score.`);
     expect(fieldOf('In your own words').value).toBe('You love puns.');
 
-    toggle('Snarky').set!(false);
+    press('personas', 'Snarky');
     expect(instructions()).toBe(`${CHARACTER_OPENING}You love puns.\n\nKeep the score.`);
   });
 
@@ -248,11 +255,46 @@ describe('the persona windows', () => {
   });
 });
 
+describe('what the friend who is shown the window may not press', () => {
+  const found = (elements: readonly UiElement[], label: string): UiElement | undefined => {
+    for (const e of elements) {
+      if ((e.type === 'Button' || e.type === 'Toggle') && e.label === label) return e;
+      const inner = 'children' in e ? found(e.children as UiElement[], label) : undefined;
+      if (inner) return inner;
+    }
+    return undefined;
+  };
+  const content = (): UiContent => shown.get('personas')!.content as UiContent;
+
+  it('keeps deleting and allowing to the owner, and a persona that acts unasked whole', async () => {
+    const t = await page();
+    t.personas.open();
+    press('personas', '+ New persona');
+    const { id } = t.personas.store.list()[0]!;
+    expect(found(content().children, 'Delete persona')!.ownerOnly).toBe(true);
+    expect(content().guestReadOnly).toBeUndefined();
+    t.personas.frame({
+      type: 'persona.state',
+      running: [],
+      put_away: [],
+      approvals: [{ persona_id: id, persona_name: 'New persona', rev: 1, digest: 'd', peer: 'self', peer_name: 'you', session: false, auto_approve: true } as never],
+    } as StateMessage);
+    expect(content().guestReadOnly).toBe(true);
+    t.personas.actions.open({ at: 'edit', id, tab: 'allowed' });
+    expect(found(content().children, 'Take it back')!.ownerOnly).toBe(true);
+    expect(found(content().children, 'Commands and files without asking')!.ownerOnly).toBe(true);
+    t.personas.actions.open({ at: 'cleanup', keepTemplates: true });
+    expect(content().guestReadOnly).toBe(true);
+    t.personas.actions.open({ at: 'list' });
+    expect(found(content().children, '+ Add')!.ownerOnly).toBe(true);
+  });
+});
+
 describe('a field on a shared persona window', () => {
   it('changes hands when the other of the two presses it', async () => {
     const t = await page();
     t.personas.open();
-    press('personas', 'New persona');
+    press('personas', '+ New persona');
 
     fieldOf('Name').press!();
     asGuest(() => fieldOf('Name').press!());
@@ -271,24 +313,24 @@ describe('several personas at once', () => {
   it('stops the one whose button is pressed', async () => {
     const t = await page();
     t.personas.open();
-    press('personas', 'New persona');
-    press('personas', 'Back');
-    press('personas', 'New persona');
+    press('personas', '+ New persona');
+    press('personas', '‹ All');
+    press('personas', '+ New persona');
     const [first, second] = t.personas.store.list();
     t.personas.frame({
       type: 'persona.state',
       running: [first!, second!].map((p, i) => ({ id: p.id, name: p.name, rev: p.rev, convo: `c${i}` })),
       approvals: [],
     });
-    t.personas.actions.open({ at: 'edit', id: second!.id });
-    press('personas', 'Stop it');
+    t.personas.actions.open({ at: 'edit', id: second!.id, tab: 'room' });
+    press('personas', 'Put away');
     expect(t.sent.filter((f) => f.type === 'persona.stop')).toEqual([{ type: 'persona.stop', persona_id: second!.id }]);
   });
 
   it('starts more of one, puts each away and brings one back, where the bridge knows instances', async () => {
     const t = await page();
     t.personas.open();
-    press('personas', 'New persona');
+    press('personas', '+ New persona');
     const [made] = t.personas.store.list();
     const { id, name, rev } = made!;
     const before = { ...made!, rev: rev - 1 };
@@ -302,12 +344,12 @@ describe('several personas at once', () => {
       approvals: [],
     };
     t.personas.frame(state);
-    t.personas.actions.open({ at: 'edit', id });
-    press('personas', 'Start a new one');
-    press('personas', `Put ${name} 2 away`);
+    t.personas.actions.open({ at: 'edit', id, tab: 'room' });
+    press('personas', `+ Add another ${name} to the room`);
+    // The second of the two rows.
     const content = shown.get('personas')!.content as UiContent;
-    const kept = content.children.flatMap((e) => (e.type === 'Card' ? e.children : [])).find((e) => e.type === 'Item' && e.title === `Bring back ${name} 3`);
-    (kept as Extract<UiElement, { type: 'Item' }>).press!();
+    buttons(content.children).filter((x) => x.label === 'Put away')[1]!.press!();
+    press('personas', 'Bring back');
     expect(t.sent.filter((f) => f.type === 'persona.start' || f.type === 'persona.stop')).toEqual([
       { type: 'persona.start', persona: made, fresh: true },
       { type: 'persona.stop', persona_id: id, instance: 'c2' },
@@ -321,7 +363,7 @@ describe('outdated instances and their notes', () => {
   it('marks one made from an earlier version, and refreshes it with what the player picks', async () => {
     const t = await page();
     t.personas.open();
-    press('personas', 'New persona');
+    press('personas', '+ New persona');
     const [made] = t.personas.store.list();
     const { id, name, rev } = made!;
     const state: StateMessage = {
@@ -335,27 +377,45 @@ describe('outdated instances and their notes', () => {
     };
     t.personas.frame(state);
     expect([t.personas.outdated('c1'), t.personas.outdated('c2'), t.personas.outdated('c3'), t.personas.outdated(undefined)]).toEqual([true, false, false, false]);
-    t.personas.actions.open({ at: 'edit', id });
-    press('personas', `Refresh ${name}`);
-    toggle('Bring what was said').set!(true);
-    press('personas', 'Refresh');
+    t.personas.actions.open({ at: 'edit', id, tab: 'room' });
+    item(name).press!();
+    toggle('Keep what was said').set!(true);
+    press('personas', `Update to today’s ${name}`);
     expect(t.sent.filter((f) => f.type === 'persona.start')).toEqual([
       { type: 'persona.start', persona: made, refresh: 'c1', bring: { memory: true, history: true } },
     ]);
   });
 
-  it('shows what the instances remember, and deletes a note', async () => {
+  it('shows what an instance remembers, and deletes a note', async () => {
     const t = await page();
     t.personas.open();
+    press('personas', '+ New persona');
+    const { id, rev } = t.personas.store.list()[0]!;
     t.personas.frame({
       type: 'persona.state',
-      running: [],
+      running: [{ id, name: 'Scout', rev, convo: 'c1' }],
+      put_away: [],
       approvals: [],
       memories: [{ instance: 'c1', name: 'Scout', notes: [{ name: 'games', about: 'how they went', text: 'I won' }] }],
     } as StateMessage);
-    press('personas', 'What they remember');
-    press('personas', 'Delete games');
+    t.personas.refreshFor('c1');
+    t.personas.actions.open({ at: 'instance', id, convo: 'c1', bring: { memory: true, history: false } });
+    press('personas', 'Delete');
     expect(t.sent.at(-1)).toEqual({ type: 'persona.forget', instance: 'c1', note: 'games' });
+  });
+
+  it('cleans up only after a second press, and can spare what came from a template', async () => {
+    const t = await page();
+    t.personas.open();
+    press('personas', '+ New persona');
+    press('personas', '‹ All');
+    press('personas', 'From GUPPI');
+    press('personas', '‹ All');
+    press('personas', 'Clean up…');
+    press('personas', 'Delete personas (1)');
+    expect(t.personas.store.list()).toHaveLength(2);
+    press('personas', 'Yes: delete personas');
+    expect(t.personas.store.list().map((p) => p.name)).toEqual(['GUPPI']);
   });
 });
 
@@ -375,15 +435,12 @@ describe('step 7 UI controls on minimal bridge', () => {
       ],
     } as StateMessage);
     t.personas.open();
-    press('personas', 'New persona');
+    press('personas', '+ New persona');
     // Recipe auto-approve toggle is hidden on Minimal Bridge.
     expect(toggle('Auto-approve')).toBeUndefined();
-    const cardItems = () =>
-      (shown.get('personas')!.content as UiContent).children
-        .flatMap((e) => (e.type === 'Card' ? e.children : []))
-        .filter((e): e is Extract<UiElement, { type: 'Item' }> => e.type === 'Item');
-    cardItems().find((i) => i.title === 'high')?.press?.();
-    cardItems().find((i) => i.title === 'Teal')?.press?.();
+    press('personas', 'Teal');
+    t.personas.actions.open({ at: 'edit', id: t.personas.store.list()[0]!.id, tab: 'brain' });
+    press('personas', 'high');
     const saved = t.personas.store.list()[0]! as { agent: { effort?: string }; color?: string };
     expect(saved.agent.effort).toBe('high');
     expect(saved.color).toBe('#2ec4b6');
@@ -406,10 +463,17 @@ describe('step 7 UI controls on minimal bridge', () => {
       auto_approve: true,
     });
 
-    // "What I allowed" exposes Turn off auto-approve.
-    t.personas.actions.open({ at: 'approvals' });
-    press('personas', 'Turn off auto-approve');
-    expect(t.sent.at(-1)).toEqual({ type: 'persona.auto_approve', persona_id: 'p1', digest: 'd1', peer: 'self', on: false });
+    // What was allowed is under the persona it is for, and can be turned down there.
+    const id = t.personas.store.list()[0]!.id;
+    t.personas.frame({
+      type: 'persona.state',
+      running: [],
+      put_away: [],
+      approvals: [{ persona_id: id, persona_name: 'New persona', rev: 1, digest: 'd1', peer: 'self', peer_name: 'you', session: false, auto_approve: true } as never],
+    } as StateMessage);
+    t.personas.actions.open({ at: 'edit', id, tab: 'allowed' });
+    toggle('Commands and files without asking').set!(false);
+    expect(t.sent.at(-1)).toEqual({ type: 'persona.auto_approve', persona_id: id, digest: 'd1', peer: 'self', on: false });
   });
 
   it('creates a valid GUPPI persona from the template button and opens the editor', async () => {
@@ -424,7 +488,7 @@ describe('step 7 UI controls on minimal bridge', () => {
       },
     });
     t.personas.open();
-    press('personas', 'New from template: GUPPI');
+    press('personas', 'From GUPPI');
     const [created] = t.personas.store.list() as Array<{
       name: string;
       color?: string;
@@ -484,12 +548,9 @@ describe('step 7 UI controls on minimal bridge', () => {
     expect(updated.mcp).toEqual([{ owner: 'me', offer: 't3', tools: ['t3_thread_list'] }]);
     expect(updated.color).toBe('#2ec4b6');
 
-    const editChildren = (shown.get('personas')!.content as UiContent).children;
-    const refreshIdx = buttons(editChildren).findIndex((b) => b.label === 'Refresh GUPPI');
-    const updateIdx = buttons(editChildren).findIndex((b) => b.label === 'Update from GUPPI template');
-    expect(refreshIdx).toBeGreaterThanOrEqual(0);
-    expect(buttons(editChildren).filter((b) => b.label === 'Refresh GUPPI')).toHaveLength(1);
-    expect(refreshIdx).toBeLessThan(updateIdx);
+    t.personas.refreshFor('c1');
+    expect(buttons((shown.get('personas')!.content as UiContent).children).map((x) => x.label)).toContain('Update to today’s GUPPI');
+    t.personas.actions.open({ at: 'edit', id: stored.id });
 
     const revAfterUpdate = updated.rev;
     press('personas', 'Update from GUPPI template');
@@ -532,6 +593,6 @@ describe('step 7 UI controls on minimal bridge', () => {
     expect(t.personas.personaOf('c1')).toEqual({ id: 'guppi-1', name: 'GUPPI', outdated: true, canRefresh: true });
 
     t.personas.refreshFor('c1');
-    expect((shown.get('personas')!.content as UiContent).title).toBe('Refresh GUPPI');
+    expect((shown.get('personas')!.content as UiContent).title).toBe('GUPPI');
   });
 });

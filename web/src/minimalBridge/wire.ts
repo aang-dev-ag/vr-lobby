@@ -2,7 +2,7 @@
 // The Minimal Bridge's protocol; the source of truth is minimal-bridge/crates/minimal-bridge-proto.
 
 export const MINIMAL_PROTOCOL_NAME = 'minimal';
-export const MINIMAL_PROTOCOL_VERSION = 1;
+export const MINIMAL_PROTOCOL_VERSION = 2;
 export const MINIMAL_DEFAULT_PORT = 47815;
 export const MINIMAL_WS_PATH = '/minimal/v1';
 export const MINIMAL_STREAM_PATH_PREFIX = '/minimal/v1/stream/';
@@ -21,7 +21,11 @@ export type ExecutableManifest = { id: string, kind: ExecutableKind,
 /**
  * The folder it runs in, where one is configured.
  */
-cwd?: string, };
+cwd?: string, 
+/**
+ * `exec.spawn` may set its variables and folders (protocol 2).
+ */
+page_env?: boolean, };
 
 export type EndpointProtocol = "http" | "ws" | "tcp";
 
@@ -101,7 +105,15 @@ id: string, args_extra?: Array<string>,
 /**
  * A folder below the executable's `cwd`.
  */
-cwd_subpath?: string, } | { "type": "exec.attach", req_id: number, handle_id: string, } | { "type": "exec.write", handle_id: string, line: string, } | { "type": "exec.close", handle_id: string, } | { "type": "exec.list", req_id: number, } | { "type": "exec.run", req_id: number, id: string, 
+cwd_subpath?: string, 
+/**
+ * Variables, where the manifest says `page_env`. Protocol 2.
+ */
+env?: { [key in string]: string }, 
+/**
+ * Variables that name a folder, created below the configuration's folder. Protocol 2.
+ */
+env_dirs?: { [key in string]: string }, } | { "type": "exec.attach", req_id: number, handle_id: string, } | { "type": "exec.write", handle_id: string, line: string, } | { "type": "exec.close", handle_id: string, } | { "type": "exec.list", req_id: number, } | { "type": "exec.run", req_id: number, id: string, 
 /**
  * Values for the `{name}` places of the command that its configuration allows.
  */
