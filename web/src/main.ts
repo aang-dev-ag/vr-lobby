@@ -74,6 +74,7 @@ import {
   probeHelper,
 } from './screen/desktopAgent.ts';
 import { createHelperUpkeep } from './screen/helperUpkeep.ts';
+import { createFlatHudGate, createMenuSyncGate, gameShelfLabel } from './ui/flatHudGate.ts';
 import { createLocalScreenControls } from './screen/localScreenControls.ts';
 import { createLocalScreens, handedScreens, type LocalScreen } from './screen/localScreens.ts';
 import { type ScreenShareHandle } from './screen/screenCapture.ts';
@@ -420,6 +421,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const btnHelperDownload = $<HTMLButtonElement>('btn-helper-download');
   const btnHelperStart = $<HTMLButtonElement>('btn-helper-start');
   const agentStatus = $<HTMLSpanElement>('agent-status');
+  const hud = createFlatHudGate();
+  const menuSync = createMenuSyncGate();
   const inviteRow = $<HTMLDivElement>('invite-row');
   const inviteInput = $<HTMLInputElement>('invite-input');
   const btnConnectInvite = $<HTMLButtonElement>('btn-connect-invite');
@@ -600,7 +603,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (state === 'ready' && !agentTokenInput.value.trim()) {
         writeStored(HELPER_OPT_IN_KEY, '1');
       }
-      agentStatus.textContent =
+      hud.text(agentStatus,
         state === 'off'
           ? 'Helper: starts when you share a screen, open the game shelf or turn on your AI agent'
           : state === 'ready'
@@ -609,7 +612,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
               : `Helper: connected${detail ? ` (${detail})` : ''}`
             : state === 'connecting'
               ? 'Helper: looking for it on this PC…'
-              : `Helper: ${detail || 'not found'} — click Start helper (first time: Download helper and run it once)`;
+              : `Helper: ${detail || 'not found'} — click Start helper (first time: Download helper and run it once)`);
       const ready = state === 'ready';
       const wasReady = agentWasReady;
       agentWasReady = ready;
@@ -676,7 +679,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     address: () => ({ url: agentUrlInput.value, token: agentTokenInput.value }),
     buttons: { download: btnHelperDownload, start: btnHelperStart },
     line: (text) => {
-      agentStatus.textContent = text;
+      hud.text(agentStatus, text);
     },
     say: (text) => setStatus(text),
     optIn: () => {
@@ -838,16 +841,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function setGamesLabel(): void {
-    btnGames.classList.toggle('active', gamesWanted);
-    btnGames.textContent = !gamesWanted
-      ? 'Game Shelf'
-      : localGames
-        ? `Game Shelf: ${localGames.length} game${localGames.length === 1 ? '' : 's'}`
-        : shelfNeedsHelperUpdate()
-          ? 'Game Shelf: update helper'
-          : agent.state === 'ready'
-            ? 'Game Shelf: loading…'
-            : 'Game Shelf: waiting for helper';
+    hud.toggle(btnGames, 'active', gamesWanted);
+    hud.text(btnGames, gameShelfLabel(gamesWanted, localGames?.length ?? null, shelfNeedsHelperUpdate(), agent.state === 'ready'));
   }
 
   /** The wrist menu's "Load my games" button: its label and a line saying where things stand. */
@@ -952,6 +947,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         lastTelemetryHtml = '';
       }
       talk.cancel(active ? 'VR started' : 'VR ended');
+      hud.session(active);
       // Behind the headset nobody looks at the page; what the panel does there has to be seen in the room.
       if (active) aiAskToShow = askKey(aiLink.hostedAgent);
       syncAiPanel();
@@ -1026,7 +1022,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     diag_audio: () => monitor.press('diag_audio'),
     diag_reset: () => monitor.press('diag_reset'),
   };
-  const pressWristMenu = (target: MenuTarget): void => pressMenu(target, menuActions);
+  const pressWristMenu = (target: MenuTarget): void => {
+    menuSync.poke();
+    pressMenu(target, menuActions);
+  };
 
   // --- Panels pulled into the room, which show what the wrist menu shows ---
   let menuState: MenuState | null = null;
@@ -2653,7 +2652,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     remoteAvatar.object.visible = sampled !== null && !(comfort.settings.space === 'on' && tooClose);
 
     // A panel pulled into the room shows the same, whether or not the menu is open.
-    if (lobbyScene.wristMenuSide !== null || pinned.any) syncWristMenuState();
+    if (menuSync.due(nowMs, lobbyScene.wristMenuSide, pinned.any)) syncWristMenuState();
 
     // Game shelf: covers trickle out to the friend; the console counts down and launches.
     if (coverOutbox.length > 0 && peer?.connectionState === 'connected' && nowMs - lastCoverTxMs >= 60) {

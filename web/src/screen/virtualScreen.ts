@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { createCanvasMaterial, createCanvasTexture, setCanvasMaterialHover, setCanvasMaterialMap, type CanvasHoverRect } from '../ui/canvasMaterial.ts';
+import type { Picture } from '../ui/mirror.ts';
 import { StatusScreen } from '../ui/picture.ts';
 import { Tag } from '../ui/tag.ts';
 import { PALETTE } from '../ui/theme.ts';
@@ -41,6 +43,20 @@ export interface ScreenChrome {
 const MARK_LETTER_M = 0.045;
 const HINT_LETTER_M = 0.036;
 const GRIP = 0.12;
+
+/** A screen's picture straight from a canvas of this page, with no video in between. */
+export interface ScreenCanvas extends Pick<Picture, 'canvas' | 'area'> {
+  /** Changes with every painting. */
+  paints(): number;
+  /** What the pointer is on, in the canvas's pixels, lit by the GPU. */
+  lit?(): { rect: CanvasHoverRect; radius: number } | null;
+}
+
+/** The part `area` of a canvas as texture coordinates: the canvas counts from its top, a flipped texture from its bottom. */
+export function canvasUv(area: Picture['area'], width: number, height: number): { u0: number; v0: number; u1: number; v1: number } {
+  const { x, y, w, h } = area ?? { x: 0, y: 0, w: width, h: height };
+  return { u0: x / width, v0: 1 - (y + h) / height, u1: (x + w) / width, v1: 1 - y / height };
+}
 
 export interface VirtualScreenOptions {
   label: string;
@@ -131,6 +147,12 @@ export class VirtualScreen {
 
   private readonly bezelMesh: THREE.Mesh;
   private readonly screenMesh: THREE.Mesh;
+  private canvas: ScreenCanvas | null = null;
+  private canvasTex: ReturnType<typeof createCanvasTexture> | null = null;
+  private canvasMat: THREE.ShaderMaterial | null = null;
+  private canvasPainted = -1;
+  private canvasW = 0;
+  private canvasH = 0;
   private readonly fallbackMat: THREE.ShaderMaterial;
   private readonly punchThroughMat: THREE.MeshBasicMaterial;
   private readonly waiting: StatusScreen;
@@ -309,7 +331,67 @@ export class VirtualScreen {
   }
 
   get isSharing(): boolean {
-    return this.hasStream;
+    return this.hasStream || this.canvas !== null;
+  }
+
+  /** It shows a canvas of this page: there is no video and no layer. */
+  get isCanvas(): boolean {
+    return this.canvas !== null;
+  }
+
+  /** Shows a canvas of this page as it is painted. */
+  setCanvas(source: ScreenCanvas, label?: string): void {
+    if (label) this.label = label;
+    this.releaseCanvas();
+    this.releaseVideo();
+    this.canvas = source;
+    this.waiting.mesh.visible = false;
+    this.screenMesh.visible = true;
+    this.uploadCanvas();
+  }
+
+  private uploadCanvas(): void {
+    const source = this.canvas!;
+    const { canvas, area } = source;
+    if (!this.canvasTex || canvas.width !== this.canvasW || canvas.height !== this.canvasH) {
+      this.canvasW = canvas.width;
+      this.canvasH = canvas.height;
+      this.canvasTex?.dispose();
+      this.canvasTex = createCanvasTexture(canvas, this.maxAnisotropy);
+      this.canvasMat ??= createCanvasMaterial({ alphaTest: 0.5, hoverCanvasSize: [canvas.width, canvas.height] });
+      setCanvasMaterialMap(this.canvasMat, this.canvasTex);
+      (this.canvasMat.uniforms.uCanvasSize!.value as THREE.Vector2).set(canvas.width, canvas.height);
+      this.screenMesh.material = this.canvasMat;
+      this.setUv(canvasUv(area, canvas.width, canvas.height));
+      this.setAspect(area ? area.w / area.h : canvas.width / canvas.height);
+      this.canvasPainted = source.paints();
+    } else if (source.paints() !== this.canvasPainted) {
+      this.canvasPainted = source.paints();
+      this.canvasTex.needsUpdate = true;
+    }
+    const lit = source.lit?.() ?? null;
+    setCanvasMaterialHover(this.canvasMat!, lit?.rect ?? null, lit?.radius, 6);
+  }
+
+  /** The plane's corners, in its own order: top left, top right, bottom left, bottom right. */
+  private setUv({ u0, v0, u1, v1 }: ReturnType<typeof canvasUv>): void {
+    const uv = this.screenMesh.geometry.getAttribute('uv') as THREE.BufferAttribute;
+    uv.setXY(0, u0, v1);
+    uv.setXY(1, u1, v1);
+    uv.setXY(2, u0, v0);
+    uv.setXY(3, u1, v0);
+    uv.needsUpdate = true;
+  }
+
+  private releaseCanvas(): void {
+    if (!this.canvas) return;
+    this.canvas = null;
+    this.canvasTex?.dispose();
+    this.canvasTex = null;
+    this.canvasMat?.dispose();
+    this.canvasMat = null;
+    this.screenMesh.material = this.fallbackMat;
+    this.setUv({ u0: 0, v0: 0, u1: 1, v1: 1 });
   }
 
   get isUsingXRLayer(): boolean {
@@ -319,15 +401,10 @@ export class VirtualScreen {
   setStream(stream: MediaStream | null, label?: string): void {
     if (label) this.label = label;
     this.cancelRvfc();
+    this.releaseCanvas();
 
     if (!stream || stream.getVideoTracks().length === 0) {
-      this.hasStream = false;
-      this.video.srcObject = null;
-      this.videoTex?.dispose();
-      this.videoTex = null;
-      this.fallbackMat.uniforms.uMap.value = null;
-      this.usingUnderlay = false;
-      this.screenMesh.material = this.fallbackMat;
+      this.releaseVideo();
       this.screenMesh.visible = false;
       this.waiting.mesh.visible = true;
       this.setAspect(16 / 9);
@@ -358,6 +435,17 @@ export class VirtualScreen {
     this.scheduleRvfc();
   }
 
+  private releaseVideo(): void {
+    this.cancelRvfc();
+    this.hasStream = false;
+    this.video.srcObject = null;
+    this.videoTex?.dispose();
+    this.videoTex = null;
+    this.fallbackMat.uniforms.uMap.value = null;
+    this.usingUnderlay = false;
+    this.screenMesh.material = this.fallbackMat;
+  }
+
   /**
    * A quad layer is not part of the scene, only the hole that shows it. Puts the video on the mesh
    * for a picture drawn from the scene. Call what it returns to go back.
@@ -370,7 +458,7 @@ export class VirtualScreen {
 
   setStatusText(subtitle: string): void {
     this.statusText = subtitle;
-    if (!this.hasStream) {
+    if (!this.isSharing) {
       this.waiting.show({ tone: 'accent', title: this.label, text: subtitle });
     }
   }
@@ -408,7 +496,7 @@ export class VirtualScreen {
     refFromWorld?: THREE.Matrix4,
   ): XRLayer | null {
     const ext = binding as unknown as WebXRWebGLBindingExt | null;
-    if (!ext?.createQuadLayer || !refSpace) {
+    if (!ext?.createQuadLayer || !refSpace || this.canvas) {
       this.usingUnderlay = false;
       return null;
     }
@@ -446,7 +534,7 @@ export class VirtualScreen {
     (this.xrLayer as { destroy?: () => void } | null)?.destroy?.();
     this.xrLayer = null;
     this.usingUnderlay = false;
-    this.screenMesh.material = this.fallbackMat;
+    this.screenMesh.material = this.canvasMat ?? this.fallbackMat;
   }
 
   /**
@@ -516,6 +604,10 @@ export class VirtualScreen {
    * or updates the Three.js VideoTexture mipmaps strictly when rvfc marks a frame dirty.
    */
   update(renderer: THREE.WebGLRenderer, xrFrame?: XRFrame | null, binding?: XRWebGLBinding | null): void {
+    if (this.canvas) {
+      this.uploadCanvas();
+      return;
+    }
     if (!this.hasStream || this.video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
       return;
     }
@@ -598,6 +690,7 @@ export class VirtualScreen {
     this.cancelRvfc();
     this.setChrome(null);
     this.clearXRLayer();
+    this.releaseCanvas();
     if (this.blit) {
       const { gl, tex, read, draw } = this.blit;
       gl.deleteTexture(tex);

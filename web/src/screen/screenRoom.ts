@@ -7,7 +7,7 @@ import { SHARED_EYE_HEIGHT_M } from '../avatar/spatialTemplate.ts';
 import type { LobbyLayout } from '../protocol/packets.ts';
 import type { VideoSources } from '../ui/video.ts';
 import { aboveFloor, clampPlacement, defaultPlacement, resizedWidth, tilted, type Placement } from './layout.ts';
-import { VirtualScreen, type ScreenChrome, type ScreenPart } from './virtualScreen.ts';
+import { VirtualScreen, type ScreenCanvas, type ScreenChrome, type ScreenPart } from './virtualScreen.ts';
 
 export type ScreenOwner = 'local' | 'remote';
 
@@ -15,6 +15,8 @@ export type ScreenOwner = 'local' | 'remote';
 export interface RoomScreen {
   id: string;
   stream: MediaStream | null;
+  /** One of this page's canvases, shown directly in place of `stream`. */
+  canvasSource?: ScreenCanvas | undefined;
   label: string;
   /** Null: its default place. */
   placement: Placement | null;
@@ -48,6 +50,7 @@ interface Entry {
   id: string;
   screen: VirtualScreen;
   stream: MediaStream | null;
+  canvas: ScreenCanvas | null;
   placement: Placement | null;
 }
 
@@ -111,12 +114,15 @@ export class ScreenRoom implements VideoSources {
           sharpness: this.sharpness,
         });
         this.group.add(screen.group);
-        entry = { owner, id: want.id, screen, stream: null, placement: null };
+        entry = { owner, id: want.id, screen, stream: null, canvas: null, placement: null };
         this.layersDirty = true;
       }
-      if (entry.stream !== want.stream) {
+      const canvas = want.canvasSource ?? null;
+      if (entry.stream !== want.stream || entry.canvas !== canvas) {
         entry.stream = want.stream;
-        entry.screen.setStream(want.stream, want.label);
+        entry.canvas = canvas;
+        if (canvas) entry.screen.setCanvas(canvas, want.label);
+        else entry.screen.setStream(want.stream, want.label);
         this.layersDirty = true;
       }
       if (want.aspect) entry.screen.setAspect(want.aspect);
@@ -166,7 +172,7 @@ export class ScreenRoom implements VideoSources {
   }
 
   private named(): Array<[string, Entry]> {
-    const showing = (owner: ScreenOwner): Entry[] => this.screens[owner].filter((e) => e.screen.isSharing);
+    const showing = (owner: ScreenOwner): Entry[] => this.screens[owner].filter((e) => e.screen.isSharing && !e.screen.isCanvas);
     return screenVideoNames(showing('local'), showing('remote'));
   }
 
@@ -269,7 +275,7 @@ export class ScreenRoom implements VideoSources {
     this.clearLayers();
     this.layersDirty = false;
     const distance = (e: Entry): number => e.screen.group.position.distanceToSquared(head);
-    const nearest = [...this.all()].filter((e) => e.screen.isSharing).sort((a, b) => distance(a) - distance(b));
+    const nearest = [...this.all()].filter((e) => e.screen.isSharing && !e.screen.isCanvas).sort((a, b) => distance(a) - distance(b));
     const layers: XRLayer[] = [];
     for (const entry of nearest.slice(0, MAX_QUAD_LAYERS).reverse()) {
       const layer = entry.screen.tryCreateXRLayer(binding, refSpace, refFromWorld);
@@ -300,7 +306,7 @@ export class ScreenRoom implements VideoSources {
       return {
         owner,
         id,
-        playing: screen.isSharing && screen.video.videoWidth > 0 && screen.video.currentTime > 0,
+        playing: screen.isCanvas || (screen.isSharing && screen.video.videoWidth > 0 && screen.video.currentTime > 0),
         frames: screen.video.getVideoPlaybackQuality?.().totalVideoFrames ?? 0,
         video: [screen.video.videoWidth, screen.video.videoHeight],
         size: [screen.widthM, screen.heightM],

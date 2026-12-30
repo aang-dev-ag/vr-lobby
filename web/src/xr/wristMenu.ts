@@ -85,10 +85,6 @@ class Face extends FlatPanel<MenuTarget> {
     return this.over;
   }
 
-  get down(): MenuTarget | null {
-    return this.pressed;
-  }
-
   /** Lets go without doing anything. */
   cancel(): void {
     this.dropPress();
@@ -97,6 +93,10 @@ class Face extends FlatPanel<MenuTarget> {
 
   paint(key: string, draw: (ctx: CanvasRenderingContext2D) => void): boolean {
     return this.surface.paint(key, MENU_W, MENU_H, draw);
+  }
+
+  patch(key: string, rect: Widget['rect'], draw: (ctx: CanvasRenderingContext2D) => void): boolean {
+    return this.surface.patch(key, rect, draw);
   }
 
   light(rect: Widget['rect'] | null, radius?: number): void {
@@ -138,6 +138,13 @@ function forearm(hasJoints: boolean, out: THREE.Vector3): THREE.Vector3 {
   return hasJoints ? out.set(0, 0, 1) : out.set(0, 0.82, 0.57);
 }
 
+const toHead = new THREE.Vector3();
+const back = new THREE.Vector3();
+const wrist = new THREE.Quaternion();
+
+/** A widget's key without the numbers on a chip, which change by themselves. */
+const steadyKey = (w: Widget): string => widgetKey(w.kind === 'chip' ? { ...w, detail: '' } : w);
+
 /**
  * Whether the back of the hand is turned to the face, wherever the player is looking. An open menu
  * tolerates more, so it does not flicker at the edge. Poses are in the tracking frame (+Y up).
@@ -148,14 +155,9 @@ export function backTurnedToFace(
   headPos: Readonly<THREE.Vector3>,
   menuOpen = false,
 ): boolean {
-  const toHead = new THREE.Vector3(
-    headPos.x - hand.wristPos[0],
-    headPos.y - hand.wristPos[1],
-    headPos.z - hand.wristPos[2],
-  ).normalize();
-  const back = backOfHand(side, hand.joints !== null, new THREE.Vector3()).applyQuaternion(
-    new THREE.Quaternion(hand.wristQuat[0], hand.wristQuat[1], hand.wristQuat[2], hand.wristQuat[3]),
-  );
+  toHead.set(headPos.x - hand.wristPos[0], headPos.y - hand.wristPos[1], headPos.z - hand.wristPos[2]).normalize();
+  wrist.set(hand.wristQuat[0], hand.wristQuat[1], hand.wristQuat[2], hand.wristQuat[3]);
+  backOfHand(side, hand.joints !== null, back).applyQuaternion(wrist);
   return (
     back.dot(toHead) > (menuOpen ? CLOSE_FACING : OPEN_FACING) && back.y < (menuOpen ? CLOSE_MAX_UP : OPEN_MAX_UP)
   );
@@ -192,6 +194,8 @@ export class WristMenu {
   private selectedId: string;
   /** The widgets as last laid out, for the view they were laid out for. */
   private laid: { view: MenuView; widgets: Widget[] } | null = null;
+  /** What the canvas was last painted from: `steady` is all of it but the numbers on chips. */
+  private painted: { widgets: Widget[]; thumbnails: number; steady: string } | null = null;
 
   private readonly tmpPos = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
@@ -241,6 +245,8 @@ export class WristMenu {
   }
 
   setState(state: MenuState): void {
+    // A panel in the room is handed the same snapshot every frame.
+    if (state === this.state) return;
     this.state = state;
     this.laid = null;
   }
@@ -452,25 +458,42 @@ export class WristMenu {
     panel.quaternion.setFromRotationMatrix(this.tmpMat);
   }
 
-  /** On the wrist the GPU lights what is pointed at, so that pointing never repaints the canvas. */
+  /** What is pointed at, for the GPU to light, so that pointing never repaints the canvas. */
+  get lit(): { rect: Widget['rect']; radius: number } | null {
+    const target = this.face.target;
+    const at = target ? this.widgets(this.view).find((w) => w.target === target) : undefined;
+    return at ? { rect: at.rect, radius: radiusOf(at) } : null;
+  }
+
+  /** A panel in the room is lit by the screen that shows it (screen/virtualScreen.ts). */
   private syncHover(): void {
     if (!this.worn) return;
-    const target = this.face.target;
-    const at = target ? this.widgets('menu').find((w) => w.target === target) : undefined;
-    if (at) this.face.light(at.rect, radiusOf(at));
-    else this.face.light(null);
+    const lit = this.lit;
+    this.face.light(lit?.rect ?? null, lit?.radius);
   }
 
   /** True when it painted. */
   private draw(view: MenuView): boolean {
     const widgets = this.widgets(view);
-    const at = this.worn ? { hover: null, pressed: null } : { hover: this.face.target, pressed: this.face.down };
-    let key = `${view}|${at.hover ?? ''}|${at.pressed ?? ''}|${this.thumbnails.size}`;
-    for (const w of widgets) key += `|${widgetKey(w)}`;
-    return this.face.paint(key, (ctx) => {
-      const { x, y, w, h } = viewRect(view);
+    const last = this.painted;
+    if (last && last.widgets === widgets && last.thumbnails === this.thumbnails.size) return false;
+    let steady = `${view}|${this.thumbnails.size}`;
+    let numbers = '';
+    for (const w of widgets) {
+      steady += `|${steadyKey(w)}`;
+      if (w.kind === 'chip') numbers += `|${w.detail}`;
+    }
+    const key = steady + numbers;
+    const at = { hover: null, pressed: null };
+    const { x, y, w, h } = viewRect(view);
+    const paint = (ctx: CanvasRenderingContext2D, shown: readonly Widget[]): void => {
       paintPanel(ctx, w, h, { x, y, edge: PALETTE.edge });
-      paintWidgets(ctx, widgets, this.painters, at);
-    });
+      paintWidgets(ctx, shown, this.painters, at);
+    };
+    const chips = last?.steady === steady ? widgets.filter((widget) => widget.kind === 'chip') : [];
+    const painted =
+      chips.length === 1 ? this.face.patch(key, chips[0]!.rect, (ctx) => paint(ctx, chips)) : this.face.paint(key, (ctx) => paint(ctx, widgets));
+    this.painted = { widgets, thumbnails: this.thumbnails.size, steady };
+    return painted;
   }
 }

@@ -4,6 +4,7 @@
  */
 import { DEFAULT_PREFS, MAX_SCREENS, readScreenPrefs, writeScreenPrefs, type Placement, type ScreenPrefs } from './layout.ts';
 import type { ScreenShareHandle } from './screenCapture.ts';
+import type { ScreenCanvas } from './virtualScreen.ts';
 
 export interface LocalScreen extends ScreenShareHandle {
   id: string;
@@ -11,6 +12,8 @@ export interface LocalScreen extends ScreenShareHandle {
   sourceId?: string;
   /** A panel pulled off the wrist (pinnedPanels.ts), not a window or a computer's screen. */
   panel?: boolean;
+  /** What is shown here in place of `stream`, which is then only for the friend. */
+  canvasSource?: ScreenCanvas | undefined;
 }
 
 export const bridgeScreenId = (sourceId: string): string => `b-${sourceId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 38)}`;

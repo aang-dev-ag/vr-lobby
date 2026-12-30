@@ -84,6 +84,7 @@ export function createFederatedTransport(federation: FederationManager): Federat
 
   const offFederation = federation.onChange(() => {
     track();
+    merged = null;
     for (const listener of [...manifestListeners]) {
       try {
         listener();
@@ -99,18 +100,36 @@ export function createFederatedTransport(federation: FederationManager): Federat
       return transport?.state === 'connected' && transport.manifest ? [{ id, transport, manifest: transport.manifest }] : [];
     });
 
+  /** The last merge, and what it was made of: it is asked for every frame. */
+  let merged: { own: Manifest; from: Array<Manifest | null>; all: Manifest } | null = null;
+
+  const offered = (transport: MinimalTransport): Manifest | null => (transport.state === 'connected' ? transport.manifest : null);
+
+  const unchanged = (own: Manifest): boolean => {
+    if (merged?.own !== own || merged.from.length !== taps.size) return false;
+    let i = 0;
+    for (const { transport } of taps.values()) if (merged.from[i++] !== offered(transport)) return false;
+    return true;
+  };
+
   const manifest = (): Manifest | null => {
     const own = primary.manifest;
     if (!own) return null;
+    if (unchanged(own)) return merged!.all;
+    const from = [...taps.values()].map(({ transport }) => offered(transport));
     const remotes = connectedRemotes();
-    if (remotes.length === 0) return own;
     const prefixed = <T extends { id: string }>(bridge: string, items: readonly T[]): T[] =>
       items.map((item) => ({ ...item, id: `${bridge}/${item.id}` }));
-    return {
-      ...own,
-      executables: [...own.executables, ...remotes.flatMap((r) => prefixed(r.id, r.manifest.executables))],
-      endpoints: [...own.endpoints, ...remotes.flatMap((r) => prefixed(r.id, r.manifest.endpoints))],
-    };
+    const all =
+      remotes.length === 0
+        ? own
+        : {
+            ...own,
+            executables: [...own.executables, ...remotes.flatMap((r) => prefixed(r.id, r.manifest.executables))],
+            endpoints: [...own.endpoints, ...remotes.flatMap((r) => prefixed(r.id, r.manifest.endpoints))],
+          };
+    merged = { own, from, all };
+    return all;
   };
 
   const transportOf = (bridge: string): MinimalTransport => {

@@ -169,7 +169,7 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       'local',
       screens.all.map((s) => {
         const { shared, placement } = screens.prefs(s.id);
-        return { id: s.id, stream: s.stream, label: s.label, placement, chrome: { shared }, aspect: s.panel ? s.width / s.height : undefined };
+        return { id: s.id, stream: s.stream, canvasSource: s.canvasSource, label: s.label, placement, chrome: { shared }, aspect: s.panel ? s.width / s.height : undefined };
       }),
     );
     share();

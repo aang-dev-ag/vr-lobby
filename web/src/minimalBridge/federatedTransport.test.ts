@@ -84,6 +84,16 @@ describe('the federated transport', () => {
     expect(federated.manifest?.executables).toHaveLength(3);
   });
 
+  it('merges once for as long as the bridges say the same', () => {
+    const { federation, federated, made } = setup();
+    federation.add(TUNNEL);
+    const first = federated.manifest;
+    expect(federated.manifest).toBe(first);
+    made[0].manifest = { ...REMOTE, executables: [] };
+    expect(federated.manifest).not.toBe(first);
+    expect(federated.manifest?.executables.map((e) => e.id)).toEqual(['claude']);
+  });
+
   it('sends a request to the bridge its id names', async () => {
     const { federation, federated, primary, made } = setup();
     federation.add(TUNNEL);

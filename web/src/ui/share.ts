@@ -50,6 +50,7 @@ export class SharedElements {
   private readonly entries = new Map<Shareable, Entry>();
   private list: SharedElement[] = [];
   private told = '';
+  private toldCount = 0;
   private toldMs = -Infinity;
   private made = 0;
 
@@ -67,6 +68,8 @@ export class SharedElements {
 
   /** Call once a frame. True when the friend is to be told: something was shared, moved, resized or taken back. */
   update(nowMs: number): boolean {
+    // Most of the time nothing is shared, nor was.
+    if (this.entries.size === 0 && this.told === '' && !this.anyShared()) return false;
     const list: SharedElement[] = [];
     const kept = new Set<Shareable>();
     for (const element of this.elements()) {
@@ -93,13 +96,22 @@ export class SharedElements {
       this.entries.delete(element);
     }
     this.list = list;
-    const now = JSON.stringify(list.map(({ id, label, width, height, placement }) => [id, label, width, height, placement]));
-    const before = this.told || '[]';
-    const sameOnes = list.length === (JSON.parse(before) as unknown[]).length;
-    if (now === before || (sameOnes && nowMs - this.toldMs < TELL_MS)) return false;
+    let now = '';
+    for (const { id, label, width, height, placement } of list) {
+      const { pos, yaw, pitch, size } = placement;
+      // The label comes last but one and its length is said, so that nothing in it reads as a field.
+      now += `${id},${width},${height},${pos[0]},${pos[1]},${pos[2]},${yaw},${pitch},${size},${label.length}:${label};`;
+    }
+    if (now === this.told || (list.length === this.toldCount && nowMs - this.toldMs < TELL_MS)) return false;
     this.told = now;
+    this.toldCount = list.length;
     this.toldMs = nowMs;
     return true;
+  }
+
+  private anyShared(): boolean {
+    for (const element of this.elements()) if (element.shared) return true;
+    return false;
   }
 
   /** The friend uses the screen `id`: only an element that is shared now is reached. */

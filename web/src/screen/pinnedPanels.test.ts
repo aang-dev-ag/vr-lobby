@@ -70,3 +70,36 @@ describe('createPinnedPanels keepalive and repaint', () => {
     pinned.dispose();
   });
 });
+
+describe('a pinned panel shown from its own canvas', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('counts the paintings for the local screen and copies nothing onto the video while nobody watches', () => {
+    const { drawImage, fillRect } = fakeCanvas();
+    const screens = createLocalScreens([], '', () => {});
+    let watched = false;
+    let changed = true;
+    const source = { ...makeSource('menu'), render: () => changed };
+    const pinned = createPinnedPanels({ screens, changed: () => {}, source: () => source, needsKeepalive: () => watched, read: () => '', store: () => {} });
+    pinned.pin('menu', null);
+    const local = screens.get(panelScreenId('menu'))!.canvasSource!;
+    expect(local.canvas).toBe(source.canvas);
+    drawImage.mockClear();
+    fillRect.mockClear();
+
+    pinned.update(1000);
+    pinned.update(2000);
+    expect(local.paints()).toBe(2);
+    expect(drawImage).not.toHaveBeenCalled();
+    expect(fillRect).not.toHaveBeenCalled();
+
+    changed = false;
+    pinned.update(3000);
+    expect(local.paints()).toBe(2);
+
+    watched = true;
+    pinned.update(4000);
+    expect(drawImage).toHaveBeenCalledTimes(1);
+    pinned.dispose();
+  });
+});

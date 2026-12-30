@@ -274,6 +274,7 @@ function stubCanvas() {
     fillRect: noop,
     beginPath: noop,
     roundRect: noop,
+    rect: noop,
     arc: noop,
     moveTo: noop,
     lineTo: noop,
@@ -441,6 +442,9 @@ describe('wrist menu in use', () => {
     menu.setState(menuState({ mic: { muted: true, paused: false }, diagnostics: { ...EMPTY_VIEW, summary: '72 fps · all good' } }));
     menu.update(0.016, hands, head, idle);
     expect(clearRect).toHaveBeenCalledTimes(3);
+    // Only the chip that has the numbers is drawn again.
+    const chip = layout('menu').find((w) => w.kind === 'chip')!.rect;
+    expect(clearRect).toHaveBeenLastCalledWith(chip.x, chip.y, chip.w, chip.h);
     menu.dispose();
   });
 

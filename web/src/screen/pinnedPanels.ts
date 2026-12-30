@@ -6,6 +6,7 @@
 import { Mirror, type Picture } from '../ui/mirror.ts';
 import type { LocalScreens } from './localScreens.ts';
 import type { Placement } from './layout.ts';
+import type { ScreenCanvas } from './virtualScreen.ts';
 
 /** A wrist menu view, or `hosted`: the panel the player's hosted agent wrote. */
 export type PanelView = string;
@@ -17,6 +18,8 @@ export interface PanelSource extends Picture {
   render(): boolean;
   /** `u`,`v` from the top left of the panel; null: nothing points at it. */
   point(at: { u: number; v: number } | null): void;
+  /** What the pointer is on, for a source that leaves lighting it to the GPU. */
+  lit?: ScreenCanvas['lit'];
   down(): void;
   up(): void;
   scroll?(dy: number): void;
@@ -41,7 +44,7 @@ export const panelWidth = (view: PanelView): number => (view === 'hosted' ? 0.8 
 export const panelScreenId = (view: PanelView): string => `w-${view}`;
 
 export function createPinnedPanels(deps: PinnedPanelsDeps) {
-  const open = new Map<string, { view: PanelView; source: PanelSource; mirror: Mirror }>();
+  const open = new Map<string, { view: PanelView; source: PanelSource; mirror: Mirror; paints: number }>();
 
   const remember = (): void => deps.store(JSON.stringify([...open.values()].map((p) => p.view)));
 
@@ -74,8 +77,15 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
       deps.screens.forget(id);
       remember();
     };
-    open.set(id, { view, source, mirror });
-    deps.screens.add({ id, stream, track, width: mirror.width, height: mirror.height, label: source.title, stop, panel: true });
+    const panel = { view, source, mirror, paints: 0 };
+    open.set(id, panel);
+    // Here the panel's own canvas is shown: copying the mirror's video back costs a GPU readback each time. What
+    // is drawn over the canvas is on the mirror only, so such a panel keeps to it.
+    const canvasSource: ScreenCanvas | undefined =
+      source.over || source.moving
+        ? undefined
+        : { canvas: source.canvas, area: source.area, paints: () => panel.paints, lit: () => source.lit?.() ?? null };
+    deps.screens.add({ id, stream, track, canvasSource, width: mirror.width, height: mirror.height, label: source.title, stop, panel: true });
     remember();
     deps.changed();
     return id;
@@ -101,7 +111,12 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
     },
     /** Call once a frame. */
     update(nowMs: number): void {
-      for (const [id, { source, mirror }] of open) mirror.refresh(source, source.render(), nowMs, deps.needsKeepalive?.(id) ?? true);
+      for (const [id, panel] of open) {
+        const changed = panel.source.render();
+        if (changed) panel.paints++;
+        // Nobody sees the video of a private panel or of one with no friend there, so nothing is painted on it.
+        if (deps.needsKeepalive?.(id) ?? true) panel.mirror.refresh(panel.source, changed, nowMs);
+      }
     },
     /** Repaints one open panel (or all of them) so a newly joined or toggled viewer gets a frame right away. */
     repaint(id?: string): void {

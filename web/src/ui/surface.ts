@@ -131,6 +131,26 @@ export class Surface {
     return true;
   }
 
+  /**
+   * Draws `rect` of the canvas again and leaves the rest, for one small thing that changed on a picture that was
+   * painted whole. `draw` is clipped to it. True when it painted.
+   */
+  patch(key: string, rect: CanvasHoverRect, draw: (ctx: CanvasRenderingContext2D) => void): boolean {
+    const ctx = this.texture && key !== this.drawn ? this.canvas?.getContext('2d') : null;
+    if (!ctx) return false;
+    this.drawn = key;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(rect.x, rect.y, rect.w, rect.h);
+    ctx.clip();
+    ctx.clearRect(rect.x, rect.y, rect.w, rect.h);
+    draw(ctx);
+    ctx.restore();
+    this.texture!.needsUpdate = true;
+    this.painted++;
+    return true;
+  }
+
   /** Where a ray with `direction` of length 1 meets the plane from its front, also beyond its edges; else null. */
   hit(origin: THREE.Vector3, direction: THREE.Vector3): SurfaceHit | null {
     this.mesh.updateWorldMatrix(true, false);
