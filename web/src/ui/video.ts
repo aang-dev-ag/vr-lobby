@@ -70,10 +70,10 @@ function videosIn(children: readonly UiElement[]): string[] {
 }
 
 /**
- * Whether it shows a screen of this player's own computers. Such a window is shared only by its player's press; one
- * with any other video, the friend's screen included, is shared like the rest.
+ * The screens of this player's own computers that it shows. A window with any is shared only by its player's press;
+ * one with any other video, the friend's screen included, is shared like the rest.
  */
-export const showsOwnScreen = (content: UiContent): boolean => videosIn(content.children).some((name) => /^(my-screen|bridge:)/.test(name));
+export const ownScreensIn = (content: UiContent): string[] => videosIn(content.children).filter((name) => /^(my-screen|bridge:)/.test(name));
 
 /** What an agent should know of the videos in its window. */
 export function videoProblems(content: UiContent, sources: VideoSources | undefined): string[] {

@@ -4,6 +4,8 @@ As of 2026-12-29. Design and what is built: [docs/COMMON-UI.md](../../docs/COMMO
 component: [docs/UI-COMPONENTS.md](../../docs/UI-COMPONENTS.md). The user wants every agent, coding or in the room, to
 use components and to build missing ones as components (2026-12-29).
 
+- **A shared window is pressed by the friend everywhere** (bar, chips, footer, dialogs; 2026-12-30), so mark a button
+  `ownerOnly` when it works on its owner's computer or shows keys and tokens, and for nothing else.
 - Component arguments in an OpenUI library are positional: only append. A new enum value makes an older page drop
   the whole element, so sets that may grow are strings. (Probed in Node with `lang-core`.)
 - `lang-core` evaluates a program with no size limit: a self-doubling string or tree, or nested `@Each`, freezes the

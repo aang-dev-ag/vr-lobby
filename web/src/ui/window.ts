@@ -178,6 +178,11 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
     this.chosenShared = on;
   }
 
+  /** Forgets that its player shared it: it now shows something of theirs they did not share with it. */
+  askAgain(): void {
+    if (this.chosenShared) this.chosenShared = null;
+  }
+
   /** Whether the friend sees it while its player has said nothing about it. */
   shareByDefault(on: boolean): void {
     this.byDefault = on;
@@ -680,8 +685,8 @@ export class UiWindow extends FlatPanel<WindowPart> implements Shareable {
    * The friend uses it as its owner does, but for what is marked `ownerOnly` (elements.ts) and the grip: they
    * press on a picture of it, which would change its size under their pointer.
    */
-  guest(input: GuestInput): void {
-    if (input.kind === 'cancel' || !this.shared || this.options.frame === 'approval') return this.guestCancel();
+  guest(input: GuestInput, shownElsewhere = false): void {
+    if (input.kind === 'cancel' || !(this.shared || shownElsewhere) || this.options.frame === 'approval') return this.guestCancel();
     const x = input.u * this.frame.width;
     const y = input.v * this.frame.height;
     asGuest(() => {

@@ -71,6 +71,35 @@ describe('createPinnedPanels keepalive and repaint', () => {
   });
 });
 
+describe('what the friend who is shown a pinned panel can press', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('is the agent’s panel while its player shares it, and no page of the wrist menu', () => {
+    fakeCanvas();
+    const screens = createLocalScreens([], '', () => {});
+    const guest = vi.fn();
+    const pinned = createPinnedPanels({
+      screens,
+      changed: () => {},
+      source: (view) => (view === 'hosted' ? { ...makeSource(view), guest } : makeSource(view)),
+      read: () => '',
+      store: () => {},
+    });
+    const [panel, page] = [pinned.pin('hosted', null)!, pinned.pin('settings', null)!];
+    expect([screens.get(panel)!.usable, screens.get(page)!.usable]).toEqual([true, undefined]);
+    expect(pinned.usable(panel)).toBe(false);
+    screens.toggleShared(panel);
+    screens.toggleShared(page);
+    expect([pinned.usable(panel), pinned.usable(page)]).toEqual([true, false]);
+    expect(pinned.guest(page, { kind: 'down', u: 0.5, v: 0.5 })).toBe(false);
+    expect(pinned.guest(panel, { kind: 'down', u: 0.5, v: 0.5 })).toBe(true);
+    screens.toggleShared(panel);
+    pinned.guest(panel, { kind: 'up', u: 0.5, v: 0.5 });
+    expect(guest.mock.calls).toEqual([[{ kind: 'down', u: 0.5, v: 0.5 }], [{ kind: 'cancel' }]]);
+    pinned.dispose();
+  });
+});
+
 describe('a pinned panel shown from its own canvas', () => {
   afterEach(() => void vi.unstubAllGlobals());
 

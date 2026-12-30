@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Button, Html, Label, Markdown, Row, Status, Text, Video, Window, type UiContent, type UiElement } from '../ui/elements.ts';
+import { Button, Html, Label, Markdown, Row, Status, Text, Video, Window, ownerOnly, type UiContent, type UiElement } from '../ui/elements.ts';
 import { isDirectVideoUrl, parseLinkTarget, type ParsedLink } from '../ui/links.ts';
 import type { Movable } from '../ui/movable.ts';
 import type { ScenePanel } from '../ui/scenePanel.ts';
@@ -90,7 +90,8 @@ export function createLinkViewerImpl(stage: LinkViewerStage, bridge: () => LinkB
     const { pos, forward } = stage.getListenerPose();
     const footer: UiElement[] = [
       Row([
-        ...(entry.parsed.kind === 'web' ? [Button('Open in browser', () => openExternal(entry.finalUrl), 'primary')] : []),
+        // It opens on this player's computer, so only they press it.
+        ...(entry.parsed.kind === 'web' ? [ownerOnly(Button('Open in browser', () => openExternal(entry.finalUrl), 'primary'))] : []),
         Button('Reload', () => void load(entry)),
       ]),
     ];
@@ -99,7 +100,8 @@ export function createLinkViewerImpl(stage: LinkViewerStage, bridge: () => LinkB
       header: [Label(displayUrl.slice(0, 120), 'muted')],
       footer,
     };
-    windows.show(entry.id, content, { head: pos, forward, onClose: () => forget(entry.id) });
+    // A page from the web is for both players; a file of this player's is theirs to show.
+    windows.show(entry.id, content, { head: pos, forward, shared: entry.parsed.kind === 'web', onClose: () => forget(entry.id) });
   };
 
   const load = async (entry: Entry): Promise<void> => {

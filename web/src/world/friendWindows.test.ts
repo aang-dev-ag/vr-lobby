@@ -92,6 +92,24 @@ describe('the friend at a window of this player’s side', () => {
     expect(said).toEqual(['please go']);
   });
 
+  it('asks again for one they shared that then starts to show a screen of theirs', async () => {
+    const { made, shared, live } = await room();
+    await made.ops.window_show({ id: 'w', code: 'root = Window("W", [a])\na = Text("hi")' });
+    await live();
+    const [mine] = [...made.elements()] as UiWindow[];
+    mine!.share(false);
+    mine!.share(true);
+    await live();
+    expect(shared.screens).toHaveLength(1);
+    await made.ops.window_patch({ id: 'w', code: 'root = Window("W", [v])\nv = Video("my-screen")' });
+    await live();
+    expect(shared.screens).toEqual([]);
+    mine!.share(true);
+    await made.ops.window_patch({ id: 'w', code: 'root = Window("W", [v, a])\na = Text("still")' });
+    await live();
+    expect(shared.screens).toHaveLength(1);
+  });
+
   it('is not shown one with a screen of its player’s until they share it, nor one they took back', async () => {
     const { made, shared, live } = await room();
     const code = (source: string): string => `root = Window("W", [v])\nv = Video("${source}")`;

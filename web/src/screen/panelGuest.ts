@@ -3,8 +3,8 @@
  * owner does: they press it on the picture they are shown and type or talk into its fields, and all of it
  * runs on the owner's page, which asks of every message whether the panel is still shared.
  *
- * Both halves are here: what the friend does to our panels, and what we do to theirs. Desktop screens and
- * panels pulled off the wrist (the player's own settings) are never `usable`, so none of this reaches them.
+ * Both halves are here: what the friend does to our panels, and what we do to theirs. Desktop screens and pages
+ * pulled off the wrist menu (the player's own settings) are never `usable`, so none of this reaches them.
  */
 import type { Keys, TextTarget } from '../audio/dictation.ts';
 import type { FieldInput } from '../persona/field.ts';

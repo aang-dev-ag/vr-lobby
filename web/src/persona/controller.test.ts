@@ -287,6 +287,9 @@ describe('what the friend who is shown the window may not press', () => {
     expect(found(content().children, 'Commands and files without asking')!.ownerOnly).toBe(true);
     t.personas.actions.open({ at: 'list' });
     expect(found(content().children, '+ Add')!.ownerOnly).toBeUndefined();
+    // What goes between the page and the agents holds tokens.
+    t.personas.actions.open({ at: 'activity', show: 'all', limit: 10 });
+    expect(content().chips!.map((c) => c.ownerOnly === true)).toEqual([false, false, false, true]);
   });
 });
 

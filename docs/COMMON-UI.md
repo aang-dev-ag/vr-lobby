@@ -13,7 +13,7 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | Theme, text measuring and wrapping (also used by the agent panel now), element types with typed builders, layout, drawing | [web/src/ui/](../web/src/ui/elements.ts) |
 | Windows: move, resize, close, scroll, stand above a thing; at most 8 | [window.ts](../web/src/ui/window.ts), [windows.ts](../web/src/ui/windows.ts) |
 | What a window is made of, for every flat panel to use: one pointer behaviour, one frame, one set of control painters ([UI-COMPONENTS.md](UI-COMPONENTS.md)) | [flatPanel.ts](../web/src/ui/flatPanel.ts), [frame.ts](../web/src/ui/frame.ts), [paint.ts](../web/src/ui/paint.ts) |
-| Showing an element to the friend: a **Private** / **Shared** switch in the menu of every window's gizmo, private at first; a shared one says so in its bar. What is shared goes as video, one more screen over the channel screens already use, so it works for anything drawn and needs no new protocol. Pulled wrist panels use the same copy | [share.ts](../web/src/ui/share.ts), [mirror.ts](../web/src/ui/mirror.ts) |
+| Showing an element to the friend: a **Private** / **Shared** switch in the menu of every window's gizmo. Windows of games and agents, web pages and the agent's panel are shared at first, others private; a shared one says so in its bar. The friend presses a shared window on the picture of it (`panel_input`), but for what is marked `ownerOnly`. What is shared goes as video, one more screen over the channel screens already use, so it works for anything drawn and needs no new protocol. Pulled wrist panels use the same copy | [share.ts](../web/src/ui/share.ts), [mirror.ts](../web/src/ui/mirror.ts) |
 | Names, puppet speech and icons, object labels, the game table's plates, keys, screen and cartridge fronts, and shared screens' waiting screen, hint strip and resize corner | [tag.ts](../web/src/ui/tag.ts), [picture.ts](../web/src/ui/picture.ts) |
 | Notices: status lines of the page are shown in VR | [notices.ts](../web/src/ui/notices.ts) |
 | In view: captions, the talk strip and notices are one component that follows, fades and keeps them apart | [hud.ts](../web/src/ui/hud.ts) |
@@ -28,7 +28,6 @@ The wrist menu keeps its own layout on a `FlatPanel` and is painted by the libra
 windows, the agent's panel and the standing boards are windows of the library (fetched when first needed).
 
 Not built: menus and lists as library elements;
-pressing a friend's shared window;
 images in windows (step 6); a preview page.
 
 The language (`lang-core`, `zod`) and the windows are fetched only when first needed: the page's first chunk grew by

@@ -58,7 +58,8 @@ MCP servers of the owner's own OpenCode setup, so they are declared here. The ro
   hosted agent, as one more of its open conversations: with its own agent process, body in the room, chat window, panel,
   tools and workspace (`<workspace>/personas/<id>`, no project folders). Up to **four** personas run at once on one
   bridge. Stopping one takes only that one away; starting a changed version replaces the one that runs.
-- The other player's words go to the owner's **page**, from there to the owner's **bridge**, never to the agent.
+- The other player's words go to the owner's **page**, from there to the owner's **bridge**, never to the agent. On the
+  Minimal Bridge every persona in the room hears both players, with nothing to allow first.
 - A voice or MCP server offered by the *other* player stays on their computer. The agent owner's bridge asks for each
   sentence or tool call through both pages; the lender's bridge checks its own approval every time.
 
@@ -238,5 +239,5 @@ Personas window lists it too); it stands in the room and asks what to change.
 ## 8. Built in three stages
 
 1. Own offers only: panel, instructions, model, voice, room and MCP tools.
-2. The friend sees, edits and talks, with the owner's approval.
+2. The friend sees, edits and talks. What runs on the owner's computer at their word is the owner's to approve.
 3. Mixed owners: one player's agent with the other's voice or MCP tools.

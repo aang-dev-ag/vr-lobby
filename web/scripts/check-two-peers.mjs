@@ -253,7 +253,9 @@ for (const [speaker, owner] of dirs.old ? [['new', 'new'], ['new', 'old'], ['old
         `     ${seconds.toFixed(1)} s to "${answer}"; poses/s ${before.perSec.toFixed(1)} quiet, ${during.perSec.toFixed(1)} sending; ` +
           `longest wait ${before.worstGapMs} ms quiet, ${during.worstGapMs} ms sending; most queued ${Math.round(queued / 1024)} KiB`,
       );
-      if (!answer.includes('not allowed')) return `the recording did not get there: ${answer}`;
+      // There is no persona called `probe`, so its owner refuses: that is the answer to a recording that arrived.
+      // A build of before words it as not allowed.
+      if (!/not there to hear|not allowed/.test(answer)) return `the recording did not get there: ${answer}`;
       // An older speaker sends it all at once; that is what it is, and it still has to arrive.
       if (speaker === 'old') return null;
       if (during.perSec < before.perSec * 0.7) return 'poses slowed down';

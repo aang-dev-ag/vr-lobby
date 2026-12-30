@@ -26,6 +26,7 @@ export function hostedPanelSource(aiPanel: AgentPanel): PanelSource | null {
     down: () => void aiPanel.press(),
     up: () => aiPanel.release(),
     scroll: (dy) => aiPanel.scroll(dy * 100),
+    guest: (input) => aiPanel.guest(input),
     dispose: () => (aiPanel.mirrored = false),
   };
 }

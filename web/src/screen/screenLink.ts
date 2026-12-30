@@ -5,6 +5,7 @@
  */
 import type { ControlMessage } from '../protocol/packets.ts';
 import type { LobbyScene, ScreenHit } from '../scene/lobbyScene.ts';
+import type { GuestInput } from '../ui/guest.ts';
 import { SharedElements } from '../ui/share.ts';
 import type { FriendScreen } from '../net/screenChannel.ts';
 import type { LocalScreenControls } from './localScreenControls.ts';
@@ -24,7 +25,7 @@ export interface ScreenLinkOptions {
   // The rest is made after this; nothing here is reached before it is.
   scene: () => Pick<LobbyScene, 'screens' | 'inVR' | 'isFlatDraggingScreen' | 'updateRemotePointer'>;
   controls: () => Pick<LocalScreenControls, 'focus' | 'input' | 'share'>;
-  pinned: () => Pick<PinnedPanels, 'has' | 'point' | 'button' | 'scroll'>;
+  pinned: () => Pick<PinnedPanels, 'has' | 'point' | 'button' | 'scroll' | 'usable' | 'guest'>;
   field: PanelGuestOptions['field'];
   blurRoomField: () => void;
   /** A screen of this PC was pressed or scrolled. */
@@ -36,7 +37,12 @@ const POINTER_MS = 33;
 
 export function createScreenLink(opts: ScreenLinkOptions) {
   const shared = new SharedElements(opts.elements, opts.connected);
-  const guest = createPanelGuest({ peerId: opts.peerId, remoteName: opts.remoteName, send: opts.send, shared, field: opts.field, scene: opts.scene, say: opts.say });
+  // What the friend can use of ours: the room's windows, and a panel that stands as a screen.
+  const usable = {
+    guest: (id: string, input: GuestInput): boolean => opts.pinned().guest(id, input) || shared.guest(id, input),
+    usable: (id: string): boolean => opts.pinned().usable(id) || shared.usable(id),
+  };
+  const guest = createPanelGuest({ peerId: opts.peerId, remoteName: opts.remoteName, send: opts.send, shared: usable, field: opts.field, scene: opts.scene, say: opts.say });
 
   let pointerHit: ScreenHit | null = null;
   let pointerDirty = false;

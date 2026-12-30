@@ -74,6 +74,25 @@ describe('the screens over a connection', () => {
     expect(renegotiate).not.toHaveBeenCalled();
   });
 
+  it('does not shrink a shared screen for the pictures of the room’s windows beside it', async () => {
+    const { channel, transceivers } = setup();
+    const scales: number[] = [];
+    channel.setFriendVersion(2);
+    await channel.set([screen('a')]);
+    for (const tr of transceivers) tr.sender.setParameters = async () => {};
+    const sized = (id: string) => ({ ...screen(id), mirrored: true });
+    const other = setup();
+    other.channel.setFriendVersion(2);
+    const add = other.pc.addTransceiver.bind(other.pc);
+    other.pc.addTransceiver = ((track: MediaStreamTrack, init: RTCRtpTransceiverInit) => {
+      const tr = add(track, init);
+      tr.sender.setParameters = async (params?: RTCRtpSendParameters) => void scales.push(params!.encodings[0]!.scaleResolutionDownBy!);
+      return tr;
+    }) as typeof other.pc.addTransceiver;
+    await other.channel.set([screen('a'), sized('w1'), sized('w2'), sized('w3')]);
+    expect(scales).toEqual([1, 1, 1, 1]);
+  });
+
   it('puts the friend’s list together with their tracks, in whichever order they come', () => {
     const { channel, friend } = setup();
     const entry = { id: 'x', mid: '3', label: 'X', width: 1, height: 1, pos: [0, 1, 0] as [number, number, number], yaw: 0, pitch: 0, size: 2 };

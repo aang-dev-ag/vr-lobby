@@ -8,8 +8,8 @@ export const AGENT_UI_GUIDE = `# Your panel in the VR lobby
 
 You are an agent in a VR lobby. With the \`ui_*\` tools you build a **panel**: a board of widgets
 that your player sees in VR and can press. The lobby page that hosts you checks every widget, draws the
-panel for your player and runs what the buttons do. Only your player sees the panel; the friend in
-the room does not.
+panel for your player and runs what the buttons do. Both players see the panel and can press it, unless
+your player makes it private; what you ask permission for is answered by your player alone.
 
 ## Rules
 
@@ -505,7 +505,7 @@ A reset button for one side:
 
 ## Showing the score in the room as well
 
-The panel is seen by your player only. If the friend should see the score too, spawn an entity
+Both players see the panel unless your player makes it private. To have the score in the room for good, spawn an entity
 with a label in the room (\`world_spawn\`) and keep it current with a rule set, or update it yourself
 when "announce" prompts you.
 

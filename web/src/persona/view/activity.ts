@@ -46,6 +46,6 @@ export function activityView(m: PanelModel, a: PanelActions, at: Extract<Screen,
     ...Window('Activity', out),
     subtitle: at.show === 'wire' ? 'Raw ACP messages since the page was loaded' : 'All your personas, the newest first',
     bar: [{ id: 'back', label: '‹ All', press: () => a.open({ at: 'list' }) }],
-    chips: [chip('all', 'Everything'), chip('talk', 'Talk'), chip('did', 'Tools and asks'), chip('wire', 'Raw ACP')],
+    chips: [chip('all', 'Everything'), chip('talk', 'Talk'), chip('did', 'Tools and asks'), { ...chip('wire', 'Raw ACP'), ownerOnly: true as const }],
   };
 }

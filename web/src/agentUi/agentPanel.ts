@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { defaultMeasure } from '../ui/fonts.ts';
+import type { GuestInput } from '../ui/guest.ts';
 import { windowMovable, type Movable, type ThingOption } from '../ui/movable.ts';
 import type { Shareable } from '../ui/share.ts';
 import { spareCanvas } from '../ui/surface.ts';
@@ -299,6 +300,12 @@ export class AgentPanel {
   release(): void {
     this.sync();
     this.window?.release();
+  }
+
+  /** The friend uses the picture of it that stands in the room elsewhere (hostedPanelSource.ts). */
+  guest(input: GuestInput): void {
+    this.sync();
+    this.window?.guest(input, true);
   }
 
   /** Scrolls the content, in canvas pixels. */

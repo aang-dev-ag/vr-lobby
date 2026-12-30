@@ -27,6 +27,7 @@ export interface SharedElement {
   id: string;
   track: MediaStreamTrack;
   forwarded: false;
+  mirrored: true;
   label: string;
   width: number;
   height: number;
@@ -89,7 +90,7 @@ export class SharedElements {
       entry.paints = element.paints;
       kept.add(element);
       const { track, width, height } = entry.mirror;
-      list.push({ id: entry.id, track, forwarded: false, label: element.title.slice(0, 128), width, height, placement: element.placement(), ...(element.guest ? { usable: true as const } : {}) });
+      list.push({ id: entry.id, track, forwarded: false, mirrored: true, label: element.title.slice(0, 128), width, height, placement: element.placement(), ...(element.guest ? { usable: true as const } : {}) });
     }
     for (const [element, entry] of this.entries) {
       if (kept.has(element)) continue;

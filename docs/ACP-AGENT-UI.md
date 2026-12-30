@@ -389,7 +389,7 @@ that agent's body ([EMBODIED-AGENTS.md §3b](EMBODIED-AGENTS.md)).
 
 ### 8.3 Privacy and screenshots
 
-- **Local-only in v1.** The panel doc, state, permissions and screenshots stay between the player's bridge and the player's client. Nothing goes to the friend's client or the P2P data channels; the friend does not know the panel's contents (they may see the owner's hand/avatar interacting, as with any UI). This matches the existing rule that the player's agent is not a third peer.
+- **Both players see the panel** (changed 2026-12-30: the two trust each other; it was owner-local in v1). The friend is shown a picture of it and presses that, until the owner switches Shared off. Permission questions and auto-approve are the owner's to press. The panel document and state stay on the owner's side; nothing but the picture and the friend's presses crosses.
 - **Room screenshots** (`lobby_screenshot`) omit captions/wrist menu; keep omitting the agent panel so the agent sees the room, not its own surface. `ui_screenshot` returns only the owner's panel surface, and its count is shown in the drawer next to room screenshot counts (consent already established by turning the agent/ACP host on).
 - **Agent-authored text** is untrusted: rendered as plain text (or a tightly whitelisted Markdown subset — no HTML, no scripts, no auto-fetched images/links), truncated, with bidi/zero-width/control characters stripped or revealed. Images only by uploaded asset hash, never remote URLs (`Data crosses the wire, code does not`).
 
@@ -443,7 +443,7 @@ Existing `request`, `speech`, `world` events and `lobby_next_request` stay uncha
 | Agent UI → host actions | Clients send only node ids; bridge maps to declared actions and runs a fixed capability allowlist with args validated + rate-limited; no arbitrary ops, no shell, no file reads; state plaintext, no secrets. |
 | Permission prompts | Host-owned chrome outside the agent viewport; edits in `ui/` and reads in the workspace auto-allowed by default if understood in full, everything else asks in VR; no auto-allow from agent prose; pending requests never silently approved. |
 | Friend / room → agent | Same trust model as existing Agent World: friend-authored labels/entities/pictures are content, not instructions; our panel edits are revertible and capabilities are explicit. Prompt injection remains a model-level risk (existing §12 caveat). |
-| Privacy | Panel is owner-local in v1; never replicated over peer data channels; room screenshots exclude the panel; `ui_screenshot` is owner-only and counted, and `ui_*` tools exist only for the hosted agent's own MCP session. |
+| Privacy | The friend sees the panel's picture and presses it (§8.3); permission questions are the owner's. Room screenshots exclude the panel; `ui_screenshot` is owner-only and counted, and `ui_*` tools exist only for the hosted agent's own MCP session. |
 | Failure containment | Invalid doc keeps last good panel; missing doc shows host fallback; action/timer errors logged, not fatal; agent crash/exit surfaces bounded error and can restart; orphan child cleaned up on bridge exit. |
 
 Not protected against: a malicious agent binary itself, OS-level escape by an agent that ignores ACP permissions, a friend who floods within protocol limits, or flaws in browser/GUI decoders. Those match the existing residual-risk list in [AGENT-WORLD.md](AGENT-WORLD.md) §12.

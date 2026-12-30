@@ -155,7 +155,7 @@ Puppets are not world objects: `world_update` does not reach them. So this sits 
 As built: the question is [moveGate.ts](../web/src/minimalBridge/moveGate.ts), whose body a puppet is
 [agentBodies.ts](../web/src/world/agentBodies.ts). A tool call waits for the answer. A script cannot: its move fails
 while the question stands, and one that goes on trying gets through on a yes. After a no it is not asked again for a
-minute. A copy of the friend's shared script moves no body here and asks nothing.
+minute. The question keeps agents out of each other's way: a player moves any of their page's bodies, and so does a copy of the friend's shared script.
 
 ## 6. Refreshing and memory
 
@@ -191,8 +191,7 @@ Each instance has notes of its own, which it keeps with tools: `memory_list`, `m
   look up after a refresh or a restart.
 - **The page keeps it** (a new store in [storage.ts](../web/src/minimalBridge/storage.ts)), not the agent's working
   folder, so it is the same for every agent. Clearing the browser's site data loses it.
-- **The owner can read and delete it** from the instance. The friend cannot, though what the friend says to an instance
-  can end up there. Notes are handed back to the agent as notes, not as instructions.
+- **The players read and delete it** from the instance: the owner, and the friend who is shown that window. Notes are handed back to the agent as notes, not as instructions.
 - **Put away keeps it; deleting the instance deletes it.** Guests have none: they end when they disconnect, and their
   own program may have a memory.
 
@@ -209,7 +208,7 @@ saved behaviors, approvals, the player's settings for agents and the agent progr
 - **Host and agent are private** to the computer they are on. Only offers (ids, names, model and voice lists, tool
   lists) travel, as now.
 - **A persona is shared** and either player may edit it. It refers to offers and can never carry a command or secret.
-- **Only the owner spawns instances**, as only the owner starts a persona now. The friend may talk to them once allowed.
+- **Instances run on the owner's computer**, so the owner allows a persona to run there. Both players talk to them.
 - **An approval is the owner's alone:** (persona digest, person, tools, auto-approve, moving others). One covers every
   instance of that version. Moving auto-approve here means a friend can no longer switch it on in the recipe, even
   pending approval.

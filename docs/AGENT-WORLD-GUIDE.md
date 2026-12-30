@@ -111,8 +111,8 @@ head, beside you on the side away from your friend; it appears when the agent jo
 has gone. Turn your head to the one you mean and hold the talk button: it lights up, and the strip low in your view
 names it (*Builder is listening…*). The puppet you face lights up faintly even before you press. If you face none, what
 you say goes to the agent you talked to last, and the strip says so (*No puppet faced: Builder is listening…*). Your
-friend's agents are puppets too, with a violet collar; they are your friend's to talk to, so facing one and pressing
-records nothing and tells you why. Pointing at one of your puppets with a controller while you press also chooses it.
+friend's agents are puppets too, with a violet collar: face one and speak, and it hears you by way of your friend's
+page (where that is too old to pass it on, nothing is recorded and you are told why). Pointing at one of your puppets with a controller while you press also chooses it.
 Should looking not work for you, the **Talks to** button on the wrist menu's **Agent** page goes over to the list of before
 (**List: …**, any agent and then each one in turn) and, after the last one, back to looking.
 
@@ -345,7 +345,7 @@ the last few lines of the page's connection log. It holds no names or addresses.
 | `world_set_physics` | `set_physics` | `{"engine":"simple","gravity":[0,-9.81,0]}` |
 | `world_events` | none | `{}`, or `{"max":100}` |
 | `lobby_next_request` | none | `{}`, or `{"timeout_s":50}` |
-| `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Only your player sees it, under your name, and can read it back later. Links and URLs are not allowed in `lobby_say` (put clickable links in your written reply or a window instead). If the player gave the bridge [a voice](../bridge/README.md#a-voice-for-agents), it is also spoken, from where your body stands, for both players if they turned voices on |
+| `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Your player sees it under your name and can read it back later, and so can the friend in the conversation's window, unless that is made private. Links and URLs are not allowed in `lobby_say` (put clickable links in your written reply or a window instead). If the player gave the bridge [a voice](../bridge/README.md#a-voice-for-agents), it is also spoken, from where your body stands, for both players if they turned voices on |
 | `lobby_set_name` | none | `{"name":"Builder"}`, at most 24 characters: what your player calls you |
 | `lobby_lead` | none | `{}`: you are an agent the player talks to, and the sessions that do not lead are tasks, which then speak only when spoken to. Several sessions can lead at once (each calls it), and the agent the lobby hosts leads with them. What is said to nobody, and what a task or a lead that never asks does not take, goes to a lead that asks. `{"on":false}` gives it up. Returns `{id, name, lead, leads}` |
 | `lobby_task` | none | `{"status":"finished","note":"Merged."}`: how the task you were started for stands, without speaking; with `"agent":"Builder"`, for the session of that name. [One puppet for each task](EMBODIED-AGENTS.md#3c-one-puppet-for-each-task) |

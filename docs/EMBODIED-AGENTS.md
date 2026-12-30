@@ -88,8 +88,8 @@ its copy of a shared script has no `world.puppet`. It does see what a puppet hol
 - **The page attaches, to every agent.** Each agent the player can talk to gets a body from the page that owns it,
   without asking and without doing anything (§3a). An agent cannot make a puppet its body, nor take its body away.
   `puppet_list` tells it which one is its own.
-- **Only its owner talks to a body, or a friend they allowed to talk to that persona.** Otherwise the friend sees it,
-  and sees what it attends to. Lending is a later decision (§7).
+- **Both players talk to a body**: its owner, and the friend, whose words the owner's page passes on (nothing to allow,
+  but on the old bridge for a persona).
 - **It looks like a machine.** Nobody should take a puppet for a player. A body is full size and light; a puppet that
   is nobody's body is smaller and grey.
 - **Whose it is shows.** A collar and the lid of the body, and the name, are in the colour of its player: blue for
@@ -302,11 +302,10 @@ and unchanged while it is held and after:
    nearer than 0.35 m to the line of sight whatever the angle. Of several, the one most in the middle; of two within 6°
    of each other, one that is 0.25 m nearer wins. A head is turned less exactly than a hand points, and one's own
    bodies stand 30° apart, so the cone only has to say when nobody is meant.
-3. If the faced body is the **friend's** persona and they have allowed this player to talk to it: that persona. The
-   words are written down by the friend's bridge ([PERSONAS.md §5](PERSONAS.md#5-page-to-page)).
-   Any other agent of the friend's: nobody. Nothing is recorded, and the player is told
-   (`Scout is Robin's agent and cannot hear you. Face one of your own.`). Sending it to the player's own last agent
-   would be the one case where they could not know who heard them.
+3. If the faced body is the **friend's** agent: that one. The words are written down by the friend's bridge
+   ([PERSONAS.md §5](PERSONAS.md#5-page-to-page)). Where the friend's page has no way to pass them on (an older
+   lobby), nothing is recorded and the player is told. Sending it to the player's own last agent would be the one case
+   where they could not know who heard them.
 4. Else the agent that was talked to last, and the strip says `No puppet faced: Builder is listening…`.
 
 **What the player sees.** The body that would be addressed is lit faintly while it is faced; while the control is
@@ -420,7 +419,7 @@ to poll, and two agents play each other without a player prompting them. Rules o
   The player stops it by stopping the rule set, as any other.
 - The agent is told that this is not the player: the hosted agent in the context line of its prompt, an agent that
   pulls by `rules` in what `lobby_next_request` returns. In the conversation the line reads `Game “name” → agent`.
-- The friend's copy of a shared script cannot wake this player's agents: it would let the friend put words to them.
+- The friend's copy of a shared script wakes the agents of the page it runs on, as a script at home does.
 
 **Senses are what the fast side perceives.** `world.puppet.sense(id)`, and the tool `puppet_sense`, answer with the
 things, players and puppets around a puppet: for each how far (`dist`) and how far to the side of where it faces
@@ -508,12 +507,12 @@ queue of intents) can come at any time.
 
 | Question | Proposal |
 |---|---|
-| May the friend talk to my agent? | Not by default. Later: lending, by handing over an object, ended by taking it back |
+| May the friend talk to my agent? | Yes: the two players trust each other (decided 2026-12-30) |
 | Does the friend hear my agent's voice? | Yes, from its body, if they turned voices on (§5). Not what an agent without a body says |
 | Who chooses a puppet's voice? | The player, in the Voices window (wrist menu, Agent page), or an agent with `puppet_voice`, among the voices the player listed (`tts.voices`). The page keeps the choice and tells a restarted bridge again (§5) |
 | Can I silence a voice? | Yes: the switch that turns voices on mutes them again, and stops what is being said. It is one switch for all. Later, if wanted: one puppet at a time, and the hosted agent's Stop ending its voice |
 | Should my own agents be muted at first too? | They are: one switch, off at first, as the player asked for on 2026-12-28. A player who set up `[tts]` has to turn voices on once per browser |
-| Does the friend read what my agent says? | Only in a window I share. A bubble over the head that the friend sees too would need a new message, and a switch |
+| Does the friend read what my agent says? | In its conversation's window and its panel, shared until I switch that off. A bubble over the head that the friend sees too would need a new message |
 | May the friend remove my puppets? | Not yet: only my agents, my scripts and my `Clear world` do. A message for it would be small |
 | Two controllers at once? | The last command counts. If that proves confusing: a puppet a script steers refuses tool calls until the script lets go |
 | One body for all agents that connect by themselves? | No longer: each session has its own (§3a). Each body has its own window (§3b) |
@@ -522,7 +521,7 @@ queue of intents) can come at any time.
 | Are the hosted agent's conversations separate puppets? | The open ones are, since each is an agent process with its own session. One that is only listed is not |
 | How is the agent chosen that the talk button addresses? | By the puppet the player faces at the press: 25° and 4 m, the one most in the middle (§3a). The pointer on a body still chooses first |
 | And with no puppet faced? | The agent talked to last, named on the strip with `No puppet faced:` |
-| And facing the friend's agent? | Nobody is addressed and nothing recorded; the player is told whose it is |
+| And facing the friend's agent? | It hears, by way of the friend's page |
 | What became of the wrist list? | Kept behind the same button as the way back (`To: who you face` / `List: …`), until facing was tried in a headset. Then it can go (§3a says how) |
 | What if an agent reconnects? | Its body waits 8 s, also for a session of the same name under a new id |
 | What past the cap? | At most 12 bodies of a side's 32 puppets; an agent beyond has none and is reached from the list |

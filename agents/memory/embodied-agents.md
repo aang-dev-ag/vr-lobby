@@ -67,8 +67,8 @@ the code unless it says otherwise.
 - **To film the room** the agents' screenshot is no use (3 a second, and it takes several frames). What worked on
   2026-12-28: Playwright's `page.clock` to step the page a frame at a time, `page.screenshot` after each, the page's
   panels hidden by a style, and for the camera a line in `lobbyScene.ts` before `renderer.render`, not committed.
-- **`world.wake` puts a script's words to an agent**, so it is fenced: only a set at home (`set.home` in
-  `rulesHost.ts`; the friend's copy of a shared script is refused), only a puppet that is a body, six a minute for a
+- **`world.wake` puts a script's words to an agent**, so it is fenced against runaway scripts and mistaken
+  authorship (not against the friend, whose shared script's copy wakes too): only a puppet that is a body, six a minute for a
   conversation (`wakeAgent` in `main.ts`), and marked as not the player's all the way (`rules` on the request, on the
   chat line, and in the hosted agent's context line). Keep all four when touching it. On 2026-12-28 a language model
   (`claude -p` with `--mcp-config` pointing at the bridge and `--strict-mcp-config`) played example 9 from the wakes
@@ -90,7 +90,7 @@ the code unless it says otherwise.
   Chromium pages and `applyUpdate()`, not in a headset; nobody listened). Anything else a page learns from one
   message of the friend's needs the same thought.
 - **A muted page is sent no voice**: `world_voice_hears` gates `world_voice`. Keep that when touching
-  `voiceShare.ts`; it is why a friend's agent cannot push sound at a player who did not ask for it.
+  `voiceShare.ts`: it is the listener's own switch, and saves sending what is not played.
 - **A puppet's voice of its own lives in the bridge only** (`bridge/crates/vr-lobby-bridge/src/voice/`, tool
   `puppet_voice`), on purpose: the bridge makes the sound, and this way the page protocol did not change, so an older
   page still works. The bridge finds the speaker's body with the existing `puppet_list` op. A voice name becomes part

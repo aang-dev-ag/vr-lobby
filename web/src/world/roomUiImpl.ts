@@ -3,7 +3,7 @@ import type { Vec3Tuple } from '../protocol/packets.ts';
 import { NearMessages } from '../ui/nearMessages.ts';
 import { Notices } from '../ui/notices.ts';
 import type { Program } from '../ui/openui/program.ts';
-import { showsOwnScreen, videoProblems } from '../ui/video.ts';
+import { ownScreensIn, videoProblems } from '../ui/video.ts';
 import { UiWindows, MAX_WINDOWS, type Place } from '../ui/windows.ts';
 import type { Anchor } from '../ui/window.ts';
 import { buildThings, type BuildStore } from './prototypes/build.ts';
@@ -28,6 +28,8 @@ interface AgentWindow {
   pressedAt: number;
   /** The thing its window stands on. */
   on?: string;
+  /** The screens of this player's that it showed last (`ui/video.ts`). */
+  screens?: string[];
 }
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
@@ -132,11 +134,15 @@ export function createRoomUiImpl(
     const open = programs.get(id)!;
     const { content, problems } = l.toContent(open.program, root);
     const { pos, forward } = stage.getListenerPose();
+    const screens = ownScreensIn(content);
+    const added = screens.some((name) => !open.screens?.includes(name));
+    open.screens = screens;
     const shown = windows.show(id, content, {
       head: pos,
       forward,
       // Both players see and use what games and agents put up. A screen of the player's own is theirs to show.
-      shared: !showsOwnScreen(content),
+      shared: screens.length === 0,
+      askAgain: added,
       ...place,
       onClose: () => forget(id),
     });
@@ -176,6 +182,7 @@ export function createRoomUiImpl(
         before?.program.dispose();
         const stands = on ?? before?.on;
         if (stands !== undefined) next.on = stands;
+        if (before?.screens) next.screens = before.screens;
         programs.set(id, next);
         // A new window of an agent the player is away from opens at its puppet, not in the player's face.
         const spot = !before && on === undefined && next.by !== undefined ? presence?.agentSpot(next.by) : null;

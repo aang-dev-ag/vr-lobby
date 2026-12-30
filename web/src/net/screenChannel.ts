@@ -18,6 +18,8 @@ export interface SharedScreen {
   placement: Placement;
   /** The friend can press it and type in it. */
   usable?: boolean;
+  /** A picture of a window or panel of the room: mostly still, so it takes nothing from what the screens get. */
+  mirrored?: boolean;
 }
 
 /** One of the friend's. */
@@ -147,7 +149,7 @@ export class ScreenChannel {
 
   private encoding(screen: SharedScreen): ReturnType<typeof encodingFor> {
     const { width = 0, height = 0 } = screen.track.getSettings();
-    const count = Math.max(1, this.sendable.length);
+    const count = screen.mirrored ? 1 : Math.max(1, this.sendable.filter((s) => !s.mirrored).length);
     const maxPixels = Math.min(this.limits.maxPixels, Math.max(MIN_SHARE_PIXELS, this.limits.maxPixels / count));
     return encodingFor(width, height, { ...this.limits, maxPixels }, screen.forwarded ? FORWARDED_BITRATE : CAPTURE_BITRATE);
   }

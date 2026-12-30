@@ -1,8 +1,10 @@
 /**
  * Panels pulled off the wrist (or the agent's panel pulled off its place) that stand in the room. Each is
  * one of the player's screens whose picture is the panel, so it is moved, resized, shown to the friend and
- * remembered as any screen is. Only its owner can press it; the friend sees the picture.
+ * remembered as any screen is. A page of the wrist menu holds its player's own settings, screens and clipboard, so
+ * only they press it; the friend sees the picture. The agent's panel they press too, as where it floated.
  */
+import type { GuestInput } from '../ui/guest.ts';
 import { Mirror, type Picture } from '../ui/mirror.ts';
 import type { LocalScreens } from './localScreens.ts';
 import type { Placement } from './layout.ts';
@@ -23,6 +25,8 @@ export interface PanelSource extends Picture {
   down(): void;
   up(): void;
   scroll?(dy: number): void;
+  /** The friend uses it. Absent: they only see it. */
+  guest?(input: GuestInput): void;
   dispose(): void;
 }
 
@@ -86,7 +90,7 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
     const panel = { view, source, mirror, paints: 0, direct: false };
     panel.direct = canvasSource !== undefined;
     open.set(id, panel);
-    deps.screens.add({ id, stream, track, canvasSource, width: mirror.width, height: mirror.height, label: source.title, stop, panel: true });
+    deps.screens.add({ id, stream, track, canvasSource, width: mirror.width, height: mirror.height, label: source.title, stop, panel: true, ...(source.guest ? { usable: true } : {}) });
     remember();
     deps.changed();
     return id;
@@ -137,6 +141,15 @@ export function createPinnedPanels(deps: PinnedPanelsDeps) {
     },
     scroll(id: string, dy: number): void {
       of(id)?.source.scroll?.(dy);
+    },
+    /** Whether the friend is shown the panel `id` now, and may use it. */
+    usable: (id: string): boolean => of(id)?.source.guest !== undefined && deps.screens.prefs(id).shared,
+    /** The friend uses the panel `id`; false when it is none they can use. */
+    guest(id: string, input: GuestInput): boolean {
+      const source = of(id)?.source;
+      if (!source?.guest) return false;
+      source.guest(deps.screens.prefs(id).shared ? input : { kind: 'cancel' });
+      return true;
     },
     /** For a build that takes over: the next one draws them again. */
     dispose(): void {

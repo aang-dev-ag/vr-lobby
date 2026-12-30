@@ -1,7 +1,7 @@
 /**
  * The window of the players' private ideas repository (IDEA-23): its Markdown files, and one of them at a
- * time. It is the player's own until they share it in its menu; then the friend sees it and can turn its
- * pages too. Only "Update" is the owner's: it stands under the content, where the friend cannot press.
+ * time. It shows files of the player's, so it is theirs until they share it in its menu; then the friend sees it
+ * and uses it as they do.
  */
 import * as THREE from 'three';
 import { Button, Item, Label, List, Markdown, Row, Status, Window, type UiElement } from '../ui/elements.ts';

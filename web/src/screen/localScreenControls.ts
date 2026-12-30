@@ -117,7 +117,8 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
     const own = screens.shared.flatMap((s) => {
       const placement = opts.scene.screens.placementOf('local', s.id);
       const { width = s.width, height = s.height } = s.track.getSettings();
-      return placement ? [{ id: s.id, track: s.track, forwarded: s.forwarded === true, label: s.label, width, height, placement }] : [];
+      const kind = { ...(s.panel ? { mirrored: true } : {}), ...(s.usable ? { usable: true } : {}) };
+      return placement ? [{ id: s.id, track: s.track, forwarded: s.forwarded === true, label: s.label, width, height, placement, ...kind }] : [];
     });
     void opts.peer()?.setScreens([...own, ...opts.elements()].slice(0, MAX_SCREENS));
   }
@@ -132,7 +133,8 @@ export function createLocalScreenControls(opts: LocalScreenControlsOptions) {
       if (screen.panel) {
         // Its owner presses it as on the wrist.
         opts.scene.screens.controllable.add(screen.id);
-        hint = screens.prefs(screen.id).shared ? 'Your friend sees this panel — only you can press it' : 'Only you see this panel — share it from the handle on top';
+        const theirs = screen.usable ? 'Your friend sees this panel and can press it' : 'Your friend sees this panel — only you can press it';
+        hint = screens.prefs(screen.id).shared ? theirs : 'Only you see this panel — share it from the handle on top';
       } else if (screen.forwarded && !can) {
         hint = forwarded.hostTakesMouse(screen.sourceId ?? '')
           ? 'View only — mouse control is off (wrist menu)'

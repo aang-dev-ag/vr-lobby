@@ -847,8 +847,8 @@ export function createPersonas(opts: PersonaOptions) {
       const run = model.friendRunning.find((r) => r.bodies?.includes(puppet));
       const friend = model.friend;
       if (!run || !friend) return null;
-      // Said by a page or a bridge of before, which passes on only what its owner allowed.
-      if (!model.granted.some((g) => g.id === run.id)) return { refuse: `${run.name} cannot hear you: ${friend.name}'s lobby is an older version. Updating it helps.` };
+      // Said by an older page, or by one on the old bridge, which passes on only what its owner allowed.
+      if (!model.granted.some((g) => g.id === run.id)) return { refuse: `${run.name} cannot hear you: ${friend.name}'s lobby is older, or uses the old bridge, where they allow it under Personas.` };
       return {
         name: run.name,
         body: puppet,

@@ -26,6 +26,8 @@ export interface ShowOptions {
   anchor?: Anchor;
   /** Whether the friend sees it while its player has said nothing about that; left out: as it was, at first not. */
   shared?: boolean;
+  /** It shows something of this player's that it did not before: their press to share it no longer counts. */
+  askAgain?: boolean;
   /** A player closed it. */
   onClose?: () => void;
   /** The player pressed the background or bar where there is no control. */
@@ -49,7 +51,7 @@ export class UiWindows implements ScenePanel {
   constructor(
     private readonly measure?: Measure,
     private readonly videos?: VideoOptions,
-    /** For sets that are the player's alone, never shared: questions about their own computer. `approval` for a question only they may answer. */
+    /** For sets that stay with the player: their own questions and pickers. `approval` for a question only they may answer. */
     private readonly own?: { frame?: 'approval' },
     private readonly onLink?: (href: string, label: string) => void,
     private readonly guestWaits?: () => boolean,
@@ -109,6 +111,7 @@ export class UiWindows implements ScenePanel {
     }
     if (options.onClose) entry.onClose = options.onClose;
     if (options.onSelect) entry.onSelect = options.onSelect;
+    if (options.askAgain) entry.window.askAgain();
     if (options.shared !== undefined) entry.window.shareByDefault(options.shared);
     entry.window.setContent(content);
     this.head.copy(options.head);

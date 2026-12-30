@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createLinkViewerImpl } from './linkViewerImpl.ts';
 import type { LinkBridge } from './linkViewer.ts';
+import type { UiContent } from '../ui/elements.ts';
 
 function makeStage() {
   return {
@@ -47,6 +48,21 @@ describe('link viewer', () => {
     expect(fetchLink).toHaveBeenLastCalledWith('README.md', true);
     expect([...viewer.elements()]).toHaveLength(3);
 
+    viewer.dispose();
+  });
+
+  it('shows the friend a page from the web and not a file, and only its player opens one on their computer', async () => {
+    const openLinkExternal = vi.fn(() => true);
+    const fetchLink = vi.fn(async (url: string) => ({ ok: true, kind: 'text' as const, final_url: url, body: 'x', truncated: false }));
+    const viewer = createLinkViewerImpl(makeStage(), () => ({ canFetchLinks: true, fetchLink, openLinkExternal }), vi.fn());
+    viewer.open('https://example.org/page');
+    viewer.open('notes.md', 'Notes', { allowLocal: true });
+    await flush();
+    const [web, file] = [...viewer.elements()] as unknown as Array<{ shared: boolean; content: UiContent }>;
+    expect([web!.shared, file!.shared]).toEqual([true, false]);
+    const [row] = web!.content.footer!;
+    const buttons = row && 'children' in row ? row.children : [];
+    expect(buttons.map((b) => [b.type === 'Button' && b.label, b.ownerOnly === true])).toEqual([['Open in browser', true], ['Reload', false]]);
     viewer.dispose();
   });
 

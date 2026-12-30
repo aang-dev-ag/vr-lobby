@@ -12,6 +12,8 @@ export interface LocalScreen extends ScreenShareHandle {
   sourceId?: string;
   /** A panel pulled off the wrist (pinnedPanels.ts), not a window or a computer's screen. */
   panel?: boolean;
+  /** The friend who is shown it can press it. */
+  usable?: boolean;
   /** What is shown here in place of `stream`, which is then only for the friend. */
   canvasSource?: ScreenCanvas | undefined;
 }
