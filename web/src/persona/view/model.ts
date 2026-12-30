@@ -1,0 +1,153 @@
+/** What the persona windows are made from and what pressing in them asks for, with the parts they share. */
+import { Field, Item, type UiElement } from '../../ui/elements.ts';
+import type { Grant, RunningPersona } from '../../world/bridgeV2.ts';
+import type { AutoApproveGrant, Bring, InstanceMemory, OffersV2, PersonaV2, PutAway, StartWish } from '../instances.ts';
+
+/** The tabs of one persona: who it is, what it runs on, what it may do, and its instances. */
+export type Tab = 'who' | 'brain' | 'allowed' | 'room';
+
+export type Screen =
+  | { at: 'list' }
+  | { at: 'edit'; id: string; tab?: Tab; deleting?: boolean }
+  /** One instance, by the key of its conversation, and what an update of it would bring along. */
+  | { at: 'instance'; id: string; convo: string; bring: Bring }
+  | { at: 'cleanup'; keepTemplates: boolean; confirm?: CleanUp };
+/** What can be done to everything at once. */
+export type CleanUp = 'room' | 'personas' | 'approvals';
+export type FieldId = 'name' | 'character' | 'instructions' | 'say';
+
+export interface PanelModel {
+  screen: Screen;
+  /** This player's person key id; null until the key is there. */
+  me: string | null;
+  friend: { key: string; name: string } | null;
+  /** The bridge is connected and knows personas. */
+  bridge: boolean;
+  mine: OffersV2 | null;
+  theirs: OffersV2 | null;
+  /** The default persona every player has; null where there is none. */
+  assistant: PersonaV2 | null;
+  personas: readonly PersonaV2[];
+  /** The personas the own bridge runs, each with a body in the room; several where it knows of instances. */
+  running: readonly RunningPersona[];
+  /** The instances that can be brought back; null where the bridge runs each persona once. */
+  putAway: readonly PutAway[] | null;
+  /** The notes the instances keep; null where the bridge has no such thing. */
+  memories: readonly InstanceMemory[] | null;
+  approvals: readonly Grant[];
+  friendRunning: readonly (RunningPersona & { bodies?: readonly string[] })[];
+  /** What the other player's bridge lets this player use. */
+  granted: ReadonlyArray<{ id: string; rev: number }>;
+  field: { id: FieldId; value: string; selection: readonly [number, number] } | null;
+  say: string;
+  /** What was said to and by each persona, the other player's included. */
+  lines: ReadonlyArray<{ id: string; text: string }>;
+  notice: string;
+}
+
+export interface PanelActions {
+  open(screen: Screen): void;
+  create(): void;
+  createGuppi(): void;
+  updateFromGuppi(id: string): void;
+  edit(persona: PersonaV2): void;
+  /** Gives a persona a ready-made trait, or takes it away. */
+  trait(id: string, preset: string, on: boolean): void;
+  remove(id: string): void;
+  field(id: FieldId, value: string, selection?: readonly [number, number]): void;
+  clearField(id: FieldId): void;
+  doneField(): void;
+  start(persona: PersonaV2, wish?: StartWish): void;
+  /** Puts away one instance by the key of its conversation, or all of the persona's. */
+  stop(id: string, instance?: string): void;
+  /** Lets the other player talk to it, or use what of ours it uses. */
+  allowFriend(persona: PersonaV2): void;
+  /** Asks the other player for what of theirs it uses. */
+  askFriend(persona: PersonaV2): void;
+  send(persona: PersonaV2): void;
+  revoke(grant: Grant): void;
+  /** Turns auto-approve on or off on an existing grant (Minimal Bridge). */
+  setAutoApprove(grant: Grant, on: boolean): void;
+  /** Deletes a note of an instance. */
+  forget(instance: string, note: string): void;
+  /** Starts the default assistant. */
+  callAssistant(): void;
+  /** Does one of the things that concern everything; `keepTemplates` spares the personas made from a template. */
+  cleanUp(what: CleanUp, keepTemplates: boolean): void;
+}
+
+interface Owned<T> {
+  owner: string;
+  whose: string;
+  offer: T;
+}
+
+/** The offers of both players, each with whose it is. */
+export function offered<K extends 'agents' | 'voices' | 'mcp'>(m: PanelModel, kind: K): Array<Owned<OffersV2[K][number]>> {
+  const of = (offers: OffersV2 | null, owner: string | null, whose: string): Array<Owned<OffersV2[K][number]>> =>
+    owner === null ? [] : (offers?.[kind] ?? []).map((offer) => ({ owner, whose, offer }));
+  return [...of(m.mine, m.me, 'yours'), ...of(m.theirs, m.friend?.key ?? null, `${m.friend?.name ?? 'friend'}'s`)];
+}
+
+export const chosen = (on: boolean, label: string, detail: string, press: () => void): UiElement => Item(on ? `✓ ${label}` : label, detail, press);
+
+export function field(m: PanelModel, a: PanelActions, id: FieldId, label: string, value: string): UiElement {
+  const active = m.field?.id === id;
+  const shown = active ? m.field!.value : value;
+  return Field(label, shown, active, () => a.field(id, shown), {
+    key: `field:${id}`,
+    ...(active ? { selection: m.field!.selection } : {}),
+    onSelect: (start, end) => a.field(id, shown, [start, end]),
+    onClear: () => a.clearField(id),
+    onDone: () => a.doneField(),
+  });
+}
+
+/**
+ * Whether it acts without asking. Such a one is its owner's alone to change or start: the friend who is shown
+ * the window (ui/guest.ts) would have their words run unasked.
+ */
+export const unasked = (m: PanelModel, p: PersonaV2): boolean =>
+  p.auto_approve === true || m.approvals.some((g) => g.persona_id === p.id && (g as Grant & AutoApproveGrant).auto_approve === true);
+
+/** Things side by side; the first takes what the others leave. */
+export function side(first: UiElement, ...rest: Array<[UiElement, number]>): UiElement {
+  return {
+    type: 'Flex', direction: 'row', gap: 14, padding: 0, justify: 'start', align: 'stretch',
+    children: [{ ...first, sizing: { grow: 1 } }, ...rest.map(([el, width]) => ({ ...el, sizing: { width } }))],
+  };
+}
+
+/** Short choices side by side, `per` to a row. */
+export function grid(per: number, items: readonly UiElement[]): UiElement[] {
+  const rows: UiElement[] = [];
+  for (let i = 0; i < items.length; i += per) {
+    rows.push({
+      type: 'Flex', direction: 'row', gap: 14, padding: 0, justify: 'start', align: 'stretch',
+      children: items.slice(i, i + per).map((el) => ({ ...el, sizing: { grow: 1, width: Math.floor(900 / per) } })),
+    });
+  }
+  return rows;
+}
+
+/** Long text in pieces that each show whole: a `Text` is cut off after 40 lines. */
+export function wholeText(text: string): string[] {
+  const out: string[] = [];
+  let piece: string[] = [];
+  let lines = 0;
+  for (const paragraph of text.split('\n')) {
+    for (let at = 0; at === 0 || at < paragraph.length; at += 600) {
+      const part = paragraph.slice(at, at + 600);
+      const needs = Math.ceil(part.length / 30) + 1;
+      if (lines + needs > 36 && piece.length > 0) {
+        out.push(piece.join('\n'));
+        piece = [];
+        lines = 0;
+      }
+      piece.push(part);
+      lines += needs;
+    }
+  }
+  if (piece.length > 0) out.push(piece.join('\n'));
+  return out;
+}

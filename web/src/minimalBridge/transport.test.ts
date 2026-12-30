@@ -118,7 +118,7 @@ describe('handshake', () => {
     expect(last().protocols).toEqual(['token', 'secret']);
     expect(transport.send({ type: 'exec.close', handle_id: 'x' })).toBe(false);
     last().open();
-    expect(last().sent).toEqual([{ type: 'hello', protocol: 'minimal', version: 1, client_version: '9' }]);
+    expect(last().sent).toEqual([{ type: 'hello', protocol: 'minimal', version: 2, client_version: '9' }]);
     expect(transport.manifest).toBeNull();
     last().accept();
     expect(transport.state).toBe('connected');

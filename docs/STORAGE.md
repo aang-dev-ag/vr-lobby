@@ -63,8 +63,9 @@ await activity.clear(filter);
 `browserKeys` (`kept.ts`) is the same store with `localStorage`'s shape, for the older settings. `backup.ts`
 exports and imports, `persist.ts` asks the browser to keep the data.
 
-What the persona redesign needs, and its kind. Only `persona` exists so far; the others are declared by whoever
-builds the feature and need no change to the store:
+What the persona redesign needs, and its kind. `persona`, `instruction`, `launch`, `launch.secret` and the log
+`activity` exist ([setup.ts](../web/src/minimalBridge/acp/setup.ts)); instances, memories, conversations and approvals
+are kept as the `mb.*` kinds. The last three of them are never shared:
 
 | Need | Kind | Shared |
 |---|---|---|
@@ -73,7 +74,8 @@ builds the feature and need no change to the store:
 | Memories (one per note) | `memory` | never |
 | Conversations | `conversation` + log `chat` | never |
 | Permissions and approvals | `approval` | **never** |
-| Your instructions for all agents; notes per agent program; introduction | `instruction`, id `all`, `program:<id>`, `intro` | never |
+| Your instructions for all agents; notes per agent program | `instruction`, id `all`, `program:<name>` | never |
+| What a program is started with | `launch`, and `launch.secret` for what authenticates; id the program's name | never |
 | Persona character and task | fields of `persona` | with the persona |
 | Activity log | log `activity`, 5,000 | never |
 | Bulk deletes | `removeWhere`, `log.clear` | |
@@ -85,7 +87,7 @@ comparison in §5, so a bulk delete does not come back from the friend's copy.
 
 1. Declare it with `defineKind` (above), with a `read` that checks what comes off disk, and open it with
    `await db.collection(kind)`. The store and the export need no change. A kind is **local** until step 3.
-2. Names taken: `setting`, `secret`, `persona`, `placement`, `savedGame`, `room`, `sync`, `asset`, `picture`,
+2. Names taken: `instruction`, `launch`, `launch.secret`, `setting`, `secret`, `persona`, `placement`, `savedGame`, `room`, `sync`, `asset`, `picture`,
    `key`, and `mb.*`.
 3. To sync it, add a `Source` in `web/src/sync/sources.ts`, its name in `SHARED_KINDS` (`store/sharing.ts`, where a
    new one must default to off) and a switch in the Storage drawer. An older page ignores a kind it does not know.

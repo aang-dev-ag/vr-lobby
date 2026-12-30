@@ -20,7 +20,10 @@ import {
   type PermissionOptionKind,
 } from '../../agentUi/types.ts';
 import { isObject, type Json } from './client.ts';
+import { ROOM_SERVER, UNASKED_ROOM_TOOLS } from './roomTools.ts';
 import { SANDBOX_CLAUDE_TOOLS } from './sandbox.ts';
+
+export { ROOM_SERVER, UNASKED_ROOM_TOOLS };
 
 /** A command longer than this is not shown whole: about three lines. */
 const LONG_VALUE = 520;
@@ -28,54 +31,7 @@ const LONG_VALUE = 520;
 const MAX_PATHS = 64;
 const MAX_DEPTH = 6;
 
-/**
- * The room's tools that the hosted agent uses without the player being asked: they change the room and
- * the panel, which is what the agent is there for, and the page checks every argument. Not among them is
- * `world_upload_asset`, which reads a file of the player's and can show it to their friend,
- * `behavior_save` and `behavior_remove`, which change what other agents load later, or the `puppet_*`
- * tools that act, which a woken agent could use on the players. A new tool is asked about until it is
- * listed here.
- */
-export const UNASKED_ROOM_TOOLS: readonly string[] = [
-  'world_spawn',
-  'world_update',
-  'world_remove',
-  'world_clear',
-  'world_get',
-  'world_set_physics',
-  'world_events',
-  'world_assets',
-  'world_play_sound',
-  'lobby_next_request',
-  'lobby_say',
-  'lobby_screenshot',
-  'lobby_get_picture',
-  'rules_load',
-  'rules_unload',
-  'rules_list',
-  'window_help',
-  'window_show',
-  'window_patch',
-  'window_close',
-  'window_list',
-  'world_build',
-  'puppet_list',
-  'puppet_sense',
-  'behavior_list',
-  'ui_get',
-  'ui_set',
-  'ui_patch',
-  'ui_state_get',
-  'ui_state_set',
-  'ui_clear',
-  'ui_recipes',
-  'ui_screenshot',
-  // The assistant reads its player's settings; changing one is asked.
-  'settings_get',
-];
 
-/** The name of the room's MCP server, as an agent is given it. */
-export const ROOM_SERVER = 'vr-lobby';
 
 /*
  * What `rawInput` may hold for a call to be allowed without asking. ONE field that is not listed here,

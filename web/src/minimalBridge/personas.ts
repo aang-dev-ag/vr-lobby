@@ -550,7 +550,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       title: `Allow auto-approve for "${existing.persona_name ?? existing.persona_id}"?`,
       lines: [existing.peer_key === SELF ? 'For: you.' : `For: ${existing.peer_name ?? existing.peer_key.slice(0, 6)}.`],
       detail: 'Commands and file changes this persona asks for will run without asking you.',
-      warnings: ['Turn it off any time under What I allowed.'],
+      warnings: ['Turn it off any time under Personas, on its Allowed tab.'],
     });
     if (allow) await apply(true);
   };

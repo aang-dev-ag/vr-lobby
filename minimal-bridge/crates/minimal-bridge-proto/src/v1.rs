@@ -114,6 +114,14 @@ pub enum PageFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         cwd_subpath: Option<String>,
+        /// Variables, where the manifest says `page_env`. Protocol 2.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        env: Option<BTreeMap<String, String>>,
+        /// Variables that name a folder, created below the configuration's folder. Protocol 2.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        env_dirs: Option<BTreeMap<String, String>>,
     },
     /// Takes over a running process again, after a reload.
     #[serde(rename = "exec.attach")]

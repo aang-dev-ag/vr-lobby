@@ -65,6 +65,10 @@ refuses anything older with close code 4400 and a message that says to update (A
 Unknown fields of a known frame are ignored. A new frame type, or a change of what a field means, needs a new version:
 the newer side then sends only what the older one defines. `hello` and `welcome` may only ever gain fields.
 
+Version 2 added `env` and `env_dirs` to `exec.spawn` and `page_env` to the manifest. A version-1 bridge names no
+`page_env`, so the page sends it neither; a version-1 page sends neither to a version-2 bridge. The path stays
+`/minimal/v1`.
+
 ## 4. Frames of `/minimal/v1`
 
 Every frame is a JSON object with a `type`, at most 8 MiB of payload (the WebSocket transport allows 8 MiB plus
@@ -75,7 +79,7 @@ its answer. A request that is refused is answered with `error { req_id?, code, m
 
 ### 4.1 The manifest
 
-`manifest` says what is enabled, by id: `executables` (`id`, `kind`, `cwd?`), `endpoints` (`id`, `protocol`), `video`
+`manifest` says what is enabled, by id: `executables` (`id`, `kind`, `cwd?`, `page_env?`), `endpoints` (`id`, `protocol`), `video`
 (`id`, `control`), `mcp_ingress?` (`url`, the loopback address of `/mcp`; `mcp_stdio`, the path of the bridge's
 program) and `features` (`web_fetch`, `open_url`, `file_read`). It holds no URL of an endpoint, no command, host or
 secret. There is no frame that changes the configuration.
@@ -86,7 +90,7 @@ A `stdio-lines` executable runs on; a `oneshot-file` one runs once. No shell is 
 
 | Page sends | Bridge sends |
 |---|---|
-| `exec.spawn { req_id, id, args_extra?, cwd_subpath? }` | `exec.spawned { req_id, handle_id, cwd }` |
+| `exec.spawn { req_id, id, args_extra?, cwd_subpath?, env?, env_dirs? }` | `exec.spawned { req_id, handle_id, cwd }` |
 | `exec.attach { req_id, handle_id }` | `exec.attached { req_id, handle_id, cwd, truncated }`, then the buffered output again |
 | `exec.write { handle_id, line }` (without its newline) | |
 | `exec.close { handle_id }` | `exec.exited` |
@@ -95,6 +99,9 @@ A `stdio-lines` executable runs on; a `oneshot-file` one runs once. No shell is 
 | | `exec.stdout { handle_id, seq, line }`, `exec.stderr { handle_id, text }`, `exec.exited { handle_id, code?, signal? }` |
 
 `args_extra` are further arguments, each as it is. `cwd_subpath` is relative and may not leave the configured `cwd`.
+`env` (variables) and `env_dirs` (variables that name a folder, created below the configuration's folder) are taken
+only by an executable with `page_env = true`; otherwise `denied`. What the configuration sets stays as it is there.
+`PATH`, `PATHEXT`, `NODE_OPTIONS`, `LD_*` preload paths and `DYLD_*` are refused.
 When the page goes, a `stdio-lines` process runs on for its grace time (`grace_ttl_s`, 60 s unless configured, at most
 300) with a bounded buffer of its output, so that a reloaded page can `exec.attach` to it; `truncated` says that the
 oldest output did not fit. `seq` counts the stdout lines of a process from 0, so that a replayed line is known.

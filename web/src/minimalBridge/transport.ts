@@ -254,8 +254,9 @@ export function createMinimalTransport(opts: MinimalTransportOptions = {}): Mini
   };
 
   const welcome = (frame: BridgeFrameOf<'welcome'>): boolean => {
-    // Only one version exists: a newer bridge comes down to it, and there is none older.
-    if (frame.protocol !== MINIMAL_PROTOCOL_NAME || !(frame.version >= MINIMAL_PROTOCOL_VERSION)) {
+    // A newer bridge comes down to this version. One version older is spoken to as it is: it names no
+    // `page_env`, so nothing newer is sent to it.
+    if (frame.protocol !== MINIMAL_PROTOCOL_NAME || !(frame.version >= MINIMAL_PROTOCOL_VERSION - 1)) {
       console.warn('[vr-lobby] this bridge speaks another protocol; update it');
       stop('unreachable');
       return false;

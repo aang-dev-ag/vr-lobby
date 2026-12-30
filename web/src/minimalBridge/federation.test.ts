@@ -145,7 +145,7 @@ describe('tunneled remotes', () => {
     const tunnel = await openTunnelSocket(control, 't1');
     expect(tunnel.url).toBe('ws://127.0.0.1:47815/minimal/v1/stream/t1');
     expect(tunnel.protocols).toEqual(['token', 'local-token']);
-    expect(tunnel.sent).toEqual([{ type: 'hello', protocol: 'minimal', version: 1 }]);
+    expect(tunnel.sent).toEqual([{ type: 'hello', protocol: 'minimal', version: 2 }]);
     tunnel.receive(WELCOME);
     const remote = federation.transport('mac')!;
     expect(remote.state).toBe('connected');

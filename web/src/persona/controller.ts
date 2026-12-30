@@ -10,7 +10,7 @@ import { UiWindows } from '../ui/windows.ts';
 import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../world/bridgeV2.ts';
 import { MAX_OWN_CHARACTER, readInstructions, writeInstructions, type Instructions } from './character.ts';
 import type { FieldInput } from './field.ts';
-import { applyGuppiTemplate, createGuppiPersona, GUPPI_DEFAULT_ROOM_TOOLS, pickGuppiVoice } from './guppiTemplate.ts';
+import { applyGuppiTemplate, createGuppiPersona, GUPPI_DEFAULT_ROOM_TOOLS, isGuppiPersona, pickGuppiVoice } from './guppiTemplate.ts';
 import type { PersonKey } from './identity.ts';
 import { ASSISTANT_ID } from './instances.ts';
 import type {
@@ -462,6 +462,12 @@ export function createPersonas(opts: PersonaOptions) {
       const frame: SetAutoApproveFrame = { type: 'persona.auto_approve', persona_id: grant.persona_id, digest: grant.digest, peer: grant.peer, on };
       opts.sendBridge(frame as unknown as PageMessage);
     },
+    cleanUp(what, keepTemplates) {
+      if (what === 'room') for (const id of new Set(model.running.map((r) => r.id))) actions.stop(id);
+      if (what === 'personas') for (const p of store.list()) if (!keepTemplates || !isGuppiPersona(p)) actions.remove(p.id);
+      if (what === 'approvals') for (const grant of model.approvals) actions.revoke(grant);
+      actions.open({ at: 'cleanup', keepTemplates });
+    },
     forget(instance, note) {
       const frame: ForgetFrame = { type: 'persona.forget', instance, note };
       // Sent only where notes were told of, which the page's own persona host does and no bridge.
@@ -635,7 +641,7 @@ export function createPersonas(opts: PersonaOptions) {
       const def = run ? store.get(run.id) : null;
       if (!run || !def || def.rev === run.rev || model.putAway === null) return;
       commitField();
-      model.screen = { at: 'refresh', id: run.id, instance: convo, name: run.name, bring: { memory: true, history: false } };
+      model.screen = { at: 'instance', id: run.id, convo, bring: { memory: true, history: false } };
       model.notice = '';
       openPanel();
     },

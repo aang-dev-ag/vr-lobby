@@ -171,13 +171,15 @@ friend asked leaves you with whom you were.
 - A persona keeps its conversation from one start to the next until it is changed. On the legacy bridge its chat lines
   are listed with the usual agent's current provider, so changing that hides earlier ones from the chat window.
 - On the Minimal Bridge a persona has **instances** ([AGENT-LAYERS.md](AGENT-LAYERS.md)), each a conversation of its own
-  with its chat lines, panel, pictures and place in the room. **Start it** brings back the one put away last, or makes
-  one; **Start a new one** adds another, called "Scout 2" and so on. **Put … away** takes one out of the room, and it
-  is listed under **Put away** to be brought back as it was spawned, also after the persona was changed. What the other
+  with its chat lines, panel, pictures and place in the room. **+ Add** in the Personas window makes one;
+  adding again makes another, called "Scout 2" and so on. **Put away** takes one out of the room, and it is listed
+  under the persona's **In the room** tab to be brought back as it was spawned, also after the persona was changed. What the other
   player says to a persona goes to the instance that has stood longest.
-- An instance made before the persona was changed is marked outdated, and **Refresh** puts a successor in its place,
+- An instance made before the persona was changed is marked outdated, and **Update to today's …** on its page puts a successor in its
+  place,
   with its memory and, if picked, what was said ([AGENT-LAYERS.md §6](AGENT-LAYERS.md#6-refreshing-and-memory)). Each
-  instance keeps notes of its own, which you read and delete under **What they remember**.
+  instance keeps notes of its own, which you read and delete on its page. **Clean up** in the Personas window puts all
+  away, deletes personas (those made from a template can be kept) or takes back everything allowed.
 - At most 8 agents stand in the room, personas and conversations of your agents together. A blank or idle conversation
   of an agent makes way by itself; a persona stays until you put it away.
 
@@ -207,7 +209,7 @@ Personas window lists it too); it stands in the room and asks what to change.
   **Bridge ▸ Configure**), per-persona **Effort**, and per-persona body **Colour** (the collar keeps the owner's hue).
   Peers still on v1 and legacy bridges receive downgraded v1 payloads.
 - On the Minimal Bridge, **Auto-approve** belongs to the owner's approval rather than the shared recipe: it is toggled
-  in the armed approval window or under **What I allowed** (turning it off applies immediately; turning it on asks for
+  in the armed approval window or on the persona's **Allowed** tab (turning it off applies immediately; turning it on asks for
   confirmation). A friend-triggered turn uses auto-approve only when both the owner's and friend's grants allow it.
 - Its instructions are [template.ts](../web/src/minimalBridge/assistant/template.ts), and only the page words them.
 
