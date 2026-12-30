@@ -445,6 +445,9 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       return current ? current.links.fetchLink(address, allowLocal) : Promise.resolve({ ok: false, error: 'Bridge disconnected.' });
     },
     openLinkExternal: (address) => live()?.links.openLinkExternal(address) ?? false,
+    get ideas() {
+      return live()?.ideas ?? null;
+    },
 
     get video() {
       return hosts?.video.state ?? EMPTY_VIDEO;

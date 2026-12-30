@@ -68,17 +68,12 @@ import {
 } from './games/library.ts';
 import {
   DEFAULT_AGENT_URL,
-  AGENT_LATEST_VERSION,
-  HELPER_INSTALLER_FILE,
-  installerDownloadName,
-  installerVersion,
   DesktopAgentClient,
   helperSharePlan,
   launchHelper,
-  personaliseInstaller,
   probeHelper,
-  waitForHelper,
 } from './screen/desktopAgent.ts';
+import { createHelperUpkeep } from './screen/helperUpkeep.ts';
 import { createLocalScreenControls } from './screen/localScreenControls.ts';
 import { createLocalScreens, handedScreens, type LocalScreen } from './screen/localScreens.ts';
 import { type ScreenShareHandle } from './screen/screenCapture.ts';
@@ -101,7 +96,7 @@ import { renderChatList } from './world/chatList.ts';
 import { createScreenLink } from './screen/screenLink.ts';
 import { createTalkControl } from './world/talkControl.ts';
 import { agentMenuConfig } from './world/agentMenuConfig.ts';
-import { createLinkViewer } from './world/linkViewer.ts';
+import { createReaderWindows } from './world/readerWindows.ts';
 import { PERSONAL_SPACE_M, comfortStore } from './xr/comfort.ts';
 import type { MenuState, MenuTarget } from './xr/wristMenu.ts';
 import { menuPanel, migratePinnedViews, pressMenu, type MenuActions } from './xr/menu/wiring.ts';
@@ -482,7 +477,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const joinWatch = createJoinWatch({ log: connectionLog, status: (text, state) => setStatus(text, state), peer: () => peer, together: handoff?.peer != null });
   cleanups.push(() => joinWatch.dispose());
   let dropTimer = 0;
-  let helperTimer = 0;
   let cancelAutoJoin: (() => void) | null = null;
   let nameSyncTimer: number | null = null;
   /** A lobby is being opened or joined (including the microphone prompt). */
@@ -491,7 +485,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
 
   cleanups.push(() => {
     window.clearTimeout(dropTimer);
-    window.clearTimeout(helperTimer);
     window.clearTimeout(gameVoiceTimer);
     if (nameSyncTimer !== null) window.clearTimeout(nameSyncTimer);
     cancelAutoJoin?.();
@@ -673,100 +666,31 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     (result) => {
       // On success the helper is restarting: its next hello settles the update.
-      if (!result.ok && helperBusy) endHelperUpdate(`Update failed: ${result.message || 'unknown reason'}`);
+      if (!result.ok) helperUpkeep.updateFailed(result.message);
     },
   );
 
-  /** The helper is being looked for or updated; keeps the connection open meanwhile. */
-  let helperWanted = false;
-  /** An update is under way, so another press does nothing. */
-  let helperBusy = false;
-  /** The running helper has been told to replace itself. */
-  let helperUpdateSent = false;
-  /** No helper answered the last press: the next one downloads the setup. */
-  let helperMissing = false;
-  let helperNote = '';
-
-  function setHelperNote(note: string): void {
-    helperNote = note;
-    if (note) setStatus(`Helper: ${note}`);
-  }
-
-  function endHelperUpdate(note: string, keepConnection = false): void {
-    window.clearTimeout(helperTimer);
-    helperBusy = false;
-    helperUpdateSent = false;
-    helperWanted = keepConnection;
-    setHelperNote(note);
-    syncAgentConnection();
-  }
-
-  function armHelperTimeout(ms: number, onTimeout: () => void): void {
-    window.clearTimeout(helperTimer);
-    helperTimer = window.setTimeout(onTimeout, ms);
-  }
-
-  /**
-   * Brings this PC's helper up to date; works from the page and from the wrist menu. A helper that
-   * can replace itself does so. An older one needs its setup run once more, so that is downloaded.
-   */
-  async function updateHelper(): Promise<void> {
-    if (helperBusy) return;
-    if (helperMissing) {
-      helperMissing = false;
-      await downloadHelperForUpdate();
-      return;
-    }
-    helperBusy = true;
-    helperWanted = true;
-    setHelperNote('looking for it on this PC…');
-    armHelperTimeout(15_000, () => {
-      helperMissing = true;
-      endHelperUpdate('not found. Press to download its setup');
-    });
-    await startHelperIfMissing();
-    if (!helperBusy) return;
-    syncAgentConnection();
-    // Already connected: no new connection event will carry on from here.
-    if (agent.state === 'ready') await continueHelperUpdate();
-  }
-
-  /** The helper has answered (again) while an update is wanted. */
-  async function continueHelperUpdate(): Promise<void> {
-    if (!helperWanted) return;
-    helperMissing = false;
-    if (!agent.outdated) {
-      endHelperUpdate('up to date');
-    } else if (!helperBusy) {
-      // The setup was downloaded but the old helper is still the one answering.
-    } else if (helperUpdateSent) {
-      endHelperUpdate('the update did not take effect. Press to try again');
-    } else if (agent.requestUpdate()) {
-      helperUpdateSent = true;
-      setHelperNote('updating…');
-      armHelperTimeout(60_000, () => endHelperUpdate('it did not come back after the update'));
-    } else {
-      await downloadHelperForUpdate();
-    }
-  }
-
-  async function downloadHelperForUpdate(): Promise<void> {
-    const ok = await downloadHelper();
-    // Stay connected so the page notices by itself when the setup has been run.
-    endHelperUpdate(ok ? 'setup downloaded. Run it once on your PC' : 'download failed. Press to try again', ok);
-  }
-
-  /** The wrist menu's helper button. */
-  function helperMenuText(): { helperLabel: string; helperStatus: string } {
-    const helperLabel = helperBusy ? 'Updating helper' : helperMissing ? 'Get helper' : 'Update helper';
-    if (helperNote) return { helperLabel, helperStatus: helperNote.charAt(0).toUpperCase() + helperNote.slice(1) };
-    if (agent.outdated) return { helperLabel, helperStatus: 'A newer version is available' };
-    return { helperLabel, helperStatus: agent.state === 'ready' ? 'Up to date' : 'Checks for a newer version' };
-  }
+  const helperUpkeep = createHelperUpkeep({
+    agent,
+    address: () => ({ url: agentUrlInput.value, token: agentTokenInput.value }),
+    buttons: { download: btnHelperDownload, start: btnHelperStart },
+    line: (text) => {
+      agentStatus.textContent = text;
+    },
+    say: (text) => setStatus(text),
+    optIn: () => {
+      writeStored(HELPER_OPT_IN_KEY, '1');
+      screenControls.refreshControl();
+    },
+    needed: () => helperNeeded(),
+    sync: () => syncAgentConnection(),
+    gone: () => handedOver,
+  });
+  cleanups.push(() => helperUpkeep.dispose());
 
   function onAgentConnected(): void {
     // First: when an update has just ended, this is what the helper is kept for.
-    void continueHelperUpdate();
+    helperUpkeep.connected();
     if (!gamesWanted) return;
     if (agent.shelfOutdated) {
       setStatus('Game shelf needs the newer helper — press Game Shelf: update helper, or Update helper under Bridge on your wrist');
@@ -865,7 +789,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (agent.addProgram()) {
       setStatus('Programs: choose one in the window that opened on this PC');
     } else if (agent.state === 'ready') {
-      void updateHelper();
+      void helperUpkeep.update();
     } else {
       setStatus('Programs: the helper is not running — Desktop Control → Start helper, then try again');
     }
@@ -966,7 +890,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     connected: () => peer?.connectionState === 'connected',
     send: (m) => peer?.sendControl(m),
     say: (text) => showCaption(text),
-    elements: () => [...roomUi.elements(), ...aiPanel.elements(), ...linkViewer.elements(), ...personas.elements()],
+    elements: () => [...roomUi.elements(), ...aiPanel.elements(), ...readers.elements(), ...personas.elements()],
     // All made below; nothing here is reached before they are.
     scene: () => lobbyScene,
     controls: () => screenControls,
@@ -1055,7 +979,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     dictation_clear: () => talk.dictation.clear(),
     game_table: () => toggleGameTable(),
     load_games: () => void loadGames(),
-    update_helper: () => void updateHelper(),
+    update_helper: () => void helperUpkeep.update(),
     bridge_set: (change) => {
       const at = change.indexOf('=');
       aiLink.setBridgeSetting(change.slice(0, at), change.slice(at + 1));
@@ -1071,6 +995,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     background: (id) => changeBackdrop(id),
     comfort_recenter: () => btnRecenter.click(),
+    ideas: () => readers.openIdeas(),
     comfort_reset: () => comfort.choose('comfort_reset'),
     setting: (target) => comfort.choose(target),
     agent_power: () => btnAiToggle.click(),
@@ -1367,11 +1292,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const captionPanel = new CaptionPanel(lobbyScene.graphics);
   lobbyScene.scene.add(captionPanel.group);
   // Windows, ready-made objects and notices in the room; what an agent's window asks goes to that agent.
-  const linkViewer = createLinkViewer(lobbyScene, () => aiLink, (text) => setStatus(text));
-  lobbyScene.scene.add(linkViewer.group);
-  /** A link from the player's own agent or room, which may point into their own network. */
-  const openOwnLink = (href: string, label: string): void => linkViewer.open(href, label, { allowLocal: true });
-  const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), openOwnLink);
+  const readers = createReaderWindows(lobbyScene, () => aiLink, (text) => setStatus(text));
+  lobbyScene.scene.add(readers.group);
+  const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), readers.openOwnLink);
   roomNote = roomUi.note;
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
   const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), bodyOf: (convo) => agentBodies.bodyOf(convo) });
@@ -1398,7 +1321,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     },
     personas,
     status: (text) => setStatus(text),
-    onLink: openOwnLink,
+    onLink: readers.openOwnLink,
   });
   const chatPanel = agentWindows.windows;
   lobbyScene.scene.add(chatPanel.group);
@@ -1722,7 +1645,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
   }
   /** The conversation windows the other player chose to show, where they put them; and the telling of ours. */
-  const friendChats = new FriendChatWindows({ onLink: (href, label) => linkViewer.open(href, label, { allowLocal: false }) });
+  const friendChats = new FriendChatWindows({ onLink: readers.openFriendLink });
   lobbyScene.scene.add(friendChats.group);
   const chatShare = new ChatShareSender();
 
@@ -1780,12 +1703,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   }, () => room.apply());
   lobbyScene.screens.elements = screenLink.shared;
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, linkViewer.panel, actorView, ...changes.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel], questions.question, (panel) => {
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, ...readers.panels, actorView, ...changes.panels(), roomUi.panel, personas.panel, voicePicker.panel, keeping.panel], questions.question, (panel) => {
     if (panel !== personas.panel) personas.blur();
   });
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
-  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...linkViewer.movables(), ...personas.movables(), ...voicePicker.movables(), ...keeping.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
+  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...readers.movables(), ...personas.movables(), ...voicePicker.movables(), ...keeping.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
 
   /** Stands the agent's panel where it floats, as a screen of the room that stays there across reloads. */
   function keepAiPanel(): void {
@@ -2201,7 +2124,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     btnAiBody.disabled = aiLink.state !== 'connected' || (agentBodies.size === 0 && !agentBodies.anyDismissed);
     // On the page there is one list: of the conversation that is talked to, where there are several.
     const front = aiLink.sessions?.front ?? null;
-    renderChatList(aiChat, chatOf(aiLink.chat, front, front), { onLink: openOwnLink, onReady: renderAiChat });
+    renderChatList(aiChat, chatOf(aiLink.chat, front, front), { onLink: readers.openOwnLink, onReady: renderAiChat });
   }
 
   aiTargetSelect.onchange = () => {
@@ -2617,9 +2540,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       layout,
       settings: comfort.settings,
       gameTable: gameTableOn,
+      ideas: aiLink.ideas?.available ?? false,
       voices: roomVoices.on,
       ...gamesMenuText(),
-      ...helperMenuText(),
+      ...helperUpkeep.menuText(),
       bridge: { ...bridgeMenu(aiOn ? aiLink : null), assistant: personas.assistant() },
       ...talkMenuText(),
       clipboard: talk.dictation.clipboard(),
@@ -2833,7 +2757,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
     captionPanel.update(worldMs, aiPanel.obstacle);
     roomUi.update(dtSec);
-    linkViewer.update();
+    readers.update();
     screenLink.update(worldMs);
     questions.update();
     talk.update(dtSec);
@@ -3274,7 +3198,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     signaling = transport;
     refreshShelf();
     // Joining is a click or key press, which is what the browser needs to start the helper.
-    if (gamesWanted) void startHelperIfMissing();
+    if (gamesWanted) void helperUpkeep.startIfMissing();
 
     await ensureLocalMic();
 
@@ -3471,7 +3395,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     return (
       (localScreens.all.some((s) => !s.forwarded && !s.panel) && getHelperPlan().connect) ||
       gamesWanted ||
-      helperWanted ||
+      helperUpkeep.wanted ||
       gameVoice.active
     );
   }
@@ -3486,17 +3410,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     screenControls.syncTarget();
   }
 
-  /** Starts the installed helper unless one already answers. Needs a recent click or key press. */
-  async function startHelperIfMissing(): Promise<void> {
-    if (agent.state === 'ready') return;
-    if (!(await probeHelper(agentUrlInput.value, agentTokenInput.value))) launchHelper();
-  }
-
   btnGames.onclick = async () => {
     if (shelfNeedsHelperUpdate()) {
       // The button reads "update helper" now, so it must do that rather than switch the shelf off.
       controlDrawer.classList.remove('hidden');
-      await updateHelper();
+      await helperUpkeep.update();
       return;
     }
     if (gamesWanted) {
@@ -3526,7 +3444,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     setGamesLabel();
     renderGamesDrawer();
     setStatus('Game shelf: reading your installed VR games…');
-    await startHelperIfMissing();
+    await helperUpkeep.startIfMissing();
     syncAgentConnection();
     // Already connected (a screen is being shared): no new connection event will ask for us.
     if (agent.state === 'ready') onAgentConnected();
@@ -3542,69 +3460,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       syncAgentConnection();
     };
   }
-
-  /**
-   * Downloads the newest helper setup. Running it installs the helper, or replaces an older one.
-   * A copy older than this page expects (a cache just after a release) is refused, not offered.
-   */
-  async function downloadHelper(): Promise<boolean> {
-    try {
-      const res = await fetch(`./${HELPER_INSTALLER_FILE}?t=${Date.now()}`, { cache: 'no-store' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const template = await res.text();
-      const version = installerVersion(template);
-      if (version < AGENT_LATEST_VERSION) {
-        throw new Error(`version ${AGENT_LATEST_VERSION} is still being published, try again in a few minutes`);
-      }
-      const fileName = installerDownloadName(version);
-      const file = personaliseInstaller(template, window.location.origin, window.location.href);
-      const url = URL.createObjectURL(new Blob([file], { type: 'application/octet-stream' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      writeStored(HELPER_OPT_IN_KEY, '1');
-      screenControls.refreshControl();
-      agentStatus.textContent = agent.shelfOutdated
-        ? `Helper: update downloaded — run ${fileName} to replace the old helper; this page reconnects by itself`
-        : `Helper: downloaded — run ${fileName} once, then share a window`;
-      return true;
-    } catch (err) {
-      agentStatus.textContent = `Helper: download failed (${err instanceof Error ? err.message : String(err)})`;
-      return false;
-    }
-  }
-
-  btnHelperDownload.onclick = () => void downloadHelper();
-
-  btnHelperStart.onclick = async () => {
-    writeStored(HELPER_OPT_IN_KEY, '1');
-    screenControls.refreshControl();
-    if (helperNeeded()) syncAgentConnection();
-    if (agent.state === 'ready') return; // the status already says it is connected
-    const probe = () => probeHelper(agentUrlInput.value, agentTokenInput.value);
-    // While a screen or the game shelf is in use, the agent client reports the status itself.
-    const report = (text: string): void => {
-      if (!agent.enabled && !handedOver) agentStatus.textContent = `Helper: ${text}`;
-    };
-    btnHelperStart.disabled = true;
-    try {
-      report('starting… (if your browser asks, choose Open)');
-      let running = await probe();
-      if (!running) {
-        launchHelper();
-        running = await waitForHelper(probe, undefined, () => handedOver || agent.state === 'ready');
-      }
-      report(
-        running
-          ? 'running — share a window to use it (it stops by itself after about 2 minutes unused)'
-          : 'did not start — click Download helper and run the file once, then try again',
-      );
-    } finally {
-      btnHelperStart.disabled = false;
-    }
-  };
 
   // Detect WebXR availability without failing flatscreen mode (and refresh when background tabs focus).
   async function refreshVRSupport(): Promise<void> {
@@ -3661,7 +3516,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     signalingSink.current = {};
     screenSink.onEnded = () => {};
     const agentWanted = agent.enabled;
-    window.clearTimeout(helperTimer);
+    helperUpkeep.dispose();
     agent.disconnect();
     gameDesk.releaseAll();
     disposeWorld(world);
@@ -3671,7 +3526,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     questions.dispose();
     chatPanel.dispose();
     friendChats.dispose();
-    linkViewer.dispose();
+    readers.dispose();
     pinned.dispose();
     screenLink.dispose();
     aiPanel.dispose();
@@ -3735,7 +3590,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       consoleFlow.armed ||
       sessionStarting ||
       screenControls.picking ||
-      helperBusy ||
+      helperUpkeep.busy ||
       btnHelperStart.disabled ||
       btnEnterVR.disabled ||
       // The connection is being made or repaired, and the repair timer belongs to this build.
@@ -3964,7 +3819,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       tv: gameDesk.tvState,
       helperShelfReady: agent.shelfReady,
     },
-    tools: { gameTable: gameTableOn, deskVisible: gameDesk.group.visible, ...gamesMenuText(), ...helperMenuText() },
+    tools: { gameTable: gameTableOn, deskVisible: gameDesk.group.visible, ...gamesMenuText(), ...helperUpkeep.menuText() },
     wristMenuTarget: (target: MenuTarget) => lobbyScene.wristMenuTarget(target),
     /** The hosted agent's panel, for finding its buttons from automated tests. */
     aiPanel,
@@ -4116,7 +3971,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     questions.dispose();
     chatPanel.dispose();
     friendChats.dispose();
-    linkViewer.dispose();
+    readers.dispose();
     aiPanel.dispose();
     changes.dispose();
     room.arranger.dispose();

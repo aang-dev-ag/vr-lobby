@@ -79,6 +79,7 @@ export type MenuTarget =
   | 'mouse_control'
   | `screen_source:${string}`
   // Room
+  | 'ideas'
   | `layout:${SeatLayout}`
   | `background:${string}`
   // Agent
@@ -193,6 +194,8 @@ export interface MenuState {
   friend: { connected: boolean; name: string };
   layout: SeatLayout;
   gameTable: boolean;
+  /** A connected bridge can read the players' ideas repository. */
+  ideas?: boolean;
   gamesLabel: string;
   gamesStatus: string;
   helperLabel: string;

@@ -49,7 +49,7 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 | `IDEA-20` | `TBD` | Provision dedicated high-spec machine as sandboxed agent runner, CI runner & shared compute host | `Idea` | Infrastructure (external host), `IDEA-15`, `IDEA-19`, `IDEA-02` | [runner-up](https://github.com/kunchenguid/runner-up), [strands-agents/box](https://github.com/strands-agents/box) |
 | `IDEA-21` | `Contingent` | Agent-managed Tailscale IaC backbone (personal accounts, shared machines/services, ACL grants) | `Idea` | External private infra repo, `IDEA-20`, `IDEA-19`, `IDEA-02`, `IDEA-01` | Private infra repo (TBD); pairs with `IDEA-20` |
 | `IDEA-22` | `TBD` | Standard, agent-friendly framework for spawned VR objects & windows (composable primitives, 2D content surfaces) | `In Progress` *(first slice built; not yet tried in a headset)* | `web/`, `frame/`, `protocol/`, `bridge/` | [COMMON-UI.md](COMMON-UI.md), [agent-ui.md](../protocol/agent-ui.md) |
-| `IDEA-23` | `TBD` | See a private, shared ideas repo inside the lobby (agent-edited, no screen share) | `Idea` | `bridge/`, `web/`, `protocol/` | [bridge README](../bridge/README.md), [chatWindow.ts](../web/src/world/chatWindow.ts) |
+| `IDEA-23` | `TBD` | See a private, shared ideas repo inside the lobby (agent-edited, no screen share) | `In Progress` | `bridge/`, `web/`, `protocol/` | [bridge README](../bridge/README.md), [chatWindow.ts](../web/src/world/chatWindow.ts) |
 | `IDEA-24` | `TBD` | Puppets / NPCs as small robots: own neural network for movement, LLM for high-level actions | `Idea` | `web/`, `protocol/world.md`, `bridge/`, `IDEA-03` | [WORLD-PHYSICS.md](WORLD-PHYSICS.md), [AGENT-WORLD.md](AGENT-WORLD.md) |
 | `IDEA-25` | `TBD` | Puppets and embodied agents: heads in the room that agents and scripts move, a body for every agent, chosen to talk to by facing it, hands, games playable by agents, agent against agent | `In Progress` *(all five steps built; not yet tried in a headset)* | `web/src/world/`, `bridge/`, `protocol/world.md` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
 | `IDEA-26` | `TBD` | Puppet thought bubbles: the attached session's thinking and activity shown live above the puppet's head, under its name | `Idea` | `web/src/world/`, `bridge/`, `protocol/world.md`, `IDEA-25` | [EMBODIED-AGENTS.md](EMBODIED-AGENTS.md) |
@@ -601,11 +601,12 @@ Each entry captures: **Status**, **Scope**, **Proposed Goal** (rephrased for cla
 ### `IDEA-23` — See a Private, Shared Ideas Repository Inside the Lobby
 
 - **Priority:** `TBD`
-- **Status:** `Idea`
+- **Status:** `In Progress` *(2026-12-30: minimal version built, Minimal Bridge only; not yet tried with a real clone or on a headset)*
 - **Scope:** `bridge/`, `web/`, `protocol/`, `IDEA-02`, `IDEA-10`, `IDEA-22`
 - **Proposed Goal:** The two players keep private ideas in a separate private Git repository and want to read them together in VR without sharing a screen. The repository stays private, and each player's agent is how it is edited.
 - **Decided (2026-12-28):** each player may keep a local clone, synced with their already signed-in GitHub CLI. The lobby page never talks to GitHub or holds a token.
 - **Current State & Links:**
+  - **Built:** one player's bridge reads the local clone and pulls it on demand ([setup](../minimal-bridge/README.md#ideas-repository)); the page lists the Markdown files and shows one at a time in a window ([ideasViewerImpl.ts](../web/src/world/ideasViewerImpl.ts)), which the owner can share with the other player. No bridge code or protocol change.
   - `node.projects` already gives the hosted agent a folder beside its workspace ([bridge README](../bridge/README.md#the-hosted-agent)).
   - A conversation window can already be shown to the other player, with shared scrolling ([chatWindow.ts](../web/src/world/chatWindow.ts), [chatShare.ts](../web/src/world/chatShare.ts)).
 - **Research Notes & Constraints** *(quick look, 2026-12-28; nothing below has been tried)*:

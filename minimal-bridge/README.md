@@ -65,6 +65,34 @@ interface and no updater.
 Update Now installs the newest signed `minimal-bridge-v*` release over the folder it is in and starts again, which
 ends running agent turns. Releases are built for Windows and ARM Linux, not macOS: there, `cargo bundle` again.
 
+## Ideas repository
+
+The page can show the Markdown files of a private Git repository cloned on one of the players' computers
+(wrist menu, **Room** > **Ideas**). It takes two entries on that computer's bridge, both plain `git`; `cwd` is the
+clone:
+
+```toml
+[[features.executables]]
+id = "ideas-read"
+kind = "oneshot-file"
+command = 'git grep -I --no-color --untracked -n -z -e "" -- "*.md"'
+cwd = "~/ideas"
+
+[[features.executables]]
+id = "ideas-pull"
+kind = "oneshot-file"
+command = "git pull --ff-only"
+cwd = "~/ideas"
+```
+
+Restart the bridge after adding them. `ideas-read` shows the files as they are in the folder, uncommitted changes
+too. **Update** in the window runs `ideas-pull` first, with whatever sign-in `git` has on that computer
+(`gh auth setup-git`); leave the entry out and nothing is ever pulled. A bridge that forwards to this one offers them
+too.
+
+The window is its player's own until they share it in its menu. Then what it shows goes to the other player over the
+peer connection, and they can open files and turn pages; only the owner can press **Update**.
+
 ## Agent setup is the page's
 
 With `page_env = true` on an executable, the lobby page sets the agent's variables and private folders when it starts

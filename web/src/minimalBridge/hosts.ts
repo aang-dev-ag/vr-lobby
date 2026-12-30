@@ -5,7 +5,7 @@
  */
 import type { AgentInfo, AgentRef, ChatMessage } from '../world/agentChat.ts';
 import { HOSTED_AGENT_ID } from '../world/agentChat.ts';
-import type { AgentLinkOptions, PlayerRequest } from '../world/agentLink.ts';
+import type { AgentLinkOptions, PlayerRequest, IdeasSource } from '../world/agentLink.ts';
 import type { OpCaller } from '../world/agentBodies.ts';
 import { createSettingsTools, isSettingsTool, type SettingsAccess } from './assistant/settingsTools.ts';
 import { assistantPersona } from './assistant/template.ts';
@@ -15,6 +15,7 @@ import { ASSISTANT_ID } from '../persona/instances.ts';
 import { createAgentUiHost, type AgentUiPanels } from './agentUi/runtime.ts';
 import type { FederationManager, LinkReaderHost, McpSession, McpToolResult, MinimalBridgePrefs, MinimalStorage, MinimalTransport, SpeechHost } from './contracts.ts';
 import { createFederatedTransport, type FederatedTransport } from './federatedTransport.ts';
+import { createIdeasRepo } from './ideasRepo.ts';
 import { createLinkReaderHost } from './linkReader.ts';
 import { createLobbyCommands, type RunCommand } from './lobbyCommands.ts';
 import { createRoomMcp, type RoomMcp } from './mcp/roomMcp.ts';
@@ -66,6 +67,7 @@ export interface Hosts {
   agentUi: AgentUiPanels;
   speech: SpeechHost;
   links: LinkReaderHost;
+  ideas: IdeasSource;
   /** Null for a page without personas. */
   personas: MinimalPersonaHost | null;
   video: MinimalVideoAdapter;
@@ -456,6 +458,8 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
   }
 
   const links = createLinkReaderHost({ transport: primary });
+  // Of the federation: the clone may be on a computer this bridge forwards to.
+  const ideas = createIdeasRepo(federated);
   const video = createMinimalVideoHost({
     transport: primary,
     storage,
@@ -470,6 +474,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     agentUi,
     speech,
     links,
+    ideas,
     personas,
     video,
     wakeHub: activeWakeHub,
