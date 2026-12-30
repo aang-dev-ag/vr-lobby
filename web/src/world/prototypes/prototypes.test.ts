@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createWorldStore } from '../worldStore.ts';
 import { WORLD_MAX_ENTITIES } from '../types.ts';
 import { validateEntitySpec } from '../messages.ts';
-import { buildThings, removeThings, thingName } from './build.ts';
+import { buildThings, thingName } from './build.ts';
 import { groupTag } from '../sets.ts';
 import * as make from './builders.ts';
 import { readScene, SCENE_EXAMPLES, scenePrompt, sceneLibrary } from './sceneLibrary.ts';
@@ -47,7 +47,6 @@ describe('building', () => {
     world.spawn({ id: 'ball', shape: { kind: 'sphere', size: [0.1] } });
     const [built] = buildThings(world, [{ name: 'ball', specs: make.ball([0, 0, 1]) }]);
     expect(built!.ids).toEqual(['ball-2']);
-    expect(removeThings(world)).toBe(1);
     expect(world.get('ball')).toBeDefined();
   });
 

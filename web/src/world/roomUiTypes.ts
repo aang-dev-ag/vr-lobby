@@ -7,9 +7,6 @@ import type { VideoSources } from '../ui/video.ts';
 
 /** What `roomUi.ts`, the small door in the page, and `roomUiImpl.ts` behind it share. */
 
-/** Things to try from the wrist menu or the page, without an agent. */
-export type Example = 'table' | 'bowling' | 'window' | 'clear';
-
 /** What of the room's scene it needs. */
 export interface RoomUiStage {
   scene: THREE.Scene;
@@ -40,7 +37,6 @@ export interface RoomUiImpl {
   readonly note: (text: string) => void;
   /** A message about things in the room: shown above them, to a player who is near. `onPage`: for one without a headset, once it shows. */
   readonly near: (text: string, source: MessageSource, onPage?: () => void) => void;
-  example(which: Example): void;
   preload(): void;
   /** What of it the friend can be shown (ui/share.ts). */
   elements(): Iterable<Shareable>;

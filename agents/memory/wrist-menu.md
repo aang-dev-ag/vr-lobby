@@ -8,7 +8,7 @@ The menu is sorted by what the player is trying to do, one page at a time:
 
 | Page | Holds |
 |---|---|
-| Play | What the two of you do: game table, your games, the agent's saved games, things to try |
+| Play | What the two of you do: game table, your games, the agent's saved games |
 | Screens | What is shown on screens and whether your pointer drives it |
 | Room | The shared place and the other person: seats, background, friend's volume, recentre |
 | Agent | Everything about your own agent |

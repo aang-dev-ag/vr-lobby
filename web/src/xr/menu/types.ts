@@ -32,7 +32,6 @@ export const VIEW_TITLES: Readonly<Record<MenuView, string>> = {
 export type SettingsTab = 'moving' | 'comfort' | 'sound';
 export type BridgeTab = 'status' | 'configure';
 export type SettingsTarget = `setting:${string}:${string}` | 'comfort_recenter' | 'comfort_reset';
-export type TryExample = 'table' | 'bowling' | 'window' | 'clear';
 
 /** Presses the menu answers itself: they only change what it shows. */
 export type MenuNavTarget =
@@ -71,7 +70,6 @@ export type MenuTarget =
   | 'game_table'
   | 'load_games'
   | `saved_game:${number}`
-  | `try:${TryExample}`
   // Screens
   | 'mouse_control'
   | `screen_source:${string}`

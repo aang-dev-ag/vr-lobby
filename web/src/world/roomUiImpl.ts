@@ -6,9 +6,8 @@ import type { Program } from '../ui/openui/program.ts';
 import { videoProblems } from '../ui/video.ts';
 import { UiWindows, MAX_WINDOWS, type Place } from '../ui/windows.ts';
 import type { Anchor } from '../ui/window.ts';
-import { buildThings, removeThings, type BuildStore } from './prototypes/build.ts';
+import { buildThings, type BuildStore } from './prototypes/build.ts';
 import type { RoomPresence, RoomUiImpl, RoomUiOps, RoomUiStage } from './roomUiTypes.ts';
-import { exampleThings, exampleWindow } from './roomUiExamples.ts';
 import { shapeHalfExtents } from './shapeMath.ts';
 import { WORLD_ID_PATTERN, WorldError } from './types.ts';
 
@@ -227,30 +226,6 @@ export function createRoomUiImpl(
       messages.post(text, source, now(), stage.inVR ? undefined : onPage);
     },
     preload: () => void load().catch((err: unknown) => console.warn('[vr-lobby] could not load the UI language:', err)),
-    example(which) {
-      const { pos, forward } = stage.getListenerPose();
-      try {
-        if (which === 'window') {
-          const id = 'example';
-          const show = (volume: number, sound: boolean): void => {
-            windows.show(id, exampleWindow(volume, sound, show, () => note('The button was pressed')), { head: pos, forward, place: 'front' });
-          };
-          show(40, true);
-          return;
-        }
-        if (which === 'clear') {
-          const removed = removeThings(store());
-          windows.close('example');
-          note(removed === 0 ? 'There were no examples to remove' : `Removed ${removed} example objects`);
-          return;
-        }
-        const { things, hint } = exampleThings(which, pos, forward);
-        buildThings(store(), things, which);
-        if (hint) note(hint);
-      } catch (err) {
-        note(err instanceof Error ? err.message : String(err));
-      }
-    },
     update(dtSec) {
       const { pos, forward } = stage.getListenerPose();
       windows.update(pos);

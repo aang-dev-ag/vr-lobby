@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BuildStore } from './prototypes/build.ts';
-import { OPS, type Example, type Op, type RoomPresence, type RoomUi, type RoomUiImpl, type RoomUiOps, type RoomUiStage } from './roomUiTypes.ts';
+import { OPS, type Op, type RoomPresence, type RoomUi, type RoomUiImpl, type RoomUiOps, type RoomUiStage } from './roomUiTypes.ts';
 import { WorldError } from './types.ts';
 
 /**
@@ -10,7 +10,7 @@ import { WorldError } from './types.ts';
  * if that fails the room goes on without it.
  */
 
-export type { Example, RoomUi, RoomUiOps, RoomUiStage };
+export type { RoomUi, RoomUiOps, RoomUiStage };
 
 /** After a failed fetch, VR asks again no sooner than this. */
 const RETRY_MS = 30_000;
@@ -79,7 +79,6 @@ export function createRoomUi(
       if (stage.inVR) then((ui) => ui.note(text));
     },
     near: (text, source, onPage) => then((ui) => ui.near(text, source, onPage)),
-    example: (which) => then((ui) => ui.example(which)),
     preload: () => then((ui) => ui.preload()),
     update(dtSec) {
       if (impl) impl.update(dtSec);

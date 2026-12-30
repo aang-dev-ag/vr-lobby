@@ -150,7 +150,6 @@ import { CAPTION_MS, CaptionPanel } from './world/captionPanel.ts';
 import { createRoomUi } from './world/roomUi.ts';
 import { createOwnerQuestions } from './approval/ownerQuestions.ts';
 import { agentLinkText } from './world/agentLinkText.ts';
-import type { Example } from './world/roomUiTypes.ts';
 import { listPhysicsEngines } from './world/physics/registry.ts';
 import { encodeBodyStatePackets } from './world/stateCodec.ts';
 import { WorldError, type EntitySpec, type WorldActor, type WorldActorMessage, type WorldChange, type WorldStore } from './world/types.ts';
@@ -1003,7 +1002,6 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     bridge_reload: () => aiLink.reloadBridge(),
     assistant_call: () => personas.callAssistant((convo) => void aiLink.frontConvo(convo)),
     saved_game: (slot) => toggleSavedGame(Number(slot)),
-    try: (example) => roomUi.example(example as Example),
     mouse_control: () => forwarded.toggleMouse(),
     screen_source: (id) => forwarded.toggleSource(id),
     layout: (name) => {

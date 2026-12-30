@@ -83,9 +83,6 @@ function playPage(state: MenuState): Widget[] {
     const r = cell(i % 3, 3, y + 246 + Math.floor(i / 3) * 90, 80);
     out.push(button(r, `saved_game:${i}`, game.title, { status: game.running ? 'Running: press to stop' : 'Press to start', tone: game.running ? 'on' : 'plain', center: true }));
   });
-  out.push(heading(y + 432, 'Try without a persona'));
-  const tries = [['table', 'Table, ball & tower'], ['bowling', 'Bowling'], ['window', 'Example window'], ['clear', 'Remove the examples']] as const;
-  tries.forEach(([id, label], i) => out.push(button(cell(i % 2, 2, y + 470 + Math.floor(i / 2) * 94, 84), `try:${id}`, label, { center: true })));
   return out;
 }
 

@@ -36,13 +36,6 @@ export function thingName(name: string): string {
 
 const isBuilt = (entity: WorldEntity): boolean => entity.tags?.includes(PROTOTYPE_TAG) === true;
 
-export function removeThings(store: BuildStore, names?: readonly string[]): number {
-  const tags = names?.map((n) => nameTag(thingName(n)));
-  const ids = [...store.entities()].filter((e) => isBuilt(e) && (!tags || e.tags!.some((t) => tags.includes(t)))).map((e) => e.id);
-  for (const id of ids) store.remove(id);
-  return ids.length;
-}
-
 /**
  * All of them or, where one cannot be, none. Returns the ids each thing got. `set`: they are one set; without
  * it, a thing built again stays in the set it was in.

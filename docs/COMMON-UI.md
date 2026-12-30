@@ -23,15 +23,13 @@ Checked with unit tests and in headless Chromium with the IWER headset emulator 
 | Markdown in windows: `marked`'s lexer, our own drawing; links, images and HTML are text | [markdown.ts](../web/src/ui/markdown.ts) |
 | `Video` in a window: shared and forwarded screens by name, `https` videos after a press | [video.ts](../web/src/ui/video.ts), [videoPlayer.ts](../web/src/ui/videoPlayer.ts) |
 | The panel a player's agent writes: its nodes become the library's elements (`Flex` for its rows and columns), in a window; the protocol is unchanged | [panelContent.ts](../web/src/agentUi/panelContent.ts), [flex.ts](../web/src/ui/flex.ts) |
-| Things to try with no agent: **Play ▸ Try without an agent** on the wrist menu | [roomUiExamples.ts](../web/src/world/roomUiExamples.ts) |
 
 The wrist menu keeps its own layout on a `FlatPanel` and is painted by the library's controls. The conversation
 windows, the agent's panel and the standing boards are windows of the library (fetched when first needed).
 
 Not built: menus and lists as library elements;
 pressing a friend's shared window;
-images in windows (step 6); a preview page; a way to open the examples on the flat
-page.
+images in windows (step 6); a preview page.
 
 The language (`lang-core`, `zod`) and the windows are fetched only when first needed: the page's first chunk grew by
 a few KiB, the two lazy chunks are about 11 and 66 KiB gzipped. `lang-core` is pinned at 1.4.0, as 1.4.3 was still

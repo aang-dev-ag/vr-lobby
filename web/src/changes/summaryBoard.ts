@@ -17,7 +17,7 @@ export const SUMMARY_MARKDOWN = `### 🖥️ Full Multi-Screen VR Workspace + Vo
 
 ### 📌 Pull Off Any Panel & Rearrange the Room
 - **Detachable, shareable panels:** Grab the **⠿** strip on your wrist menu or any of its pages (**Play, Screens, Room, Personas, Clipboard, Bridge, Settings**, or the status line) and drag it right into the room; a persona’s panel has **Keep it in the room** in its menu. Panels stay pinned across reloads, switch to **Shared** in their menu so we both see them, and new windows avoid opening behind them.
-- **Move anything — grab anywhere or use one handle:** Hold **grip anywhere** on a window, board, pulled-off wrist page, or non-mouse-controlled screen to drag it directly, or point at the **handle above** a movable thing (grip moves, trigger opens its menu). Multi-part builds and games (like the bowling lane, play table, or things agents build) now share **one single handle** that moves the whole set together (scenery and loose pieces alike), while things you play with (like balls) have none. Furniture and scenery snap to the floor, turn with the stick sideways, and sync for both of us!
+- **Move anything — grab anywhere or use one handle:** Hold **grip anywhere** on a window, board, pulled-off wrist page, or non-mouse-controlled screen to drag it directly, or point at the **handle above** a movable thing (grip moves, trigger opens its menu). Multi-part builds and games (like games and things agents build) now share **one single handle** that moves the whole set together (scenery and loose pieces alike), while things you play with (like balls) have none. Furniture and scenery snap to the floor, turn with the stick sideways, and sync for both of us!
 
 > **Note for you on saved games & objects:** Because grouped builds now share one move handle and play pieces have none, older saved games or objects might still show stray handles on their individual parts. You may need to tell your agent to update your saved games/objects so they don't accidentally have handles!
 
@@ -29,18 +29,18 @@ export const SUMMARY_MARKDOWN = `### 🖥️ Full Multi-Screen VR Workspace + Vo
 - **"Share what I see" snapshots & screen vision:** Hit **Personas ▸ Share what I see** to snap what you're looking at after a 3-second countdown — snapshots now see **shared screens and videos** too, and the last 24 are saved under **Clipboard ▸ Pictures** so you can attach one or several to any message.
 - **Snappier, spatial voices:** Agents jump in with a quick reaction right away, speak sentence-by-sentence as they write, and naturally get louder when you look at them and fade back when you look away.
 
-### 🎳 Wrist Menu, Bridge Control, Instant Toys & Live Changelog
+### 🎳 Wrist Menu, Bridge Control & Live Changelog
 - **Seven pages on your wrist:** **Play, Screens, Room, Personas, Clipboard, Bridge, and Settings**, with your **mic** and **Talk** always at the bottom and **live FPS & round-trip** back on the top status pill (tap it for bandwidth, voice-latency graphs, and join/leave history).
 - **New Clipboard & Bridge tabs:** **Clipboard** holds your past voice dictations (one-click **Paste**) and saved pictures. **Bridge** lets you inspect status, lend your agents and voices to personas, tweak voice/language/screen settings, and check updates right from VR.
 - **Minimal Bridge & shared packs:** A thinner, browser-powered **Minimal Bridge** is now ready to try — with browser-run agents/UI/speech, multi-PC tunneling, Windows Claude Code & OpenCode support, and sandboxed agent sessions by default. On the standard bridge, signed **shared packs** keep both of our tools and spoken commands in sync automatically (with in-VR approval pop-ups for any untrusted scripts).
-- **Play ▸ Try without an agent & tidy room:** Instantly spawn the table & block tower, bowling lane, or interactive example window — and your friend's avatar & puppets now show only while they're actually in the room.
+- **Tidy room:** Your friend's avatar & puppets now show only while they're actually in the room.
 - **Settings, "What's new" board & loudspeaker:** Full movement & comfort controls (smooth/snap turn, teleport, vignette, blink, height, friend/announcement volume), unified scrollable standing boards left of the desk, and a loudspeaker chime whenever a live update lands!
 
 ---
 
 **First 5 things to try when you jump in:**
 1. Open **Personas** on your wrist, give a persona a **Character**, and **+ Add** two of them to the room at once.
-2. Point at any **window, board, or the bowling lane** and **hold grip anywhere on it** (or on a build's single top handle) to move it — or **pull a wrist page off** and switch it to **Shared**.
+2. Point at any **window or board** and **hold grip anywhere on it** (or on a build's single top handle) to move it — or **pull a wrist page off** and switch it to **Shared**.
 3. Aim at a **shared desktop screen** and hold push-to-talk to dictate right into it — then open **Clipboard** on your wrist to paste a past dictation or re-attach a picture.
 4. Open **Bridge** on your wrist to lend an agent or voice to personas, or try pairing the new **Minimal Bridge**.
 5. Walk up to an agent and pull the **trigger** on the handle above it for its chat (with Markdown, clickable links, and **Stop / Resume**), or **hold grip** to carry it somewhere else.
