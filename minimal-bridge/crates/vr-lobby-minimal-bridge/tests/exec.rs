@@ -95,6 +95,8 @@ fn spawn(feature: &ExecFeature, id: &str, cwd_subpath: Option<&str>) {
         req_id: 1,
         id: id.to_owned(),
         args_extra: None,
+        env: None,
+        env_dirs: None,
         cwd_subpath: cwd_subpath.map(str::to_owned),
     };
     feature.page_frame(frame).expect("a frame of exec");
@@ -485,4 +487,55 @@ async fn clean_env_and_env_paths_isolate_the_executable() {
         std::fs::metadata(&iso_cfg).unwrap().permissions().mode() & 0o777,
         0o700
     );
+}
+
+fn spawn_with(feature: &ExecFeature, id: &str, env: &[(&str, &str)], dirs: &[(&str, &str)]) {
+    let map = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    };
+    let frame = PageFrame::ExecSpawn {
+        req_id: 1,
+        id: id.to_owned(),
+        args_extra: None,
+        cwd_subpath: None,
+        env: Some(map(env)),
+        env_dirs: Some(map(dirs)),
+    };
+    // A refusal is answered with an `error` frame.
+    let _ = feature.page_frame(frame);
+}
+
+#[tokio::test]
+async fn the_page_sets_variables_only_where_allowed() {
+    let script = "echo $FROM_PAGE $OWN";
+    let exes = shell(
+        "open",
+        "stdio-lines",
+        script,
+        "page_env = true\nenv = { OWN = \"config\" }",
+    ) + &shell("shut", "stdio-lines", script, "");
+    let feature = feature(&exes);
+    let mut page = connect(&feature);
+
+    spawn_with(
+        &feature,
+        "open",
+        &[("FROM_PAGE", "page"), ("OWN", "page")],
+        &[],
+    );
+    spawned(&mut page).await;
+    assert_eq!(page.stdout().await.1, "page config");
+    page.exited().await;
+
+    spawn_with(&feature, "shut", &[("FROM_PAGE", "page")], &[]);
+    assert_eq!(page.error_code().await, "denied");
+    spawn_with(&feature, "open", &[("NODE_OPTIONS", "--require x")], &[]);
+    assert_eq!(page.error_code().await, "denied");
+    spawn_with(&feature, "open", &[("PATH", "/tmp")], &[]);
+    assert_eq!(page.error_code().await, "denied");
+    spawn_with(&feature, "open", &[], &[("HOME_DIR", "../outside")]);
+    assert_eq!(page.error_code().await, "invalid");
 }

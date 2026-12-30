@@ -15,6 +15,7 @@ import { ExecChannel, ExecRouter, openHttpChannel, openSocketChannel, type LineC
 import { agentSources, providersState, type AgentSource, type ConfigKind } from './options.ts';
 import { AutoApprove } from './permissions.ts';
 import { alsoTold, firstPrompt, lobbyContext, personaPrompt, withContext } from './prompts.ts';
+import { openSetup, playerInstructions, record, type ActivityKind } from './setup.ts';
 import { defaultPrefs, updatePrefs } from '../storage.ts';
 import { Records } from './records.ts';
 import { AcpSession, DEFAULT_TIMEOUTS, type LiveState, type PastLine, type SessionEvent, type Timeouts } from './session.ts';
@@ -300,7 +301,8 @@ class Host implements MinimalAcpHost {
   /** What its persona sets. The plain persona of an agent goes by what the player chose for that agent. */
   private settingsOf(slot: Slot): { introduction?: string; model?: string | undefined; effort?: string | undefined; autoApprove: () => boolean } {
     const { persona } = slot;
-    const about = this.opts.about?.(slot.key);
+    const told = [playerInstructions(slot.source), this.opts.about?.(slot.key) ?? ''].filter(Boolean).join('\n');
+    const about = told === '' ? undefined : told;
     // A persona approves by itself only where its owner allowed that; the player's switch is for their own.
     if (persona) {
       const introduction = personaPrompt(persona.name, persona.instructions);
@@ -341,6 +343,8 @@ class Host implements MinimalAcpHost {
   }
 
   private async connect(source: string): Promise<LineChannel> {
+    // Before the process: what it is started with and told comes from there.
+    await openSetup();
     const kind = this.sources.find((s) => s.id === source)?.kind;
     if (kind === 'ws') return openSocketChannel(this.opts.transport, source);
     if (kind === 'http') return openHttpChannel(this.opts.transport, source);
@@ -462,6 +466,7 @@ class Host implements MinimalAcpHost {
         this.onDone(slot, event);
         break;
       case 'trace':
+        if (event.piece.kind === 'tool' && !event.piece.append) this.log(slot, 'did', event.piece.text);
         callbacks.onTrace?.(slot.key, [event.piece], false);
         break;
       case 'title':
@@ -475,6 +480,10 @@ class Host implements MinimalAcpHost {
         slot.pastTold = true;
         break;
     }
+  }
+
+  private log(slot: Slot, what: ActivityKind, text: string): void {
+    record({ who: nameOf(slot), program: slot.source, convo: slot.key, what, text });
   }
 
   private onStatus(slot: Slot): void {
@@ -491,6 +500,7 @@ class Host implements MinimalAcpHost {
     }
     const was = slot.seen;
     slot.seen = status;
+    if (was !== status && status === 'waiting-permission') this.log(slot, 'permission', 'Asked for permission.');
     if (status === 'error' && (was === 'working' || was === 'waiting-permission')) slot.interrupted = true;
     // One that the player is not looking at does not come to the front by itself: a word.
     if (was !== status && status === 'waiting-permission' && slot.key !== this.front) {
@@ -511,6 +521,7 @@ class Host implements MinimalAcpHost {
     const reply = { turn: event.turn, text: event.text, done: true, stop: event.stop };
     if (event.text.trim()) this.opts.onAnswer?.(slot.key, { text: event.text.trim(), stop: event.stop, agent: agentRef(slot) });
     slot.lastReply = reply;
+    this.log(slot, 'said', event.text);
     if (event.stop === 'error') slot.interrupted = true;
     else if (event.stop !== 'cancelled') slot.interrupted = false;
     if (slot.key === this.front) this.opts.callbacks.onAgentReply?.(reply);
@@ -578,6 +589,7 @@ class Host implements MinimalAcpHost {
     const slot = this.slot(about.convo ?? this.front);
     if (!said || !slot || this.disposed) return false;
     this.used ||= about.rules === undefined;
+    this.log(slot, 'asked', about.rules === undefined ? said : `(rule set ${about.rules}) ${said}`);
     const context = lobbyContext({ rules: about.rules, notes: about.notes });
     // What the player says themselves ends a pause; a rule set's wake does not.
     if (slot.paused && about.rules === undefined && slot.waiting.length === 0 && !isBusy(viewOf(slot).status) && !isDown(slot)) {

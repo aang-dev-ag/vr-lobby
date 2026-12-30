@@ -5,9 +5,10 @@ pub mod argv;
 pub mod buffer;
 pub mod launch;
 mod oneshot;
+mod page_env;
 mod stdio;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -171,8 +172,14 @@ impl ExecFeature {
         id: &str,
         args_extra: Vec<String>,
         cwd_subpath: Option<&str>,
+        [env, env_dirs]: [Option<BTreeMap<String, String>>; 2],
     ) -> Result<(), Refusal> {
-        let exe = self.executable(id, ExecutableKind::StdioLines)?;
+        let mut exe = self.executable(id, ExecutableKind::StdioLines)?;
+        page_env::apply(
+            &mut exe,
+            env.unwrap_or_default(),
+            env_dirs.unwrap_or_default(),
+        )?;
         let cwd = launch::resolve_cwd(&exe, cwd_subpath)?;
         let mut argv =
             argv::split(&exe.command).map_err(|e| Refusal::new("failed", e.to_string()))?;
@@ -344,9 +351,12 @@ impl FeatureSeam for ExecFeature {
                 id,
                 args_extra,
                 cwd_subpath,
+                env,
+                env_dirs,
             } => {
                 let args = args_extra.unwrap_or_default();
-                let done = self.spawn(sink, req_id, &id, args, cwd_subpath.as_deref());
+                let cwd = cwd_subpath.as_deref();
+                let done = self.spawn(sink, req_id, &id, args, cwd, [env, env_dirs]);
                 (Some(req_id), done)
             }
             PageFrame::ExecAttach { req_id, handle_id } => {

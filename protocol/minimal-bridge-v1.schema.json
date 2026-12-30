@@ -759,6 +759,10 @@
         },
         "kind": {
           "$ref": "#/$defs/ExecutableKind"
+        },
+        "page_env": {
+          "description": "`exec.spawn` may set its variables and folders (protocol 2).",
+          "type": "boolean"
         }
       },
       "required": [
@@ -953,6 +957,26 @@
               "description": "A folder below the executable's `cwd`.",
               "type": [
                 "string",
+                "null"
+              ]
+            },
+            "env": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Variables, where the manifest says `page_env`. Protocol 2.",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "env_dirs": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Variables that name a folder, created below the configuration's folder. Protocol 2.",
+              "type": [
+                "object",
                 "null"
               ]
             },
@@ -1572,7 +1596,7 @@
     "default_port": 47815,
     "mcp_path": "/mcp",
     "protocol_name": "minimal",
-    "protocol_version": 1,
+    "protocol_version": 2,
     "stream_path_prefix": "/minimal/v1/stream/",
     "video_ws_path_prefix": "/minimal/v1/video/",
     "ws_path": "/minimal/v1"

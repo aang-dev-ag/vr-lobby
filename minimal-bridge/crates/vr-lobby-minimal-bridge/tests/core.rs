@@ -434,7 +434,7 @@ async fn the_handshake_the_routing_and_one_page_at_a_time() {
 
     let (mut first, welcome) = connect(&bridge).await;
     assert_eq!(welcome["type"], "welcome");
-    assert_eq!(welcome["version"], 1);
+    assert_eq!(welcome["version"], 2);
     assert_eq!(welcome["manifest"]["features"]["web_fetch"], false);
 
     say(&mut first, json!({"type": "exec.list", "req_id": 4})).await;
