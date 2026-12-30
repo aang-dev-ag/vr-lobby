@@ -78,6 +78,25 @@ describe('openWakeStore', () => {
     expect(await storage.list('wakes')).toEqual([]);
   });
 
+  it('delivers reminders that came due while nobody was here as one', async () => {
+    const storage = createMemoryMinimalStorage();
+    const clock = new FakeWakeClock();
+    const store = await openWakeStore({ storage, clock });
+    store.schedule({ convo: 'c1', name: 'tea', after_s: 30, text: 'tea is ready' });
+    store.schedule({ convo: 'c1', name: 'stretch', after_s: 60, text: 'stand up' });
+    await store.flush();
+    store.stop();
+
+    clock.time += 3_600_000;
+    const fired: FiredWake[] = [];
+    const reloaded = await openWakeStore({ storage, clock, onFire: (item) => fired.push(item) });
+    clock.advance(0);
+    expect(fired).toHaveLength(1);
+    expect(fired[0]).toMatchObject({ wake: { convo: 'c1', name: '2 missed reminders', text: 'tea: tea is ready\nstretch: stand up' } });
+    expect(reloaded.list('c1')).toEqual([]);
+    reloaded.stop();
+  });
+
   it('advances repeating wakes and coalesces missed ticks after sleep/reload into one overdue wake', async () => {
     const storage = createMemoryMinimalStorage();
     const clock = new FakeWakeClock();

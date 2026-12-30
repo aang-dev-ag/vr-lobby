@@ -66,7 +66,7 @@ export class RequestPicture {
     if (this.attached.length && !this.opts.several()) return this.opts.say('Your lobby bridge takes one picture at a time. Update it to send more.');
     if (this.attached.length >= MAX_ATTACHED) return this.opts.say(`At most ${MAX_ATTACHED} pictures at a time`);
     this.hold([...this.attached, id]);
-    this.opts.say('Attached. Now talk to your agent about it');
+    this.opts.say('Picture attached. It goes with what you say next.');
   }
 
   /** Deletes a kept picture. */
@@ -150,7 +150,7 @@ export class RequestPicture {
         if (serial !== this.serial) return;
         this.taking = false;
         this.hold([id]);
-        this.opts.say('Picture taken. Now talk to your agent about it');
+        this.opts.say('Picture attached. It goes with what you say next.');
       },
       (err: unknown) => {
         if (serial !== this.serial) return;
@@ -189,7 +189,7 @@ export function createRequestPicture(lobby: {
     history: new PictureHistory(),
     several: () => lobby.link().canSendSeveralPictures,
     unavailable: () => {
-      if (!lobby.on()) return 'Your AI agent is off. Turn it on under "AI Agent" on the page to show it things.';
+      if (!lobby.on()) return 'Personas are off. Turn them on under Bridge on the wrist menu.';
       if (lobby.link().state !== 'connected') return 'No picture: the lobby bridge is not connected.';
       if (!lobby.link().canSendPictures) return 'No picture: your lobby bridge is too old to send one. Update it.';
       return null;

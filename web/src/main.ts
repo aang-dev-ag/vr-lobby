@@ -125,7 +125,7 @@ import { createAssetOps } from './world/assets/assetOps.ts';
 import type { WorldSoundsSnapshot } from './world/assets/worldSounds.ts';
 import { createWorldMedia, type WorldMedia } from './world/worldMedia.ts';
 import type { CaptureView } from './scene/captureTypes.ts';
-import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatOf, sessionName, sessionStateWord, talkTargetName, panelSessions, withPersonas, type AgentRef, type SessionInfo } from './world/agentChat.ts';
+import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatOf, sessionName, sessionStateWord, panelSessions, withPersonas, type AgentRef, type SessionInfo } from './world/agentChat.ts';
 import { ChatShareSender } from './world/chatShare.ts';
 import { FriendChatWindows } from './world/chatWindow.ts';
 import { Actors, HAND_REACH_M, shoulders, type PuppetSpec } from './world/actors.ts';
@@ -1306,7 +1306,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const roomUi = createRoomUi(lobbyScene, () => world.store, (text, to) => aiLink.sendRequest(text, to ? { to } : {}), readers.openOwnLink);
   roomNote = roomUi.note;
   // Personas (docs/PERSONAS.md): custom agents the two players set up together. With them, the questions only the player answers.
-  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), bodyOf: (convo) => agentBodies.bodyOf(convo) });
+  const { personas, questions } = createOwnerQuestions({ stage: lobbyScene, peer: () => peer, link: () => aiLink, storage: browserKeys, friendName: () => remoteDisplayName, say: (text) => showCaption(text), bodyOf: (convo) => agentBodies.bodyOf(convo), bubble: (body, text) => actorView.say(body, text, performance.now()) });
   /** The one agent the player talks to; null for whichever agent asks first. The name is for when it has left. */
   let aiTarget: AgentRef | null = handoff?.state.aiAgent?.target ?? null;
   // The conversations' windows, each owned by its agent's body (world/agentWindows.ts).
@@ -1956,7 +1956,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
           // Stays on for the next visit: that is what the player chose, here or in the other tab.
           aiOn = false;
           aiReplaced = true;
-          talk.abandon({ kind: 'problem', text: 'Another tab has your agent now, so what you said here was not sent.' });
+          talk.abandon({ kind: 'problem', text: 'Personas are running in your other tab, so what you said here was not sent.' });
         }
         renderAiAgent();
       },
@@ -1985,9 +1985,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     aiOn = on;
     aiReplaced = false;
     // What it said before may have asked for just this.
-    if (statusText.textContent?.startsWith('Paired with your lobby bridge')) setStatus(on ? 'Paired with your lobby bridge' : 'Your agent is off');
+    if (statusText.textContent?.startsWith('Paired with your lobby bridge')) setStatus(on ? 'Paired with your lobby bridge' : 'Personas are off');
     writeStored(AI_AGENT_ON_KEY, on ? '1' : '0');
-    if (!on) talk.abandon({ kind: 'problem', text: 'Your agent is off, so what you said was not sent.' });
+    if (!on) talk.abandon({ kind: 'problem', text: 'Personas are off, so what you said was not sent.' });
     syncAiLink();
   }
 
@@ -1999,7 +1999,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function aiStatusText(state: AgentLinkState): string {
-    if (aiReplaced) return 'Off here: another lobby tab is using your agent. Turn it on to use it in this one.';
+    if (aiReplaced) return 'Personas are running in your other tab. Turn them on here to use them in this one.';
     if (!aiPairing) return 'Not paired. Start the lobby bridge on this PC and open the pairing link it gives, or paste it here.';
     return agentLinkText(state, aiLink, window.location.origin);
   }
@@ -2007,7 +2007,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   function renderAiAgent(): void {
     if (handedOver) return;
     btnAiAgent.classList.toggle('active', aiOn);
-    btnAiToggle.textContent = aiOn ? 'Turn agent off' : 'Turn agent on';
+    btnAiToggle.textContent = aiOn ? 'Turn personas off' : 'Turn personas on';
     btnAiToggle.classList.toggle('primary', !aiOn);
     aiStatus.textContent = aiStatusText(aiLink.state);
     renderAiAgents();
@@ -2090,10 +2090,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       if (still) {
         aiTarget = { id: still.id, name: still.name };
       } else {
-        const text = `${aiTarget.name} has left. You are talking to ${talkTargetName(agents, null)} again`;
+        // Without a word: it is most often one that is not back yet.
         aiTarget = null;
-        setStatus(text);
-        showCaption(`${text}.`);
       }
     }
     // The hosted agent takes whatever is not for another one, so the first choice is that agent, by name.
@@ -2272,20 +2270,16 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     if (!sent) {
       setStatus(
         aiLink.state === 'off' || aiLink.state === 'unauthorized'
-          ? 'Not sent: your AI agent is off. Turn it on first'
+          ? 'Not sent: personas are off'
           : 'Not sent: too many requests are waiting for the bridge',
       );
       return;
     }
     aiRequestInput.value = '';
     const about = id ? ` (about "${id}")` : '';
-    setStatus(
-      aiLink.state !== 'connected'
-        ? `Your request${about} goes out once the bridge answers`
-        : aiLink.agents === 0
-          ? `Your request${about} is waiting at the bridge for an agent to join`
-          : `Sent to ${aiTarget ? aiTarget.name : 'your agent'}${about}`,
-    );
+    // What goes out at once needs no word.
+    if (aiLink.state !== 'connected') setStatus(`Your request${about} goes out once the bridge answers`);
+    else if (aiLink.agents === 0) setStatus(`Your request${about} waits until a persona is in the room`);
   }
 
   // --- Talking to the agent (world/agentTalk.ts), and the pictures it takes of the room ---
@@ -2390,7 +2384,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     } else if (aiPairing || getHelperPlan().connect) {
       setAiOn(true);
     } else {
-      setStatus('Pair your agent first: paste the link the lobby bridge prints');
+      setStatus('Pair your lobby bridge first: paste the link it prints');
       aiPairingInput.focus();
     }
   };
@@ -2405,7 +2399,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     // Not left in the field: it is a password, and a live update carries field contents over.
     aiPairingInput.value = '';
     setAiPairing(pairing);
-    setStatus(aiOn ? 'Paired with your lobby bridge' : 'Paired with your lobby bridge. Now turn the agent on');
+    setStatus(aiOn ? 'Paired with your lobby bridge' : 'Paired with your lobby bridge. Now turn personas on');
   };
   aiRequestInput.onfocus = () => {
     aiRequestFocusMs = performance.now();
@@ -2444,7 +2438,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     }
     setAiPairing(pairing);
     setAiDrawer(true);
-    if (!aiOn) setStatus('Paired with your lobby bridge. Turn the agent on under "AI Agent"');
+    if (!aiOn) setStatus('Paired with your lobby bridge. Turn personas on in this panel');
   }
   // The link opened in a tab that already shows the lobby changes only the fragment.
   listen('hashchange', (ev) => takeAiPairingFromAddress(ev.oldURL));

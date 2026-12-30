@@ -221,7 +221,7 @@ export class AgentTalk<Context> {
         if (!text) return this.settle(generation, { kind: 'problem', text: 'I heard nothing that could be written down.' });
         const sent = this.opts.send(text, utterance.context);
         if (sent !== true) {
-          return this.settle(generation, { kind: 'problem', text: sent || 'Not sent: your AI agent is off.' });
+          return this.settle(generation, { kind: 'problem', text: sent || 'Not sent: personas are off.' });
         }
         this.settle(generation, { kind: 'heard', text });
         // The bridge writes down speech again: now is the time for what it could not.

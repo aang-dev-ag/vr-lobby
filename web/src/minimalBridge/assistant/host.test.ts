@@ -84,3 +84,23 @@ describe('an agent that comes within reach only after the page asked', () => {
     expect(state().assistant?.id).toBe(ASSISTANT_ID);
   });
 });
+
+describe('one the room brings back by itself', () => {
+  it('asks and says nothing where it is not allowed, and notes it on the instance', async () => {
+    const messages: BridgeMessage[] = [];
+    const told = assistantPersona('claude', []);
+    const host = createPersonaHost({
+      storage: storage(),
+      callbacks: { onPersona: (m) => messages.push(m) },
+      offers: () => ({ agents: [{ id: 'claude', name: 'claude', models: [] }], voices: [], mcp: [] }),
+      assistant: () => told,
+      stage: { start: async () => 'c1', stop: () => {}, say: () => {}, putAway: () => [{ instance: 'c1', persona: told, name: 'Assistant', title: '', live: true }] },
+    });
+    host.sendPersona({ type: 'persona.start', persona: told, instance: 'c1', quiet: true } as never);
+    await settle();
+    await settle();
+    expect(messages.filter((m) => m.type === 'persona.prompt' && m.prompt !== null)).toEqual([]);
+    expect(messages.filter((m) => (m.type as string) === 'persona.notice')).toEqual([]);
+    expect((messages.filter((m) => m.type === 'persona.state').at(-1) as StateMessage).put_away?.[0]).toMatchObject({ instance: 'c1', why: 'Needs your OK' });
+  });
+});

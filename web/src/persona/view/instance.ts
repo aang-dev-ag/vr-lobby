@@ -10,6 +10,7 @@ export function instance(m: PanelModel, a: PanelActions, p: PersonaV2, at: Extra
   if (name === undefined) return null;
   const out: UiElement[] = m.notice === '' ? [] : [Text(m.notice, 'warn')];
   const back = (): void => a.open({ at: 'edit', id: p.id, tab: 'room' });
+  if (away?.why) out.push(Text(away.why, 'warn'));
   if (m.putAway !== null) out.push(ownerOnly(field(m, a, 'instance_name', 'Name', name)));
   if (run && run.rev !== p.rev && m.putAway !== null) {
     const bring = (part: Partial<typeof at.bring>): void => a.open({ ...at, bring: { ...at.bring, ...part } });

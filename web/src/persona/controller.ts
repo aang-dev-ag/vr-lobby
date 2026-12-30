@@ -86,6 +86,8 @@ export interface PersonaOptions {
   sendBridge: (frame: PageMessage) => boolean;
   /** Words for this player: a caption, also in VR. */
   say: (text: string) => void;
+  /** Writes `text` over a puppet; false where it cannot. */
+  bubble?: (body: string, text: string) => boolean;
   /** The approval question came up, or went: the page asks one question of its player at a time. */
   onQuestion?: (up: boolean) => void;
   now?: () => number;
@@ -370,10 +372,10 @@ export function createPersonas(opts: PersonaOptions) {
       opts.sendBridge(frame as unknown as PageMessage);
     }
     for (const x of model.putAway ?? []) {
-      // Only what starts without a question: a reload is no time for one.
-      if (!x.live || restored.has(x.instance) || !model.approvals.some((g) => g.persona_id === x.persona.id && g.peer === 'self')) continue;
+      if (!x.live || restored.has(x.instance)) continue;
       restored.add(x.instance);
-      actions.start(x.persona, { instance: x.instance });
+      // Quietly: a reload is no time for a question or a notice.
+      actions.start(x.persona, { instance: x.instance, quiet: true });
     }
   };
 
@@ -562,7 +564,9 @@ export function createPersonas(opts: PersonaOptions) {
     askFriend(persona) {
       commitField();
       peer?.send({ t: 'ask', persona: forPeer(store.get(persona.id) ?? persona) });
-      note(`Asked ${model.friend?.name ?? 'your friend'}.`);
+      // In the window only: no caption for what the player just pressed.
+      model.notice = `Asked ${model.friend?.name ?? 'your friend'}.`;
+      render();
     },
     send(persona) {
       commitField();
@@ -684,8 +688,11 @@ export function createPersonas(opts: PersonaOptions) {
       case 'line': {
         if (typeof message.text !== 'string' || typeof message.name !== 'string') return;
         const text = `${line(message.name, MAX_NAME)}: ${block(message.text, MAX_SAY)}`;
-        addLine(String(message.id).slice(0, 24), text);
-        opts.say(text);
+        const id = String(message.id).slice(0, 24);
+        addLine(id, text);
+        // Over its puppet, where it has one here; only one that has none is said in a caption.
+        const body = model.friendRunning.find((r) => r.id === id)?.bodies?.[0];
+        if (body === undefined || !opts.bubble?.(body, block(message.text, MAX_SAY))) opts.say(text);
         break;
       }
       case 'borrow': {
@@ -928,7 +935,7 @@ export function createPersonas(opts: PersonaOptions) {
           if (fresh) {
             armedAt = now() + ARM_MS;
             promptAutoApprove = false;
-            opts.say(`Your approval is asked: ${next.title}`);
+            opts.say(`Needs your OK: ${next.title}`);
           }
           renderPrompt(fresh);
           return;

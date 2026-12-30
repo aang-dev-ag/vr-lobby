@@ -333,6 +333,8 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
 
   /** What the page was last told could be brought back. */
   let toldPutAway = '';
+  /** Why an instance could not be brought back by itself, by its conversation. */
+  const held = new Map<string, string>();
   /** And which assistant: there is none until an agent is within reach. */
   let toldAssistant = 'null';
 
@@ -350,7 +352,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
         rev: r.persona.rev,
         ...(r.convo !== undefined ? { convo: r.convo } : {}),
       })),
-      ...(putAway ? { put_away: putAway } : {}),
+      ...(putAway ? { put_away: putAway.map((p) => (held.has(p.instance) ? { ...p, why: held.get(p.instance)! } : p)) } : {}),
       ...(opts.stage?.plain?.().length ? { plain: opts.stage.plain() } : {}),
       ...(opts.memory ? { memories: opts.memory.all().map((m) => ({ instance: m.convo, name: m.name, notes: m.notes })) } : {}),
       approvals: [...grants.values()].map(
@@ -399,33 +401,41 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       takeOff(entry);
       // Refused before it took its predecessor's place: that one goes on.
       if (replaced?.convo !== undefined && stage.nameOf?.(replaced.convo) !== undefined) running.push(replaced);
-      notice(`Not started: ${reason(err)}.`);
+      refused(wish, `Not started: ${reason(err)}.`);
     }
     tellState();
   };
 
+  /** Says why nothing was started; one the room tried by itself keeps it instead, on its row. */
+  const refused = (wish: StartWish, text: string): void => {
+    if (!wish.quiet || wish.instance === undefined) return notice(text);
+    held.set(wish.instance, text);
+    tellState();
+  };
+
   const start = async (wanted: PersonaV2, front: boolean, wish: StartWish = {}): Promise<void> => {
+    if (wish.instance !== undefined) held.delete(wish.instance);
     const persona = ownRecipe(wanted);
-    if (!persona) return notice('Not started: turn Personas on first, under Bridge on the wrist menu.');
+    if (!persona) return refused(wish, 'Not started: turn Personas on first, under Bridge on the wrist menu.');
     const why = checkPersona(persona);
-    if (why !== null) return notice(`Not started: ${why}.`);
+    if (why !== null) return refused(wish, `Not started: ${why}.`);
     const digest = await personaDigest(persona);
-    if (!ours(persona.agent.owner)) return notice("Its agent is the other player's: their lobby starts it.");
+    if (!ours(persona.agent.owner)) return refused(wish, "Its agent is the other player's: their lobby starts it.");
     // Asked for no instance in particular, one of this version that stands already will do.
     const there =
       wish.instance !== undefined ? running.some((r) => r.convo === wish.instance) : !wish.fresh && wish.refresh === undefined && running.some((r) => r.persona.id === persona.id && r.digest === digest);
     if (there) return;
-    if (!allowedHere(persona.id, digest)) return ask(persona, false, wish);
+    if (!allowedHere(persona.id, digest)) return wish.quiet ? refused(wish, 'Needs your OK') : ask(persona, false, wish);
     const offer = offered().agents.find((a) => a.id === persona.agent.offer);
     const { model, effort } = persona.agent;
-    if (!offer || (model !== undefined && !offer.models.includes(model))) return notice('Not started: what it runs on, or its model, is not offered.');
+    if (!offer || (model !== undefined && !offer.models.includes(model))) return refused(wish, 'Not started: what it runs on, or its model, is not offered.');
     if (effort !== undefined && offer.efforts && offer.efforts.length > 0 && !offer.efforts.includes(effort)) {
-      return notice('Not started: that effort is not offered.');
+      return refused(wish, 'Not started: that effort is not offered.');
     }
-    if (!opts.stage) return notice('Not started: this bridge can run no persona.');
+    if (!opts.stage) return refused(wish, 'Not started: this bridge can run no persona.');
     const replaced = wish.refresh === undefined ? undefined : running.find((r) => r.convo === wish.refresh);
     // Gone by now, as after a second press: there is nothing to succeed.
-    if (wish.refresh !== undefined && !replaced && !opts.stage.putAway?.().some((p) => p.instance === wish.refresh)) return notice('Not refreshed: that one is not here any more.');
+    if (wish.refresh !== undefined && !replaced && !opts.stage.putAway?.().some((p) => p.instance === wish.refresh)) return refused(wish, 'Not refreshed: that one is not here any more.');
     const entry: Running = { persona, digest };
     if (replaced) running.splice(running.indexOf(replaced), 1);
     running.push(entry);
@@ -724,7 +734,6 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       // Deleted first: one that is put away first is closed, and so no longer known to have a body or a place.
       opts.stage?.forget?.(only);
       for (const r of [...running]) if (only === undefined || r.convo === only) takeOff(r);
-      if (only === undefined) notice('Started from scratch.');
       return tellState();
     }
     const own = frame as unknown as RenameFrame | AdoptFrame;
@@ -749,8 +758,8 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
         return stored(() => opts.storage.delete('approvals', key));
       }
       case 'persona.start': {
-        const { fresh, instance, refresh, bring } = frame as StartFrame;
-        const wish: StartWish = { ...(fresh ? { fresh } : {}), ...(instance !== undefined ? { instance } : {}) };
+        const { fresh, instance, refresh, bring, quiet } = frame as StartFrame;
+        const wish: StartWish = { ...(fresh ? { fresh } : {}), ...(instance !== undefined ? { instance } : {}), ...(quiet ? { quiet } : {}) };
         // A successor is a new conversation, whatever else was asked.
         return start(frame.persona, true, refresh === undefined ? wish : { fresh: true, refresh, ...(bring ? { bring } : {}) });
       }

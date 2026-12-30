@@ -510,7 +510,7 @@ class Host implements MinimalAcpHost {
     if (status === 'error' && (was === 'working' || was === 'waiting-permission')) slot.interrupted = true;
     // One that the player is not looking at does not come to the front by itself: a word.
     if (was !== status && status === 'waiting-permission' && slot.key !== this.front) {
-      this.note(`${nameOf(slot)} asks for permission. Switch to it to answer.`);
+      this.note(`${nameOf(slot)} needs your OK`);
     }
     this.changed(slot);
     // Not from within what the session is doing now.
@@ -642,7 +642,7 @@ class Host implements MinimalAcpHost {
       .filter((s) => !s.persona && !s.paused && s.key !== this.front && s.waiting.length === 0 && !isBusy(viewOf(s).status))
       .sort((a, b) => a.usedAt - b.usedAt)[0];
     if (!idle) {
-      this.note(`${MAX_INSTANCES} agents stand in the room already. Stop one, or wait for one to finish, before you add another.`);
+      this.note('The room is full. Put one away first.');
       return false;
     }
     this.closeSlot(idle);
@@ -677,7 +677,6 @@ class Host implements MinimalAcpHost {
     if (!this.connected || this.active === null || !known || known.archived === archived) return false;
     const open = archived ? this.slots.find((s) => s.acpId === id) : undefined;
     if (open && (open.waiting.length > 0 || isBusy(viewOf(open).status))) {
-      this.note(`${this.titleOf(open) || 'That conversation'} is still at work. Stop it, or wait for it, before you archive it.`);
       return false;
     }
     if (open) this.save(open);

@@ -95,7 +95,7 @@ describe('the question about a script', () => {
       expect(shown).toContain(part);
     }
     expect(fingerprint(HASH)).toBe('ab12 cd34');
-    expect(t.said).toEqual(['Your approval is asked: a script that is not sandboxed wants to run.']);
+    expect(t.said).toEqual(['A script needs your OK: it is not sandboxed.']);
     // Its frame and layer are those of a question only the player answers: drawn over everything.
     const mesh = windowOf(t.question.question).mesh;
     expect(mesh.renderOrder).toBe(LAYERS.approval);

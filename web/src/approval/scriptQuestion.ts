@@ -150,7 +150,7 @@ export function createScriptQuestion(opts: ScriptQuestionOptions) {
       if (!next) return void windows.close(ID);
       if (fresh) {
         if (visible()) {
-          opts.say('Your approval is asked: a script that is not sandboxed wants to run.');
+          opts.say('A script needs your OK: it is not sandboxed.');
           raise();
         } else render();
         return;

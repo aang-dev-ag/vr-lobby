@@ -65,3 +65,10 @@ describe('the lobby’s own assistant', () => {
     expect(press('add', ['player-assistant'], model({ assistant })).start).toHaveBeenCalledWith(assistant, { fresh: true });
   });
 });
+
+describe('one the room could not bring back by itself', () => {
+  it('says why on its row, and nowhere else', () => {
+    const putAway = [{ instance: 'c2', name: 'Scout 2', persona: scout, title: '', why: 'Needs your OK' }];
+    expect(rosterOf(model({ putAway })).instances.at(-1)).toMatchObject({ id: 'c2', state: 'away', why: 'Needs your OK' });
+  });
+});

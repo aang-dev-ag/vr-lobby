@@ -186,6 +186,19 @@ export async function openWakeStore(options: WakeStoreOptions): Promise<WakeStor
     timer = clock.setTimeout(tick, delay);
   }
 
+  /** Reminders that came due while nobody was here go to each conversation as one. */
+  function merged(fired: readonly FiredWake[]): FiredWake[] {
+    const late = new Map<string, FiredWake[]>();
+    for (const item of fired) if (item.overdueMs !== undefined) late.set(item.wake.convo, [...(late.get(item.wake.convo) ?? []), item]);
+    return fired.flatMap((item) => {
+      const all = item.overdueMs === undefined ? undefined : late.get(item.wake.convo);
+      if (!all || all.length < 2) return [item];
+      if (item !== all[0]) return [];
+      const text = all.map((f) => `${f.wake.name}: ${f.wake.text}`).join('\n');
+      return [{ wake: { ...item.wake, name: `${all.length} missed reminders`, text }, overdueMs: Math.max(...all.map((f) => f.overdueMs!)) }];
+    });
+  }
+
   function tick(): void {
     timer = null;
     if (!running) return;
@@ -214,7 +227,7 @@ export async function openWakeStore(options: WakeStoreOptions): Promise<WakeStor
     }
 
     if (fired.length > 0) notify();
-    for (const item of fired) {
+    for (const item of merged(fired)) {
       try {
         fireHandler?.(item);
       } catch (error) {

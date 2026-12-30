@@ -149,7 +149,7 @@ describe('conversations', () => {
     expect(p.seen.sessions?.open).toHaveLength(MAX_INSTANCES);
     expect(p.seen.sessions?.open.map((o) => o.state)).toEqual(Array(MAX_INSTANCES).fill('working'));
     expect(p.host.openSession(null)).toBe(false);
-    expect(p.said.at(-1)).toContain('stand in the room already');
+    expect(p.said.at(-1)).toContain('The room is full');
     // One that finishes makes room, and is still listed.
     await answer(p, busy[0] as FakeAgent);
     expect(p.host.openSession(null)).toBe(true);

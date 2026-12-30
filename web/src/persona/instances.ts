@@ -29,6 +29,8 @@ export interface StartWish {
    */
   refresh?: string;
   bring?: Bring;
+  /** The room brings `instance` back by itself, after a reload: nothing is asked or said; what stops it is noted on it. */
+  quiet?: true;
 }
 
 /**
@@ -72,6 +74,8 @@ export interface PutAway {
   title: string;
   /** It was in the room when the page was left, and its process may still run. */
   live?: true;
+  /** Why the room did not bring it back by itself. */
+  why?: string;
 }
 
 /** The owner names one of their instances; empty takes the name back. */

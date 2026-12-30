@@ -122,6 +122,8 @@ export interface RosterInstance {
   status?: string;
   about?: string;
   older?: boolean;
+  /** Why the room did not bring it back by itself. */
+  why?: string;
 }
 
 export interface RosterPersona {

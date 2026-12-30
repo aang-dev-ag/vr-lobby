@@ -9,9 +9,6 @@
 
 export type VoiceCommand =
   | { action: 'auto_approve.on' | 'auto_approve.off' }
-  | { action: 'conversation.new' | 'conversation.list' }
-  /** The place in the list that `conversation.list` reads out, from 1. */
-  | { action: 'conversation.open'; number: number }
   | { action: 'agent.stop' | 'agent.pause' | 'agent.resume' }
   | { action: 'speech.stop' }
   | { action: 'change.keep' | 'change.undo' };
@@ -20,10 +17,7 @@ export type VoiceCommand =
 const MAX_CHARS = 200;
 
 const SESSION = '(?:session|conversation|chat)';
-const SESSIONS = '(?:sessions|conversations|chats)';
 const AUTO = '(?:auto (?:approve|approval)|autoapprove|autoapproval)';
-const NUMBERS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
-const NUMBER = `(?<number>${NUMBERS.join('|')}|[1-9])`;
 
 const whole = (...ways: string[]): RegExp => new RegExp(`^(?:${ways.join('|')})$`, 'u');
 
@@ -31,17 +25,6 @@ const whole = (...ways: string[]): RegExp => new RegExp(`^(?:${ways.join('|')})$
 const COMMANDS: ReadonlyArray<readonly [VoiceCommand['action'], RegExp]> = [
   ['auto_approve.on', whole(`(?:turn on|enable) ${AUTO}`, `${AUTO} on`)],
   ['auto_approve.off', whole(`(?:turn off|disable) ${AUTO}`, `${AUTO} off`)],
-  ['conversation.new', whole(`(?:(?:start|open|begin|make) )?(?:a )?new ${SESSION}`)],
-  [
-    'conversation.list',
-    whole(
-      SESSIONS,
-      `which (?:${SESSIONS}|${SESSION})`,
-      `what (?:${SESSION}|${SESSIONS})(?: (?:are there|do i have))?`,
-      `(?:list|show)(?: me)?(?: (?:my|the))? ${SESSIONS}`,
-    ),
-  ],
-  ['conversation.open', whole(`(?:(?:open|switch to|go to|use|resume|continue) )?${SESSION} (?:number )?${NUMBER}`)],
   ['speech.stop', whole('be quiet', 'stop talking', 'stop speaking', 'quiet')],
   ['agent.stop', whole('stop', 'stop it', 'stop that', 'stop working', 'stop the agent', 'cancel that')],
   ['agent.pause', whole(`pause(?: (?:it|that|the agent|(?:the|this) ${SESSION}))?`)],
@@ -59,11 +42,7 @@ export function readVoiceCommand(text: string): VoiceCommand | null {
     .filter(Boolean)
     .join(' ');
   for (const [action, pattern] of COMMANDS) {
-    const match = pattern.exec(said);
-    if (!match) continue;
-    if (action !== 'conversation.open') return { action };
-    const word = match.groups?.['number'] ?? '';
-    return { action, number: NUMBERS.indexOf(word) + 1 || Number(word) };
+    if (pattern.test(said)) return { action };
   }
   return null;
 }

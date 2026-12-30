@@ -28,6 +28,7 @@ export interface PersonaPage {
   link: () => { sendPersona(frame: PageMessage): boolean; listen(): TalkStream | null };
   /** The puppet that is the body of this conversation. */
   bodyOf: (convo: string) => string | undefined;
+  bubble?: (body: string, text: string) => boolean;
   storage: Storage;
   friendName: () => string;
   say: (text: string) => void;
@@ -63,6 +64,7 @@ export function createPersonaDoor(page: PersonaPage) {
           bodyOf: page.bodyOf,
           listen: () => page.link().listen(),
           say: page.say,
+          ...(page.bubble ? { bubble: page.bubble } : {}),
           ...(page.onQuestion ? { onQuestion: page.onQuestion } : {}),
         });
         impl.compare(compared);

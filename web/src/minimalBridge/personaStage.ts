@@ -48,7 +48,8 @@ export function createPersonaStage({ acp, heard, lost, autoApproves, forget }: P
         wish,
       );
       activeConvo = convo;
-      if (persona.id === ASSISTANT_ID) acp.prompt(ASSISTANT_GREETING, { convo });
+      // It says it is there when the player adds or calls it, not each time one comes back.
+      if (persona.id === ASSISTANT_ID && wish.instance === undefined && wish.refresh === undefined) acp.prompt(ASSISTANT_GREETING, { convo });
       return convo;
     },
     stop: (convo) => acp.closePersona(convo),

@@ -44,7 +44,7 @@ describe('the questions only the player answers', () => {
     const t = page();
     t.questions.link.onScriptPrompt(PROMPT);
     await loaded();
-    expect(t.said).toEqual(['Your approval is asked: a script that is not sandboxed wants to run.']);
+    expect(t.said).toEqual(['A script needs your OK: it is not sandboxed.']);
     const [group] = t.questions.groups();
     expect(group).toBeDefined();
     expect(group!.children).toHaveLength(1);

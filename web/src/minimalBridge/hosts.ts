@@ -465,7 +465,7 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
     },
   });
 
-  command = createLobbyCommands({ acp: hosted, agentUi, stopSpeaking: () => speech.stopSpeaking(), note: (text) => page.onSay(text) });
+  command = createLobbyCommands({ acp: hosted, agentUi, stopSpeaking: () => speech.stopSpeaking() });
 
   if (page.onPersona) {
     personas = createPersonaHost({

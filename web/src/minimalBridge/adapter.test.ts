@@ -236,8 +236,8 @@ describe('the Minimal Bridge link', () => {
   it('carries out a spoken command, and passes on one that does not apply', async () => {
     const { link, agent } = await setup();
     const fake = await agent();
-    link.sendRequest('new conversation', { source: 'voice' });
-    expect(link.chat.at(-1)).toMatchObject({ text: 'new conversation', host: 'new conversation' });
+    link.sendRequest('stop talking', { source: 'voice' });
+    expect(link.chat.at(-1)).toMatchObject({ text: 'stop talking', host: 'quiet' });
     expect(fake.prompt).toBeNull();
     link.sendRequest('keep', { source: 'voice' });
     await vi.waitFor(() => expect(fake.prompt?.text).toContain('keep'));

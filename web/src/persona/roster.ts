@@ -14,7 +14,7 @@ export function rosterOf(m: PanelModel): Roster {
     // A bridge that runs each persona once knows its instance by the persona alone.
     ...m.running.map((r): RosterInstance => ({ id: r.convo ?? r.id, name: r.name, persona: named(r.id), state: 'room', ...older(r.id, r.rev) })),
     ...m.friendRunning.map((r): RosterInstance => ({ id: `theirs:${r.id}:${r.name}`, name: r.name, persona: named(r.id), state: 'theirs' })),
-    ...(m.putAway ?? []).map((x): RosterInstance => ({ id: x.instance, name: x.name, persona: x.persona.name, state: 'away', ...(x.title ? { about: x.title } : {}), ...older(x.persona.id, x.persona.rev) })),
+    ...(m.putAway ?? []).map((x): RosterInstance => ({ id: x.instance, name: x.name, persona: x.persona.name, state: 'away', ...(x.title ? { about: x.title } : {}), ...(x.why ? { why: x.why } : {}), ...older(x.persona.id, x.persona.rev) })),
   ];
   const count = (id: string, state: RosterInstance['state']): number =>
     state === 'away' ? (m.putAway?.filter((x) => x.persona.id === id).length ?? 0) : (state === 'room' ? m.running : m.friendRunning).filter((r) => r.id === id).length;
