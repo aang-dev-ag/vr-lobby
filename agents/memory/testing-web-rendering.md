@@ -63,3 +63,7 @@ bridge from the first.
 
 - A friend who closed their tab left `connectionState` at `connected` with the data channels already shut: ask
   `peer.linked`, not the connection state. Local signaling does not reconnect a friend who comes back.
+- Two players, mixed versions: `node scripts/check-two-peers.mjs --old <dir of an older build>` in `web/` joins two headless pages over
+  `?transport=local` and requires that each sees the other's head and receives their voice, for every pairing of the two builds, and
+  across an update in place and a guest's reload. On 2026-12-29 it passed for `c1027fc` against `f57657e`. A reloading host is not in it:
+  only the lobby's real signaling brings that pair back together, the local one never did.
