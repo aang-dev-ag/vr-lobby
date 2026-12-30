@@ -24,6 +24,7 @@
 - **No STT buffering/resampling/pause-detection/synthetic-partial polling and no TTS Markdown stripping/sentence splitting/playback pacing/puppet voice registry in Rust.**
 - **No remote settings editor (`settings.rs`, `toml_edit`, `sys.settings_set`).**
 - **No two-role `endpoint` daemon, `yamux` tunnel, third-party `AcpHttpServer` (`/agents/{id}/acp`), mDNS/Bonjour (`mdns-sd`), system tray GUI (`tray-icon`/`muda`), built-in self-updater (`updater`), or OS service installer (`service`/`autostart`).**
+- **Changed 2026-12-30 (user's decision):** there is a tray icon with restart and a manual update after all, as a separate program (`minimal-bridge-tray/`) that runs the bridge as a child and installs signed releases (`release-minimal-bridge.yml`). The bridge itself still has neither.
 
 ---
 

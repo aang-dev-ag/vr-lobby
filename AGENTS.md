@@ -34,6 +34,9 @@ validation/runtime/timers, ACP orchestration/prompts/permissions/modes/catalogs,
 isolation hacks, Persona logic/approvals, room tool schemas (`tools.json`), chat/behavior/picture stores,
 HTML-to-Markdown conversion, STT/TTS DSP or sentence splitting, two-role `endpoint`/`yamux`/mDNS clustering, tray
 GUIs, self-updaters, or OS service installers. All of that belongs in `web/src/minimalBridge/` (or is eliminated).
+The one exception to where it goes: the tray icon, with restart and a manual update, is a program of its own,
+[`minimal-bridge-tray/`](minimal-bridge-tray/) (user's decision, 2026-12-30). It runs the bridge as a child; keep it
+at that, and none of it in the bridge.
 
 Enforced automatically by [`scripts/check-minimal-bridge.mjs`](scripts/check-minimal-bridge.mjs) (file cap `500` code
 lines, crate banlist, total LOC ceiling, `cargo-deny`).
@@ -169,5 +172,8 @@ Before pushing changes to `minimal-bridge/`: `cargo clippy --locked --all-target
 scripts/check-minimal-bridge.mjs --cargo` from the repo root, and if protocol types changed, `cargo run -p
 vr-lobby-minimal-bridge-proto --bin export_schema` and `pnpm test && pnpm typecheck && pnpm lint && pnpm check:deps &&
 pnpm build` in `web/`.
+Before pushing changes to `minimal-bridge-tray/` or `bridge/crates/updater/`: `cargo fmt -p
+vr-lobby-minimal-bridge-tray --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked &&
+cargo deny check` (in `minimal-bridge-tray/`).
 After changing the script sandbox (`web/src/world/rules/`): `node scripts/check-rules-sandbox.mjs` in `web/` (needs Playwright), which is not part
 of `pnpm test`.
