@@ -3,6 +3,7 @@
 use comm_core::layout::Widget;
 use comm_core::metric::id;
 use comm_core::reason::Reason;
+use comm_core::text::ENGLISH;
 
 use super::more_rows;
 use crate::context::{Histories, WidgetContext};
@@ -36,7 +37,7 @@ pub fn full_height(ctx: Option<&WidgetContext>) -> i32 {
 /// One bar per core, then each cluster's current / maximum clock ("capped" under a cap).
 fn draw_cores(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext) {
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let cx = x + IN_X;
     let bar_top = y + BAR_TOP;
     let gap = 10.0;
@@ -76,7 +77,7 @@ fn draw_cores(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext) {
 /// "(max core 43%)", shared with Classic. Returns where it ends.
 pub(super) fn max_core(pen: &Pen, mut x: f64, y: f64, ctx: &WidgetContext) -> f64 {
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let max = ctx.f(id::CPU_MAX_CORE_PCT);
     x += pen.text(x, y, t.max_core_open, 15.0, theme::TEXT_MUTED);
     x += pen.text(x, y, &format!("{}%", num(max, 0)), 15.0, level(max, th.cpu_warn_pct, th.cpu_crit_pct).color());
@@ -102,7 +103,7 @@ pub fn draw_cpu(pen: &Pen, x: f64, y: f64, w: &Widget, ctx: &WidgetContext) {
 
 pub fn draw_gpu_ram(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext, h: &Histories) {
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, top) = (x + IN_X, y + TOP);
     let busy = ctx.f(id::GPU_BUSY_PCT);
     let muted = theme::TEXT_MUTED;

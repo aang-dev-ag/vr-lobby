@@ -1,7 +1,6 @@
 //! Everything on the dashboard tab that can be pressed. `apply` handles those that only change the config; the app
 //! handles the rest (quit, autostart, updates, profiles, logs, the lobby's keyboard).
 
-use comm_core::text::Lang;
 use comm_panel::config::Attachment;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -85,7 +84,6 @@ pub enum UpdateButton {
 pub enum Action {
     Page(Page),
     Show(bool),
-    Language(Lang),
     Attach(Attachment),
     Spot(Spot),
     WristDefault,

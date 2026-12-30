@@ -5,7 +5,6 @@ pub mod authority;
 pub mod clock;
 pub mod config;
 pub mod detached;
-pub mod language;
 pub mod paths;
 pub mod placement;
 pub mod profiles;

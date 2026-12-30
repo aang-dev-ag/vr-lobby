@@ -6,7 +6,7 @@ pub const DETOUR_SEC: i64 = 60;
 
 /// While PC streaming the headset's scene app is vrlink itself, not the game.
 pub const PC_STREAM_APP_KEY: &str = "vrlink.client";
-/// That session's name as stored (file names, summaries); the panel shows it in its own language.
+/// That session's name as stored (file names, summaries); the panel shows it as is.
 pub const PC_STREAM_NAME: &str = "PC stream";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

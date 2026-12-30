@@ -2,6 +2,7 @@
 
 use comm_core::metric::id;
 use comm_core::store::LobbyState;
+use comm_core::text::ENGLISH;
 
 use crate::context::WidgetContext;
 use crate::draw::Pen;
@@ -9,7 +10,7 @@ use crate::graph::{duration, CARD_W, IN_R, IN_X, LINE_H, TOP};
 use crate::theme::{self, Color};
 
 fn state_text(ctx: &WidgetContext) -> (&'static str, Color) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     match ctx.lobby_state() {
         LobbyState::Off => (t.lobby_off, theme::TEXT_MUTED),
         LobbyState::Reaching => (t.lobby_reaching, theme::WARN),
@@ -42,7 +43,7 @@ fn microphone(pen: &Pen, x: f64, baseline: f64, c: Color, muted: bool) {
 }
 
 pub fn draw(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, right, top) = (x + IN_X + 8.0, x + IN_R, y + TOP);
     let (state, color) = state_text(ctx);
     let width = pen.right(right, top + 17.0, state, 15.0, color);

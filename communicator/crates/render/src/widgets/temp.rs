@@ -2,6 +2,7 @@
 
 use comm_core::layout::Widget;
 use comm_core::metric::id;
+use comm_core::text::ENGLISH;
 
 use super::{height, GRAPH_CARD_H};
 use crate::context::{Histories, WidgetContext};
@@ -18,7 +19,7 @@ fn temp_color(ctx: &WidgetContext, v: f64) -> Color {
 
 /// CPU large over GPU, shared with Classic. Returns the GPU text's width.
 pub(super) fn heads(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext) -> f64 {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, top) = (x + IN_X, y + TOP);
     let (cpu, gpu) = (ctx.f(id::TEMP_CPU_C), ctx.f(id::TEMP_GPU_C));
     pen.dot(cx + 4.0, top + 42.0, theme::ACCENT);
@@ -38,7 +39,7 @@ pub(super) fn graph(
     gpu: &comm_core::series::History,
 ) -> bool {
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let low = cpu.min_value().min(gpu.min_value());
     let high = cpu.max_value().max(gpu.max_value());
     let min = if low.is_nan() { 30.0 } else { ((low / 5.0).floor() * 5.0 - 5.0).min(30.0) };
@@ -61,7 +62,7 @@ pub(super) fn graph(
 }
 
 pub fn draw(pen: &Pen, x: f64, y: f64, w: &Widget, ctx: &WidgetContext, h: &Histories) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, top) = (x + IN_X, y + TOP);
     let muted = theme::TEXT_MUTED;
     let gpu_w = heads(pen, x, y, ctx);

@@ -3,7 +3,7 @@
 use comm_core::layout::Widget;
 use comm_core::metric::id;
 use comm_core::reason::Reason;
-use comm_core::text::throttle_badge;
+use comm_core::text::{throttle_badge, ENGLISH};
 
 use super::{more_rows, GRAPH_CARD_H};
 use crate::context::{Histories, WidgetContext};
@@ -40,7 +40,7 @@ fn ms_level(ctx: &WidgetContext, ms: f64) -> Level {
 /// The number column of a Frame row, shared with Classic: fps big, then GPU / CPU ms and reprojection.
 pub(super) fn fps_column(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext, dropped_label: &str) {
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, top) = (x + IN_X, y + TOP);
     let hz = ctx.f(id::FRAME_DISPLAY_HZ);
     let fps = ctx.f(id::FRAME_APP_FPS);
@@ -78,12 +78,12 @@ pub(super) fn fps_scale(hz: f64, data_max: f64) -> (f64, f64) {
 pub(super) fn throttle(pen: &Pen, area: &Area, scale_hz: f64, ctx: &WidgetContext) {
     let throttled = ctx.i(id::FRAME_THROTTLED);
     if ctx.ok(id::FRAME_APP_FPS) && throttled > 0 {
-        area.badge(pen, &throttle_badge(ctx.texts(), scale_hz, throttled), theme::WARN);
+        area.badge(pen, &throttle_badge(scale_hz, throttled), theme::WARN);
     }
 }
 
 pub fn draw(pen: &Pen, x: f64, y: f64, w: &Widget, ctx: &WidgetContext, h: &Histories) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, top) = (x + IN_X, y + TOP);
     let hz = ctx.f(id::FRAME_DISPLAY_HZ);
     if ctx.ok(id::FRAME_APP_FPS) {

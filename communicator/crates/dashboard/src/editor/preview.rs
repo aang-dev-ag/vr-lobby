@@ -88,7 +88,7 @@ impl LayoutEditor {
         pen.cr.rectangle(0.0, 0.0, width, height);
         pen.cr.clip();
         pen.fill_rounded(0.0, 0.0, width, height, 16.0, theme::BG);
-        widgets::draw_static(pen, x, y, &slot.widget, ctx.lang, Some(slot.h));
+        widgets::draw_static(pen, x, y, &slot.widget, Some(slot.h));
         widgets::draw(pen, x, y, &slot.widget, ctx, history);
         pen.restore();
     }

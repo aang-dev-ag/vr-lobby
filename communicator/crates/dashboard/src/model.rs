@@ -62,7 +62,7 @@ pub struct ProfilesView {
     pub unsaved: bool,
     /// The key of the built-in layout the live one is, else empty.
     pub built_in: String,
-    /// The last thing that happened, already in the tab's language.
+    /// The last thing that happened, as the tab shows it.
     pub status: String,
 }
 

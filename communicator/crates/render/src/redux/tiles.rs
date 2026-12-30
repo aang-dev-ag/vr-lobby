@@ -3,6 +3,7 @@
 use comm_core::metric::{battery_status, id};
 use comm_core::printf::{printf, Arg};
 use comm_core::series::History;
+use comm_core::text::ENGLISH;
 
 use super::{icons, tile, GAP, GRID_TILE_H, PAD, YELLOW};
 use crate::context::{Histories, WidgetContext};
@@ -29,7 +30,7 @@ fn tiles(pen: &Pen, x: f64, y: f64) -> (f64, f64, f64) {
 /// Rates, the link and the link's rate.
 pub(crate) fn draw_wifi(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext) {
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let muted = theme::TEXT_MUTED;
     let (l1, l2) = (y + PAD + 25.0, y + PAD + 51.0);
     let (tx, mx, ax) = tiles(pen, x, y);
@@ -109,7 +110,7 @@ fn draining(watts: &History, pct: f64, now: f64) -> bool {
 
 /// "USB-C PD" over "9.2W out of 30W offered".
 fn charger_tile(pen: &Pen, mx: f64, y: f64, ctx: &WidgetContext, h: &Histories) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let muted = theme::TEXT_MUTED;
     let (l1, l2) = (y + PAD + 25.0, y + PAD + 51.0);
     let centred = |width: f64| mx + (W2 - width) / 2.0;
@@ -146,7 +147,7 @@ fn charger_tile(pen: &Pen, mx: f64, y: f64, ctx: &WidgetContext, h: &Histories) 
 /// The draw, the charger and the three batteries.
 pub(crate) fn draw_power_battery(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext, h: &Histories) {
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let muted = theme::TEXT_MUTED;
     let (l1, l2) = (y + PAD + 25.0, y + PAD + 51.0);
     let (tx, mx, bx) = tiles(pen, x, y);

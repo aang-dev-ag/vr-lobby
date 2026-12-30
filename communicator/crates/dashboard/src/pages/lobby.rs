@@ -1,7 +1,7 @@
 //! The voice connection to the friend: who is there, the microphone, and which lobby.
 
 use comm_core::store::LobbyState;
-use comm_core::text::{text, Text};
+use comm_core::text::{Text, ENGLISH};
 use comm_render::theme::{self, Color};
 
 use crate::action::Action;
@@ -49,7 +49,7 @@ fn person(c: &Canvas, y: f64, name: &str, talking: bool, note: (&str, Color)) {
 
 fn voice_card(c: &mut Canvas, view: &View) {
     let t = c.text;
-    let words = text(view.config.language);
+    let words = &ENGLISH;
     let lobby = view.lobby;
     let x = PAD + CARD_PAD;
     let w = VOICE_W - 2.0 * CARD_PAD;

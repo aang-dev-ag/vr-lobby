@@ -209,12 +209,12 @@ impl Canvas<'_> {
         }
     }
 
-    /// `[−] value [＋]` in a band of width `w`.
+    /// `[−] value [+]` in a band of width `w`.
     pub fn stepper(&mut self, r: Rect, value: &str, [down, up]: [Action; 2]) {
         const STEP_W: f64 = 84.0;
         let value_w = r.w - 2.0 * STEP_W;
         self.centred(r.x + STEP_W + value_w / 2.0, (r.y, r.h), value, (28.0, value_w - 12.0), theme::TEXT, true);
         self.button(down, rect(r.x, r.y, STEP_W, r.h), "−", 30.0, Style::default());
-        self.button(up, rect(r.right() - STEP_W, r.y, STEP_W, r.h), "＋", 30.0, Style::default());
+        self.button(up, rect(r.right() - STEP_W, r.y, STEP_W, r.h), "+", 30.0, Style::default());
     }
 }

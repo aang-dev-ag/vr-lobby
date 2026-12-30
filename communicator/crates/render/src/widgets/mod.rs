@@ -6,7 +6,7 @@ use std::hash::{Hash as _, Hasher as _};
 use comm_core::layout::{has_compact_view, is_process_list, is_redux_card, Widget};
 use comm_core::metric::{id, WidgetType as W};
 use comm_core::registry;
-use comm_core::text::{text, Lang, Text};
+use comm_core::text::{Text, ENGLISH};
 
 use crate::context::{Histories, WidgetContext};
 use crate::draw::Pen;
@@ -103,10 +103,10 @@ pub(crate) fn static_title(pen: &Pen, x: f64, y: f64, title: &str) {
     pen.text(x + IN_X, y + TOP + 17.0, title, 16.0, theme::TEXT_MUTED);
 }
 
-/// What only changes with the layout or the language: the card, graph beds and title.
-pub fn draw_static(pen: &Pen, x: f64, y: f64, w: &Widget, lang: Lang, height_override: Option<i32>) {
+/// What only changes with the layout: the card, graph beds and title.
+pub fn draw_static(pen: &Pen, x: f64, y: f64, w: &Widget, height_override: Option<i32>) {
     let h = height_override.unwrap_or_else(|| height(w, None));
-    let t = text(lang);
+    let t = &ENGLISH;
     if w.kind == W::Classic {
         classic::draw_static(pen, x, y, h, t);
         return;
@@ -136,7 +136,7 @@ pub fn signature(w: &Widget, ctx: &WidgetContext) -> u64 {
         }
     }
     format!("{:?}", ctx.thresholds).hash(&mut hash);
-    (ctx.graph_seconds, ctx.clock_format, ctx.lang == Lang::En, ctx.processes.is_some()).hash(&mut hash);
+    (ctx.graph_seconds, ctx.clock_format, ctx.processes.is_some()).hash(&mut hash);
     if let Some(lists) = ctx.processes.filter(|_| is_process_list(w.kind)) {
         lists.generation.hash(&mut hash);
     }

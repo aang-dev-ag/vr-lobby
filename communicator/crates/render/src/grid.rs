@@ -7,7 +7,6 @@ use std::path::Path;
 use cairo::{Context, Format, ImageSurface, Operator};
 use comm_core::layout::{default_layout, Layout, Widget};
 use comm_core::metric::WidgetType;
-use comm_core::text::Lang;
 
 use crate::context::{Histories, WidgetContext};
 use crate::draw::{set_font_options, to_rgba, Fonts, Pen};
@@ -116,7 +115,6 @@ pub struct GridRenderer {
     surfaces: Option<Surfaces>,
     static_dirty: bool,
     all_dirty: bool,
-    static_lang: Lang,
     overlay: Vec<String>,
     rgba: Vec<u8>,
     static_builds: u64,
@@ -214,7 +212,7 @@ impl GridRenderer {
         pen.fill_rounded(0.0, 0.0, w, h, 16.0, theme::BG);
         for slot in &self.geometry.slots {
             let (x, y) = (f64::from(slot.x), f64::from(slot.y));
-            widgets::draw_static(&pen, x, y, &slot.widget, self.static_lang, Some(slot.h));
+            widgets::draw_static(&pen, x, y, &slot.widget, Some(slot.h));
         }
         self.static_dirty = false;
         self.static_builds += 1;
@@ -239,10 +237,6 @@ impl GridRenderer {
 
     fn paint(&mut self, fonts: &Fonts, ctx: &WidgetContext, surfaces: &Surfaces) -> Result<bool, cairo::Error> {
         let mut full = std::mem::take(&mut self.all_dirty);
-        if ctx.lang != self.static_lang {
-            self.static_lang = ctx.lang;
-            self.static_dirty = true;
-        }
         if self.static_dirty {
             self.build_static(fonts, &surfaces.background)?;
             full = true;
@@ -321,6 +315,14 @@ impl GridRenderer {
     pub fn histories(&self, kind: WidgetType) -> Option<&Histories> {
         let at = self.geometry.slots.iter().position(|s| s.widget.kind == kind)?;
         self.states.get(at).map(|s| &s.histories)
+    }
+
+    /// Hands `take` the last render as cairo holds it (premultiplied ARGB32), without converting it.
+    pub fn with_premultiplied<R>(&mut self, take: impl FnOnce(&[u8]) -> R) -> Option<R> {
+        let surface = &mut self.surfaces.as_mut()?.panel;
+        surface.flush();
+        let data = surface.data().ok()?;
+        Some(take(&data))
     }
 
     /// The last render as straight-alpha RGBA, `texture_width × texture_height × 4` bytes.

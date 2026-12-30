@@ -5,9 +5,8 @@ FROM ubuntu:24.04
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential ca-certificates curl git clang libclang-dev pkg-config \
         libcairo2-dev libfreetype-dev libvulkan-dev libpipewire-0.3-dev libopus-dev libopenal-dev \
-        fonts-noto-cjk \
-    && rm -rf /var/lib/apt/lists/* \
-    && ln -s /usr/share/fonts/opentype/noto /usr/share/fonts/noto-cjk
+        fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
 
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --component clippy
 ENV PATH=/root/.cargo/bin:$PATH

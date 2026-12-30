@@ -188,7 +188,7 @@ mod tests {
         let second = store.create(&redux_layout()).unwrap();
         assert!(!store.unsaved(&custom, ""));
         assert!(store.unsaved(&custom, &second));
-        store.rename(&first, "  レーシング レーシング レーシング レーシング ").unwrap();
+        store.rename(&first, "  Überholspur Überholspur Überholspur ").unwrap();
         assert!(store.find(&first).unwrap().name.len() <= MAX_NAME_BYTES);
         store.remove(&first).unwrap();
         assert_eq!(store.create(&custom).unwrap(), first);

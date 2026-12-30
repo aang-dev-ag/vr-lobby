@@ -1,6 +1,5 @@
-//! The bottom row: language, autostart and quit, with one line of explanation under them.
+//! The bottom row: autostart and quit, with one line of explanation under them.
 
-use comm_core::text::Lang;
 use comm_render::draw::center_baseline;
 use comm_render::theme;
 
@@ -35,12 +34,7 @@ fn quit(c: &mut Canvas, armed: bool) {
 
 pub fn draw(c: &mut Canvas, view: &View, page: Page, armed: Option<Action>) {
     let t = c.text;
-    let x = row_label(c, PAD, t.row_language);
-    let languages = [(Action::Language(Lang::Ja), "日本語"), (Action::Language(Lang::En), "English")];
-    let selected = usize::from(view.config.language == Lang::En);
-    c.segmented(rect(x, FOOTER_Y, SEGMENT_W, BUTTON_H), &languages, Some(selected), true, 24.0);
-
-    let x = row_label(c, x + SEGMENT_W + 40.0, t.row_autostart);
+    let x = row_label(c, PAD, t.row_autostart);
     let status = view.autostart;
     let installed = status.state != Autostart::NotInstalled;
     let selected = match status.state {
@@ -61,7 +55,7 @@ pub fn draw(c: &mut Canvas, view: &View, page: Page, armed: Option<Action>) {
         (t.autostart_not_installed.to_string(), theme::TEXT_MUTED, false)
     } else {
         let first = if page == Page::Layout { t.layout_footer } else { t.footer };
-        (format!("{first}{}{}", t.sentence_break, t.autostart_next_launch), theme::TEXT_MUTED, false)
+        (format!("{first}. {}", t.autostart_next_launch), theme::TEXT_MUTED, false)
     };
     let max = f64::from(WIDTH) - 2.0 * PAD;
     let size = c.pen.fit_size(&note, 17.0, 12.0, max, bold);

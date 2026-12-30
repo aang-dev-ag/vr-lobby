@@ -2,6 +2,7 @@
 
 use comm_core::layout::Widget;
 use comm_core::metric::{battery_status, id};
+use comm_core::text::ENGLISH;
 
 use crate::context::WidgetContext;
 use crate::draw::Pen;
@@ -48,7 +49,7 @@ pub fn height(w: &Widget, ctx: Option<&WidgetContext>) -> i32 {
 }
 
 pub(super) fn status_text(ctx: &WidgetContext) -> &'static str {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     match ctx.i(id::BATTERY_STATUS) {
         battery_status::CHARGING => t.status_charging,
         battery_status::DISCHARGING => t.status_discharging,
@@ -74,7 +75,7 @@ fn or_dashes(text: &str) -> &str {
 
 pub fn draw(pen: &Pen, x: f64, y: f64, w: &Widget, ctx: &WidgetContext) {
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, top) = (x + IN_X, y + TOP);
     let pct = ctx.f(id::BATTERY_PCT);
     let muted = theme::TEXT_MUTED;
@@ -104,7 +105,7 @@ pub fn draw(pen: &Pen, x: f64, y: f64, w: &Widget, ctx: &WidgetContext) {
 }
 
 fn draw_rows(pen: &Pen, cx: f64, right: f64, mut ry: f64, ctx: &WidgetContext, flow_label: &str) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let rows = Rows::of(ctx);
     let mut row = |label: &str, value: &str, c: Color| {
         ry += ROW_H;

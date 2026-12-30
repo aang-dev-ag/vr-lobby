@@ -1,7 +1,6 @@
 //! Reading the file: out-of-range values are clamped and unknown keys reported, never fatal.
 
 use super::{Attachment, Config, WristPose, THRESHOLD_FIELDS};
-use crate::language;
 use comm_core::layout::Layout;
 use serde_json::{Map, Value};
 
@@ -10,10 +9,9 @@ pub struct Parsed {
     pub warnings: Vec<String>,
 }
 
-const KEYS: [&str; 26] = [
+const KEYS: [&str; 25] = [
     "visible",
     "update_check",
-    "language",
     "attachment",
     "position",
     "rotation",
@@ -182,12 +180,6 @@ pub fn parse(source: &str) -> Result<Parsed, String> {
     r.flag("session_logs", &mut config.session_logs);
     r.flag("crash_recorder", &mut config.crash_recorder);
     r.text("active_profile", &mut config.active_profile);
-    let mut code = language::code(config.language).to_string();
-    r.text("language", &mut code);
-    match language::parse(&code) {
-        Some(lang) => config.language = lang,
-        None => r.warnings.push("language must be ja or en".into()),
-    }
     placement(&mut r, &mut config);
     display(&mut r, &mut config);
     r.object("lobby", "lobby.", |r| {

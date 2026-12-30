@@ -2,7 +2,6 @@
 
 use comm_core::layout::card_layout;
 use comm_core::store::{LobbyState, MetricStore};
-use comm_core::text::Lang;
 use comm_dashboard::model::*;
 use comm_dashboard::{apply, Action, Dashboard, Page, UpdateButton};
 use comm_panel::config::{Attachment, Config};
@@ -19,10 +18,10 @@ struct Scene {
 }
 
 impl Scene {
-    fn new(lang: Lang) -> Self {
+    fn new() -> Self {
         let items = ["Racing", "Everything", "A name as long as they can be xx"];
         Self {
-            config: Config { language: lang, layout: card_layout(), session_logs: true, ..Config::default() },
+            config: Config { layout: card_layout(), session_logs: true, ..Config::default() },
             update: UpdateStatus {
                 state: UpdateState::Available { latest: "0.2.0".into(), installable: true },
                 checking: false,
@@ -85,28 +84,25 @@ fn press(tab: &mut Dashboard, action: Action, now: f64) -> Option<Action> {
 }
 
 #[test]
-fn every_page_draws_in_both_languages() {
+fn every_page_draws() {
     let fonts = Fonts::default();
     let mut tab = Dashboard::new().unwrap();
-    for lang in [Lang::En, Lang::Ja] {
-        let code = if lang == Lang::En { "en" } else { "ja" };
-        let mut scene = Scene::new(lang);
-        for page in Page::ALL {
-            tab.show_page(page);
-            scene.draw(&mut tab, &fonts);
-            dump(&tab, &format!("{}-{code}", page.name()));
-        }
-        tab.show_page(Page::Placement);
-        for (name, attachment) in [("wrist", Attachment::LeftWrist), ("room", Attachment::Detached)] {
-            scene.config.attachment = attachment;
-            scene.draw(&mut tab, &fonts);
-            dump(&tab, &format!("placement-{name}-{code}"));
-        }
+    let mut scene = Scene::new();
+    for page in Page::ALL {
+        tab.show_page(page);
         scene.draw(&mut tab, &fonts);
-        tab.arm_for_preview(Action::Update(UpdateButton::Install));
-        scene.draw(&mut tab, &fonts);
-        dump(&tab, &format!("update-confirm-{code}"));
+        dump(&tab, page.name());
     }
+    tab.show_page(Page::Placement);
+    for (name, attachment) in [("wrist", Attachment::LeftWrist), ("room", Attachment::Detached)] {
+        scene.config.attachment = attachment;
+        scene.draw(&mut tab, &fonts);
+        dump(&tab, &format!("placement-{name}"));
+    }
+    scene.draw(&mut tab, &fonts);
+    tab.arm_for_preview(Action::Update(UpdateButton::Install));
+    scene.draw(&mut tab, &fonts);
+    dump(&tab, "update-confirm");
     assert!(tab.rgba().len() == 1600 * 738 * 4);
     comm_dashboard::thumbnail::render(&fonts, 256, None).unwrap();
 }
@@ -115,7 +111,7 @@ fn every_page_draws_in_both_languages() {
 fn quitting_and_losing_a_layout_take_two_taps() {
     let fonts = Fonts::default();
     let mut tab = Dashboard::new().unwrap();
-    let scene = Scene::new(Lang::En);
+    let scene = Scene::new();
     scene.draw(&mut tab, &fonts);
     assert_eq!(press(&mut tab, Action::Quit, 0.0), None);
     assert_eq!(press(&mut tab, Action::Quit, 10.0), None, "too late: it waits again");
@@ -136,7 +132,7 @@ fn quitting_and_losing_a_layout_take_two_taps() {
 fn the_lobby_page_mutes_and_forgets_an_invite() {
     let fonts = Fonts::default();
     let mut tab = Dashboard::new().unwrap();
-    let mut scene = Scene::new(Lang::En);
+    let mut scene = Scene::new();
     scene.config.lobby.invite = "something".into();
     scene.draw(&mut tab, &fonts);
     dump(&tab, "lobby-joining-en");
@@ -156,7 +152,7 @@ fn the_lobby_page_mutes_and_forgets_an_invite() {
 fn the_layout_page_hands_out_edits() {
     let fonts = Fonts::default();
     let mut tab = Dashboard::new().unwrap();
-    let mut scene = Scene::new(Lang::En);
+    let mut scene = Scene::new();
     tab.show_page(Page::Layout);
     scene.draw(&mut tab, &fonts);
     // The tiles are the app's to apply.

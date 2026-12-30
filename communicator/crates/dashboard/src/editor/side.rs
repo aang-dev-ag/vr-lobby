@@ -44,9 +44,9 @@ impl LayoutEditor {
             if !present {
                 outlined(pen, r, r.h / 2.0, if hot { theme::ACCENT } else { theme::BORDER }, 1.5);
             }
-            // "＋ Frame" to add it; "✓ Frame", muted, when it is on the panel already.
+            // "+ Frame" to add it; "✓ Frame", muted, when it is on the panel already.
             let label = self.chip_label(kind, t);
-            let shown = if present { label.to_string() } else { format!("＋ {label}") };
+            let shown = if present { label.to_string() } else { format!("+ {label}") };
             let tick_w = if present { 18.0 } else { 0.0 };
             let size = pen.fit_size(&shown, 16.0, 11.0, r.w - 16.0 - tick_w, false);
             let at = r.x + (r.w - pen.measure(&shown, size) - tick_w) / 2.0;
@@ -86,7 +86,7 @@ impl LayoutEditor {
         if self.over_palette {
             pen.bold(x, card.y + 40.0, t.editor_drop_to_remove, 22.0, theme::DANGER);
         } else {
-            let title = self.widget_title(widget.kind, t.lang);
+            let title = self.widget_title(widget.kind);
             let size = pen.fit_size(title, 22.0, 14.0, w - CLOSE_W - 16.0, true);
             pen.bold(x, card.y + 40.0, title, size, theme::TEXT);
         }

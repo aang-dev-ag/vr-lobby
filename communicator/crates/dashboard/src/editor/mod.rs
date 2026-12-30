@@ -19,7 +19,7 @@ mod tests;
 use comm_core::layout::Layout;
 use comm_core::layout_edit::{widget_at, WidgetRef};
 use comm_core::metric::WidgetType as W;
-use comm_core::text::{text, Lang};
+use comm_core::text::ENGLISH;
 use comm_render::{GridRenderer, Pen, WidgetContext};
 
 use crate::strings::{fill, UiText};
@@ -277,15 +277,15 @@ impl LayoutEditor {
         self.draw_ghost(pen, t);
     }
 
-    fn widget_title(&self, kind: W, lang: Lang) -> &'static str {
-        comm_render::widgets::title(kind, text(lang))
+    fn widget_title(&self, kind: W) -> &'static str {
+        comm_render::widgets::title(kind, &ENGLISH)
     }
 
     fn chip_label(&self, kind: W, t: &'static UiText) -> &'static str {
         if kind == W::Network {
             t.palette_network
         } else {
-            self.widget_title(kind, t.lang)
+            self.widget_title(kind)
         }
     }
 }

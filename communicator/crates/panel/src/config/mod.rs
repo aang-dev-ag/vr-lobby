@@ -5,17 +5,15 @@ mod load;
 mod save;
 mod watch;
 
-use crate::language;
 use comm_core::layout::{default_layout, Layout};
-use comm_core::text::Lang;
 use comm_core::thresholds::Thresholds;
 
 pub use load::{parse, Parsed};
 pub use save::to_json;
 pub use watch::ConfigWatcher;
 
-pub const DEFAULT_FONT: &str = "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc";
-pub const DEFAULT_BOLD_FONT: &str = "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc";
+pub const DEFAULT_FONT: &str = "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf";
+pub const DEFAULT_BOLD_FONT: &str = DEFAULT_FONT;
 
 /// What the panel is fixed to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -99,7 +97,6 @@ pub struct Config {
     pub visible: bool,
     /// False stops looking for new versions on its own; the button still does.
     pub update_check: bool,
-    pub language: Lang,
     pub attachment: Attachment,
     /// Metres from the head: +x right, +y up, −z forward.
     pub pos_x: f64,
@@ -145,7 +142,6 @@ impl Default for Config {
         Self {
             visible: true,
             update_check: true,
-            language: language::system(),
             attachment: Attachment::Head,
             pos_x: -0.15,
             pos_y: -0.12,
@@ -194,7 +190,7 @@ impl Config {
         }
     }
 
-    /// Puts where and how the panel is shown back to the defaults. Language, thresholds, fonts, the layout, the room
+    /// Puts where and how the panel is shown back to the defaults. Thresholds, fonts, the layout, the room
     /// pose and the lobby stay.
     pub fn reset_display_settings(&mut self) {
         let d = Self::default();

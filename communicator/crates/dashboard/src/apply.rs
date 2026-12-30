@@ -157,7 +157,6 @@ pub fn apply(config: &mut Config, action: Action, angle_step: f64) -> bool {
     let on_wrist = matches!(config.attachment, Attachment::LeftWrist | Attachment::RightWrist);
     match action {
         Action::Show(on) => config.visible = on,
-        Action::Language(lang) => config.language = lang,
         Action::Attach(to) => config.attachment = to,
         Action::Curve(by) => {
             let degrees = f64::from(config.detached_curve_deg) + f64::from(by) * f64::from(CURVE_STEP_DEG);

@@ -2,7 +2,7 @@
 
 use comm_core::metric::id;
 use comm_core::reason::Reason;
-use comm_core::text::Text;
+use comm_core::text::{Text, ENGLISH};
 
 use super::{battery, frame, general, static_card, static_graph_bed, static_title, temp, GRAPH_CARD_H};
 use crate::context::{Histories, WidgetContext};
@@ -44,7 +44,7 @@ pub fn draw_static(pen: &Pen, x: f64, y: f64, h: i32, t: &Text) {
 /// fps leads, GPU / CPU ms below; GPU load in the heading and filled behind the graph.
 fn frame_row(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext, h: &Histories) {
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, top) = (x + IN_X, y + TOP);
     let gpu = ctx.f(id::GPU_BUSY_PCT);
     let right = cx + LEFT_W - 4.0;
@@ -70,7 +70,7 @@ fn frame_row(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext, h: &Histories) {
 
 fn power_row(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext, h: &Histories) {
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, top) = (x + IN_X, y + TOP);
     let vph = ctx.f(id::POWER_VPH_W);
     pen.dot(cx + 4.0, top + 42.0, theme::ACCENT);
@@ -84,7 +84,7 @@ fn power_row(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext, h: &Histories) {
 }
 
 fn temp_row(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext, h: &Histories) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, top) = (x + IN_X, y + TOP);
     let muted = theme::TEXT_MUTED;
     let gpu_w = temp::heads(pen, x, y, ctx);
@@ -106,7 +106,7 @@ fn temp_row(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext, h: &Histories) {
 
 /// CPU / GPU clocks, the link, battery + controllers + memory, and the clock unless it is off.
 fn text_rows(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (left, right, top) = (x + IN_X, x + IN_R, y + TOP);
     let row = |k: i32| top + f64::from(k) * LINE_H + 19.0;
     let muted = theme::TEXT_MUTED;
@@ -149,7 +149,7 @@ fn text_rows(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext) {
 /// "Link" while the dongle has a peer, otherwise home Wi-Fi.
 fn link_row(pen: &Pen, left: f64, right: f64, y: f64, ctx: &WidgetContext) {
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let muted = theme::TEXT_MUTED;
     let online = ctx.i(id::NET_INTERFACE_UP) != 0 && ctx.i(id::NET_CONNECTED) != 0;
     let direct = online && ctx.i(id::NET_HOME_WIFI) == 0;

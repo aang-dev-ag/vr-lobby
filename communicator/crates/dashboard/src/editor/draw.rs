@@ -42,9 +42,9 @@ fn dashed(pen: &Pen, r: Rect, radius: f64, c: Color) {
     pen.cr.set_dash(&[], 0.0);
 }
 
-/// Two sentences on two lines: Japanese has no spaces to wrap at.
+/// Two sentences on two lines.
 fn sentences(text: &str) -> (&str, Option<&str>) {
-    let cut = text.find('。').map(|i| i + '。'.len_utf8()).or_else(|| text.find(". ").map(|i| i + 1));
+    let cut = text.find(". ").map(|i| i + 1);
     match cut {
         Some(at) if at < text.len() => (&text[..at], Some(text[at..].trim_start())),
         _ => (text, None),
@@ -218,7 +218,7 @@ impl LayoutEditor {
                     outlined(pen, row, 12.0, theme::ACCENT, 2.5);
                 }
                 let name_w = self.draw_row_buttons(pen, t, at, row) - (row.x + 14.0);
-                let title = self.widget_title(widget.kind, t.lang);
+                let title = self.widget_title(widget.kind);
                 let size = pen.fit_size(title, 18.0, 13.0, name_w, false);
                 let shown = pen.ellipsize(title, size, name_w, false);
                 pen.text(row.x + 14.0, center_baseline(row.y, row.h, size), &shown, size, theme::TEXT);
@@ -271,7 +271,7 @@ impl LayoutEditor {
             Some(Press::Card(at)) => {
                 let Some(widget) = widget_at(&self.layout, at) else { return };
                 let width = self.cards.iter().find(|(a, _)| *a == at).map_or(260.0, |(_, r)| r.w);
-                (self.widget_title(widget.kind, t.lang), width)
+                (self.widget_title(widget.kind), width)
             }
             Some(Press::Chip(kind)) => (self.chip_label(kind, t), 260.0),
             _ => return,

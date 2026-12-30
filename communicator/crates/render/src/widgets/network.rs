@@ -2,6 +2,7 @@
 
 use comm_core::layout::Widget;
 use comm_core::metric::{id, wifi_band};
+use comm_core::text::ENGLISH;
 
 use super::more_rows;
 use crate::context::WidgetContext;
@@ -72,12 +73,12 @@ fn traffic(pen: &Pen, mut x: f64, y: f64, rx: f64, tx: f64) {
 }
 
 fn link_rate(ctx: &WidgetContext, tx: u16, rx: u16) -> String {
-    format!("{}{}/{} Mbps", ctx.texts().link, num(ctx.f(tx), 0), num(ctx.f(rx), 0))
+    format!("{}{}/{} Mbps", ENGLISH.link, num(ctx.f(tx), 0), num(ctx.f(rx), 0))
 }
 
 /// One link: label, interface and signal; rates; radio; IP. Returns its height.
 fn block(pen: &Pen, x: f64, top: f64, label: &str, base: u16, ctx: &WidgetContext) -> f64 {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, right) = (x + IN_X + 8.0, x + IN_R);
     let muted = theme::TEXT_MUTED;
     let lx = cx + pen.bold(cx, top + 20.0, label, 15.0, theme::TEXT);
@@ -112,7 +113,7 @@ fn block(pen: &Pen, x: f64, top: f64, label: &str, base: u16, ctx: &WidgetContex
 }
 
 pub fn draw(pen: &Pen, x: f64, y: f64, w: &Widget, ctx: &WidgetContext) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, right, top) = (x + IN_X, x + IN_R, y + TOP);
     if more_rows(w) {
         let mut by = top + BLOCK_TOP;

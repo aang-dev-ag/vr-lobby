@@ -8,7 +8,7 @@ use comm_render::{theme, Fonts, Pen};
 use crate::action::{Action, Page, UpdateButton};
 use crate::editor::{CommitOutcome, LayoutEditor};
 use crate::model::View;
-use crate::strings::ui_text;
+use crate::strings::ENGLISH;
 use crate::ui::{Canvas, Hit, BUTTON_H};
 use crate::{footer, header, pages};
 
@@ -223,7 +223,7 @@ impl Dashboard {
         let armed = self.armed.map(|(a, _)| a);
         let mut canvas = Canvas {
             pen: Pen { cr: &cr, fonts },
-            text: ui_text(view.config.language),
+            text: &ENGLISH,
             hover: self.hover,
             pressed: self.pressed,
             hits: &mut self.hits,

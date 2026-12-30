@@ -3,6 +3,7 @@
 use comm_core::layout::Widget;
 use comm_core::metric::{id, WidgetType as W};
 use comm_core::reason::Reason;
+use comm_core::text::ENGLISH;
 
 use crate::context::WidgetContext;
 use crate::draw::Pen;
@@ -16,7 +17,7 @@ pub fn height(w: &Widget) -> i32 {
 }
 
 pub fn draw(pen: &Pen, x: f64, y: f64, w: &Widget, ctx: &WidgetContext) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let cpu = w.kind == W::CpuItems;
     let (cx, right, top) = (x + IN_X, x + IN_R, y + TOP);
     let muted = theme::TEXT_MUTED;

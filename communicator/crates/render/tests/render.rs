@@ -4,7 +4,6 @@ use comm_core::layout::{default_layout, Layout, Widget, PRESETS};
 use comm_core::metric::{id, WidgetType as W};
 use comm_core::reason::Reason;
 use comm_core::store::MetricStore;
-use comm_core::text::Lang;
 use comm_render::{Fonts, GridRenderer, ProcessItem, ProcessLists, WidgetContext};
 
 const ALL: [W; 16] = [
@@ -107,32 +106,29 @@ fn every_card_draws_with_and_without_values() {
     let fonts = Fonts::default();
     let lists = lists();
     for (name, layout) in layouts() {
-        for lang in [Lang::En, Lang::Ja] {
-            let suffix = if lang == Lang::En { "" } else { "-ja" };
-            let mut renderer = GridRenderer::new();
-            renderer.set_layout(&layout);
-            let empty = MetricStore::new();
-            let ctx = WidgetContext { lang, ..WidgetContext::new(&empty) };
-            assert!(renderer.render(&fonts, &ctx).unwrap());
-            save(&renderer, &format!("{name}{suffix}-empty"));
+        let mut renderer = GridRenderer::new();
+        renderer.set_layout(&layout);
+        let empty = MetricStore::new();
+        let ctx = WidgetContext::new(&empty);
+        assert!(renderer.render(&fonts, &ctx).unwrap());
+        save(&renderer, &format!("{name}-empty"));
 
-            let mut store = filled(9.0);
-            let mut ctx = WidgetContext { lang, processes: Some(&lists), now: 10.0, ..WidgetContext::new(&store) };
-            assert!(renderer.render(&fonts, &ctx).unwrap());
-            for step in 0..20 {
-                let at = 10.0 + f64::from(step);
-                store.set_f32(id::FRAME_APP_FPS, 60.0 + f64::from(step % 5) * 3.0, at);
-                store.set_f32(id::TEMP_CPU_C, 50.0 + f64::from(step), at);
-                ctx = WidgetContext { lang, processes: Some(&lists), now: at, ..WidgetContext::new(&store) };
-                renderer.render(&fonts, &ctx).unwrap();
-            }
-            save(&renderer, &format!("{name}{suffix}"));
-            assert!(!renderer.render(&fonts, &ctx).unwrap(), "{name}: nothing changed, nothing to upload");
-            renderer.set_overlay(&["Last: A Game · 1 h 05 min".into(), "fps avg 71.8 · 12 dropped".into()]);
-            assert!(renderer.render(&fonts, &ctx).unwrap());
-            let size = (renderer.geometry().texture_width * renderer.geometry().texture_height * 4) as usize;
-            assert_eq!(renderer.rgba().unwrap().len(), size);
+        let mut store = filled(9.0);
+        let mut ctx = WidgetContext { processes: Some(&lists), now: 10.0, ..WidgetContext::new(&store) };
+        assert!(renderer.render(&fonts, &ctx).unwrap());
+        for step in 0..20 {
+            let at = 10.0 + f64::from(step);
+            store.set_f32(id::FRAME_APP_FPS, 60.0 + f64::from(step % 5) * 3.0, at);
+            store.set_f32(id::TEMP_CPU_C, 50.0 + f64::from(step), at);
+            ctx = WidgetContext { processes: Some(&lists), now: at, ..WidgetContext::new(&store) };
+            renderer.render(&fonts, &ctx).unwrap();
         }
+        save(&renderer, &name.to_string());
+        assert!(!renderer.render(&fonts, &ctx).unwrap(), "{name}: nothing changed, nothing to upload");
+        renderer.set_overlay(&["Last: A Game · 1 h 05 min".into(), "fps avg 71.8 · 12 dropped".into()]);
+        assert!(renderer.render(&fonts, &ctx).unwrap());
+        let size = (renderer.geometry().texture_width * renderer.geometry().texture_height * 4) as usize;
+        assert_eq!(renderer.rgba().unwrap().len(), size);
     }
 }
 

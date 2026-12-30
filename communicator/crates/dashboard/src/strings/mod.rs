@@ -2,14 +2,10 @@
 //! and contributors); the Lobby page's are ours. The panel's own words are in `comm_core::text`.
 
 mod en;
-mod ja;
-
-use comm_core::text::Lang;
+pub use en::ENGLISH;
 
 pub struct UiText {
-    pub lang: Lang,
     pub title: &'static str,
-    pub sentence_break: &'static str,
     pub panel_shown: &'static str,
     pub panel_hidden: &'static str,
     pub on: &'static str,
@@ -22,7 +18,6 @@ pub struct UiText {
     pub page_logs: &'static str,
 
     // Footer
-    pub row_language: &'static str,
     pub row_autostart: &'static str,
     pub autostart_next_launch: &'static str,
     pub autostart_not_installed: &'static str,
@@ -219,13 +214,6 @@ pub struct UiText {
     pub invite_hint: &'static str,
     pub invite_keyboard: &'static str,
     pub name_keyboard: &'static str,
-}
-
-pub fn ui_text(lang: Lang) -> &'static UiText {
-    match lang {
-        Lang::En => &en::ENGLISH,
-        Lang::Ja => &ja::JAPANESE,
-    }
 }
 
 /// Puts `values` into the `%s` of `format`, in order.

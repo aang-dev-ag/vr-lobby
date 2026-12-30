@@ -1,6 +1,6 @@
 [package]
 name = "comm-panel"
-description = "The panel's settings and placement: config file, language, clock, wrist and room placement, layout profiles. A port of frame-perf-overlay's headset/ (MIT, sasaken1102r)"
+description = "The panel's settings and placement: config file, clock, wrist and room placement, layout profiles. A port of frame-perf-overlay's headset/ (MIT, sasaken1102r)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

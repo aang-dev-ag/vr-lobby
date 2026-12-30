@@ -14,16 +14,29 @@ pub struct Fonts {
     paths: (String, String),
 }
 
-pub const DEFAULT_FONT: &str = "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc";
-pub const DEFAULT_BOLD_FONT: &str = "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc";
+/// SteamOS's own interface font: one variable file, with the arrows and signs the panel and the tab draw.
+pub const DEFAULT_FONT: &str = "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf";
+pub const DEFAULT_BOLD_FONT: &str = DEFAULT_FONT;
 
 fn face(library: Option<&freetype::Library>, path: &str, weight: FontWeight) -> FontFace {
-    // Face 0 of a .ttc is the Japanese one.
-    let loaded = library.and_then(|l| l.new_face(path, 0).ok()).and_then(|f| FontFace::create_from_ft(&f).ok());
+    let loaded = library.and_then(|l| open(l, path, weight)).and_then(|f| FontFace::create_from_ft(&f).ok());
     loaded.unwrap_or_else(|| {
-        log::warn!("can't read the font {path}, asking for Noto Sans CJK JP instead");
-        FontFace::toy_create("Noto Sans CJK JP", FontSlant::Normal, weight).expect("cairo has a fallback font")
+        log::warn!("can't read the font {path}, asking for a sans font instead");
+        FontFace::toy_create("sans-serif", FontSlant::Normal, weight).expect("cairo has a fallback font")
     })
+}
+
+/// The file's first face; for bold, a variable font's instance named "Bold" where it has one.
+fn open(library: &freetype::Library, path: &str, weight: FontWeight) -> Option<freetype::Face> {
+    let first = library.new_face(path, 0).ok()?;
+    if weight != FontWeight::Bold || first.style_name().as_deref() == Some("Bold") {
+        return Some(first);
+    }
+    // FreeType counts named instances from 1, in the upper half of the face index.
+    let bold = (1..)
+        .map_while(|instance| library.new_face(path, instance << 16).ok())
+        .find(|face| face.style_name().as_deref() == Some("Bold"));
+    Some(bold.unwrap_or(first))
 }
 
 impl Fonts {

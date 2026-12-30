@@ -1,7 +1,6 @@
 //! Writing the file, laid out for a person to edit.
 
 use super::{Config, THRESHOLD_FIELDS};
-use crate::language;
 
 /// Up to `digits` significant digits, without trailing zeros (C's `%.*g` for the ranges used here).
 fn number(value: f64, digits: i32) -> String {
@@ -29,7 +28,6 @@ pub fn to_json(config: &Config) -> String {
     let mut out = vec![
         format!("  \"visible\": {}", config.visible),
         format!("  \"update_check\": {}", config.update_check),
-        format!("  \"language\": \"{}\"", language::code(config.language)),
         format!("  \"attachment\": \"{}\"", config.attachment.name()),
         format!(
             "  \"position\": {{ \"x\": {}, \"y\": {}, \"z\": {} }}",

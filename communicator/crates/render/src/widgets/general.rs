@@ -2,7 +2,7 @@
 
 use comm_core::layout::Widget;
 use comm_core::metric::id;
-use comm_core::text::log_note;
+use comm_core::text::ENGLISH;
 
 use super::more_rows;
 use crate::context::WidgetContext;
@@ -55,7 +55,7 @@ fn date_time(stamp: &str, format: u32) -> String {
 }
 
 pub fn draw(pen: &Pen, x: f64, y: f64, w: &Widget, ctx: &WidgetContext) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, right, top) = (x + IN_X + 8.0, x + IN_R, y + TOP);
     let value_x = cx + 110.0;
     let muted = theme::TEXT_MUTED;
@@ -93,12 +93,12 @@ pub fn draw(pen: &Pen, x: f64, y: f64, w: &Widget, ctx: &WidgetContext) {
     pen.text(hx, ry, &format!("{} W", num(ctx.f(id::SELF_POWER_W), 2)), 15.0, text);
     if ctx.ok(id::LAST_POWER_OFF) {
         label(&mut ry, t.power_off);
-        let note = log_note(t, ctx.s(id::LAST_POWER_OFF));
-        pen.text(value_x, ry, &pen.ellipsize(&note, 15.0, right - value_x, false), 15.0, text);
+        let note = ctx.s(id::LAST_POWER_OFF);
+        pen.text(value_x, ry, &pen.ellipsize(note, 15.0, right - value_x, false), 15.0, text);
     }
     if ctx.ok(id::CRASH_LOG_NOTE) {
         label(&mut ry, t.crash_log);
-        let note = log_note(t, ctx.s(id::CRASH_LOG_NOTE));
-        pen.bold(value_x, ry, &pen.ellipsize(&note, 15.0, right - value_x, false), 15.0, theme::WARN);
+        let note = ctx.s(id::CRASH_LOG_NOTE);
+        pen.bold(value_x, ry, &pen.ellipsize(note, 15.0, right - value_x, false), 15.0, theme::WARN);
     }
 }

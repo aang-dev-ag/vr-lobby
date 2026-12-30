@@ -4,7 +4,7 @@ use comm_core::metric::id;
 use comm_core::reason::Reason;
 use comm_core::series::History;
 use comm_core::store::{LobbyState, MetricStore};
-use comm_core::text::{reason_label, text, Lang, Text};
+use comm_core::text::ENGLISH;
 use comm_core::thresholds::Thresholds;
 
 /// A process, or every process of one name.
@@ -39,7 +39,6 @@ pub struct WidgetContext<'a> {
     pub graph_seconds: u32,
     /// 12 or 24; 0 hides the clock.
     pub clock_format: u32,
-    pub lang: Lang,
 }
 
 impl<'a> WidgetContext<'a> {
@@ -51,12 +50,7 @@ impl<'a> WidgetContext<'a> {
             now: 0.0,
             graph_seconds: 30,
             clock_format: 24,
-            lang: Lang::En,
         }
-    }
-
-    pub fn texts(&self) -> &'static Text {
-        text(self.lang)
     }
 
     pub fn ok(&self, id: u16) -> bool {
@@ -84,8 +78,7 @@ impl<'a> WidgetContext<'a> {
 
     /// "N/A: <reason>"
     pub fn na(&self, id: u16) -> String {
-        let t = self.texts();
-        format!("{}{}", t.na_prefix, reason_label(t, self.reason(id)))
+        format!("{}{}", ENGLISH.na_prefix, self.reason(id).text())
     }
 
     pub fn lobby_state(&self) -> LobbyState {

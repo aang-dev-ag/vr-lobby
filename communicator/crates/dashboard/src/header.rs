@@ -81,7 +81,7 @@ fn bar_content(t: &UiText, update: &UpdateStatus, confirming: bool) -> Bar {
             }
         }
         UpdateState::Installing => {
-            let text = format!("{}{}{}", t.update_installing, t.sentence_break, t.update_confirm_hint);
+            let text = format!("{}. {}", t.update_installing, t.update_confirm_hint);
             (bar.text, bar.ink) = (text, theme::TEXT);
         }
         UpdateState::Installed { version } => {

@@ -1,10 +1,7 @@
 use super::UiText;
-use comm_core::text::Lang;
 
 pub const ENGLISH: UiText = UiText {
-    lang: Lang::En,
     title: "Communicator",
-    sentence_break: ". ",
     panel_shown: "Panel shown",
     panel_hidden: "Panel hidden",
     on: "On",
@@ -14,7 +11,6 @@ pub const ENGLISH: UiText = UiText {
     page_layout: "Layout",
     page_profiles: "Profiles",
     page_logs: "Logs",
-    row_language: "Language",
     row_autostart: "Autostart",
     autostart_next_launch: "Autostart changes apply from the next SteamVR start",
     autostart_not_installed: "The autostart unit is not installed, so it can't be switched (run install.sh)",

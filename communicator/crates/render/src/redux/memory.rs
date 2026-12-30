@@ -1,6 +1,7 @@
 //! The Memory bar: the GPU's share and the apps'.
 
 use comm_core::metric::id;
+use comm_core::text::ENGLISH;
 
 use super::EDGE;
 use crate::context::WidgetContext;
@@ -34,7 +35,7 @@ fn bar_text(pen: &Pen, left: f64, baseline: f64, text: &str, size: f64, bar: (f6
 }
 
 pub fn draw(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (used, total) = (ctx.f(id::RAM_USED_GIB), ctx.f(id::RAM_TOTAL_GIB));
     let pct = if total > 0.0 { 100.0 * used / total } else { f64::NAN };
     let (bx, bw, by, bh) = (x + EDGE, CARD_W - 2.0 * EDGE, y + 34.0, 22.0);

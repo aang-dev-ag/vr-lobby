@@ -2,7 +2,7 @@
 
 use comm_core::log::export::short_card;
 use comm_core::log::{files::clock_time, LOG_COLUMNS};
-use comm_core::text::{log_note, text, Text};
+use comm_core::text::{Text, ENGLISH};
 use comm_panel::config::Config;
 use comm_render::theme::{self, Color};
 use comm_system::logs::service::{LogsState, RecordStatus, SaveStatus};
@@ -187,16 +187,15 @@ fn save_status(t: &UiText, logs: &LogsState) -> Vec<Status> {
     out
 }
 
-fn crash_status(t: &UiText, words: &Text, logs: &LogsState) -> Vec<Status> {
+fn crash_status(t: &UiText, _words: &Text, logs: &LogsState) -> Vec<Status> {
     let mut out = Vec::new();
     if !logs.crash_error.is_empty() {
         let text = fill(t.crash_record_failed, &[&logs.crash_error]);
         out.push(Status { bold: true, ..Status::new(text, theme::DANGER) });
     } else if !logs.crash_note.is_empty() {
-        out.push(Status { bold: true, ..Status::new(log_note(words, &logs.crash_note), theme::WARN) });
+        out.push(Status { bold: true, ..Status::new(logs.crash_note.clone(), theme::WARN) });
     }
-    let reason =
-        if logs.power_off.is_empty() { t.power_off_unknown.to_string() } else { log_note(words, &logs.power_off) };
+    let reason = if logs.power_off.is_empty() { t.power_off_unknown.to_string() } else { logs.power_off.clone() };
     out.push(Status::new(format!("{}{reason}", t.row_power_off), theme::TEXT));
     out
 }
@@ -208,7 +207,7 @@ fn on_off(c: &mut Canvas, index: u8, action: fn(bool) -> Action, on: bool) {
 
 pub fn draw(c: &mut Canvas, config: &Config, logs: &LogsState) {
     let t = c.text;
-    let words = text(config.language);
+    let words = &ENGLISH;
     explanation(c);
     let session = session_status(t, words, config, logs);
     card(c, 0, t.card_session_record, t.session_record_hint, &session, false);

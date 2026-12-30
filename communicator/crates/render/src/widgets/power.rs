@@ -3,6 +3,7 @@
 use comm_core::layout::Widget;
 use comm_core::metric::id;
 use comm_core::reason::Reason;
+use comm_core::text::ENGLISH;
 
 use super::{more_rows, GRAPH_CARD_H};
 use crate::context::{Histories, WidgetContext};
@@ -53,7 +54,7 @@ impl Tree<'_, '_> {
 }
 
 fn draw_tree(pen: &Pen, x: f64, y: f64, ctx: &WidgetContext) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let vph = ctx.f(id::POWER_VPH_W);
     let mut tree = Tree { pen, x, y: y + TOP + 100.0, vph };
     pen.right(x + 400.0, tree.y + 2.0, "W", 12.0, theme::TEXT_MUTED);
@@ -99,7 +100,7 @@ pub fn draw(pen: &Pen, x: f64, y: f64, w: &Widget, ctx: &WidgetContext, h: &Hist
         draw_tree(pen, x, y, ctx);
     }
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let (cx, top) = (x + IN_X, y + TOP);
     let vph = ctx.f(id::POWER_VPH_W);
     pen.dot(cx + 4.0, top + 42.0, theme::ACCENT);

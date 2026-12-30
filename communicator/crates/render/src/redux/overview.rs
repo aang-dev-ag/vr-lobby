@@ -5,7 +5,7 @@ use comm_core::metric::id;
 use comm_core::printf::{printf, Arg};
 use comm_core::series::History;
 use comm_core::session::PC_STREAM_APP_KEY;
-use comm_core::text::Text;
+use comm_core::text::{Text, ENGLISH};
 
 use super::{icons, pill, tile, GAP, PAD, RED, TEAL, YELLOW};
 use crate::context::{Histories, WidgetContext};
@@ -163,7 +163,7 @@ fn lane(
 
 /// "Frame" with the fan and any cap, then the worst CPU and GPU frame times.
 fn device_box(pen: &Pen, x: f64, y: f64, w: f64, ctx: &WidgetContext, h: &Histories, budget: f64) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let muted = theme::TEXT_MUTED;
     tile(pen, x, y, w, STRIPS_H);
     let cy = y + 14.0;
@@ -203,7 +203,7 @@ fn device_box(pen: &Pen, x: f64, y: f64, w: f64, ctx: &WidgetContext, h: &Histor
 
 fn fps_line(pen: &Pen, tx: f64, ty: f64, ctx: &WidgetContext) {
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let muted = theme::TEXT_MUTED;
     let fps = ctx.f(id::FRAME_APP_FPS);
     let hz = ctx.f(id::FRAME_DISPLAY_HZ);
@@ -230,7 +230,7 @@ fn fps_line(pen: &Pen, tx: f64, ty: f64, ctx: &WidgetContext) {
 /// Reprojected and dropped since the game started, the render resolution and the game's own multiplier.
 fn session_boxes(pen: &Pen, tx: f64, ty: f64, ctx: &WidgetContext) {
     let th = &ctx.thresholds;
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let muted = theme::TEXT_MUTED;
     let text = theme::TEXT;
     let (gap, box_h, narrow) = (6.0, 40.0, 128.0);
@@ -288,7 +288,7 @@ fn session_boxes(pen: &Pen, tx: f64, ty: f64, ctx: &WidgetContext) {
 
 /// The game and how long it has run, on up to three right-aligned lines.
 fn title(pen: &Pen, right: f64, last_base: f64, width: f64, ctx: &WidgetContext) {
-    let t = ctx.texts();
+    let t = &ENGLISH;
     let size = 14.0;
     // While PC streaming the scene app is vrlink, not the game.
     let key = ctx.s(id::SCENE_APP_KEY);
