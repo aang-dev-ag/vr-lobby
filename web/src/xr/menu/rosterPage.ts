@@ -163,7 +163,7 @@ export function rosterPage(state: MenuState, ui: RosterUi): Widget[] {
   }
   footer(out, FOOT_Y, personas
     ? [['roster_ui:tab:new', '+ New persona', 'main'], [ticks.length ? 'roster_ui:select' : null, 'Select…'], ['roster:activity', 'Activity']]
-    : [[ticks.length ? 'roster_ui:select' : null, 'Select…'], ['roster:activity', 'Activity'], ['agent_picture', 'Show what I see']]);
+    : [[ticks.length ? 'roster_ui:select' : null, 'Select…'], ['roster:activity', 'Activity'], ['agent_picture', state.pictureLabel || 'Share what I see']]);
   return out;
 }
 

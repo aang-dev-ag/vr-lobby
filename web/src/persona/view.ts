@@ -21,9 +21,11 @@ export function personaPanel(m: PanelModel, a: PanelActions): UiContent {
   if (at.at === 'activity') return activityView(m, a, at);
   if (at.at === 'list') return list(m, a);
   if (at.at === 'new') return newPersona(a);
-  const of = m.personas.find((p) => p.id === at.id);
-  if (!of) return list(m, a);
+  const own = m.assistant?.id === at.id ? m.assistant : undefined;
+  const of = own ?? m.personas.find((p) => p.id === at.id);
+  // The assistant is the lobby's own wording: it is looked at, and its instances handled, but never edited.
+  if (!of || (own && at.at === 'edit')) return list(m, a);
   if (at.at === 'inspect') return inspectView(m, a, of, at);
   if (at.at === 'edit') return persona(m, a, of, at.tab ?? 'who', at.deleting === true, at.removing);
-  return instance(m, a, of, at) ?? persona(m, a, of, 'room', false);
+  return instance(m, a, of, at) ?? (own ? list(m, a) : persona(m, a, of, 'room', false));
 }

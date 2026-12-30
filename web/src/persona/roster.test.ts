@@ -53,3 +53,15 @@ describe('the lists of personas and instances', () => {
     expect(press('new', ['guppi']).createGuppi).toHaveBeenCalled();
   });
 });
+
+describe('the lobby’s own assistant', () => {
+  const assistant = persona('player-assistant', 'Assistant', 'self');
+
+  it('is listed first, to add from but not to edit or delete', () => {
+    expect(rosterOf(model({ assistant })).personas[0]).toMatchObject({ name: 'Assistant', add: true, fixed: true, shared: false });
+  });
+
+  it('is added like any other', () => {
+    expect(press('add', ['player-assistant'], model({ assistant })).start).toHaveBeenCalledWith(assistant, { fresh: true });
+  });
+});

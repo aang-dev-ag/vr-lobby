@@ -52,7 +52,7 @@ const EMPTY_STATE: MenuState = {
   talkLabel: 'Talk',
   talkStatus: '',
   talking: false,
-  pictureLabel: 'Show what I see',
+  pictureLabel: 'Share what I see',
   pictureStatus: '',
   pictures: [],
   agent: { on: false, paired: false, link: 'off', count: 0 },

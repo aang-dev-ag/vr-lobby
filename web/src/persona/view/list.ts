@@ -46,14 +46,14 @@ export function list(m: PanelModel, a: PanelActions): UiContent {
   if (m.notice !== '') out.push(Text(m.notice, 'warn'));
   if (!m.bridge) out.push(Text('Your lobby bridge is not connected, or is too old for personas. You can still edit them and talk to your friend’s.', 'muted'));
   const theirs = m.friend === null ? [] : m.personas.filter((p) => p.agent.owner === m.friend!.key);
-  for (const p of m.personas) if (!theirs.includes(p)) out.push(entry(m, a, p));
-  if (m.personas.length === 0) out.push(Text('No personas yet. Make one, and pick what it runs on.', 'muted'));
   const helper = m.assistant;
   if (helper) {
     const here = m.running.some((r) => r.id === helper.id);
-    const call = Item(helper.name, `changes your settings for you, by talking${here ? '\nin the room' : ''}`, () => a.callAssistant());
+    const call = Item(helper.name, `a plain assistant with no character, with all the room’s tools${here ? '\nin the room' : ''}`, () => a.callAssistant());
     out.push(here ? side(call, [Button('Put away', () => a.stop(helper.id)), 240]) : call);
   }
+  for (const p of m.personas) if (!theirs.includes(p)) out.push(entry(m, a, p));
+  if (m.personas.length === 0) out.push(Text('No personas yet. Make one, and pick what it runs on.', 'muted'));
   if (theirs.length > 0) out.push(Label(`${m.friend!.name}’s`), ...theirs.map((p) => entry(m, a, p)));
   return {
     ...Window('Personas', out),

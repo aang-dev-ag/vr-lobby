@@ -66,3 +66,21 @@ describe('the default assistant in the persona host', () => {
     expect(started).toEqual([]);
   });
 });
+
+describe('an agent that comes within reach only after the page asked', () => {
+  it('brings the assistant with it', async () => {
+    let reached = false;
+    const messages: BridgeMessage[] = [];
+    const host = createPersonaHost({
+      storage: storage(),
+      callbacks: { onPersona: (m) => messages.push(m) },
+      assistant: (roomTools) => (reached ? assistantPersona('claude', roomTools) : null),
+    });
+    await settle();
+    const state = () => messages.filter((m) => m.type === 'persona.state').at(-1) as StateMessage;
+    expect(state().assistant).toBeUndefined();
+    reached = true;
+    host.refresh();
+    expect(state().assistant?.id).toBe(ASSISTANT_ID);
+  });
+});

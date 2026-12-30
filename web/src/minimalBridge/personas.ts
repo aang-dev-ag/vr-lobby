@@ -333,11 +333,14 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
 
   /** What the page was last told could be brought back. */
   let toldPutAway = '';
+  /** And which assistant: there is none until an agent is within reach. */
+  let toldAssistant = 'null';
 
   const tellState = (): void => {
     const putAway = opts.stage?.putAway?.();
     toldPutAway = JSON.stringify(putAway ?? []);
     const helper = assistant();
+    toldAssistant = JSON.stringify(helper);
     const state: StateMessage = {
       type: 'persona.state',
       ...(helper ? { assistant: helper } : {}),
@@ -801,7 +804,7 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     refresh() {
       tellOffers();
       // The conversations may have been read only now. Told only then: this is asked for often.
-      if (JSON.stringify(opts.stage?.putAway?.() ?? []) !== toldPutAway) tellState();
+      if (JSON.stringify(opts.stage?.putAway?.() ?? []) !== toldPutAway || JSON.stringify(assistant()) !== toldAssistant) tellState();
     },
 
     of(convo) {

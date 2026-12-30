@@ -211,8 +211,9 @@ talking to anything that is no persona's instance: with nobody in the room, the 
 
 ## The default assistant
 
-Every player on the Minimal Bridge has one persona they did not make: **Assistant**, which changes settings for them so
-that nothing is typed in the headset. **Bridge ▸ Configure ▸ Change by talking** on the wrist menu calls it (the
+Every player on the Minimal Bridge has one persona they did not make: **Assistant**, listed first. It has no character
+(neutral and direct), has all the room's tools, and also changes settings for them so that nothing is typed in the
+headset. It is added to the room and handled like any instance, but its persona is not edited or deleted. **Bridge ▸ Configure ▸ Change by talking** on the wrist menu calls it (the
 Personas window lists it too); it stands in the room and asks what to change.
 
 - It runs on the agent in use, speaks in the usual voice and never approves by itself. The owner allows it once, as any

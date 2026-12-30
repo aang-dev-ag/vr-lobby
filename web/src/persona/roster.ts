@@ -28,13 +28,14 @@ export function rosterOf(m: PanelModel): Roster {
       name: p.name,
       about: theirs ? `${counts} · only ${m.friend!.name} can add one` : counts,
       shared: theirs,
-      add: p.agent.owner === m.me && !(m.putAway === null && m.running.some((r) => r.id === p.id)),
+      // The assistant is every player's own, whatever its recipe calls its owner.
+      add: (fixed || p.agent.owner === m.me) && !(m.putAway === null && m.running.some((r) => r.id === p.id)),
       fixed,
     };
   };
   return {
     instances,
-    personas: [...m.personas.map((p) => row(p, false)), ...(m.assistant ? [row(m.assistant, true)] : [])],
+    personas: [...(m.assistant ? [row(m.assistant, true)] : []), ...m.personas.map((p) => row(p, false))],
     friend: m.friend?.name ?? null,
     keeps: m.putAway !== null,
   };

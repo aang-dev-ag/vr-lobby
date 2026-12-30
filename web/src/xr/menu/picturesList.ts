@@ -51,7 +51,7 @@ export function picturesList({ pictures }: MenuState, ui: PicturesUi, y: number)
   if (pictures.length === 0) {
     return [
       note(y + 180, 'No pictures yet.'),
-      note(y + 226, 'Press Show what I see under Personas: every picture'),
+      note(y + 226, 'Press Share what I see under Personas: every picture'),
       note(y + 266, 'you take is kept here, to send again.'),
     ];
   }

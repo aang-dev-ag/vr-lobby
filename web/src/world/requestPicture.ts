@@ -1,5 +1,5 @@
 /**
- * The pictures the player shows their agent. Show agent takes one a moment after the button is pressed, so
+ * The pictures the player shows their agent. Share what I see takes one a moment after the button is pressed, so
  * that they can look away from their wrist; it is kept (pictureHistory.ts) and attached to the next thing
  * they type or say. One taken before can be attached again, and several at once.
  */
@@ -119,7 +119,7 @@ export class RequestPicture {
     const n = this.attached.length;
     if (n === 1) return ['Drop picture', 'Picture goes with what you say next'];
     if (n > 1) return ['Drop pictures', `${n} pictures go with what you say next`];
-    return ['Show agent', 'Takes a picture of your view'];
+    return ['Share what I see', 'Takes a picture of your view'];
   }
 
   private hold(ids: string[]): void {
