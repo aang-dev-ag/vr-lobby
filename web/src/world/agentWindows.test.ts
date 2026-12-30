@@ -13,6 +13,11 @@ function makeHarness(opts: {
   sessions?: AgentSessions | null;
   talkable?: Talkable[];
   connected?: boolean;
+  personas?: {
+    personaOf(convo: string | undefined): { id: string; name: string; outdated: boolean; canRefresh: boolean } | null;
+    editFor(convo: string): void;
+    refreshFor(convo: string): void;
+  };
 }) {
   let state: AgentLink['state'] = opts.connected === false ? 'off' : 'connected';
   let hostedAgent: HostedAgent | null = opts.hostedAgent ?? null;
@@ -57,6 +62,7 @@ function makeHarness(opts: {
     talkTo: (key) => talkable.find((t) => t.key === key) ?? null,
     frontKey: () => sessions?.front ?? '',
     panel: { visible: () => false, unread: () => false, open: () => {}, close: () => {} },
+    ...(opts.personas ? { personas: opts.personas } : {}),
     status: () => {},
   });
 
@@ -204,5 +210,33 @@ describe('AgentWindows Stop & Resume controls', () => {
 
     h.setHosted({ name: 'Old', status: 'working' });
     expect(h.views()).toMatchObject([{ key: 'acp', mark: 'working', control: 'stop' }]);
+  });
+
+  it('forwards Edit persona and Refresh persona from the body gizmo choices', () => {
+    const editFor = vi.fn();
+    const refreshFor = vi.fn();
+    const h = makeHarness({
+      canControlConvo: true,
+      hostedAgent: { name: 'GUPPI', status: 'idle' },
+      talkable: [
+        { key: 'c1', name: 'GUPPI', state: 'idle', convo: 'c1' },
+        { key: 'c2', name: 'Plain', state: 'idle', convo: 'c2' },
+      ],
+      personas: {
+        personaOf: (convo) => (convo === 'c1' ? { id: 'g1', name: 'GUPPI', outdated: true, canRefresh: true } : null),
+        editFor,
+        refreshFor,
+      },
+    });
+    const choicesOf = (key: string) =>
+      (h.aw as unknown as { choicesOf(key: string): { persona?: { edit(): void; refresh?(): void } } }).choicesOf(key);
+
+    expect(choicesOf('c2').persona).toBeUndefined();
+    const guppiPersona = choicesOf('c1').persona;
+    expect(guppiPersona).toBeDefined();
+    guppiPersona!.edit();
+    guppiPersona!.refresh?.();
+    expect(editFor).toHaveBeenCalledExactlyOnceWith('c1');
+    expect(refreshFor).toHaveBeenCalledExactlyOnceWith('c1');
   });
 });

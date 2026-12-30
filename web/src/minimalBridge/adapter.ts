@@ -257,6 +257,9 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
     // What a further bridge has is part of what is shown.
     offManifest = made.federated.onManifest(() => {
       config = null;
+      if (disposed || !connected()) return;
+      made.personas?.refresh();
+      void made.refreshOffers().catch((error: unknown) => console.warn('[vr-lobby] offers could not be refreshed', error));
     });
   };
 

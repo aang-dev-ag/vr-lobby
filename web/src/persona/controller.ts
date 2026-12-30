@@ -9,7 +9,7 @@ import { UiWindows } from '../ui/windows.ts';
 import type { BridgeMessage, Grant, PageMessage, Persona, Prompt } from '../world/bridgeV2.ts';
 import { MAX_OWN_CHARACTER, readInstructions, writeInstructions, type Instructions } from './character.ts';
 import type { FieldInput } from './field.ts';
-import { createGuppiPersona, GUPPI_DEFAULT_ROOM_TOOLS, pickGuppiVoice } from './guppiTemplate.ts';
+import { applyGuppiTemplate, createGuppiPersona, GUPPI_DEFAULT_ROOM_TOOLS, pickGuppiVoice } from './guppiTemplate.ts';
 import type { PersonKey } from './identity.ts';
 import { ASSISTANT_ID } from './instances.ts';
 import type {
@@ -233,6 +233,20 @@ export function createPersonas(opts: PersonaOptions) {
     render();
   };
 
+  const openPanel = (): void => {
+    windows.show(PANEL, personaPanel(model, actions), { ...headNow(), place: 'front', onClose: () => commitField(), onSelect: () => commitField() });
+  };
+
+  const guppiDefaults = () => {
+    const available = (model.mine ?? model.theirs)?.room_tools.map((g) => g.id) ?? [];
+    const roomTools = available.length > 0 ? GUPPI_DEFAULT_ROOM_TOOLS.filter((g) => available.includes(g)) : [...GUPPI_DEFAULT_ROOM_TOOLS];
+    const voiceSources = [
+      ...(model.me && model.mine ? model.mine.voices.map((offer) => ({ owner: model.me!, offer })) : []),
+      ...(model.friend && model.theirs ? model.theirs.voices.map((offer) => ({ owner: model.friend!.key, offer })) : []),
+    ];
+    return { roomTools, voice: pickGuppiVoice(voiceSources) };
+  };
+
   const actions: PanelActions = {
     open(screen) {
       commitField();
@@ -268,16 +282,41 @@ export function createPersonas(opts: PersonaOptions) {
       const agent =
         own && model.me ? { owner: model.me, offer: own.id } : other && model.friend ? { owner: model.friend.key, offer: other.id } : null;
       if (!agent) return note('Nobody offers an agent yet: lend one under Bridge ▸ Configure on the wrist menu.');
-      const available = (model.mine ?? model.theirs)?.room_tools.map((g) => g.id) ?? [];
-      const roomTools = available.length > 0 ? GUPPI_DEFAULT_ROOM_TOOLS.filter((g) => available.includes(g)) : [...GUPPI_DEFAULT_ROOM_TOOLS];
-      const voiceSources = [
-        ...(model.me && model.mine ? model.mine.voices.map((offer) => ({ owner: model.me!, offer })) : []),
-        ...(model.friend && model.theirs ? model.theirs.voices.map((offer) => ({ owner: model.friend!.key, offer })) : []),
-      ];
-      const voice = pickGuppiVoice(voiceSources);
+      const { roomTools, voice } = guppiDefaults();
       const persona = createGuppiPersona({ id: newId(), agent, roomTools, ...(voice ? { voice } : {}) });
       save(persona);
       actions.open({ at: 'edit', id: persona.id });
+    },
+    updateFromGuppi(id) {
+      commitField();
+      const existing = store.get(id) as PersonaV2 | null;
+      if (!existing) return;
+      const { roomTools, voice } = guppiDefaults();
+      const updated = applyGuppiTemplate(existing, { roomTools, ...(voice ? { voice } : {}) });
+      const sameTools =
+        updated.room_tools.length === existing.room_tools.length &&
+        updated.room_tools.every((g, i) => g === existing.room_tools[i]);
+      const sameVoice =
+        updated.voice?.owner === existing.voice?.owner &&
+        updated.voice?.offer === existing.voice?.offer &&
+        updated.voice?.voice === existing.voice?.voice;
+      if (
+        updated.name === existing.name &&
+        updated.instructions === existing.instructions &&
+        updated.color === existing.color &&
+        sameTools &&
+        sameVoice
+      ) {
+        return note(`${existing.name} already matches the GUPPI template.`);
+      }
+      save(updated);
+      const isRunning = model.running.some((r) => r.id === id);
+      const voiceNote = updated.voice?.voice ? ` (voice: ${updated.voice.voice})` : '';
+      note(
+        isRunning
+          ? `Updated ${updated.name} from template${voiceNote}. Press Refresh to apply to the running instance.`
+          : `Updated ${updated.name} from template${voiceNote}.`,
+      );
     },
     edit(persona) {
       const before = store.get(persona.id);
@@ -504,6 +543,32 @@ export function createPersonas(opts: PersonaOptions) {
       for (const r of model.running) if (r.convo === convo) return (store.get(r.id)?.rev ?? r.rev) !== r.rev;
       return false;
     },
+    personaOf(convo: string | undefined): { id: string; name: string; outdated: boolean; canRefresh: boolean } | null {
+      if (convo === undefined) return null;
+      const run = model.running.find((r) => r.convo === convo);
+      if (!run) return null;
+      const def = store.get(run.id);
+      if (!def) return null;
+      const outdated = def.rev !== run.rev;
+      return { id: run.id, name: run.name, outdated, canRefresh: model.putAway !== null && outdated };
+    },
+    editFor(convo: string): void {
+      const run = model.running.find((r) => r.convo === convo);
+      if (!run || !store.get(run.id)) return;
+      commitField();
+      model.screen = { at: 'edit', id: run.id };
+      model.notice = '';
+      openPanel();
+    },
+    refreshFor(convo: string): void {
+      const run = model.running.find((r) => r.convo === convo);
+      const def = run ? store.get(run.id) : null;
+      if (!run || !def || def.rev === run.rev || model.putAway === null) return;
+      commitField();
+      model.screen = { at: 'refresh', id: run.id, instance: convo, name: run.name, bring: { memory: true, history: false } };
+      model.notice = '';
+      openPanel();
+    },
     /** The approval prompt: the scene points at it before anything else (scene/panelStack.ts). */
     question: prompts,
     /** What an agent's picture of the room leaves out. */
@@ -521,7 +586,7 @@ export function createPersonas(opts: PersonaOptions) {
     model: model as Readonly<PanelModel>,
     actions,
     open(): void {
-      windows.show(PANEL, personaPanel(model, actions), { ...headNow(), place: 'front', onClose: () => commitField(), onSelect: () => commitField() });
+      openPanel();
     },
     blur(): void {
       commitField();

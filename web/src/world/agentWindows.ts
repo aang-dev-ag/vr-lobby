@@ -79,6 +79,11 @@ export interface AgentWindowsOptions {
     open(place: { head: [number, number, number]; forward: [number, number, number] }): void;
     close(): void;
   };
+  personas?: {
+    personaOf(convo: string | undefined): { id: string; name: string; outdated: boolean; canRefresh: boolean } | null;
+    editFor(convo: string): void;
+    refreshFor(convo: string): void;
+  };
   status(text: string): void;
   onLink?(href: string, label: string): void;
 }
@@ -439,6 +444,8 @@ export class AgentWindows {
       if (on) this.open(key);
     };
     const { paused, control } = t ? this.convoControl(t, link) : { paused: false, control: undefined };
+    const convo = t?.convo;
+    const persona = convo !== undefined ? (this.o.personas?.personaOf(convo) ?? null) : null;
     return {
       name: t?.name || 'Agent',
       state: t?.state ?? 'idle',
@@ -449,6 +456,14 @@ export class AgentWindows {
       callHere: () => this.callBody(key),
       ...(hosted && link.hostedAgent
         ? { panel: { open: panel.visible() && this.panelOwner === key, unread: inFront && panel.unread(), toggle: () => this.togglePanel(key) } }
+        : {}),
+      ...(persona !== null && convo !== undefined
+        ? {
+            persona: {
+              edit: () => this.o.personas?.editFor(convo),
+              ...(persona.canRefresh ? { refresh: () => this.o.personas?.refreshFor(convo) } : {}),
+            },
+          }
         : {}),
       thoughts: { on: show.thoughts, set: set('thoughts') },
       log: { on: show.log, set: set('log') },

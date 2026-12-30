@@ -17,6 +17,12 @@ Character, Instructions, Room tools, `#2ec4b6` (Teal) body color, and the best o
 (`guppi` / `guppy` on Chatterbox, or `am_fenrir` / `am_onyx` / `bm_george` on Kokoro), leaving
 Effort and optional MCP offers ready to pick, or apply these settings manually:
 
+For an existing running GUPPI, open its body's gizmo menu and choose **Edit persona** (or
+**Refresh persona** directly when outdated). In the editor, press **Update from GUPPI template**
+to update instructions, color, room tools, and voice in place while keeping its identity, agent,
+model, effort, and MCP tools — then press **Refresh GUPPI** at the top of the editor with
+**Bring its memory** enabled so the running instance keeps its notes.
+
 | Field | Value |
 |---|---|
 | **Name** | `GUPPI` |

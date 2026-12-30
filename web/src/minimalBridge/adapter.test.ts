@@ -449,7 +449,12 @@ const MAC: Manifest = {
   features: { web_fetch: false, open_url: false, file_read: false },
 };
 
-async function twoBridges(primaryManifest: Manifest = MSI, stored?: MinimalBridgePrefs) {
+async function twoBridges(
+  primaryManifest: Manifest = MSI,
+  stored?: MinimalBridgePrefs,
+  more: Partial<AgentLinkOptions> = {},
+  setupRemote?: (remote: Bridge) => void,
+) {
   const primary = new Bridge();
   primary.manifest = primaryManifest;
   const remotes: Bridge[] = [];
@@ -457,13 +462,14 @@ async function twoBridges(primaryManifest: Manifest = MSI, stored?: MinimalBridg
   if (stored) await storage.put('prefs', 'prefs', stored);
   let made = 0;
   const link = createMinimalAgentLink(
-    { store: fakeStore().store, getPlayers: () => ({}), listEngines: () => ['simple'], onSay: vi.fn(), onStatus: vi.fn() },
+    { store: fakeStore().store, getPlayers: () => ({}), listEngines: () => ['simple'], onSay: vi.fn(), onStatus: vi.fn(), ...more },
     {
       openStorage: async () => storage,
       createTransport: () => {
         if (made++ === 0) return primary;
         const remote = new Bridge();
         remote.manifest = MAC;
+        setupRemote?.(remote);
         remotes.push(remote);
         return remote;
       },
@@ -563,5 +569,43 @@ describe('the agents and voices of a second bridge', () => {
     agent.finish();
     await vi.waitFor(() => expect(agent.prompt?.text).toContain('second'));
     expect(mac.agents).toEqual([agent]);
+  });
+
+  it('probes federated voice offers once the remote bridge connects', async () => {
+    const personaFrames: BridgeFrame[] = [];
+    const withVoice: MinimalBridgePrefs = {
+      ...chosen,
+      tts: { protocol: 'openai-http', source: 'mac-bridge/kokoro-tts' },
+    };
+    const { idle } = await twoBridges(
+      MSI,
+      withVoice,
+      { onPersona: (frame) => personaFrames.push(frame as unknown as BridgeFrame) },
+      (remote) => {
+        const base = remote.request.bind(remote);
+        remote.request = <T extends RequestType>(frame: RequestBody<T>) => {
+          const asked = frame as unknown as { type: string; id?: string; path_suffix?: string };
+          if (asked.type === 'http.request' && asked.id === 'kokoro-tts' && asked.path_suffix === 'voices') {
+            return Promise.resolve({
+              type: 'http.response',
+              req_id: 0,
+              ok: true,
+              status: 200,
+              body_b64: btoa(JSON.stringify({ voices: ['af_heart', 'am_fenrir', 'am_onyx'] })),
+            } as never);
+          }
+          return base(frame);
+        };
+      },
+    );
+    await idle('mac-bridge/pi');
+    await vi.waitFor(() => {
+      const offerFrames = personaFrames.filter((f) => (f as unknown as { type: string }).type === 'persona.offers') as unknown as Array<{
+        offers: { voices: Array<{ id: string; voices: string[] }> };
+      }>;
+      const voices = offerFrames.flatMap((f) => f.offers.voices.flatMap((v) => v.voices));
+      expect(voices).toContain('am_fenrir');
+      expect(voices).toContain('am_onyx');
+    });
   });
 });

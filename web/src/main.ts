@@ -1407,6 +1407,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       open: (place) => openAiPanel(place),
       close: () => closeAiPanel(),
     },
+    personas,
     status: (text) => setStatus(text),
     onLink: openOwnLink,
   });

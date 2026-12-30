@@ -6,6 +6,7 @@ import { Badge, Button, Card, Divider, Item, Label, Row, Text, Title, Toggle, Wi
 import type { Grant, Prompt, RunningPersona } from '../world/bridgeV2.ts';
 import { CHARACTER_PRESETS, readInstructions } from './character.ts';
 import { PERSONA_COLORS } from './colors.ts';
+import { isGuppiPersona } from './guppiTemplate.ts';
 import type {
   ApprovalPromptExt,
   AutoApproveGrant,
@@ -61,6 +62,7 @@ export interface PanelActions {
   open(screen: Screen): void;
   create(): void;
   createGuppi(): void;
+  updateFromGuppi(id: string): void;
   edit(persona: PersonaV2): void;
   /** Gives a persona a ready-made trait, or takes it away. */
   trait(id: string, preset: string, on: boolean): void;
@@ -189,7 +191,6 @@ function instances(m: PanelModel, a: PanelActions, p: PersonaV2, putAway: readon
   for (const r of here) {
     const version = r.rev === p.rev ? '' : ' (an earlier version)';
     out.push(Button(`Put ${r.name} away${version}`, () => a.stop(p.id, r.convo)));
-    if (r.rev !== p.rev && r.convo !== undefined) out.push(refresh(r.convo, r.name));
   }
   if (here.length > 0) out.push(Text(STANDS, 'muted'));
   if (away.length > 0) {
@@ -234,6 +235,14 @@ function edit(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   const said = readInstructions(p.instructions);
   const out: UiElement[] = [
     ...status(m, p),
+    ...(p.agent.owner === m.me && m.putAway !== null
+      ? m.running.flatMap((r) => {
+          const convo = r.convo;
+          if (r.id !== p.id || r.rev === p.rev || convo === undefined) return [];
+          return [Button(`Refresh ${r.name}`, () => a.open({ at: 'refresh', id: p.id, instance: convo, name: r.name, bring: { memory: true, history: false } }), 'primary')];
+        })
+      : []),
+    ...(isGuppiPersona(p) ? [Button('Update from GUPPI template', () => a.updateFromGuppi(p.id))] : []),
     field(m, a, 'name', 'Name', p.name),
     Card('Character', [
       ...CHARACTER_PRESETS.map((c) => Toggle(c.label, said.presets.includes(c.id), (on) => a.trait(p.id, c.id, on))),

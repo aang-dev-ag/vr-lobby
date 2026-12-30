@@ -85,6 +85,9 @@ export function createPersonaDoor(page: PersonaPage) {
     blur: (): void => impl?.blur(),
     /** Whether the instance of `convo` is of an earlier version of its persona (controller.ts). */
     outdated: (convo: string | undefined): boolean => impl?.outdated(convo) ?? false,
+    personaOf: (convo: string | undefined) => impl?.personaOf(convo) ?? null,
+    editFor: (convo: string): void => use((p) => p.editFor(convo)),
+    refreshFor: (convo: string): void => use((p) => p.refreshFor(convo)),
     /** What the page's link to its bridge is made with. */
     link: {
       onPersona: (frame: BridgeMessage): void => use((p) => p.frame(frame)),
