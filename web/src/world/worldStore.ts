@@ -343,7 +343,7 @@ export function createWorldStore(opts: WorldStoreOptions): WorldStore {
     // Not `max`: nothing older than the join is left here, and the winner may have started over.
     clock = join.rev + 1;
     physics = join.physics;
-    changes.push({ kind: 'reset', remote: true }, { kind: 'physics', physics, remote: true });
+    changes.push({ kind: 'reset', remote: true, join: true }, { kind: 'physics', physics, remote: true });
     for (const { rev, entity } of spawns) {
       put(entity, { spawn: [rev, entity.creator], keys: {} });
       changes.push({ kind: 'spawn', entity, remote: true });

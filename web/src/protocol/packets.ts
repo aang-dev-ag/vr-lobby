@@ -127,6 +127,14 @@ export const PERSONA_CHUNK_CHARS = 32 * 1024;
 
 export type ControlMessage =
   | {
+      /** A chunk of the comparison of the two pages' kept things (sync/session.ts). Older builds drop it. */
+      type: 'sync';
+      id: number;
+      part: number;
+      parts: number;
+      data: string;
+    }
+  | {
       /** A build without personas drops it. */
       type: 'persona';
       id: number;
@@ -693,6 +701,7 @@ export function isControlMessage(value: unknown): value is ControlMessage {
   const v = value as Record<string, unknown>;
   switch (v.type) {
     case 'persona':
+    case 'sync':
       return isPersonaChunk(v);
     case 'peer_info':
       return (

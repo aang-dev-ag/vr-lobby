@@ -27,6 +27,7 @@ import type {
 } from './instances.ts';
 import { createPersonaPeer, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import { PersonaStore, type Storage } from './store.ts';
+import { shares } from '../store/sharing.ts';
 import { block, downgradeOffersV1, downgradePersonaV1, line, MAX_INSTRUCTIONS, MAX_NAME, MAX_SAY, readEntry, readOffers, readPersona, type PeerMessage } from './types.ts';
 import { createVoiceHearer, createVoiceSender } from './voiceRelay.ts';
 import type { TalkStream } from '../world/agentTalk.ts';
@@ -88,6 +89,8 @@ export function createPersonas(opts: PersonaOptions) {
   let peer: PersonaPeer | null = null;
   let connected = false;
   let armedAt = Infinity;
+  /** The friend's page compares what is kept with ours. */
+  let compared = false;
   let prompt: (Prompt & ApprovalPromptExt) | null = null;
   let promptAutoApprove = false;
   const model: PanelModel = {
@@ -197,7 +200,7 @@ export function createPersonas(opts: PersonaOptions) {
 
   const sendEverything = (): void => {
     peer?.send({ t: 'offers', offers: forPeerOffers() });
-    for (const entry of store.all()) peer?.send({ t: 'def', persona: 'deleted' in entry ? entry : forPeer(entry) });
+    for (const entry of shares('persona') ? store.all() : []) peer?.send({ t: 'def', persona: 'deleted' in entry ? entry : forPeer(entry) });
     tellFriendState();
   };
 
@@ -231,7 +234,7 @@ export function createPersonas(opts: PersonaOptions) {
   const save = (persona: PersonaV2): void => {
     // Stored first: with no friend there is nobody to send to, and `peer?.` skips its arguments too.
     const stored = store.put(persona);
-    peer?.send({ t: 'def', persona: forPeer(stored) });
+    if (shares('persona')) peer?.send({ t: 'def', persona: forPeer(stored) });
   };
 
   /** How much the field of a part of the instructions takes: what the other part leaves of the whole. */
@@ -362,7 +365,7 @@ export function createPersonas(opts: PersonaOptions) {
     remove(id) {
       commitField();
       const gone = store.remove(id);
-      if (gone) peer?.send({ t: 'def', persona: gone });
+      if (gone && shares('persona')) peer?.send({ t: 'def', persona: gone });
       if (model.running.some((r) => r.id === id)) opts.sendBridge({ type: 'persona.stop', persona_id: id });
       model.screen = { at: 'list' };
       render();
@@ -488,6 +491,8 @@ export function createPersonas(opts: PersonaOptions) {
         model.theirs = message.offers === null ? null : readOffers(message.offers);
         break;
       case 'def': {
+        // A friend that compares what is kept says it that way (sync/), which keeps two edits apart.
+        if (compared || !shares('persona')) break;
         const entry = readEntry(message.persona);
         if (entry && entry.id !== ASSISTANT_ID) store.merge(entry);
         break;
@@ -509,7 +514,7 @@ export function createPersonas(opts: PersonaOptions) {
       case 'ask': {
         const persona = readPersona(message.persona);
         if (!persona || persona.id === ASSISTANT_ID) return;
-        store.merge(persona);
+        if (!compared || !store.get(persona.id)) store.merge(persona);
         // The own bridge makes the question, from this persona: what is allowed is what is shown.
         opts.sendBridge({ type: 'persona.ask', persona: forBridge(persona), for_friend: true });
         break;
@@ -593,6 +598,15 @@ export function createPersonas(opts: PersonaOptions) {
   return {
     ready,
     panel: windows,
+    /** The stored personas were changed by the comparison with the friend's. */
+    reload(): void {
+      store.reload();
+      render();
+    },
+    /** While set, what the friend's page says a persona is does not replace ours. */
+    compare(on: boolean): void {
+      compared = on;
+    },
     /** Whether the instance of `convo` was made from an earlier version of its persona. Asked every frame. */
     outdated(convo: string | undefined): boolean {
       if (convo === undefined) return false;

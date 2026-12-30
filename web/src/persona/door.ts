@@ -54,6 +54,7 @@ export function createPersonaDoor(page: PersonaPage) {
           say: page.say,
           ...(page.onQuestion ? { onQuestion: page.onQuestion } : {}),
         });
+        impl.compare(compared);
         return impl;
       },
       (err: unknown) => {
@@ -85,7 +86,13 @@ export function createPersonaDoor(page: PersonaPage) {
     else impl?.bridge(false);
   };
 
+  let compared = false;
   return {
+    reload: (): void => impl?.reload(),
+    compare(on: boolean): void {
+      compared = on;
+      impl?.compare(on);
+    },
     /** Speaking to the friend's puppet `puppet` (controller.ts). */
     friendsListener: (puppet: string): FriendListener | null => impl?.friendsListener(puppet) ?? null,
     /** Its windows, for showing those the player shares to the friend (ui/share.ts). */
