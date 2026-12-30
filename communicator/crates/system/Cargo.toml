@@ -1,0 +1,12 @@
+[package]
+name = "comm-system"
+description = "Reading the Frame: sensors, processes, the wireless links, the last power-off, and the logs written from them. A port of frame-perf-overlay's headset/ (MIT, sasaken1102r)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+comm-core = { path = "../core" }
+log.workspace = true
+serde_json.workspace = true
+libc = "0.2"
