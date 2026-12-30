@@ -7,12 +7,14 @@ import { CLIP_RATE } from '../audio/clip.ts';
 import type { TalkStream } from '../world/agentTalk.ts';
 import type { PeerMessage } from './types.ts';
 
-/** What one message between the pages can carry, with room to spare. */
+/** What one message between the pages can carry, with room to spare. It goes in paced pieces (paced.ts). */
 export const MAX_VOICE_SEC = 120;
 const MAX_SAMPLES = MAX_VOICE_SEC * CLIP_RATE;
 /** The owner's bridge writes down two of the friend's recordings at once, no more. */
 const MAX_HEARING = 2;
 const ANSWER_MS = 90_000;
+/** Recordings of this page on their way or unanswered at once; the other side hears no more. */
+const MAX_SENDING = MAX_HEARING;
 
 export type VoiceMessage = Extract<PeerMessage, { t: 'voice' }>;
 export type HeardMessage = Extract<PeerMessage, { t: 'heard' }>;
@@ -51,7 +53,7 @@ export function decodeVoice(audio: unknown): Float32Array | null {
 }
 
 /** The speaker's side. */
-export function createVoiceSender(send: (message: VoiceMessage) => void) {
+export function createVoiceSender(send: (message: VoiceMessage, signal: AbortSignal) => Promise<void> | void) {
   let serial = 0;
   const waiting = new Map<string, (answer: { text?: string; error?: string }) => void>();
 
@@ -70,17 +72,28 @@ export function createVoiceSender(send: (message: VoiceMessage) => void) {
         finish: () =>
           new Promise<string>((resolve, reject) => {
             if (length > MAX_SAMPLES) return reject(new Error(`That was too long: say it in under ${MAX_VOICE_SEC / 60} minutes.`));
-            const timer = setTimeout(() => done({ error: 'Their page did not answer.' }), ANSWER_MS);
+            if (waiting.size >= MAX_SENDING) return reject(new Error('What you said before is still on its way.'));
+            const gone = new AbortController();
+            let timer: ReturnType<typeof setTimeout> | undefined;
             const done = (answer: { text?: string; error?: string }): void => {
               clearTimeout(timer);
               waiting.delete(req);
+              // Whatever has not left by now is not wanted any more.
+              gone.abort();
               if (answer.error !== undefined) reject(new Error(answer.error));
               else resolve(answer.text ?? '');
             };
             waiting.set(req, done);
-            send({ t: 'voice', req, id, body, audio: encodeVoice(pieces) });
+            const sending = async (): Promise<void> => send({ t: 'voice', req, id, body, audio: encodeVoice(pieces) }, gone.signal);
+            void sending().then(
+              () => {
+                // Their time to answer runs from when they have it, however long that took.
+                if (waiting.has(req)) timer = setTimeout(() => done({ error: 'Their page did not answer.' }), ANSWER_MS);
+              },
+              (err: unknown) => done({ error: err instanceof Error ? err.message : String(err) }),
+            );
           }),
-        cancel: () => void waiting.delete(req),
+        cancel: () => waiting.get(req)?.({ error: 'It was cancelled.' }),
       };
     },
     answered(message: HeardMessage): void {

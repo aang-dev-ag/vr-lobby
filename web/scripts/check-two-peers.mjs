@@ -6,7 +6,8 @@
  * works with N-1), and swaps the older pages for the newer build in place, as a deploy does to
  * players who are in the room. A third page that dials in while two are together has to wait, and is let in when
  * the friend leaves. A host with puppets in the room is joined too: they must not cost the guest
- * their place.
+ * their place. Over a slow line (slow-link.mjs), the longest recording there can be is sent to the
+ * friend's persona, and their poses have to keep arriving while it goes.
  *
  *   pnpm build
  *   node scripts/check-two-peers.mjs --old <dir of an older build> [--new dist]
@@ -16,13 +17,14 @@
  *
  * It needs Playwright and its Chromium, which are not dependencies of this package: set PLAYWRIGHT to
  * the path of an installed `playwright` or `playwright-core` package, and CHROME to a Chromium if that
- * package has none of its own. Not covered: VR sessions, the lobby's real signaling and relays, bridges, personas.
+ * package has none of its own. Not covered: VR sessions, the lobby's real signaling and relays, bridges, and of personas only that a recording gets across.
  */
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { slowLink } from './slow-link.mjs';
 
 const args = process.argv.slice(2);
 const arg = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
@@ -67,7 +69,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({
   headless: true,
   ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}),
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'],
 });
 
 const read = (page) =>
@@ -97,8 +99,9 @@ async function together(pages, seconds = 30) {
 
 let failed = false;
 let serial = 0;
-async function scenario(name, run) {
+async function scenario(name, run, link) {
   const context = await browser.newContext({ permissions: ['microphone'] });
+  const line = link ? await slowLink(context, link) : null;
   const room = `check${Date.now().toString(36)}${serial++}`;
   const open = async (site, role) => {
     const page = await context.newPage();
@@ -113,6 +116,7 @@ async function scenario(name, run) {
     problem = String(err);
   }
   await context.close();
+  await line?.close();
   failed ||= problem !== null;
   console.log(`${problem === null ? 'ok  ' : 'FAIL'} ${name}${problem === null ? '' : `: ${problem}`}`);
 }
@@ -205,6 +209,61 @@ await scenario('the status says "Connected" only once the friend is there, and t
   }
   return lacking;
 });
+
+/** 2 Mbit/s each way, which the longest recording takes some 80 s of at the rate it is sent at. */
+const SLOW = { bytesPerSec: 256 * 1024 };
+
+/** Pose packets per second, and the longest wait for one, at `page` since `from` (its own clock). */
+const poses = (page, from) =>
+  page.evaluate((since) => {
+    const now = performance.now();
+    const at = window.__link.poses.filter((t) => t >= since);
+    const gaps = [...at, now].map((t, i) => t - (i === 0 ? since : at[i - 1]));
+    return { perSec: (at.length * 1000) / (now - since), worstGapMs: Math.round(Math.max(...gaps)) };
+  }, from);
+const clock = (page) => page.evaluate(() => performance.now());
+
+for (const [speaker, owner] of dirs.old ? [['new', 'new'], ['new', 'old'], ['old', 'new']] : [['new', 'new']]) {
+  await scenario(
+    `over a slow line, host ${owner} and guest ${speaker}: poses keep coming while the guest sends the longest recording`,
+    async (open) => {
+      const host = await open(owner, 'host');
+      const guest = await open(speaker, 'guest');
+      let problem = await together([host, guest]);
+      if (problem !== null) return problem;
+      // The pages prove themselves to each other after the channel opens, and only then take what is said.
+      await host.waitForTimeout(3000);
+      const quiet = { at: await clock(host) };
+      await host.waitForTimeout(5000);
+      const before = await poses(host, quiet.at);
+      const from = await clock(host);
+      // A build from before the hook cannot be made to speak.
+      if (!(await guest.evaluate(() => typeof window.__vrLobbyProbeVoice === 'function'))) {
+        console.log(`     the ${speaker} build cannot be made to speak: not checked`);
+        return null;
+      }
+      const sent = guest.evaluate(() => window.__vrLobbyProbeVoice(120));
+      let answer;
+      void sent.then((said) => (answer = said ?? 'no personas'));
+      while (answer === undefined) await host.waitForTimeout(250);
+      const during = await poses(host, from);
+      const seconds = ((await clock(host)) - from) / 1000;
+      const queued = await guest.evaluate(() => window.__link.queued);
+      console.log(
+        `     ${seconds.toFixed(1)} s to "${answer}"; poses/s ${before.perSec.toFixed(1)} quiet, ${during.perSec.toFixed(1)} sending; ` +
+          `longest wait ${before.worstGapMs} ms quiet, ${during.worstGapMs} ms sending; most queued ${Math.round(queued / 1024)} KiB`,
+      );
+      if (!answer.includes('not allowed')) return `the recording did not get there: ${answer}`;
+      // An older speaker sends it all at once; that is what it is, and it still has to arrive.
+      if (speaker === 'old') return null;
+      if (during.perSec < before.perSec * 0.7) return 'poses slowed down';
+      if (during.worstGapMs > Math.max(1000, before.worstGapMs * 3)) return 'poses stopped for too long';
+      if (queued > 128 * 1024) return 'too much was queued at once';
+      return together([host, guest]);
+    },
+    SLOW,
+  );
+}
 
 for (const host of builds) {
   for (const guest of builds) {

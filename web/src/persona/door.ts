@@ -17,7 +17,12 @@ import type { Storage } from './store.ts';
 /** What the page lends the personas. The peer and the bridge link are looked up each time: both are made anew. */
 export interface PersonaPage {
   stage: { scene: THREE.Scene; getListenerPose(): { pos: THREE.Vector3; forward: THREE.Vector3 } };
-  peer: () => { sendControl(message: PersonaChunk): void; descriptions(): string[] } | null;
+  peer: () => {
+    sendControl(message: PersonaChunk): void;
+    descriptions(): string[];
+    readonly controlQueued: number | null;
+    controlDrained(): Promise<void>;
+  } | null;
   link: () => { sendPersona(frame: PageMessage): boolean; listen(): TalkStream | null };
   /** The puppet that is the body of this conversation. */
   bodyOf: (convo: string) => string | undefined;
@@ -46,6 +51,10 @@ export function createPersonaDoor(page: PersonaPage) {
           storage: page.storage,
           field,
           sendPeer: (chunk) => page.peer()?.sendControl(chunk),
+          peerLine: {
+            queued: () => page.peer()?.controlQueued ?? null,
+            drained: () => page.peer()?.controlDrained() ?? new Promise<void>(() => undefined),
+          },
           fingerprints: () => (page.peer()?.descriptions() ?? []).flatMap(fingerprintsOf),
           friendName: page.friendName,
           sendBridge: (frame) => page.link().sendPersona(frame),
@@ -85,6 +94,11 @@ export function createPersonaDoor(page: PersonaPage) {
     if (up) use((p) => p.bridge(true));
     else impl?.bridge(false);
   };
+
+  // For scripts/check-two-peers.mjs, which has no owner's bridge to speak to: how a recording gets across.
+  const diag = globalThis as { __vrLobbyProbeVoice?: (seconds: number) => Promise<string> | null };
+  const probeVoice = (seconds: number): Promise<string> | null => impl?.probeVoice(seconds) ?? null;
+  diag.__vrLobbyProbeVoice = probeVoice;
 
   let compared = false;
   return {
@@ -139,6 +153,7 @@ export function createPersonaDoor(page: PersonaPage) {
     update: (): void => impl?.update(),
     dispose(): void {
       disposed = true;
+      if (diag.__vrLobbyProbeVoice === probeVoice) delete diag.__vrLobbyProbeVoice;
       impl?.dispose();
     },
   };

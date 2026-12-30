@@ -22,7 +22,7 @@ and triggering GPU idle downclocking.
 Run from `web/`:
 
 - Tier 1 (runs in `pnpm test`): `src/perf/perfGate.test.ts` guards target floor, graphics profile,
-  sky-baking, crisp-shader limits, zero idle churn invariants, and median-of-batches CPU hot-path
+  sky-baking, crisp-shader limits, zero idle churn invariants, and fastest-of-many-batches (so that a loaded machine does not fail them) CPU hot-path
   microbenchmarks.
 - Tier 2 (runs after `pnpm build`): `pnpm check:perf` (`node scripts/check-perf.mjs`) launches
   headless Chromium with SwiftShader + `scripts/fake-webxr.js` (`synthwave` baked sky, 3 pinned

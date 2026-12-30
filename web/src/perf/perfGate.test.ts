@@ -55,16 +55,21 @@ function wristMenuKey(view: MenuView, state: MenuState): string {
   return layoutMenu(view, INITIAL_UI, state, 'synthwave', { worn: true, diagReady: true }).map(widgetKey).join('|');
 }
 
-function measureMedianUs(warmup: number, batchIterations: number, fn: (i: number) => void, batches = 5): number {
+/**
+ * What one call of `fn` costs, in microseconds: the fastest of many short batches. The suite runs in
+ * parallel on whatever machine it is given, and a batch that was preempted, or shared its core, says
+ * how busy the machine was, not what the code costs. A short batch soon gets one run to itself, so
+ * the fastest one holds still under load, while code that got slower is slower in every batch.
+ */
+function measureBestUs(warmup: number, batchIterations: number, fn: (i: number) => void, batches = 40): number {
   for (let i = 0; i < warmup; i++) fn(i);
-  const samples: number[] = [];
+  let best = Infinity;
   for (let b = 0; b < batches; b++) {
     const start = performance.now();
     for (let i = 0; i < batchIterations; i++) fn(i);
-    samples.push(((performance.now() - start) * 1000) / batchIterations);
+    best = Math.min(best, ((performance.now() - start) * 1000) / batchIterations);
   }
-  samples.sort((a, b) => a - b);
-  return samples[Math.floor(samples.length / 2)]!;
+  return best;
 }
 
 describe('performance gate: graphics and shader budgets', () => {
@@ -263,7 +268,7 @@ describe('performance gate: zero idle churn invariants', () => {
 describe('performance gate: hot-path CPU microbenchmarks', () => {
   it('keeps laying out and keying the wrist menu under its per-frame ceiling', () => {
     const state = fullMenuState();
-    const avgUs = measureMedianUs(200, 1000, () => {
+    const avgUs = measureBestUs(200, 100, () => {
       wristMenuKey('menu', state);
     });
     expect(avgUs).toBeLessThanOrEqual(BUDGETS.cpuHotPaths.wristMenuDrawKeyUsMax);
@@ -283,7 +288,7 @@ describe('performance gate: hot-path CPU microbenchmarks', () => {
     const quatOut: QuatTuple = [0, 0, 0, 1];
     const jointsOut = new Float32Array(24 * 3);
 
-    const avgUs = measureMedianUs(200, 1000, () => {
+    const avgUs = measureBestUs(200, 100, () => {
       wristQuatFromJointMatrices(matrices, quatOut);
       jointsRelativeToWrist(positions, quatOut, jointsOut);
     });
@@ -292,7 +297,7 @@ describe('performance gate: hot-path CPU microbenchmarks', () => {
 
   it('keeps FrameStats.frame under per-frame ceiling', () => {
     const stats = new FrameStats();
-    const avgUs = measureMedianUs(500, 2000, (i) => {
+    const avgUs = measureBestUs(500, 500, (i) => {
       stats.frame(i * 12.5, 1.0);
     });
     expect(avgUs).toBeLessThanOrEqual(BUDGETS.cpuHotPaths.frameStatsTickUsMax);

@@ -124,6 +124,8 @@ export interface WireScreen extends Placement {
 
 /** One chunk of the two pages' talk about personas (persona/peer.ts, docs/PERSONAS.md §5). */
 export const PERSONA_CHUNK_CHARS = 32 * 1024;
+/** What may wait on the control channel while something large goes over it in pieces (persona/paced.ts). */
+export const CONTROL_LOW_WATER_BYTES = 24 * 1024;
 
 export type ControlMessage =
   | {

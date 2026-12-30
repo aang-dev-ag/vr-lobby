@@ -130,6 +130,13 @@ as with their own; they need no agent and no bridge for it. Each entry of `state
 ids of its instances. A page from before `bodies` sends none and is never sent `voice`, and it ignores the field, so
 the number stays. The owner's page writes down only what is for a persona it has allowed.
 
+**Sending a recording.** It can be 5 MB, and it shares the control channel, and with the poses and voices one path,
+so it goes in paced pieces ([paced.ts](../web/src/persona/paced.ts)): 20 KiB each, at most about 40 KiB queued, at
+most 64 KiB a second (the longest takes 80 s), slower when the queue backs up, and given up with a message to the
+speaker after 150 s, when nothing moves for 15 s, or when the connection goes. The wire format is the same as before,
+so no number changes: a receiver of any build joins the pieces, and an older sender's burst is still taken. Who gives
+up sends the remaining parts with empty `data`, so that the receiver reads nothing and keeps nothing.
+
 ## 6. Page to bridge
 
 New frames of [protocol v2](../protocol/bridge-v2.md). A bridge that has them says `personas` in its capabilities, and

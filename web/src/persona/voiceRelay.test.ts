@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { TalkStream } from '../world/agentTalk.ts';
 import { createVoiceHearer, createVoiceSender, decodeVoice, encodeVoice, type HeardMessage } from './voiceRelay.ts';
 
@@ -56,5 +56,43 @@ describe('speaking to the other player’s persona', () => {
     stream.push(new Float32Array(10));
     await expect(stream.finish()).rejects.toThrow('cannot write down speech');
     expect([...no.said, ...deaf.said]).toEqual([]);
+  });
+});
+
+describe('a recording on its way', () => {
+  it('gives their page its time to answer only once it has all of it', async () => {
+    vi.useFakeTimers();
+    let arrived: () => void = () => undefined;
+    const sender = createVoiceSender(() => new Promise<void>((resolve) => (arrived = resolve)));
+    let outcome = 'waiting';
+    void sender.stream('guppi', 'p1').finish().catch((err: Error) => (outcome = err.message));
+    await vi.advanceTimersByTimeAsync(200_000);
+    expect(outcome).toBe('waiting');
+    arrived();
+    await vi.advanceTimersByTimeAsync(100_000);
+    expect(outcome).toBe('Their page did not answer.');
+    vi.useRealTimers();
+  });
+
+  it('tells the speaker why it could not be sent', async () => {
+    const sender = createVoiceSender(() => Promise.reject(new Error('The connection to them is too slow for that.')));
+    await expect(sender.stream('guppi', 'p1').finish()).rejects.toThrow('too slow');
+  });
+
+  it('is stopped when it is cancelled or they leave, and only two are under way at once', async () => {
+    const signals: AbortSignal[] = [];
+    const sender = createVoiceSender((_, signal) => {
+      signals.push(signal);
+      return new Promise<void>(() => undefined);
+    });
+    const first = sender.stream('guppi', 'p1');
+    const one = first.finish();
+    const two = sender.stream('guppi', 'p1').finish();
+    await expect(sender.stream('guppi', 'p1').finish()).rejects.toThrow('still on its way');
+    first.cancel();
+    await expect(one).rejects.toThrow('cancelled');
+    sender.drop();
+    await expect(two).rejects.toThrow('They left.');
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
   });
 });

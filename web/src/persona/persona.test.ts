@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { CLIP_RATE } from '../audio/clip.ts';
+import { PACE } from './paced.ts';
+import { MAX_VOICE_SEC } from './voiceRelay.ts';
 import { normalizePersonaColor } from './colors.ts';
 import { fingerprintsOf, loadPersonKey, proofText, verifyProof, type KeyStorage, type PersonKey } from './identity.ts';
-import { CHUNK_CHARS, createPersonaPeer, PERSONA_PROTOCOL, type PersonaChunk, type PersonaPeer } from './peer.ts';
+import { CHUNK_CHARS, createPersonaPeer, PACED_CHUNK_CHARS, PERSONA_PROTOCOL, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import { PersonaStore, type Storage } from './store.ts';
 import { downgradeOffersV1, downgradePersonaV1, readOffers, readPersona, type PeerMessage } from './types.ts';
 import { isControlMessage } from '../protocol/packets.ts';
@@ -174,5 +177,76 @@ describe('persona protocol v2 and v1 compatibility', () => {
     });
     expect(offers?.agents[0]?.efforts).toEqual(['low', 'high']);
     expect('efforts' in downgradeOffersV1(offers!).agents[0]!).toBe(false);
+  });
+});
+
+describe('what is large goes in paced pieces', () => {
+  /** A recording of the longest there can be, as its message. */
+  const longest = (): PeerMessage => ({ t: 'voice', req: 'v1', id: 'a', body: 'b', audio: 'A'.repeat(Math.ceil((MAX_VOICE_SEC * CLIP_RATE * 2) / 3) * 4) });
+  const fast = { ...PACE, bytesPerSec: 1e12 };
+
+  /** Two proven pages, the first one with a line that `queued` answers for. */
+  async function proven(queued: (sent: number) => number | null) {
+    const t = await twoPages();
+    const sent: PersonaChunk[] = [];
+    const sender = createPersonaPeer({
+      key: t.keys[0],
+      send: (chunk) => {
+        sent.push(chunk);
+        void t.peers[1]!.receive(chunk);
+      },
+      fingerprints: () => PRINTS,
+      onProven: () => undefined,
+      onMessage: () => undefined,
+      line: { queued: () => queued(sent.length), drained: () => new Promise<void>(() => undefined) },
+      pace: fast,
+    });
+    t.peers[0] = sender;
+    sender.hello();
+    // Their answers come on the test's wire, which is drained until both have proven themselves.
+    await vi.waitFor(async () => {
+      await t.settle();
+      expect(sender.proven && t.peers[1]!.proven).toBe(true);
+    });
+    sent.length = 0;
+    return { t, sender, sent };
+  }
+
+  it('arrives whole, within what a receiver of any build takes, with other messages between', async () => {
+    const { t, sender, sent } = await proven(() => 0);
+    const message = longest();
+    const going = sender.sendLarge(message);
+    await Promise.resolve();
+    sender.send({ t: 'say', id: 'a', text: 'x'.repeat(CHUNK_CHARS * 2) });
+    await going;
+    await vi.waitFor(() => expect(t.got[1]).toHaveLength(2));
+    expect(t.got[1]).toContainEqual(message);
+    const pieces = sent.filter((chunk) => chunk.id === sent[0]!.id);
+    // A receiver takes no more than 8 MiB in pieces of 32 KiB.
+    expect(pieces.length).toBeLessThanOrEqual(256);
+    expect(pieces.every((chunk) => chunk.data.length <= PACED_CHUNK_CHARS && isControlMessage(chunk))).toBe(true);
+  });
+
+  it('given up part of the way, leaves the receiver nothing to keep', async () => {
+    let open = true;
+    const { t, sender, sent } = await proven((count) => (open && count < 5 ? 0 : open ? 1e9 : null));
+    const gone = new AbortController();
+    const going = sender.sendLarge(longest(), gone.signal);
+    await vi.waitFor(() => expect(sent).toHaveLength(5));
+    gone.abort();
+    await expect(going).rejects.toThrow('cancelled');
+    expect(sent).toHaveLength(sent[0]!.parts);
+    expect(sent.slice(5).every((chunk) => chunk.data === '')).toBe(true);
+    open = false;
+    await expect(sender.sendLarge(longest())).rejects.toThrow('dropped');
+    // The next one is not in its way, and nothing of the abandoned one is delivered.
+    sender.send({ t: 'say', id: 'a', text: 'still here' });
+    await vi.waitFor(() => expect(t.got[1]).toEqual([{ t: 'say', id: 'a', text: 'still here' }]));
+  });
+
+  it('is refused before a friend has proven who they are', async () => {
+    const t = await twoPages();
+    await expect(t.peers[0]!.sendLarge(longest())).rejects.toThrow('dropped');
+    expect(t.chunks).toEqual([]);
   });
 });

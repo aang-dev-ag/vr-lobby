@@ -3,6 +3,7 @@
  * control message `persona`, and nothing of the other side's is taken before it proved its key.
  */
 import { PERSONA_CHUNK_CHARS } from '../protocol/packets.ts';
+import { sendPaced, type Line, type Pace } from './paced.ts';
 import { proofText, personId, verifyProof, base64url, type PersonKey } from './identity.ts';
 import { isObject, type PeerMessage } from './types.ts';
 
@@ -12,6 +13,11 @@ export const CHUNK_CHARS = PERSONA_CHUNK_CHARS;
 const MAX_MESSAGE_CHARS = 8 * 1024 * 1024;
 const MAX_PARTS = Math.ceil(MAX_MESSAGE_CHARS / CHUNK_CHARS);
 const MAX_PENDING = 4;
+/**
+ * The size of the pieces of what is paced: small, so that little is queued, yet large enough that the
+ * longest recording stays within MAX_PARTS of a receiver of any build.
+ */
+export const PACED_CHUNK_CHARS = 20 * 1024;
 
 export interface PersonaChunk {
   type: 'persona';
@@ -36,6 +42,9 @@ export interface PersonaPeerOptions {
   /** They proved who they are. */
   onProven: (friend: Friend) => void;
   onMessage: (message: PeerMessage) => void;
+  /** The control channel's queue, for what is large; without it, that is paced by time alone. */
+  line?: Line;
+  pace?: Pace;
 }
 
 export function createPersonaPeer(opts: PersonaPeerOptions) {
@@ -56,6 +65,42 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
     const parts = Math.max(1, Math.ceil(text.length / CHUNK_CHARS));
     for (let part = 0; part < parts; part++) {
       opts.send({ type: 'persona', id, part, parts, data: text.slice(part * CHUNK_CHARS, (part + 1) * CHUNK_CHARS) });
+    }
+  };
+
+  /** One large message at a time: a receiver keeps only MAX_PENDING that are not whole. */
+  let large: Promise<void> = Promise.resolve();
+
+  const sendNow = async (message: PeerMessage, signal?: AbortSignal): Promise<void> => {
+    const text = JSON.stringify(message);
+    if (text.length > MAX_MESSAGE_CHARS) throw new Error('That is too large to send.');
+    const id = ++serial;
+    const parts = Math.max(1, Math.ceil(text.length / PACED_CHUNK_CHARS));
+    let sent = 0;
+    const chunk = (part: number, data: string): void => opts.send({ type: 'persona', id, part, parts, data });
+    const line: Line = {
+      // Not proven: their page is gone or was renewed, and would not take the rest.
+      queued: () => (proven ? (opts.line ? opts.line.queued() : 0) : null),
+      drained: () => opts.line?.drained() ?? new Promise<void>(() => undefined),
+    };
+    try {
+      await sendPaced(
+        parts,
+        (part) => {
+          const data = text.slice(part * PACED_CHUNK_CHARS, (part + 1) * PACED_CHUNK_CHARS);
+          chunk(part, data);
+          sent = part + 1;
+          return data.length;
+        },
+        line,
+        signal,
+        opts.pace,
+      );
+    } catch (err) {
+      // Empty pieces for the rest: a receiver of any build then has all it was told of, finds that it
+      // cannot be read, and lets go of it.
+      if (sent > 0) for (let part = sent; part < parts; part++) chunk(part, '');
+      throw err;
     }
   };
 
@@ -106,6 +151,12 @@ export function createPersonaPeer(opts: PersonaPeerOptions) {
     hello,
     send: (message: PeerMessage): void => {
       if (proven) send(message);
+    },
+    /** For what is large: in pieces, as the line takes them (paced.ts). Rejects when it could not all be sent. */
+    sendLarge(message: PeerMessage, signal?: AbortSignal): Promise<void> {
+      const run = large.then(() => sendNow(message, signal));
+      large = run.catch(() => undefined);
+      return run;
     },
     receive(chunk: PersonaChunk): Promise<void> {
       const { id, part, parts, data } = chunk;

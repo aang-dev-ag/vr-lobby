@@ -25,11 +25,13 @@ import type {
   StartWish,
   StopFrame,
 } from './instances.ts';
+import type { Line } from './paced.ts';
 import { createPersonaPeer, type PersonaChunk, type PersonaPeer } from './peer.ts';
 import { PersonaStore, type Storage } from './store.ts';
 import { shares } from '../store/sharing.ts';
 import { block, downgradeOffersV1, downgradePersonaV1, line, MAX_INSTRUCTIONS, MAX_NAME, MAX_SAY, readEntry, readOffers, readPersona, type PeerMessage } from './types.ts';
-import { createVoiceHearer, createVoiceSender } from './voiceRelay.ts';
+import { CLIP_RATE } from '../audio/clip.ts';
+import { createVoiceHearer, createVoiceSender, MAX_VOICE_SEC } from './voiceRelay.ts';
 import type { TalkStream } from '../world/agentTalk.ts';
 import type { FriendListener } from '../world/talkAim.ts';
 import { approvalWindow, personaPanel, type FieldId, type PanelActions, type PanelModel } from './view.ts';
@@ -54,6 +56,8 @@ export interface PersonaOptions {
   field: FieldInput;
   /** Sends a control message to the other player. */
   sendPeer: (chunk: PersonaChunk) => void;
+  /** The queue sendPeer goes into, so that what is large does not fill it. */
+  peerLine?: Line;
   fingerprints: () => string[];
   /** The other player's name as the lobby knows it. */
   friendName: () => string;
@@ -475,7 +479,10 @@ export function createPersonas(opts: PersonaOptions) {
     },
   };
 
-  const voiceOut = createVoiceSender((message) => peer?.send(message));
+  const voiceOut = createVoiceSender((message, signal) => {
+    if (!peer?.proven) throw new Error('The connection to them is not ready.');
+    return peer.sendLarge(message, signal);
+  });
   const voiceIn = createVoiceHearer({
     allowed: (id) => {
       const friend = model.friend;
@@ -589,6 +596,7 @@ export function createPersonas(opts: PersonaOptions) {
     peer = createPersonaPeer({
       key: me,
       send: opts.sendPeer,
+      ...(opts.peerLine ? { line: opts.peerLine } : {}),
       fingerprints: opts.fingerprints,
       onProven: (friend) => {
         model.friend = { key: friend.key, name: line(opts.friendName(), 40) || 'Your friend' };
@@ -677,6 +685,15 @@ export function createPersonas(opts: PersonaOptions) {
           render();
         },
       };
+    },
+    /**
+     * For diagnostics and scripts/check-two-peers.mjs: `seconds` of silence spoken at no persona of theirs.
+     * Their page takes it whole and then refuses, so what comes back says that it arrived.
+     */
+    probeVoice(seconds: number): Promise<string> {
+      const stream = voiceOut.stream('probe', 'probe');
+      stream.push(new Float32Array(Math.round(Math.min(seconds, MAX_VOICE_SEC) * CLIP_RATE)));
+      return stream.finish().catch((err: unknown) => (err instanceof Error ? err.message : String(err)));
     },
     model: model as Readonly<PanelModel>,
     actions,
@@ -801,6 +818,8 @@ export function createPersonas(opts: PersonaOptions) {
       prompts.update(pos);
     },
     dispose(): void {
+      // A recording still going out is given up with it.
+      voiceOut.drop();
       opts.field.close();
       windows.dispose();
       prompts.dispose();

@@ -1,5 +1,6 @@
 import { ScreenChannel, type FriendScreen, type ScreenHandoff, type SharedScreen } from './screenChannel.ts';
 import {
+  CONTROL_LOW_WATER_BYTES,
   PROTOCOL_VERSION,
   decodeAvatarPacket,
   encodeAvatarPacket,
@@ -147,6 +148,7 @@ export class WebRTCPeer {
   private pc: RTCPeerConnection | null = null;
   private avatarDc: RTCDataChannel | null = null;
   private controlDc: RTCDataChannel | null = null;
+  private controlWaiting: Array<() => void> = [];
   private worldDc: RTCDataChannel | null = null;
   private worldStateDc: RTCDataChannel | null = null;
   /** `onWorldOpen` was reported and `onWorldClose` has not followed yet. */
@@ -550,6 +552,10 @@ export class WebRTCPeer {
 
   private bindControlChannel(dc: RTCDataChannel): void {
     this.controlDc = dc;
+    dc.bufferedAmountLowThreshold = CONTROL_LOW_WATER_BYTES;
+    dc.onbufferedamountlow = () => {
+      for (const resolve of this.controlWaiting.splice(0)) resolve();
+    };
     dc.onopen = () => {
       this.sendPeerInfo();
       this.screens.opened();
@@ -725,6 +731,17 @@ export class WebRTCPeer {
     } catch {
       // ignore send failure during teardown
     }
+  }
+
+  /** Bytes of control messages that are waiting to leave; null when the channel cannot take any. */
+  get controlQueued(): number | null {
+    const dc = this.controlDc;
+    return dc?.readyState === 'open' ? dc.bufferedAmount : null;
+  }
+
+  /** Resolves when the control channel's queue has drained to CONTROL_LOW_WATER_BYTES. */
+  controlDrained(): Promise<void> {
+    return new Promise((resolve) => this.controlWaiting.push(resolve));
   }
 
   sendWorld(msg: WorldMessage): void {
