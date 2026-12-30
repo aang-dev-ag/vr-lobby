@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { QuatTuple, Vec3Tuple } from '../../protocol/packets.ts';
 import type { BodyPose, PhysicsBackend, PhysicsConfig, PhysicsContact, ShapeKind, WorldBody } from '../types.ts';
 import { makeBodyPose } from './noneBackend.ts';
@@ -307,5 +307,77 @@ describe('simple backend', () => {
     expect(read(b, 'a')).toMatchObject({ sleeping: false, linvel: [0, 2, 0] });
     run(b, 0.1);
     expect(read(b, 'a').pos[1]).toBeGreaterThan(0.2);
+  });
+});
+
+describe('rapier backend at rest', () => {
+  const BALL = { kind: 'sphere' as const, size: [0.1] };
+  const FLOATING: WorldBody = { type: 'dynamic', gravity_scale: 0 };
+
+  /** A backend of bodies that all rest, and how often the engine has solved since. */
+  async function resting(): Promise<{ b: PhysicsBackend; solved: () => number }> {
+    const b = await createPhysicsBackend({ ...EARTH, engine: 'rapier' });
+    b.addBody('a', DYNAMIC, BALL, 1, at([0, 0.1, 0]));
+    b.addBody('hand', { type: 'kinematic' }, BALL, 1, at([2, 1, 0]));
+    run(b, 3);
+    expect(read(b, 'a').sleeping).toBe(true);
+    const spy = vi.spyOn((b as unknown as { world: { step(): void } }).world, 'step');
+    return { b, solved: () => spy.mock.calls.length };
+  }
+
+  it('solves nothing while every body sleeps, or with no dynamic body at all', async () => {
+    const { b, solved } = await resting();
+    run(b, 1);
+    expect(solved()).toBe(0);
+    b.removeBody('a');
+    run(b, 1);
+    // Once, to take the change in.
+    expect(solved()).toBeLessThanOrEqual(2);
+    b.dispose();
+  });
+
+  it.each<[string, (b: PhysicsBackend) => void]>([
+    ['an impulse', (b) => b.applyImpulse('a', [0, 2, 0])],
+    ['a velocity', (b) => b.setVelocity('a', [0, 2, 0], [0, 0, 0])],
+    ['a pose', (b) => b.setPose('a', [0, 1, 0], [0, 0, 0, 1])],
+    ['a new dynamic body', (b) => b.addBody('b', DYNAMIC, BALL, 1, at([1, 1, 0]))],
+    ['a driven body', (b) => b.setPose('hand', [2, 1.1, 0], [0, 0, 0, 1])],
+  ])('solves again after %s', async (_what, disturb) => {
+    const { b, solved } = await resting();
+    disturb(b);
+    b.step(DT);
+    expect(solved()).toBeGreaterThan(0);
+    b.dispose();
+  });
+
+  it('leaves a driven body that stopped with no velocity', async () => {
+    const { b } = await resting();
+    b.setPose('hand', [2, 1.1, 0], [0, 0, 0, 1]);
+    run(b, 0.2);
+    expect(read(b, 'hand')).toMatchObject({ pos: [2, expect.closeTo(1.1, 5), 0], linvel: [0, 0, 0], sleeping: true });
+    b.dispose();
+  });
+
+  it('keeps count of which bodies are dynamic as their type changes', async () => {
+    const { b, solved } = await resting();
+    const dynamic = (b as unknown as { dynamicBodies: Set<unknown> }).dynamicBodies;
+    expect(dynamic.size).toBe(1);
+    b.addBody('a', { type: 'fixed' }, BALL, 1, read(b, 'a'));
+    expect(dynamic.size).toBe(0);
+    b.addBody('a', FLOATING, BALL, 1, at([0, 1, 0], [0.5, 0, 0]));
+    expect(dynamic.size).toBe(1);
+    run(b, 0.5);
+    expect(solved()).toBeGreaterThan(30);
+    b.removeBody('a');
+    expect(dynamic.size).toBe(0);
+    b.dispose();
+  });
+
+  it('gives a slow frame no more than four steps', async () => {
+    const { b, solved } = await resting();
+    b.applyImpulse('a', [0, 2, 0]);
+    b.step(1);
+    expect(solved()).toBe(4);
+    b.dispose();
   });
 });

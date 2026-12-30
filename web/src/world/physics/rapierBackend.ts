@@ -9,6 +9,7 @@
  *
  * Steps are the frame's time divided evenly into parts of at most 1/90 s, usually one per frame.
  * There is no leftover time to smooth over, and a headset pays for one solve per frame.
+ * While nothing was changed, no kinematic body is driven and every dynamic body sleeps, nothing is solved.
  *
  * `params`: `iterations` (1..32, default 4), the solver iterations per step.
  */
@@ -21,7 +22,8 @@ type RapierModule = typeof Rapier;
 const MAX_STEP_SEC = 1 / 90;
 /** Shorter steps (deep slow motion) are saved up until they amount to this. */
 const MIN_STEP_SEC = 1 / 2000;
-const MAX_STEPS = 8;
+/** A slow frame is not made slower still: more time than these steps cover is dropped. */
+const MAX_STEPS = 4;
 /** A kinematic body that jumps further than this in one call was teleported, not swung. */
 const TELEPORT_M = 0.75;
 const TORUS_SEGMENTS = 12;
@@ -51,7 +53,6 @@ interface RapierBody {
   /** What the collider was built from; a change needs a new one. */
   shapeKey: string;
   sensor: boolean;
-  hasTarget: boolean;
   from: Vec3Tuple;
   fromRot: QuatTuple;
   target: Vec3Tuple;
@@ -73,6 +74,11 @@ class RapierBackend implements PhysicsBackend {
   private readonly events: Rapier.EventQueue;
   private readonly byId = new Map<string, RapierBody>();
   private readonly byCollider = new Map<number, RapierBody>();
+  private readonly dynamicBodies = new Set<RapierBody>();
+  /** Kinematic bodies with somewhere to be driven to by the next step. */
+  private readonly kinematicTargets = new Set<RapierBody>();
+  /** Something changed since the last step, so sleeping bodies may not say all. */
+  private dirty = true;
   private floorCollider: Rapier.Collider | null = null;
   private contacts: PhysicsContact[] = [];
   private timeScale = 1;
@@ -91,6 +97,7 @@ class RapierBackend implements PhysicsBackend {
 
   configure(config: PhysicsConfig): void {
     const { rapier, world } = this;
+    this.dirty = true;
     world.gravity = new rapier.Vector3(...config.gravity);
     this.timeScale = Math.max(0, config.time_scale ?? 1);
     const iterations = config.params?.iterations;
@@ -126,7 +133,7 @@ class RapierBackend implements PhysicsBackend {
       // Changed in place, so what it is already touching is not reported again.
       if (entry.type !== spec.type) entry.body.setBodyType(type, true);
       entry.type = spec.type;
-      entry.hasTarget = false;
+      this.kinematicTargets.delete(entry);
     } else {
       const body = world.createRigidBody(new rapier.RigidBodyDesc(type).setCcdEnabled(spec.type === 'dynamic'));
       const types = rapier.ActiveCollisionTypes;
@@ -144,7 +151,6 @@ class RapierBackend implements PhysicsBackend {
         collider,
         shapeKey,
         sensor,
-        hasTarget: false,
         from: [0, 0, 0],
         fromRot: [0, 0, 0, 1],
         target: [0, 0, 0],
@@ -153,6 +159,9 @@ class RapierBackend implements PhysicsBackend {
       this.byId.set(id, entry);
       this.byCollider.set(collider.handle, entry);
     }
+    this.dirty = true;
+    if (spec.type === 'dynamic') this.dynamicBodies.add(entry);
+    else this.dynamicBodies.delete(entry);
     const { body, collider } = entry;
     collider.setMass(Math.max(1e-6, spec.mass ?? 1));
     collider.setRestitution(spec.restitution ?? 0.3);
@@ -174,6 +183,9 @@ class RapierBackend implements PhysicsBackend {
     if (!entry) return;
     this.byId.delete(id);
     this.byCollider.delete(entry.collider.handle);
+    this.dynamicBodies.delete(entry);
+    this.kinematicTargets.delete(entry);
+    this.dirty = true;
     this.world.removeRigidBody(entry.body);
   }
 
@@ -187,11 +199,12 @@ class RapierBackend implements PhysicsBackend {
       if (far <= TELEPORT_M && this.timeScale > 0) {
         for (let i = 0; i < 3; i++) entry.target[i] = pos[i];
         for (let i = 0; i < 4; i++) entry.targetRot[i] = rot[i];
-        entry.hasTarget = true;
+        this.kinematicTargets.add(entry);
         return;
       }
-      entry.hasTarget = false;
+      this.kinematicTargets.delete(entry);
     }
+    this.dirty = true;
     body.setTranslation(this.toVec(pos), true);
     body.setRotation(this.toQuat(rot), true);
   }
@@ -200,24 +213,31 @@ class RapierBackend implements PhysicsBackend {
   setVelocity(id: string, linvel: Readonly<Vec3Tuple>, angvel: Readonly<Vec3Tuple>): void {
     const entry = this.byId.get(id);
     if (!entry || entry.type !== 'dynamic' || !finite(linvel) || !finite(angvel)) return;
+    this.dirty = true;
     entry.body.setLinvel(this.toVec(linvel), true);
     entry.body.setAngvel(this.toVec(angvel), true);
   }
 
   applyImpulse(id: string, impulse: Readonly<Vec3Tuple>): void {
     const entry = this.byId.get(id);
-    if (entry?.type === 'dynamic' && finite(impulse)) entry.body.applyImpulse(this.toVec(impulse), true);
+    if (entry?.type !== 'dynamic' || !finite(impulse)) return;
+    this.dirty = true;
+    entry.body.applyImpulse(this.toVec(impulse), true);
   }
 
   step(dtSec: number): void {
     if (!(dtSec > 0)) return;
+    if (this.atRest()) {
+      this.pendingSec = 0;
+      return;
+    }
     this.pendingSec = Math.min(this.pendingSec + dtSec * this.timeScale, MAX_STEPS * MAX_STEP_SEC);
     if (this.pendingSec < MIN_STEP_SEC) return;
     const steps = Math.max(1, Math.ceil(this.pendingSec / MAX_STEP_SEC - 1e-6));
     this.world.timestep = this.pendingSec / steps;
     this.pendingSec = 0;
-    for (const entry of this.byId.values()) {
-      if (!entry.hasTarget) continue;
+    const driving = this.kinematicTargets.size > 0;
+    for (const entry of this.kinematicTargets) {
       const at = entry.body.translation(this.vec);
       entry.from[0] = at.x;
       entry.from[1] = at.y;
@@ -235,14 +255,17 @@ class RapierBackend implements PhysicsBackend {
       this.world.step(this.events);
       this.events.drainCollisionEvents(this.onCollision);
     }
-    for (const entry of this.byId.values()) entry.hasTarget = false;
+    this.kinematicTargets.clear();
+    // A driven body keeps its velocity until one more step finds it standing.
+    this.dirty = driving;
   }
 
   readBody(id: string, out: BodyPose): boolean {
     const entry = this.byId.get(id);
     if (!entry) return false;
     const { body } = entry;
-    if (entry.hasTarget) {
+    const driven = this.kinematicTargets.has(entry);
+    if (driven) {
       for (let i = 0; i < 3; i++) out.pos[i] = entry.target[i];
       for (let i = 0; i < 4; i++) out.rot[i] = entry.targetRot[i];
     } else {
@@ -264,7 +287,7 @@ class RapierBackend implements PhysicsBackend {
     out.angvel[0] = w.x;
     out.angvel[1] = w.y;
     out.angvel[2] = w.z;
-    out.sleeping = entry.type === 'dynamic' ? body.isSleeping() : !entry.hasTarget;
+    out.sleeping = entry.type === 'dynamic' ? body.isSleeping() : !driven;
     return true;
   }
 
@@ -278,6 +301,8 @@ class RapierBackend implements PhysicsBackend {
   dispose(): void {
     this.byId.clear();
     this.byCollider.clear();
+    this.dynamicBodies.clear();
+    this.kinematicTargets.clear();
     this.contacts = [];
     this.events.free();
     this.world.free();
@@ -291,10 +316,16 @@ class RapierBackend implements PhysicsBackend {
     else if (started) this.contacts.push({ kind: 'contact', a: a.id, b: b.id });
   };
 
+  /** Whether a step would change nothing. */
+  private atRest(): boolean {
+    if (this.dirty || this.kinematicTargets.size > 0) return false;
+    for (const { body } of this.dynamicBodies) if (!body.isSleeping()) return false;
+    return true;
+  }
+
   private driveKinematics(t: number): void {
     const s = 1 - t;
-    for (const entry of this.byId.values()) {
-      if (!entry.hasTarget) continue;
+    for (const entry of this.kinematicTargets) {
       const { from, fromRot, target, targetRot, body } = entry;
       this.vec.x = from[0] * s + target[0] * t;
       this.vec.y = from[1] * s + target[1] * t;

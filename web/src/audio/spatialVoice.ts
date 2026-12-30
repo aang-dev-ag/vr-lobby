@@ -11,6 +11,8 @@ interface RemoteVoiceEntry {
 }
 
 const POSE_EPS = 1e-4;
+/** The listener follows a worn head at about 30 Hz: every write is nine AudioParam events. */
+const LISTENER_INTERVAL_MS = 33;
 
 function nearlyEqual(a: number, b: number): boolean {
   return Math.abs(a - b) <= POSE_EPS;
@@ -27,6 +29,8 @@ export class SpatialVoiceEngine {
   private readonly peers = new Map<string, RemoteVoiceEntry>();
   private readonly meterBuf = new Float32Array(256);
   private readonly lastListener = new Float64Array(9).fill(NaN);
+  private lastListenerMs = -Infinity;
+  private externalListenerNeed: (() => boolean) | undefined;
   private silenced = false;
   private volume = 1;
 
@@ -37,12 +41,20 @@ export class SpatialVoiceEngine {
   async ensureContext(): Promise<AudioContext> {
     if (!this.ctx) {
       this.ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
-      this.lastListener.fill(NaN);
+      this.forgetListener();
     }
     if (this.ctx.state === 'suspended') {
       await this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  /**
+   * Whether anything besides the peers' voices is heard from a place through `audioContext`. With it
+   * set, the listener is left where it is while there is neither. Unset, something may always be.
+   */
+  setExternalListenerNeed(need: () => boolean): void {
+    this.externalListenerNeed = need;
   }
 
   async attachRemoteTrack(peerKey: string, track: MediaStreamTrack): Promise<void> {
@@ -140,8 +152,10 @@ export class SpatialVoiceEngine {
     }
   }
 
-  updateListener(pos: THREE.Vector3, forward: THREE.Vector3, up: THREE.Vector3): void {
+  updateListener(pos: THREE.Vector3, forward: THREE.Vector3, up: THREE.Vector3, nowMs = performance.now()): void {
     if (!this.ctx || this.ctx.state !== 'running') return;
+    if (this.peers.size === 0 && this.externalListenerNeed?.() === false) return;
+    if (nowMs - this.lastListenerMs < LISTENER_INTERVAL_MS) return;
     const prev = this.lastListener;
     if (
       nearlyEqual(prev[0], pos.x) &&
@@ -156,6 +170,7 @@ export class SpatialVoiceEngine {
     ) {
       return;
     }
+    this.lastListenerMs = nowMs;
     prev[0] = pos.x;
     prev[1] = pos.y;
     prev[2] = pos.z;
@@ -210,7 +225,13 @@ export class SpatialVoiceEngine {
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;
-      this.lastListener.fill(NaN);
+      this.forgetListener();
     }
+  }
+
+  /** The next pose is written at once. */
+  private forgetListener(): void {
+    this.lastListener.fill(NaN);
+    this.lastListenerMs = -Infinity;
   }
 }

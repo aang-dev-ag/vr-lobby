@@ -15,6 +15,8 @@ import { INITIAL_UI, layoutMenu } from '../xr/menu/pages.ts';
 import { fullMenuState } from '../xr/menu/menuState.testhelper.ts';
 import { TAB_PAGES, type MenuState, type MenuView } from '../xr/menu/types.ts';
 import { widgetKey } from '../xr/menu/widgets.ts';
+import { makeBodyPose } from '../world/physics/noneBackend.ts';
+import { createPhysicsBackend } from '../world/physics/registry.ts';
 
 interface PerfBudgets {
   target: {
@@ -256,12 +258,29 @@ describe('performance gate: zero idle churn invariants', () => {
     for (const p of allParams) p.setTargetAtTime.mockClear();
 
     for (let i = 0; i < 120; i++) {
-      engine.updateListener(pos, fwd, up);
+      // Far enough apart that the rate limit does not stand in for the comparison of poses.
+      engine.updateListener(pos, fwd, up, 1e9 + i * 100);
       engine.setPeerPosition('peer-1', mouth);
     }
     const totalWrites = allParams.reduce((sum, p) => sum + p.setTargetAtTime.mock.calls.length, 0);
     expect(totalWrites).toBeLessThanOrEqual(BUDGETS.cpuHotPaths.spatialVoiceUnchangedParamWrites);
+
+    // A worn head never holds still: 80 frames (1 s) of movement write the listener at about 30 Hz at most.
+    for (let i = 1; i <= 80; i++) engine.updateListener(pos.setX(pos.x + 0.01), fwd, up, 2e9 + i * 12.5);
+    expect(listener.positionX.setTargetAtTime.mock.calls.length).toBeLessThanOrEqual(31);
     engine.dispose();
+  });
+
+  it('solves no physics over 800 VR frames of a room at rest', async () => {
+    const backend = await createPhysicsBackend({ engine: 'rapier', gravity: [0, -9.81, 0] });
+    const pose = makeBodyPose();
+    pose.pos = [0, 0.1, 0];
+    backend.addBody('brick', { type: 'dynamic' }, { kind: 'box', size: [0.2, 0.2, 0.2] }, 1, pose);
+    for (let i = 0; i < 240; i++) backend.step(1 / 80);
+    const solve = vi.spyOn((backend as unknown as { world: { step(): void } }).world, 'step');
+    for (let i = 0; i < 800; i++) backend.step(1 / 80);
+    expect(solve).not.toHaveBeenCalled();
+    backend.dispose();
   });
 });
 

@@ -384,7 +384,8 @@ export class LobbyScene {
   /** What the player can touch things in the room with, by hand, left then right (scene/touchTip.ts). */
   touchTips(): Array<THREE.Vector3 | null> {
     if (!this.xr.session) return [null, null];
-    this.xrRig.updateMatrixWorld();
+    // The rig alone: the hands' joints under it are not needed here, and every frame pays for this.
+    this.xrRig.updateWorldMatrix(true, false);
     return touchPoints(
       this.xrRig.matrixWorld,
       (['left', 'right'] as const).map((side) => ({
