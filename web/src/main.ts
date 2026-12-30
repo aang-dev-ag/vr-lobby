@@ -127,8 +127,9 @@ import { HOSTED_AGENT_ID, agentActivity, agentLabel, chatOf, sessionName, sessio
 import { ChatShareSender } from './world/chatShare.ts';
 import { FriendChatWindows } from './world/chatWindow.ts';
 import { Actors, HAND_REACH_M, shoulders, type PuppetSpec } from './world/actors.ts';
-import { AgentVoice, VOICE_MAX_BYTES } from './world/agentVoice.ts';
-import { VoiceShare } from './world/voiceShare.ts';
+import { createRoomVoices } from './world/roomVoices.ts';
+import { VOICE_CHOICES_KEY } from './world/voices/choices.ts';
+import { createVoicePicker } from './world/voices/voicePicker.ts';
 import { facing, radiusOf, Senses, sight, type Holder, type SensedThing, type SenseQuestion, type Sight } from './world/senses.ts';
 import { ActorView } from './world/actorView.ts';
 import { AgentWindows } from './world/agentWindows.ts';
@@ -1055,7 +1056,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     setting: (target) => comfort.choose(target),
     agent_power: () => btnAiToggle.click(),
     agent_target: () => cycleAiTarget(),
-    agent_voices: () => setVoices(!voicesOn),
+    agent_voices: () => roomVoices.set(!roomVoices.on),
+    agent_voice: () => voicePicker.toggle(),
     ...pictureActions(() => requestPicture),
     agent_call: () => agentWindows.callAgent(),
     agent_new: () => agentWindows.newAgent(),
@@ -1513,72 +1515,41 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   /** The body of the agent an op comes from, if it has one: `convo` and `by` say who that is (world/agentBodies.ts). */
   const bodyOf = (args: Record<string, unknown>): string | undefined => bodyOfCaller(callerOf(args), agentBodies, frontKey(), talkableNow(), aiTarget?.id);
 
-  /** What agents say, aloud: the bridge makes the sound, and it comes from the agent's body (world/agentVoice.ts). */
-  const agentVoice = new AgentVoice({
-    context: () => voiceEngine.audioContext,
-    headOf: (speaker) => {
-      // The friend's puppets speak under `their:<id>`, this side's agents under their conversation's key or their id.
-      const theirs = speaker.startsWith(THEIR_VOICE);
-      const actor = theirs
-        ? actors.shown().find(({ actor: a, own }) => !own && a.id === speaker.slice(THEIR_VOICE.length))?.actor
-        : actors.get(bodyOf({ convo: speaker, by: speaker }) ?? '');
+  /** The voices of puppets, for this player: their agents', the friend's, the switch that mutes them, and samples (world/roomVoices.ts). */
+  const roomVoices = createRoomVoices({
+    audio: voiceEngine,
+    headOf: ({ kind, id }) => {
+      const actor = kind === 'their' ? actors.shown().find(({ actor: a, own }) => !own && a.id === id)?.actor : actors.get(kind === 'puppet' ? id : (bodyOf({ convo: id, by: id }) ?? ''));
       // A voice is never heard inside the listener's head. One without a body (it has just joined, or the room is
       // full of puppets) comes from where its body would stand, beside its player; the friend's from the friend.
-      const [x, y, z] = actor?.pos ?? (theirs ? (remoteHeadPose?.position ?? spatialTemplate.toWorldPose(remotePeerId === 0 ? 0 : 1, [0, 0, 0], [0, 0, 0, 1]).position) : freeSpot(bodySurroundings()));
-      return { x, y, z };
+      return actor?.pos ?? (kind === 'their' ? (remoteHeadPose?.position ?? spatialTemplate.toWorldPose(remotePeerId === 0 ? 0 : 1, [0, 0, 0], [0, 0, 0, 1]).position) : freeSpot(bodySurroundings()));
     },
     gaze: () => lobbyScene.getListenerPose(),
     hrtf: lobbyScene.graphics.id !== 'steam-frame',
-  });
-  const THEIR_VOICE = 'their:';
-
-  /** Whether this player hears puppets' voices: their own agents' and the friend's. Muted until they turn it on. */
-  let voicesOn = readStored(AGENT_VOICES_KEY) === '1';
-  /** What a puppet of one player says, for the other to hear (world/voiceShare.ts). */
-  const voiceShare = new VoiceShare({
     send: (message) => {
       if (peerEngines(world.store) !== null) peer?.sendWorld(message);
     },
-    hears: () => voicesOn,
-    play: (actor, bytes) => {
-      void voiceEngine.ensureContext().catch(() => undefined);
-      // A sound the browser cannot play is the friend's bridge's to put right.
-      void agentVoice.speak(`${THEIR_VOICE}${actor}`, bytes).catch(() => undefined);
-    },
+    callerOf,
+    bodyOf,
+    hasPuppet: (puppet) => actors.has(puppet),
+    stored: { read: () => readStored(AGENT_VOICES_KEY), write: (value) => writeStored(AGENT_VOICES_KEY, value) },
+    button: btnAgentVoices,
   });
-  function setVoices(on: boolean): void {
-    voicesOn = on;
-    writeStored(AGENT_VOICES_KEY, on ? '1' : '0');
-    btnAgentVoices.textContent = on ? 'Agent Voices: On' : 'Agent Voices: Muted';
-    btnAgentVoices.classList.toggle('active', on);
-    if (!on) agentVoice.stop();
-    voiceShare.hearsChanged();
-  }
-  btnAgentVoices.onclick = () => setVoices(!voicesOn);
-  setVoices(voicesOn);
+  const { agentVoice, share: voiceShare } = roomVoices;
 
-  /** The bridge sends the sound of what an agent just said. */
-  async function speakOp(args: Record<string, unknown>): Promise<unknown> {
-    const b64 = typeof args.audio_b64 === 'string' ? args.audio_b64 : '';
-    // Four characters hold three bytes.
-    if (!b64 || b64.length > Math.ceil(VOICE_MAX_BYTES / 3) * 4 + 4) throw new WorldError('invalid', `audio_b64 has to be 1 to ${VOICE_MAX_BYTES} bytes of sound`);
-    let bytes: Uint8Array;
-    try {
-      bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-    } catch {
-      throw new WorldError('invalid', 'audio_b64 is not base64');
-    }
-    const caller = callerOf(args);
-    // Whose voice it is: the conversation of the hosted agent, or else the agent, whose body it comes from.
-    const convo = caller.convo ?? caller.by ?? '';
-    // What a body says, the friend may hear too, from that body: only if they listen, and only a body.
-    const body = bodyOf(args);
-    const shared = body !== undefined && actors.has(body) && voiceShare.share(body, bytes);
-    if (!voicesOn) return { muted: true, shared };
-    // The player may not have touched the page yet: the sound waits in a context that is not running.
-    void voiceEngine.ensureContext().catch(() => undefined);
-    return { ...(await agentVoice.speak(convo, bytes)), shared };
-  }
+  /** The player's choice of what each of their agents speaks in, and the window it is made in (world/voices/voicePicker.ts). */
+  const voicePicker = createVoicePicker({
+    stage: lobbyScene,
+    link: () => aiLink,
+    bodies: () => talkableNow().flatMap((t) => { const puppet = agentBodies.bodyOf(t.key); return puppet !== undefined && actors.has(puppet) ? [{ puppet, home: t.home ?? '', name: t.name }] : []; }),
+    facing: () => { const choice = talkChoice(); return agentBodies.bodyOf('key' in choice ? choice.key : (talkKey() ?? '')) ?? null; },
+    play: (puppet, sound) => roomVoices.sample(puppet, sound),
+    voicesOn: () => roomVoices.on,
+    setVoices: (on) => roomVoices.set(on),
+    storage: { read: () => readStored(VOICE_CHOICES_KEY), write: (value) => writeStored(VOICE_CHOICES_KEY, value) },
+  });
+  $<HTMLButtonElement>('btn-agent-voice').onclick = () => voicePicker.toggle();
+  cleanups.push(() => { voicePicker.dispose(); roomVoices.dispose(); });
 
   /** The puppet an op is about: the one it names, or else its agent's own body. */
   function puppetOf(args: Record<string, unknown>, named: unknown = args.id): string {
@@ -1783,12 +1754,12 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     announce: { settings: () => ({ on: comfort.settings.announce === 'on', volume: Number(comfort.settings.announceVolume) / 100 }), audio: () => (gameVoice.paused ? null : voiceEngine.audioContext), caption: (text) => showCaption(text) },
   }, () => room.apply());
   lobbyScene.screens.elements = screenLink.shared;
-  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, linkViewer.panel, actorView, ...changes.panels(), roomUi.panel, personas.panel], questions.question, (panel) => {
+  lobbyScene.agentPanel = new PanelStack(() => [aiPanel, chatPanel, friendChats, linkViewer.panel, actorView, ...changes.panels(), roomUi.panel, personas.panel, voicePicker.panel], questions.question, (panel) => {
     if (panel !== personas.panel) personas.blur();
   });
   if (aiPanel.flatCanvas) $('ai-panel').replaceChildren(aiPanel.flatCanvas);
   cleanups.push(aiPanel.bindFlatPointer());
-  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...linkViewer.movables(), ...personas.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
+  ownMovables = () => [...screenControls.movables(), ...roomUi.movables(), ...linkViewer.movables(), ...personas.movables(), ...voicePicker.movables(), ...chatPanel.movables(), ...aiPanel.movables(), ...agentWindows.movables()];
 
   /** Stands the agent's panel where it floats, as a screen of the room that stays there across reloads. */
   function keepAiPanel(): void {
@@ -1981,7 +1952,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       store: world.store,
       getPlayers: describePlayers,
       listEngines: listPhysicsEngines,
-      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppetOps, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), speak: speakOp, ...targetOp(puppetOf, { actors, bodies: agentBodies, front: frontKey }), ...roomUi.ops },
+      asyncOps: { ...createAssetOps(world.store, world.media.assets), ...agentWindows.logged(puppetOps, (args) => agentBodies.keyOf(bodyOf(args) ?? '')), speak: (args) => roomVoices.speakOp(args), ...targetOp(puppetOf, { actors, bodies: agentBodies, front: frontKey }), ...roomUi.ops },
       onTrace: (convo, pieces, reset) => agentWindows.trace(convo, pieces, reset),
       requireAssets: (change) => world.media.assets.requireKnown(change),
       onSay: personas.hears(showCaption),
@@ -2475,7 +2446,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       width,
       ...(self ? { eye: { pos: self.pos, rot: self.rot } } : {}),
       // Put there for the player to read, and in front of everything else; and the head the picture is taken from.
-      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talk.group, roomUi.hidden, ...questions.groups(), ...own],
+      hide: [captionPanel.group, chatPanel.group, friendChats.group, aiPanel.group, talk.group, roomUi.hidden, ...questions.groups(), ...voicePicker.groups(), ...own],
       faceLabels: (eye) => {
         world.view.update(0, eye);
         actorView.update(actors.shown(), eye, performance.now());
@@ -2627,7 +2598,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       layout,
       settings: comfort.settings,
       gameTable: gameTableOn,
-      voices: voicesOn,
+      voices: roomVoices.on,
       ...gamesMenuText(),
       ...helperMenuText(),
       bridge: { ...bridgeMenu(aiOn ? aiLink : null), assistant: personas.assistant() },
@@ -2821,8 +2792,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     rulesHost.update(worldMs);
     world.view.update(dtSec, listener.pos);
     world.media.sounds.update();
-    agentVoice.update();
-    voiceShare.update();
+    roomVoices.update();
+    voicePicker.update();
     // The first frames of a session move the player to their seat.
     if (aiAskToShow !== null && lobbyScene.inVR && lobbyScene.xrFramesRendered > 5) {
       aiAskToShow = null;
@@ -3987,7 +3958,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       chat: { messages: aiLink.chat, panel: chatPanel.visible },
       /** Agents with a body, and the means to give the conversation that is talked to one, for automated tests. */
       actors: { shown: actors.shown(), bodies: Object.fromEntries(agentBodies.entries()), without: agentBodies.without, eyeContact: eyeContact.with, windows: agentWindows.diag(), menu: room.arranger.menuFor, call: () => agentWindows.callBody(frontKey()) },
-      voice: { speaking: agentVoice.speaking, context: voiceEngine.audioContext?.state ?? null, on: voicesOn, friendListens: voiceShare.friendListens },
+      voice: { speaking: agentVoice.speaking, context: voiceEngine.audioContext?.state ?? null, on: roomVoices.on, friendListens: voiceShare.friendListens, picker: { open: voicePicker.open, choices: voicePicker.choices, model: voicePicker.model(), actions: voicePicker.actions, bridge: aiLink.voices.state } },
       hosted: { agent: aiLink.hostedAgent, change: aiLink.agentChange, panel: aiPanel.visible, unread: aiPanelNews.unread },
       video: { sources: aiLink.video.sources.map((s) => s.id), wanted: aiLink.video.wanted, shown: localScreens.all.some((s) => s.forwarded) },
       ids: Array.from(world.store.entities(), (e) => e.id),

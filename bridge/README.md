@@ -346,7 +346,14 @@ The bridge makes no speech itself. `[tts]` names what does:
 | `cmd` | a program with `{file}`, where it writes the sound; the text is on its standard input; no shell | macOS `say`, Windows System.Speech |
 
 `voice` is the usual voice. `voices` lists those an agent can give a puppet of its own with
-`puppet_voice`; without the list any name is tried. A `cmd` has such voices only if it takes
+`puppet_voice`, and those the player chooses from in the lobby's **Voices** window (wrist menu, Agent
+page, **Choose a voice**; **Agent Voice…** on the web page), where pressing one plays a short sample
+from the puppet ([protocol §3.3](../protocol/bridge-v2.md#33-a-puppets-voice)). The window sorts them
+by accent and by female or male, which it reads off the names: Piper's (`en_GB-alan-medium`) and
+Kokoro's (`bf_emma`), and for what a name does not say a small table in the page
+([`knownVoices.json`](../web/src/world/voices/knownVoices.json)). A voice it knows nothing of is listed
+under Other, and under both Female and Male. Without the list any name is tried, and the window has
+nothing to list. A `cmd` has such voices only if it takes
 `{voice}`. `openai` also takes `model` and `secret_ref`. A WAV, MP3 or Ogg of at most 4 MiB is
 taken. What is said aloud is at most 600 characters, without markup and addresses; one thing is made
 at a time, at most three answers wait, and one that takes over 30 seconds or fails is only logged.

@@ -11,6 +11,7 @@ pub mod settings;
 pub mod stt;
 pub mod v2_page;
 pub mod video;
+pub mod voice_pick;
 
 /// The world's limits and messages (`protocol/world.md`), shared with `frame/`.
 pub use vr_lobby_proto::world;

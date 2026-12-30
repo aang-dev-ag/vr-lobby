@@ -363,6 +363,65 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "voice.get"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "description": "Asks for `voice.state`. Sent only to a bridge that has [`capability::PUPPET_VOICES`], as\nare the two below."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "voice.set"
+            },
+            "puppet": {
+              "type": "string"
+            },
+            "voice": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "puppet"
+          ],
+          "description": "Gives the puppet `puppet` a voice of its own; without `voice`, the usual one again."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "voice.sample"
+            },
+            "id": {
+              "type": "string"
+            },
+            "voice": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "description": "Asks for a short fixed sentence in `voice` (without it, the usual one), answered with\n`voice.sound` of the same `id`. One is made at a time; a newer one replaces one that waits."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "link.fetch"
             },
             "id": {
@@ -1569,6 +1628,40 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "voice.state"
+            },
+            "state": {
+              "$ref": "#/$defs/VoiceState"
+            }
+          },
+          "required": [
+            "type",
+            "state"
+          ],
+          "description": "The voices and who has which: after `voice.get` and `voice.set`, and to a page that has\n[`capability::PUPPET_VOICES`] when it connects and whenever any of it changes."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "voice.sound"
+            },
+            "sound": {
+              "$ref": "#/$defs/VoiceSound"
+            }
+          },
+          "required": [
+            "type",
+            "sound"
+          ],
+          "description": "The answer to `voice.sample`."
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "sys.settings"
             },
             "facts": {
@@ -2359,6 +2452,80 @@
         "waiting"
       ],
       "description": "One script that waits for the player's word."
+    },
+    "VoiceState": {
+      "type": "object",
+      "properties": {
+        "available": {
+          "type": "boolean",
+          "description": "A puppet can be given a voice of its own here, and a sample can be asked for."
+        },
+        "voices": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The names the player listed (`tts.voices`), the usual one first if it has a name. Empty:\nnone are listed."
+        },
+        "usual": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The voice of whoever has none of their own, if it has a name."
+        },
+        "puppets": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The puppets that have a voice of their own, by id. Kept while the bridge runs."
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the last `voice.set` was not taken, in words for the player."
+        }
+      },
+      "required": [
+        "available",
+        "voices",
+        "puppets"
+      ],
+      "description": "What there is to choose from, and what was chosen."
+    },
+    "VoiceSound": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The `id` of the `voice.sample` it answers."
+        },
+        "audio_b64": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mime": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "description": "The answer to `voice.sample`: the sound, or why there is none."
     },
     "BridgeFact": {
       "type": "object",

@@ -25,6 +25,7 @@ import { createPageOps } from './pageOps.ts';
 import type { SpeechDsp } from './speech/dsp.ts';
 import { createMemoryMinimalStorage, defaultPrefs, openMinimalStorage, updatePrefs } from './storage.ts';
 import { createMinimalTransport, type MinimalTransportOptions } from './transport.ts';
+import { NO_VOICE_LINK } from '../world/voices/voiceLink.ts';
 import { MINIMAL_DEFAULT_PORT, MINIMAL_WS_PATH, type BridgeFrame } from './wire.ts';
 
 export const DEFAULT_MINIMAL_URL = `ws://127.0.0.1:${MINIMAL_DEFAULT_PORT}${MINIMAL_WS_PATH}`;
@@ -510,6 +511,8 @@ export function createMinimalAgentLink(opts: AgentLinkOptions, deps: MinimalAdap
       primary.connect(url, token);
       return true;
     },
+    // Here a voice is a persona's or the player's usual one (docs/AGENT-LAYERS.md): there is none per puppet to pick.
+    voices: NO_VOICE_LINK,
 
     dispose() {
       if (disposed) return;
