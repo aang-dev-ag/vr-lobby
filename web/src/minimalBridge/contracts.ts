@@ -195,8 +195,21 @@ export interface TextToSpeechPrefs {
   voice?: string;
 }
 
+/** A T3 Code thread a conversation asked to be told about (t3/watcher.ts). */
+export interface StoredThreadWatch {
+  convo: string;
+  thread_id: string;
+  /** Of a thread on a linked environment. */
+  environment_id?: string;
+  title: string;
+  /** The marker of what the conversation last heard or saw. */
+  seen: string;
+  changed_ms: number;
+}
+
 export interface MinimalBridgePrefs {
   version: 1;
+  thread_watches?: StoredThreadWatch[];
   /** By video source. */
   video: Record<string, VideoStreamPrefs>;
   stt?: SpeechToTextPrefs;

@@ -47,9 +47,12 @@
   `Swatinem/rust-cache` restores lacks entries, and cargo then fails with "no matching package named `indexmap`".
   Only our own five crates compile on a warm run; dependencies do not. `Swatinem/rust-cache` keys on the lock file and
   each manifest's dependencies but not on profiles, hence the extra key made of the `[profile.*]` tables only.
-- CI keeps the compiled tests as a `cargo nextest archive` keyed by git's tree hashes of `bridge/`,
-  `frame/crates/proto/` and `protocol/`. It is unpacked into `bridge/` because `env!("CARGO_BIN_EXE_*")` is a path
-  from compile time. A test that `include_str!`s from another folder would run stale: add the folder to the key.
+- CI cache (measured 2026-12-29): one set of the six Rust caches is 2.7 GB of the repository's 10 GB, and each change
+  of `Cargo.lock` makes a new set, hence `prune-caches` in `release-bridge.yml`. Compiled tests were kept as a nextest
+  archive until then: 0.7 GB for each change of the sources, restored in 1 of about 25 releases. Do not bring it back.
+- A slow publish step (15 to 50 s instead of 5) is GitHub's asset upload stalling on one of the two archives; signing
+  and creating the release take about 1 s (release and asset timestamps, 2026-12-29).
+- Try the release's build jobs without releasing: `gh workflow run release-bridge.yml --ref <branch>`.
 - Tests run under cargo-nextest in CI and must pass under `cargo test` too. One test binds the default port 47810 if it
   is free (`tray.rs`, `a_first_run_writes_a_configuration_and_serves_it`); skip it on a computer where a bridge runs.
 - Releases: the version is `0.2.<run number>` and the updater (`self_update` 1.4) picks the highest semver among newer
@@ -83,3 +86,7 @@
   it has no `initialize` and no sessions, and `McpSession::supported_protocol_versions` stops at 2025-11-25 because
   a session is what an agent of the room is (its id, its puppet, its place in `lobby_next_request`). Taking the
   newer version means giving agents an identity without sessions, not a newer library.
+- Updates (2026-12-29): only the tray updates by itself (`tray/controller.rs`); `serve`, `endpoint` and the service
+  do not. Until this change the tray looked once at start, installed only on a menu click and logged no result, so
+  an installed bridge stayed behind without a trace (seen on the owner's PC: 0.2.59 while 0.2.62 was out). A build
+  up to 0.2.62 needs one click to get past it. `Service::in_use` decides what an update waits for.

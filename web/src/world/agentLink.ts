@@ -302,6 +302,21 @@ export interface RequestContext {
   pictures?: readonly Picture[] | undefined;
 }
 
+export interface IdeasFile {
+  path: string;
+  text: string;
+}
+
+export type IdeasResult = { ok: true; files: IdeasFile[]; warning?: string } | { ok: false; error: string };
+
+/** The players' private ideas repository on a connected bridge's computer (minimalBridge/ideasRepo.ts). */
+export interface IdeasSource {
+  /** Some connected bridge is configured to read it. */
+  readonly available: boolean;
+  /** `pull`: brings the clone up to date first. Never rejects. */
+  load(pull: boolean): Promise<IdeasResult>;
+}
+
 export interface AgentLink {
   readonly state: AgentLinkState;
   /** Agent sessions connected to the bridge; 0 unless `connected`. */
@@ -332,6 +347,8 @@ export interface AgentLink {
   mayMove?(caller: OpCaller, target: { id: string; name: string }): boolean;
   fetchLink(url: string, allowLocal: boolean): Promise<LinkFetchResult>;
   openLinkExternal(url: string): boolean;
+  /** Only a Minimal Bridge's link has it. */
+  readonly ideas?: IdeasSource | null;
   /**
    * A new recording for the bridge to write down while it is spoken (audio/listenStream.ts), or null
    * when it cannot. It keeps what it was given until the text is there, also across a lost connection.

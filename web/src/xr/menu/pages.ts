@@ -126,7 +126,8 @@ function roomPage(state: MenuState, selectedBackdrop: string): Widget[] {
   (['50', '100', '150'] as const).forEach((v, i) => {
     out.push({ kind: 'choice', rect: cell(i, 3, y + 540, 76), target: `setting:voice:${v}`, label: `${v}%`, selected: state.settings.voice === v });
   });
-  out.push(button(row(y + 634, 92), 'comfort_recenter', 'Recentre me', { status: 'Puts you back in your seat at your height', center: true }));
+  out.push(button(state.ideas ? cell(0, 2, y + 634, 92) : row(y + 634, 92), 'comfort_recenter', 'Recentre me', { status: 'Puts you back in your seat at your height', center: true }));
+  if (state.ideas) out.push(button(cell(1, 2, y + 634, 92), 'ideas', 'Ideas', { status: 'Read your private ideas together', center: true }));
   return out;
 }
 

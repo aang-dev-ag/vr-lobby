@@ -75,7 +75,11 @@ impl Default for NodeSection {
 #[serde(default, deny_unknown_fields)]
 pub struct TraySection {
     pub auto_reload_config: bool,
+    /// Whether releases are looked for by itself, at start and then regularly.
     pub check_updates_on_start: bool,
+    /// Whether a newer release found that way is installed by itself once nothing uses the
+    /// bridge.
+    pub auto_update: bool,
 }
 
 impl Default for TraySection {
@@ -83,6 +87,7 @@ impl Default for TraySection {
         Self {
             auto_reload_config: false,
             check_updates_on_start: true,
+            auto_update: true,
         }
     }
 }

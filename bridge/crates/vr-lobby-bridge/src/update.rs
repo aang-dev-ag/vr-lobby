@@ -69,6 +69,11 @@ fn options() -> Result<Options> {
     })
 }
 
+/// Whether this build carries the key that releases are checked against.
+pub fn can_install() -> bool {
+    PUBLIC_KEY.is_some_and(|k| !k.trim().is_empty())
+}
+
 /// Whether there is a newer release. Blocks.
 pub fn check() -> Result<Check> {
     vr_lobby_updater::check(&options()?)

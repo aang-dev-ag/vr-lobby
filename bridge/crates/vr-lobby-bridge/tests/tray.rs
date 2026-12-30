@@ -16,7 +16,7 @@ use vr_lobby_bridge::endpoint::discovery::Found;
 use vr_lobby_bridge::instance::{Instance, Signal, send};
 use vr_lobby_bridge::paths::Paths;
 use vr_lobby_bridge::security;
-use vr_lobby_bridge::tray::controller::{Command, Controller, Desktop, Flow};
+use vr_lobby_bridge::tray::controller::{Command, Controller, Desktop, Flow, Releases, Schedule};
 use vr_lobby_bridge::update;
 
 const AGENT: &str = env!("CARGO_BIN_EXE_acp_mock_agent");
@@ -72,6 +72,9 @@ impl Desktop for Fake {
     }
     fn online(&self) -> bool {
         false
+    }
+    fn releases(&self) -> Option<Arc<dyn Releases>> {
+        None
     }
 }
 
@@ -408,7 +411,10 @@ async fn the_menu_does_what_it_says() {
     assert!(tray.desktop.last_notice().contains("9.0.0"));
     let flow = tray
         .controller
-        .handle(Command::Installed(Err("no release key".into())))
+        .handle(Command::Installed {
+            done: Err("no release key".into()),
+            asked: true,
+        })
         .await;
     assert_eq!(flow, Flow::Continue);
     assert!(tray.desktop.last_notice().contains("no release key"));
@@ -447,4 +453,275 @@ async fn video_sources_are_listed_and_switched() {
         .handle(Command::PairingDone(Err("refused".into())))
         .await;
     assert!(tray.desktop.last_notice().contains("refused"));
+}
+
+/// A connected page that leaves when the sender it returns is dropped, and what it is sent
+/// until then. A [`FakePage`]'s socket stays open.
+async fn leaving_page(
+    port: u16,
+    token: &str,
+) -> (
+    tokio::sync::oneshot::Sender<()>,
+    mpsc::UnboundedReceiver<serde_json::Value>,
+) {
+    let mut socket = connect_page_at(port, token, Some(ORIGIN)).await.unwrap();
+    common::send(&mut socket, common::hello()).await;
+    assert_eq!(next(&mut socket).await["type"], "sys.welcome");
+    let (leave, mut left) = tokio::sync::oneshot::channel();
+    let (seen, frames) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                frame = next(&mut socket) => {
+                    let _ = seen.send(frame);
+                }
+                _ = &mut left => break,
+            }
+        }
+    });
+    (leave, frames)
+}
+
+/// A desktop whose releases are answered from a script.
+struct Online(Fake, Arc<Feed>);
+
+#[derive(Default)]
+struct Feed {
+    /// Looks that still fail.
+    failures: Mutex<u32>,
+    /// Installs that still fail.
+    broken: Mutex<u32>,
+    /// The newest release.
+    newest: Mutex<Option<String>>,
+    checks: Mutex<u32>,
+    installs: Mutex<u32>,
+}
+
+impl Releases for Feed {
+    fn check(&self) -> Result<update::Check> {
+        *self.checks.lock().unwrap() += 1;
+        let mut failures = self.failures.lock().unwrap();
+        if *failures > 0 {
+            *failures -= 1;
+            anyhow::bail!("the network is down");
+        }
+        Ok(match self.newest.lock().unwrap().clone() {
+            Some(version) => update::Check::Available(version),
+            None => update::Check::UpToDate,
+        })
+    }
+    fn install(&self) -> Result<update::Outcome> {
+        *self.installs.lock().unwrap() += 1;
+        let mut broken = self.broken.lock().unwrap();
+        if *broken > 0 {
+            *broken -= 1;
+            anyhow::bail!("the download broke off");
+        }
+        Ok(update::Outcome::Installed {
+            version: self.newest.lock().unwrap().clone().unwrap(),
+            files: Vec::new(),
+        })
+    }
+    fn installs(&self) -> bool {
+        true
+    }
+}
+
+impl Desktop for Online {
+    fn notify(&self, body: &str) {
+        self.0.notify(body);
+    }
+    fn copy(&self, text: &str) -> Result<()> {
+        self.0.copy(text)
+    }
+    fn open_editor(&self, path: &Path) -> Result<()> {
+        self.0.open_editor(path)
+    }
+    fn open_folder(&self, path: &Path) -> Result<()> {
+        self.0.open_folder(path)
+    }
+    fn autostart_enabled(&self) -> bool {
+        self.0.autostart_enabled()
+    }
+    fn set_autostart(&self, on: bool, paths: &Paths, role: Option<Role>) -> Result<()> {
+        self.0.set_autostart(on, paths, role)
+    }
+    fn relaunch(&self) -> Result<()> {
+        self.0.relaunch()
+    }
+    fn online(&self) -> bool {
+        false
+    }
+    fn releases(&self) -> Option<Arc<dyn Releases>> {
+        Some(self.1.clone())
+    }
+}
+
+struct Updating {
+    tray: Tray,
+    feed: Arc<Feed>,
+    inbox: mpsc::UnboundedReceiver<Command>,
+    instance: Instance,
+}
+
+/// A started tray that looks and waits for only moments.
+async fn updating(config: &str, feed: Feed) -> Updating {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::new(dir.path());
+    write(&paths, config);
+    let desktop = Fake::default();
+    let feed = Arc::new(feed);
+    let (commands, inbox) = mpsc::unbounded_channel();
+    let online = Online(desktop.clone(), feed.clone());
+    let mut controller = Controller::new(paths.clone(), None, Box::new(online), commands)
+        .with_schedule(Schedule {
+            every: Duration::from_millis(200),
+            retry: Duration::from_millis(20),
+            quiet: Duration::from_millis(100),
+        });
+    let instance = Instance::acquire(&paths.dir, Duration::ZERO)
+        .unwrap()
+        .unwrap();
+    controller.start().await;
+    Updating {
+        tray: Tray {
+            _dir: dir,
+            paths,
+            desktop,
+            controller,
+        },
+        feed,
+        inbox,
+        instance,
+    }
+}
+
+impl Updating {
+    /// Runs the tray for `time`, or until it exits.
+    async fn run(&mut self, time: Duration) -> Flow {
+        let until = Instant::now() + time;
+        while Instant::now() < until {
+            let mut flow = self.tray.controller.tick(&self.instance).await;
+            while flow == Flow::Continue
+                && let Ok(command) = self.inbox.try_recv()
+            {
+                flow = self.tray.controller.handle(command).await;
+            }
+            if flow == Flow::Exit {
+                return flow;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        Flow::Continue
+    }
+}
+
+#[tokio::test]
+async fn releases_are_looked_for_again_and_a_later_one_is_installed() {
+    let feed = Feed {
+        failures: Mutex::new(2),
+        ..Feed::default()
+    };
+    let mut up = updating("", feed).await;
+    // Two failed looks, then ones that find nothing.
+    assert_eq!(up.run(Duration::from_millis(600)).await, Flow::Continue);
+    assert!(*up.feed.checks.lock().unwrap() >= 4);
+    assert!(
+        up.tray.desktop.seen().notified.is_empty(),
+        "unasked, a failed look says nothing"
+    );
+    // A release that appears while the tray runs.
+    *up.feed.newest.lock().unwrap() = Some("9.0.0".into());
+    assert_eq!(up.run(Duration::from_secs(5)).await, Flow::Exit);
+    assert_eq!(*up.feed.installs.lock().unwrap(), 1);
+    assert_eq!(up.tray.desktop.seen().relaunched, 1);
+}
+
+#[tokio::test]
+async fn an_install_that_failed_is_tried_again() {
+    let feed = Feed {
+        broken: Mutex::new(2),
+        newest: Mutex::new(Some("9.0.0".into())),
+        ..Feed::default()
+    };
+    let mut up = updating("", feed).await;
+    assert_eq!(up.run(Duration::from_secs(5)).await, Flow::Exit);
+    assert_eq!(*up.feed.installs.lock().unwrap(), 3);
+    assert_eq!(up.tray.desktop.seen().notified.len(), 1);
+}
+
+#[tokio::test]
+async fn an_update_waits_while_a_page_is_connected_and_then_goes_on() {
+    let feed = Feed {
+        newest: Mutex::new(Some("9.0.0".into())),
+        ..Feed::default()
+    };
+    let mut up = updating("", feed).await;
+    let (port, token) = pair(&mut up.tray).await;
+    let (page, mut frames) = leaving_page(port, &token).await;
+    assert_eq!(up.run(Duration::from_millis(600)).await, Flow::Continue);
+    assert_eq!(*up.feed.installs.lock().unwrap(), 0);
+    loop {
+        let shown = tokio::time::timeout(Duration::from_secs(5), frames.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        if shown["type"] == "sys.settings"
+            && shown["facts"].as_array().unwrap().iter().any(|f| {
+                f["label"] == "Update" && f["value"] == "9.0.0 waits: a lobby page is connected"
+            })
+        {
+            break;
+        }
+    }
+    let view = up.tray.controller.view();
+    assert_eq!(view.update.as_deref(), Some("9.0.0"));
+    assert_eq!(
+        view.update_waits.as_deref(),
+        Some("a lobby page is connected")
+    );
+    drop(page);
+    assert_eq!(up.run(Duration::from_secs(5)).await, Flow::Exit);
+    assert_eq!(*up.feed.installs.lock().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn a_page_that_came_during_the_download_is_not_cut_off() {
+    let mut up = updating("[tray]\nauto_update = false\n", Feed::default()).await;
+    let (port, token) = pair(&mut up.tray).await;
+    let (page, _frames) = leaving_page(port, &token).await;
+    let flow = up
+        .tray
+        .controller
+        .handle(Command::Installed {
+            done: Ok(update::Outcome::Installed {
+                version: "9.0.0".into(),
+                files: Vec::new(),
+            }),
+            asked: false,
+        })
+        .await;
+    assert_eq!(flow, Flow::Continue);
+    assert_eq!(up.run(Duration::from_millis(400)).await, Flow::Continue);
+    assert_eq!(up.tray.desktop.seen().relaunched, 0);
+    drop(page);
+    assert_eq!(up.run(Duration::from_secs(5)).await, Flow::Exit);
+    assert_eq!(up.tray.desktop.seen().relaunched, 1);
+}
+
+#[tokio::test]
+async fn updates_can_be_left_to_the_user() {
+    let newest = || Feed {
+        newest: Mutex::new(Some("9.0.0".into())),
+        ..Feed::default()
+    };
+    let mut up = updating("[tray]\nauto_update = false\n", newest()).await;
+    assert_eq!(up.run(Duration::from_millis(500)).await, Flow::Continue);
+    assert_eq!(up.tray.controller.view().update.as_deref(), Some("9.0.0"));
+    assert_eq!(*up.feed.installs.lock().unwrap(), 0);
+    drop(up);
+
+    let mut up = updating("[tray]\ncheck_updates_on_start = false\n", newest()).await;
+    assert_eq!(up.run(Duration::from_millis(500)).await, Flow::Continue);
+    assert_eq!(*up.feed.checks.lock().unwrap(), 0);
 }

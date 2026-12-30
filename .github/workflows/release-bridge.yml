@@ -125,8 +125,10 @@ jobs:
         if: matrix.build == 'xwin build'
         run: |
           set -euo pipefail
-          sudo apt-get update -q
-          sudo apt-get install -y -q clang lld llvm
+          # The runner image has the compiler already; these add its unversioned names. Reading
+          # the package lists anew takes 10 s, so only when the image's own do not serve.
+          sudo apt-get install -y -q clang lld llvm ||
+            { sudo apt-get update -q && sudo apt-get install -y -q clang lld llvm; }
           rustup component add llvm-tools
           # Pinned by checksum: what it builds goes into a signed release.
           name=cargo-xwin-v0.25.0.x86_64-unknown-linux-musl.tar.gz
@@ -195,6 +197,34 @@ jobs:
           name: ${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
+
+  # GitHub keeps 10 GB of cache for the repository and then drops what was used longest ago. A
+  # change of Cargo.lock or of the compiler saves a whole new set of Rust caches (2.7 GB) beside
+  # the old one, which nothing restores again once the new one is there. Nothing waits for this.
+  prune-caches:
+    needs: [test, build]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      # Of the caches that differ only in the compiler's and the lock file's hashes (the last two
+      # parts of the key), the newest one stays.
+      - name: Delete superseded Rust caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh cache list --ref refs/heads/main --key v0-rust- --sort created_at --order desc --limit 100 \
+            --json id,key --jq '.[] | "\(.id) \(.key)"' |
+            awk '{ family = $2; sub(/-[0-9a-f]{8}-[0-9a-f]{8}$/, "", family); if (seen[family]++) print $1, $2 }' |
+            while read -r id key; do
+              echo "Deleting $key"
+              gh cache delete "$id" || echo "already gone"
+            done
 
   publish:
     needs: [test, build]

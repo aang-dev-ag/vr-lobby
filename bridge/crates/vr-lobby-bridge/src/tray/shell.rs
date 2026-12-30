@@ -124,6 +124,9 @@ fn menu(view: &View) -> Result<(Menu, MenuItem)> {
         |v| format!("Install {v} and Restart"),
     );
     menu.append(&item("update", &update, true))?;
+    if let Some(why) = &view.update_waits {
+        menu.append(&item("update-waits", &format!("Waiting: {why}"), false))?;
+    }
     menu.append(&CheckMenuItem::with_id(
         "autostart",
         "Start at Login",

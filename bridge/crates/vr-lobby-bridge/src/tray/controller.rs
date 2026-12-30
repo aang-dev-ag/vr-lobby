@@ -5,6 +5,8 @@ use std::path::Path;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, SystemTime};
 
+use tokio::time::Instant;
+
 use anyhow::{Result, anyhow};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use vr_lobby_bridge_proto::video::{StreamState, VideoSource};
@@ -23,6 +25,60 @@ use crate::{autostart, platform, update};
 const TITLE: &str = "VR lobby bridge";
 const TICK: Duration = Duration::from_secs(1);
 const BROWSE: Duration = Duration::from_secs(3);
+
+/// When releases are looked for and installed without being asked.
+#[derive(Debug, Clone, Copy)]
+pub struct Schedule {
+    /// From one look to the next.
+    pub every: Duration,
+    /// Until the first look after a failed one; doubled with each failure, up to `every`. The
+    /// same after an install or a restart that failed.
+    pub retry: Duration,
+    /// How long the bridge must have been out of use before an update interrupts it, so that a
+    /// page that is loading again does not count as gone.
+    pub quiet: Duration,
+}
+
+impl Default for Schedule {
+    fn default() -> Self {
+        Self {
+            every: Duration::from_secs(15 * 60),
+            retry: Duration::from_secs(60),
+            quiet: Duration::from_secs(60),
+        }
+    }
+}
+
+impl Schedule {
+    fn back_off(&self, failures: u32) -> Duration {
+        let doubled = 2u32.saturating_pow(failures.saturating_sub(1));
+        self.retry.saturating_mul(doubled).min(self.every)
+    }
+}
+
+/// Where newer versions come from. Both calls block.
+pub trait Releases: Send + Sync {
+    fn check(&self) -> Result<update::Check>;
+    fn install(&self) -> Result<update::Outcome>;
+    /// Whether this build can install at all.
+    fn installs(&self) -> bool;
+}
+
+struct GitHub;
+
+impl Releases for GitHub {
+    fn check(&self) -> Result<update::Check> {
+        update::check()
+    }
+
+    fn install(&self) -> Result<update::Outcome> {
+        update::install()
+    }
+
+    fn installs(&self) -> bool {
+        update::can_install()
+    }
+}
 
 #[derive(Debug)]
 pub enum Command {
@@ -55,7 +111,11 @@ pub enum Command {
         found: Result<update::Check, String>,
         asked: bool,
     },
-    Installed(Result<update::Outcome, String>),
+    /// How an install ended; `asked` when the user clicked for it.
+    Installed {
+        done: Result<update::Outcome, String>,
+        asked: bool,
+    },
 }
 
 impl Command {
@@ -97,6 +157,8 @@ pub struct View {
     pub video: Vec<String>,
     /// The newer version that can be installed.
     pub update: Option<String>,
+    /// Why that version is not installed yet.
+    pub update_waits: Option<String>,
     pub autostart: bool,
 }
 
@@ -110,8 +172,10 @@ pub trait Desktop: Send {
     fn set_autostart(&self, on: bool, paths: &Paths, role: Option<Role>) -> Result<()>;
     /// Starts this program again, to take over once this one has ended.
     fn relaunch(&self) -> Result<()>;
-    /// Looks for endpoints and newer releases only when the system is the real one.
+    /// Looks for endpoints only when the system is the real one.
     fn online(&self) -> bool;
+    /// Where newer versions come from; none where the network is not to be used.
+    fn releases(&self) -> Option<Arc<dyn Releases>>;
 }
 
 pub struct System;
@@ -159,6 +223,10 @@ impl Desktop for System {
     fn online(&self) -> bool {
         true
     }
+
+    fn releases(&self) -> Option<Arc<dyn Releases>> {
+        Some(Arc::new(GitHub))
+    }
 }
 
 /// Whether the tray goes on after a command.
@@ -178,8 +246,21 @@ pub struct Controller {
     /// Why there is no service.
     failure: Option<String>,
     found: Vec<Found>,
+    /// The newer version that was found.
     update: Option<String>,
     installing: bool,
+    /// The version that is installed and runs after the next restart.
+    ready: Option<String>,
+    schedule: Schedule,
+    next_check: Instant,
+    failed_checks: u32,
+    failed_installs: u32,
+    /// Not to install or restart before this, after that failed.
+    not_before: Option<Instant>,
+    /// Since when nothing has used the bridge.
+    quiet_since: Option<Instant>,
+    /// Why the update waits, as last logged.
+    waits: Option<String>,
     /// When config.toml was last seen changed.
     changed: Option<SystemTime>,
 }
@@ -201,8 +282,22 @@ impl Controller {
             found: Vec::new(),
             update: None,
             installing: false,
+            ready: None,
+            schedule: Schedule::default(),
+            next_check: Instant::now(),
+            failed_checks: 0,
+            failed_installs: 0,
+            not_before: None,
+            quiet_since: None,
+            waits: None,
             changed: None,
         }
+    }
+
+    /// Other times than the usual ones, for tests.
+    pub fn with_schedule(mut self, schedule: Schedule) -> Self {
+        self.schedule = schedule;
+        self
     }
 
     fn modified(&self) -> Option<SystemTime> {
@@ -233,8 +328,7 @@ impl Controller {
         }
         // The network is searched only when asked from the menu: listening on it makes Windows
         // ask whether to let the program through its firewall, which a node does not need.
-        let wanted = self.config().is_some_and(|c| c.tray.check_updates_on_start);
-        if wanted {
+        if self.ready.is_none() && self.checks_by_itself() {
             self.look_for_updates(false);
         }
     }
@@ -275,15 +369,88 @@ impl Controller {
         });
     }
 
-    fn look_for_updates(&self, asked: bool) {
-        if !self.desktop.online() {
+    fn checks_by_itself(&self) -> bool {
+        self.config().is_none_or(|c| c.tray.check_updates_on_start)
+    }
+
+    fn installs_by_itself(&self) -> bool {
+        self.checks_by_itself() && self.config().is_none_or(|c| c.tray.auto_update)
+    }
+
+    fn look_for_updates(&mut self, asked: bool) {
+        // Set before the answer is there, so that one that never comes stops nothing.
+        self.next_check = Instant::now() + self.schedule.every;
+        let Some(releases) = self.desktop.releases() else {
             return;
-        }
+        };
         let commands = self.commands.clone();
         tokio::task::spawn_blocking(move || {
-            let found = update::check().map_err(|e| format!("{e:#}"));
+            let found = releases.check().map_err(|e| format!("{e:#}"));
             let _ = commands.send(Command::Checked { found, asked });
         });
+    }
+
+    fn install(&mut self, asked: bool) {
+        let Some(releases) = self.desktop.releases() else {
+            return;
+        };
+        self.installing = true;
+        self.waits = None;
+        let commands = self.commands.clone();
+        tokio::task::spawn_blocking(move || {
+            let done = releases.install().map_err(|e| format!("{e:#}"));
+            let _ = commands.send(Command::Installed { done, asked });
+        });
+    }
+
+    fn in_use(&self) -> Option<&'static str> {
+        self.service.as_ref().and_then(Service::in_use)
+    }
+
+    /// Says once why the update waits.
+    fn wait_for(&mut self, version: &str, why: &str) {
+        if self.waits.as_deref() != Some(why) {
+            tracing::info!("version {version} waits: {why}");
+            self.waits = Some(why.to_owned());
+        }
+    }
+
+    /// Installs what was found, or starts what was installed, once that interrupts nothing.
+    async fn proceed_with_update(&mut self) -> Flow {
+        let installed = self.ready.is_some();
+        let Some(version) = self.ready.clone().or_else(|| self.update.clone()) else {
+            self.waits = None;
+            return Flow::Continue;
+        };
+        if self.installing || (!installed && !self.installs_by_itself()) {
+            self.waits = None;
+            return Flow::Continue;
+        }
+        if !installed && !self.desktop.releases().is_some_and(|r| r.installs()) {
+            self.wait_for(&version, "this build cannot install releases");
+            return Flow::Continue;
+        }
+        if let Some(why) = self.in_use() {
+            self.quiet_since = None;
+            self.wait_for(&version, why);
+            return Flow::Continue;
+        }
+        let now = Instant::now();
+        let since = *self.quiet_since.get_or_insert(now);
+        if now.duration_since(since) < self.schedule.quiet
+            || self.not_before.is_some_and(|t| now < t)
+        {
+            return Flow::Continue;
+        }
+        self.quiet_since = None;
+        if installed {
+            tracing::info!("starting {version}");
+            self.restart().await
+        } else {
+            tracing::info!("installing {version}");
+            self.install(false);
+            Flow::Continue
+        }
     }
 
     pub fn view(&self) -> View {
@@ -323,7 +490,8 @@ impl Controller {
                 .and_then(Service::video)
                 .map(|v| v.list().iter().map(described).collect())
                 .unwrap_or_default(),
-            update: self.update.clone(),
+            update: self.ready.clone().or_else(|| self.update.clone()),
+            update_waits: self.waits.clone(),
             autostart: self.desktop.autostart_enabled(),
         }
     }
@@ -443,6 +611,9 @@ impl Controller {
             Ok(()) => Flow::Exit,
             Err(error) => {
                 self.report("The bridge cannot be started again", Err(error));
+                self.failed_installs += 1;
+                self.not_before =
+                    Some(Instant::now() + self.schedule.back_off(self.failed_installs));
                 self.start().await;
                 Flow::Continue
             }
@@ -517,15 +688,13 @@ impl Controller {
                 if self.installing {
                     return Flow::Continue;
                 }
+                if self.ready.is_some() {
+                    return self.restart().await;
+                }
                 if self.update.is_none() {
                     self.look_for_updates(true);
                 } else {
-                    self.installing = true;
-                    let commands = self.commands.clone();
-                    tokio::task::spawn_blocking(move || {
-                        let done = update::install().map_err(|e| format!("{e:#}"));
-                        let _ = commands.send(Command::Installed(done));
-                    });
+                    self.install(true);
                 }
             }
             Command::ToggleAutostart => {
@@ -544,41 +713,38 @@ impl Controller {
                 return Flow::Exit;
             }
             Command::Found(found) => self.found = found,
-            Command::Checked { found, asked } => match found {
-                Ok(update::Check::Available(version)) => {
-                    if asked {
-                        self.desktop.notify(&format!(
-                            "Version {version} is available. \"Install {version}\" in the menu installs it."
-                        ));
-                    }
-                    self.update = Some(version);
-                }
-                Ok(update::Check::UpToDate) => {
-                    self.update = None;
-                    if asked {
-                        self.desktop
-                            .notify(&format!("{} is the newest version.", crate::VERSION));
-                    }
-                }
-                Err(why) => {
-                    tracing::info!("no look for updates: {why}");
-                    if asked {
-                        self.desktop.notify(&format!("No look for updates: {why}"));
-                    }
-                }
-            },
-            Command::Installed(done) => {
+            Command::Checked { found, asked } => self.checked(found, asked),
+            Command::Installed { done, asked } => {
                 self.installing = false;
                 match done {
                     Ok(update::Outcome::Installed { version, .. }) => {
-                        tracing::info!("installed {version}; starting it");
-                        return self.restart().await;
+                        tracing::info!("installed {version}");
+                        self.failed_installs = 0;
+                        self.update = None;
+                        self.ready = Some(version.clone());
+                        // Someone may have come while it was being downloaded.
+                        match self.in_use().filter(|_| !asked) {
+                            Some(why) => self.wait_for(&version, why),
+                            None => {
+                                tracing::info!("starting {version}");
+                                return self.restart().await;
+                            }
+                        }
                     }
                     Ok(update::Outcome::UpToDate) => self.update = None,
                     Err(why) => {
-                        tracing::warn!("the update was not installed: {why}");
-                        self.desktop
-                            .notify(&format!("The update was not installed: {why}"));
+                        self.failed_installs += 1;
+                        let again = self.schedule.back_off(self.failed_installs);
+                        self.not_before = Some(Instant::now() + again);
+                        tracing::warn!(
+                            "the update was not installed (attempt {}, next in {} s at the earliest): {why}",
+                            self.failed_installs,
+                            again.as_secs()
+                        );
+                        if asked || self.failed_installs == 1 {
+                            self.desktop
+                                .notify(&format!("The update was not installed: {why}"));
+                        }
                     }
                 }
             }
@@ -586,7 +752,47 @@ impl Controller {
         Flow::Continue
     }
 
-    /// Once a second: words left by others, and a changed configuration if asked for.
+    fn checked(&mut self, found: Result<update::Check, String>, asked: bool) {
+        match found {
+            Ok(update::Check::Available(version)) => {
+                tracing::info!(
+                    "looked for updates: {version} is available; this is {}",
+                    crate::VERSION
+                );
+                self.failed_checks = 0;
+                if asked {
+                    self.desktop.notify(&format!(
+                        "Version {version} is available. \"Install {version}\" in the menu installs it."
+                    ));
+                }
+                self.update = Some(version);
+            }
+            Ok(update::Check::UpToDate) => {
+                tracing::info!("looked for updates: {} is the newest", crate::VERSION);
+                self.failed_checks = 0;
+                self.update = None;
+                if asked {
+                    self.desktop
+                        .notify(&format!("{} is the newest version.", crate::VERSION));
+                }
+            }
+            Err(why) => {
+                self.failed_checks += 1;
+                let again = self.schedule.back_off(self.failed_checks);
+                self.next_check = Instant::now() + again;
+                tracing::warn!(
+                    "looking for updates failed (attempt {}, again in {} s): {why}",
+                    self.failed_checks,
+                    again.as_secs()
+                );
+                if asked {
+                    self.desktop.notify(&format!("No look for updates: {why}"));
+                }
+            }
+        }
+    }
+
+    /// Once a second: words left by others, a changed configuration if asked for, and updates.
     pub async fn tick(&mut self, instance: &Instance) -> Flow {
         match instance.take() {
             Some(Signal::Show) => self
@@ -600,7 +806,28 @@ impl Controller {
         if auto && self.modified() != self.changed {
             self.reload(false).await;
         }
-        Flow::Continue
+        if self.ready.is_none() && self.checks_by_itself() && Instant::now() >= self.next_check {
+            self.look_for_updates(false);
+        }
+        let flow = self.proceed_with_update().await;
+        self.tell_page();
+        flow
+    }
+
+    /// Shows a waiting update on the page's Bridge tab too.
+    fn tell_page(&self) {
+        let Some(hub) = self.service.as_ref().and_then(Service::hub) else {
+            return;
+        };
+        let note = self
+            .ready
+            .as_ref()
+            .or(self.update.as_ref())
+            .zip(self.waits.as_ref())
+            .map(|(version, why)| format!("{version} waits: {why}"));
+        if hub.settings.set_update(note) {
+            hub.settings.show(&hub.page, None);
+        }
     }
 
     /// Runs until Quit, telling `ui` what to show whenever that changes.

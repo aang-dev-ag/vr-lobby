@@ -138,6 +138,9 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
     },
     fetchLink: (url, allowLocal) => active?.fetchLink(url, allowLocal) ?? Promise.resolve({ ok: false, error: 'Bridge disconnected.' }),
     openLinkExternal: (url) => active?.openLinkExternal(url) ?? false,
+    get ideas() {
+      return active?.ideas ?? null;
+    },
 
     get video() {
       return (active ?? legacy).video;

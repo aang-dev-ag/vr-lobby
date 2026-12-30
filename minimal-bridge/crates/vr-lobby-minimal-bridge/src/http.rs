@@ -246,8 +246,19 @@ async fn stop_requested() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Resolves when standard input ends. A thread of its own: a read of the console cannot be
+/// cancelled, and the runtime would wait for it.
+async fn stdin_ended() {
+    let (ended, wait) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+        let _ = ended.send(());
+    });
+    let _ = wait.await;
+}
+
 /// Runs the bridge until it is told to stop.
-pub fn serve(state: BridgeState, token: Secret) -> anyhow::Result<()> {
+pub fn serve(state: BridgeState, token: Secret, exit_with_stdin: bool) -> anyhow::Result<()> {
     let tls = crate::tls::acceptor(&state.config.server)?;
     let mcp_stdio = crate::paths::strip_verbatim(std::env::current_exe()?);
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -261,6 +272,7 @@ pub fn serve(state: BridgeState, token: Secret) -> anyhow::Result<()> {
         tokio::select! {
             result = run_on(listener, state, token, tls, mcp_stdio) => result,
             result = stop_requested() => result,
+            () = stdin_ended(), if exit_with_stdin => Ok(()),
         }
     })
 }
