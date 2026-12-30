@@ -68,7 +68,7 @@ async fn an_agent_builds_listens_and_speaks() {
 
     let tools = client.list_all_tools().await.unwrap();
     // Every room tool but puppet_voice: no voice is configured.
-    assert_eq!(tools.len(), 39);
+    assert_eq!(tools.len(), 40);
     // Connected and told the tools, it is nobody to the player yet.
     assert!(node.hub.list_agents().is_empty());
 
@@ -303,6 +303,75 @@ async fn a_task_started_in_another_session_is_one_agent_under_its_own_name() {
     // The task's session ends: its agent is gone at once.
     task.cancel().await.unwrap();
     until(|| names() == ["Guppi", "Agent 3"]).await;
+}
+
+#[tokio::test]
+async fn a_task_answers_its_player_only_when_spoken_to() {
+    let node = start().await;
+    let page = FakePage::connect(&node).await;
+    let lead = mcp_client(&mcp_url(&node)).await;
+    ok(&lead, "lobby_set_name", json!({ "name": "Guppi" })).await;
+    assert_eq!(ok(&lead, "lobby_lead", json!({})).await["lead"], true);
+    let task = mcp_client(&mcp_url(&node)).await;
+    ok(&task, "lobby_set_name", json!({ "name": "Voice picker" })).await;
+    let captions = || {
+        let ops = page.ops.lock().unwrap();
+        ops.iter().filter(|(op, _)| op == "room_caption").count()
+    };
+
+    // Unasked: refused, and the page is asked for nothing.
+    let unasked = call(&task, "lobby_say", json!({ "text": "I am done." })).await;
+    assert_eq!(unasked.is_error, Some(true));
+    assert!(
+        text(&unasked).starts_with("not_allowed"),
+        "{}",
+        text(&unasked)
+    );
+    assert_eq!(captions(), 0);
+    assert!(node.hub.chat_history().is_empty());
+    // The one that leads speaks as ever.
+    ok(&lead, "lobby_say", json!({ "text": "On it." })).await;
+    assert_eq!(captions(), 1);
+
+    // The player faces the task's puppet and speaks: the task is told with its next call.
+    let quiet = call(&task, "lobby_task", json!({ "note": "Reading." })).await;
+    assert!(!text(&quiet).contains("spoke to you"));
+    let to_task = json!({ "text": "how far are you", "peer_id": 0, "at_ms": 1, "to": "a2", "source": "voice" });
+    page.out
+        .send(json!({ "type": "acp.request", "request": to_task }))
+        .unwrap();
+    until(|| node.hub.spoken_to("a2")).await;
+    let told = call(&task, "lobby_task", json!({ "note": "Half way." })).await;
+    assert!(text(&told).contains("spoke to you"), "{}", text(&told));
+    let got = ok(&task, "lobby_next_request", json!({ "timeout_s": 0 })).await;
+    assert_eq!(got["request"]["text"], "how far are you");
+    ok(&task, "lobby_say", json!({ "text": "Half way." })).await;
+    assert_eq!(captions(), 2);
+    let (_, args) = page.ops.lock().unwrap().last().unwrap().clone();
+    assert_eq!(args["agent"]["name"], "Voice picker");
+
+    // What is said to nobody is the leading agent's, also when the task asks first.
+    page.request("a new task");
+    until(|| node.hub.has_requests()).await;
+    let none = ok(&task, "lobby_next_request", json!({ "timeout_s": 0 })).await;
+    assert_eq!(none["request"], Value::Null);
+    let got = ok(&lead, "lobby_next_request", json!({ "timeout_s": 0 })).await;
+    assert_eq!(got["request"]["text"], "a new task");
+
+    // Said to the task, which ends before it takes it: the leading agent gets it, by name.
+    let to_task = json!({ "text": "one more thing", "peer_id": 0, "at_ms": 2, "to": "a2" });
+    page.out
+        .send(json!({ "type": "acp.request", "request": to_task }))
+        .unwrap();
+    until(|| node.hub.spoken_to("a2")).await;
+    task.cancel().await.unwrap();
+    until(|| node.hub.list_agents().len() == 1).await;
+    let got = ok(&lead, "lobby_next_request", json!({ "timeout_s": 0 })).await;
+    assert_eq!(got["request"]["text"], "one more thing");
+    assert_eq!(
+        got["request"]["for_task"],
+        json!({ "id": "a2", "name": "Voice picker" })
+    );
 }
 
 #[tokio::test]

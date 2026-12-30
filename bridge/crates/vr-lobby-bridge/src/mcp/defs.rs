@@ -18,7 +18,7 @@ use crate::page_link::{OP_TIMEOUT, PageError};
 /// A puppet that has to go somewhere first answers when it is there, after 12 s at the latest.
 const MOVE_TIMEOUT: Duration = Duration::from_secs(15);
 /// The hosted agent is shown under the name it was started by, and its state is its turn's.
-const NOT_HOSTED: [&str; 2] = ["lobby_set_name", "lobby_task"];
+const NOT_HOSTED: [&str; 3] = ["lobby_set_name", "lobby_task", "lobby_lead"];
 /// Offered only where a puppet can have a voice of its own.
 const NEEDS_VOICES: &str = "puppet_voice";
 /// What says who is calling. The bridge sets them; a tool from a file never does.
@@ -43,6 +43,7 @@ pub enum Builtin {
     LobbySay,
     LobbySetName,
     LobbyTask,
+    LobbyLead,
     WorldUploadAsset,
     LobbyScreenshot,
     LobbyGetPicture,
@@ -56,12 +57,13 @@ pub enum Builtin {
     Ui,
 }
 
-const BUILTINS: [(&str, Builtin); 15] = [
+const BUILTINS: [(&str, Builtin); 16] = [
     ("world_events", Builtin::WorldEvents),
     ("lobby_next_request", Builtin::LobbyNextRequest),
     ("lobby_say", Builtin::LobbySay),
     ("lobby_set_name", Builtin::LobbySetName),
     ("lobby_task", Builtin::LobbyTask),
+    ("lobby_lead", Builtin::LobbyLead),
     ("world_upload_asset", Builtin::WorldUploadAsset),
     ("lobby_screenshot", Builtin::LobbyScreenshot),
     ("lobby_get_picture", Builtin::LobbyGetPicture),

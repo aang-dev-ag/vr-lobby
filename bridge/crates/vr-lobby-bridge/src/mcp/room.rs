@@ -327,6 +327,10 @@ pub(super) async fn call(name: &str, run: &Run, call: &Call<'_>) -> ToolOutcome 
             let said = call.hub.task(call.agent, call.str("agent"), change)?;
             Ok(json_result(&said))
         }
+        Builtin::LobbyLead => {
+            let on = call.args.get("on").and_then(Value::as_bool) != Some(false);
+            Ok(json_result(&call.hub.lead(call.agent, on)?))
+        }
         Builtin::WorldUploadAsset => call.upload().await,
         Builtin::LobbyScreenshot => call.screenshot().await,
         Builtin::LobbyGetPicture => call.get_picture(),

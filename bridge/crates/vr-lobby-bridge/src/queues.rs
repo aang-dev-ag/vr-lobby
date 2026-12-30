@@ -12,6 +12,8 @@ pub const MAX_EVENTS: usize = 500;
 struct Waiter<T> {
     id: u64,
     agent: Option<String>,
+    /// It takes only what is addressed to it.
+    own_only: bool,
     tx: oneshot::Sender<T>,
 }
 
@@ -63,11 +65,10 @@ impl<T> RequestQueue<T> {
 
     /// Hands a request to a caller that waits for it; gives it back when none does.
     fn deliver(&mut self, mut value: T, to: Option<&str>) -> Result<(), T> {
-        while let Some(at) = self
-            .waiting
-            .iter()
-            .position(|w| to.is_none() || w.agent.as_deref() == to)
-        {
+        while let Some(at) = self.waiting.iter().position(|w| match to {
+            None => !w.own_only,
+            to => w.agent.as_deref() == to,
+        }) {
             match self.waiting.remove(at).tx.send(value) {
                 Ok(()) => return Ok(()),
                 // It stopped waiting; try the next one.
@@ -94,20 +95,53 @@ impl<T> RequestQueue<T> {
 
     /// The oldest request `agent` may have.
     pub fn take(&mut self, agent: Option<&str>) -> Option<T> {
-        let at = self
-            .items
-            .iter()
-            .position(|i| i.to.is_none() || i.to.as_deref() == agent)?;
+        self.take_for(agent, false)
+    }
+
+    /// As [`RequestQueue::take`]; `own_only`: nothing but what is addressed to `agent`.
+    pub fn take_for(&mut self, agent: Option<&str>, own_only: bool) -> Option<T> {
+        let at = self.items.iter().position(|i| match i.to.as_deref() {
+            None => !own_only,
+            to => to == agent,
+        })?;
         self.items.remove(at).map(|i| i.value)
     }
 
     /// Waits in line. Give up with [`RequestQueue::cancel`].
     pub fn wait(&mut self, agent: Option<String>) -> (u64, oneshot::Receiver<T>) {
+        self.wait_for(agent, false)
+    }
+
+    /// As [`RequestQueue::wait`]; `own_only`: for nothing but what is addressed to `agent`.
+    pub fn wait_for(
+        &mut self,
+        agent: Option<String>,
+        own_only: bool,
+    ) -> (u64, oneshot::Receiver<T>) {
         self.next_waiter += 1;
         let id = self.next_waiter;
         let (tx, rx) = oneshot::channel();
-        self.waiting.push(Waiter { id, agent, tx });
+        self.waiting.push(Waiter {
+            id,
+            agent,
+            own_only,
+            tx,
+        });
         (id, rx)
+    }
+
+    /// Whether a request addressed to `agent` waits for it.
+    pub fn has_for(&self, agent: &str) -> bool {
+        self.items.iter().any(|i| i.to.as_deref() == Some(agent))
+    }
+
+    /// Takes out the addressed requests that `which` picks, by the request and whom it is for.
+    pub fn take_where(&mut self, which: impl Fn(&T, &str) -> bool) -> Vec<T> {
+        let (taken, kept): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut self.items)
+            .into_iter()
+            .partition(|i| i.to.as_deref().is_some_and(|to| which(&i.value, to)));
+        self.items = kept;
+        taken.into_iter().map(|i| i.value).collect()
     }
 
     /// Stops waiting. A request that was handed over in the meantime is still in the receiver:
@@ -125,11 +159,7 @@ impl<T> RequestQueue<T> {
 
     /// Takes out the requests addressed to an agent that has left.
     pub fn forget(&mut self, agent: &str) -> Vec<T> {
-        let (lost, kept): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut self.items)
-            .into_iter()
-            .partition(|i| i.to.as_deref() == Some(agent));
-        self.items = kept;
-        lost.into_iter().map(|i| i.value).collect()
+        self.take_where(|_, to| to == agent)
     }
 }
 
@@ -214,6 +244,30 @@ mod tests {
         assert!(matches!(queue.push(2, None), Pushed::Dropped(1)));
         queue.put_back(1, None);
         assert_eq!(queue.take(None), Some(1));
+    }
+
+    #[test]
+    fn a_caller_for_its_own_only_gets_nothing_that_is_for_anyone() {
+        let mut queue = RequestQueue::new(5);
+        let (_, mut task) = queue.wait_for(Some("a2".into()), true);
+        assert!(matches!(queue.push("anyone", None), Pushed::Queued));
+        assert!(task.try_recv().is_err());
+        assert_eq!(queue.take_for(Some("a2"), true), None);
+        assert!(!queue.has_for("a2"));
+        assert!(matches!(
+            queue.push("to two", Some("a2".into())),
+            Pushed::Delivered
+        ));
+        assert_eq!(task.try_recv().unwrap(), "to two");
+        queue.push("again", Some("a2".into()));
+        queue.push("to three", Some("a3".into()));
+        assert!(queue.has_for("a2"));
+        assert_eq!(
+            queue.take_where(|v, to| to == "a3" && *v == "to three"),
+            vec!["to three"]
+        );
+        assert_eq!(queue.take_for(Some("a2"), true), Some("again"));
+        assert_eq!(queue.take(Some("a1")), Some("anyone"));
     }
 
     #[test]

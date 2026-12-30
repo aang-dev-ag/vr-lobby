@@ -342,6 +342,7 @@ A hand is `null` while it is not tracked, as always outside VR; `remote` is `nul
 | `lobby_next_request` | none | `{}`, or `{"timeout_s":50}` |
 | `lobby_say` | `say` | `{"text":"Done."}`, at most 500 characters. Only your player sees it, under your name, and can read it back later. Links and URLs are not allowed in `lobby_say` (put clickable links in your written reply or a window instead). If the player gave the bridge [a voice](../bridge/README.md#a-voice-for-agents), it is also spoken, from where your body stands, for both players if they turned voices on |
 | `lobby_set_name` | none | `{"name":"Builder"}`, at most 24 characters: what your player calls you |
+| `lobby_lead` | none | `{}`: you are the one agent the player talks to, and the other sessions are tasks you started, which then speak only when spoken to. `{"on":false}` gives it up |
 | `lobby_task` | none | `{"status":"finished","note":"Merged."}`: how the task you were started for stands, without speaking; with `"agent":"Builder"`, for the session of that name. [One puppet for each task](EMBODIED-AGENTS.md#3c-one-puppet-for-each-task) |
 | `lobby_screenshot` | `screenshot` | `{}`, or `{"view":"overview","width":1024}`: [look at the room](#looking-at-the-room) |
 | `lobby_get_picture` | none | `{}` for the latest picture, `{"list":true}`, or `{"id":"pic-1","include_data":true}`: download URL or bytes for a recent player picture or screenshot |

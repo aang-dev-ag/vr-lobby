@@ -27,7 +27,7 @@ use crate::ui::Panels;
 use crate::voice::{self, Voices};
 
 mod tasks;
-pub use tasks::{AGENT_LEFT, TaskChange};
+pub use tasks::{AGENT_LEFT, HAND_OVER_AFTER, REPLY_FOR, TaskChange};
 
 /// An agent that was killed never says goodbye: it stops counting after this long without a sign
 /// of life.
@@ -85,6 +85,10 @@ struct Queued {
     rules: Option<String>,
     to: Option<String>,
     line: Option<Line>,
+    /// When the player said it.
+    at: Instant,
+    /// The task whose puppet it was said to, when it went to the leading agent instead.
+    for_task: Option<AgentRef>,
 }
 
 /// How an agent reaches the bridge, which decides how long it is listed.
@@ -108,6 +112,8 @@ struct Agent {
     shown: bool,
     /// What `lobby_task` said of it.
     task: Option<AgentTask>,
+    /// Its player spoke to it: until then it may answer, also where another agent leads.
+    may_speak: Option<Instant>,
 }
 
 /// What one MCP session has open, and when it was last heard from.
@@ -138,6 +144,9 @@ struct State {
     api_seen: Option<Instant>,
     /// The agent the bridge hosts, when it does.
     hosted: Option<AgentInfo>,
+    /// The session that said it is the one the player talks to (`lobby_lead`). While there is
+    /// one, the other sessions are its tasks: they speak only when spoken to.
+    lead: Option<String>,
 }
 
 pub struct Hub {
@@ -204,6 +213,7 @@ impl Default for Hub {
                 announced: "[]".into(),
                 api_seen: None,
                 hosted: None,
+                lead: None,
             }),
         }
     }
@@ -274,6 +284,9 @@ fn for_agent(queued: &Queued) -> Value {
     }
     if let Some(rules) = &queued.rules {
         out["rules"] = json!(rules);
+    }
+    if let Some(task) = &queued.for_task {
+        out["for_task"] = json!(task);
     }
     // `lobby_next_request` takes them out and hands them over as images.
     if let Some(picture) = &request.picture {
@@ -497,7 +510,12 @@ impl Hub {
             rules,
             to: to.clone(),
             line: Some(line.clone()),
+            at: Instant::now(),
+            for_task: None,
         };
+        // Said to a task's puppet: that task may answer, or the leading agent gets it.
+        let queued = tasks::addressed(&mut state, queued);
+        let to = queued.to.clone();
         // Who gets it is recorded by the caller that takes it, in `next_request`.
         if let Pushed::Dropped(lost) = state.requests.push(queued, to) {
             tracing::info!("no agent is taking requests: dropped the oldest one");
@@ -509,6 +527,7 @@ impl Hub {
 
     fn taken(&self, agent: &str, queued: &Queued) {
         let mut state = self.lock();
+        tasks::heard(&mut state, agent, queued);
         if let (Some(line), Some(by)) = (&queued.line, Self::agent_ref(&state, agent)) {
             self.amend(&mut state, line, |m| m.taken_by = Some(by));
         }
@@ -527,12 +546,13 @@ impl Hub {
         }
         let (waiter, mut receiver) = {
             let mut state = self.lock();
-            if let Some(queued) = state.requests.take(Some(agent)) {
+            let own_only = tasks::led(&state, agent);
+            if let Some(queued) = state.requests.take_for(Some(agent), own_only) {
                 drop(state);
                 self.taken(agent, &queued);
                 return Some(for_agent(&queued));
             }
-            state.requests.wait(Some(agent.to_owned()))
+            state.requests.wait_for(Some(agent.to_owned()), own_only)
         };
         // Also when this future is dropped: the request must not be lost with it.
         let mut guard = Waiting {
@@ -608,6 +628,7 @@ impl Hub {
                 "lobby_say must not include links or URLs; say it in plain words and put clickable links in your written reply or a window instead",
             ));
         }
+        self.may_say(agent)?;
         let mut agent = self
             .reference(agent)
             .ok_or_else(|| PageError::new("not_found", "this agent session has ended"))?;
@@ -658,6 +679,7 @@ impl Hub {
                     admitted: Instant::now(),
                     shown: false,
                     task: None,
+                    may_speak: None,
                 },
             );
             id
@@ -683,8 +705,18 @@ impl Hub {
             if let Some(session) = gone.session {
                 state.activity.remove(&session);
             }
+            if state.lead.as_deref() == Some(agent) {
+                state.lead = None;
+            }
+            let name = AgentRef {
+                id: agent.to_owned(),
+                name: gone.name,
+            };
             for queued in state.requests.forget(agent) {
-                if let Some(line) = queued.line {
+                // What was said to a task that has ended goes to the agent that leads.
+                if let Some(queued) = self.hand_over(&mut state, queued, name.clone())
+                    && let Some(line) = queued.line
+                {
                     self.amend(&mut state, &line, |m| m.undelivered = true);
                 }
             }
@@ -837,6 +869,7 @@ pub async fn recount(hub: Arc<Hub>, stop: CancellationToken) {
         tokio::select! {
             () = stop.cancelled() => return,
             _ = every.tick() => hub.announce(false),
+            () = tokio::time::sleep(tasks::HAND_OVER_CHECK) => hub.hand_over_late(),
         }
     }
 }

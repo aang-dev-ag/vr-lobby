@@ -146,3 +146,10 @@ the code unless it says otherwise.
 - **How a task stands is said, not guessed**: `lobby_task` sets `AgentInfo.task`, and the page goes by it before
   `listening` and `silent`. The bridge knows nothing of the program the task's agent runs in; what its window shows
   is what was said through `lobby_task`. Not seen in a headset.
+- **Who may speak is decided in `Hub::may_say` and nowhere else (2026-12-29, the owner's rule: only the agent that
+  leads speaks unasked, a task speaks when spoken to).** It applies only while a session has called `lobby_lead`;
+  without one, nothing is restricted, which is what keeps the lobby's own agent and a single agent in a
+  `lobby_next_request` loop as they were. Do not add another tool that shows or says something for an agent
+  without asking it. A request said to a task carries `at`, and `hand_over_late` (every 5 s, from `recount`) moves
+  it to the lead after a minute with `for_task`.
+
