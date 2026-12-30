@@ -782,3 +782,32 @@ button.danger {
   color: var(--text);
   font: inherit;
 }
+
+/* The connection log's window (diag/connectionLog.ts). */
+.conn-log {
+  max-width: min(760px, 92vw);
+  max-height: 80vh;
+  padding: 14px 16px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 10px;
+  background: #0f172a;
+  color: #e2e8f0;
+}
+.conn-log::backdrop {
+  background: rgba(2, 6, 23, 0.6);
+}
+.conn-log form {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.conn-log pre {
+  margin: 0;
+  overflow: auto;
+  max-height: 64vh;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}

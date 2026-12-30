@@ -1,4 +1,5 @@
 import { SIGNALING_PORT, type SignalingMessage } from '../protocol/packets.ts';
+import { NewcomerGate } from './newcomer.ts';
 import {
   FrameDecoder,
   encodeFramedMessage,
@@ -236,6 +237,8 @@ export class TailcatSignaling implements SignalingTransport {
   private _inviteUrl = '';
   private listener: TailcatListenerHandle | null = null;
   private conn: TailcatBrowserConn | null = null;
+  /** The host's: who of those that dial has the friend's place (net/newcomer.ts). */
+  private gate: NewcomerGate<TailcatBrowserConn> | null = null;
   private writeChain: Promise<void> = Promise.resolve();
   private dialSleepCancel: (() => void) | null = null;
   private closed = false;
@@ -324,7 +327,8 @@ export class TailcatSignaling implements SignalingTransport {
       }
     }
     this.conn = conn;
-    events.onStatus?.('Connected to host signaling');
+    // Only the signalling stream so far: the players are together once the page says "Connected".
+    events.onStatus?.('Reached your friend’s lobby — joining…');
     events.onPeerConnected?.();
     void this.readLoop(conn);
   }
@@ -334,17 +338,27 @@ export class TailcatSignaling implements SignalingTransport {
       conn.close();
       return;
     }
-    // v1 is strictly 2-person: a new arrival is the friend coming back (reload, rejoin), whose
-    // old stream may not have closed yet — so the newest connection replaces the previous one.
-    const previous = this.conn;
-    this.conn = conn;
-    try {
-      previous?.close();
-    } catch {
-      // ignore
-    }
-    this.events.onStatus?.('Friend connected via tailcat');
-    this.events.onPeerConnected?.();
+    // v1 is strictly 2-person, and a new arrival may be the friend coming back (reload, rejoin) or anything
+    // else that has the link: it takes the friend's place only once their connection is not alive.
+    this.gate ??= new NewcomerGate<TailcatBrowserConn>({
+      alive: () => this.events.linkAlive?.() ?? false,
+      accept: (friend, queued) => {
+        this.conn = friend;
+        // Only the signalling stream so far: the players are together once the page says "Connected".
+        this.events.onStatus?.('Your friend is joining…');
+        this.events.onPeerConnected?.();
+        for (const msg of queued) this.events.onMessage?.(msg);
+      },
+      drop: (old) => {
+        try {
+          old.close();
+        } catch {
+          // ignore
+        }
+      },
+      onCaller: (event, caller) => this.events.onCaller?.(event, caller),
+    });
+    this.gate.arrive(conn);
     void this.readLoop(conn);
   }
 
@@ -356,7 +370,8 @@ export class TailcatSignaling implements SignalingTransport {
         if (chunk === null) break;
         const msgs = decoder.push(chunk);
         for (const msg of msgs) {
-          this.events.onMessage?.(msg);
+          // One who waits for the friend's place has what they say kept for them.
+          if (!this.gate || this.gate.message(conn, msg)) this.events.onMessage?.(msg);
         }
       }
       if (!this.closed && this.conn === conn) {
@@ -373,6 +388,8 @@ export class TailcatSignaling implements SignalingTransport {
       }
     } finally {
       conn.close();
+      // After the page has heard that the friend's stream ended: one who waited is let in now.
+      if (!this.closed) this.gate?.closed(conn);
     }
   }
 
@@ -427,6 +444,8 @@ export class TailcatSignaling implements SignalingTransport {
     this.closed = true;
     this.dialSleepCancel?.();
     this.dialSleepCancel = null;
+    this.gate?.dispose();
+    this.gate = null;
     try {
       this.conn?.close();
     } catch {

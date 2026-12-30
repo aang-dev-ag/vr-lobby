@@ -1,3 +1,4 @@
+import type { CallerEvent } from './newcomer.ts';
 import {
   SIGNALING_MAX_FRAME_BYTES,
   isSignalingMessage,
@@ -12,6 +13,13 @@ export interface SignalingEvents {
   onMessage?: (msg: SignalingMessage) => void;
   onPeerDisconnected?: (reason?: string) => void;
   onError?: (err: Error) => void;
+  /**
+   * Whether the friend's connection is alive now (net/newcomer.ts). While it is, the host lets nobody else
+   * take their place. A page that does not say is taken to have none.
+   */
+  linkAlive?: () => boolean;
+  /** Somebody dialled the host, and what became of them; `caller` counts up and says nothing of who it is. */
+  onCaller?: (event: CallerEvent, caller: number) => void;
 }
 
 export interface SignalingTransport {
@@ -22,6 +30,8 @@ export interface SignalingTransport {
   send(msg: SignalingMessage): Promise<void>;
   close(): void;
 }
+
+export type { CallerEvent };
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();

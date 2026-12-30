@@ -307,6 +307,12 @@ export class WebRTCPeer {
     return this.connectionState === 'connected' && this.avatarDc?.readyState === 'open';
   }
 
+  /** Each data channel's state by its name, `none` for one that is not there: for the page's connection log. */
+  channelStates(): Record<string, string> {
+    const state = (dc: RTCDataChannel | null): string => dc?.readyState ?? 'none';
+    return { avatar: state(this.avatarDc), control: state(this.controlDc), world: state(this.worldDc), 'world-state': state(this.worldStateDc), 'world-assets': state(this.worldAssetsDc) };
+  }
+
   setIceServers(servers: RTCIceServer[]): void {
     this.iceServers = servers.length > 0 ? servers : DEFAULT_ICE_SERVERS;
   }
@@ -497,7 +503,6 @@ export class WebRTCPeer {
 
     pc.onconnectionstatechange = () => {
       this.callbacks.onConnectionState?.(pc.connectionState);
-      this.callbacks.onStatus?.(`WebRTC: ${pc.connectionState}`);
     };
 
     pc.ondatachannel = (ev) => {

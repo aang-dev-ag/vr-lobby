@@ -4,7 +4,8 @@
  * `?transport=local`, each of which has to see the other's head and receive their voice, not merely
  * say "connected". It pairs this build with the one before it in both roles (AGENTS.md: version N
  * works with N-1), and swaps the older pages for the newer build in place, as a deploy does to
- * players who are in the room. A host with puppets in the room is joined too: they must not cost the guest
+ * players who are in the room. A third page that dials in while two are together has to wait, and is let in when
+ * the friend leaves. A host with puppets in the room is joined too: they must not cost the guest
  * their place.
  *
  *   pnpm build
@@ -147,6 +148,57 @@ for (const guest of builds) {
     return (await together(all)) ?? ((await shown(all[1])) === 4 ? null : 'the guest does not see the puppets');
   });
 }
+/** The pair is together now and for the next `seconds`; otherwise what went missing. */
+async function stays(pages, seconds) {
+  for (let i = 0; i < seconds; i += 2) {
+    const problem = await together(pages, 2);
+    if (problem !== null) return `the pair did not stay together: ${problem}`;
+  }
+  return null;
+}
+const connection = (page) => page.evaluate(() => window.__vrLobbyDiag().connection);
+const status = (page) => page.evaluate(() => document.getElementById('status-text')?.textContent ?? '');
+
+// Whoever else has the link must not cost the friend their place (src/net/newcomer.ts), and gets it once it is free.
+for (const [friend, third] of dirs.old ? [['new', 'new'], ['old', 'new'], ['new', 'old']] : [['new', 'new']]) {
+  await scenario(`host new and guest ${friend} together, then a third page (${third}) dials in, then the guest leaves`, async (open) => {
+    const host = await open('new', 'host');
+    const guest = await open(friend, 'guest');
+    let problem = await together([host, guest]);
+    if (problem !== null) return problem;
+    if (!(await status(host)).startsWith('Connected')) return `the host's status is "${await status(host)}"`;
+    const other = await open(third, 'guest');
+    problem = await stays([host, guest], 8);
+    if (problem !== null) return problem;
+    const held = await connection(host);
+    if (!held.newcomer_waiting || !held.events.some((e) => e.what.startsWith('caller #2 held'))) return `the host did not hold the third page: ${JSON.stringify(held.recent)}`;
+    if (third === 'new' && (await read(other)).peer === 'connected') return 'the third page got a connection while the friend was there';
+    // The friend goes: the one who waited is let in without anyone doing anything.
+    await guest.close();
+    if (third === 'old') return null; // A page from before this heard what was meant for the friend, and has to dial again by itself.
+    problem = await together([host, other]);
+    if (problem !== null) return `the page that waited was not let in: ${problem}; ${JSON.stringify((await connection(host)).recent)}`;
+    return (await connection(host)).events.some((e) => e.what.startsWith('caller #2 let in after waiting')) ? null : 'the log does not say that the one who waited was let in';
+  });
+}
+await scenario('the status says "Connected" only once the friend is there, and the log has the join', async (open) => {
+  const host = await open('new', 'host');
+  const alone = await status(host);
+  if (/connected/i.test(alone)) return `alone, the host's status is "${alone}"`;
+  const guest = await open('new', 'guest');
+  const problem = await together([host, guest]);
+  if (problem !== null) return problem;
+  for (const page of [host, guest]) {
+    const said = await status(page);
+    if (!said.startsWith('Connected: your friend is here')) return `together, a status is "${said}"`;
+    const { state, events, last_pose_s: pose, text } = await connection(page);
+    const whats = events.map((e) => e.what);
+    const missing = ['joining begins', 'hello from', 'direct link connected', 'channel avatar open', 'first pose packet', 'first voice packets', 'together'].filter((part) => !whats.some((w) => w.includes(part)));
+    if (state !== 'together' || pose === null || pose > 3 || missing.length > 0 || !text.startsWith('Now: together')) return `the log lacks ${missing.join(', ')}: ${JSON.stringify({ state, pose, whats })}`;
+  }
+  return null;
+});
+
 for (const host of builds) {
   for (const guest of builds) {
     await scenario(`host ${host}, guest ${guest}`, async (open) => together([await open(host, 'host'), await open(guest, 'guest')]));

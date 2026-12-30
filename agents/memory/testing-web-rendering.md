@@ -72,5 +72,10 @@ bridge from the first.
   built `vr-lobby-bridge` with the stand-in agent and three MCP clients gave a host four of them, and a guest (with one of its own from a
   second bridge, both pages in the emulated VR session of `fake-webxr.js`) joined and came back after a reload. Two pages of one browser
   profile share the stored pairing, so the second one takes the first one's bridge unless its storage is kept apart.
-- "Friend connected via tailcat" is the signalling stream only (`net/tailcatSignaling.ts`); the players are together once the status is
-  "Connected (direct P2P WebRTC)". The host takes the newest signalling connection as the friend and replaces the peer for it.
+- Until 2026-12-29 the status "Friend connected via tailcat" meant the signalling stream only (`net/tailcatSignaling.ts`), not that the players were together:
+  it now says "Your friend is joining…" there.
+- Since 2026-12-29 the host lets nobody take the friend's place while their connection is alive (`net/newcomer.ts`: up, and a pose,
+  voice packet or message within 3 s); whoever dials meanwhile waits and is let in when it is not. `__vrLobbyDiag().connection` has
+  where a join stands and the connection log (`diag/joinWatch.ts`, `diag/connectionLog.ts`); the status says "Connected" only once
+  something arrives from the friend's page. A transport that a build from before this handed over in a live update still replaces
+  at once, until the page is reloaded.

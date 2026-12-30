@@ -86,6 +86,9 @@ import { ShareGovernor } from './screen/shareQuality.ts';
 import { BACKDROPS, DEFAULT_BACKDROP_ID } from './scene/backdrops.ts';
 import { handPoseToWire, type HandPose, type Handedness } from './xr/hands.ts';
 import { FriendLog } from './diag/friendLog.ts';
+import { ConnectionLog } from './diag/connectionLog.ts';
+import { createJoinWatch } from './diag/joinWatch.ts';
+import { createSignalingSink } from './net/signalingSink.ts';
 import { readStored, writeStored } from './storedSettings.ts';
 import { DiagnosticsMonitor } from './diag/monitor.ts';
 import { DeferredChangeBoard } from './changes/deferredBoard.ts';
@@ -275,6 +278,7 @@ const BACKDROP_KEY = 'vr-lobby.backdrop';
 const AI_AGENT_ON_KEY = 'vr-lobby.ai.on';
 /** When the friend joined and left, for the status page. */
 const FRIEND_LOG_KEY = 'vr-lobby.friendLog';
+const CONNECTION_LOG_KEY = 'vr-lobby.connectionLog';
 /** What the wrist menu's Settings page changes (xr/comfort.ts). */
 const COMFORT_KEY = 'vr-lobby.comfort';
 /** A request is about what the mouse rested on at most this long before the player went to type it. */
@@ -365,6 +369,11 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   const btnRecenter = $<HTMLButtonElement>('btn-recenter');
   const btnEnterVR = $<HTMLButtonElement>('btn-enter-vr');
   const btnTurnToggle = $<HTMLButtonElement>('btn-turn-toggle');
+  // The connection log (diag/connectionLog.ts) in a window of the page; in VR it is on the status page's History.
+  $<HTMLButtonElement>('btn-conn-log').onclick = () => {
+    $('conn-log-text').textContent = joinWatch.text();
+    $<HTMLDialogElement>('conn-log').showModal();
+  };
   const btnControlToggle = $<HTMLButtonElement>('btn-control-toggle');
   const btnGames = $<HTMLButtonElement>('btn-games');
   const btnGamesReview = $<HTMLButtonElement>('btn-games-review');
@@ -462,6 +471,10 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   let peerGreeted = handoff?.peer != null;
   const friendLogStore = { read: () => readStored(FRIEND_LOG_KEY), write: (v: string) => writeStored(FRIEND_LOG_KEY, v) };
   const friendLog = new FriendLog(friendLogStore, handoff?.peer != null);
+  /** What happens to the connection with the friend, written down, and where a join stands (diag/joinWatch.ts). */
+  const connectionLog = new ConnectionLog({ read: () => readStored(CONNECTION_LOG_KEY), write: (v) => writeStored(CONNECTION_LOG_KEY, v) });
+  const joinWatch = createJoinWatch({ log: connectionLog, status: (text, state) => setStatus(text, state), peer: () => peer, together: handoff?.peer != null });
+  cleanups.push(() => joinWatch.dispose());
   let dropTimer = 0;
   let helperTimer = 0;
   let cancelAutoJoin: (() => void) | null = null;
@@ -2264,7 +2277,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
    * `{ local: Player, remote: Player | null }`, where `Player` is
    * `{ peer_id, name, head: Pose, hands: { left: Pose | null, right: Pose | null } }` and `Pose` is
    * `{ pos: [x, y, z], rot: [x, y, z, w] }` in the room frame. A hand (the wrist) is null while it is
-   * not tracked, as always outside VR; `remote` is null until the friend's pose has arrived.
+   * not tracked, as always outside VR; `remote` is null until the friend's pose has arrived. `connection` says where
+   * the friend's way into the room stands (diag/joinWatch.ts: `summary`).
    */
   function describePlayers(): unknown {
     const hands = lobbyScene.getSeatLocalHands();
@@ -2287,6 +2301,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
             hands: { left: remoteHand(remoteHandsArg.left), right: remoteHand(remoteHandsArg.right) },
           }
         : null,
+      // Whether the friend is in the room, on their way in or not there, and the last few things that happened to the connection.
+      connection: joinWatch.summary(),
       // The puppets of both players: where their eyes are and where they look. `agent`: it is an agent's body.
       puppets: actors.shown().map(({ actor, own }) => ({
         id: actor.id,
@@ -2623,6 +2639,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
       mic: gameVoice.paused ? 'paused' : micMuted ? 'muted' : localMicTrack ? 'sending' : 'none',
       bridge: aiOn ? aiLink.state : null,
       friendEvents: friendLog.events,
+      connectionEvents: connectionLog.events,
     }),
   });
 
@@ -2974,6 +2991,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     chatShare.reset();
     personas.peerLeft();
     friendLog.closed();
+    if (signaling) joinWatch.reset('session closed');
     peer?.close();
     peer = null;
     signaling?.close();
@@ -3115,8 +3133,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         onConnectionState: (st) => {
           window.clearTimeout(dropTimer);
           dropTimer = 0;
-          if (st === 'connected') { friendLog.connected(remoteDisplayName); pinned.repaint(); setStatus('Connected (direct P2P WebRTC)', 'connected'); }
-          else if (st === 'connecting') setStatus('Connecting WebRTC…', 'connecting');
+          // "Connected" is said once something arrives from the friend's page: the watch does that.
+          joinWatch.linkState(st);
+          if (st === 'connected') { friendLog.connected(remoteDisplayName); pinned.repaint(); }
           else if (st === 'failed') { friendLog.left(); setStatus('WebRTC failed', 'idle'); recoverSession(); }
           else if (st === 'disconnected') {
             friendLog.dropped();
@@ -3128,6 +3147,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         onRemoteHello: (h) => {
           remotePeerId = h.peer_id;
           remoteDisplayName = h.display_name;
+          joinWatch.hello(h.version);
         },
         onRemoteBye: () => { friendLog.left(); personas.peerLeft(); },
         onRemoteVoiceTrack: (track) => {
@@ -3143,8 +3163,9 @@ export function mountApp(handoff: AppHandoff | null = null): void {
             lobbyScene.screens.get('remote', s.id)?.setControlHint(`View only — ${remoteDisplayName}'s screen (you can point, not click)`);
           }
         },
-        onControlMessage: handleControlMessage,
+        onControlMessage: (msg) => { joinWatch.heard('message'); handleControlMessage(msg); },
         onAvatarPacket: (pkt, recvMs) => {
+          joinWatch.heard('pose');
           lastAvatarRxMs = recvMs;
           remoteJitter.pushPacket(pkt, recvMs);
         },
@@ -3156,6 +3177,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         },
         onWorldMessage: (msg) => {
           const talk = msg as { type?: unknown; on?: unknown } | null;
+          joinWatch.heard('message');
           if (actors.handleMessage(msg) || voiceShare.handleMessage(msg)) return;
           if (talk?.type === 'world_talk') {
             // The friend began or stopped speaking to their agent: their chime, from where their voice
@@ -3192,6 +3214,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     dropTimer = 0;
     // Only a friend who came back or gave no sign of life gets the peer replaced.
     friendLog.left();
+    joinWatch.reset('peer replaced');
     peer?.close();
     remoteJitter.reset();
     voiceEngine.removePeer(`peer-${remotePeerId}`);
@@ -3243,39 +3266,20 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   }
 
   function bindSignalingSink(): void {
-    signalingSink.current = {
-      onStatus: (s) => {
-        setStatus(s, 'connecting');
-        btnCopyInvite.disabled = !signaling?.inviteUrl;
+    signalingSink.current = createSignalingSink({
+      peer: () => peer,
+      role: () => role,
+      watch: joinWatch,
+      status: (text, state) => setStatus(text, state),
+      onProgress: () => (btnCopyInvite.disabled = !signaling?.inviteUrl),
+      greeted: { get: () => peerGreeted, set: (value) => (peerGreeted = value) },
+      resetPeer,
+      // A link that is still being made gets a moment before the session is given up.
+      recover: (grace) => {
+        if (!grace) recoverSession();
+        else if (!dropTimer) dropTimer = window.setTimeout(recoverSession, DROP_GRACE_MS);
       },
-      onPeerConnected: () => {
-        // The friend came back on a new signaling stream: the old WebRTC connection is dead.
-        if (peerGreeted && signaling?.kind === 'tailcat') resetPeer();
-        peerGreeted = true;
-        void peer?.onSignalingConnected();
-      },
-      onMessage: (msg) => {
-        void peer?.handleSignalingMessage(msg);
-      },
-      onPeerDisconnected: (reason) => {
-        if (peer?.connectionState === 'connected') {
-          console.info('[vr-lobby] Signaling stream closed; direct WebRTC P2P + control DC remain active');
-          return;
-        }
-        if (peer?.connectionState === 'connecting') {
-          console.info('[vr-lobby] Signaling stream closed while WebRTC connecting; waiting grace period');
-          if (!dropTimer) {
-            dropTimer = window.setTimeout(recoverSession, DROP_GRACE_MS);
-          }
-          return;
-        }
-        setStatus(reason ? `Disconnected: ${reason}` : 'Peer disconnected', 'idle');
-        recoverSession();
-      },
-      onError: (err) => {
-        setStatus(`Signaling error: ${err.message}`, 'idle');
-      },
-    };
+    });
   }
 
   async function startSession(transport: SignalingTransport): Promise<void> {
@@ -3310,6 +3314,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     screenControls.share();
 
     setStatus('Starting signaling…', 'connecting');
+    joinWatch.started(role);
     bindSignalingSink();
     // A guest dials until the friend shows up, which can take hours; that carries on across an update.
     if (transport.role === 'guest') sessionStarting = false;
@@ -3321,6 +3326,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
         onMessage: (msg) => signalingSink.current.onMessage?.(msg),
         onPeerDisconnected: (reason) => signalingSink.current.onPeerDisconnected?.(reason),
         onError: (err) => signalingSink.current.onError?.(err),
+        linkAlive: () => signalingSink.current.linkAlive?.() ?? false,
+        onCaller: (event, caller) => signalingSink.current.onCaller?.(event, caller),
       });
       if (signaling !== transport) return;
       refreshResetLobbyButton();
@@ -3958,6 +3965,8 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     remoteVoicePeak: voiceEngine.getRemoteAudioPeak(`peer-${remotePeerId}`),
     voice: { ...gameVoice.state, paused: gameVoice.paused, sending: localMicTrack?.enabled ?? null, remoteMuted },
     peerState: peer?.connectionState ?? 'none',
+    /** Where the connection with the friend stands and what happened to it (diag/joinWatch.ts, diag/connectionLog.ts). */
+    connection: { ...joinWatch.summary(), events: connectionLog.events, text: joinWatch.text() },
     agentState: agent.state,
     controllable: [...lobbyScene.screens.controllable],
     screenPositions: lobbyScene.screens.positions(),
@@ -4072,6 +4081,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
   // Live telemetry HUD (1 Hz).
   let limitsAge = 0;
   const telemetryTimer = window.setInterval(async () => {
+    joinWatch.poll();
     if (!peer) {
       void monitor.sample(null);
       if (!lobbyScene.inVR) {
@@ -4088,6 +4098,7 @@ export function mountApp(handoff: AppHandoff | null = null): void {
     peer.refreshScreenTuning();
     if (remoteSharing && ++limitsAge % 5 === 0) sendScreenLimits();
     const t = await peer.getTelemetry();
+    joinWatch.voicePackets(t.audioRxPackets);
     void monitor.sample(t);
     if (lobbyScene.inVR) return;
     const rtt = t.rttMs !== null ? `${t.rttMs} ms` : '—';

@@ -64,6 +64,7 @@
         <button id="btn-control-toggle">Desktop Control</button>
         <button id="btn-ai-agent" title="Lets your own AI agent (Claude Code, or another that speaks MCP) build things in the room while you are in it. Needs the lobby bridge on this PC. Off until you turn it on.">AI Agent</button>
         <button id="btn-turn-toggle">TURN Config</button>
+        <button id="btn-conn-log" title="What happened to the connection with your friend, newest first: who dialled the lobby (as a number), when the direct link came up or dropped, and when their page last sent anything. Holds no names, addresses or links. In VR: Status on the wrist menu, History.">Connection log</button>
       </div>
 
       <div id="control-drawer" class="turn-drawer hidden">
@@ -184,5 +185,12 @@
     </div>
 
     <script type="module" src="/src/main.ts"></script>
+    <dialog id="conn-log" class="conn-log">
+      <form method="dialog">
+        <strong>Connection log</strong>
+        <button>Close</button>
+      </form>
+      <pre id="conn-log-text"></pre>
+    </dialog>
   </body>
 </html>

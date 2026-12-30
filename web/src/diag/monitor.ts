@@ -8,7 +8,7 @@ import { FrameStats } from './frameStats.ts';
 import { NetSampler, type StatsReport } from './netStats.ts';
 
 /** What only the app knows, read when the second is up. */
-export type AppReadings = Pick<DiagInput, 'build' | 'mic' | 'bridge' | 'friendEvents'>;
+export type AppReadings = Pick<DiagInput, 'build' | 'mic' | 'bridge' | 'friendEvents' | 'connectionEvents'>;
 
 /** What is read off the scene (`LobbyScene`). */
 export interface SceneReadings {

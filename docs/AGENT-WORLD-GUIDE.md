@@ -328,6 +328,11 @@ So:
 
 A hand is `null` while it is not tracked, as always outside VR; `remote` is `null` until the friend is there.
 
+`players.connection` says why: `state` is `together`, `joining` or `alone`; while joining, `joining_for_s` and `stuck_at` say how
+long and at which step; `link` is the direct link's state, `last_pose_s` and `last_voice_s` the seconds since the friend's page
+last sent a pose or voice (`null` for never), `newcomer_waiting` whether someone else dialled the lobby and waits, and `recent`
+the last few lines of the page's connection log. It holds no names or addresses.
+
 ### Tools
 
 | MCP tool | Op | Minimal arguments (MCP) |

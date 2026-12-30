@@ -134,7 +134,9 @@ Every issue below occurred during real M1 bring-up on Windows and is fixed in th
 1. Both machines run **Chrome or Edge** (with SteamVR set as active OpenXR runtime on VR PCs) over **HTTPS** or `http://localhost:<port>`.
 2. On first VR entry on a new origin, accept Chrome's **"Allow VR"** popup on the 2D monitor or SteamVR **full Desktop View** (not single-window Chrome view).
 3. Watch the HUD after connecting:
-   - Green dot (`WebRTC: connected`)
+   - Green dot and the status `Connected: your friend is here` (said once their page sends poses or voice; before that it says that
+     they are joining, and after 15 s at which step the join is stuck). `Connection log` in the dock, or History on the wrist menu's
+     status page, lists what happened
    - `Avatar: ~29/~29 pps` (when both tabs/windows are foreground or in VR)
    - `Voice: opus <tx>/<rx>` incrementing ~50 packets/sec on both sides
    - `RTT` stable
