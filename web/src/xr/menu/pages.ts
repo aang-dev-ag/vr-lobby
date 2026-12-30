@@ -223,6 +223,7 @@ function settingRows(tab: SettingsTab, s: Readonly<ComfortSettings>): SettingRow
       choice('moveSpeed', 'Walking speed', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']]),
       choice('direction', 'Forward is where you', [['head', 'Look'], ['hand', 'Point']]),
       choice('sticks', 'Walking stick', [['left', 'Left'], ['right', 'Right']]),
+      choice('wristTurn', 'Wrist rotation', [['normal', 'Normal'], ['reversed', 'Reversed']]),
     ];
   }
   if (tab === 'sound') {
@@ -252,10 +253,17 @@ function settingsPage(state: MenuState, ui: MenuUi): Widget[] {
   const y = BODY_Y;
   const tabs = [['moving', 'Moving'], ['comfort', 'Comfort'], ['sound', 'Sound']] as const;
   const out: Widget[] = tabs.map(([id, label], i): Widget => ({ kind: 'choice', rect: cell(i, 3, y, 72), target: `settings_tab:${id}`, label, selected: ui.settingsTab === id }));
-  settingRows(ui.settingsTab, state.settings).forEach((setting, i) => {
-    const top = y + 86 + i * 112;
-    if (setting.label) out.push({ kind: 'text', style: 'label', text: setting.label, rect: row(top, 34) });
-    setting.choices.forEach((c, j) => out.push({ kind: 'choice', rect: cell(j, setting.choices.length, top + 36, 68), ...c }));
+  const rows = settingRows(ui.settingsTab, state.settings);
+  const compact = rows.length > 6;
+  const start = y + (compact ? 84 : 86);
+  const step = compact ? 96 : 112;
+  const labelH = compact ? 32 : 34;
+  const choiceOffset = compact ? 34 : 36;
+  const choiceH = compact ? 56 : 68;
+  rows.forEach((setting, i) => {
+    const top = start + i * step;
+    if (setting.label) out.push({ kind: 'text', style: 'label', text: setting.label, rect: row(top, labelH) });
+    setting.choices.forEach((c, j) => out.push({ kind: 'choice', rect: cell(j, setting.choices.length, top + choiceOffset, choiceH), ...c }));
   });
   if (ui.settingsTab === 'sound') out.push(note(y + 340, 'Your friend’s voice is under Room, agents’ voices under Agent.'));
   return out;

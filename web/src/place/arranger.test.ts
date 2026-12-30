@@ -17,10 +17,10 @@ const toward = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vec
 const rollQuat = (rollRad: number, pitchRad = 0, yawRad = 0): THREE.Quaternion =>
   new THREE.Quaternion().setFromEuler(new THREE.Euler(pitchRad, yawRad, -rollRad, 'YXZ'));
 
-function setupWith(movables: () => readonly Movable[]) {
+function setupWith(movables: () => readonly Movable[], opts: { invertWristTurn?: () => boolean } = {}) {
   const book = new PlacementBook();
   const sent: Array<{ item: PlacementItem; done: boolean }> = [];
-  const arranger = new Arranger({ book, movables, moved: (item, done) => sent.push({ item, done }), head: () => HEAD, measure: roughMeasure });
+  const arranger = new Arranger({ book, movables, moved: (item, done) => sent.push({ item, done }), head: () => HEAD, measure: roughMeasure, ...opts });
   let now = 0;
   const point = (direction: THREE.Vector3, ms = 100, orientation?: THREE.Quaternion, rigYaw?: number): number | null => {
     const distance = arranger.aim('right', HEAD, direction, orientation, rigYaw);
@@ -32,11 +32,11 @@ function setupWith(movables: () => readonly Movable[]) {
 }
 
 /** A 1 × 2 m panel standing 2 m ahead: its handle is at (0, 2.14, 0). */
-function setup(options?: () => readonly ThingOption[]) {
+function setup(options?: () => readonly ThingOption[], opts: { invertWristTurn?: () => boolean } = {}) {
   const object = new THREE.Group();
   const box = new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.05), new THREE.Vector3(0.5, 2, 0.05));
   const movable = furniture('board', 'Board', object, new THREE.Vector3(), box, undefined, options);
-  const made = setupWith(() => [movable]);
+  const made = setupWith(() => [movable], opts);
   /** Points at the thing, then at the gizmo that brings. */
   const atGizmo = (): void => {
     made.point(toward(0, 1, 0));
@@ -238,6 +238,35 @@ describe('the gizmo', () => {
     arranger.press('right', 'right');
     point(toward(0, 2.14, 0), 100, rollQuat(0), 0.2 + Math.PI / 6);
     expect(object.rotation.y).toBeCloseTo(Math.PI / 6, 3);
+    arranger.release('right', 'right');
+  });
+
+  it('reverses wrist rotation direction dynamically without inverting rig-turn tracking', () => {
+    let inverted = true;
+    const { object, arranger, point, atGizmo } = setup(undefined, { invertWristTurn: () => inverted });
+    atGizmo();
+    point(toward(0, 2.14, 0), 100, rollQuat(0), 0.2);
+    arranger.press('right', 'right');
+    // Inside deadzone: no rotation.
+    point(toward(0, 2.14, 0), 100, rollQuat(WRIST_DEADZONE_RAD * 0.5), 0.2);
+    expect(object.rotation.y).toBeCloseTo(0, 5);
+    // Clockwise twist past deadzone rotates positively when inverted.
+    point(toward(0, 2.14, 0), 100, rollQuat(WRIST_DEADZONE_RAD + 0.5), 0.2);
+    expect(object.rotation.y).toBeCloseTo(0.5 * WRIST_TURN_GAIN, 3);
+    // Subsequent roll increments continue rotating positively.
+    const afterBreak = object.rotation.y;
+    point(toward(0, 2.14, 0), 100, rollQuat(WRIST_DEADZONE_RAD + 0.7), 0.2);
+    expect(object.rotation.y).toBeCloseTo(afterBreak + 0.2 * WRIST_TURN_GAIN, 3);
+    // Flipping back mid-session reverses subsequent increments without jumping.
+    const beforeFlip = object.rotation.y;
+    inverted = false;
+    point(toward(0, 2.14, 0), 100, rollQuat(WRIST_DEADZONE_RAD + 0.9), 0.2);
+    expect(object.rotation.y).toBeCloseTo(beforeFlip - 0.2 * WRIST_TURN_GAIN, 3);
+    // Rig turns still rotate rigidly by +dRig even while inverted is true.
+    inverted = true;
+    const beforeRigTurn = object.rotation.y;
+    point(toward(0, 2.14, 0), 100, rollQuat(WRIST_DEADZONE_RAD + 0.9), 0.2 + Math.PI / 6);
+    expect(object.rotation.y).toBeCloseTo(beforeRigTurn + Math.PI / 6, 3);
     arranger.release('right', 'right');
   });
 
