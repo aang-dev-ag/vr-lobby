@@ -18,9 +18,12 @@ fn file_tool(toml: &str) -> Result<FileTool, String> {
 #[test]
 fn all_room_tools_and_the_panel_ones_for_the_hosted_agent() {
     let set = ToolSet::as_built();
-    assert_eq!(names(false).len(), 39);
+    assert_eq!(names(false).len(), 40);
     assert_eq!(names(true).len(), 38 + 8);
-    assert!(!names(true).contains(&NOT_HOSTED.to_owned()));
+    for name in NOT_HOSTED {
+        assert!(names(false).contains(&name.to_owned()), "{name}");
+        assert!(!names(true).contains(&name.to_owned()), "{name}");
+    }
     assert!(!names(false).iter().any(|n| n.starts_with("ui_")));
     assert!(set.instructions(true).contains("ui_get_guide"));
     for name in names(true).iter().chain(&names(false)) {
@@ -76,7 +79,7 @@ fn every_tool_sends_the_page_what_it_always_did() {
     let given = json!({ "id": "a", "at": [0, 1, 2] });
     let own = json!({ "id": "a", "at": [0, 1, 2], "by": "agent-1", "convo": "c2" });
     type Sent = Option<(&'static str, Value, u64)>;
-    let golden: [(&str, Sent); 39] = [
+    let golden: [(&str, Sent); 40] = [
         ("world_spawn", Some(("spawn", json!({ "spec": given }), 5))),
         ("world_update", Some(("update", given.clone(), 5))),
         ("world_remove", Some(("remove", given.clone(), 5))),
@@ -90,6 +93,7 @@ fn every_tool_sends_the_page_what_it_always_did() {
         ("lobby_next_request", None),
         ("lobby_say", None),
         ("lobby_set_name", None),
+        ("lobby_task", None),
         ("world_upload_asset", None),
         ("world_assets", Some(("asset_list", json!({}), 5))),
         ("world_play_sound", Some(("play_sound", given.clone(), 5))),
@@ -192,7 +196,7 @@ fn a_file_adds_a_tool_that_the_page_carries_out_and_it_is_asked_about() {
         ..ToolOverrides::default()
     };
     let set = ToolSet::build(vec![fog, get.unwrap()], Ok(own));
-    assert_eq!(set.tools(false, None).len(), 39);
+    assert_eq!(set.tools(false, None).len(), 40);
     assert_eq!(set.tools(true, None).len(), 38 + 8);
     assert_eq!(set.from_files(), ["world_fog", "world_get"]);
     let Some(Run::Page(page)) = set.run("world_fog") else {

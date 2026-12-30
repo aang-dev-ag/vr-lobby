@@ -187,7 +187,7 @@ export class AgentWindows {
   private convoControl(t: Talkable, link: AgentLink): { mark: string; control: ChatWindowView['control']; paused: boolean; openState: { canDesktop: boolean; desktop: boolean } | undefined } {
     const { open, agent, active, down, desktop, paused: bridgePaused } = this.convoState(t, link);
     const openState = open ? { canDesktop: open.canDesktop, desktop } : undefined;
-    if (t.to !== undefined) return { mark: SIMPLE_MARK[t.state], control: undefined, paused: false, openState };
+    if (t.to !== undefined) return { mark: t.finished ? 'finished' : SIMPLE_MARK[t.state], control: undefined, paused: false, openState };
     const paused = bridgePaused || (!link.canControlConvo && this.localPaused.has(t.key));
     const isResuming = this.resuming.has(t.key);
     const stoppingNow = active && (this.stopping.has(t.key) || paused);

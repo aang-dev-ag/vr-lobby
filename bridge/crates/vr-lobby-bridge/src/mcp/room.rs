@@ -4,10 +4,12 @@ use std::time::Duration;
 
 use rmcp::model::{CallToolResult, ContentBlock, ProgressNotificationParam};
 use serde_json::{Value, json};
+use vr_lobby_bridge_proto::v2_page::TaskStatus;
 
 use super::defs::{Builtin, Run};
 use super::{Call, CallerGone, ToolOutcome, json_result};
 use crate::assets;
+use crate::hub::TaskChange;
 use crate::page_link::{OP_TIMEOUT, PageError};
 use crate::pictures::{PictureOwner, PictureSource};
 
@@ -310,6 +312,20 @@ pub(super) async fn call(name: &str, run: &Run, call: &Call<'_>) -> ToolOutcome 
             }
             call.hub.rename(call.agent, name);
             Ok(json_result(&json!({ "id": call.agent, "name": name })))
+        }
+        Builtin::LobbyTask => {
+            let status = match call.str("status") {
+                Some("working") => Some(TaskStatus::Working),
+                Some("finished") => Some(TaskStatus::Finished),
+                _ => None,
+            };
+            let change = TaskChange {
+                status,
+                thread: call.str("thread").map(str::to_owned),
+                note: call.str("note").map(str::to_owned),
+            };
+            let said = call.hub.task(call.agent, call.str("agent"), change)?;
+            Ok(json_result(&said))
         }
         Builtin::WorldUploadAsset => call.upload().await,
         Builtin::LobbyScreenshot => call.screenshot().await,

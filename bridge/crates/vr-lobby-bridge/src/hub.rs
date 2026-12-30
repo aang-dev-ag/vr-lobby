@@ -13,8 +13,8 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use vr_lobby_agent_ui::{utf16_len, utf16_prefix};
 use vr_lobby_bridge_proto::v2_page::{
-    AgentInfo, AgentRef, BridgeMessage, ChatFrom, ChatMessage, MAX_MORE_PICTURES, PageMessage,
-    PageRequest, PageWake, Picture, RequestSource,
+    AgentInfo, AgentRef, AgentTask, BridgeMessage, ChatFrom, ChatMessage, MAX_MORE_PICTURES,
+    PageMessage, PageRequest, PageWake, Picture, RequestSource,
 };
 use vr_lobby_bridge_proto::{HOSTED_AGENT_ID, MAX_CHAT_MESSAGES, MAX_REQUEST_CHARS, MAX_SAY_CHARS};
 
@@ -25,6 +25,9 @@ use crate::queues::{Drained, EventRing, MAX_EVENTS, MAX_QUEUED_REQUESTS, Pushed,
 use crate::settings;
 use crate::ui::Panels;
 use crate::voice::{self, Voices};
+
+mod tasks;
+pub use tasks::{AGENT_LEFT, TaskChange};
 
 /// An agent that was killed never says goodbye: it stops counting after this long without a sign
 /// of life.
@@ -100,6 +103,11 @@ struct Agent {
     /// The `Mcp-Session-Id`, once a request has carried it.
     session: Option<String>,
     admitted: Instant,
+    /// It has named itself or used a tool. Until then it is a connection, and nobody to the
+    /// player: a program that has the lobby among its servers connects without meaning to.
+    shown: bool,
+    /// What `lobby_task` said of it.
+    task: Option<AgentTask>,
 }
 
 /// What one MCP session has open, and when it was last heard from.
@@ -107,6 +115,10 @@ struct Agent {
 pub struct Activity {
     pub open: u32,
     pub seen: Instant,
+    /// Of `open`, the streams it listens on for what the bridge has to say (`GET`).
+    pub streams: u32,
+    /// It has had such a stream: once that is closed, the program behind it has ended.
+    pub had_stream: bool,
 }
 
 struct State {
@@ -627,7 +639,7 @@ impl Hub {
 
     // --- Agents ---
 
-    /// Gives a new session an id and its default name.
+    /// Gives a new session an id and its default name. It is listed once it [`Hub::appear`]s.
     pub fn admit(&self, reach: Reach, client: Option<String>) -> String {
         let id = {
             let mut state = self.lock();
@@ -644,6 +656,8 @@ impl Hub {
                     reach,
                     session: None,
                     admitted: Instant::now(),
+                    shown: false,
+                    task: None,
                 },
             );
             id
@@ -697,6 +711,8 @@ impl Hub {
             .or_insert(Activity {
                 open: 0,
                 seen: Instant::now(),
+                streams: 0,
+                had_stream: false,
             });
         activity.open = activity.open.saturating_add_signed(opened.into());
         activity.seen = Instant::now();
@@ -741,26 +757,29 @@ impl Hub {
     fn agents_of(state: &State) -> Vec<AgentInfo> {
         let now = Instant::now();
         let mut list: Vec<AgentInfo> = state.hosted.iter().cloned().collect();
-        let mut push = |id: &str, name: &str, client: Option<String>, silent: bool| {
+        let mut push = |id: &str, name: &str, agent: Option<&Agent>, silent: bool| {
             let listening = state.requests.is_waiting(id);
             list.push(AgentInfo {
                 id: id.to_owned(),
                 name: name.to_owned(),
-                client,
+                client: agent.and_then(|a| a.client.clone()),
                 listening,
                 silent: silent && !listening,
+                task: agent.and_then(|a| a.task.clone()),
             });
         };
-        for (id, agent) in &state.agents {
-            let (open, seen) = match agent.session.as_ref().and_then(|s| state.activity.get(s)) {
+        for (id, agent) in state.agents.iter().filter(|(_, a)| a.shown) {
+            let activity = agent.session.as_ref().and_then(|s| state.activity.get(s));
+            let (open, seen) = match activity {
                 Some(activity) => (activity.open, activity.seen),
                 None => (0, agent.admitted),
             };
             let idle = now.saturating_duration_since(seen);
+            let left = activity.is_some_and(|a| a.had_stream && a.open == 0) && idle >= AGENT_LEFT;
             let here = agent.reach == Reach::Stdio || open > 0 || idle < AGENT_QUIET;
-            if here {
+            if here && !left {
                 let silent = agent.reach == Reach::Http && open == 0 && idle >= AGENT_SILENT;
-                push(id, &agent.name, agent.client.clone(), silent);
+                push(id, &agent.name, Some(agent), silent);
             }
         }
         if let Some(seen) = state.api_seen {
@@ -845,6 +864,8 @@ mod tests {
         let hub = Hub::default();
         let a1 = hub.admit(Reach::Http, Some("claude-code".into()));
         let a2 = hub.admit(Reach::Http, None);
+        hub.appear(&a1);
+        hub.appear(&a2);
         hub.player_request(request("  for two ", Some(&a2)));
         hub.player_request(request("for a ghost", Some("a9")));
         let none = hub
@@ -921,6 +942,7 @@ mod tests {
     async fn a_call_that_is_dropped_loses_nothing() {
         let hub = Arc::new(Hub::default());
         let agent = hub.admit(Reach::Http, None);
+        hub.appear(&agent);
         let gone = CancellationToken::new();
         let waiting = tokio::spawn({
             let (hub, agent, gone) = (hub.clone(), agent.clone(), gone.clone());
@@ -964,6 +986,7 @@ mod tests {
     async fn quiet_agents_are_marked_then_dropped_from_the_list() {
         let hub = Hub::default();
         let agent = hub.admit(Reach::Http, None);
+        hub.appear(&agent);
         hub.bind_session(&agent, "s1");
         hub.session_activity("s1", 1);
         tokio::time::advance(AGENT_QUIET).await;

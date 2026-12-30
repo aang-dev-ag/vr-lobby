@@ -29,6 +29,22 @@ export interface AgentInfo extends AgentRef {
   listening: boolean;
   /** Not heard from for a minute: thinking for long, or gone without saying so. */
   silent?: true;
+  /** What it said of the task it is there for (`lobby_task`): then that is how it is, whatever `listening` says. */
+  task?: AgentTask;
+}
+
+/** From a bridge that has `agent_tasks`. `thread`: where the task's own conversation is kept, as the agent named it. */
+export interface AgentTask {
+  status: 'working' | 'finished';
+  thread?: string;
+}
+
+const MAX_THREAD_CHARS = 80;
+
+function readTask(raw: unknown): AgentTask | null {
+  if (!isObject(raw) || (raw.status !== 'working' && raw.status !== 'finished')) return null;
+  const thread = typeof raw.thread === 'string' ? oneLine(raw.thread, MAX_THREAD_CHARS) : '';
+  return { status: raw.status, ...(thread ? { thread } : {}) };
 }
 
 export interface ChatMessage {
@@ -80,11 +96,13 @@ export function readAgents(raw: unknown): AgentInfo[] {
     seen.add(ref.id);
     const { client, listening } = item as Record<string, unknown>;
     const program = typeof client === 'string' ? oneLine(client, MAX_CLIENT_CHARS) : '';
+    const task = readTask((item as Record<string, unknown>).task);
     list.push({
       ...ref,
       ...(program ? { client: program } : {}),
       listening: listening === true,
       ...((item as Record<string, unknown>).silent === true ? { silent: true as const } : {}),
+      ...(task ? { task } : {}),
     });
   }
   return list;
@@ -147,6 +165,7 @@ export function agentLabel(agent: AgentInfo): string {
  */
 export function agentActivity(agent: AgentInfo, hosted?: string): string {
   if (agent.id === HOSTED_AGENT_ID && (hosted === 'error' || hosted === 'stopped')) return 'not running';
+  if (agent.task && !agent.listening) return agent.task.status === 'finished' ? 'finished' : 'working';
   return agent.listening ? 'listening' : agent.silent ? 'silent for a while' : 'busy';
 }
 

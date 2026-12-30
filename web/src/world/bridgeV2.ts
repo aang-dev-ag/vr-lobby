@@ -259,7 +259,24 @@ listening: boolean,
 /**
  * Not heard from for a minute. After five it leaves the list.
  */
-silent?: boolean, };
+silent?: boolean, 
+/**
+ * What it said of its task with `lobby_task`. Then `status` is how it is, whatever
+ * `listening` says.
+ */
+task?: AgentTask, };
+
+export type TaskStatus = "working" | "finished";
+
+/**
+ * The task an agent session is there for, as it or the agent that started it said.
+ */
+export type AgentTask = { status: TaskStatus, 
+/**
+ * Where the task's own conversation is kept outside the lobby, as the agent named it: a
+ * thread's id or title. Shown, never followed.
+ */
+thread?: string, };
 
 export type ChatFrom = "player" | "agent";
 

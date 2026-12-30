@@ -233,6 +233,8 @@ impl ServerHandler for McpSession {
                 ));
             }
         };
+        // Until its first call it is a connection, and nobody to the player.
+        self.hub.appear(agent);
         let name = request.name.as_ref();
         let args = request.arguments.unwrap_or_default();
         if let Some(running) = panel.and_then(|panel| panel.persona()) {

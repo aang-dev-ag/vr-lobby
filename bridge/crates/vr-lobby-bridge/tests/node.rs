@@ -42,7 +42,8 @@ async fn the_page_handshake_and_its_refusals() {
             "settings",
             "links",
             "convo_control",
-            "script_approval"
+            "script_approval",
+            "agent_tasks"
         ])
     );
     assert_eq!(
@@ -67,7 +68,15 @@ async fn an_agent_builds_listens_and_speaks() {
 
     let tools = client.list_all_tools().await.unwrap();
     // Every room tool but puppet_voice: no voice is configured.
-    assert_eq!(tools.len(), 38);
+    assert_eq!(tools.len(), 39);
+    // Connected and told the tools, it is nobody to the player yet.
+    assert!(node.hub.list_agents().is_empty());
+
+    let spec = json!({ "id": "ball", "pos": [0, 1, 1] });
+    assert_eq!(
+        ok(&client, "world_spawn", spec.clone()).await,
+        json!({ "entity": spec })
+    );
     let joined = page.frame("acp.agents").await;
     let joined = if joined["count"] == 0 {
         page.frame("acp.agents").await
@@ -76,12 +85,6 @@ async fn an_agent_builds_listens_and_speaks() {
     };
     assert_eq!(joined["agents"][0]["name"], "Agent 1");
     assert_eq!(joined["agents"][0]["client"], "run-example");
-
-    let spec = json!({ "id": "ball", "pos": [0, 1, 1] });
-    assert_eq!(
-        ok(&client, "world_spawn", spec.clone()).await,
-        json!({ "entity": spec })
-    );
     assert_eq!(
         page.ops.lock().unwrap()[0],
         ("spawn".into(), json!({ "spec": spec }))
@@ -231,6 +234,78 @@ impl Raw {
 }
 
 #[tokio::test]
+async fn a_task_started_in_another_session_is_one_agent_under_its_own_name() {
+    let node = start().await;
+    let mut page = FakePage::connect(&node).await;
+    let orchestrator = mcp_client(&mcp_url(&node)).await;
+    ok(&orchestrator, "lobby_set_name", json!({ "name": "Guppi" })).await;
+    // The session of the task, and one more that has the lobby among its servers for nothing.
+    let task = mcp_client(&mcp_url(&node)).await;
+    let bystander = mcp_client(&mcp_url(&node)).await;
+    bystander.list_all_tools().await.unwrap();
+    task.list_all_tools().await.unwrap();
+    let names = || -> Vec<String> {
+        let agents = node.hub.list_agents();
+        agents.into_iter().map(|a| a.name).collect()
+    };
+    assert_eq!(names(), ["Guppi"]);
+
+    let named = ok(&task, "lobby_set_name", json!({ "name": "Voice picker" })).await;
+    assert_eq!(names(), ["Guppi", "Voice picker"]);
+    let said = ok(
+        &task,
+        "lobby_task",
+        json!({ "status": "working", "thread": "thread 12", "note": "Reading the code." }),
+    )
+    .await;
+    assert_eq!(said["id"], named["id"]);
+
+    // The one that started it says the rest for it, by the name it took. Nothing is said aloud.
+    let before = page.ops.lock().unwrap().len();
+    let done = json!({ "agent": "Voice picker", "status": "finished", "note": "It is merged." });
+    let said = ok(&orchestrator, "lobby_task", done).await;
+    assert_eq!(said["status"], "finished");
+    assert_eq!(page.ops.lock().unwrap().len(), before);
+    let listed = loop {
+        let frame = page.frame("acp.agents").await;
+        if frame["agents"][1]["task"]["status"] == "finished" {
+            break frame;
+        }
+    };
+    assert_eq!(listed["count"], 2);
+    assert_eq!(listed["agents"][1]["task"]["thread"], "thread 12");
+    assert!(listed["agents"][0].get("task").is_none());
+    let lines: Vec<String> = node
+        .hub
+        .chat_history()
+        .into_iter()
+        .map(|m| format!("{}: {}", m.agent.unwrap().id, m.text))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            "a2: Thread: thread 12",
+            "a2: Reading the code.",
+            "a2: Guppi: It is merged."
+        ]
+    );
+
+    let nothing = call(&task, "lobby_task", json!({})).await;
+    assert_eq!(nothing.is_error, Some(true));
+    // By its id, also one that has not shown itself.
+    let by_id = json!({ "agent": "a3", "status": "finished" });
+    assert_eq!(
+        ok(&orchestrator, "lobby_task", by_id).await["name"],
+        "Agent 3"
+    );
+    assert_eq!(names(), ["Guppi", "Voice picker", "Agent 3"]);
+
+    // The task's session ends: its agent is gone at once.
+    task.cancel().await.unwrap();
+    until(|| names() == ["Guppi", "Agent 3"]).await;
+}
+
+#[tokio::test]
 async fn a_hung_up_caller_loses_no_request() {
     let node = start().await;
     let page = FakePage::connect(&node).await;
@@ -336,13 +411,35 @@ async fn only_programs_on_this_computer_reach_mcp_and_the_api() {
 async fn the_thirty_third_session_closes_the_longest_idle() {
     let node = start().await;
     let url = mcp_url(&node);
+    // Each names itself: a session that only connected is not listed.
+    let named = |name: &str| json!({ "name": name });
     let first = Raw::open(&url).await;
+    assert!(node.hub.list_agents().is_empty());
+    first
+        .call("lobby_set_name", named("First"), json!({}))
+        .await
+        .bytes()
+        .await
+        .unwrap();
     let mut others = Vec::new();
     for _ in 0..31 {
-        others.push(Raw::open(&url).await);
+        let other = Raw::open(&url).await;
+        other
+            .call("lobby_set_name", named("Other"), json!({}))
+            .await
+            .bytes()
+            .await
+            .unwrap();
+        others.push(other);
     }
     assert_eq!(node.hub.list_agents().len(), 32);
-    others.push(Raw::open(&url).await);
+    let last = Raw::open(&url).await;
+    last.call("lobby_set_name", named("Last"), json!({}))
+        .await
+        .bytes()
+        .await
+        .unwrap();
+    others.push(last);
     let agents = node.hub.list_agents();
     assert_eq!(agents.len(), 32);
     assert!(!agents.iter().any(|a| a.id == "a1"), "the first is gone");
@@ -376,6 +473,7 @@ async fn the_hosted_agent_writes_a_panel_and_the_player_uses_it() {
             client: None,
             listening: true,
             silent: false,
+            task: None,
         }));
     let panel = Panels::register(&node.hub, "secret-nonce", "c1", dir.path().join("c1"));
     Panels::bring(&node.hub, Some(panel.clone()));

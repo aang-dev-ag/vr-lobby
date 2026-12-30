@@ -138,3 +138,11 @@ the code unless it says otherwise.
   others to `''`. Icon, touch, open and close were seen in IWER (emulator), not on a headset. To place an emulated
   controller at a room point, `touchIcon` in `scripts/check-agent-puppets.mjs` solves the tracking-to-room transform
   from `windows.tips` in the diag.
+- **A session is an agent of the room from its first tool call, not from connecting (2026-12-29, `hub/tasks.rs`,
+  docs/EMBODIED-AGENTS.md §3c).** Read from the code: a client such as Claude Code keeps a `GET` stream to `/mcp`
+  open for as long as it runs, so a session that only connected counted as heard from, was never `silent`, and stood
+  in the room as "Agent N", "working". Do not list a session at `initialize` again. A test that expects an agent in
+  `list_agents` has to call `hub.appear` (or a tool) first.
+- **How a task stands is said, not guessed**: `lobby_task` sets `AgentInfo.task`, and the page goes by it before
+  `listening` and `silent`. The bridge knows nothing of the program the task's agent runs in; what its window shows
+  is what was said through `lobby_task`. Not seen in a headset.
