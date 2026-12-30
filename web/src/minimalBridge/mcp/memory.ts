@@ -22,6 +22,8 @@ export interface MemoryStore {
   history(convo: string): readonly CarriedLine[];
   /** For a successor: the notes of `from` where `notes`, and the lines given. */
   carry(from: string, to: string, owner: string, notes: boolean, history: readonly CarriedLine[]): void;
+  /** Deletes all that is kept of an instance, or without one of every instance. */
+  forget(convo?: string): void;
   /** Every instance that has notes. */
   all(): readonly StoredMemory[];
   onChange(listener: () => void): () => void;
@@ -91,6 +93,11 @@ export async function openMemoryStore({ storage, now = Date.now, onError }: Memo
       const kept = notes ? of(from).notes : [];
       if (kept.length === 0 && history.length === 0) return;
       write({ convo: to, name: owner, notes: structuredClone(kept), ...(history.length > 0 ? { history: [...history] } : {}) });
+    },
+    forget(convo) {
+      for (const key of convo === undefined ? [...byConvo.keys()] : [convo]) {
+        if (byConvo.has(key)) write({ convo: key, name: '', notes: [] });
+      }
     },
     all: () => [...byConvo.values()].filter((m) => m.notes.length > 0),
     onChange(listener) {

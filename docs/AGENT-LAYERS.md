@@ -193,7 +193,10 @@ Each instance has notes of its own, which it keeps with tools: `memory_list`, `m
 As built ([memory.ts](../web/src/minimalBridge/mcp/memory.ts),
 [toolsMemory.ts](../web/src/minimalBridge/mcp/toolsMemory.ts)): at most 40 notes of 4000 characters each, and
 `history_read` for one that was refreshed with its history. The owner reads and deletes notes under **What they
-remember** in the Personas window. There is no deleting of an instance yet, so its notes stay until removed there.
+remember** in the Personas window. An instance is
+deleted for good under its persona's **In the room** tab or on its own screen, and **Clean up ▸ Start from scratch**
+deletes every instance and conversation ([forget.ts](../web/src/minimalBridge/forget.ts)). What was built in the room,
+saved behaviors, approvals, the player's settings for agents and the agent programs' own transcripts stay.
 
 ## 7. Two players
 

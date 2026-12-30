@@ -23,6 +23,15 @@ const numbers = (v: unknown, n: number): boolean => Array.isArray(v) && v.length
 const KEY = 'vr-lobby.ai.bodyPlaces';
 const inBrowser = { read: () => readStored(KEY), write: (value: string) => writeStored(KEY, value) };
 
+/** Those that are open, each with its own copy of what is stored. */
+const open = new Set<(homes: ReadonlySet<string>) => void>();
+
+/** Drops the places of agents that are gone for good. */
+export function forgetBodyPlaces(homes: readonly string[]): void {
+  const gone = new Set(homes);
+  for (const forget of open) forget(gone);
+}
+
 export function bodyPlaces(store: { read: () => string | null; write: (value: string) => void } = inBrowser): BodyPlaces {
   const all = new Map<string, BodyPlace>();
   try {
@@ -35,6 +44,11 @@ export function bodyPlaces(store: { read: () => string | null; write: (value: st
     // Not ours to read: nothing is remembered.
   }
   const id = (seat: number, home: string): string => `${seat}|${home}`;
+  const write = (): void => store.write(JSON.stringify([...all].map(([key, p]) => [key, p.pos, p.rot])));
+  open.add((homes) => {
+    for (const key of all.keys()) if (homes.has(key.slice(key.indexOf('|') + 1))) all.delete(key);
+    write();
+  });
   return {
     get: (seat, home) => all.get(id(seat, home)),
     set(seat, home, place) {
@@ -44,7 +58,7 @@ export function bodyPlaces(store: { read: () => string | null; write: (value: st
         if (all.size <= MAX_BODY_PLACES) break;
         all.delete(oldest);
       }
-      store.write(JSON.stringify([...all].map(([key, p]) => [key, p.pos, p.rot])));
+      write();
     },
   };
 }

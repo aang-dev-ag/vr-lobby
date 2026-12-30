@@ -16,9 +16,11 @@ import { ASSISTANT_ID } from './instances.ts';
 import type {
   AnswerFrame,
   ApprovalPromptExt,
+  DeleteFrame,
   ForgetFrame,
   InstanceState,
   PersonaV2,
+  ResetFrame,
   SayFrame,
   SetAutoApproveFrame,
   StartFrame,
@@ -467,10 +469,16 @@ export function createPersonas(opts: PersonaOptions) {
       opts.sendBridge(frame as unknown as PageMessage);
     },
     cleanUp(what, keepTemplates) {
+      if (what === 'scratch') opts.sendBridge({ type: 'persona.reset' } satisfies ResetFrame as unknown as PageMessage);
       if (what === 'room') for (const id of new Set(model.running.map((r) => r.id))) actions.stop(id);
       if (what === 'personas') for (const p of store.list()) if (!keepTemplates || !isGuppiPersona(p)) actions.remove(p.id);
       if (what === 'approvals') for (const grant of model.approvals) actions.revoke(grant);
       actions.open({ at: 'cleanup', keepTemplates });
+    },
+    deleteInstance(instance) {
+      const frame: DeleteFrame = { type: 'persona.delete', instance };
+      // As `forget`: offered only where the page's own persona host told of instances.
+      opts.sendBridge(frame as unknown as PageMessage);
     },
     forget(instance, note) {
       const frame: ForgetFrame = { type: 'persona.forget', instance, note };

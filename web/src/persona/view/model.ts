@@ -1,5 +1,5 @@
 /** What the persona windows are made from and what pressing in them asks for, with the parts they share. */
-import { Field, Item, type UiElement } from '../../ui/elements.ts';
+import { Button, Field, Item, Label, ownerOnly, type UiElement } from '../../ui/elements.ts';
 import type { Grant, RunningPersona } from '../../world/bridgeV2.ts';
 import type { AutoApproveGrant, Bring, InstanceMemory, OffersV2, PersonaV2, PutAway, StartWish } from '../instances.ts';
 
@@ -8,12 +8,13 @@ export type Tab = 'who' | 'brain' | 'allowed' | 'room';
 
 export type Screen =
   | { at: 'list' }
-  | { at: 'edit'; id: string; tab?: Tab; deleting?: boolean }
+  /** `removing`: the instance whose deletion waits for the second press. */
+  | { at: 'edit'; id: string; tab?: Tab; deleting?: boolean; removing?: string }
   /** One instance, by the key of its conversation, and what an update of it would bring along. */
-  | { at: 'instance'; id: string; convo: string; bring: Bring }
+  | { at: 'instance'; id: string; convo: string; bring: Bring; removing?: boolean }
   | { at: 'cleanup'; keepTemplates: boolean; confirm?: CleanUp };
 /** What can be done to everything at once. */
-export type CleanUp = 'room' | 'personas' | 'approvals';
+export type CleanUp = 'scratch' | 'room' | 'personas' | 'approvals';
 export type FieldId = 'name' | 'character' | 'instructions' | 'say';
 
 export interface PanelModel {
@@ -68,6 +69,8 @@ export interface PanelActions {
   revoke(grant: Grant): void;
   /** Turns auto-approve on or off on an existing grant (Minimal Bridge). */
   setAutoApprove(grant: Grant, on: boolean): void;
+  /** Deletes an instance for good, with everything it gathered. */
+  deleteInstance(instance: string): void;
   /** Deletes a note of an instance. */
   forget(instance: string, note: string): void;
   /** Starts the default assistant. */
@@ -116,6 +119,14 @@ export function side(first: UiElement, ...rest: Array<[UiElement, number]>): UiE
     type: 'Flex', direction: 'row', gap: 14, padding: 0, justify: 'start', align: 'stretch',
     children: [{ ...first, sizing: { grow: 1 } }, ...rest.map(([el, width]) => ({ ...el, sizing: { width } }))],
   };
+}
+
+/** The second press before an instance is deleted, and the way out of it. */
+export function deleteConfirm(name: string, yes: () => void, no: () => void): UiElement[] {
+  return [
+    Label(`Delete ${name} for good? Its memory, what was said, its panel and wake-ups go too.`, 'warn'),
+    side(ownerOnly(Button(`Yes, delete ${name}`, yes, 'danger')), [Button('Keep it', no), 260]),
+  ];
 }
 
 /** Short choices side by side, `per` to a row. */

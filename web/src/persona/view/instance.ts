@@ -1,7 +1,7 @@
 /** One instance: whether its persona has changed since, and what it remembers. */
 import { Button, Card, Item, Text, Toggle, Window, ownerOnly, type UiContent, type UiElement } from '../../ui/elements.ts';
 import type { PersonaV2 } from '../instances.ts';
-import { side, unasked, type PanelActions, type PanelModel, type Screen } from './model.ts';
+import { deleteConfirm, side, unasked, type PanelActions, type PanelModel, type Screen } from './model.ts';
 
 export function instance(m: PanelModel, a: PanelActions, p: PersonaV2, at: Extract<Screen, { at: 'instance' }>): UiContent | null {
   const run = m.running.find((r) => r.id === p.id && r.convo === at.convo);
@@ -31,9 +31,14 @@ export function instance(m: PanelModel, a: PanelActions, p: PersonaV2, at: Extra
     ...(unasked(m, p) ? { guestReadOnly: true } : {}),
     subtitle: `One of ${p.name} · in the room`,
     bar: [{ id: 'back', label: `‹ ${p.name}`, press: back }],
-    footer: [Button('Put away', () => {
-      a.stop(p.id, at.convo);
-      back();
-    })],
+    footer: at.removing
+      ? deleteConfirm(run.name, () => {
+        a.deleteInstance(at.convo);
+        back();
+      }, () => a.open({ ...at, removing: false }))
+      : [Button('Put away', () => {
+        a.stop(p.id, at.convo);
+        back();
+      }), ...(m.putAway === null ? [] : [ownerOnly(Button('Delete for good', () => a.open({ ...at, removing: true }), 'danger'))])],
   };
 }

@@ -5,19 +5,23 @@ import { side, type CleanUp, type PanelActions, type PanelModel, type Screen } f
 
 export function cleanUp(m: PanelModel, a: PanelActions, at: Extract<Screen, { at: 'cleanup' }>): UiContent {
   const doomed = m.personas.filter((p) => !at.keepTemplates || !isGuppiPersona(p)).length;
-  const task = (what: CleanUp, title: string, about: string, label: string, count: number, ...options: UiElement[]): UiElement =>
+  const task = (what: CleanUp, title: string, about: string, label: string, count: number | null, ...options: UiElement[]): UiElement =>
     Card(title, [
       Text(about, 'muted'),
       ...options,
       at.confirm === what
         ? side(Button(`Yes: ${label.toLowerCase()}`, () => a.cleanUp(what, at.keepTemplates), 'danger'), [Button('No', () => a.open({ at: 'cleanup', keepTemplates: at.keepTemplates })), 200])
-        : Button(`${label} (${count})`, count > 0 ? () => a.open({ ...at, confirm: what }) : undefined, 'danger'),
+        : Button(count === null ? label : `${label} (${count})`, count !== 0 ? () => a.open({ ...at, confirm: what }) : undefined, 'danger'),
     ]);
   return {
     // All of it deletes or takes back.
     guestReadOnly: true,
     ...Window('Clean up', [
       ...(m.notice === '' ? [] : [Text(m.notice, 'warn')]),
+      // Only the page's own persona host knows of instances, and can delete them.
+      ...(m.putAway === null ? [] : [task('scratch', 'Start from scratch',
+        'Deletes every instance and conversation, in the room and put away, with what each gathered: memory, what was said, its panel and pictures, wake-ups, thread watches and the activity log. Your personas, your settings for agents, what you allowed, what was built in the room and the agent programs’ own files on the computer stay. There is no undo.',
+        'Start from scratch', null)]),
       task('room', 'The room', 'Every instance is put away. Each can be brought back.', 'Put all away', m.running.length),
       task('personas', 'Personas', m.friend ? `Deleted for you and ${m.friend.name}. There is no undo.` : 'There is no undo.', 'Delete personas', doomed,
         Toggle('Keep those made from a template', at.keepTemplates, (keepTemplates) => a.open({ at: 'cleanup', keepTemplates }))),

@@ -271,7 +271,7 @@ describe('what the friend who is shown the window may not press', () => {
     t.personas.open();
     press('personas', '+ New persona');
     const { id } = t.personas.store.list()[0]!;
-    expect(found(content().children, 'Delete persona')!.ownerOnly).toBe(true);
+    expect(found(content().footer!, 'Delete persona')!.ownerOnly).toBe(true);
     expect(content().guestReadOnly).toBeUndefined();
     t.personas.frame({
       type: 'persona.state',
@@ -402,6 +402,29 @@ describe('outdated instances and their notes', () => {
     t.personas.actions.open({ at: 'instance', id, convo: 'c1', bring: { memory: true, history: false } });
     press('personas', 'Delete');
     expect(t.sent.at(-1)).toEqual({ type: 'persona.forget', instance: 'c1', note: 'games' });
+  });
+
+  it('deletes an instance, or all of them, only after a second press', async () => {
+    const t = await page();
+    t.personas.open();
+    press('personas', '+ New persona');
+    const [made] = t.personas.store.list();
+    const { id, name, rev } = made!;
+    t.personas.frame({
+      type: 'persona.state',
+      running: [{ id, name, rev, convo: 'c1' }],
+      put_away: [],
+      approvals: [],
+    } as StateMessage);
+    t.personas.actions.open({ at: 'edit', id, tab: 'room' });
+    press('personas', 'Delete');
+    expect(t.sent.filter((f) => f.type.startsWith('persona.delete'))).toEqual([]);
+    press('personas', `Yes, delete ${name}`);
+    expect(t.sent.at(-1)).toEqual({ type: 'persona.delete', instance: 'c1' });
+    t.personas.actions.open({ at: 'cleanup', keepTemplates: true });
+    press('personas', 'Start from scratch');
+    press('personas', 'Yes: start from scratch');
+    expect(t.sent.at(-1)).toEqual({ type: 'persona.reset' });
   });
 
   it('cleans up only after a second press, and can spare what came from a template', async () => {

@@ -109,6 +109,46 @@ export function applySuccession(
   deps.onSuccessor?.(key, slot.key, nameOf(slot), bring);
 }
 
+/** What was deleted: the conversations' keys, and the places nothing else stands on. */
+export interface Forgotten {
+  keys: string[];
+  places: string[];
+}
+
+/** Deletes the instance of `only`, or every instance: those open are closed, and only a mark is left of each. */
+export function forgetInstances(
+  deps: {
+    records: Records;
+    slots: readonly Slot[];
+    getFront: () => string | null;
+    setFront: (key: string | null) => void;
+    closeSlot: (slot: Slot) => void;
+  },
+  only?: string,
+): Forgotten {
+  const keys = new Set<string>();
+  const places = new Set<string>();
+  const gone = (key: string, place: string | undefined): void => {
+    keys.add(key);
+    places.add(place ?? `instance:${key}`);
+  };
+  for (const slot of [...deps.slots]) {
+    if (only !== undefined && slot.key !== only) continue;
+    gone(slot.key, slot.place);
+    if (slot.key === deps.getFront()) deps.setFront(null);
+    deps.closeSlot(slot);
+  }
+  for (const r of deps.records.kept()) {
+    if (only !== undefined && r.key !== only) continue;
+    if (r.key !== undefined) gone(r.key, r.place);
+    deps.records.forget(r.id);
+  }
+  // A successor stands where its predecessor did, which stays its own.
+  for (const s of deps.slots) places.delete(s.place ?? `instance:${s.key}`);
+  for (const r of deps.records.kept()) if (r.key !== undefined) places.delete(r.place ?? `instance:${r.key}`);
+  return { keys: [...keys], places: [...places] };
+}
+
 /** The instances of personas that are put away, newest first (bounded per persona). */
 export function listPutAway(records: Records, slots: readonly Slot[]): PutAway[] {
   const many = new Map<string, number>();

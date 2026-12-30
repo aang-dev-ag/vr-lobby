@@ -13,12 +13,14 @@ import type {
   AnswerFrame,
   ApprovalPromptExt,
   AutoApproveGrant,
+  DeleteFrame,
   ForgetFrame,
   MoveGrant,
   MoveQuestion,
   OffersV2,
   PersonaV2,
   PutAway,
+  ResetFrame,
   SayFrame,
   SetAutoApproveFrame,
   StartFrame,
@@ -150,6 +152,8 @@ export interface PersonaStage {
   stop(convo: string): void;
   /** The friend's words, typed: never a voice command of this lobby. */
   say(convo: string, text: string, from: string): void;
+  /** Deletes the instance of `convo` for good, or without one every instance and conversation. */
+  forget?(convo?: string): void;
   /** What the one in the room is called. */
   nameOf?(convo: string): string | undefined;
   /** The instances that can be brought back; without it, the page hears nothing of instances. */
@@ -693,6 +697,14 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
       // Gone already is as good: the notes' change tells the page.
       if (opts.memory?.all().some((m) => m.convo === raw.instance && m.notes.some((n) => n.name === raw.note))) opts.memory.remove(raw.instance, raw.note);
       return;
+    }
+    const gone = frame as unknown as DeleteFrame | ResetFrame;
+    if (gone.type === 'persona.delete' || gone.type === 'persona.reset') {
+      const only = gone.type === 'persona.delete' ? gone.instance : undefined;
+      for (const r of [...running]) if (only === undefined || r.convo === only) takeOff(r);
+      opts.stage?.forget?.(only);
+      if (only === undefined) notice('Started from scratch.');
+      return tellState();
     }
     if (raw.type === 'persona.auto_approve') {
       // Not awaited: turning it on waits for a press that arrives as a later frame on this queue.

@@ -101,6 +101,12 @@ export function record(entry: Omit<Activity, 'at_ms' | 'text'> & { text: string 
     .catch((error: unknown) => console.warn('[vr-lobby] the activity log cannot be written:', error));
 }
 
+/** Deletes what one conversation did, or without one the whole log. */
+export async function forgetActivity(convo?: string): Promise<void> {
+  await openSetup();
+  await open?.activity.clear(convo === undefined ? undefined : (entry) => entry.convo === convo);
+}
+
 /** Newest first. */
 export async function activity(limit = 100, before?: number): Promise<Array<{ seq: number; value: Activity }>> {
   await openSetup();

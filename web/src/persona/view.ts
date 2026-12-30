@@ -19,6 +19,6 @@ export function personaPanel(m: PanelModel, a: PanelActions): UiContent {
   if (at.at === 'list') return list(m, a);
   const of = m.personas.find((p) => p.id === at.id);
   if (!of) return list(m, a);
-  if (at.at === 'edit') return persona(m, a, of, at.tab ?? 'who', at.deleting === true);
+  if (at.at === 'edit') return persona(m, a, of, at.tab ?? 'who', at.deleting === true, at.removing);
   return instance(m, a, of, at) ?? persona(m, a, of, 'room', false);
 }

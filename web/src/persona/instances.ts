@@ -108,6 +108,15 @@ export interface ForgetFrame {
   instance: string;
   note: string;
 }
+/** The owner deletes one of their instances for good, with everything it gathered. */
+export interface DeleteFrame {
+  type: 'persona.delete';
+  instance: string;
+}
+/** The owner deletes every instance and conversation: "Start from scratch". */
+export interface ResetFrame {
+  type: 'persona.reset';
+}
 /** The owner switches auto-approve on or off on an existing persona grant. */
 export interface SetAutoApproveFrame {
   type: 'persona.auto_approve';

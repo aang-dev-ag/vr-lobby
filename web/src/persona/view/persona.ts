@@ -4,7 +4,7 @@ import { CHARACTER_PRESETS, readInstructions } from '../character.ts';
 import { PERSONA_COLORS } from '../colors.ts';
 import { isGuppiPersona } from '../guppiTemplate.ts';
 import type { PersonaV2 } from '../instances.ts';
-import { chosen, field, grid, offered, side, unasked, type PanelActions, type PanelModel, type Tab } from './model.ts';
+import { chosen, deleteConfirm, field, grid, offered, side, unasked, type PanelActions, type PanelModel, type Tab } from './model.ts';
 
 /** One choice of a few short words, the chosen one lit. */
 const pick = (on: boolean, label: string, press: () => void): UiElement => Button(label, press, on ? 'primary' : 'normal');
@@ -124,7 +124,7 @@ function allowed(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
 }
 
 /** Its instances: those in the room, those put away, and for the other player's, talking to it. */
-function room(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
+function room(m: PanelModel, a: PanelActions, p: PersonaV2, removing?: string): UiElement[] {
   const mineRuns = p.agent.owner === m.me;
   const theirsRuns = m.friend !== null && p.agent.owner === m.friend.key;
   const out: UiElement[] = [];
@@ -141,18 +141,30 @@ function room(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
   if (!mineRuns) return [Text('Whoever offers its agent is not here.', 'muted')];
   const here = m.running.filter((r) => r.id === p.id);
   const away = m.putAway?.filter((x) => x.persona.id === p.id) ?? [];
+  const stay = (instance?: string): void => a.open({ at: 'edit', id: p.id, tab: 'room', ...(instance !== undefined ? { removing: instance } : {}) });
+  // Where instances are known of: a press to delete one, and a second to mean it.
+  const row = (first: UiElement, then: UiElement, width: number, instance: string | undefined, name: string): void => {
+    if (instance === undefined || m.putAway === null) return void out.push(side(first, [then, width]));
+    out.push(side(first, [then, width], [ownerOnly(Button('Delete', () => stay(instance), 'danger')), 180]));
+    if (removing !== instance) return;
+    out.push(...deleteConfirm(name, () => {
+      a.deleteInstance(instance);
+      stay();
+    }, () => stay()));
+  };
   if (here.length > 0) {
     out.push(Label('In the room'));
     for (const r of here) {
       const earlier = r.rev === p.rev ? 'In the room' : 'Made before your last change';
       const convo = r.convo;
-      out.push(side(
+      row(
         convo === undefined
           ? Text(`${r.name} · ${earlier.toLowerCase()}`)
           : { type: 'Item', title: r.name, detail: earlier, press: () => a.open({ at: 'instance', id: p.id, convo, bring: { memory: true, history: false } }) },
         // A bridge that runs each persona once knows of no instances to name.
-        [Button('Put away', () => a.stop(p.id, m.putAway === null ? undefined : convo)), 290],
-      ));
+        Button('Put away', () => a.stop(p.id, m.putAway === null ? undefined : convo)),
+        230, convo, r.name,
+      );
     }
     out.push(Label('Face it, or its window, to talk to it.'));
   }
@@ -160,7 +172,7 @@ function room(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
     out.push(Label('Put away'));
     for (const x of away) {
       const about = `${x.persona.rev === p.rev ? '' : 'Made before your last change · '}${x.title}`;
-      out.push(side({ type: 'Item', title: x.name, detail: about }, [Button('Bring back', () => a.start(x.persona, { instance: x.instance })), 360]));
+      row({ type: 'Item', title: x.name, detail: about }, Button('Bring back', () => a.start(x.persona, { instance: x.instance })), 260, x.instance, x.name);
     }
   }
   if (here.length === 0 && away.length === 0) out.push(Text(`No ${p.name} is in the room.`, 'muted'));
@@ -169,7 +181,7 @@ function room(m: PanelModel, a: PanelActions, p: PersonaV2): UiElement[] {
 
 const TABS = { who, brain, allowed, room } satisfies Record<Tab, unknown>;
 
-export function persona(m: PanelModel, a: PanelActions, p: PersonaV2, tab: Tab, deleting: boolean): UiContent {
+export function persona(m: PanelModel, a: PanelActions, p: PersonaV2, tab: Tab, deleting: boolean, removing?: string): UiContent {
   const here = m.running.filter((r) => r.id === p.id).length;
   const chip = (id: Tab, label: string): BarButton => ({
     id, label, on: tab === id, ...(tab === id ? { style: 'primary' as const } : {}), press: () => a.open({ at: 'edit', id: p.id, tab: id }),
@@ -183,10 +195,11 @@ export function persona(m: PanelModel, a: PanelActions, p: PersonaV2, tab: Tab, 
     ? side(ownerOnly(Button(`Yes, delete ${p.name}`, () => a.remove(p.id), 'danger')), [Button('Keep it', () => a.open({ at: 'edit', id: p.id, tab })), 260])
     : ownerOnly(Button('Delete persona', () => a.open({ at: 'edit', id: p.id, tab, deleting: true }), 'danger'));
   return {
-    ...Window(`Persona: ${p.name}`, [...notice, ...TABS[tab](m, a, p), ...(tab === 'who' ? [remove] : [])]),
+    ...Window(`Persona: ${p.name}`, [...notice, ...(tab === 'room' ? room(m, a, p, removing) : TABS[tab](m, a, p))]),
     bar: [{ id: 'back', label: '‹ All', press: () => a.open({ at: 'list' }) }],
     chips: [chip('who', 'Who it is'), chip('brain', 'Runs on'), chip('allowed', 'Allowed'), chip('room', here > 0 ? `In the room · ${here}` : 'In the room')],
-    ...(add.length > 0 ? { footer: add } : {}),
+    // On every tab: at the end of one, nobody found it.
+    footer: [...add, remove],
     ...(unasked(m, p) ? { guestReadOnly: true } : {}),
   };
 }

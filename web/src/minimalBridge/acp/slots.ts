@@ -25,6 +25,8 @@ import {
   buildRecord,
   canReplaceActive,
   findReplaceable,
+  forgetInstances,
+  type Forgotten,
   isSafeToPark,
   keptRecord,
   listPutAway,
@@ -91,6 +93,8 @@ export interface MinimalAcpHost extends AcpHost {
   closePersona(convo: string): void;
   /** The instances of personas that are put away, the last one first. */
   putAway(): PutAway[];
+  /** Deletes the instance of `convo` for good, or without one every conversation. */
+  forget(convo?: string): Forgotten;
 }
 
 const random = (): string => Math.random().toString(36).slice(2, 10);
@@ -188,7 +192,7 @@ class Host implements MinimalAcpHost {
     for (const s of this.listed) {
       const record = this.records.get(s.id);
       // The agent knows nothing of personas, and lists theirs with its own.
-      if (!record?.persona) rows.set(s.id, { ...s, archived: record?.archived === true });
+      if (!record?.persona && !record?.forgotten) rows.set(s.id, { ...s, archived: record?.archived === true });
     }
     for (const r of this.records.of(this.active)) {
       if (!r.prompted) continue;
@@ -879,6 +883,14 @@ class Host implements MinimalAcpHost {
 
   putAway(): PutAway[] {
     return listPutAway(this.records, this.slots);
+  }
+
+  forget(convo?: string): Forgotten {
+    const deps = { records: this.records, slots: this.slots, getFront: () => this.front, setFront: (key: string | null) => (this.front = key), closeSlot: (slot: Slot) => this.closeSlot(slot) };
+    const gone = forgetInstances(deps, convo);
+    if (this.front === null) this.openFront();
+    else this.publish();
+    return gone;
   }
 
   closePersona(convo: string): void {

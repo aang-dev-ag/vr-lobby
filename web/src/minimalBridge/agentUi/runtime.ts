@@ -11,7 +11,7 @@ import { Panel, PanelError, systemClock, type Clock, type PanelEffects, type Pan
 import { callUiTool, toolError, UI_TOOLS } from './tools.ts';
 
 export interface AgentUiHostOptions extends AgentUiCallbacks, PanelEffects {
-  storage: Pick<MinimalStorage, 'get' | 'put'>;
+  storage: Pick<MinimalStorage, 'get' | 'put' | 'delete'>;
   /**
    * The conversation whose panel an MCP session may write; null for every program that is not the
    * hosted agent, which then has no `ui_*` tools.
@@ -26,6 +26,8 @@ export interface AgentUiHostOptions extends AgentUiCallbacks, PanelEffects {
 export interface AgentUiPanels extends AgentUiHost {
   /** Shows the panel of `convo` (or none) from now on. */
   front(convo: string | null): void;
+  /** Deletes the panel of a conversation that is gone for good. */
+  forget(convo: string): void;
   /** When every panel is loaded and what changed so far is stored. */
   flushed(): Promise<void>;
 }
@@ -105,13 +107,27 @@ export function createAgentUiHost(opts: AgentUiHostOptions): AgentUiPanels {
     return shot;
   };
 
+  const deleting = new Set<Promise<void>>();
+  const forget = (convo: string): void => {
+    const panel = panels.get(convo);
+    panels.delete(convo);
+    panel?.close();
+    // After what it still writes, or that would bring it back.
+    const done: Promise<void> = Promise.resolve(panel?.flushed())
+      .then(() => opts.storage.delete('panels', convo))
+      .catch((error: unknown) => env.error(error))
+      .finally(() => void deleting.delete(done));
+    deleting.add(done);
+  };
+
   if (opts.convo !== undefined) front(opts.convo);
 
   return {
     front,
+    forget,
 
     async flushed() {
-      await Promise.all([...panels.values()].map((panel) => panel.flushed()));
+      await Promise.all([...deleting, ...[...panels.values()].map((panel) => panel.flushed())]);
     },
 
     get agentChange() {

@@ -50,6 +50,10 @@ export function fakeStorage() {
       panels.set(key, structuredClone(value) as StoredPanel);
       return Promise.resolve();
     },
+    delete: (_store: string, key: string) => {
+      panels.delete(key);
+      return Promise.resolve();
+    },
   };
 }
 

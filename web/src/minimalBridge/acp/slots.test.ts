@@ -447,6 +447,28 @@ describe('a persona', () => {
     expect(p.seen.sessions?.open.filter((o) => o.persona).map((o) => o.name)).toEqual(['Scout', 'Scout 2']);
   });
 
+  it('is deleted for good, in the room or put away, and stays so after the page was loaded again', async () => {
+    const p = await opened();
+    const first = await p.host.openPersona('claude', scout(), true);
+    await answer(p, await ask(p, 'remember the door'));
+    const second = await p.host.openPersona('claude', scout(), true, { fresh: true });
+    p.host.closePersona(first);
+    expect(p.host.forget(first).keys).toEqual([first]);
+    expect(p.host.agentOf(second)).not.toBeNull();
+    const gone = p.host.forget();
+    expect(gone.keys).toContain(second);
+    expect(gone.places).toContain(`instance:${second}`);
+    expect(p.host.agentOf(second)).toBeNull();
+    expect(p.host.putAway()).toEqual([]);
+    // A blank conversation stands in front again.
+    await ready(p);
+    await expect(p.host.openPersona('claude', scout(), true, { instance: first })).rejects.toThrow('cannot be brought back');
+    p.host.dispose();
+    const later = page(p.bridge, p.storage);
+    await later.host.attach();
+    expect(later.host.putAway()).toEqual([]);
+  });
+
   it('offers what is put away with what it was made of', async () => {
     const p = await opened();
     const recipe = { id: 'scout', rev: 3, name: 'Scout', instructions: 'Be brief.', agent: { owner: 'me', offer: 'claude' }, room_tools: [], mcp: [] };

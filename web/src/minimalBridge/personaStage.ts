@@ -22,9 +22,11 @@ export interface PersonaStageOptions {
   lost: (line: number) => void;
   /** Live check against owner-grant auto-approve for this running instance. */
   autoApproves?: (convo: string) => boolean;
+  /** Deletes an instance, or all of them (forget.ts). */
+  forget?: (convo?: string) => void;
 }
 
-export function createPersonaStage({ acp, heard, lost, autoApproves }: PersonaStageOptions): PersonaStage {
+export function createPersonaStage({ acp, heard, lost, autoApproves, forget }: PersonaStageOptions): PersonaStage {
   return {
     async start({ persona, digest }, front, wish) {
       const { offer } = persona.agent;
@@ -57,6 +59,7 @@ export function createPersonaStage({ acp, heard, lost, autoApproves }: PersonaSt
     },
     nameOf: (convo) => acp.agentOf(convo)?.name,
     putAway: () => acp.putAway(),
+    ...(forget ? { forget } : {}),
   };
 }
 

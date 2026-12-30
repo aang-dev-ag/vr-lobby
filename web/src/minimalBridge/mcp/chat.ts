@@ -33,6 +33,8 @@ export interface ChatStore {
    * end. Gives the lines carried.
    */
   carry(from: string, to: string, agent: AgentRef): ChatMessage[];
+  /** Deletes the lines of a conversation, or without one all lines there are. */
+  forget(convo?: string): void;
   /** Settles when all that was changed is written. */
   flush(): Promise<void>;
 }
@@ -153,6 +155,16 @@ export async function openChatStore(options: ChatStoreOptions): Promise<ChatStor
       trim(target);
       if (shown(name)) options.onHistory?.(history());
       return lines;
+    },
+    forget(convo) {
+      for (const [name, lines] of buckets) {
+        const stay = convo === undefined ? [] : lines.filter((m) => m.convo !== convo);
+        if (stay.length === lines.length) continue;
+        for (const gone of lines.filter((m) => !stay.includes(m))) write(() => storage.delete('chat', keyOf(gone.id)));
+        buckets.set(name, stay);
+      }
+      if (convo !== undefined) buckets.delete(own(convo));
+      options.onHistory?.(history());
     },
     flush: () => writing,
   };

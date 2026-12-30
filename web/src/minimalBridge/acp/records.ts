@@ -29,6 +29,8 @@ export interface AcpRecord extends StoredSession {
   place?: string;
   waiting?: Waiting[];
   live?: LiveState;
+  /** Deleted by the player. Only this mark is left, so the agent's own list does not bring it back. */
+  forgotten?: true;
 }
 
 /** So long after a change the record is written: a running answer changes it with every piece. */
@@ -52,6 +54,16 @@ export class Records {
 
   get(id: string): AcpRecord | undefined {
     return this.all.get(id);
+  }
+
+  /** Every record that was not deleted. */
+  kept(): AcpRecord[] {
+    return this.newestFirst(() => true);
+  }
+
+  forget(id: string): void {
+    const source = this.all.get(id)?.source;
+    if (source !== undefined) this.put({ id, source, archived: true, updated_ms: Date.now(), forgotten: true }, true);
   }
 
   /** The conversations of one agent's plain persona, the last changed first. */
@@ -91,7 +103,7 @@ export class Records {
   }
 
   private newestFirst(which: (record: AcpRecord) => boolean): AcpRecord[] {
-    return [...this.all.values()].filter(which).sort((a, b) => b.updated_ms - a.updated_ms);
+    return [...this.all.values()].filter((r) => !r.forgotten && which(r)).sort((a, b) => b.updated_ms - a.updated_ms);
   }
 
   /** `now`: written at once, for what must not be done twice after a reload. */

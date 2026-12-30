@@ -15,6 +15,7 @@ import { ASSISTANT_ID } from '../persona/instances.ts';
 import { createAgentUiHost, type AgentUiPanels } from './agentUi/runtime.ts';
 import type { FederationManager, LinkReaderHost, McpSession, McpToolResult, MinimalBridgePrefs, MinimalStorage, MinimalTransport, SpeechHost } from './contracts.ts';
 import { createFederatedTransport, type FederatedTransport } from './federatedTransport.ts';
+import { forgetConvos } from './forget.ts';
 import { createIdeasRepo } from './ideasRepo.ts';
 import { createLinkReaderHost } from './linkReader.ts';
 import { createLobbyCommands, type RunCommand } from './lobbyCommands.ts';
@@ -457,6 +458,11 @@ export async function createHosts(options: HostsOptions): Promise<Hosts> {
         heard: (convo, text, from) => chat.add({ from: 'player', text: `${from}: ${text}`, agent: hostedRef(convo), convo }),
         lost: (line) => chat.amend(line, (m) => ({ ...m, undelivered: true })),
         autoApproves: (convo) => personas?.autoApproves(convo) ?? false,
+        forget: (convo) =>
+          forgetConvos(
+            { acp: hosted, mcp, threads, watching: () => (prefs().thread_watches ?? []).map((w) => w.convo), agentUi, wakeHub },
+            convo,
+          ),
       }),
       lender: createPersonaLender({ transport: federated, dsp, prefs, catalog }),
     });
