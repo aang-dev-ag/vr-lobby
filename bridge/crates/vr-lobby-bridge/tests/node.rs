@@ -42,7 +42,8 @@ async fn the_page_handshake_and_its_refusals() {
             "settings",
             "links",
             "convo_control",
-            "script_approval"
+            "script_approval",
+            "puppet_voices"
         ])
     );
     assert_eq!(

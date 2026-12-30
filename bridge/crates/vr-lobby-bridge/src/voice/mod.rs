@@ -2,6 +2,7 @@
 //! backend of `[tts]` and sent to the page, which plays it from where the agent's body has its
 //! head. A voice that fails undoes nothing: it is only logged.
 
+mod pick;
 pub(crate) mod section;
 mod sentences;
 mod serve;
@@ -20,6 +21,7 @@ use tokio::time::Instant;
 use vr_lobby_bridge_proto::HOSTED_AGENT_ID;
 use vr_lobby_bridge_proto::v2_page::AgentRef;
 
+pub use self::pick::{SAMPLE_WORDS, answer, sample, set, tell};
 pub use self::section::{TtsProtocol, TtsSection};
 pub use self::sentences::Sentences;
 pub use self::serve::speech;
@@ -131,6 +133,8 @@ pub struct Voices {
     /// The voice of a puppet that has one of its own, by the puppet's id. Kept here, not by the
     /// page, and only while the bridge runs.
     puppets: Mutex<HashMap<String, String>>,
+    /// The samples the player asked for on the page (`pick.rs`).
+    sampling: Mutex<pick::Sampling>,
 }
 
 impl Voices {
@@ -165,6 +169,10 @@ impl Voices {
 
     fn puppets(&self) -> MutexGuard<'_, HashMap<String, String>> {
         self.puppets.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn sampling(&self) -> MutexGuard<'_, pick::Sampling> {
+        self.sampling.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn queue(&self) -> MutexGuard<'_, Queue> {
@@ -414,6 +422,8 @@ pub(crate) async fn puppet_voice(call: &Call<'_>) -> ToolOutcome {
         Some(voice) => voices.puppets().insert(puppet.into(), voice.into()),
         None => voices.puppets().remove(puppet),
     };
+    // The page's picker shows what the agent chose.
+    pick::tell(call.hub);
     let voice = voice.or(speaker.usual());
     Ok(json_result(&json!({ "puppet": puppet, "voice": voice })))
 }

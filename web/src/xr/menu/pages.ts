@@ -198,8 +198,10 @@ function agentPage(state: MenuState, ui: MenuUi): Widget[] {
     const found = picksOf(state, kind);
     return found ? [{ kind, found }] : [];
   });
-  if (kinds.length > 0) out.push(heading(y + 430, 'Which mind it runs on'));
-  kinds.forEach(({ kind, found }, i) => out.push(button(row(y + 468 + i * 84, 74), `agent_pick:${kind}`, `${found.title}: ${found.current}`, { arrow: true })));
+  // The window in which a voice is chosen for an agent and heard from its puppet (world/voices/voicePicker.ts).
+  out.push(button(row(y + 424, 80), 'agent_voice', 'Choose a voice', { status: 'What your agent speaks in: accents, female or male, with a sample' }));
+  if (kinds.length > 0) out.push(heading(y + 514, 'Which mind it runs on'));
+  kinds.forEach(({ kind, found }, i) => out.push(button(row(y + 548 + i * 70, 62), `agent_pick:${kind}`, `${found.title}: ${found.current}`, { arrow: true })));
   return out;
 }
 

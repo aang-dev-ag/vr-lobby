@@ -66,7 +66,8 @@ Capabilities of the bridge: `mcp_ui_tools`, `streaming_stt` (speech is set up), 
 `settings` (the page may see and change the configuration),
 `links` (the bridge fetches web/local links for reader panels and opens `http(s)` links in the desktop browser);
 `convo_control` (`acp.cancel` accepts `key` and `pause`, `acp.restart` accepts `key`, and `acp.resume` is supported);
-`script_approval` (the bridge asks its player about a script with `script.prompt`, [§3.2](#32-the-question-about-a-script)).
+`script_approval` (the bridge asks its player about a script with `script.prompt`, [§3.2](#32-the-question-about-a-script));
+`puppet_voices` (the `voice.*` frames, with which the player chooses a puppet's voice on the page, [§3.3](#33-a-puppets-voice)).
 Unknown names are ignored.
 
 A frame the bridge cannot use is answered with `sys.error { code, message }`; the connection stays.
@@ -88,6 +89,7 @@ A frame the bridge cannot use is answered with `sys.error { code, message }`; th
 | `link.result { id, ok, kind?, title?, final_url?, body?, truncated?, error? }` | answer to `link.fetch` (`kind`: `markdown`, `html`, `text`, `video`, `image`) |
 | `persona.offers`, `persona.state`, `persona.prompt`, `persona.borrow`, `persona.lent`, `persona.notice` | personas, [PERSONAS.md §6](../docs/PERSONAS.md#6-page-to-bridge) |
 | `script.prompt { prompt? }` | ask the player whether a script may run; none: no script waits, [§3.2](#32-the-question-about-a-script) |
+| `voice.state { state }`, `voice.sound { sound }` | the voices and who has which; the sample that was asked for, [§3.3](#33-a-puppets-voice) |
 
 `op` is one of `spawn`, `update`, `remove`, `clear`, `get`, `set_physics`, `room_caption`,
 `asset_put`, `asset_list`, `play_sound`, `screenshot`, `rules_load`, `rules_unload`, `rules_list`,
@@ -128,6 +130,7 @@ that the op may still be carried out.
 | `link.fetch { id, url, allow_local? }`, `link.open { url }` | sent only to a bridge that advertises `links`; older pages ignore `links` |
 | `persona.people`, `persona.ask`, `persona.answer`, `persona.revoke`, `persona.start`, `persona.stop`, `persona.say`, `persona.lend`, `persona.borrowed` | [PERSONAS.md §6](../docs/PERSONAS.md#6-page-to-bridge) |
 | `script.answer { answer }` | the player pressed a button of the question about a script, [§3.2](#32-the-question-about-a-script) |
+| `voice.get`, `voice.set { puppet, voice? }`, `voice.sample { id, voice? }` | the player's choice of a puppet's voice, [§3.3](#33-a-puppets-voice) |
 
 The `persona.*` frames were added on 2026-12-29 without a new number: each end sends them only to one that named
 `personas` in its capabilities (the page in `sys.hello`, the bridge in `sys.welcome`).
@@ -197,6 +200,40 @@ that named it, so with an older page the script waits, blocked. A page listens t
 `script.answer` only with a bridge that named it; an older bridge never asks. An older page that were sent the frame
 would ignore it (it does not know the type), and an older bridge that were sent an answer would say `sys.error` and
 change nothing.
+
+### 3.3 A puppet's voice
+
+With `[tts]`, a puppet can have a voice of its own ([bridge README](../bridge/README.md#voices)). An agent gives it
+one with the `puppet_voice` tool; these frames are the same choice for the player, made in the page's Voices window.
+
+- `voice.state { state: { available, voices, usual?, puppets, problem? } }`: `available` says whether a puppet can be
+  given a voice here (there is a `[tts]` that takes a voice's name). `voices` are the names of `tts.voices`, the usual
+  one first; empty where none are listed, and then any name is tried. `usual` is the voice of whoever has none of
+  their own. `puppets` maps a puppet's id to its voice, for those that have one. `problem` says in words why the last
+  `voice.set` was not taken. The bridge knows names only: what accent a voice has and who speaks, the page reads off
+  the name ([`voices/describe.ts`](../web/src/world/voices/describe.ts)).
+- `voice.get` asks for `voice.state`.
+- `voice.set { puppet, voice? }` gives that puppet the voice, or without `voice` the usual one again; answered with
+  `voice.state`. A name that is not one of `voices` (where there are any), or not 1 to 64 letters, digits, `-` and
+  `_`, is refused in `problem` and changes nothing. The bridge does not ask whether the puppet exists: the page
+  names its own puppets, and a voice goes with its puppet as before.
+- `voice.sample { id, voice? }` asks for a short sentence in that voice (without `voice`, the usual one), which the
+  bridge fixes itself, so that a page cannot have anything else said this way. It is answered with
+  `voice.sound { sound: { id, audio_b64?, mime?, error? } }`: the sound for the page to play where it likes (it plays
+  it from the puppet's head and passes it to the friend as any puppet's voice), or `error` in words. One sample is
+  made at a time. One asked for meanwhile waits, and a newer one takes its place: the one that waited is answered
+  with an `error`, so that presses do not pile up. An answer goes only to the connection that asked.
+
+The bridge keeps a puppet's voice only while it runs and the puppet stands, as before. What the player chose for good
+is the page's to remember and to say again with `voice.set` after a reload or a restart of the bridge.
+
+Added on 2026-12-29 without a new number, behind the capability `puppet_voices`, which each end names if it knows
+the frames: the page in `sys.hello`, the bridge in `sys.welcome`. A page sends `voice.*` only to a bridge that named
+it; with an older bridge its Voices window says that the bridge has to update, and shows the voices of
+`sys.settings` to read where there are any. A bridge sends `voice.state` by itself (when the page connects, when an
+agent uses `puppet_voice`, when the configuration is read again) only to a page that named it, and to any page in
+answer to `voice.get` and `voice.set`; an older page sends neither and is told nothing. An older bridge that were
+sent a `voice.*` frame would say `sys.error` and change nothing.
 
 ## 4. Constants
 

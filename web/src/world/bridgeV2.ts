@@ -220,6 +220,41 @@ hash: string, runtime: string,
  */
 run: boolean, };
 
+/**
+ * What there is to choose from, and what was chosen.
+ */
+export type VoiceState = { 
+/**
+ * A puppet can be given a voice of its own here, and a sample can be asked for.
+ */
+available: boolean, 
+/**
+ * The names the player listed (`tts.voices`), the usual one first if it has a name. Empty:
+ * none are listed.
+ */
+voices: Array<string>, 
+/**
+ * The voice of whoever has none of their own, if it has a name.
+ */
+usual?: string, 
+/**
+ * The puppets that have a voice of their own, by id. Kept while the bridge runs.
+ */
+puppets: { [key in string]: string }, 
+/**
+ * Why the last `voice.set` was not taken, in words for the player.
+ */
+problem?: string, };
+
+/**
+ * The answer to `voice.sample`: the sound, or why there is none.
+ */
+export type VoiceSound = { 
+/**
+ * The `id` of the `voice.sample` it answers.
+ */
+id: string, audio_b64?: string, mime?: string, error?: string, };
+
 export type ConfigKind = "model" | "effort";
 
 export type ChangeAction = "keep" | "undo";
@@ -243,7 +278,7 @@ value: string, options: Array<SettingOption>, };
 /**
  * Client → bridge.
  */
-export type PageMessage = { "type": "persona.people", self: string, peer?: Person, } | { "type": "persona.ask", persona: Persona, for_friend: boolean, } | { "type": "persona.answer", id: number, allow: boolean, session: boolean, } | { "type": "script.answer", answer: ScriptAnswer, } | { "type": "persona.revoke", persona_id: string, digest: string, peer: string, } | { "type": "persona.start", persona: Persona, } | { "type": "persona.stop", persona_id: string, } | { "type": "persona.say", persona_id: string, text: string, } | { "type": "persona.lend", req: string, persona: Persona, call: LendCall, } | { "type": "persona.borrowed", lent: Lent, } | { "type": "sys.hello", protocol_version: number, client_kind: ClientKind, capabilities: Array<string>, client_version?: string, } | { "type": "sys.result", id: number, ok: boolean, result?: unknown, error?: OpError, } | { "type": "world.notice", change: unknown, } | { "type": "sys.settings_get" } | { "type": "sys.settings_set", key: string, value: string, } | { "type": "sys.reload" } | { "type": "link.fetch", id: number, url: string, allow_local: boolean, } | { "type": "link.open", url: string, } | { "type": "acp.request", request: PageRequest, } | { "type": "acp.wake", wake: PageWake, } | { "type": "acp.cancel", key?: string, pause?: boolean, } | { "type": "acp.restart", key?: string, } | { "type": "acp.resume", key?: string, } | { "type": "acp.permission_answer", id: string, option_id?: string, } | { "type": "acp.auto_approve", on: boolean, id?: string, permission_id?: string, } | { "type": "acp.session_browse" } | { "type": "acp.session_open", session?: string, key?: string, } | { "type": "acp.session_archive", session: string, archived: boolean, } | { "type": "acp.session_desktop", key?: string, } | { "type": "acp.provider_select", id: string, } | { "type": "acp.config", kind: ConfigKind, value: string, } | { "type": "ui.input", revision: number, widget: string, node: string, value?: number | boolean, } | { "type": "ui.change_action", action: ChangeAction, } | { "type": "video.start", source_id: string, } | { "type": "video.stop", source_id: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.pointer", source_id: string, action: PointerAction, u: number, v: number, button?: PointerButton, dy?: number, } | { "type": "video.keyboard", source_id: string, action: KeyboardAction, text?: string, count?: number, };
+export type PageMessage = { "type": "persona.people", self: string, peer?: Person, } | { "type": "persona.ask", persona: Persona, for_friend: boolean, } | { "type": "persona.answer", id: number, allow: boolean, session: boolean, } | { "type": "script.answer", answer: ScriptAnswer, } | { "type": "persona.revoke", persona_id: string, digest: string, peer: string, } | { "type": "persona.start", persona: Persona, } | { "type": "persona.stop", persona_id: string, } | { "type": "persona.say", persona_id: string, text: string, } | { "type": "persona.lend", req: string, persona: Persona, call: LendCall, } | { "type": "persona.borrowed", lent: Lent, } | { "type": "sys.hello", protocol_version: number, client_kind: ClientKind, capabilities: Array<string>, client_version?: string, } | { "type": "sys.result", id: number, ok: boolean, result?: unknown, error?: OpError, } | { "type": "world.notice", change: unknown, } | { "type": "sys.settings_get" } | { "type": "sys.settings_set", key: string, value: string, } | { "type": "sys.reload" } | { "type": "voice.get" } | { "type": "voice.set", puppet: string, voice?: string, } | { "type": "voice.sample", id: string, voice?: string, } | { "type": "link.fetch", id: number, url: string, allow_local: boolean, } | { "type": "link.open", url: string, } | { "type": "acp.request", request: PageRequest, } | { "type": "acp.wake", wake: PageWake, } | { "type": "acp.cancel", key?: string, pause?: boolean, } | { "type": "acp.restart", key?: string, } | { "type": "acp.resume", key?: string, } | { "type": "acp.permission_answer", id: string, option_id?: string, } | { "type": "acp.auto_approve", on: boolean, id?: string, permission_id?: string, } | { "type": "acp.session_browse" } | { "type": "acp.session_open", session?: string, key?: string, } | { "type": "acp.session_archive", session: string, archived: boolean, } | { "type": "acp.session_desktop", key?: string, } | { "type": "acp.provider_select", id: string, } | { "type": "acp.config", kind: ConfigKind, value: string, } | { "type": "ui.input", revision: number, widget: string, node: string, value?: number | boolean, } | { "type": "ui.change_action", action: ChangeAction, } | { "type": "video.start", source_id: string, } | { "type": "video.stop", source_id: string, } | { "type": "video.answer", source_id: string, sdp: string, } | { "type": "video.keyframe", source_id: string, } | { "type": "video.pointer", source_id: string, action: PointerAction, u: number, v: number, button?: PointerButton, dy?: number, } | { "type": "video.keyboard", source_id: string, action: KeyboardAction, text?: string, count?: number, };
 
 export type AgentRef = { id: string, name: string, };
 
@@ -443,7 +478,7 @@ export type LinkContentKind = "markdown" | "html" | "text" | "video" | "image";
 /**
  * Bridge → client.
  */
-export type BridgeMessage = { "type": "persona.offers", offers: Offers, } | { "type": "persona.state", running: Array<RunningPersona>, approvals: Array<Grant>, } | { "type": "persona.prompt", prompt: Prompt | null, } | { "type": "script.prompt", prompt: ScriptPrompt | null, } | { "type": "persona.borrow", req: string, persona: Persona, call: LendCall, } | { "type": "persona.lent", lent: Lent, } | { "type": "persona.notice", text: string, } | { "type": "sys.welcome", protocol_version: number, server_version: string, capabilities: Array<string>, } | { "type": "sys.error", code: string, message: string, } | { "type": "sys.settings", facts: Array<BridgeFact>, settings: Array<BridgeSetting>, 
+export type BridgeMessage = { "type": "persona.offers", offers: Offers, } | { "type": "persona.state", running: Array<RunningPersona>, approvals: Array<Grant>, } | { "type": "persona.prompt", prompt: Prompt | null, } | { "type": "script.prompt", prompt: ScriptPrompt | null, } | { "type": "persona.borrow", req: string, persona: Persona, call: LendCall, } | { "type": "persona.lent", lent: Lent, } | { "type": "persona.notice", text: string, } | { "type": "sys.welcome", protocol_version: number, server_version: string, capabilities: Array<string>, } | { "type": "sys.error", code: string, message: string, } | { "type": "voice.state", state: VoiceState, } | { "type": "voice.sound", sound: VoiceSound, } | { "type": "sys.settings", facts: Array<BridgeFact>, settings: Array<BridgeSetting>, 
 /**
  * Why `config.toml`, or the last change to it, was not taken.
  */

@@ -95,6 +95,28 @@ the code unless it says otherwise.
   `puppet_voice`), on purpose: the bridge makes the sound, and this way the page protocol did not change, so an older
   page still works. The bridge finds the speaker's body with the existing `puppet_list` op. A voice name becomes part
   of a command or a request: keep `is_voice_name` strict.
+- **The Voices window (2026-12-29)**: `web/src/world/voices/` (`voicePicker.ts` is the door in the main bundle,
+  `pickerWindow.ts` and `pickerView.ts` are fetched on first opening; `describe.ts` reads accent and gender off a
+  name, `knownVoices.json` holds what a name does not say, each with its source). The owner asked for it twice
+  (2026-12-28 and 29) after a panel an agent had drawn in one conversation was gone: it has to stay a lobby
+  feature, not something an agent draws. Traps:
+  - **The bridge still keeps voices by puppet id and forgets them.** What lasts is the page's
+    `vr-lobby.puppetVoices` (by `Talkable.home`), which `syncVoices` (`choices.ts`) tells the bridge again twice a
+    second when the bridge or a body is new. It runs on a timer, not in the frame. After the page sent a
+    `voice.set` it does not read the bridge's state as an agent's choice for 2.5 s (`SETTLE_MS`): the answer may
+    not be there yet.
+  - **A sample is only played while the player has voices on**, and is not sent to the friend otherwise. Keep
+    that: the window must not unmute, and a friend must not be sent what the player cannot hear.
+  - **Samples to the friend go one after another** (`shareSample` in `roomVoices.ts`): the friend's page queues
+    what it gets per puppet and has no message to cut one off, so the sender waits for the one before and sends
+    only the newest that waited. Cutting off at the friend's would need a field in `world_voice`, whose schema
+    allows none (`additionalProperties: false`), so a new peer protocol number.
+  - **Gender is never guessed.** `amy` and `alan` are not marked: Piper's `voices.json` has no gender, and their
+    model cards and datasets say none (looked up 2026-12-29). Add a line with a source to `knownVoices.json`.
+  - `main.ts` gave its voice block to `world/roomVoices.ts` to stay under its line limit; new voice code goes there.
+  - `web/scripts/check-voice-picker.mjs` runs the window against a locally built bridge with a stand-in speech
+    program (reload and bridge restart included). Nobody has heard a real voice through it or tried it in a
+    headset; the wrist menu's Agent page got one more row, and its three rows of model choices are 62 px high now.
 - **What was heard** (2026-12-28, the Rust bridge): real sound from wyoming-piper, Kokoro-FastAPI and macOS `say`
   reached a stand-in page, directly and through an endpoint on the same computer. Nobody has listened to it in the
   lobby: where it seems to come from in a headset is untried. The Windows System.Speech recipe has not been run.

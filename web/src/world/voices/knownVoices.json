@@ -1,0 +1,12 @@
+{
+  "about": "What is known of single voices that their names do not say: who speaks (female or male) and, where it differs from the language's, the accent. Keys are a Piper voice's name without its quality (en_GB-alba for en_GB-alba-medium). Only what a source says is written here; a voice that is not listed, or has no gender here, is shown as not marked and under both Female and Male. To add one, add a line with its source.",
+  "piper": {
+    "en_US-lessac": { "gender": "female", "source": "Blizzard Challenge 2013 Lessac corpus page (cstr.ed.ac.uk), which speaks of the reader as her" },
+    "en_US-kristin": { "gender": "female", "source": "Piper MODEL_CARD: US English female voice" },
+    "en_US-john": { "gender": "male", "source": "Piper MODEL_CARD: US English male voice" },
+    "en_US-ryan": { "gender": "male", "source": "RyanSpeech paper (arXiv 2106.08468): a professional male voice actor" },
+    "en_GB-cori": { "gender": "female", "source": "Piper MODEL_CARD: the voice of Cori Samuel, her recordings" },
+    "en_GB-alba": { "gender": "female", "accent": "Scottish", "source": "Edinburgh DataShare 10283/3270: a Scottish accented female native English speaker" },
+    "en_GB-jenny_dioco": { "gender": "female", "accent": "Irish", "source": "dioco-group/jenny-tts-dataset README: She's Irish" }
+  }
+}

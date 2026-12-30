@@ -15,6 +15,7 @@ use ts_rs::TS;
 
 use crate::persona::{Grant, LendCall, Lent, Offers, Person, Persona, Prompt, RunningPersona};
 use crate::script_ask::{ScriptAnswer, ScriptPrompt};
+use crate::voice_pick::{VoiceSound, VoiceState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "snake_case")]
@@ -47,6 +48,10 @@ pub mod capability {
     /// and not from this computer. A bridge asks only a page that said this, and a page answers
     /// only a bridge that said it.
     pub const SCRIPT_APPROVAL: &str = "script_approval";
+    /// The `voice.*` frames: the player chooses a puppet's voice on the page and hears a sample
+    /// of one. A page sends them only to a bridge that said this, and a bridge sends
+    /// `voice.state` by itself only to a page that said it.
+    pub const PUPPET_VOICES: &str = "puppet_voices";
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
@@ -257,6 +262,27 @@ pub enum PageMessage {
     /// Reads `config.toml` again.
     #[serde(rename = "sys.reload")]
     Reload,
+    /// Asks for `voice.state`. Sent only to a bridge that has [`capability::PUPPET_VOICES`], as
+    /// are the two below.
+    #[serde(rename = "voice.get")]
+    VoiceGet,
+    /// Gives the puppet `puppet` a voice of its own; without `voice`, the usual one again.
+    #[serde(rename = "voice.set")]
+    VoiceSet {
+        puppet: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        voice: Option<String>,
+    },
+    /// Asks for a short fixed sentence in `voice` (without it, the usual one), answered with
+    /// `voice.sound` of the same `id`. One is made at a time; a newer one replaces one that waits.
+    #[serde(rename = "voice.sample")]
+    VoiceSample {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        voice: Option<String>,
+    },
     /// Fetches a web link or reads a local file inside the workspace/project folders.
     #[serde(rename = "link.fetch")]
     LinkFetch {
@@ -760,6 +786,13 @@ pub enum BridgeMessage {
     /// A frame that could not be used.
     #[serde(rename = "sys.error")]
     Error { code: String, message: String },
+    /// The voices and who has which: after `voice.get` and `voice.set`, and to a page that has
+    /// [`capability::PUPPET_VOICES`] when it connects and whenever any of it changes.
+    #[serde(rename = "voice.state")]
+    VoiceState { state: VoiceState },
+    /// The answer to `voice.sample`.
+    #[serde(rename = "voice.sound")]
+    VoiceSound { sound: VoiceSound },
     /// The configuration, after `sys.settings_get` and after each change or reload.
     #[serde(rename = "sys.settings")]
     Settings {

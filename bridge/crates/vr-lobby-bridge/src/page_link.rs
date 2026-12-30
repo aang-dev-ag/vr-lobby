@@ -57,6 +57,8 @@ struct Connection {
     personas: bool,
     /// It said `script_approval`: it knows the question about a script.
     script_asks: bool,
+    /// It said `puppet_voices`: it is told when a puppet's voice changes.
+    voices: bool,
     tx: mpsc::Sender<Outbound>,
 }
 
@@ -115,6 +117,7 @@ impl PageLink {
             tx,
             personas: false,
             script_asks: false,
+            voices: false,
         }) {
             inner.fail_pending("Another lobby page connected before this one answered. Try again.");
             let _ = old.tx.try_send(Outbound::Close(
@@ -152,6 +155,20 @@ impl PageLink {
             && connection.serial == serial
         {
             connection.script_asks = true;
+        }
+    }
+
+    /// Whether the page that is connected said it knows the `voice.*` frames.
+    pub fn takes_voices(&self) -> bool {
+        let inner = self.lock();
+        inner.connection.as_ref().is_some_and(|c| c.voices)
+    }
+
+    pub fn set_takes_voices(&self, serial: u64) {
+        if let Some(connection) = &mut self.lock().connection
+            && connection.serial == serial
+        {
+            connection.voices = true;
         }
     }
 

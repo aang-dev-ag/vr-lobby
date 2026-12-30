@@ -3,6 +3,7 @@
  * Bridge's address the client of src/minimalBridge/ is loaded, and only then: it is not in the main
  * bundle. Which one it is shows at `connect`, so what the page gets is one `AgentLink` in front of both.
  */
+import { NO_VOICE_LINK } from './voices/voiceLink.ts';
 import { createAgentLink, type AgentLink, type AgentLinkOptions, type AgentLinkState, type RequestContext } from './agentLink.ts';
 
 export type LoadMinimalBridge = () => Promise<{ createMinimalAgentLink: (opts: AgentLinkOptions) => AgentLink }>;
@@ -188,6 +189,9 @@ export function createBridgeLink(opts: AgentLinkOptions, load: LoadMinimalBridge
     },
     setBridgeSetting: (key, value) => active?.setBridgeSetting(key, value) ?? false,
     reloadBridge: () => active?.reloadBridge() ?? false,
+    get voices() {
+      return active?.voices ?? NO_VOICE_LINK;
+    },
 
     dispose() {
       if (disposed) return;

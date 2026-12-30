@@ -1,6 +1,7 @@
 import { ListenStream, type ListenOptions } from '../audio/listenStream.ts';
 import { readTrace, type TracePiece } from './agentTrace.ts';
 import { readBridgeConfig, type BridgeConfig } from './bridgeSettings.ts';
+import { VOICE_CAPABILITY, createVoiceFrames, type VoiceLink } from './voices/voiceLink.ts';
 import { gizmoNote } from './sets.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets';
 import { createBridgeVideo, type BridgeVideoState } from './bridgeVideo.ts';
@@ -397,6 +398,8 @@ export interface AgentLink {
   setBridgeSetting(key: string, value: string): boolean;
   /** Has the bridge read its config.toml again. */
   reloadBridge(): boolean;
+  /** The voices of the player's bridge, and the player's choice among them (voices/voiceLink.ts). */
+  readonly voices: VoiceLink;
   dispose(): void;
 }
 
@@ -424,6 +427,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
   let target = '';
   let pairingToken = '';
   let capabilities: readonly string[] = [];
+  const voiceFrames = createVoiceFrames((frame) => sendNow(frame));
   let wanted = false;
   let disposed = false;
   let state: AgentLinkState = 'off';
@@ -478,6 +482,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
       sessions = null;
       bridgeConfig = null;
       settleLinks('Bridge disconnected.');
+      voiceFrames.gone();
     }
     if (changed) opts.onStatus(state, agents);
     if (listChanged) opts.onAgents?.(agentList);
@@ -695,7 +700,9 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     'sys.welcome': (msg) => {
       capabilities = Array.isArray(msg.capabilities) ? msg.capabilities.filter((c): c is string => typeof c === 'string') : [];
       if (capabilities.includes('settings')) send({ type: 'sys.settings_get' });
+      voiceFrames.welcome(capabilities);
     },
+    ...voiceFrames.frames,
     'script.prompt': (msg) => {
       // Only a bridge that said it asks is listened to, as only such a one is answered.
       if (capabilities.includes('script_approval')) opts.onScriptPrompt?.(msg.prompt ?? null);
@@ -845,6 +852,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
           ...(opts.createPeer || typeof RTCPeerConnection === 'function' ? ['video_webrtc'] : []),
           ...(opts.onPersona ? ['personas'] : []),
           ...(opts.onScriptPrompt ? ['script_approval'] : []),
+          VOICE_CAPABILITY,
         ],
       });
     };
@@ -1072,6 +1080,7 @@ export function createAgentLink(opts: AgentLinkOptions): AgentLink {
     // Only a bridge that says `settings` sends the configuration these are pressed from.
     setBridgeSetting: (key, value) => bridgeConfig !== null && sendNow({ type: 'sys.settings_set', key, value }),
     reloadBridge: () => bridgeConfig !== null && sendNow({ type: 'sys.reload' }),
+    voices: voiceFrames.link,
 
     dispose() {
       disposed = true;

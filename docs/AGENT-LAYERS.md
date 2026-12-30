@@ -118,6 +118,12 @@ What follows from it (Minimal Bridge code):
 
 `puppet_voice` goes away: a voice is a persona's. `puppet_spawn` stays for props.
 
+The Voices window (2026-12-29, [EMBODIED-AGENTS.md §5](EMBODIED-AGENTS.md)) chooses a voice per agent body with the
+legacy bridge only. Here it says that a voice is a persona's. Its parts are the page's
+([`voices/`](../web/src/world/voices/voicePicker.ts)): the list by accent and gender, the samples from the puppet
+and the kept choices ask only a `VoiceLink` of the bridge's link, so a persona's or an instance's voice can be
+chosen and sampled with them once the adapter gives one.
+
 ## 5. Moving another puppet
 
 Before step 5 any agent could move or remove any of its player's puppets, bodies too. The legacy bridge's still can.
