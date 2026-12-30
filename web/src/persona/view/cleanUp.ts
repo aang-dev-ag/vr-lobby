@@ -20,7 +20,7 @@ export function cleanUp(m: PanelModel, a: PanelActions, at: Extract<Screen, { at
       ...(m.notice === '' ? [] : [Text(m.notice, 'warn')]),
       // Only the page's own persona host knows of instances, and can delete them.
       ...(m.putAway === null ? [] : [task('scratch', 'Start from scratch',
-        'Deletes every instance and conversation, in the room and put away, with what each gathered: memory, what was said, its panel and pictures, wake-ups, thread watches and the activity log. Your personas, your settings, what you allowed, what was built in the room and the programs’ own files on the computer stay. There is no undo.',
+        'Deletes every instance and conversation, in the room and put away, with what each gathered: memory, what was said, its panel and pictures, wake-ups, thread watches and the activity log. Your personas, your settings, what you allowed, what was built in the room and the programs’ own files on the computer stay. There is no undo. Your agent then opens one fresh conversation, with its puppet.',
         'Start from scratch', null)]),
       task('room', 'The room', 'Every instance is put away. Each can be brought back.', 'Put all away', m.running.length),
       task('personas', 'Personas', m.friend ? `Deleted for you and ${m.friend.name}. There is no undo.` : 'There is no undo.', 'Delete personas', doomed,

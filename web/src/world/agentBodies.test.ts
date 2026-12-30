@@ -1,3 +1,4 @@
+import { forgetBodyPlaces } from './bodyPlaces.ts';
 import { describe, expect, it } from 'vitest';
 import { debugEvents, debugView } from '../diag/debugLog.ts';
 import { Actors } from './actors.ts';
@@ -452,6 +453,15 @@ describe('calling a body', () => {
     expect(calledTo({ pos: { x: 1, y: 1.6, z: 2 }, forward: { x: 0, z: -1 } }, [3, 1.2, 0])).toEqual({ place: [3, 1.2, 0], face: [1, 1.2, 2] });
     // Looking straight down: still a place.
     expect(calledTo({ pos: { x: 0, y: 1.6, z: 0 }, forward: { x: 0, z: 0 } }).place).toEqual([0, 1.6, 0]);
+  });
+});
+
+describe('a body whose agent was deleted', () => {
+  it('goes at once, and the others stay', () => {
+    const { actors, bodies } = room();
+    bodies.sync([one('c1', 'Scout', { home: 'instance:c1' }), one('c2', 'Scout 2', { home: 'instance:c2' })], 0);
+    forgetBodyPlaces(['instance:c1']);
+    expect(actors.list().map((a) => a.name)).toEqual(['Scout 2']);
   });
 });
 

@@ -718,8 +718,9 @@ export function createPersonaHost(opts: PersonaHostOptions): MinimalPersonaHost 
     const gone = frame as unknown as DeleteFrame | ResetFrame;
     if (gone.type === 'persona.delete' || gone.type === 'persona.reset') {
       const only = gone.type === 'persona.delete' ? gone.instance : undefined;
-      for (const r of [...running]) if (only === undefined || r.convo === only) takeOff(r);
+      // Deleted first: one that is put away first is closed, and so no longer known to have a body or a place.
       opts.stage?.forget?.(only);
+      for (const r of [...running]) if (only === undefined || r.convo === only) takeOff(r);
       if (only === undefined) notice('Started from scratch.');
       return tellState();
     }

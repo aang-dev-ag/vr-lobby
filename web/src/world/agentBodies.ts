@@ -1,7 +1,7 @@
 import { debugEvent, provideDebugView } from '../diag/debugLog.ts';
 import type { QuatTuple, Vec3Tuple } from '../protocol/packets.ts';
 import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentSessions } from './agentChat.ts';
-import { bodyPlaces, type BodyPlaces } from './bodyPlaces.ts';
+import { bodyPlaces, onForgottenHomes, type BodyPlaces } from './bodyPlaces.ts';
 import { WORLD_MAX_ACTORS, WorldError, type WorldActorState } from './types.ts';
 
 /**
@@ -321,11 +321,22 @@ export class AgentBodies {
   ) {
     this.updated = opts.update !== undefined;
     this.places = opts.places ?? bodyPlaces();
+    // One that was deleted does not wait, as one that may come back does.
+    onForgottenHomes((homes) => this.removeDeleted(homes));
     provideDebugView('bodies', () => ({
       bodies: [...this.bodies].map(([key, b]) => ({ key, puppet: b.puppet, name: b.name, home: b.home, waiting: b.goneMs !== null })),
       without: this.bodiless,
       dismissed: [...this.dismissed],
     }));
+  }
+
+  private removeDeleted(homes: ReadonlySet<string>): void {
+    for (const [key, body] of this.bodies) {
+      if (body.home === undefined || !homes.has(body.home)) continue;
+      this.bodies.delete(key);
+      this.opts.actors.remove(body.puppet);
+      this.record('removed', key, body, 'the player deleted it');
+    }
   }
 
   private record(what: string, key: string, body: Body, why: string, more: Record<string, unknown> = {}): void {

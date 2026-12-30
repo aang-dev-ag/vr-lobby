@@ -26,7 +26,13 @@ const inBrowser = { read: () => readStored(KEY), write: (value: string) => write
 /** Those that are open, each with its own copy of what is stored. */
 const open = new Set<(homes: ReadonlySet<string>) => void>();
 
-/** Drops the places of agents that are gone for good. */
+/** Told the homes of agents that are deleted. Gives the way to stop being told. */
+export function onForgottenHomes(listener: (homes: ReadonlySet<string>) => void): () => void {
+  open.add(listener);
+  return () => void open.delete(listener);
+}
+
+/** Drops the places of agents that are gone for good, and tells who holds a body of one. */
 export function forgetBodyPlaces(homes: readonly string[]): void {
   const gone = new Set(homes);
   for (const forget of open) forget(gone);
