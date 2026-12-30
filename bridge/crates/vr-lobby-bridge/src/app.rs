@@ -557,6 +557,31 @@ impl Service {
         }
     }
 
+    /// What a restart would interrupt now, if anything.
+    pub fn in_use(&self) -> Option<&'static str> {
+        match self.run.as_ref()? {
+            Run::Node(run) => {
+                let (working, waiting) = run.stage.activity();
+                if run.node.hub.page.connected() {
+                    Some("a lobby page is connected")
+                } else if working > 0 || waiting {
+                    Some("the hosted agent is at work")
+                } else if run.node.video().is_some_and(|v| {
+                    v.list()
+                        .iter()
+                        .any(|s| matches!(s.state, StreamState::Live | StreamState::Starting))
+                }) {
+                    Some("a screen is being streamed")
+                } else {
+                    None
+                }
+            }
+            Run::Endpoint(run) => {
+                (run.endpoint.running_agents() > 0).then_some("an agent is running")
+            }
+        }
+    }
+
     pub fn status(&self) -> Status {
         let Some(run) = &self.run else {
             return Status {

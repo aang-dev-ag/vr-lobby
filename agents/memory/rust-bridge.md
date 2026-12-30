@@ -77,3 +77,7 @@
   only be triggered in unit tests (`Extensions::read_as`, `cfg(test)`): the tests' runtime without a sandbox and
   their origin "elsewhere" are not in a release build. Not tried in a headset as of 2026-12-29. The page is the
   trusted part: a page changed on `main` could send the answer; the log line and tray notice are what tells the owner.
+- Updates (2026-12-29): only the tray updates by itself (`tray/controller.rs`); `serve`, `endpoint` and the service
+  do not. Until this change the tray looked once at start, installed only on a menu click and logged no result, so
+  an installed bridge stayed behind without a trace (seen on the owner's PC: 0.2.59 while 0.2.62 was out). A build
+  up to 0.2.62 needs one click to get past it. `Service::in_use` decides what an update waits for.

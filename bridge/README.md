@@ -99,6 +99,14 @@ signature of it. `update` installs only what is signed with the key the program 
 by renaming and put back if the new program does not start. The copy that the service and start at
 login run is brought up to date with them.
 
+The tray looks for a release when it starts and every 15 minutes after that; a look that fails is
+tried again after a minute, then after longer. A newer release is installed and started by itself
+once nothing has used the bridge for a minute: no lobby page connected, no hosted agent at work, no
+screen streamed (an endpoint: no agent running). Until then the log, the tray menu and the wrist
+menu's Bridge tab say what it waits for, and "Install … and Restart" in the menu does it at once. `[tray] auto_update = false`
+only announces releases; `check_updates_on_start = false` looks only when asked. `serve`,
+`endpoint` and the service do not update by themselves.
+
 ## The hosted agent
 
 With a `[[providers]]` entry the node runs an agent over ACP, and the player talks to it from the

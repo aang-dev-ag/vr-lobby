@@ -36,6 +36,8 @@ const BITRATES: [u32; 4] = [5_000, 10_000, 20_000, 40_000];
 #[derive(Default)]
 pub struct Keeper {
     place: Mutex<Option<(Paths, Arc<Notify>)>>,
+    /// An update that waits to be installed, and what for.
+    update: Mutex<Option<String>>,
 }
 
 impl Keeper {
@@ -46,6 +48,14 @@ impl Keeper {
     /// `reload` is told when the configuration is to be read again.
     pub fn keep_in(&self, paths: Paths, reload: Arc<Notify>) {
         *self.place() = Some((paths, reload));
+    }
+
+    /// Whether this is news, which a page is then to be shown.
+    pub fn set_update(&self, note: Option<String>) -> bool {
+        let mut update = self.update.lock().unwrap_or_else(|e| e.into_inner());
+        let news = *update != note;
+        *update = note;
+        news
     }
 
     pub fn reload(&self) {
@@ -68,6 +78,10 @@ impl Keeper {
             }
             Err(error) => (version(), Vec::new(), Some(error.to_string())),
         };
+        let mut facts = facts;
+        if let Some(note) = &*self.update.lock().unwrap_or_else(|e| e.into_inner()) {
+            facts.push(fact("Update", clean_line(note, 200)));
+        }
         page.notify(&BridgeMessage::Settings {
             facts,
             settings,
@@ -297,7 +311,7 @@ fn settings(config: &Config) -> Vec<BridgeSetting> {
     }
     out.push(switch(
         "check_updates",
-        "Look for updates at start",
+        "Look for and install updates",
         config.tray.check_updates_on_start,
     ));
     out.push(switch(
