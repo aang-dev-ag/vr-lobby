@@ -13,6 +13,8 @@ const CHOICES = {
   direction: ['head', 'hand'],
   /** The stick that walks; the other one turns and scrolls. */
   sticks: ['left', 'right'],
+  /** Direction twisting your wrist rotates a held gizmo. */
+  wristTurn: ['normal', 'reversed'],
   vignette: ['off', 'light', 'strong'],
   blink: ['off', 'on'],
   space: ['off', 'on'],
@@ -37,6 +39,7 @@ export const DEFAULT_COMFORT: Readonly<ComfortSettings> = {
   moveSpeed: 'normal',
   direction: 'head',
   sticks: 'left',
+  wristTurn: 'normal',
   vignette: 'off',
   blink: 'off',
   space: 'off',

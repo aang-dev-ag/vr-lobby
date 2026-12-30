@@ -85,6 +85,7 @@ export type MenuTarget =
   | 'agent_power'
   | 'agent_target'
   | 'agent_voices'
+  | 'agent_voice'
   | 'agent_picture'
   | 'agent_call'
   | 'agent_new'

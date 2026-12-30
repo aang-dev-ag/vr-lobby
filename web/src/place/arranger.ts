@@ -139,6 +139,8 @@ export interface ArrangerOptions {
   head: () => THREE.Vector3;
   /** Without a canvas (a test in Node) text is measured roughly. */
   measure?: Measure;
+  /** When true, twisting the wrist rotates a held gizmo in the opposite direction. */
+  invertWristTurn?: () => boolean;
 }
 
 export class Arranger implements SceneGizmos {
@@ -557,19 +559,20 @@ export class Arranger implements SceneGizmos {
       if (!hold.turned && hold.startRoll === null) hold.startRoll = roll;
       return;
     }
+    const sign = this.options.invertWristTurn?.() ? 1 : -1;
     if (!hold.turned) {
       const fromStart = wrapAngle(roll - (hold.startRoll ?? roll));
       if (Math.abs(fromStart) >= WRIST_DEADZONE_RAD) {
         hold.turned = true;
         const excess = fromStart - Math.sign(fromStart) * WRIST_DEADZONE_RAD;
-        hold.yaw -= excess * WRIST_TURN_GAIN;
+        hold.yaw += sign * excess * WRIST_TURN_GAIN;
       }
       hold.roll = roll;
       return;
     }
     const dRoll = wrapAngle(roll - hold.roll);
     hold.roll = roll;
-    hold.yaw -= dRoll * WRIST_TURN_GAIN;
+    hold.yaw += sign * dRoll * WRIST_TURN_GAIN;
   }
 
   /** Moves what is held to where the ray has it, and records it. */

@@ -287,6 +287,7 @@ async fn reload_node(
         new.video.sources.clone(),
     );
     run.node.hub.voices.set_speaker(plan.speaker);
+    crate::voice::tell(&run.node.hub);
     run.node.hub.set_link_roots(link_roots(new, paths));
     run.stage.set_auto_approve(new.node.auto_approve);
     // The owner's files are read with the configuration.
@@ -649,6 +650,7 @@ impl Service {
                         new.video.sources.clone(),
                     );
                     run.node.hub.voices.set_speaker(plan.speaker);
+                    crate::voice::tell(&run.node.hub);
                     // The switch in the lobby changes the file without this being read again.
                     run.stage.set_auto_approve(new.node.auto_approve);
                     run.node.hub.ext.reload();

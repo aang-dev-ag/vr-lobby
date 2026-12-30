@@ -400,6 +400,10 @@ export class LobbyScene {
     return this.hands.getSeatLocal(this.rigPose);
   }
 
+  get comfort(): Readonly<ComfortSettings> {
+    return this.locomotion.settings;
+  }
+
   setComfort(settings: Readonly<ComfortSettings>): void {
     const raisedM = (settings.heightCm - this.locomotion.settings.heightCm) / 100;
     this.locomotion.settings = { ...settings };

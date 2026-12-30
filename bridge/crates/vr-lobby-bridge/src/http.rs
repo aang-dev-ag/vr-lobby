@@ -799,6 +799,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
             Some(capability::CONVO_CONTROL),
             Some(capability::SCRIPT_APPROVAL),
             Some(capability::AGENT_TASKS),
+            Some(capability::PUPPET_VOICES),
             app.stt.is_some().then_some(capability::STREAMING_STT),
             hub.control().is_some().then_some(capability::HOSTED_AGENT),
             video.then_some(capability::VIDEO_WEBRTC),
@@ -820,6 +821,9 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
     if client.iter().any(|c| c == capability::SCRIPT_APPROVAL) {
         hub.page.set_asks_scripts(serial);
     }
+    if client.iter().any(|c| c == capability::PUPPET_VOICES) {
+        hub.page.set_takes_voices(serial);
+    }
     hub.announce(true);
     hub.page.notify(&BridgeMessage::ChatHistory {
         messages: hub.chat_history(),
@@ -831,6 +835,7 @@ async fn serve_page(app: Arc<App>, mut socket: WebSocket) {
     }
     hub.personas.tell(hub);
     hub.script_asks.page_came(hub);
+    crate::voice::tell(hub);
     // Only a word to the task that fetches: the page does not wait for the site.
     hub.pack.nudge();
     if let Some(video) = &app.video {
@@ -926,6 +931,11 @@ fn dispatch(app: &App, serial: u64, text: &str) {
         PageMessage::SettingsGet => hub.settings.show(&hub.page, None),
         PageMessage::SettingsSet { key, value } => hub.settings.set(&hub.page, &key, &value),
         PageMessage::Reload => hub.settings.reload(),
+        PageMessage::VoiceGet => crate::voice::answer(hub, None),
+        PageMessage::VoiceSet { puppet, voice } => {
+            crate::voice::set(hub, &puppet, voice.as_deref());
+        }
+        PageMessage::VoiceSample { id, voice } => crate::voice::sample(hub, serial, id, voice),
         PageMessage::LinkFetch {
             id,
             url,

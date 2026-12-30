@@ -12,6 +12,7 @@ use crate::settings::{BridgeFact, BridgeSetting, SettingOption};
 use crate::stt::*;
 use crate::v2_page::*;
 use crate::video::*;
+use crate::voice_pick::{VoiceSound, VoiceState};
 
 /// Where the files go, from the repository's root.
 pub const SCHEMA_PATH: &str = "protocol/bridge-v2.schema.json";
@@ -109,6 +110,8 @@ pub fn typescript() -> String {
         Lent,
         ScriptPrompt,
         ScriptAnswer,
+        VoiceState,
+        VoiceSound,
         ConfigKind,
         ChangeAction,
         BridgeFact,

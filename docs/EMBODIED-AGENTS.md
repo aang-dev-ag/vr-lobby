@@ -447,6 +447,21 @@ an older page. When an agent speaks, the bridge asks the page which puppet is it
 that puppet's voice. So the voice belongs to the puppet, not the agent: an agent that gets another body speaks in
 that body's voice. It is forgotten when the puppet goes or the bridge stops.
 
+**The player chooses it too** (2026-12-29, with the legacy bridge): the **Voices** window, opened with **Choose a
+voice** on the wrist menu's Agent page or **Agent Voice…** on the web page
+([`voices/`](../web/src/world/voices/voicePicker.ts)). It lists the voices the player's own bridge offers by accent,
+with **All / Female / Male** to narrow them, for the agent the talk control would be for (another can be chosen).
+Pressing a voice plays a short sample from that agent's puppet, for the friend too if they listen; a second press on
+**Keep** makes it the agent's voice. A press cuts off the sample before it. Accent and gender are read off the
+voice's name, and for single voices looked up in a table that names its sources
+([`knownVoices.json`](../web/src/world/voices/knownVoices.json)); what neither says is shown as not marked, under
+both Female and Male, never guessed. The page keeps the choice (by what the agent is still known by after a restart,
+as its place is) and tells the bridge again after a reload or a restart of the bridge, so it outlasts both. It does
+not outlast clearing the browser's site data, and it is per browser. What an agent chooses with `puppet_voice` is
+taken over as the choice. Samples are not played, nor sent to the friend, while the player has voices muted, and the
+window does not unmute them by itself. With a bridge from before, the window says that the bridge has to update; with
+the Minimal Bridge it says that a voice is a persona's ([protocol](../protocol/bridge-v2.md#33-a-puppets-voice)).
+
 What the fast side still lacks: touch. A puppet's hand passes through things (§7), so nothing is felt.
 
 ## 6. Research: real-time agents in a world
@@ -476,7 +491,7 @@ queue of intents) can come at any time.
 |---|---|
 | May the friend talk to my agent? | Not by default. Later: lending, by handing over an object, ended by taking it back |
 | Does the friend hear my agent's voice? | Yes, from its body, if they turned voices on (§5). Not what an agent without a body says |
-| Who chooses a puppet's voice? | An agent, with `puppet_voice`, among the voices the player listed (`tts.voices`). The player asks their agent; there is no button for it in the room yet. A voice does not outlast the bridge |
+| Who chooses a puppet's voice? | The player, in the Voices window (wrist menu, Agent page), or an agent with `puppet_voice`, among the voices the player listed (`tts.voices`). The page keeps the choice and tells a restarted bridge again (§5) |
 | Can I silence a voice? | Yes: the switch that turns voices on mutes them again, and stops what is being said. It is one switch for all. Later, if wanted: one puppet at a time, and the hosted agent's Stop ending its voice |
 | Should my own agents be muted at first too? | They are: one switch, off at first, as the player asked for on 2026-12-28. A player who set up `[tts]` has to turn voices on once per browser |
 | Does the friend read what my agent says? | Only in a window I share. A bubble over the head that the friend sees too would need a new message, and a switch |

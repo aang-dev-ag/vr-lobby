@@ -17,7 +17,7 @@ export { replace } from './movables.ts';
 
 export interface RoomPlacementOptions {
   storage: Pick<Storage, 'getItem' | 'setItem'>;
-  scene: Pick<LobbyScene, 'scene' | 'getListenerPose'>;
+  scene: Pick<LobbyScene, 'scene' | 'getListenerPose'> & Partial<Pick<LobbyScene, 'comfort'>>;
   desk: GameDesk;
   deskShown: () => boolean;
   /** Takes the game table out of the room, for both. */
@@ -92,7 +92,13 @@ export function createRoomArranger(options: RoomPlacementOptions, book: Placemen
     return list;
   }
 
-  const arranger = new Arranger({ book, movables, moved, head: () => scene.getListenerPose().pos });
+  const arranger = new Arranger({
+    book,
+    movables,
+    moved,
+    head: () => scene.getListenerPose().pos,
+    invertWristTurn: () => scene.comfort?.wristTurn === 'reversed',
+  });
   scene.scene.add(arranger.group);
   return arranger;
 }

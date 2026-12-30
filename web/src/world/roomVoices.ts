@@ -1,0 +1,165 @@
+/**
+ * The voices of puppets in the room, for this player: what their own agents say (the bridge makes the
+ * sound, world/agentVoice.ts), what the friend's puppets say (world/voiceShare.ts), the one switch that
+ * mutes them all, and the samples of the Voices window (world/voices/voicePicker.ts).
+ *
+ * Voices are muted until the player turns them on, and nothing here turns them on for them.
+ */
+import type { Vec3Tuple } from '../protocol/packets.ts';
+import { AgentVoice, VOICE_MAX_BYTES, type Gaze } from './agentVoice.ts';
+import { WorldError, type WorldVoiceMessage } from './types.ts';
+import { VoiceShare } from './voiceShare.ts';
+
+/** Who speaks: one of this side's agents (its conversation's key or its id), a puppet of this side by its id, or a puppet of the friend's. */
+export type VoiceOf = { kind: 'agent' | 'puppet' | 'their'; id: string };
+
+const THEIR_VOICE = 'their:';
+const PUPPET_VOICE = 'puppet:';
+/** How long a sample is taken to be where its length is not known: the player is muted, and only the friend hears it. */
+const SAMPLE_SECONDS = 4;
+
+export interface RoomVoicesOptions {
+  audio: { readonly audioContext: AudioContext | null; ensureContext(): Promise<unknown> };
+  /** Where that speaker's head is. Never nowhere: a voice without a place is heard inside the listener's head. */
+  headOf: (who: VoiceOf) => Vec3Tuple;
+  gaze: () => Gaze;
+  hrtf: boolean;
+  /** To the friend, if they are there. */
+  send: (message: WorldVoiceMessage) => void;
+  /** Who an op comes from, and the puppet that is its body, if it stands in the room. */
+  callerOf: (args: Record<string, unknown>) => { convo?: string; by?: string };
+  bodyOf: (args: Record<string, unknown>) => string | undefined;
+  /** Whether that puppet of this side's is in the room. */
+  hasPuppet: (puppet: string) => boolean;
+  /** '1': the player hears puppets' voices. Anything else, and at first: muted. */
+  stored: { read: () => string | null; write: (value: string) => void };
+  /** The page's button for the switch. */
+  button: HTMLButtonElement;
+  now?: () => number;
+}
+
+export function createRoomVoices(opts: RoomVoicesOptions) {
+  const now = opts.now ?? (() => performance.now());
+  const whoOf = (speaker: string): VoiceOf =>
+    speaker.startsWith(THEIR_VOICE)
+      ? { kind: 'their', id: speaker.slice(THEIR_VOICE.length) }
+      : speaker.startsWith(PUPPET_VOICE)
+        ? { kind: 'puppet', id: speaker.slice(PUPPET_VOICE.length) }
+        : { kind: 'agent', id: speaker };
+
+  /** What agents say, aloud: the bridge makes the sound, and it comes from the agent's body. */
+  const agentVoice = new AgentVoice({
+    context: () => opts.audio.audioContext,
+    headOf: (speaker) => {
+      const [x, y, z] = opts.headOf(whoOf(speaker));
+      return { x, y, z };
+    },
+    gaze: opts.gaze,
+    hrtf: opts.hrtf,
+  });
+
+  /** Whether this player hears puppets' voices: their own agents' and the friend's. Muted until they turn it on. */
+  let on = opts.stored.read() === '1';
+  /** What a puppet of one player says, for the other to hear. */
+  const share = new VoiceShare({
+    send: opts.send,
+    hears: () => on,
+    play: (actor, bytes) => {
+      void opts.audio.ensureContext().catch(() => undefined);
+      // A sound the browser cannot play is the friend's bridge's to put right.
+      void agentVoice.speak(`${THEIR_VOICE}${actor}`, bytes).catch(() => undefined);
+    },
+  });
+
+  function set(next: boolean): void {
+    on = next;
+    opts.stored.write(on ? '1' : '0');
+    opts.button.textContent = on ? 'Agent Voices: On' : 'Agent Voices: Muted';
+    opts.button.classList.toggle('active', on);
+    if (!on) agentVoice.stop();
+    share.hearsChanged();
+  }
+  opts.button.onclick = () => set(!on);
+  set(on);
+
+  /** Until when the friend is taken to be hearing a sample, and the one that waits behind it. */
+  let friendBusyUntil = -Infinity;
+  let friendNext: { puppet: string; sound: Uint8Array } | null = null;
+  let friendTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** The friend's page plays what it is sent one after another, so a sample is sent only once the one before is over; of those that wait, the newest. */
+  const shareSample = (puppet: string, sound: Uint8Array, seconds: number): void => {
+    const wait = friendBusyUntil - now();
+    if (wait > 0) {
+      friendNext = { puppet, sound };
+      friendTimer ??= setTimeout(() => {
+        friendTimer = undefined;
+        const next = friendNext;
+        friendNext = null;
+        if (next) shareSample(next.puppet, next.sound, seconds);
+      }, wait);
+      return;
+    }
+    if (opts.hasPuppet(puppet) && share.share(puppet, sound)) friendBusyUntil = now() + seconds * 1000;
+  };
+
+  return {
+    agentVoice,
+    share,
+    get on(): boolean {
+      return on;
+    },
+    set,
+
+    /** The bridge sends the sound of what an agent just said. */
+    async speakOp(args: Record<string, unknown>): Promise<unknown> {
+      const b64 = typeof args.audio_b64 === 'string' ? args.audio_b64 : '';
+      // Four characters hold three bytes.
+      if (!b64 || b64.length > Math.ceil(VOICE_MAX_BYTES / 3) * 4 + 4) throw new WorldError('invalid', `audio_b64 has to be 1 to ${VOICE_MAX_BYTES} bytes of sound`);
+      let bytes: Uint8Array;
+      try {
+        bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      } catch {
+        throw new WorldError('invalid', 'audio_b64 is not base64');
+      }
+      const caller = opts.callerOf(args);
+      // Whose voice it is: the conversation of the hosted agent, or else the agent, whose body it comes from.
+      const convo = caller.convo ?? caller.by ?? '';
+      // What a body says, the friend may hear too, from that body: only if they listen, and only a body.
+      const body = opts.bodyOf(args);
+      const shared = body !== undefined && opts.hasPuppet(body) && share.share(body, bytes);
+      if (!on) return { muted: true, shared };
+      // The player may not have touched the page yet: the sound waits in a context that is not running.
+      void opts.audio.ensureContext().catch(() => undefined);
+      return { ...(await agentVoice.speak(convo, bytes)), shared };
+    },
+
+    /**
+     * A sample of a voice, from the head of this side's puppet, for the friend too if they listen. It cuts off
+     * the sample before it instead of following it. Resolves with its seconds; null, and nothing is played or
+     * sent, where this player has voices muted: a friend is not sent what the player cannot hear.
+     */
+    async sample(puppet: string, sound: Uint8Array): Promise<number | null> {
+      if (!on) return null;
+      const speaker = `${PUPPET_VOICE}${puppet}`;
+      agentVoice.stop(speaker);
+      void opts.audio.ensureContext().catch(() => undefined);
+      const { seconds } = await agentVoice.speak(speaker, sound);
+      shareSample(puppet, sound, seconds || SAMPLE_SECONDS);
+      return seconds;
+    },
+
+    /** Once a frame, after the poses. */
+    update(): void {
+      agentVoice.update();
+      share.update();
+    },
+
+    dispose(): void {
+      clearTimeout(friendTimer);
+      agentVoice.stop();
+    },
+  };
+}
+
+export type RoomVoices = ReturnType<typeof createRoomVoices>;

@@ -386,6 +386,198 @@ async fn a_puppet_has_a_voice_of_its_own() {
     node.shutdown().await;
 }
 
+/// A page that knows the `voice.*` frames and whose one puppet, `bob`, is the agent's body:
+/// what it sends, and the `voice.*` frames it gets.
+async fn picker_page(
+    node: &Node,
+) -> (
+    tokio::sync::mpsc::UnboundedSender<Value>,
+    tokio::sync::mpsc::UnboundedReceiver<Value>,
+) {
+    let mut socket = common::connect_page(node, TOKEN, Some(common::ORIGIN))
+        .await
+        .unwrap();
+    let mut hello = common::hello();
+    hello["capabilities"] = json!(["puppet_voices"]);
+    common::send(&mut socket, hello).await;
+    let welcome = common::next(&mut socket).await;
+    let said = welcome["capabilities"].as_array().unwrap();
+    assert!(said.contains(&json!("puppet_voices")), "{said:?}");
+    let (out, mut out_rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
+    let (frames_tx, frames) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                message = socket.next() => {
+                    let Some(Ok(Message::Text(text))) = message else { break };
+                    let frame: Value = serde_json::from_str(&text).unwrap();
+                    if frame["type"] == "sys.op" {
+                        let result = json!({ "puppets": [{ "id": "bob" }], "yours": "bob" });
+                        let reply = json!({ "type": "sys.result", "id": frame["id"], "ok": true, "result": result });
+                        common::send(&mut socket, reply).await;
+                    } else if frame["type"].as_str().is_some_and(|t| t.starts_with("voice.")) {
+                        let _ = frames_tx.send(frame);
+                    }
+                }
+                Some(value) = out_rx.recv() => common::send(&mut socket, value).await,
+            }
+        }
+    });
+    (out, frames)
+}
+
+async fn voice_frame(frames: &mut tokio::sync::mpsc::UnboundedReceiver<Value>) -> Value {
+    tokio::time::timeout(Duration::from_secs(10), frames.recv())
+        .await
+        .expect("a voice frame")
+        .expect("the page is connected")
+}
+
+#[tokio::test]
+async fn the_player_gives_a_puppet_a_voice_on_the_page_and_hears_a_sample() {
+    let (server, url) = openai(0).await;
+    let node = common::start().await;
+    let mut tts = section(TtsProtocol::Openai, &url);
+    tts.voice = Some("af_heart".into());
+    tts.voices = Some(vec!["am_michael".into(), "bm_george".into()]);
+    node.hub.voices.set_speaker(Some(speaker(&tts, &nowhere())));
+    let (page, mut frames) = picker_page(&node).await;
+
+    // A page that says it knows the frames is told how the voices stand when it connects.
+    let state = voice_frame(&mut frames).await;
+    assert_eq!(
+        state,
+        json!({ "type": "voice.state", "state": {
+            "available": true,
+            "voices": ["af_heart", "am_michael", "bm_george"],
+            "usual": "af_heart",
+            "puppets": {},
+        } })
+    );
+
+    // What cannot be a voice is refused in words, and changes nothing.
+    for (voice, part) in [("nobody", "there is no voice"), ("../x", "1 to 64 letters")] {
+        page.send(json!({ "type": "voice.set", "puppet": "bob", "voice": voice }))
+            .unwrap();
+        let state = voice_frame(&mut frames).await["state"].clone();
+        let problem = state["problem"].as_str().unwrap();
+        assert!(problem.contains(part), "{problem}");
+        assert_eq!(state["puppets"], json!({}));
+    }
+
+    page.send(json!({ "type": "voice.set", "puppet": "bob", "voice": "am_michael" }))
+        .unwrap();
+    let state = voice_frame(&mut frames).await["state"].clone();
+    assert_eq!(state["puppets"], json!({ "bob": "am_michael" }));
+    assert_eq!(state.get("problem"), None);
+
+    // Samples: one is made at a time, and of those that wait only the newest is made.
+    let sample = |id: &str, voice: Value| {
+        page.send(json!({ "type": "voice.sample", "id": id, "voice": voice }))
+            .unwrap();
+    };
+    sample("s1", json!("bm_george"));
+    until(|| server.asked.lock().unwrap().len() == 1).await;
+    sample("s2", json!("am_michael"));
+    sample("s3", json!(null));
+    let replaced = voice_frame(&mut frames).await;
+    assert_eq!(replaced["sound"]["id"], "s2");
+    assert!(
+        replaced["sound"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("replaced")
+    );
+    server.gate.add_permits(100);
+    let first = voice_frame(&mut frames).await["sound"].clone();
+    assert_eq!(first["id"], "s1");
+    assert_eq!(first["mime"], "audio/wav");
+    let audio = base64::engine::general_purpose::STANDARD
+        .decode(first["audio_b64"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(words(&audio), vr_lobby_bridge::voice::SAMPLE_WORDS);
+    let last = voice_frame(&mut frames).await["sound"].clone();
+    assert_eq!(last["id"], "s3");
+    assert_eq!(last.get("error"), None);
+    sample("s4", json!("nobody"));
+    let refused = voice_frame(&mut frames).await["sound"].clone();
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap()
+            .contains("there is no voice")
+    );
+    assert_eq!(refused.get("audio_b64"), None);
+    let voices = || -> Vec<Value> {
+        let asked = server.asked.lock().unwrap();
+        asked
+            .iter()
+            .map(|(_, body)| body["voice"].clone())
+            .collect()
+    };
+    assert_eq!(voices(), [json!("bm_george"), json!("af_heart")]);
+
+    // The puppet speaks in the voice the player gave it, and the page hears what an agent chooses.
+    let agent = mcp_client(&mcp_url(&node)).await;
+    ok(&agent, "lobby_say", json!({ "text": "in the chosen one" })).await;
+    until(|| server.asked.lock().unwrap().len() == 3).await;
+    assert_eq!(voices()[2], "am_michael");
+    ok(&agent, "puppet_voice", json!({ "voice": "bm_george" })).await;
+    let state = voice_frame(&mut frames).await["state"].clone();
+    assert_eq!(state["puppets"], json!({ "bob": "bm_george" }));
+    page.send(json!({ "type": "voice.set", "puppet": "bob" }))
+        .unwrap();
+    let state = voice_frame(&mut frames).await["state"].clone();
+    assert_eq!(state["puppets"], json!({}));
+    node.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_page_from_before_is_told_nothing_of_voices_and_a_bridge_without_one_says_so() {
+    let node = common::start().await;
+    let mut page = FakePage::connect(&node).await;
+    let agent = mcp_client(&mcp_url(&node)).await;
+    page.send(json!({ "type": "voice.get" }));
+    let state = page.frame("voice.state").await;
+    assert_eq!(
+        state["state"],
+        json!({ "available": false, "voices": [], "puppets": {} })
+    );
+    page.send(json!({ "type": "voice.set", "puppet": "bob", "voice": "x" }));
+    let state = page.frame("voice.state").await;
+    assert!(
+        state["state"]["problem"]
+            .as_str()
+            .unwrap()
+            .contains("no voice")
+    );
+    page.send(json!({ "type": "voice.sample", "id": "s", "voice": "x" }));
+    let sound = page.frame("voice.sound").await;
+    assert!(
+        sound["sound"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("no voice")
+    );
+
+    // With a voice, an agent's choice goes to no page that did not say it knows the frames.
+    let (_server, url) = openai(100).await;
+    let mut tts = section(TtsProtocol::Openai, &url);
+    tts.voices = Some(vec!["am_michael".into()]);
+    node.hub.voices.set_speaker(Some(speaker(&tts, &nowhere())));
+    call(
+        &agent,
+        "puppet_voice",
+        json!({ "id": "x", "voice": "am_michael" }),
+    )
+    .await;
+    page.send(json!({ "type": "voice.get" }));
+    let state = page.frame("voice.state").await;
+    assert_eq!(state["state"]["voices"], json!(["am_michael"]));
+    assert!(page.frames.try_recv().is_err());
+    node.shutdown().await;
+}
+
 /// A node with a voice and a hosted agent that is ready, and what its server is asked to say.
 async fn hosted_with_voice(dir: &std::path::Path) -> (OpenAi, Node, Arc<Hosted>, FakePage) {
     let (server, url) = openai(100).await;

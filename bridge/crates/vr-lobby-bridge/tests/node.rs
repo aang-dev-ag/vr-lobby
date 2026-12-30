@@ -43,7 +43,8 @@ async fn the_page_handshake_and_its_refusals() {
             "links",
             "convo_control",
             "script_approval",
-            "agent_tasks"
+            "agent_tasks",
+            "puppet_voices"
         ])
     );
     assert_eq!(

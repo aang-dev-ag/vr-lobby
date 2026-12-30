@@ -17,6 +17,10 @@ describe('comfort settings', () => {
     expect(smooth.turn).toBe('smooth');
     expect(changeComfort(smooth, 'turn', 'spin')).toEqual(smooth);
     expect(changeComfort(smooth, 'toString', 'x')).toEqual(smooth);
+    const reversed = changeComfort(DEFAULT_COMFORT, 'wristTurn', 'reversed');
+    expect(reversed.wristTurn).toBe('reversed');
+    expect(parseComfort(JSON.stringify(reversed))).toEqual(reversed);
+    expect(changeComfort(reversed, 'wristTurn', 'sideways')).toEqual(reversed);
     const up = changeComfort(changeComfort(DEFAULT_COMFORT, 'height', 'up'), 'height', 'up');
     expect(up.heightCm).toBe(10);
     expect(changeComfort(up, 'height', 'down').heightCm).toBe(5);
@@ -45,7 +49,7 @@ describe('wrist menu settings page', () => {
 
   it('has every choice of each tab where it can be pressed', () => {
     const tabs: Record<MenuUi['settingsTab'], MenuTarget[]> = {
-      moving: ['settings_tab:comfort', 'setting:turn:smooth', 'setting:snapDeg:90', 'setting:move:teleport', 'setting:moveSpeed:fast', 'setting:direction:hand', 'setting:sticks:right'],
+      moving: ['settings_tab:comfort', 'setting:turn:smooth', 'setting:snapDeg:90', 'setting:move:teleport', 'setting:moveSpeed:fast', 'setting:direction:hand', 'setting:sticks:right', 'setting:wristTurn:normal', 'setting:wristTurn:reversed'],
       comfort: ['settings_tab:moving', 'setting:vignette:strong', 'setting:blink:on', 'setting:height:up', 'setting:space:on', 'comfort_reset'],
       sound: ['settings_tab:moving', 'setting:announce:off', 'setting:announceVolume:25', 'setting:announceVolume:150'],
     };
