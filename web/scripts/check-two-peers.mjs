@@ -4,7 +4,8 @@
  * `?transport=local`, each of which has to see the other's head and receive their voice, not merely
  * say "connected". It pairs this build with the one before it in both roles (AGENTS.md: version N
  * works with N-1), and swaps the older pages for the newer build in place, as a deploy does to
- * players who are in the room.
+ * players who are in the room. A host with puppets in the room is joined too: they must not cost the guest
+ * their place.
  *
  *   pnpm build
  *   node scripts/check-two-peers.mjs --old <dir of an older build> [--new dist]
@@ -14,7 +15,7 @@
  *
  * It needs Playwright and its Chromium, which are not dependencies of this package: set PLAYWRIGHT to
  * the path of an installed `playwright` or `playwright-core` package, and CHROME to a Chromium if that
- * package has none of its own. Not covered: VR sessions, the lobby's real signaling and relays, bridges.
+ * package has none of its own. Not covered: VR sessions, the lobby's real signaling and relays, bridges, personas.
  */
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -115,7 +116,37 @@ async function scenario(name, run) {
   console.log(`${problem === null ? 'ok  ' : 'FAIL'} ${name}${problem === null ? '' : `: ${problem}`}`);
 }
 
+/** Agents' bodies in the host's room: a guest gets in, and back in, whatever stands there. Only this build can be given them from here. */
+const puppets = (page, count) =>
+  page.evaluate((n) => {
+    const { spawn } = window.__vrLobbyDiag().world.actors;
+    for (let i = 0; i < n; i++) spawn({ name: `Agent ${i + 1}`, pos: [-1.5 + i * 0.6, 1.5, 0.6], agent: true });
+  }, count);
+const shown = (page) => page.evaluate(() => window.__vrLobbyDiag().world.actors.shown.length);
+
 const builds = Object.keys(dirs);
+for (const guest of builds) {
+  for (const count of [1, 4]) {
+    await scenario(`host new with ${count} puppet${count > 1 ? 's' : ''}, then guest ${guest} joins and reloads`, async (open) => {
+      const host = await open('new', 'host');
+      await puppets(host, count);
+      const joined = await open(guest, 'guest');
+      const problem = (await together([host, joined])) ?? ((await shown(joined)) === count ? null : 'the guest does not see the puppets');
+      if (problem !== null) return problem;
+      await joined.reload();
+      await joined.waitForFunction(() => typeof window.__vrLobbyDiag === 'function');
+      return together([host, joined]);
+    });
+  }
+  await scenario(`host new and guest ${guest} together, then 4 puppets appear`, async (open) => {
+    const all = [await open('new', 'host'), await open(guest, 'guest')];
+    const problem = await together(all);
+    if (problem !== null) return problem;
+    await puppets(all[0], 4);
+    await all[0].waitForTimeout(2000);
+    return (await together(all)) ?? ((await shown(all[1])) === 4 ? null : 'the guest does not see the puppets');
+  });
+}
 for (const host of builds) {
   for (const guest of builds) {
     await scenario(`host ${host}, guest ${guest}`, async (open) => together([await open(host, 'host'), await open(guest, 'guest')]));

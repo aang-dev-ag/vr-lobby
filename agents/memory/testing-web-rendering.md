@@ -67,3 +67,10 @@ bridge from the first.
   `?transport=local` and requires that each sees the other's head and receives their voice, for every pairing of the two builds, and
   across an update in place and a guest's reload. On 2026-12-29 it passed for `c1027fc` against `f57657e`. A reloading host is not in it:
   only the lobby's real signaling brings that pair back together, the local one never did.
+- `__vrLobbyDiag().world.actors.spawn(spec)` puts a puppet of this player's in the room without a bridge (`agent: true` for one that looks
+  like an agent's body); `check-two-peers.mjs` uses it for a host with puppets. Real agents' bodies need a bridge: on 2026-12-29 a locally
+  built `vr-lobby-bridge` with the stand-in agent and three MCP clients gave a host four of them, and a guest (with one of its own from a
+  second bridge, both pages in the emulated VR session of `fake-webxr.js`) joined and came back after a reload. Two pages of one browser
+  profile share the stored pairing, so the second one takes the first one's bridge unless its storage is kept apart.
+- "Friend connected via tailcat" is the signalling stream only (`net/tailcatSignaling.ts`); the players are together once the status is
+  "Connected (direct P2P WebRTC)". The host takes the newest signalling connection as the friend and replaces the peer for it.
