@@ -28,10 +28,13 @@ const SAID_MS = 8000;
 /** A name, and what is said: how high a letter is, and where lines break. */
 const NAME = { size: 0.04, wrapEm: 16, maxLines: 8, layer: LAYERS.nameplate } as const;
 const SAID = { size: 0.034, wrapEm: 22, maxLines: 8 } as const;
+const BUSY = { size: 0.03, face: 'pill' } as const;
 /** The shell's glow while its agent is being spoken to. */
 const HEARS = 0x2f7fb0;
 
 const EYES: Record<WorldActorState, number> = { idle: 0x7fe3ff, working: 0xffc45c, asking: 0xff7ad9, looking: 0xffffff };
+/** The sign of work, in the colour of the eyes of one at work. */
+const BUSY_COLOR = `#${EYES.working.toString(16)}`;
 
 interface Figure {
   group: THREE.Group;
@@ -40,6 +43,8 @@ interface Figure {
   name: string;
   namePlate: Tag | null;
   said: { tag: Tag; untilMs: number } | null;
+  /** The sign that it is still at work, while nothing it says stands there. */
+  busy: Tag | null;
   hands: THREE.Mesh[];
   /** Where its gizmo stands: above the name and what it says. */
   signAt: THREE.Vector3;
@@ -106,9 +111,10 @@ export class ActorView implements ScenePanel {
       // Only for its owner: the friend is told the plain name.
       const name = own && this.outdated(actor.id) ? `${actor.name} · outdated` : actor.name;
       if (figure.name !== name) this.rename(figure, name);
+      this.mark(figure, actor.busy === true && !figure.said);
       handsOf(actor).forEach((at, i) => figure.hands[i].position.fromArray(at));
       let y = actor.pos[1] + NAME_GAP_M;
-      for (const tag of [figure.namePlate, figure.said?.tag]) {
+      for (const tag of [figure.namePlate, figure.said?.tag, figure.busy]) {
         if (!tag?.height) continue;
         tag.mesh.position.set(actor.pos[0], y + tag.height / 2, actor.pos[2]);
         tag.face(viewer);
@@ -241,7 +247,7 @@ export class ActorView implements ScenePanel {
       if (!agent) hand.scale.setScalar(0.75);
       this.group.add(hand);
     }
-    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, hands, signAt: new THREE.Vector3(), id: actor.id, own, agent, color: actor.color };
+    const figure: Figure = { group, eyes, shell, name: '', namePlate: null, said: null, busy: null, hands, signAt: new THREE.Vector3(), id: actor.id, own, agent, color: actor.color };
     this.figures.set(id, figure);
     this.group.add(group);
     return figure;
@@ -252,6 +258,16 @@ export class ActorView implements ScenePanel {
     figure.namePlate ??= new Tag(NAME);
     figure.namePlate.show({ text: name, color: OWNER[figure.own ? 'own' : 'their'].css });
     this.group.add(figure.namePlate.mesh);
+  }
+
+  private mark(figure: Figure, busy: boolean): void {
+    if (!busy && !figure.busy) return;
+    if (!figure.busy) {
+      figure.busy = new Tag(BUSY);
+      this.group.add(figure.busy.mesh);
+    }
+    // The same words each time, so it is painted once.
+    figure.busy.show(busy ? { text: 'Working…', color: BUSY_COLOR, edge: BUSY_COLOR } : {});
   }
 
   private unsay(figure: Figure): void {
@@ -265,6 +281,7 @@ export class ActorView implements ScenePanel {
     figure.eyes.dispose();
     figure.shell.dispose();
     figure.namePlate?.dispose();
+    figure.busy?.dispose();
     this.unsay(figure);
   }
 }

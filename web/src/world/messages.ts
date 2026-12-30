@@ -491,6 +491,7 @@ function parseWorldActor(m: Obj): WorldMessage {
     state: state as WorldActorState,
     ...(m.agent === undefined ? {} : { agent: m.agent === true ? (true as const) : fail('agent', 'must be true where it is given') }),
     ...(color !== undefined ? { color } : {}),
+    ...(m.busy === undefined ? {} : { busy: m.busy === true ? (true as const) : fail('busy', 'must be true where it is given') }),
     ...(m.hands === undefined
       ? {}
       : Array.isArray(m.hands) && m.hands.length === 2

@@ -30,6 +30,8 @@ export interface Talkable {
   finished?: true;
   /** The puppet of a T3 Code thread. */
   thread?: true;
+  /** The puppet of a thread that is still at work. */
+  busy?: true;
 }
 
 /** A caller of the bridge's HTTP API is listed as an agent while it calls, yet is no session to talk to. */
@@ -61,8 +63,8 @@ export function talkables(agents: readonly AgentInfo[], sessions: AgentSessions 
     if (agent.id !== HOSTED_AGENT_ID) {
       // What it said of its task counts. Else, not waiting for a request and heard from lately: it is at work.
       const finished = agent.task?.status === 'finished';
-      const state = agent.task ? (finished ? 'idle' : 'working') : agent.listening || agent.silent ? 'idle' : 'working';
-      list.push({ key: agent.id, name: agent.name, state, to: { id: agent.id, name: agent.name }, home: `agent:${agent.name}`, ...(finished ? { finished: true as const } : {}), ...(agent.thread ? { thread: true as const } : {}) });
+      const state = agent.working ? 'working' : agent.task ? (finished ? 'idle' : 'working') : agent.listening || agent.silent ? 'idle' : 'working';
+      list.push({ key: agent.id, name: agent.name, state, to: { id: agent.id, name: agent.name }, home: `agent:${agent.name}`, ...(finished ? { finished: true as const } : {}), ...(agent.thread ? { thread: true as const } : {}), ...(agent.working ? { busy: true as const } : {}) });
       continue;
     }
     if (!sessions || frontOf(sessions) === '') {
@@ -272,6 +274,8 @@ export interface BodyActors {
   rename(id: string, name: string): void;
   setState(id: string, state: Exclude<WorldActorState, 'looking'>): void;
   setColor?(id: string, color: string | undefined): void;
+  /** Whether it is marked as still at work. */
+  setBusy?(id: string, busy: boolean): void;
   has(id: string): boolean;
   /** This side's puppets. */
   list(): ReadonlyArray<{ pos: Vec3Tuple }>;
@@ -479,6 +483,7 @@ export class AgentBodies {
       actors.rename(body.puppet, t.name);
       actors.setState(body.puppet, t.state);
       actors.setColor?.(body.puppet, t.color);
+      actors.setBusy?.(body.puppet, t.busy === true);
     }
     for (const [key, body] of this.bodies) {
       if (body.goneMs === null || nowMs - body.goneMs < grace) continue;

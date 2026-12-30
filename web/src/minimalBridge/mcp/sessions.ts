@@ -12,7 +12,7 @@ import { HOSTED_AGENT_ID, type AgentInfo, type AgentRef, type AgentTask } from '
 import type { PlayerRequest } from '../../world/agentLink.ts';
 import type { McpSession } from '../contracts.ts';
 import type { ChatStore } from './chat.ts';
-import { AWAIT_REPLY_MS, GUEST_CHECK_MS, guestMessage, sendFailure, type GuestOptions, type GuestThread, type StoredGuest } from './guests.ts';
+import { AWAIT_REPLY_MS, GUEST_CHECK_MS, RUN_START_MS, guestMessage, sendFailure, type GuestOptions, type GuestThread, type StoredGuest } from './guests.ts';
 import {
   AGENT_QUIET_MS,
   AGENT_SILENT_MS,
@@ -155,6 +155,8 @@ interface Agent {
   thread?: GuestThread;
   /** When the player's latest message was sent to its thread, while no answer has come. */
   awaiting?: number;
+  /** Whether its thread had a run under way at the last look; absent while the thread cannot be read. */
+  running?: boolean;
   task?: AgentTask;
   /** Its player spoke to it: until then it may answer, also where other agents lead. */
   maySpeakUntil?: number;
@@ -234,7 +236,10 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
     const activity = seen.get(key);
     const busy = (activity?.open ?? 0) > 0 || (activity !== undefined && now() - activity.at < AGENT_SILENT_MS);
     const owes = agent.awaiting !== undefined && now() - agent.awaiting < AWAIT_REPLY_MS;
-    return { id: agent.id, name: agent.name, thread: true, listening: false, ...(!busy && !owes ? { silent: true as const } : {}), ...(agent.task ? { task: agent.task } : {}) };
+    const working = owes || agent.running === true;
+    // What the thread itself does counts; only where it cannot be read, whether it was heard from lately.
+    const quiet = !owes && !(agent.running ?? busy);
+    return { id: agent.id, name: agent.name, thread: true, listening: false, ...(working ? { working: true as const } : {}), ...(quiet ? { silent: true as const } : {}), ...(agent.task ? { task: agent.task } : {}) };
   };
 
   const list = (): AgentInfo[] => {
@@ -353,7 +358,15 @@ export function createLobbyHub(options: LobbyHubOptions): LobbyHub {
       for (const agent of [...agents.values()]) {
         if (!agent.thread) continue;
         // Not reached now is not settled: it is looked at again.
-        if (await options.guests.link.over(agent.thread).catch(() => false)) drop(agent.id);
+        const is = await options.guests.link.look(agent.thread).catch(() => undefined);
+        if (is === 'over') {
+          drop(agent.id);
+          continue;
+        }
+        if (is === undefined) delete agent.running;
+        else agent.running = is === 'working';
+        if (is === 'idle' && agent.awaiting !== undefined && now() - agent.awaiting > RUN_START_MS) delete agent.awaiting;
+        announce();
       }
     } finally {
       checking = false;

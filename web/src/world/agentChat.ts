@@ -27,6 +27,8 @@ export interface AgentInfo extends AgentRef {
   client?: string;
   /** It is the puppet of a T3 Code thread (`lobby_set_name` with `thread_id`). */
   thread?: true;
+  /** A puppet of a thread only: the thread is at work, or owes an answer to what was said to it. */
+  working?: true;
   /** It is waiting for a request now. */
   listening: boolean;
   /** Not heard from for a minute: thinking for long, or gone without saying so. */
@@ -105,6 +107,7 @@ export function readAgents(raw: unknown): AgentInfo[] {
       ...ref,
       ...(program ? { client: program } : {}),
       ...((item as Record<string, unknown>).thread === true ? { thread: true as const } : {}),
+      ...((item as Record<string, unknown>).working === true ? { working: true as const } : {}),
       listening: listening === true,
       ...((item as Record<string, unknown>).silent === true ? { silent: true as const } : {}),
       ...(task ? { task } : {}),

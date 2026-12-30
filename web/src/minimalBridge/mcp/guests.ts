@@ -4,6 +4,7 @@
  * Here is what that asks of T3 Code; the hub (sessions.ts) keeps who the guests are.
  */
 import type { GuestThread, StoredGuest } from '../contracts.ts';
+import { readThreadState } from '../t3/threadState.ts';
 import type { CallT3 } from '../t3/watcher.ts';
 import { ONLY_NEW } from './instructions.ts';
 
@@ -11,14 +12,17 @@ export type { GuestThread, StoredGuest };
 
 /** How long a puppet shows that a message is on its way to an answer. */
 export const AWAIT_REPLY_MS = 10 * 60_000;
-export const GUEST_CHECK_MS = 20_000;
+/** How often each thread is looked at, so that its puppet says soon when the work starts and ends. */
+export const GUEST_CHECK_MS = 5_000;
+/** A message just sent has this long to start a run before an idle thread means there is nothing to wait for. */
+export const RUN_START_MS = 15_000;
 export const THREAD_ID_RE = /^[A-Za-z0-9:._-]{1,128}$/;
 
 export interface ThreadLink {
   send(thread: GuestThread, message: string): Promise<void>;
   settle(thread: GuestThread): Promise<void>;
-  /** Whether the thread is settled or archived: its puppet then leaves. */
-  over(thread: GuestThread): Promise<boolean>;
+  /** `over`: settled or archived, so its puppet leaves. `working`: a run of it is under way. */
+  look(thread: GuestThread): Promise<'over' | 'working' | 'idle'>;
 }
 
 export interface GuestOptions {
@@ -47,10 +51,12 @@ export function createThreadLink(options: { endpoint: () => string | null; open:
     async settle(thread) {
       await (await open())('t3_thread_organize', { ...target(thread), action: 'settle' });
     },
-    async over(thread) {
-      const reply: unknown = JSON.parse(await (await open())('t3_thread_read', { ...target(thread), limit: 1, maxCharsPerItem: 200 }));
+    async look(thread) {
+      const text = await (await open())('t3_thread_read', { ...target(thread), limit: 1, maxCharsPerItem: 200 });
+      const reply: unknown = JSON.parse(text);
       const read = isObject(reply) ? reply['thread'] : null;
-      return isObject(read) && (read['settled'] === true || read['archived'] === true);
+      if (isObject(read) && (read['settled'] === true || read['archived'] === true)) return 'over';
+      return readThreadState(text).phase === 'working' ? 'working' : 'idle';
     },
   };
 }

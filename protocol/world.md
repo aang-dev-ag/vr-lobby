@@ -41,7 +41,7 @@ agent or its own rules; everything else arrives as a message.
 | `world_script` | `name`, `load` (`1..4294967295`), `part` (`0..parts-1`), `parts` (`1..64`), `text` | One part of a shared rule script for the receiver to run a copy of (§8). Optional |
 | `world_script_end` | `name` | The sender no longer runs that shared script: end the copy (§8) |
 | `world_talk` | `on` (`true` or `false`) | The sender's player began, or stopped, speaking to their agent: play the chime that player hears. Optional; changes nothing in the world |
-| `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`), optionally `agent` (`true`) and `hands` (two positions) | The sender has this puppet in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
+| `world_actor` | `id`, `name` (1–80 characters), `pos`, `rot`, `state` (`idle`, `working`, `asking` or `looking`), optionally `agent` (`true`), `busy` (`true`) and `hands` (two positions) | The sender has this puppet in the room, or it changed: whole each time (§8). Optional; changes nothing in the world |
 | `world_actor_gone` | `id` | The sender no longer has it. Optional |
 | `world_voice_hears` | `on` (`true` or `false`) | Whether the sender's player listens to puppets' voices (§8). Optional |
 | `world_voice` | `actor`, `say` (`0..4294967295`), `part` (`0..parts-1`), `parts` (`1..234`), `data` (base64, at most 12000 characters) | One part of the sound of what the sender's puppet `actor` just said (§8). Optional |
@@ -527,7 +527,8 @@ does not know them drops them as unknown types and shows no puppets.
 - `world_actor` gives one puppet whole: `id` (same pattern as an entity's, unique among the sender's puppets), `name`,
   `pos` (its eyes, room frame, each within ±30), `rot` (a unit quaternion as for an entity; it looks along its -Z),
   `state`, `agent: true` if it is the body of one of the sender's agents (absent otherwise; any other value is out
-  of range), and `hands`, the positions of its left and its right hand in the room frame (each within ±30), while
+  of range), `busy: true` while its agent is still at work on something (a receiver shows a sign over it; one that
+  does not know the field ignores it), and `hands`, the positions of its left and its right hand in the room frame (each within ±30), while
   either is away from its side. Without `hands` a receiver draws them where it likes by the puppet's sides. What a
   hand holds is not said here: the entity is claimed and moved like one in a player's hand (§5), and the `grab` and
   `release` events name the puppet. A receiver that has a puppet of that `id` from this sender replaces it; otherwise it adds one. The ids of

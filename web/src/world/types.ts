@@ -183,6 +183,8 @@ export interface WorldActor {
   /** Where it looks: -Z of this rotation. */
   rot: QuatTuple;
   state: WorldActorState;
+  /** Its agent is still at work on something, which a sign over it says. */
+  busy?: true;
   /** It is the body of one of its side's agents; without it, a puppet that is nobody's body. */
   agent?: true;
   /** Optional `#rrggbb` shell colour for an agent's body; the collar keeps the owner's colour. */

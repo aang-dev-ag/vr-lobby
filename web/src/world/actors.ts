@@ -419,6 +419,15 @@ export class Actors {
     this.opts.onChange?.();
   }
 
+  /** Marks it as still at work, or not. */
+  setBusy(id: string, busy: boolean): void {
+    const o = this.own.get(id);
+    if (!o || (o.actor.busy === true) === busy) return;
+    const { busy: _busy, ...rest } = o.actor;
+    o.actor = busy ? { ...rest, busy: true } : rest;
+    o.dirty = true;
+  }
+
   /** A picture is taken from its eyes now: they light up for a moment, for both players to see. */
   looked(id: string, nowMs: number): void {
     const o = this.own.get(id);

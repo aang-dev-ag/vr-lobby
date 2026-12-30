@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AWAIT_REPLY_MS, createThreadLink, type GuestOptions, type StoredGuest, type ThreadLink } from './guests.ts';
+import { AWAIT_REPLY_MS, createThreadLink, RUN_START_MS, type GuestOptions, type StoredGuest, type ThreadLink } from './guests.ts';
 import { setup } from './mcp.testhelper.ts';
 
 function guests(stored: StoredGuest[] = []) {
   const link = {
     send: vi.fn<ThreadLink['send']>(async () => undefined),
     settle: vi.fn<ThreadLink['settle']>(async () => undefined),
-    over: vi.fn<ThreadLink['over']>(async () => false),
+    look: vi.fn<ThreadLink['look']>(async () => 'idle'),
   };
   const options: GuestOptions = { stored, save: vi.fn(), link };
   return { options, link };
@@ -50,6 +50,27 @@ describe('the puppet of a T3 Code thread', () => {
     r.dispose();
   });
 
+  it('is marked as working for as long as its thread is', async () => {
+    const r = await room();
+    await r.call(join.name, join.args);
+    r.link.look.mockResolvedValue('working');
+    await r.hub.checkGuests();
+    r.pass(10 * 60_000);
+    expect(r.hub.agents()[0]).toMatchObject({ working: true });
+    r.link.look.mockResolvedValue('idle');
+    await r.hub.checkGuests();
+    expect(r.hub.agents()[0]).toMatchObject({ silent: true });
+    expect(r.hub.agents()[0]).not.toHaveProperty('working');
+    // A message just sent counts before its run has started.
+    r.say('again', 'a1');
+    await r.hub.checkGuests();
+    expect(r.hub.agents()[0]).toMatchObject({ working: true });
+    r.pass(RUN_START_MS + 1);
+    await r.hub.checkGuests();
+    expect(r.hub.agents()[0]).not.toHaveProperty('working');
+    r.dispose();
+  });
+
   it('says so where the message could not be sent', async () => {
     const r = await room();
     r.link.send.mockRejectedValue(new Error('{"code":"runtime_mode_escalation_denied"}'));
@@ -68,10 +89,10 @@ describe('the puppet of a T3 Code thread', () => {
     expect(r.hub.agents()).toEqual([]);
 
     await r.call(join.name, join.args, 's2');
-    r.link.over.mockRejectedValueOnce(new Error('away'));
+    r.link.look.mockRejectedValueOnce(new Error('away'));
     await r.hub.checkGuests();
     expect(r.hub.agents()).toHaveLength(1);
-    r.link.over.mockResolvedValue(true);
+    r.link.look.mockResolvedValue('over');
     await r.hub.checkGuests();
     expect(r.hub.agents()).toEqual([]);
     expect(r.options.save).toHaveBeenLastCalledWith([]);
@@ -97,12 +118,19 @@ describe('the puppet of a T3 Code thread', () => {
 });
 
 describe('what T3 Code is asked', () => {
+  it('tells a run under way from a thread at rest', async () => {
+    const reply = (thread: object) => createThreadLink({ endpoint: () => 't3', open: async () => async () => JSON.stringify({ thread }) }).look({ thread_id: 't' });
+    expect(await reply({ status: 'running', activeRunId: 'r1' })).toBe('working');
+    expect(await reply({ status: 'completed' })).toBe('idle');
+    expect(await reply({ status: 'running', activeRunId: 'r1', pendingRequestCount: 1 })).toBe('idle');
+  });
+
   it('sends, settles and sees what is settled', async () => {
     const call = vi.fn(async (tool: string) => (tool === 't3_thread_read' ? '{"thread":{"settled":true}}' : '{}'));
     const link = createThreadLink({ endpoint: () => 't3', open: async () => call });
     await link.send({ thread_id: 't-1', environment_id: 'e' }, 'hi');
     await link.settle({ thread_id: 't-1' });
-    expect(await link.over({ thread_id: 't-1' })).toBe(true);
+    expect(await link.look({ thread_id: 't-1' })).toBe('over');
     expect(call.mock.calls.slice(0, 2)).toEqual([
       ['t3_thread_send', { threadId: 't-1', environmentId: 'e', message: 'hi', mode: 'auto' }],
       ['t3_thread_organize', { threadId: 't-1', action: 'settle' }],
